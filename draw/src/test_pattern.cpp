@@ -108,8 +108,8 @@ class Band {
   int rows_;
 };
 
-// Rows the left-hand strip spends on each colour: the height of the bands
-// pictures are sent to a panel in.
+// The number of rows the left-hand strip spends on each color: the height of
+// the bands in which pictures are sent to a panel.
 constexpr int kStripPeriod = 80;
 
 }  // namespace

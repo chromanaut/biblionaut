@@ -29,18 +29,18 @@ constexpr int kMaxFlushRounds = 64;
 // Pieces of a crash report sent by one Start() or Tick(), so a report does
 // not crowd out the trace.
 constexpr int kMaxCrashPiecesPerTick = 4;
-// Button events taken in by one Tick().
+// Most button events that one Tick() reads.
 constexpr int kMaxInputEventsPerTick = 16;
-// Where the power check is kept among the checks.
+// The power check's slot in checks_.
 constexpr std::size_t kPowerCheckSlot = 5;
 
-// The reader's default language: the one a book that names none is taken to
-// be in, and plain text, which has none, as well. Its text is hyphenated by
-// a built-in table of the same language, where there is one.
+// The application's default language: the language it assumes for a book
+// that names none, and for plain text, which has none. A built-in table of
+// the same language, where there is one, hyphenates its text.
 constexpr std::string_view kDefaultLanguage = "en";
 
-// The space the reader leaves round a book's page of text, in pixels, on
-// every side: narrow, since the X4's frame matches its paper.
+// The margin the book viewer leaves around a page of a book's text, in
+// pixels, on every side: narrow, since the X4's frame matches its paper.
 constexpr std::uint16_t kBookMargin = 8;
 
 core::Counter appTicks{"app_ticks"};
@@ -50,8 +50,8 @@ core::Gauge traceDropped{"trace_dropped"};
 core::Gauge streamLost{"stream_lost"};
 
 // The heap in the chip's own RAM: free now, the largest block that could be
-// allocated now, and the least that was ever free. The last is tracked by
-// the system, so it catches dips between samples.
+// allocated now, and the least that was ever free. The system tracks the
+// last, so it catches dips between samples.
 core::Gauge heapFree{"heap_free"};
 core::Gauge heapLargestBlock{"heap_largest_block"};
 core::Gauge heapLowWater{"heap_low_water"};
@@ -59,7 +59,7 @@ core::Gauge heapLowWater{"heap_low_water"};
 core::Gauge psramFree{"psram_free"};
 core::Gauge psramLargestBlock{"psram_largest_block"};
 core::Gauge psramLowWater{"psram_low_water"};
-// Stack the task running the application has never used.
+// Stack that the task running the application has never used.
 core::Gauge stackHeadroom{"stack_headroom"};
 // 1 if the buttons can be read, 0 if not.
 core::Gauge inputOk{"input_ok"};
@@ -116,8 +116,8 @@ void App::CheckBooks(bool brief) noexcept {
 
 void App::CheckLayout() noexcept {
   if (layoutCheck_ == nullptr) {
-    // Without a table on the card, the check uses the built-in one of the
-    // default language, its text having none of its own.
+    // Without a table on the card, the check uses the built-in table of the
+    // default language, since its text names no language of its own.
     layoutCheck_ =
         new (std::nothrow) LayoutCheck(services_.storage, services_.clock, stream_, BuiltInTableOf(kDefaultLanguage));
     checks_[2] = layoutCheck_;
@@ -126,7 +126,7 @@ void App::CheckLayout() noexcept {
 
 void App::CheckPages() noexcept {
   if (pagesCheck_ == nullptr) {
-    // Words are broken by the tables that are built in.
+    // The built-in tables hyphenate words.
     pagesCheck_ = new (std::nothrow)
         PagesCheck(services_.storage, services_.clock, stream_, hyphenation::BuiltIn(), kDefaultLanguage);
     checks_[3] = pagesCheck_;
@@ -137,7 +137,7 @@ void App::CheckImport(std::string_view folder) noexcept {
   if (importCheck_ == nullptr) {
     importCheck_ = new (std::nothrow) ImportCheck(services_.storage, services_.clock, stream_, folder,
                                                   epub::BudgetForPsram(services_.heapPsramBytes), &services_.fonts);
-    // Without the pieces it takes besides itself it does not run.
+    // The check does not run without the memory it allocates beside itself.
     if (importCheck_ != nullptr && !importCheck_->HasMemory()) {
       delete importCheck_;
       importCheck_ = nullptr;
@@ -247,14 +247,15 @@ void App::Start() noexcept {
     return;
   }
   viewer_.Start();
-  // After the panel has been given its first picture, which it takes
-  // seconds over: finding the card then delays nothing anyone can see.
+  // Starts storage after the panel has received its first picture, which
+  // the panel takes seconds to show: finding the card then delays nothing
+  // that anyone can see.
   StartStorage();
   if (storageReady_) {
     BeginChecks();
   } else if (checks_[kPowerCheckSlot] != nullptr) {
     // The power check begins whether or not there is a card: without one
-    // it still says what it finds on the stream.
+    // it still reports what it finds on the stream.
     checks_[kPowerCheckSlot]->Begin();
   }
 }
@@ -318,8 +319,8 @@ void App::Tick() noexcept {
               viewer_.CurrentState() == PatternViewer::State::kFailed;
   }
   if (sleepAsked_ && resting) {
-    // The panel is at rest and asleep, or there is nothing more to be done
-    // with it.
+    // The panel is at rest and asleep, or the application can do nothing
+    // more with it.
     GoToSleep();
     return;
   }
@@ -350,7 +351,7 @@ void App::OnPower(std::uint64_t pressedAtUs) noexcept {
   const bool hasChecks =
       std::any_of(checks_.begin(), checks_.end(), [](const DeviceCheck* check) { return check != nullptr; });
   if (hasChecks) {
-    // The button is the checks'. A card may have been put in since the
+    // The checks own the button. A card may have been inserted since the
     // last look.
     if (!storageReady_) {
       StartStorage();
@@ -370,9 +371,9 @@ void App::OnPower(std::uint64_t pressedAtUs) noexcept {
 }
 
 void App::GoToSleep() noexcept {
-  // Trace times are the low half of the clock the press was timed on.
+  // Trace times are the low half of the clock that timed the press.
   BN_TRACE_TOP_SPAN_SINCE(kSpanPressToSleep, static_cast<std::uint32_t>(sleepPressedAtUs_), 0);
-  // Everything is sent first: on a device nothing comes back from sleep.
+  // Sends everything first: on a device, nothing returns from sleep.
   Flush();
   asleep_ = true;
   services_.power.Sleep();
@@ -402,7 +403,7 @@ void App::SendCrashReport() noexcept {
     const std::size_t sent = stream_.SendCrashPiece(*crashReport_, crashSent_);
     if (sent == 0) {
       // Either the serial line is full, and the next tick tries again, or
-      // the whole report has gone.
+      // the whole report has been sent.
       if (crashSent_ >= core::EncodedCrashReportSize(*crashReport_)) {
         crashReport_ = nullptr;
       }

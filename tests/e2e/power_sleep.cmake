@@ -6,20 +6,20 @@
 #      and Down once more;
 #   2. check that the capture has two runs, the second begun by waking from
 #      deep sleep, with the panel put to sleep between them;
-#   3. check that the panel was given its pictures in that order: the
-#      first, the step, the first again when the device woke, and the step
-#      again.
+#   3. check that the application gave the panel its pictures in this order:
+#      the first, the step, the first again when the device woke, and the
+#      step again.
 #
-# A device that sleeps starts again when it wakes, and the desktop does the
-# same: the second run is a new application, and its stream begins with a
-# hello of its own.
+# A device that sleeps restarts when it wakes, and the desktop does the
+# same: the second run is a new application, and its stream begins with its
+# own hello.
 #
-# Everything here hangs on the clock, not on how often the application
+# Everything here depends on the clock, not on how often the application
 # gets a turn. The panel works twenty times faster than a real one, so its
-# longest refresh takes under 0.2 s, and the presses are 0.6 s and more
-# apart. Its voltages, left on after a refresh, are switched off for sleep
-# within a fraction of a second, and only two seconds after a refresh
-# otherwise, which is after the runs are over.
+# longest refresh takes under 0.2 s, and the presses are at least 0.6 s
+# apart. The panel's voltages stay on after a refresh. They go off for sleep
+# within a fraction of a second, and otherwise only two seconds after a
+# refresh, which is after the runs are over.
 #
 # Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch directory>.
 set(capture "${WORK_DIR}/power_sleep.bin")

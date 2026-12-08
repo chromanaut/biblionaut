@@ -30,8 +30,7 @@ bool NextEpubPath(std::string_view bundlePath, std::size_t& at, std::string& pat
   std::string beside(folder);
   beside.append("/").append(stem).append(kBookEnding);
   // Beside the bundle; then in /books and at the top, each with the whole
-  // name and then with each '-' in turn taken for where a folder's name
-  // ended.
+  // name and then with each '-' in turn taken as the end of a folder's name.
   const std::size_t ways = 1 + dashes;
   const std::size_t names = 1 + (2 * ways);
   while (at < names) {
@@ -49,7 +48,7 @@ bool NextEpubPath(std::string_view bundlePath, std::size_t& at, std::string& pat
       }
       path.append(kBookEnding);
       if (path == beside) {
-        continue;  // Looked at already.
+        continue;  // Considered already.
       }
     }
     if (core::IsStoragePath(path)) {

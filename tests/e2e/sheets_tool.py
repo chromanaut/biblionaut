@@ -1,31 +1,30 @@
 #!/usr/bin/env python3
 """End-to-end check of `bn-css sheets` and `bn-css document`, run by CTest.
 
-The tool finds, for each document of a book, the style sheets it asks
-for, with the code the firmware finds them with (epub/document_sheets.h).
-This works the same out a second way, in Python, for books it makes
-itself: it reads a document's head with Python's expat, judges its links
-and its `<style>` elements by the rules that header gives, goes down from
-each link by calling itself, reading a sheet for its imports with the
-second reader of CSS (css_tool.py), and keeps every name whole. The two
-are set side by side: each document's list of sheets, line for line, and
-how many things of each kind were left out. For some documents the rules
-are then applied as well: `bn-css document` against the second
-working-out of the cascade (css_cascade_tool.py), given the sheets found
-here.
+The tool finds, for each document of a book, the style sheets that the
+document asks for, with the code that the firmware finds them with
+(epub/document_sheets.h). This test computes the same thing a second way,
+in Python, for books that it generates: it parses a document's head with
+Python's expat, judges its links and its `<style>` elements by the rules
+that header states, follows each link recursively, reading a sheet's
+imports with the Python CSS parser (css_tool.py), and keeps every name
+whole. The test compares the two: each document's list of sheets, line for
+line, and how many things of each kind were left out. For some documents
+it also applies the rules: it compares `bn-css document` with the Python
+cascade (css_cascade_tool.py), given the sheets found here.
 
-The tool's checksum of what the documents were given (epub/sheets_digest.h)
-is worked out here too, from this finding and not from what the tool
-printed. And each book is given a package, with a spine that has its
-documents in another order than the ZIP file has them, leaves some out and
-names one that is not there: `bn-css sheets --spine` has to go through
-those documents in that order, whether it opens each from where the
-package says it is or finds it by its name.
+The test also computes the tool's checksum of the sheets that the
+documents were given (epub/sheets_digest.h), from its own result and not
+from what the tool printed. And it gives each book a package, with a spine
+that lists the documents in a different order from the ZIP file's, leaves
+some out and names one that does not exist: `bn-css sheets --spine` must
+go through those documents in that order, whether it opens each from the
+position that the package records or finds it by its name.
 
-What is not worked out here is what the tool leaves out for want of room
-(a sheet or an import past what it keeps): the books made here stay
-inside that, and tools/check-books.py, which uses this for real books,
-passes over a book where the tool says it ran out.
+This test does not compute what the tool leaves out for lack of room (a
+sheet or an import beyond what it keeps): the books generated here stay
+within those limits, and tools/check-books.py, which uses this code for
+real books, skips a book where the tool reports that it ran out of room.
 
 usage: sheets_tool.py BN_CSS WORK_DIR
 """
@@ -49,7 +48,7 @@ sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests'
 import css_cascade_tool  # noqa: E402  (found through the path set just above)
 import css_tool  # noqa: E402
 
-# The limits epub/document_sheets.h gives.
+# The limits that epub/document_sheets.h sets.
 MAX_LINKS = 8
 MAX_DEPTH = 4
 STYLE_BYTES = 4096
@@ -57,13 +56,14 @@ MAX_PATH = 512
 MAX_PART = 256
 OWN_STYLE = b"<style>"
 
-# What is left out, by the names the tool gives the kinds, in its order.
+# The kinds of things left out, by the names that the tool gives them, in
+# the tool's order.
 KINDS = ("link for another medium", "link to no file of the book", "link after the most followed",
          "import of no file of the book", "import too deep", "import of a sheet on the way to it",
          "import after the most remembered", "sheet with no room", "sheet not read to its end",
          "style for another medium", "style too long", "import in a style", "head not read through")
-# The kinds that say the tool ran out of room, or that a file was damaged:
-# not worked out here.
+# The kinds that report that the tool ran out of room, or that a file was
+# damaged: this test does not compute them.
 NOT_WORKED_OUT = ("import after the most remembered", "sheet with no room", "sheet not read to its end")
 
 
@@ -77,11 +77,11 @@ def expect(condition: bool, message: str) -> None:
 
 
 class Stop(Exception):
-    """The head is over: nothing more of the document is wanted."""
+    """The head has ended: the rest of the document is not needed."""
 
 
 def resolved(base: bytes, reference: str) -> bytes | None:
-    """The file of the book a reference means, from the folder `base`; None if it means none."""
+    """The book's file that a reference names, resolved from the folder `base`; None if it names none."""
     for mark in "#?":
         reference = reference.split(mark, 1)[0]
     if not reference or reference.startswith("//"):
@@ -116,14 +116,14 @@ def folder_of(name: bytes) -> bytes:
 
 
 def words(text: str) -> list[str]:
-    """The words of an attribute, which HTML's spaces part, in small letters."""
+    """The words of an attribute, separated by HTML's white space, in lower case."""
     for space in css_tool.SPACE[1:]:
         text = text.replace(space, " ")
     return [css_tool.lower(word) for word in text.split(" ") if word]
 
 
 def is_css(kind: str) -> bool:
-    """Whether a `type` says CSS, or says nothing."""
+    """Whether a `type` names CSS, or is empty."""
     return css_tool.lower(kind.strip(css_tool.SPACE)) in ("", "text/css")
 
 
@@ -184,8 +184,8 @@ def imports_of(sheet: bytes) -> list[str]:
 
 
 class Book:
-    """What a book's documents are given, worked out from its files: `has` says whether it has a file of a name,
-    and `read` gives one's bytes."""
+    """The sheets that a book's documents are given, computed from its files: `has` returns whether the book has a
+    file of a given name, and `read` returns a file's bytes."""
 
     def __init__(self, has: Callable[[bytes], bool], read: Callable[[bytes], bytes], style_bytes: int = STYLE_BYTES):
         self.has = has
@@ -194,7 +194,7 @@ class Book:
         self.imports: dict[bytes, list[str]] = {}
 
     def imports_from(self, sheet: bytes) -> list[str]:
-        # A sheet's imports are the same however often it is come to.
+        # A sheet's imports are the same however often the walk reaches it.
         if sheet not in self.imports:
             self.imports[sheet] = imports_of(self.read(sheet))
         return self.imports[sheet]
@@ -239,7 +239,7 @@ class Book:
                 return
             for url in self.imports_from(sheet):
                 give(resolved(folder_of(sheet), url), True, within + (sheet,))
-            # Named before, it counts where it is named last.
+            # A sheet named earlier counts where it is named last.
             if sheet in listed:
                 listed.remove(sheet)
             listed.append(sheet)
@@ -287,8 +287,9 @@ def digest_of(found: list[tuple[bytes, list[bytes] | None, Counter]]) -> int:
 
 
 def said_by(tool: str, book: Path, *options: str) -> tuple[dict[bytes, list[bytes]], Counter, dict[str, int]] | str:
-    """What `bn-css sheets --dropped` says of a book: each document's list, how many things of each kind were
-    left out, and its other figures; or, as text, why that could not be had. `options` go to the tool as well."""
+    """What `bn-css sheets --dropped` reports for a book: each document's list, how many things of each kind were
+    left out, and its other figures; or, as text, why it could not report them. The function passes `options` to the
+    tool as well."""
     result = subprocess.run([tool, "sheets", str(book), "--dropped", *options], capture_output=True, check=False)
     lines = result.stdout.split(b"\n")[:-1]
     if result.returncode != 0 or len(lines) < 4 or not lines[-4].startswith(b"sheets_documents="):
@@ -306,7 +307,7 @@ def said_by(tool: str, book: Path, *options: str) -> tuple[dict[bytes, list[byte
                                    .encode("utf-8", "surrogateescape"))
         elif mark == b"X":
             told[rest.partition(b": ")[0].decode("utf-8", "replace")] += 1
-    # Its figures: numbers, but for the checksum, which is written in hexadecimal.
+    # Its figures: decimal numbers, except the checksum, which is in hexadecimal.
     figures = {key: int(value, 16 if key == "sheets_checksum" else 10)
                for line in (lines[-4], lines[-3], lines[-1])
                for key, value in (item.split("=") for item in line.decode().split())}
@@ -459,16 +460,16 @@ def write_book(path: Path, files: dict[bytes, bytes], rng: random.Random) -> Non
 
 
 def documents_of(files: dict[bytes, bytes], path: Path) -> list[bytes]:
-    """The book's documents, in the order the ZIP file has them: those the tool goes through."""
+    """The book's documents, in the ZIP file's order: those that the tool goes through."""
     with zipfile.ZipFile(path) as archive:
         names = [info.filename.encode() for info in archive.infolist()]
     return [name for name in names if name.lower().endswith((b".xhtml", b".html", b".htm"))]
 
 
 def with_a_package(files: dict[bytes, bytes], rng: random.Random) -> tuple[dict[bytes, bytes], list[bytes]]:
-    """The book with a package: its documents in the manifest, and a spine that has most of them, in an order of
-    its own, and one document more that the book has not got. Returns the book and the spine's documents that
-    are in it, in the spine's order."""
+    """The book with a package: its documents in the manifest, and a spine that lists most of them in a shuffled
+    order, plus one document that the book does not have. Returns the book and the spine's documents that the book
+    has, in the spine's order."""
     documents = [name for name in files if name.lower().endswith((b".xhtml", b".html", b".htm"))]
     rng.shuffle(documents)
     spine = [name for name in documents if rng.randrange(5)] or documents[:1]
@@ -486,8 +487,8 @@ def with_a_package(files: dict[bytes, bytes], rng: random.Random) -> tuple[dict[
 
 
 def check_spine(tool: str, path: Path, files: dict[bytes, bytes], spine: list[bytes], what: str) -> int:
-    """Sets what the tool finds going through a book's spine beside the second working-out, in the spine's order.
-    Returns how many documents that was."""
+    """Compares what the tool finds when it goes through a book's spine with the Python implementation's result, in
+    the spine's order. Returns how many documents it compared."""
     book = Book(lambda name: name in files, lambda name: files[name])
     found = [(name, *book.sheets_of(name)[:2]) for name in spine]
     by_place = said_by(tool, path, "--spine")
@@ -511,8 +512,8 @@ def check_spine(tool: str, path: Path, files: dict[bytes, bytes], spine: list[by
 
 
 def check_book(tool: str, path: Path, files: dict[bytes, bytes], what: str) -> tuple[int, int, int]:
-    """Sets the tool's finding beside the second working-out for one book. Returns how many documents, sheets given
-    and things left out there were."""
+    """Compares the tool's result with the Python implementation's for one book. Returns how many documents, sheets
+    given and things left out there were."""
     said = said_by(tool, path)
     expect(not isinstance(said, str), f"{what}: bn-css sheets {said}")
     lists, left, figures = said
@@ -530,7 +531,7 @@ def check_book(tool: str, path: Path, files: dict[bytes, bytes], what: str) -> t
         found.append((name, listed, document_left))
 
         # The rules applied, where the whole document is XML: the same
-        # sheets in the same order, by the second working-out of the cascade.
+        # sheets in the same order, through the Python cascade.
         try:
             expat.ParserCreate().Parse(files[name], True)
         except expat.ExpatError:
@@ -575,7 +576,7 @@ def main() -> int:
             given += counts[1]
             left += counts[2]
             books += 1
-            # The same book with a package, gone through by its spine.
+            # The same book with a package, gone through in its spine's order.
             with_package, spine = with_a_package(files, rng)
             write_book(path, with_package, rng)
             in_spines += check_spine(tool, path, files, spine, what)
@@ -589,11 +590,11 @@ def main() -> int:
         bare = subprocess.run([tool, "sheets", str(work / "bare.zip"), "--spine"], capture_output=True, check=False)
         expect(bare.returncode == 1 and b"no container" in bare.stderr, f"a book with no package: {bare}")
         (work / "bare.zip").unlink()
-        # And finding by name is only a way of going through a spine.
+        # And --by-name applies only to going through a spine.
         odd = subprocess.run([tool, "sheets", str(work / "bare.zip"), "--by-name"], capture_output=True, check=False)
         expect(odd.returncode == 2, f"--by-name without --spine: {odd}")
 
-        # What is asked of a book that is not one.
+        # A book that is not there.
         missing = subprocess.run([tool, "sheets", str(work / "none.zip")], capture_output=True, check=False)
         expect(missing.returncode == 1 and b"cannot read" in missing.stderr, f"a book that is not there: {missing}")
     except Failure as failure:

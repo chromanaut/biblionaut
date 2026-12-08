@@ -1,135 +1,155 @@
-// The fuzz target for what a block of a chapter comes to in the faces of a
-// fonts image (layout/face_setting.h): records of blocks and styles of runs
-// that say anything at all, asked about in the order the pager asks, in
-// images made for the target.
+// The fuzz target for the face setting (layout/face_setting.h), which
+// measures a chapter's blocks in the faces of a fonts image: records of
+// blocks and run styles with arbitrary contents, which the target queries in
+// the order that the pager does, in images built for the target.
 //
-// What it is given:
+// The input:
 //
-//   byte 0   bit 0: the reader chose the sans, and not the serif
-//            bits 1, 2: the book's body class: not known, serif, sans
+//   byte 0   bit 0: the reader chose the sans, not the serif
+//            bits 1, 2: the book's body class: undetermined, serif, sans
 //            bits 3, 4: which of four images: one with a serif in four
 //                   styles at three sizes, a sans in two styles and a
-//                   monospace face at two of them, and a fallback face at
+//                   monospace face at two of those sizes, a fallback face at
 //                   two, and outlines of a T, a W and an opening quotation
-//                   mark for the serif in regular and italic and the sans
-//                   in regular; one with no regular serif, whose faces'
-//                   lines it says, some of them of no thickness and some
-//                   far too thick or too far from the baseline; one with a
-//                   serif at more sizes than are kept as steps; and one
-//                   with a fallback face and nothing else
-//            bit 5: the image is read a face at a time, with only so much
-//                   room for faces
+//                   mark for the serif in regular and italic and the sans in
+//                   regular; one with no regular serif, which records the
+//                   underline and strike-through lines of its faces, some of
+//                   zero thickness and some far too thick or too far from
+//                   the baseline; one with a serif at more sizes than the
+//                   setting keeps as steps; and one with a fallback face and
+//                   nothing else
+//            bit 5: the target reads the image one face at a time, with
+//                   limited room for faces
 //            bits 6, 7: the room the panel has beside the page's text: as
-//                   much as any marker takes, none, 8 pixels or 24
+//                   much as any marker needs, none, 8 pixels or 24
 //   byte 1   the size the reader asked for, in pixels
-//   2 bytes  how wide a page's text is, in pixels
-//   byte 4   how high it is: eight times this
-//   byte 5   the room for faces, where the image is read a face at a time:
-//            256 bytes for each of this
+//   2 bytes  the width of the page's text, in pixels
+//   byte 4   the height of the page's text: eight times this byte
+//   byte 5   the room for faces, where the target reads the image one face
+//            at a time: 256 bytes times this byte
 //
-//   then things asked, each a byte whose low two bits say what, and what
-//   that kind needs:
-//     0  a block's record: its size (2 bytes), which of its line height's
-//        two forms it has or neither, whether it is a heading, its marker,
-//        a number of four bits, 0 for none and the rest one more than the
-//        marker's, and whether it is read from right to left (1), the
-//        multiple (2), six lengths of three bytes each (the line height,
-//        the indent, the two margins, the spaces before and after), and
-//        for a block with a marker the item's number (4). When this
-//        byte's third bit is set, the book centers the block at the width
-//        of its space after. The run that
-//        says nothing is asked of straight after it, as the pager asks,
-//        and then its marker. A block that says nothing is asked of before
-//        the first of these.
-//     1  a run of the block: its bits (1), its class (1), its size (2);
-//        and its language, the number the byte's upper six bits make
-//     2  a picture: the height declared (3), the picture's width and
-//        height (2 each), and whether it is known of and sized (1)
-//     3  a length in pixels (3); or, if the byte's third bit is set, the
-//        image's faces given up and forgotten; or, if its fourth is, a
-//        capital of the block that is dropped: the style it stands under,
-//        as a run's (4), how many bytes it is (1, twelve at the most), and
-//        those bytes; or, if neither is and its fifth is, the languages of
-//        a chapter told: how many tags it has (1, 31 at the most), and then
-//        the tags of the languages of two hyphenators' tables, of the
-//        reader's default language, of the book's and of each of the
-//        chapter's, each its length (1, 31 at the most) and its bytes; or,
-//        if none of those three is and its top three are, other limits for
-//        a book's spacing, chosen again (1): the reader's own, none, and
-//        two of the target's, which hold from then on in place of the
-//        reader's own that hold until then
+//   then queries, each a byte whose low two bits select its kind, followed
+//   by what that kind needs:
+//     0  a block's record: its size (2 bytes); which of its line height's
+//        two forms it has, or neither, whether it is a heading, its marker
+//        as a number of four bits (0 for none, and otherwise one more than
+//        the marker's), and whether it is read from right to left (1); the
+//        multiple (2); six lengths of three bytes each (the line height, the
+//        indent, the two margins, the spaces before and after); and, for a
+//        block with a marker, the item's number (4). When the query byte's
+//        third bit is set, the book centers the block at the width of its
+//        space after. Right after the record, the target queries the run
+//        whose style specifies nothing, as the pager does, and then the
+//        block's marker. Before the first record, the target queries a
+//        block whose record specifies nothing.
+//     1  a run of the block: its bits (1), its class (1), its size (2); and
+//        its language, the number in the query byte's upper six bits
+//     2  a picture: its declared height (3), the picture's width and height
+//        (2 each), and whether the setting knows of the picture and whether
+//        the picture is sized (1)
+//     3  a length in pixels (3); or, if the query byte's third bit is set,
+//        the target releases the image's faces and the setting forgets
+//        them; or, if its fourth bit is set, a drop cap of the block: the
+//        style it is in, given as a run's (4), its length in bytes (1, at
+//        most twelve), and those bytes; or, if neither is set and the fifth
+//        bit is, the target passes a chapter's languages: how many tags the
+//        chapter has (1, at most 31), and then the tags of the languages of
+//        two hyphenators' tables, of the reader's default language, of the
+//        book's language and of each of the chapter's, each as its length
+//        (1, at most 31) and its bytes; or, if none of those three bits is
+//        set and the top three are, new limits on a book's spacing (1): the
+//        reader's own, none, or one of two sets that the target defines.
+//        These replace the limits in force, which are the reader's own until
+//        then.
 //
-// What has to hold:
+// What must hold:
 //
-//   - the steps are the smallest sizes the image has a regular face of the
-//     reader's kind at, no more than are kept, and the reader's size the
-//     step nearest what was asked for, the smaller of two as near; an
-//     image with none is refused, and then every run has the number 0,
-//     which has no face;
-//   - a block's lines are no wider than the page and no narrower than a
-//     tenth of it, a whole number of pixels, and what the page less the
-//     block's margins and indent comes to, each held to its limit, and
-//     for a block that the book centers, the room its width leaves split
-//     between its margins before they are held, and
-//     less, for an item whose marker would reach further past the page's
-//     text than the room beside it, what it lacks, as far as leaves them a
-//     tenth of the page, the marker measured in the number its own run was
-//     given; its lines are a pixel high at the least, and as high as the
-//     block's multiple of its step, or its length, held to their limits of
-//     the step, or what the reader's kind of face gives at the step where
-//     it says nothing or that they are nothing apart; and the spaces above
-//     and below it are its lengths, held to their limit of the page;
-//   - a length in pixels is within half a pixel of its three amounts added;
-//   - a run is given one of the measure's numbers, and no hyphenator in a
-//     heading or before a chapter's languages are told; otherwise the first
-//     of the two whose table's tag has the primary subtag of the run's
-//     tag, the book's for the book's own language or the default one where
-//     the book names none, in letters of either case and a three-letter
-//     code of ISO 639-2 being its two-letter one, as a plain working-out of
-//     the tags has it, or none if neither does; the
-//     number's face is the face a plain working-out of the rules gives the
-//     run, or the block's own for a run that would be the block's ninth
-//     face, with the image's fallback face of the same size; the number
-//     stands where the rules have the run stand, a third of the block's
-//     step and a pixel up for text raised and a fifth and a pixel down for
-//     text lowered, and a face that stands in two places is two faces of
-//     the block, as is one in small capitals and not, its number being
-//     set in small capitals as the run's style says; and the runs so given
-//     up are counted;
-//   - a picture is a pixel high at the least and no higher than the page;
-//   - a block has a marker where its record says one that is known, and
-//     there are steps: its text, in the number its own run was given, a
-//     space of that face before where the first line begins, or after
-//     where it ends from right to left; as wide as its text measures, or a
-//     picture with a box, of a disc, a circle or a square exactly where
-//     the face itself has no glyph for it, whatever its fallback has; and
-//     reaching past the page's text no further than
-//     the room beside it, unless its lines are as narrow as they may be;
-//   - a block that is no rule has no rule's line; and each block asked
-//     again as a rule shown as a line, centred by its length after where it
-//     is read from right to left, has one if it has a width: within the
-//     block's sides and in their middle, a quarter of their width or the
-//     width the book centres it by and no more than theirs, a CSS pixel
-//     thick, and within its line;
-//   - a run's number has the lines its face's font draws under and through
-//     text, where the image says them, and otherwise a tenth of the face's
-//     size below the baseline and three fifths of its x-height up, a CSS
-//     pixel thick; each held to a pixel thick at the least and a quarter of
-//     the size at the most, and no further from the baseline than the size;
-//     and none without a face;
-//   - a capital is dropped only where the rules allow: its size twice its
-//     block's or more, every character of it one with an outline in the
-//     face its style comes to, three at the most; and then it stands beside
-//     as many lines as its size says, on the last of them, its ink
-//     beginning where it stands, the lines beside it narrower than the
-//     block's lines after its first by its ink and a third of the block's
-//     step and no narrower than a tenth of the page; what the pager is told
-//     is the same; and nothing of the
-//     measure's numbers is changed;
-//   - in an image read a face at a time, a number's face is one that is
-//     held, or none, and no more are held than may be.
+//   - the steps are the smallest sizes at which the image has a regular face
+//     of the reader's kind, no more of them than the setting keeps, and the
+//     reader's size is the step nearest to the size the reader asked for,
+//     the smaller of two equally near steps. The setting rejects an image
+//     with no such face, and then every run receives the number 0, which
+//     has no face;
+//   - a block's lines are a whole number of pixels wide, no wider than the
+//     page and no narrower than a tenth of it:
+//       - as wide as the page less the block's margins and indent, each
+//         clamped to its limit;
+//       - for a block that the book centers, with the room that its width
+//         leaves divided between its margins before the setting clamps
+//         them;
+//       - and, for a list item whose marker would reach further past the
+//         page's text than the room beside it, narrower by the shortfall,
+//         but no narrower than a tenth of the page, with the marker measured
+//         in the number that the block's own run received;
+//   - a block's lines are at least a pixel high, and as high as the block's
+//     multiple of its step or its length, clamped to their limits, which
+//     are multiples of the step. Where the record specifies nothing, or a
+//     line height of zero, they are as high as the reader's kind of face
+//     makes them at the step;
+//   - the spaces above and below a block are its lengths, clamped to their
+//     limit, which is a share of the page;
+//   - a length in pixels is within half a pixel of the sum of its three
+//     amounts;
+//   - a run receives one of the measure's numbers;
+//   - a run in a heading receives no hyphenator, and no run receives one
+//     before the target passes a chapter's languages. Otherwise a run
+//     receives the first of the two hyphenators whose table's tag has the
+//     primary subtag of the run's tag, or none if neither does. A run in
+//     the book's own language takes the book's tag, or the default
+//     language's where the book names none. Letters of either case match,
+//     and a three-letter ISO 639-2 code matches its two-letter code, as a
+//     simple reference computation from the tags determines;
+//   - the number's face is the face that a simple reference computation of
+//     the rules assigns the run, or the block's own face for a run that
+//     would be the block's ninth face, with the image's fallback face of
+//     the same size;
+//   - the number stands where the rules place the run: a third of the
+//     block's step plus a pixel up for raised text, and a fifth of the step
+//     plus a pixel down for lowered text. A face at two heights counts as
+//     two of the block's faces, and so does a face used both in small
+//     capitals and not. The number is in small capitals as the run's style
+//     specifies;
+//   - the setting counts the runs that fall back to the block's own face
+//     this way;
+//   - a picture is at least a pixel high and no higher than the page;
+//   - a block has a marker where its record specifies a known marker and
+//     the image has steps. The marker is its text, in the number that the
+//     block's own run received, ending a space of that face before the
+//     start of the first line, or, in a block read from right to left,
+//     beginning a space after the line's end. It is as wide as its text
+//     measures, or it is a picture with a box, of a disc, a circle or a
+//     square, exactly where the face itself has no glyph for the marker,
+//     whatever the face's fallback has. It reaches past the page's text no
+//     further than the room beside it, unless its lines are as narrow as
+//     they may be;
+//   - a block that is not a rule has no rule line. The target queries each
+//     block again as a rule shown as a line, which the book centers at the
+//     length of its space after where the block is read from right to
+//     left. That rule has a line if the line has a width: centered between
+//     the block's sides and within them, a quarter of the width between
+//     them or the width at which the book centers it and no wider than the
+//     sides allow, one CSS pixel thick, and within its line;
+//   - a run's number has the underline and strike-through lines that its
+//     face's font draws, where the image records them, and otherwise an
+//     underline a tenth of the face's size below the baseline and a
+//     strike-through line at three fifths of its x-height, each a CSS pixel
+//     thick. Each line is clamped to between one pixel and a quarter of the
+//     size thick, and to no further from the baseline than the size. A
+//     number without a face has no lines;
+//   - a block has a drop cap only where the rules allow one: its size is at
+//     least twice its block's, and it has at most three characters, each
+//     with an outline in the face that its style resolves to. The drop cap
+//     then stands beside as many lines as its size requires, on the last of
+//     them, with its ink beginning where it stands. The lines beside it are
+//     narrower than the block's lines after its first by its ink and a
+//     third of the block's step, and no narrower than a tenth of the page.
+//     The setting tells the pager the same, and asking about a drop cap
+//     changes none of the measure's numbers;
+//   - in an image that the target reads one face at a time, a number's face
+//     is one that the image holds, or none, and the image holds no more
+//     faces than it may.
 //
-// The plain working-out shares none of the code under test.
+// The simple reference computations share no code with the code under test.
 
 #include <algorithm>
 #include <array>
@@ -174,10 +194,10 @@ using bn::layout::ReadingChoices;
 using bn::layout::RunMeasures;
 using bn::layout::SpacingLimits;
 
-// The most things an input asks.
+// The most queries an input makes.
 constexpr std::size_t kMostThings = 2048;
 
-// A face of an image made here.
+// A face of an image that the target builds.
 struct Made {
   std::uint8_t kind = 0;  // 0 serif, 1 sans, 2 monospace, 3 fallback.
   std::uint8_t style = 0;
@@ -186,7 +206,7 @@ struct Made {
   bool operator==(const Made&) const = default;
 };
 
-// How far apart a face made here says its baselines are.
+// The distance between baselines that a face built here records.
 constexpr std::uint16_t LineOf(const Made& face) { return static_cast<std::uint16_t>(face.size + 10 + face.kind); }
 
 using Faces = std::vector<Made>;
@@ -245,9 +265,9 @@ std::vector<std::uint8_t> ImageOf(const Faces& faces, bool outlines, bool lines 
     made.push_back(one);
   }
   if (lines) {
-    // Lines of every kind a font may say: some each face's own, some of no
-    // thickness, which the image does not say, and some far too thick or
-    // far from the baseline.
+    // Lines of every kind that a font may record: some specific to each
+    // face, some of zero thickness, which the image treats as not recorded,
+    // and some far too thick or far from the baseline.
     std::vector<bn::test::ImageLines> said;
     for (std::size_t i = 0; i < faces.size(); ++i) {
       const auto n = static_cast<std::int32_t>(i);
@@ -277,8 +297,8 @@ std::vector<std::uint8_t> ImageOf(const Faces& faces, bool outlines, bool lines 
 
 bool Has(const Faces& faces, const Made& face) { return std::find(faces.begin(), faces.end(), face) != faces.end(); }
 
-// How many characters a capital is, each one with an outline in the first
-// image: none if one is not.
+// How many characters a drop cap has, where each has an outline in the
+// first image; 0 if any does not.
 std::size_t CharactersWithOutlines(std::span<const std::uint8_t> bytes) {
   std::size_t characters = 0;
   while (!bytes.empty()) {
@@ -294,7 +314,7 @@ std::size_t CharactersWithOutlines(std::span<const std::uint8_t> bytes) {
   return characters;
 }
 
-// ---- The rules, worked out the plain way ----
+// ---- A simple reference computation of the rules ----
 
 struct Plain {
   const Faces* faces = nullptr;
@@ -315,7 +335,7 @@ struct Plain {
     size = steps.empty() ? 0 : Nearest(static_cast<double>(asked));
   }
 
-  // The step nearest so many pixels, the smaller of two as near.
+  // The step nearest to `wanted` pixels, the smaller of two equally near.
   std::uint16_t Nearest(double wanted) const {
     std::uint16_t best = steps.front();
     for (const std::uint16_t step : steps) {
@@ -328,7 +348,8 @@ struct Plain {
     return best;
   }
 
-  // In whole thousandths of a pixel, as the size is said to be worked out.
+  // In whole thousandths of a pixel, as layout/face_setting.h says that the
+  // setting computes the size.
   std::uint16_t StepFor(std::uint16_t blockSize, std::uint16_t runSize) const {
     const std::uint64_t thousandths = (std::uint64_t{size} * blockSize * runSize) / 1000U;
     return Nearest(static_cast<double>(thousandths) / 1000.0);
@@ -375,9 +396,10 @@ struct Plain {
   }
 };
 
-// The limits a book's spacing is held to, as byte 0 chooses: the reader's
-// own; none; ones whose least line height is further apart than their most;
-// and ones that hold some things and not others, an indent to nothing.
+// The limits on a book's spacing, as byte 0 chooses them: the reader's own;
+// none; limits whose lower limit on line height is greater than their upper
+// limit; and limits that apply to some things and not others, and limit an
+// indent to zero.
 constexpr std::array<SpacingLimits, 4> kSpacings = {
     SpacingLimits{}, bn::layout::kNoSpacingLimits,
     SpacingLimits{
@@ -388,18 +410,18 @@ constexpr std::array<SpacingLimits, 4> kSpacings = {
                   .leastLineHeight = 0,
                   .mostLineHeight = 3000}};
 
-// So many thousandths of `whole`, what is left over dropped; or `none` for
-// a limit that holds nothing.
+// `thousandths` thousandths of `whole`, with the remainder dropped; or
+// `none` for a limit that is switched off.
 std::int64_t Share(std::uint16_t thousandths, std::int64_t whole, std::int64_t none) {
   return thousandths == bn::layout::kNoSpacingLimit ? none : (whole * thousandths) / 1000;
 }
 
-// Where a block's lines stand on a page `page` pixels wide, its margins
-// and indent in pixels: each margin between nothing and its limit, the
-// indent held to its own and added to the margin on the side lines start
-// from, back to the page's edge at the most; and no line narrower than a
-// tenth of the page, the margin at the left and the first line's at the
-// side it starts from kept as far as that allows.
+// Where a block's lines lie on a page `page` pixels wide, given its margins
+// and indent in pixels: each margin is between zero and its limit, and the
+// indent is clamped to its own limit and added to the margin on the side
+// where lines start, reaching back at most to the page's edge. No line is
+// narrower than a tenth of the page, and the left margin and the first
+// line's margin on its start side are kept as far as that allows.
 struct PlainSides {
   std::int64_t rest = 0;
   std::int64_t first = 0;
@@ -435,18 +457,19 @@ StyleLength LengthFrom(bn::fuzz::Input& input) {
   return length;
 }
 
-// Which hyphenator each run is to have, by a plain working-out of the
-// languages told.
+// Which hyphenator each run should receive, by a simple reference
+// computation from the languages that the target passed.
 struct PlainLanguages {
   bool told = false;
-  std::array<std::string, 2> tables;  // The tags the hyphenators' tables say.
+  std::array<std::string, 2> tables;  // The tags that the hyphenators' tables name.
   std::string fallback;
   std::string book;
   std::vector<std::string> chapter;
 
-  // A tag's primary subtag in small letters, what comes before its first
-  // hyphen or underscore; as its two-letter code where it is a three-letter
-  // one that has one, looked for in the list a code at a time.
+  // A tag's primary subtag in lowercase: what comes before its first hyphen
+  // or underscore. A three-letter code that has a two-letter code becomes
+  // that code, which the function finds by searching the list one code at a
+  // time.
   static std::string PrimaryOf(const std::string& tag) {
     std::string primary;
     for (const char ch : tag) {
@@ -506,7 +529,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::uint32_t choices = input.Byte();
   const std::size_t which = (choices >> 3U) & 3U;
   const bool aFaceAtATime = (choices & 0x20U) != 0;
-  // The reader's own limits, until a thing asked chooses others.
+  // The reader's own limits, until a query chooses others.
   SpacingLimits spacing = kSpacings[0];
   const std::uint16_t asked = input.Byte();
   const auto pageWidth = static_cast<std::uint16_t>(input.Number16());
@@ -530,8 +553,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   FaceMeasure measure;
   FaceSetting setting(fonts, measure);
-  // Two hyphenators, whose tables say what languages they are of when a
-  // chapter's languages are told.
+  // Two hyphenators, whose tables name their languages once the target
+  // passes a chapter's languages.
   std::array<std::vector<std::uint8_t>, 2> tables;
   std::array<bn::layout::Hyphenator, 2> hyphenators;
   ReadingChoices chosen{.kind = plain.reader == 1 ? FaceRole::kSans : FaceRole::kSerif,
@@ -552,8 +575,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::int64_t page = std::min<std::uint16_t>(pageWidth, FaceMeasure::kMostPixels);
 
   SegmentBlock block;
-  std::uint16_t lineHeight = 0;  // The block's.
-  // The faces the block's runs have numbers for, each with where it stands.
+  std::uint16_t lineHeight = 0;  // The block's line height.
+  // The faces for which the block's runs have numbers, each with its
+  // vertical position.
   struct Taken {
     Made face;
     std::int32_t rise = 0;
@@ -563,12 +587,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     bool operator==(const Taken&) const = default;
   };
   std::vector<Taken> taken;
-  bool known = !aFaceAtATime;  // Which face each number has can be worked out.
+  bool known = !aFaceAtATime;  // The target can compute which face each number has.
   bool counted = known;
   std::uint32_t givenUp = 0;
 
   PlainLanguages languages;
-  std::uint16_t lastStyle = 0;  // The number the last run asked of was given.
+  std::uint16_t lastStyle = 0;  // The number that the last run queried received.
   const auto askRun = [&](const RunStyle& run) {
     RunMeasures measures;
     measures.style = 0xFFFF;
@@ -580,8 +604,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(measures.hyphenator == (wanted == 2 ? nullptr : &hyphenators.at(wanted)),
                   "a run was not given the hyphenator of its language, or a heading's was given one");
     const bn::draw::Face face = measure.FaceOf(measures.style);
-    // Its lines: the face's, as the image says them or worked out from its
-    // size and x-height, held within its size; none without a face.
+    // Its underline and strike-through lines: the face's, as the image
+    // records them or as computed from its size and x-height, clamped within
+    // its size; none without a face.
     const bn::draw::FaceLines textLines = setting.Lines(measures.style);
     if (face.Valid()) {
       const std::int32_t sized = face.Size();
@@ -644,10 +669,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "the face a run is said to be wanted in is not the rules'");
   };
 
-  // How far the lines of the block in hand are moved in for its marker,
-  // `rest` and `first` wide as its margins and indent leave them: by what
-  // the marker, measured in the number its run that says nothing was
-  // given, lacks of the room beside the page, as far as leaves them a
+  // How far the setting moves the current block's lines in for its marker,
+  // where `sides` holds the widths (`rest` and `first`) that its margins and
+  // indent leave them: by as much as the room beside the page falls short
+  // of the marker (measured in the number that the block's run whose style
+  // specifies nothing received), but no further than leaves the lines a
   // tenth of the page.
   const auto movedIn = [&](const PlainSides& sides) -> std::int64_t {
     ListMarker marker;
@@ -662,8 +688,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return std::clamp<std::int64_t>(std::min(lacks, std::min(sides.rest, sides.first) - (page / 10)), 0, page);
   };
 
-  // The marker of the block in hand, in the number its run that says
-  // nothing was given.
+  // Queries the current block's marker, in the number that the block's run
+  // whose style specifies nothing received.
   const auto askMarker = [&]() {
     ListMarker marker;
     const bool shown = setting.Marker(block, lastStyle, marker);
@@ -676,8 +702,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     BN_FUZZ_CHECK(marker.Text() == text && marker.style == lastStyle,
                   "a marker is not its record's, or not in the block's own face");
-    // It ends a space of that face before where the first line begins, or
-    // begins a space after where the line ends.
+    // It ends a space of that face before the start of the first line, or
+    // begins a space after the line's end.
     const std::int32_t space = measure.SpaceWidth(lastStyle) / FaceMeasure::kUnitsToAPixel;
     const bn::layout::BlockPlace place = setting.PlaceOf(block);
     BN_FUZZ_CHECK(block.style.direction != 0 ? marker.pen == std::int32_t{place.firstLeft} + place.firstWidth + space
@@ -689,9 +715,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       BN_FUZZ_CHECK(past <= margin || std::min(place.firstWidth, place.restWidth) == page / 10,
                     "a marker reaches past the room beside the page, and its lines could be moved further in");
     }
-    // A shape is text where the block's own face has a glyph for it, its
-    // fallback's being no matter, and a picture with a box where it has
-    // none.
+    // A shape is text where the block's own face has a glyph for it,
+    // whatever the fallback face has, and a picture with a box where the
+    // face has none.
     const auto kind = static_cast<bn::epub::StyleMarker>(block.style.marker);
     const std::uint32_t symbol = kind == bn::epub::StyleMarker::kDisc     ? 0x2022U
                                  : kind == bn::epub::StyleMarker::kCircle ? 0x25E6U
@@ -701,7 +727,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const bool hasGlyph = measure.FaceOf(lastStyle).Find(symbol, glyph) && glyph.index != 0 && glyph.width != 0;
     if (!marker.picture) {
       BN_FUZZ_CHECK(symbol == 0 || hasGlyph, "a marker's shape is text that its face has no glyph for");
-      // As wide as its text is measured.
+      // As wide as its text measures.
       const std::array<std::uint8_t, 1> ends{marker.size};
       std::array<std::uint16_t, 1> widths{};
       std::array<std::uint16_t, 1> hyphens{};
@@ -713,12 +739,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a marker is drawn as a picture that should not be, or of nothing");
   };
 
-  // The line of a rule, of the block in hand, which is never one, and of
-  // the same block asked as a rule the book shows as a line: centred by the
-  // length of the space after it where it is read from right to left; and
-  // between its sides, and in a row of a table, in columns where the two
-  // numbers of the space before it say, any at all. Each seed asks it so
-  // without saying anything more.
+  // Queries the rule line of the current block, which is never a rule, and
+  // of the same block queried as a rule that the book shows as a line. The
+  // book centers that rule at the length of the space after it where the
+  // block is read from right to left. The target queries the line between
+  // the block's sides, and in a row of a table, in the columns that the two
+  // numbers of the space before it specify, whatever they are. So every
+  // seed queries rules without needing any more bytes.
   const auto askRule = [&]() {
     bn::layout::RuleLine line;
     BN_FUZZ_CHECK(!setting.Rule(block, lineHeight, 0, 0, line), "a block that is no rule has a rule's line");
@@ -756,8 +783,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
   };
 
-  // A block that says nothing, for whatever is asked before the first the
-  // input has.
+  // A block whose record specifies nothing, for whatever the target queries
+  // before the input's first block.
   BlockMeasures before;
   setting.MeasureBlock(block, before);
   lineHeight = before.lineHeight;
@@ -851,8 +878,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         taken.clear();
         known = !aFaceAtATime;
 
-        // A centered block's margins get the room its width leaves, half
-        // each, the odd pixel to the right, before they are held.
+        // A centered block's margins receive the room that its width leaves,
+        // half each, with any odd pixel on the right, before the setting
+        // clamps them.
         std::int64_t marginLeft = setting.Pixels(block.style.marginLeft);
         std::int64_t marginRight = setting.Pixels(block.style.marginRight);
         const std::int64_t spare = page - marginLeft - marginRight - setting.Pixels(block.style.width);
@@ -862,9 +890,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         }
         const PlainSides sides = SidesOf(page, marginLeft, marginRight, setting.Pixels(block.style.indent),
                                          block.style.direction != 0, spacing);
-        // As the record says, held to its limits of the step, the least the
-        // further apart where the two cross; and the reader's face's own at
-        // the step where it says nothing, or nothing apart, which is normal.
+        // As the record specifies, clamped to its limits, which are multiples
+        // of the step, with the lower limit winning where it is greater than
+        // the upper; and the reader's face's own line height at the step
+        // where the record specifies nothing, or a line height of zero,
+        // which means normal.
         const std::uint16_t step = any ? plain.StepFor(block.style.size, 1000) : 0;
         const auto ofStep = [step](std::int64_t thousandths) {
           return ((std::int64_t{step} * thousandths) + 500) / 1000;
@@ -957,20 +987,21 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
           for (std::uint16_t number = 0; number < FaceSetting::kMostFaces; ++number) {
             BN_FUZZ_CHECK(!measure.FaceOf(number).Valid(), "a number has a face after they were forgotten");
           }
-          // The numbers a block's runs took are free again part of the
-          // way through it, which the plain working-out does not follow.
+          // The numbers that the block's runs received become free partway
+          // through the block, which the reference computation does not
+          // track.
           known = false;
           counted = false;
         } else if ((what & 0xE0U) == 0xE0U) {
-          // Other limits: the reader chooses again, which forgets the
-          // faces, as the plain working-out does not follow.
+          // Other limits: the reader chooses again, which forgets the faces,
+          // and the reference computation does not track that.
           spacing = kSpacings.at(input.Byte() & 3U);
           chosen.spacing = spacing;
           fonts.ReleaseFaces();
           BN_FUZZ_CHECK(setting.Choose(chosen) == any, "choosing other limits changed what could be read");
-          // The block's record is asked of again, as the pager asks of every
-          // block again once the reader has chosen: its lines are as far
-          // apart as the new limits hold them.
+          // The target queries the block's record again, as the pager
+          // queries every block again after the reader chooses: its lines
+          // are as far apart as the new limits allow.
           BlockMeasures again;
           setting.MeasureBlock(block, again);
           lineHeight = again.lineHeight;

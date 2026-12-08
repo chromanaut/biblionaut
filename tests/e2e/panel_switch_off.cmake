@@ -1,27 +1,28 @@
 # End-to-end check that the application drives the panel's two planes
-# rightly across the drive voltages being switched off, run by CTest:
+# correctly when the drive voltages are switched off, run by CTest:
 #
 #   1. run the desktop application with the simulated panel saving its
 #      pictures and three scripted presses: Down; Down again once the
 #      voltages have been off for a while; then Confirm, which shows the
-#      same picture again by a half refresh;
-#   2. check that the step made after the switch-off left the panel showing
-#      exactly what the half refresh then did. A half refresh takes no
-#      notice of the old-image plane, so it is right whatever went before;
-#      the step is only right if the planes were.
+#      same picture again with a half refresh;
+#   2. check that the step after the switch-off left the panel showing
+#      exactly what the half refresh then showed. A half refresh ignores the
+#      old-image plane, so it is correct whatever came before; the step is
+#      correct only if the planes were.
 #
-# The simulated panel keeps its planes as its device's are found to
-# (core/display.h): an X4's swap and are put back at a switch-off, an X3's
-# are copied and are not. That is what makes this a test, of either.
+# The simulated panel keeps its planes as its device's controller was found
+# to keep them (core/display.h): an X4's planes swap and are restored at a
+# switch-off, and an X3's are copied and are not. That is what makes this a
+# test of either device.
 #
 # Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch
-# directory>, and may be given -DDEVICE=<a name BN_DEVICE takes>; without
-# it, the X4.
+# directory>, and accepts -DDEVICE=<a name that BN_DEVICE takes>; without
+# it, the test simulates the X4.
 #
-# Everything here hangs on the clock, not on how often the application
-# gets a turn: a busy machine gives it one far less often than every
-# 10 ms. That is why the planes are not read back in this run. A reading
-# takes a dozen turns, and puts off the switch-off by as long as it takes.
+# Everything here depends on the clock, not on how often the application
+# gets a turn: a busy machine gives it one far less often than every 10 ms.
+# That is why this run does not read the planes back. A read takes a dozen
+# turns, and delays the switch-off by as long as it takes.
 #
 if(NOT DEFINED DEVICE OR DEVICE STREQUAL "")
   set(DEVICE "x4")
@@ -30,11 +31,11 @@ set(capture "${WORK_DIR}/panel_switch_off_${DEVICE}.bin")
 set(panel "${WORK_DIR}/panel_switch_off_${DEVICE}_panel")
 file(REMOVE "${capture}" "${panel}-001.png" "${panel}-002.png" "${panel}-003.png" "${panel}-004.png")
 
-# The panel works twenty times faster than a real one. The two seconds the
-# application waits before switching the voltages off are not shortened.
-# They run from the end of the first step's refresh, at about 0.5 s, so
-# the voltages go off at about 2.5 s: a second and more before the second
-# step, and long enough after it for the planes to be written again.
+# The panel works twenty times faster than a real one, but the two seconds
+# that the application waits before switching the voltages off are not
+# shortened. They run from the end of the first step's refresh, at about
+# 0.5 s, so the voltages go off at about 2.5 s, more than a second before
+# the second step, which gives the application time to rewrite the planes.
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env "BN_DEVICE=${DEVICE}" "BN_SERIAL_OUT=${capture}" "BN_DISPLAY_OUT=${panel}"
           "BN_DISPLAY_SPEED=20" "BN_INPUT=400:down,3600:down,4000:confirm" "${APP}" --run-ms 4400
@@ -52,7 +53,7 @@ if(NOT tool_result EQUAL 0)
   message(FATAL_ERROR "bn-trace failed: ${tool_result}\n${tool_errors}")
 endif()
 
-# The voltages went off between the two steps: otherwise this run shows
+# The voltages went off between the two steps; otherwise this run tests
 # nothing.
 foreach(expected
     "hw/panel_power_off"

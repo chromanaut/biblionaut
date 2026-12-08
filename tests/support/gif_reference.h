@@ -9,11 +9,11 @@
 
 #include "draw/gif.h"
 
-// A second reading of a GIF file, the plain way: the whole file at once,
-// its blocks looked at one after another, its codes undone with a table
-// that keeps each code's whole string, and the screen made a row at a time.
-// It follows the rules draw/gif.h states, and shares none of the reader's
-// code. tests/e2e/gif_tool.py is the same reading in Python.
+// A second GIF decoder, written in the plainest way. It reads the whole file at
+// once, examines its blocks one after another, decodes its codes with a table
+// that keeps each code's whole string, and builds the screen a row at a time.
+// It follows the rules that draw/gif.h states, and shares none of GifReader's
+// code. tests/e2e/gif_tool.py does the same decoding in Python.
 
 namespace bn::test {
 
@@ -22,23 +22,23 @@ struct GifReference {
   bool headerKnown = false;
   std::uint32_t width = 0;
   std::uint32_t height = 0;
-  std::vector<std::uint8_t> gray;  // The rows given, one after another.
+  std::vector<std::uint8_t> gray;  // The rows it produced, one after another.
   std::uint32_t rows = 0;
   std::uint32_t passed = 0;
-  // The rows came to more than it was asked to work out, and it left off:
-  // the rows it has are right, and how the reading ends is not known.
+  // The rows exceeded what the caller asked it to compute, so it stopped. The
+  // rows it has are correct, and how the decoding would end is unknown.
   bool leftOff = false;
 };
 
-// What the reader should make of `file`, given `room` bytes for rows and
-// whole tables. No more than `mostBytes` of rows are worked out, nor many
-// more pixels of the image undone.
+// What GifReader should produce from `file`, given `room` bytes for rows and
+// whole tables. It computes no more than `mostBytes` bytes of rows, and decodes
+// not many more pixels of the image than that.
 inline GifReference ReadGifPlainly(std::span<const std::uint8_t> file, std::uint64_t room,
                                    std::size_t mostBytes = 67108864) {
   using draw::GifStatus;
   GifReference out;
   std::size_t pos = 0;
-  // The next `count` bytes of the file, whole, or nothing.
+  // Takes the next `count` bytes of the file, all of them or none.
   const auto take = [&](std::size_t count, std::span<const std::uint8_t>& bytes) {
     if (file.size() - pos < count) {
       return false;
@@ -166,7 +166,7 @@ inline GifReference ReadGifPlainly(std::span<const std::uint8_t> file, std::uint
   if (transparent) {
     grays[none] = 255;
   }
-  // The screen a row at a time: a row is given once it is whole.
+  // The screen a row at a time: give() adds a row once it is complete.
   std::vector<std::uint8_t> row(width, 255);
   const auto give = [&]() {
     if (out.gray.size() >= mostBytes) {
@@ -187,7 +187,7 @@ inline GifReference ReadGifPlainly(std::span<const std::uint8_t> file, std::uint
     }
   }
   if (imageWidth != 0 && imageHeight != 0) {
-    // The data's bytes, a block at a time as they are wanted.
+    // The data's bytes, read a block at a time as they are needed.
     std::vector<std::uint8_t> data;
     std::size_t bit = 0;
     bool more = true;  // Whether the data may have another block.

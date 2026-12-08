@@ -17,27 +17,27 @@ namespace bn::epub {
 
 namespace {
 
-// ---- What an element is given by being the element it is ----
+// ---- What each element type supplies ----
 
-// What an element's size is of the size outside it.
+// How an element's font size relates to its parent's.
 enum class Step : std::uint8_t { kSame, kSmaller, kLarger, kTimes };
 
-constexpr std::uint16_t kMono = 1U << 0U;          // Its text is in a face whose letters are of one width.
+constexpr std::uint16_t kMono = 1U << 0U;          // Its text is monospace.
 constexpr std::uint16_t kPre = 1U << 1U;           // Its white space is kept as written.
-constexpr std::uint16_t kCenter = 1U << 2U;        // Its lines are centred.
+constexpr std::uint16_t kCenter = 1U << 2U;        // Its lines are centered.
 constexpr std::uint16_t kKeepWithNext = 1U << 3U;  // A heading.
 constexpr std::uint16_t kBullets = 1U << 4U;       // A list whose items have bullets.
 constexpr std::uint16_t kNumbers = 1U << 5U;       // A list whose items are numbered.
 constexpr std::uint16_t kPage = 1U << 6U;          // `html` or `body`: its margins are the page's.
-constexpr std::uint16_t kNoAlign = 1U << 7U;       // Its `align` is not of its lines.
+constexpr std::uint16_t kNoAlign = 1U << 7U;       // Its `align` does not align its lines.
 constexpr std::uint16_t kTerms = 1U << 8U;         // A list of terms and what they mean.
-constexpr std::uint16_t kNotShown = 1U << 9U;      // What a page of text cannot show: nothing, and counted.
-constexpr std::uint16_t kBordered = 1U << 10U;     // A line all round it, a pixel wide: an `hr`, `1px inset`.
+constexpr std::uint16_t kNotShown = 1U << 9U;      // What a page of text cannot show: `display: none`, and counted.
+constexpr std::uint16_t kBordered = 1U << 10U;     // A line around it, a pixel wide: an `hr`, `1px inset`.
 constexpr auto kItems = static_cast<std::uint16_t>(kBullets | kNumbers);  // A list of items.
 constexpr auto kAnyList = static_cast<std::uint16_t>(kItems | kTerms);    // A list of either kind.
 
-// The lines an element draws under or through its text, every bit but
-// those, and the bits of text that is not on its line.
+// The bits for the lines an element draws under or through its text, every
+// bit except those, and the bits for text that is raised or lowered.
 constexpr auto kLines = static_cast<std::uint16_t>(kTextUnderline | kTextLineThrough);
 constexpr auto kNotLines = static_cast<std::uint16_t>(~kLines);
 constexpr auto kMoved = static_cast<std::uint16_t>(kTextRaised | kTextLowered);
@@ -47,10 +47,10 @@ struct Kind {
   StyleDisplay display = StyleDisplay::kInline;
   std::uint16_t bits = 0;  // kTextBold and the rest.
   Step step = Step::kSame;
-  std::uint16_t times = 1000;    // For kTimes: thousandths of the size outside.
+  std::uint16_t times = 1000;    // For kTimes: thousandths of the parent's size.
   std::uint16_t marginEm = 0;    // Above and below, thousandths of an em.
   std::uint8_t sidePx = 0;       // To the left and to the right.
-  std::uint8_t leftPx = 0;       // To the left alone.
+  std::uint8_t leftPx = 0;       // To the left only.
   std::uint8_t paddingLeft = 0;  // Padding to the left, in pixels.
   std::uint16_t flags = 0;
 };
@@ -76,13 +76,13 @@ constexpr Kind Verbatim(std::string_view name) noexcept {
   return {.name = name, .display = kBlock, .marginEm = 1000, .flags = static_cast<std::uint16_t>(kMono | kPre)};
 }
 
-// HTML's elements, as its own account of how they are shown has them
-// (the HTML Standard's section on rendering; THIRD_PARTY.md), as far as a
-// bundle keeps any of it; in the order of their names. An element that
-// is not here is part of a line and is given nothing. Mathematics and
-// the notes of a ruby are nothing here, which the standard shows, since
-// a page of text cannot; and so are four elements that hold no text
-// (`col`, `colgroup`, `source`, `track`).
+// HTML's elements, as the HTML Standard's section on rendering describes
+// how to display them (THIRD_PARTY.md), as far as a bundle keeps any of
+// that; in the order of their names. An element that is not listed is
+// inline and gets no defaults. Mathematics and ruby annotations are
+// `display: none` here, although the standard displays them, because a
+// page of text cannot. So are four elements that hold no text (`col`,
+// `colgroup`, `source`, `track`).
 constexpr auto kKinds = std::to_array<Kind>({
     {.name = "address", .display = kBlock, .bits = kTextItalic},
     {.name = "area", .display = kNone},
@@ -186,7 +186,7 @@ constexpr bool InOrder() noexcept {
 }
 static_assert(InOrder(), "the elements are each once, in the order of their names");
 
-// The longest name there, and so the most of a name that need be looked at.
+// The longest name in the list, and so the most of a name to examine.
 constexpr std::size_t LongestName() noexcept {
   std::size_t longest = 0;
   for (const Kind& kind : kKinds) {
@@ -203,7 +203,7 @@ bool SameButForCase(std::string_view a, std::string_view b) noexcept {
          std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return Small(x) == y; });
 }
 
-// What the element of this name is given, in whatever case it is written.
+// What the element type of this name supplies, in any letter case.
 const Kind& KindOf(std::string_view name) noexcept {
   static constexpr Kind kPlain{};
   if (name.empty() || name.size() > kLongestName) {
@@ -219,8 +219,8 @@ const Kind& KindOf(std::string_view name) noexcept {
 
 // ---- Amounts ----
 
-// `a` over `b`, to the nearest whole number, a half going away from
-// nothing. `b` is above nothing.
+// `a` divided by `b`, rounded to the nearest integer, with halves rounded
+// away from zero. `b` is positive.
 constexpr std::int64_t Over(std::int64_t a, std::int64_t b) noexcept {
   return a >= 0 ? (a + (b / 2)) / b : -((-a + (b / 2)) / b);
 }
@@ -233,7 +233,7 @@ constexpr std::int16_t AsPart(std::int64_t part) noexcept {
   return static_cast<std::int16_t>(std::clamp<std::int64_t>(part, -32768, 32767));
 }
 
-// The sizes CSS has names for, in thousandths of the reader's.
+// CSS's named font sizes, in thousandths of the reader's text size.
 constexpr std::uint16_t NamedSize(CssKeyword name) noexcept {
   switch (name) {
     case CssKeyword::kXxSmall:
@@ -256,14 +256,14 @@ constexpr std::uint16_t NamedSize(CssKeyword name) noexcept {
 constexpr std::uint16_t Smaller(std::uint16_t size) noexcept { return AsSize(Over(std::int64_t{size} * 5, 6)); }
 constexpr std::uint16_t Larger(std::uint16_t size) noexcept { return AsSize(Over(std::int64_t{size} * 6, 5)); }
 
-// A length a sheet wrote, as the three amounts: an em is of `size`, a rem
-// of `root`, both thousandths of the reader's.
+// A length from a sheet, as the three amounts: an em is relative to `size`
+// and a rem to `root`, both in thousandths of the reader's text size.
 StyleLength AsLength(const CssValue& value, std::uint16_t size, std::uint16_t root) noexcept {
   StyleLength length;
   const std::int64_t number = value.number;
   switch (value.unit) {
     case CssUnit::kPx:
-    case CssUnit::kNumber:  // Only ever nothing, which is nothing of anything.
+    case CssUnit::kNumber:  // Only ever zero, which is zero in any unit.
       length.px = AsPart(Over(number * 8, 1000));
       break;
     case CssUnit::kEm:
@@ -281,12 +281,12 @@ StyleLength AsLength(const CssValue& value, std::uint16_t size, std::uint16_t ro
 
 constexpr StyleLength Pixels(std::int64_t pixels) noexcept { return {.em = 0, .px = AsPart(pixels * 8), .percent = 0}; }
 
-// So many thousandths of an em of a text of this size.
+// A number of thousandths of an em, for text of this size.
 constexpr StyleLength Ems(std::int64_t thousandths, std::uint16_t size) noexcept {
   return {.em = AsPart(Over(thousandths * size * 64, 1'000'000)), .px = 0, .percent = 0};
 }
 
-// ---- What a sheet said, as what it means ----
+// ---- The meaning of the values a sheet declares ----
 
 bool Is(const CssStyle& style, CssProperty property, CssKeyword keyword) noexcept {
   return style.Has(property) && style[property].kind == CssValue::Kind::kKeyword && style[property].keyword == keyword;
@@ -340,9 +340,9 @@ StyleMarker AsMarker(CssKeyword keyword) noexcept {
   }
 }
 
-// What `align` may say of a block's lines, and `type` of what stands
-// before a list's items: the letters of a numbered list go by their case,
-// a bullet's name is in any.
+// The values that `align` may give a block's lines, and that `type` may
+// give the marker before a list's items. The letters of a numbered list
+// are case-sensitive, and a bullet's name may be in any case.
 struct AlignWord {
   std::string_view word;
   StyleAlign align;
@@ -363,7 +363,7 @@ constexpr std::array<MarkerWord, 5> kNumberTypes = {{{"1", StyleMarker::kDecimal
 constexpr std::array<MarkerWord, 3> kBulletTypes = {
     {{"disc", StyleMarker::kDisc}, {"circle", StyleMarker::kCircle}, {"square", StyleMarker::kSquare}}};
 
-// The attributes that say something of how an element is shown.
+// The attributes that affect how an element is displayed.
 constexpr std::size_t kAskHidden = 0;
 constexpr std::size_t kAskXmlLang = 1;
 constexpr std::size_t kAskLang = 2;
@@ -395,17 +395,18 @@ Asked AskedOf(const XmlAttributes& attributes) noexcept {
   return asked;
 }
 
-// One bit of how text is set, and who said so.
+// Sets one bit of a text style, and whether the book declared it.
 void SetBit(TextStyle& text, std::uint16_t bit, bool on, bool book) noexcept {
   const auto others = static_cast<std::uint16_t>(~bit);
   text.bits = static_cast<std::uint16_t>(on ? text.bits | bit : text.bits & others);
   text.fromBook = static_cast<std::uint16_t>(book ? text.fromBook | bit : text.fromBook & others);
 }
 
-// What a sheet set of how text is set, put on `text`, which begins as
-// what the text outside has: for an element, or for its first letter.
-// `outside` is what `inherit` takes; `inLine` is whether the text can be
-// raised or lowered by it; `root` is what a rem is of.
+// Applies a sheet's declarations for the text style to `text`, which
+// starts as the style of the text around it: for an element, or for its
+// first letter. `outside` is what `inherit` takes; `inLine` is whether
+// `vertical-align` can raise or lower the text; `root` is the size that a
+// rem is relative to.
 void SetText(const CssStyle& style, const TextStyle& outside, bool inLine, std::uint16_t root,
              TextStyle& text) noexcept {
   if (style.Has(CssProperty::kFontSize)) {
@@ -466,8 +467,8 @@ void SetText(const CssStyle& style, const TextStyle& outside, bool inLine, std::
                                                           : keyword == CssKeyword::kOldstyleNums;
     SetBit(text, kTextOldstyleFigures, oldstyle, true);
   }
-  // A line under or through adds to what there is: nothing takes away
-  // the one an element outside drew.
+  // An underline or a line-through adds to the lines already there:
+  // nothing removes a line that an ancestor draws.
   if (Is(style, CssProperty::kTextDecoration, CssKeyword::kUnderline)) {
     SetBit(text, kTextUnderline, true, true);
   } else if (Is(style, CssProperty::kTextDecoration, CssKeyword::kLineThrough)) {
@@ -509,7 +510,7 @@ constexpr std::array<CssProperty, 4> kPaddings = {CssProperty::kPaddingTop, CssP
                                                   CssProperty::kPaddingBottom, CssProperty::kPaddingLeft};
 
 // The flags of a level.
-constexpr std::uint16_t kHidden = 1U << 0U;  // It is nothing, and so is all inside it.
+constexpr std::uint16_t kHidden = 1U << 0U;  // It is `display: none`, and so is all inside it.
 constexpr std::uint16_t kFamilyFromBook = 1U << 1U;
 constexpr std::uint16_t kSizeFromBook = 1U << 2U;
 constexpr std::uint16_t kAlignFromBook = 1U << 3U;
@@ -519,12 +520,12 @@ constexpr std::uint16_t kLineFromBook = 1U << 6U;
 constexpr std::uint16_t kMarkerFromBook = 1U << 7U;
 constexpr std::uint16_t kRightToLeft = 1U << 8U;
 constexpr std::uint16_t kSpacesAsWritten = 1U << 9U;
-constexpr std::uint16_t kInList = 1U << 10U;  // It is a list, a list of terms among them, or inside one.
+constexpr std::uint16_t kInList = 1U << 10U;  // It is a list (a list of terms included), or inside one.
 
 }  // namespace
 
-// What is kept of an open element: what the elements inside it take from
-// it.
+// What the stack stores for an open element: what the elements inside it
+// inherit from it.
 struct StyleStack::Level {
   std::uint16_t size = 1000;
   std::uint16_t bits = 0;
@@ -537,7 +538,7 @@ struct StyleStack::Level {
   std::uint8_t align = 0;
   std::uint8_t marker = std::to_underlying(StyleMarker::kDisc);
   std::uint8_t lineKind = 0;
-  std::uint8_t lists = 0;  // How many lists it is inside, itself among them; held to 255.
+  std::uint8_t lists = 0;  // How many lists it is inside, counting itself; clamped to 255.
   std::uint16_t flags = 0;
 };
 
@@ -629,7 +630,7 @@ StyleStack::StyleStack(std::span<std::uint8_t> memory) noexcept {
 }
 
 void StyleStack::Begin() noexcept {
-  // The size of the document's own element is set when one opens.
+  // Open() sets the root element's size when the root opens.
   depth_ = 0;
   languages_ = 0;
   hiddenFrom_ = kNotHidden;
@@ -721,7 +722,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
   }
   const Kind& kind = KindOf(name);
 
-  // What it is to the lines of a page.
+  // Its display.
   StyleDisplay display = kind.display;
   if (style.Has(CssProperty::kDisplay)) {
     switch (style[CssProperty::kDisplay].keyword) {
@@ -729,7 +730,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
         display = StyleDisplay::kBlock;
         break;
       case CssKeyword::kInline:
-      case CssKeyword::kInitial:  // The property's own start.
+      case CssKeyword::kInitial:  // The property's initial value.
         display = StyleDisplay::kInline;
         break;
       case CssKeyword::kListItem:
@@ -742,11 +743,11 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
         Count(StyleLeftOut::kInheritOfOwn);
         break;
       default:
-        break;  // `inline-block`: as the element is.
+        break;  // `inline-block`: as the element type has it.
     }
   }
-  // What its attributes say is asked only of an element that may be
-  // shown.
+  // The stack reads the attributes only of an element that may be
+  // displayed.
   const bool insideNothing = (outside.flags & kHidden) != 0 || hiddenFrom_ != kNotHidden;
   Asked asked;
   if (!insideNothing) {
@@ -774,8 +775,8 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
   said.display = display;
   const bool inLine = display == StyleDisplay::kInline;
 
-  // How its text is set: as the text outside, then as the element has
-  // it, then as the book has it.
+  // Its text style: the parent's, then what the element type supplies,
+  // then what the book declares.
   TextStyle before;
   before.bits = outside.bits;
   before.fromBook = outside.fromBook;
@@ -786,7 +787,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
   before.sizeFromBook = (outside.flags & kSizeFromBook) != 0;
   TextStyle text = before;
   if (!inLine) {
-    // What is raised or lowered is so within a line, and no further.
+    // Text stays raised or lowered within a line, and no further.
     SetBit(text, kTextRaised, false, false);
     SetBit(text, kTextLowered, false, false);
   }
@@ -803,8 +804,9 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
       text.size = AsSize(Over(std::int64_t{outside.size} * kind.times, 1000));
       break;
   }
-  // What the element draws under or through its text gives way to what
-  // the book says of the element, whatever that is.
+  // A `text-decoration` that the book declares for the element, whatever
+  // its value, overrides the lines that the element type draws under or
+  // through its text.
   const std::uint16_t given =
       style.Has(CssProperty::kTextDecoration) ? static_cast<std::uint16_t>(kind.bits & kNotLines) : kind.bits;
   for (const std::uint16_t bit : {kTextBold, kTextItalic, kTextUnderline, kTextLineThrough}) {
@@ -830,7 +832,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
   }
   said.text = text;
 
-  // What is set of a block's lines.
+  // The settings for a block's lines.
   said.align = static_cast<StyleAlign>(outside.align);
   said.alignFromBook = (outside.flags & kAlignFromBook) != 0;
   if ((kind.flags & kCenter) != 0) {
@@ -890,8 +892,9 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
     said.lineHeightFromBook = true;
   }
 
-  // What stands before the items of a list: by the list, and by how deep
-  // among lists it is; then as `type` says; then as the book says.
+  // The marker before the items of a list: from the kind of list and how
+  // deeply it is nested among lists; then from `type`; then from the
+  // book's rules.
   std::uint8_t lists = outside.lists;
   said.marker = static_cast<StyleMarker>(outside.marker);
   said.markerFromBook = (outside.flags & kMarkerFromBook) != 0;
@@ -934,10 +937,9 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
   }
   said.spacesAsWritten = (outside.flags & kSpacesAsWritten) != 0 || (kind.flags & kPre) != 0;
 
-  // What is its own: the space around it.
+  // What is not inherited: the space around it.
   const bool page = (kind.flags & kPage) != 0;
-  // A list inside a list, lists of terms among them, has no space above
-  // or below.
+  // A nested list, including a list of terms, has no space above or below.
   const bool inList = (outside.flags & kInList) != 0;
   const bool list = (kind.flags & kAnyList) != 0;
   const std::int64_t marginEm = list && inList ? 0 : kind.marginEm;
@@ -957,7 +959,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
         Count(StyleLeftOut::kInheritOfOwn);
         continue;
       }
-      // A length, or `auto` or `initial`, which are no space.
+      // A length, or `auto` or `initial`, which mean no space.
       const StyleLength length =
           value.kind == CssValue::Kind::kLength ? AsLength(value, text.size, rootSize_) : StyleLength{};
       if (page) {
@@ -983,10 +985,10 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
     }
   }
 
-  // The lines along its top and its bottom: a border whose style shows
-  // and whose width is above nothing. As the element is given them, an
-  // `hr`'s are a pixel's inset line and every other element's no line of
-  // a medium width; `initial` is no line, or a medium width.
+  // The lines along its top and its bottom: a border whose style shows and
+  // whose width is greater than zero. By default, an `hr` has a one-pixel
+  // inset line along both, and every other element has a border of style
+  // none and medium width; `initial` means style none, or medium width.
   for (const std::size_t side : {kStyleTop, kStyleBottom}) {
     const bool top = side == kStyleTop;
     const CssProperty lineProperty = top ? CssProperty::kBorderTopStyle : CssProperty::kBorderBottomStyle;
@@ -1017,8 +1019,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
     said.bordersFromBook = static_cast<std::uint8_t>(said.bordersFromBook | (book ? bit : 0U));
   }
 
-  // Its width and height, the side it is floated to, and where a page
-  // may end.
+  // Its width and height, the side it floats to, and where a page may end.
   for (const bool width : {true, false}) {
     const CssProperty property = width ? CssProperty::kWidth : CssProperty::kHeight;
     if (Is(style, property, CssKeyword::kInherit)) {
@@ -1063,8 +1064,8 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
     }
   }
 
-  // Its first letter: as its own text, then as the rule for the letter
-  // has it.
+  // Its first letter: the element's text style, then what the rule for the
+  // letter declares.
   if (firstLetter.set != 0) {
     said.hasFirstLetter = true;
     said.firstLetter = text;

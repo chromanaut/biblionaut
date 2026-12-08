@@ -11,12 +11,12 @@
 
 namespace bn::test {
 
-// A ByteMap that gives each stretch as a copy, in memory of exactly the
-// stretch's size, which it frees when the stretch is given up: so the
-// sanitizer sees a byte read outside a stretch, though it would be inside
-// the bytes mapped from, and one read after its stretch was given up. It
-// can be given only so many bytes of room, which is counted in the
-// stretches' own bytes.
+// A ByteMap that returns each stretch as a copy, in an allocation of exactly
+// the stretch's size, and frees the copy when the caller unmaps the stretch. So
+// the sanitizer catches a read of a byte outside a stretch, even where that
+// byte is inside the bytes being mapped, and a read after the caller unmapped
+// the stretch. A test can limit the room to a number of bytes, and the map
+// counts that room in the stretches' own bytes.
 class CopyingByteMap final : public core::ByteMap {
  public:
   explicit CopyingByteMap(std::span<const std::uint8_t> bytes, std::size_t room = SIZE_MAX)
@@ -50,8 +50,8 @@ class CopyingByteMap final : public core::ByteMap {
 
   std::size_t Stretches() const noexcept { return stretches_.size(); }
 
-  std::size_t asked = 0;  // Calls of Map().
-  std::size_t maps = 0;   // Those that gave a stretch.
+  std::size_t asked = 0;  // Calls to Map().
+  std::size_t maps = 0;   // Calls that returned a stretch.
 
  private:
   struct Stretch {

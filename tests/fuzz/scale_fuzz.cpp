@@ -1,29 +1,33 @@
 // The fuzz target for the scaler (draw/scale.h).
 //
-// What it is given:
+// The input:
 //
-//   bytes 0 and 1   the old width, and 2 and 3 the old height
-//   bytes 4 and 5   the new width, and 6 and 7 the new height
-//                   each a number of 16 bits, the low byte first: 0 and 1 as
-//                   they are, 65534 as kMaxSide and 65535 as one more, and
-//                   anything else brought into 1 to 300
-//   byte 8          bit 0: an old row is given while new rows still wait
-//                   to be given out, once, at a row the next byte chooses
+//   bytes 0 and 1   the old width, and bytes 2 and 3 the old height
+//   bytes 4 and 5   the new width, and bytes 6 and 7 the new height
+//                   each a 16-bit number, low byte first: 0 and 1 kept as
+//                   they are, 65534 read as kMaxSide and 65535 as one more,
+//                   and anything else brought into 1 to 300
+//   byte 8          bit 0: once, at a row that the next byte chooses, the
+//                   target passes an old row while new rows are still
+//                   waiting to be passed on
 //                   bit 1: the picture is all one gray, the first pixel's
 //   byte 9          where that row is
-//   the rest        the old picture's pixels, over and over as far as it
-//                   needs them
+//   the rest        the old picture's pixels, repeated as far as it needs
+//                   them
 //
-// The sizes are what a picture's header says and what layout asks for, and
-// the pixels what the picture holds. What has to hold, whatever they are:
+// The sizes stand for what a picture's header gives and what layout asks
+// for, and the pixels for what the picture holds. What must hold, whatever
+// they are:
 //
-//   - a side of nothing or past kMaxSide is refused, and nothing is given;
-//   - Row() gives no new row out, and Step() one at the most; the new rows
-//     come in order, each as wide as the new picture, as many as it is
-//     high, and the scaler is finished once they have;
-//   - a row given out of turn stops the scaling and nothing more is given;
-//   - every new pixel is within a gray of the same working-out in real
-//     numbers, and a picture of one gray stays that gray.
+//   - the scaler rejects a side of zero or past kMaxSide, and passes on
+//     nothing;
+//   - Row() passes on no new row, and Step() at most one; the new rows
+//     arrive in order, each as wide as the new picture, as many as it is
+//     high, and the scaler is finished once they have all arrived;
+//   - a row passed out of turn stops the scaling, and the scaler passes on
+//     nothing more;
+//   - every new pixel is within one gray level of the same computation in
+//     real numbers, and a picture of one gray stays that gray.
 
 #include <algorithm>
 #include <cmath>
@@ -41,9 +45,9 @@ namespace {
 using bn::draw::Scaler;
 using bn::draw::ScaleStatus;
 
-// The most pixels the target works out a second way, of the old picture, of
-// the new, and of the old rows made the new width, which it keeps: past
-// this it only checks the counts and the order.
+// The most pixels that the target keeps and computes a second way, in each
+// of the old picture, the new picture, and the old rows scaled to the new
+// width: past this, it checks only the counts and the order.
 constexpr std::size_t kMostCompared = 200000;
 
 std::uint32_t Side(std::uint32_t number) {
@@ -75,7 +79,7 @@ class Rows final : public bn::draw::RowSink {
   std::vector<std::uint8_t> pixels;
 };
 
-// One direction of the working-out in real numbers.
+// One direction of the computation in real numbers.
 std::vector<double> Line(const std::vector<double>& old, std::uint32_t size) {
   const auto count = static_cast<std::uint32_t>(old.size());
   std::vector<double> out(size);
@@ -119,8 +123,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const bool outOfTurn = (choices & 1U) != 0;
   const bool oneGray = (choices & 2U) != 0;
 
-  // The old picture's pixels, as far as they go; the large ones are made of
-  // fewer rows that are walked over again.
+  // The old picture's pixels, as far as the input goes; a large picture
+  // repeats them from the start.
   const auto pixel = [&](std::size_t at) -> std::uint8_t {
     if (given.empty()) {
       return 0;
@@ -130,8 +134,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const bool allowed = oldWidth >= 1 && oldHeight >= 1 && newWidth >= 1 && newHeight >= 1 &&
                        oldWidth <= Scaler::kMaxSide && oldHeight <= Scaler::kMaxSide && newWidth <= Scaler::kMaxSide &&
                        newHeight <= Scaler::kMaxSide;
-  // The work is the old picture, every old row made the new width, and the
-  // new picture: large ones are left to the unit tests.
+  // The work grows with the old picture, with every old row scaled to the
+  // new width, and with the new picture: the target leaves large ones to
+  // the unit tests.
   if (allowed && (std::uint64_t{oldWidth} * oldHeight > 4000000 || std::uint64_t{oldHeight} * newWidth > 4000000 ||
                   std::uint64_t{newWidth} * newHeight > 4000000)) {
     return 0;
@@ -150,7 +155,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(begun == ScaleStatus::kBadSize, "a side of nothing or too long was taken");
   }
   std::vector<std::uint8_t> oldRow(allowed ? oldWidth : 0);
-  // How many new rows had been given when a row out of turn stopped it.
+  // How many new rows the scaler had passed on when a row out of turn
+  // stopped it.
   std::uint32_t stoppedAt = 0;
   for (std::uint32_t y = 0; allowed && y < oldHeight; ++y) {
     for (std::uint32_t x = 0; x < oldWidth; ++x) {
@@ -158,7 +164,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     scaler.Row(y, oldRow);
     if (outOfTurn && y == outOfTurnAt % oldHeight && scaler.Ready() && y + 1 < oldHeight) {
-      // Another row before the new ones are given out.
+      // Another old row before the scaler passes on the new ones.
       scaler.Row(y + 1, oldRow);
       BN_FUZZ_CHECK(scaler.Status() == ScaleStatus::kOutOfTurn, "a row out of turn was taken");
       stoppedAt = rows.count;
@@ -188,7 +194,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return 0;
   }
 
-  // The working-out in real numbers: across, then down.
+  // The computation in real numbers: across, then down.
   std::vector<std::vector<double>> across;
   for (std::uint32_t y = 0; y < oldHeight; ++y) {
     std::vector<double> line(oldWidth);

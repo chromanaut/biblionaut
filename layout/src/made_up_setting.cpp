@@ -14,21 +14,20 @@ using epub::BlockStyle;
 using epub::SegmentBlock;
 using epub::StyleLength;
 
-// The reader's text size, in pixels; the height of a line where a block
-// says nothing of it, in thousandths of its text size; and how high a
-// picture is of which nothing is known.
+// The reader's text size, in pixels; the height of a line where a block does
+// not specify one, in thousandths of its text size; and the height of a picture
+// whose size nothing specifies.
 constexpr std::int64_t kTextSize = 16;
 constexpr std::int64_t kUsualLineHeight = 1250;
 constexpr std::int64_t kUnknownPicture = 100;
-// The space between a dropped capital and the lines beside it, in quarters
-// of a pixel.
+// The gap between a drop cap and the lines beside it, in quarters of a pixel.
 constexpr std::uint32_t kDroppedSpace = 16;
 
-// A length in quarters of a pixel, on a page whose text is `pageWidth`
-// wide. Its first amount is of the reader's text size, whatever the size
-// of the block's own text: what a book wrote in em was made that when the
-// block was written. Each of its three amounts is taken whole, what is
-// left over dropped.
+// A length in quarters of a pixel, on a page whose text is `pageWidth` wide.
+// Its first amount is a proportion of the reader's text size, whatever the size
+// of the block's own text: a length that a book wrote in em was converted to
+// that when the block's record was written. Each of its three amounts is
+// truncated to a whole number of quarters.
 std::int64_t Quarters(const StyleLength& length, std::int64_t pageWidth) noexcept {
   return ((length.em * kTextSize * 4) / 64) + (length.px / 2) + ((length.percent * pageWidth) / 6400);
 }
@@ -57,13 +56,13 @@ void MadeUpSetting::MeasureBlock(const SegmentBlock& block, BlockMeasures& measu
   measures.restWidth = Held(pageWidth - sides.left - sides.right, 0, pageWidth);
   measures.firstWidth = Held(pageWidth - sides.firstLeft - sides.firstRight, 0, pageWidth);
   measures.left = Held(sides.left, 0, pageWidth);
-  // Half the reader's text size between the columns of a table, and none
+  // Half the reader's text size between a table's columns, and no column
   // narrower than a tenth of the page.
   measures.columnGap = static_cast<std::uint16_t>(kTextSize * 2);
   measures.narrowestColumn = static_cast<std::uint16_t>(narrowest);
   measures.pageWidth = static_cast<std::uint16_t>(pageWidth);
-  // A character of a block in a cell is as wide as the letters most used in
-  // English are in the made-up face, on the average.
+  // A character of a block in a cell counts as wide as the average width of the
+  // letters most used in English, in the made-up face.
   if ((said.has & epub::kBlockTable) != 0) {
     constexpr std::string_view kLetters = "etaoinshrdlu";
     std::uint32_t widths = 0;
@@ -72,7 +71,7 @@ void MadeUpSetting::MeasureBlock(const SegmentBlock& block, BlockMeasures& measu
     }
     measures.characterWidth = static_cast<std::uint16_t>((widths + (kLetters.size() / 2)) / kLetters.size());
   }
-  // So many thousandths of the block's text size, what is left over dropped.
+  // A number of thousandths of the block's text size, truncated.
   const auto ofSize = [size](std::int64_t thousandths) { return (kTextSize * size * thousandths) / 1000000; };
   std::int64_t lineHeight = ofSize(kUsualLineHeight);
   if (SaysLineHeight(said)) {
@@ -122,8 +121,8 @@ void MadeUpSetting::MeasureDropped(const SegmentBlock& block, const epub::RunSty
 
 std::uint16_t MadeUpSetting::PictureHeight(const SegmentBlock& /*block*/, const StyleLength& /*width*/,
                                            const StyleLength& height, const epub::SegmentPicture* picture) noexcept {
-  // As high as the picture is, made to fit the page's width; or as it is
-  // declared; or as high as a picture of which nothing is known.
+  // As high as the picture, scaled to fit the page's width; or its declared
+  // height; or the height of a picture whose size nothing specifies.
   const std::int64_t pageWidth = geometry_.width;
   std::int64_t lineHeight = Pixels(height, pageWidth);
   lineHeight = lineHeight > 0 ? lineHeight : kUnknownPicture;

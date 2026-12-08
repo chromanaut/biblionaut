@@ -1,9 +1,9 @@
 # draw: fonts and drawing. The reader of the fonts image (faces, glyph
 # lookup, metrics, kerning and ligature tables, outlines and the letters
 # painted from them), the readers of SVG, PNG and JPEG, scaling and
-# dithering, the maker of a picture from those, the shapes of a list's
-# markers, the cache of what was drawn, and the test pattern. Knows nothing
-# about books. Depends on core only.
+# dithering, the code that makes a picture from those, the shapes of list
+# markers, the cache of drawn pictures, and the test pattern. It knows
+# nothing about books, and depends only on core.
 add_library(bn_draw STATIC
   src/dither.cpp
   src/fill.cpp

@@ -8,8 +8,8 @@ namespace bn::layout {
 
 namespace {
 
-// A text made from its end towards its start, in room enough for any
-// marker's.
+// Text built from its end toward its start, with room enough for any
+// marker's text.
 class Backwards {
  public:
   void Put(char ch) noexcept {
@@ -73,7 +73,8 @@ void Roman(std::uint32_t number, bool capital, Backwards& text) noexcept {
                                                        {5, "v", "V"},
                                                        {4, "iv", "IV"},
                                                        {1, "i", "I"}}};
-  // Made from the smallest symbol up, the reverse of writing it.
+  // Built from the smallest symbol up, the reverse of the order it is
+  // written in.
   std::array<std::uint8_t, kSymbols.size()> times{};
   for (std::size_t i = 0; i < kSymbols.size(); ++i) {
     times[i] = static_cast<std::uint8_t>(number / kSymbols[i].value);

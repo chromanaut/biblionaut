@@ -1,31 +1,33 @@
-// How Biblionaut has expat built. expat's sources include this in place of
-// the file its own build would write.
+// The settings with which Biblionaut builds expat. expat's sources include
+// this file in place of the one that expat's own build would write.
 //
-// The settings are for reading EPUBs on a device with little memory:
-// everything that an EPUB's XML does not need is left out.
+// The settings are for reading EPUBs on a device with little memory: they
+// leave out everything that an EPUB's XML does not need.
 #ifndef EXPAT_CONFIG_H
 #define EXPAT_CONFIG_H 1
 
-// Both the desktops this is built on and the device keep the low byte first.
+// Both the desktops that build this and the device store the low byte first.
 #define BYTEORDER 1234
 
-// General entities are not expanded: an entity a document declares for
-// itself comes out as the reference it was written as, and the entities of
-// HTML, such as &nbsp;, are reported by name. The five every XML document
-// has (&amp; and the rest) still work. With no expansion there is nothing
-// for a document to expand without end.
+// expat does not expand general entities: an entity that a document
+// declares for itself comes out as the reference that the document wrote,
+// and expat reports HTML's entities, such as &nbsp;, by name. The five
+// entities that every XML document has (&amp; and the rest) still work.
+// With no expansion, no document can make the parser expand entities
+// without end.
 #define XML_GE 0
 
-// No bytes of the document kept around for showing where an error was.
-// Line and offset are still to be had.
+// expat keeps no bytes of the document for showing where an error was. It
+// still reports the line and offset of an error.
 #define XML_CONTEXT_BYTES 0
 
 // XML_DTD (parameter entities and external subsets) and XML_NS (namespace
 // processing) are left undefined: neither is used.
 
-// expat wants a source of random numbers for the salt of its hash tables,
-// and refuses to compile without one or this. It is given this, and never
-// uses it: the salt is always set by whoever creates the parser (epub/xml.h).
+// expat needs a source of random numbers for the salt of its hash tables,
+// and refuses to compile without either one or this setting. This build
+// gives it this setting, which expat never uses, because whoever creates
+// the parser always sets the salt (epub/xml.h).
 #define XML_POOR_ENTROPY 1
 
 #define HAVE_STDINT_H 1

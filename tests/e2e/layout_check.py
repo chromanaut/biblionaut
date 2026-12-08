@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """End-to-end check of the layout check, run by CTest.
 
-The layout check (reader/layout_check.h) is what a device runs to find out
-how long the layout code takes there, and whether it sets the text on its
-card in the lines the desktop does. Here the desktop application runs it
-over a folder standing for the card, and the figures it reports for each
-setting of the text are compared with what `bn-lines --figures` prints for
-the same file and table: the same paragraphs, bytes and lines, the same
-hyphens, the same words asked about and bytes measured, and the same
-checksum of the lines. That is how a run on a device is compared with the
-desktop.
+A device runs the layout check (reader/layout_check.h) to measure how long
+the layout code takes there, and whether it lays out the text on its card
+in the same lines as the desktop does. Here the desktop application runs it
+over a folder that stands in for the card, and the test compares the
+figures that the check reports for each way it lays out the text with what
+`bn-lines --figures` prints for the same file and table: the same
+paragraphs, bytes and lines, the same hyphens, the same words asked about
+and bytes measured, and the same checksum of the lines. A run on a device
+is compared with the desktop in the same way.
 
-The text on the card is made by tools/layout-text.py from books made here,
-and what it makes of one of them is held to a reading of that book written
-out by hand. With no table on the card, the application gives the check the
-table for American English that the build made, and bn-lines is given the
-same table from the file it was made in (BUILT_IN_TABLE).
+tools/layout-text.py makes the text on the card from books that the test
+generates, and the test checks what the script makes of one of them against
+a reading of that book written out by hand. With no table on the card, the
+application gives the check the table for American English that the build
+made, and the test passes bn-lines the same table from the file that the
+build wrote it to (BUILT_IN_TABLE).
 
 usage: layout_check.py APP BN_TRACE BN_LINES BN_HYPHEN LAYOUT_TEXT BUILT_IN_TABLE WORK_DIR
 """
@@ -71,8 +72,8 @@ def xhtml(body: str, head: str = "") -> str:
             f"<head>{head}</head>\n<body>\n{body}\n</body></html>\n")
 
 
-# A book whose paragraphs are known: its documents are in the ZIP file in
-# another order than its spine's, and one is not in the spine at all.
+# A book whose paragraphs are known: its documents are in the ZIP file in a
+# different order from its spine's, and one is not in the spine at all.
 KNOWN_FIRST = xhtml(
     "<h1>Chapter   One</h1>\n"
     "<p>The lamp was <i>lit</i> before\n  anyone had asked for it.</p>\n"
@@ -106,7 +107,7 @@ PATTERNS = "a1b e1l 1ti n1n o1r 2st s1t 1mu r1d 1ce i1o"
 
 
 def made_up_book(path: Path, seed: int) -> None:
-    """A long book of made-up words, some long enough to want breaking."""
+    """A long book of made-up words, some long enough to need breaking."""
     rng = random.Random(seed)
     documents = []
     for chapter in range(4):
@@ -125,7 +126,7 @@ def made_up_book(path: Path, seed: int) -> None:
     write_book(path, documents, [name for name, _ in documents])
 
 
-# ---- What the check and bn-lines say ----
+# ---- What the check and bn-lines report ----
 
 def log_lines(trace_tool: Path, capture: Path) -> list[str]:
     result = run([trace_tool, capture])
@@ -139,7 +140,7 @@ def log_lines(trace_tool: Path, capture: Path) -> list[str]:
 
 
 def run_check(app: Path, trace_tool: Path, card: Path, capture: Path) -> list[str]:
-    """Runs the check until it has said its last, giving it longer each time it has not."""
+    """Runs the check until it has logged its last line, giving it more time after each run in which it has not."""
     lines: list[str] = []
     for milliseconds in (3_000, 12_000, 60_000):
         capture.unlink(missing_ok=True)
@@ -156,7 +157,7 @@ def run_check(app: Path, trace_tool: Path, card: Path, capture: Path) -> list[st
 
 
 def settings_in(lines: list[str]) -> dict[str, dict[str, int]]:
-    """What the check said of each setting of the text, by its name."""
+    """What the check reported for each way of laying out the text, by its name."""
     found: dict[str, dict[str, int]] = {}
     for line in lines:
         match = re.match(r"layout check: ((?:not )?hyphenated(?:, every call timed)?): (\d+) paragraphs?, (\d+) bytes, "
@@ -273,7 +274,7 @@ def main() -> int:
             expect(any(re.fullmatch(expected_line, line) for line in lines),
                    f"a line like {expected_line!r}:\n{everything}")
 
-        # Without a table on the card, it takes the one that is built in.
+        # Without a table on the card, the check uses the built-in one.
         table.unlink()
         lines = run_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)
@@ -291,7 +292,7 @@ def main() -> int:
         compare(said, "not hyphenated", plain, everything)
         compare(said, "hyphenated, every call timed", english, everything)
 
-        # Without the text, it fails, and says how to make it.
+        # Without the text, the check fails, and reports how to make it.
         text.unlink()
         lines = run_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)

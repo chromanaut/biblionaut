@@ -1,9 +1,10 @@
-# Pieces of what the target for the sheets a document asks for is given:
-# of a book's files, of a head, and of a sheet's imports. Given to the
-# fuzzing engine (tools/fuzz.py), which would be a long time coming to
-# them by changing bytes. One piece a line, in quotes.
+# Pieces of the input that the target for the style sheets a document
+# requests receives: pieces of a book's files, of a document's head, and
+# of a style sheet's imports. tools/fuzz.py gives them to the fuzzing
+# engine, which would take a long time to reach them by mutating bytes.
+# One piece per line, in quotes.
 
-# Between the files, and a file's path
+# The separator between files, and pieces of a file's path
 "\x00"
 ".xhtml\x0a"
 ".css\x0a"
@@ -36,7 +37,7 @@
 "not "
 "(min-width: 1px)"
 
-# A sheet
+# A style sheet
 "@import '"
 "@import url("
 "';"

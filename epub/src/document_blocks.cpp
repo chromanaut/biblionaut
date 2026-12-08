@@ -17,10 +17,10 @@ namespace bn::epub {
 
 namespace {
 
-// The flags of a level. The first group is the element's own; the second
-// an element that is part of a line has from the one it is inside, and so
-// they are those of the nearest element around that is a block; the third
-// every element has from the one it is inside.
+// The flags of a level. The element owns the first group. An inline element
+// inherits the second group from the element it is inside, so these flags are
+// those of the nearest enclosing block element. Every element inherits the
+// third group from the element it is inside.
 constexpr std::uint16_t kBlock = 1U << 0U;              // It begins and ends blocks.
 constexpr std::uint16_t kAwaitsItem = 1U << 1U;         // An item of a list in which no block has begun yet.
 constexpr std::uint16_t kAwaitsCell = 1U << 2U;         // A table's cell in which no block has begun yet.
@@ -47,28 +47,27 @@ constexpr std::int16_t Sum(std::int32_t a, std::int32_t b) noexcept {
   return static_cast<std::int16_t>(std::clamp<std::int32_t>(a + b, -32768, 32767));
 }
 
-// Two lengths added, each amount held to what 16 bits take.
+// The sum of two lengths, each amount clamped to what 16 bits hold.
 constexpr StyleLength Plus(const StyleLength& a, const StyleLength& b) noexcept {
   return {.em = Sum(a.em, b.em), .px = Sum(a.px, b.px), .percent = Sum(a.percent, b.percent)};
 }
 
-// What a length comes to with 16 pixels to the em and a page 30 em wide,
-// in 320ths of a pixel: for telling which of two margins is the larger,
-// and for nothing else.
+// A length's value at 16 pixels to the em and a page 30 em wide, in 320ths of a
+// pixel: for deciding which of two margins is larger, and for nothing else.
 constexpr std::int32_t Measure(const StyleLength& length) noexcept {
   return (std::int32_t{length.em} * 80) + (std::int32_t{length.px} * 40) + (std::int32_t{length.percent} * 24);
 }
 
 char Small(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
 
-// Whether an element's name is this one, which is written in small
-// letters, in letters of either case.
+// Whether an element's name is `small`, which is in lowercase, ignoring the
+// case of the name's letters.
 bool Is(std::string_view name, std::string_view small) noexcept {
   return name.size() == small.size() &&
          std::equal(name.begin(), name.end(), small.begin(), [](char a, char b) { return Small(a) == b; });
 }
 
-// The level of a heading's name, `h1` to `h6`; nothing for any other.
+// The level of a heading's name, `h1` to `h6`, or 0 for any other name.
 std::uint8_t HeadingLevel(std::string_view name) noexcept {
   if (name.size() != 2 || Small(name[0]) != 'h' || name[1] < '1' || name[1] > '6') {
     return 0;
@@ -78,7 +77,7 @@ std::uint8_t HeadingLevel(std::string_view name) noexcept {
 
 bool IsBlank(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f'; }
 
-// A whole number as an attribute has one: a sign or none, and one to
+// Reads a whole number as an attribute writes one: an optional sign, and one to
 // nine digits.
 bool Number(std::string_view text, std::int32_t& number) noexcept {
   const bool negative = !text.empty() && text.front() == '-';
@@ -101,23 +100,24 @@ bool Number(std::string_view text, std::int32_t& number) noexcept {
 
 }  // namespace
 
-// What is kept of an open element beside what the StyleStack keeps of it.
+// What DocumentBlocks keeps of an open element, besides what the StyleStack
+// keeps of it.
 struct DocumentBlocks::Level {
   // For a list, the number its next item takes; for an item, its own.
   std::int32_t number = 0;
-  // The margins and the padding of it and of every block it is inside,
-  // to each side.
+  // To each side, the sum of the margins and the paddings of the element and of
+  // every block element it is inside.
   StyleLength left;
   StyleLength right;
-  // Its own, which wait for it to close; and the height the book gave it,
-  // which counts if it closes with nothing in it.
+  // Its own bottom margin and padding, which wait for it to close; and the
+  // height the book gave it, which counts if it closes empty.
   StyleLength marginBottom;
   StyleLength paddingBottom;
   StyleLength height;
   StyleLength width;  // With kCentred.
   std::uint16_t flags = 0;
-  // One more than the number of the nearest element around it that is a
-  // block, and of the nearest that is a list, itself if it is one; 0 for
+  // One more than the index of the nearest enclosing block element, and of the
+  // nearest enclosing list, counting the element itself if it is one; 0 for
   // none.
   std::uint8_t container = 0;
   std::uint8_t list = 0;
@@ -192,7 +192,7 @@ void DocumentBlocks::BeginRow(OpenTable& table) noexcept {
 void DocumentBlocks::OpenTablePart(std::string_view name, const XmlAttributes& attributes, std::size_t index,
                                    bool block) noexcept {
   if (untrackedFrom_ != kNone) {
-    return;  // Inside a table deeper than are followed.
+    return;  // Inside a table nested deeper than DocumentBlocks tracks.
   }
   if (Is(name, "table")) {
     if (openTables_ == kMostOpenTables) {
@@ -224,10 +224,10 @@ void DocumentBlocks::OpenTablePart(std::string_view name, const XmlAttributes& a
   }
   const bool header = Is(name, "th");
   if (!block || !(header || Is(name, "td")) || table.cellAt != kNone) {
-    return;  // Not a cell; or one inside a cell of the same table, which is part of that one.
+    return;  // Not a cell; or a cell inside a cell of the same table, which is part of the outer cell.
   }
   if (table.rows == 0) {
-    BeginRow(table);  // A cell outside any row is in the first.
+    BeginRow(table);  // A cell outside any row begins the first row.
   }
   const std::uint32_t row = table.rows - 1;
   // The first column of the row that no cell of a row above holds.
@@ -253,7 +253,7 @@ void DocumentBlocks::OpenTablePart(std::string_view name, const XmlAttributes& a
     table.heldThrough[at] = std::max(table.heldThrough[at], through);
   }
   if (rowSpan > 1 && column + columnSpan > kMostTableColumns) {
-    ++tablesLeftOut_;  // A rowspan past the columns followed holds nothing below.
+    ++tablesLeftOut_;  // A rowspan beyond the tracked columns holds nothing below.
   }
   table.nextColumn = std::min<std::uint32_t>(column + columnSpan, 65536);
   table.cellAt = index;
@@ -313,7 +313,8 @@ void DocumentBlocks::Join(const StyleLength& margin, bool fromBook) noexcept {
 
 void DocumentBlocks::Settle() noexcept {
   if (aboveMeasure_ == 0 && belowMeasure_ == 0) {
-    // Margins of nothing met here, or none: the book's if any was.
+    // Zero margins met here, or none did: the space is the book's if any of
+    // them was.
     spaceFromBook_ = spaceFromBook_ || zeroFromBook_;
   }
   if (aboveMeasure_ != 0) {
@@ -354,8 +355,8 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
   if (rule) {
     record_.kind = BlockKind::kRule;
   } else {
-    // Its kind is from the nearest element that names one; and every item
-    // and cell it is inside has now had its first block.
+    // Its kind comes from the nearest element that names one. Every item and
+    // cell it is inside has now had its first block.
     bool named = false;
     for (std::size_t i = kept; i-- > 0;) {
       ++work_;
@@ -390,8 +391,8 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
     }
   }
 
-  // The cell it is in: of the innermost table with a cell open; and the
-  // row of the outermost.
+  // The cell it is in, from the innermost table that has a cell open; and the
+  // row in the outermost such table.
   for (std::size_t i = openTables_; i-- > 0;) {
     ++work_;
     const OpenTable& table = tables_[i];
@@ -412,7 +413,7 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
     record_.outerRow = table.row;
   }
 
-  // Its lines are as the nearest block around it has them.
+  // Its lines follow the nearest enclosing block element.
   ElementStyle lines;
   if (inner.container != 0) {
     stack_.Passes(inner.container - 1U, lines);
@@ -487,8 +488,8 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
     return change;
   }
 
-  // What it has from the element it is inside, the deepest kept if that
-  // one is not.
+  // What it inherits from the element it is inside, or from the deepest kept
+  // element if that one is not kept.
   const std::size_t outsideKept = std::min(index, levels_);
   Level level = outsideKept == 0 ? Level{} : Load(outsideKept - 1);
   level.flags = static_cast<std::uint16_t>(level.flags & static_cast<std::uint16_t>(~kOwn));
@@ -500,7 +501,7 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
   const bool kept = index < levels_;
 
   if (Is(name, "br")) {
-    // A line's end, whatever the book says a `br` is to a page.
+    // A line end, whatever display the book sets for a `br`.
     if (kept) {
       Store(index, level);
     }
@@ -529,7 +530,7 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
     level.left = Plus(Plus(level.left, said.margin[kStyleLeft]), said.padding[kStyleLeft]);
     level.right = Plus(Plus(level.right, said.margin[kStyleRight]), said.padding[kStyleRight]);
     const std::uint32_t fromBook = std::uint32_t{said.marginFromBook} | said.paddingFromBook;
-    // What it is now is its own, and no longer that of the block around it.
+    // From here on, these flags are its own, not those of the block around it.
     std::uint32_t flags = (std::uint32_t{level.flags} & ~std::uint32_t{kOfTheBlock}) | kBlock;
     flags |= (fromBook & (1U << kStyleLeft)) != 0 ? kLeftFromBook : 0U;
     flags |= (fromBook & (1U << kStyleRight)) != 0 ? kRightFromBook : 0U;
@@ -566,8 +567,8 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
   }
 
   if (kept) {
-    // A list counts its items from its `start`, and an item has the next
-    // number of its list, or the one its own `value` says.
+    // A list numbers its items from its `start`, and an item takes the next
+    // number of its list, or the number its own `value` sets.
     const bool list = stack_.Lists(index) != (index == 0 ? 0 : stack_.Lists(index - 1));
     const bool item = said.display == StyleDisplay::kListItem;
     std::int32_t asked = 0;
@@ -634,7 +635,7 @@ BlockChange DocumentBlocks::Close() noexcept {
         EndBlock(change);
       }
       if (index >= filled_ && (level.flags & kHasHeight) != 0) {
-        // Nothing is in it, and the book gave it a height: a space.
+        // It is empty, and the book gave it a height: a space.
         Add(level.height, true);
         filled_ = index;
       }
@@ -679,7 +680,7 @@ BlockChange DocumentBlocks::Text(std::string_view text) noexcept {
     blank = IsBlank(text[i]);
   }
   if (blank) {
-    // White space begins nothing; in a block it is part of it.
+    // White space begins no block; inside a block it is part of the block.
     change.shown = open_;
     return change;
   }

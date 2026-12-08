@@ -5,13 +5,14 @@
 # The firmware is built without exceptions, so a library function that
 # "throws" (`.at()`, `string_view::substr()`, calling a `std::function`,
 # growing a `std::vector` or `std::string`) ends in an abort: the device
-# crashes and restarts. The portable parts parse files the user supplied, so
-# they must report every failure to their caller instead; this looks for the
-# tell-tale undefined symbols in their static libraries after a firmware
-# build.
+# crashes and restarts. The portable parts parse files that the user
+# supplied, so they must report every failure to their caller instead. After
+# a firmware build, this script looks in their static libraries for the
+# undefined symbols that such a call leaves.
 #
-# The rest of the firmware (reader, hw, the entry point) is not checked. A
-# throw there is still a crash, but that code may use the constructs above.
+# This script does not check the rest of the firmware (reader, hw, the entry
+# point). A throw there is still a crash, but that code may use the
+# constructs above.
 #
 #   tools/idf build && tools/check-firmware-symbols.sh
 #   tools/idf --board t5 build && tools/check-firmware-symbols.sh app/firmware/build-t5
@@ -20,7 +21,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 build="${1:-$root/app/firmware/build}"
 
-# The build's own nm, for its processor, as its CMake cache names it.
+# The nm for the build's processor, which the build's CMake cache names.
 nm="$(sed -n 's/^CMAKE_NM:FILEPATH=//p' "$build/CMakeCache.txt" 2>/dev/null | head -n 1)"
 if [ -z "$nm" ] || [ ! -x "$nm" ]; then
   echo "error: $build names no nm that is there. Run tools/setup-idf.sh, then tools/idf build." >&2

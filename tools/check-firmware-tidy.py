@@ -1,30 +1,31 @@
 #!/usr/bin/env python3
-"""Runs clang-tidy on our code as the firmware build compiles it.
+"""Runs clang-tidy on the project's code as the firmware build compiles it.
 
 The host build's clang-tidy run (`cmake --build --preset tidy`) covers the
 portable parts, the desktop port, the tools and the tests, compiled for the
-machine it runs on. This covers what that leaves out, by the same rules
-(.clang-tidy):
+machine it runs on. This script covers what that run leaves out, with the
+same rules (.clang-tidy):
 
   - the device code, which only the firmware build compiles: hw/esp32, the
     per-device directories next to it, and the firmware's entry point under
     app/firmware;
-  - the portable parts once more, this time as the firmware has them: for a
-    32-bit processor, with the device's C and C++ libraries.
+  - the portable parts once more, this time as the firmware compiles them:
+    for a 32-bit processor, with the device's C and C++ libraries.
 
-It needs a configured firmware build, for the list of how each file is
-compiled, and the clang-tidy version named in tools/llvm-version:
+It needs a configured firmware build, for its list of the command that
+compiles each file, and the clang-tidy version that tools/llvm-version
+names:
 
     tools/idf build && tools/check-firmware-tidy.py
     tools/idf --board t5 build && tools/check-firmware-tidy.py app/firmware/build-t5
 
-The firmware is compiled by GCC, for RISC-V (the X4 and the X3) or for
-Xtensa (the T5); clang-tidy is clang. So each compile command is translated
-first: the options only GCC knows are dropped, clang is told the processor
-(by the name of the build's compiler), and it is pointed at the C and C++ library
-headers that GCC uses (GCC is asked where they are). ESP-IDF's and the
-toolchain's headers are marked as system headers, so findings are reported
-for our code only.
+GCC compiles the firmware, for RISC-V (the X4 and the X3) or for Xtensa
+(the T5), and clang-tidy is clang. So the script first translates each
+compile command: it drops the options that only GCC knows, tells clang the
+processor (from the name of the build's compiler), and points clang at the
+C and C++ library headers that GCC uses (it asks GCC where they are). It
+marks ESP-IDF's and the toolchain's headers as system headers, so that
+clang-tidy reports findings only for the project's own code.
 
 Set CLANG_TIDY to use a specific clang-tidy.
 """
@@ -52,8 +53,8 @@ DEVICE_SOURCE_DIRS = (ROOT / "hw", ROOT / "app" / "firmware" / "main")
 HOST_ONLY_DIRS = (ROOT / "hw" / "desktop",)
 
 # Sources that an ordinary firmware build leaves out, and the definitions
-# they are compiled with when they are in. They are checked as if they were
-# in, using the options of a neighbouring file.
+# that a build that includes them compiles them with. The script checks them
+# as if the build included them, with the options of a neighboring file.
 OPTIONAL_SOURCES = {
     ROOT / "app" / "firmware" / "main" / "crash_test.cpp": ["-DBN_CRASH_TEST=0", '-DBN_CRASH_TEST_NAME="fault"'],
     ROOT / "app" / "firmware" / "main" / "partition_check.cpp": ["-DBN_PARTITION_CHECK=1"],
@@ -66,20 +67,20 @@ GCC_ONLY_PREFIXES = ("-specs=", "--specs=", "-mtune=", "-mlongcalls", "-mdisable
 # clang-tidy's rules decide that here.
 WARNING_POLICY_PREFIXES = ("-Werror", "-Wno-error")
 
-# Rules that do not fit device code, taken off for it (and only for it: the
-# portable parts keep them).
+# Rules that do not suit device code, which the script turns off for device
+# code only (the portable parts keep them).
 #
 # bugprone-invalid-enum-default-initialization: ESP-IDF's configuration
-# structures are made to be zero-initialised and then filled in. Zero is how
-# a field says "use the default", including for enumerations that have no
+# structures are designed to be zero-initialized and then filled in. A zero
+# field means "use the default", including for enumerations that have no
 # member equal to zero, which is exactly what this rule objects to.
 DEVICE_CODE_EXEMPTIONS = "-bugprone-invalid-enum-default-initialization"
 
-# Read before each source file, to make the C library's headers acceptable
-# to clang. They define __noreturn as [[noreturn]] for C++ and then use it
-# after a function's parameters, where GCC lets it pass and clang calls it
-# an error. The attribute's other spelling means the same and is accepted
-# in either place.
+# clang reads this before each source file, so that it accepts the C
+# library's headers. Those headers define __noreturn as [[noreturn]] for C++
+# and then use it after a function's parameters, where GCC accepts it and
+# clang reports an error. The attribute's other spelling means the same and
+# is valid in either place.
 PRELUDE_NAME = "bn_firmware_tidy_prelude.h"
 PRELUDE = """\
 #include <sys/cdefs.h>
@@ -142,7 +143,7 @@ def library_include_dirs(compiler: str, arguments: list[str], cache: dict) -> li
                 break
             elif listing and line.startswith(" "):
                 path = os.path.normpath(line.strip())
-                # GCC's own built-in headers are left out: clang brings its own.
+                # Leave out GCC's own built-in headers: clang has its own.
                 if "/lib/gcc/" not in path and path not in dirs:
                     dirs.append(path)
         if not dirs:
@@ -156,8 +157,8 @@ def translate(entry: dict, build: Path, cache: dict, extra: list[str] | None = N
     arguments = arguments_of(entry)
     compiler = arguments[0]
     original_source = entry["file"]
-    # clang would otherwise add the C++ library it was installed with; the
-    # firmware's is GCC's, added below.
+    # Without -nostdinc++, clang would add the C++ library it was installed
+    # with; the firmware uses GCC's, which this function adds below.
     target = "xtensa" if "xtensa" in Path(compiler).name else "riscv32-esp-elf"
     translated = ["clang++", f"--target={target}", "-nostdinc++"]
     skip_next = False
@@ -179,7 +180,8 @@ def translate(entry: dict, build: Path, cache: dict, extra: list[str] | None = N
             translated.append(argument)
     for include in library_include_dirs(compiler, arguments, cache):
         translated.extend(["-isystem", include])
-    # The warning options left in name some warnings clang does not have.
+    # The remaining warning options name some warnings that clang does not
+    # have.
     translated.extend(["-Wno-unknown-warning-option", "-Wno-unused-command-line-argument"])
     translated.extend(extra or [])
     return {"directory": entry["directory"], "file": str(source or original_source), "arguments": translated}
@@ -201,8 +203,9 @@ def main() -> int:
     parser.add_argument("build", nargs="?", type=Path, default=DEFAULT_BUILD, help="the firmware build directory")
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1, help="files to check at once")
     options = parser.parse_args()
-    # One heavy check at a time on a machine: this waits for its turn
-    # (tools/queued says how), and starts again from the top when it has it.
+    # One heavy check runs at a time on a machine: this script waits for its
+    # turn (tools/queued explains how), and starts again from the top when it
+    # gets it.
     if "heavy" not in os.environ.get("BN_QUEUE_HELD", "").split(":"):
         here = Path(__file__).resolve()
         os.execv(sys.executable, [sys.executable, str(here.parent / "queued"), sys.executable, str(here), *sys.argv[1:]])
@@ -215,7 +218,7 @@ def main() -> int:
 
     entries = {Path(entry["file"]).resolve(): entry for entry in json.loads(database.read_text())}
     cache: dict = {}
-    # Every source of ours that goes into the firmware.
+    # Every source file of the project that goes into the firmware.
     translated = [translate(entry, build, cache) for path, entry in sorted(entries.items()) if is_ours(path, build)]
     for source, definitions in OPTIONAL_SOURCES.items():
         if source in entries or not source.is_file():
@@ -229,8 +232,8 @@ def main() -> int:
         sys.exit(f"error: {database} lists no device sources. Is it the firmware's build directory?")
 
     with tempfile.TemporaryDirectory(prefix="bn-firmware-tidy-") as directory:
-        # The prelude is found through a system include directory, so nothing
-        # in it is reported.
+        # clang finds the prelude through a system include directory, so
+        # clang-tidy reports nothing in it.
         (Path(directory) / PRELUDE_NAME).write_text(PRELUDE)
         for entry in translated:
             entry["arguments"].extend(["-isystem", directory, "-include", PRELUDE_NAME])
@@ -241,8 +244,8 @@ def main() -> int:
             if is_device_source(Path(entry["file"])):
                 command.append(f"--checks={DEVICE_CODE_EXEMPTIONS}")
             result = subprocess.run([*command, entry["file"]], capture_output=True, text=True, check=False)
-            # Findings are on standard output; standard error has only counts,
-            # unless the file could not be read at all.
+            # Findings go to standard output; standard error holds only counts,
+            # unless clang-tidy could not read the file at all.
             output = result.stdout if result.stdout.strip() else (result.stderr if result.returncode != 0 else "")
             return entry["file"], result.returncode, output
 

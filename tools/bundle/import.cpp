@@ -28,8 +28,8 @@
 #include "support/device_budget.h"
 #include "support/one_file.h"
 
-// bn-bundle import: the chapters of a book made into segments of its
-// bundle, with the code the firmware imports with.
+// bn-bundle import: imports a book's chapters into segments of its bundle,
+// with the code that the firmware imports with.
 
 namespace bn::tools {
 
@@ -42,11 +42,12 @@ using epub::ChapterImporter;
 using epub::ChapterState;
 using epub::ImportStatus;
 
-// What the parser, the table of a book's rules and the package reader are
-// given: the budget of the device BN_DEVICE names; without it, what the
-// X4 gives the first two, and the package reader as much as any book could
-// want, as `bn-bundle make` gives it, so that the pictures' numbers are the
-// ones the bundle was made with.
+// The memory that the parser, the table of a book's rules and the package
+// reader receive: the budget of the device that BN_DEVICE names. Without
+// BN_DEVICE, the first two receive what the X4 provides them, and the
+// package reader receives as much as any book could need, as `bn-bundle
+// make` provides it, so that the pictures' numbers match the ones that the
+// bundle was built with.
 constexpr std::size_t kPackageBytes = 1024UL * 1024UL;
 constexpr epub::MemoryBudget kWithoutDevice{.packageBytes = kPackageBytes,
                                             .xmlBytes = epub::kBudgetWithoutPsram.xmlBytes,
@@ -59,7 +60,7 @@ std::string ReasonWord(std::uint8_t reason) {
   return word;
 }
 
-// What became of a chapter, as one word: its name with hyphens for spaces,
+// A chapter's state as one word, its name with hyphens for spaces:
 // "cut-short".
 std::string StateWord(ChapterState state) {
   std::string word = epub::ChapterStateName(state);
@@ -70,8 +71,8 @@ std::string StateWord(ChapterState state) {
 }  // namespace
 
 int ImportChapters(const std::string& bookPath, const std::string& bundlePath, const std::string& which) {
-  // The book, as the firmware has it: the ZIP file open twice, for its
-  // directory and for its entries.
+  // The book, opened as the firmware opens it: the ZIP file twice, once for
+  // its directory and once for its entries.
   OneFile book(bookPath);
   alignas(4) static std::array<std::uint8_t, 4096> directoryBuffer{};
   alignas(4) static std::array<std::uint8_t, 4096> entryBuffer{};
@@ -92,13 +93,15 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   epub::ZipEntryReader reader(window);
   epub::ZipBookFiles files(archive, entries, reader);
 
-  // What finds a document's sheets, and the table they go into.
+  // The code that finds a document's sheets, and the table that they go
+  // into.
   const epub::MemoryBudget budget = DeviceBudget().value_or(kWithoutDevice);
   std::vector<std::uint8_t> xmlMemory(budget.xmlBytes);
   epub::XmlParser xml(xmlMemory);
 
-  // The book's package, for which of its pictures a file is: read with a
-  // parser of its own, so that what the parser used is importing's alone.
+  // The book's package, which tells which of the book's pictures a file is.
+  // The tool reads it with a separate parser, so that the memory that the
+  // import's parser reports as used is the import's alone.
   std::vector<std::uint8_t> packageMemory(budget.packageBytes);
   epub::Package package(packageMemory);
   std::vector<std::uint8_t> packageXmlMemory(budget.xmlBytes);
@@ -116,7 +119,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   epub::DocumentSheets sheets(files, xml, css, rules, names, style);
   sheets.BeginBook();
 
-  // The bundle, to be added to.
+  // The bundle, which the import adds to.
   OneNewFile changed(bundlePath);
   alignas(4) static std::array<std::uint8_t, 4096> bundleBuffer{};
   alignas(4) static std::array<std::uint8_t, 4096> page{};
@@ -146,8 +149,8 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     last = first + 1;
   }
 
-  // The book's own language: the third of the bundle's strings, each a
-  // length in two bytes and then its bytes.
+  // The book's own language: the third of the bundle's strings. Each string
+  // is a length in two bytes followed by its bytes.
   std::vector<std::uint8_t> strings(bundle.Table(epub::BundleTable::kStrings).bytes);
   if (bundle.ReadTable(epub::BundleTable::kStrings, 0, strings) != BundleStatus::kOk) {
     std::fprintf(stderr, "error: %s: a table could not be read\n", bundlePath.c_str());
@@ -165,11 +168,12 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     at += length;
   }
 
-  // Which of the book's pictures a file is, each opened where the bundle
-  // says, and its size read by draw's readers.
+  // Which of the book's pictures a file is, with each picture opened where
+  // the bundle records it, and the sizer, which reads a picture's size with
+  // draw's picture readers.
   epub::BundlePictures pictures(package, bundle, files);
   static draw::PictureSizes sizer;
-  // Which chapter a link leads to, as the package says.
+  // Which chapter a link leads to, as the package records it.
   const epub::PackageChapters chapters(package);
 
   alignas(4) static std::array<std::uint8_t, ChapterImporter::kWorkBytes> work{};
@@ -228,8 +232,8 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
         static_cast<unsigned>(imported ? importer.LinksOutside() : 0), steps, path.c_str());
   }
 
-  // What importing was given to work in, and how much of the two that
-  // depend on the book it used.
+  // The memory that the import was given to work in, and how much it used
+  // of the two regions whose use depends on the book.
   const std::size_t buffers = directoryBuffer.size() + entryBuffer.size() + bundleBuffer.size();
   const std::size_t finder = names.size() + style.size();
   std::printf(

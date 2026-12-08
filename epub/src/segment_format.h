@@ -6,13 +6,14 @@
 
 #include "core/endian.h"
 
-// Where things are in a chapter's segment, for the sources of its writer
-// and its reader.
+// The offsets and sizes of the fields in a chapter's segment, for the source
+// files of the segment writer and the segment reader.
 
 namespace bn::epub::segment_format {
 
 inline constexpr std::size_t kPage = 4096;
-// What begins every record: a kind, a byte for the kind, a length.
+// The head that begins every record: a kind, a byte for the kind, and a
+// length.
 inline constexpr std::size_t kHead = 4;
 
 // A block's record in an index page.
@@ -23,11 +24,12 @@ inline constexpr std::size_t kIndexAtSource = 8;
 inline constexpr std::size_t kIndexAtKind = 12;
 inline constexpr std::size_t kIndexAtBreaking = 13;
 
-// What an id has in an anchor page besides its name: the name's length
-// before it, and the block and the characters into it after.
+// The bytes that an id occupies in an anchor page besides its name: the
+// name's length before the name, and the block and the number of characters
+// into the block after it.
 inline constexpr std::size_t kAnchorOther = 7;
 
-// The directory: what it begins with, and its entries.
+// The directory: the fields it begins with, and its entries.
 inline constexpr std::size_t kDirectoryHead = 24;
 inline constexpr std::size_t kDirectoryAtIndexPages = 0;
 inline constexpr std::size_t kDirectoryAtAnchorPages = 2;
@@ -48,8 +50,8 @@ inline constexpr std::size_t kColumnBytes = 4;
 // The entry of the page of characters: where it is, and its checksum.
 inline constexpr std::size_t kCharactersEntry = 8;
 
-// The items whose lengths are fixed, and what the others have before
-// their text.
+// The lengths of the items whose length is fixed, and of what the other
+// items hold before their text.
 inline constexpr std::size_t kEndBytes = 8;
 inline constexpr std::size_t kStyleBytes = 8;
 inline constexpr std::size_t kLinkBytes = 3;

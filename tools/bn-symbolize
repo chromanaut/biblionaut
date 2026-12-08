@@ -1,37 +1,40 @@
 #!/usr/bin/env python3
 """Turns code addresses in bn-trace output into function names and source lines.
 
-A crash report gives addresses: where the processor was, and the values on
-the stack that could be return addresses. This reads text, copies it to its
-output, and under every line that contains code addresses adds what each one
-is:
+A crash report holds addresses: where the processor was, and the values on
+the stack that could be return addresses. This script reads text and copies
+it to its output, and under every line that contains code addresses it adds
+the function and source line of each one:
 
     tools/idf build                      # also archives the firmware's ELF file
     bn-trace capture.bin | tools/bn-symbolize
     bn-trace | tools/bn-symbolize        # live, from the device
     tools/bn-symbolize 0x4200614a 0x42001514
 
-Addresses only mean something for the exact firmware that produced them, and
-one capture can hold addresses from two: a saved crash report may come from
-an older build than the firmware now running and printing. So the ELF file
-is chosen by build id, the start of the ELF file's SHA-256:
+An address means something only for the exact firmware that produced it, and
+one capture can hold addresses from two firmwares: a saved crash report may
+come from an older build than the firmware that is running and printing. So
+the script chooses the ELF file by build id, the start of the ELF file's
+SHA-256:
 
   - inside a crash report, by the id the report carries ("ELF 1a2b3c");
   - everywhere else (ESP-IDF's own crash dump, boot messages), by the id the
     running firmware prints when it starts and when it crashes
-    ("ELF file SHA256: 1a2b3c"). Until it has printed one, the ELF file of
-    the last local build is assumed.
+    ("ELF file SHA256: 1a2b3c"). Until the firmware has printed one, the
+    script assumes the ELF file of the last local build.
 
 Every firmware build puts a copy of its ELF file in .elf-archive/, named by
-that hash, and this looks there. --elf uses one file for everything.
+that hash, and this script looks for the file there. --elf uses one file for
+every address.
 
-Most addresses in a crash are return addresses: where a function will carry
-on after a call. The call itself is the instruction before, so that is what
-gets looked up; otherwise the line shown is the one after the call, and a
-call that never returns (abort) at the very end of a function shows as the
-function that happens to come next in memory. Only an address labelled as a
-program counter ("mepc", "PC") is looked up exactly. When the two readings
-of an address land in different functions, both are shown.
+Most addresses in a crash are return addresses: the place where a function
+continues after a call. The call itself is the instruction before that
+address, so the script looks that instruction up. Otherwise the line shown
+would be the one after the call, and a call that never returns (abort) at
+the very end of a function would show as the function that happens to come
+next in memory. The script looks up exactly only an address labeled as a
+program counter ("mepc", "PC"). When the two readings of an address fall in
+different functions, it shows both.
 """
 
 from __future__ import annotations
@@ -48,7 +51,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ARCHIVE = ROOT / ".elf-archive"
 DEFAULT_ELF = ROOT / "app" / "firmware" / "build" / "biblionaut.elf"
-# ELF files kept in the archive; the oldest go first.
+# The number of ELF files the archive keeps; archive_elf deletes the oldest
+# first.
 ARCHIVE_LIMIT = 40
 
 ADDRESS = re.compile(r"\b0x([0-9a-fA-F]{8})\b")
@@ -59,12 +63,13 @@ PROGRAM_COUNTER_LABEL = re.compile(r"(?:mepc|\bpc)\s*:?\s*$", re.IGNORECASE)
 REPORT_START = "=== crash report"
 REPORT_END = "=== end of crash report"
 REPORT_BUILD_ID = re.compile(r"\(ELF ([0-9a-f]{6,64})\)")
-# The running firmware naming itself: at start-up and at the end of
-# ESP-IDF's crash dump.
+# The line in which the running firmware prints its build id: at startup and
+# at the end of ESP-IDF's crash dump.
 RUNNING_BUILD_ID = re.compile(r"ELF file SHA256:\s*([0-9a-f]{6,64})")
-# The firmware's one-line notice of a saved report. Whatever address its
-# reason holds belongs to the build that crashed, which the line does not
-# name; the report itself follows and is looked up properly.
+# The firmware's one-line notice of a saved report. Any address in its
+# reason belongs to the build that crashed, which the line does not name.
+# The report itself follows, and the script looks up its addresses in the
+# right ELF file.
 SAVED_REPORT_NOTICE = "Crash report saved"
 
 # Where an ESP32-C3 runs code from: its ROM, RAM, and flash.
@@ -84,7 +89,7 @@ def sha256_of(path: Path) -> str:
 
 
 def archive_elf(elf: Path, label: str, archive: Path) -> Path:
-    """Copies `elf` into the archive under its hash and drops the oldest copies."""
+    """Copies `elf` into the archive under its hash and deletes the oldest copies."""
     archive.mkdir(parents=True, exist_ok=True)
     safe_label = re.sub(r"[^A-Za-z0-9._+-]", "_", label) or "firmware"
     target = archive / f"{safe_label}-{sha256_of(elf)}.elf"
@@ -122,9 +127,9 @@ def find_addr2line(explicit: str | None) -> str | None:
 
 
 def shorten_source_path(described: str) -> str:
-    """Drops the repository's own path from the front of a source file's, in addr2line's "function at file:line".
+    """Removes the repository's path from the front of a source file's path in addr2line's "function at file:line".
 
-    Only there: the same text can turn up inside a longer path, and must then be left alone.
+    It removes the text only there: the same text can appear inside a longer path, which must stay unchanged.
     """
     return described.replace(" at " + str(ROOT) + os.sep, " at ")
 
@@ -137,10 +142,10 @@ def display_path(path: Path) -> str:
 
 
 class Elf:
-    """An ELF file to look addresses up in, and how sure it is the right one."""
+    """An ELF file to look addresses up in, and whether it is confirmed as the right one."""
 
     def __init__(self, path: Path | None, confirmed: bool) -> None:
-        self.path = path  # None: no file for this build; its addresses are left alone.
+        self.path = path  # None: no file for this build, so its addresses stay as they are.
         self.confirmed = confirmed  # False while it is only assumed to be the build in question.
         self.used_unconfirmed = False
         self._hash: str | None = None
@@ -199,7 +204,7 @@ class Symbolizer:
             )
 
     def resolve(self, elf: Path, addresses: list[int]) -> None:
-        """Fills the cache with what addr2line says about each address."""
+        """Fills the cache with what addr2line reports about each address."""
         missing = [address for address in dict.fromkeys(addresses) if (elf, address) not in self.cache]
         if not missing:
             return
@@ -247,7 +252,7 @@ class Symbolizer:
             before = [] if exact else self.cache[(elf.path, address - 1)]
             label = f"0x{address:08x}: "
             if not before:
-                # A program counter, or nothing is known about the instruction before.
+                # A program counter, or addr2line knows nothing about the instruction before.
                 if here:
                     lines.append(label + here[0])
                     lines.extend(here[1:])
@@ -284,8 +289,9 @@ class Symbolizer:
         for described in self.lookup(self.report or self.running, addresses):
             print(f"      {described}", file=self.out)
 
-        # ESP-IDF names the build after the addresses it is about, so this
-        # comes last: it confirms or corrects what was used above.
+        # ESP-IDF prints the build id after the addresses it applies to, so
+        # this check comes last: it confirms or corrects the ELF file used
+        # above.
         running_build = RUNNING_BUILD_ID.search(line)
         if running_build and self.report is None:
             self.running_named(running_build.group(1))

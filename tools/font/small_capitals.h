@@ -7,63 +7,63 @@
 
 #include "draw/font.h"
 
-// The small capitals a font draws in place of its small letters, and the
-// old-style figures it draws in place of its figures, read out of the
-// font's own table, for the font builder to put in a fonts image
+// The small capitals that a font substitutes for its lowercase letters, and
+// the old-style figures that it substitutes for its figures, read from the
+// font's own table, for the font builder to store in a fonts image
 // (draw/font.h).
 //
-// A font says in the table called GSUB which glyphs it puts in place of
-// which: under the feature called `smcp` the small capitals it draws for
-// small letters, and under `onum` the old-style figures it draws for
-// figures. FreeType, which draws the glyphs, reads none of that, so it is
-// read here. What is read, of the one feature asked for:
+// A font lists in its GSUB table which glyphs it substitutes for which:
+// under the `smcp` feature the small capitals for lowercase letters, and
+// under `onum` the old-style figures for figures. FreeType, which
+// rasterizes the glyphs, reads none of that, so this code reads it. For the
+// one requested feature, it reads:
 //
 //   - The lookups of the feature for the default language of every script
-//     the font names, taken together, in the order the font has them.
+//     that the font names, merged, in the font's order.
 //   - Of those, the subtables that are single substitutions (type 1, or
-//     type 7 holding one), in either of their two forms: a number added to
-//     every glyph covered, or a glyph for each.
-//   - A glyph is put through the lookups in turn, each taking what the one
-//     before gave, and in a lookup the first subtable that covers it gives
-//     its glyph, as a font does.
+//     type 7 holding one), in either of their two formats: a number added to
+//     every covered glyph's number, or a substitute listed for each glyph.
+//   - The code passes a glyph through the lookups in turn, each applied to
+//     the previous lookup's result. Within a lookup, the first subtable that
+//     covers the glyph gives its substitute, as in a font.
 //
-// The image keeps them as characters of their own: the small capitals of a
-// to z at U+F761 to U+F77A, and the old-style figures of 0 to 9 at U+F730
-// to U+F739, where the Adobe Glyph List has them (`Asmall` to `Zsmall`,
-// `zerooldstyle` to `nineoldstyle`), so that a reader of the image finds
-// them as it finds any character, and the measure asks for one in place of
-// a small letter in text set in small capitals, or of a figure in text set
-// with old-style figures.
+// The image stores them as characters of their own, at the code points
+// where the Adobe Glyph List puts them: the small capitals of a to z at
+// U+F761 to U+F77A (`Asmall` to `Zsmall`), and the old-style figures 0 to 9
+// at U+F730 to U+F739 (`zerooldstyle` to `nineoldstyle`). So code that
+// reads the image finds them as it finds any character, and the measure
+// looks one up in place of a lowercase letter in text styled in small
+// capitals, or in place of a figure in text styled with old-style figures.
 //
-// What is left out, and counted: subtables of the feature that are not
-// single substitutions. The table is a font's, and is not trusted to be
-// whole: a number that would be read from outside it is read as nothing,
-// and said.
+// The code leaves out, and counts, subtables of the feature that are not
+// single substitutions. The table comes from a font, and the code does not
+// trust it to be whole: it reads a number from outside the table as 0, and
+// reports that.
 
 namespace bn::font_tool {
 
-// The first character the image draws a small capital as: that of a, the
-// rest of the alphabet after it in order.
+// The code point at which the image stores the small capital of a; the
+// rest of the alphabet follows in order.
 inline constexpr std::uint32_t kFirstSmallCapital = draw::kFirstSmallCapital;
-// And the first it draws an old-style figure as: that of 0, the rest of the
-// figures after it in order.
+// The code point at which the image stores the old-style figure 0; the
+// other figures follow in order.
 inline constexpr std::uint32_t kFirstOldstyleFigure = draw::kFirstOldstyleFigure;
 
-// The features, as their tags' four bytes read as a number.
+// The features' tags, with their four bytes read as one number.
 inline constexpr std::uint32_t kSmallCapitalsFeature = 0x736D6370U;    // "smcp"
 inline constexpr std::uint32_t kOldstyleFiguresFeature = 0x6F6E756DU;  // "onum"
 
 struct FontSubstitutes {
-  // For each glyph asked about, in order, the glyph the font draws in its
-  // place under the feature, or 0 if it draws none: the font's own numbers.
+  // For each requested glyph, in order, the font's number for the glyph that
+  // substitutes for it under the feature, or 0 if there is none.
   std::vector<std::uint16_t> glyphs;
-  std::size_t subtablesLeftOut = 0;  // Of the feature, not single substitutions.
+  std::size_t subtablesLeftOut = 0;  // Subtables of the feature that are not single substitutions.
   bool damaged = false;              // The table is cut short, or points outside itself.
 };
 
-// What the font whose GSUB is `gsubBytes` draws in place of each of
-// `glyphs` under `feature`: no table, an empty one, or one without the
-// feature, gives nothing.
+// The glyphs that the font whose GSUB table is `gsubBytes` substitutes for
+// each of `glyphs` under `feature`. A missing or empty table, or one without
+// the feature, gives no substitutes.
 FontSubstitutes ReadSubstitutes(std::span<const std::uint8_t> gsubBytes, std::uint32_t feature,
                                 std::span<const std::uint16_t> glyphs);
 

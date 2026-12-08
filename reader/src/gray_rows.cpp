@@ -9,8 +9,8 @@ namespace {
 
 constexpr std::uint32_t kFourWhite = 0xFFFFFFFFU;
 
-// Four pixels' grays as one number: kFourWhite if each is white, nought if
-// each is black, whichever end of it the first is at.
+// Four pixels' grays as one number: kFourWhite if all are white, zero if all
+// are black, whichever end of the number holds the first pixel.
 std::uint32_t Four(std::span<const std::uint8_t> grays) noexcept {
   std::uint32_t four = 0;
   std::memcpy(&four, grays.data(), sizeof four);
@@ -44,7 +44,7 @@ bool PackWhite(std::span<const std::uint8_t> grays, std::span<std::uint8_t> bits
     bits[at] = static_cast<std::uint8_t>(byte);
   }
   if (whole < bits.size()) {
-    // The pixels left over, fewer than eight, and nothing after them.
+    // The pixels left over, fewer than eight, with the bits after them clear.
     unsigned byte = 0;
     for (std::size_t x = whole * 8; x < width; ++x) {
       const unsigned gray = grays[x];
@@ -93,7 +93,7 @@ void PackLevels(std::span<const std::uint8_t> grays, unsigned bits, unsigned top
     kept[at] = static_cast<std::uint8_t>(byte);
   }
   if (whole < kept.size()) {
-    // The pixels left over, fewer than a byte's, and nothing after them.
+    // The pixels left over, fewer than a byte holds, and clear bits after them.
     unsigned byte = 0;
     for (std::size_t x = whole * each; x < width; ++x) {
       byte |= LevelOf(grays[x], top) << (8U - bits - ((x - (whole * each)) * bits));
@@ -112,8 +112,8 @@ bool UnpackWhite(std::span<const std::uint8_t> kept, std::size_t width, unsigned
   const std::uint8_t whiteByte = KeptWhite(bits, top);
   const std::size_t pixels = std::min({width, (kept.size() * 8) / bits, white.size() * 8});
   unsigned seen = 0;
-  // Eight pixels are `bits` bytes as they are kept, and one as they come
-  // out.
+  // Eight pixels take `bits` bytes as the cache stores them, and one byte as
+  // this function writes them.
   const std::size_t whole = pixels / 8;
   for (std::size_t at = 0; at < whole; ++at) {
     const std::span<const std::uint8_t> eight = kept.subspan(at * bits, bits);

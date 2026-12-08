@@ -7,7 +7,7 @@ namespace bn::layout {
 std::uint16_t MadeUpFace::CharacterWidth(char first, std::uint16_t style) noexcept {
   const auto byte = static_cast<std::uint8_t>(first);
   if ((byte & 0xC0U) == 0x80U || byte == 0xCC || byte == 0xCD) {
-    return 0;  // It goes on with a character, or is a mark set over one.
+    return 0;  // A continuation byte, or the first byte of a combining mark.
   }
   constexpr std::string_view kNarrow = "iljtf.,;:'!|";
   constexpr std::string_view kWide = "mwMW";

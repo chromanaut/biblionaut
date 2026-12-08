@@ -14,10 +14,10 @@ struct Entity {
   std::uint16_t character;
 };
 
-// The names HTML 4.01 gives characters (its Latin-1, symbol and special
-// sets, 252 names) and `apos`, which XHTML 1.0 adds, in the order of their
-// bytes; THIRD_PARTY.md says where they are from. A name is as it is
-// written: `Aacute` and `aacute` are two.
+// The names that HTML 4.01 gives characters (its Latin-1, symbol and special
+// sets, 252 names) and `apos`, which XHTML 1.0 adds, sorted by their bytes.
+// THIRD_PARTY.md names their source. Case matters: `Aacute` and `aacute`
+// are two names.
 constexpr auto kEntities = std::to_array<Entity>({
     {"AElig", 0x00C6},    {"Aacute", 0x00C1},  {"Acirc", 0x00C2},   {"Agrave", 0x00C0},  {"Alpha", 0x0391},
     {"Aring", 0x00C5},    {"Atilde", 0x00C3},  {"Auml", 0x00C4},    {"Beta", 0x0392},    {"Ccedil", 0x00C7},

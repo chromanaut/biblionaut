@@ -1,20 +1,22 @@
-# The font files of the presets (tools/font/presets): the typefaces a fonts
-# image can be made of without anyone bringing fonts of their own. Each is
-# under the SIL Open Font License 1.1, and THIRD_PARTY.md has what that asks
-# of a firmware that is given out with an image made of them.
+# The font files of the presets (tools/font/presets): the typefaces from
+# which a fonts image can be made without anyone supplying fonts of their
+# own. Each is under the SIL Open Font License 1.1, and THIRD_PARTY.md lists
+# what that license requires of a firmware distributed with an image made
+# from them.
 #
-# None of them is in this repository, and none is downloaded when a build is
-# configured: a file is downloaded when something that needs it is built
-# (the `fonts` target, tools/font/CMakeLists.txt), from its typeface's own
-# repository at the commit named, into the folder of downloads every build
-# of the checkout shares (cmake/BnDownload.cmake), and checked against its
-# hash.
+# None of them is in this repository, and the build downloads none of them
+# when it is configured. It downloads a file when it builds something that
+# needs the file (the `fonts` target, tools/font/CMakeLists.txt). It
+# downloads the file from its typeface's own repository at the named commit,
+# into the downloads folder that every build of the checkout shares
+# (cmake/BnDownload.cmake), and checks it against its hash.
 #
-# BN_FONTS_DIR is the folder they are copied to, each family in a folder of
-# its own. A build that has them there already can point another at them.
+# BN_FONTS_DIR is the folder that the build copies them to, with each family
+# in its own subfolder. Another build can point BN_FONTS_DIR at the folder
+# of a build that already has them.
 #
-# What this gives whoever adds it: for each family below, a list of its
-# files as they are once downloaded, BN_FONT_FILES_<family>.
+# This directory gives whoever adds it a list of the files of each family
+# below, as they are once downloaded: BN_FONT_FILES_<family>.
 #
 # To move a family to another commit: change the commit and the hashes of
 # its files together. The hashes are the SHA-256 of the files as they are
@@ -22,7 +24,8 @@
 include(BnDownload)
 set(BN_FONTS_DIR "${CMAKE_BINARY_DIR}/_deps/fonts" CACHE PATH "The folder the presets' font files are copied to")
 
-# One file of `family`, copied to its folder when it is needed.
+# Adds one file of `family`, which the build copies to the family's folder
+# when something needs it.
 function(bn_font_file family url hash)
   get_filename_component(name "${url}" NAME)
   set(path "${BN_FONTS_DIR}/${family}/${name}")
@@ -125,19 +128,20 @@ bn_font_file(courier-prime "${bn_courier_url}/fonts/ttf/CourierPrime-Regular.ttf
 bn_font_file(courier-prime "${bn_courier_url}/fonts/ttf/CourierPrime-Bold.ttf"
              ff1f38786c849d1c41fa8e447960abdb2bd75fdfb0cfcdeb524fad65a5af3638)
 
-# A target for each family, so that the downloads above are part of the
-# build (bn_font_files_noto and so on); and the lists, for whoever added
-# this directory.
+# Defines a target for each family (bn_font_files_noto and so on), so that
+# the downloads above are part of the build, and passes the lists to
+# whoever added this directory.
 foreach(family noto plex source courier-prime)
   add_custom_target(bn_font_files_${family} DEPENDS ${BN_FONT_FILES_${family}})
   set(BN_FONT_FILES_${family} "${BN_FONT_FILES_${family}}" PARENT_SCOPE)
 endforeach()
 
-# The tests try bn-font's reading of kerning on two real fonts that kern:
-# Noto Serif Italic, which kerns Greek by other lookups than Latin, and
-# Noto Sans Regular, which has a rule an image cannot hold; and a fallback
-# drawn from two files on Noto Sans Regular and Courier Prime. So a build
-# with tests downloads those two when it is built, and no others.
+# The tests check how bn-font reads kerning on two real fonts that kern:
+# Noto Serif Italic, which kerns Greek with different lookups from Latin,
+# and Noto Sans Regular, which has a rule that an image cannot hold. They
+# also check a fallback that draws from two files, Noto Sans Regular and
+# Courier Prime. So a build with tests downloads those two Noto files when
+# it is built, and no others.
 set(BN_FONT_FILES_TESTS "${BN_FONTS_DIR}/noto/NotoSerif-Italic.ttf" "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf")
 set(BN_FONT_FILES_TESTS "${BN_FONT_FILES_TESTS}" PARENT_SCOPE)
 if(BN_BUILD_TESTS)

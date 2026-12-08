@@ -1,24 +1,26 @@
 #!/usr/bin/env bash
-# Installs what this repository needs on Ubuntu 24.04, the release CI runs
-# on: in WSL on Windows (docs/building.md, On Windows), or on a computer of
-# its own. Everything comes from Ubuntu's packages but LLVM, whose major
-# version is pinned (tools/llvm-version) and so comes from LLVM's own
-# packages (apt.llvm.org), as CI has it; and ESP-IDF, which
-# tools/setup-idf.sh puts in .esp/ afterwards.
+# Installs what this repository needs on Ubuntu 24.04, the release that CI
+# runs on, either in WSL on Windows (docs/building.md, On Windows) or on a
+# computer that runs Ubuntu itself. Everything comes from Ubuntu's packages
+# except two things. LLVM comes from LLVM's own packages (apt.llvm.org), as
+# in CI, because tools/llvm-version pins its major version. ESP-IDF comes
+# afterwards from tools/setup-idf.sh, which installs it in .esp/.
 #
-#   tools/setup-ubuntu.sh       # asks once for the password sudo wants
+#   tools/setup-ubuntu.sh       # asks once for the password sudo needs
 #
 # It installs, for
 #   the host build    CMake, Ninja, GCC 14, Python 3, zip and zlib
-#   the window        what SDL makes its X11 and Wayland drivers from
-#                     (docs/panel-and-buttons.md and CI's list, kept alike)
+#   the window        the packages that SDL builds its X11 and Wayland
+#                     drivers from (docs/panel-and-buttons.md and CI list
+#                     the same packages)
 #   the checks        LLVM's clang, clang-format and clang-tidy, and the
 #                     fuzzing engine, of the pinned version
 #   the firmware      what ESP-IDF needs before tools/setup-idf.sh
-# and has GCC 14 be the compiler CMake finds, with CC and CXX in ~/.bashrc:
-# Ubuntu's own is GCC 13, and has no g++ or c++ command until a package
-# gives one. It adds its user to the group dialout, which a device's serial
-# port is open to. Run again, it installs nothing twice.
+# and sets CC and CXX in ~/.bashrc so that CMake finds GCC 14: Ubuntu's
+# default compiler is GCC 13, and Ubuntu has no g++ or c++ command until a
+# package installs one. It adds the user who runs it to the group dialout,
+# which has access to a device's serial port. Running it again installs
+# nothing twice.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -53,7 +55,7 @@ if ! grep -qxF "$line" "$HOME/.bashrc" 2>/dev/null; then
   echo "$line" >> "$HOME/.bashrc"
 fi
 
-# A device's serial port, for flashing it and reading what it says.
+# Access to a device's serial port, to flash the device and read its output.
 user="$(id -un)"
 dialout=""
 if ! id -nG "$user" | tr ' ' '\n' | grep -qxF dialout; then

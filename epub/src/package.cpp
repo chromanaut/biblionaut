@@ -14,20 +14,21 @@ namespace bn::epub {
 
 namespace {
 
-// Packages read, and those that could not be.
+// Packages that Begin() started to read, and those that failed.
 core::Counter packagesRead{"packages_read"};
 core::Counter packagesFailed{"packages_failed"};
 
 constexpr std::string_view kContainerName = "META-INF/container.xml";
 constexpr std::string_view kPackageMediaType = "application/oebps-package+xml";
 
-// What is noted of an item of the manifest besides its numbers.
-constexpr std::uint32_t kIsNav = 0x01;         // The package says it is the EPUB 3 table of contents,
+// The flags that Package records for an item of the manifest, beside its
+// numbers.
+constexpr std::uint32_t kIsNav = 0x01;         // The package marks it as the EPUB 3 table of contents,
 constexpr std::uint32_t kIsCoverImage = 0x02;  // or the cover picture.
 constexpr std::uint32_t kWanted = 0x04;        // It is a document of the spine, the cover or a table of contents.
 
-// The notes are kept in a byte; these do the sums on them as plain
-// unsigned numbers.
+// Package keeps the flags in a byte; these functions do the arithmetic on
+// them as plain unsigned numbers.
 constexpr bool Has(std::uint8_t flags, std::uint32_t flag) noexcept { return (std::uint32_t{flags} & flag) != 0; }
 constexpr std::uint8_t With(std::uint8_t flags, std::uint32_t flag) noexcept {
   return static_cast<std::uint8_t>(std::uint32_t{flags} | flag);
@@ -71,7 +72,7 @@ MediaType MediaTypeOf(std::string_view name) noexcept {
       {"text/css", MediaType::kCss},
       {"application/x-dtbncx+xml", MediaType::kNcx},
       {"image/jpeg", MediaType::kJpeg},
-      {"image/jpg", MediaType::kJpeg},  // Not a media type, but books say it.
+      {"image/jpg", MediaType::kJpeg},  // Not a media type, but books use it.
       {"image/png", MediaType::kPng},
       {"image/gif", MediaType::kGif},
       {"image/svg+xml", MediaType::kSvg},
@@ -81,7 +82,7 @@ MediaType MediaTypeOf(std::string_view name) noexcept {
       return known.type;
     }
   }
-  // Fonts go by a dozen names: "font/otf", "application/x-font-ttf",
+  // Fonts have a dozen media types: "font/otf", "application/x-font-ttf",
   // "application/vnd.ms-opentype", "application/font-sfnt", ...
   for (const std::string_view part : {"font", "opentype", "truetype"}) {
     for (std::size_t at = 0; at + part.size() <= name.size(); ++at) {
@@ -117,7 +118,7 @@ const char* MediaTypeName(MediaType type) noexcept {
   return "unknown";
 }
 
-// ---- What is listened for in container.xml and in the package file ----
+// ---- The handlers for container.xml and for the package file ----
 
 void Package::OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept {
   const std::string_view local = XmlLocalName(name);
@@ -127,8 +128,8 @@ void Package::OnStartElement(std::string_view name, const XmlAttributes& attribu
   }
   ++depth_;
   if (depth_ == 1) {
-    // The package itself, which says which of its identifiers is the one
-    // the book is known by.
+    // The package element, which names the identifier that the book is
+    // known by.
     std::string_view unique;
     if (attributes.Find("unique-identifier", unique) && !unique.empty()) {
       uniqueId_ = NameHash(unique);
@@ -208,8 +209,8 @@ void Package::OnText(std::string_view text) noexcept {
   }
 }
 
-// An entity the parser left alone. The one that turns up in titles is the
-// space that does not break; anything else is passed over.
+// An entity that the parser did not expand. The one that appears in titles
+// is the no-break space; Package ignores any other.
 void Package::OnEntity(std::string_view name) noexcept {
   if (name == "nbsp") {
     OnText(" ");
@@ -224,7 +225,8 @@ void Package::StartInContainer(std::string_view local, const XmlAttributes& attr
   if (!attributes.Find("full-path", fullPath) || fullPath.empty()) {
     return;
   }
-  // The first one that says it is a package; failing that, the first.
+  // Take the first rootfile whose media type marks it as a package; failing
+  // that, the first rootfile.
   std::string_view type;
   const bool isPackage = attributes.Find("media-type", type) && SameButForCase(type, kPackageMediaType);
   if (packagePath_.Empty() || (isPackage && !foundPackage_)) {
@@ -236,10 +238,10 @@ void Package::StartInContainer(std::string_view local, const XmlAttributes& attr
 
 void Package::StartInMetadata(std::string_view local, const XmlAttributes& attributes) noexcept {
   if (capture_ != Capture::kNone) {
-    return;  // Inside a title: whatever this is, its text is the title's.
+    return;  // Inside a title: whatever this element is, its text belongs to the title.
   }
-  // The first title, the first creator and the first language that have
-  // anything in them. Old books write these names with a capital.
+  // Capture the first title, the first creator and the first language that
+  // are not empty. Old books capitalize these names.
   if (SameButForCase(local, "title") && title_.Empty()) {
     capture_ = Capture::kTitle;
   } else if (SameButForCase(local, "creator") && author_.Empty()) {
@@ -247,8 +249,8 @@ void Package::StartInMetadata(std::string_view local, const XmlAttributes& attri
   } else if (SameButForCase(local, "language") && language_.Empty()) {
     capture_ = Capture::kLanguage;
   } else if (SameButForCase(local, "identifier")) {
-    // The one the package named, the first time it has anything in it;
-    // and, beside it, the first of any that has.
+    // Capture the identifier that the package named, the first time it is
+    // not empty, and separately the first identifier that is not empty.
     std::string_view id;
     const bool unique = hasUniqueId_ && attributes.Find("id", id) && NameHash(id) == uniqueId_;
     if (unique && uniqueIdentifier_.Empty()) {
@@ -275,14 +277,13 @@ void Package::ManifestItem(const XmlAttributes& attributes) noexcept {
   std::array<char, kMaxBookPath> path{};
   const std::size_t length = ResolveBookPath(base_, href, path);
   if (length == 0) {
-    return;  // Not a file of the book: somewhere else, or nowhere at all.
+    return;  // Not a file of the book: the reference points elsewhere, or nowhere at all.
   }
   std::string_view id;
   std::string_view type;
   std::string_view properties;
   std::uint8_t flags = 0;
-  // An item with no id gets the number of an empty one, which nothing is
-  // ever looked up by.
+  // An item with no id gets the hash of an empty id, which no lookup uses.
   (void)attributes.Find("id", id);
   (void)attributes.Find("media-type", type);
   if (attributes.Find("properties", properties)) {
@@ -318,7 +319,7 @@ void Package::OutOfMemory() noexcept {
 // ---- The package ----
 
 Package::Package(std::span<std::uint8_t> memory) noexcept {
-  // Both ends on a boundary that either kind of record can sit at.
+  // Align both ends to a boundary that suits either kind of record.
   constexpr std::size_t kAlignment = std::max(alignof(SpineItem), alignof(Item));
   const auto address = reinterpret_cast<std::uintptr_t>(memory.data());  // NOLINT(*-reinterpret-cast): to align it.
   const std::size_t skipped = static_cast<std::size_t>((kAlignment - (address % kAlignment)) % kAlignment);
@@ -327,7 +328,8 @@ Package::Package(std::span<std::uint8_t> memory) noexcept {
   }
   const std::size_t usable = (memory.size() - skipped) / kAlignment * kAlignment;
   std::uint8_t* start = memory.data() + skipped;
-  // The block is bytes; the records are made in it as they are added.
+  // The block is raw bytes; AddItem() and AddSpine() construct the records
+  // in it as they add them.
   spine_ = reinterpret_cast<SpineItem*>(start);         // NOLINT(*-reinterpret-cast)
   itemsEnd_ = reinterpret_cast<Item*>(start + usable);  // NOLINT(*-reinterpret-cast)
   capacityBytes_ = usable;
@@ -371,8 +373,8 @@ void Package::Clear() noexcept {
 }
 
 void Package::EndPart() noexcept {
-  // The part of the reading that has just ended goes into the trace.
-  // Finding a file and parsing it are one part; so are the two halves of
+  // Record the part of the reading that has just ended in the trace.
+  // Finding a file and parsing it form one part, and so do the two halves of
   // the matching.
   switch (stage_) {
     case Stage::kIdle:
@@ -402,7 +404,7 @@ PackageStatus Package::End(PackageStatus status) noexcept {
   EndPart();
   stage_ = Stage::kIdle;
   if (status != PackageStatus::kOk) {
-    // Nothing half found is left to be mistaken for an answer.
+    // Leave nothing partly found that a caller could mistake for an answer.
     spineCount_ = 0;
     pictureCount_ = 0;
     cover_ = {};
@@ -447,8 +449,8 @@ bool Package::AddSpine(std::uint64_t idHash, bool linear) noexcept {
   if (capacityBytes_ - used < sizeof(SpineItem)) {
     return false;
   }
-  // Until the ids are matched, the entry's first two numbers hold the id
-  // the spine gave: Resolve() puts the item's place there, and
+  // Until Package matches the ids, the entry's first two numbers hold the
+  // id that the spine gave: Resolve() puts the item's index there, and
   // FindFiles() the entry itself.
   SpineItem* item = ::new (static_cast<void*>(spine_ + spineCount_)) SpineItem{};
   item->headerOffset = static_cast<std::uint32_t>(idHash);
@@ -473,13 +475,13 @@ std::uint32_t Package::ItemWithId(std::uint64_t idHash) const noexcept {
 
 std::size_t Package::SpineIndexOf(std::string_view path) const noexcept {
   if (spineCount_ == 0 || Reading()) {
-    return kNotInSpine;  // No book, or one that could not be read, or one not yet read.
+    return kNotInSpine;  // No book, a book that could not be read, or a book that has not been read yet.
   }
   const std::uint64_t hash = NameHash(path);
   const auto low = static_cast<std::uint32_t>(hash);
   const auto high = static_cast<std::uint16_t>(hash >> 32U);
-  // Two items can have one path, and the spine may use either or both of
-  // them: the place is the first that any of them has.
+  // Two items can have the same path, and the spine may use either or both
+  // of them: the index is the first that any of them has.
   std::size_t first = kNotInSpine;
   for (std::uint32_t index = 0; index < itemCount_; ++index) {
     const Item& item = ItemAt(index);
@@ -498,7 +500,7 @@ Package::Picture Package::PictureOf(std::string_view path) const noexcept {
   const std::uint64_t hash = NameHash(path);
   const auto low = static_cast<std::uint32_t>(hash);
   const auto high = static_cast<std::uint16_t>(hash >> 32U);
-  // Its place is how many pictures the manifest has before it.
+  // Its index is the number of pictures that the manifest lists before it.
   std::size_t before = 0;
   for (std::uint32_t index = 0; index < itemCount_; ++index) {
     const Item& item = ItemAt(index);
@@ -579,8 +581,8 @@ ZipStatus Package::NextEntry(ZipEntry& entry, std::span<char> name, std::uint32_
   const std::uint32_t before = cursor_.offset;
   const ZipStatus status = archive_->Next(cursor_, entry, name);
   if (status == ZipStatus::kOk || status == ZipStatus::kUnsupported) {
-    // Where the first entry is, only the archive knows: what is counted
-    // for it is the least a record of its name's length takes.
+    // Only the archive knows where the first entry is, so count the least
+    // that a record with a name of that length occupies.
     gone += first ? 46U + entry.nameLength : cursor_.offset - before;
   }
   return status;
@@ -591,16 +593,16 @@ Package::Looked Package::LookFor(std::string_view name, ZipEntry& entry) noexcep
   std::uint32_t gone = 0;
   for (std::uint32_t entries = 0; entries < kEntriesPerStep && gone < kDirectoryBytesPerStep; ++entries) {
     if (looked_ >= archive_->EntryCount()) {
-      // Every entry has been looked at. (An archive that is not open has
-      // none, and says what it is when it is asked for one.)
+      // The search has looked at every entry. (An archive that is not open
+      // has no entries, and reports that it is not open when asked for one.)
       return archive_->IsOpen() ? Looked::kMissing : Looked::kUnreadable;
     }
     ZipEntry candidate;
     const ZipStatus status = NextEntry(candidate, found, gone);
     if (status == ZipStatus::kEnd) {
-      // Round to the start, for the entries that come before where the
-      // search began. That is this step's work done: what is read next is
-      // somewhere else in the file.
+      // Wrap around to the start, for the entries before the point where the
+      // search began. That ends this step's work: the next read is from
+      // elsewhere in the file.
       cursor_ = {};
       return Looked::kMore;
     }
@@ -610,7 +612,7 @@ Package::Looked Package::LookFor(std::string_view name, ZipEntry& entry) noexcep
     ++looked_;
     if (candidate.nameLength == name.size() && std::string_view(found.data(), name.size()) == name) {
       if (status == ZipStatus::kUnsupported) {
-        return Looked::kUnreadable;  // It is there, in a form that cannot be read.
+        return Looked::kUnreadable;  // The entry exists, in a form that this code cannot read.
       }
       entry = candidate;
       return Looked::kFound;
@@ -625,13 +627,13 @@ bool Package::BeginParsing(const ZipEntry& entry) noexcept {
     return false;
   }
   if (xml_->Begin(*reader_, *this) != XmlStatus::kOk) {
-    (void)End(PackageStatus::kNoMemory);  // All that can stop a parser beginning.
+    (void)End(PackageStatus::kNoMemory);  // The only thing that can stop a parser from beginning.
     return false;
   }
   return true;
 }
 
-// Where the package file is: container.xml says.
+// container.xml says where the package file is.
 void Package::FindContainer() noexcept {
   ZipEntry entry;
   switch (LookFor(kContainerName, entry)) {
@@ -663,20 +665,21 @@ void Package::ReadContainer() noexcept {
       (void)End(PackageStatus::kNoMemory);
       return;
     default:
-      break;  // What matters is whether it named a package before it ended, however it ended.
+      break;  // What matters is whether container.xml named a package before parsing ended, however it ended.
   }
   if (packagePath_.Empty() || packagePath_.Truncated()) {
     (void)End(PackageStatus::kNoContainer);
     return;
   }
-  // The search carries on from where container.xml was, which is usually
+  // The search continues from where container.xml was, which is usually
   // just before the package file.
   looked_ = 0;
   MoveTo(Stage::kFindPackage);
 }
 
-// The package file. Its path is taken as written; if no entry has that
-// name, as a reference would be read, with its %XX turned into bytes.
+// The package file. Package first looks for its path as written; if no
+// entry has that name, it decodes the path's %XX escapes, as it would for a
+// reference, and looks again.
 void Package::FindPackage() noexcept {
   ZipEntry entry;
   switch (LookFor(PackagePath(), entry)) {
@@ -724,8 +727,8 @@ void Package::ReadPackageFile() noexcept {
     (void)End(PackageStatus::kUnreadable);
     return;
   }
-  // A package that goes wrong after its spine has said all that is needed
-  // of it.
+  // A package that goes wrong after its spine has already given everything
+  // that Package needs.
   cutShort_ = ended != XmlStatus::kOk && ended != XmlStatus::kStopped;
   capture_ = Capture::kNone;
   resolved_ = 0;
@@ -734,9 +737,9 @@ void Package::ReadPackageFile() noexcept {
 }
 
 void Package::ResolveSpine() noexcept {
-  // Each document's id becomes the item it names. One that names no item
-  // is dropped. Looking an id up goes through the manifest, so only so
-  // many are looked up in one step.
+  // Replace each document's id with the item it names, and drop a document
+  // that names no item. Each lookup walks the manifest, so a step looks up
+  // only a limited number of ids.
   std::uint32_t compares = 0;
   for (; resolved_ < spineCount_ && compares < kComparesPerStep; ++resolved_) {
     compares += itemCount_ + 1;
@@ -768,11 +771,11 @@ void Package::ResolveSpine() noexcept {
 }
 
 void Package::ResolveRest() noexcept {
-  // The cover: the item the package marks as the cover picture; failing
-  // that, the one EPUB 2's <meta name="cover"> names, if it is a picture
-  // (some books name the cover's page there, not its picture).
-  // The tables of contents: the item marked as the nav; and the NCX the
-  // spine names, or failing that the first item that is one.
+  // The cover is the item that the package marks as the cover picture, or
+  // failing that, the item that EPUB 2's <meta name="cover"> names, if it is
+  // a picture (some books name the cover's page there, not its picture).
+  // The tables of contents are the item marked as the nav, and the NCX that
+  // the spine names, or failing that the first item that is an NCX.
   for (std::uint32_t index = 0; index < itemCount_; ++index) {
     const Item& item = ItemAt(index);
     if (Has(item.flags, kIsCoverImage) && cover_.item == kNoItem) {
@@ -802,8 +805,8 @@ void Package::ResolveRest() noexcept {
       found->type = ItemAt(found->item).type;
     }
   }
-  // How many files the directory is to be gone through for, and how many
-  // of the manifest's are pictures.
+  // Count the files to search the directory for, and the manifest's files
+  // that are pictures.
   wanted_ = 0;
   pictureCount_ = 0;
   for (std::uint32_t index = 0; index < itemCount_; ++index) {
@@ -819,9 +822,9 @@ void Package::ResolveRest() noexcept {
 }
 
 void Package::FindFiles() noexcept {
-  // Once through the directory, in its own order, some entries at a step.
-  // Each entry's name is turned into its number and looked for among the
-  // manifest's.
+  // Walk the directory once, in its own order, some entries at each step.
+  // Hash each entry's name and look for the hash among the manifest's path
+  // hashes.
   std::array<char, kMaxBookPath> name{};
   std::uint32_t gone = 0;
   std::uint32_t compares = 0;
@@ -836,7 +839,7 @@ void Package::FindFiles() noexcept {
       break;
     }
     if (status == ZipStatus::kUnsupported || (status == ZipStatus::kOk && entry.nameLength > name.size())) {
-      continue;  // An entry that cannot be read, or with a name longer than any the manifest's were kept by.
+      continue;  // An entry that cannot be read, or whose name is longer than any path the manifest hashed.
     }
     if (status != ZipStatus::kOk) {
       (void)End(PackageStatus::kUnreadable);
@@ -852,7 +855,7 @@ void Package::FindFiles() noexcept {
         continue;
       }
       // Wanted, and not found before: if the ZIP file has the name twice,
-      // the first is the one.
+      // the first entry counts.
       item.flags = Without(item.flags, kWanted);
       --wanted_;
       for (std::size_t i = 0; i < spineCount_; ++i) {
@@ -872,7 +875,7 @@ void Package::FindFiles() noexcept {
   if (wanted_ > 0 && !ended) {
     return;
   }
-  // What was not found has no entry.
+  // A document that the search did not find gets an empty entry.
   for (std::size_t i = 0; i < spineCount_; ++i) {
     if (!spine_[i].present) {
       spine_[i].SetEntry({});

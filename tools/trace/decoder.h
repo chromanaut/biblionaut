@@ -17,8 +17,8 @@
 namespace bn::trace_tool {
 
 // The protocol version this tool understands (core::kStreamProtocolVersion),
-// and the oldest it still reads: before version 3 a hello did not say why
-// the device started, and everything else was as it is.
+// and the oldest it still reads: before version 3, a hello did not report why
+// the device started, and everything else was the same.
 inline constexpr std::uint8_t kSupportedProtocol = 3;
 inline constexpr std::uint8_t kOldestProtocol = 2;
 
@@ -54,7 +54,7 @@ struct DecoderStats {
   std::size_t rawTextLines = 0;
   std::size_t unsupportedFrames = 0;  // Unknown frame type, malformed payload, or wrong protocol.
   std::size_t crashReports = 0;
-  std::size_t damagedCrashReports = 0;  // Pieces missing, or the whole did not check out.
+  std::size_t damagedCrashReports = 0;  // Pieces were missing, or the whole report failed its check.
   int boots = 0;
 };
 
@@ -96,7 +96,7 @@ class StreamDecoder {
   std::uint64_t lastTime64_ = 0;
   std::uint32_t lastDropped_ = 0;
 
-  // A crash report arrives in pieces; this is what has come so far.
+  // A crash report arrives in pieces; these are the bytes received so far.
   std::vector<std::uint8_t> crashBytes_;
   std::size_t crashTotal_ = 0;  // Size of the whole report; 0 when none is in progress.
 };
@@ -110,12 +110,13 @@ std::string SanitizeText(std::span<const std::uint8_t> bytes);
 // in a frame cut in half. This holds events back until the restarted device
 // announces itself.
 //
-// The announcement that can be trusted is the first line the boot ROM
-// prints, since only a restart produces it. A hello cannot be: a device
-// that last started with nothing reading it still has that run's hello in
-// its buffer. So from a hello on, events are held until it is known which
-// it was: if the ROM's line follows, they were left over and are dropped;
-// if the tool gives up waiting (a ROM that prints nothing), they are shown.
+// The announcement that can be trusted is the first line that the boot ROM
+// prints, since only a restart produces it. A hello cannot be trusted: a
+// device that last started with nothing reading it still has that run's
+// hello in its buffer. So from a hello on, the filter holds events until it
+// knows which kind of hello it was. If the ROM's line follows, the events
+// were left over, and the filter drops them. If the tool gives up waiting
+// (a ROM that prints nothing), the tool shows them.
 class BootFilter {
  public:
   // Takes the next event and appends to `shown` the events to show now, in

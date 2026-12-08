@@ -3,8 +3,8 @@
 add_subdirectory(bundle)
 add_subdirectory(css)
 add_subdirectory(epub)
-# bn-font brings FreeType with it, which a build that wants neither is
-# spared: one for fuzzing, and the firmware's build of its own host tools.
+# bn-font needs FreeType, so two builds that need neither leave both out:
+# the fuzzing build, and the firmware's build of its host tools.
 if(BN_FONT_TOOL AND NOT BN_FUZZ)
   add_subdirectory(font)
 endif()

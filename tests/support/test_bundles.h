@@ -16,27 +16,28 @@
 #include "epub/segment.h"
 #include "storage_fakes.h"
 
-// Bundles as a test writes them down, with the maker of the container and
-// the writer of a chapter's segment: chapters of plain paragraphs, for
-// tests of what reads a bundle and has no business with how one is made.
+// Bundles that a test describes as chapters of plain paragraphs, written with
+// `BundleMaker` and a `SegmentWriter` for each chapter's segment. They are for
+// tests of code that reads a bundle and does not depend on how a bundle is
+// made.
 
 namespace bn::test {
 
-// A chapter is its paragraphs' text; or, with `imported` false, a document
-// of the spine that was never imported. A paragraph is written as a block,
-// or, where it is longer than a block may be, in blocks that carry it on,
-// as the importer writes it (CutIntoBlocks()).
+// A chapter is its paragraphs' text, or, with `imported` false, a spine
+// document that was never imported. PutBundle() writes a paragraph as a block,
+// or, where it is longer than a block may be, in blocks that carry it on, as
+// the importer writes it (CutIntoBlocks()).
 struct TestChapter {
   std::vector<std::string> paragraphs;
   bool imported = true;
 };
 
-// A paragraph's text cut into the blocks it is written in, where it is
-// longer than a block may be (epub::kSegmentMostBlockCharacters): at the
-// last space before the most, the space left out, or at the most where
-// there is no space, a byte being taken for a character. The importer
-// chooses where to cut by rules of its own (epub/chapter_import.h), which
-// a test of what reads a bundle has no need of.
+// A paragraph's text cut into the blocks that hold it, where it is longer than
+// a block may be (epub::kSegmentMostBlockCharacters). It cuts at the last space
+// before the limit and leaves the space out, or, where there is no space, at
+// the limit, counting each byte as a character. The importer chooses where to
+// cut by its own rules (epub/chapter_import.h), which a test of code that reads
+// a bundle does not need.
 inline std::vector<std::string_view> CutIntoBlocks(std::string_view text) {
   // A block leaves room for a line end after its text.
   constexpr std::size_t kMost = epub::kSegmentMostBlockCharacters - 1;
@@ -127,8 +128,8 @@ inline void PutBundle(FakeStorage& storage, const std::string& path, const std::
       source += 100;
       const std::vector<std::string_view> parts = CutIntoBlocks(paragraph);
       for (std::size_t part = 0; part < parts.size(); ++part) {
-        // A block that carries on the one before says so, and has no
-        // indent, as the importer writes it.
+        // A block that carries on the one before it records that it does, and
+        // has no indent, as the importer writes it.
         epub::BlockStyle style;
         if (part > 0) {
           style.has = static_cast<std::uint16_t>(epub::kBlockIndent | epub::kBlockBreaking);

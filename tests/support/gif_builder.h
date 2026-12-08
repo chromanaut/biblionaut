@@ -9,18 +9,18 @@
 #include <utility>
 #include <vector>
 
-// Making GIF files in memory for tests, with an LZW encoder of their own,
-// and working out the gray a picture's pixels should come to, the plain
-// way: a pixel of the screen at a time, from the image's indices and its
-// colour table, with nothing in common with the reader but the rule in
-// draw/gray.h, which is written out again here.
+// Builds GIF files in memory for tests, with its own LZW encoder. It also
+// computes, in the plainest way, the gray that each of a picture's pixels
+// should have: one pixel of the screen at a time, from the image's indices and
+// its color table. It shares nothing with GifReader except the rule in
+// draw/gray.h, which it restates.
 
 namespace bn::test {
 
 using GifColour = std::array<std::uint8_t, 3>;
 
-// One image of a GIF file: where it lies on the screen, its colour table if
-// it has its own, and its pixels' indices, a row after another.
+// One image of a GIF file: where it lies on the screen, its own color table if
+// it has one, and its pixels' indices, row by row.
 struct GifImage {
   std::uint16_t left = 0;
   std::uint16_t top = 0;
@@ -34,14 +34,14 @@ struct GifImage {
 // How the encoder writes an image's codes.
 struct LzwOptions {
   unsigned minimumSize =
-      0;  // The code size the data begins with: 0 for the least that holds every index, and 2 at the least.
+      0;  // The code size that the data begins with: 0 for the smallest that holds every index, and at least 2.
   bool clearFirst = true;      // A clear code before everything, as encoders write one.
-  bool clearWhenFull = true;   // A clear code when the table is full; without one, codes go on with the table as it is.
-  std::size_t clearAfter = 0;  // A clear code after so many codes since the last, if not 0.
+  bool clearWhenFull = true;   // A clear code when the table is full; without one, codes continue with the full table.
+  std::size_t clearAfter = 0;  // A clear code after this many codes since the last one, if not 0.
   bool endCode = true;         // The end code after the last pixel.
 };
 
-// The least code size that holds every index of `indices`: 2 at the least.
+// The smallest code size that holds every index of `indices`, and at least 2.
 inline unsigned LeastCodeSize(std::span<const std::uint8_t> indices) {
   unsigned size = 2;
   for (const std::uint8_t index : indices) {
@@ -79,9 +79,9 @@ class LzwBits {
   unsigned count_ = 0;
 };
 
-// GIF's LZW: `indices` compressed with codes that begin at `minimumSize`
-// and one bit, and grow to 12. The table gains a string with each code
-// written; the size grows once a string's code would not fit.
+// GIF's LZW: compresses `indices` with codes that begin at `minimumSize` plus
+// one bit and grow to 12 bits. The table gains a string with each code that the
+// encoder writes, and the code size grows once a string's code would not fit.
 inline std::vector<std::uint8_t> LzwCodes(std::span<const std::uint8_t> indices, unsigned minimumSize,
                                           const LzwOptions& options) {
   const std::uint32_t clear = 1U << minimumSize;
@@ -134,8 +134,8 @@ inline std::vector<std::uint8_t> LzwCodes(std::span<const std::uint8_t> indices,
   return bits.Done();
 }
 
-// Data as GIF keeps it: blocks of so many bytes at the most, each after
-// its length, and a block of nothing after the last.
+// Data as GIF stores it: blocks of at most `most` bytes, each after its length,
+// and an empty block after the last one.
 inline std::vector<std::uint8_t> GifBlocks(std::span<const std::uint8_t> data, std::size_t most = 255,
                                            bool terminated = true) {
   std::vector<std::uint8_t> out;
@@ -151,7 +151,8 @@ inline std::vector<std::uint8_t> GifBlocks(std::span<const std::uint8_t> data, s
   return out;
 }
 
-// The three bits a descriptor gives a table of `entries`: 2 << bits.
+// The three bits that a descriptor stores for a table of `entries` entries,
+// where the table has 2 << bits entries.
 inline std::uint8_t TableBits(std::size_t entries) {
   std::uint8_t bits = 0;
   while ((std::size_t{2} << bits) < entries) {
@@ -160,10 +161,10 @@ inline std::uint8_t TableBits(std::size_t entries) {
   return bits;
 }
 
-// A GIF file, put together a piece at a time.
+// A GIF file, which a test builds one piece at a time.
 class GifFile {
  public:
-  // The signature and the screen's descriptor, and its global table.
+  // The signature, the screen's descriptor, and the global color table.
   GifFile& Screen(std::uint16_t width, std::uint16_t height, const std::vector<GifColour>& table = {},
                   bool version89 = true) {
     const char* signature = version89 ? "GIF89a" : "GIF87a";
@@ -178,13 +179,13 @@ class GifFile {
     return *this;
   }
 
-  // A Graphic Control Extension: whether `index` stands for "none".
+  // A Graphic Control Extension that states whether `index` stands for "none".
   GifFile& Control(bool transparent, std::uint8_t index) {
     const std::vector<std::uint8_t> block = {static_cast<std::uint8_t>(transparent ? 1 : 0), 0, 0, index};
     return Extension(0xF9, {block});
   }
 
-  // An extension with the label and blocks given.
+  // An extension with the given label and blocks.
   GifFile& Extension(std::uint8_t label, const std::vector<std::vector<std::uint8_t>>& blocks) {
     bytes_.push_back(0x21);
     bytes_.push_back(label);
@@ -213,7 +214,7 @@ class GifFile {
     return *this;
   }
 
-  // An image, its data in blocks of `blockBytes` at the most.
+  // An image, with its data in blocks of at most `blockBytes` bytes.
   GifFile& Image(const GifImage& image, std::size_t blockBytes = 255, const LzwOptions& options = {}) {
     const unsigned size = options.minimumSize != 0 ? options.minimumSize : LeastCodeSize(image.indices);
     ImageStart(image, size);
@@ -237,7 +238,8 @@ class GifFile {
     bytes_.push_back(static_cast<std::uint8_t>(value & 0xFFU));
     bytes_.push_back(static_cast<std::uint8_t>(value >> 8U));
   }
-  // A table's colours, and black to the power of two its bits say.
+  // A table's colors, padded with black to the power of two that its bits
+  // state.
   void Table(const std::vector<GifColour>& table) {
     if (table.empty()) {
       return;
@@ -256,11 +258,11 @@ inline std::uint8_t PlainGifGray(const GifColour& colour) {
   return static_cast<std::uint8_t>((77U * colour[0] + 150U * colour[1] + 29U * colour[2] + 128U) / 256U);
 }
 
-// The rows a screen `width` by `height` should come to with `image` on it:
-// white where the image is not, and where it is, the gray of its index in
-// `table` (the image's own, or the global one), padded to the power of two
-// the file gives it with black; black past that; and white for the index
-// that stands for "none", if one does.
+// The rows that a screen `width` by `height` should show with `image` on it.
+// They are white outside the image. Inside it, each pixel has the gray of its
+// index in `table` (the image's own table, or the global one), padded with
+// black to the power of two that the file gives it. An index past that is
+// black, and the index that stands for "none", if there is one, is white.
 inline std::vector<std::uint8_t> PlainGifRows(std::uint32_t width, std::uint32_t height, const GifImage& image,
                                               const std::vector<GifColour>& table, bool transparent = false,
                                               std::uint8_t none = 0) {

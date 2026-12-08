@@ -11,22 +11,22 @@ namespace bn::epub {
 
 namespace {
 
-// Documents begun, and documents that could not be read to the end
-// (whatever the reason, a stop asked for by the caller included).
+// Documents begun, and documents that the parser could not read to the end,
+// for any reason, including a stop that the caller requested.
 core::Counter xmlDocuments{"xml_documents"};
 core::Counter xmlFailures{"xml_failures"};
-// The most of its memory any parser has used for one document, in bytes.
+// The most memory that any parser has used for one document, in bytes.
 core::Gauge xmlMemory{"xml_memory"};
 
-// The salt used until another is set: no secret, so no protection, but
-// the same tables every time.
+// The salt that a parser uses until a caller sets another. It is no secret,
+// so it gives no protection, but it gives the same tables every time.
 constexpr std::array<std::uint8_t, 16> kFixedSalt = {0x42, 0x69, 0x62, 0x6C, 0x69, 0x6F, 0x6E, 0x61,
                                                      0x75, 0x74, 0x2D, 0x78, 0x6D, 0x6C, 0x2D, 0x31};
 
-// expat asks for memory through three plain functions that are told
-// nothing of who is asking. So the heap of the parser that is at work is
-// kept here while it is, for each task separately: every call into expat
-// is made inside a HeapScope.
+// expat allocates memory through three plain functions that receive no
+// indication of which parser is calling. So this variable holds the heap of
+// the parser that is working, while it works, separately for each task:
+// the code makes every call into expat inside a HeapScope.
 thread_local core::RegionHeap* heapAtWork = nullptr;
 
 class HeapScope {
@@ -38,8 +38,8 @@ class HeapScope {
   HeapScope& operator=(const HeapScope&) = delete;
 
  private:
-  // A handler may itself start another parser on the same task; when that
-  // one is done, this one's heap is the one at work again.
+  // A handler may itself start another parser on the same task. When the
+  // other parser's scope ends, this parser's heap is the working heap again.
   core::RegionHeap* before_;
 };
 
@@ -62,7 +62,7 @@ std::uint32_t Clamped(std::uint64_t value) noexcept {
   return value > UINT32_MAX ? UINT32_MAX : static_cast<std::uint32_t>(value);
 }
 
-// Where expat has got to in the document.
+// The position that expat has reached in the document.
 std::uint32_t LineOf(XML_Parser parser) noexcept { return Clamped(XML_GetCurrentLineNumber64(parser)); }
 
 std::uint32_t ByteOffsetOf(XML_Parser parser) noexcept {
@@ -142,14 +142,14 @@ void XmlParser::End() noexcept {
 
 XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler, std::size_t tagsPerStep) noexcept {
   if (inHandler_) {
-    // Asked by one of its own handlers, with the parser part way through
-    // telling it of a document. Starting again would take that document's
-    // memory from under it.
+    // One of the parser's own handlers called Begin() while the parser was
+    // in the middle of reporting a document. Starting again would free the
+    // memory that parsing that document still uses.
     return XmlStatus::kInUse;
   }
   End();
-  // The last document's memory is all given back: each starts with the
-  // whole of it, in one piece.
+  // Free all of the previous document's memory: each document starts with
+  // the whole of it, in one piece.
   heap_.Reset();
   source_ = &source;
   handler_ = &handler;
@@ -172,15 +172,15 @@ XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler, std::s
     return status_;
   }
   XML_SetHashSalt16Bytes(parser_, salt_.data());
-  // expat keeps what it could not finish, such as a tag or a comment longer
-  // than the piece it was given, and parses it again with the next piece.
-  // By itself it then waits until twice as much has come before it tries
-  // again, so that a long one is not looked over at every piece, and tells
-  // of everything that came meanwhile at once: a document could have one
-  // step tell of many pieces. With the waiting off, a step tells of its own
-  // piece and of the one thing that piece finishes, and an unfinished one
-  // is looked over again at each step, which is no more than the parser's
-  // memory holds.
+  // expat keeps an item that it could not finish, such as a tag or a comment
+  // longer than the piece it was given, and parses the item again with the
+  // next piece. By default it then waits until twice as much input has
+  // arrived before it tries again, so that it does not rescan a long item at
+  // every piece, and then reports everything that arrived meanwhile at once:
+  // one step of a document could report many pieces. With that deferral
+  // off, a step reports its own piece and the one item that the piece
+  // finishes, and expat rescans an unfinished item at each step, which is
+  // no more than the parser's memory holds.
   static_cast<void>(XML_SetReparseDeferralEnabled(parser_, XML_FALSE));
   XML_SetUserData(parser_, this);
   XML_SetElementHandler(parser_, HandleStart, HandleEnd);
@@ -216,9 +216,10 @@ bool XmlParser::Step() noexcept {
   paused_ = parsed == XML_STATUS_SUSPENDED;
   xmlMemory.Set(Clamped(heap_.HighWater()));
   if (stopped_) {
-    // A handler stopped it, and that is how it ended. expat nearly always
-    // says so itself. Stopped while telling of the last thing in a
-    // document that is cut short, it reports the document instead.
+    // A handler stopped the parser, and that is how the parsing ends. expat
+    // nearly always reports the stop itself. If a handler stops it while it
+    // reports the last item of a truncated document, expat reports the
+    // document's error instead.
     return Fail(XmlStatus::kStopped);
   }
   if (paused_) {
@@ -263,10 +264,11 @@ void XmlParser::Stop() noexcept {
     return;
   }
   if (inHandler_) {
-    // expat ends the call it is in, and Step() sees why. On its way out it
-    // may still have something to tell: the end of an element written as
-    // one tag, when it was stopped at that element's beginning. From here
-    // on nothing it tells is passed on.
+    // expat ends the call that it is in, and Step() finds out why. On its
+    // way out, expat may still report something: the end of an element
+    // written as one tag, when the handler stopped it at that element's
+    // start. From here on, the parser passes nothing that expat reports to
+    // the handler.
     XML_StopParser(parser_, XML_FALSE);
     stopped_ = true;
   } else {
@@ -276,7 +278,7 @@ void XmlParser::Stop() noexcept {
 
 void XmlParser::Counted() noexcept {
   // Expat pauses after the current handler returns and it has finished the
-  // token in hand: for an empty-element tag that reaches the limit at its
+  // current token: for an empty-element tag that reaches the limit at its
   // start, expat still reports the end.
   ++tagsTold_;
   if (tagsTold_ == tagsPerStep_ && !stopped_) {
@@ -308,9 +310,10 @@ std::uint32_t XmlParser::ByteOffset() const noexcept {
   return byteOffset_;
 }
 
-// While a handler runs, the heap at work is still this parser's, so that a
-// Stop() from inside it, which calls into expat, finds it there. Once a
-// handler has stopped the parser, none is called again.
+// While a handler runs, this parser's heap is still the working heap, so
+// that a Stop() from inside the handler, which calls into expat, finds that
+// heap. Once a handler has stopped the parser, the parser calls no handler
+// again.
 
 void XmlParser::HandleStart(void* self, const char* name, const char** attributes) noexcept {
   auto* parser = static_cast<XmlParser*>(self);
@@ -347,7 +350,7 @@ void XmlParser::HandleText(void* self, const char* text, int length) noexcept {
 void XmlParser::HandleEntity(void* self, const char* name, int isParameterEntity) noexcept {
   auto* parser = static_cast<XmlParser*>(self);
   if (isParameterEntity != 0 || parser->stopped_) {
-    return;  // Those belong to DTDs, which are not read.
+    return;  // Parameter entities belong to DTDs, which the parser does not read.
   }
   parser->inHandler_ = true;
   parser->handler_->OnEntity(name);

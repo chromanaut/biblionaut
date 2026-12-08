@@ -1,9 +1,9 @@
-# Pieces of what the target for the importing of a chapter is given: of a
-# book's files, of a document and of its sheet. Given to the fuzzing
-# engine (tools/fuzz.py), which would be a long time coming to them by
-# changing bytes. One piece a line, in quotes.
+# Pieces of the input that the target for importing a chapter receives:
+# pieces of a book's files, of a document and of its style sheet.
+# tools/fuzz.py gives them to the fuzzing engine, which would take a long
+# time to reach them by mutating bytes. One piece per line, in quotes.
 
-# Between the files, and a file's path
+# The separator between files, and pieces of a file's path
 "\x00"
 ".xhtml\x0a"
 ".css\x0a"
@@ -80,7 +80,7 @@
 "\xc3\x89"
 "\xce\xa9"
 
-# A sheet
+# A style sheet
 "::first-letter"
 "float: left"
 "font-size: 3em"

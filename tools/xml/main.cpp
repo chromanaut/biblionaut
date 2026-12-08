@@ -1,9 +1,9 @@
-// bn-xml: reads XML with the parser the firmware reads it with, the same
-// one in the same bounded memory, and says what it found: for one file,
-// every event; for an EPUB, a line for each of its XML files.
+// bn-xml: reads XML with the same parser that the firmware uses, in the
+// same bounded memory, and prints what it found: every event of one file,
+// or a line for each XML file of an EPUB.
 //
-// Events are written one to a line, in a form made to be compared with
-// what another parser makes of the same document:
+// It writes events one to a line, in a form designed for comparison with
+// another parser's reading of the same document:
 //
 //   (name          an element begins
 //   Aname value    one of its attributes, in the order they were written
@@ -43,8 +43,9 @@ using bn::epub::XmlParser;
 using bn::epub::XmlStatus;
 using bn::epub::ZipStatus;
 
-// Far more than a device would give it, so that what a document uses is
-// what it wants, not what it was held to. --memory holds it to less.
+// Far more than a device would give the parser, so that the memory a
+// document uses is the memory it needs, not a limit it reached. --memory
+// sets a smaller amount.
 constexpr std::size_t kDefaultMemoryBytes = 1024UL * 1024UL;
 
 void PrintUsage(const char* program) {
@@ -72,7 +73,8 @@ void PrintUsage(const char* program) {
                program, program, kDefaultMemoryBytes);
 }
 
-// Takes the events and writes them out as lines, or only adds them up.
+// Receives the events and writes them out as lines, or only counts them
+// and computes their checksum.
 class EventWriter final : public bn::epub::XmlHandler {
  public:
   explicit EventWriter(bool print) : print_(print) {}
@@ -104,7 +106,7 @@ class EventWriter final : public bn::epub::XmlHandler {
     Emit();
   }
 
-  // Call when the document is over: text may still be waiting.
+  // Call when the document ends: text may still be pending.
   void Finish() noexcept { FlushText(); }
 
   std::uint32_t Checksum() const noexcept { return checksum_; }
@@ -157,8 +159,8 @@ class EventWriter final : public bn::epub::XmlHandler {
   std::uint32_t events_ = 0;
 };
 
-// Gives every event to two digests: one for the document in hand, one for
-// all the documents of a book.
+// Passes every event to two digests: one for the current document, and one
+// for all the documents of a book.
 struct Both final : public bn::epub::XmlHandler {
   void OnStartElement(std::string_view name, const bn::epub::XmlAttributes& attributes) noexcept override {
     one.OnStartElement(name, attributes);
@@ -180,7 +182,7 @@ struct Both final : public bn::epub::XmlHandler {
   bn::epub::XmlEventDigest all;
 };
 
-// A whole file of the computer's, as a source of bytes.
+// A whole file on the computer, as a source of bytes.
 class FileSource final : public bn::core::ByteSource {
  public:
   explicit FileSource(std::FILE* file) : file_(file) {}
@@ -218,8 +220,8 @@ int Events(const std::string& path, std::size_t memoryBytes) {
   return 0;
 }
 
-// A name as it is printed: every byte that could confuse a reader of lines
-// written out as its number.
+// A name as the tool prints it: the tool writes as its number every byte
+// that could confuse a program that reads the output line by line.
 std::string Printable(std::string_view name) {
   std::string out;
   for (const char ch : name) {
@@ -291,10 +293,11 @@ int Book(const std::string& path, std::size_t memoryBytes) {
     both.one.EndDocument();
     both.all.EndDocument();
     const bn::epub::XmlEventDigest& writer = both.one;
-    // A document the parser liked may still be one the ZIP file got wrong.
+    // A document that the parser accepted may still have failed to read
+    // correctly from the ZIP file.
     const bool readWell = status != XmlStatus::kOk || reader.Status() == ZipStatus::kOk;
     bytes += entry.size;
-    // Each document begins with all of the memory given back.
+    // Each document starts with all of the parser's memory free again.
     const std::size_t used = parser.Memory().HighWaterSinceReset();
     mostMemory = std::max(mostMemory, used);
     std::string how = bn::epub::XmlStatusName(status);

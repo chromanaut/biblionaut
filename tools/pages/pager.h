@@ -14,26 +14,26 @@
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
 
-// A chapter of a bundle set in pages, for bn-pages.
+// A chapter of a bundle laid out in pages, for bn-pages.
 //
 // The pages are the firmware's own: layout::ChapterPager reads the chapter
-// through the reader of its segment, sets each block with the paragraph
-// setter and chooses pages with the page chooser. What is here is the rest
+// through its segment's reader, lays out each block with the paragraph
+// setter, and chooses pages with the page chooser. This file adds the rest
 // of what a tool needs: the text of each line, which the pager does not
-// give; and a line known by its number in its block, as a tool that prints
-// lines would have it.
+// return, and a way to identify a line by its number in its block, as a tool
+// that prints lines needs.
 //
-// What a block's record comes to on a page is the pager's to ask and
-// whoever makes one of these's to answer: by the made-up rules in the
-// made-up face (layout/made_up_setting.h), which the device check for
-// pages sets by too, or in a fonts image's faces (layout/face_setting.h).
+// The pager asks what a block's record measures on a page, and whoever
+// creates a Pager answers: by the made-up rules in the made-up face
+// (layout/made_up_setting.h), which the pages check also lays out by, or in
+// a fonts image's faces (layout/face_setting.h).
 //
-// A place in a chapter is a block and how many characters into it. A line
-// is known here by its block and which of the block's lines it is.
+// A place in a chapter is a block and how many characters into it. Pager
+// identifies a line by its block and by which of the block's lines it is.
 
 namespace bn::tools {
 
-// What a page is set to.
+// The geometry that a page is laid out to.
 using PageGeometry = layout::PageGeometry;
 
 // One line of a block.
@@ -50,17 +50,18 @@ struct ChapterLine {
   bool last = false;         // It ends its paragraph, or a line the text asked to end.
   bool overfull = false;     // It is wider than its block's lines may be.
   bool first = false;        // It is its block's first line.
-  // How many lines beside its block's dropped capital there are from it
-  // down, itself among them; 0 for a line that is beside none.
+  // How many lines beside its block's drop cap there are from this line
+  // down, counting this line; 0 for a line that is beside no drop cap.
   std::uint8_t beside = 0;
-  // In a row of a table set side by side: it is one line with the line
-  // before as pages are chosen, if it is not the row's first; where its
-  // cell's columns begin and how wide they are. A room of 0 is a line of no
-  // such row.
+  // For a line in a row of a table laid out side by side, `sameRow` is set
+  // where the line is not the row's first, and means that the page chooser
+  // treats it as one line with the line before. `left` and `room` give where
+  // its cell's columns begin and how wide they are. A `room` of 0 marks a
+  // line in no such row.
   bool sameRow = false;
   std::uint16_t left = 0;
   std::uint16_t room = 0;
-  std::string text;  // Its characters, a picture being the byte kPictureByte.
+  std::string text;  // Its characters, with the byte kPictureByte for each picture.
 };
 
 // The byte that stands for a picture among a block's characters.
@@ -76,12 +77,11 @@ struct LineRef {
   auto operator<=>(const LineRef&) const = default;
 };
 
-// A block as it was read and set.
+// A block as Pager read it and laid it out.
 struct SetBlock {
   std::uint8_t kind = 0;
   std::uint8_t level = 0;
-  // How many of its first characters its record says are a capital that
-  // is dropped.
+  // How many of its first characters form a drop cap, as its record states.
   std::uint8_t dropped = 0;
   // The marker before it, if it is the first block of an item of a list:
   // an epub::StyleMarker, as its number, and the item's number.
@@ -96,43 +96,45 @@ struct SetBlock {
 struct Page {
   bool found = false;      // There is such a page: false for the page above a chapter's first line.
   bool filledDown = true;  // It was filled down from its first line; false, up from its last.
-  bool cutShort = false;   // It holds fewer lines than it might, for want of room to remember them in.
+  bool cutShort = false;   // It holds fewer lines than it might, because there was no room to record them.
   LineRef first;
   LineRef next;  // The line after its last.
   std::uint32_t height = 0;
   std::vector<LineRef> lines;
   std::vector<std::uint32_t> tops;  // Where each of them begins, down from the top of the page.
-  // The lines as the pager gave them, which the book viewer draws a page
-  // from (reader/page_drawer.h).
+  // The lines as the pager returned them, from which the book viewer draws a
+  // page (reader/page_drawer.h).
   std::vector<layout::ChapterLine> laid;
 };
 
 class Pager {
  public:
-  // `reader` has the chapter open, and is used by nothing else while this
-  // is. `setting` says what a block comes to and `measure` how wide text
-  // is, in one unit; both outlast this.
+  // `reader` has the chapter open, and nothing else uses it while this Pager
+  // exists. `setting` reports what a block measures, and `measure` how wide
+  // text is, in one unit; both outlast this Pager.
   Pager(epub::SegmentReader& reader, const PageGeometry& geometry, layout::BlockSetting& setting,
         layout::TextMeasure& measure);
 
-  // Each of these says false if the chapter could not be read or set, and
-  // Error() then says why.
+  // Each of these returns false if the chapter could not be read or laid
+  // out, and Error() then reports why.
 
-  // A block, read and set. What is given lasts as long as it is held,
-  // whatever other blocks are asked for meanwhile: only so many are kept
-  // here, and the one set least lately is let go for another.
+  // A block, read and laid out. The block returned lasts as long as the
+  // caller holds it, whatever other blocks are requested meanwhile: Pager
+  // keeps only a fixed number of blocks, and drops the one laid out least
+  // recently to make room for another.
   bool Block(std::uint32_t block, std::shared_ptr<const SetBlock>& set);
-  // The line of a block that holds the character so far into it.
+  // The line of a block that holds the character `into` characters into it.
   bool LineHolding(std::uint32_t block, std::uint32_t into, LineRef& line);
   // The page that begins with a line.
   bool Forward(LineRef first, Page& page);
-  // The page that ends with the line above one. Where filling it up comes
-  // to a line that starts a page, it is that line's page filled down, as
-  // a reader going back to a chapter's start is shown its first page.
+  // The page that ends with the line above `before`. Where filling the page
+  // upward reaches a line that starts a page, the result is the page filled
+  // down from that line, just as a reader who goes back to a chapter's start
+  // sees the chapter's first page.
   bool Back(LineRef before, Page& page);
-  // The page a chapter entered at a place is shown: it begins with the
-  // line that holds the place, or a little above it where that line is
-  // kept with those before.
+  // The page shown when the chapter is entered at a place: it begins with
+  // the line that holds the place, or a little above it where that line is
+  // kept with the lines before it.
   bool Entering(std::uint32_t block, std::uint32_t into, Page& page);
 
   // The line after the chapter's last.
@@ -143,16 +145,16 @@ class Pager {
 
  private:
   bool Fail(const std::string& what, epub::SegmentStatus status);
-  // Does the work the pager was begun on, to its end.
+  // Runs the work that the pager began, to its end.
   bool Run(layout::PagerStatus begun, const std::string& what);
   // Reads a block's head and its characters.
   bool Read(std::uint32_t block, SetBlock& set, std::string& characters);
-  // Where a line begins, as the pager knows a place; and the line that
-  // begins at a place.
+  // PlaceOf() returns where a line begins, as the pager identifies a place,
+  // and RefOf() returns the line that begins at a place.
   bool PlaceOf(LineRef line, layout::ChapterPlace& place);
   bool RefOf(layout::ChapterPlace place, LineRef& line);
-  // The page the pager has made, with each of its lines found among its
-  // block's.
+  // Copies the page that the pager has made, finding each of its lines
+  // among its block's lines.
   bool Take(Page& page);
 
   epub::SegmentReader& reader_;
@@ -164,7 +166,8 @@ class Pager {
   std::vector<layout::ChapterLine> lines_;
   layout::ChapterPager pager_;
   std::string error_;
-  // The blocks that have been set, and which was set least lately.
+  // The blocks that have been laid out, and the order in which they were
+  // laid out.
   std::map<std::uint32_t, std::shared_ptr<const SetBlock>> blocks_;
   std::vector<std::uint32_t> order_;
 };

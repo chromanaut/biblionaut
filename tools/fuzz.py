@@ -1,69 +1,70 @@
 #!/usr/bin/env python3
-"""Fuzzes: runs the fuzz targets with a fuzzing engine and says what it found.
+"""Runs the fuzz targets with a fuzzing engine and reports what it found.
 
-A fuzz target (tests/fuzz) puts whatever bytes it is given through one
-reader of untrusted input and ends the program if the reader goes wrong.
-In an ordinary build the targets only go through the inputs kept in the
-repository. This builds them with LLVM's fuzzing engine, libFuzzer, which
-makes up new inputs, keeps each one that reaches code no input reached
-before, and goes on from those for as long as it is given.
+A fuzz target (tests/fuzz) passes whatever bytes it is given through one
+reader of untrusted input, and ends the program if that reader goes wrong.
+In an ordinary build the targets only run through the inputs kept in the
+repository. This script builds them with LLVM's fuzzing engine, libFuzzer,
+which generates new inputs, keeps each one that reaches code that no input
+reached before, and continues from those for as long as it is allowed.
 
     tools/fuzz.py                  every target, a minute each
     tools/fuzz.py --time 3600      an hour each
     tools/fuzz.py xml zip          only those two
     tools/fuzz.py --list           the names of the targets
 
-Each target is run in two builds, side by side:
+The script runs each target in two builds, side by side:
 
     fuzz          with AddressSanitizer and UndefinedBehaviorSanitizer
     fuzz-noasan   with UndefinedBehaviorSanitizer only
 
-The second is there because the heap inside a block (core/region_heap.h),
-which the XML parser's memory comes from, is laid out one way with
-AddressSanitizer and another way without, and the firmware has it the
-second way. There the targets' own checks are what there is to go by.
+The second build exists because the heap inside a block
+(core/region_heap.h), which the XML parser allocates from, is laid out one
+way with AddressSanitizer and another way without it, and the firmware
+uses the second layout. In that build, the targets' own checks are all
+there is to rely on.
 
-It takes its turns among the heavy checks by itself (tools/queued): one
-with the whole machine to build the targets, which takes every processor
-for a little while, and then one in the background for the runs, which
-are in no hurry and hold nothing else up there. In the background a run
-has the lowest priority the machine gives, and as many go on at once as
-the background has processors, two on a Mac with two efficiency cores:
-so a run tries far fewer inputs in its minute than it would on a
-processor to itself, about a ninth as many on a Mac that is busy, and a
-pass over many targets is long. A pass that is to get further is given
-more time, which costs nobody anything; or it is started in a turn of
-the ordinary kind, where it does all of its work at the ordinary
-priority and holds up what such a turn holds up:
+It takes its own turns among the heavy checks (tools/queued). The first
+turn has the whole machine, to build the targets, which uses every
+processor for a short while. The second is in the background, for the
+runs, which are in no hurry and hold nothing else up there. In the
+background a run has the lowest priority the machine has, and as many runs
+proceed at once as the background has processors: two on a Mac with two
+efficiency cores. So a run tries far fewer inputs in its minute than it
+would with a processor to itself, about a ninth as many on a busy Mac, and
+a pass over many targets takes a long time. To get further, give a pass
+more time, which costs nobody anything, or start it in an ordinary turn,
+where it does all of its work at the ordinary priority and holds up what
+such a turn holds up:
 
     tools/queued --cores 4 tools/fuzz.py --time 600 svg
 
-What it leaves behind, in .fuzz/ at the top of the repository (which git
+What it leaves, in .fuzz/ at the top of the repository (which git
 ignores):
 
     .fuzz/corpus/<target>/   the inputs the engine has kept, which the next
-                             run starts from: the longer this has been
-                             built up, the further a run gets
-    .fuzz/found/<target>/    each input that made a target fail, under
-                             the name of the build it failed in
+                             run starts from: the more runs have added to
+                             it, the further a run gets
+    .fuzz/found/<target>/    each input that made a target fail, in a
+                             folder named after the build it failed in
     .fuzz/logs/              what each run printed
 
-For an input that was found, the last lines of the summary say how to see
-the failure again, and how to cut the input down to the least that still
-fails. Once the fault is mended, that small input goes into
-tests/fuzz/inputs/<target>/ under a name beginning found-, where the tests
-take it from then on.
+For each input that made a target fail, the last lines of the summary
+explain how to reproduce the failure, and how to reduce the input to the
+smallest one that still fails. Once the fault is fixed, that small input
+goes into tests/fuzz/inputs/<target>/ under a name that begins with
+found-, and the tests run it from then on.
 
-It needs the LLVM whose major version is in tools/llvm-version, which the
+It needs the LLVM whose major version tools/llvm-version names, which the
 format and tidy checks need too: Apple's compiler has no fuzzing engine.
 Set CLANG to use a specific clang.
 
 When to run it: after a change to any of the readers, for its minute on
-their targets. The longer runs are a workflow's (.github/workflows/fuzz.yml,
-which runs this): five minutes a target for a pull request that changes a
-reader, half an hour every night for main, and an hour or more a target
-when it is started by hand, as before the work on a set of readers is
-called finished.
+their targets. A workflow (.github/workflows/fuzz.yml, which runs this
+script) makes the longer runs: five minutes per target for a pull request
+that changes a reader, half an hour every night for main, and an hour or
+more per target when someone starts it by hand, as before anyone considers
+the work on a set of readers finished.
 """
 
 from __future__ import annotations
@@ -82,11 +83,11 @@ ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / ".fuzz"
 INPUTS = ROOT / "tests" / "fuzz" / "inputs"
 
-# Each target, and the longest input the engine is to make for it, in
-# bytes. Long enough to hold what the target is for (a ZIP file with a few
-# entries, a document of several of the parser's pieces, a drawing with
-# path data too long to be held); the longer the inputs, the fewer of them
-# a run gets through.
+# Each target, and the longest input that the engine may generate for it,
+# in bytes. Each length is enough to hold what the target needs (a ZIP file
+# with a few entries, a document made of several of the parser's pieces, a
+# drawing with path data too long to hold). The longer the inputs, the
+# fewer of them a run gets through.
 TARGETS = {
     "inflate": 8192,
     "zip": 16384,
@@ -126,9 +127,9 @@ TARGETS = {
     "outline": 1024,
 }
 
-# Pieces of XML, of CSS, of SVG, of PNG, of GIF and of JPEG that the readers look for, which
-# the engine would be a long time coming to by changing bytes. For the
-# targets that read each.
+# Pieces of XML, CSS, SVG, PNG, GIF and JPEG that the readers look for,
+# which the engine would take a long time to reach by mutating bytes. Each
+# dictionary serves the targets that read its format.
 XML_PIECES = ROOT / "tests" / "fuzz" / "xml.dict"
 CSS_PIECES = ROOT / "tests" / "fuzz" / "css.dict"
 CSS_RULES_PIECES = ROOT / "tests" / "fuzz" / "css_rules.dict"
@@ -160,8 +161,8 @@ DICTIONARIES = {
 
 BUILDS = ("fuzz", "fuzz-noasan")
 
-# An input that keeps a target busy this long, in seconds, is reported as
-# one that does not end.
+# The engine reports an input that keeps a target busy this long, in
+# seconds, as one that does not end.
 INPUT_TIMEOUT = 10
 
 
@@ -194,7 +195,8 @@ def find_clang() -> Path:
 def build(clang: Path) -> None:
     """Configures and builds the fuzz targets, in both builds."""
     for preset in BUILDS:
-        # The C++ compiler is beside the C one, under the same name with ++.
+        # The C++ compiler is in the same folder as the C compiler, with ++
+        # added to its name.
         configure = [
             "cmake", "--preset", preset,
             f"-DCMAKE_C_COMPILER={clang}",
@@ -229,8 +231,8 @@ def run_one(preset: str, target: str, seconds: int) -> dict:
     ]
     if target in DICTIONARIES:
         command.append(f"-dict={DICTIONARIES[target]}")
-    # What the engine keeps goes into the first directory. The repository's
-    # inputs are read and left as they are.
+    # The engine saves the inputs it keeps in the first directory. It reads
+    # the repository's inputs and leaves them unchanged.
     command += [str(corpus), str(INPUTS / target)]
     started = time.monotonic()
     with log.open("w") as out:
@@ -254,7 +256,7 @@ def run_one(preset: str, target: str, seconds: int) -> dict:
 
 
 def shrink(target: str, path: Path, seconds: int) -> None:
-    """Cuts an input that makes `target` fail down to a small one that still does."""
+    """Reduces an input that makes `target` fail to a small one that still does."""
     preset = BUILDS[0]
     if not program(preset, target).exists():
         build(find_clang())
@@ -284,7 +286,8 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="print the names of the targets and stop")
     parser.add_argument("--shrink", metavar="FILE", type=Path,
                         help="cut down an input that makes the one TARGET named fail, to FILE.small")
-    # What this script tells itself, from one turn of the machine to the next.
+    # Options that this script passes to itself, from one turn of the machine
+    # to the next.
     parser.add_argument("--only-build", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--built", action="store_true", help=argparse.SUPPRESS)
     arguments = parser.parse_args()
@@ -299,19 +302,20 @@ def main() -> int:
         sys.exit("error: --shrink wants the one target the input is for.")
     targets = arguments.targets or list(TARGETS)
     runs = [(preset, target) for target in targets for preset in BUILDS]
-    # No more at once than the turn this has been given has processors for.
+    # Run no more at once than this script's turn has processors.
     turn = os.environ.get("BN_QUEUE_TURN_CORES", "")
     jobs = min(arguments.jobs, int(turn)) if turn.isdigit() and int(turn) > 0 else arguments.jobs
     at_once = max(1, min(jobs, len(runs)))
 
-    # One heavy check at a time on a machine: this waits for its turn
-    # (tools/queued says how), and starts again from the top when it has it.
-    # Fuzzing takes two. Building the targets takes every processor, and has
-    # the whole machine. The runs are in no hurry and are not being timed,
-    # so they have theirs in the background, where they hold up nothing that
-    # is: one processor each of those the background has, and no more of
-    # them at once than it gives. Started by a command that is having a
-    # turn already, it does all of it in that turn.
+    # One heavy check runs at a time on a machine: this script waits for its
+    # turn (tools/queued explains how), and starts again from the top when it
+    # gets it. Fuzzing takes two turns. Building the targets uses every
+    # processor, so it has the whole machine. The runs are in no hurry and
+    # are not being timed, so they have their turn in the background, where
+    # they hold up nothing that is in a hurry or being timed: one of the
+    # background's processors for each run, and no more runs at once than
+    # the turn gives. When a command that already holds a turn starts this
+    # script, the script does all of its work in that turn.
     if not {"heavy", "background"} & set(os.environ.get("BN_QUEUE_HELD", "").split(":")):
         here = Path(__file__).resolve()
         queued = [sys.executable, str(here.parent / "queued")]

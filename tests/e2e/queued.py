@@ -2,60 +2,64 @@
 """End-to-end check of tools/queued, run by CTest.
 
 tools/queued makes commands take turns: the heavy checks call it so that
-two started at once, from two checkouts, do not run at once. Here it is
-given jobs that say when they begin and when they end and that end only
-when the test lets them, and what is checked is what it promises:
+two of them started together, from two checkouts, do not run at the same
+time. This test gives it jobs that log when they begin and when they end,
+and that end only when the test lets them, and checks what it promises:
 
-  - a command's output and its exit code are its own;
-  - one job at a time, and those that wait go in the order they came;
-  - jobs that say how many processors they use share the machine, as far
-    as it goes, and still go in the order they came: one that wants all
-    of it waits for those before it and holds back those behind;
-  - a tools/queued that knows only of whole turns, as an older checkout
-    has, waits for those that share and is waited for by them;
-  - each turn is written down when it ends, however it ends, with how
-    many of the machine's processors were at work in it, which is worked
-    out rightly from what the machine counts; and by a witness that the
-    machine gave no processor until the turn was over and its file taken
-    away;
-  - a command that has been short goes ahead of what waits, while
-    something that is not short is running, and not otherwise;
-  - a turn is over once its command and what that started have ended,
-    though it is still being written down: nothing goes ahead because of
-    it, and it is not listed as running;
-  - a command that says how long it will be at the most goes ahead in the
-    same way from the first, if that is short; it is ended at its limit,
-    with whatever it started, if any of that is still there; nothing of
-    the queue's is left once its turn is over; and without a turn it has
-    no limit;
-  - `--list` says what is running and what waits, and `--watch` says it
-    again each time it changes;
-  - a job that is killed gives up its turn, and one that is killed while
+  - a command's output and exit code pass through unchanged;
+  - one job runs at a time, and the jobs that wait start in the order
+    they arrived;
+  - jobs that state how many processors they use share the machine, as
+    far as its processors go, and still start in the order they arrived:
+    a job that wants the whole machine waits for the jobs before it and
+    holds back the jobs behind it;
+  - a tools/queued that supports only whole-machine turns, as an older
+    checkout has, waits for the jobs that share, and they wait for it;
+  - the queue records each turn when it ends, however it ends, with how
+    many of the machine's processors were busy during it, computed
+    correctly from the machine's own counts; and the witness records it
+    even when the machine gave the witness no processor time until the
+    turn was over and its file had been deleted;
+  - a command that has been short starts ahead of the waiting commands
+    while something that is not short is running, and at no other time;
+  - a turn is over once its command and everything the command started
+    have ended, even while the queue is still recording it: no command
+    starts ahead because of it, and `--list` does not list it as running;
+  - a command that states the longest it will take starts ahead in the
+    same way from its first turn, if that limit is short; the queue ends
+    it at its limit, together with anything it started that is still
+    running; nothing that the queue started for it remains once its turn
+    is over; and a command that takes no turn has no limit;
+  - `--list` prints what is running and what is waiting, and `--watch`
+    prints it again each time it changes;
+  - a job that is killed gives up its turn, and a job that is killed while
     it waits holds nobody up;
   - a turn lasts as long as anything the command started;
-  - a command started by one that is having its turn does not wait;
+  - a command started by a command that has its turn does not wait;
   - queues with different names do not wait for each other;
-  - a command run in the background waits for nothing in another queue
-    and is waited for by nothing there, shares the processors the
-    background has, is run at the lowest priority, or with
-    BN_QUEUE_KEEP_PRIORITY at the one it was started at, and, like any
-    other, is told how many processors its turn has;
-  - with BN_QUEUE_OFF, or a folder that cannot be used, the command runs.
+  - a command in the background waits for nothing in another queue, and
+    nothing there waits for it; it shares the background queue's
+    processors, runs at the lowest priority (or, with
+    BN_QUEUE_KEEP_PRIORITY, at the priority it was started at), and, like
+    any other command, receives the number of processors its turn has;
+  - with BN_QUEUE_OFF, or a queue folder that cannot be used, the command
+    runs.
 
-Nothing here goes by how long anything takes. A job waits for a file the
-test writes, and the test waits for what a job or the queue has written,
-for as long as a minute before it gives up. To hold the queue while it
-writes a turn down, the log is made a pipe, which the test reads when it
-likes. What is run at the lowest priority is given ten minutes, since a
-Mac with every processor busy may give it no turn for minutes: so only
-two commands are, which say what they are run at, and the jobs in the
-background keep the priority the test has. Twice it waits a time that is
-fixed. A second and a half for nothing: for `--watch` to have had the time
-to say again what it has said, which it must not; a machine too slow for
-that to show a fault makes the check pass, not fail. And two and a half
-seconds with a job running, so that the machine has counted time enough
-for the turn's line to say how many processors were at work, which a
-slow machine counts as surely as a fast one.
+No check depends on how long anything takes. A job waits for a file that
+the test writes, and the test waits up to a minute for what a job or the
+queue has written before it gives up. To hold the queue while it records a
+turn, the test replaces the log with a pipe, which it reads when it
+chooses. The test gives a command that runs at the lowest priority ten
+minutes, since a Mac with every processor busy may give it no processor
+time for minutes. So only two commands run at that priority, and they
+report the priority they run at; the jobs in the background keep the
+test's priority. The test waits a fixed time in two places. It waits a
+second and a half while nothing changes, to give `--watch` time to print
+its last output again, which it must not do; on a machine too slow for
+that to expose a fault, the check passes rather than fails. And it waits
+two and a half seconds while a job runs, so that the machine has counted
+enough time for the turn's line to report how many processors were busy;
+a slow machine counts that time as reliably as a fast one.
 
 usage: queued.py QUEUED WORK_DIR
 """
@@ -106,8 +110,8 @@ def wait_for(condition, what: str, seconds: float = 60.0) -> bool:
 
 
 class Bench:
-    """A folder for one test: the queue's own, the jobs' log, and the files
-    that let jobs end."""
+    """A folder for one test, which holds the queue's folder, the jobs' log,
+    and the files that let jobs end."""
 
     def __init__(self, queued: Path, work: Path, name: str) -> None:
         self.queued = queued
@@ -120,11 +124,11 @@ class Bench:
         self.log.write_text("")
         self.job = self.folder / "job.py"
         self.job.write_text(JOB)
-        # A machine of four processors, whatever this one has; and nothing
-        # counts as short, so that the order is the order they came in.
+        # The queue sees four processors, whatever this machine has, and no
+        # command counts as short, so jobs start in the order they arrive.
         self.environment = {**os.environ, "BN_QUEUE_DIR": str(self.queue), "BN_QUEUE_CORES": "4", "BN_QUEUE_BRIEF": "0"}
-        # The test may itself be run by a command that is having a turn:
-        # nothing of that turn is passed on.
+        # A command that has a turn may itself have started the test: the
+        # bench passes on none of that turn's variables.
         for inherited in ("BN_QUEUE_HELD", "BN_QUEUE_OFF", "BN_QUEUE_TURN_CORES", "BN_QUEUE_BACKGROUND_CORES", "BN_QUEUE_KEEP_PRIORITY", "BN_QUEUE_WITNESS_HOLD"):
             self.environment.pop(inherited, None)
         self.started: list[subprocess.Popen] = []
@@ -149,8 +153,9 @@ class Bench:
         return process
 
     def start_heard(self, name: str, *options: str, **more) -> Path:
-        """Starts a job through the queue, and returns the file that has
-        what the queue says of it, which can be read while it waits."""
+        """Starts a job through the queue, and returns the file that holds
+        what the queue prints about the job, which the test can read while
+        the job waits."""
         heard = self.folder / f"said-of-{name}"
         with open(heard, "w") as out:
             self.started.append(
@@ -167,8 +172,8 @@ class Bench:
         return self.said().count(f"begin {name}")
 
     def run_through(self, name: str, *options: str) -> None:
-        """Runs a job through the queue from its beginning to its end, and
-        waits for the turn to be written down; then it can be run again."""
+        """Runs a job through the queue from start to end, and waits for the
+        queue to record the turn, so that the job can run again."""
         written = len(self.turns())
         process = self.start(name, *options)
         self.let_end(name)
@@ -202,7 +207,7 @@ class Bench:
         return subprocess.run(self.command("--list"), env=self.environment, capture_output=True, text=True).stdout.splitlines()
 
     def turns(self) -> list[list[str]]:
-        """The turns written down so far, each as its fields."""
+        """The turns recorded so far, each split into its fields."""
         try:
             return [line.split("\t") for line in (self.queue / "turns.log").read_text().splitlines()]
         except OSError:
@@ -215,9 +220,9 @@ class Bench:
             process.wait()
             if process.stderr is not None:
                 process.stderr.close()
-        # A job that a command started, and not this test, is not among
-        # those: every job is let end, so that none is left with this
-        # test's output open when something here has failed.
+        # That list leaves out a job that a command started rather than this
+        # test. So the bench lets every job end, and no job keeps this
+        # test's output open when a check here has failed.
         for name in self.jobs:
             self.let_end(name)
 
@@ -290,9 +295,10 @@ def watching_says_each_change(queued: Path, work: Path) -> None:
     bench.started.append(watcher)
 
     def pictures(over: bool = False) -> list[list[str]]:
-        # Written to a file, each is the time, a line for each thing in a
-        # queue, a line for each queue of what today's turns waited, and an
-        # empty line. The rows, or with `over` the lines for today.
+        # Written to a file, each picture is the time, a line for each entry
+        # in a queue, a line for each queue with how long today's turns
+        # waited, and an empty line. Returns the rows, or with `over` the
+        # lines for today.
         said = [picture.splitlines()[1:] for picture in watched.read_text().split("\n\n") if picture.strip()]
         return [[line for line in lines if line.startswith("today, ") == over] for lines in said]
 
@@ -314,7 +320,7 @@ def watching_says_each_change(queued: Path, work: Path) -> None:
             check(" .../job.py " in rows[0] and str(bench.folder) not in rows[0], f"with a long path cut to its last name ({rows[0]!r})")
             check(re.search(r"running  all cores +\d+ (s|min|h)\b", rows[0]) is not None, f"with all the processors, and for how long ({rows[0]!r})")
             check(re.search(r"waiting  2 cores +\d+ (s|min|h)\b", rows[1]) is not None, f"and the second with the two it asked for ({rows[1]!r})")
-        # It looks twice a second, and nothing has changed.
+        # It looks at the queues twice a second, and nothing has changed.
         said = len(pictures())
         time.sleep(1.5)
         check(len(pictures()) == said, f"with nothing changed it says nothing more ({pictures()[said:]})")
@@ -336,7 +342,7 @@ def watching_says_each_change(queued: Path, work: Path) -> None:
 def those_that_say_how_many_processors_share_the_machine(queued: Path, work: Path) -> None:
     bench = Bench(queued, work, "cores")
     try:
-        # Two of the four processors each: both at once.
+        # Two jobs of two processors each, out of four: both run at once.
         bench.start("A", "--cores", "2")
         bench.start("B", "--cores", "2")
         wait_for(lambda: bench.begun("A") and bench.begun("B"), "two jobs of two processors each to be running at once")
@@ -363,7 +369,8 @@ def those_that_say_how_many_processors_share_the_machine(queued: Path, work: Pat
         check("queued: waiting for a turn (heavy). Running now: " in said and " A " in said and " B " in said, f"one that waits names all that are running ({said!r})")
         wait_for(lambda: bench.listed() == ["heavy: nothing running."], "--list to say that nothing is running")
 
-        # As many as the machine has, or more, is all of it; and it has to be a number of them.
+        # Asking for as many processors as the machine has, or more, means the whole machine; and the
+        # count must be a number of processors, at least one.
         bench.start("D", "--cores", "1")
         wait_for(lambda: bench.begun("D"), "a job of one processor to begin")
         bench.start("E", "--cores", "9")
@@ -410,8 +417,8 @@ def works_beside_one_that_knows_only_whole_turns(queued: Path, work: Path) -> No
     lock = bench.queue / "heavy.lock"
 
     def has_it_all() -> int | None:
-        # What such a tools/queued does to take its turn: the one lock, for
-        # itself alone, with what it is written in it.
+        # What such a tools/queued does to take its turn: it holds the one
+        # lock exclusively, and writes a description of itself in it.
         descriptor = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -453,7 +460,7 @@ def writes_each_turn_down(queued: Path, work: Path) -> None:
         killed = bench.start("B")
         wait_for(lambda: bench.waiting() == 1, "the second to be waiting")
         check(bench.turns() == [], f"nothing is written of a turn that is not over ({bench.turns()})")
-        # Long enough for the machine to have counted what its processors did in the turn.
+        # Long enough for the machine to count what its processors did during the turn.
         time.sleep(2.5)
         bench.let_end("A")
         wait_for(lambda: len(bench.turns()) == 1, "the first turn to be written down when it ended")
@@ -468,8 +475,8 @@ def writes_each_turn_down(queued: Path, work: Path) -> None:
             check(all(turn[3].isdigit() and turn[4].isdigit() for turn in turns), f"how long it waited and ran ({[turn[3:5] for turn in turns]})")
             check(all(turn[5].endswith(Path.cwd().name) for turn in turns), f"where it was started ({[turn[5] for turn in turns]})")
             check(turns[0][6].endswith(" A " + str(bench.folder / "go-A")) and " B " in turns[1][6], f"and the command ({[turn[6] for turn in turns]})")
-            # So many of the machine's processors, of those it has: no more than all of them. The second
-            # turn was over as it began, and may have nothing.
+            # The busy processors, out of the number the machine has: no more than all of them. The
+            # second turn was over as soon as it began, so its field may be empty.
             in_use = [re.fullmatch(r"(\d+\.\d)/(\d+)", turn[7]) for turn in turns]
             check(
                 all(found and int(found.group(2)) == os.cpu_count() and float(found.group(1)) <= int(found.group(2)) for found in in_use if found),
@@ -478,7 +485,8 @@ def writes_each_turn_down(queued: Path, work: Path) -> None:
             check(in_use[0] is not None and (in_use[1] is not None or turns[1][7] == ""), f"which a turn of some seconds has ({[turn[7] for turn in turns]})")
         wait_for(lambda: not any((bench.queue / "heavy.running").iterdir()), "nothing to be left that says a turn is going on")
 
-        # What it leaves behind to do the writing holds no turn, and nobody's output.
+        # The process that the queue leaves behind to record the turn holds no turn, and keeps no command's
+        # output open.
         through = subprocess.run(bench.command("sh", "-c", "echo out"), env=bench.environment, capture_output=True, text=True, timeout=60)
         check(through.stdout == "out\n" and through.stderr == "", f"a command's output ends when the command does ({through.stdout!r}, {through.stderr!r})")
         wait_for(lambda: len(bench.turns()) == 3, "that turn to be written down too")
@@ -490,12 +498,12 @@ def writes_each_turn_down(queued: Path, work: Path) -> None:
 
 
 def works_out_the_processors_at_work(queued: Path, work: Path) -> None:
-    """What the last thing in a turn's line is worked out from, tried on
-    readings made up for it: the script's own functions, which only the
-    process that writes a turn down calls."""
+    """Tries, on made-up readings, the script's own functions that compute
+    the last field of a turn's line; only the process that records a turn
+    calls them."""
     del work
     wrote = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True  # Nothing is left beside the script.
+    sys.dont_write_bytecode = True  # Leaves no bytecode beside the script.
     try:
         loader = importlib.machinery.SourceFileLoader("queued_tried", str(queued))
         script = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
@@ -509,7 +517,7 @@ def works_out_the_processors_at_work(queued: Path, work: Path) -> None:
     check(in_use([0, 0, 0], [second, second, 2 * second]) == half, f"half the time at work, of two kinds, is half the processors ({in_use([0, 0, 0], [second, second, 2 * second])})")
     check(in_use([5, 0], [5, 4 * second]) == f"0.0/{count}", f"none at work is none ({in_use([5, 0], [5, 4 * second])})")
     check(in_use([0, 7], [3 * second, 7]) == f"{count:.1f}/{count}", f"none idle is all of them ({in_use([0, 7], [3 * second, 7])})")
-    # The time at work goes round the end of its 32 bits, and the idle time does not.
+    # The busy time wraps around at 32 bits, and the idle time does not.
     round_the_end = [(1 << 32) - second, 0]
     check(in_use(round_the_end, [second, 2 * second]) == half, f"a count that went round its 32 bits is counted on ({in_use(round_the_end, [second, 2 * second])})")
     check(in_use([0, 0], [second // 4, second // 4]) == "", "less than a second of the processors' time says nothing")
@@ -523,33 +531,34 @@ def works_out_the_processors_at_work(queued: Path, work: Path) -> None:
 
 def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work: Path) -> None:
     bench = Bench(queued, work, "brief")
-    # Short is anything under ten minutes here: a job the test lets end at
-    # once is short however slow the machine is.
+    # Here a turn under ten minutes counts as short: a job that the test
+    # lets end at once is short however slow the machine is.
     bench.environment["BN_QUEUE_BRIEF"] = "600"
     try:
-        # Two commands the queue has seen be short, twice each: one that asks
-        # for nothing, which is the whole machine, and one that asks for a
-        # processor.
+        # Two commands that the queue has seen be short twice each: one that
+        # states no count of processors, and so wants the whole machine, and
+        # one that asks for one processor.
         for _ in range(2):
             bench.run_through("S")
             bench.run_through("T", "--cores", "1")
-        # And one it has seen be short once, which is not enough.
+        # And one that it has seen be short only once, which is not enough.
         bench.run_through("U", "--cores", "1")
-        # Something it has not seen before has two of the four processors,
-        # and something that wants all four waits for it.
+        # A job that the queue has not seen before has two of the four
+        # processors, and a job that wants all four waits for it.
         bench.start("L", "--cores", "2")
         wait_for(lambda: bench.begun("L"), "a job the queue has not seen before to begin")
         waiter = bench.start_heard("W")
         wait_for(lambda: "Running now: " in waiter.read_text(), "one that wants the whole machine to wait for it")
 
-        # With no time counted as short, the short one waits its turn.
+        # Where no time counts as short, the short command waits its turn.
         strict = bench.start_heard("S", env={**bench.environment, "BN_QUEUE_BRIEF": "0"})
         wait_for(lambda: "1 waiting before this" in strict.read_text(), "the short one to wait, where nothing counts as short")
         check(bench.begun_times("S") == 2, "it has not begun")
         bench.started[-1].send_signal(signal.SIGKILL)
         bench.started[-1].wait()
-        # Nor does it go ahead from another folder, where the same words are
-        # another command; nor does the one seen to be short only once.
+        # It does not go ahead from another folder either, where the same
+        # words make a different command, and neither does the command that
+        # the queue has seen be short only once.
         for count, (name, more) in enumerate((("S", {"cwd": bench.folder}), ("U", {}))):
             other = bench.start_heard(name, *(["--cores", "1"] if name == "U" else []), **more)
             wait_for(lambda: f"{1 + count} waiting before this" in other.read_text(), f"{name} to wait, not known to be short")
@@ -558,14 +567,14 @@ def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work:
             process.send_signal(signal.SIGKILL)
             process.wait()
 
-        # As things are, it goes at once, with the two processors there are.
+        # As things stand, it starts at once, with the two free processors.
         bench.start("S")
         wait_for(lambda: bench.begun_times("S") == 3, "the short one to begin, ahead of the one that waits")
         check(not bench.begun("W"), "the one that wants the whole machine has not begun")
         rows = [row for row in bench.listed() if " S " in row]
         check(len(rows) == 1 and rows[0].startswith("heavy: running: ") and rows[0].endswith(", brief, 2 cores."), f"it is listed as short, with the two it has ({rows})")
-        # With every processor taken, the other short one has to wait for
-        # one, and goes when there is one, with the one it asked for.
+        # With every processor taken, the other short command waits for a
+        # processor, and starts when one is free, with the one it asked for.
         other = bench.start_heard("T", "--cores", "1")
         wait_for(lambda: "Running now: " in other.read_text(), "the other short one to wait, with no processor free")
         check(bench.begun_times("T") == 2, "it has not begun")
@@ -576,13 +585,14 @@ def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work:
         rows = [row for row in bench.listed() if " T " in row]
         check(len(rows) == 1 and rows[0].endswith(", brief, 1 core."), f"with the one processor it asked for, though two are free ({rows})")
 
-        # A command the queue has not seen be short waits, processors or no.
+        # A command that the queue has not seen be short waits, whether or
+        # not a processor is free.
         unknown = bench.start_heard("N", "--cores", "1")
         wait_for(lambda: "1 waiting before this" in unknown.read_text(), "one it has not seen before to wait behind")
         check(not bench.begun("N"), "it has not begun, though a processor is free")
 
-        # The long one ends. Nothing but a short one is running now, so no
-        # other short one may begin before what has waited.
+        # The long job ends. Only a short command is running now, so no other
+        # short command may start before the commands that have waited.
         bench.let_end("L")
         wait_for(lambda: bench.ended("L"), "the long one to end")
         (bench.folder / "go-S").unlink()
@@ -602,8 +612,8 @@ def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work:
                 check(process.wait(timeout=60) == 0, "each job ends well")
         wait_for(lambda: len(bench.turns()) == 11, "every turn to be written down")
 
-        # A command whose last turn was long is short no more. The last
-        # turn written down for S, as if it had run for hours:
+        # A command whose last turn was long does not count as short. The
+        # test records S's last turn again, as if it had run for hours:
         turns = bench.turns()
         last = next(turn for turn in reversed(turns) if " S " in turn[6])
         with open(bench.queue / "turns.log", "a") as log:
@@ -632,9 +642,9 @@ def a_turn_is_over_while_it_is_written_down(queued: Path, work: Path) -> None:
     kept = bench.folder / "turns.kept"
 
     def read_the_pipe(seconds: float) -> bytes:
-        """Opens the pipe that stands for the log, which lets whatever waits
-        to write to it go on, and reads it until a line has come or the
-        time has gone."""
+        """Opens the pipe that stands in for the log, which lets any process
+        that waits to write to it continue, and reads it until a line
+        arrives or the time runs out."""
         said = b""
         descriptor = os.open(log, os.O_RDONLY | os.O_NONBLOCK)
         try:
@@ -651,14 +661,15 @@ def a_turn_is_over_while_it_is_written_down(queued: Path, work: Path) -> None:
 
     held = None
     try:
-        # A command the queue has seen be short, twice.
+        # A command that the queue has seen be short twice.
         for _ in range(2):
             bench.run_through("S")
-        # Something it has not seen before has the whole machine, one that
-        # wants a processor waits for it, and the short one waits behind
-        # that: it would go ahead of both if a processor were free while the
-        # first runs, and none is. The one in the middle is stopped where it
-        # waits, so that it does not take its turn when it comes.
+        # A job that the queue has not seen before has the whole machine, a
+        # job that wants one processor waits for it, and the short command
+        # waits behind that. The short command would go ahead of both if a
+        # processor were free while the first job runs, and none is. The
+        # test stops the middle job while it waits, so that the job does not
+        # take its turn when the turn comes.
         bench.start("L")
         wait_for(lambda: bench.begun("L"), "one with the whole machine to begin")
         waiter = bench.start_heard("N", "--cores", "1")
@@ -668,10 +679,11 @@ def a_turn_is_over_while_it_is_written_down(queued: Path, work: Path) -> None:
         short = bench.start_heard("S")
         wait_for(lambda: "Running now: " in short.read_text() and "1 waiting before this" in short.read_text(), "the short one to wait behind it")
 
-        # A turn is written down by a process that waits for it to end. With
-        # the log a pipe that nothing reads, that process waits to write for
-        # as long as the test likes, and the turn is over all that time:
-        # nothing is running, so the short one has nothing to go ahead of.
+        # A process that waits for the turn to end records it. With the log
+        # replaced by a pipe that nothing reads, that process waits to write
+        # for as long as the test chooses, and the turn is over all that
+        # time: nothing is running, so the short command has nothing to go
+        # ahead of.
         log.rename(kept)
         os.mkfifo(log)
         bench.let_end("L")
@@ -682,7 +694,7 @@ def a_turn_is_over_while_it_is_written_down(queued: Path, work: Path) -> None:
         rows = bench.listed()
         check(not any(row.startswith("heavy: running: ") for row in rows), f"nor is anything listed as running ({rows})")
 
-        # The one that came first goes, and the short one beside it.
+        # The job that arrived first starts, and the short command beside it.
         held.send_signal(signal.SIGCONT)
         wait_for(lambda: bench.begun("N") and bench.begun_times("S") == 3, "the one that came first to begin, and the short one beside it")
         line = read_the_pipe(60.0)
@@ -700,7 +712,7 @@ def a_turn_is_over_while_it_is_written_down(queued: Path, work: Path) -> None:
     finally:
         if held is not None and held.poll() is None:
             held.send_signal(signal.SIGCONT)
-        # Whatever waits to write to the pipe is let go, and the log put back.
+        # Release any process waiting to write to the pipe; put the log back.
         if log.is_fifo():
             read_the_pipe(5.0)
         if kept.exists():
@@ -713,9 +725,9 @@ def a_witness_late_to_begin_still_writes_the_turn_down(queued: Path, work: Path)
     may_go = bench.folder / "witness-may-go"
     bench.environment["BN_QUEUE_WITNESS_HOLD"] = str(may_go)
     try:
-        # The witness is held before it does anything, as a busy machine may
-        # hold it, while the job begins and ends. Then a look at the queue
-        # finds the turn's own file held by nobody, and takes it away.
+        # The test holds the witness before it does anything, as a busy
+        # machine may, while the job begins and ends. Then a look at the
+        # queue finds the turn's own file held by nobody, and deletes it.
         job = bench.start("A")
         wait_for(lambda: bench.begun("A"), "the job to begin")
         bench.let_end("A")
@@ -739,7 +751,7 @@ def commands_running() -> str:
 
 def a_command_is_held_to_the_limit_it_gives(queued: Path, work: Path) -> None:
     bench = Bench(queued, work, "limit")
-    # Short is anything under ten minutes here, as where what has been short is tried.
+    # Here a turn under ten minutes counts as short, as in the test of commands that have been short.
     bench.environment["BN_QUEUE_BRIEF"] = "600"
 
     def quoted(command: list[str]) -> str:
@@ -750,7 +762,7 @@ def a_command_is_held_to_the_limit_it_gives(queued: Path, work: Path) -> None:
             refused = subprocess.run(bench.command("--limit", wrong, "true"), env=bench.environment, capture_output=True, text=True)
             check(refused.returncode == 2 and "--limit" in refused.stderr, f"a limit of {wrong!r} is refused ({refused.returncode}, {refused.stderr!r})")
 
-        # One that ends within its limit is left as it is, and so is what it says.
+        # The queue leaves a command that ends within its limit unchanged, and its output too.
         within = subprocess.run(
             bench.command("--limit", "600", "sh", "-c", "echo out; echo err >&2; exit 7"),
             env=bench.environment, capture_output=True, text=True, timeout=60,
@@ -760,14 +772,14 @@ def a_command_is_held_to_the_limit_it_gives(queued: Path, work: Path) -> None:
             f"a command over within its limit is its own ({within.returncode}, {within.stdout!r}, {within.stderr!r})",
         )
 
-        # Something the queue has not seen before has two of the four
-        # processors, and something that wants all four waits for it.
+        # A job that the queue has not seen before has two of the four
+        # processors, and a job that wants all four waits for it.
         bench.start("L", "--cores", "2")
         wait_for(lambda: bench.begun("L"), "a job the queue has not seen before to begin")
         bench.start_heard("W")
         wait_for(lambda: bench.waiting() == 1, "one that wants the whole machine to wait")
-        # One that says it will be over in what counts as short goes ahead of
-        # that, though it has never been seen;
+        # A command whose limit is within what counts as short goes ahead of
+        # that, though the queue has never seen it;
         bench.start_heard("S", "--limit", "600", "--cores", "1")
         wait_for(lambda: bench.begun("S"), "one that says it is short to go ahead of what waits, the first time it is seen")
         check(any(" S " in row and row.endswith(", brief, 1 core.") for row in bench.listed()), f"--list says brief of it ({bench.listed()})")
@@ -784,9 +796,10 @@ def a_command_is_held_to_the_limit_it_gives(queued: Path, work: Path) -> None:
         bench.let_end("N")
         wait_for(lambda: len(bench.turns()) == 5, "those turns to be written down")
 
-        # One that does not end is ended at its limit, with what it started:
-        # a shell that starts two jobs nothing ever lets end, and waits for
-        # them. Whoever reads what it says has all of it then.
+        # The queue ends a command that does not end by itself at its limit,
+        # together with what it started: here a shell that starts two jobs,
+        # which nothing ever lets end, and waits for them. Whatever reads the
+        # shell's output then has all of it.
         stuck = subprocess.Popen(
             bench.command("--limit", "1", "sh", "-c", f"{quoted(bench.job_command('K1'))} & {quoted(bench.job_command('K2'))} & wait"),
             env=bench.environment, stderr=subprocess.PIPE, text=True,
@@ -795,7 +808,7 @@ def a_command_is_held_to_the_limit_it_gives(queued: Path, work: Path) -> None:
         try:
             _, said_of_it = stuck.communicate(timeout=60)
         except subprocess.TimeoutExpired:
-            # Nothing after this could be told from it: the jobs still have the turn.
+            # Nothing after this could be checked: the jobs still hold the turn.
             check(False, "a command that does not end is ended at its limit, with what it started")
             return
         check(stuck.returncode in (-signal.SIGTERM, -signal.SIGKILL), f"it was ended by the queue ({stuck.returncode})")
@@ -804,20 +817,20 @@ def a_command_is_held_to_the_limit_it_gives(queued: Path, work: Path) -> None:
         check(not bench.ended("K1") and not bench.ended("K2"), "what it started did not end by itself")
         after = subprocess.run(bench.command("true"), env=bench.environment, capture_output=True, timeout=60)
         check(after.returncode == 0, "and the next has its turn")
-        # One that will not end for the asking is made to: a shell that
-        # turns the asking away before anything else, and what it starts
-        # does the same. Left alone it ends by itself in a minute, well
-        # after it would have been made to.
+        # The queue forces a command that ignores the request to end: here a
+        # shell that ignores SIGTERM before it does anything else, and whose
+        # child does the same. Left alone, it ends by itself after a minute,
+        # well after the queue would have forced it to end.
         deaf = subprocess.run(
             bench.command("--limit", "2", "sh", "-c", "trap '' TERM; sleep 60"), env=bench.environment, capture_output=True, text=True, timeout=120
         )
         check(deaf.returncode == -signal.SIGKILL, f"one that will not end when asked is made to ({deaf.returncode})")
         wait_for(lambda: len(bench.turns()) == 8, "and its turn is over, with what it started")
 
-        # What the queue leaves behind to keep the limit does not keep the
-        # command's output open once the command has ended: a shell that
-        # starts a job and ends at once, as where a turn is seen to last as
-        # long as what the command started.
+        # The process that the queue leaves behind to enforce the limit does
+        # not keep the command's output open once the command has ended. The
+        # command is a shell that starts a job and ends at once, as in the
+        # test that a turn lasts as long as what the command started.
         left = quoted(bench.job_command("J"))
         try:
             shell = subprocess.run(
@@ -831,9 +844,9 @@ def a_command_is_held_to_the_limit_it_gives(queued: Path, work: Path) -> None:
         check(len(bench.turns()) == 8, "its turn goes on while that does")
         bench.let_end("J")
         wait_for(lambda: len(bench.turns()) == 9, "and is over when that ends")
-        # A command's own end is not the end of its limit: what a shell
-        # started and left is ended when the shell's turn has lasted as long
-        # as the shell said, though the shell went at once.
+        # A limit outlasts the command itself: when the shell's turn has
+        # lasted as long as the shell's limit, the queue ends what the shell
+        # started and left running, though the shell itself ended at once.
         left = quoted(bench.job_command("E"))
         subprocess.run(
             bench.command("--limit", "2", "sh", "-c", f"{left} > /dev/null 2>&1 < /dev/null &"),
@@ -843,9 +856,10 @@ def a_command_is_held_to_the_limit_it_gives(queued: Path, work: Path) -> None:
             check(float(bench.turns()[-1][4]) >= 1.5, f"it lasted until then ({bench.turns()[-1][4]} s)")
         check(not bench.ended("E"), "what the command had left was ended, and did not end by itself")
 
-        # A limit is a turn's. A command that has one is made the leader of a
-        # group of processes of its own, to be ended with what it starts; a
-        # command that takes no turn is run as it is, and so has no limit.
+        # A limit belongs to a turn. The queue makes a command with a limit
+        # the leader of its own process group, so that it can end the command
+        # with what it starts. A command that takes no turn runs as it is,
+        # and so has no limit.
         leads = [sys.executable, "-c", "import os; print(os.getpgrp() == os.getpid())"]
 
         def leading(*options: str, **more) -> str:
@@ -863,9 +877,9 @@ def a_command_is_held_to_the_limit_it_gives(queued: Path, work: Path) -> None:
         )
         check(nested.stdout.strip() == "False", f"and so is one started by a command that is having its turn ({nested.stdout!r})")
 
-        # Nothing is left of a command that was over within its limit: what
-        # the queue left behind to keep the limit goes when the turn is
-        # over, long before the limit.
+        # Nothing remains of a command that ended within its limit: the
+        # process that the queue left behind to enforce the limit exits when
+        # the turn is over, long before the limit.
         mine = str(bench.folder / "nothing-is-left-of-this")
         subprocess.run(bench.command("--limit", "600", "sh", "-c", ":", mine), env=bench.environment, capture_output=True, timeout=60)
         wait_for(lambda: mine not in commands_running(), "what the queue left to keep a limit to go when the turn was over")
@@ -910,9 +924,9 @@ def a_killed_waiter_holds_nobody_up(queued: Path, work: Path) -> None:
 def a_turn_lasts_as_long_as_what_the_command_started(queued: Path, work: Path) -> None:
     bench = Bench(queued, work, "children")
     try:
-        # A shell that starts a job and ends at once, leaving the job going.
-        # Whoever reads the shell's output has all of it when the shell
-        # ends: nothing the queue leaves behind keeps it open.
+        # A shell that starts a job and ends at once, leaving the job
+        # running. Whatever reads the shell's output has all of it when the
+        # shell ends: nothing that the queue leaves behind keeps it open.
         left = " ".join(f"'{part}'" for part in bench.job_command("A"))
         try:
             shell = subprocess.run(
@@ -943,14 +957,14 @@ def what_a_job_starts_does_not_wait(queued: Path, work: Path) -> None:
         wait_for(lambda: bench.begun("A"), "a job started through the queue by one having its turn to begin")
         check(bench.waiting() == 0, "without waiting for a turn of its own")
 
-        # Another queue is another matter: it does not wait for this one,
-        # and this one does not wait for it.
+        # A queue with another name does not wait for this one, and this one
+        # does not wait for it.
         other = subprocess.run(
             bench.command("--name", "x4", "sh", "-c", "echo free"), env=bench.environment, capture_output=True, text=True, timeout=60
         )
         check(other.stdout == "free\n" and other.stderr == "", f"a queue of another name runs at once ({other.stdout!r}, {other.stderr!r})")
 
-        # Nor does anything that is told not to queue.
+        # Nor does a command run with BN_QUEUE_OFF.
         off = subprocess.run(
             bench.command("sh", "-c", "echo now"), env={**bench.environment, "BN_QUEUE_OFF": "1"}, capture_output=True, text=True, timeout=60
         )
@@ -965,12 +979,12 @@ def what_a_job_starts_does_not_wait(queued: Path, work: Path) -> None:
 
 
 def priority() -> int:
-    """What this is being run at: 1 or 19 if at the lowest priority, as a Mac or as anything else has it."""
+    """The priority this process runs at, which at the lowest priority is 1 on a Mac and 19 elsewhere."""
     return os.getpriority(4, 0) if sys.platform == "darwin" else os.nice(0)
 
 
-# Says how it is being run: at what priority, as priority() has it, and
-# how many processors it was told it has.
+# Prints how it runs: its priority, as priority() reports it, and how many
+# processors the queue told it that it has.
 SAYS_HOW = """\
 import os, sys
 low = os.getpriority(4, 0) if sys.platform == "darwin" else os.nice(0)
@@ -982,12 +996,12 @@ def the_background_holds_nothing_up(queued: Path, work: Path) -> None:
     bench = Bench(queued, work, "background")
     environment = {**bench.environment, "BN_QUEUE_BACKGROUND_CORES": "2"}
     # Where the test waits for commands in the background to begin and end,
-    # and is not looking at what they are run at, they are run at the
-    # priority the test is: with every processor busy, a Mac may give
-    # something at the lowest priority no turn for minutes.
+    # and does not check their priority, they run at the test's priority:
+    # with every processor busy, a Mac may give a process at the lowest
+    # priority no processor time for minutes.
     kept = {**environment, "BN_QUEUE_KEEP_PRIORITY": "1"}
     lowest = "1" if sys.platform == "darwin" else "19"
-    # What the test itself is run at, which is the lowest if it was started
+    # The test's own priority, which is the lowest if the test was started
     # in the background.
     own = str(priority())
 
@@ -1005,21 +1019,22 @@ def the_background_holds_nothing_up(queued: Path, work: Path) -> None:
         return result.stdout.strip()
 
     try:
-        # Something has the whole machine. What is run in the background
-        # does not wait for it,
+        # A job has the whole machine. A command in the background does not
+        # wait for it,
         bench.start("W", env=kept)
         wait_for(lambda: bench.begun("W"), "one with the whole machine to begin")
         bench.start("B1", "--background", "--cores", "1", env=kept)
         wait_for(lambda: bench.begun("B1"), "one in the background to begin beside it")
-        # and what waits for the whole machine does not wait for that.
+        # and a command that waits for the whole machine does not wait for
+        # the one in the background.
         bench.start_heard("H", env=kept)
         wait_for(lambda: bench.waiting() == 1, "another that wants the whole machine to wait")
         bench.let_end("W")
         wait_for(lambda: bench.begun("H"), "it to begin when the first ends, with the background still at work")
         check(not bench.ended("B1"), "the one in the background is still running")
 
-        # The background has processors of its own, two here: a second
-        # command has the other, and a third waits for one.
+        # The background queue has its own processors, two here: a second
+        # command takes the other one, and a third waits for one.
         bench.start("B2", "--background", "--cores", "1", env=kept)
         wait_for(lambda: bench.begun("B2"), "a second in the background to begin")
         third = bench.start_heard("B3", "--background", "--cores", "1", env=kept)
@@ -1032,8 +1047,8 @@ def the_background_holds_nothing_up(queued: Path, work: Path) -> None:
             and sum(1 for row in listed if row.startswith("heavy: running: ")) == 1,
             f"--list says what each queue has ({listed})",
         )
-        # One that does not say how many has all of them, and waits for
-        # those before it, as anywhere.
+        # A command that states no count of processors receives all of them,
+        # and waits for the commands before it, as in any queue.
         bench.start_heard("B4", "--background", env=kept)
         wait_for(lambda: bench.waiting("background") == 2, "one that wants all of the background to wait")
         bench.let_end("B1")
@@ -1057,8 +1072,8 @@ def the_background_holds_nothing_up(queued: Path, work: Path) -> None:
             f"each written down in its queue, with the processors it had ({[turn[:3] for turn in bench.turns()]})",
         )
 
-        # It is told what its turn has: as many as it asked for, or all the
-        # background has.
+        # The queue passes a command the number of processors its turn has:
+        # as many as it asked for, or all that the background queue has.
         said = how("--background", "--cores", "1")
         check(said == f"{own} 1", f"one in the background ({said})")
         said = how("--background")
@@ -1067,18 +1082,19 @@ def the_background_holds_nothing_up(queued: Path, work: Path) -> None:
         check(said == f"{own} 2", f"one that asks for more than the background has ({said})")
         said = how("--name", "background")
         check(said == f"{own} 2", f"the queue named so is the background ({said})")
-        # And it is run at the lowest priority, where it may wait minutes
-        # for a processor: it has ten to say what it is run at.
+        # And it runs at the lowest priority, where it may wait minutes for a
+        # processor: the test gives it ten minutes to report its priority.
         said = how("--background", "--cores", "1", env=environment, seconds=600.0)
         check(said == f"{lowest} 1", f"one in the background is run at the lowest priority ({said})")
         said = how("--name", "background", env=environment, seconds=600.0)
         check(said == f"{lowest} 2", f"and so is one in the queue named so ({said})")
-        # Anything else is run as it is, and told the same.
+        # Any other command runs at the priority it was started at, and the
+        # queue passes it the same count.
         said = how("--cores", "3", env=environment)
         check(said == f"{own} 3", f"one that shares the machine ({said})")
         said = how(env=environment)
         check(said == f"{own} 4", f"one with the whole machine ({said})")
-        # One that is not there is told of as anywhere.
+        # The queue reports a command that does not exist as in any queue.
         missing = subprocess.run(
             bench.command("--background", "no-such-command-anywhere"), env=environment, capture_output=True, text=True, timeout=60
         )
@@ -1086,7 +1102,7 @@ def the_background_holds_nothing_up(queued: Path, work: Path) -> None:
             missing.returncode == 127 and "queued: no-such-command-anywhere" in missing.stderr,
             f"a command that is not there, asked for in the background ({missing.returncode}, {missing.stderr!r})",
         )
-        # With the queue switched off a command is run as it is, and told nothing.
+        # With the queue switched off, a command runs as it is, and the queue passes it no count.
         said = how("--background", env={**environment, "BN_QUEUE_OFF": "1"})
         check(said == f"{own} -", f"with the queue off ({said})")
     finally:
@@ -1095,7 +1111,7 @@ def the_background_holds_nothing_up(queued: Path, work: Path) -> None:
 
 def runs_without_a_folder(queued: Path, work: Path) -> None:
     bench = Bench(queued, work, "nofolder")
-    # A folder that cannot be made: a file is in the way.
+    # A queue folder that cannot be created, because a file is in the way.
     in_the_way = bench.folder / "file"
     in_the_way.write_text("")
     result = subprocess.run(

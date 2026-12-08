@@ -27,7 +27,7 @@ constexpr std::size_t kHeaderBytes = 16;
 constexpr std::size_t kFaceBytes = 48;
 constexpr std::size_t kRangeBytes = 12;
 constexpr std::size_t kGlyphBytes = 12;
-constexpr std::size_t kMovedGlyphBytes = 14;  // In a face that says its glyphs' moves.
+constexpr std::size_t kMovedGlyphBytes = 14;  // In a face whose records store its glyphs' moves.
 constexpr std::size_t kLigatureBytes = 8;
 constexpr std::size_t kOutlineFaceBytes = 36;
 constexpr std::size_t kOutlineGlyphBytes = 8;
@@ -42,13 +42,14 @@ void Put32(std::vector<std::uint8_t>& out, std::size_t at, std::uint32_t value) 
   Put16(out, at, value & 0xFFFFU);
   Put16(out, at + 2, value >> 16U);
 }
-// Fills `out` out to a multiple of four bytes, and says where it then ends.
+// Pads `out` with zeros to a multiple of four bytes, and returns its new size.
 std::size_t Aligned(std::vector<std::uint8_t>& out) {
   out.resize((out.size() + 3) & ~std::size_t{3}, 0);
   return out.size();
 }
 
-// FreeType's library and a font of it, let go of when they go.
+// FreeType's library, and a font loaded with it, each freed when its object
+// is destroyed.
 class Library {
  public:
   Library() : ok_(FT_Init_FreeType(&library_) == 0) {}
@@ -93,25 +94,27 @@ struct Picture {
   std::int8_t left = 0;
   std::int8_t top = 0;
   std::vector<std::uint8_t> bytes;
-  bool stemsLinedUp = false;  // Whether its outline had stems, lined up with the pixels (font/stems.h).
+  bool stemsLinedUp = false;  // Whether its outline had stems, aligned with the pixel grid (font/stems.h).
   std::int8_t leftMoved = 0;  // How far that moved its sides, in 64ths of a pixel.
   std::int8_t rightMoved = 0;
 };
 
-// What a face's glyphs are drawn from where its own font has none: a font
-// named after it for the same role and style, and the file it is.
+// A font that supplies a face's glyphs where the face's own font has none: a
+// font that the preset names after the face's own, for the same role and
+// style, and its file.
 struct Lender {
   FT_Face face = nullptr;
   const FaceFile* file = nullptr;
 };
 
-// The font's number given a glyph that a lender drew: none that a font's
-// glyph has, which are 16 bits, so that the face's kerning and ligatures,
-// which are its own font's, find none of them.
+// The font glyph number recorded for a glyph that a lender supplied. No glyph
+// of a font has this number, since a font numbers its glyphs in 16 bits, so
+// the face's kerning and ligatures, which come from its own font, match none
+// of the lent glyphs.
 constexpr std::uint32_t kLentGlyph = 0x10000;
 
-// One face, drawn: its glyphs in order, and the code points they are for,
-// glyph 0 being for none.
+// One face, rasterized: its glyphs in order, and the code points they
+// belong to. Glyph 0 belongs to no code point.
 struct DrawnFace {
   BuiltFace built;
   std::vector<Picture> glyphs;
@@ -121,23 +124,22 @@ struct DrawnFace {
   FaceLigatures ligatures;
 };
 
-// One glyph's outline, as an image has it, and how far the glyph moves the
-// pen in the font's units.
+// One glyph's outline, as an image stores it, and the glyph's advance width
+// in the font's units.
 struct OutlinedGlyph {
   std::uint16_t advance = 0;
   std::vector<std::uint8_t> bytes;
 };
 
-// One face of outlines: its glyphs in order of the code points they are
-// for.
+// One face of outlines: its glyphs in the order of their code points.
 struct OutlinedFace {
   BuiltOutlines built;
   std::vector<OutlinedGlyph> glyphs;
   std::vector<std::uint32_t> codePoints;
 };
 
-// A number as an outline has one: seven bits to a byte from the lowest,
-// every byte but the last with its top bit set.
+// Appends a number as an outline stores it: seven bits per byte, lowest bits
+// first, with the top bit set in every byte but the last.
 void PutNumber(std::vector<std::uint8_t>& out, std::uint32_t value) {
   while (value >= 0x80U) {
     out.push_back(static_cast<std::uint8_t>(value | 0x80U));
@@ -146,14 +148,14 @@ void PutNumber(std::vector<std::uint8_t>& out, std::uint32_t value) {
   out.push_back(static_cast<std::uint8_t>(value));
 }
 
-// A number that may be less than nothing, folded.
+// A number that may be negative, folded into an unsigned one.
 std::uint32_t Folded(long value) {
   return value >= 0 ? static_cast<std::uint32_t>(value) * 2U : (static_cast<std::uint32_t>(-value) * 2U) - 1U;
 }
 
-// FreeType's outline of a glyph as draw/outline.h reads one. False if it
-// is more than an image holds of one: more points, a point further out, or
-// more bytes.
+// Encodes FreeType's outline of a glyph as draw/outline.h reads one. Returns
+// false if the outline is larger than an image can hold: more points, a
+// point further out, or more bytes.
 bool OutlineBytes(const FT_Outline& outline, std::vector<std::uint8_t>& bytes) {
   bytes.clear();
   if (outline.n_points == 0) {
@@ -186,8 +188,8 @@ bool OutlineBytes(const FT_Outline& outline, std::vector<std::uint8_t>& bytes) {
   return bytes.size() <= 65535;
 }
 
-// How far up from the baseline the top of a character's outline is, in
-// the font's units: nothing if the font has no such character.
+// The height of the top of a character's outline above the baseline, in the
+// font's units, or 0 if the font has no such character.
 std::uint16_t TopOf(FT_Face face, std::uint32_t codePoint) {
   const FT_UInt index = FT_Get_Char_Index(face, codePoint);
   if (index == 0 || FT_Load_Glyph(face, index, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING) != 0 ||
@@ -199,8 +201,8 @@ std::uint16_t TopOf(FT_Face face, std::uint32_t codePoint) {
   return static_cast<std::uint16_t>(std::clamp<long>(box.yMax, 0, 65535));
 }
 
-// The outlines of `characters` that `face` has, and its measures, in its
-// own units. False if its glyphs are not outlines.
+// Reads the outlines that `face` has of `characters`, and its metrics, in its
+// own units. Returns false if its glyphs are not outlines.
 bool OutlinesOf(FT_Face face, const FaceFile& file, const std::vector<CodePoints>& characters, OutlinedFace& outlined) {
   if (!FT_IS_SCALABLE(face) || face->units_per_EM == 0) {
     return false;
@@ -252,8 +254,8 @@ std::vector<std::uint8_t> FontTable(FT_Face face, char a, char b, char c, char d
   return bytes;
 }
 
-// The glyphs the font `face` has for `characters`, by its own numbers: in
-// order, each once.
+// The glyphs that the font `face` has for `characters`, by the font's own
+// numbers, sorted and with no duplicates.
 std::vector<std::uint16_t> GlyphsFor(FT_Face face, const std::vector<CodePoints>& characters) {
   std::vector<std::uint16_t> glyphs;
   for (const auto& [first, last] : characters) {
@@ -269,14 +271,14 @@ std::vector<std::uint16_t> GlyphsFor(FT_Face face, const std::vector<CodePoints>
   return glyphs;
 }
 
-// The kerning of the font `face`, for the glyphs `glyphs`, which are in
-// order and each there once.
+// The kerning of the font `face` for `glyphs`, which are sorted and contain
+// no duplicates.
 FontKerning KerningOf(FT_Face face, const std::vector<std::uint16_t>& glyphs) {
   return ReadKerning(FontTable(face, 'G', 'P', 'O', 'S'), FontTable(face, 'G', 'D', 'E', 'F'), glyphs);
 }
 
-// Puts `kerning`, which is in the font's units and between the font's
-// glyphs, into `drawn` as the classes and the table of a face at `size`.
+// Converts `kerning`, which is in the font's units and between the font's
+// glyphs, to the classes and the table of a face at `size`, in `drawn`.
 void KernFace(const FontKerning& kerning, std::uint16_t size, std::uint32_t unitsToTheEm, DrawnFace& drawn) {
   const std::vector<FacePair> pairs = FacePairsOf(kerning, drawn.fontGlyphs, size, unitsToTheEm);
   drawn.kerning = MakeKerningClasses(drawn.glyphs.size(), pairs);
@@ -297,9 +299,10 @@ PointKind KindOf(unsigned char tag) {
   }
 }
 
-// Lines up the vertical stems of the outline FreeType has loaded into
-// `slot` (font/stems.h), and says in `picture` how far its sides moved, but
-// for a font of one width. True if it has any.
+// Aligns the vertical stems of the outline that FreeType has loaded into
+// `slot` (font/stems.h). Records in `picture` how far its sides moved, except
+// for a font whose letters all have one width. Returns true if the outline
+// has any stems.
 bool LineUpOutline(FT_GlyphSlot slot, Picture& picture) {
   const FT_Outline& outline = slot->outline;
   if (slot->format != FT_GLYPH_FORMAT_OUTLINE || outline.n_points == 0 || outline.n_contours == 0) {
@@ -311,7 +314,7 @@ bool LineUpOutline(FT_GlyphSlot slot, Picture& picture) {
                              .y = static_cast<std::int32_t>(outline.points[i].y),
                              .kind = KindOf(outline.tags[i])};
   }
-  // The advance in 16.16 pixels, in 64ths.
+  // The advance width, converted from 16.16 pixels to 64ths of a pixel.
   const StemsLinedUp lined = LineUpStems(points, std::span<const std::uint16_t>(outline.contours, outline.n_contours),
                                          static_cast<std::uint16_t>(slot->face->size->metrics.x_ppem),
                                          static_cast<std::int32_t>(slot->linearHoriAdvance / 1024));
@@ -320,9 +323,9 @@ bool LineUpOutline(FT_GlyphSlot slot, Picture& picture) {
       outline.points[i].x = points[i].x;
     }
   }
-  // A font whose letters are all one width keeps them so, each a whole
-  // number of pixels after the one before, the same for all, so that its
-  // columns line up: the pen is not told of its sides' moves.
+  // A font whose letters all have one width keeps that width, each letter
+  // the same whole number of pixels after the one before, so that its
+  // columns line up. So its glyphs record no side moves for the pen step.
   if (!FT_IS_FIXED_WIDTH(slot->face)) {
     picture.leftMoved = lined.left;
     picture.rightMoved = lined.right;
@@ -330,9 +333,10 @@ bool LineUpOutline(FT_GlyphSlot slot, Picture& picture) {
   return lined.stems > 0;
 }
 
-// Draws glyph `index` of `face`, which has its size set, its stems lined up
-// with the pixels first if `lineUpStems`. False, with `error` said, if
-// FreeType cannot, or what it draws does not fit a record.
+// Rasterizes glyph `index` of `face`, whose size is already set, first
+// aligning its stems with the pixel grid if `lineUpStems`. Returns false and
+// sets `error` if FreeType cannot rasterize it, or if the result does not
+// fit a record.
 bool Draw(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, std::string& error) {
   if (FT_Load_Glyph(face, index, FT_LOAD_TARGET_LIGHT) != 0) {
     error = "FreeType could not draw glyph " + std::to_string(index);
@@ -357,7 +361,7 @@ bool Draw(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, std::
     error = "glyph " + std::to_string(index) + " is too large for a record at this size";
     return false;
   }
-  // The outline's advance, in 16.16 pixels, made quarters of a pixel.
+  // The outline's advance width, from 16.16 pixels to quarters of a pixel.
   const double quarters = std::round(static_cast<double>(slot->linearHoriAdvance) * 4.0 / 65536.0);
   picture.advance = static_cast<std::uint16_t>(std::clamp(quarters, 0.0, 65535.0));
   picture.width = static_cast<std::uint8_t>(bitmap.width);
@@ -376,16 +380,17 @@ bool Draw(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, std::
   return true;
 }
 
-// `units` of a font whose em is `unitsToTheEm`, in pixels at `size`: to the
-// nearest, a half going up.
+// Converts `units` of a font whose em is `unitsToTheEm` units to pixels at
+// `size`, rounded to the nearest pixel with halves rounded up.
 std::int32_t PixelsOf(std::int32_t units, std::uint16_t size, std::uint32_t unitsToTheEm) {
   return static_cast<std::int32_t>(
       std::floor((static_cast<double>(units) * size / static_cast<double>(unitsToTheEm)) + 0.5));
 }
 
-// A line of a font at `size`, whose top is `top` and which is `thickness`
-// thick in its units, as a face has it: 0 thick, and nowhere, if the font
-// says it is nothing thick, and a pixel thick at the least otherwise.
+// Converts a font's line, whose top is `top` and whose thickness is
+// `thickness` in the font's units, to a face's line at `size`. The face's
+// line is 0 thick, with its top at 0, if the font gives it no thickness, and
+// is otherwise at least a pixel thick.
 void LineOf(std::int32_t top, std::int32_t thickness, std::uint16_t size, std::uint32_t unitsToTheEm,
             std::int16_t& faceTop, std::uint16_t& faceThickness) {
   if (thickness <= 0 || unitsToTheEm == 0) {
@@ -398,16 +403,16 @@ void LineOf(std::int32_t top, std::int32_t thickness, std::uint16_t size, std::u
       static_cast<std::uint16_t>(std::clamp<std::int32_t>(PixelsOf(thickness, size, unitsToTheEm), 1, 65535));
 }
 
-// The underline and the strike-out of `face` at `size`, into `built`: the
-// top of each from the baseline, which is what the tables say (OpenType's
-// `post` and `OS/2`, which FreeType gives as they are), and its thickness.
+// Stores the underline and the strike-out of `face` at `size` in `built`: the
+// top of each, measured from the baseline as the tables give it (OpenType's
+// `post` and `OS/2`, which FreeType returns unchanged), and its thickness.
 void LinesOf(FT_Face face, std::uint16_t size, BuiltFace& built) {
   const auto* post = static_cast<const TT_Postscript*>(FT_Get_Sfnt_Table(face, FT_SFNT_POST));
   if (post != nullptr) {
     LineOf(post->underlinePosition, post->underlineThickness, size, face->units_per_EM, built.underline,
            built.underlineThickness);
   }
-  // FreeType gives a version of 0xFFFF for a font with no table OS/2.
+  // FreeType reports a version of 0xFFFF for a font with no OS/2 table.
   const auto* os2 = static_cast<const TT_OS2*>(FT_Get_Sfnt_Table(face, FT_SFNT_OS2));
   if (os2 != nullptr && os2->version != 0xFFFFU) {
     LineOf(os2->yStrikeoutPosition, os2->yStrikeoutSize, size, face->units_per_EM, built.strikeout,
@@ -416,24 +421,25 @@ void LinesOf(FT_Face face, std::uint16_t size, BuiltFace& built) {
 }
 
 // Draws one face of the preset at one size.
-// A character the image draws with a glyph its font has for no character,
-// and that glyph.
+// A character that the image draws with a glyph that no character maps to
+// in the font, and that glyph.
 using GlyphOf = std::pair<std::uint32_t, std::uint16_t>;
 
-// What the font `face` draws under `feature` in place of the characters
-// `from` to `to` (a to z for small capitals, 0 to 9 for old-style figures),
-// as the characters the image draws them as, `first` and those after it
-// (font/small_capitals.h): of those of the characters in `characters` it
-// has. A table that is cut short is said in `warnings`, as one of `what`.
+// The glyphs that the font `face` substitutes under `feature` for the
+// characters `from` to `to` (a to z for small capitals, 0 to 9 for old-style
+// figures), paired with the characters that the image draws them as, `first`
+// and those after it (font/small_capitals.h). Only the characters that are in
+// `characters` and that the font has are included. A table that is cut short
+// adds a warning to `warnings`, which names the table as one of `what`.
 std::vector<GlyphOf> FormsOf(FT_Face face, const FaceFile& file, const std::vector<CodePoints>& characters,
                              std::uint32_t feature, std::uint32_t from, std::uint32_t to, std::uint32_t first,
                              const std::string& what, std::vector<std::string>& warnings);
 
-// Draws one face of the preset at one size: its characters, among which
-// `forms`, its small capitals and old-style figures, which are in order of
-// their characters, are put in the order of theirs; and then `others`. A
-// character `face` has no glyph for is drawn from the first of `lenders`
-// that has one.
+// Rasterizes one face of the preset at one size: its characters, with
+// `forms` (its small capitals and old-style figures, sorted by the characters
+// they are drawn as) placed among them in the order of those characters, and
+// then `others`. A character that `face` has no glyph for is rasterized from
+// the first of `lenders` that has one.
 bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lenders, std::uint16_t size,
               const std::vector<CodePoints>& characters, const std::vector<GlyphOf>& forms,
               const std::vector<std::uint16_t>& others, DrawnFace& drawn, std::string& error) {
@@ -455,7 +461,7 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
                           .descent = static_cast<std::int16_t>((-metrics.descender + 63) / 64),
                           .lineHeight = static_cast<std::uint16_t>((metrics.height + 32) / 64)};
   LinesOf(face, size, drawn.built);
-  // An italic's stems slant, and are left as they are drawn.
+  // An italic face's stems slant, so the builder leaves them where they are.
   const bool lineUpStems = (file.style & draw::kItalic) == 0;
   Picture missing;
   if (!Draw(face, 0, lineUpStems, missing, error)) {
@@ -486,8 +492,9 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
   const auto drawOne = [&](std::uint32_t codePoint, FT_UInt index) {
     return drawFrom(face, file, codePoint, index, index);
   };
-  // The first lender with a glyph for a character the face's own font
-  // lacks, and the glyph; none if no lender has one.
+  // Returns the first lender that has a glyph for a character that the
+  // face's own font lacks, and sets `index` to that glyph. Returns null if no
+  // lender has one.
   const auto lenderOf = [&](std::uint32_t codePoint, FT_UInt& index) -> const Lender* {
     for (const Lender& lender : lenders) {
       index = FT_Get_Char_Index(lender.face, codePoint);
@@ -497,9 +504,9 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
     }
     return nullptr;
   };
-  // A small capital or an old-style figure comes where its character does
-  // among the rest, and takes the place of a character's own glyph there if
-  // there is one.
+  // A small capital or an old-style figure goes where its code point falls
+  // among the other characters, and replaces any glyph that the font has for
+  // that code point.
   std::size_t form = 0;
   for (const auto& [first, last] : characters) {
     for (std::uint32_t codePoint = first; codePoint <= last; ++codePoint) {
@@ -542,7 +549,8 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
       ++drawn.built.oldstyleFigures;
     }
   }
-  // The glyphs no character has, which stand for ligatures: after the rest.
+  // The glyphs that no character maps to, which stand for ligatures, go
+  // after the rest.
   for (const std::uint16_t index : others) {
     Picture picture;
     if (!Draw(face, index, lineUpStems, picture, error)) {
@@ -588,7 +596,8 @@ std::vector<GlyphOf> FormsOf(FT_Face face, const FaceFile& file, const std::vect
   return forms;
 }
 
-// The code points of `characters` in order, each once.
+// The ranges of `characters`, sorted and merged so that each code point
+// appears once.
 std::vector<CodePoints> InOrder(std::vector<CodePoints> characters) {
   std::sort(characters.begin(), characters.end());
   std::vector<CodePoints> merged;
@@ -602,13 +611,13 @@ std::vector<CodePoints> InOrder(std::vector<CodePoints> characters) {
   return merged;
 }
 
-// What is said of a file FreeType cannot read.
+// The error message for a file that FreeType cannot read.
 std::string Unreadable(const FaceFile& file) {
   return file.path + ": FreeType cannot read it as a font (named on line " + std::to_string(file.line) + ")";
 }
 
-// Lays one face of outlines out after what the image has, and fills in its
-// record, which is at `record`.
+// Appends one face of outlines to the image, and fills in its record at
+// `record`.
 void WriteOutlines(OutlinedFace& face, std::size_t record, std::vector<std::uint8_t>& image) {
   std::vector<std::pair<std::uint32_t, std::uint32_t>> ranges;  // First code point, count.
   for (const std::uint32_t codePoint : face.codePoints) {
@@ -657,7 +666,7 @@ void WriteOutlines(OutlinedFace& face, std::size_t record, std::vector<std::uint
   Put32(image, record + 32, static_cast<std::uint32_t>(outlines.size()));
 }
 
-// Lays the faces out as an image, and the faces of outlines after them.
+// Writes the faces into an image, followed by the faces of outlines.
 bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outlines, std::vector<std::uint8_t>& image,
            std::string& error) {
   if (faces.size() > draw::FontImage::kMostFaces) {
@@ -670,8 +679,8 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outli
             std::to_string(draw::FontImage::kMostOutlineFaces);
     return false;
   }
-  // The faces' records, those of the faces of outlines, and the records of
-  // the faces' lines.
+  // After the header: the faces' records, the records of the faces of
+  // outlines, and the records of the faces' lines.
   const std::size_t linesAt = kHeaderBytes + (faces.size() * kFaceBytes) + (outlines.size() * kOutlineFaceBytes);
   image.assign(linesAt + (faces.size() * kLinesBytes), 0);
   image[0] = 'B';
@@ -689,7 +698,8 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outli
     Put16(image, lines + 2, face.built.underlineThickness);
     Put16(image, lines + 4, static_cast<std::uint16_t>(face.built.strikeout));
     Put16(image, lines + 6, face.built.strikeoutThickness);
-    // The ranges: code points that follow one another, with glyphs that do.
+    // The ranges: runs of consecutive code points whose glyphs are also
+    // consecutive.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ranges;  // First code point, count.
     for (const std::uint32_t codePoint : face.codePoints) {
       if (!ranges.empty() && ranges.back().first + ranges.back().second == codePoint) {
@@ -708,8 +718,9 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outli
       Put32(image, at + 8, glyph);
       glyph += count;
     }
-    // A face says its glyphs' moves only if one of them has any, so that
-    // one of italics or of a font of one width takes no room for them.
+    // A face stores its glyphs' moves only if one of them moved, so that an
+    // italic face, or a face of a font whose letters all have one width, uses
+    // no space for them.
     const bool moves = std::ranges::any_of(
         face.glyphs, [](const Picture& drawn) { return drawn.leftMoved != 0 || drawn.rightMoved != 0; });
     const std::size_t each = moves ? kMovedGlyphBytes : kGlyphBytes;
@@ -734,15 +745,15 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outli
       }
       picture += drawn.bytes.size();
     }
-    // The kerning lies between the glyphs' records and their pictures, so
-    // that the face's stretch of the image is no longer for it.
+    // The kerning table lies between the glyphs' records and their pictures,
+    // so that it does not make the face's range of the image any longer.
     const std::size_t kerningAt = image.size();
     if (kerned) {
       for (const std::int8_t quarters : face.kerning.table) {
         image.push_back(static_cast<std::uint8_t>(quarters));
       }
     }
-    // And the ligatures after it, for the same reason.
+    // The ligatures follow it, for the same reason.
     const std::size_t ligaturesAt = image.size();
     for (const FaceLigature& ligature : face.ligatures.ligatures) {
       const std::size_t at = image.size();
@@ -804,10 +815,10 @@ Built BuildImage(const Preset& preset) {
   const std::vector<CodePoints> characters =
       InOrder(preset.characters.empty() ? DefaultCharacters() : preset.characters);
 
-  // A style a role is not given is drawn in the nearest the role has. Only
-  // the serif and the sans are expected to have all four: a monospace face
-  // has a regular and a bold, and the fallback a regular, so their others
-  // are not looked for.
+  // The code that reads the image draws a style that a role lacks in the
+  // nearest style the role has. Only the serif and the sans are expected to
+  // have all four styles: a monospace face has a regular and a bold, and the
+  // fallback a regular, so the builder does not check for their other styles.
   for (const FaceFile& named : preset.faces) {
     if (named.style != 0 || (named.role != draw::FaceRole::kSerif && named.role != draw::FaceRole::kSans)) {
       continue;
@@ -826,9 +837,9 @@ Built BuildImage(const Preset& preset) {
     built.warnings.push_back("no role has a regular face");
   }
 
-  // In order of role and style, and the files of one face in the order
-  // they were named: the first is the face's font, and those after it lend
-  // it what it lacks.
+  // Sorted by role and style, with the files of one face kept in the order
+  // the preset names them. The first is the face's font, and the files after
+  // it supply the glyphs it lacks.
   std::vector<FaceFile> files = preset.faces;
   std::stable_sort(files.begin(), files.end(), [](const FaceFile& a, const FaceFile& b) {
     return std::pair(a.role, a.style) < std::pair(b.role, b.style);
@@ -857,7 +868,7 @@ Built BuildImage(const Preset& preset) {
       }
       lenders.push_back({.face = lenderFonts.back()->Get(), .file = &files[after]});
     }
-    // A monospace face has no outlines: a paragraph's capital is not set in
+    // A monospace face has no outlines, because a drop cap is never drawn in
     // one.
     if (!outlineCharacters.empty() && file.role != draw::FaceRole::kMono) {
       OutlinedFace outlined;
@@ -868,12 +879,13 @@ Built BuildImage(const Preset& preset) {
                                  std::string(RoleName(file.role)) + " " + std::string(StyleName(file.style)));
       }
     }
-    // The font's ligatures and its kerning are read once each, in its own
-    // numbers and units, and made each size's. A glyph that stands for a
-    // ligature and is no character's is drawn with the face's, and kerned.
-    // Its old-style figures of 0 to 9 and its small capitals of a to z,
-    // where the preset asks for them, of a serif or a sans, in the order of
-    // the characters they are drawn as, are kerned as its other glyphs are.
+    // The builder reads the font's ligatures and its kerning once each, in
+    // the font's own glyph numbers and units, and converts them for each
+    // size. It rasterizes a glyph that stands for a ligature and belongs to
+    // no character with the face's glyphs, and kerns it. Where the preset
+    // asks for them, a serif or sans face's old-style figures 0 to 9 and
+    // small capitals of a to z, in the order of the characters they are
+    // drawn as, are kerned as its other glyphs are.
     std::vector<GlyphOf> forms;
     if (file.role == draw::FaceRole::kSerif || file.role == draw::FaceRole::kSans) {
       if (preset.oldstyleFigures) {
@@ -962,7 +974,7 @@ DrawnLetter DrawWithFreeType(const std::string& fontPath, std::uint32_t codePoin
   }
   FT_Face face = font.Get();
   const FT_UInt index = FT_Get_Char_Index(face, codePoint);
-  // A size in 64ths of a point, at 72 points to the inch: of a pixel.
+  // A size in 64ths of a point, at 72 points per inch: 64ths of a pixel.
   if (index == 0 || FT_Set_Char_Size(face, 0, static_cast<FT_F26Dot6>(std::lround(size * 64.0)), 72, 72) != 0 ||
       FT_Load_Glyph(face, index, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0 ||
       FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) != 0) {

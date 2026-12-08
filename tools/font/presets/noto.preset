@@ -1,7 +1,7 @@
-# Noto Serif and Noto Sans: the faces text is read in.
-# Put together with ladder.preset and one of the mono-*.preset files; the
-# files are found from the folder the build downloads them to
-# (third_party/fonts).
+# Noto Serif and Noto Sans: the faces for reading text.
+# The build combines this file with ladder.preset and one of the
+# mono-*.preset files, and finds the font files in the folder that it
+# downloads them to (third_party/fonts).
 serif regular     noto/NotoSerif-Regular.ttf
 serif italic      noto/NotoSerif-Italic.ttf
 serif bold        noto/NotoSerif-Bold.ttf

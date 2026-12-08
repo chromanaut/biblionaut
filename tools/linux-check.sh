@@ -1,39 +1,40 @@
 #!/usr/bin/env bash
-# Makes CI's two Linux host builds here, in Docker, with GCC 14: the debug
-# build with the address and undefined-behaviour sanitizers, then the
-# optimised build without sanitizers. What GCC and libstdc++ refuse, and
-# clang and libc++ let by, shows in the builds, which compile the tests too.
+# Makes CI's two Linux host builds on this machine, in Docker, with GCC 14:
+# the debug build with the address and undefined-behavior sanitizers, then
+# the optimized build without sanitizers. The builds compile the tests too,
+# and they fail on code that GCC and libstdc++ reject but clang and libc++
+# accept.
 #
-# With --tests, or with arguments for ctest, each build's tests are run
-# after it, one to a core, as CI's Linux jobs run them on every pull
-# request. They find what only GCC's sanitizers or the Linux C library
-# catch, such as a null pointer handed to memset, and a finding fails the
-# test.
+# With --tests, or with arguments for ctest, the script runs each build's
+# tests after that build, one per core, as CI's Linux jobs run them on every
+# pull request. The tests find what only GCC's sanitizers or the Linux C
+# library catch, such as a null pointer passed to memset, and a finding
+# fails the test.
 #
 #   tools/linux-check.sh                 # make both builds
 #   tools/linux-check.sh --tests         # and run every test in each
 #   tools/linux-check.sh -R TestPattern  # arguments go to ctest
 #
-# The source tree is mounted read-only. The builds live in two Docker
-# volumes, so only the first run builds everything. They are named for the
-# checkout's directory, biblionaut-linux-build and
-# biblionaut-linux-build-release for a checkout in `biblionaut`, and a run
-# says which they are: remove one for a clean build, and both when the
-# checkout is done with.
+# The script mounts the source tree read-only. The builds live in two Docker
+# volumes, so only the first run builds everything. The volumes are named
+# after the checkout's directory: biblionaut-linux-build and
+# biblionaut-linux-build-release for a checkout in `biblionaut`. Each run
+# prints their names. Remove one for a clean build, and remove both when the
+# checkout is no longer needed.
 #
-# Each checkout has volumes of its own because a build is only good for the
-# tree it was made from. Ninja builds again what is older than its source,
-# and a file one checkout last changed a week ago is older than what was
-# built from another checkout yesterday: given that build, nothing would be
-# built, and the tests run would be the other checkout's. So a volume also
-# records which checkout it was built from, and is emptied before it is
-# used for any other.
+# Each checkout has its own volumes because a build is valid only for the
+# tree it was built from. Ninja rebuilds what is older than its source. A
+# file that one checkout last changed a week ago is older than what another
+# checkout built yesterday, so given that build, Ninja would rebuild
+# nothing, and the tests would be the other checkout's. So each volume also
+# records which checkout it was built from, and the script empties it before
+# it uses the volume for any other checkout.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 image="biblionaut-linux-check"
-# Docker takes letters, digits, "_", "." and "-" in a volume's name, and a
-# letter or a digit first.
+# Docker accepts letters, digits, "_", "." and "-" in a volume's name, and
+# requires a letter or a digit first.
 checkout="$(basename "$root")"
 checkout="${checkout//[^a-zA-Z0-9_.-]/-}"
 [[ "$checkout" =~ ^[a-zA-Z0-9] ]] || checkout="checkout$checkout"
@@ -44,8 +45,8 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-# One heavy check at a time on a machine: this waits for its turn
-# (tools/queued says how), and carries on from here when it has it.
+# One heavy check runs at a time on a machine: this script waits for its
+# turn (tools/queued explains how), and continues from here when it gets it.
 if [[ ":${BN_QUEUE_HELD:-}:" != *":heavy:"* ]]; then
   exec "$root/tools/queued" "$0" "$@"
 fi
@@ -69,10 +70,10 @@ RUN apt-get update \
 ENV CC=gcc-14 CXX=g++-14
 DOCKERFILE
 
-# What the builds download is kept in the checkout's folder of downloads
-# (cmake/BnDownload.cmake), the one part of the tree the container writes
-# to: the Mac's builds and these share what is in it, and a checkout that
-# has had no build yet gets it from here.
+# The builds keep what they download in the checkout's downloads folder
+# (cmake/BnDownload.cmake), the only part of the tree that the container
+# writes to. The Mac's builds and these builds share its contents, and a
+# checkout that has had no build yet gets them from these builds.
 downloads="${BN_DOWNLOADS:-$root/.downloads}"
 mkdir -p "$downloads"
 

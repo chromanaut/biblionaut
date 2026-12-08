@@ -10,12 +10,13 @@
 
 namespace bn::reader {
 
-// Storage that passes everything on to another, counting the reads and
-// the time spent inside: what a device check reads its card through, to
-// say what the card's share of its time was. Writes and syncs are counted
-// by themselves, and their time is not in the time of the rest, so that a
-// check that writes can say what reading cost it and what writing did.
-// Removing, renaming and making a directory are passed on and not counted.
+// Storage that passes every call on to another Storage, and counts the
+// reads and the time spent inside it. A device check reads its card
+// through it, to report the card's share of the check's time. It counts
+// writes and syncs separately, and leaves their time out of the time of
+// the rest, so that a check that writes can report what reading cost it
+// and what writing did. It passes on removing, renaming and making a
+// directory, and does not count them.
 class StorageMeter final : public core::Storage {
  public:
   StorageMeter(core::Storage& storage, core::Clock& clock) noexcept : storage_(storage), clock_(clock) {}
@@ -33,8 +34,8 @@ class StorageMeter final : public core::Storage {
     std::uint64_t syncUs = 0;  // Inside storage, syncing.
   };
   const Counts& Now() const noexcept { return counts_; }
-  // The longest one opening of a file has taken since this was last
-  // asked.
+  // The longest time that a single opening of a file has taken since the
+  // last call.
   std::uint64_t TakeLongestOpenUs() noexcept {
     const std::uint64_t longest = longestOpenUs_;
     longestOpenUs_ = 0;

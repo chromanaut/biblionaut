@@ -18,29 +18,31 @@
 #include "storage_fakes.h"
 #include "zip_builder.h"
 
-// For the targets that read a book: a file in storage that is opened the
-// way the device opens a book, and the count of what is read from it.
+// For the targets that read a book: a file in storage that a target opens
+// the way the device opens a book, and a count of what the code reads from
+// it.
 
 namespace bn::fuzz {
 
-// The blocks a file is read by, as on the device.
+// The size of the blocks in which a file is read, as on the device.
 inline constexpr std::size_t kBlockBytes = 4096;
 
-// The most that may be read from storage by one call that takes up to
-// `wanted` bytes of an entry, in bytes.
+// The most bytes that one call reading up to `wanted` bytes of an entry may
+// read from storage.
 //
-// The entry's reader takes from the file no more than the inflater takes
-// from it: what one call of that size may (Inflater::MostInputFor), and
-// once more for the single byte it asks for after the last, to see that
-// the data ends where the directory says. Those bytes lie in so many
-// blocks, and one more for a start that is part way into a block.
+// ZipEntryReader reads no more from the file than the inflater consumes:
+// what one call of that size may consume (Inflater::MostInputFor), plus
+// what a call for one byte may consume, since ZipEntryReader requests the
+// single byte after the last to check that the data ends where the
+// directory records. Those bytes span that many blocks, plus one more for
+// a start that falls partway into a block.
 constexpr std::size_t MostStorageFor(std::size_t wanted) noexcept {
   const std::size_t taken = core::Inflater::MostInputFor(wanted) + core::Inflater::MostInputFor(1);
   return (((taken + kBlockBytes - 1) / kBlockBytes) + 1) * kBlockBytes;
 }
 
-// What a step of a reading may read from storage when it parses the next
-// 1 KB of a file: five blocks.
+// The most that a step may read from storage when it parses the next 1 KB
+// of a file: five blocks.
 inline constexpr std::size_t kMostStorageForAStep = MostStorageFor(epub::XmlParser::kChunkBytes);
 static_assert(kMostStorageForAStep == 5 * kBlockBytes);
 
@@ -50,7 +52,7 @@ class Book {
  public:
   explicit Book(std::span<const std::uint8_t> file) {
     storage_.Put("/book.epub", test::FakeStorage::Bytes(file.begin(), file.end()));
-    // The window starts full of something that is no entry's bytes.
+    // The window starts filled with a pattern that is no entry's bytes.
     std::fill(window_.begin(), window_.end(), std::uint8_t{0xA5});
     const bool opened = storage_.Start() == core::StorageStatus::kOk &&
                         directory.Open(storage_, "/book.epub", core::OpenMode::kRead) == core::StorageStatus::kOk &&
@@ -60,10 +62,10 @@ class Book {
     }
   }
 
-  // How many reads of storage have been made, to give back to the two
-  // below.
+  // How many reads of storage the code has made, as a mark to pass to the
+  // two functions below.
   std::size_t Mark() const noexcept { return storage_.reads.size(); }
-  // Reads of storage since `mark`, and the bytes they asked for.
+  // The reads of storage since `mark`, and the bytes they requested.
   std::size_t ReadsSince(std::size_t mark) const noexcept { return storage_.reads.size() - mark; }
   std::size_t BytesSince(std::size_t mark) const noexcept {
     std::size_t bytes = 0;
@@ -85,17 +87,17 @@ class Book {
   epub::ZipEntryReader reader{window_};
 };
 
-// A file of a book that a target makes: its name and what it holds.
+// A file that a target puts in a book: its name and its contents.
 using BookFile = std::pair<std::string, std::vector<std::uint8_t>>;
 
 inline std::vector<std::uint8_t> BytesOfText(std::string_view text) { return {text.begin(), text.end()}; }
 
-// A sound ZIP file of `files`, in that order or the other way round, each
-// compressed or not, with or without a comment after its end. A target
-// that is after what a reader makes of a file inside a book puts its bytes
-// in one of these: in a ZIP file that was itself made up of the bytes,
-// nearly every change would be stopped at the entry's checksum, and
-// nothing after the checksum would be reached.
+// A valid ZIP file of `files`, in that order or in reverse, compressed or
+// stored, with or without a comment after its end. A target that tests the
+// code that reads one file inside a book puts that file's bytes in one of
+// these. If the engine mutated the bytes of a whole ZIP file instead, the
+// entry's checksum would reject nearly every mutation, and the engine
+// would reach nothing after the checksum.
 inline std::vector<std::uint8_t> MakeBook(const std::vector<BookFile>& files, bool deflated, bool reversed,
                                           bool withComment) {
   test::ZipBuilder builder;

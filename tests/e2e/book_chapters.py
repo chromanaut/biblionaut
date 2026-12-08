@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """End-to-end check of what tools/check-books.py makes of a book's chapters, run by CTest.
 
-The script has bn-bundle import each document of a book's spine and sets
-how each ended beside a reading of the book by Python, and has bn-pages
-walk the first short chapters. This is where that comparison is itself
-checked: on a book made here, whose documents end in each of the ways
-one can, and then with a tool that says something wrong in the place of
-each of the two, which the script has to notice.
+The script has bn-bundle import each document of a book's spine and
+compares how each import ended with Python's reading of the book; it
+also has bn-pages walk the first short chapters. This test checks that
+comparison itself: on a book generated here, whose documents end in each
+of the possible ways, and then with a stand-in for each of the two tools
+that reports something wrong, which the script must notice.
 
-The book's spine has a document of three paragraphs; one that is XML as
-far as its first paragraph and not after; one that is no XML from its
-first byte; a picture; and a file the book does not have.
+The book's spine has a document of three paragraphs; one that is XML up
+to the end of its first paragraph and not after it; one that is not XML
+from its first byte; a picture; and a file that the book does not have.
 
 usage: book_chapters.py CHECK_BOOKS BN_ZIP BN_XML BN_EPUB BN_CSS BN_PNG BN_GIF BN_JPEG BN_BUNDLE BN_PAGES WORK_DIR
 """
@@ -37,8 +37,8 @@ BROKEN = (b'<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.o
           b"<body><p>Kept.</p>\n</section><p>Never read.</p></body></html>\n")
 NOTHING = b"This was never a document of any kind.\n"
 
-# What the script says of the chapters: the three paragraphs and the one
-# that was kept are each a line, and each chapter a page.
+# What the script prints about the chapters: the three paragraphs and the
+# one that was kept are each a line, and each chapter is a page.
 EXPECTED = [
     "The documents of their spines, imported: 1 whole, 1 cut-short, 2 refused, 1 no-document, by the tool and by "
     "Python alike; the chapters have 4 blocks and 44 characters.",
@@ -47,9 +47,9 @@ EXPECTED = [
 
 
 def stand_in(path: Path, tool: str, pattern: str, replacement: str | None) -> str:
-    """A tool that runs `tool` and gives out what it prints with each line that `pattern` finds changed: the first
-    thing found replaced by `replacement`, or the line left out where that is None. As `tool | sed` would, it ends
-    with 0 whatever `tool` ended with."""
+    """A stand-in tool that runs `tool` and prints its output with each line that `pattern` matches changed: the
+    first match replaced by `replacement`, or the line removed where that is None. Like `tool | sed`, it exits with
+    0 whatever `tool` exited with."""
     change = "continue" if replacement is None else f"line = re.sub({pattern!r}, {replacement!r}, line, count=1)"
     program = "\n".join([
         "import re",
@@ -62,8 +62,8 @@ def stand_in(path: Path, tool: str, pattern: str, replacement: str | None) -> st
         "    sys.stdout.buffer.write(line.encode('utf-8', 'surrogateescape'))",
         ""])
     if os.name == "nt":
-        # Windows starts a program by what its name ends in, and a .cmd file with its command interpreter,
-        # which here has Python run the stand-in.
+        # Windows chooses how to start a program by its name's extension, and starts a .cmd file with its command
+        # interpreter, which here has Python run the stand-in.
         script = path.with_suffix(".py")
         script.write_text(program, encoding="utf-8")
         launcher = path.with_suffix(".cmd")
@@ -105,7 +105,7 @@ def main() -> int:
         expect(got == EXPECTED, "of the book's chapters check-books.py said:\n" + "\n".join(got) +
                "\nand it should say:\n" + "\n".join(EXPECTED))
 
-        # A tool that says something wrong has to be noticed, each in its place.
+        # The script must notice a stand-in that reports something wrong, for each of the two tools.
         wrong = [
             ("a chapter that is whole said to be cut short",
              stand_in(work / "bundle-1", bundle, r"^chapter 0 whole reason=none", "chapter 0 cut-short reason=not-XML"),

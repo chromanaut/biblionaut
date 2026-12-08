@@ -15,7 +15,8 @@ bool Quarter(core::PanelTurn turn) noexcept {
   return turn == core::PanelTurn::kClockwise || turn == core::PanelTurn::kAnticlockwise;
 }
 
-// The levels a page is given to the panel in: a glyph's four levels of ink.
+// The number of levels in which the panel receives a page: a glyph's four
+// levels of ink.
 constexpr std::uint32_t kLevels = 4;
 
 }  // namespace
@@ -28,7 +29,7 @@ bool GlyphPanel::Start() noexcept {
     phase_ = Phase::kFailed;
     return false;
   }
-  // Asked once: a pixel of a page is placed by them.
+  // Asked once: they decide where each pixel of a page goes.
   size_ = display_.Size();
   turn_ = display_.ReadingTurn();
   const core::DisplaySize size = size_;
@@ -53,8 +54,7 @@ bool GlyphPanel::Start() noexcept {
 }
 
 void GlyphPanel::LetGo() noexcept {
-  // A page being written ahead is written no further, so that the panel
-  // takes the next page at once.
+  // Stop writing a page ahead, so that the panel accepts the next page at once.
   if (phase_ == Phase::kShowing || phase_ == Phase::kPreparing) {
     static_cast<void>(display_.Abandon());
   }
@@ -66,8 +66,8 @@ void GlyphPanel::LetGo() noexcept {
 void GlyphPanel::Changing() noexcept {
   LetGo();
   if (prepared_) {
-    // To the panel the page written ahead is the picture it was written as,
-    // until it is shown: the list, changed, is the other picture.
+    // To the panel, the page written ahead is the picture it wrote, until it
+    // shows that page: the changed list becomes the other picture.
     pageAt_ = 1 - pageAt_;
     prepared_ = false;
   }
@@ -169,8 +169,8 @@ void GlyphPanel::Show(Change change, Press press) noexcept {
 }
 
 bool GlyphPanel::Prepare() noexcept {
-  // Only a page the next turn shows by a fast refresh is worth writing
-  // ahead: a half or full one writes both planes, whatever went before.
+  // Only a page that the next turn shows with a fast refresh is worth writing
+  // ahead: a half or full refresh writes both planes, whatever went before.
   if (phase_ != Phase::kIdle || firstRefresh_ || sinceHalf_ + 1 >= kHalfEvery) {
     return false;
   }
@@ -192,8 +192,8 @@ void GlyphPanel::Hand() noexcept {
     phase_ = Phase::kFailed;
     return;
   }
-  // The panel has done with what was written ahead, as the page shown or
-  // not.
+  // The panel is finished with what was written ahead, whether it shows that
+  // page or not.
   prepared_ = false;
   phase_ = Phase::kShowing;
 }
@@ -282,7 +282,7 @@ void GlyphPanel::Page::RefreshStarted() noexcept {
   GlyphPanel& panel = owner_;
   panel.refreshStarted_ = true;
   panel.firstRefresh_ = false;
-  // A fast refresh asked for is a half one where it would not be right.
+  // The panel makes a half refresh where a fast one would not be correct.
   panel.mode_ = panel.display_.LastShow().mode;
   if (panel.mode_ == core::RefreshMode::kFast) {
     ++panel.sinceHalf_;
@@ -346,8 +346,8 @@ std::size_t GlyphPanel::BandCount() const noexcept {
 GlyphPanel::Band GlyphPanel::BandAt(std::size_t index) const noexcept {
   const core::DisplaySize size = size_;
   const core::PanelTurn turn = turn_;
-  // A page with pictures is given from its top, which on a panel turned
-  // half way round or anticlockwise is the panel's last row or column.
+  // The panel receives a page with pictures from its top, which on a panel
+  // turned half way round or anticlockwise is the panel's last row or column.
   const bool fromEnd =
       pictureCount_ != 0 && (turn == core::PanelTurn::kHalf || turn == core::PanelTurn::kAnticlockwise);
   const std::size_t at = fromEnd ? BandCount() - 1 - index : index;
@@ -366,8 +366,7 @@ GlyphPanel::Band GlyphPanel::BandAt(std::size_t index) const noexcept {
                         .firstColumn = 0,
                         .columns = size.width};
   }
-  // The part of the page the band shows, which way depending on how the
-  // panel is turned.
+  // The part of the page the band shows, which depends on the panel's turn.
   const std::int32_t px0 = band.rect.firstColumn;
   const std::int32_t px1 = px0 + band.rect.columns;
   const std::int32_t py0 = band.rect.firstRow;
@@ -403,8 +402,8 @@ GlyphPanel::Band GlyphPanel::BandAt(std::size_t index) const noexcept {
 
 template <typename InkAt>
 void GlyphPanel::PutRow(const Band& band, std::int32_t x0, std::int32_t x1, std::int32_t y, InkAt inkAt) noexcept {
-  // The pixel of the panel that shows the first, and how far along the
-  // panel's columns and down its rows each step along the row goes.
+  // The panel's pixel that shows the first pixel, and how far along the panel's
+  // columns and down its rows each step along the row moves.
   std::int32_t panelX = x0;
   std::int32_t panelY = y;
   std::int32_t stepX = 1;
@@ -439,7 +438,7 @@ void GlyphPanel::PutRow(const Band& band, std::int32_t x0, std::int32_t x1, std:
     }
     const std::size_t at = (static_cast<std::size_t>(down) * inkRowBytes_) + (static_cast<std::size_t>(across) / 4);
     const unsigned shift = 6U - ((static_cast<unsigned>(across) % 4) * 2);
-    // The darker, where glyphs meet.
+    // The darker ink, where glyphs overlap.
     if (ink > ((std::uint32_t{ink_[at]} >> shift) & 3U)) {
       ink_[at] = static_cast<std::uint8_t>((ink_[at] & ~(3U << shift)) | (ink << shift));
     }
@@ -472,7 +471,7 @@ void GlyphPanel::MakeBand(const Band& band) noexcept {
       glyph.picture = fonts_.Bytes(placed.picture, pictureBytes);
     }
     if (glyph.picture.empty()) {
-      continue;  // Its face is no longer held: nothing of it can be read.
+      continue;  // Its face is no longer held: none of it can be read.
     }
     for (std::int32_t y = above; y < below; ++y) {
       const auto glyphY = static_cast<std::uint32_t>(y - placed.y);
@@ -481,8 +480,8 @@ void GlyphPanel::MakeBand(const Band& band) noexcept {
       });
     }
   }
-  // The pictures' rows that fall in the band, each asked for once, and in
-  // the order of the page's rows, since the bands are.
+  // The pictures' rows that fall in the band, each asked for once, in the order
+  // of the page's rows, since the bands come in that order.
   for (std::size_t i = 0; i < pictureCount_; ++i) {
     const Box& box = boxes_[i];
     const std::int32_t left = std::max<std::int32_t>(box.left, band.x0);
@@ -501,7 +500,7 @@ void GlyphPanel::MakeBand(const Band& band) noexcept {
              [row, &box](std::int32_t x) { return row[static_cast<std::size_t>(x - box.left)] & 3U; });
     }
   }
-  // A pixel's level is its ink taken from 3: each two bits turned over.
+  // A pixel's level is 3 minus its ink: each pair of bits inverted.
   for (std::size_t at = 0; at < bytes; ++at) {
     ink_[at] = static_cast<std::uint8_t>(~std::uint32_t{ink_[at]});
   }

@@ -15,7 +15,7 @@ void SkipSpace(std::string_view text, std::size_t& at) noexcept {
   }
 }
 
-// Space, and one comma if there is one.
+// Skips whitespace, and one comma if there is one.
 void SkipSeparator(std::string_view text, std::size_t& at) noexcept {
   SkipSpace(text, at);
   if (at < text.size() && text[at] == ',') {
@@ -24,8 +24,8 @@ void SkipSeparator(std::string_view text, std::size_t& at) noexcept {
   }
 }
 
-// One of the list: its name and the numbers in its brackets. False if what
-// is at `at` is not one.
+// Parses one item of the list: its name and the numbers in its parentheses.
+// Returns false if the text at `at` is not such an item.
 bool ReadOne(std::string_view text, std::size_t& at, Matrix& one, bool& clamped) noexcept {
   const std::size_t nameStart = at;
   while (at < text.size() && ((text[at] >= 'a' && text[at] <= 'z') || (text[at] >= 'A' && text[at] <= 'Z'))) {
@@ -79,8 +79,8 @@ bool ReadOne(std::string_view text, std::size_t& at, Matrix& one, bool& clamped)
   if (name == "rotate" && (count == 1 || count == 3)) {
     one = Rotation(AngleOfDegrees(numbers[0]));
     if (count == 3) {
-      // About a point: the point is brought to (0, 0), turned about, and
-      // put back.
+      // A rotation about a point: translate the point to (0, 0), rotate, and
+      // translate it back.
       const Fixed x = fixed(1);
       const Fixed y = fixed(2);
       one = Multiply(Translation(x, y), Multiply(one, Translation(-x, -y), clamped), clamped);

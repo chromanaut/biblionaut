@@ -2,32 +2,31 @@
 """End-to-end check of tools/device-port, and of tools/idf's use of it, run by
 CTest.
 
-tools/device-port finds the serial port a device is attached at by its name,
-from a list of names and MAC addresses, so that a firmware for one device is
-not flashed to another attached beside it. Here it is given a list, and in
-place of the computer's own USB devices a registry or a folder of names that
-the test writes, in the forms macOS and Linux give, and what is checked is
-what it promises:
+tools/device-port finds the serial port that a device is attached at by the
+device's name, from a list of names and MAC addresses, so that a firmware for
+one device is not flashed to another device attached beside it. This test
+passes it a list and, in place of the computer's own USB devices, a registry
+or a folder of names that the test writes in the forms that macOS and Linux
+use, and checks what the tool promises:
 
-  - a device is found by its name, in either form, and only Espressif's
-    USB serial devices with a MAC for a serial number count;
-  - `--list` and `--count` say what is attached, named or not;
-  - a name that is not attached, or not in the list, fails and says what
-    is; a line of the list that is not a name and a MAC is refused, and a
-    list that is not there names nothing;
-  - tools/idf refuses what would reach a device while two are attached and
-    neither is named, refuses a device and a port given together, and
-    refuses a name that is not in the list; and leaves alone a command
-    that reaches no device;
-  - a port, named by --device or given with -p in any of its forms, goes
-    to idf.py in ESPPORT as well as -p, since ESP-IDF's serial targets
-    read only ESPPORT and idf.py sets it only for its own actions: given
-    -p alone, the project's fonts-flash let esptool search for a port, and
-    it took the wrong device. A -p and an ESPPORT that disagree are
-    refused.
+  - it finds a device by its name, in either form, and counts only
+    Espressif's USB serial devices whose serial number is a MAC address;
+  - `--list` and `--count` report what is attached, named or not;
+  - a name that is not attached, or not in the list, fails, and the tool
+    reports what is attached; it refuses a line of the list that is not a
+    name and a MAC address, and a list that does not exist names nothing;
+  - tools/idf refuses a command that would reach a device while two are
+    attached and neither is named, refuses a device and a port given
+    together, and refuses a name that is not in the list; and it leaves alone
+    a command that reaches no device;
+  - a port, named by --device or given with -p in any of its forms, goes to
+    idf.py in ESPPORT as well as -p, because ESP-IDF's serial targets read
+    only ESPPORT and idf.py sets it only for its own actions: given -p alone,
+    the project's fonts-flash let esptool search for a port, and it took the
+    wrong device. tools/idf refuses a -p and an ESPPORT that disagree.
 
-Nothing is flashed and no port is opened: every case of tools/idf here ends
-in a refusal before ESP-IDF is called.
+The test flashes nothing and opens no port: in every case here, tools/idf
+refuses before it calls ESP-IDF.
 
   device_port.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -53,8 +52,8 @@ def check(condition: bool, what: str) -> None:
 
 
 def device(location: str, vendor: int, serial: str, port: str) -> str:
-    """One device as `ioreg -r -c IOUSBHostDevice -l` gives it, with what
-    is under it cut down to the lines that matter."""
+    """One device as `ioreg -r -c IOUSBHostDevice -l` prints it, with the
+    entries under it cut down to the lines that matter."""
     return (
         f"+-o USB JTAG/serial debug unit@{location}  <class IOUSBHostDevice, id 0x1, registered>\n"
         f'  |   "USB Serial Number" = "{serial}"\n'
@@ -246,9 +245,9 @@ def idf_builds_another_board_in_a_directory_of_its_own(tools: Path, work: Path) 
 
 
 def idf_leaves_alone_what_reaches_no_device(tools: Path, work: Path) -> None:
-    # With two attached, a command that reaches no device is not refused for
-    # it: it goes on to ESP-IDF, which here is made absent, so that nothing
-    # is built.
+    # With two devices attached, tools/idf does not refuse a command that
+    # reaches no device: it passes the command on to ESP-IDF, which the
+    # test's copy of the tools lacks, so that nothing is built.
     bench = Bench(work, "idf-build")
     bench.attach(device("00100000", ESPRESSIF, X4, "/dev/cu.usbmodem101"),
                  device("01100000", ESPRESSIF, X3, "/dev/cu.usbmodem1101"))

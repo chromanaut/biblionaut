@@ -7,19 +7,22 @@
 #include <utility>
 #include <vector>
 
-// Making fonts images (draw/font.h) in memory for tests, the plain way from
-// the description of the layout: a face is its numbers and a list of glyphs,
-// each with the code point it is for and its picture a level of ink to a
-// pixel. Nothing here shares the font builder's code or the reader's.
+// Builds fonts images (draw/font.h) in memory for tests, in the plainest way,
+// from the description of the format. A face is its metrics and a list of
+// glyphs, each with the code point it is for and its bitmap, one level of ink
+// for each pixel. Nothing here shares code with the font builder or with the
+// code that reads the image.
 //
-// A face's kerning is given a pair of code points at a time. No two glyphs
-// are put in one class here: each character that is the first of some pair
-// has a class of its own as a first, in the order of the code points, and
-// each that is the second of some pair likewise as a second.
+// A test gives a face's kerning one pair of code points at a time. This builder
+// puts no two glyphs in one class. Each character that is the first of some
+// pair has its own class as a first glyph, in code-point order, and each
+// character that is the second of some pair has its own class as a second
+// glyph.
 //
-// A face's ligatures are given by the characters they are made of. The
-// glyph that stands for them is some character's own, or one of the face's
-// extra glyphs, which no character has and which come after all the rest.
+// A test gives a face's ligatures by the characters that make them up. The
+// glyph that stands for a ligature is the glyph of some character, or one of
+// the face's extra glyphs, which belong to no character and come after all the
+// others.
 
 namespace bn::test {
 
@@ -30,13 +33,13 @@ struct ImageGlyph {
   std::int8_t left = 0;
   std::int8_t top = 0;
   std::vector<std::uint8_t> ink;  // width * height levels, 0 to 3, row by row.
-  // How far its sides were moved to line its stems up, in 64ths of a pixel.
+  // How far the glyph's sides moved to align its stems, in 64ths of a pixel.
   std::int8_t leftMoved = 0;
   std::int8_t rightMoved = 0;
 };
 
-// A glyph `width` by `height` with every pixel `level`, the pen moved
-// `advance` quarters.
+// A glyph `width` by `height` with every pixel at `level`, which advances the
+// pen `advance` quarters of a pixel.
 inline ImageGlyph Block(std::uint16_t advance, std::uint8_t width, std::uint8_t height, std::uint8_t level = 3) {
   return {.advance = advance,
           .width = width,
@@ -48,17 +51,17 @@ inline ImageGlyph Block(std::uint16_t advance, std::uint8_t width, std::uint8_t 
           .rightMoved = 0};
 }
 
-// A glyph with nothing to draw, as a space is: the pen moved `advance`
-// quarters.
+// A glyph with nothing to draw, like a space, which advances the pen `advance`
+// quarters of a pixel.
 inline ImageGlyph Blank(std::uint16_t advance) {
   ImageGlyph glyph;
   glyph.advance = advance;
   return glyph;
 }
 
-// A ligature: the characters whose glyphs it is made of, two or three, and
-// the glyph drawn in their place: the glyph of the character `glyph`, or,
-// if `extra` is not less than nothing, that one of the face's extra glyphs.
+// A ligature: the two or three characters whose glyphs it replaces, and the
+// glyph drawn in their place. That glyph is the glyph of the character `glyph`,
+// or, if `extra` is 0 or more, the face's extra glyph at that index.
 struct ImageLigature {
   std::vector<std::uint32_t> letters;
   std::uint32_t glyph = 0;
@@ -75,11 +78,11 @@ struct ImageFace {
   std::uint16_t xHeight = 10;
   ImageGlyph missing = Block(40, 8, 12, 1);    // Glyph 0.
   std::map<std::uint32_t, ImageGlyph> glyphs;  // By code point.
-  // How much further on the second of two characters is set after the
-  // first, in quarters of a pixel. Both have to have glyphs.
+  // How much further the second of two characters is placed after the first, in
+  // quarters of a pixel. Both characters must have glyphs.
   std::map<std::pair<std::uint32_t, std::uint32_t>, std::int8_t> kerning;
-  // Glyphs no character has, numbered after the characters' glyphs; and the
-  // ligatures, in the order the face is to try them.
+  // Glyphs that belong to no character, numbered after the characters' glyphs,
+  // and the ligatures, in the order in which the face tries them.
   std::vector<ImageGlyph> extras;
   std::vector<ImageLigature> ligatures;
 };
@@ -93,8 +96,8 @@ inline ImageFace EmptyFace(std::uint8_t role, std::uint8_t style, std::uint16_t 
   return face;
 }
 
-// Where the parts of a face written by FontImageBytes() are, for tests that
-// spoil them.
+// The offsets of the parts of a face that FontImageBytes() writes, for tests
+// that corrupt them.
 struct ImageFacePlaces {
   std::size_t record = 0;
   std::size_t ranges = 0;
@@ -121,7 +124,8 @@ inline void PutLe32(std::vector<std::uint8_t>& out, std::size_t at, std::uint32_
   PutLe16(out, at + 2, value >> 16U);
 }
 
-// A picture's bytes: two bits a pixel, the first in the highest two bits.
+// A glyph's bitmap as bytes: two bits per pixel, the first pixel in the highest
+// two bits.
 inline std::vector<std::uint8_t> PackedInk(const std::vector<std::uint8_t>& ink) {
   std::vector<std::uint8_t> bytes(((ink.size() * 2) + 7) / 8, 0);
   for (std::size_t i = 0; i < ink.size(); ++i) {
@@ -130,8 +134,8 @@ inline std::vector<std::uint8_t> PackedInk(const std::vector<std::uint8_t>& ink)
   return bytes;
 }
 
-// The image of `faces`. `places`, if given, is filled with where each
-// face's parts were put.
+// Returns the fonts image of `faces`. If `places` is not null, fills it with
+// the offsets at which it wrote each face's parts.
 inline std::vector<std::uint8_t> FontImageBytes(const std::vector<ImageFace>& faces,
                                                 std::vector<ImageFacePlaces>* places = nullptr) {
   constexpr std::size_t kHeader = 16;
@@ -181,9 +185,9 @@ inline std::vector<std::uint8_t> FontImageBytes(const std::vector<ImageFace>& fa
       PutLe32(out, at + 4, range.count);
       PutLe32(out, at + 8, range.glyph);
     }
-    // Kerning: a class for each character that is the first of a pair, and
-    // one for each that is the second, from 1 in the order of the code
-    // points.
+    // Kerning: a class for each character that is the first of a pair, and one
+    // for each character that is the second, numbered from 1 in code-point
+    // order.
     std::map<std::uint32_t, std::uint8_t> firstClass;
     std::map<std::uint32_t, std::uint8_t> secondClass;
     for (const auto& [pair, quarters] : face.kerning) {
@@ -198,8 +202,8 @@ inline std::vector<std::uint8_t> FontImageBytes(const std::vector<ImageFace>& fa
     for (auto& [codePoint, kernClass] : secondClass) {
       kernClass = ++next;
     }
-    // Records of 14 bytes, with each glyph's moves, where any glyph has
-    // some, and of 12 otherwise.
+    // Records of 14 bytes, which include each glyph's moves, if any glyph has
+    // moves, and of 12 bytes if none has.
     const bool moves = std::ranges::any_of(
         glyphs, [](const ImageGlyph* glyph) { return glyph->leftMoved != 0 || glyph->rightMoved != 0; });
     put.glyphBytes = moves ? 14 : 12;
@@ -222,7 +226,7 @@ inline std::vector<std::uint8_t> FontImageBytes(const std::vector<ImageFace>& fa
           static_cast<std::uint8_t>(quarters);
     }
     // The ligatures, after the kerning: the glyphs of the letters, 0 for a
-    // third there is none of, and the glyph that stands for them.
+    // third letter that the ligature lacks, and the glyph that stands for them.
     put.ligatures = out.size();
     put.ligatureCount = face.ligatures.size();
     for (const ImageLigature& ligature : face.ligatures) {
@@ -287,7 +291,8 @@ inline std::vector<std::uint8_t> FontImageBytes(const std::vector<ImageFace>& fa
   return out;
 }
 
-// Where a face's font draws its lines, as a record of them has it.
+// Where a face's font draws its underline and strike-out, as a record of lines
+// stores them.
 struct ImageLines {
   std::int16_t underline = -3;
   std::uint16_t underlineThickness = 2;
@@ -295,10 +300,12 @@ struct ImageLines {
   std::uint16_t strikeoutThickness = 2;
 };
 
-// `image`, which FontImageBytes() made, and WithOutlines() (outline_image.h)
-// perhaps, with these records of lines, as many as there are, whatever the
-// faces: after the records of faces and of faces of outlines, the header
-// counting them, and everything after them moved on by as much.
+// Returns `image`, which FontImageBytes() built and WithOutlines()
+// (outline_image.h) may have extended, with these records of lines added,
+// however many there are and whatever the faces. It inserts the records after
+// the records of faces and of outline faces, counts them in the header, and
+// moves everything after them on by the records' size, along with the offsets
+// that point there.
 inline std::vector<std::uint8_t> WithLines(std::vector<std::uint8_t> image, const std::vector<ImageLines>& lines) {
   constexpr std::size_t kHeader = 16;
   constexpr std::size_t kFace = 48;

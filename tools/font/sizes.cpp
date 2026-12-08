@@ -12,8 +12,8 @@ namespace {
 constexpr std::uint32_t kLongestRun = 64;
 constexpr std::array<std::size_t, 3> kGroups = {16, 64, 256};
 
-// The image's length, as its header has it: four bytes from the eighth,
-// the low one first (draw/font.h).
+// The image's length, as its header gives it: four bytes starting at offset
+// 8, low byte first (draw/font.h).
 std::size_t LengthSaid(std::span<const std::uint8_t> image) {
   std::size_t length = 0;
   for (std::size_t i = 0; i < 4; ++i) {
@@ -61,13 +61,13 @@ std::vector<std::uint8_t> RunLength(const draw::Glyph& glyph) {
 
 std::vector<std::uint8_t> Deflated(std::span<const std::uint8_t> bytes) {
   z_stream stream{};
-  // The most zlib does, in the window DEFLATE has, with no zlib header:
-  // that is what a negative number of window bits asks for.
+  // zlib's highest compression level, with DEFLATE's full window and no zlib
+  // header, which is what a negative number of window bits requests.
   if (deflateInit2(&stream, Z_BEST_COMPRESSION, Z_DEFLATED, -15, 9, Z_DEFAULT_STRATEGY) != Z_OK) {
     return {};
   }
   std::vector<std::uint8_t> out(deflateBound(&stream, static_cast<uLong>(bytes.size())));
-  // zlib's interface is C's: it takes what it reads as bytes it may write.
+  // zlib has a C interface, which declares its input as bytes it may write.
   stream.next_in = const_cast<Bytef*>(bytes.data());  // NOLINT(cppcoreguidelines-pro-type-const-cast)
   stream.avail_in = static_cast<uInt>(bytes.size());
   stream.next_out = out.data();
@@ -91,8 +91,8 @@ ImageSizes MeasureImage(std::span<const std::uint8_t> image) {
   for (std::size_t number = 0; number < fonts.Faces(); ++number) {
     const draw::Face face = fonts.FaceAt(number);
     PictureSizes pictures;
-    // The glyphs' bytes as they are, one after another: what is compressed
-    // in groups, each group from where its first glyph begins.
+    // The glyphs' uncompressed bytes, one after another: what the code
+    // compresses in groups, each group starting at its first glyph.
     std::vector<std::uint8_t> together;
     std::vector<std::size_t> begins;
     for (std::uint32_t index = 0; index < face.Glyphs(); ++index) {
@@ -110,7 +110,7 @@ ImageSizes MeasureImage(std::span<const std::uint8_t> image) {
       pictures.asTheyAre += asItIs;
       pictures.runLength += runs;
       pictures.deflate += deflated;
-      // The smallest; where two are the same, the one less work to draw.
+      // The smallest; where two are equal, the one that is less work to draw.
       if (asItIs <= runs && asItIs <= deflated) {
         pictures.best += asItIs;
         ++pictures.bestAsTheyAre;

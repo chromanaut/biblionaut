@@ -1,8 +1,8 @@
-# bn-hyphen: makes the table of a language's hyphenation patterns that the
-# firmware reads, and breaks words with one by the firmware's own code.
+# bn-hyphen: builds the table of a language's hyphenation patterns that the
+# firmware reads, and hyphenates words with a table using the firmware's code.
 #
-# Making the table is a library so the tests can drive it without the
-# program.
+# The code that builds the table is a library, so the tests can drive it
+# without the program.
 add_library(bn_hyphen_tool STATIC
   pack.cpp)
 # Sources include each other as "hyphen/<file>.h".

@@ -2,18 +2,18 @@
 """End-to-end check of tools/check-sdkconfig.py, run by CTest.
 
 tools/check-sdkconfig.py stops a firmware build whose ESP-IDF settings
-(sdkconfig) are not what its files of defaults say. Here it is given files
-the test writes, as ESP-IDF writes them, and what is checked is what it
-promises:
+(sdkconfig) differ from what its defaults files set. This test passes it
+files that the test writes in the form that ESP-IDF writes them, and checks
+what the tool promises:
 
-  - settings that agree pass, and so does what the defaults do not name;
-  - a setting the defaults name that sdkconfig gives otherwise, or does not
-    have, fails, and is named with the file that asked for it; `n` is
-    `# CONFIG_X is not set` in sdkconfig, and a setting not set where the
-    defaults say y fails;
-  - where two files of defaults name a setting, the last one's is wanted;
-  - a sdkconfig made by another version of ESP-IDF, or one that does not
-    say which, fails.
+  - settings that agree pass, and so do settings the defaults do not name;
+  - a setting that the defaults name and that sdkconfig sets differently,
+    or does not have, fails, and the tool names it with the file that set
+    it; `n` is `# CONFIG_X is not set` in sdkconfig, and a setting that is
+    not set where the defaults say y fails;
+  - where two defaults files name a setting, the last file's value wins;
+  - a sdkconfig written by another version of ESP-IDF, or one that does not
+    say which version wrote it, fails.
 
   check_sdkconfig.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -36,7 +36,7 @@ CONFIG_FATFS_FS_LOCK=8
 CONFIG_PM_ENABLE=n
 """
 
-# A second file, as sdkconfig.power is: what it names wins.
+# A second defaults file, like sdkconfig.power: its values win.
 MORE = """\
 CONFIG_PM_ENABLE=y
 CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=2

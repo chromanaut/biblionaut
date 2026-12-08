@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""End-to-end check of bn-css cascade --blocks, and through it of the finding of a document's blocks, run by
-CTest.
+"""End-to-end check of bn-css cascade --blocks, and through it of how a document's blocks are found, run by CTest.
 
-The unit tests say what the blocks of documents written for them should be. Here the tool is compared with a
-second working-out, in Python, that goes another way round. The firmware's code goes through a document once,
-keeping a little of each open element, and says of each block what it knows as the block begins. This keeps
-the whole document, as the second working-out of what each element comes to left it (styles_tool.py), lays
-it out as one list of places (each element's opening and closing, each piece of text, each line end, rule
-and picture), and answers every question from that list: two things are in one block if no element that is a
-block opens or closes between them; the space above a block is worked out from the margins that lie between it
-and the block before; an item's first block is found by looking through all of them.
+The unit tests state the blocks that documents written for them should have. Here the tool is compared with a second
+implementation, in Python, that uses a different method. The firmware's code walks through a document once, keeps a
+little of each open element, and reports what it knows about each block when the block begins. This test instead
+keeps the whole document, with each element's style as the second implementation of element styles computed it
+(styles_tool.py). It flattens the document into one list of positions (each element's opening and closing, each
+piece of text, each line end, rule and picture) and answers every question from that list. Two things are in one
+block if no block element opens or closes between them. The space above a block is computed from the margins between
+it and the block before. An item's first block is found by searching all of the blocks.
 
-The two have to agree line for line, on a document written to bring up every rule and on documents and sheets
-made at random.
+The two must agree line for line, on a document written to exercise every rule and on randomly generated documents
+and style sheets.
 
 usage: blocks_tool.py BN_CSS WORK_DIR
 """
@@ -40,8 +39,8 @@ BLANK = " \t\n\r\f"
 KINDS = ("paragraphs", "headings", "list_items", "rules", "cells")
 KIND_NAMES = ("paragraph", "heading", "list-item", "rule", "table-cell")
 WHOLE_NUMBER = re.compile(r"^[+-]?[0-9]{1,9}$")
-MOST_OPEN_TABLES = 4      # Tables inside one another that are followed,
-MOST_TABLE_COLUMNS = 64   # and the columns of each that rowspans are followed over.
+MOST_OPEN_TABLES = 4      # Nested tables that are tracked,
+MOST_TABLE_COLUMNS = 64   # and the columns of each over which rowspans are tracked.
 NOTHING = (0, 0, 0)
 
 
@@ -50,8 +49,7 @@ def name_of(element) -> str:
 
 
 def is_picture(element) -> bool:
-    """Whether an element is a picture: an `img`, or an `image` of SVG with or without a prefix, in letters of
-    either case."""
+    """Whether an element is a picture: an `img`, or an SVG `image` with or without a prefix, ignoring case."""
     return name_of(element) == "img" or css_tool.lower(element.name.rpartition(":")[2]) == "image"
 
 
@@ -66,7 +64,7 @@ def plus(a: tuple, b: tuple) -> tuple:
 
 
 def measure(length: tuple) -> int:
-    """What a length comes to with 16 pixels to the em and a page 30 em wide, in 320ths of a pixel."""
+    """A length's value with 16 pixels to the em and a page 30 em wide, in 320ths of a pixel."""
     return length[0] * 80 + length[1] * 40 + length[2] * 24
 
 
@@ -91,7 +89,7 @@ def style_text(text, languages: list[str]) -> str:
 
 
 class Space:
-    """The space gathered between one block and the next: margins that meet, and what keeps them apart."""
+    """The space between one block and the next: the margins that adjoin there, and what separates them."""
 
     def __init__(self) -> None:
         self.total, self.from_book = NOTHING, False
@@ -128,10 +126,10 @@ class Blocks:
 
     def __init__(self, sheets: list[bytes], document: bytes, known: list, entity=None) -> None:
         self.styles = styles_tool.Styles(sheets, document, known, entity)
-        # Each block's record as values, for whoever works on from them, in the blocks' order.
+        # Each block's record as values, in the blocks' order, for the tests that build on them.
         self.facts: list[dict] = []
-        # Every place of the document, in order: (what it is, the element or None, the elements open there from
-        # the outermost in, the text or None). What is nothing, and all inside it, is not there.
+        # Every position in the document, in order: (its kind, the element or None, the elements open there from the
+        # outermost in, the text or None). An element whose display is none, and everything inside it, is left out.
         self.places: list[tuple] = []
         self.opens_at: dict[int, int] = {}
         self.closes_at: dict[int, int] = {}
@@ -143,7 +141,7 @@ class Blocks:
         leaves = [at for at, place in enumerate(places)
                   if place[0] in ("br", "rule", "picture") or (place[0] == "text" and place[3].strip(BLANK))]
         self.leaves = leaves
-        # Blocks, each the places of its content: two are in one block if no bound lies between them.
+        # The blocks, each as the positions of its content: two are in one block if no bound lies between them.
         self.blocks: list[list[int]] = []
         self.first_of_stretch: dict[int, int] = {}
         for at in leaves:
@@ -194,7 +192,7 @@ class Blocks:
         return first is not None and first < at
 
     def number_items(self) -> None:
-        """Each item's number: the next of its list, or what its own `value` says."""
+        """Each item's number: the next number in its list, or its own `value`."""
         self.numbers: dict[int, int] = {}
         next_of: dict[int, int] = {}
         for what, element, around, _ in self.places:
@@ -217,14 +215,14 @@ class Blocks:
                     next_of[id(lists[-1])] = min(number + 1, 2**31 - 1)
 
     def place_cells(self) -> None:
-        """Where each cell is in its table, as HTML lays a table out: tables numbered as they open, rows as
-        theirs do, a cell's column the first of its row that no cell of a row above holds by its rowspan, and a
-        row group ending the rowspans before it. Kept for each cell (a `td` or `th` that is a block) of a table
-        no deeper than are followed: (table, row, column, rowspan, colspan, header, depth)."""
+        """Where each cell is in its table, as HTML lays out a table. Tables are numbered in the order they open,
+        and so are the rows of each. A cell's column is the first in its row that no rowspan of a cell in a row
+        above occupies, and a row group ends the rowspans before it. Records (table, row, column, rowspan, colspan,
+        header, depth) for each cell (a `td` or `th` that is a block) of a table that is tracked."""
         self.cells: dict[int, tuple] = {}
         self.tables_left_out = 0
         tables: list[dict] = []
-        untracked = None  # The table deeper than are followed that is open.
+        untracked = None  # The open table that is nested too deeply to be tracked.
         begun = 0
 
         def span(element, name: str) -> int:
@@ -292,14 +290,14 @@ class Blocks:
                                            name == "th", len(tables))
 
     def is_item(self, element) -> bool:
-        """An item of a list: by how it is shown, whatever it is called; but a list is not one, nor a `br`."""
+        """Whether an element is a list item: by its display, whatever its name, but neither a list nor a `br`."""
         return element.came["display"] == "list-item" and name_of(element) not in BULLETED | NUMBERED | {"br"}
 
     def is_cell(self, element) -> bool:
         return name_of(element) in ("td", "th") and blockish(element)
 
     def has_something_in_it(self, element) -> bool:
-        """Whether a block began inside an element, or a height was added there for an element with nothing."""
+        """Whether a block began inside an element, or a height was added inside it for an empty element."""
         opened, closed = self.opens_at[id(element)], self.closes_at[id(element)]
         at = bisect.bisect_right(self.leaves, opened)
         if at < len(self.leaves) and self.leaves[at] < closed:
@@ -336,7 +334,7 @@ class Blocks:
         blocks_around = [element for element in around if blockish(element)]
         container = blocks_around[-1] if blocks_around else None
 
-        # Its kind, and the item whose marker it has: every item and cell it is the first block of.
+        # Its kind, and the item whose marker it carries, from every item and cell whose first block it is.
         kind, level, item = "paragraph", 0, None
         if rule:
             kind = "rule"
@@ -375,7 +373,7 @@ class Blocks:
             if lines.indent is not None:
                 out.append(f"R indent: {length_text(lines.indent)}{book(lines.indent_from_book)}")
 
-        # To its sides, the margins and the padding of every block it is inside.
+        # At its sides: the margins and the padding of every block element it is inside.
         sides = {}
         for side, word in ((3, "left"), (1, "right")):
             total, from_book = NOTHING, False
@@ -429,8 +427,8 @@ class Blocks:
         holder = None
         letter = None
         if not rule:
-            # The first letter's style of the last element that has one and opened since a block of text began,
-            # if this block is inside it.
+            # The first-letter style of the last element that has one and that opened after the previous block of
+            # text began, if this block is inside that element.
             with_letter = [element for opening, element, _, _ in places[last_of_text + 1:first]
                            if opening == "open" and blockish(element) and element.came["letter"] is not None]
             if with_letter and self.closes_at[id(with_letter[-1])] > first:
@@ -440,8 +438,8 @@ class Blocks:
                            style_text(came["letter"], self.styles.languages))
                 counts["first_letters"] += 1
                 counts["floated_letters"] += 1 if came["letter_floated"] else 0
-            # It begins floated if it begins inside something that is part of a line, floated, and opened where
-            # no block was open.
+            # It begins floated if it begins inside an inline element that is floated and that opened where no block
+            # was open.
             floats = [element for element in around
                       if not blockish(element) and name_of(element) != "br" and element.came["floated"] and
                       not self.block_open_at(self.opens_at[id(element)])]
@@ -449,9 +447,9 @@ class Blocks:
                 out.append("R begins-floated")
                 counts["begin_floated"] += 1
                 holder = floats[0]
-        # The cell it is in: the innermost around it that is followed.
+        # The cell it is in: the innermost tracked cell around it.
         cell = next((self.cells[id(element)] for element in reversed(around) if id(element) in self.cells), None)
-        # And the outermost: its table and its row, which say where the block's row begins.
+        # And the outermost tracked cell's table and row, which determine where the block's row begins.
         outer = next((self.cells[id(element)][:2] for element in around if id(element) in self.cells), None)
         if cell is not None:
             table, row, column, rows, columns, header, depth = cell
@@ -481,8 +479,8 @@ class Blocks:
             if at < len(self.bounds):
                 ends.add(self.bounds[at])
         float_ends = set()
-        # Where each block begins, where one ends, and where the floated text one began with ends: for whoever
-        # works on from them.
+        # Where each block begins, where blocks end, and where the floated text that a block began with ends, for
+        # the tests that build on them.
         self.begins, self.ends, self.float_ends = begins, ends, float_ends
         out: list[str] = []
         last_begun = last_of_text = -1
@@ -515,9 +513,8 @@ class Blocks:
 
 
 def blocks_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[list[bytes], int, dict, dict, int]:
-    """What `bn-css cascade --blocks` prints for a document given these sheets; how many elements; what was
-    counted of the blocks and what was left out, by the names the tool's one line has; and how many
-    languages."""
+    """What `bn-css cascade --blocks` prints for a document with these sheets; how many elements it has; the counts
+    of its blocks and what was left out, by the names in the tool's summary line; and how many languages."""
     blocks = Blocks(sheets, document, known)
     lines = [line.translate(css_tool.ESCAPES).encode("latin-1") for line in blocks.lines]
     return lines, blocks.styles.elements, blocks.counts, blocks.styles.left_out, len(blocks.styles.languages)
@@ -651,7 +648,7 @@ def compare(tool: str, work: Path, sheets: list[bytes], document: bytes, what: s
     expect(len(got) == len(expected), f"{what}: {len(got)} lines, the second working-out has {len(expected)}; "
            f"the tool's go on {got[len(expected):][:6]!r} and the other's {expected[len(got):][:6]!r}")
 
-    # The one line that sums it up: the same checksum, the same counts, and no call that did too much work.
+    # The summary line: the same checksum, the same counts, and no call that did too much work.
     result = subprocess.run([tool, "cascade", "--blocks", "--sum", str(work / "document.xhtml")] + names,
                             capture_output=True, check=False)
     said = result.stdout.decode().split()
@@ -692,7 +689,8 @@ def main() -> int:
             rounds += 1
             for key, value in counted.items():
                 seen[key] += value
-        # Tables five deep, or a rowspan past column 64, are left to the document written for it.
+        # The random documents need not have tables nested five deep or a rowspan past column 64: the document
+        # written for the test has them.
         expect(all(value for key, value in seen.items() if key != "tables_left_out"),
                f"the documents made at random have none of something: {seen}")
 

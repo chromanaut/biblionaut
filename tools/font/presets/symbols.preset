@@ -1,18 +1,19 @@
-# The characters books use beyond the default set, and Noto's faces of
-# symbols to draw what the family's faces lack of them. Superscripts and
-# subscripts, which the faces of the serif and the sans have; the technical
-# symbols, the geometric shapes, the miscellaneous symbols and the dingbats,
-# which few faces have; and of the supplemental punctuation only the two-
-# and three-em dashes, U+2E3A and U+2E3B, which are all of it the books of
-# corpus/ use. The rest of that block, editorial marks and old punctuation
-# that books seldom use, would take a quarter of a megabyte of a noto
-# image's room in the fonts partition: widen the range here to draw it.
+# The characters that books use beyond the default set, and Noto's symbol
+# fonts to draw those that the family's faces lack. They are the
+# superscripts and subscripts, which the faces of the serif and the sans
+# have; the technical symbols, the geometric shapes, the miscellaneous
+# symbols and the dingbats, which few faces have; and, of the Supplemental
+# Punctuation block, only the two- and three-em dashes, U+2E3A and U+2E3B,
+# the only characters of the block that the books of corpus/ use. The rest
+# of that block, editorial marks and historic punctuation that books seldom
+# use, would occupy a quarter of a megabyte of a noto image in the fonts
+# partition: widen the range here to draw it.
 characters default U+2070-U+209F U+2300-U+23FF U+25A0-U+25FF U+2600-U+27BF U+2E3A-U+2E3B
 
-# After any fallback the family's preset names, for what that lacks: Noto
-# Sans Math, which has every arrow and mathematical operator; then Noto
-# Sans Symbols and Noto Sans Symbols 2, which have the rest between them.
-# The build puts this with every preset of its own
+# After any fallback that the family's preset names, for the characters it
+# lacks: Noto Sans Math, which has every arrow and mathematical operator,
+# then Noto Sans Symbols and Noto Sans Symbols 2, which have the rest
+# between them. The build combines this file with each of its own presets
 # (tools/font/CMakeLists.txt).
 fallback regular noto/NotoSansMath-Regular.ttf
 fallback regular noto/NotoSansSymbols-Regular.ttf

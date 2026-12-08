@@ -7,15 +7,16 @@
 
 #include "font_image.h"
 
-// Outlines for tests, the plain way from the descriptions (draw/outline.h,
-// draw/font.h): an outline written from its points, and the faces of
-// outlines of a fonts image added to one that FontImageBytes() made.
-// Nothing here shares the font builder's code or the reader's.
+// Builds outlines for tests in the plainest way, from the descriptions in
+// draw/outline.h and draw/font.h: an outline written from its points, and a
+// fonts image's faces of outlines, added to an image that FontImageBytes()
+// built. Nothing here shares code with the font builder or with the code that
+// reads the image.
 
 namespace bn::test {
 
-// A point of an outline: where it is in units, and what it is, 0 on the
-// outline, 1 pulling a curve of the second degree, 2 one of the third.
+// A point of an outline: its position in the font's units, and its kind: 0 on
+// the outline, 1 a quadratic control point, 2 a cubic control point.
 struct OutlinePoint {
   int x = 0;
   int y = 0;
@@ -23,7 +24,7 @@ struct OutlinePoint {
 };
 using OutlineContour = std::vector<OutlinePoint>;
 
-// A number as an outline has one.
+// A number as an outline stores it.
 inline void PutOutlineNumber(std::vector<std::uint8_t>& out, std::uint32_t value) {
   while (value > 0x7FU) {
     out.push_back(static_cast<std::uint8_t>(0x80U | (value & 0x7FU)));
@@ -32,7 +33,7 @@ inline void PutOutlineNumber(std::vector<std::uint8_t>& out, std::uint32_t value
   out.push_back(static_cast<std::uint8_t>(value));
 }
 
-// A number that may be less than nothing, folded.
+// A number that may be negative, folded.
 inline std::uint32_t FoldedNumber(int value) {
   return value >= 0 ? static_cast<std::uint32_t>(value) * 2U : (static_cast<std::uint32_t>(-value) * 2U) - 1U;
 }
@@ -55,15 +56,15 @@ inline std::vector<std::uint8_t> OutlineOf(const std::vector<OutlineContour>& co
   return out;
 }
 
-// A box with its corners on the outline, from (left, bottom) to (right,
-// top), gone round the way a font goes round the outside of a letter.
+// A box with its corners on the outline, from (left, bottom) to (right, top),
+// traced in the direction in which a font traces the outside of a letter.
 inline OutlineContour BoxContour(int left, int bottom, int right, int top) {
   return {{left, bottom, 0}, {left, top, 0}, {right, top, 0}, {right, bottom, 0}};
 }
 
 struct ImageOutlineGlyph {
   std::uint16_t advance = 0;        // Units.
-  std::vector<std::uint8_t> bytes;  // Its outline, as OutlineOf() writes one or as a test spoils one.
+  std::vector<std::uint8_t> bytes;  // Its outline, as OutlineOf() writes one or as a test corrupts one.
 };
 
 struct ImageOutlines {
@@ -77,7 +78,7 @@ struct ImageOutlines {
   std::map<std::uint32_t, ImageOutlineGlyph> glyphs;  // By code point.
 };
 
-// Where the parts of a face of outlines written by WithOutlines() are.
+// The offsets of the parts of a face of outlines that WithOutlines() writes.
 struct ImageOutlinePlaces {
   std::size_t record = 0;
   std::size_t ranges = 0;
@@ -88,9 +89,10 @@ struct ImageOutlinePlaces {
   std::size_t outlineBytes = 0;
 };
 
-// `image`, which FontImageBytes() made, with these faces of outlines: their
-// records after the faces', everything the faces have moved on by as much,
-// and their tables and outlines at the end.
+// Returns `image`, which FontImageBytes() built, with these faces of outlines
+// added. Their records follow the faces' records, everything that belongs to
+// the faces moves on by the size of those records, and their tables and
+// outlines go at the end.
 inline std::vector<std::uint8_t> WithOutlines(std::vector<std::uint8_t> image,
                                               const std::vector<ImageOutlines>& outlines,
                                               std::vector<ImageOutlinePlaces>* places = nullptr) {

@@ -2,10 +2,10 @@
 #
 #   1. run the desktop application with its serial line captured to a file;
 #   2. decode the capture with bn-trace;
-#   3. check what came out, including the pictures the simulated panel shows
-#      and what a scripted button press led to;
-#   4. do it again with the application holding a crash report from an
-#      earlier run (an invented one), and check that the report arrives.
+#   3. check the output, including the pictures that the simulated panel
+#      shows and what a scripted button press caused;
+#   4. do it again with the application holding an invented crash report
+#      from an earlier run, and check that the report arrives.
 #
 # Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch directory>.
 set(capture "${WORK_DIR}/trace_roundtrip.bin")
@@ -14,7 +14,7 @@ set(panel "${WORK_DIR}/trace_roundtrip_panel")
 file(REMOVE "${capture}" "${timeline}" "${panel}-001.png" "${panel}-002.png")
 
 # The simulated panel works twenty times faster than a real one, so its
-# first refresh is over well before the Down button is pressed at 0.4 s.
+# first refresh ends well before the scripted press of Down at 0.4 s.
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env "BN_SERIAL_OUT=${capture}" "BN_DISPLAY_OUT=${panel}" "BN_DISPLAY_SPEED=20"
           "BN_INPUT=400:down" "BN_STORAGE=${WORK_DIR}" "${APP}" --run-ms 1300

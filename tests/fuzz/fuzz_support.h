@@ -15,9 +15,9 @@
 
 namespace bn::fuzz {
 
-// Ends the program, saying what was wrong and where, unless `holds`. This
-// is how a target reports something that no sanitizer would see: the
-// engine keeps the input that led here, and the program that goes through
+// Unless `holds`, prints what was wrong and where, and aborts the program.
+// A target reports a fault that no sanitizer would catch this way: the
+// engine keeps the input that caused it, and the program that runs through
 // the kept inputs fails.
 inline void Check(bool holds, const char* file, int line, const char* condition, const char* what) noexcept {
   if (!holds) {
@@ -26,15 +26,16 @@ inline void Check(bool holds, const char* file, int line, const char* condition,
   }
 }
 
-// A macro, for the place and the text of the condition.
+// A macro, so that the check records the file, the line and the text of
+// the condition.
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define BN_FUZZ_CHECK(condition, what) ::bn::fuzz::Check((condition), __FILE__, __LINE__, #condition, what)
 
-// The bytes a target was given, taken from the front a few at a time. A
-// target reads its choices (how big a piece to read by, how much memory to
-// give) from the first bytes and what it is testing from the rest. Past
-// the end there are only zeros, so an input of any length, none included,
-// is one the target can take.
+// The bytes a target receives, read from the front a few at a time. A
+// target reads its choices (the size of the pieces to read, how much memory
+// to provide) from the first bytes, and the input it tests from the rest.
+// Past the end, every byte reads as zero, so a target accepts an input of
+// any length, including an empty one.
 class Input {
  public:
   Input(const std::uint8_t* data, std::size_t size) noexcept : bytes_(data, size) {}
@@ -63,15 +64,15 @@ class Input {
 
   // Everything that is left.
   std::span<const std::uint8_t> Rest() noexcept { return Take(bytes_.size()); }
-  // Nothing is left.
+  // Whether nothing is left.
   bool Empty() const noexcept { return bytes_.empty(); }
 
  private:
   std::span<const std::uint8_t> bytes_;
 };
 
-// A source over memory that gives at most so many bytes at a call, and
-// counts what was asked of it.
+// A source over memory that returns at most `piece` bytes per call, and
+// counts the calls made to it and the bytes it returned.
 class PiecewiseSource final : public core::ByteSource {
  public:
   PiecewiseSource(std::span<const std::uint8_t> bytes, std::size_t piece) noexcept
@@ -87,7 +88,7 @@ class PiecewiseSource final : public core::ByteSource {
     return static_cast<std::ptrdiff_t>(count);
   }
 
-  // How many bytes have been taken from it, and in how many calls.
+  // How many bytes it has returned, and in how many calls.
   std::size_t Taken() const noexcept { return taken_; }
   std::size_t Calls() const noexcept { return calls_; }
 
@@ -98,10 +99,10 @@ class PiecewiseSource final : public core::ByteSource {
   std::size_t calls_ = 0;
 };
 
-// Whether `text` is made of whole UTF-8 characters: each first byte is
-// followed by as many continuing bytes as it calls for, and there is no
-// continuing byte without one. (Which characters they are is not looked
-// at.)
+// Whether `text` consists of whole UTF-8 characters: each lead byte is
+// followed by as many continuation bytes as it requires, and no
+// continuation byte appears without a lead byte. (The function does not
+// check which characters they are.)
 inline bool IsWholeCharacters(std::string_view text) noexcept {
   std::size_t at = 0;
   while (at < text.size()) {
@@ -131,9 +132,9 @@ inline bool IsWholeCharacters(std::string_view text) noexcept {
   return true;
 }
 
-// Reads every byte of `text`, so that a sanitizer sees text that is not
-// all there. The sum is of no interest but to stop the reading being
-// optimised away.
+// Reads every byte of `text`, so that a sanitizer catches text whose bytes
+// are not all there. The sum serves only to keep the compiler from
+// optimizing the reads away.
 inline std::uint32_t Touch(std::string_view text) noexcept {
   std::uint32_t sum = 0;
   for (const char ch : text) {

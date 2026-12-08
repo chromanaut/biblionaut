@@ -1,38 +1,41 @@
-// The fuzz target for the file of a book's place (epub/place_file.h): a
-// file the card holds, read, saved over, and read again; and the place it
-// gives, held to a chapter.
+// The fuzz target for the file that stores a book's place
+// (epub/place_file.h). The target reads a file from the card, saves a place
+// over it and reads it again, and clamps the place it read to a chapter.
 //
-// What it is given:
+// The input:
 //
-//   byte 0   bit 0: the first slot's magic, version and checksum are
-//                   mended, where the file is long enough to have it
+//   byte 0   bit 0: the target repairs the first slot's magic, version and
+//                   checksum, where the file is long enough to hold the slot
 //            bit 1: the same for the second slot
-//            bit 2: the place looking for its source finds began where it
-//                   says
-//            bit 3: looking for its source finds nothing
+//            bit 2: the search for the place's source finds a block that
+//                   began where the place records
+//            bit 3: the search for the place's source finds nothing
 //   two bytes   how many blocks the chapter has
-//   two bytes   which block looking for its source finds
-//   two bytes   where that block began, unless bit 2 says
+//   two bytes   which block the search for the source finds
+//   two bytes   where that block began, unless bit 2 is set
 //   the rest    the file's bytes
 //
-// What has to hold, whatever the bytes are:
+// What must hold, whatever the bytes are:
 //
-//   - reading ends in a place or a status, with a read of storage for each slot the
-//     file is long enough to hold, of a slot each, no write, and nothing
-//     left open;
-//   - it gives a place only if a slot is whole, worked out here from where
-//     the format puts what (and zlib's CRC-32), and then the place of the
-//     whole slot with the later number, counting round, the first where
-//     neither is later; and nothing if neither is whole;
-//   - a place saved over it writes one slot, all of it, where the format
-//     says (the one that is not the newer whole one, the first where
-//     neither is), syncs once, and leaves the other as it was; reading it
-//     again gives that place; and with the slot it wrote spoiled, reading
-//     gives what it gave before;
-//   - the place read, held to a chapter of the blocks given, is in it or
-//     at its end: under its own rules its block or the chapter's last, so
-//     far into it; found by its source, the block found so far into it,
-//     where that began there, and otherwise the start of a block.
+//   - reading ends in a place or a status. It reads storage once for each
+//     slot that the file is long enough to hold, one slot at a time, writes
+//     nothing, and leaves no file open;
+//   - reading returns a place only if a slot is whole, which the target
+//     works out from the format's layout (and zlib's CRC-32). The place is
+//     that of the whole slot with the later number, counting around, or of
+//     the first slot where neither is later. Reading returns no place if
+//     neither slot is whole;
+//   - saving a place over the file writes one whole slot where the format
+//     specifies (the one that is not the newer whole one, or the first where
+//     neither is), syncs once, and leaves the other slot unchanged. Reading
+//     again returns that place. With the slot it wrote damaged, reading
+//     returns what it returned before;
+//   - the place read, clamped to a chapter of the given number of blocks,
+//     lies in the chapter or at its end. Under its own rules it is in its
+//     block or the chapter's last, the same number of characters into it.
+//     Found by its source, it is in the block found, the same number of
+//     characters into it, where that block began at the place's source;
+//     otherwise it is at the start of a block.
 
 #include <zlib.h>
 
@@ -61,7 +64,7 @@ using Bytes = std::vector<std::uint8_t>;
 
 const char* const kPath = "/places/book";
 constexpr std::size_t kSlot = 512;
-// The longest file looked at: two slots, and some after them.
+// The longest file the target uses: two slots, and some bytes after them.
 constexpr std::size_t kMostBytes = 1536;
 
 std::uint32_t U16(const Bytes& bytes, std::size_t at) { return bytes[at] | (std::uint32_t{bytes[at + 1]} << 8U); }
@@ -75,7 +78,7 @@ void Put32(Bytes& bytes, std::size_t at, std::uint32_t value) {
   }
 }
 
-// What a slot holds, by the format's places.
+// What a slot holds, read at the offsets the format gives.
 struct Slot {
   bool whole = false;
   std::uint32_t sequence = 0;
@@ -102,9 +105,10 @@ Slot SlotOf(const Bytes& bytes, std::size_t index) {
   return slot;
 }
 
-// The slot reading is to take: the whole one with the later number, which
-// is less than half the numbers on from the other, counting round past the
-// last to 0; the first where neither is later. -1 if neither is whole.
+// Returns the slot that reading must use: the whole one with the later
+// number, which is ahead of the other by less than half the range of
+// numbers, wrapping around from the largest to 0. Where neither is later,
+// it returns the first, and where neither is whole, -1.
 int Newer(const Bytes& bytes) {
   const Slot first = SlotOf(bytes, 0);
   const Slot second = SlotOf(bytes, 1);
@@ -115,7 +119,7 @@ int Newer(const Bytes& bytes) {
   return first.whole ? 0 : -1;
 }
 
-// Reads the place, holding the reading to what it may ask of storage.
+// Reads the place, and checks that reading asks of storage only what it may.
 std::expected<SavedPlace, PlaceStatus> Read(FakeStorage& storage, PlaceFile& file) {
   const std::size_t size = storage.entries.at(kPath).data.size();
   storage.reads.clear();
@@ -172,7 +176,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(*read == SlotOf(bytes, static_cast<std::size_t>(newer)).place, "not the newer slot's place");
   }
 
-  // Held to a chapter.
+  // Clamps the place to a chapter.
   if (read.has_value()) {
     const SavedPlace& place = *read;
     const PlaceInChapter own = bn::epub::PlaceUnderItsRules(place, blocks);
@@ -193,7 +197,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
   }
 
-  // Saved over, and read again.
+  // Saves a place over the file, and reads it again.
   SavedPlace saved = read.value_or(SavedPlace{});
   saved.chapter += 1;
   saved.into ^= 0x55U;
@@ -218,7 +222,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(written.whole && written.place == saved, "the slot written is not the place");
   BN_FUZZ_CHECK(Read(storage, file) == saved, "the place saved is not read");
 
-  // The slot written spoiled, as a cut while it was written could leave it.
+  // Damages the slot written, as a power loss during the write could.
   Bytes spoilt = after;
   spoilt[slot * kSlot + 40] ^= 0x01U;
   storage.Put(kPath, spoilt);

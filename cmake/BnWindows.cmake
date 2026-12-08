@@ -1,5 +1,5 @@
-# On Windows, every program this build makes behaves as it would on the
-# other systems in two ways it would not of itself:
+# On Windows, two files make every program this build makes behave as it
+# does on the other systems, which it would not do by default:
 #
 #   windows/program.manifest     its code page is UTF-8, so that its
 #                                arguments, its environment and the names
@@ -9,9 +9,9 @@
 #                                so that "\n" goes out as written and not as
 #                                "\r\n".
 #
-# bn_windows_programs(directory) gives both to every executable made in the
-# directory and in those inside it. It is called last, once every program
-# has been defined.
+# bn_windows_programs(directory) adds both files to every executable defined
+# in the directory and in its subdirectories. The root CMakeLists.txt calls
+# it last, once every program has been defined.
 function(bn_windows_programs directory)
   get_property(targets DIRECTORY "${directory}" PROPERTY BUILDSYSTEM_TARGETS)
   foreach(target IN LISTS targets)

@@ -15,8 +15,8 @@ using epub::ItemKind;
 using epub::SegmentStatus;
 using layout::ChapterLine;
 
-// What stands for a picture among a block's characters, as the pager gives
-// it to the setter.
+// The character that stands for a picture among a block's characters, as the
+// pager passes it to the paragraph setter.
 constexpr char kPictureByte = layout::ChapterPager::kPictureByte;
 
 }  // namespace
@@ -93,8 +93,8 @@ bool PageDrawer::Step() noexcept {
         draw_ = Draw::kHead;
         return false;
       }
-      // By the index; or, for a block past the last that is indexed, from
-      // that one on.
+      // By the index, or, for a block past the last indexed block, from that
+      // block on.
       const std::uint32_t indexed = reader_->IndexedBlocks();
       if (indexed == 0) {
         return Failed(SegmentStatus::kDamaged);
@@ -120,9 +120,9 @@ bool PageDrawer::Step() noexcept {
         return Failed(SegmentStatus::kDamaged);
       }
       if (lineAt_ == 0) {
-        // Where the page's first block began in the source, which its
-        // place is saved with: or, for a block past the last that is
-        // indexed, where that one began.
+        // Where the page's first block began in the source, which the viewer
+        // saves the page's place with; or, for a block past the last indexed
+        // block, where that block began.
         source_ = place.source;
         sourceKnown_ = true;
       }
@@ -190,8 +190,8 @@ bool PageDrawer::Step() noexcept {
           text_ = item.text;
           blockSeen_ = blockSeen_ || !text_.empty();
           if (capital_.Gathering() && !text_.empty()) {
-            // The capital's characters are drawn beside the lines, and not
-            // in the first: they are gone past.
+            // The drawer draws the capital's characters beside the lines, not
+            // in the first line, so it skips them here.
             const std::size_t before = text_.size();
             capital_.Take(text_);
             characters_ += static_cast<std::uint32_t>(before - text_.size());
@@ -222,8 +222,8 @@ bool PageDrawer::Step() noexcept {
           if (capital_.Gathering()) {
             CapitalSettled();
           }
-          // As the pager set it: as high as the picture, in a block that is
-          // one and where it comes first, and otherwise one character.
+          // As the pager laid it out: as high as the picture in a picture block
+          // where it comes first, and as one character otherwise.
           if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture) && !blockSeen_) {
             blockSeen_ = true;
             PlacePicture(item);
@@ -267,8 +267,9 @@ bool PageDrawer::Step() noexcept {
 }
 
 void PageDrawer::BlockBegun() noexcept {
-  // Asked as the pager asked: of the block's record, and then of the run
-  // that says nothing, so that each run is given the face it was set in.
+  // Asks the face setting as the pager asked it: about the block's record, and
+  // then about a run that specifies no style, so that each run receives the
+  // face it was laid out in.
   layout::BlockMeasures measures;
   setting_.MeasureBlock(head_, measures);
   place_ = setting_.PlaceOf(head_);
@@ -281,8 +282,8 @@ void PageDrawer::BlockBegun() noexcept {
   characters_ = 0;
   lineOpen_ = false;
   blockSeen_ = false;
-  // Its capital is wanted only where the pager set lines of the page
-  // beside it.
+  // The drawer needs the block's capital only where the pager laid out lines of
+  // the page beside it.
   dropped_ = false;
   capital_.Begin(head_);
   if (lineAt_ >= lines_.size() || lines_[lineAt_].block != block_ || lines_[lineAt_].beside == 0) {
@@ -293,15 +294,15 @@ void PageDrawer::BlockBegun() noexcept {
 void PageDrawer::CapitalSettled() noexcept {
   capital_.End();
   dropped_ = capital_.Started() && setting_.Dropped(head_, capital_.Run(), capital_.Capital(), letter_);
-  // It is drawn where the block's first line is on the page, which is the
-  // next to be drawn.
+  // The drawer draws it only where the block's first line is on the page, as
+  // the next line to draw.
   if (!dropped_ || lineAt_ >= lines_.size() || lines_[lineAt_].block != block_ ||
       !lines_[lineAt_].Is(layout::kLineFirst) || lineOpen_) {
     return;
   }
   const ChapterLine& first = lines_[lineAt_];
-  // At the side of the block lines start from, as a book's floated first
-  // letter is, where the first line would have begun but for its indent.
+  // On the side of the block where lines start, as a book's floated first
+  // letter is, where the first line would have begun without its indent.
   const std::int32_t left = margin_ + place_.restLeft;
   letterLeft_ = head_.style.direction != 0 ? left + place_.restWidth - letter_.ink : left;
   const std::uint32_t top = std::min<std::uint32_t>(first.top, height_);
@@ -368,8 +369,8 @@ void PageDrawer::Feed(std::string_view text) noexcept {
     const ChapterLine& line = lines_[lineAt_];
     if (!lineOpen_) {
       if (line.begin > characters_) {
-        // What comes before the line: the lines above the page, or what the
-        // line before ended at.
+        // The text before the line: the lines above the page, or the text at
+        // which the line before ended.
         const std::size_t skip = std::min<std::size_t>(text.size(), line.begin - characters_);
         text.remove_prefix(skip);
         characters_ += static_cast<std::uint32_t>(skip);
@@ -408,8 +409,8 @@ void PageDrawer::Feed(std::string_view text) noexcept {
 }
 
 void PageDrawer::BlockOver() noexcept {
-  // A line with nothing on it, and one that says it holds more than the
-  // block has.
+  // A line with nothing on it, and a line whose record claims more text than
+  // the block has.
   while (lineAt_ < lines_.size() && lines_[lineAt_].block == block_) {
     const ChapterLine& line = lines_[lineAt_];
     if (!lineOpen_) {
@@ -424,17 +425,17 @@ void PageDrawer::OpenLine(const ChapterLine& line) noexcept {
   const bool first = line.Is(layout::kLineFirst);
   std::int32_t available = first ? place_.firstWidth : place_.restWidth;
   std::int32_t pen = margin_ + (first ? place_.firstLeft : place_.restLeft);
-  // A line beside a dropped capital is as wide as the block's lines after
-  // its first less the capital, at the side lines start from: the first
-  // line has no indent.
+  // A line beside a drop cap is as wide as the block's lines after its first,
+  // less the capital's width, on the side where lines start. The first line has
+  // no indent.
   const bool beside = line.beside != 0 && dropped_;
   if (beside) {
     available = std::max<std::int32_t>(place_.restWidth - letter_.width, 0);
     pen = margin_ + place_.restLeft + (head_.style.direction != 0 ? 0 : letter_.width);
   }
   if (line.room != 0) {
-    // In a row of a table set side by side: in its cell's columns, the
-    // first line as much narrower as the block's is.
+    // In a row of a table laid out side by side: within its cell's columns,
+    // with the first line narrower by as much as the block's first line is.
     const std::int32_t indent = first ? std::max<std::int32_t>(place_.restWidth - place_.firstWidth, 0) : 0;
     available = std::max<std::int32_t>((line.room / layout::FaceMeasure::kUnitsToAPixel) - indent, 0);
     pen = margin_ + (line.left / layout::FaceMeasure::kUnitsToAPixel) + (head_.style.direction != 0 ? 0 : indent);
@@ -452,16 +453,16 @@ void PageDrawer::OpenLine(const ChapterLine& line) noexcept {
       pen += over / 2;
       break;
     case layout::LineAlign::kJustified:
-      // What is over goes between the words, but not of a line that ends
-      // its paragraph or is too wide already.
+      // The space left over goes between the words, except in a line that ends
+      // its paragraph or is already too wide.
       if (!line.Is(layout::kLineLast) && !line.Is(layout::kLineOverfull) && line.spaces > 0) {
         spread = static_cast<std::uint32_t>(over);
       }
       break;
   }
   const std::uint32_t top = std::min<std::uint32_t>(line.top, height_);
-  // The last line beside a capital may be higher than the block's lines, its
-  // text at the top of it.
+  // The last line beside a capital may be taller than the block's lines, with
+  // its text at its top.
   baseline_ = margin_ + static_cast<std::int32_t>(top) + setting_.Baseline(head_, beside ? lineHeight_ : line.height);
   if (first && line.room == 0 && (head_.style.has & epub::kBlockMarker) != 0) {
     PlaceMarker();
@@ -510,9 +511,9 @@ bool PageDrawer::PlaceInk(std::int32_t left, std::int32_t top, std::uint32_t wid
   if (width == 0 || thickness == 0) {
     return true;
   }
-  // The page's strip: all ink, as wide as a picture may be, and as thick as
-  // the thickest line asked for so far; a thinner or shorter piece of it is
-  // as much ink, its first bytes read as a picture of that size.
+  // The page's strip: solid ink, as wide as a picture can be, and as thick as
+  // the thickest line requested so far. A thinner or shorter piece of it is
+  // solid ink as well: its first bytes, read as a picture of that size.
   if (thickness > inkThickness_) {
     const std::size_t bytes = draw::PictureBytes(UINT8_MAX, thickness);
     if (ownAt_ + bytes > own_.size()) {
@@ -523,8 +524,8 @@ bool PageDrawer::PlaceInk(std::int32_t left, std::int32_t top, std::uint32_t wid
     inkThickness_ = thickness;
     ownAt_ += static_cast<std::uint32_t>(bytes);
   }
-  // Placed again along the line as many times as it takes; the last where
-  // the line ends, over the one before.
+  // The drawer places it along the line as many times as the line needs, and
+  // the last piece where the line ends, over the piece before.
   const auto piece = static_cast<std::uint8_t>(std::min<std::uint32_t>(width, UINT8_MAX));
   for (std::uint32_t done = 0; done < width; done += piece) {
     const std::uint32_t at = std::min<std::uint32_t>(done, width - piece);
@@ -545,15 +546,15 @@ void PageDrawer::OnStep(const layout::GlyphSink::Step& step) noexcept {
   for (std::size_t kind = 0; kind < textLines_.size(); ++kind) {
     TextLine& line = textLines_[kind];
     if ((step.marks & (kind == 0 ? kUnderlined : kStruck)) == 0) {
-      // Text without it ends the stretch that has it.
+      // Text without the mark ends the stretch that has it.
       if (step.to != step.from) {
         EndTextLine(kind);
       }
       continue;
     }
     if (line.open && step.from == line.spaced) {
-      // It goes on: past a glyph, or past a space that a glyph after it
-      // would take it over.
+      // The stretch continues past a glyph, or past a space, which the line
+      // covers only if a glyph follows it.
       line.spaced = step.to;
       if (!step.space) {
         line.to = step.to;
@@ -612,7 +613,7 @@ void PageDrawer::PlacePicture(const epub::SegmentItem& item) noexcept {
   std::int32_t available = std::max<std::int32_t>(first ? place_.firstWidth : place_.restWidth, 1);
   std::int32_t left = margin_ + (first ? place_.firstLeft : place_.restLeft);
   if (line.room != 0) {
-    // In a row of a table set side by side: in its cell's columns.
+    // In a row of a table laid out side by side: within its cell's columns.
     const std::int32_t indent = first ? std::max<std::int32_t>(place_.restWidth - place_.firstWidth, 0) : 0;
     available = std::max<std::int32_t>((line.room / layout::FaceMeasure::kUnitsToAPixel) - indent, 1);
     left = margin_ + (line.left / layout::FaceMeasure::kUnitsToAPixel) + (head_.style.direction != 0 ? 0 : indent);
@@ -622,8 +623,8 @@ void PageDrawer::PlacePicture(const epub::SegmentItem& item) noexcept {
   if (known) {
     width = static_cast<std::uint32_t>(((std::uint64_t{sized.width} * height) + (sized.height / 2U)) / sized.height);
     if (line.room != 0 && width > static_cast<std::uint32_t>(available)) {
-      // Wider than its cell: as wide as the cell, and as much less high,
-      // at the top of its line.
+      // Wider than its cell: as wide as the cell, with its height reduced in
+      // proportion, at the top of its line.
       width = static_cast<std::uint32_t>(available);
       height = std::max<std::uint32_t>(
           static_cast<std::uint32_t>(((std::uint64_t{sized.height} * width) + (sized.width / 2U)) / sized.width), 1);
@@ -633,8 +634,8 @@ void PageDrawer::PlacePicture(const epub::SegmentItem& item) noexcept {
   if (!known || height == 0 || height > 65535) {
     ++left_.pictures;
   } else {
-    // Across, as the block's lines stand; spread to both sides is where
-    // they start from.
+    // Aligned across as the block's lines are. In a justified block, the drawer
+    // places it where the lines start.
     const auto over = static_cast<std::int32_t>(static_cast<std::uint32_t>(available) - width);
     std::int32_t x = left;
     switch (place_.align) {

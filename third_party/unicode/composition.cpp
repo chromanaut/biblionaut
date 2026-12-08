@@ -9,10 +9,10 @@
 namespace bn::unicode {
 namespace {
 
-// What composition.cmake picked out of Unicode's data, as it wrote it: the
-// characters with a class, in order; and the pairs that compose, in the
-// order of their seconds and then of their firsts. Only what is packed from
-// them below is in the program.
+// The data that composition.cmake extracted from Unicode's data, as it
+// wrote it: the characters with a class, in order, and the pairs that
+// compose, sorted by their second character and then by their first. The
+// program holds only the tables that the code below packs from them.
 struct RawClass {
   std::uint32_t character;
   std::uint32_t combiningClass;
@@ -29,9 +29,10 @@ constexpr auto kRawPairs = std::to_array<RawPair>({
 #include "composition_pairs.inc"
 });
 
-// Every character the tables hold is below this, which is what lets each
-// entry be packed into 32 bits. A version of Unicode that put one higher
-// would stop the build here (below), not go wrong.
+// Every character the tables hold is below this, which lets the code pack
+// each entry into 32 bits. A version of Unicode with a character at or
+// above it would stop the build (Fits(), below) rather than produce wrong
+// tables.
 constexpr std::uint32_t kPackedCharacters = 0x20000;
 
 // Hangul's syllables, which compose by rule (the Unicode Standard, 3.12).
@@ -90,12 +91,13 @@ constexpr auto kClassRuns = [] {
   return runs;
 }();
 
-// The pairs, grouped by their second character: for each second, in order,
-// the place its group begins among the pairs, packed as second (17 bits)
-// and place (10 bits), and one more for where the last group ends; and the
-// pairs of each group in order of their first, each packed as its first (17
-// bits) and how far its composite is from it (15 bits, 16,384 more than it
-// is).
+// The pairs, grouped by their second character. kSeconds holds, for each
+// second character in order, the index at which its group begins among the
+// pairs, packed as the second character (17 bits) and the index (10 bits),
+// and one more entry for where the last group ends. kPairs holds the pairs
+// of each group in order of their first character, each packed as the
+// first character (17 bits) and the distance from it to its composite (15
+// bits, stored with 16,384 added).
 constexpr std::uint32_t kGroupShift = 10;
 constexpr std::uint32_t kPairShift = 15;
 constexpr std::int32_t kDistanceBias = 16384;
@@ -135,8 +137,9 @@ constexpr auto kPairs = [] {
   return pairs;
 }();
 
-// Whether what was picked out is in order and fits the packing, so that
-// nothing is lost in it: checked as the program compiles.
+// Whether the extracted data is in order and fits the packing, so that the
+// packing loses nothing. The static_assert below checks it as the program
+// compiles.
 constexpr bool Fits() {
   for (std::size_t i = 0; i < kRawClasses.size(); ++i) {
     if (kRawClasses[i].character >= kPackedCharacters || kRawClasses[i].combiningClass > 255 ||
@@ -156,7 +159,8 @@ constexpr bool Fits() {
 }
 static_assert(Fits(), "Unicode's data has a character or a pair the tables cannot pack");
 
-// The pairs whose second is this, as places among kPairs: empty if none.
+// The pairs with a given second character, as a range of indexes into
+// kPairs: empty if there are none.
 struct Group {
   std::size_t from = 0;
   std::size_t to = 0;
@@ -255,8 +259,9 @@ std::string_view Version() noexcept { return BN_UNICODE_VERSION; }
 std::uint8_t CombiningClass(std::uint32_t character) noexcept { return ClassOf(character); }
 
 std::uint32_t Composed(std::uint32_t first, std::uint32_t second) noexcept {
-  // A leading consonant and a vowel make a syllable with no trailing
-  // consonant, and that and a trailing consonant make one with it.
+  // A leading consonant and a vowel compose to a syllable with no trailing
+  // consonant, and such a syllable and a trailing consonant compose to a
+  // syllable with that trailing consonant.
   if (first >= kLeadBase && first < kLeadBase + kLeadCount && IsVowel(second)) {
     return kSyllableBase + ((((first - kLeadBase) * kVowelCount) + (second - kVowelBase)) * kTrailCount);
   }

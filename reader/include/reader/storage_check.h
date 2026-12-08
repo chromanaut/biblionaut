@@ -11,29 +11,29 @@
 
 namespace bn::reader {
 
-// Puts storage through its paces, to find out on a device whether the card
-// can be relied on and how fast it is:
+// Exercises storage, to find out on a device whether the card is reliable
+// and how fast it is:
 //
-//   1. makes a directory of its own, /biblionaut-check;
+//   1. creates its own directory, /biblionaut-check;
 //   2. writes a file of 256 KB there, a 4 KB block at a time, and syncs it;
 //   3. reads it back from end to end, checking every byte;
 //   4. reads sixteen short pieces from places all over it, checking those;
-//   5. opens the file again as it is, to change it: finds that it cannot
-//      then be opened a second time, writes over one block in the middle
-//      and adds one at the end, syncs, and reads those two and the blocks
-//      either side back;
-//   6. has as many files open at once as storage allows, each a different
-//      file, and finds that one more is refused;
-//   7. replaces a small file twice by the safe way (core/file_replacement.h)
+//   5. opens the file again, keeping its contents, to change it: checks
+//      that the file cannot then be opened a second time, overwrites one
+//      block in the middle and appends one at the end, syncs, and reads
+//      back those two blocks and the blocks on either side;
+//   6. holds as many files open at once as storage allows, each a different
+//      file, and checks that storage refuses one more;
+//   7. replaces a small file twice in the safe way (core/file_replacement.h),
 //      and checks that it holds the second contents;
-//   8. removes everything it made.
+//   8. removes everything it created.
 //
-// It does one small piece each Tick(), so that the application carries on
-// around it: the panel refreshes and the buttons work while the card is
-// busy, which is itself part of what is being checked, since the card and
-// the panel share their wires. Because of that, how long the whole check
-// takes says little; the time each read and write of the card took is in
-// the trace, recorded by the hardware layer.
+// It does one small piece of work each Tick(), so that the application
+// keeps running around it: the panel refreshes and the buttons work while
+// the card is busy. That is itself part of what the check tests, since the
+// card and the panel share their wires. For the same reason, the total
+// time the check takes means little. The hardware layer records the time
+// of each read and write of the card in the trace.
 //
 // Used by one task. It is about 9 KB, most of it buffers.
 class StorageCheck final : public DeviceCheck {
@@ -45,8 +45,8 @@ class StorageCheck final : public DeviceCheck {
     kFailed,
   };
 
-  // What it is doing, or was doing when it failed. The numbers are what
-  // the trace shows.
+  // What the check is doing, or was doing when it failed. The trace shows
+  // these numbers.
   enum class Step : std::uint8_t {
     kNone = 0,
     kMakeDirectory = 1,
@@ -72,7 +72,8 @@ class StorageCheck final : public DeviceCheck {
   static constexpr std::size_t kBlocks = 64;
   static constexpr std::size_t kScatteredReads = 16;
   static constexpr std::size_t kScatteredBytes = 512;
-  // The block that is written over once the file is opened to be changed.
+  // The block that the check overwrites once it opens the file to change
+  // it.
   static constexpr std::size_t kChangedBlock = 21;
 
   explicit StorageCheck(core::Storage& storage) noexcept;
@@ -90,8 +91,8 @@ class StorageCheck final : public DeviceCheck {
   bool Working() const noexcept override { return state_ == State::kRunning; }
 
   State CurrentState() const noexcept { return state_; }
-  // After a failure: the step that failed, and what storage said, which is
-  // kOk if storage did as it was asked but the bytes were wrong.
+  // After a failure: the step that failed, and the status storage returned,
+  // which is kOk if storage did what was asked but the bytes were wrong.
   Step FailedStep() const noexcept { return failedStep_; }
   core::StorageStatus FailedStatus() const noexcept { return failedStatus_; }
 
@@ -122,8 +123,8 @@ class StorageCheck final : public DeviceCheck {
   // The files held open at once in kOpenMany.
   std::array<core::FileHandle, core::Storage::kMaxOpen> many_{};
 
-  // Aligned, and a multiple of four long, so that a device's card driver
-  // takes them as they are.
+  // Aligned, and a multiple of four bytes long, so that a device's card
+  // driver uses them as they are.
   alignas(4) std::array<std::uint8_t, kBlockBytes> fileBuffer_{};
   alignas(4) std::array<std::uint8_t, kBlockBytes> data_{};
   alignas(4) std::array<std::uint8_t, 512> replacementBuffer_{};

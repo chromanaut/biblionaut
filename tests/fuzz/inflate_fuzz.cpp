@@ -1,28 +1,29 @@
 // The fuzz target for the inflater (core/inflate.h).
 //
-// What it is given:
+// The input:
 //
-//   byte 0   bits 0 to 2: how many bytes are asked for at a call
-//            bits 3 to 5: how many bytes the source gives at a call
-//   the rest a DEFLATE stream, or what passes for one
+//   byte 0   bits 0 to 2: how many bytes the target asks for in each call
+//            bits 3 to 5: how many bytes the source returns in each call
+//   the rest a DEFLATE stream, or bytes that look like one
 //
-// The inflater reads the stream twice, once in pieces of 1 KB from a
-// source that gives all it is asked for, and once in the pieces byte 0
-// chooses; and zlib reads it. What has to hold, whatever the bytes are:
+// The inflater reads the stream twice: once in pieces of 1 KB from a source
+// that returns all it is asked for, and once in the pieces that byte 0
+// chooses. zlib reads it too. What must hold, whatever the bytes are:
 //
-//   - no call takes more from the source than MostInputFor() says a call
-//     of its size may;
-//   - a call gives no more than it was asked for, and gives nothing only
-//     when the stream has ended as it should;
+//   - no call reads more from the source than MostInputFor() allows a call
+//     of its size;
+//   - a call returns no more than it was asked for, and returns nothing
+//     only when the stream has ended correctly;
 //   - once the stream has ended or failed, it stays so;
-//   - the two readings give the same bytes and end the same way, however
-//     the stream and the output were cut up (but for how a reading ended
-//     that was left off for having gone on long enough: see kMostOutput);
-//   - what comes out is what zlib makes of the same stream, as far as
-//     both go; a stream is only called whole if zlib calls it whole; and
-//     one that zlib calls whole is either called whole or refused as bad
-//     data, which is what the inflater does with a long run of blocks
-//     that produce nothing, and zlib does not.
+//   - the two readings return the same bytes and end the same way, however
+//     the stream and the output were cut up (except for how a reading ended
+//     when the target stopped it for having run long enough: see
+//     kMostOutput);
+//   - the output is what zlib produces from the same stream, as far as both
+//     go; the inflater reports a stream as complete only if zlib does; and
+//     a stream that zlib reports as complete, the inflater either reports as
+//     complete or rejects as bad data. It rejects a long run of blocks that
+//     produce nothing, and zlib does not.
 
 #include <zlib.h>
 
@@ -41,16 +42,17 @@ namespace {
 using bn::core::Inflater;
 using Status = bn::core::Inflater::Status;
 
-// A stream of a few KB can stand for hundreds of times as much. Past this
-// much output a reading is left off: what the engine is after is in the
-// stream, not in how long it can be made to go on. Two readings of one
-// stream are left off a little apart, each at the end of a call, so one
-// may have come to a fault that lies just past this and the other not:
-// how a reading ended is only looked at if it was not left off.
+// A stream of a few KB can stand for hundreds of times as much output. Past
+// this much output, the target stops a reading: the engine looks for faults
+// in what the stream holds, not in how long a reading can be made to run.
+// The target stops two readings of one stream at slightly different points,
+// each at the end of a call, so one may have reached a fault that lies just
+// past this limit and the other not: the target checks how a reading ended
+// only if it did not stop the reading.
 constexpr std::size_t kMostOutput = 1048576;
-// In the reading by pieces, how many calls are made with the chosen size
-// before the rest are made with a large one. A megabyte a byte at a time
-// would be most of the engine's time.
+// In the reading in pieces, how many calls the target makes with the chosen
+// size before it makes the rest with a large one. A megabyte read a byte at
+// a time would take most of the engine's time.
 constexpr std::size_t kCallsInSmallPieces = 4096;
 constexpr std::size_t kLargePiece = 4096;
 
@@ -60,13 +62,13 @@ constexpr std::array<std::size_t, 8> kSourcePieces = {1, 2, 3, 17, 100, 255, 256
 struct Reading {
   std::vector<std::uint8_t> out;
   Status status = Status::kRunning;
-  bool leftOff = false;  // It reached kMostOutput and was not read to its end.
+  bool leftOff = false;  // It reached kMostOutput, and the target stopped it before the end.
 };
 
 Reading Inflate(std::span<const std::uint8_t> stream, std::size_t outputPiece, std::size_t sourcePiece) {
   bn::fuzz::PiecewiseSource source(stream, sourcePiece);
-  // The window starts each reading full of something that is not output:
-  // nothing already in it may ever come out.
+  // The window starts each reading filled with bytes that are not output:
+  // nothing already in it may ever reach the output.
   static std::vector<std::uint8_t> window(Inflater::kWindowBytes);
   std::fill(window.begin(), window.end(), std::uint8_t{0xA5});
   Inflater inflater(source, window);
@@ -107,7 +109,7 @@ Reading Inflate(std::span<const std::uint8_t> stream, std::size_t outputPiece, s
   return reading;
 }
 
-// What zlib makes of the same stream.
+// What zlib produces from the same stream.
 struct Reference {
   enum class End : std::uint8_t { kWhole, kBad, kCutShort, kLeftOff, kUnknown };
   std::vector<std::uint8_t> out;
@@ -117,8 +119,8 @@ struct Reference {
 Reference InflateWithZlib(std::span<const std::uint8_t> stream) {
   Reference reference;
   z_stream z = {};
-  // Fifteen bits of window, and the minus sign for a stream with nothing
-  // around it.
+  // Fifteen bits of window, and the minus sign for a raw stream, with no
+  // zlib header or trailer around it.
   if (inflateInit2(&z, -15) != Z_OK) {
     return reference;
   }
@@ -163,7 +165,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(pieces.leftOff == plain.leftOff, "a stream was left off read in large pieces and not in small ones");
   BN_FUZZ_CHECK(plain.leftOff || pieces.status == plain.status,
                 "a stream ended one way read in large pieces and another way read in small ones");
-  // Left off, the two have gone past the limit by different amounts.
+  // When the target stopped them, the two readings went past the limit by
+  // different amounts.
   const std::size_t both = std::min(plain.out.size(), pieces.out.size());
   BN_FUZZ_CHECK(
       (plain.leftOff || plain.out.size() == pieces.out.size()) &&

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the pinned ESP-IDF version, and the compiler and Python environment
-# it needs, into .esp/ inside this repository. Nothing is written outside the
+# it needs, into .esp/ inside this repository. It writes nothing outside the
 # repository; delete .esp/ to remove it all.
 #
 # To move to another ESP-IDF version: change IDF_VERSION, delete .esp/esp-idf,

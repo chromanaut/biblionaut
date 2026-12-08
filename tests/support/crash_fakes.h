@@ -8,7 +8,7 @@
 namespace bn::test {
 
 // A report with every field in use, each value different from its
-// neighbours, so a mix-up in encoding shows.
+// neighbors, so that a mix-up in encoding shows.
 inline core::CrashReport SampleCrashReport() {
   core::CrashReport report{};
   report.timeUs = 0x0000'0002'8000'1234ULL;  // Needs more than 32 bits.

@@ -14,111 +14,114 @@
 #include "epub/css_rules.h"
 #include "epub/xml.h"
 
-// What a document asks for: the style sheets it is to be read with.
+// Finds the style sheets that a document asks for.
 //
-// A document of a book is given the rules it asks for and no others, in
-// the order CSS gives them. DocumentSheets finds them: it reads the
-// document's head, reads each sheet the head names into the book's table
-// of rules (CssRules), once for the whole book, and gives the list of
-// sheets that CssCascade::Begin() takes for that document.
+// A document of a book receives the rules it asks for and no others, in the
+// order CSS specifies. DocumentSheets finds them: it parses the document's
+// head, reads each sheet that the head names into the book's rule table
+// (CssRules) once for the whole book, and returns the list of sheets that
+// CssCascade::Begin() accepts for that document.
 //
-// What a document asks for, and the order its list is in:
+// What a document asks for, in the order of its list:
 //
-//   1. The sheets it links, in the order of the links, each after the
-//      sheets it brings in with `@import`, and those after theirs. A `link`
-//      element counts if its `rel` has the word `stylesheet` and not the
-//      word `alternate`, its `type` is `text/css` or is not given, and it
-//      has an `href`. The sheet is the file of the book that the `href`
-//      names from the document's folder (ResolveBookPath()), whether the
-//      book's manifest lists it or not.
-//   2. The rules in its own `<style>` elements, as one sheet, which is
-//      kept in the table only until the next document is begun. A `<style>`
-//      counts if its `type` is `text/css` or is not given.
+//   1. The sheets it links, in link order. Each linked sheet comes after the
+//      sheets it imports with `@import`, and each of those comes after its
+//      own imports. A `link` element counts if its `rel` contains the word
+//      `stylesheet` and not the word `alternate`, its `type` is `text/css`
+//      or absent, and it has an `href`. The sheet is the file of the book
+//      that the `href` names, resolved from the document's folder
+//      (ResolveBookPath()), whether or not the book's manifest lists it.
+//   2. The rules in its own `<style>` elements, as one sheet, which stays in
+//      the table only until the next document begins. A `<style>` counts if
+//      its `type` is `text/css` or absent.
 //
-// An element's own `style` attribute comes over all of those, and is the
-// cascade's to read.
+// An element's own `style` attribute takes precedence over all of these,
+// and the cascade reads it.
 //
 // A sheet named more than once, by two links or by two sheets that import
-// it, stands in the list once, where it was named last: its rules then
-// come after everything named before that, as they would if it had been
-// read again.
+// it, appears in the list once, at the place where it was named last. Its
+// rules then come after everything named before that place, as they would
+// if DocumentSheets read the sheet again.
 //
-// Only the head is read. The document is parsed until its `<body>` opens,
-// and the rest of it is not looked at. A document whose first element is
-// not `html` has no head, and is given no sheets.
+// DocumentSheets parses only the head. It stops the parser when the
+// document's `<body>` opens, and never examines the rest. A document whose
+// root element is not `html` has no head, and receives no sheets.
 //
-// What is left out, each counted by its kind (SheetLeftOut), with nothing
-// left out that is not counted:
+// DocumentSheets counts everything it leaves out by kind (SheetLeftOut),
+// and leaves out nothing without counting it:
 //
-//   - A link or a `<style>` whose `media` is for some other kind of device:
-//     the rule is `@media`'s (CssMediaApplies()). So a sheet linked for
-//     `amzn-mobi` is not read, and neither is one linked for
-//     `(min-device-width: 0px)`: a condition in brackets is never taken,
-//     so that what is made of a book does not depend on the device that
-//     made it.
-//   - A link or an import that names no file of the book, or one the book
-//     does not have.
+//   - A link or a `<style>` whose `media` is for another device type, by the
+//     rule for `@media` (CssMediaApplies()). So DocumentSheets reads neither
+//     a sheet linked for `amzn-mobi` nor one linked for
+//     `(min-device-width: 0px)`. It never accepts a condition in
+//     parentheses, so that the result for a book does not depend on the
+//     device that produces it.
+//   - A link or an import that names something that is not a file of the
+//     book, or a file that the book does not have.
 //   - A link after the first kMaxLinks of a document.
-//   - An import more than kMaxDepth sheets down from the link, and an
-//     import of a sheet that is already on the way to it.
+//   - An import more than kMaxDepth sheets below its link, and an import of
+//     a sheet that is already on the chain of imports that leads to it.
 //   - A sheet for which there is no room: the book already has kMaxSheets
-//     that are known, or the caller's memory for their names is full, or
-//     the table has as many sheets as it holds (CssRules::kMaxSheets). And
-//     an import after the first kMaxImports of a book.
-//   - A sheet whose file could not be read to its end. The rules read from
-//     it before that are kept.
-//   - A `<style>` whose text does not fit in the memory it is held in
-//     (see the constructor), and an `@import` inside a `<style>`, which is
-//     not followed. A `<style>` that the head ends inside is not one, and
-//     nothing of it is read; if it was for some other kind of device, that
-//     was counted as it opened.
-//   - A head that could not be read through, because the document is not
-//     XML or its file failed. The sheets named before that are still
-//     given. A file that fails is counted unless the parser had reported
-//     the `<body>` tag by then. The parser reports a tag in the same step
-//     that reads the tag's last byte, so a file that fails in a later step
-//     is never counted.
+//     known sheets, or the caller's memory for their names is full, or the
+//     table holds as many sheets as it can (CssRules::kMaxSheets). Also an
+//     import after the first kMaxImports of a book.
+//   - A sheet whose file could not be read to the end. DocumentSheets keeps
+//     the rules that it read before the failure.
+//   - A `<style>` whose text does not fit in the memory that holds it (see
+//     the constructor), and an `@import` inside a `<style>`, which
+//     DocumentSheets does not follow. DocumentSheets does not count a
+//     `<style>` that is still open when the head ends, and reads none of
+//     its text. If that element's `media` was for another device type,
+//     DocumentSheets counted it when the element opened.
+//   - A head that could not be parsed to the end, because the document is
+//     not XML or its file failed. DocumentSheets still returns the sheets
+//     named before the failure. It counts a file that fails unless the
+//     parser has already reported the `<body>` tag. The parser reports a tag
+//     in the same step that reads the tag's last byte, so DocumentSheets
+//     never counts a file that fails in a later step.
 //
-// Where this differs from what CSS itself has:
+// Where this differs from CSS:
 //
-//   - A `<style>` that stands before a link is still read after the
-//     linked sheets. No book of 548 has one.
-//   - A `<style>` in the body is not seen: the head is all that is read.
-//     Whoever reads the body can count those.
-//   - `<?xml-stylesheet?>` is not read. Of 548 books it is only in the SVG
-//     pages of one whose spine is SVG.
+//   - DocumentSheets reads a `<style>` after the linked sheets even when it
+//     appears before a link. No book of 548 has one.
+//   - DocumentSheets does not see a `<style>` in the body, because it reads
+//     only the head. Code that reads the body can count those.
+//   - DocumentSheets does not read `<?xml-stylesheet?>`. Of 548 books, only
+//     one has it, in the SVG pages of its SVG spine.
 //   - Text inside a comment is not a `<style>`, whatever it looks like:
-//     `<!--[if gte mso 9]><style>...` is a comment, to XML and to this.
+//     `<!--[if gte mso 9]><style>...` is a comment, to XML and to
+//     DocumentSheets.
 //
-// The document is opened by its path, through the book's files; or its
-// caller opens it and hands it over (Begin() with a source), and then
-// only the sheets are opened by their paths, each once for the book.
+// DocumentSheets opens the document by its path, through the book's files.
+// Alternatively, the caller opens the document and passes it in (Begin()
+// with a source), and DocumentSheets then opens only the sheets by their
+// paths, each once per book.
 //
-// It is done a step at a time (Step()). One step opens one file of the
-// book, or has the XML parser read one piece of the document
-// (XmlParser::kChunkBytes), or has the reader of CSS read one piece of a
-// sheet (CssReader::kChunkBytes), or does one move of working the list
-// out, which looks at no more than kMaxSheets sheets; and never two of
-// those. So a step reads kMostBytesPerStep bytes of the book at the most.
+// DocumentSheets does its work one step at a time (Step()). A step opens one
+// file of the book, or has the XML parser read one chunk of the document
+// (XmlParser::kChunkBytes), or has the CSS reader read one chunk of a sheet
+// (CssReader::kChunkBytes), or makes one move in computing the list, which
+// examines at most kMaxSheets sheets. A step never does two of these, so it
+// reads at most kMostBytesPerStep bytes of the book.
 //
-// The document and the sheets are not trusted: whatever their bytes,
-// every document ends with a list, and the counts of what was left out.
+// The document and the sheets are untrusted: whatever their bytes, every
+// document ends with a list and the counts of what was left out.
 //
-// It is about 2 KB, and takes the memory for the sheets' names and for
-// `<style>` text from its caller. Used by one task at a time.
+// The object is about 2 KB, and its caller provides the memory for the
+// sheets' names and for the `<style>` text. Used by one task at a time.
 
 namespace bn::epub {
 
-// The kinds of thing that are left out, for the count. The text told with
-// each is what was left out: a path in the book, or a reference as it was
-// written.
+// The kinds of thing that DocumentSheets leaves out and counts. The text it
+// reports with each is what it left out: a path in the book, or a reference
+// as written.
 enum class SheetLeftOut : std::uint8_t {
   kLinkMedia,        // A link for some other kind of device. The text is its `href`.
   kLinkNotInBook,    // A link to no file of the book, or to one it does not have. Its `href`, or the path.
   kLinkTooMany,      // A link after the first kMaxLinks. The path.
   kImportNotInBook,  // An import of no file of the book, or of one it does not have. As written, or the path.
-  kImportTooDeep,    // An import more than kMaxDepth down from a link. The path.
-  kImportLoop,       // An import of a sheet that is on the way to it. The path.
+  kImportTooDeep,    // An import more than kMaxDepth levels below a link. The path.
+  kImportLoop,       // An import of a sheet already on the chain of imports that leads to it. The path.
   kImportTooMany,    // An import after the first kMaxImports of a book. The path.
   kSheetTooMany,     // A sheet there is no room for. The path, or "style" for a document's own.
   kSheetNotRead,     // A sheet whose file could not be read to its end. The path.
@@ -132,22 +135,23 @@ inline constexpr std::size_t kSheetLeftOutKinds = 13;
 // "link for another medium", "import too deep", ...
 const char* SheetLeftOutName(SheetLeftOut what) noexcept;
 
-// What is told of the sheets as they are found. Text is only good while
-// the call is running.
+// Receives reports on the sheets as DocumentSheets finds them. The text is
+// valid only during the call.
 class SheetsListener {
  public:
-  // A sheet of the book has been read into the table, to its end or as
-  // far as its file could be read: its path, the number the table knows
-  // it by, and the reader, which still has its counts of the sheet.
+  // DocumentSheets has read a sheet of the book into the table, to its end
+  // or as far as its file could be read. The call passes the sheet's path,
+  // the number the table knows it by, and the CSS reader, which still holds
+  // its counts for the sheet.
   virtual void OnSheetRead(std::string_view path, std::uint8_t sheet, const CssReader& reader) noexcept = 0;
-  // Something was left out.
+  // DocumentSheets left something out.
   virtual void OnLeftOut(SheetLeftOut what, std::string_view text) noexcept = 0;
 
  protected:
   ~SheetsListener() = default;  // Never destroyed through the interface.
 };
 
-// How finding a document's sheets stands.
+// The status of the search for a document's sheets.
 enum class SheetsStatus : std::uint8_t {
   kOk = 0,      // Nothing wrong so far; at the end, the document has its list.
   kNotStarted,  // Begin() has not been called.
@@ -159,36 +163,39 @@ const char* SheetsStatusName(SheetsStatus status) noexcept;
 
 class DocumentSheets final : private XmlHandler, private CssHandler {
  public:
-  // The most links of one document that are followed. A document of 548
-  // books has 7.
+  // The most links of one document that DocumentSheets follows. In 548
+  // books, no document has more than 7.
   static constexpr std::size_t kMaxLinks = 8;
-  // How far down from a link imports are followed: a link's imports are
-  // one down. Through links that count, the books go one down.
+  // How many levels below a link DocumentSheets follows imports: a link's
+  // own imports are one level down. Through the links that count, the
+  // books' imports go one level down.
   static constexpr std::size_t kMaxDepth = 4;
-  // The most sheets of one book that are known, read or found not to be
-  // there. A book has 18.
+  // The most sheets of one book that DocumentSheets knows, whether it read
+  // them or found them missing. The most in a book is 18.
   static constexpr std::size_t kMaxSheets = CssRules::kMaxSheets;
-  // The most imports that are remembered among all a book's sheets. A
-  // sheet has 2.
+  // The most imports that DocumentSheets remembers across all of a book's
+  // sheets. The most in one sheet is 2.
   static constexpr std::size_t kMaxImports = 64;
-  // What a caller is advised to give: for the names of a book's sheets
-  // (the longest in the books is 74 bytes, and a book has 18), and for a
-  // document's `<style>` text (the most in one head is 2.0 KB).
+  // The recommended sizes of the caller's buffers: for the names of a
+  // book's sheets (the longest name in the books is 74 bytes, and a book
+  // has up to 18 sheets), and for a document's `<style>` text (the most in
+  // one head is 2.0 KB).
   static constexpr std::size_t kNamesBytes = 2048;
   static constexpr std::size_t kStyleBytes = 4096;
-  // The most of the book that one Step() reads.
+  // The most bytes of the book that one Step() reads.
   static constexpr std::size_t kMostBytesPerStep =
       XmlParser::kChunkBytes > CssReader::kChunkBytes ? XmlParser::kChunkBytes : CssReader::kChunkBytes;
 
-  // The book's files, the parser and the reader to read them with, and the
-  // table the rules go into: all must stay alive as long as this does, and
-  // be left alone while a document's sheets are being found. The table is
-  // this object's to add to: nothing else may add a sheet to it, or take
-  // it back, from BeginBook() on.
+  // `files` holds the book's files, `parser` and `reader` read them, and
+  // `rules` is the table that receives the rules. All four must outlive
+  // this object, and nothing else may use them while DocumentSheets finds a
+  // document's sheets. Only this object adds to the table: from BeginBook()
+  // on, nothing else may add a sheet to it or remove one.
   //
-  // `names` is for the paths of the book's sheets, and `style` for the
-  // text of one document's `<style>` elements, each with a byte to end
-  // it: a `<style>` that does not fit in what is left is left out whole.
+  // `names` holds the paths of the book's sheets, and `style` holds the
+  // text of one document's `<style>` elements, each followed by a byte that
+  // terminates it. DocumentSheets leaves out the whole of a `<style>` that
+  // does not fit in the space that remains.
   DocumentSheets(BookFiles& files, XmlParser& parser, CssReader& reader, CssRules& rules, std::span<char> names,
                  std::span<std::uint8_t> style) noexcept;
 
@@ -196,49 +203,52 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   DocumentSheets& operator=(const DocumentSheets&) = delete;
   ~DocumentSheets() = default;
 
-  // Who is told of each sheet read and each thing left out; null for
-  // nobody. Not while a document's sheets are being found.
+  // Sets the listener that receives each sheet read and each thing left
+  // out; null for none. Do not call it while DocumentSheets is finding a
+  // document's sheets.
   void SetListener(SheetsListener* listener) noexcept { listener_ = listener; }
 
-  // A book begins: every sheet is forgotten, the table is cleared, and the
-  // counts start again.
+  // Starts a new book: forgets every sheet, clears the table, and resets
+  // the counts.
   void BeginBook() noexcept;
 
-  // Gets ready to find the sheets of the document at `path`, a path from
-  // the top of the book as BookFiles takes it. Whatever was being found is
-  // dropped, and the last document's own `<style>` rules are taken out of
-  // the table, so its list is no longer good. Reads nothing yet. A path
-  // that is empty, or longer than kMaxBookPath, is no document's: nothing
-  // is opened for it, and it ends as kNoDocument.
+  // Prepares to find the sheets of the document at `path`, a path from the
+  // root of the book as BookFiles accepts it. Drops any search in progress,
+  // and removes the last document's own `<style>` rules from the table,
+  // which invalidates that document's list. Reads nothing yet. An empty
+  // path, or one longer than kMaxBookPath, names no document: DocumentSheets
+  // opens nothing for it, and the search ends with kNoDocument.
   void Begin(std::string_view path) noexcept;
 
-  // The same for a document its caller has opened already: `source` gives
-  // the document from its first byte, and `path` says only where its links
-  // are from. Nothing is opened for the document, so it does not have to
-  // be found in the book by its name, which whoever has the book's package
-  // need not do: the package has where each document is. `source` is read
-  // only as far as the head goes, and never after the first step that
-  // opens a sheet, so it may be the one reader the book's files are opened
-  // with; it must stay good until then, or until the next Begin().
+  // The same, for a document that the caller has already opened: `source`
+  // returns the document from its first byte, and `path` serves only to
+  // resolve its links. DocumentSheets opens nothing for the document, so
+  // nobody has to find the document in the book by its name. A caller that
+  // has the book's package can skip that search, because the package
+  // records where each document is. DocumentSheets reads `source` only as
+  // far as the end of the head, and never after the first step that opens a
+  // sheet, so `source` may be the one ByteSource through which the book's
+  // files are read. It must stay valid until then, or until the next
+  // Begin().
   void Begin(std::string_view path, core::ByteSource& source) noexcept;
 
   // Does the next step. Returns true if there is more to do, false once
   // the document has its list or could not be opened: Status() says which.
   [[nodiscard]] bool Step() noexcept;
 
-  // Begin(), and Step() until there is no more.
+  // Calls Begin(), then Step() until it returns false.
   SheetsStatus Find(std::string_view path) noexcept;
   SheetsStatus Find(std::string_view path, core::ByteSource& source) noexcept;
 
   SheetsStatus Status() const noexcept { return status_; }
-  // The document has its list.
+  // Whether the document has its list.
   bool Finished() const noexcept { return phase_ == Phase::kDone && status_ == SheetsStatus::kOk; }
 
   // The document's list, for CssCascade::Begin(): the rules of the first
-  // apply first. Good until the next Begin() or BeginBook().
+  // sheet apply first. Valid until the next Begin() or BeginBook().
   std::span<const std::uint8_t> Sheets() const noexcept { return {list_.data(), listed_}; }
-  // The path of the sheet the table knows by that number; nothing for the
-  // document's own, and for a number that is no sheet's.
+  // The path of the sheet that the table knows by that number; empty for
+  // the document's own sheet, and for a number that belongs to no sheet.
   std::string_view PathOf(std::uint8_t sheet) const noexcept;
   // Whether the document's list ends with a sheet of its own `<style>`
   // rules.
@@ -246,8 +256,8 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
 
   // How many things of each kind were left out since BeginBook().
   std::uint32_t LeftOut(SheetLeftOut what) const noexcept { return leftOut_[std::to_underlying(what)]; }
-  // The sheets of the book that have been read into the table, and how
-  // much of `names` is in use.
+  // How many of the book's sheets DocumentSheets has read into the table,
+  // and how many bytes of `names` are in use.
   std::size_t SheetsRead() const noexcept { return sheetsRead_; }
   std::size_t NamesBytes() const noexcept { return namesUsed_; }
 
@@ -267,29 +277,29 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
     std::uint8_t firstImport = 0;  // Its imports, in imports_.
     std::uint8_t imports = 0;
   };
-  // A sheet on the way down from a link, and which of its imports is next.
+  // A sheet on the chain of imports below a link, and its next import.
   struct Level {
     std::uint8_t sheet = 0;
     std::uint8_t next = 0;
   };
   enum class Phase : std::uint8_t {
     kIdle,      // No document.
-    kOpening,   // The document is to be opened.
-    kHead,      // Its head is being read.
-    kWalking,   // The list is being worked out from the links.
-    kSheet,     // A sheet of the book is being read.
-    kOwnStyle,  // The document's own `<style>` text is being read.
+    kOpening,   // About to open the document.
+    kHead,      // Parsing its head.
+    kWalking,   // Computing the list from the links.
+    kSheet,     // Reading a sheet of the book.
+    kOwnStyle,  // Reading the document's own `<style>` text.
     kDone,
   };
   static constexpr std::uint8_t kNone = 0xFF;
 
-  // What the XML parser tells of the head.
+  // The XML parser's callbacks for the head.
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override;
   void OnEndElement(std::string_view name) noexcept override;
   void OnText(std::string_view text) noexcept override;
   void OnEntity(std::string_view name) noexcept override;
-  // What the reader of CSS tells of a sheet: passed on to the table, but
-  // for the imports.
+  // The CSS reader's callbacks for a sheet: each except OnImport() passes
+  // what it receives on to the table.
   void OnRuleBegin() noexcept override;
   void OnSelector(const CssSelector& selector) noexcept override;
   void OnDeclaration(const CssDeclaration& declaration) noexcept override;
@@ -302,21 +312,21 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   void StepWalk() noexcept;
   void StepSheet() noexcept;
   void StepOwnStyle() noexcept;
-  // Opens the sheet to be read and begins it in the table; or finds it
-  // missing, or with no room in the table.
+  // Opens the sheet to be read and begins it in the table; or finds that
+  // its file is missing, or that the table has no room for it.
   void OpenSheet(std::uint8_t sheet) noexcept;
-  // Leaves a sheet half read as if it had not been begun.
+  // Undoes a partly read sheet, as if DocumentSheets had never begun it.
   void DropSheetInHand() noexcept;
-  // The next of the document's `<style>` texts, to be read: false when
-  // there are no more.
+  // Begins reading the next of the document's `<style>` texts; returns
+  // false when there are no more.
   bool NextOwnStyle() noexcept;
   void Finish() noexcept;
 
-  // The sheet of that name, known already or made known now; kNone if
-  // there is no room for another.
+  // Returns the sheet of that name, adding it if it is not known yet;
+  // kNone if there is no room for another.
   std::uint8_t Know(std::string_view name, Known as) noexcept;
   std::string_view NameOf(const Sheet& sheet) const noexcept;
-  // Puts a sheet at the end of the list, and takes it out of where it was.
+  // Appends a sheet to the list, and removes it from its earlier place.
   void List(std::uint8_t number) noexcept;
   void Leave(SheetLeftOut what, std::string_view text) noexcept;
 
@@ -330,7 +340,7 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
 
   SheetsStatus status_ = SheetsStatus::kNotStarted;
   Phase phase_ = Phase::kIdle;
-  std::uint32_t began_ = 0;  // Trace time the document was begun.
+  std::uint32_t began_ = 0;  // Trace time of Begin().
 
   // The book's sheets.
   std::array<Sheet, kMaxSheets> sheets_{};
@@ -341,13 +351,13 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   std::size_t imported_ = 0;
   std::array<std::uint32_t, kSheetLeftOutKinds> leftOut_{};
 
-  // The document in hand: its folder, what its head named, and its list.
+  // The current document: its folder, what its head named, and its list.
   std::array<char, kMaxBookPath> document_{};
   std::size_t documentLength_ = 0;
-  // The document as its caller opened it, until its reading is begun; null
-  // if it is this object's to open.
+  // The document that the caller opened, until DocumentSheets begins
+  // reading it; null if this object opens the document itself.
   core::ByteSource* given_ = nullptr;
-  std::array<char, kMaxBookPath> path_{};  // A reference being worked out.
+  std::array<char, kMaxBookPath> path_{};  // A reference being resolved.
   bool rootSeen_ = false;
   std::array<std::uint8_t, kMaxLinks> links_{};
   std::size_t linked_ = 0;
@@ -355,20 +365,21 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   std::array<std::uint8_t, CssRules::kMaxSheets> list_{};
   std::size_t listed_ = 0;
 
-  // The way down from the link in hand, and a sheet waiting to be gone
-  // into: kNone for none.
+  // The chain of imports below the current link, and a sheet that is
+  // waiting to be entered: kNone for none.
   std::array<Level, kMaxDepth + 1> way_{};
   std::size_t depth_ = 0;
   std::uint8_t pending_ = kNone;
   bool pendingIsImport_ = false;
 
-  // The sheet being read, and where the table stood before it.
+  // The sheet being read, and the table's place before it.
   std::uint8_t reading_ = kNone;
   CssRules::Place sheetPlace_{};
 
-  // The document's own `<style>` text: how much of style_ holds it, the
-  // element the parser is in (how deep in it, whether its text is taken,
-  // where that began, whether it fits), and the text being read.
+  // The document's own `<style>` text: how much of style_ it occupies; the
+  // `<style>` element the parser is in (how deep the parser is in it,
+  // whether DocumentSheets keeps its text, where that text began, whether
+  // it fits); and the text being read.
   std::size_t styleUsed_ = 0;
   std::size_t styleDepth_ = 0;
   bool styleTaken_ = false;

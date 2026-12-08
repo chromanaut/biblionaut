@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """End-to-end check of tools/check-deps.py, run by CTest.
 
-tools/check-deps.py says which pinned dependency has a newer release than
-the one pinned. Here it is given each project's newest version, so that it
-asks nothing of GitHub, and what is checked is what it promises:
+tools/check-deps.py reports which pinned dependencies have a newer release
+than the pinned one. This test passes it each project's newest version, so
+that it sends no requests to GitHub, and checks what the tool promises:
 
-  - every dependency's pin is read from the file that holds it;
+  - it reads every dependency's pin from the file that holds it;
   - with nothing newer than the pins, it passes;
-  - with one newer, it fails and names that one and where it is pinned;
-  - versions are compared as numbers (2.10 is after 2.9), and 1.4 is 1.4.0;
-  - a name it does not know is refused.
+  - with one newer release, it fails, and names that dependency and where
+    it is pinned;
+  - it compares versions as numbers: 2.10 is after 2.9, and 1.4 is 1.4.0;
+  - it refuses a name that it does not know.
 
   check_deps.py TOOLS_FOLDER
 """

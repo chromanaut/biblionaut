@@ -1,49 +1,52 @@
 // The fuzz target for the PNG reader (draw/png.h).
 //
-// What it is given:
+// The input:
 //
-//   byte 0   bits 0 to 2: how many bytes the source gives at a call
+//   byte 0   bits 0 to 2: how many bytes the source returns in each call
 //            bits 3 and 4: how much room there is for rows: what the
 //              picture needs, a byte less, 64 bytes, or a lot
-//            bit 5: the file is taken as it is, its checksums and all;
-//              otherwise each whole chunk's checksum is put right first
-//            bit 6: the data is plain: what the IDAT chunks hold is taken
-//              as the rows, filter bytes and all, and compressed here
-//              before the reader sees it (only when checksums are put
-//              right)
-//   byte 1   bits 0 to 2: when the data is compressed here, how long its
+//            bit 5: the target uses the file as it is, checksums included;
+//              otherwise it first corrects each whole chunk's checksum
+//            bit 6: the data is uncompressed: the target takes what the
+//              IDAT chunks hold as the rows, filter bytes included, and
+//              compresses it before the PNG reader sees it (only when the
+//              target corrects the checksums)
+//   byte 1   bits 0 to 2: when the target compresses the data, how long its
 //              IDAT chunks are
 //            bits 3 and 4: how many empty IDAT chunks come between two of
-//              them (3 is one more than the reader passes over)
+//              them (3 is one more than the PNG reader skips)
 //            bits 5 and 6: zlib's level: 0, 1, 6 or 9
-//   the rest a PNG file, or what passes for one
+//   the rest a PNG file, or bytes that look like one
 //
-// Nearly any change to a real file would be stopped at a chunk's checksum,
-// or at the first byte of its compressed data, and the reader behind them
-// never reached: putting the checksums right and compressing the data here
-// is how the engine's changes get to the header's fields, the palette,
-// transparency and the filters.
+// A chunk's checksum, or the first byte of its compressed data, would stop
+// nearly any change to a real file, and the code behind them would never
+// run. Correcting the checksums and compressing the data here lets the
+// engine's changes reach the header's fields, the palette, transparency
+// and the filters.
 //
-// The file is read four ways: for its header alone; with the room and
-// pieces byte 0 chooses; with all the room it needs, in pieces of 4 KB;
-// and plainly, all at once, with zlib (tests/support/png_reference.h).
-// What has to hold, whatever the bytes are:
+// The target reads the file four ways: for its header alone; with the room
+// and pieces that byte 0 chooses; with all the room it needs, in pieces of
+// 4 KB; and with the reference decoder, which reads the whole file at once
+// with zlib (tests/support/png_reference.h). What must hold, whatever the
+// bytes are:
 //
-//   - no step takes more from its source than MostInputPerStep(), and the
-//     header alone takes the signature and the header chunk and no more;
-//   - rows come in order, each as wide as the picture, no more of them than
-//     it is high, and a picture is only whole with all of them;
-//   - it says it has no room only when the room is less than RowBytesFor()
-//     the header, and that a picture is interlaced only when it is;
+//   - no step reads more from its source than MostInputPerStep(), and
+//     reading the header alone reads the signature and the header chunk and
+//     no more;
+//   - rows arrive in order, each as wide as the picture, no more of them
+//     than it is high, and a picture is complete only with all of them;
+//   - the PNG reader reports no room only when the room is less than
+//     RowBytesFor() the header, and reports a picture as interlaced only
+//     when it is;
 //   - once it has stopped, it stays stopped;
-//   - the header alone says what the whole reading says of the header;
+//   - reading the header alone gives the same header as the whole reading;
 //   - with the room it needs, it ends as it ends in pieces of 4 KB, with the
 //     same rows;
-//   - the rows are the plain reading's as far as both go, and where the
-//     plain reading knows where it stops, the reader stops there too, the
-//     same way: but for data that zlib takes and the inflater refuses as
-//     bad, which is what it does with a long run of blocks that produce
-//     nothing.
+//   - the rows match the reference decoder's as far as both go, and where
+//     the reference decoder knows where it stops, the PNG reader stops there
+//     too, in the same way. The exception is data that zlib accepts and the
+//     inflater rejects as bad, as the inflater does with a long run of
+//     blocks that produce nothing.
 
 #include <zlib.h>
 
@@ -68,11 +71,11 @@ using bn::draw::PngStatus;
 constexpr std::array<std::size_t, 8> kSourcePieces = {1, 2, 3, 17, 100, 1024, 4096, 65536};
 constexpr std::array<std::size_t, 8> kDataPieces = {1, 2, 7, 64, 300, 1000, 8192, 65536};
 constexpr std::array<int, 4> kLevels = {0, 1, 6, 9};
-// A reading leaves off once it has given this much gray: a few KB of data
-// can stand for megabytes of rows, and what the engine is after is in the
-// file, not in how long it can be made to go on.
+// The target stops a reading once it has produced this much gray: a few KB
+// of data can stand for megabytes of rows, and the engine looks for faults
+// in what the file holds, not in how long a reading can be made to run.
 constexpr std::size_t kMostGray = 1048576;
-// The most room for rows that is given.
+// The most room for rows that the target provides.
 constexpr std::uint64_t kMostRoom = 4194304;
 
 std::uint32_t Be32(std::span<const std::uint8_t> bytes, std::size_t at) {
@@ -89,8 +92,8 @@ void PutChunk(std::vector<std::uint8_t>& out, std::span<const std::uint8_t> name
                     static_cast<std::uint32_t>(crc32(0, out.data() + start, static_cast<uInt>(out.size() - start))));
 }
 
-// The file as the reader is to see it: with every whole chunk's checksum
-// put right and, if `plainData`, the IDAT chunks' bytes compressed.
+// The file as the PNG reader is to see it: with every whole chunk's
+// checksum corrected and, if `plainData`, the IDAT chunks' bytes compressed.
 std::vector<std::uint8_t> Prepare(std::span<const std::uint8_t> file, bool plainData, std::size_t piece, unsigned empty,
                                   int level) {
   std::vector<std::uint8_t> out(file.begin(),
@@ -130,7 +133,8 @@ std::vector<std::uint8_t> Prepare(std::span<const std::uint8_t> file, bool plain
   return out;
 }
 
-// Keeps the rows, and holds them to what the reader promises of them.
+// Keeps the rows, and checks them against what the PNG reader promises
+// about them.
 class Rows final : public bn::draw::RowSink {
  public:
   explicit Rows(const PngReader& reader) : reader_(reader) {}
@@ -264,7 +268,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "the reading went otherwise in other pieces, or with more room");
   }
 
-  // And plainly.
+  // And with the reference decoder.
   const bn::test::PngReference plain = bn::test::ReadPngPlainly(file, plenty, kMostGray * 16);
   const std::size_t common = std::min(whole.gray.size(), plain.gray.size());
   BN_FUZZ_CHECK(

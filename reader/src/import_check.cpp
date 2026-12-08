@@ -22,20 +22,20 @@ using Importing = BookImporter::State;
 
 // 1 if the last import check passed, 0 if it failed.
 core::Gauge importCheck{"import_check"};
-// What a chapter that was imported took in the last check, over every
-// book, in microseconds; and the longest step of the importer.
+// The time an imported chapter took in the last check, over every book,
+// in microseconds, and the longest step of the importer.
 core::Gauge importChapterUs{"import_chapter_us"};
 core::Gauge importLongestStepUs{"import_longest_step_us"};
 
 constexpr std::string_view kBooksDirectory = "/books";
-// A row's bits before any is read.
+// A row's bits before the check reads any.
 constexpr std::array<std::uint8_t, epub::kCharacterRowBits> kNoBits{};
 constexpr std::string_view kTopDirectory = "/";
 constexpr std::string_view kBookEnding = ".epub";
 constexpr std::string_view kBundleEnding = ".bundle";
 
-// The lines said of a book once its bundle is made, and once it is read
-// back.
+// The lines the check logs for a book once it has built the book's
+// bundle, and once it has read the bundle back.
 constexpr std::size_t kLinesOfMaking = 4;
 
 constexpr std::size_t kWhole = std::to_underlying(ChapterState::kWhole);
@@ -111,8 +111,8 @@ void AddCard(LogLine& line, const ImportCheck::Cost& cost) noexcept {
       .Count(cost.syncs, " sync", " syncs");
 }
 
-// What became of a chapter, as `bn-bundle figures` says it: "whole", "cut
-// short (not XML)", "refused (no file)", "no document".
+// A chapter's state, as `bn-bundle figures` prints it: "whole",
+// "cut short (not XML)", "refused (no file)", "no document".
 void AddState(LogLine& line, const BundleChapter& record) noexcept {
   line.Text(epub::ChapterStateName(record.state));
   if (record.state == ChapterState::kCutShort || record.state == ChapterState::kRefused) {
@@ -120,8 +120,8 @@ void AddState(LogLine& line, const BundleChapter& record) noexcept {
   }
 }
 
-// How many chapters became what, as `bn-bundle figures` says it: "15 whole,
-// 0 cut short, 0 refused, 0 no document".
+// How many chapters are in each state, as `bn-bundle figures` prints it:
+// "15 whole, 0 cut short, 0 refused, 0 no document".
 void AddStates(LogLine& line, std::span<const std::uint32_t, 5> states) noexcept {
   const char* between = "";
   for (const std::size_t state : {kWhole, kCutShort, kRefused, kNotDocument}) {
@@ -390,7 +390,8 @@ void ImportCheck::OpenDirectory() noexcept {
     Fail("a directory cannot be listed", core::StorageStatusName(status));
     return;
   }
-  // The path of whatever is found there starts with the directory's.
+  // The path of anything the check finds there starts with the
+  // directory's path.
   std::size_t length = 0;
   if (!inTopDirectory_) {
     for (const char ch : directory) {
@@ -405,7 +406,7 @@ void ImportCheck::OpenDirectory() noexcept {
 }
 
 void ImportCheck::OpenFolder() noexcept {
-  // Its path is in place already, with the '/' after it.
+  // The folder's path is already in place, followed by its '/'.
   const std::string_view folder(path_.data(), prefixLengths_[1] - 1);
   const StorageStatus status = meter_.OpenDirectory(folder, listings_[1]);
   if (status != StorageStatus::kOk) {
@@ -418,8 +419,9 @@ void ImportCheck::OpenFolder() noexcept {
 }
 
 void ImportCheck::NextBook() noexcept {
-  // The name goes where the path wants it. Storage leaves out whatever
-  // would not fit there, which is whatever would make too long a path.
+  // Storage writes the next name where the path needs it, and skips any
+  // entry whose name does not fit there, which is any name that would make
+  // the path too long.
   const std::size_t prefixLength = prefixLengths_[depth_];
   const std::span<char> name = std::span(path_).subspan(prefixLength);
   std::size_t length = 0;
@@ -441,9 +443,9 @@ void ImportCheck::NextBook() noexcept {
   }
   const std::string_view found(name.data(), length);
   if (info.isDirectory) {
-    // A folder is looked in, unless its name begins with a dot; it is
-    // itself inside a folder; or its name leaves no room in a path for the
-    // shortest name a book could have.
+    // The check looks in a folder unless one of three things holds: its
+    // name begins with a dot; it is itself inside a folder; or its name
+    // leaves no room in a path for the shortest name a book could have.
     constexpr std::size_t kShortestBookName = 6;
     if (found.front() == '.' || prefixLength + length + 1 + kShortestBookName > path_.size()) {
       return;
@@ -500,7 +502,7 @@ void ImportCheck::LookInTopDirectoryOrFinish() noexcept {
   Finish();
 }
 
-// ---- A book: its package, and its bundle made ----
+// ---- A book: its package, and building its bundle ----
 
 void ImportCheck::OpenBook() noexcept {
   if (!importer_.OpenBook(Path())) {
@@ -523,8 +525,8 @@ void ImportCheck::ReadPackage() noexcept {
 }
 
 bool ImportCheck::NameBundle() noexcept {
-  // Where the book is under the directory books were looked for in, less
-  // its ending.
+  // The book's path under the directory the check searched for books,
+  // without its ending.
   const std::string_view book = Path().substr(prefixLengths_[0]);
   const std::string_view stem = book.substr(0, book.size() - kBookEnding.size());
   if (folderLength_ + 1 + stem.size() + kBundleEnding.size() > bundlePath_.size()) {
@@ -551,7 +553,8 @@ void ImportCheck::BeginBundle() noexcept {
     return;
   }
   const bool began = importer_.BeginBundle(BundlePath(), bookModified_, kMadeBy);
-  // Its file is made, unless that is what failed.
+  // The importer has created the bundle's file, unless creating it is
+  // what failed.
   bundleMade_ = began || importer_.Failed() != BookImporter::Failure::kBundleNotCreated;
   if (!began) {
     FailImporting();
@@ -630,7 +633,7 @@ void ImportCheck::SayMade() noexcept {
   }
 }
 
-// ---- Its chapters imported ----
+// ---- Importing its chapters ----
 
 void ImportCheck::OpenBundle() noexcept {
   if (count_ == 0) {
@@ -671,7 +674,8 @@ void ImportCheck::NextChapter() noexcept {
     FailImporting();
     return;
   }
-  // A document that is none, or has no file, is committed at once.
+  // A spine item that is not a document, or that has no file, goes
+  // straight to its commit.
   MoveTo(importer_.CurrentState() == Importing::kImporting ? Step::kImport : Step::kCommit);
 }
 
@@ -683,7 +687,7 @@ void ImportCheck::Import() noexcept {
   if (importer_.CurrentState() == Importing::kImporting) {
     return;
   }
-  // It is imported, and its commit begun.
+  // The importer has imported the chapter and begun its commit.
   TakeChapter();
   MoveTo(Step::kCommit);
 }
@@ -761,7 +765,7 @@ void ImportCheck::SayChapter() noexcept {
   MoveTo(Step::kNextChapter);
 }
 
-// ---- Its bundle read back ----
+// ---- Reading its bundle back ----
 
 void ImportCheck::Reopen() noexcept {
   if (count_ == 0) {
@@ -1082,7 +1086,8 @@ void ImportCheck::FailBook(std::string_view why, std::string_view status) noexce
   (void)stream_.SendText(line.View());
   ++failedBooks_;
   CloseBook();
-  // What there is of its bundle is not one to be read: it goes.
+  // Whatever the check has written of its bundle is not a bundle that
+  // can be read, so the check removes it.
   if (bundleMade_) {
     (void)meter_.Remove(BundlePath());
     bundleMade_ = false;
@@ -1107,7 +1112,7 @@ void ImportCheck::Fail(std::string_view why, std::string_view status) noexcept {
 void ImportCheck::Finish() noexcept {
   CloseListings();
   CloseBook();
-  // With no book at all the run was failed before it came here.
+  // With no book at all, the check failed the run before it got here.
   const bool passed = failedBooks_ == 0;
   const std::uint64_t imported = std::uint64_t{totals_.states[kWhole]} + totals_.states[kCutShort];
   LogLine line;

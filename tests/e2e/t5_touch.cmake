@@ -3,21 +3,21 @@
 #   1. run the desktop application as a T5 (BN_DEVICE=t5), with the
 #      simulated panel saving its pictures and three scripted touches on the
 #      page: on its right, which is Down; there again a few seconds later;
-#      then on the band across the bottom, which is Confirm, and shows the
-#      same picture again by a half refresh;
+#      then on the band across the bottom, which is Confirm and shows the
+#      same picture again with a half refresh;
 #   2. check that the touches reached the application as Down, that the
 #      pictures are the size of the T5's panel, and that the second step,
-#      made by a fast refresh, left the panel showing exactly what the half
-#      refresh then did. A fast refresh drives only the pixels whose level
-#      changes, so it is right only while the image the panel's controller
-#      holds as shown is what the panel shows.
+#      made with a fast refresh, left the panel showing exactly what the
+#      half refresh then showed. A fast refresh drives only the pixels whose
+#      level changes, so it is correct only while the image that the panel's
+#      controller holds as shown is what the panel actually shows.
 #
 # Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch
 # directory>.
 #
-# Everything here hangs on the clock, not on how often the application gets
-# a turn: the panel works twenty times faster than a real one, and the
-# touches are far enough apart for each refresh to be over before the next.
+# Everything here depends on the clock, not on how often the application
+# gets a turn: the panel works twenty times faster than a real one, and the
+# touches are far enough apart for each refresh to finish before the next.
 #
 set(capture "${WORK_DIR}/t5_touch.bin")
 set(panel "${WORK_DIR}/t5_touch_panel")
@@ -48,8 +48,8 @@ if(first_step EQUAL -1 OR first_step EQUAL second_step)
   message(FATAL_ERROR "the touches did not both turn the page. bn-trace printed:\n${tool_output}")
 endif()
 
-# Four pictures: the first, the two steps, and the half refresh; each the
-# panel's 960 by 540, as a PNG's header gives them.
+# Four pictures: the first, the two steps, and the half refresh; each is
+# 960 by 540, the size of the panel, as the PNG header records it.
 foreach(number 001 002 003 004)
   if(NOT EXISTS "${panel}-${number}.png")
     message(FATAL_ERROR "the simulated panel did not save its picture as ${panel}-${number}.png")

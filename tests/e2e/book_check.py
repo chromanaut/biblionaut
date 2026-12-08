@@ -2,20 +2,20 @@
 """End-to-end check of the book check, run by CTest.
 
 The book check (reader/book_check.h) is what a device runs to find out
-whether it can read books off its card. Here the desktop application runs
-it over a folder standing for the card, and what it reports is compared
-with things that share none of its code path: `bn-zip check`, `bn-xml
-book`, `bn-epub info` and `bn-css sheets --spine` on each of the same
-files, and Python's zipfile module. A book should come to the same
-entries, the same bytes and the same number of reads of storage in the
-application as it does in bn-zip, its XML to the same events as in bn-xml,
-its package and its table of contents to the same checksums in the same
-number of reads as in bn-epub, and the sheets its documents ask for to
-the same checksum, the same table of rules and the same number of reads
-as in bn-css, which is how a run on a device is compared with the
-desktop. That checksum is also worked out here, from what the test put in
-each chapter's head. A brief check of the same card should come to the
-same packages and tables of contents, read no book through, and find no
+whether it can read the books on its card. Here the desktop application
+runs it over a folder that stands for the card, and the test compares what
+it reports with tools that share none of its code path: `bn-zip check`,
+`bn-xml book`, `bn-epub info` and `bn-css sheets --spine` on each of the
+same files, and Python's zipfile module. For each book, the application
+should report the same entries, the same bytes and the same number of
+storage reads as bn-zip; the same XML events as bn-xml; the same
+checksums of the package and the table of contents, in the same number of
+reads, as bn-epub; and, for the sheets its documents ask for, the same
+checksum, the same table of rules and the same number of reads as bn-css.
+Those tools are how a run on a device is compared with the desktop. The
+test also computes that checksum itself, from what it put in each
+chapter's head. A brief check of the same card should report the same
+packages and tables of contents, read no book through, and find no
 sheets.
 
 usage: book_check.py APP BN_TRACE BN_ZIP BN_XML BN_EPUB BN_CSS WORK_DIR
@@ -60,21 +60,21 @@ def expect(condition: bool, message: str) -> None:
 
 
 def xhtml(size: int, seed: int, head: str = "") -> bytes:
-    """A chapter: XML, with `size` bytes of text in it, and `head` in its head if it is to have one."""
+    """A chapter: XML with `size` bytes of text, and `head` in its head if `head` is not empty."""
     top = f"<head><title>A chapter</title>{head}</head>".encode() if head else b""
     return (b'<?xml version="1.0" encoding="utf-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml">' + top
             + b'<body>\n<p class="a">'
             + text(size, seed).replace(b"\n", b"</p>\n<p>") + b" &amp; so on.</p>\n</body></html>\n")
 
 
-# The book's one sheet, which every chapter links. It imports a sheet the book has not got.
+# The book's only style sheet, which every chapter links. It imports a sheet that the book does not have.
 SHEET = (b'@import "fonts/faces.css";\np { text-indent: 1em; margin: 0 }\np.a { text-indent: 0 }\n'
          b"h1, h2 { font-weight: bold }\n")
 
 
 def head_of_chapter(chapter: int) -> str:
-    """What a chapter's head asks for: the book's sheet; a sheet for print, if its number is odd; a sheet the book
-    has not got, if it is the second; and rules of its own, if it is the first."""
+    """What a chapter's head asks for: the book's sheet; a sheet for print, if the chapter's number is odd; a sheet
+    that the book does not have, if it is the second chapter; and rules of its own, if it is the first."""
     head = '<link rel="stylesheet" type="text/css" href="book.css"/>'
     if chapter % 2 == 1:
         head += '<link rel="stylesheet" href="print.css" media="print"/>'
@@ -86,15 +86,15 @@ def head_of_chapter(chapter: int) -> str:
 
 
 def sheets_expected(chapters: int) -> dict:
-    """What the documents of a book of so many chapters are given, worked out from what make_book() puts in them:
-    the lines the checksum is of (epub/sheets_digest.h), and the counts."""
+    """The sheets that the documents of a book with `chapters` chapters are given, computed from what make_book()
+    puts in them: the lines that the checksum covers (epub/sheets_digest.h), and the counts."""
     lines = b""
     left_out = {"link for another medium": 0, "link to no file of the book": 0, "import of no file of the book": 0}
     for chapter in range(chapters):
         lines += b"D OEBPS/chapter%02d.xhtml\nS OEBPS/book.css\n" % chapter
         if chapter == 0:
             lines += b"S <style>\n"
-        # What was left out for it, in the order the kinds have.
+        # What was left out for the chapter, in the order of the kinds.
         if chapter % 2 == 1:
             lines += b"X link for another medium 1\n"
             left_out["link for another medium"] += 1
@@ -110,10 +110,10 @@ def sheets_expected(chapters: int) -> dict:
 
 
 def make_book(path: Path, seed: int, chapters: int) -> None:
-    """An EPUB: its package lists what is in it, and its XML is XML, but for one file.
+    """An EPUB whose package lists what is in it, and whose XML files are all valid XML but one.
 
-    It has an NCX, and if `seed` is a multiple of 200 a nav as well, which
-    says less than the NCX does.
+    It has an NCX, and, if `seed` is a multiple of 200, a nav as well, which
+    lists less than the NCX does.
     """
     manifest = "".join(f'<item id="c{chapter}" href="chapter{chapter:02d}.xhtml" media-type="application/xhtml+xml"/>'
                        for chapter in range(chapters))
@@ -154,9 +154,9 @@ def make_book(path: Path, seed: int, chapters: int) -> None:
         archive.writestr("OEBPS/not-xml.xhtml", b"<html><body><p>" + text(7_000, seed + 60), zipfile.ZIP_DEFLATED)
         archive.writestr("OEBPS/images/cover.jpg", noise(30_000, seed))
         archive.writestr("OEBPS/book.css", SHEET, zipfile.ZIP_DEFLATED)
-        # The tables of contents come last, a long way from the package and from the first chapter: reading one
-        # leaves another part of the file in memory than reading the package did, so that what is read next, the
-        # first chapter's head, costs a read it would not have cost straight after the package.
+        # The tables of contents come last, far from the package and from the first chapter. Reading one leaves a
+        # different part of the file in memory than reading the package did, so the next read, of the first
+        # chapter's head, costs a read of storage that it would not have cost straight after the package.
         archive.writestr("OEBPS/toc.ncx", ncx, zipfile.ZIP_DEFLATED)
         if with_nav:
             archive.writestr("OEBPS/nav.xhtml", nav, zipfile.ZIP_DEFLATED)
@@ -187,13 +187,13 @@ def log_lines(trace_tool: str, capture: Path) -> list[str]:
 
 
 def blocks_gone_to(size: int) -> int:
-    """How many times the sixteen places of a file of `size` bytes are in another 4 KB block than the place before."""
+    """How many of the sixteen places in a file of `size` bytes lie in a different 4 KB block from the place before."""
     blocks = [((size - 1) * sixteenth // 16) // 4096 for sixteenth in (0, 16, 8, 4, 12, 2, 14, 6, 10, 1, 15, 7, 9, 3, 13, 5)]
     return 1 + sum(1 for before, after in zip(blocks, blocks[1:]) if before != after)
 
 
 def zip_check(zip_tool: str, path: Path) -> dict[str, int]:
-    """What `bn-zip check` says of a file."""
+    """What `bn-zip check` reports for a file."""
     result = subprocess.run([zip_tool, "check", str(path)], capture_output=True, check=False)
     out = result.stdout.decode()
     totals = re.search(r"(\d+) entries, (\d+) failed; (\d+) bytes read from (\d+) in the file", out)
@@ -204,7 +204,7 @@ def zip_check(zip_tool: str, path: Path) -> dict[str, int]:
 
 
 def xml_check(xml_tool: str, path: Path) -> dict[str, int]:
-    """What `bn-xml book` says all the XML of a file comes to."""
+    """The totals that `bn-xml book` reports for all the XML in a file."""
     result = subprocess.run([xml_tool, "book", str(path)], capture_output=True, check=False)
     out = result.stdout.decode("utf-8", "replace")
     totals = re.search(r"(\d+) documents, (\d+) failed; (\d+) events, checksum of all ([0-9a-f]{8}); ", out)
@@ -214,7 +214,7 @@ def xml_check(xml_tool: str, path: Path) -> dict[str, int]:
 
 
 def epub_info(epub_tool: str, path: Path) -> dict:
-    """What `bn-epub info` says of a book's package, and what reading it cost."""
+    """What `bn-epub info` reports of a book's package, and what reading the package cost."""
     result = subprocess.run([epub_tool, "info", str(path)], capture_output=True, check=False)
     out = result.stdout.decode("utf-8", "replace")
     expect(result.returncode == 0, f"bn-epub info {path.name} ended with {result.returncode}: {result.stderr!r}")
@@ -228,7 +228,8 @@ def epub_info(epub_tool: str, path: Path) -> dict:
 
 
 def epub_toc(epub_tool: str, path: Path) -> dict:
-    """What `bn-epub toc` says of a book's table of contents, and what reading the package and then it cost."""
+    """What `bn-epub toc` reports of a book's table of contents, and what reading the package and then the
+    table cost."""
     result = subprocess.run([epub_tool, "toc", str(path)], capture_output=True, check=False)
     out = result.stdout.decode("utf-8", "replace")
     expect(result.returncode == 0, f"bn-epub toc {path.name} ended with {result.returncode}: {result.stderr!r}")
@@ -241,7 +242,8 @@ def epub_toc(epub_tool: str, path: Path) -> dict:
 
 
 def css_sheets(css_tool: str, path: Path) -> dict:
-    """What `bn-css sheets --spine` says the documents of a book's spine are given, and what finding that cost."""
+    """The sheets that `bn-css sheets --spine` reports the documents of a book's spine are given, and what finding
+    them cost."""
     result = subprocess.run([css_tool, "sheets", str(path), "--spine"], capture_output=True, check=False)
     out = result.stdout.decode("utf-8", "replace")
     expect(result.returncode == 0, f"bn-css sheets --spine {path.name} ended with {result.returncode}: {result.stderr!r}")
@@ -259,7 +261,7 @@ def css_sheets(css_tool: str, path: Path) -> dict:
 
 
 def reported(lines: list[str]) -> dict[str, dict]:
-    """What the book check said of each book, by the book's path."""
+    """What the book check logged about each book, keyed by the book's path."""
     books: dict[int, dict] = {}
     for line in lines:
         match = re.match(r"book (\d+): (.*)$", line)
@@ -341,7 +343,7 @@ def main() -> int:
     (books / "more").mkdir(parents=True)
 
     try:
-        # Two sound books, one of them with a name a shell would mind.
+        # Two sound books, one of them with a name that a shell would need quoted.
         make_book(books / "first.epub", 1, 4)
         make_book(books / "Second Book, the (2nd ed.).EPUB", 100, 12)
         # A book with one byte changed in the middle of its seventh entry's data.
@@ -351,13 +353,13 @@ def main() -> int:
         damaged = bytearray((books / "damaged.epub").read_bytes())
         damaged[info.header_offset + 30 + len(info.filename) + info.compress_size // 2] ^= 0x55
         (books / "damaged.epub").write_bytes(damaged)
-        # A file that only has a book's name.
+        # A file that has a book's name but is not a book.
         (books / "not-a-book.epub").write_bytes(text(5_000, 300))
-        # A book in a folder, which is looked in.
+        # A book in a folder, which the check looks in.
         make_book(books / "more" / "In a Folder.epub", 400, 2)
-        # And what is not to be read at all: other files, the files some
-        # computers leave beside the real ones, a folder with a book's
-        # name, a book two folders down, and one that is not in /books.
+        # And what the check must not read at all: other files, the files
+        # that some computers leave beside the real ones, a folder with a
+        # book's name, a book two folders down, and one outside /books.
         (books / "notes.txt").write_bytes(b"not a book")
         (books / "._first.epub").write_bytes(b"left by a computer")
         (books / "folder.epub").mkdir()
@@ -366,8 +368,8 @@ def main() -> int:
         make_book(card / "top.epub", 500, 2)
 
         # The application works on the check a little each turn, and how
-        # long a turn takes depends on the computer. So it is given longer
-        # if it had not finished.
+        # long a turn takes depends on the computer. So the test gives it
+        # longer if it has not finished.
         capture = work / "capture.bin"
         lines: list[str] = []
         for milliseconds in (1_500, 6_000, 30_000):
@@ -448,7 +450,7 @@ def main() -> int:
                    f"{name}: the package should list every file but itself, the container and the mimetype:\n{said}")
             # Its table of contents against bn-epub, which reads the
             # package and then the table with the book still open, as the
-            # check does: the reads of the two together are bn-epub's.
+            # check does, so the reads of the two together equal bn-epub's.
             theirs_toc = epub_toc(epub_tool, path)
             expect("toc_missing" not in book and "toc_checksum" in book,
                    f"{name}: its table of contents should have been read:\n{said}")
@@ -459,15 +461,15 @@ def main() -> int:
                 expect(value == theirs_toc[key],
                        f"{name}: the book check has the table of contents' {key} = {value!r}, bn-epub has "
                        f"{theirs_toc[key]!r}:\n{said}")
-            chapters = len(infos) - 7 - tables  # The spine has one document more, which is no chapter.
+            chapters = len(infos) - 7 - tables  # The spine has one more document, which is not a chapter.
             expect(book["toc_amiss"] == "" and
                    (book["toc_kind"], book["toc_entries"], book["toc_levels"]) ==
                    (("nav", (chapters + 1) // 2, 1) if tables == 2 else ("ncx", chapters + 1, 2)),
                    f"{name}: {chapters} chapters, and its table of contents has {book['toc_entries']} entries "
                    f"in {book['toc_levels']} levels as {book['toc_kind']}:\n{said}")
-            # The sheets its documents ask for against bn-css, which opens the book, reads its package and its
-            # table of contents and then finds them the same way, read for read; and against what this test put
-            # in each chapter's head. (The damaged book's heads are whole: the damage is further in.)
+            # The sheets that its documents ask for, against bn-css, which opens the book, reads its package and its
+            # table of contents, and then finds the sheets the same way, read for read; and against what this test
+            # put in each chapter's head. (The damaged book's heads are intact: the damage is further in.)
             theirs_styles = css_sheets(css_tool, path)
             expect("styles_checksum" in book and "styles_table" in book,
                    f"{name}: the sheets of its documents should have been found:\n{said}")
@@ -487,7 +489,7 @@ def main() -> int:
                 expect(mine_styles[key] == value,
                        f"{name}: the book check has the styles' {key} = {mine_styles[key]!r}, and what was put in "
                        f"its {chapters} chapters comes to {value!r}:\n{said}")
-            # Its one sheet: three rules, and the names of it and of the two that are not there.
+            # Its only sheet: three rules, and the names of that sheet and of the two sheets that are missing.
             expect(book["styles_rules"] == 3 and book["styles_table"] > 100 and book["styles_names"] > 30,
                    f"{name}: the table of its rules:\n{said}")
             for key in ("documents", "given", "read", "own", "reads", "read_bytes"):
@@ -552,8 +554,8 @@ def main() -> int:
             expect(f"book check: styles: left out {count}: {kind}." in lines,
                    f"{count} of {kind!r} were left out in all the books:\n{said}")
         expect(len(styles_left_out) == 3, f"three kinds of thing were left out: {styles_left_out}")
-        # Each book that could be opened was opened four times, twice for its package and twice to be read through;
-        # and no two books of one folder come at the same place in its listing.
+        # The check opened each book that it could open four times, twice for its package and twice to read it
+        # through; and no two books in one folder have the same position in its listing.
         opened = [book for book in found.values() if "opens" in book]
         expect(len(opened) == 4 and all(book["opens"] == 4 and book["open_us"] >= book["open_longest"] > 0
                                         for book in opened), f"what opening the books took:\n{said}")
@@ -562,8 +564,8 @@ def main() -> int:
                found["/books/more/In a Folder.epub"]["listed_at"] <= 3, f"where the books come in their folders:\n{said}")
         expect(any(re.match(r"book check: files opened 16 times in \d+ ms; the longest \d+ us\.$", line)
                    for line in lines), f"the line about opening files:\n{said}")
-        # Each was gone about in: a read of storage for every place that is not in the block the place before was
-        # in, but perhaps for the first, whose block the file may hold already.
+        # The check went to sixteen places in each book: one storage read for every place that is not in the block
+        # of the place before, except perhaps for the first, whose block the file may already hold.
         for book in opened:
             most = blocks_gone_to(book["size"])
             expect(most - 1 <= book["place_reads"] <= most and book["place_us"] >= book["place_longest"],
@@ -576,8 +578,8 @@ def main() -> int:
         expect("book check: 1 folder inside a folder not looked in: only one level down is." in lines,
                f"the folder two levels down should be mentioned:\n{said}")
 
-        # A brief check opens the same books and reads none through: it comes to the same packages and tables of
-        # contents, opens each file twice and not four times, and does not find the damage inside an entry.
+        # A brief check opens the same books and reads none through: it reports the same packages and tables of
+        # contents, opens each file twice rather than four times, and does not find the damage inside an entry.
         brief_lines: list[str] = []
         for milliseconds in (1_500, 6_000, 30_000):
             run_application(app, card, capture, milliseconds, brief=True)
@@ -604,7 +606,7 @@ def main() -> int:
         expect(not any(line.startswith(("book check: card ", "book check: XML")) for line in brief_lines),
                f"a brief check has nothing to say of reading or of XML:\n{brief_said}")
 
-        # With no /books, the top directory is where it looks.
+        # With no /books, the check looks in the top directory.
         shutil.rmtree(books)
         for milliseconds in (1_500, 6_000, 30_000):
             run_application(app, card, capture, milliseconds)

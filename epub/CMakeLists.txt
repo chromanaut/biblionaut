@@ -1,8 +1,8 @@
 # epub: book parsing layer. Zip, XML, OPF / TOC, CSS cascade, the importer,
-# and the intermediate format (writer and reader). Depends on core only, and
-# on expat and Unicode's tables of composition, which are fetched and built
-# by third_party/expat and third_party/unicode and which no header of this
-# part shows.
+# and the intermediate format (writer and reader). Depends only on core, and
+# on expat and Unicode's composition tables. third_party/expat and
+# third_party/unicode download and build those, and no header of this part
+# exposes them.
 add_library(bn_epub STATIC
   src/book_bundle.cpp
   src/book_files.cpp

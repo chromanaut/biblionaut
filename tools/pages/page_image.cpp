@@ -28,11 +28,11 @@ namespace bn::tools {
 
 namespace {
 
-// The bytes the drawer makes the page's capitals, markers and lines of ink
-// in: the book viewer's (reader::BookViewer::kLetterBytes).
+// The bytes in which the drawer makes the page's capitals, markers and lines
+// of ink: as many as the book viewer has (reader::BookViewer::kLetterBytes).
 constexpr std::size_t kOwnBytes = 16384;
-// Where the pictures made from the EPUB are kept, in the bundle's folder:
-// where the book viewer keeps them on the card.
+// Where the tool caches the pictures that it makes from the EPUB, in the
+// bundle's folder: where the book viewer caches them on the card.
 constexpr std::string_view kPictureCache = "/.picture-cache";
 // Records the tracer keeps; nothing reads them.
 constexpr std::size_t kTraceRecords = 64;
@@ -40,8 +40,8 @@ constexpr std::size_t kTraceRecords = 64;
 constexpr std::array<std::string_view, 4> kRoleNames = {"serif", "sans", "mono", "fallback"};
 constexpr std::array<std::string_view, 4> kStyleNames = {"regular", "bold", "italic", "bold-italic"};
 constexpr std::uint8_t kStyleBits = draw::kBold | draw::kItalic;
-// The last character of the Basic Multilingual Plane, the characters a
-// glyph is named by.
+// The last character of the Basic Multilingual Plane, whose characters are
+// the ones that a glyph can be named by.
 constexpr std::uint32_t kLastOfThePlane = 0xFFFF;
 // "U+" and up to six digits, and the end.
 constexpr std::size_t kCharacterBytes = 9;
@@ -55,7 +55,7 @@ class SteadyClock final : public core::Clock {
   }
 };
 
-// One task, so nothing to keep apart.
+// The tool runs one task, so the lock does nothing.
 class OneTask final : public core::TraceSync {
  public:
   void Lock() noexcept override {}
@@ -63,8 +63,7 @@ class OneTask final : public core::TraceSync {
   std::uint8_t CurrentTask() noexcept override { return 0; }
 };
 
-// The drawer's lines of log text go nowhere: what the page came to is
-// said by the tool.
+// The drawer's log lines go nowhere: the tool itself reports what it drew.
 class Discard final : public core::ByteSink {
  public:
   bool Write(std::span<const std::uint8_t> bytes) noexcept override {
@@ -73,8 +72,8 @@ class Discard final : public core::ByteSink {
   }
 };
 
-// A panel that keeps what it is shown. It is never busy: a picture's strips
-// are taken at its first turn, all of them, and it is then on the panel.
+// A panel that keeps what it is shown. It is never busy: it takes all of a
+// picture's strips at its first turn, and the picture is then on the panel.
 class KeepingDisplay final : public core::Display {
  public:
   explicit KeepingDisplay(const ImagePanel& panel)
@@ -124,9 +123,9 @@ class KeepingDisplay final : public core::Display {
   const std::vector<std::uint8_t>& Shown() const noexcept { return levels_; }
 
  private:
-  // Takes strip `index` of `picture`, each pixel at the level the panel
-  // shows it: on a panel of two levels, the darker two of the four black
-  // and the lighter two white.
+  // Copies strip `index` of `picture`, with each pixel at the level the
+  // panel shows it: on a panel of two levels, the darker two of the four
+  // levels become black and the lighter two white.
   void Keep(core::PanelPicture& picture, std::size_t index) {
     const core::PanelRect rect = picture.StripRect(index);
     const std::uint32_t levels = picture.Levels();
@@ -144,7 +143,7 @@ class KeepingDisplay final : public core::Display {
         const std::size_t bit = x * bits;
         const std::uint32_t byte = strip[(y * rowBytes) + (bit / 8)];
         const std::uint32_t level = (byte >> (8 - bits - (bit % 8))) & ((1U << bits) - 1);
-        // To four levels, and then to what the panel shows of them.
+        // Scales to four levels, then to the levels that the panel shows.
         std::uint32_t shown = (level * 3 + (most / 2)) / most;
         if (panel_.levels == 2) {
           shown = shown >= 2 ? 3 : 0;
@@ -181,8 +180,9 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
   }
   glyphs.UseOwnPictures(own);
 
-  // The book's pictures are made from its EPUB, found beside the bundle, and
-  // kept in the bundle's folder as the viewer keeps them on the card.
+  // PagePictures makes the book's pictures from its EPUB, which it finds
+  // beside the bundle, and caches them in the bundle's folder, as the viewer
+  // does on the card.
   const std::filesystem::path bundlePath(source.bundlePath);
   const std::filesystem::path folder =
       bundlePath.has_parent_path() ? bundlePath.parent_path() : std::filesystem::path(".");
@@ -239,8 +239,9 @@ std::vector<std::uint8_t> PagePng(const DrawnPage& drawn) {
 }
 
 std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<const reader::GlyphPanel::Placed> glyphs) {
-  // Which glyph of which face each picture of the image is, by where it
-  // begins in the image: what a glyph placed keeps of its glyph.
+  // Which glyph of which face each picture of the image belongs to, keyed
+  // by where the picture begins in the image, which is what a placed glyph
+  // records of its glyph.
   struct Known {
     std::size_t face = 0;
     std::uint32_t index = 0;
@@ -255,7 +256,7 @@ std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<cons
       }
     }
   }
-  // The characters of the faces the page's glyphs are of, by glyph.
+  // The characters of the faces that the page's glyphs belong to, by glyph.
   std::set<std::size_t> faces;
   for (const reader::GlyphPanel::Placed& placed : glyphs) {
     if (const auto found = byPicture.find(placed.picture); !placed.own && found != byPicture.end()) {

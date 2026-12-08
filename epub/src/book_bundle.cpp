@@ -16,8 +16,8 @@ namespace bn::epub {
 
 namespace {
 
-// The most a string of the first table, and a fragment and a label of the
-// contents, can be: what the readers that give them keep.
+// The longest string of the first table, and the longest fragment and
+// label of the contents: what the readers that provide them keep.
 constexpr std::size_t kMostString = 256;
 constexpr std::size_t kContentsEntryBytes = 6;
 
@@ -211,13 +211,14 @@ void BookBundler::BeginPass() noexcept {
   passFirst_ += passCount_;
   passCount_ = std::min<std::size_t>(package_->Pictures() - passFirst_, kPicturesPerPass);
   if (passCount_ == 0) {
-    // No more of them: the directory's own bytes, for their checksum.
+    // No pictures are left: read the directory's own bytes, for their
+    // checksum.
     sum_.Begin(*archive_, *entries_, records_);
     stage_ = Stage::kDirectory;
     return;
   }
-  // Every picture of this pass has a record of nothing until its file is
-  // met.
+  // Every picture of this pass has an empty record until the pass meets its
+  // file.
   std::fill(records_.begin(), records_.end(), std::uint8_t{0});
   cursor_ = {};
   ++passes_;
@@ -235,7 +236,8 @@ void BookBundler::GoThroughDirectory() noexcept {
     ZipEntry entry;
     const ZipStatus status = archive_->Next(cursor_, entry, name);
     if (status == ZipStatus::kEnd) {
-      // The pass is over: its records, as far as they were found.
+      // The pass is over: write its records, which are empty for the
+      // pictures whose file it did not find.
       if (Wrote(maker_.Write(records_.first(passCount_ * kBundleFileBytes)))) {
         BeginPass();
       }
@@ -245,11 +247,11 @@ void BookBundler::GoThroughDirectory() noexcept {
       End(BookBundleStatus::kUnreadable);
       return;
     }
-    // Where the first entry is, only the archive knows: what is counted
-    // for it is the least a record of its name's length takes.
+    // Only the archive knows where the first entry is, so the count for it
+    // is the smallest record that a name of its length can have.
     gone += first ? 46U + entry.nameLength : cursor_.offset - before;
     if (status == ZipStatus::kUnsupported || entry.nameLength > name.size()) {
-      continue;  // An entry that cannot be read, or with a name longer than any the manifest's were kept by.
+      continue;  // An entry that cannot be read, or whose name is longer than any manifest path the package keeps.
     }
     compares += package_->ManifestItems();
     const Package::Picture picture = package_->PictureOf(std::string_view(name.data(), entry.nameLength));
@@ -259,7 +261,7 @@ void BookBundler::GoThroughDirectory() noexcept {
     const std::span<std::uint8_t, kBundleFileBytes> record =
         records_.subspan((picture.index - passFirst_) * kBundleFileBytes).first<kBundleFileBytes>();
     if ((LoadBundleFile(record).flags & kBundleFilePresent) != 0) {
-      continue;  // The ZIP file has the name twice: the first is the one.
+      continue;  // The ZIP file has the name twice: the first one counts.
     }
     BundleFile file;
     file.entry = entry;
@@ -290,7 +292,7 @@ void BookBundler::BeginContents() noexcept {
   const TocStatus status = toc_.Begin(*package_, *entries_, *reader_, *xml_, *this);
   tocBegun_ = status == TocStatus::kOk;
   if (!tocBegun_ && status != TocStatus::kNoToc) {
-    book_.amiss |= kBundleContentsNotWhole;  // It has one, which could not be begun on.
+    book_.amiss |= kBundleContentsNotWhole;  // The book has one, but it could not be begun.
   }
 }
 
@@ -325,13 +327,14 @@ void BookBundler::ReadContents() noexcept {
     Wrote(maker_.Status() == BundleStatus::kOk ? BundleStatus::kStoreFailed : maker_.Status());
     return;
   }
-  // Storage failing is not the book's doing: the bundle is not made.
+  // A storage failure is not the book's fault, so BookBundler does not
+  // build the bundle.
   if (entriesWereSound_ && entries_->LastStatus() != core::StorageStatus::kOk) {
     End(BookBundleStatus::kUnreadable);
     return;
   }
-  // However the reading of it ended otherwise, the entries that came
-  // before stand.
+  // However else reading the contents ended, the entries read before the
+  // end stay.
   if (tocBegun_ && (toc_.Status() != TocStatus::kOk || toc_.CutShort())) {
     book_.amiss |= kBundleContentsNotWhole;
   }

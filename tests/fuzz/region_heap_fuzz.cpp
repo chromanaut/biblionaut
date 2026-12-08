@@ -1,38 +1,38 @@
-// The fuzz target for the heap inside a block (core/region_heap.h), driven
-// directly: the XML target drives it as expat does, which is only ever
+// The fuzz target for the heap inside a block (core/region_heap.h), called
+// directly: the XML target calls it only as expat does, which is always
 // correctly.
 //
-// What it is given:
+// The input:
 //
-//   byte 0   bits 0 to 2: how big the block is
-//            bits 3 to 5: how far off a multiple of eight it starts
-//   then     requests, three bytes each: what to do, and a number of two
-//            bytes (low byte first) that says how big, or which piece
+//   byte 0   bits 0 to 2: how large the block is
+//            bits 3 to 5: how many bytes past a multiple of eight it starts
+//   then     requests, three bytes each: what to do, and a two-byte number
+//            (low byte first) that gives a size, or chooses a piece
 //
 //   what to do, by the first byte's remainder on division by eight:
-//     0, 1  ask for a piece
-//     2     give a piece back
+//     0, 1  allocate a piece
+//     2     free a piece
 //     3     resize a piece
-//     4     give back something that is not a piece in use: a piece given
-//           back before, a place inside a piece, or somewhere else
+//     4     free something that is not a piece in use: a piece freed
+//           before, an address inside a piece, or somewhere else
 //     5     resize such a thing
-//     6     take everything back at once (only if the byte is 6 itself, so
-//           that it is rare)
-//     7     ask for a piece of no bytes
+//     6     free everything at once (only if the byte is 6 itself, so that
+//           it is rare)
+//     7     allocate a piece of zero bytes
 //
-// What has to hold, whatever the requests are:
+// What must hold, whatever the requests are:
 //
-//   - a piece that is given out lies inside the block, at a multiple of
-//     eight, and shares no byte with any other piece in use;
-//   - a piece holds what was put in it until it is given back, and after a
-//     resize as much of it as the shorter length;
-//   - nothing outside the block is written;
-//   - a mistake is counted, is refused, and changes nothing;
+//   - a piece that the heap allocates lies inside the block, at a multiple
+//     of eight, and shares no byte with any other piece in use;
+//   - a piece holds what was written to it until it is freed, and after a
+//     resize it holds as much of that as the shorter length;
+//   - the heap writes nothing outside the block;
+//   - the heap counts a mistake, rejects it, and changes nothing;
 //   - the heap's records agree with one another after every request, and
-//     its counts are the counts of what was asked;
-//   - a request is refused only for want of room, and is counted;
-//   - what it says is the largest piece it could give, it can give, and
-//     nothing larger.
+//     its counts match the requests;
+//   - the heap refuses a request only for lack of room, and counts it;
+//   - the heap can allocate the largest piece that it reports it could
+//     allocate, and nothing larger.
 
 #include <algorithm>
 #include <array>
@@ -50,10 +50,10 @@ namespace {
 using bn::core::RegionHeap;
 
 constexpr std::array<std::size_t, 8> kBlockBytes = {4096, 1024, 256, 64, 24576, 40, 16, 0};
-// Memory on either side of the block that the heap has no business in.
+// Memory on either side of the block, which the heap must not touch.
 constexpr std::size_t kMargin = 64;
 constexpr std::uint8_t kMarginFill = 0xC5;
-// The most pieces held at once: a request for another gives one back
+// The most pieces in use at once: a request for another frees one
 // instead.
 constexpr std::size_t kMostPieces = 48;
 
@@ -127,11 +127,11 @@ class Run {
     piece = {at, size, fill};
   }
 
-  // Gives back, or resizes, something that is not a piece in use.
+  // Frees or resizes something that is not a piece in use.
   void Mistake(std::size_t number, bool resize) {
     std::uint8_t* at = NotAPiece(number);
     if (at == nullptr || std::any_of(pieces_.begin(), pieces_.end(), [at](const Piece& p) { return p.at == at; })) {
-      return;  // Nothing to get wrong with; or where it was is a piece again, which makes it no mistake.
+      return;  // Nothing to misuse; or the address is a piece in use again, so using it is no mistake.
     }
     const std::uint32_t mistakesBefore = heap_.MisuseCount();
     const std::size_t usedBefore = heap_.Used();
@@ -155,7 +155,7 @@ class Run {
     BN_FUZZ_CHECK(heap_.Used() == 0, "a heap with everything taken back has something in use");
   }
 
-  // What has to be so after every request.
+  // What must hold after every request.
   void Check() {
     BN_FUZZ_CHECK(heap_.IsConsistent(), "the heap's records do not agree with one another");
     BN_FUZZ_CHECK(heap_.LivePieces() == pieces_.size(), "the heap's count of pieces is not the count of pieces");
@@ -174,8 +174,9 @@ class Run {
                   "something outside the heap's block was written");
   }
 
-  // At the end: the largest piece it says it could give, it gives, and
-  // none larger; and with everything given back it is whole again.
+  // At the end: the heap allocates the largest piece that it reports it
+  // could, and none larger; and with everything freed, it is one free piece
+  // again.
   void Finish() {
     const std::size_t largest = heap_.LargestFree();
     BN_FUZZ_CHECK(heap_.Allocate(largest + 1) == nullptr, "a piece larger than the largest was given");
@@ -199,9 +200,9 @@ class Run {
   }
 
  private:
-  // A piece just given out, of `size` bytes at `at`: inside the block, at
-  // a multiple of eight, and clear of every other piece (`self` is the
-  // piece it was before, for a resize).
+  // Checks a piece just allocated, of `size` bytes at `at`: it lies inside
+  // the block, at a multiple of eight, and overlaps no other piece (`self`
+  // is the piece it was before, for a resize).
   void CheckPlace(const std::uint8_t* at, std::size_t size, const Piece* self) {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): to see how it is aligned.
     BN_FUZZ_CHECK(reinterpret_cast<std::uintptr_t>(at) % RegionHeap::kAlignment == 0, "a piece is not aligned");
@@ -264,7 +265,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::uint8_t fill = 0;
   for (std::span<const std::uint8_t> request = input.Take(3); request.size() == 3; request = input.Take(3)) {
     const std::size_t number = request[1] | (std::size_t{request[2]} << 8U);
-    // Mostly the small things a parser keeps, now and then a buffer.
+    // Mostly the small allocations that a parser keeps, and now and then a
+    // buffer.
     const std::size_t bytes = (number & 0x8000U) != 0 ? number & 0x7FFFU : number & 0xFFU;
     ++fill;
     switch (request[0] % 8) {

@@ -1,13 +1,13 @@
-# bn-font: makes the fonts image (draw/font.h) out of the font files a
-# preset names, drawing them with FreeType, and says what an image holds.
+# bn-font: builds the fonts image (draw/font.h) from a preset's font files,
+# rasterizing them with FreeType, and reports what an image holds.
 #
-# Making the image is a library so the tests can drive it without the
-# program.
+# The code that builds the image is a library, so that the tests can call it
+# without the program.
 add_subdirectory("${BN_ROOT}/third_party/freetype" "${CMAKE_CURRENT_BINARY_DIR}/freetype")
 
-# What an image's pictures would take compressed is worked out with zlib,
-# the computer's own, as the tests use it; on Windows, the one
-# third_party/zlib fetches.
+# bn-font computes how many bytes an image's pictures would occupy
+# compressed with zlib: the computer's own, as the tests use it, or on
+# Windows the one that third_party/zlib downloads.
 if(NOT TARGET ZLIB::ZLIB)
   find_package(ZLIB REQUIRED)
 endif()
@@ -30,25 +30,25 @@ target_link_libraries(bn_font_tool
 add_executable(bn-font main.cpp)
 target_link_libraries(bn-font PRIVATE bn_font_tool bn_options)
 
-# The fonts image, made when asked for: `cmake --build <build> --target fonts`
-# writes <build>/fonts/fonts.bnfn. Which typefaces it is made of is chosen
-# when the build is configured:
+# The fonts image, built only on request:
+# `cmake --build <build> --target fonts` writes <build>/fonts/fonts.bnfn.
+# Options given when the build is configured choose its typefaces:
 #
 #   BN_FONTS        noto (the default), plex or source: a preset here, in
-#                   presets/, whose font files are downloaded for it
-#                   (third_party/fonts); or the path of a preset file of
-#                   one's own, which names its own font files and its own
-#                   sizes, and is used by itself.
+#                   presets/, whose font files the build downloads
+#                   (third_party/fonts); or the path of your own preset
+#                   file, which names its own font files and its own sizes,
+#                   and which the build uses alone.
 #   BN_FONTS_MONO   courier-prime (the default) for Courier Prime as the
-#                   monospace face, or family for the preset's own family's.
-#                   Nothing to a preset of one's own.
+#                   monospace face, or family for the monospace face of the
+#                   preset's family. It has no effect on your own preset.
 #
-# A preset here is put together from six files: the sizes
+# Each preset here is combined from six files: the sizes
 # (presets/ladder.preset), the family's faces, a monospace face, old-style
 # figures (presets/oldstyle-figures.preset), small capitals
 # (presets/small-capitals.preset) and symbols, with faces that draw them
-# (presets/symbols.preset). The largest, Noto with Noto Sans Mono, is within
-# the fonts partition (app/firmware/partitions.csv) with 0.6 MB to spare.
+# (presets/symbols.preset). The largest image, Noto with Noto Sans Mono, fits
+# in the fonts partition (app/firmware/partitions.csv) with 0.6 MB to spare.
 set(BN_FONTS "noto" CACHE STRING "The fonts image's typefaces: noto, plex, source, or the path of a preset file")
 set(BN_FONTS_MONO "courier-prime" CACHE STRING "Its monospace face: courier-prime, or family for the preset's own")
 add_subdirectory("${BN_ROOT}/third_party/fonts" "${CMAKE_BINARY_DIR}/third_party/fonts")
@@ -66,8 +66,8 @@ if(BN_FONTS MATCHES "^(noto|plex|source)$")
   set(bn_fonts_presets "${bn_presets}/ladder.preset" "${bn_presets}/${BN_FONTS}.preset"
       "${bn_presets}/mono-${bn_fonts_mono}.preset" "${bn_presets}/oldstyle-figures.preset"
       "${bn_presets}/small-capitals.preset" "${bn_presets}/symbols.preset")
-  # The family's files, the monospace face's, and Noto's, which has the
-  # faces of the fallback.
+  # The font files of the family, of the monospace face, and of Noto, which
+  # supplies the fallback's faces.
   set(bn_fonts_files ${BN_FONT_FILES_${BN_FONTS}} ${BN_FONT_FILES_${bn_fonts_mono}} ${BN_FONT_FILES_noto})
   list(REMOVE_DUPLICATES bn_fonts_files)
   set(bn_fonts_from --fonts "${BN_FONTS_DIR}")

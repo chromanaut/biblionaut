@@ -9,21 +9,22 @@
 
 namespace bn::draw {
 
-// Takes the outline of a shape as it is read: where each part of it goes
-// to, in the drawing's own coordinates. Every position is a place, never a
-// distance from the last one, and each part starts where the last ended.
+// Receives the outline of a shape as SvgPathReader parses it: the point that
+// each part of the outline goes to, in the drawing's own coordinates. Every
+// position is absolute, never relative to the previous one, and each part
+// starts where the previous one ended.
 class PathSink {
  public:
   // Begins a new part of the outline at `to`, without drawing.
   virtual void MoveTo(Point to) noexcept = 0;
   virtual void LineTo(Point to) noexcept = 0;
-  // A curve pulled towards one point on its way, and towards two.
+  // A curve pulled towards one control point, and one pulled towards two.
   virtual void QuadTo(Point control, Point to) noexcept = 0;
   virtual void CubicTo(Point control1, Point control2, Point to) noexcept = 0;
-  // Part of an ellipse with these two radii, its axes turned by `turn`. Of
-  // the four such arcs between two points, `largeArc` picks the two that go
-  // more than half way round, and `sweep` the one of those that turns from
-  // the x axis towards the y axis.
+  // Part of an ellipse with these two radii, its axes rotated by `turn`. Of
+  // the four such arcs between two points, `largeArc` selects the two that go
+  // more than halfway around, and `sweep` selects the one of those that turns
+  // from the x axis towards the y axis.
   virtual void ArcTo(Fixed radiusX, Fixed radiusY, Angle turn, bool largeArc, bool sweep, Point to) noexcept = 0;
   // Draws back to where this part of the outline began, and ends it.
   virtual void Close() noexcept = 0;
@@ -35,63 +36,66 @@ class PathSink {
 // How reading path data ended.
 enum class SvgPathStatus : std::uint8_t {
   kOk = 0,
-  kBadData,  // It is not path data from some point on. What came before that has been given out.
+  kBadData,  // The data is not path data from some point on. The path reader has passed on everything before it.
 };
 
 // The name of a status, for diagnostics: "ok", "bad data".
 const char* SvgPathStatusName(SvgPathStatus status) noexcept;
 
-// Reads SVG path data, the `d` of a `<path>`, and tells a PathSink what it
-// draws.
+// Parses SVG path data, the `d` of a `<path>`, and passes the commands it
+// draws to a PathSink.
 //
-// The data is given in pieces of any size, cut anywhere, so it can be read
-// as it comes out of a file and never has to be whole in memory: one path
-// in a book is over 3 MB long. The object is 168 bytes on the device.
+// The caller supplies the data in pieces of any size, split anywhere, so the
+// path reader can parse it as it comes out of a file and the whole path never
+// has to be in memory: one path in a book is over 3 MB long. The object is 168
+// bytes on the device.
 //
-// What the sink is told is simpler than what was written. Distances from
-// the last point have become places, a command written once and followed
-// by several sets of numbers has become several commands, the horizontal
-// and vertical lines have become lines, and the curves that take their
-// first control point from the curve before have been given it.
+// The commands the sink receives are simpler than the commands in the data.
+// The path reader converts relative coordinates to absolute ones, and splits
+// a command written once and followed by several sets of numbers into several
+// commands. It converts horizontal and vertical lines to ordinary lines, and
+// supplies the first control point of a curve that takes it from the curve
+// before.
 //
-// The data is not trusted. Whatever bytes it holds, reading ends with a
-// status. Where the data goes wrong, everything before the command with the
-// mistake in it has been drawn and nothing after is, which is what SVG asks
-// for. A number too large to hold is not a mistake: it is held at the
-// largest that fits, and Clamped() says so.
+// The path reader does not trust the data. Whatever bytes it holds, reading
+// ends with a status. When the data contains an error, the path reader passes
+// on everything before the command with the error and nothing after it, as
+// SVG requires. A number too large to hold is not an error: the path reader
+// clamps it to the largest value that fits, and Clamped() reports it.
 //
-// Nor can the data make a call long. Each byte is looked at once, and
-// Step() comes back once it has given the sink as many commands as it was
-// asked for, so whoever reads a path a piece at a time decides how much one
-// piece may draw. A command is one thing told to the sink, or two where it
-// begins a new outline after the last was closed.
+// Nor can the data make a call take long. The path reader examines each byte
+// once, and Step() returns once it has passed the sink as many commands as the
+// caller asked for. So a caller that reads a path one piece at a time decides
+// how much one piece may draw. A command is one call to the sink, or two where
+// it begins a new outline after the previous one was closed.
 class SvgPathReader {
  public:
   explicit SvgPathReader(PathSink& sink) noexcept : sink_(&sink) {}
 
-  // Starts again, on another path.
+  // Resets the path reader to parse another path.
   void Reset() noexcept { *this = SvgPathReader(*sink_); }
 
-  // The next piece of the data, all of it, however much it draws.
+  // Parses the next piece of the data, all of it, however much it draws.
   void Feed(std::string_view text) noexcept;
 
-  // Takes bytes from the front of `text` until it has given the sink
-  // `commands` commands or has taken them all, and returns how many it
-  // took: the rest is for the next call. It can give one command more than
-  // it was asked for, since the letter that closes an outline can also be
-  // what ends the number before it. Asked for none, it takes nothing.
+  // Consumes bytes from the front of `text` until it has passed the sink
+  // `commands` commands or has consumed them all, and returns how many bytes
+  // it consumed: the rest is for the next call. It can pass one command more
+  // than the caller asked for, because the letter that closes an outline can
+  // also be what ends the number before it. Asked for no commands, it
+  // consumes nothing.
   [[nodiscard]] std::size_t Step(std::string_view text, std::uint32_t commands) noexcept;
 
-  // Says that the data has ended, which may complete its last command.
+  // Signals that the data has ended, which may complete its last command.
   SvgPathStatus Finish() noexcept;
 
   SvgPathStatus Status() const noexcept { return status_; }
-  // A number, or a place worked out from one, was held at the largest that
-  // fits.
+  // A number, or a position computed from one, was clamped to the largest
+  // value that fits.
   bool Clamped() const noexcept { return clamped_; }
-  // Commands given to the sink so far.
+  // Commands passed to the sink so far.
   std::uint32_t Commands() const noexcept { return commands_; }
-  // How many bytes had been read when the data went wrong.
+  // How many bytes the path reader had read when it found the error.
   std::uint32_t ErrorOffset() const noexcept { return errorOffset_; }
 
  private:
@@ -103,25 +107,28 @@ class SvgPathReader {
   void Emit() noexcept;
   void Fail() noexcept;
   bool WantsFlag() const noexcept;
-  // A place as it is kept while the path is read: as fine as the numbers
-  // were read, which is far finer than a Point. Distances written to more
-  // places of decimals than a Point holds then still add up to the right
-  // place, however many of them there are. A place is rounded to a Point
-  // only as it is given out.
+  // A position as the path reader keeps it while it parses the path: at the
+  // precision of the parsed numbers, which is far finer than a Point. So
+  // relative coordinates written with more decimal places than a Point holds
+  // still add up to the right position, however many of them there are. The
+  // path reader rounds a position to a Point only when it passes the position
+  // on.
   struct Place {
     Number x = 0;
     Number y = 0;
   };
-  // As far from nothing as a place can be: the largest a Point can hold.
+  // The furthest a position can be from the origin: the largest value a Point
+  // can hold.
   static constexpr Number kFurthest = 2251799812636672;
 
-  // `value`, or the furthest a place can be if it is beyond that.
+  // Returns `value`, or the furthest a position can be if `value` lies
+  // beyond that.
   Number Held(Number value) noexcept;
-  // The place two of the command's numbers give, starting at `index`.
+  // The position given by two of the command's numbers, starting at `index`.
   Place PlaceAt(std::size_t index, bool relative) noexcept;
   Number Along(Number from, std::size_t index, bool relative) noexcept;
-  // The last curve's control point, seen from the other side of where it
-  // ended.
+  // The previous curve's control point, reflected through the point where
+  // that curve ended.
   Place Mirrored() noexcept;
   Point Rounded(Place place) noexcept;
   void BeginDrawing() noexcept;
@@ -134,9 +141,9 @@ class SvgPathReader {
   std::uint8_t argumentCount_ = 0;  // How many of its numbers have been read.
   bool inNumber_ = false;
   bool commaAllowed_ = false;  // A number has just ended, so a comma may follow.
-  bool commaPending_ = false;  // A comma came, so a number has to.
-  bool satisfied_ = true;      // The command read last has had the numbers it needs.
-  bool needsMove_ = false;     // The outline was closed: what is drawn next begins again from the same place.
+  bool commaPending_ = false;  // A comma arrived, so a number must follow.
+  bool satisfied_ = true;      // The last command read has received the numbers it needs.
+  bool needsMove_ = false;     // The outline was closed: the next drawing command starts from the same point.
   bool clamped_ = false;
   Curve lastCurve_ = Curve::kNone;
   Place current_;

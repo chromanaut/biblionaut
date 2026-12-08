@@ -6,14 +6,14 @@ namespace bn::draw {
 
 namespace {
 
-// The largest a Number is let be: 2^30, in its 1/2^32ths.
+// The largest value a Number may have: 2^30, in 1/2^32ths.
 constexpr std::uint64_t kLargest = 4611686018427387904;
 
-// The largest the part before the point is let be: 2^30.
+// The largest value the part before the point may have: 2^30.
 constexpr std::uint64_t kLargestWhole = 1073741824;
 
-// What a 1 is worth in each place after the point, in 1/2^48ths: a tenth, a
-// hundredth and so on. Twelve places are more than a Number can show.
+// The value of a 1 in each place after the point, in 1/2^48ths: a tenth, a
+// hundredth and so on. Twelve places are more than a Number can resolve.
 constexpr std::array<std::uint64_t, 12> kPlaces = {28147497671066, 2814749767107, 281474976711, 28147497671,
                                                    2814749767,     281474977,     28147498,     2814750,
                                                    281475,         28147,         2815,         281};
@@ -160,9 +160,9 @@ Coefficient CoefficientOf(Number number, bool& clamped) noexcept {
 }
 
 Angle AngleOfDegrees(Number number) noexcept {
-  // A turn is 360 degrees and 2^32 of an Angle, and the number is in
-  // 1/2^32ths of a degree: so the angle is the number over 360, and what
-  // does not fit in 32 bits is whole turns.
+  // A full turn is 360 degrees, or 2^32 in an Angle, and the number is in
+  // 1/2^32ths of a degree. So the angle is the number divided by 360, and
+  // whatever does not fit in 32 bits is whole turns.
   return static_cast<Angle>(static_cast<std::uint64_t>(number / 360));
 }
 

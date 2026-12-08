@@ -14,15 +14,16 @@ namespace bn::draw {
 
 namespace {
 
-// What each file begins with, and the form of what follows.
+// The bytes that each file begins with, and the version of the format that
+// follows them.
 constexpr std::array<std::uint8_t, 4> kMagic = {'B', 'N', 'P', 'C'};
 constexpr std::uint16_t kVersion = 3;
-// Where things are in the header: what is checksummed, and its checksum,
-// which is the last of what it says.
+// Offsets in the header: the length of the checksummed part, and the end of
+// its checksum, which is the last field the header records.
 constexpr std::size_t kHeaderChecked = 40;
 constexpr std::size_t kHeaderSaid = kHeaderChecked + 4;
-// The first bytes of a header say what the picture is, and nothing else:
-// they choose its set.
+// The first bytes of a header record what the picture is, and nothing else.
+// They choose its home file, and so its places.
 constexpr std::size_t kKeyBytes = 32;
 
 void Put16(std::span<std::uint8_t> to, std::size_t at, std::uint32_t value) noexcept {
@@ -43,8 +44,8 @@ std::uint32_t Get32(std::span<const std::uint8_t> from, std::size_t at) noexcept
   return Get16(from, at) | (Get16(from, at + 2) << 16U);
 }
 
-// What the header for `key` says, with `crc` the checksum of its rows and
-// `order` when it was kept. The rest of the header's sector is 0.
+// The header for `key`, with `crc` the checksum of its rows and `order` the
+// time when the cache stored it. The rest of the header's sector is 0.
 //
 //   0  "BNPC"            12  turn, then 3 bytes of 0
 //   4  version (3)       16  source (8 bytes)
@@ -71,17 +72,18 @@ std::array<std::uint8_t, kHeaderSaid> Header(const PictureKey& key, std::uint32_
   return header;
 }
 
-// A key the cache can keep: some pixels, levels it has bits for, and a
-// file of fewer than 4 GB.
+// Whether the cache can store a picture with this key: at least one pixel,
+// levels that the cache has a bit depth for, and a file of less than 4 GB.
 bool Keepable(const PictureKey& key) noexcept {
   return key.width > 0 && key.height > 0 && PictureCache::BitsFor(key.levels) != 0 &&
          (std::uint64_t{PictureCache::RowBytesFor(key)} * key.height) + PictureCache::kHeaderBytes <= UINT32_MAX;
 }
 
-// Whether `a` was kept after `b`: the count may have gone round.
+// Whether the cache stored `a` after `b`. The count may have wrapped around.
 bool Later(std::uint32_t a, std::uint32_t b) noexcept { return a != b && a - b < 0x80000000U; }
 
-// How bad a status found in a set is, to say the worst of them.
+// How bad a status found in a picture's places is, so that BeginRead() can
+// return the worst of them.
 int Badness(PictureCacheStatus status) noexcept {
   switch (status) {
     case PictureCacheStatus::kStoreFailed:
@@ -134,8 +136,8 @@ void PictureCache::GatherIn(std::span<std::uint8_t> buffer) noexcept {
 }
 
 std::size_t PictureCache::HomeOf(const PictureKey& key) noexcept {
-  // The whole key decides the home, so that one picture at two sizes, say,
-  // need not have the same one.
+  // The whole key chooses the home file, so that, for example, one picture
+  // at two sizes need not have the same home file.
   const std::array<std::uint8_t, kHeaderSaid> header = Header(key, 0, 0);
   return core::Crc32(std::span(header).first(kKeyBytes)) % kSlots;
 }
@@ -168,7 +170,7 @@ PictureCache::Held PictureCache::Look(std::string_view path) noexcept {
         opened == core::StorageStatus::kNotFound ? PictureCacheStatus::kMissing : PictureCacheStatus::kStoreFailed;
     return held;
   }
-  // The header's whole sector, into the buffer, which holds nothing now.
+  // Read the header's whole sector into the buffer, which holds nothing here.
   const std::span<std::uint8_t> header = buffer_.first(kHeaderBytes);
   std::size_t read = 0;
   if (storage_.ReadAt(file_, 0, header, read) != core::StorageStatus::kOk ||
@@ -212,9 +214,10 @@ PictureCacheStatus PictureCache::BeginWrite(const PictureKey& key) noexcept {
   if (made != core::StorageStatus::kOk && made != core::StorageStatus::kExists) {
     return PictureCacheStatus::kStoreFailed;
   }
-  // Which place: the one this picture was kept in, else the first that
-  // holds nothing whole, else the one kept longest ago. Nothing is kept
-  // past a place with no file, so the looking stops there.
+  // Choose a place: the one that already holds this picture, else the first
+  // that holds no complete picture, else the one stored longest ago. The
+  // cache never stores a picture past a place with no file, so the search
+  // stops there.
   const std::size_t home = HomeOf(key);
   std::size_t own = kPlaces;
   std::size_t empty = kPlaces;
@@ -236,9 +239,9 @@ PictureCacheStatus PictureCache::BeginWrite(const PictureKey& key) noexcept {
     }
   }
   const std::size_t chosen = own != kPlaces ? own : empty != kPlaces ? empty : oldest;
-  // Kept after everything it has seen.
+  // The order is later than that of every header the cache has seen.
   order_ = seen_ ? latest_ + 1 : 0;
-  // The header's sector, empty until the rows are all there.
+  // The header's sector stays empty until all the rows are written.
   const std::span<std::uint8_t> nothing = buffer_.first(kHeaderBytes);
   std::fill(nothing.begin(), nothing.end(), std::uint8_t{0});
   if (storage_.Open(SlotPath(home, chosen), core::OpenMode::kCreate, file_) != core::StorageStatus::kOk ||
@@ -277,8 +280,8 @@ PictureCacheStatus PictureCache::WriteRows(std::span<const std::uint8_t> rows) n
   }
   crc_ = core::Crc32(rows, crc_);
   rows_ += static_cast<std::uint32_t>(rows.size() / rowBytes);
-  // Into the buffer, which goes to storage each time it is full: whole
-  // sectors, begun where a sector begins.
+  // Copy the rows into the buffer, and write the buffer to storage each time
+  // it is full: whole sectors, starting at a sector boundary.
   while (!rows.empty()) {
     const std::size_t count = std::min(rows.size(), buffer_.size() - gathered_);
     std::memcpy(buffer_.data() + gathered_, rows.data(), count);
@@ -296,8 +299,8 @@ PictureCacheStatus PictureCache::FinishWrite() noexcept {
   if (mode_ != Mode::kWriting || rows_ != key_.height) {
     return PictureCacheStatus::kMisused;
   }
-  // What is left of the rows, which is the one write that ends part way
-  // through a sector; and then the header's sector.
+  // Write the rest of the rows, which is the only write that ends partway
+  // through a sector, and then the header's sector.
   bool written = Flush();
   if (written) {
     const std::array<std::uint8_t, kHeaderSaid> said = Header(key_, crc_, order_);
@@ -321,13 +324,13 @@ PictureCacheStatus PictureCache::BeginRead(const PictureKey& key) noexcept {
     const Held held = Look(SlotPath(home, place));
     PictureCacheStatus found = held.status;
     if (found == PictureCacheStatus::kMissing) {
-      break;  // Nothing is kept past a place with no file.
+      break;  // The cache never stores a picture past a place with no file.
     }
     if (found == PictureCacheStatus::kOk) {
       if (!(held.key == key)) {
         found = PictureCacheStatus::kOther;
       } else if (held.size != kHeaderBytes + (RowBytesFor(key) * key.height)) {
-        // This picture, but not all of it there: no other file holds it.
+        // This picture, but incomplete. No other file holds it.
         Close();
         return PictureCacheStatus::kDamaged;
       } else {
@@ -356,8 +359,8 @@ PictureCacheStatus PictureCache::ReadRows(std::span<std::uint8_t> rows) noexcept
       rows.size() / rowBytes > key_.height - rows_) {
     return PictureCacheStatus::kMisused;
   }
-  // Out of the buffer, which is filled from storage each time it is
-  // empty: as many whole sectors as it holds, or what is left of the file.
+  // Copy the rows out of the buffer, and refill the buffer from storage when
+  // it is empty: as many whole sectors as it holds, or the rest of the file.
   const auto end = static_cast<std::uint32_t>(kHeaderBytes + (rowBytes * key_.height));
   for (std::span<std::uint8_t> left = rows; !left.empty();) {
     if (given_ == gathered_) {

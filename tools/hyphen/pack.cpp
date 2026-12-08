@@ -21,18 +21,19 @@ constexpr std::size_t kMostEdges = 0xFFFF;
 constexpr std::size_t kMostValueBytes = 0x7FFE;
 constexpr std::uint32_t kNoNext = 0xFFFF;
 constexpr std::uint32_t kLastEdge = 0x8000;
-// The numbers an exception is written with. They are higher than any a
-// pattern can carry, so nothing a pattern says changes them: one even, for
-// a place that is not to be broken, and one odd, for a place that may be.
+// The numbers that an exception is written with. They are higher than any
+// number a pattern can carry, so no pattern changes them. The even one marks
+// a place that must not be broken, and the odd one a place that may be.
 constexpr std::uint8_t kNeverBreak = 14;
 constexpr std::uint8_t kMayBreak = 15;
 
-// A letter, as a table knows it: 0 for the end of a word.
+// A letter, as a table numbers it: 0 for the end of a word.
 using Symbol = std::uint8_t;
 constexpr Symbol kWordEnd = 0;
 
-// A pattern's numbers: (how many letters back from its end, the number),
-// for the places where it has one, nearest the end first.
+// A pattern's numbers, as pairs of (how many letters back from its end the
+// place is, the number), for the places that have a number, nearest the end
+// first.
 using Value = std::vector<std::pair<std::uint8_t, std::uint8_t>>;
 
 // One token of the text, as code points, and the line it was on.
@@ -43,8 +44,8 @@ struct Token {
 
 std::string OnLine(std::size_t line, const std::string& what) { return "line " + std::to_string(line) + ": " + what; }
 
-// Reads the character at `text[at]`, strictly. False if the bytes there are
-// not one.
+// Reads the character at `text[at]`, strictly. Returns false if the bytes
+// there are not a valid UTF-8 character.
 bool CharacterAt(std::string_view text, std::size_t at, std::uint32_t& codePoint, std::size_t& bytes) {
   const auto lead = static_cast<std::uint8_t>(text[at]);
   if (lead < 0x80) {
@@ -92,9 +93,9 @@ bool IsSpace(std::uint32_t character) {
   return character == ' ' || character == '\t' || character == '\r' || character == '\n' || character == '\f';
 }
 
-// Cuts text into its tokens: runs of characters with no space in them,
+// Splits text into its tokens: runs of characters with no space in them,
 // leaving out whatever follows a `%` on its line. If `byLine`, a token is a
-// whole line with its spaces taken out.
+// whole line with its spaces removed.
 bool Tokens(std::string_view text, bool byLine, std::vector<Token>& tokens, std::string& error) {
   Token token;
   std::size_t line = 1;
@@ -118,7 +119,7 @@ bool Tokens(std::string_view text, bool byLine, std::vector<Token>& tokens, std:
       ++line;
       inComment = false;
     } else if (inComment) {
-      // Passed over.
+      // Ignored.
     } else if (character == '%') {
       inComment = true;
     } else if (IsSpace(character)) {
@@ -136,8 +137,8 @@ bool Tokens(std::string_view text, bool byLine, std::vector<Token>& tokens, std:
   return true;
 }
 
-// A pattern as it goes into the tree: its letters, with the ends of a word
-// among them, and the number at each place: before each letter, and after
+// A pattern as it goes into the tree: its letters, including any ends of a
+// word, and the number at each place, which is before each letter and after
 // the last.
 struct Pattern {
   std::vector<std::uint32_t> letters;  // 0 for the end of a word.
@@ -147,7 +148,7 @@ struct Pattern {
 bool ReadPattern(const Token& token, Pattern& pattern, std::string& error) {
   pattern = Pattern{};
   pattern.numbers.push_back(0);
-  bool numbered = false;  // The place being stood at has its number.
+  bool numbered = false;  // The current place already has its number.
   for (std::size_t i = 0; i < token.characters.size(); ++i) {
     const std::uint32_t character = token.characters[i];
     if (character >= '0' && character <= '9') {
@@ -180,9 +181,9 @@ bool ReadPattern(const Token& token, Pattern& pattern, std::string& error) {
   return true;
 }
 
-// A word written out with its breaks, as the pattern that says the same of
-// that word and of no other: the whole word between its two ends, with a
-// number at every place between two letters.
+// Reads an exception, a word written with its breaks, as the pattern that
+// breaks that word, and no other word, the same way: the whole word between
+// its two ends, with a number at every place between two letters.
 bool ReadException(const Token& token, Pattern& pattern, std::string& error) {
   pattern = Pattern{};
   pattern.letters.push_back(0);
@@ -219,15 +220,15 @@ bool ReadException(const Token& token, Pattern& pattern, std::string& error) {
   return true;
 }
 
-// The tree of patterns, a letter to a branch.
+// The tree of patterns, with a branch for each letter.
 struct Node {
   std::map<Symbol, std::size_t> children;
   Value value;
 };
 
-// What leaves a state, an edge for each letter in order: the letter, where
-// its pattern's numbers are (0 if no pattern ends there), and the state it
-// leads to (kNoNext if none).
+// The edges that leave a state, one for each letter in order. Each edge holds
+// the letter, where its pattern's numbers are (0 if no pattern ends there),
+// and the state it leads to (kNoNext if none).
 using Edge = std::tuple<Symbol, std::uint32_t, std::uint32_t>;
 using State = std::vector<Edge>;
 
@@ -247,8 +248,8 @@ class Packer {
         node = nodes_.size() - 1;
       }
     }
-    // The same pattern twice says, at each place, the larger of what its
-    // two writings say.
+    // A pattern that appears twice gets, at each place, the larger of the
+    // numbers that its two occurrences give.
     std::array<std::uint8_t, 256> byBack{};
     for (const auto& [back, number] : nodes_[node].value) {
       byBack[back] = number;
@@ -266,8 +267,9 @@ class Packer {
     packed_.deepest = std::max(packed_.deepest, symbols.size());
   }
 
-  // Turns the tree into states, keeping one of any that are alike, and
-  // writes them out. False, with the error set, if they do not fit a table.
+  // Turns the tree into states, keeping one copy of identical states, and
+  // writes them out. Returns false, with the error set, if they do not fit
+  // in a table.
   bool Write(std::vector<std::uint8_t>& edges, std::vector<std::uint8_t>& values) {
     const std::uint32_t root = StatesOfTheTree();
     if (!packed_.error.empty()) {
@@ -279,14 +281,14 @@ class Packer {
       values = values_;
       return true;
     }
-    // Where each state's edges begin: the first state first, and the rest
-    // as they are come to from it.
+    // Where each state's edges begin: the first state first, and the rest in
+    // the order in which a walk from the first state reaches them.
     std::vector<std::uint32_t> startOf(states_.size(), kNoNext);
     std::vector<std::uint32_t> order = {root};
     std::size_t total = states_[root].size();
     startOf[root] = 0;
     for (std::size_t at = 0; at < order.size(); ++at) {
-      // By index, not by reference: `order` grows as this goes.
+      // By index, not by reference: `order` grows during this loop.
       const std::uint32_t state = order[at];
       for (const Edge& edge : states_[state]) {
         const std::uint32_t next = std::get<2>(edge);
@@ -323,11 +325,11 @@ class Packer {
   }
 
  private:
-  // Makes the state each node's branches come to, which is one made before
-  // if there is one like it, and returns the first node's: kNoNext if the
-  // tree has no branches at all. A node is always made after the node it
-  // branches from, so going through them last to first comes to every
-  // node's branches before the node itself.
+  // Builds the state for each node's branches, reusing an identical state
+  // built earlier where there is one, and returns the first node's state, or
+  // kNoNext if the tree has no branches at all. A node is always created
+  // after the node it branches from, so a walk from the last node to the
+  // first reaches every node's branches before the node itself.
   std::uint32_t StatesOfTheTree() {
     std::vector<std::uint32_t> stateOf(nodes_.size(), kNoNext);
     for (std::size_t node = nodes_.size(); node-- > 0;) {
@@ -348,8 +350,8 @@ class Packer {
     return stateOf[0];
   }
 
-  // Where a pattern's numbers are among the values, and one more than that;
-  // 0 if it has none. Numbers that are alike are kept once.
+  // Returns one more than the position of a pattern's numbers among the
+  // values, or 0 if the pattern has none. Identical numbers are stored once.
   std::uint32_t ValueOf(const Value& value) {
     if (value.empty()) {
       return 0;
@@ -422,9 +424,9 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
   }
   packed.exceptions = all.size() - packed.patterns;
 
-  // The language's letters: every one a pattern uses, and every one the
-  // list of letters gives. Each has a number, in the order of their code
-  // points.
+  // The language's letters: every letter that a pattern uses, and every one
+  // that the list of letters gives. The letters are numbered in the order of
+  // their code points.
   tokens.clear();
   if (!Tokens(letters, true, tokens, packed.error)) {
     packed.error = "letters, " + packed.error;
@@ -485,7 +487,7 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
   }
   packed.listed = listed.size();
 
-  // The tree, and the states it comes down to.
+  // The tree, and the states that it reduces to.
   Packer packer(packed);
   for (const Pattern& pattern : all) {
     if (pattern.letters.size() > layout::Hyphenator::kMaxDeepest) {

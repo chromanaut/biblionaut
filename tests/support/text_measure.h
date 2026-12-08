@@ -7,29 +7,29 @@
 
 #include "layout/paragraph_setter.h"
 
-// A measure of text for tests, in place of a font: every character has a
-// width that can be worked out from its first byte and nothing else, so a
-// test can say how wide any text is by adding up. It also keeps count of
-// what it was asked, and of anything it was given that it should not have
-// been.
+// A text measure for tests, in place of a font. Each character's width follows
+// from its first byte alone, so a test can compute the width of any text by
+// adding up. It also counts the requests made of it, and records anything it
+// was given that it should not have been given.
 //
-// A hyphen shown at a line's end is as wide after any piece, unless the
-// test says otherwise: then it is wider by so much for each byte of the
-// stretch that comes before it, as a measure that sets a line's last
-// letters differently would make it, so that a test can tell which place's
-// hyphen a line was given.
+// A hyphen shown at a line's end has the same width after any piece, unless the
+// test sets `hyphenWiderByPlace`. Then the hyphen is wider by that amount for
+// each byte of the stretch before it, as a measure that lays out a line's last
+// letters differently would make it, so that a test can tell which position's
+// hyphen a line received.
 
 namespace bn::test {
 
 class TestMeasure final : public layout::TextMeasure {
  public:
-  // With `each` every character is that wide, and so are a space and a
-  // hyphen. With 0 the characters are the widths of a made-up face, in
-  // which letters differ as they do in print.
+  // With `each`, every character, space and hyphen is that wide. With 0, the
+  // characters have the widths of a made-up face, in which letters differ in
+  // width as they do in print.
   explicit TestMeasure(std::uint16_t each = 0) noexcept : each_(each) {}
 
-  // Added to every character, space and hyphen for each step of the style's
-  // number: text in style 2 is this much wider a character, twice over.
+  // Added to the width of every character, space and hyphen for each step of
+  // the style's number: each character of text in style 2 is twice this much
+  // wider.
   std::uint16_t widerByStyle = 0;
   // Everything is 0 wide, whatever it is: any amount of it fits on a line.
   bool nothingHasWidth = false;
@@ -37,20 +37,20 @@ class TestMeasure final : public layout::TextMeasure {
   // comes before it.
   std::uint16_t hyphenWiderByPlace = 0;
 
-  // What it has been asked: how many times for the widths of pieces, and
-  // over how many bytes of text in all.
+  // The requests made of it: how many times it was asked for the widths of
+  // pieces, and how many bytes of text those requests covered in all.
   std::size_t calls = 0;
   std::size_t bytes = 0;
-  // It was given a soft hyphen or a zero width space to measure, which are
-  // on no line; or a piece that begins or ends inside a character.
+  // It was given a soft hyphen or a zero width space to measure, which appear
+  // on no line, or a piece that begins or ends inside a character.
   bool measuredAMark = false;
   bool cutInsideACharacter = false;
-  // It was asked for pieces that do not end in order, or not where the text
-  // does.
+  // It was asked for pieces whose ends are out of order, or whose last end is
+  // not where the text ends.
   bool badPieces = false;
 
-  // How wide one character is: `first` is its first byte. The bytes that
-  // go on with a character, and a mark set over the letter before it, add
+  // The width of one character, whose first byte is `first`. A character's
+  // continuation bytes, and a mark placed over the letter before it, add
   // nothing.
   std::uint16_t CharacterWidth(char first, std::uint16_t style) const noexcept {
     const auto byte = static_cast<std::uint8_t>(first);
@@ -118,12 +118,12 @@ class TestMeasure final : public layout::TextMeasure {
     return nothingHasWidth ? 0 : static_cast<std::uint16_t>((each_ != 0 ? each_ : 18) + (widerByStyle * style));
   }
 
-  // The hyphen shown at a line's end, if its place makes no difference to
-  // it.
+  // The width of the hyphen shown at a line's end, when its position makes no
+  // difference to it.
   std::uint16_t HyphenWidth(std::uint16_t style) const noexcept {
     return nothingHasWidth ? 0 : static_cast<std::uint16_t>((each_ != 0 ? each_ : 22) + (widerByStyle * style));
   }
-  // The hyphen shown after `before` bytes of a stretch that was measured.
+  // The width of the hyphen shown after `before` bytes of a measured stretch.
   std::uint16_t HyphenAfter(std::size_t before, std::uint16_t style) const noexcept {
     return nothingHasWidth ? 0 : static_cast<std::uint16_t>(HyphenWidth(style) + (hyphenWiderByPlace * before));
   }

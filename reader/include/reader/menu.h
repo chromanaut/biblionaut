@@ -7,25 +7,26 @@
 
 #include "reader/actions.h"
 
-// A menu: lists, one inside another, of what a screen offers, gone through
-// with the actions (reader/actions.h). It is the same for every screen and
-// knows nothing of drawing: what a list holds is asked of the screen it is
-// for (MenuSource) whenever it is wanted, so a list can be made as it is
-// asked for (the sizes a fonts image has, the books on the card, the links
-// of the page shown), and the screen draws what List(), Mark() and
-// FirstShown() say is to be shown.
+// A menu: nested lists of what a screen offers, navigated with the actions
+// (reader/actions.h). It is the same for every screen and knows nothing
+// about drawing. The menu asks the screen it is for (MenuSource) for a
+// list's contents whenever it needs them, so the screen can build a list
+// when the menu asks for it (the sizes a fonts image has, the books on the
+// card, the links of the page shown). The screen draws what List(), Mark()
+// and FirstShown() return.
 //
-//   next, previous      the mark to the item after, or before, round the list
-//   select, next chapter  the item marked: a list is opened, an option or an
-//                       action chosen
-//   back, previous chapter  up to the list it was opened from; from the top
-//                       the menu is closed
-//   menu                the menu closed, from any list
+//   next, previous      moves the mark to the next or previous item,
+//                       wrapping around the list
+//   select, next chapter  acts on the marked item: opens a list, or chooses
+//                       an option or an action
+//   back, previous chapter  goes up to the list it was opened from; from
+//                       the top list, closes the menu
+//   menu                closes the menu, from any list
 //
-// A list opened has its mark on the option that is in force, if it has one,
-// and on its first item if not. Choosing is the screen's, which says
-// whether the menu stays where it is, goes up a list, or is closed. Lists
-// go kMostDepth deep: one asked for deeper is not opened.
+// An opened list puts its mark on the option in force, if it has one, and
+// otherwise on its first item. Choosing is up to the screen, which decides
+// whether the menu stays on the list, goes up a list, or closes. Lists nest
+// at most kMostDepth deep: the menu does not open a list deeper than that.
 
 namespace bn::reader {
 
@@ -33,7 +34,7 @@ namespace bn::reader {
 enum class MenuAfter : std::uint8_t {
   kStay,   // It stays on the list.
   kUp,     // It goes up to the list this one was opened from.
-  kClose,  // It is closed.
+  kClose,  // It closes.
 };
 
 // An item of a list.
@@ -48,16 +49,16 @@ struct MenuItem {
   bool current = false;    // kOption: it is the one in force.
 };
 
-// Whoever a menu is for: what its lists hold, and what choosing does. A
-// list is a number of the screen's own.
+// The screen a menu is for: what its lists hold, and what choosing does. A
+// list is a number that the screen assigns.
 class MenuSource {
  public:
   virtual std::string MenuTitle(std::uint16_t list) const = 0;
   virtual std::size_t MenuCount(std::uint16_t list) const = 0;
-  // The text an item is shown with, and what it is.
+  // The text the menu shows for an item, and what the item is.
   virtual std::string MenuLabel(std::uint16_t list, std::size_t index) const = 0;
   virtual MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const = 0;
-  // An option or an action chosen.
+  // Acts on a chosen option or action.
   virtual MenuAfter MenuChoose(std::uint16_t list, std::size_t index) = 0;
 
  protected:
@@ -68,7 +69,7 @@ class Menu {
  public:
   static constexpr std::size_t kMostDepth = 6;
 
-  // What an action came to.
+  // What an action did.
   enum class Result : std::uint8_t {
     kNothing,  // Nothing changed.
     kMoved,    // The mark moved.
@@ -89,12 +90,13 @@ class Menu {
   Result Act(Action action) noexcept;
 
   // The list shown, how deep it is (1 at the top), and which of its items
-  // is marked. Only while the menu is open.
+  // is marked. Call only while the menu is open.
   std::uint16_t List() const noexcept { return levels_[depth_ - 1].list; }
   std::size_t Depth() const noexcept { return depth_; }
   std::size_t Mark() const noexcept { return levels_[depth_ - 1].mark; }
   // The first of the list's items to show where `rows` of them fit: the
-  // window of so many that holds the mark, a whole window at a time.
+  // start of the window of `rows` items that holds the mark. The window
+  // moves a whole window at a time.
   std::size_t FirstShown(std::size_t rows) const noexcept;
   // What its lists hold.
   const MenuSource& Source() const noexcept { return source_; }
@@ -107,9 +109,10 @@ class Menu {
 
   // Opens `list` below the one shown.
   void Enter(std::uint16_t list) noexcept;
-  // Goes up a list, and closes the menu from the top. True if it is closed.
+  // Goes up a list, or closes the menu from the top list. True if the menu
+  // closed.
   bool Up() noexcept;
-  // The mark held within the list, which may have changed since.
+  // Keeps the mark within the list, which may have changed since.
   void Hold() noexcept;
 
   MenuSource& source_;

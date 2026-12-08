@@ -15,8 +15,9 @@
 
 namespace bn::test {
 
-// A book whose files are held in memory, which counts what is asked of
-// it: how many files were opened and which, and how many bytes were read.
+// A book that holds its files in memory and counts the requests made of
+// it: how many files the caller opened and which ones, and how many bytes
+// the caller read.
 class FakeBook final : public epub::BookFiles {
  public:
   static constexpr std::size_t kNever = SIZE_MAX;
@@ -28,8 +29,8 @@ class FakeBook final : public epub::BookFiles {
     const auto found = files_.find(path);
     return found == files_.end() ? std::string_view{} : std::string_view(found->second);
   }
-  // The file at `path` fails once so many of its bytes have been read, as
-  // a damaged entry of a ZIP file does. kNever for a sound one.
+  // Makes the file at `path` fail once the caller has read `bytes` of its
+  // bytes, as a damaged entry of a ZIP file does. Pass kNever for a sound file.
   void FailAfter(std::string_view path, std::size_t bytes) { failAfter_[std::string(path)] = bytes; }
   std::size_t FailsAfter(std::string_view path) const {
     const auto found = failAfter_.find(path);
@@ -50,8 +51,8 @@ class FakeBook final : public epub::BookFiles {
   std::size_t opens = 0;
   std::vector<std::string> opened;
   std::uint64_t bytesRead = 0;
-  // The most bytes one read gives: fewer than asked, to try a reader on
-  // pieces of other sizes than its own.
+  // The most bytes that one read returns. A test sets it below what the caller
+  // asks for, to try the caller on pieces whose sizes differ from its own.
   std::size_t pieceBytes = kNever;
 
  private:

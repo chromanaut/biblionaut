@@ -6,20 +6,20 @@ namespace bn::layout {
 
 namespace {
 
-// What an entry's flags say of its line:
+// What an entry's flags mean for its line:
 constexpr std::uint32_t kMayBegin = 0x01;  // a page may begin with it;
 constexpr std::uint32_t kStarts = 0x02;    // it starts a page whatever is above it.
 
-// A height far more than any page's, where PageHolding stops adding up: a
-// step is two 16-bit numbers at the most, so a sum held to this never
-// passes what 32 bits hold.
+// A height far greater than any page's, at which PageHolding stops adding:
+// a step adds at most two 16-bit numbers, so a sum capped at this value
+// never exceeds what 32 bits hold.
 constexpr std::uint32_t kFarTooHigh = 1U << 30U;
 
 constexpr bool Has(std::uint8_t flags, std::uint32_t flag) noexcept { return (std::uint32_t{flags} & flag) != 0; }
 
 }  // namespace
 
-// What the header says of its size.
+// The size that the header states.
 static_assert(sizeof(PageFromBottom::Entry) == 12);
 
 const char* PageStatusName(PageStatus status) noexcept {
@@ -39,7 +39,7 @@ const char* PageStatusName(PageStatus status) noexcept {
 // ---- Down from the first line ----
 
 PageStatus PageFromTop::Begin(std::uint16_t height) noexcept {
-  // Whatever page there was is gone, whether or not this one can be begun.
+  // Discards any previous page, whether or not this one can begin.
   over_ = false;
   tooTall_ = false;
   pageHeight_ = height;
@@ -57,8 +57,8 @@ bool PageFromTop::Add(const PageLine& line) noexcept {
     return false;
   }
   if (lines_ == 0) {
-    // The page's first line, which it holds whatever its height. The gap
-    // above it is only there if it is a line that starts a page.
+    // The page's first line, which the page holds whatever its height. The
+    // gap above it counts only if the line starts a page.
     top_ = line.startsPage ? line.gapBefore : 0U;
     height_ = top_ + line.height;
     lines_ = 1;
@@ -82,10 +82,10 @@ bool PageFromTop::Add(const PageLine& line) noexcept {
     ++lines_;
     return true;
   }
-  // It does not fit. If it is kept with the line above, the page ends at
-  // the latest place it could, and the lines after that go with this one.
-  // If there is no such place, the lines kept together are more than a
-  // page, and it ends here.
+  // The line does not fit. If it is kept with the line above, the page ends
+  // at the latest place where it could end, and the lines after that place
+  // move with this one. If there is no such place, the lines kept together
+  // are more than a page, and the page ends here.
   over_ = true;
   if (line.keepWithPrevious && endLines_ != 0) {
     lines_ = endLines_;
@@ -99,7 +99,7 @@ bool PageFromTop::Add(const PageLine& line) noexcept {
 PageFromBottom::PageFromBottom(std::span<Entry> entries) noexcept : entries_(entries) {}
 
 PageStatus PageFromBottom::Begin(std::uint16_t height) noexcept {
-  // Whatever page there was is gone, whether or not this one can be begun.
+  // Discards any previous page, whether or not this one can begin.
   done_ = false;
   tooTall_ = false;
   cutShort_ = false;
@@ -156,9 +156,9 @@ void PageFromBottom::Add(const PageLine& line) noexcept {
   if (!inBlock_) {
     BeginBlock();
   }
-  // Places are counted down the block from its first line, in numbers that
-  // go round when they pass 32 bits. Only the difference of two is ever
-  // used, and no two that are compared are a page apart.
+  // PageFromBottom counts places down the block from its first line, in
+  // numbers that wrap around past 32 bits. It only uses the difference of
+  // two places, and never compares two places that are a page apart.
   const bool first = blockLines_ == 0;
   const std::uint32_t top = first ? 0U : bottom_ + line.gapBefore;
   bottom_ = top + line.height;
@@ -171,15 +171,15 @@ void PageFromBottom::Add(const PageLine& line) noexcept {
     cut_ = true;
   }
   if (size_ == entries_.size()) {
-    // No entry to remember it by: the oldest is let go, and the page will
-    // begin lower than it might have.
+    // No entry is free to remember the line: PageFromBottom drops the oldest
+    // entry, and the page will begin lower than it might have.
     DropOldest();
     cutShort_ = true;
   }
   Entry& entry = At(size_);
   ++size_;
   // If the page began with a line that starts a page, the gap above that
-  // line would be on it: so that line is counted as beginning that much
+  // line would be on the page, so the line counts as beginning that much
   // higher.
   entry.top = line.startsPage ? top - line.gapBefore : top;
   entry.tag = line.tag;
@@ -187,8 +187,9 @@ void PageFromBottom::Add(const PageLine& line) noexcept {
   entry.flags = static_cast<std::uint8_t>((line.startsPage || !line.keepWithPrevious ? kMayBegin : 0U) |
                                           (line.startsPage ? kStarts : 0U));
 
-  // A line stays only while everything from it to here fits. What is below
-  // it only grows, so one that has stopped fitting never fits again.
+  // An entry stays only while everything from its line down to this line
+  // fits. What is below a line only grows, so a line that stops fitting
+  // never fits again.
   while (size_ != 0 && (room_ < 0 || bottom_ - At(0).top > static_cast<std::uint32_t>(room_))) {
     DropOldest();
   }
@@ -217,13 +218,13 @@ bool PageFromBottom::EndBlock() noexcept {
       mayBegin_ = highest_;
       tooTall_ = highest_.height > pageHeight_;
     }
-    // Otherwise nothing of this block fits above what was taken already.
+    // Otherwise no line of this block fits above the lines already accepted.
     done_ = true;
     return true;
   }
 
-  // The lines that fit are the entries, and the highest of them is the
-  // oldest. Below them are the lines taken before, after a gap.
+  // The entries are the lines that fit, and the oldest entry is the highest
+  // line. Below them, after a gap, are the lines accepted before.
   const std::uint32_t below = highest_.lines == 0 ? 0U : highest_.height + topGap_;
   const std::uint32_t linesBelow = highest_.lines;
   const Entry& oldest = At(0);
@@ -234,8 +235,8 @@ bool PageFromBottom::EndBlock() noexcept {
   highest_.starts = Has(oldest.flags, kStarts);
   topGap_ = oldest.gap;
 
-  // The highest of them a page may begin with. If there is none, the one
-  // found among the lines below stands.
+  // Finds the highest of them that a page may begin with. If there is none,
+  // the line found among the lines below remains the choice.
   for (std::size_t n = 0; n < size_; ++n) {
     const Entry& entry = At(n);
     if (Has(entry.flags, kMayBegin)) {
@@ -254,10 +255,10 @@ bool PageFromBottom::EndBlock() noexcept {
   return done_;
 }
 
-// ---- Round a line in the middle ----
+// ---- Around a line in the middle ----
 
 PageStatus PageHolding::Begin(std::uint16_t height) noexcept {
-  // Whatever page there was is gone, whether or not this one can be begun.
+  // Discards any previous page, whether or not this one can begin.
   done_ = false;
   pageHeight_ = height;
   blocksEnded_ = 0;
@@ -301,8 +302,8 @@ void PageHolding::Add(const PageLine& line) noexcept {
     firstGap_ = line.gapBefore;
   }
   if (line.startsPage || !line.keepWithPrevious) {
-    // A page may begin here, and this is the lowest such line so far. One
-    // that starts a page brings the gap above it.
+    // A page may begin here, and this is the lowest such line so far. A line
+    // that starts a page brings the gap above it onto the page.
     mayBegin_ = true;
     beginTag_ = line.tag;
     beginLine_ = blockLines_;
@@ -329,8 +330,8 @@ bool PageHolding::EndBlock() noexcept {
 
   const bool lowest = highest_.lines == 0;
   if (lowest) {
-    // The line asked for is the last of the first block given that has a
-    // line.
+    // The line asked for is the last line of the first block passed that
+    // has a line.
     asked_.tag = last_.tag;
     asked_.block = block;
     asked_.lines = 1;
@@ -340,8 +341,8 @@ bool PageHolding::EndBlock() noexcept {
 
   if (mayBegin_) {
     // The nearest line above that a page may begin with. If the line asked
-    // for is on the page that begins there, that is the page. It is if the
-    // two are one line, whatever its height.
+    // for is on the page that begins there, that page is the result, as it
+    // is when the two are the same line, whatever its height.
     const std::uint32_t height = sinceBegin_ + below;
     chosen_ = asked_;
     if (height <= pageHeight_ || (lowest && beginLine_ + 1 == lines)) {

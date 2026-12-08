@@ -4,15 +4,15 @@
 #include <span>
 #include <string_view>
 
-// The tables of hyphenation that are built in, each as layout/hyphenator.h
-// reads it where it lies, and each saying which language it is of
+// The built-in hyphenation tables, each in the form that layout/hyphenator.h
+// reads in place, and each naming its language
 // (layout::Hyphenator::Language()).
 //
-// Each table is made as part of the build, by bn-hyphen, from patterns the
-// build downloads (third_party/hyph-en-us/CMakeLists.txt). It is compiled
-// in as constant data: on the device it stays in flash and is read there,
-// and nothing is copied into memory. The tables are only in a program that
-// asks for them.
+// During the build, bn-hyphen makes each table from patterns that the build
+// downloads (third_party/hyph-en-us/CMakeLists.txt). The build compiles the
+// table in as constant data: on the device it stays in flash, the code
+// reads it there, and nothing is copied into memory. Only a program that
+// asks for the tables contains them.
 
 namespace bn::hyphenation {
 
@@ -24,7 +24,7 @@ struct Patterns {
   std::string_view notice;
 };
 
-// Every table that is built in, in no order that means anything.
+// Every built-in table, in no meaningful order.
 std::span<const Patterns> BuiltIn() noexcept;
 
 }  // namespace bn::hyphenation

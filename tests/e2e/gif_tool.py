@@ -1,36 +1,37 @@
 #!/usr/bin/env python3
 """End-to-end check of bn-gif, and through it of the GIF reader, run by CTest.
 
-bn-gif is set beside a second reading of the same pictures that shares none
-of its code: the file taken apart all at once, its codes undone with a table
-of whole strings, and the screen made a row at a time, by the rules the
-reader's header states.
+This test compares bn-gif with an independent Python decoder of the same
+pictures that shares none of its code: it parses the whole file at once,
+decodes its codes with a table of whole strings, and builds the screen a row
+at a time, by the rules that GifReader's header (draw/gif.h) states.
 
-Pictures are made up at random by an encoder of the test's own: of every
-code size, with a global table, a table of the image's own or none, a colour
-that stands for "none", extensions to be passed over, an image that fills
-the screen or lies anywhere on it or past it, clear codes where encoders put
-them and elsewhere, the table left to go on full, no end code, and their
-data in blocks of every length. For each:
+The test's own encoder generates random pictures: of every code size, with a
+global color table, a local one or none, a color that marks transparent
+pixels ("none"), extensions for the decoder to skip, an image that fills the
+screen or lies anywhere on it or past it, clear codes where encoders put
+them and elsewhere, a code table left full, no end code, and data in blocks
+of every length. For each:
 
-  - `bn-gif read` has to say what the second reading says: how the reading
-    ended, the checksum of the gray, the header, the rows, the room the rows
-    need, and the extensions passed over; given the file in pieces of one
-    byte or of seven, it has to say the same;
-  - `bn-gif read --out` has to write the rows as the second reading has
-    them;
-  - `bn-gif header` has to read the header, and no more than it.
+  - `bn-gif read` must report what the Python decoder reports: how decoding
+    ended, the checksum of the gray output, the header, the rows, the room
+    that the rows need, and the extensions skipped; given the file in pieces
+    of one byte or of seven, it must report the same;
+  - `bn-gif read --out` must write the rows as the Python decoder has them;
+  - `bn-gif header` must read the header, and nothing beyond it.
 
-Then the same pictures spoiled: cut short anywhere, a byte changed, the
-image made interlaced, a code size GIF has not, and codes that cannot come.
-bn-gif has to end each as the second reading does, with the same rows.
+Then the same pictures damaged: cut short anywhere, with a byte changed,
+with the image marked interlaced, with a code size that GIF does not have,
+and with codes that cannot occur. bn-gif must end each as the Python decoder
+does, with the same rows.
 
-And an EPUB-like ZIP file of pictures, read with `bn-gif book`; and some of
-the pictures made larger and smaller through the firmware's scaler, every
-new pixel within a gray of the PNG test's working-out in real numbers.
+The test also reads an EPUB-like ZIP file of pictures with `bn-gif book`,
+and scales some of the pictures up and down through the firmware's scaler,
+with every new pixel within one gray level of the PNG test's computation in
+real numbers.
 
-The second reading is also what tools/check-books.py sets beside bn-gif on
-real books (read_gif).
+tools/check-books.py also compares bn-gif with this Python decoder on real
+books (read_gif).
 
 usage: gif_tool.py BN_GIF WORK_DIR
 """
@@ -61,7 +62,7 @@ def expect(condition: bool, message: str) -> None:
         raise Failure(message)
 
 
-# ---- The second reading ----
+# ---- The Python decoder ----
 
 def gray_of(red: int, green: int, blue: int) -> int:
     return (77 * red + 150 * green + 29 * blue + 128) >> 8
@@ -92,12 +93,12 @@ class Reading:
 
 
 class Ended(Exception):
-    """The file ends where the reading needs more of it."""
+    """The file ends where decoding needs more of it."""
 
 
 def read_gif(data: bytes, *, rows_wanted: bool = True, room: int | None = None) -> Reading:
-    """What the reader makes of `data`: with `rows_wanted`, given `room` bytes for its row (by default, what the
-    picture needs) and whole tables; without, its header alone."""
+    """What GifReader should produce from `data`: with `rows_wanted`, given `room` bytes for its row (by default,
+    what the picture needs) and whole tables; without it, the header alone."""
     reading = Reading()
     pos = 0
 
@@ -135,7 +136,7 @@ def read_gif(data: bytes, *, rows_wanted: bool = True, room: int | None = None) 
     row = bytearray(b"\xff" * width)
 
     def give() -> bool:
-        """The row in hand is whole: True while the screen has more."""
+        """The current row is complete: returns True while the screen has more rows."""
         reading.rows.append(bytes(row))
         row[:] = b"\xff" * width
         return len(reading.rows) < height
@@ -196,8 +197,9 @@ def read_gif(data: bytes, *, rows_wanted: bool = True, room: int | None = None) 
 
 def undo(take, size: int, left: int, image_width: int, pixels: int, grays: list[int], row: bytearray, give,
          reading: Reading) -> bool:
-    """Undoes the image's codes into the screen's rows: True if every pixel came, False if the reading ended (with
-    its status set) or the screen did. A row of the image is turned to gray whole, by a table of 256 grays."""
+    """Decodes the image's codes into the screen's rows: returns True if every pixel arrived, and False if decoding
+    ended (with its status set) or the screen did. It converts each row of the image to gray as a whole, through a
+    table of 256 grays."""
     block = b""
     at = 0
     bits = 0
@@ -228,7 +230,7 @@ def undo(take, size: int, left: int, image_width: int, pixels: int, grays: list[
     reset()
     gray = bytes(grays)
     shown = max(0, min(image_width, len(row) - left))  # How much of a row of the image is on the screen.
-    pending = bytearray()  # Indices of the row of the image in hand.
+    pending = bytearray()  # Indices of the current row of the image.
     width = size + 1
     previous: bytes | None = None
     done = 0
@@ -271,7 +273,7 @@ def undo(take, size: int, left: int, image_width: int, pixels: int, grays: list[
     return True
 
 
-# ---- Pictures made up, and spoiled ----
+# ---- Generated pictures, and damaged ones ----
 
 def lzw(indices: bytes, size: int, rng: random.Random) -> bytes:
     """GIF's LZW, with clear codes and the end code where `rng` chooses to put them or leave them out."""
@@ -401,7 +403,7 @@ def made_up(rng: random.Random) -> bytes:
 
 
 def spoiled(rng: random.Random, data: bytes) -> bytes:
-    """`data` spoiled in one way. The screen's size is left as it is, so that no reading has to give gigabytes."""
+    """`data` damaged in one way. The screen's size stays as it is, so that no decoder has to produce gigabytes."""
     way = rng.randrange(6)
     if way == 0:
         return data[:rng.randint(0, len(data) - 1)]
@@ -426,7 +428,7 @@ def spoiled(rng: random.Random, data: bytes) -> bytes:
 
 
 def image_at(data: bytes) -> int | None:
-    """Where the first image's descriptor begins, going through the blocks before it as a reader does."""
+    """Where the first image's descriptor begins, walking through the blocks before it as a decoder does."""
     pos = 13 + ((6 << (data[10] & 7)) if data[10] & 0x80 else 0)
     while pos < len(data):
         if data[pos] == 0x2C:

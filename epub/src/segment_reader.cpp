@@ -35,7 +35,7 @@ constexpr std::size_t kMostDirectory = kDirectoryHead + ((kSegmentIndexPages + k
                                        (kSegmentPictures * kPictureEntry) + (kSegmentTables * kTableEntry) +
                                        kCharactersEntry + kMostTags;
 static_assert(kSegmentTables * kTableEntry <= kPage);
-// How many of the directory's entries are kept at once.
+// How many of the directory's entries the segment reader keeps at once.
 constexpr std::size_t kEntriesKept = 8;
 constexpr std::uint8_t kFamilyClassBits = 7;
 constexpr std::uint8_t kFamilyFromBook = 8;
@@ -58,8 +58,8 @@ StyleLength LengthAt(std::span<const std::uint8_t> bytes, std::size_t at) noexce
   return length;
 }
 
-// Of the `count` records of `bytes` each in `page`, the last whose number
-// at `at` is `value` or less; the first, if none is.
+// Of the `count` records of `bytes` bytes each in `page`, returns the last
+// whose number at offset `at` is at most `value`, or the first if none is.
 std::size_t LastAtOrBefore(std::span<const std::uint8_t> page, std::size_t count, std::size_t bytes, std::size_t at,
                            std::uint32_t value) noexcept {
   std::size_t low = 0;
@@ -113,7 +113,8 @@ SegmentStatus SegmentReader::Done(SegmentStatus status) noexcept {
 }
 
 bool SegmentReader::ReadAt(std::uint32_t offset, std::span<std::uint8_t> dst) noexcept {
-  // Whatever is read may be read into the page.
+  // Any read may overwrite the page, which then no longer holds an index
+  // page.
   indexInHand_ = false;
   const std::uint64_t at = std::uint64_t{segmentOffset_} + offset;
   return at + dst.size() <= file_->Size() && file_->ReadAt(static_cast<std::uint32_t>(at), dst);
@@ -206,7 +207,7 @@ void SegmentReader::StepOpen() noexcept {
   }
   checksum_ = core::Crc32(piece, checksum_);
   if (done_ == 0) {
-    // What the directory begins with, which says how long the rest is.
+    // The directory's head, which determines how long the rest is.
     indexPages_ = Get16(piece, segment_format::kDirectoryAtIndexPages);
     anchorPages_ = Get16(piece, segment_format::kDirectoryAtAnchorPages);
     pictures_ = Get16(piece, segment_format::kDirectoryAtPictures);
@@ -231,9 +232,8 @@ void SegmentReader::StepOpen() noexcept {
     }
     tagsBytes_ = directoryBytes_ - before;
   }
-  // The tables' entries, the entry of the page of characters and the
-  // languages' tags, which are the directory's last bytes, are kept as
-  // they go by.
+  // As each piece goes by, keeps the directory's last bytes: the tables'
+  // entries, the entry of the page of characters and the languages' tags.
   const std::size_t tagsBegin = directoryBytes_ - tagsBytes_;
   const std::size_t charactersBegin = tagsBegin - (characterRows_ > 0 ? kCharactersEntry : 0);
   KeepPassing(piece, charactersBegin - (tables_ * kTableEntry), std::span(tableEntries_).first(tables_ * kTableEntry));
@@ -254,8 +254,8 @@ void SegmentReader::StepOpen() noexcept {
 void SegmentReader::KeepPassing(std::span<const std::uint8_t> piece, std::size_t begin,
                                 std::span<std::uint8_t> kept) const noexcept {
   static_assert(std::tuple_size_v<decltype(tableEntries_)> == kSegmentTables * kTableEntry);
-  // What of [begin, begin + kept) the piece of the directory read from
-  // done_ holds.
+  // The part of [begin, begin + kept) that the piece of the directory read
+  // from done_ holds.
   const std::size_t from = std::max<std::size_t>(begin, done_);
   const std::size_t to = std::min<std::size_t>(begin + kept.size(), done_ + piece.size());
   if (from < to) {
@@ -264,8 +264,8 @@ void SegmentReader::KeepPassing(std::span<const std::uint8_t> piece, std::size_t
 }
 
 bool SegmentReader::CheckDirectory() noexcept {
-  // As many tags as it says, each of a length a tag may be, and nothing
-  // over.
+  // The directory must hold as many tags as it records, each of a length a
+  // tag may have, and nothing after them.
   std::size_t at = 0;
   for (std::size_t i = 0; i < languages_; ++i) {
     if (at >= tagsBytes_ || tags_[at] == 0 || tags_[at] > kSegmentMostLanguage || at + 1 + tags_[at] > tagsBytes_) {
@@ -402,9 +402,9 @@ SegmentStatus SegmentReader::ReadColumnsAt(std::size_t index, std::uint32_t& tab
 SegmentStatus SegmentReader::LoadColumns(std::uint32_t offset, std::uint32_t checksum,
                                          std::span<SegmentColumn, kSegmentTableColumns> columns,
                                          std::size_t& count) noexcept {
-  // The page, which the entry says is where its columns begin, after its
-  // head: read with its head, in one read, as far as the most it can be or
-  // the directory.
+  // The entry records where the page's columns begin, after its head. Reads
+  // the page with its head in one read, up to the most a page can hold or up
+  // to the directory, whichever comes first.
   if (offset < kHead || offset > directoryOffset_) {
     return SegmentStatus::kDamaged;
   }
@@ -446,8 +446,8 @@ SegmentStatus SegmentReader::BeginReadCharacters() noexcept {
 }
 
 void SegmentReader::StepCharacters() noexcept {
-  // The page, which the entry says is where its rows begin, after its
-  // head: read with its head, in one read.
+  // The entry records where the page's rows begin, after its head. Reads
+  // the page with its head in one read.
   const std::uint32_t offset = Get32(charactersEntry_, 0);
   const std::size_t bytes = characterRows_ * kCharacterRowBytes;
   if (offset < kHead || offset > directoryOffset_ || bytes > directoryOffset_ - offset) {
@@ -465,8 +465,8 @@ void SegmentReader::StepCharacters() noexcept {
     Fail(SegmentStatus::kDamaged);
     return;
   }
-  // Rows in the order of their numbers, each a row there is, with a
-  // character in it.
+  // The rows must be in the order of their numbers, and each must be a
+  // valid row with at least one character in it.
   for (std::size_t i = 0; i < characterRows_; ++i) {
     const std::span<const std::uint8_t> row = body.subspan(i * kCharacterRowBytes, kCharacterRowBytes);
     const std::uint32_t number = Get16(row, 0);
@@ -713,7 +713,7 @@ bool SegmentReader::NextAnchor(SegmentAnchor& anchor) noexcept {
   if (!open_ || job_ != Job::kNone || anchorsAt_ >= anchorsBytes_) {
     return false;
   }
-  // The page was gone through when it was read: every id is whole.
+  // SearchAnchorPage() checked the page when it read it: every id is whole.
   const std::span<const std::uint8_t> page = page_.first(anchorsBytes_);
   const std::size_t length = page[anchorsAt_];
   anchor.name = TextOf(page.subspan(anchorsAt_ + 1, length));
@@ -726,8 +726,8 @@ bool SegmentReader::NextAnchor(SegmentAnchor& anchor) noexcept {
 void SegmentReader::StepFind() noexcept {
   const bool anchors = job_ == Job::kReadAnchors || (job_ == Job::kFindAnchor && !resolving_);
   if (stage_ == Stage::kEntries) {
-    // Every entry for an index page, to choose the page by the
-    // characters before it.
+    // Reads every index page's entry, to choose the page by the characters
+    // before it.
     const std::span<std::uint8_t> entries = page_.first(indexPages_ * kPageEntry);
     if (!ReadAt(directoryOffset_ + static_cast<std::uint32_t>(kDirectoryHead), entries)) {
       Fail(SegmentStatus::kStoreFailed);
@@ -760,8 +760,8 @@ void SegmentReader::StepFind() noexcept {
   std::size_t record = 0;
   if (job_ == Job::kFindSource) {
     if (high_ - low_ > 1) {
-      // The pages are in the document's order: this one's first block
-      // says which side of it the place is.
+      // The pages are in the document's order, so this page's first block
+      // tells which side of the page the place is on.
       if (Get32(page_, segment_format::kIndexAtSource) <= target_) {
         low_ = number_;
       } else {
@@ -810,8 +810,8 @@ void SegmentReader::SearchAnchorPage() noexcept {
     Fail(SegmentStatus::kDamaged);
     return;
   }
-  // Every id of the page, whole and in a block there is; and the first
-  // of the name that is looked for, if one is.
+  // Checks that every id of the page is whole and in a block that exists,
+  // and finds the first id with the name looked for, if there is one.
   std::size_t ids = 0;
   bool found = false;
   std::uint32_t block = 0;
@@ -845,7 +845,7 @@ void SegmentReader::SearchAnchorPage() noexcept {
       Done(SegmentStatus::kOk);
       return;
     }
-    // Where that block is: its record in the index.
+    // Looks up the block's record in the index, to find where it is.
     resolving_ = true;
     target_ = block;
     number_ = block / kSegmentBlocksInPage;
@@ -891,7 +891,7 @@ SegmentStatus SegmentReader::ReadBlock(SegmentBlock& block) noexcept {
   if (blockIndex_ >= blocks_) {
     return SegmentStatus::kEnd;
   }
-  // The directory says there is a block more: its head has to be here.
+  // The directory records another block, so its head must be here.
   std::array<std::uint8_t, kHead> head{};
   if (std::uint64_t{position_} + kHead > directoryOffset_) {
     return SegmentStatus::kDamaged;
@@ -966,8 +966,8 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
   item = SegmentItem{};
   bool sound = true;
   if (kind == std::to_underlying(ItemKind::kEnd)) {
-    // The block's characters, and the checksum of everything of the
-    // block before the checksum itself.
+    // The block's characters, and the checksum of all the block's bytes
+    // before the checksum itself.
     inBlock_ = false;
     if (length != segment_format::kEndBytes || (head[1] != 0 && head[1] != kEndCarriedOn)) {
       return SegmentStatus::kDamaged;
@@ -1031,13 +1031,13 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
       }
       break;
     default:
-      // A kind this does not know: it is part of the block, and nothing
-      // is made of it.
+      // A kind that SegmentReader does not know: the item is part of the
+      // block, and SegmentReader does not interpret it.
       ++unknownItems_;
       return SegmentStatus::kMore;
   }
-  // A block of more characters than any is written with: whoever reads it
-  // is held to what a block may cost.
+  // A block with more characters than the writer puts in any block is
+  // damaged, so that reading it never costs more than a valid block may cost.
   if (!sound || blockCharacters_ > kSegmentMostBlockCharacters) {
     inBlock_ = false;
     return SegmentStatus::kDamaged;

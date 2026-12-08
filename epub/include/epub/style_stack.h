@@ -12,97 +12,97 @@
 #include "epub/style_values.h"
 #include "epub/xml.h"
 
-// What each element of a document comes to.
+// Computes the style of each element of a document.
 //
-// A cascade (css_rules.h) says what the book's rules set for an element,
-// as the sheets wrote it: "1.5em", "larger", "inherit", and nothing at all
-// for most properties of most elements. A StyleStack goes through the
-// document beside it and works the rest out: what an element takes from
-// the one it is inside, what it is given by being the element it is (an
-// `h1` is large and bold, a `blockquote` stands in from both sides), and
-// what the book's values come to as amounts: a size as so much of the
-// reader's own, a length as so much of that size, of a pixel and of the
-// page's width.
+// A cascade (css_rules.h) reports what the book's rules declare for an
+// element, as the sheets wrote it: "1.5em", "larger", "inherit", and
+// nothing at all for most properties of most elements. A StyleStack walks
+// the document alongside the cascade and computes the rest: what an
+// element inherits from its parent, what its element type supplies (an
+// `h1` is large and bold, a `blockquote` is indented on both sides), and
+// the book's values resolved to amounts. A font size becomes a fraction of
+// the reader's own text size, and a length becomes the sum of a fraction
+// of that size, a number of pixels and a fraction of the page's width.
 //
-// It keeps a few bytes for each element that is open, in the memory it is
-// given, and nothing else of the document. What it says of an element is
-// said once, as the element opens.
+// It keeps a few bytes for each open element, in the memory its caller
+// provides, and nothing else of the document. It reports an element's
+// style once, when the element opens.
 //
-// The rules it goes by:
+// The rules it follows:
 //
-//   - Whether an element is a block, part of a line or nothing is the
-//     book's `display` where that is `block`, `inline`, `list-item` or
-//     `none`, and otherwise what the element is, by HTML's own list.
-//     `inline-block` changes nothing, and `initial` is part of a line,
-//     as the property starts. An element with `hidden`, and
-//     everything inside an element that is nothing, is nothing.
-//     Mathematics (`math`) and the notes of a `ruby` (`rt`) are nothing
-//     by that list, since a page of text cannot show them, and each is
-//     counted; a ruby's own text is kept.
-//   - A size is so many thousandths of the reader's text size. An em and
-//     a percentage are of the size of the element outside; a pixel is a
-//     sixteenth of the reader's size; `smaller` and `larger` are a step
-//     of 1.2; the sizes by name are CSS's, with `medium` the reader's.
-//   - Bold is a weight of 600 or over, or `bolder`. Underlining and
-//     striking add up through the elements a text is inside. Text is
-//     raised or lowered by `vertical-align` on something that is part of
-//     a line: `super`, `top`, `text-top` or a length above nothing raise
-//     it, `sub`, `bottom`, `text-bottom` or a length below nothing lower
-//     it; and it stays so through what is inside, as far as the next
-//     block.
-//   - What an element is given by being what it is counts as the
-//     element's; what a rule or a `style` sets counts as the book's, and
-//     so does what `align`, and `type` on a list, say. Each thing said
-//     comes with which of the two it is, so that a reader's own choices
-//     can stand in for a book's without the book being read again.
-//   - `inherit` is what the element outside has, for the properties that
-//     pass from one element to those inside it. For a property that is an
-//     element's own (its margins and padding, its width and height,
-//     `display`, `float`, where a page breaks) it is taken as nothing
-//     said, and counted. `initial` is the property's own start.
-//   - The margins and the padding of `html` and `body` are left out, and
-//     counted: they are the book's page margins, and a page's margins are
-//     the reader's.
-//   - A line is drawn along an element's top or its bottom where its
-//     border on that side has a style that shows and a width above
-//     nothing, as CSS has it: an `hr` has one along both, as HTML gives
-//     it, until the book takes it away. What colour a border is, and its
-//     left and right, are not read; nor a line drawn as a box's
-//     background.
+//   - The book's `display` decides whether an element is a block, inline
+//     or `display: none` where its value is `block`, `inline`, `list-item`
+//     or `none`. Otherwise the element type decides, by HTML's own list.
+//     `inline-block` changes nothing, and `initial` means inline, the
+//     property's initial value. An element with `hidden` is
+//     `display: none`, and so is everything inside an element that is
+//     `display: none`. By that list, mathematics (`math`) and ruby
+//     annotations (`rt`) are `display: none`, because a page of text
+//     cannot show them, and the stack counts each one. It keeps the base
+//     text of a `ruby`.
+//   - A font size is a number of thousandths of the reader's text size. An
+//     em and a percentage are relative to the parent's font size; a pixel
+//     is a sixteenth of the reader's text size; `smaller` and `larger`
+//     scale by a factor of 1.2; the named sizes are CSS's, with `medium`
+//     equal to the reader's text size.
+//   - Bold is a weight of 600 or more, or `bolder`. Underline and
+//     line-through accumulate through the elements that contain a piece of
+//     text. `vertical-align` on an inline element raises or lowers its
+//     text: `super`, `top`, `text-top` or a positive length raise it, and
+//     `sub`, `bottom`, `text-bottom` or a negative length lower it. The
+//     text inside stays raised or lowered up to the next block.
+//   - What the element type supplies counts as the element's. What a rule
+//     or a `style` attribute declares counts as the book's, and so do the
+//     values of `align`, and of `type` on a list. Each value records which
+//     of the two supplied it, so that the reader's own settings can
+//     override the book's styles without reading the book again.
+//   - `inherit` takes the parent's value for the properties that are
+//     inherited. For a property that is not inherited (margins and
+//     padding, width and height, `display`, `float`, page breaks), the
+//     stack treats `inherit` as if nothing were declared, and counts it.
+//     `initial` is the property's initial value.
+//   - The stack ignores the margins and padding of `html` and `body`, and
+//     counts them: they are the book's page margins, and the reader sets a
+//     page's margins.
+//   - The stack reports a line along an element's top or bottom where its
+//     border on that side has a style that shows and a width greater than
+//     zero, as in CSS. An `hr` has one along both, as HTML specifies, until
+//     the book removes it. The stack does not read a border's color, the
+//     left and right borders, or a line drawn as a box's background.
 //
-// Where this is not what a browser does, each chosen: `body` has no
-// margin of its own; a link is not underlined for being one; a heading
-// is kept with what follows it; and a distance between lines given in em
-// or as a percentage stays a multiple of the text's size for the
-// elements inside, as a plain number does.
+// Where this differs from a browser, each difference deliberate: `body`
+// has no default margin; the stack does not underline a link because it
+// is a link; it keeps a heading with the element that follows it; and a
+// line height given in em or as a percentage stays a multiple of the font
+// size for the elements inside, as a plain number does.
 
 namespace bn::epub {
 
-// What an element is to the lines of a page.
+// How an element takes part in the lines of a page.
 enum class StyleDisplay : std::uint8_t {
-  kNone,      // Nothing: it and all inside it are left out.
+  kNone,      // `display: none`: it and everything inside it are left out.
   kInline,    // Part of a line.
-  kBlock,     // It begins and ends lines of its own.
+  kBlock,     // It starts and ends its own lines.
   kListItem,  // A block that is an item of a list.
 };
 
 // To which side an element is floated.
 enum class StyleFloat : std::uint8_t { kNone, kLeft, kRight };
 
-// How text is set, as the styles of a document say it of an element. A
-// run of a chapter's segment has a style of its own (RunStyle,
-// epub/segment.h): its size is of its block's and not of the reader's,
-// its language is one of the chapter's by number, and it keeps less of
-// what the book said.
+// The text style of an element, as a document's styles declare it. A run
+// of a chapter's segment has its own style (RunStyle, epub/segment.h): its
+// size is relative to its block's, not to the reader's text size; its
+// language is a number among the chapter's languages; and it keeps less of
+// what the book declared.
 struct TextStyle {
   std::uint16_t bits = 0;      // kTextBold and the rest.
-  std::uint16_t fromBook = 0;  // The same bits: for each, whether the book said whether it is so.
+  std::uint16_t fromBook = 0;  // The same bits: for each, whether the book declared its value.
   CssFamilyClass family = CssFamilyClass::kUnset;
   bool familyFromBook = false;
-  // Which language: a number that StyleStack::Language() turns into the
-  // tag, 0 for none said.
+  // The language: a number that StyleStack::Language() turns into its tag;
+  // 0 when none is declared.
   std::uint8_t language = 0;
-  // Thousandths of the reader's text size, from nothing to 65535.
+  // Thousandths of the reader's text size, from 0 to 65535.
   std::uint16_t size = 1000;
   bool sizeFromBook = false;
 
@@ -112,34 +112,33 @@ struct TextStyle {
 // The distance from one line to the next.
 struct StyleLineHeight {
   enum class Kind : std::uint8_t {
-    kUnset,     // Nothing said, or `normal`: the reader's.
-    kMultiple,  // So many thousandths of the text's size.
+    kUnset,     // Not declared, or `normal`: the reader's setting.
+    kMultiple,  // Thousandths of the font size.
     kLength,
   };
   Kind kind = Kind::kUnset;
-  std::uint16_t multiple = 0;  // For kMultiple, held to 65535.
+  std::uint16_t multiple = 0;  // For kMultiple, clamped to 65535.
   StyleLength length;          // For kLength.
 
   friend bool operator==(const StyleLineHeight&, const StyleLineHeight&) = default;
 };
 
-// The four sides, as CssProperty has them.
+// The four sides, in CssProperty's order.
 inline constexpr std::size_t kStyleTop = 0;
 inline constexpr std::size_t kStyleRight = 1;
 inline constexpr std::size_t kStyleBottom = 2;
 inline constexpr std::size_t kStyleLeft = 3;
 
-// What an element comes to.
+// The computed style of an element.
 struct ElementStyle {
   StyleDisplay display = StyleDisplay::kInline;
 
-  // How its text is set, and what is set of the lines of a block, which
-  // an element has from the one it is inside unless something says
-  // otherwise.
+  // Its text style, and the settings for the lines of a block, which an
+  // element inherits from its parent unless something declares otherwise.
   TextStyle text;
   StyleAlign align = StyleAlign::kUnset;
   bool alignFromBook = false;
-  bool hasIndent = false;  // Something said how far a first line is set in.
+  bool hasIndent = false;  // Something declared a first-line indent.
   StyleLength indent;
   bool indentFromBook = false;
   StyleLineHeight lineHeight;
@@ -147,13 +146,13 @@ struct ElementStyle {
   StyleMarker marker = StyleMarker::kDisc;
   bool markerFromBook = false;
   bool rightToLeft = false;
-  bool spacesAsWritten = false;  // Its white space is kept as it is written (`pre`).
+  bool spacesAsWritten = false;  // Its white space is preserved as written (`pre`).
 
-  // What is its own, and no element's inside it: the space around it in
-  // CssProperty's order of sides, a margin that is `auto`, its width and
-  // height where they are said, the side it is floated to, and where a
-  // page may break. For each side, in marginFromBook and paddingFromBook,
-  // a bit (the top's the lowest) for whether the book said it.
+  // What the elements inside it do not inherit: the space around it, in
+  // CssProperty's order of sides; a margin that is `auto`; its width and
+  // height where declared; the side it floats to; and where a page may
+  // break. marginFromBook and paddingFromBook hold a bit for each side (the
+  // top's is the lowest) that records whether the book declared it.
   std::array<StyleLength, 4> margin{};
   std::array<StyleLength, 4> padding{};
   std::uint8_t marginFromBook = 0;
@@ -164,11 +163,12 @@ struct ElementStyle {
   StyleLength width;
   bool hasHeight = false;
   StyleLength height;
-  // Whether a line is drawn along its top and along its bottom, a bit for
-  // each side as marginFromBook has them: a border whose style shows (not
-  // `none` or `hidden`) and whose width is above nothing. An `hr` is given
-  // both, as HTML gives it `1px inset`; the left and the right are not
-  // read. In bordersFromBook, a bit for a side the book said anything of.
+  // Whether a line runs along its top and along its bottom, one bit for
+  // each side as in marginFromBook: a border whose style shows (not `none`
+  // or `hidden`) and whose width is greater than zero. An `hr` has both,
+  // because HTML gives it `1px inset`; the stack does not read the left and
+  // right borders. bordersFromBook has a bit set for each side for which
+  // the book declared anything.
   std::uint8_t borders = 0;
   std::uint8_t bordersFromBook = 0;
   StyleFloat floated = StyleFloat::kNone;
@@ -178,22 +178,22 @@ struct ElementStyle {
   bool keepTogether = false;  // No page ends inside it.
   bool keepWithNextFromBook = false;
 
-  // What a rule set for its first letter (`p::first-letter`), as the text
-  // of that letter is to be set; and whether the rule floats the letter,
-  // which is how a book asks for a capital that is dropped.
+  // The text style of its first letter, as a rule declares it
+  // (`p::first-letter`); and whether the rule floats the letter, which is
+  // how a book asks for a drop cap.
   bool hasFirstLetter = false;
   TextStyle firstLetter;
   bool firstLetterFloated = false;
 };
 
-// What a StyleStack counts of what it did not take as written.
+// What a StyleStack counts because it did not apply it as written.
 enum class StyleLeftOut : std::uint8_t {
-  kTooDeep,           // An element opened deeper than there is memory for: it has what the deepest kept has.
+  kTooDeep,           // An element nested deeper than there is memory for: it gets what the deepest stored one passes.
   kPageMargin,        // A margin or a padding of `html` or `body`.
   kInheritOfOwn,      // `inherit` for a property that is an element's own.
-  kLanguage,          // A language's tag there was no room to keep, or that is longer than one may be.
-  kBreakAvoidBefore,  // "No page may end before this": nothing keeps that.
-  kNotShown,          // Mathematics, or a note of a `ruby`: nothing, by being what it is, with all inside it.
+  kLanguage,          // A language tag that there was no room to keep, or that is longer than a tag may be.
+  kBreakAvoidBefore,  // "No page may end before this": nothing implements that.
+  kNotShown,          // Mathematics, or a ruby annotation: `display: none` by its element type, with all inside it.
 };
 
 inline constexpr std::size_t kStyleLeftOutKinds = 6;
@@ -207,80 +207,82 @@ const char* StyleDisplayName(StyleDisplay display) noexcept;
 const char* StyleAlignName(StyleAlign align) noexcept;
 const char* StyleMarkerName(StyleMarker marker) noexcept;
 
-// Goes through a document's elements and says what each comes to.
+// Walks a document's elements and computes the style of each.
 //
-// Begin() once for a document; then Open() for each element as its parser
-// tells of it, with what a cascade said of it, and Close() as it ends.
+// Call Begin() once for a document; then Open() for each element as the
+// parser reports it, with what a cascade declared for it, and Close() when
+// it ends.
 //
-// One call goes once through the element's attributes, and through the
-// languages that are kept if the element names one, and does a fixed
-// amount of work besides: nothing in a document or a sheet can make it
-// do more than MostWorkFor() says.
+// One call loops once over the element's attributes, and once over the
+// stored languages if the element names a language, and does a fixed amount
+// of other work. Nothing in a document or a sheet can make it do more than
+// MostWorkFor() returns.
 class StyleStack final {
  public:
-  // What is kept of one open element.
+  // The bytes stored for one open element.
   static constexpr std::size_t kLevelBytes = 28;
-  // The most languages a document's elements may name between them, and
-  // the longest a tag may be; and what keeping them takes.
+  // The most languages that a document's elements may name between them,
+  // the longest a tag may be, and the bytes needed to store them.
   static constexpr std::size_t kMaxLanguages = 15;
   static constexpr std::size_t kMaxLanguageBytes = 23;
   static constexpr std::size_t kLanguagesBytes = kMaxLanguages * (kMaxLanguageBytes + 1);
 
-  // `memory` is for the elements that are open, kLevelBytes each, after
-  // kLanguagesBytes for the languages' tags: Levels() of them fit. An
-  // element opened deeper than that takes what the deepest that is kept
-  // gives, as if it were straight inside that one, and is counted; with
-  // room for none, every element is as one inside nothing, and no
-  // language is kept.
+  // `memory` holds kLanguagesBytes for the language tags, then kLevelBytes
+  // for each open element: Levels() of them fit. An element nested deeper
+  // than that receives what the deepest stored element passes down, as if
+  // it were a direct child of that element, and the stack counts it. With
+  // room for no element, the stack treats every element as one with no
+  // parent, and keeps no language.
   explicit StyleStack(std::span<std::uint8_t> memory) noexcept;
 
   StyleStack(const StyleStack&) = delete;
   StyleStack& operator=(const StyleStack&) = delete;
   ~StyleStack() = default;
 
-  // A document begins: no element is open, and nothing is counted.
+  // Starts a document, with no element open and every count at zero.
   void Begin() noexcept;
 
-  // An element opens. `style` is what a cascade said of it and
-  // `firstLetter` what it said of its first letter; `said` is made what
-  // the element comes to.
+  // Opens an element. `style` is what a cascade declared for it, and
+  // `firstLetter` what the cascade declared for its first letter. Sets
+  // `said` to the element's computed style.
   void Open(std::string_view name, const XmlAttributes& attributes, const CssStyle& style, const CssStyle& firstLetter,
             ElementStyle& said) noexcept;
-  // The element opened last, and not yet closed, closes.
+  // Closes the most recently opened element that is still open.
   void Close() noexcept;
 
-  // How many elements are open, and how many can be kept.
+  // How many elements are open, and how many the stack can store.
   std::size_t Depth() const noexcept { return depth_; }
   std::size_t Levels() const noexcept { return levels_; }
 
-  // What the open element numbered `index`, the outermost being 0, passes
-  // to the elements inside it, as Open() said it of that element: how its
-  // text is set, what is set of a block's lines, what stands before the
-  // items of a list, the direction and the white space. The rest of `said`
-  // is left as it is. For an element deeper than is kept, what the deepest
-  // kept passes; for one that is not open, or with none kept, what an
-  // element inside nothing has.
+  // Sets in `said` what the open element at `index` (0 is the outermost)
+  // passes down to the elements inside it, as Open() computed it for that
+  // element: its text style, the settings for a block's lines, the marker
+  // before the items of a list, the direction and the white space. Leaves
+  // the rest of `said` unchanged. For an element deeper than the stack
+  // stores, it sets what the deepest stored element passes down; for one
+  // that is not open, or when the stack stores none, it sets what an
+  // element with no parent has.
   void Passes(std::size_t index, ElementStyle& said) const noexcept;
-  // How many lists that element is inside, itself among them if it is
-  // one; 255 at the most.
+  // How many lists that element is inside, counting itself if it is a
+  // list; at most 255.
   std::uint8_t Lists(std::size_t index) const noexcept;
 
-  // The tag of the language with this number, as it was first written; an
-  // empty one for 0 or a number there is not.
+  // The tag of the language with this number, as it was first written;
+  // empty for 0 or for a number that has no language.
   std::string_view Language(std::uint8_t language) const noexcept;
   std::size_t Languages() const noexcept { return languages_; }
 
   // The most work one Open() does for an element with this many
-  // attributes: an attribute looked at, or a kept language's tag held
-  // against the one the element names, is one piece of work.
+  // attributes: examining one attribute, or comparing one stored language
+  // tag with the one the element names, is one unit of work.
   static constexpr std::uint32_t MostWorkFor(std::size_t attributes) noexcept {
     return static_cast<std::uint32_t>(attributes + kMaxLanguages);
   }
   // The work the last Open() did.
   std::uint32_t Work() const noexcept { return work_; }
 
-  // How many times each kind of thing was not taken as written, since
-  // Begin().
+  // How many times since Begin() the stack did not apply each kind of
+  // thing as written.
   std::uint32_t LeftOut(StyleLeftOut kind) const noexcept { return leftOut_[std::to_underlying(kind)]; }
 
  private:
@@ -289,22 +291,23 @@ class StyleStack final {
 
   Level Load(std::size_t index) const noexcept;
   void Store(std::size_t index, const Level& level) noexcept;
-  // The level of the element that the one opening is inside, as far as
-  // one is kept.
+  // The level of the opening element's parent, or of the deepest stored
+  // element if the parent is deeper.
   Level Outside() const noexcept;
   // The level of the open element numbered `index`, as Passes() has it.
   Level At(std::size_t index) const noexcept;
   std::uint8_t LanguageOf(std::string_view tag, std::uint8_t outside) noexcept;
   void Count(StyleLeftOut kind) noexcept { ++leftOut_[std::to_underlying(kind)]; }
 
-  std::uint8_t* tags_ = nullptr;    // The languages' tags, each with its length before it.
+  std::uint8_t* tags_ = nullptr;    // The language tags, each preceded by its length.
   std::uint8_t* memory_ = nullptr;  // The levels.
   std::size_t levels_ = 0;
   std::size_t depth_ = 0;
   std::size_t languages_ = 0;
-  std::uint16_t rootSize_ = 1000;  // The size of the document's own element, which a `rem` is of.
-  // How many elements were open when one too deep to keep turned out to
-  // be nothing, which hides all inside it; kNotHidden when none has.
+  std::uint16_t rootSize_ = 1000;  // The size of the document's root element, to which a `rem` is relative.
+  // How many elements were open when an element too deep to store turned
+  // out to be `display: none`, which hides everything inside it; kNotHidden
+  // when there is no such element.
   static constexpr std::size_t kNotHidden = static_cast<std::size_t>(-1);
   std::size_t hiddenFrom_ = kNotHidden;
   std::uint32_t work_ = 0;

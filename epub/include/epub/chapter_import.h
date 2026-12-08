@@ -24,165 +24,173 @@
 #include "epub/xml.h"
 #include "epub/zip.h"
 
-// Importing a chapter: a document of a book made into a chapter's segment
-// (segment.h) at the end of the book's bundle.
+// Importing a chapter: the importer turns a document of a book into a chapter's
+// segment (segment.h) at the end of the book's bundle.
 //
-// The document is read twice from its start: its head first, by a
-// DocumentSheets, for the style sheets it asks for; then all of it, with a
-// cascade over those sheets and a DocumentBlocks, which says where each
-// block of text begins and ends and with what record. What they say is
-// given to a SegmentWriter with the text.
+// The importer reads the document twice from its start. First a DocumentSheets
+// reads its head, to find the style sheets the document asks for. Then the
+// importer reads all of it, with a cascade over those sheets and a
+// DocumentBlocks, which reports where each block of text begins and ends and
+// what record it has. The importer passes what they report, together with the
+// text, to a SegmentWriter.
 //
-// What becomes of the text:
+// How the importer handles the text:
 //
-//   - White space (a space, a tab, a line end, a return) is combined as
-//     CSS has it: any run of it within a block is one space, and none is
-//     kept at a block's start, at its end, or to either side of a line's
-//     end. The space is written when something is written after it in its
-//     line, and set as the first of the white space it stands for was.
-//   - Where white space is as written (`pre`), text is kept as it is, but
-//     for the white space before a block's first text: of that, only what
-//     follows the last line end is kept, kMostHeld bytes of it at the
-//     most, set as the text is. White space that is kept is something
-//     written, for the rule above: white space beside it that is combined
-//     becomes a space.
-//   - `br` is a line feed in the text. One that ends a block's text ends
-//     its last line and adds none, as CSS has it.
-//   - A character written by a name HTML gives it (`&nbsp;`) is that
-//     character (html_entities.h); a name that is none is left out and
-//     counted.
-//   - Nothing else is changed: a soft hyphen stays, and no character is
-//     composed with another.
-//   - A paragraph longer than a block may be (kSegmentMostBlockCharacters)
-//     is carried on in another block, and that in another, for as long as
-//     it goes on: each after the first says it carries on the one before
-//     (kBreakCarriesOn), with the paragraph's record but for what only its
-//     first block has (an indent, the space above, a page break before, a
-//     marker, a capital dropped), and the end of the one before says so
-//     too. Where it is cut is as near the most as the text lets a reader
-//     see it least: after a line end, or a sentence's end, once the block
-//     is kCarryNear characters short of the most; at a space once it is
-//     kCarrySoon short, where the space is left out; and in text with no
-//     such place, between two characters, so that a block always leaves
-//     room for a line end after its text. A sentence's end is a full stop,
-//     a question or an exclamation mark, the closing quotation marks and
-//     brackets after it, and a space; or one of the full stop, question
-//     and exclamation marks of Chinese and Japanese and what closes after
-//     them, with no space. Text that is as written (`pre`) is cut at a
-//     line end or a space. It is cut inside a link, or where an id has
-//     been put since the last text, only where nothing else will do: the
-//     link ends with the block, as a link does, and the id is left at the
-//     end of the block before. A block in a table's cell is carried on in
-//     its cell.
+//   - White space (a space, a tab, a line feed, a carriage return) collapses as
+//     CSS specifies: any run of it within a block becomes one space, and the
+//     importer keeps none at a block's start, at its end, or on either side of
+//     a line end. The importer writes the space only when something follows it
+//     on its line, and gives it the style of the first white-space character in
+//     the run it stands for.
+//   - Where white space is preserved (`pre`), the importer keeps the text as it
+//     is, except for the white space before a block's first text. Of that white
+//     space, it keeps only what follows the last line end, at most kMostHeld
+//     bytes, and gives it the style of the text. White space that the importer
+//     keeps counts as something written, for the rule above: collapsed white
+//     space beside it becomes a space.
+//   - `br` becomes a line feed in the text. As in CSS, a line feed that ends a
+//     block's text ends the block's last line and does not add another.
+//   - A character written as the name HTML gives it (`&nbsp;`) becomes that
+//     character (html_entities.h). The importer drops a name that names no
+//     character, and counts it.
+//   - Nothing else changes: a soft hyphen stays, and the importer composes no
+//     character with another.
+//   - The importer continues a paragraph longer than a block may be
+//     (kSegmentMostBlockCharacters) in another block, and that block in
+//     another, for as long as the paragraph lasts. Each block after the first
+//     records that it continues the one before (kBreakCarriesOn), and the end
+//     of the block before records that too. Each has the paragraph's record,
+//     except for what only its first block has: an indent, the space above, a
+//     page break before, a marker and a drop cap. The importer cuts the
+//     paragraph as near the limit as the text allows, where someone reading the
+//     book is least likely to notice the cut: after a line end or the end of a
+//     sentence, once the block is within kCarryNear characters of the limit; at
+//     a space, once the block is within kCarrySoon characters, and then it
+//     drops the space; and in text with no such place, between two characters.
+//     Wherever it cuts, it leaves room in the block for a line end after its
+//     text. A sentence ends at a full stop, a question mark or an exclamation
+//     mark, followed by any closing quotation marks and brackets, and then a
+//     space. A sentence also ends at a Chinese or Japanese full stop, question
+//     mark or exclamation mark, followed by any closing marks, with no space.
+//     The importer cuts text whose white space is preserved (`pre`) at a line
+//     end or a space. It cuts inside a link, or where an id has been placed
+//     since the last text, only where nothing else will do: the link ends with
+//     the block, as every link does, and the id stays at the end of the block
+//     before. A block in a table's cell continues in the same cell.
 //
-// What becomes of the rest:
+// How the importer handles everything else:
 //
-//   - How a run of text is set is written where it changes: its size as so
-//     much of its block's, and its language as the book's own where its
-//     tag is the one the caller gives as the book's, in letters of either
-//     case. The chapter's languages are in the order text in them is
-//     first written. A bit of a run is the book's where it is set and a
-//     sheet of the book set it: of a sheet saying what text is not (a
-//     paragraph not bold, a heading not bold) nothing is kept, so text
-//     that an element made bold and the book made plain is plain text,
-//     and no more is known of it.
-//   - An `id` of any element, and the `name` of an `a` that has no `id`,
-//     is an anchor where the element opens: before white space that has
-//     not yet become a space, or that is held; and at the start of a block
-//     whose first characters may yet be a capital that is dropped.
-//   - A rule (`hr`) has nothing in it: what a document writes inside one
-//     is left out.
-//   - A picture is an `img`, by its `src`, or an `image` of SVG, by its
-//     `href` with or without a prefix (`xlink:href`). It is written with
-//     its number among the book's pictures, which the BookPictures the
-//     caller gives says from the file's path in the book (book_path.h);
-//     with the text that stands for it (`alt`, kSegmentMostName bytes at
-//     the most, ending where a character does); and with the width and
-//     height it declares: as the book's sheets or its `style` say them,
-//     or else as its `width` and `height` say, a number being CSS
-//     pixels, with `px` or `%` after it or not. One that is no file of
-//     the book, or no picture by what the book's package says of the
-//     file, is written as one the book does not have.
-//   - Once the document is done, each picture the chapter shows has its
-//     size in pixels read from its file, as the PictureSizer the caller
-//     gives says it, the file opened by the BookPictures; a picture whose
-//     file cannot be opened, whose size cannot be read, or which is wider
-//     or taller than 65,535 pixels, has none in the chapter's directory.
-//   - A block that is a paragraph and has nothing in it but one picture
-//     is a picture standing by itself: a block of that kind, and its
-//     picture not in a line. White space before and after the picture,
-//     and ids, change nothing of that; text, a line end or a second
-//     picture do. A heading, an item of a list or a cell of a table that
-//     has nothing but a picture stays what it is, its picture in a line.
-//     An id after the picture in such a block is at the block's start.
-//   - A link is an `a` with an `href`, or an `href` with a prefix
-//     (`xlink:href`). Its text is between a link's start and its end
-//     (segment.h): it begins with the first text or picture in the
-//     element, so that white space before that is no part of it, and ends
-//     with the element, or with the block it began in if that ends first:
-//     so what a link writes is had from the document's bytes once, and no
-//     step writes more for it than they bound. A link inside another is
-//     none. Where it leads is the chapter the BookChapters the caller
-//     gives says the file is, from its path in the book, and the place
-//     there its fragment names, kSegmentMostName bytes at the most; a
-//     reference that names no file is to the document itself. A link to
-//     anywhere that is no chapter of the book is one out of it, and so is
-//     one to the document itself where the ZIP file names it as no
-//     reference comes to (with a '/' in front). A link is a note's
-//     reference if its `type` with a prefix (`epub:type`) has the word
-//     `noteref` or its `role` the word `doc-noteref`, if the first of its
-//     text is raised, or if the chapter it leads to is one the spine sets
-//     aside.
-//   - A capital that is dropped. A block whose first letter has a style of
-//     its own (document_blocks.h) has that letter, and the one or two
-//     quotation marks before it if they are set as it is, written as a run
-//     in that style; and if the rule floats the letter the block says how
-//     many characters that is (kBreakDropped). A block that begins with
-//     floated text says so too, if the floated text is no more than one
-//     letter with one or two quotation marks before it, all set alike, or
-//     one picture whose `alt` is kMostFirst bytes at the most; a block
-//     that has both is taken that way, and not by its first letter's
-//     rule. A letter here is one of the Latin, Greek or Cyrillic alphabets
-//     (U+0041 to U+024F, U+0370 to U+052F and U+1E00 to U+1FFF, but for
-//     the signs among them), or for a first letter's style a digit as
-//     well.
+//   - The importer writes the style of a run of text wherever it changes. It
+//     writes the run's size as a fraction of its block's size. It writes the
+//     run's language as the book's own where the run's tag matches the tag that
+//     the caller passes for the book, ignoring case. The writer numbers the
+//     chapter's languages in the order in which the importer first writes text
+//     in each. A bit of a run's style counts as the book's only where the bit
+//     is set and one of the book's sheets set it. The importer keeps nothing of
+//     a sheet that states what text is not (a paragraph that is not bold, a
+//     heading that is not bold). So text that an element made bold and the
+//     book made plain is plain text, and nothing records that the book made it
+//     plain.
+//   - The `id` of any element, and the `name` of an `a` that has no `id`,
+//     becomes an anchor where the element opens. The importer places it before
+//     white space that has not yet become a space or that the importer holds,
+//     and at the start of a block whose first characters may still turn out to
+//     be a drop cap.
+//   - A rule (`hr`) has no content: the importer drops anything a document
+//     writes inside one.
+//   - A picture is an `img`, which names its file in `src`, or an SVG `image`,
+//     which names it in `href` with or without a prefix (`xlink:href`). The
+//     importer writes the picture with its number among the book's pictures,
+//     which the caller's BookPictures returns for the file's path in the book
+//     (book_path.h). It also writes the picture's alternative text (`alt`, at
+//     most kSegmentMostName bytes, ending at a character boundary), and the
+//     width and height that the picture declares. It reads those from the
+//     book's sheets or the element's `style` where they set them, and otherwise
+//     from the `width` and `height` attributes, where a number is CSS pixels,
+//     with or without `px` or `%` after it. The importer writes a picture whose
+//     file the book does not have, or whose file the book's package does not
+//     list as a picture, as one the book does not have.
+//   - Once it finishes the document, the importer reads from its file the size
+//     in pixels of each picture that the chapter shows: the caller's
+//     BookPictures opens the file, and the caller's PictureSizer reads the
+//     size. A picture whose file cannot be opened, whose size cannot be read,
+//     or which is wider or taller than 65,535 pixels, has no size in the
+//     chapter's directory.
+//   - A paragraph block that has nothing in it but one picture is a picture
+//     that stands alone: the block is of the picture kind, and its picture is
+//     not inline. White space and ids before and after the picture do not
+//     change that; text, a line end or a second picture do. A heading, a list
+//     item or a table cell that holds nothing but a picture keeps its kind, and
+//     its picture is inline. An id after the picture in such a block is at the
+//     block's start.
+//   - A link is an `a` with an `href`, with or without a prefix (`xlink:href`).
+//     The importer writes its text between a link start and a link end
+//     (segment.h). The link begins at the first text or picture in the element,
+//     so white space before that is outside it. It ends where the element ends,
+//     or where the block it began in ends, if that comes first. So the importer
+//     writes everything for a link once, from the bytes of the document that
+//     define the link, and those bytes bound what any step writes for it. A
+//     link inside another link is not a link. A link leads to the chapter that
+//     the caller's BookChapters returns for the file's path in the book, and to
+//     the place in that chapter that its fragment names, at most
+//     kSegmentMostName bytes. A reference that names no file leads to the
+//     document itself. A link to anything that is not a chapter of the book
+//     leads out of the book. So does a link to the document itself where the
+//     ZIP file names the document in a form that no reference resolves to (with
+//     a leading '/'). A link is a note reference if its prefixed `type`
+//     (`epub:type`) contains the word `noteref` or its `role` contains the word
+//     `doc-noteref`, if the first of its text is raised, or if the chapter it
+//     leads to is one that the spine marks as not linear.
+//   - Drop caps. In a block whose first letter has its own style
+//     (document_blocks.h), the importer writes that letter as a run in that
+//     style, together with the one or two quotation marks before the letter if
+//     they have the same style as the letter. If the rule floats the letter,
+//     the block records how many characters that is (kBreakDropped). A block
+//     that begins with floated text records the count too, if the floated text
+//     is at most one letter with one or two quotation marks before it, all
+//     styled alike, or one picture whose `alt` is at most kMostFirst bytes. The
+//     importer treats a block that has both in this second way, and not by its
+//     first letter's rule. A letter here is one of the Latin, Greek or Cyrillic
+//     alphabets (U+0041 to U+024F, U+0370 to U+052F and U+1E00 to U+1FFF,
+//     excluding the signs among them), and for a first letter's style, a digit
+//     as well.
 //
-// Where a block began in the document is where the last tag before its
-// first text began, an element's opening or its closing: the tag of the
-// `hr`, the `br` or the `img` itself, for a block one of those begins.
+// A block's place in the document is where the last tag before its first text
+// began, whether that tag opens or closes an element. For a block that an `hr`,
+// a `br` or an `img` begins, it is that element's own tag.
 //
-// A document that goes wrong part way, because it is not XML from there on
-// or cannot be read from the book, is a chapter cut short: what came
-// before is kept, as far as the parser told of it, which looks at a
-// document a piece at a time. One of which nothing could be read is
-// refused.
+// If a document fails partway through, because it is not XML from there on or
+// the importer cannot read it from the book, the chapter is cut short. The
+// importer keeps what came before the failure, as far as the parser reported
+// it; the parser reads a document a piece at a time. If the importer could read
+// nothing of the document, it refuses the chapter.
 //
-// What the chapter's record counts as left out is what the writer could
-// not keep, a name that is no character's, white space there was no room
-// to hold, and what the StyleStack and the cascade left out for being too
-// deep or one language too many.
+// The chapter's record counts as left out what the writer could not keep, a
+// character name that names no character, white space that there was no room to
+// hold, and what the StyleStack and the cascade dropped for being nested too
+// deeply or for being one language too many.
 
 namespace bn::epub {
 
-// How importing a chapter stands.
+// The state of a chapter's import.
 enum class ImportStatus : std::uint8_t {
-  kOk = 0,       // Nothing wrong so far; at the end, Chapter() is to be committed.
-  kStoreFailed,  // Storage did not do what it was asked, in writing the bundle.
+  kOk = 0,       // Nothing has failed so far; at the end, the caller commits Chapter().
+  kStoreFailed,  // Storage failed while the importer wrote the bundle.
   kTooBig,       // The segment would not fit in a file.
-  kMisused,      // Memory of the wrong size, or asked out of turn.
+  kMisused,      // The memory had the wrong size, or a call came out of turn.
 };
 
 // "ok", "store failed", "too big", "misused".
 const char* ImportStatusName(ImportStatus status) noexcept;
 
-// Why a chapter was cut short or refused: what its record gives as the
-// reason.
+// Why the importer cut a chapter short or refused it: the reason that the
+// chapter's record holds.
 enum class ImportReason : std::uint8_t {
   kNone = 0,
   kNoFile,      // The book has no such file, or it could not be opened.
   kUnreadable,  // The file could not be read to its end: it is damaged in the book.
-  kNotXml,      // It is not XML, from where the chapter ends.
-  kNoMemory,    // The parser was given too little memory for it.
+  kNotXml,      // The document is not XML from where the chapter ends.
+  kNoMemory,    // The parser had too little memory for the document.
 };
 
 inline constexpr std::size_t kImportReasons = 5;
@@ -190,10 +198,10 @@ inline constexpr std::size_t kImportReasons = 5;
 // "none", "no file", "unreadable", "not XML", "no memory".
 const char* ImportReasonName(ImportReason reason) noexcept;
 
-// What an importer did not take as written, beside what the writer and the
-// StyleStack count.
+// What the importer could not import as written, besides what the writer and
+// the StyleStack count.
 enum class ImportLeftOut : std::uint8_t {
-  kEntity,  // A character written by a name that is none of HTML's.
+  kEntity,  // A character written as a name that HTML does not define.
   kHeld,    // White space as written before a block's first text that there was no room to hold.
 };
 
@@ -202,19 +210,19 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // The document a chapter is imported from.
 class ChapterDocument {
  public:
-  // Opens the document, to be read from its first byte, and puts the path
-  // of the file in the book into `path`, as ZipBookFiles::OpenAt() does:
-  // `length` is how much of `path` that is. Null if it cannot be opened.
-  // It is asked twice for one chapter. The source is good until it is
-  // asked again, or a sheet of the book is opened.
+  // Opens the document for reading from its first byte, and writes the path of
+  // the file in the book into `path`, as ZipBookFiles::OpenAt() does, with its
+  // length in `length`. Returns null if the document cannot be opened. The
+  // importer calls this twice for each chapter. The source stays valid until
+  // the next call, or until a sheet of the book is opened.
   [[nodiscard]] virtual core::ByteSource* Open(std::span<char> path, std::size_t& length) noexcept = 0;
 
  protected:
   ~ChapterDocument() = default;  // Never destroyed through the interface.
 };
 
-// A document of a book that is a ZIP file, by its place in the file, as a
-// bundle's table of the spine has it.
+// A document of a book that is a ZIP file, found by its position in the file,
+// as a bundle's table of the spine records it.
 class ZipChapterDocument final : public ChapterDocument {
  public:
   ZipChapterDocument(ZipBookFiles& files, const ZipEntry& entry) noexcept : files_(files), entry_(entry) {}
@@ -231,21 +239,22 @@ class ZipChapterDocument final : public ChapterDocument {
 // Which chapter of the book a file is, for the importer's links.
 class BookChapters {
  public:
-  // The chapter the file at `path` is, a path within the book as
-  // ResolveBookPath() gives one: its place in the book's spine, the first
-  // if the spine has it twice; kNoChapterNumber if it is no document of
-  // the spine. `linear` is said false of a chapter the spine sets aside.
+  // Returns which chapter the file at `path` is, where `path` is a path within
+  // the book as ResolveBookPath() returns one: its position in the book's
+  // spine, the first one if the spine lists it twice. Returns kNoChapterNumber
+  // if the file is not a document of the spine. Sets `linear` to false for a
+  // chapter that the spine marks as not linear.
   [[nodiscard]] virtual std::uint16_t ChapterNumber(std::string_view path, bool& linear) const noexcept = 0;
 
  protected:
   ~BookChapters() = default;  // Never destroyed through the interface.
 };
 
-// What ChapterNumber() says of a file that is no chapter.
+// What ChapterNumber() returns for a file that is not a chapter.
 inline constexpr std::uint16_t kNoChapterNumber = 0xFFFF;
 
-// A book's chapters as its package has them (Package::SpineIndexOf()): the
-// numbers a bundle made from the package has for them.
+// A book's chapters as its package lists them (Package::SpineIndexOf()): the
+// numbers that a bundle made from the package uses for them.
 class PackageChapters final : public BookChapters {
  public:
   explicit PackageChapters(const Package& package) noexcept : package_(package) {}
@@ -259,22 +268,22 @@ class PackageChapters final : public BookChapters {
 // Which of the book's pictures a file is, for the importer.
 class BookPictures {
  public:
-  // The number among the book's pictures of the file at `path`, a path
-  // within the book as ResolveBookPath() gives one; kSegmentNoPicture if
-  // the file is no picture of the book's.
+  // Returns the number among the book's pictures of the file at `path`, where
+  // `path` is a path within the book as ResolveBookPath() returns one. Returns
+  // kSegmentNoPicture if the file is not one of the book's pictures.
   [[nodiscard]] virtual std::uint16_t PictureNumber(std::string_view path) const noexcept = 0;
-  // Opens the file of the book's picture `number`, to be read from its
-  // first byte, and says what kind of picture it is. Null if it cannot be
-  // opened, the book having no such picture or no such file. The source is
-  // good until this is asked again.
+  // Opens the file of the book's picture `number` for reading from its first
+  // byte, and sets `kind` to the kind of picture it is. Returns null if the
+  // file cannot be opened, because the book has no such picture or no such
+  // file. The source stays valid until the next call.
   [[nodiscard]] virtual core::ByteSource* OpenPicture(std::uint16_t number, core::PictureKind& kind) noexcept = 0;
 
  protected:
   ~BookPictures() = default;  // Never destroyed through the interface.
 };
 
-// A book's pictures as its package has them (Package::PictureOf()): the
-// numbers a bundle made from the package has for them. It opens no file.
+// A book's pictures as its package lists them (Package::PictureOf()): the
+// numbers that a bundle made from the package uses for them. It opens no file.
 class PackagePictures final : public BookPictures {
  public:
   explicit PackagePictures(const Package& package) noexcept : package_(package) {}
@@ -286,10 +295,10 @@ class PackagePictures final : public BookPictures {
   const Package& package_;
 };
 
-// The same, with each picture's file opened from where the bundle made from
-// the book says it is (Bundle::ReadPicture()), through the book's files.
-// The bundle and the files are the caller's and stay its: the bundle has
-// to be open on the bundle being added to, and the files on its book.
+// The same numbers, but this class opens each picture's file where the bundle
+// made from the book locates it (Bundle::ReadPicture()), through the book's
+// files. The caller owns the bundle and the files: the bundle must be open on
+// the bundle that the import adds to, and the files on its book.
 class BundlePictures final : public BookPictures {
  public:
   BundlePictures(const Package& package, Bundle& bundle, ZipBookFiles& files) noexcept
@@ -307,76 +316,77 @@ class BundlePictures final : public BookPictures {
   std::array<char, kMaxBookPath> path_{};
 };
 
-// The versions of importing's rules, for a bundle's header page
-// (BundleBook): the first is raised by a change that can move text within
-// a paragraph or change which paragraphs there are, and the second by one
-// that makes importing better without moving any. The second was 2 when
-// pictures were written with their numbers and their declared sizes, and
-// a block of one picture as a picture standing by itself; 3 when a
-// picture's size in pixels was read from its file; 4 when a block in a
-// table's cell said where the cell is in its table; 5 when a rule said
-// whether the book shows it as a line (kBreakRuleLine); 6 when a block
-// in a cell said how far back its row and its table begin
-// (kBlockTableStart); 7 when links were written; 8 when a block in a cell
-// said how many columns its table's first row reaches; and it is 9 since a
-// table's columns are measured and written for the pager to share out. The
-// first was 2 when a paragraph longer than a block may be was carried on in
-// blocks after it, and is 3 since a letter and the marks after it are
-// composed (epub/mark_composer.h).
+// The versions of the import rules, which a bundle's header page records
+// (BundleBook). A change that can move text within a paragraph, or change which
+// paragraphs there are, raises the first. A change that improves importing
+// without moving any text raises the second. The second was 2 when pictures
+// were written with their numbers and their declared sizes, and a block of one
+// picture as a picture that stands alone; 3 when a picture's size in pixels was
+// read from its file; 4 when a block in a table's cell recorded where the cell
+// is in its table; 5 when a rule recorded whether the book shows it as a line
+// (kBreakRuleLine); 6 when a block in a cell recorded how far back its row and
+// its table begin (kBlockTableStart); 7 when links were written; 8 when a block
+// in a cell recorded how many columns its table's first row reaches; and it is
+// 9 since a table's columns are measured and written for the pager to share
+// out. The first was 2 when a paragraph longer than a block may be was
+// continued in blocks after it, and is 3 since a letter and the marks after it
+// are composed (epub/mark_composer.h).
 inline constexpr std::uint16_t kImportTextRules = 3;
 inline constexpr std::uint16_t kImportVersion = 9;
 
-// What becomes of a document of the spine that is not imported at all, by
-// its record in the bundle's table: one whose file the book does not have
-// is refused, and one that is not a document of text is said to be none.
-// True if that is so of this one, and `chapter` is then its record, to be
-// committed; false if it is to be imported.
+// The record of a document of the spine that the importer does not import at
+// all, from its entry in the bundle's table. A document whose file the book
+// does not have is refused, and one that is not a text document is marked as no
+// document. Returns true for such a document, and sets `chapter` to the record
+// for the caller to commit. Returns false for a document that the caller is to
+// import.
 [[nodiscard]] bool ChapterWithoutDocument(const BundleFile& file, BundleChapter& chapter) noexcept;
 
 // Imports one chapter.
 //
 //   Begin(document, sheets, parser, file, bundle.DataEnd(), language,
 //         pictures, sizer, chapters)
-//   Step() until it says there is no more
+//   Step() until it returns false
 //   bundle.Commit(chapter, importer.Chapter())
 //
-// The sheets' finder is the book's: it keeps what it has read of the
-// book's sheets from one chapter to the next, so its BeginBook() is the
-// caller's to call, once for a book. The parser is the one the finder
-// reads heads with. The pictures are the book's too, and may be none
-// (null): every picture is then one the book does not have. The sizer
-// reads a picture's size from its file, and may be none too: no size is
-// then read. The chapters are the book's, and may be none: every link is
-// then one out of the book.
+// The sheet finder belongs to the book: it keeps what it has read of the book's
+// sheets from one chapter to the next, so the caller calls its BeginBook(),
+// once for each book. The parser is the one with which the finder reads heads.
+// The pictures also belong to the book, and may be null: every picture is then
+// one the book does not have. The sizer reads a picture's size from its file,
+// and may also be null: the importer then reads no size. The chapters belong to
+// the book, and may be null: every link then leads out of the book.
 //
-// Its memory is kWorkBytes the caller gives, and kCharacterSetBytes more if
-// the segment's writer is to keep which characters the text uses
+// The caller provides the importer's memory: kWorkBytes, and kCharacterSetBytes
+// more if the segment writer is to keep which characters the text uses
 // (SegmentWriter). None of it grows with the chapter or with a paragraph.
 //
-// A Step() opens the document, or has the finder of sheets do a step, or
-// has the parser read one piece of the document, and never two of those:
-// so it reads kMostBytesPerStep of the book at the most. Once the document
-// is done, a step opens one picture's file or has the sizer do one step,
-// and reads what the sizer's MostBytesPerStep() says at the most. And it writes
-// kMostPagesPerStep pages of the bundle at the most. The parser tells a
-// step of one piece of the document, 1,024 bytes, and of the one tag that
-// an earlier piece began and it finishes (XmlParser::Step()); a block can
-// begin with every three bytes of those (`<hr/>a` is two), which comes to
-// about 170 rules and blocks of one character. With the longest records a
-// block may have, those are about 210 bytes of the segment a pair. Their
-// records in the index go into the segment a page at a time, when a page
-// has 256, and the step can finish two such pages, of 4 KB; and an id in
-// it can finish a page of the ids that earlier steps filled, 4 KB more.
-// A step carries a paragraph on in another block once at the most, since
-// it writes far less text than a block has before it is carried on: an
-// end, a link's end, a head and a style item. A table that was open when
-// the step began can end in it, with a page of its columns, 68 bytes at
-// the most; any other table it ends began in it, and its block and page
-// write less than a rule and a character, from more of the document. That is
-// under 48 KB, and a page is written when it is full: with what
-// the step before left of one, twelve pages. (chapter_import.cpp works
-// the figures out from the sizes of the segment's records, and the build
-// fails if they come to more.)
+// One Step() does one of these things, never two: it opens the document, runs
+// one step of the sheet finder, or has the parser read one piece of the
+// document. So it reads at most kMostBytesPerStep bytes of the book. Once the
+// document is finished, a step opens one picture's file or runs one step of the
+// sizer, and reads at most what the sizer's MostBytesPerStep() returns. A step
+// writes at most kMostPagesPerStep pages of the bundle, for these reasons. In
+// one step, the parser reports one piece of the document, 1,024 bytes, and the
+// one tag that an earlier piece began and this piece finishes
+// (XmlParser::Step()). A block can begin every three bytes of that text
+// (`<hr/>a` is two blocks), which makes about 170 pairs of a rule and a
+// one-character block. With the longest records a block may have, each pair
+// occupies about 210 bytes of the segment. The writer writes the blocks'
+// records in the index into the segment a page at a time, when a page holds 256
+// of them, and the step can complete two such pages, of 4 KB each. An id in the
+// step can complete a page of ids that earlier steps filled, 4 KB more. A step
+// continues a paragraph in another block at most once, because it writes far
+// less text than a block holds before the importer cuts it; continuing it
+// writes a block end, a link end, a block head and a style item. A table that
+// was open when the step began can end in the step, with a page of its columns
+// of at most 68 bytes. Any other table that the step ends also began in the
+// step, and its block and its page take fewer bytes of the segment than a rule
+// and a character do, from more bytes of the document. In all, the step writes
+// under 48 KB. The writer writes a page when the page is full, so, counting
+// what the step before left of a page, a step writes at most twelve pages.
+// (chapter_import.cpp computes these figures from the sizes of the segment's
+// records, and the build fails if they exceed the bound.)
 //
 // A step's processor time depends mostly on the number of elements the
 // parser reports, and much less on the amount of text. So the importer
@@ -393,16 +403,17 @@ class ChapterImporter final : private XmlHandler {
   static constexpr std::size_t kLevels = 32;
   static constexpr std::size_t kCascadeBytes = 2048;
   static constexpr std::size_t kBlocksBytes = StyleStack::kLanguagesBytes + (kLevels * DocumentBlocks::kLevelBytes);
-  // What the caller must give: for the segment's writer, the cascade, the
-  // blocks, the document's path, and the path of a picture it shows.
+  // The memory the caller must provide: for the segment writer, the cascade,
+  // the blocks, the document's path, and the path of a picture the document
+  // shows.
   static constexpr std::size_t kWorkBytes =
       kSegmentWriterBytes + kCascadeBytes + kBlocksBytes + kMaxBookPath + kMaxBookPath;
-  // The most white space as written that is held before a block's first
-  // text, until that text comes.
+  // The most preserved white space that the importer holds before a block's
+  // first text, until that text arrives.
   static constexpr std::size_t kMostHeld = 64;
-  // What a block that may begin with a dropped capital waits with: its
-  // first characters; and the most text that stands for a picture that
-  // may be such a capital.
+  // The room for the first characters that a block holds while it waits to
+  // learn whether it begins with a drop cap; and the longest alternative text
+  // of a picture that may be a drop cap.
   static constexpr std::size_t kMostFirst = 64;
   static constexpr std::size_t kMostBytesPerStep = DocumentSheets::kMostBytesPerStep;
   static constexpr std::size_t kMostPagesPerStep = 12;
@@ -416,11 +427,11 @@ class ChapterImporter final : private XmlHandler {
   static constexpr std::uint32_t kCarryNear = 512;
   static constexpr std::uint32_t kCarrySoon = 256;
 
-  // `rules` is the table the book's sheets are read into, `work`
-  // kWorkBytes that begin at a multiple of four, and `characters`
-  // kCharacterSetBytes for the writer to keep the characters the text uses
-  // in, or none: all the caller's, alive and left alone for as long as this
-  // is in use.
+  // `rules` is the table that the book's sheets are read into. `work` is
+  // kWorkBytes of memory that begin at a multiple of four. `characters` is
+  // kCharacterSetBytes in which the writer keeps the characters that the text
+  // uses, or is empty. The caller owns all three, and keeps them alive and
+  // untouched for as long as the importer is in use.
   ChapterImporter(const CssRules& rules, std::span<std::uint8_t> work,
                   std::span<std::uint8_t> characters = {}) noexcept;
 
@@ -428,91 +439,93 @@ class ChapterImporter final : private XmlHandler {
   ChapterImporter& operator=(const ChapterImporter&) = delete;
   ~ChapterImporter() = default;
 
-  // Gets ready to import `document` into a segment at `offset` of `file`,
-  // which is where the bundle's segments end. `sheets` finds the
-  // document's style sheets, into the table this was made with, and
-  // `parser` reads the document. All are the caller's, in use until the
-  // importing is over. `language` is the tag of the book's own language,
-  // as its package gave it, which may be none: it is copied. `pictures`
-  // says which of the book's pictures a file is and opens it, and `sizer`
-  // reads its size; `chapters` says which chapter of the book a file is,
-  // for links. Any of the three may be null. Reads and writes nothing yet.
+  // Prepares to import `document` into a segment at `offset` of `file`, which
+  // is where the bundle's segments end. `sheets` finds the document's style
+  // sheets and reads them into the table that the importer was constructed
+  // with, and `parser` reads the document. The caller owns them all, and they
+  // stay in use until the import is over. `language` is the tag of the book's
+  // own language, as its package gave it, and may be empty; the importer copies
+  // it. `pictures` reports which of the book's pictures a file is and opens it,
+  // and `sizer` reads its size. `chapters` reports which chapter of the book a
+  // file is, for links. Any of these three may be null. Begin() reads and
+  // writes nothing.
   [[nodiscard]] ImportStatus Begin(ChapterDocument& document, DocumentSheets& sheets, XmlParser& parser,
                                    core::BlockFile& file, std::uint32_t offset, std::string_view language,
                                    BookPictures* pictures, core::PictureSizer* sizer,
                                    const BookChapters* chapters) noexcept;
 
-  // Does the next piece. Returns true if there is more to do, false once
-  // the importing is over: Status() says how it ended, and if that is kOk,
-  // Chapter() is the chapter's record.
+  // Does the next piece of work. Returns true if there is more to do, and false
+  // once the import is over: Status() then reports how it ended, and if that is
+  // kOk, Chapter() is the chapter's record.
   [[nodiscard]] bool Step() noexcept;
   ImportStatus Status() const noexcept { return status_; }
 
-  // The chapter's record, to be committed: whole, cut short, or refused,
-  // with the reason.
+  // The chapter's record, for the caller to commit: whole, cut short or
+  // refused, with the reason.
   const BundleChapter& Chapter() const noexcept { return chapter_; }
   ImportReason Reason() const noexcept { return reason_; }
 
   // The path of the document in the book, once it has been opened.
   std::string_view Path() const noexcept { return {path_.data(), pathLength_}; }
-  // What was not taken as written.
+  // What the importer could not import as written, by kind.
   std::uint32_t LeftOut(ImportLeftOut kind) const noexcept { return hand_.leftOut[std::to_underlying(kind)]; }
-  // The blocks of the chapter so far, and what finds them: for its counts.
+  // What finds the chapter's blocks, and the writer that holds the blocks so
+  // far: for their counts.
   const DocumentBlocks& Blocks() const noexcept { return blocks_; }
   const SegmentWriter& Writer() const noexcept { return writer_; }
-  // Blocks that say they begin with a capital that is dropped.
+  // Blocks that record a drop cap at their start.
   std::uint32_t Dropped() const noexcept { return hand_.dropped; }
-  // Pictures written: all of them, those that are none of the book's, and
-  // those that stand by themselves.
+  // Pictures written: all of them, those that are not the book's, and those
+  // that stand alone.
   std::uint32_t PicturesWritten() const noexcept { return hand_.pictures; }
   std::uint32_t PicturesUnknown() const noexcept { return hand_.picturesUnknown; }
   std::uint32_t PicturesAlone() const noexcept { return hand_.picturesAlone; }
-  // Of the chapter's pictures, as many as its directory has room for:
-  // those whose size was read.
+  // Of the chapter's pictures, up to as many as its directory has room for,
+  // those whose size the importer read.
   std::uint32_t PicturesSized() const noexcept { return picturesSized_; }
-  // Elements the cascade could not keep, for being too deep.
+  // Elements the cascade could not keep because they were nested too deeply.
   std::uint32_t CascadeTooDeep() const noexcept { return cascade_.TooDeep(); }
-  // Links written, as many times as each was begun: of them, those that
-  // are notes' references, and those out of the book.
+  // Links written, counting each link once for each time the importer began it;
+  // and of those, the note references and the links out of the book.
   std::uint32_t LinksWritten() const noexcept { return hand_.links; }
   std::uint32_t LinksToNotes() const noexcept { return hand_.linksToNotes; }
   std::uint32_t LinksOutside() const noexcept { return hand_.linksOutside; }
-  // Blocks that carry on the one before, a paragraph being too long for one.
+  // Blocks that continue the block before, because a paragraph was too long for
+  // one block.
   std::uint32_t CarriedOn() const noexcept { return hand_.carried; }
 
  private:
   enum class Stage : std::uint8_t {
     kIdle,
-    kSheets,     // The document's sheets are being found.
-    kOpen,       // The document is to be opened again, to be read through.
-    kDocument,   // It is being read.
-    kEndBlocks,  // The blocks are ended: the writer's last pages.
-    kSizes,      // The pictures' sizes are read.
-    kFinish,     // The directory.
+    kSheets,     // Finding the document's sheets.
+    kOpen,       // Opening the document again, to read all of it.
+    kDocument,   // Reading the document.
+    kEndBlocks,  // Ending the blocks: the writer's last pages.
+    kSizes,      // Reading the pictures' sizes.
+    kFinish,     // Writing the directory.
     kDone,
   };
-  // A block that DocumentBlocks has begun and the writer has not: it waits
-  // for its first characters, which say whether it begins with a capital
-  // that is dropped.
+  // A block that DocumentBlocks has begun and the writer has not. It waits for
+  // its first characters, which show whether it begins with a drop cap.
   enum class Waiting : std::uint8_t {
     kNothing,
-    kLetter,   // For the first letter, which has a style of its own.
+    kLetter,   // For the first letter, which has its own style.
     kFloated,  // For the end of the floated text it begins with.
-    kAlone,    // For whether it is nothing but one picture: a paragraph.
+    kAlone,    // For whether it holds nothing but one picture: a paragraph.
   };
 
-  // What a link's place in the first characters of a block that waits is,
-  // while it has none there.
+  // The value of a link's position among the first characters of a waiting
+  // block while the link has no position there.
   static constexpr std::size_t kNotHeld = static_cast<std::size_t>(-1);
 
-  // What the text of the block in hand ends with, for where it may be
-  // carried on in another.
+  // What the text of the current block ends with, which decides where the
+  // importer may continue the block in another.
   enum class Ending : std::uint8_t {
     kWord,      // Anything else.
     kSpace,     // A space or a tab, as written.
     kLineEnd,   // A line feed.
-    kStop,      // A full stop, a question or an exclamation mark, and what closes after it.
-    kWideStop,  // One of Chinese and Japanese, and what closes after it.
+    kStop,      // A full stop, a question mark or an exclamation mark, and any closing marks after it.
+    kWideStop,  // A Chinese or Japanese stop, and any closing marks after it.
   };
 
   // A picture of the document, as it is written.
@@ -524,80 +537,81 @@ class ChapterImporter final : private XmlHandler {
     std::size_t altFill = 0;
   };
 
-  // What is in hand of the chapter being imported: begun again, all of
-  // it, with each chapter.
+  // The state of the chapter being imported, all of it reset for each chapter.
   struct Hand {
     std::array<std::uint32_t, kImportLeftOutKinds> leftOut{};
     std::uint32_t dropped = 0;
 
-    // The block in hand, as the writer has it.
-    bool inBlock = false;                // The writer has a block begun.
-    bool atStart = true;                 // Nothing has been written of the block's line yet.
+    // The current block, as the writer has it.
+    bool inBlock = false;                // The writer has begun a block.
+    bool atStart = true;                 // Nothing has been written on the block's current line yet.
     bool fresh = true;                   // Nothing has been written of the block yet.
-    bool spaced = false;                 // White space has been met that may become a space,
-    RunStyle spaceStyle;                 // set as this.
-    RunStyle run;                        // How the writer was last told text is set.
-    std::uint16_t size = 1000;           // The block's size, which a run's is so much of.
-    std::array<char, kMostHeld> held{};  // White space as written, not yet known to be kept.
+    bool spaced = false;                 // The importer has met white space that may become a space,
+    RunStyle spaceStyle;                 // styled as this.
+    RunStyle run;                        // The style the importer last gave the writer for text.
+    std::uint16_t size = 1000;           // The block's size, of which a run's size is a fraction.
+    std::array<char, kMostHeld> held{};  // White space as written, which the importer may still drop.
     std::size_t heldFill = 0;
     std::uint32_t heldOver = 0;  // How much more there was no room to hold.
-    // One more than the number the writer gives each of the StyleStack's
-    // languages; nothing for one not asked for yet.
+    // For each of the StyleStack's languages, one more than the number the
+    // writer gives it, or 0 for a language that the importer has not yet asked
+    // the writer for.
     std::array<std::uint8_t, StyleStack::kMaxLanguages + 1> languages{};
 
-    // Where the last tag began, and the last before the block in hand.
+    // Where the last tag began, and where the last tag before the current block
+    // began.
     std::uint32_t tag = 0;
     std::uint32_t began = 0;
 
-    // The block that waits.
+    // The block that is waiting.
     Waiting waiting = Waiting::kNothing;
     BlockRecord record;
     std::array<char, kMostFirst> first{};  // Its first characters,
     std::size_t firstFill = 0;
-    unsigned firstCount = 0;    // how many they are,
+    unsigned firstCount = 0;    // how many there are,
     bool firstLetter = false;   // whether the last of them is a letter,
-    RunStyle firstRun;          // and how they are set;
-    bool firstPicture = false;  // or a picture is its first, which is this.
+    RunStyle firstRun;          // and their style;
+    bool firstPicture = false;  // or whether it begins with a picture, which is this.
     HeldPicture picture;
 
     std::uint32_t pictures = 0;         // Pictures written,
-    std::uint32_t picturesUnknown = 0;  // of them none of the book's,
-    std::uint32_t picturesAlone = 0;    // and standing by themselves.
+    std::uint32_t picturesUnknown = 0;  // of them those that are not the book's,
+    std::uint32_t picturesAlone = 0;    // and those that stand alone.
 
-    // The last block written was in a cell, of this row of this outermost
-    // table; and the blocks that began that row and that table.
+    // Whether the last block written was in a cell, and that cell's row and
+    // outermost table; and the blocks that began that row and that table.
     bool inCell = false;
     std::uint16_t cellTable = 0;
     std::uint16_t cellRow = 0;
     std::uint32_t rowFirst = 0;
     std::uint32_t tableFirst = 0;
 
-    // The link in hand: an `a` with an `href`, open in the document (its
-    // fields by their sizes, so that they leave no room between them).
+    // The current link: an `a` with an `href` that is open in the document (its
+    // fields are ordered by size, so that they leave no padding between them).
     std::uint32_t linkDepth = 0;  // Elements open inside it.
-    // Where it begins and ends among the first characters of the block that
-    // waits, held: before so many of their bytes and after so many, or for
-    // a picture held, 0 and 1.
+    // Where the link begins and ends among the first characters that the
+    // waiting block holds: before and after so many of their bytes, or 0 and 1
+    // for a held picture.
     std::size_t linkFrom = kNotHeld;
     std::size_t linkTo = kNotHeld;
-    std::size_t linkPlaceFill = 0;   // How long the name of the place it leads to is.
+    std::size_t linkPlaceFill = 0;   // The length of the name of the place it leads to.
     std::uint32_t links = 0;         // Links begun in the writer,
-    std::uint32_t linksToNotes = 0;  // of them notes' references,
-    std::uint32_t linksOutside = 0;  // and out of the book.
+    std::uint32_t linksToNotes = 0;  // of them note references,
+    std::uint32_t linksOutside = 0;  // and links out of the book.
     std::uint16_t linkChapter = 0;   // The chapter it leads to.
     bool linkOpen = false;
     bool linkOutside = false;                        // It leads out of the book;
     bool linkNote = false;                           // or to a note, whatever its text.
-    bool linkWritten = false;                        // The writer has it begun, in the block in hand.
-    bool linkRaised = false;                         // Its first text, held, is set raised.
+    bool linkWritten = false;                        // The writer has begun it, in the current block.
+    bool linkRaised = false;                         // Its first text, which is held, is raised.
     std::array<char, kSegmentMostName> linkPlace{};  // The name of the place it leads to.
     // How many columns the table's first row reaches so far, and whether
     // that row is over.
     std::uint8_t firstRowColumns = 0;
     bool firstRowOver = false;
 
-    // What the block in hand's text ends with, whether an id has been put
-    // at its end since, and how many blocks have carried on another.
+    // What the current block's text ends with, whether an id has been placed at
+    // its end since then, and how many blocks have continued another.
     Ending ending = Ending::kWord;
     bool anchored = false;
     std::uint32_t carried = 0;
@@ -608,69 +622,71 @@ class ChapterImporter final : private XmlHandler {
   void OnText(std::string_view text) noexcept override;
   void OnEntity(std::string_view name) noexcept override;
 
-  // What DocumentBlocks said of a call, done to the segment: a block
-  // ended; one began.
+  // Applies to the segment what DocumentBlocks reported for a call: a block
+  // ended, or a block began.
   void Ended() noexcept;
   void Began() noexcept;
-  // Text of the document, as the parser gives it: composed (MarkComposer),
-  // and then told.
+  // Takes text of the document as the parser reports it, composes it
+  // (MarkComposer), and passes it to Told().
   void Tell(std::string_view text) noexcept;
-  // What the composer holds back, told: before an element begins or ends,
-  // and at the document's end, nothing being composed across them.
+  // Passes on what the composer holds back: before an element begins or ends,
+  // and at the document's end, so that nothing is composed across them.
   void LetGo() noexcept;
-  // Text of the document, composed.
+  // Handles text of the document after it is composed.
   void Told(std::string_view text) noexcept;
-  // Text that is part of a block, where white space is combined and where
-  // it is as written.
+  // Text that is part of a block, where white space collapses and where it is
+  // preserved.
   void Collapsed(std::string_view text) noexcept;
   void AsWritten(std::string_view text) noexcept;
-  // White space as written, before a block's first text: held.
+  // Holds preserved white space before a block's first text.
   void Hold(char blank) noexcept;
-  // Text of the block in hand, set as `run`, with what waited to be
-  // written before it; and the text alone, to the writer or to the block
-  // that waits.
+  // Writes text of the current block in the style `run`, after what waited to
+  // be written before it (Put()); or writes the text alone, to the writer or to
+  // the waiting block (Write()).
   void Put(const RunStyle& run, std::string_view text) noexcept;
   // `content` is false for white space that waited to be written, which
   // begins no link.
   void Write(const RunStyle& run, std::string_view text, bool content) noexcept;
-  // A picture of the document, with what its element comes to.
+  // Handles a picture of the document, with the style its element resolves to.
   void PutPicture(std::string_view name, const XmlAttributes& attributes, const ElementStyle& said) noexcept;
-  // A picture written: in a line, or standing by itself.
+  // Writes a picture: inline, or standing alone.
   void WritePicture(const HeldPicture& picture, std::uint16_t bits) noexcept;
-  // An `a` opened, which is a link if it has an `href`; the link's element
-  // closed.
+  // Handles an `a` that opens, which is a link if it has an `href`; and the
+  // close of the link's element.
   void OpenLink(const XmlAttributes& attributes) noexcept;
   void CloseLink() noexcept;
-  // The link in hand begun in the writer, before what is written next,
-  // unless it is already: `raised` if the first of its text is set
-  // raised. And begun, or ended, in the writer as it is.
+  // Begins the current link in the writer, before what the importer writes
+  // next, unless the writer has already begun it: `raised` is true if the first
+  // of its text is raised. WriteLinkStart() and WriteLinkEnd() begin or end the
+  // link in the writer without those checks.
   void StartLink(bool raised) noexcept;
   void WriteLinkStart(bool raised) noexcept;
   void WriteLinkEnd() noexcept;
-  // The block in hand is a rule.
+  // Whether the current block is a rule.
   bool InRule() const noexcept { return hand_.inBlock && hand_.record.kind == BlockKind::kRule; }
-  // Whether the block in hand is to be carried on in another before a
-  // character of so many bytes that would be written `at` so many
-  // characters into it, or in place of the space that waits to be
-  // written; and how much of `text` is written before it is carried on,
-  // which is all of it where it is not, the ending noted as it goes.
+  // Whether to continue the current block in another before a character of
+  // `bytes` bytes that would be written `at` characters into it
+  // (CarryBefore()), or in place of the space that waits to be written
+  // (CarryAtSpace()). And how much of `text` the importer writes before it
+  // continues the block, which is all of it where it does not continue the
+  // block; CarryWithin() records the ending as it goes.
   bool CarryBefore(std::uint32_t character, std::size_t bytes, std::uint32_t at) const noexcept;
   bool CarryAtSpace() const noexcept;
   std::size_t CarryWithin(std::string_view text) noexcept;
-  // Ends the block in hand as carried on, and begins the one that carries it on.
+  // Ends the current block as continued, and begins its continuation.
   void Carry() noexcept;
-  // The block that waits is begun in the writer, with so many of its
-  // first characters dropped, and what it waited with is written.
-  // `alone` is for a block that waited for whether it is nothing but a
-  // picture, and is.
+  // Begins the waiting block in the writer, with `dropped` of its first
+  // characters recorded as a drop cap, and writes what it waited with. `alone`
+  // is true for a block that waited to learn whether it holds nothing but a
+  // picture, and does.
   void Settle(unsigned dropped, bool letter, bool alone = false) noexcept;
   void SettleFloated() noexcept;
   BlockStyle StyleOf(const BlockRecord& record, unsigned dropped) const noexcept;
-  // How text is set, with the StyleStack's number for its language; and
-  // a style item written for it, with the writer's.
+  // The style of text, with the StyleStack's number for its language (RunOf());
+  // and writes a style item for it, with the writer's number (Emit()).
   RunStyle RunOf(const TextStyle& text) const noexcept;
   bool Emit(const RunStyle& run) noexcept;
-  // The writer said how something went.
+  // Handles a status that the writer returned.
   bool Wrote(SegmentStatus status) noexcept;
   bool End(ImportStatus status) noexcept;
   bool StepSheets() noexcept;
@@ -683,7 +699,7 @@ class ChapterImporter final : private XmlHandler {
 
   std::span<char> path_;
   std::size_t pathLength_ = 0;
-  std::span<char> picturePath_;  // Where the path of a picture is worked out.
+  std::span<char> picturePath_;  // Where the importer resolves the path of a picture.
   BookPictures* pictures_ = nullptr;
   core::PictureSizer* sizer_ = nullptr;
   const BookChapters* chapters_ = nullptr;
@@ -702,7 +718,7 @@ class ChapterImporter final : private XmlHandler {
   std::uint32_t offset_ = 0;
 
   Stage stage_ = Stage::kIdle;
-  std::uint32_t began_ = 0;   // When Begin() was, for the trace.
+  std::uint32_t began_ = 0;   // When Begin() was called, for the trace.
   bool sheetsBegun_ = false;  // The document has been opened for its head.
   ImportStatus status_ = ImportStatus::kMisused;
   ImportReason reason_ = ImportReason::kNone;

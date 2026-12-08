@@ -11,7 +11,7 @@ namespace bn::epub {
 
 namespace {
 
-// The lines, checksummed as they are written and not kept.
+// Checksums the lines as they are written, and keeps none of them.
 class Lines {
  public:
   Lines& Text(std::string_view text) noexcept {
@@ -36,7 +36,7 @@ class Lines {
     }
     return Text(std::string_view(digits.data(), digits.size()));
   }
-  // What the book gave for one of its names, or "-".
+  // The text that the book gave for one of its names, or "-".
   Lines& Said(std::string_view text) noexcept { return Text(text.empty() ? std::string_view("-") : text); }
   Lines& Entry(const ZipEntry& entry) noexcept {
     return Number(entry.headerOffset).Text(" ").Number(entry.size).Text(" ").Hex8(entry.crc32);

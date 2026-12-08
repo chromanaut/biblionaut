@@ -13,85 +13,85 @@
 
 // A document's blocks.
 //
-// A StyleStack (style_stack.h) says what each element of a document comes
-// to. A DocumentBlocks goes through the document with one, told of each
-// element as it opens and closes and of where text or a picture comes,
-// and says what a bundle keeps of it: where a block of text begins and
-// ends, of what kind it is and with what record, and how the text at any
-// place is set. It keeps nothing of the text, and writes nothing.
+// A StyleStack (style_stack.h) reports the style that each element of a
+// document resolves to. A DocumentBlocks walks through the document together
+// with one. Its caller tells it when each element opens and closes and where
+// text or a picture occurs. It reports what a bundle keeps of the document:
+// where each block of text begins and ends, the block's kind and its record,
+// and how the text at any point is styled. It stores none of the text, and
+// writes nothing.
 //
-// The rules it goes by:
+// The rules it follows:
 //
-//   - A block is made by what is in it, not by an element. One begins at
-//     the first text that is more than white space, or picture, or `br`,
-//     where none is open, and ends where an element that is a block opens
-//     or closes. So an element with only blocks inside makes none of its
-//     own; text standing straight in a `div`, an `li` or a `td` is a
-//     block; text beside blocks in one element is a block before them and
-//     one after; and an element with nothing in it makes none.
-//   - Its kind is from the nearest thing around it that names one: a
-//     heading, with its level, inside `h1` to `h6`; a list item for the
-//     first block begun inside an item of a list, however deep, and a
-//     table's cell for the first begun inside a `td` or a `th`; and a
-//     paragraph otherwise, the later blocks of an item or a cell among
-//     them. An `hr` is a block by itself, a rule, which says whether the
-//     book shows it as a line: whether the `hr` has a line along its top
-//     or its bottom, as a StyleStack says.
-//   - The first block begun inside an item of a list has the item's
-//     marker and its number, whatever its kind. An item's number is one
-//     more than that of the item before it in its list, the first being
-//     the list's `start` or 1, unless its own `value` says another.
-//   - `br` ends a line of the block that is open, and where none is open
-//     it begins one, which is the empty line books mean by it.
-//   - Of the lines of a block (how they are aligned, their size, the
-//     distance between them, a first line's indent, their direction and
-//     white space) it has what the nearest element around it that is a
-//     block has.
-//   - To each side it has the margin and the padding of every element it
-//     is inside that is a block, added up.
-//   - Above it, it has the largest of the margins that meet there, which
-//     is CSS's own rule: the bottom margins of the elements that closed
-//     since the block before and the top margins of those that opened.
-//     With margins below nothing among them it is the largest above
-//     nothing and the one furthest below, added. Where their units differ,
-//     which is the largest is judged with 16 pixels to the em and a page
-//     30 em wide, and the one that wins is given as it was written.
-//     Padding is added, and keeps apart the margins to either side of it;
-//     so is the height the book gave an element that has nothing in it.
-//     The space is said whole with the block it stands above, and nothing
-//     is said of a space below a block.
-//   - "A page ends after this" is said as "a page ends before" of the
-//     block that follows.
-//   - A block begun inside a table's cell (a `td` or a `th` that is a
-//     block) says where the cell is: which table of the document it is
-//     in, from 0 in the order the tables open; its row, from 0 in the
-//     order the table's `tr`s open, whatever row group they are in; its
-//     column, the first of its row that no cell of a row above holds by
-//     its `rowspan`, as HTML has it; its `rowspan` and `colspan` (1 for
-//     anything but a whole number of at least 1, and 255 for any number
-//     above 255); whether
-//     it is a `th`; and how deep its table is in tables, 1 for one in
-//     none. A block in a cell of a table inside a cell has the inner
-//     cell's, and one in the inner table outside its cells the outer
-//     cell's. A row group (`thead`, `tbody`, `tfoot`) ends the rowspans
-//     of the rows before it. A cell outside any row is in the first, and
-//     one inside a cell of the same table is part of that cell.
-//     Tables are known by their elements' names, and a sheet that makes
-//     something else one (`display: table`) is not followed.
-//   - Of tables, kMostOpenTables inside one another are followed, and
-//     rowspans over the first kMostTableColumns columns: a table deeper
-//     than that is taken for none (its blocks have the cell around it),
-//     and a rowspan past those columns holds nothing in the rows below;
-//     each is counted (TablesLeftOut()).
-//   - A block has the first letter's style of the nearest element around
-//     it that has one and that it is the first block of; and it is said
-//     to begin floated if its first text stands in an element that is
-//     part of a line and floated. Those are the two ways a book writes a
-//     capital that is dropped.
+//   - The content makes a block, not an element. When no block is open, a block
+//     begins at the first text that is more than white space, or at a picture
+//     or a `br`. The block ends where a block element opens or closes. So an
+//     element that contains only blocks makes no block of its own. Text
+//     directly inside a `div`, an `li` or a `td` is a block. Text beside blocks
+//     in one element makes one block before them and another after them. An
+//     empty element makes no block.
+//   - A block's kind comes from the nearest enclosing element that names one. A
+//     block inside `h1` to `h6` is a heading, with its level. The first block
+//     that begins inside an item of a list, however deeply nested, is a list
+//     item, and the first block that begins inside a `td` or a `th` is a table
+//     cell. Any other block is a paragraph, including the later blocks of an
+//     item or a cell. An `hr` is a block by itself, a rule. The rule's record
+//     holds whether the book shows it as a line, which is whether the
+//     StyleStack reports a line along the top or the bottom of its `hr`.
+//   - The first block that begins inside an item of a list has the item's
+//     marker and number, whatever its kind. An item's number is one more than
+//     the number of the item before it in its list, and the first item's number
+//     is the list's `start`, or 1, unless the item's own `value` sets another.
+//   - `br` ends a line of the open block. When no block is open, a `br` begins
+//     one, which produces the empty line that books mean by it.
+//   - A block's lines (their alignment, their size, the spacing between them,
+//     the first line's indent, their direction and their white space) follow
+//     the nearest enclosing block element.
+//   - Each side of a block has the sum of the margins and the paddings of every
+//     block element that contains it.
+//   - The space above a block is the largest of the margins that meet there,
+//     which is CSS's own rule. The margins that meet are the bottom margins of
+//     the elements that closed since the block before and the top margins of
+//     the elements that opened. When some of them are negative, the space is
+//     the largest positive margin plus the most negative one. When their units
+//     differ, DocumentBlocks compares them at 16 pixels to the em and a page 30
+//     em wide, and the winning margin keeps the unit it was written in.
+//     DocumentBlocks adds padding to the space, and the padding keeps apart the
+//     margins on either side of it. It adds the height that the book gave an
+//     empty element the same way. The record of the block below the space
+//     carries all of it, and no record carries a space below a block.
+//   - DocumentBlocks records a page break after a block as a page break before
+//     the block that follows.
+//   - A block that begins inside a table cell (a `td` or a `th` that is a block
+//     element) records where the cell is. It records which table of the
+//     document the cell is in, counted from 0 in the order the tables open; its
+//     row, counted from 0 in the order the table's `tr` elements open, whatever
+//     row group each is in; and its column, which is the first column of its
+//     row that no cell of a row above holds by its `rowspan`, as HTML lays out
+//     a table. It also records the cell's `rowspan` and `colspan` (1 for
+//     anything but a whole number of at least 1, and 255 for any number above
+//     255), whether the cell is a `th`, and how deeply its table is nested in
+//     tables, 1 for a table in no other. A block in a cell of a table nested
+//     inside a cell has the inner cell, and a block in the inner table but
+//     outside its cells has the outer cell. A row group (`thead`, `tbody`,
+//     `tfoot`) ends the rowspans of the rows before it. A cell outside any row
+//     is in the first row, and a cell inside a cell of the same table is part
+//     of that cell. DocumentBlocks recognizes tables by their elements' names:
+//     it does not follow a sheet that makes another element a table
+//     (`display: table`).
+//   - DocumentBlocks tracks tables nested up to kMostOpenTables deep, and
+//     rowspans over the first kMostTableColumns columns of each. It treats a
+//     table nested deeper than that as no table (its blocks have the cell
+//     around it), and a rowspan beyond those columns holds nothing in the rows
+//     below. TablesLeftOut() counts each such table and rowspan.
+//   - A block has the first-letter style of the nearest enclosing element that
+//     has one and whose first block it is. A block also records that it begins
+//     floated if its first text is inside a floated inline element. Those are
+//     the two ways a book writes a drop cap.
 //
-// Not its to say: anything of the text itself, a link, a picture's size,
-// how wide a table's columns are, and what an `svg` written in the
-// document is, which go with what writes a chapter down.
+// It does not report anything about the text itself, links, a picture's size,
+// the widths of a table's columns, or what an `svg` written in the document is.
+// The code that writes a chapter handles those.
 
 namespace bn::epub {
 
@@ -106,19 +106,19 @@ enum class BlockKind : std::uint8_t {
 
 inline constexpr std::size_t kBlockKinds = 5;
 
-// Whether an element is a picture: an `img`, or an `image` of SVG with or
-// without a prefix (`svg:image`), in letters of either case.
+// Whether an element is a picture: an `img`, or an SVG `image` with or without
+// a prefix (`svg:image`), in letters of either case.
 bool IsPicture(std::string_view name) noexcept;
 
 // "paragraph", "heading", "list-item", "rule", "table-cell".
 const char* BlockKindName(BlockKind kind) noexcept;
 
-// What is said of a block as it begins: its record, as a bundle keeps one.
-// Where a thing has "from the book" beside it, that is whether a sheet or
-// the document's own attributes said it, and not what the element is.
+// What DocumentBlocks reports of a block as it begins: its record, as a bundle
+// keeps one. A "from the book" field beside a value records whether a sheet or
+// the document's own attributes set the value, rather than the element itself.
 struct BlockRecord {
   BlockKind kind = BlockKind::kParagraph;
-  std::uint8_t headingLevel = 0;  // 1 to 6 for a heading, and nothing otherwise.
+  std::uint8_t headingLevel = 0;  // 1 to 6 for a heading, and 0 otherwise.
 
   // Its lines.
   StyleAlign align = StyleAlign::kUnset;
@@ -133,9 +133,9 @@ struct BlockRecord {
   StyleLength indent;
   bool indentFromBook = false;
 
-  // The space around it. The space above counts as the book's if a margin
-  // that won, or a padding or a height added, was the book's; a side does
-  // if any part of its sum was.
+  // The space around it. The space above counts as the book's if the margin
+  // that won, or a padding or a height that was added, was the book's. A side
+  // counts as the book's if any part of its sum was.
   StyleLength marginLeft;
   StyleLength marginRight;
   bool marginLeftFromBook = false;
@@ -143,44 +143,43 @@ struct BlockRecord {
   StyleLength spaceBefore;
   bool spaceBeforeFromBook = false;
 
-  // Where a page may end, and the rest.
+  // Where a page may break, and the rest.
   bool breakBefore = false;   // A page ends before it.
   bool keepWithNext = false;  // No page ends between it and what follows.
   bool keepWithNextFromBook = false;
   bool keepTogether = false;  // No page ends inside it.
-  bool floated = false;       // It is in an element that is a block and was floated.
-  // Its element has a width and `auto` for both its side margins, which is
-  // how a book centres a block; and that width.
+  bool floated = false;       // It is inside a floated block element.
+  // Its element has a width and `auto` for both side margins, which is how a
+  // book centers a block; and that width.
   bool centred = false;
   StyleLength width;
-  // A rule's: whether a line is drawn for it, which is whether its `hr`
-  // has a line along its top or its bottom (StyleStack's borders), and
-  // whether the book said anything of those.
+  // For a rule: whether a line is drawn for it, which is whether its `hr` has a
+  // line along its top or its bottom (StyleStack's borders), and whether the
+  // book set either of those.
   bool ruleLine = false;
   bool ruleLineFromBook = false;
 
-  // How deep in quotations (`blockquote`) and in lists it is, 255 at the
-  // most.
+  // Its depth in quotations (`blockquote`) and in lists, at most 255.
   std::uint8_t quoteDepth = 0;
   std::uint8_t listDepth = 0;
-  // It is the first block of an item of a list: what stands before it,
-  // which may be nothing, and the item's number.
+  // For the first block of a list item: the marker before it, which may be
+  // none, and the item's number.
   bool hasMarker = false;
   StyleMarker marker = StyleMarker::kNone;
   bool markerFromBook = false;
   std::int32_t number = 0;
 
-  // A rule set how its first letter is set, and whether that rule floats
-  // the letter; and whether its first text stands in an element that is
-  // part of a line and floated.
+  // Whether a rule set the style of its first letter, that style, and whether
+  // that rule floats the letter; and whether its first text is inside a floated
+  // inline element.
   bool hasFirstLetter = false;
   TextStyle firstLetter;
   bool firstLetterFloated = false;
   bool beginsFloated = false;
 
-  // It is inside a table's cell: which table of the document, the cell's
-  // row and column, its spans, whether it is a header cell, and how deep
-  // its table is in tables.
+  // Whether it is inside a table cell: which table of the document, the cell's
+  // row and column, its spans, whether it is a header cell, and how deeply its
+  // table is nested in tables.
   bool inCell = false;
   std::uint16_t table = 0;
   std::uint16_t row = 0;
@@ -189,103 +188,102 @@ struct BlockRecord {
   std::uint8_t columnSpan = 1;
   bool headerCell = false;
   std::uint8_t tableDepth = 0;
-  // Of the outermost table with a cell open, which is that table where
-  // tableDepth is 1: which table of the document, and the row of the cell.
+  // For the outermost table that has a cell open, which is the cell's own table
+  // where tableDepth is 1: which table of the document it is, and the row of
+  // its open cell.
   std::uint16_t outerTable = 0;
   std::uint16_t outerRow = 0;
 };
 
-// What a call made of the document's blocks, in the order the things are
-// written here.
+// What a call changed in the document's blocks, in the order of these fields.
 struct BlockChange {
   bool ends = false;       // The block that was open ends.
   bool begins = false;     // A block begins: Record() is its record.
   bool lineEnds = false;   // A line of the open block ends (`br`).
   bool floatEnds = false;  // The floated text the open block began with ends.
-  // An element that is a block opened or closed, whether or not a block
-  // was open: what was met since the last block cannot be part of the
-  // next.
+  // A block element opened or closed, whether or not a block was open: nothing
+  // met since the last block can be part of the next.
   bool boundary = false;
-  // For text and a picture: it is part of the block that is open. False
-  // for what is inside something that is nothing, and for white space
+  // For text and a picture: whether it is part of the open block. False for
+  // anything inside a hidden element (`display: none`), and for white space
   // where no block is open.
   bool shown = false;
 };
 
-// Begin() once for a document; then Open() and Close() for each element
-// as its parser tells of it, with what a cascade said of it, and Text() or
-// Picture() where one comes.
+// Call Begin() once for a document. Then call Open() and Close() for each
+// element as its parser reports it, with the style a cascade computed for it,
+// and Text() or Picture() where text or a picture occurs.
 //
-// One call does what the StyleStack's does for the element, looks at each
-// byte of a text once at the most, and where a block begins looks once at
-// each open element that is kept: nothing in a document or a sheet can
-// make it do more than MostWorkFor() says.
+// One call does the work of the StyleStack's call for the element, reads each
+// byte of a text at most once, and where a block begins, looks once at each
+// kept open element. Nothing in a document or a sheet can make it do more than
+// MostWorkFor() returns.
 class DocumentBlocks final {
  public:
-  // What is kept of one open element: the StyleStack's part, and this
-  // one's.
+  // The memory for one open element: the StyleStack's part, and this class's.
   static constexpr std::size_t kOwnLevelBytes = 48;
   static constexpr std::size_t kLevelBytes = StyleStack::kLevelBytes + kOwnLevelBytes;
   // The most open elements it keeps, however much memory it is given.
   static constexpr std::size_t kMaxLevels = 255;
-  // The most tables inside one another it follows, and the columns of
-  // each it follows rowspans over.
+  // The deepest nesting of tables it tracks, and the number of columns of each
+  // table over which it tracks rowspans.
   static constexpr std::size_t kMostOpenTables = 4;
   static constexpr std::size_t kMostTableColumns = 64;
 
-  // `memory` is for the elements that are open, kLevelBytes each, after
-  // StyleStack::kLanguagesBytes for the languages' tags: Levels() of them
-  // fit. An element opened deeper than that is counted (by the StyleStack)
-  // and takes what the deepest kept gives. If it is a block it still ends
-  // the block that is open as it opens, and as it closes too if it is
-  // among the first 64 that deep; and what it says as it opens still
-  // counts: its top margin and padding, a page that ends before it, its
-  // first letter's style. What would have waited for it to close does
-  // not, nor its sides, nor what it would name a block.
+  // `memory` holds StyleStack::kLanguagesBytes for the languages' tags,
+  // followed by kLevelBytes for each open element: Levels() of them fit. The
+  // StyleStack counts an element nested deeper than that, and the element
+  // inherits the values of the deepest kept element. Such an element, if it is
+  // a block element, still ends the open block when it opens. It also ends the
+  // open block when it closes, if it is among the first 64 levels that deep.
+  // What it sets when it opens still counts: its top margin and padding, a page
+  // break before it, and its first-letter style. What would have waited until
+  // it closed does not count, and neither do its sides or the kind it would
+  // give a block.
   explicit DocumentBlocks(std::span<std::uint8_t> memory) noexcept;
 
   DocumentBlocks(const DocumentBlocks&) = delete;
   DocumentBlocks& operator=(const DocumentBlocks&) = delete;
   ~DocumentBlocks() = default;
 
-  // A document begins: no element and no block is open.
+  // Begins a document: no element and no block is open.
   void Begin() noexcept;
 
-  // An element opens. `style` is what a cascade said of it and
-  // `firstLetter` what it said of its first letter; `said` is made what
-  // the element comes to, as StyleStack::Open() makes it.
+  // An element opens. `style` is what a cascade computed for it, and
+  // `firstLetter` is what the cascade computed for its first letter. Sets
+  // `said` to the style the element resolves to, as StyleStack::Open() does.
   BlockChange Open(std::string_view name, const XmlAttributes& attributes, const CssStyle& style,
                    const CssStyle& firstLetter, ElementStyle& said) noexcept;
-  // The element opened last, and not yet closed, closes.
+  // The most recently opened element that is still open closes.
   BlockChange Close() noexcept;
-  // Text comes, in any number of pieces, cut anywhere.
+  // Text occurs, in any number of pieces, split anywhere.
   BlockChange Text(std::string_view text) noexcept;
-  // A picture comes, which is for the caller to know (IsPicture()): it is
-  // as text that is more than white space.
+  // A picture occurs, which the caller recognizes (IsPicture()): it counts as
+  // text that is more than white space.
   BlockChange Picture() noexcept;
 
-  // Whether a block is open, and its record: good until the next begins.
+  // Whether a block is open, and its record, which stays valid until the next
+  // block begins.
   bool HasBlock() const noexcept { return open_; }
   const BlockRecord& Record() const noexcept { return record_; }
-  // How text standing where the document now is, is set; whether its
-  // white space is as written; and whether it is inside something that is
-  // nothing.
+  // The style of text at the document's current position; whether its white
+  // space is as written; and whether it is inside a hidden element.
   TextStyle TextNow() const noexcept;
   bool SpacesAsWrittenNow() const noexcept;
   bool InNothing() const noexcept { return hiddenFrom_ != kNone; }
 
-  // The StyleStack it goes through the document with: for the languages'
-  // tags, and what was not taken as written.
+  // The StyleStack that it walks through the document with: for the languages'
+  // tags, and for what it could not take as written.
   const StyleStack& Styles() const noexcept { return stack_; }
   std::size_t Depth() const noexcept { return stack_.Depth(); }
   std::size_t Levels() const noexcept { return levels_; }
 
-  // The most work one call does for an element with this many attributes,
-  // or a text of this many bytes, with this many open elements kept. On
-  // top of what the StyleStack counts, an attribute looked at for a
-  // list's first number or an item's own, a byte of text looked at, an
-  // open element looked at where a block begins, and an open table or a
-  // column of one looked at are one piece of work each.
+  // The most work one call does for an element with `attributes` attributes, or
+  // a text of `textBytes` bytes, with `levels` open elements kept. On top of
+  // what the StyleStack counts, each of these is one piece of work: an
+  // attribute read for a list's first number or an item's own number, a byte of
+  // text read, an open element examined where a block begins, and an open table
+  // or one of its columns examined.
   static constexpr std::uint32_t MostWorkFor(std::size_t attributes, std::size_t textBytes,
                                              std::size_t levels) noexcept {
     return static_cast<std::uint32_t>(StyleStack::MostWorkFor(attributes) + attributes + textBytes + levels +
@@ -293,17 +291,16 @@ class DocumentBlocks final {
   }
   // The work the last call did.
   std::uint32_t Work() const noexcept { return work_; }
-  // Tables deeper than are followed, and rowspans past the columns that
-  // are, in the document so far.
+  // Tables nested deeper than it tracks, and rowspans beyond the columns it
+  // tracks, in the document so far.
   std::uint32_t TablesLeftOut() const noexcept { return tablesLeftOut_; }
 
  private:
   struct Level;
-  // A table that is open: its number, its rows, where its next cell goes,
-  // and up to which row each column is held by a cell of a row above (the
-  // last row it holds and one, held to 65535; nothing for none); the
-  // elements that are it, its row group and its cell, by how deep each
-  // is; and of the cell that is open, where it is.
+  // An open table: its number, its rows, where its next cell goes, and up to
+  // which row a cell of a row above holds each column (one more than the last
+  // row it holds, capped at 65535, or 0 for none); the depths of the table's
+  // element, its row group and its cell; and where the open cell is.
   struct OpenTable {
     std::uint32_t rows = 0;  // Rows begun.
     std::uint32_t nextColumn = 0;
@@ -325,26 +322,27 @@ class DocumentBlocks final {
   static std::span<std::uint8_t> ForStyles(std::span<std::uint8_t> memory) noexcept;
   Level Load(std::size_t index) const noexcept;
   void Store(std::size_t index, const Level& level) noexcept;
-  // A margin joins those that meet where the document now is; and a
-  // padding or a height is added there, which ends their meeting.
+  // Adds a margin to those that meet at the document's current position
+  // (Join()); or adds a padding or a height there, which ends their meeting
+  // (Add()).
   void Join(const StyleLength& margin, bool fromBook) noexcept;
   void Add(const StyleLength& length, bool fromBook) noexcept;
   void Settle() noexcept;
-  // Something that is in a block comes: one begins if none is open, and
-  // whether one did.
+  // Something that belongs in a block occurs: begins a block if none is open,
+  // and returns whether it began one.
   bool BeginIfNone() noexcept;
   void BeginBlock(bool rule) noexcept;
   void EndBlock(BlockChange& change) noexcept;
 
   StyleStack stack_;
-  std::uint8_t* memory_ = nullptr;  // This one's levels.
+  std::uint8_t* memory_ = nullptr;  // This class's part of the levels.
   std::size_t levels_ = 0;
 
   bool open_ = false;
   BlockRecord record_;
-  // The space gathered since the last block began: what is settled, and
-  // of the margins now meeting the largest above nothing and the one
-  // furthest below it, each with what it measures.
+  // The space gathered since the last block began: what is settled, and, of the
+  // margins that now meet, the largest positive one and the most negative one,
+  // each with its measure.
   StyleLength space_;
   bool spaceFromBook_ = false;
   StyleLength above_;
@@ -353,31 +351,30 @@ class DocumentBlocks final {
   std::int32_t belowMeasure_ = 0;
   bool aboveFromBook_ = false;
   bool belowFromBook_ = false;
-  bool zeroFromBook_ = false;  // A margin of nothing among them is the book's.
+  bool zeroFromBook_ = false;  // A zero margin among them is the book's.
   bool breakPending_ = false;  // A page is to end before the next block.
 
   static constexpr std::size_t kNone = static_cast<std::size_t>(-1);
-  // How many elements were open when one that is nothing opened.
+  // How many elements were open when a hidden element opened.
   std::size_t hiddenFrom_ = kNone;
   // How many of the open elements, from the outermost, have something in
   // them: a block that began, or a height that was added.
   std::size_t filled_ = 0;
-  // The element whose first letter's style waits for a block, and that
-  // style.
+  // The element whose first-letter style waits for a block, and that style.
   std::size_t letterAt_ = kNone;
   TextStyle letter_;
   bool letterFloated_ = false;
-  // The floated element that is part of a line and opened where no block
-  // was open; and whether the open block began inside it.
+  // The floated inline element that opened where no block was open; and whether
+  // the open block began inside it.
   std::size_t floatAt_ = kNone;
   bool floatOpen_ = false;
-  // For each of the first 64 elements deeper than are kept, whether it is
-  // a block.
+  // For each of the first 64 elements nested deeper than the kept levels,
+  // whether it is a block element.
   std::uint64_t deepBlocks_ = 0;
   std::uint32_t work_ = 0;
 
-  // The tables that are open and followed, the first that is open and is
-  // not, and how many have opened in the document.
+  // The open tables that it tracks, the first open table that it does not
+  // track, and how many tables have opened in the document.
   std::array<OpenTable, kMostOpenTables> tables_{};
   std::size_t openTables_ = 0;
   std::size_t untrackedFrom_ = kNone;

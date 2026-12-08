@@ -11,28 +11,29 @@
 #include "epub/xml.h"
 #include "epub/zip.h"
 
-// What a book says of itself: its title and author, the documents it is
-// made of and the order they are read in, and where its cover and its
-// table of contents are. In an EPUB this is the "package" file, an XML
-// file with the ending .opf, which META-INF/container.xml points to.
+// What a book records about itself: its title and author, the documents
+// that it consists of and the order in which they are read, and where its
+// cover and its table of contents are. In an EPUB this is the "package"
+// file, an XML file whose name ends in .opf, which META-INF/container.xml
+// points to.
 
 namespace bn::epub {
 
 // How reading a book's package ended.
 enum class PackageStatus : std::uint8_t {
-  kOk = 0,       // Nothing wrong so far; at the end, it was read.
+  kOk = 0,       // Nothing has gone wrong so far; at the end, Package read the package.
   kNoContainer,  // No META-INF/container.xml, or it does not name a package file.
-  kNoPackage,    // The package file it names is not in the book.
+  kNoPackage,    // The package file that container.xml names is not in the book.
   kNotPackage,   // The package file is not XML, or lists nothing to read.
-  kNoMemory,     // The book has more documents than there is memory to list, or the parser ran out.
-  kUnreadable,   // The ZIP file is damaged where one of these is, or storage failed.
+  kNoMemory,     // The book lists more documents than the memory can hold, or the parser ran out of memory.
+  kUnreadable,   // The ZIP file is damaged where one of these files is, or storage failed.
 };
 
 // The name of a status, for diagnostics: "ok", "no container", ...
 const char* PackageStatusName(PackageStatus status) noexcept;
 
-// What kind of thing a file of the book is, going by what the package
-// says of it.
+// The kind of a file of the book, according to the media type that the
+// package gives it.
 enum class MediaType : std::uint8_t {
   kOther = 0,
   kXhtml,
@@ -45,21 +46,21 @@ enum class MediaType : std::uint8_t {
   kFont,
 };
 
-// The kind a media type's name stands for: "application/xhtml+xml",
-// "image/jpeg" and the rest, with the misspellings books use.
+// The kind that a media type's name stands for: "application/xhtml+xml",
+// "image/jpeg" and the rest, including the misspellings that books use.
 MediaType MediaTypeOf(std::string_view name) noexcept;
 const char* MediaTypeName(MediaType type) noexcept;
 
-// One document of the book's text, in its place in the reading order.
+// One document of the book's text, at its place in the reading order.
 //
-// It is 24 bytes, which is what a ZipEntry is: an entry's numbers take 22
-// of those, and a ZipEntry leaves the last two over. So the numbers are
-// laid out here themselves, and what else there is to say of a document
-// takes those two bytes, where beside a ZipEntry it would make the
-// document 28.
+// It is 24 bytes, the size of a ZipEntry: an entry's numbers occupy 22 of
+// those bytes, and a ZipEntry leaves the last two unused. So SpineItem
+// declares the numbers itself and stores everything else about the
+// document in those two bytes; beside a ZipEntry member, the rest would
+// make the document 28 bytes.
 struct SpineItem {
-  // Where the document is in the ZIP file, to give to a ZipEntryReader.
-  // Only if `present`.
+  // Where the document is in the ZIP file, for a ZipEntryReader. Valid only
+  // if `present`.
   ZipEntry Entry() const noexcept {
     return {.headerOffset = headerOffset,
             .compressedSize = compressedSize,
@@ -79,7 +80,7 @@ struct SpineItem {
     nameLength = entry.nameLength;
   }
 
-  // What a ZipEntry has, each as it is there.
+  // The fields of a ZipEntry, each with the same meaning as there.
   std::uint32_t headerOffset = 0;
   std::uint32_t compressedSize = 0;
   std::uint32_t size = 0;
@@ -90,47 +91,49 @@ struct SpineItem {
   MediaType type = MediaType::kOther;
   // The file is in the book. A package can list a file that is not.
   bool present : 1 = false;
-  // It is part of the run of the book from front to back. A document that
-  // is not is one set aside, such as a page of notes that is only reached
-  // by a link.
+  // The document is part of the book's main flow from front to back. A
+  // document that is not is one set aside, such as a page of notes that
+  // only a link leads to.
   bool linear : 1 = true;
 };
 static_assert(sizeof(SpineItem) == sizeof(ZipEntry));
 
-// Reads a book's package and holds what it said.
+// Reads a book's package and holds what the package records.
 //
-// Reading goes in three steps. container.xml is read, to find the package
-// file. The package file is parsed: the title, author and language are
-// kept, and every file the manifest lists is noted, by two numbers that
-// stand for its id and its path (NameHash()), not by the text of either.
-// The spine, which lists ids, is matched against those. Then the ZIP
-// file's directory is gone through once, and each of its entries that is
-// a document of the spine, the cover or a table of contents is kept as a
-// ZipEntry. So however the files are ordered in the ZIP file, and however
-// many the book has, finding them costs one reading of the directory.
+// The reading has three steps. First, Package reads container.xml to find
+// the package file. Second, it parses the package file: it keeps the title,
+// author and language, and records every file that the manifest lists by
+// two numbers that stand for the file's id and its path (NameHash()), not
+// by the text of either. It matches the spine, which lists ids, against
+// those numbers. Third, it walks the ZIP file's directory once, and keeps
+// each entry that is a document of the spine, the cover or a table of
+// contents as a ZipEntry. So however the files are ordered in the ZIP file,
+// and however many the book has, finding them costs one read of the
+// directory.
 //
-// Memory: the caller provides a block. The spine is built at its front, 24
-// bytes a document, and the manifest at its back, 16 bytes a file. Both
-// stay: the manifest is what SpineIndexOf() looks a path up in. A book of
-// 80 files and 50 documents needs under 3 KB; the largest seen, 745 files
-// and 394 documents, 21 KB. A book that needs more than the block is
-// refused.
+// Memory: the caller provides a block. Package builds the spine at the
+// block's front, 24 bytes a document, and the manifest at its back, 16
+// bytes a file. Both stay: SpineIndexOf() looks a path up in the manifest.
+// A book of 80 files and 50 documents needs under 3 KB; the largest seen,
+// 745 files and 394 documents, needs 21 KB. Package rejects a book that
+// needs more than the block.
 //
-// Since no name is kept, none is checked: two different names that came to
-// one number would be taken for each other. NameHash() says how seldom
-// that is. A caller that has to be sure can read an entry's name back
-// with ReadZipEntryName().
+// Since Package keeps no name, it checks none: it would mistake two
+// different names that hash to the same number for each other. NameHash()
+// says how rarely that happens. A caller that must be sure can read an
+// entry's name back with ReadZipEntryName().
 //
-// It is done a piece at a time: Begin(), then Step() until it says there
-// is no more. How long the whole takes is the book's to decide, and a book
-// may be made to make it long: a package file of megabytes, a ZIP file of
-// tens of thousands of entries. How long a step takes is not. A step does
-// one of these and no more: looks at kEntriesPerStep entries of the ZIP
-// file's directory, or as many as lie in kDirectoryBytesPerStep bytes of
-// it; parses 1 KB of a file; makes kComparesPerStep comparisons among the
-// manifest's files; or goes through the manifest a few times, which the
-// block's size bounds. With files read 4 KB at a time, a step reads five
-// blocks from storage at the most, and usually one or none.
+// Package works a piece at a time: call Begin(), then Step() until it
+// returns false. The book decides how long the whole reading takes, and a
+// book can be built to make it long: a package file of megabytes, or a ZIP
+// file of tens of thousands of entries. The book does not decide how long a
+// step takes. A step does one of these and no more: looks at
+// kEntriesPerStep entries of the ZIP file's directory, or at as many as lie
+// in kDirectoryBytesPerStep bytes of it; parses 1 KB of a file; makes
+// kComparesPerStep comparisons among the manifest's files; or goes through
+// the manifest a few times, which the block's size bounds. Where files are
+// read 4 KB at a time, a step reads at most five blocks from storage, and
+// usually one or none.
 //
 // Used by one task.
 class Package final : private XmlHandler {
@@ -140,17 +143,18 @@ class Package final : private XmlHandler {
   static constexpr std::uint32_t kDirectoryBytesPerStep = 4096;
   static constexpr std::uint32_t kComparesPerStep = 16384;
 
-  // `memory` must stay alive, and be left alone, for as long as this is.
+  // `memory` must stay alive, and nothing else may use it, for as long as
+  // the Package lives.
   explicit Package(std::span<std::uint8_t> memory) noexcept;
 
   Package(const Package&) = delete;
   Package& operator=(const Package&) = delete;
   ~Package() = default;
 
-  // Gets ready to read the package of the book `archive` has open,
-  // dropping whatever was read before. `entries` is the same file opened
-  // a second time, `reader` reads an entry from it, and `xml` parses: all
-  // four are the caller's, are in use until the reading is over, and must
+  // Prepares to read the package of the book that `archive` has open, and
+  // drops whatever it read before. `entries` is the same file opened a
+  // second time, `reader` reads an entry from it, and `xml` parses. All four
+  // belong to the caller, stay in use until the reading is over, and must
   // stay alive that long. Reads nothing yet.
   //
   // Returns kOk if there is anything to do.
@@ -161,28 +165,29 @@ class Package final : private XmlHandler {
   // do, false once the reading is over: Status() says how it ended.
   [[nodiscard]] bool Step() noexcept;
 
-  // Begin(), and Step() until there is no more: the whole reading in one
-  // call, for a tool or a test, where nothing else is waiting.
+  // Calls Begin(), then Step() until it returns false: the whole reading in
+  // one call, for a tool or a test, where nothing else is waiting.
   [[nodiscard]] PackageStatus Read(ZipArchive& archive, core::BlockFile& entries, ZipEntryReader& reader,
                                    XmlParser& xml) noexcept;
 
-  // How the reading ended; while it is going on, kOk for as long as
-  // nothing has gone wrong. Until it is over the book's documents, cover
-  // and tables of contents are not to be had: Spine() is empty, and the
-  // rest say there is none.
+  // How the reading ended, or, while it is in progress, kOk for as long as
+  // nothing has gone wrong. Until the reading is over, the book's documents,
+  // cover and tables of contents are not available: Spine() is empty, and
+  // the other accessors return none.
   PackageStatus Status() const noexcept { return status_; }
 
-  // What the book calls itself, who it says wrote it, and its language as
-  // a code ("en", "pt-BR"): the first of each that it gives, with any run
-  // of spaces and line ends made one space. Empty if it gives none.
+  // The book's title, the author it names, and its language as a code
+  // ("en", "pt-BR"): the first of each that the book gives, with each run of
+  // spaces and line ends collapsed to one space. Empty if the book gives none.
   std::string_view Title() const noexcept { return title_.View(); }
   std::string_view Author() const noexcept { return author_.View(); }
   std::string_view Language() const noexcept { return language_.View(); }
-  // What the book is known by to the world, such as an ISBN or a UUID: the
-  // identifier the package names as its unique one, if that has anything
-  // in it, and otherwise the first that has; spaces as for the title, and
-  // no more than kMaxIdentifier bytes of it. Empty if the book gives none.
-  // Two books can give the same, and a book need not give one.
+  // The identifier that the world knows the book by, such as an ISBN or a
+  // UUID: the identifier that the package names as its unique one, if that
+  // one is not empty, and otherwise the first one that is not empty. Package
+  // collapses its spaces as in the title, and keeps at most kMaxIdentifier
+  // bytes of it. Empty if the book gives none. Two books can give the same
+  // one, and a book need not give one.
   static constexpr std::size_t kMaxIdentifier = 128;
   std::string_view Identifier() const noexcept {
     return uniqueIdentifier_.Empty() ? identifier_.View() : uniqueIdentifier_.View();
@@ -194,49 +199,52 @@ class Package final : private XmlHandler {
   // The documents of the book, in reading order.
   std::span<const SpineItem> Spine() const noexcept { return {spine_, Reading() ? 0 : spineCount_}; }
 
-  // What SpineIndexOf() gives for a file that is no document of the spine.
+  // What SpineIndexOf() returns for a file that is not a document of the spine.
   static constexpr std::size_t kNotInSpine = static_cast<std::size_t>(-1);
-  // Which document of the spine the file at `path` is: its place in
-  // Spine(). `path` is a path within the book, as ResolveBookPath() gives
-  // one, which is how a link in the book to one of its documents is
-  // followed. If the spine has the file more than once, its first place.
-  // kNotInSpine if the spine has it nowhere, or if no book has been read.
+  // Which document of the spine the file at `path` is: its index in
+  // Spine(). `path` is a path within the book, as ResolveBookPath() returns
+  // one, which is how code follows a link in the book to one of its
+  // documents. If the spine lists the file more than once, returns its first
+  // index. Returns kNotInSpine if the spine does not list the file, or if no
+  // book has been read.
   std::size_t SpineIndexOf(std::string_view path) const noexcept;
 
-  // How many of the manifest's files are pictures: JPEG, PNG, GIF or SVG
-  // by what the manifest says of them. A picture is known by its place
-  // among them, in the manifest's order, from 0. Nothing more is kept for
-  // it: the place is counted when it is asked for.
+  // How many of the manifest's files are pictures: JPEG, PNG, GIF or SVG, by
+  // the media type that the manifest gives them. Package identifies a
+  // picture by its index among the pictures, in the manifest's order, from
+  // 0. It stores nothing more for a picture: PictureOf() counts the index
+  // when a caller asks for it.
   std::uint32_t Pictures() const noexcept { return Reading() ? 0 : pictureCount_; }
 
-  // What PictureOf() says of a file.
+  // What PictureOf() returns for a file.
   static constexpr std::size_t kNotPicture = static_cast<std::size_t>(-1);
   struct Picture {
-    std::size_t index = kNotPicture;  // Its place among the pictures, or kNotPicture.
+    std::size_t index = kNotPicture;  // Its index among the pictures, or kNotPicture.
     MediaType type = MediaType::kOther;
-    bool isCover = false;  // It is the picture Cover() is.
+    bool isCover = false;  // It is the picture that Cover() returns.
   };
-  // Which picture the file at `path` is: a path within the book, as
-  // ResolveBookPath() gives one, or the name of an entry of the ZIP file.
-  // Where the manifest has the file more than once, it is the first of
-  // those that is a picture. Not a picture if the manifest does not have
-  // it as one, or if no book has been read.
+  // Which picture the file at `path` is. `path` is a path within the book,
+  // as ResolveBookPath() returns one, or the name of an entry of the ZIP
+  // file. Where the manifest lists the file more than once, PictureOf()
+  // returns the first of those entries that is a picture. It returns no
+  // picture if the manifest does not list the file as one, or if no book has
+  // been read.
   Picture PictureOf(std::string_view path) const noexcept;
 
-  // The cover picture; the table of contents as EPUB 3 has it, a document
-  // of its own (the "nav"); and as EPUB 2 has it (the "NCX"). Each is null
-  // if the package names none, or names a file that is not in the book.
+  // The cover picture; the EPUB 3 table of contents, which is a document of
+  // its own (the "nav"); and the EPUB 2 table of contents (the "NCX"). Each
+  // is null if the package names none, or names a file that the book lacks.
   const ZipEntry* Cover() const noexcept { return Present(cover_) ? &cover_.entry : nullptr; }
   MediaType CoverType() const noexcept { return cover_.type; }
   const ZipEntry* Nav() const noexcept { return Present(nav_) ? &nav_.entry : nullptr; }
   const ZipEntry* Ncx() const noexcept { return Present(ncx_) ? &ncx_.entry : nullptr; }
 
   // How many files the manifest lists, and how many documents the spine
-  // named that the manifest does not have (which are left out of Spine()).
+  // names that the manifest does not list (Spine() leaves those out).
   std::uint32_t ManifestItems() const noexcept { return itemCount_; }
   std::uint32_t UnknownSpineItems() const noexcept { return unknownSpineItems_; }
-  // The package file stopped being XML part way, after its spine: what
-  // came before the mistake was kept.
+  // The package file stopped being XML partway through, after its spine:
+  // Package kept what came before the error.
   bool CutShort() const noexcept { return cutShort_; }
   // The most of the block that was in use at once, in bytes.
   std::size_t MemoryUsed() const noexcept { return memoryUsed_; }
@@ -255,12 +263,12 @@ class Package final : private XmlHandler {
   };
   static constexpr std::uint16_t kNoSpineIndex = 0xFFFF;
 
-  // A file found for one of the book's particular purposes.
+  // A file that the book names for a particular purpose.
   struct Found {
     ZipEntry entry;
     bool present = false;
     MediaType type = MediaType::kOther;
-    std::uint32_t item = 0xFFFFFFFFU;  // Which item of the manifest it is: kNoItem until it is known.
+    std::uint32_t item = 0xFFFFFFFFU;  // Its index in the manifest: kNoItem until Package knows it.
   };
 
   // Which piece of the reading comes next.
@@ -274,11 +282,11 @@ class Package final : private XmlHandler {
     kResolveRest,
     kFindFiles,
   };
-  // The parts of a package file, and what text in its metadata is being
-  // kept.
+  // The parts of a package file, and which text of its metadata Package is
+  // capturing.
   enum class Section : std::uint8_t { kOther, kMetadata, kManifest, kSpine };
   enum class Capture : std::uint8_t { kNone, kTitle, kAuthor, kLanguage, kIdentifier, kUniqueIdentifier };
-  // How a look through some of the directory for a name went.
+  // The result of searching part of the directory for a name.
   enum class Looked : std::uint8_t { kFound, kMore, kMissing, kUnreadable };
 
   static constexpr std::uint32_t kNoItem = 0xFFFFFFFFU;
@@ -286,8 +294,8 @@ class Package final : private XmlHandler {
   bool Reading() const noexcept { return stage_ != Stage::kIdle; }
   bool Present(const Found& found) const noexcept { return !Reading() && found.present; }
 
-  // What is listened for in container.xml and in the package file, as
-  // each is parsed.
+  // The handlers that pick out what Package needs from container.xml and
+  // from the package file, as the parser reads each one.
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override;
   void OnEndElement(std::string_view name) noexcept override;
   void OnText(std::string_view text) noexcept override;
@@ -299,14 +307,14 @@ class Package final : private XmlHandler {
   void OutOfMemory() noexcept;
 
   void Clear() noexcept;
-  // The reading is over, and this is how it went.
+  // Ends the reading with `status`, and returns it.
   PackageStatus End(PackageStatus status) noexcept;
-  // Goes on to another stage; and puts the part of the reading that has
-  // ended, if one has, into the trace.
+  // Moves on to another stage, and records the part of the reading that has
+  // ended, if one has, in the trace.
   void MoveTo(Stage stage) noexcept;
   void EndPart() noexcept;
-  // Adds a file to the manifest, or a document to the spine. False if
-  // there is no room.
+  // Adds a file to the manifest, or a document to the spine. Returns false
+  // if there is no room.
   bool AddItem(std::uint64_t idHash, std::uint64_t pathHash, MediaType type, std::uint8_t flags) noexcept;
   bool AddSpine(std::uint64_t idHash, bool linear) noexcept;
   // The item with this id, or kNoItem.
@@ -314,17 +322,17 @@ class Package final : private XmlHandler {
   Item& ItemAt(std::uint32_t index) noexcept { return itemsEnd_[-static_cast<std::ptrdiff_t>(index) - 1]; }
   const Item& ItemAt(std::uint32_t index) const noexcept { return itemsEnd_[-static_cast<std::ptrdiff_t>(index) - 1]; }
 
-  // The next entry of the ZIP file's directory, from where the last was;
-  // `gone` gains how far through the directory that went.
+  // Reads the next entry of the ZIP file's directory, after the last one,
+  // and adds to `gone` the bytes of the directory that it moved past.
   ZipStatus NextEntry(ZipEntry& entry, std::span<char> name, std::uint32_t& gone) noexcept;
-  // Looks through the next piece of the directory for the entry called
-  // `name`, going round from its end to its start, once.
+  // Searches the next piece of the directory for the entry called `name`,
+  // wrapping around from the directory's end to its start once.
   Looked LookFor(std::string_view name, ZipEntry& entry) noexcept;
-  // Opens `entry` and gets the parser ready to read it. False, with the
-  // reading ended, if it cannot.
+  // Opens `entry` and prepares the parser to read it. Returns false, and
+  // ends the reading, if it cannot.
   bool BeginParsing(const ZipEntry& entry) noexcept;
 
-  // The pieces, one to a stage.
+  // The pieces of the reading, one for each stage.
   void FindContainer() noexcept;
   void ReadContainer() noexcept;
   void FindPackage() noexcept;
@@ -333,8 +341,8 @@ class Package final : private XmlHandler {
   // time; then the cover and the tables of contents.
   void ResolveSpine() noexcept;
   void ResolveRest() noexcept;
-  // Goes through some more of the ZIP file's directory for the files that
-  // are wanted.
+  // Searches some more of the ZIP file's directory for the files that
+  // Package wants.
   void FindFiles() noexcept;
 
   // The block: the spine from its front, the manifest from its back.
@@ -350,37 +358,37 @@ class Package final : private XmlHandler {
   bool outOfMemory_ = false;
   std::uint32_t unknownSpineItems_ = 0;
 
-  // What the reading uses, from Begin() until it is over, and where it
-  // has got to.
+  // What the reading uses, from Begin() until it is over, and how far it
+  // has progressed.
   ZipArchive* archive_ = nullptr;
   core::BlockFile* entries_ = nullptr;
   ZipEntryReader* reader_ = nullptr;
   XmlParser* xml_ = nullptr;
   Stage stage_ = Stage::kIdle;
-  ZipArchive::Cursor cursor_;       // Where in the ZIP file's directory it is,
-  std::uint32_t looked_ = 0;        // and how many entries the search in hand has looked at.
-  bool triedDecoded_ = false;       // The package file has been looked for with the %XX of its name turned into bytes.
+  ZipArchive::Cursor cursor_;       // Where the reading is in the ZIP file's directory,
+  std::uint32_t looked_ = 0;        // and how many entries the current search has looked at.
+  bool triedDecoded_ = false;       // Package has searched for the package file with its name's %XX decoded.
   std::size_t resolved_ = 0;        // Documents of the spine matched to the manifest so far,
-  std::size_t kept_ = 0;            // and how many of them it had.
+  std::size_t kept_ = 0;            // and how many of them the manifest lists.
   std::uint32_t pictureCount_ = 0;  // How many of the manifest's files are pictures.
   std::uint32_t wanted_ = 0;        // Files still to be found in the directory.
-  std::uint32_t began_ = 0;         // When the reading began, and when the part of it in hand did:
+  std::uint32_t began_ = 0;         // When the reading began, and when its current part began:
   std::uint32_t partBegan_ = 0;     // for the trace.
 
-  // Where in the file being parsed the parser is. Depths count elements,
-  // the root's being 1.
+  // Where the parser is in the file that it is parsing. Depths count
+  // elements, and the root element's depth is 1.
   int depth_ = 0;
   Section section_ = Section::kOther;
   Capture capture_ = Capture::kNone;
   int captureDepth_ = 0;
   std::string_view base_;      // The directory the package file is in.
-  bool foundPackage_ = false;  // container.xml has named a file that says it is a package.
+  bool foundPackage_ = false;  // container.xml has named a file whose media type marks it as a package.
 
   core::FixedText<256> title_;
   core::FixedText<128> author_;
   core::FixedText<16> language_;
-  // The first identifier that had anything in it, and the one the package
-  // names as its unique one, by the id the package gives for it.
+  // The first identifier that is not empty, and the one that the package
+  // names as its unique identifier, by the id that the package gives it.
   core::FixedText<kMaxIdentifier> identifier_;
   core::FixedText<kMaxIdentifier> uniqueIdentifier_;
   std::uint64_t uniqueId_ = 0;
@@ -390,7 +398,8 @@ class Package final : private XmlHandler {
   Found cover_;
   Found nav_;
   Found ncx_;
-  // What the package said of them by id, until the ids are matched.
+  // The ids that the package gives for the cover and the NCX, kept until
+  // Package matches the ids.
   std::uint64_t coverId_ = 0;
   std::uint64_t ncxId_ = 0;
   bool hasCoverId_ = false;

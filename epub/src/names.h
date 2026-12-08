@@ -4,22 +4,20 @@
 #include <cstddef>
 #include <string_view>
 
-// Small things to do with the names and lists of words in a book's XML,
-// for this part's own sources.
+// Helpers for the names and the lists of words in a book's XML, used only by
+// this part's own sources.
 
 namespace bn::epub {
 
 constexpr char AsciiLower(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
 
-// Whether two names are the same but for capitals among the letters of
-// English.
+// Whether two names are the same except for the case of ASCII letters.
 inline bool SameButForCase(std::string_view a, std::string_view b) noexcept {
   return a.size() == b.size() &&
          std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return AsciiLower(x) == AsciiLower(y); });
 }
 
-// Whether `word` is one of the words of `list`, which has spaces between
-// them.
+// Whether `word` is one of the space-separated words in `list`.
 inline bool HasWord(std::string_view list, std::string_view word) noexcept {
   std::size_t start = 0;
   for (std::size_t i = 0; i <= list.size(); ++i) {

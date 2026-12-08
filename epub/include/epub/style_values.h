@@ -3,18 +3,18 @@
 #include <cstdint>
 #include <utility>
 
-// What a book's styles come to that is said in one way wherever it is
-// said: by the StyleStack of an element (epub/style_stack.h), by
-// DocumentBlocks of a block, and in a chapter's segment of a block and of
-// a run of text (epub/segment.h). The importer hands these from one to
-// the other as they are.
+// The style values that have one representation wherever they appear: in
+// the style that StyleStack computes for an element (epub/style_stack.h),
+// in the style that DocumentBlocks computes for a block, and in a chapter's
+// segment, for a block and for a run of text (epub/segment.h). The
+// importer passes them from one to the next unchanged.
 
 namespace bn::epub {
 
-// A length: three amounts, added together, so that what is in ems, in
-// pixels and in percentages can be added up, and nothing that is kept
-// depends on the reader's font or on the page. Each is held to what 16
-// bits take.
+// A length as the sum of three amounts, so that lengths in ems, in pixels
+// and in percentages can be added together, and nothing stored depends on
+// the reader's font or on the page. Each amount is clamped to the range of
+// 16 bits.
 struct StyleLength {
   std::int16_t em = 0;       // 64ths of the reader's text size.
   std::int16_t px = 0;       // 8ths of a CSS pixel.
@@ -24,26 +24,27 @@ struct StyleLength {
   friend bool operator==(const StyleLength&, const StyleLength&) = default;
 };
 
-// How lines stand between a block's sides.
+// How a block's lines are aligned between its sides.
 enum class StyleAlign : std::uint8_t { kUnset, kLeft, kRight, kCenter, kJustify, kStart, kEnd };
 
-// The number a block's record in a segment has for it (BlockStyle::align):
-// 0 left, 1 right, 2 centre, 3 justified, 4 start, 5 end. Nothing said is
-// kept as the side lines start from.
+// The number that a block's record in a segment stores for it
+// (BlockStyle::align): 0 left, 1 right, 2 center, 3 justified, 4 start,
+// 5 end. AlignNumber() maps kUnset, an alignment that nothing declared, to
+// start, the side that lines start from.
 inline constexpr std::uint8_t kMostAlignNumber = 5;
 constexpr std::uint8_t AlignNumber(StyleAlign align) noexcept {
   const StyleAlign said = align == StyleAlign::kUnset ? StyleAlign::kStart : align;
   return static_cast<std::uint8_t>(unsigned{std::to_underlying(said)} - 1U);
 }
-// A segment on a card has these numbers: they do not change.
+// Segments on a card store these numbers, so they never change.
 static_assert(AlignNumber(StyleAlign::kLeft) == 0 && AlignNumber(StyleAlign::kRight) == 1 &&
               AlignNumber(StyleAlign::kCenter) == 2 && AlignNumber(StyleAlign::kJustify) == 3 &&
               AlignNumber(StyleAlign::kStart) == 4 && AlignNumber(StyleAlign::kEnd) == kMostAlignNumber &&
               AlignNumber(StyleAlign::kUnset) == 4);
 
-// What stands before an item of a list. A block's record in a segment has
-// the number (BlockStyle::marker), so one is added at the end, and none
-// is given another number.
+// The marker before an item of a list. A block's record in a segment
+// stores the number (BlockStyle::marker), so a new marker goes at the end,
+// and no marker ever gets another number.
 enum class StyleMarker : std::uint8_t {
   kNone = 0,
   kDisc = 1,
@@ -57,8 +58,8 @@ enum class StyleMarker : std::uint8_t {
   kUpperRoman = 9,
 };
 
-// How text is set, as bits: of TextStyle::bits, and of RunStyle::bits,
-// which a segment's style item keeps as they are here.
+// The text style as bits: of TextStyle::bits, and of RunStyle::bits, which
+// a segment's style item stores exactly as they are defined here.
 inline constexpr std::uint16_t kTextBold = 1U << 0U;
 inline constexpr std::uint16_t kTextItalic = 1U << 1U;
 inline constexpr std::uint16_t kTextUnderline = 1U << 2U;

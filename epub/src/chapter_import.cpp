@@ -28,8 +28,8 @@ namespace bn::epub {
 namespace {
 
 // The most pages a step may write (ChapterImporter::kMostPagesPerStep),
-// worked out from the sizes of the segment's records, so that a record
-// that grows is caught here and not by a book.
+// computed from the sizes of the segment's records, so that the build, and not
+// a book, catches a record that grows.
 namespace step_pages {
 
 using segment_format::kColumnBytes;
@@ -39,73 +39,74 @@ using segment_format::kIndexRecord;
 using segment_format::kPage;
 using segment_format::kStyleBytes;
 
-// A rule and a block of one character after it (`<hr/>a`, six bytes of the
-// document), each with the longest style record a block may have: a head
-// and the style, and the end; and for the character, a style item and the
-// text item before the end.
+// A rule and a one-character block after it (`<hr/>a`, six bytes of the
+// document), each with the longest style record a block may have. The rule is a
+// head with the style, and the end; the character's block also has a style item
+// and the text item before the end.
 constexpr std::size_t kRuleBytes = kHead + kBlockStyleMostBytes + kHead + kEndBytes;
 constexpr std::size_t kCharacterBytes =
     kHead + kBlockStyleMostBytes + kHead + kStyleBytes + kHead + 1 + kHead + kEndBytes;
-// As many as a piece holds, one more that the tag the piece finishes ends,
+// As many pairs as a piece holds, one more for the tag that the piece finishes,
 // and one more for what is left at the piece's end.
 constexpr std::size_t kMostPairs = (XmlParser::kChunkBytes / 6) + 2;
-// A paragraph carried on in another block, which a step does once at the
-// most, since it writes less text than a block has before it is carried
-// on: a piece's own, and what was held of a block's start. It is the
-// block's end, a link's end, and the next block's head with the longest
-// record and a style item.
+// A paragraph continued in another block, which a step does at most once,
+// because a step writes less text than a block holds before the importer
+// continues it: a piece's own text, and what was held of a block's start.
+// Continuing writes the block's end, a link's end, and the next block's head
+// with the longest record and a style item.
 static_assert(XmlParser::kChunkBytes + ChapterImporter::kMostHeld + ChapterImporter::kMostFirst <
                   kSegmentMostBlockCharacters - ChapterImporter::kCarryNear,
               "a step can carry a paragraph on more than once");
 constexpr std::size_t kCarryBytes = kHead + kEndBytes + kHead + kHead + kBlockStyleMostBytes + kHead + kStyleBytes;
-// Their records in the index, a page at a time; and a page of ids.
+// The pairs' records in the index, a page at a time; and a page of ids.
 constexpr std::size_t kIndexPageBytes = kHead + (kSegmentBlocksInPage * kIndexRecord);
 constexpr std::size_t kMostIndexPages = (kSegmentBlocksInPage + (2 * kMostPairs)) / kSegmentBlocksInPage;
 constexpr std::size_t kAnchorPageBytes = kHead + kPage;
-// A table's columns page, written as the block after the table's last
-// begins, or as the blocks end: of the most columns, for the table that
-// was open when the step began. Any other table whose page the step
-// writes has its first block among the step's, and after that block the
-// end of its cell, `</td>`, where no block begins: a block and a page in
-// eight bytes of the document at the least, where a pair has six.
+// A table's columns page, which the writer writes when the block after the
+// table's last block begins, or when the blocks end. It has the most columns a
+// page can have, for the table that was open when the step began. Any other
+// table whose page the step writes has its first block among the step's blocks,
+// and after that block the end of its cell, `</td>`, where no block begins. So
+// such a table's block and page take at least eight bytes of the document,
+// where a pair takes six.
 constexpr std::size_t kColumnsPageBytes = kHead + (kSegmentTableColumns * kColumnBytes);
 static_assert(kCharacterBytes + kColumnsPageBytes <= kRuleBytes + kCharacterBytes,
               "a table's block and its columns page can come to more than a pair");
 constexpr std::size_t kMostBytes = (kMostPairs * (kRuleBytes + kCharacterBytes)) + kCarryBytes +
                                    (kMostIndexPages * kIndexPageBytes) + kAnchorPageBytes + kColumnsPageBytes;
-// A page is written when it is full, the first with what the step before
-// left of it.
+// The writer writes a page when the page is full, and the first page includes
+// what the step before left of it.
 static_assert((kPage - 1 + kMostBytes) / kPage <= ChapterImporter::kMostPagesPerStep,
               "a step can write more pages than ChapterImporter::kMostPagesPerStep");
-// And the bound chapter_import.h and docs/chapter-import.md give for it.
+// And the bound that chapter_import.h and docs/chapter-import.md state for it.
 static_assert(kMostBytes < 49'152, "a step can add 48 KB or more, which chapter_import.h and the documents say not");
 
 }  // namespace step_pages
 
-// White space, as XML has it: a document cannot hold a form feed.
+// White space as XML defines it: a document cannot contain a form feed.
 bool IsBlank(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r'; }
 
 char Small(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
 
-// Whether an element's name is this one, which is written in small
-// letters, in letters of either case.
+// Whether an element's name is `small`, which is in lowercase, ignoring the
+// case of the name's letters.
 bool Is(std::string_view name, std::string_view small) noexcept {
   return name.size() == small.size() &&
          std::equal(name.begin(), name.end(), small.begin(), [](char a, char b) { return Small(a) == b; });
 }
 
-// So many bytes of `text` from `at`, which it has.
+// `count` bytes of `text` from `at`; `text` must hold them.
 std::string_view Mid(std::string_view text, std::size_t at, std::size_t count) noexcept {
   return {text.data() + at, count};
 }
 
-// A part of the caller's memory; none of it if the memory is too small.
+// A part of the caller's memory, or none if the memory is too small.
 std::span<std::uint8_t> Part(std::span<std::uint8_t> work, std::size_t at, std::size_t bytes) noexcept {
   return work.size() < ChapterImporter::kWorkBytes ? std::span<std::uint8_t>{} : work.subspan(at, bytes);
 }
 
-// The room for a path at the end of the memory: the first of the two, or
-// the second.
+// The room for one of the two paths at the end of the memory: the first, or the
+// second.
 std::span<char> PathPart(std::span<std::uint8_t> work, std::size_t which) noexcept {
   const std::span<std::uint8_t> part =
       Part(work, ChapterImporter::kWorkBytes - ((2 - which) * kMaxBookPath), kMaxBookPath);
@@ -113,15 +114,15 @@ std::span<char> PathPart(std::span<std::uint8_t> work, std::size_t which) noexce
   return {reinterpret_cast<char*>(part.data()), part.size()};
 }
 
-// How long the character is that begins with this byte of UTF-8; one for a
-// byte that begins none.
+// The length of the UTF-8 character that begins with this byte, or one for a
+// byte that begins no character.
 std::size_t CharacterBytes(char first) noexcept {
   const auto byte = static_cast<std::uint8_t>(first);
   return byte >= 0xF0 ? 4 : byte >= 0xE0 ? 3 : byte >= 0xC0 ? 2 : 1;
 }
 
-// The character that begins `text`, which is whole characters of UTF-8;
-// and for bytes that are none, a number that is no letter and no mark.
+// The character that begins `text`, which holds whole UTF-8 characters; for
+// bytes that are not a character, a number that is neither a letter nor a mark.
 std::uint32_t CharacterOf(std::string_view text) noexcept {
   const std::size_t bytes = std::min(CharacterBytes(text.front()), text.size());
   if (bytes == 1) {
@@ -134,25 +135,25 @@ std::uint32_t CharacterOf(std::string_view text) noexcept {
   return character;
 }
 
-// A quotation mark, or one of the marks Spanish opens a sentence with:
-// what may stand before the letter of a capital that is dropped.
+// A quotation mark, or one of the marks that open a Spanish sentence: what may
+// stand before the letter of a drop cap.
 bool IsMark(std::uint32_t character) noexcept {
   constexpr std::array<std::uint32_t, 14> kMarks = {0x22,   0x27,   0xA1,   0xAB,   0xBB,   0xBF,   0x2018,
                                                     0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A};
   return std::ranges::contains(kMarks, character);
 }
 
-// What closes after a sentence's end: a quotation mark or a bracket, of
-// the Latin alphabets or of Chinese and Japanese.
+// A mark that closes after the end of a sentence: a quotation mark or a
+// bracket, of the Latin alphabets or of Chinese and Japanese.
 bool IsCloser(std::uint32_t character) noexcept {
   constexpr std::array<std::uint32_t, 14> kClosers = {0x22,   0x27,   0x29,   0x5D,   0xBB,   0x2019, 0x201D,
                                                       0x203A, 0x3009, 0x300B, 0x300D, 0x300F, 0xFF09, 0xFF63};
   return std::find(kClosers.begin(), kClosers.end(), character) != kClosers.end();
 }
 
-// A full stop, a question or an exclamation mark, or an ellipsis; and the
-// full stop, question and exclamation marks of Chinese and Japanese, which
-// no space follows.
+// A full stop, a question mark, an exclamation mark or an ellipsis; and the
+// Chinese and Japanese full stop, question mark and exclamation mark, which
+// take no space after them.
 bool IsStop(std::uint32_t character) noexcept {
   return character == '.' || character == '!' || character == '?' || character == 0x2026;
 }
@@ -163,15 +164,15 @@ bool IsWideStop(std::uint32_t character) noexcept {
 
 bool IsDigit(std::uint32_t character) noexcept { return character >= '0' && character <= '9'; }
 
-// A letter of the Latin, Greek or Cyrillic alphabets, near enough: the
-// blocks of Unicode that are those alphabets, but for the signs and marks
-// in them that books use.
+// A letter of the Latin, Greek or Cyrillic alphabets, approximately: the
+// Unicode blocks of those alphabets, excluding the signs and marks in them that
+// books use.
 bool IsLetter(std::uint32_t character) noexcept {
   if (character < 0x80) {
     return (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z');
   }
   if (character >= 0xC0 && character <= 0x24F) {
-    return character != 0xD7 && character != 0xF7;  // The signs for times and for divided by.
+    return character != 0xD7 && character != 0xF7;  // The multiplication and division signs.
   }
   return (character >= 0x370 && character <= 0x3FF && character != 0x37E && character != 0x387) ||
          (character >= 0x400 && character <= 0x52F && (character < 0x482 || character > 0x489)) ||
@@ -185,7 +186,7 @@ std::string_view Unprefixed(std::string_view name) noexcept {
   return colon == std::string_view::npos ? name : Mid(name, colon + 1, name.size() - colon - 1);
 }
 
-// Whether `list`, words with white space between them, has `word`.
+// Whether `list`, words separated by white space, contains `word`.
 bool HasWord(std::string_view list, std::string_view word) noexcept {
   std::size_t at = 0;
   while (at < list.size()) {
@@ -204,8 +205,8 @@ bool HasWord(std::string_view list, std::string_view word) noexcept {
   return false;
 }
 
-// The value of an `href`, or of one with a prefix (`xlink:href`). False if
-// the element has none.
+// Finds the value of an `href`, with or without a prefix (`xlink:href`).
+// Returns false if the element has none.
 bool FindHref(const XmlAttributes& attributes, std::string_view& value) noexcept {
   if (attributes.Find("href", value)) {
     return true;
@@ -219,11 +220,11 @@ bool FindHref(const XmlAttributes& attributes, std::string_view& value) noexcept
   return false;
 }
 
-// What a picture's `width` or `height` says: a number of CSS pixels, with
-// `px` after it or not, or a percentage, each with a fraction or not, and
-// white space around it. False for anything else. As much of a number as
-// a length holds. A unit with no number before it is a length of nothing,
-// which is what nothing said is.
+// Reads a picture's `width` or `height`: a number of CSS pixels, with or
+// without `px` after it, or a percentage, either with or without a fraction,
+// and with white space around it. Returns false for anything else. Keeps as
+// much of a number as a length holds. A unit with no number before it is a zero
+// length, the same as a length that nothing declared.
 bool AttributeLength(std::string_view value, StyleLength& length) noexcept {
   while (!value.empty() && IsBlank(value.front())) {
     value.remove_prefix(1);
@@ -250,7 +251,7 @@ bool AttributeLength(std::string_view value, StyleLength& length) noexcept {
   if (!(unit.empty() || percent || Is(unit, "px"))) {
     return false;
   }
-  // Eighths of a pixel, or 64ths of a hundredth.
+  // Eighths of a pixel, or 64ths of a percent.
   const std::uint32_t parts = percent ? 64U : 8U;
   const std::uint32_t amount = std::min<std::uint32_t>((whole * parts) + ((thousandths * parts) / 1000U), 32767);
   length = {};
@@ -258,7 +259,7 @@ bool AttributeLength(std::string_view value, StyleLength& length) noexcept {
   return true;
 }
 
-// A character as UTF-8, for one below U+10000; how many bytes it is.
+// Encodes a character below U+10000 as UTF-8; returns how many bytes it takes.
 std::size_t Encode(std::uint32_t character, std::array<char, 3>& out) noexcept {
   if (character < 0x80) {
     out[0] = static_cast<char>(character);
@@ -339,7 +340,7 @@ bool ChapterWithoutDocument(const BundleFile& file, BundleChapter& chapter) noex
 
 std::uint16_t PackageChapters::ChapterNumber(std::string_view path, bool& linear) const noexcept {
   const std::size_t index = package_.SpineIndexOf(path);
-  // Package::kNotInSpine is past any number a chapter can have.
+  // Package::kNotInSpine is larger than any number a chapter can have.
   if (index >= kNoChapterNumber) {
     return kNoChapterNumber;
   }
@@ -382,8 +383,8 @@ core::ByteSource* BundlePictures::OpenPicture(std::uint16_t number, core::Pictur
   return files_.OpenAt(file.entry, path_, length);
 }
 
-// The caller's memory: the writer's, then the cascade's, then the blocks',
-// then the document's path and a picture's.
+// The caller's memory holds the writer's part, then the cascade's, then the
+// blocks', then the document's path and a picture's path.
 ChapterImporter::ChapterImporter(const CssRules& rules, std::span<std::uint8_t> work,
                                  std::span<std::uint8_t> characters) noexcept
     : path_(PathPart(work, 0)),
@@ -413,7 +414,7 @@ ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& s
   sizing_ = 0;
   sizerBegun_ = false;
   picturesSized_ = 0;
-  // A tag too long to be one is none.
+  // A tag too long to be a language tag counts as none.
   bookLanguageLength_ = language.size() <= bookLanguage_.size() ? language.size() : 0;
   std::copy_n(language.begin(), bookLanguageLength_, bookLanguage_.begin());
   pathLength_ = 0;
@@ -435,7 +436,7 @@ bool ChapterImporter::End(ImportStatus status) noexcept {
 }
 
 bool ChapterImporter::StepSizes() noexcept {
-  // One picture's file opened, or one step of reading its size.
+  // Opens one picture's file, or does one step of reading its size.
   if (pictures_ != nullptr && sizer_ != nullptr && sizing_ < writer_.Pictures()) {
     if (!sizerBegun_) {
       core::PictureKind kind = core::PictureKind::kOther;
@@ -485,7 +486,7 @@ bool ChapterImporter::Wrote(SegmentStatus status) noexcept {
     return true;
   }
   if (status_ == ImportStatus::kOk) {
-    // Nothing more is done with the document: every handler looks at this.
+    // The importer stops work on the document: every handler checks this.
     status_ = status == SegmentStatus::kStoreFailed ? ImportStatus::kStoreFailed
               : status == SegmentStatus::kTooBig    ? ImportStatus::kTooBig
                                                     : ImportStatus::kMisused;
@@ -494,8 +495,8 @@ bool ChapterImporter::Wrote(SegmentStatus status) noexcept {
 }
 
 bool ChapterImporter::Step() noexcept {
-  // Each step is a span in the trace, named for what it did; and the last
-  // ends the chapter's.
+  // Each step is a span in the trace, named for what it did, and the last step
+  // ends the chapter's span.
   const std::uint32_t began = BN_TRACE_NOW();
   bool more = false;
   switch (stage_) {
@@ -618,8 +619,8 @@ bool ChapterImporter::StepDocument() noexcept {
         break;
     }
   }
-  // Whatever was open when the document ended, or went wrong, ends there,
-  // with the text that was held back to be composed.
+  // Whatever was open when the document ended or failed ends there, with the
+  // text that the composer held back.
   if (status_ == ImportStatus::kOk) {
     LetGo();
   }
@@ -634,7 +635,7 @@ bool ChapterImporter::StepDocument() noexcept {
     return false;
   }
   state_ = reason_ == ImportReason::kNone ? ChapterState::kWhole : ChapterState::kCutShort;
-  // What was left out for a limit that is not the writer's.
+  // Counts what limits other than the writer's left out.
   writer_.CountLeftOut(blocks_.Styles().LeftOut(StyleLeftOut::kTooDeep) +
                        blocks_.Styles().LeftOut(StyleLeftOut::kLanguage) + cascade_.TooDeep());
   if (!Wrote(writer_.BeginEndBlocks())) {
@@ -647,8 +648,9 @@ bool ChapterImporter::StepDocument() noexcept {
 bool ChapterImporter::Emit(const RunStyle& run) noexcept {
   RunStyle item = run;
   if (run.language != 0) {
-    // The writer numbers the languages in the order it is asked. What is
-    // kept is one more than its number, and nothing for one not asked yet.
+    // The writer numbers the languages in the order in which the importer asks
+    // for them. The importer keeps one more than the writer's number, or 0 for
+    // a language it has not asked for yet.
     std::uint8_t& asked = hand_.languages[run.language];
     if (asked == 0) {
       asked = static_cast<std::uint8_t>(writer_.Language(blocks_.Styles().Language(run.language)) + 1U);
@@ -662,14 +664,14 @@ bool ChapterImporter::Emit(const RunStyle& run) noexcept {
 RunStyle ChapterImporter::RunOf(const TextStyle& text) const noexcept {
   RunStyle run;
   run.bits = text.bits;
-  // A bit is the book's only where it is set. Where a sheet says of every
-  // paragraph that its text is not bold, each block would otherwise begin
+  // A bit counts as the book's only where it is set. Otherwise, where a sheet
+  // states of every paragraph that its text is not bold, each block would begin
   // with a style item that changes nothing.
   run.fromBook = static_cast<std::uint16_t>(text.fromBook & text.bits);
   run.familyClass = std::to_underlying(text.family);
   run.familyFromBook = text.familyFromBook;
-  // The StyleStack's number for the language, until a style item is
-  // written; and none for the book's own.
+  // The StyleStack's number for the language, until the importer writes a style
+  // item; and 0 for the book's own language.
   if (text.language != 0) {
     const std::string_view tag = blocks_.Styles().Language(text.language);
     const std::string_view book(bookLanguage_.data(), bookLanguageLength_);
@@ -677,7 +679,7 @@ RunStyle ChapterImporter::RunOf(const TextStyle& text) const noexcept {
                                                              [](char x, char y) { return Small(x) == Small(y); });
     run.language = own ? std::uint8_t{0} : text.language;
   }
-  // Of the block's size, to the nearest thousandth.
+  // As a fraction of the block's size, to the nearest thousandth.
   if (hand_.size != 0) {
     const std::uint32_t of = ((std::uint32_t{text.size} * 1000U) + (hand_.size / 2U)) / hand_.size;
     run.size = static_cast<std::uint16_t>(std::min<std::uint32_t>(of, 65535));
@@ -694,7 +696,8 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
     fromBook |= there && book ? bit : 0U;
   };
   field(kBlockAlign, record.align != StyleAlign::kUnset || record.alignFromBook, record.alignFromBook);
-  // Nothing said, as the book's, is the side lines start from.
+  // An alignment that is not declared, even one recorded as the book's, maps to
+  // start, the side that lines start from.
   style.align = AlignNumber(record.align);
   field(kBlockDirection, record.rightToLeft, false);
   style.direction = record.rightToLeft ? 1 : 0;
@@ -713,9 +716,9 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
   field(kBlockSpaceBefore, !record.spaceBefore.IsZero() || record.spaceBeforeFromBook, record.spaceBeforeFromBook);
   style.spaceBefore = record.spaceBefore;
 
-  // The bits are the book's as one thing, so they are said to be only if
-  // none of them is the element's own: a heading kept with what follows,
-  // or white space as written.
+  // The breaking bits count as the book's as a whole, so the importer records
+  // them as the book's only if none of them is the element's own: a heading
+  // kept with what follows, or white space as written.
   std::uint32_t breaking = 0;
   breaking |= record.breakBefore ? kBreakPageBefore : 0U;
   breaking |= record.keepWithNext ? kBreakKeepWithNext : 0U;
@@ -725,7 +728,7 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
   breaking |= record.centred ? kBreakCentred : 0U;
   breaking |= std::min(dropped, 3U) << kBreakDroppedShift;
   breaking |= record.kind == BlockKind::kRule && record.ruleLine ? kBreakRuleLine : 0U;
-  // A rule's line that the book said nothing of is the `hr`'s own.
+  // A rule's line that the book did not declare is the `hr`'s own.
   const bool ownBit = (record.keepWithNext && !record.keepWithNextFromBook) || record.spacesAsWritten ||
                       (record.kind == BlockKind::kRule && record.ruleLine && !record.ruleLineFromBook);
   field(kBlockBreaking, breaking != 0 || record.keepWithNextFromBook, !ownBit);
@@ -739,8 +742,8 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
   style.markerNumber = static_cast<std::uint32_t>(record.number);
   field(kBlockWidth, record.centred, true);
   style.width = record.width;
-  // Where its cell is, which is the document's and none of the book's
-  // sheets'.
+  // Where its cell is, which the document determines and none of the book's
+  // sheets do.
   field(kBlockTable, record.inCell, false);
   style.table = record.table;
   style.row = record.row;
@@ -749,7 +752,7 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
   style.columnSpan = record.columnSpan;
   style.tableBits = record.headerCell ? 1 : 0;
   style.tableDepth = record.tableDepth;
-  // How far back its row and its table begin, by the block it is.
+  // How far back its row and its table begin, counted from this block's number.
   field(kBlockTableStart, record.inCell, false);
   const std::uint32_t number = writer_.Blocks();
   style.rowStart = static_cast<std::uint16_t>(std::min<std::uint32_t>(number - hand_.rowFirst, 65535));
@@ -765,7 +768,7 @@ void ChapterImporter::Began() noexcept {
   hand_.began = hand_.tag;
   hand_.size = hand_.record.size;
   hand_.run = {};
-  // A rule is never said to have either.
+  // DocumentBlocks never reports either for a rule.
   hand_.waiting = hand_.record.beginsFloated                   ? Waiting::kFloated
                   : hand_.record.hasFirstLetter                ? Waiting::kLetter
                   : hand_.record.kind == BlockKind::kParagraph ? Waiting::kAlone
@@ -778,10 +781,11 @@ void ChapterImporter::Began() noexcept {
 void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept {
   const Waiting was = hand_.waiting;
   hand_.waiting = Waiting::kNothing;
-  // A first letter is dropped only if its rule floats it.
+  // A first letter is a drop cap only if its rule floats it.
   const unsigned said = was == Waiting::kLetter && !hand_.record.firstLetterFloated ? 0 : dropped;
-  // A block in a cell begins a table where the block before is in none or
-  // in another table, and a row there or where it is of another row.
+  // A block in a cell begins a table where the block before is in no cell or in
+  // another table. It begins a row there too, or where the block before is in
+  // another row.
   const BlockRecord& record = hand_.record;
   if (record.inCell) {
     const bool sameTable = hand_.inCell && hand_.cellTable == record.outerTable;
@@ -796,7 +800,7 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
     }
     hand_.cellTable = record.outerTable;
     hand_.cellRow = record.outerRow;
-    // The first row's cells of the outermost table: how far over they reach.
+    // The first row's cells in the outermost table: how far across they reach.
     if (!hand_.firstRowOver && record.tableDepth == 1) {
       const std::uint32_t reach = std::uint32_t{record.column} + std::max<std::uint32_t>(record.columnSpan, 1);
       hand_.firstRowColumns = static_cast<std::uint8_t>(
@@ -814,9 +818,8 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
   hand_.ending = Ending::kWord;
   hand_.anchored = false;
   hand_.dropped += said != 0 ? 1 : 0;
-  // What it waited with: a picture; or its first characters, the letter in
-  // its own style or as they were set. A link may begin and end among
-  // them.
+  // What it waited with: a picture, or its first characters, with the letter in
+  // its own style or in theirs. A link may begin and end among them.
   const std::size_t from = hand_.linkFrom;
   const std::size_t to = hand_.linkTo;
   hand_.linkFrom = kNotHeld;
@@ -832,8 +835,8 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
     }
   } else if (hand_.firstFill != 0) {
     const RunStyle run = was == Waiting::kLetter && letter ? RunOf(hand_.record.firstLetter) : hand_.firstRun;
-    // A link begun with the first of them begins before their style, which
-    // is always followed by text.
+    // A link that begins with the first of them begins before their style item,
+    // which text always follows.
     if (from == 0) {
       WriteLinkStart(hand_.linkRaised);
     }
@@ -876,14 +879,14 @@ void ChapterImporter::Ended() noexcept {
   } else if (hand_.waiting != Waiting::kNothing) {
     Settle(0, false);
   }
-  // White space at a block's end is no part of it. None is held there: a
-  // block ends where an element that is a block opens or closes.
+  // White space at a block's end is not part of it. The importer holds none
+  // there: a block ends where a block element opens or closes.
   hand_.spaced = false;
   hand_.atStart = true;
   hand_.fresh = true;
-  // A link ends with the block it began in, though its element goes on: so
-  // what a link writes is had from the document's bytes once, and a step
-  // writes no more for it than they bound.
+  // A link ends with the block it began in, even though its element continues.
+  // So the importer writes everything for a link once, from the document's
+  // bytes, and a step writes no more for it than those bytes bound.
   if (hand_.linkWritten) {
     WriteLinkEnd();
     hand_.linkOpen = false;
@@ -898,9 +901,9 @@ bool ChapterImporter::CarryBefore(std::uint32_t character, std::size_t bytes, st
   if (!hand_.inBlock || InRule()) {
     return false;
   }
-  // Room for it: a line end may take a block's last character, and nothing
-  // else may, so that a line end after the text where a block is cut is
-  // never at the start of the next, where it would make a line more.
+  // Whether there is room for it. Only a line end may occupy a block's last
+  // character, so that a line end after the text where the importer cuts a
+  // block is never at the start of the next block, where it would add a line.
   const std::uint32_t room = kSegmentMostBlockCharacters - (character == '\n' ? 0U : 1U);
   if (at + bytes > room) {
     return true;
@@ -955,7 +958,7 @@ void ChapterImporter::Carry() noexcept {
   if (!Wrote(writer_.EndBlock(true))) {
     return;
   }
-  // The paragraph's record, but for what only its first block has.
+  // The paragraph's record, except for what only its first block has.
   BlockStyle style = StyleOf(hand_.record, 0);
   constexpr std::uint32_t kFirstOnly = std::uint32_t{kBlockSpaceBefore} | kBlockMarker;
   constexpr std::uint32_t kOwn = std::uint32_t{kBlockIndent} | kBlockBreaking;
@@ -980,14 +983,14 @@ void ChapterImporter::Carry() noexcept {
 void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool content) noexcept {
   while (hand_.waiting != Waiting::kNothing && !text.empty()) {
     if (hand_.waiting == Waiting::kAlone) {
-      Settle(0, false);  // Text: it is not a picture by itself.
+      Settle(0, false);  // Text: the block is not a picture that stands alone.
       break;
     }
     // The block waits for its first characters: marks, and then a letter.
     const std::size_t bytes = std::min(CharacterBytes(text.front()), text.size());
     const std::uint32_t character = CharacterOf(text);
     const bool letter = IsLetter(character) || (hand_.waiting == Waiting::kLetter && IsDigit(character));
-    // Nothing is held after a link that has ended among what is held.
+    // The block holds nothing more after a link that ended among what it holds.
     const bool fits = !hand_.firstPicture && !hand_.firstLetter && (hand_.firstFill == 0 || run == hand_.firstRun) &&
                       (letter || (IsMark(character) && hand_.firstCount < 2)) && hand_.linkTo == kNotHeld;
     if (!fits) {
@@ -1008,10 +1011,11 @@ void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool con
       Settle(hand_.firstCount, true);
     }
   }
-  bool begun = false;  // In the block in hand, the link and the style it is written in.
+  bool begun = false;  // Whether this text's link and style are written in the current block.
   while (!text.empty() && status_ == ImportStatus::kOk) {
-    // As much as the writer takes at a time, ending where a character does;
-    // and of that, what goes in the block in hand before it is carried on.
+    // As much as the writer accepts at a time, ending at a character boundary;
+    // and of that, what goes in the current block before the importer continues
+    // it in another.
     std::size_t bytes = std::min(text.size(), kSegmentMostText);
     while (bytes < text.size() && bytes > 0 && (static_cast<std::uint8_t>(text[bytes]) & 0xC0U) == 0x80U) {
       --bytes;
@@ -1041,10 +1045,11 @@ void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool con
 }
 
 void ChapterImporter::Put(const RunStyle& run, std::string_view text) noexcept {
-  // Whatever is written takes with it what waited to be: the space that
-  // white space became, set as that was, and white space that was held,
-  // set as this is. There is never both. A paragraph long enough is
-  // carried on in another block in place of the space.
+  // Before whatever it writes, the importer writes what waited to be written:
+  // the space that white space became, in that white space's style, or held
+  // white space, in the style of this text. There is never both. Where a
+  // paragraph is long enough, the importer continues it in another block in
+  // place of the space.
   if (hand_.spaced) {
     hand_.spaced = false;
     if (CarryAtSpace() || CarryBefore(' ', 1, writer_.BlockCharacters())) {
@@ -1056,7 +1061,7 @@ void ChapterImporter::Put(const RunStyle& run, std::string_view text) noexcept {
   if (hand_.heldFill != 0) {
     const std::size_t bytes = hand_.heldFill;
     hand_.heldFill = 0;
-    // What there was no room to hold is left out, now that the rest is written.
+    // What did not fit counts as left out, now that the rest is written.
     hand_.leftOut[std::to_underlying(ImportLeftOut::kHeld)] += hand_.heldOver;
     writer_.CountLeftOut(hand_.heldOver);
     hand_.heldOver = 0;
@@ -1072,8 +1077,8 @@ void ChapterImporter::Collapsed(std::string_view text) noexcept {
   std::size_t at = 0;
   while (at < text.size() && status_ == ImportStatus::kOk) {
     if (IsBlank(text[at])) {
-      // It becomes a space if something is written after it in its line,
-      // and is set as the first of it is.
+      // It becomes a space if something is written after it on its line, and
+      // takes the style of its first character.
       if (!hand_.atStart && !hand_.spaced) {
         hand_.spaced = true;
         hand_.spaceStyle = run;
@@ -1102,8 +1107,8 @@ void ChapterImporter::Hold(char blank) noexcept {
 }
 
 void ChapterImporter::AsWritten(std::string_view text) noexcept {
-  // White space before the block's first text is held; once something has
-  // been written, everything is as it is.
+  // The importer holds white space before the block's first text; once
+  // something has been written, it keeps everything as it is.
   std::size_t at = 0;
   while (hand_.fresh && at < text.size() && IsBlank(text[at])) {
     Hold(text[at]);
@@ -1121,8 +1126,8 @@ void ChapterImporter::Told(std::string_view text) noexcept {
   }
   const bool asWritten = blocks_.SpacesAsWrittenNow();
   if (!change.shown) {
-    // White space where no block is open: if it is as written, a block
-    // that begins before any other element does begins with it.
+    // White space where no block is open: if it is preserved, and a block
+    // begins before any other element does, that block begins with it.
     if (asWritten && !blocks_.InNothing()) {
       for (const char blank : text) {
         Hold(blank);
@@ -1143,8 +1148,8 @@ void ChapterImporter::Told(std::string_view text) noexcept {
 void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& attributes,
                                  const ElementStyle& said) noexcept {
   HeldPicture picture;
-  // Which of the book's pictures: the file an `img`'s `src` or an
-  // `image`'s `href` is to, from the document's folder.
+  // Which of the book's pictures: the file that an `img`'s `src` or an
+  // `image`'s `href` names, relative to the document's folder.
   std::string_view source;
   if (Is(name, "img")) {
     static_cast<void>(attributes.Find("src", source));
@@ -1155,7 +1160,7 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
     const std::size_t length = ResolveBookPath(BookDirectory(Path()), source, picturePath_);
     picture.number = length == 0 ? kSegmentNoPicture : pictures_->PictureNumber({picturePath_.data(), length});
   }
-  // Its size as the book's styles say it, or else as its attributes do.
+  // Its size as the book's styles declare it, or else as its attributes do.
   std::string_view value;
   if (said.hasWidth) {
     picture.width = said.width;
@@ -1167,8 +1172,8 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
   } else if (attributes.Find("height", value)) {
     static_cast<void>(AttributeLength(value, picture.height));
   }
-  // The text that stands for it, as much as is kept, ending where a
-  // character does.
+  // Its alternative text, as much as the importer keeps, ending at a character
+  // boundary.
   std::string_view alt;
   static_cast<void>(attributes.Find("alt", alt));
   std::size_t bytes = std::min(alt.size(), kSegmentMostName);
@@ -1180,9 +1185,10 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
   ++hand_.pictures;
   hand_.picturesUnknown += picture.number == kSegmentNoPicture ? 1 : 0;
 
-  // Held, as the first thing of a block that waits: of floated text, which
-  // it is the capital of if the floated text ends with nothing more in
-  // it; or of a paragraph, which it is all of if the paragraph ends so.
+  // The importer holds the picture as the first thing of a waiting block. In a
+  // block that begins with floated text, the picture is the drop cap if the
+  // floated text ends with nothing more in it. In a paragraph, the picture is
+  // all of the paragraph if the paragraph ends with nothing more in it.
   const bool first = !hand_.firstPicture && hand_.heldFill == 0 &&
                      ((hand_.waiting == Waiting::kFloated && hand_.firstFill == 0 && bytes <= kMostFirst) ||
                       hand_.waiting == Waiting::kAlone);
@@ -1201,8 +1207,8 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
   if (hand_.waiting != Waiting::kNothing) {
     Settle(0, false);
   }
-  // A picture is a character of its block, as the character that stands
-  // for an object would be.
+  // A picture counts as one character of its block, as the object replacement
+  // character would.
   if (CarryBefore(0xFFFC, 1, writer_.BlockCharacters())) {
     Carry();
   }
@@ -1231,8 +1237,8 @@ void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
   if (href.empty()) {
     return;
   }
-  // A link whose first things are still held by a block that waits is
-  // written before another is begun.
+  // If a waiting block still holds the first things of a link, the importer
+  // writes that link before it begins another.
   if (hand_.linkFrom != kNotHeld && hand_.waiting != Waiting::kNothing) {
     Settle(0, false);
   }
@@ -1246,17 +1252,18 @@ void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
   hand_.linkTo = kNotHeld;
   for (std::size_t i = 0; i < attributes.Count(); ++i) {
     const std::string_view name = attributes.Name(i);
-    // A `type` with no prefix is the kind of file the link is to.
+    // A `type` with no prefix is the kind of file the link leads to.
     const bool type = name.size() > 4 && Unprefixed(name) == "type";
     if ((type && HasWord(attributes.Value(i), "noteref")) ||
         (name == "role" && HasWord(attributes.Value(i), "doc-noteref"))) {
       hand_.linkNote = true;
     }
   }
-  // Which file: a reference that names none is to this document. Its path
-  // is the name the book's ZIP file gives it, which may be one that no
-  // reference comes to, as one that begins with '/': then the chapter it is
-  // cannot be known, and the link is out of the book.
+  // Which file: a reference that names no file leads to this document. The
+  // document's path is the name that the book's ZIP file gives it, which may be
+  // one that no reference resolves to, such as one that begins with '/'. Then
+  // the importer cannot know which chapter the document is, and the link leads
+  // out of the book.
   std::string_view path = Path();
   if (href.front() != '#' && href.front() != '?') {
     const std::size_t length = ResolveBookPath(BookDirectory(Path()), href, picturePath_);
@@ -1274,8 +1281,8 @@ void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
   hand_.linkChapter = chapter;
   hand_.linkNote = hand_.linkNote || !linear;
   hand_.linkPlaceFill = ReferenceFragment(href, hand_.linkPlace);
-  // A place whose name is too long to keep: the link is to the chapter's
-  // start, and the name is left out.
+  // A place whose name is too long to keep: the link leads to the chapter's
+  // start, and the importer counts the name as left out.
   const std::size_t hash = href.find('#');
   if (hand_.linkPlaceFill == 0 && hash != std::string_view::npos && hash + 1 < href.size()) {
     writer_.CountLeftOut(1);
@@ -1287,7 +1294,7 @@ void ChapterImporter::CloseLink() noexcept {
   if (hand_.linkWritten) {
     WriteLinkEnd();
   } else if (hand_.linkFrom != kNotHeld && hand_.linkTo == kNotHeld) {
-    hand_.linkTo = hand_.firstPicture ? 1 : hand_.firstFill;  // It ends among what is held.
+    hand_.linkTo = hand_.firstPicture ? 1 : hand_.firstFill;  // It ends among the held characters.
   }
 }
 
@@ -1333,8 +1340,8 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
     hand_.heldFill = 0;
     hand_.heldOver = 0;
   }
-  // An id is a place in the chapter: here, or at the start of the block
-  // that follows, or of the one that waits.
+  // An id marks a place in the chapter: here, at the start of the block that
+  // follows, or at the start of the waiting block.
   std::string_view id;
   if (attributes.Find("id", id) || (Is(name, "a") && attributes.Find("name", id))) {
     static_cast<void>(Wrote(writer_.Anchor(id)));
@@ -1343,15 +1350,15 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
   if (change.begins) {
     Began();
   }
-  // An element inside the link in hand; or an `a`, which may be a link.
+  // An element inside the current link; or an `a`, which may be a link.
   if (hand_.linkOpen) {
     ++hand_.linkDepth;
   } else if (Is(name, "a")) {
     OpenLink(attributes);
   }
   if (change.lineEnds && !InRule()) {
-    // No white space stands before a line's end, and none that is not as
-    // written after it.
+    // No white space stands before a line end, and after it only white space as
+    // written.
     if (hand_.waiting != Waiting::kNothing) {
       Settle(0, false);
     }
@@ -1386,7 +1393,8 @@ void ChapterImporter::OnEndElement(std::string_view /*name*/) noexcept {
   hand_.tag = parser_->ByteOffset();
   cascade_.Close();
   const BlockChange change = blocks_.Close();
-  // The link's own element closed ends it, before whatever ends with it.
+  // The close of the link's own element ends the link, before whatever else
+  // ends there.
   if (hand_.linkOpen) {
     if (hand_.linkDepth == 0) {
       CloseLink();

@@ -173,14 +173,14 @@ IMPORT_LINES = [
 WAY = r"(down|up|entered)"
 PAGES_LINES = [
     (re.compile(r"\d+ chapters? of \d+ documents?, .*"), r"\g<0>"),
-    (re.compile(r"opened in \d+ us, (\d+ reads?); its chapters in \d+ us, (\d+ reads?), the longest \d+ us\."),
+    (re.compile(r"opened in \d+ us, (\d+ reads?); its chapters in \d+ us, (\d+ reads?), the slowest chapter \d+ us\."),
      r"opened: \1; its chapters: \2."),
     (re.compile(WAY + r": (\d+ pages?, \d+ lines?, \d+ cut short, .*)"), r"\1: \2"),
-    (re.compile(WAY + r": \d+ ms, \d+ us a page; the card \d+ ms of it, in (\d+ reads? of \d+ KB)\."), r"\1: \2."),
+    (re.compile(WAY + r": \d+ ms, \d+ us a page; the card took \d+ ms of it, in (\d+ reads? of \d+ KB)\."), r"\1: \2."),
     (re.compile(WAY + r": (\d+ blocks? set, .*)"), r"\1: \2"),
     (re.compile(WAY + r": (\d+ characters? set for .*)"), r"\1: \2"),
     (re.compile(WAY + r": (\d+ steps?, .*)"), r"\1: \2"),
-    (re.compile(WAY + r": the longest page .*"), None),
+    (re.compile(WAY + r": the slowest page .*"), None),
     (re.compile(WAY + r": pages within .*"), None),
     (re.compile(r"down again, every step timed: .*"), None),
 ]

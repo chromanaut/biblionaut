@@ -42,47 +42,49 @@ void PrintUsage(const char* program) {
                "usage: %s [FILE] [--width N] [--first N,N,...] [--penalty N] [--table TABLE]\n"
                "                [--nodes N] [--records N] [--figures]\n"
                "\n"
-               "Sets text in lines, as the firmware does.\n"
+               "Lays out text in lines, as the firmware does.\n"
                "\n"
-               "The text is read from FILE or, without one, from what it is given to read.\n"
-               "It is UTF-8. An empty line ends a paragraph; a line end inside a paragraph is\n"
-               "one the text asks for. What is between two asterisks is in a second style,\n"
+               "The program reads the text from FILE or, without one, from standard input.\n"
+               "The text is UTF-8. An empty line ends a paragraph, and a line end inside a\n"
+               "paragraph ends a line there. Text between two asterisks is in a second style,\n"
                "and the asterisks are not part of the text.\n"
                "\n"
-               "For each line of each paragraph it prints, with a tab between them:\n"
+               "For each line of each paragraph, it prints these fields, separated by tabs:\n"
                "\n"
-               "  where the line begins and ends, in bytes of the paragraph's text\n"
-               "  how wide it is\n"
-               "  how many places between words it has\n"
-               "  h if a hyphen is shown at its end, l if it ends the paragraph or ends where\n"
-               "    the text asks, w if it is too wide for the line, or - for none of these\n"
+               "  the byte offsets in the paragraph's text where the line begins and ends\n"
+               "  its width\n"
+               "  its number of places between words\n"
+               "  h if it ends with a hyphen shown, l if it ends the paragraph or ends at a\n"
+               "    line end in the text, w if it is wider than the line allows, or - for\n"
+               "    none of these\n"
                "  its text, with a hyphen after it if one is shown\n"
                "\n"
                "and an empty line after each paragraph.\n"
                "\n"
-               "  --width N        how wide a line may be (default: 1760)\n"
-               "  --first N,N,...  how wide each of the paragraph's first lines may be, where\n"
-               "                   that is not the same\n"
-               "  --penalty N      what ending a line inside a word with a hyphen costs, as the\n"
-               "                   square of the gap at a line's end that is as bad (default:\n"
-               "                   12100, a gap of 110)\n"
-               "  --table TABLE    a language's hyphenation table, as bn-hyphen makes them.\n"
-               "                   Without one no word is broken but where the text says\n"
-               "  --nodes N        how many places a line could end are held at once\n"
+               "  --width N        the width of a line (default: 1760)\n"
+               "  --first N,N,...  the widths of the paragraph's first lines, where they differ\n"
+               "                   from --width\n"
+               "  --penalty N      the cost of ending a line with a hyphen inside a word, as\n"
+               "                   the square of the gap at a line's end that costs the same\n"
+               "                   (default: 12100, a gap of 110)\n"
+               "  --table TABLE    a language's hyphenation table, as bn-hyphen writes it.\n"
+               "                   Without one, the program breaks a word only where the text\n"
+               "                   marks a break\n"
+               "  --nodes N        how many possible line ends the breaker holds at once\n"
                "                   (default: 256)\n"
-               "  --records N      how many items of a paragraph are held at once (default:\n"
-               "                   768)\n"
-               "  --figures        print no lines, only what setting them took\n"
+               "  --records N      how many of a paragraph's items the setter holds at once\n"
+               "                   (default: 768)\n"
+               "  --figures        print only what laying out the lines cost, not the lines\n"
                "\n"
-               "Widths are in quarters of a pixel, and are those of a made-up face: a small\n"
-               "letter is 36 wide; i, l, j, t, f and . , ; : ' ! | are 18; m, w, M and W are 54;\n"
-               "any other capital is 44; a hyphen-minus is 22; a character of more than one\n"
-               "byte is 40; a space is 18 and the hyphen shown at a line's end 22. In the\n"
-               "second style each of these is 4 wider. A mark that is set over the letter\n"
-               "before it (U+0300 to U+036F) has no width.\n"
+               "Widths are in quarter pixels, and come from a made-up face: a lowercase letter\n"
+               "is 36 wide; i, l, j, t, f and . , ; : ' ! | are 18; m, w, M and W are 54; any\n"
+               "other capital is 44; a hyphen-minus is 22; a character of more than one byte\n"
+               "is 40; a space is 18 and the hyphen shown at a line's end 22. In the second\n"
+               "style each of these is 4 wider. A combining mark (U+0300 to U+036F) has no\n"
+               "width.\n"
                "\n"
-               "Ends with 0 if all went well, and 1 if a file cannot be read, the table is not\n"
-               "one, or the widths or the memory asked for cannot be worked with.\n",
+               "Exits with 0 if it lays out all the text, and 1 if it cannot read a file, the\n"
+               "table is not valid, or it cannot work with the widths or the memory requested.\n",
                program);
 }
 
@@ -333,14 +335,14 @@ int SetFile(const Options& options) {
     std::printf("paragraphs %llu, bytes of text %llu, lines %llu, the most in one paragraph %u\n",
                 count(figures.paragraphs), count(figures.bytes), count(figures.lines), figures.mostLines);
     std::printf("lines with a hyphen shown %llu, too wide %llu\n", count(figures.hyphens), count(figures.tooWide));
-    std::printf("words the hyphenator was asked about %llu, places made as a last resort %llu\n",
-                count(figures.wordsAsked), count(figures.lastResortCuts));
+    std::printf("words the hyphenator was asked about %llu, last-resort breaks %llu\n", count(figures.wordsAsked),
+                count(figures.lastResortCuts));
     std::printf("lines settled early %llu, in %llu paragraphs; lines cut short when the records ran out %llu\n",
                 count(figures.settledEarly), count(figures.paragraphsSettledEarly), count(figures.linesCutShort));
-    std::printf("nodes in use at the most %zu of %zu\n", figures.mostNodes, options.nodes);
-    std::printf("calls %llu; the most work in one, by the setter %u of %u, by the breaker %u of %u\n",
-                count(figures.calls), figures.mostWork, ParagraphSetter::MostWorkFor(options.records),
-                figures.mostBreakerWork, LineBreaker::MostWorkFor(options.nodes));
+    std::printf("most nodes in use at once %zu of %zu\n", figures.mostNodes, options.nodes);
+    std::printf("calls %llu; the most work in a call: setter %u of %u, breaker %u of %u\n", count(figures.calls),
+                figures.mostWork, ParagraphSetter::MostWorkFor(options.records), figures.mostBreakerWork,
+                LineBreaker::MostWorkFor(options.nodes));
     std::printf("bytes measured %llu; checksum of the lines %08x\n", count(face.BytesMeasured()),
                 static_cast<unsigned>(printer.Digest().Checksum()));
   }

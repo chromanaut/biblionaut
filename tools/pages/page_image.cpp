@@ -175,7 +175,7 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
   reader::PageDrawer drawer(clock, stream, source.setting, source.measure);
   std::vector<std::uint8_t> own(kOwnBytes);
   if (!glyphs.Start() || !drawer.Start()) {
-    error = "no memory to draw the page in";
+    error = "not enough memory to draw the page";
     return false;
   }
   glyphs.UseOwnPictures(own);
@@ -212,7 +212,7 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
       break;
     }
     if (turn == reader::GlyphPanel::Turn::kFailed || turn == reader::GlyphPanel::Turn::kIdle) {
-      error = "the page could not be shown";
+      error = "the glyph panel could not show the page";
       return false;
     }
   }

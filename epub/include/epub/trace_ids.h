@@ -30,7 +30,7 @@
   /* Walking the ZIP file's directory for the files that the package     */ \
   /* needs: the argument is how many files the manifest lists.           */ \
   X(4, kSpanPackageFindFiles, "package_find_files", "files")                \
-  /* Finding the style sheets that a document asks for                   */ \
+  /* Finding the style sheets that a document requests                   */ \
   /* (epub/document_sheets.h), from the start of the search to its end,  */ \
   /* whatever else ran between its steps: the argument is how many       */ \
   /* sheets the finder listed for the document.                          */ \

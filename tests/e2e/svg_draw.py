@@ -422,14 +422,14 @@ def a_drawing(rng: random.Random, sheet_inside: bool = False) -> dict:
     # Elements that bn-svg does not draw: it must report each as left out, or the element must have no effect.
     drawing["extras"] = [extra for extra in (
         ("<text x='5' y='9'>Words</text>", "text"),
-        ("<use href='#nothing' x='3'/>", "use of what is not defined"),
+        ("<use href='#nothing' x='3'/>", "a use of an undefined element"),
         ("<image href='picture.png' width='9' height='9'/>", "a picture"),
         ("<defs><rect width='999' height='999'/><path d='M0 0h999v999z'/></defs>", None),
         ("<title>A drawing</title><desc>Made up</desc>", None),
         ("<!-- a comment, with <rect width='999' height='999'/> in it -->", None),
-        ("<style>g rect { fill: #000 }</style>", "what a style sheet says that is not read"),
+        ("<style>g rect { fill: #000 }</style>", "ignored style sheet content"),
         ("<ellipse rx='9' ry='9' fill='url(#round)'/><defs><radialGradient id='round'/></defs>",
-         "a paint that is not a linear gradient before it"),
+         "a paint other than an earlier linear gradient"),
     ) if rng.random() < 0.25]
     return drawing
 
@@ -597,7 +597,7 @@ class Picture:
         self.graded = 0  # and pixels in which a gradient was drawn,
         self.stroked = 0  # and pixels wholly inside a stroke.
         self.sheet: list = []
-        # Whether bn-svg's arithmetic could legitimately give this drawing different results from these.
+        # Whether bn-svg's arithmetic could legitimately produce different results for this drawing from these.
         self.doubtful = False
 
     def draw(self, element: dict, matrix: tuple, handed: dict, box: tuple | None = None,
@@ -637,8 +637,8 @@ class Picture:
         state["opacity"] = handed["opacity"] * paint.get("opacity", 1.0)
 
         if element["name"] == "use":
-            # Draws the element it refers to as if that element stood here: the matrix takes the use's transform and
-            # then the move to the use's x and y, and the element takes the use's paint wherever it sets none itself.
+            # Draws the element it refers to as if that element stood here: the matrix applies the use's transform
+            # and then the move to the use's x and y, and the element uses the use's paint wherever it sets none.
             if "transform" in element:
                 matrix = multiplied(matrix, element["transform"][1])
             if "at" in element:
@@ -671,7 +671,7 @@ class Picture:
                     else:
                         # Rotated or skewed, it is drawn unclipped, and bn-svg reports that. Rotations that
                         # nearly cancel each other could come out as no rotation at all in bn-svg's arithmetic.
-                        self.left_out.add("the edges of an inner svg that is turned")
+                        self.left_out.add("the edges of a rotated or skewed nested svg")
                         self.doubtful = self.doubtful or (abs(matrix[1]) < 1e-6 and abs(matrix[2]) < 1e-6)
                         self.turned += 1
                 inner = fitted(element["box"], place, element.get("fit")) if "box" in element else (1.0, 0.0, 0.0, 1.0, place[0], place[1])
@@ -728,7 +728,7 @@ class Picture:
                 elif cover[row][pixel] > 0:
                     if share < 1.0 and cover[row][pixel] < 0.999:
                         # An edge of the shape and an edge it is clipped to, in one pixel: how much of the
-                        # pixel the shape covers does not tell how much of the shape lies on the inner side of
+                        # pixel the shape covers does not determine how much of the shape lies on the inner side of
                         # the clip.
                         self.sure[row][pixel] = False
                     elif shade is not None:
@@ -994,19 +994,19 @@ def check_the_tool(tool: str, work: Path) -> None:
     result, _, left_out, pixels = draw(tool, work, defined)
     kept = len("<rect id='dot' width='4' height='4'/></defs>")
     expect(result.returncode == 0 and not left_out and gray_at(pixels, 30, 22, 12) == 0
-           and f"definitions: {kept} bytes kept of 32768, and {kept - len('</defs>')} gone through again in a strip\n".encode()
+           and f"definitions: {kept} bytes stored of 32768, and {kept - len('</defs>')} read again in a strip\n".encode()
            in result.stderr, f"something defined and used: {result.stderr!r}")
     result, _, left_out, pixels = draw(tool, work, defined, "--definitions", "30")
-    expect(result.returncode == 0 and left_out == {"definitions there was no room for", "use of what is not defined"}
+    expect(result.returncode == 0 and left_out == {"definitions that did not fit", "a use of an undefined element"}
            and gray_at(pixels, 30, 22, 12) == 255 and gray_at(pixels, 30, 5, 3) == 128
-           and b"definitions: 30 bytes kept of 30, and 0 gone through again in a strip\n" in result.stderr,
+           and b"definitions: 30 bytes stored of 30, and 0 read again in a strip\n" in result.stderr,
            f"too little room for what is defined: {result.stderr!r}")
     result, _, _, pixels = draw(tool, work, defined, "--definitions", str(kept + 8), "--rows", "3", "--pieces", "5")
     expect(result.returncode == 0 and gray_at(pixels, 30, 22, 12) == 0, f"just room enough for what is defined: {result.stderr!r}")
 
     # bn-svg reports what it leaves out, and draws the rest.
     result, _, left_out, pixels = draw(tool, work, square.replace("</svg>", "<text>Words</text><path d='M20 0h5v5' stroke='url(#p)' fill='url(#g)'/></svg>"))
-    expect(result.returncode == 0 and left_out == {"text", "a stroke", "a paint that is not a linear gradient before it"} and gray_at(pixels, 30, 5, 3) == 128,
+    expect(result.returncode == 0 and left_out == {"text", "a stroke", "a paint other than an earlier linear gradient"} and gray_at(pixels, 30, 5, 3) == 128,
            f"things left out: {result.stderr!r}")
 
     # What it will not do.

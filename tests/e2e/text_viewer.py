@@ -363,7 +363,7 @@ def main() -> int:
         expect(bolder > smaller * 1.05, f"the bold's page has ink of {bolder}, and the regular's {smaller}")
         expect(bold["a"]["ink"] > serif["a"]["ink"], "the bold has no more ink in an a")
 
-        # A tour: the application goes through the text by itself, at the
+        # A tour: the application pages through the text by itself, at the
         # smaller size in the serif and then the sans, and at the larger
         # size in the sans and then the serif; and logs when it is done. The
         # panel runs twenty times faster than an X4's, and the test presses

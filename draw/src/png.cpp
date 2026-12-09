@@ -18,7 +18,7 @@ namespace {
 constexpr std::array<std::uint8_t, 8> kSignature = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
 // The longest chunk that PNG allows.
 constexpr std::uint32_t kLongestChunk = 0x7FFFFFFF;
-// The longest palette, and the most alphas `tRNS` can give it.
+// The longest palette, and the most alpha values that `tRNS` can assign to it.
 constexpr std::uint32_t kMostPaletteBytes = 768;
 constexpr std::size_t kMostEntries = 256;
 
@@ -295,7 +295,7 @@ bool PngReader::StartChunk() noexcept {
   } else if (Is(name, kTransparencyName)) {
     // The PNG reader uses the chunk only if it is the first `tRNS` chunk and
     // holds what this kind of picture can use. For a palette picture, the chunk
-    // must also come after the palette and give no more alpha values than the
+    // must also come after the palette and hold no more alpha values than the
     // palette has entries. Otherwise the PNG reader skips the chunk.
     bool usable = false;
     if (!seenTransparency_) {
@@ -332,7 +332,7 @@ bool PngReader::ReadChunkData() noexcept {
   // header is 13 bytes, a palette at most 768 and its alpha values at most
   // 256. It reads a chunk that it skips through the window, kChunkBytes at a
   // time. The window is not in use until the picture's data begins. The PNG
-  // reader reads such a chunk only when the caller asks for rows, so the
+  // reader reads such a chunk only when the caller requests rows, so the
   // window is there.
   const std::size_t take = std::min<std::size_t>(chunkLeft_, kChunkBytes);
   const std::span<std::uint8_t> bytes =

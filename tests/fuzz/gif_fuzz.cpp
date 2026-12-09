@@ -5,7 +5,7 @@
 //   byte 0   bits 0 to 2: how many bytes the source returns in each call
 //            bits 3 and 4: how much room there is for rows: what the
 //              picture needs, a byte less, 64 bytes, or a lot
-//            bit 5: the target uses the file as it is; otherwise it takes
+//            bit 5: the target uses the file as it is; otherwise it treats
 //              what the first image's data blocks hold as the image's
 //              indices, and compresses them before the GIF reader sees
 //              them
@@ -38,11 +38,11 @@
 //   - the GIF reader reports no room only when the room is less than
 //     RowBytesFor() the header;
 //   - once it has stopped, it stays stopped;
-//   - reading the header alone gives the same header as the whole reading;
+//   - reading the header alone produces the same header as the whole reading;
 //   - with the room it needs, it ends as it ends in pieces of 4 KB, with
 //     the same rows;
 //   - it ends as the reference decoder ends, with the same rows and the
-//     same number of extensions passed over.
+//     same number of extensions skipped.
 
 #include <algorithm>
 #include <array>
@@ -173,6 +173,8 @@ struct Reading {
   std::uint32_t passed = 0;
   std::vector<std::uint8_t> gray;
   bool leftOff = false;
+  bool imageKnown = false;
+  std::uint64_t imagePixels = 0;
 };
 
 bool SameHeader(const GifHeader& a, const GifHeader& b) {
@@ -194,6 +196,7 @@ Reading ReadWith(std::span<const std::uint8_t> file, std::size_t piece, std::uin
     BN_FUZZ_CHECK(source.Taken() - before <= GifReader::MostInputPerStep(),
                   "a step took more from its source than a step may");
     BN_FUZZ_CHECK(sink.count - rowsBefore <= 1, "a step gave more than one row");
+    BN_FUZZ_CHECK(sink.count == 0 || reader.ImageKnown(), "a row was given before the image's descriptor was read");
     if (!more) {
       break;
     }
@@ -207,6 +210,8 @@ Reading ReadWith(std::span<const std::uint8_t> file, std::size_t piece, std::uin
   reading.header = reader.Header();
   reading.rows = reader.RowsGiven();
   reading.passed = reader.ExtensionsPassedOver();
+  reading.imageKnown = reader.ImageKnown();
+  reading.imagePixels = reader.ImagePixels();
   reading.gray = std::move(sink.pixels);
   BN_FUZZ_CHECK(reading.rows == sink.count, "the count of rows given is not the rows given");
   if (reading.leftOff) {
@@ -284,6 +289,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(
       std::equal(whole.gray.begin(), whole.gray.begin() + static_cast<std::ptrdiff_t>(common), plain.gray.begin()),
       "the rows are not the plain reading's");
+  // Both read the image's descriptor before they produce a row, so this holds
+  // for a reading that left off too.
+  BN_FUZZ_CHECK(whole.imageKnown == plain.imageKnown && whole.imagePixels == plain.imagePixels,
+                "the pixels to decode for the image are not the plain reading's count");
   if (whole.leftOff || plain.leftOff) {
     return 0;
   }

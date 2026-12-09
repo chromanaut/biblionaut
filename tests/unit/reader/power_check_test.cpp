@@ -40,7 +40,7 @@ struct PowerFixture {
                                          settings);
   }
 
-  // Lets `us` go by and gives the check a turn.
+  // Advances the clock by `us` and runs a turn of the check.
   void TickAfter(std::uint64_t us) {
     clock.now += us;
     check->Tick();
@@ -306,13 +306,13 @@ TEST(PowerCheck, RecordsEachButtonEventAtTheNextTurnWithHowLongTheLoopTookToRece
   fixture.TickAfter(300);
   std::vector<std::string> lines = fixture.FileLines("/biblionaut-power/0001.log");
   ASSERT_EQ(lines.size(), 3U);
-  EXPECT_EQ(lines[1], "t=8 press back, with the loop 5200 us after it was first read");
-  EXPECT_EQ(lines[2], "t=8 release back, with the loop 1000 us after it was first read");
+  EXPECT_EQ(lines[1], "t=8 press back, received by the loop 5200 us after the reading that first showed it");
+  EXPECT_EQ(lines[2], "t=8 release back, received by the loop 1000 us after the reading that first showed it");
 
   fixture.check->OnInput({.timeUs = fixture.clock.now, .button = Button::kPower, .kind = InputEventKind::kHold});
   fixture.TickAfter(10'000);
   EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").back(),
-            "t=8 hold power, with the loop 0 us after it was first read");
+            "t=8 hold power, received by the loop 0 us after the reading that first showed it");
 
   // The line at the interval reports how many there were.
   fixture.clock.now = 5 * kSecond + kMinute;
@@ -330,7 +330,7 @@ TEST(PowerCheck, RecordsEachRefreshAndHowLongItTook) {
   fixture.TickAfter(100'000);
   EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").size(), 1U);
 
-  // The panel finishes 1.5 s after the viewer asked for the refresh, and the
+  // The panel finishes 1.5 s after the viewer requested the refresh, and the
   // viewer notices that.
   fixture.clock.now += 1'400'000;
   fixture.display.busy = false;
@@ -358,8 +358,8 @@ TEST(PowerCheck, RecordsWhenUsbPowerIsDisconnectedAndReconnected) {
   fixture.TickAfter(40 * kSecond);
   const std::vector<std::string> lines = fixture.FileLines("/biblionaut-power/0001.log");
   ASSERT_GE(lines.size(), before + 2);
-  EXPECT_EQ(lines[before], "t=92 USB power went");
-  EXPECT_EQ(lines[before + 1], "t=134 USB power came");
+  EXPECT_EQ(lines[before], "t=92 USB power disconnected");
+  EXPECT_EQ(lines[before + 1], "t=134 USB power connected");
 }
 
 TEST(PowerCheck, HoldsTheDeviceAwakeOnUsbPowerAndForAWhileAfterTheStartAndNotOtherwise) {
@@ -407,7 +407,7 @@ TEST(PowerCheck, SwitchesTheDeviceOffWhenTheBatteryReadsLowForThreeLinesInARow) 
   EXPECT_EQ(fixture.check->CurrentState(), State::kSwitchedOff);
   // The file states why, and the check closed it first.
   const std::vector<std::string> lines = fixture.FileLines("/biblionaut-power/0001.log");
-  EXPECT_EQ(lines.back(), "t=360 the battery has read too low 3 lines running: switching off");
+  EXPECT_EQ(lines.back(), "t=360 the battery has read too low on 3 lines in a row: the check switches the device off");
   EXPECT_EQ(lines.size(), 8U);
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
   EXPECT_FALSE(fixture.check->Working());
@@ -539,7 +539,8 @@ TEST(PowerCheck, ContinuesWithoutACardAndUsesOneWhenItIsBegunAgain) {
   fixture.check->Begin();
   EXPECT_EQ(fixture.check->CurrentState(), State::kRunning);
   EXPECT_EQ(fixture.check->FileNumber(), 0U);
-  EXPECT_TRUE(fixture.SaidLineWith("power check: no file on the card: its folder cannot be made (absent)"));
+  EXPECT_TRUE(
+      fixture.SaidLineWith("power check: the check has no file on the card: it cannot create its folder (absent)"));
   // The check still sends what it finds on the stream.
   EXPECT_TRUE(fixture.SaidLineWith(FirstLine("awake")));
   fixture.TickAfter(kMinute);
@@ -574,8 +575,8 @@ TEST(PowerCheck, StopsUsingAFileThatCannotBeWrittenAndLogsThat) {
   fixture.TickAfter(kMinute);
   EXPECT_EQ(fixture.check->FileNumber(), 0U);
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
-  EXPECT_TRUE(
-      fixture.SaidLineWith("power check: the file could not be written (no space). Lines go to the stream only"));
+  EXPECT_TRUE(fixture.SaidLineWith(
+      "power check: the check cannot write its file (no space). It sends its lines only on the stream."));
   EXPECT_TRUE(fixture.SaidLineWith("power: t=120 "));
   // The lines after that go only to the stream.
   fixture.storage.failWrites = StorageStatus::kOk;
@@ -593,9 +594,10 @@ TEST(PowerCheck, RecordsWhenTheFirmwareCannotUseTheModeOrTheDeviceCannotReportIt
   const std::vector<std::string> lines = fixture.FileLines("/biblionaut-power/0001.log");
   ASSERT_EQ(lines.size(), 3U);
   EXPECT_EQ(lines[0], FirstLine("clock"));
-  EXPECT_EQ(lines[1], "power check: this device says nothing of its power: the readings will be 0");
+  EXPECT_EQ(lines[1], "power check: this device does not report its power: every reading is 0");
   EXPECT_EQ(lines[2],
-            "power check: this firmware cannot do \"clock\": it was built without power management, and stays awake");
+            "power check: this firmware does not support \"clock\": it was built without power management, so the "
+            "device stays awake");
 }
 
 }  // namespace

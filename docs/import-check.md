@@ -15,7 +15,7 @@ tools/idf --device x4 -DBN_IMPORT_CHECK=OFF build flash     # back to the normal
 
 The check writes the bundles to the card's `/imported` folder, and creates the folder if it does not exist.
 `-DBN_IMPORT_CHECK_FOLDER=/pages` (on the desktop, `BN_IMPORT_CHECK_FOLDER`) makes the check write them to another folder instead.
-In `/pages` they are where the [pages check](pages-check.md) looks for bundles, so the pages check then goes through every book on the card.
+In `/pages` they are where the [pages check](pages-check.md) looks for bundles, so the pages check then covers every book on the card.
 If the folder already holds a bundle of the same name, the check rebuilds it from scratch.
 The check touches nothing else in the folder, and no book.
 
@@ -25,14 +25,14 @@ If there is no `/books`, or `/books` holds no book, it searches the top director
 For each book:
 
 1. **Open.**
-   The check opens the file as a reader opens it, twice, and reads its package.
+   The check opens the file twice, as code that reads a book does, and reads its package.
 2. **Build.**
    The check builds the book's bundle: the book's strings, its spine, its pictures and its table of contents, with no chapter imported yet.
    The bundle's name is the book's path under the directory the check searched, with a `-` for each `/` and `.bundle` in place of `.epub`: `/books/core/a.epub` becomes `core-a.bundle`.
 3. **Import.**
    The check opens the bundle for adding, and imports and commits each document of the spine, in order.
 4. **Read back.**
-   The check closes the bundle, opens it again as a read-only reader would, and reads it.
+   The check closes the bundle, opens it again as code that only reads it would, and reads it.
    It checks the bundle's four tables against their checksums, checks that every chapter's record is the record that the check committed, and then reads every byte after the bundle's first page.
 5. **Characters.**
    The check gathers the characters that the chapters use from each imported chapter's page of characters ([Segments](segment.md)).
@@ -52,10 +52,10 @@ It ends its turn after each line about a book, so as not to send the serial line
 This is its output for two of the books in `corpus/` (Alice's Adventures in Wonderland and Hamlet), on a desktop:
 
 ```
-import check: every EPUB under /books made a bundle in /imported, every chapter imported; the parser has 24576 bytes, the table of rules 24576, the package reader 24576.
+import check: builds a bundle in /imported of every EPUB under /books and imports every chapter; the parser has 24576 bytes, the table of rules 24576, the package reader 24576.
 book 1: 189249 bytes, /books/alice.epub
 book 1: bundle: 15 documents, 1 picture, 16 entries of the contents; package 5ff7b0c8, directory 82e8550c.
-book 1: opened in 0 ms, reading 0 ms in 7 reads of 18 KB; the package took 696 bytes.
+book 1: opened in 0 ms, reading 0 ms in 7 reads of 18 KB; the package reader used 696 bytes.
 book 1: made in 0 ms, reading 0 ms in 5 reads of 13 KB, writing 0 ms in 5 writes of 20 KB, 0 ms in 1 sync; 1 of its pictures in the book, found in 1 pass.
 book 1: its bundle is /imported/alice.bundle
 book 1: chapter 0: whole, 1 block, 1 character, 131 bytes, 0 left out, directory 34ae8edd; 0 dropped, 41 steps, 0 ms, the card 0 ms of it.
@@ -64,7 +64,7 @@ book 1: chapter 1: whole, 39 blocks, 1327 characters, 4769 bytes, 0 left out, di
 book 1: chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 168838 characters, 0 left out; segments of 236689 bytes.
 book 1: 0 blocks begin with a drop cap; the importer took 825 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 book 1: imported in 18 ms, reading 0 ms in 80 reads of 320 KB, writing 1 ms in 96 writes of 295 KB, 3 ms in 30 syncs.
-book 1: the longest chapter, 14, took 2 ms; the longest step of the importer 212 us.
+book 1: the slowest chapter, 14, took 2 ms; the longest step of the importer 212 us.
 book 1: memory: the parser 12544 bytes at the most, the table of rules 2217 (0 rules left out), the names of its sheets 38.
 book 1: read back: 257024 bytes; records 319b8455, bundle 410bbb7f.
 book 1: read back in 2 ms, reading 0 ms in 99 reads of 394 KB.
@@ -72,8 +72,8 @@ book 1: characters: 91 in 3 rows.
 book 2: 650898 bytes, /books/hamlet.epub
 ...
 import check: 2 books, 27 documents: 27 whole, 0 cut short, 0 refused, 0 no document; 5614 blocks, 345783 characters.
-import check: opened in 2 ms, made in 1 ms, imported in 49 ms, 1826 us a chapter imported, the longest 7 ms; read back in 6 ms.
-import check: importing, the card: reading 2 ms in 162 reads of 647 KB, writing 4 ms in 272 writes of 932 KB, 5 ms in 54 syncs.
+import check: opened in 2 ms, made in 1 ms, imported in 49 ms, 1826 us a chapter imported, the slowest chapter 7 ms; read back in 6 ms.
+import check: the card's share of importing: reading 2 ms in 162 reads of 647 KB, writing 4 ms in 272 writes of 932 KB, 5 ms in 54 syncs.
 import check: memory: the parser 12544 bytes at the most, the table of rules 4135 (0 rules left out), the package reader 696; bundles of 856 KB.
 import check: passed.
 import check: the longest step: 1521 us, opening a book.
@@ -133,7 +133,7 @@ The lines that `bn-bundle import` prints report each chapter's drop caps, steps 
 
 The run passes if there was at least one book, and the check opened every book it found, built its bundle, committed every chapter, and read the bundle back as it was written.
 The check attributes a document that is cut short or refused to the book itself, as `bn-bundle import` does, and does not fail the run for it.
-When a book fails, the check logs it with the reason, still imports the books after it, and deletes from the card whatever it had written of that book's bundle.
+When a book fails, the check logs it with the reason, still imports the books after it, and deletes from the card the part of that book's bundle that it had written.
 A card with no book fails the run, and so does a folder for the bundles that the check cannot create.
 
 The check also reports to the metrics and the trace.
@@ -161,7 +161,7 @@ Without PSRAM, the check's importer allocates 134 KB more from the heap in separ
 With PSRAM, the parser's, the package reader's and the table of rules' memory total 256 KB, and the importer allocates them from PSRAM.
 So the device's heap never has to supply a block larger than the check's own 43 KB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
 If the importer cannot allocate a piece, the check does not run, and the device reports that there is not enough memory for it.
-The reader of the pictures' sizes needs 20 KB more, which the importer also allocates separately.
+The code that reads the pictures' sizes (`draw::PictureSizes`) needs 20 KB more, which the importer also allocates separately.
 If that allocation fails, the importer reads no sizes, and the check reports for each book that it read none.
 
 The check does not report what a chapter's pages cost: the [pages check](pages-check.md) reports that for the bundles this check builds.

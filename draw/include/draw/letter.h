@@ -8,7 +8,7 @@
 #include "draw/fixed.h"
 #include "draw/font.h"
 
-// A large letter, filled from its outline at whatever size the caller asks for:
+// A large letter, filled from its outline at whatever size the caller requests:
 // the drop cap that stands beside the first lines of a paragraph, three or five
 // times the size of the text, at a size that depends on the line spacing. A
 // fonts image has pictures of its glyphs at the reading sizes and no others;
@@ -32,11 +32,11 @@
 // (draw/fill.h), which is two bytes per pixel and four bytes per row for cells,
 // plus a byte per pixel for gray, for as many rows as the painter fills at
 // once. With less than a letter's height of working memory, the painter fills
-// the letter one strip of rows at a time, going through the outline once for
-// each strip, and the letter comes out the same however many rows a strip has.
+// the letter one strip of rows at a time, reading the outline once for each
+// strip, and the letter comes out the same however many rows a strip has.
 // A strip has at most kMostStripRows rows.
 //
-// One step fills one strip. It goes through the outline once, and an outline
+// One step fills one strip. It reads the outline once, and an outline
 // has at most OutlineReader::kMostPoints points. The flattener divides a curve
 // into no more lines than it needs to stay within a quarter of a pixel of the
 // curve, in a picture at most 255 pixels in each direction. The step examines
@@ -59,7 +59,7 @@ struct LetterMeasures {
 // The result of measuring or drawing a letter.
 enum class LetterStatus : std::uint8_t {
   kOk = 0,
-  kNotBegun,  // Begin() has not been called, or refused.
+  kNotBegun,  // Begin() has not been called, or it failed.
   kBadSize,   // Zero units per em, or a size that is not positive or is beyond kMostSize.
   kDamaged,   // The bytes are not an outline.
   kTooLarge,  // Its picture would be more than 255 pixels across or down.
@@ -84,8 +84,8 @@ class LetterPainter {
   static constexpr std::size_t GrayFor(std::size_t width, std::size_t rows) noexcept { return width * rows; }
 
   // Measures `glyph`, of a face with `units` units per em, at `size` pixels per
-  // em, which need not be a whole number, without drawing it. It goes through
-  // the outline once.
+  // em, which need not be a whole number, without drawing it. It reads the
+  // outline once.
   [[nodiscard]] static LetterStatus Measure(const OutlineGlyph& glyph, std::uint16_t units, Fixed size,
                                             LetterMeasures& measures) noexcept;
 

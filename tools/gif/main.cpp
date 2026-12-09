@@ -4,21 +4,21 @@
 //
 // For a picture that it reads to the end, the tool prints one line:
 //
-//   STATUS CRC WIDTH HEIGHT VERSION COLOURS ROWS ROOM PASSED
+//   STATUS CRC WIDTH HEIGHT VERSION COLORS ROWS ROOM PASSED
 //
 // where STATUS is how the reading ended ("ok", or what went wrong, with a
 // hyphen for a space: "bad-data"). CRC is the CRC-32, in hex, of the rows
 // of gray that GifReader produced, one after another. WIDTH, HEIGHT,
-// VERSION and COLOURS are the header's fields ("-" for each if the header
+// VERSION and COLORS are the header's fields ("-" for each if the header
 // was not read): the screen's size, "87a" or "89a", and the number of
 // entries in the global color table. ROWS is how many rows GifReader
-// produced. ROOM is how much memory the rows need (what GifReader would
-// have to be given). PASSED is how many extensions before the image
+// produced. ROOM is how much memory the rows need (what a caller would have
+// to provide GifReader). PASSED is how many extensions before the image
 // GifReader skipped. For an EPUB each line ends with the entry's name, and
-// a last line gives the totals.
+// a last line states the totals.
 //
 // Given a new size, `read` also passes the rows through the scaler, as the
-// firmware does to show a picture at the size that layout gives it. CRC and
+// firmware does to show a picture at the size that layout assigns it. CRC and
 // ROWS then describe the new picture, and the line ends with
 //
 //   scaled NEWWIDTH NEWHEIGHT
@@ -63,34 +63,37 @@ void PrintUsage(const char* program) {
                "Reads GIF pictures the way the firmware does.\n"
                "\n"
                "  read    reads the picture in FILE to its end, and prints a line:\n"
-               "              STATUS CRC WIDTH HEIGHT VERSION COLOURS ROWS ROOM PASSED\n"
-               "          how the reading ended; the CRC-32 of the rows of gray it gave, one\n"
-               "          after another; what the header says (the screen's size, 87a or 89a,\n"
-               "          and the entries of the global colour table); how many rows it gave;\n"
-               "          how much memory its rows need; and how many extensions before the\n"
-               "          image it passed over\n"
+               "              STATUS CRC WIDTH HEIGHT VERSION COLORS ROWS ROOM PASSED\n"
+               "          the status that the reading ended with; the CRC-32 of the gray rows\n"
+               "          that the GIF reader produced, one after another; the header's fields\n"
+               "          (the logical screen's size, 87a or 89a, and the number of entries in\n"
+               "          the global color table); the number of rows it produced; the memory\n"
+               "          its rows need; and the number of extensions before the image that it\n"
+               "          skipped\n"
                "\n"
-               "  --pieces BYTES  give the reader the file this many bytes at a time (default:\n"
-               "                  4096, as the card's driver does)\n"
-               "  --rows BYTES    how much memory the reader has for rows (default: what the\n"
-               "                  picture needs)\n"
-               "  --width W       make the picture W pixels wide, and\n"
-               "  --height H      H high, as the firmware's scaler does: with one of them, the\n"
-               "                  other keeps the picture's shape. The CRC and the rows are then\n"
-               "                  the new picture's, and the line ends with `scaled W H`\n"
-               "  --out PICTURE   write the rows it gave there, as a PGM file: a byte a pixel\n"
+               "  --pieces BYTES  pass the file to the GIF reader BYTES bytes at a time\n"
+               "                  (default: 4096, as the card's driver does)\n"
+               "  --rows BYTES    allocate BYTES bytes for the GIF reader's rows (default: as\n"
+               "                  many as the picture needs)\n"
+               "  --width W       scale the picture to W pixels wide, and\n"
+               "  --height H      H pixels high, with the firmware's scaler; given only one of\n"
+               "                  them, the tool keeps the picture's aspect ratio. The CRC, ROWS\n"
+               "                  and the PGM file then describe the scaled picture, and the\n"
+               "                  line ends with `scaled W H`\n"
+               "  --out PICTURE   write the rows to PICTURE as a PGM file, one byte per pixel\n"
                "\n"
-               "  header  reads no more of the picture in FILE than its header, with no memory\n"
-               "          for rows, as a book's importer does, and prints a line:\n"
-               "              STATUS WIDTH HEIGHT VERSION COLOURS BYTES\n"
-               "          where BYTES is how much of the file that took\n"
+               "  header  reads only the header of the picture in FILE, with no memory for\n"
+               "          rows, as a book's importer does, and prints a line:\n"
+               "              STATUS WIDTH HEIGHT VERSION COLORS BYTES\n"
+               "          where BYTES is the number of bytes that the GIF reader read from\n"
+               "          the file\n"
                "\n"
-               "  book    reads every GIF in the EPUB (or ZIP) FILE, an entry at a time, as\n"
-               "          `read` does, and prints a line for each, with the entry's name at its\n"
-               "          end; then a line that adds them up\n"
+               "  book    reads every GIF in the EPUB (or ZIP) FILE, one entry at a time, as\n"
+               "          `read` does, and prints a line for each, followed by the entry's\n"
+               "          name; then it prints a line of totals\n"
                "\n"
-               "Ends with 0 if every picture was read to its end, 1 if one was not or a file\n"
-               "cannot be read or written, and 2 if the command is not understood.\n",
+               "Exits with 0 if the GIF reader read every picture to its end, 1 if it did not\n"
+               "or if a file cannot be read or written, and 2 if the command line is invalid.\n",
                program, program, program);
 }
 
@@ -396,7 +399,8 @@ int Book(const std::string& path, std::size_t rowLimit) {
       break;
     }
     if (next != ZipStatus::kOk && next != ZipStatus::kUnsupported) {
-      std::fprintf(stderr, "error: %s: the directory: %s\n", path.c_str(), bn::epub::ZipStatusName(next));
+      std::fprintf(stderr, "error: %s: cannot read the ZIP directory: %s\n", path.c_str(),
+                   bn::epub::ZipStatusName(next));
       return 1;
     }
     const std::string_view entryName(name.data(), std::min<std::size_t>(entry.nameLength, name.size()));

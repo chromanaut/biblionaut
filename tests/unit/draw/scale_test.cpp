@@ -67,8 +67,8 @@ class Rows final : public RowSink {
   Bytes pixels;
 };
 
-// Returns `picture` scaled to `width` by `height`. The test gives `Scaler` the
-// rows one at a time, and takes out the new rows after each, as a picture
+// Returns `picture` scaled to `width` by `height`. The test passes `Scaler` the
+// rows one at a time, and collects the new rows after each, as a picture
 // reader would.
 Picture Scale(const Picture& picture, std::uint32_t width, std::uint32_t height) {
   std::vector<std::uint32_t> sums(Scaler::SumsFor(width), 0xA5A5A5A5U);
@@ -279,7 +279,7 @@ ExactLine Exact(std::uint32_t count, std::uint32_t size) {
 }
 
 // Computes, from the exact fractions, the integers that the scaler's header
-// says it keeps: a pixel resized to the new width, rounded to 256ths of a gray,
+// describes: a pixel resized to the new width, rounded to 256ths of a gray,
 // and a blend's weight, rounded to 4096ths of the way, each rounded half up.
 std::uint64_t RoundedHalfUp(std::uint64_t numerator, std::uint64_t denominator) {
   return ((2 * numerator) + denominator) / (2 * denominator);
@@ -312,7 +312,7 @@ Made MadeAt(const ExactLine& line, std::uint32_t count, std::uint32_t size, std:
 
 TEST(Scaler, MatchesTheIntegerRoundingsItsHeaderStates) {
   // Every new pixel equals the result of the stated roundings, computed another
-  // way: from exact fractions, rounded where the header says.
+  // way: from exact fractions, rounded where the header states.
   std::mt19937 random = Repeatable(5);
   std::uniform_int_distribution<std::uint32_t> side(1, 90);
   for (int trial = 0; trial < 400; ++trial) {
@@ -392,7 +392,7 @@ TEST(Scaler, RejectsASideOfZeroOrTooLong) {
   EXPECT_EQ(scaler.Begin(Scaler::kMaxSide + 1, 1, 1, 1, rows), ScaleStatus::kBadSize);
   EXPECT_EQ(scaler.Begin(1, 1, Scaler::kMaxSide + 1, 1, rows), ScaleStatus::kBadSize);
   EXPECT_EQ(scaler.Begin(1, 1, 1, 1, rows), ScaleStatus::kOk);
-  // After a refusal, it accepts no rows and returns none.
+  // After a rejection, it accepts no rows and returns none.
   EXPECT_EQ(scaler.Begin(5, 5, 0, 5, rows), ScaleStatus::kBadSize);
   const std::array<std::uint8_t, 5> gray{};
   scaler.Row(0, gray);
@@ -490,7 +490,7 @@ TEST(Scaler, ScalesTheRowsAPngReaderPassesIt) {
   ASSERT_EQ(scaler.Begin(120, 40, 48, 16, rows), ScaleStatus::kOk);
   bn::core::MemoryByteSource source(file);
   reader.Begin(source, &scaler);
-  // After each `PngReader` step, the test takes out the new rows that the step
+  // After each `PngReader` step, the test collects the new rows that the step
   // made ready, including after the last step.
   bool more = true;
   while (more) {

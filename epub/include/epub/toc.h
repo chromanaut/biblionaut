@@ -23,11 +23,11 @@ namespace bn::epub {
 enum class TocStatus : std::uint8_t {
   kOk = 0,      // Nothing has gone wrong so far; at the end, TocReader read the file (see CutShort()).
   kNotStarted,  // Begin() has not been called.
-  kNoToc,       // The book has no table of contents of the kind that the caller asked for.
+  kNoToc,       // The book has no table of contents of the kind that the caller requested.
   kNotToc,      // The file is not a table of contents: it is not XML, or holds no list of entries.
   kNoMemory,    // The XML parser needs more memory than it has.
   kUnreadable,  // The ZIP file is damaged where the file is, or storage failed.
-  kStopped,     // The handler asked to receive no more entries.
+  kStopped,     // The handler returned false, to receive no more entries.
 };
 
 // The name of a status, for diagnostics: "ok", "no table of contents", ...
@@ -81,7 +81,7 @@ class TocHandler {
 // about 1 KB, and what the XML parser needs.
 //
 // For a book with both kinds, TocReader reads the nav unless the caller
-// asks for the NCX. The two often differ, and a book made as EPUB 3 is
+// requests the NCX. The two often differ, and a book made as EPUB 3 is
 // meant to be read by its nav.
 //
 // What counts as an entry. In an NCX: each navPoint inside the navMap, with
@@ -91,8 +91,9 @@ class TocHandler {
 // a heading with no link, nested as the lists are. TocReader skips page
 // lists, landmarks and anything else in either file.
 //
-// From a file that stops being XML partway through, TocReader passes the
-// entries that came before the error, and CutShort() reports that it did.
+// From a file in which the parser reports an error partway through,
+// TocReader passes the entries that came before the error, and CutShort()
+// reports that it did.
 //
 // TocReader can read any number of tables of contents, one after another.
 // Used by one task.
@@ -123,7 +124,7 @@ class TocReader final : private XmlHandler {
 
   // Reads the next piece of the file and passes the entries in it to the
   // handler. Returns true if there is more to do, and false once the
-  // reading is over: Status() says how it ended.
+  // reading is over: Status() reports how it ended.
   [[nodiscard]] bool Step() noexcept;
 
   // Calls Begin(), then Step() until it returns false.
@@ -136,7 +137,8 @@ class TocReader final : private XmlHandler {
   TocKind Kind() const noexcept { return kind_; }
   // How many entries the handler has received.
   std::uint32_t Entries() const noexcept { return entries_; }
-  // The file stopped being XML partway through, after at least one entry.
+  // The parser reported an error partway through the file, after at least
+  // one entry.
   bool CutShort() const noexcept { return cutShort_; }
 
  private:

@@ -48,15 +48,15 @@ namespace bn::reader {
 // a computer records the computer's time, and one built on a device the
 // card's. Without the memory, the shelf accepts the bundle as it is.
 //
-// The shelf keeps where each book was left in a file of its own, with the
+// The shelf keeps where each book was left in a separate file, with the
 // bundle's name, in the folder's .places (epub/place_file.h). It reads the
-// place as it opens the book. A place from the same book's EPUB, in a
-// chapter that the bundle has, is where the book is to open (Left()), and
-// the shelf logs where, or why it does not use the place. The shelf keeps
-// the place of the page shown, and saves it when the viewer asks, but only
-// if it differs from the place already saved. It logs that it saved the
-// place and how long saving took, or why it could not save it, and tries
-// saving again for the next place it keeps.
+// place as it opens the book. A place from the same book's EPUB, in a chapter
+// that the bundle has, is where the book is to open (Left()), and the shelf
+// logs where, or why it does not use the place. The shelf keeps the place of
+// the page shown, and saves it when the viewer requests it, but only if it
+// differs from the place already saved. It logs that it saved the place and how
+// long saving took, or why it could not save it, and tries saving again for the
+// next place it keeps.
 class BookShelf final {
  public:
   static constexpr std::string_view kFolder = "/pages";

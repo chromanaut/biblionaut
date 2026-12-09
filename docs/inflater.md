@@ -22,7 +22,7 @@ It is the project's own code, the same on the desktop and the device.
 - **Bad input**: whatever bytes it receives, it either produces the data they encode or stops and reports why (`kBadData`, `kTruncated`, `kSourceFailed`).
   It does not check that the data is the right data: `ZipEntryReader` checks it against the checksum that the ZIP file carries.
 - **One call's work**: no stream can make a single `Read()` call run long.
-  DEFLATE allows a stream in which every byte of output costs a block of its own, with its own codes to read and build, or one in which block after block holds nothing at all.
+  DEFLATE allows a stream in which each byte of output costs a separate block, with its own codes to read and build, or one in which block after block holds nothing at all.
   A call that waited until it had filled its destination would stay busy for as long as a megabyte of either took to decode.
   So a call starts at most 17 blocks and then returns what it has, which may be fewer bytes than the caller requested.
   The inflater rejects as bad data a stream with more than 16 consecutive blocks that produce nothing (a compressor writes such a block where it was told to flush, and writes at most three in a row).

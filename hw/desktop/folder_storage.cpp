@@ -28,7 +28,7 @@ StorageStatus FromErrno(int error) noexcept {
     case EEXIST:
       return StorageStatus::kExists;
     case ENOSPC:
-#ifdef EDQUOT  // Windows has no quotas to say so of.
+#ifdef EDQUOT  // Windows has no quotas, and no such error.
     case EDQUOT:
 #endif
       return StorageStatus::kNoSpace;
@@ -129,8 +129,8 @@ StorageStatus FolderStorage::Open(std::string_view path, core::OpenMode mode, co
   }
   const int descriptor = host::Open(hostPath, how);
   if (descriptor < 0) {
-    // A directory is not a file to read or change. When asked to create a
-    // file where a directory is, this returns the computer's own error.
+    // A directory is not a file to read or change. When a caller requests a
+    // new file where a directory is, this returns the computer's own error.
     return errno == EISDIR && mode != core::OpenMode::kCreate ? StorageStatus::kNotFound : FromErrno(errno);
   }
   host::Entry found;

@@ -70,7 +70,7 @@ class Arena {
   // Largest Used() ever reached, across resets.
   std::size_t HighWater() const noexcept { return highWater_; }
   std::uint32_t ResetCount() const noexcept { return resetCount_; }
-  // Allocations refused for lack of space.
+  // Allocations rejected for lack of space.
   std::uint32_t FailureCount() const noexcept { return failureCount_; }
 
  private:

@@ -322,7 +322,7 @@ FontStatus FontImage::Open(core::ByteMap& map) noexcept {
   if (size < kHeaderBytes) {
     return status_;
   }
-  // Map the header by itself first: it gives the length of the tables of faces.
+  // Map the header by itself first: it holds the length of the tables of faces.
   const std::span<const std::uint8_t> header = map.Map(0, kHeaderBytes);
   if (header.empty()) {
     status_ = FontStatus::kNoRoom;

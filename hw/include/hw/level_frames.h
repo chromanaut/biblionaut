@@ -30,7 +30,7 @@ inline constexpr std::uint8_t kDarkGrayLevel = 1;
 inline constexpr std::uint8_t kLightGrayLevel = 2;
 inline constexpr std::uint8_t kWhiteLevel = 3;
 
-// The bytes that a row of `columns` pixels of an image takes.
+// The bytes that a row of `columns` pixels of an image occupies.
 constexpr std::size_t LevelRowBytes(std::size_t columns) noexcept { return (columns + 3) / 4; }
 
 // The drive for each pixel, by the level it shows and the level it should
@@ -50,8 +50,8 @@ struct LevelPhase {
 
 // Makes rows of codes for one drive table, from rows of two images. It holds
 // two lookup tables of 256 bytes, computed once, so that two pixels of the
-// old image and the same two of the new image give their codes in one
-// lookup. A byte of codes then takes two lookups: one for its first two
+// old image and the same two of the new image produce their codes in one
+// lookup. A byte of codes then needs two lookups: one for its first two
 // pixels and one for its second two.
 class LevelRows {
  public:
@@ -69,7 +69,7 @@ class LevelRows {
   PixelOrder order_;
   // Indexed by the two pixels' old levels in the top half of the index and
   // their new levels in the bottom half, with the first pixel's level in the
-  // higher two bits of each half. The tables give the codes in the positions
+  // higher two bits of each half. The tables hold the codes in the positions
   // of a byte's first two pixels and of its second two.
   std::array<std::uint8_t, 256> firstTwo_{};
   std::array<std::uint8_t, 256> secondTwo_{};
@@ -101,7 +101,7 @@ class LevelFrameRows final : public FrameRows {
 
 // The refreshes of the T5's panel, the ED047TC1, in four levels, with the
 // frame counts that its first light and its gray pass found (docs/t5.md).
-// Four frames of 50 us take a pixel from white to black, and eight take it
+// Four frames of 50 us move a pixel from white to black, and eight move it
 // from black to white. A gray is a black pixel driven toward white for two
 // frames (dark) or four (light). These counts are a first guess at a third
 // and two thirds of the way, and the project has yet to settle them by eye

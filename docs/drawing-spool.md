@@ -4,7 +4,7 @@ Reading a drawing's file again for each strip costs the whole file each time: on
 Instead, a caller can read a drawing once, record it, and draw each strip from the recording.
 With a recording, which the caller writes 8 KB at a time while it reads the file 8 KB at a time, the same drawing takes 14 s from the button press to the refresh.
 
-The X4's card reads faster the more each read asks for.
+The X4's card reads faster the more bytes each read requests.
 Reading 2 MB sequentially, it reaches 0.73 MB/s at 512 bytes per read, 0.89 MB/s at a kilobyte, 1.38 MB/s at 4 KB, 1.52 MB/s at 8 KB and 1.64 MB/s at 32 KB.
 Reads of 512 bytes scattered over the file reached the same rate as sequential reads of 512 bytes: the number of reads sets the time.
 While the caller records a drawing, its reads of the file alternate with its writes of the recording, and reach less than these rates.
@@ -45,7 +45,7 @@ A `Filler` is one kind of `Canvas`, and draws into its strip as the lines arrive
 ```
 
 ```
-spool: ok, 5 chunks of 512 bytes, 140 lines and 8 fillings kept
+spool: ok, 5 chunks of 512 bytes, 140 lines and 8 fillings recorded
 a drawing of 60 by 40, as 240 by 160 in 5 strips of 32 rows: 6 elements, 3 shapes filled, 0 stroked, 20 commands, 138 lines in all, 15488 bytes of cells
 left out, or not drawn as written: text
 ```

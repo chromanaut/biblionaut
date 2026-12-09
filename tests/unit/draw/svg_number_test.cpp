@@ -107,7 +107,7 @@ TEST(SvgNumber, StopsAtTheFirstCharacterThatIsNotPartOfTheNumber) {
   for (const auto& c : cases) {
     const Reading reading = Read(c.text);
     if (std::string_view(c.text) == "1.e") {
-      // ScanNumber takes the "e" for the start of an exponent that never
+      // ScanNumber reads the "e" as the start of an exponent that never
       // follows, and then finds no number: it cannot give the "e" back.
       EXPECT_FALSE(reading.found);
       continue;

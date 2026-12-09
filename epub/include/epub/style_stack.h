@@ -166,7 +166,7 @@ struct ElementStyle {
   // Whether a line runs along its top and along its bottom, one bit for
   // each side as in marginFromBook: a border whose style shows (not `none`
   // or `hidden`) and whose width is greater than zero. An `hr` has both,
-  // because HTML gives it `1px inset`; the stack does not read the left and
+  // because HTML specifies `1px inset`; the stack does not read the left and
   // right borders. bordersFromBook has a bit set for each side for which
   // the book declared anything.
   std::uint8_t borders = 0;
@@ -180,7 +180,7 @@ struct ElementStyle {
 
   // The text style of its first letter, as a rule declares it
   // (`p::first-letter`); and whether the rule floats the letter, which is
-  // how a book asks for a drop cap.
+  // how a book requests a drop cap.
   bool hasFirstLetter = false;
   TextStyle firstLetter;
   bool firstLetterFloated = false;
@@ -198,7 +198,7 @@ enum class StyleLeftOut : std::uint8_t {
 
 inline constexpr std::size_t kStyleLeftOutKinds = 6;
 
-// "an element too deep", "a page margin", ...
+// "element nested too deep", "page margin or padding", ...
 const char* StyleLeftOutName(StyleLeftOut kind) noexcept;
 
 // "none", "inline", "block", "list-item"; "unset", "left", ...; "none",

@@ -98,7 +98,7 @@ def read_cache(build: Path) -> tuple[dict[str, tuple[str, str]], Path]:
         elif name.startswith("BN_"):
             settings[name] = (kind, value)
     if source is None:
-        raise Unreadable(f"{cache} does not say what it was configured from (CMAKE_HOME_DIRECTORY).")
+        raise Unreadable(f"{cache} does not name the directory it was configured from (CMAKE_HOME_DIRECTORY).")
     return settings, source
 
 
@@ -160,15 +160,15 @@ def read_limits(
             raise Unreadable(f"{where} is not a limit: FIGURE BYTES [SWITCH ...], where FIGURE is {' or '.join(STEPS)}.")
         if previous == number - 1:
             raise Unreadable(
-                f"{where} is a limit next to another. Put a line that is not one between them (a blank line, or a comment): "
-                "git takes changes to two lines next to each other as one, and two pull requests raising different limits would conflict."
+                f"{where} is a limit on the line after another limit. Put a line that is not a limit between them (a blank line or a comment): "
+                "git treats changes to two adjacent lines as one change, so two pull requests that raise different limits would conflict."
             )
         previous = number
         switches = []
         for word in words[2:]:
             match = SWITCH.match(word)
             if not match:
-                raise Unreadable(f"{where}: {word} is not a switch, as -DBN_NAME=VALUE.")
+                raise Unreadable(f"{where}: {word} is not a switch written as -DBN_NAME=VALUE.")
             kind = settings.get(match[1], ("STRING", ""))[0]
             if made := switch(match[1], kind, match[2], defaults):
                 switches.append(made)
@@ -182,13 +182,13 @@ def read_limits(
 
 def read_report(text: str, name: str) -> dict[str, int]:
     """The figures in a report of `idf.py size --format json2`."""
-    what = f"{name} is not a report of idf.py size --format json2 that this can read"
+    what = f"{name} is not a report of idf.py size --format json2 that the script can read"
     try:
         report = json.loads(text)
     except json.JSONDecodeError as error:
         raise Unreadable(f"{what}: it is not JSON ({error}).") from error
     if not isinstance(report, dict) or not str(report.get("version", "")).startswith("1."):
-        raise Unreadable(f"{what}: it is not of version 1.")
+        raise Unreadable(f"{what}: its version is not 1.")
     dram = None
     layout = report.get("layout")
     if isinstance(layout, list):
@@ -213,7 +213,7 @@ def make_report(build: Path) -> str:
         result = subprocess.run(command, capture_output=True, text=True, check=False)
         if result.returncode != 0 or not out.is_file():
             sys.stderr.write(result.stdout + result.stderr)
-            raise Unreadable(f"ESP-IDF did not make a size report for {build} (above).")
+            raise Unreadable(f"ESP-IDF did not write a size report for {build} (see its output above).")
         return out.read_text(encoding="utf-8")
 
 
@@ -237,10 +237,10 @@ def shown(path: Path) -> str:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Fails if a firmware build takes more flash or RAM than its limits.")
+    parser = argparse.ArgumentParser(description="Fails if a firmware build uses more flash or RAM than its limits allow.")
     parser.add_argument("build", nargs="?", type=Path, default=ROOT / "app" / "firmware" / "build", help="the firmware's build directory")
     parser.add_argument("--limits", type=Path, default=ROOT / "app" / "firmware" / "size-limits", help="the limits file")
-    parser.add_argument("--report", type=Path, help="a report of idf.py size --format json2, made already")
+    parser.add_argument("--report", type=Path, help="an existing report of idf.py size --format json2")
     args = parser.parse_args(argv[1:])
 
     try:
@@ -294,15 +294,15 @@ def main(argv: list[str]) -> int:
     if over:
         print(f"{name} is over its limit{'s' if len(over) > 1 else ''} for {' and '.join(over)} in {file}:", file=sys.stderr)
     else:
-        print(f"{name} has no limit for {' or '.join(missing)} in {file}, and has to have one for each figure:", file=sys.stderr)
+        print(f"{name} has no limit for {' or '.join(missing)} in {file}, and must have one for each figure:", file=sys.stderr)
     print("\n".join(lines), file=sys.stderr)
     wanted = over + missing
     steps = " and ".join(f"{STEPS[figure]} bytes for {figure}" for figure in wanted)
     print(
-        "If the change needs more, raise the limit there, in the same pull request, so that the growth is seen in review."
+        "If the change needs more, raise the limit there, in the same pull request, so that reviewers see the growth."
         if over
         else "Give it one there.",
-        f"A limit is the size rounded up to a whole step and a step more ({steps}), on a line of its own:",
+        f"A limit is the size rounded up to a whole step, plus one more step ({steps}), on a line of its own:",
         file=sys.stderr,
     )
     for figure in wanted:

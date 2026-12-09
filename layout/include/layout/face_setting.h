@@ -17,7 +17,7 @@
 #include "layout/list_marker.h"
 
 // The measurements of a chapter's blocks on a page laid out in the faces of a
-// fonts image (draw/font.h): the answers that the pager asks for
+// fonts image (draw/font.h): the answers that the pager requests
 // (layout/chapter_pager.h), by the rules for reading a book. It assigns each
 // run of a block's text one of the measure's style numbers
 // (layout/face_measure.h), and assigns that number the run's face.
@@ -28,18 +28,18 @@
 // Sizes. An image has faces at some sizes and no others. The steps that text is
 // laid out at are the sizes at which the image has a regular face in the role
 // the reader chose: at most kMostSteps of them, the smallest. The reader's size
-// is the step nearest to the size the reader asked for. A run's target size is
-// the reader's size, multiplied by the proportion that the block's record gives
+// is the step nearest to the size the reader chose. A run's target size is the
+// reader's size, multiplied by the proportion that the block's record states
 // as the block's size, multiplied by the proportion of that size that the run's
-// style gives as the run's size. The setting lays out the run's text at the
+// style states as the run's size. The setting lays out the run's text at the
 // step nearest to that target, and at the smaller of two equally near steps. So
 // text whose target is below the lowest step is laid out at the lowest step,
 // and text whose target is above the top step is laid out at the top step.
 //
-// Faces. The setting never draws with a book's own fonts. A book says what kind
-// of face a run is in (its family class: epub::CssFamilyClass), and the setting
-// keeps only the difference between one class and another, not the class
-// itself:
+// Faces. The setting never draws with a book's own fonts. A book states what
+// kind of face a run is in (its family class: epub::CssFamilyClass), and the
+// setting keeps only the difference between one class and another, not the
+// class itself:
 //
 //   - text in the class that most of the book's text is in, the body class, is
 //     laid out in the role the reader chose, and text that the book sets in the
@@ -57,11 +57,12 @@
 //   sans               sans                serif             sans
 //   sans               serif               sans              serif
 //
-// A run is bold or italic as its style says. For the resulting role, style and
-// step, the setting uses the image's nearest face (draw::FontImage::Nearest()):
-// where the image has no bold italic, the bold. Where the image has no face in
-// that role at that step at all, the setting uses the reader's role. The face's
-// fallback is the image's fallback face at the same step.
+// A run is bold or italic as its style specifies. For the resulting role, style
+// and step, the setting uses the image's nearest face
+// (draw::FontImage::Nearest()): where the image has no bold italic, the bold.
+// Where the image has no face in that role at that step at all, the setting
+// uses the reader's role. The face's fallback is the image's fallback face at
+// the same step.
 //
 // A run that the book sets in small capitals uses its face's small capitals
 // (FaceMeasure::SetSmallCapitals()): its lowercase letters a to z are drawn as
@@ -90,20 +91,21 @@
 // run is laid out in whichever face was used last; with no face at all, its
 // text takes no room and is not drawn. The setting never releases a face: the
 // code that owns the image releases its faces (draw::FontImage::ReleaseFaces())
-// between one page and the next, and tells the setting (Forget()).
+// between one page and the next, and then calls the setting's Forget().
 //
-// The pager asks for a block's record before it asks about any of the block's
-// runs, and asks about the run whose style specifies nothing before the rest.
+// The pager requests the measures of a block's record before those of any of
+// the block's runs, and requests those of the run whose style specifies nothing
+// before the rest.
 // So a block's runs receive the same numbers each time a caller reads the block
 // from its start, as the pager does to lay the block out and the drawing code
 // does to draw it.
 //
 // Lengths. A length is the sum of three amounts (epub::StyleLength). An em is
 // the reader's size. A pixel, as a book writes one, is a sixteenth of the
-// reader's size: a book that asks for 16 pixels asks for the size that text is
-// read in, whatever that is on the panel. A percentage is a percentage of the
-// width of the page's text. The setting rounds a length to the nearest whole
-// pixel.
+// reader's size: a book that specifies 16 pixels specifies the size that text
+// is read in, whatever that is on the panel. A percentage is a percentage of
+// the width of the page's text. The setting rounds a length to the nearest
+// whole pixel.
 //
 // A book's spacing was written for screens wider and taller than a reader's
 // page. The setting holds it to what such a page can accommodate, by the limits
@@ -128,7 +130,7 @@
 // sets in the other class of face has lines as far apart as the rest.
 //
 // The space above a block and the space after it are the lengths that the
-// block's record gives, never negative, and held to their limit.
+// block's record states, never negative, and held to their limit.
 //
 // A block that is a picture has lines as high as the picture, scaled down to
 // fit the page's width if it is wider and held to the page's height; as high as
@@ -141,14 +143,14 @@
 // of a heading: a line of a heading ends only where a word ends, except for a
 // word wider than the line.
 //
-// Raised and lowered text. A run whose style says it is raised stands a third
+// Raised and lowered text. A run whose style states it is raised stands a third
 // of its block's step plus one pixel above the baseline, and a run that is
 // lowered stands a fifth of the step plus one pixel below it, with each third
 // or fifth rounded to the nearest pixel. A run that is both raised and lowered
 // moves by the sum of the two, as lowered text inside raised text does. Blink
 // moves `vertical-align: super` and `sub` by those amounts of the size of the
 // text that contains the run. Here they are amounts of the block's step,
-// because a run's record does not say what contains the run. The run is laid
+// because a run's record does not record what contains the run. The run is laid
 // out at the step nearest to its own size. Its number stands for the measure's
 // style of its face and how far it is raised or lowered
 // (FaceMeasure::SetRise()), so it differs from the number of text in the same
@@ -157,7 +159,7 @@
 //
 // PlaceOf() returns where a block's lines are placed, for the code that draws
 // them. The reader chooses how lines are justified
-// (ReadingChoices::justification), with three options. "As the book says" keeps
+// (ReadingChoices::justification), with three options. "As in the book" keeps
 // the book's alignment. "Ragged" aligns to the start side a block that the book
 // justifies. "Justified" justifies a block that is aligned to the start side,
 // whether the book specifies that side or specifies nothing. Under all three, a
@@ -188,16 +190,16 @@
 // text leaves room: the line height less the ascent of the text's face, and
 // at least that face's descent. Where the ink reaches further, one more line
 // stands beside the capital for each line that the ink reaches into, so that
-// no text is laid out over the tail. Its ink begins at the block's start side, as a book's floated
-// first letter does, and each of its characters begins a whole number of pixels
-// after the one before it, by the previous character's advance. The lines
-// beside it, including the first, are as wide as the block's lines after its
-// first, minus the width of its ink and a gap of a third of the block's step,
-// in whole pixels; the first line loses its indent. It is not dropped, and is
-// laid out in its line at the step nearest to its size, where a character of it
-// has no outline, the setting cannot hold its outline face, its picture would
-// be more than 255 pixels wide or tall, or the lines beside it would be
-// narrower than a tenth of the page's text.
+// no text is laid out over the tail. Its ink begins at the block's start side,
+// as a book's floated first letter does, and each of its characters begins a
+// whole number of pixels after the one before it, by the previous character's
+// advance. The lines beside it, including the first, are as wide as the block's
+// lines after its first, minus the width of its ink and a gap of a third of the
+// block's step, in whole pixels; the first line loses its indent. It is not
+// dropped, and is laid out in its line at the step nearest to its size, where a
+// character of it has no outline, the setting cannot hold its outline face, its
+// picture would be more than 255 pixels wide or tall, or the lines beside it
+// would be narrower than a tenth of the page's text.
 //
 // The marker before an item of a list (Marker()) stands outside the item, as a
 // CSS marker does by default: it ends one space of the block's own face before
@@ -207,7 +209,7 @@
 // disc, a circle or a square where the face itself has the character, U+2022,
 // U+25E6 or U+25AA. A shape that the face has no character for is drawn
 // (draw/marker.h), even where the face's fallback has the character, so that
-// the marker has the size the setting gives it. The shape goes in the box of
+// the marker has the size the setting assigns it. The shape goes in the box of
 // the face's bullet: the disc and the circle as large as the box, and the
 // square seven eighths of it, centered in the box, each advancing as far as the
 // bullet does. For a face with no bullet, the box is that of a disc half the
@@ -276,11 +278,11 @@ BodyClass BodyClassOf(const epub::BundleTotals& totals) noexcept;
 // or justifies them.
 enum class Justification : std::uint8_t {
   kRagged = 0,  // Aligned to the start side, including a block the book justifies.
-  kAsTheBook,   // As the book says.
-  kJustified,   // Justified, including a block the book aligns to the start side or gives no alignment.
+  kAsTheBook,   // As in the book.
+  kJustified,   // Justified, including a block the book aligns to the start side or sets no alignment.
 };
 
-// "ragged", "as the book says" or "justified".
+// "ragged", "as in the book" or "justified".
 const char* JustificationName(Justification justification) noexcept;
 
 // Room beside a page's text for any list's marker, for a page that is not shown
@@ -423,7 +425,7 @@ class FaceSetting final : public BlockSetting {
   std::span<const std::uint16_t> Steps() const noexcept { return std::span(steps_).first(stepCount_); }
   std::uint16_t Size() const noexcept { return size_; }
 
-  // Tells the setting that the image's faces were released: after this, no
+  // Records that the image's faces were released: after this, no
   // number has a face.
   void Forget() noexcept;
 
@@ -448,7 +450,7 @@ class FaceSetting final : public BlockSetting {
   // lines the baseline is, in a line `lineHeight` high. Neither uses anything
   // of the image's faces but their metrics, and neither changes anything. The
   // lines of a block with a marker are moved in by the amount computed for the
-  // marker of the block whose record was asked for last.
+  // marker of the block that MeasureBlock() measured last.
   BlockPlace PlaceOf(const epub::SegmentBlock& block) const noexcept;
   std::int16_t Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight) const noexcept;
 
@@ -480,7 +482,7 @@ class FaceSetting final : public BlockSetting {
   // Where text in `style`, a number that MeasureRun() gave, has its underline
   // and its strike-through line: the top of each, in pixels above the text's
   // baseline, and its thickness. Both are 0 thick for a style with no face. It
-  // asks the image only about the style's face.
+  // queries the image only for the style's face.
   draw::FaceLines Lines(std::uint16_t style) const noexcept;
 
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
@@ -545,8 +547,8 @@ class FaceSetting final : public BlockSetting {
   std::size_t stepCount_ = 0;
   std::uint16_t size_ = 0;
   std::array<Number, kMostFaces> numbers_{};
-  // How far the lines of the block whose record was asked for last are moved in
-  // for its marker.
+  // How far the lines of the block that MeasureBlock() measured last are moved
+  // in for its marker.
   std::uint16_t itemIn_ = 0;
   ChapterHyphenators hyphenators_;
   std::uint32_t clock_ = 0;

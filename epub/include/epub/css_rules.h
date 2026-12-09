@@ -16,8 +16,8 @@
 // sheets, in one block of memory that the caller provides. A CssReader
 // receives it as its handler.
 //
-// CssCascade walks a document alongside its parser. Its caller tells it
-// about each element as the element opens and closes, and the cascade
+// CssCascade walks a document alongside its parser. Its caller reports
+// each element to it as the element opens and closes, and the cascade
 // returns what the rules set for that element: for each property, the
 // value of the declaration that wins by CSS's own ordering. A document
 // receives the sheets it references, in the order it references them, and
@@ -37,7 +37,7 @@
 // "larger" unchanged. What an element inherits from its parent is for the
 // code that keeps the styles of the open elements to compute.
 //
-// The cascade keeps nothing of a document except a few bytes for each open
+// The cascade stores none of a document except a few bytes for each open
 // element, which record the rules' selectors that the element and the
 // element before it could be part of (see CssCascade). So a selector may
 // test anything about an element's ancestors and the elements before it,
@@ -68,12 +68,12 @@ struct CssStyle {
 // about 12 bytes for a selector, 4 for a declaration, and the name's length
 // plus 6 for each distinct name. When a rule sets one property more than
 // once, the table keeps only the declaration that would win. In 520 books
-// that comes to about 48 bytes a rule, 4 KB for the rules of a book at the
+// that averages about 48 bytes a rule, 4 KB for the rules of a book at the
 // median and 24 KB for the book with the most.
 //
 // If a rule does not fit, the table leaves out the whole rule and counts
-// it, and the rules before it stay as they were. It does the same with a
-// rule that would take the table past kMaxNodes (below).
+// it, and the rules before it stay unchanged. It does the same with a rule
+// that would push the table past kMaxNodes (below).
 //
 // Used by one task at a time.
 class CssRules final : public CssHandler {
@@ -233,7 +233,7 @@ class CssRules final : public CssHandler {
 // allows still receives the rules that test nothing about the elements
 // around it, which are most rules, and the cascade counts it.
 //
-// While the cascade walks the document, nothing may take the rules back
+// While the cascade walks the document, nothing may roll the rules back
 // past where they stood at Begin(), or clear them. The cascade ignores
 // rules added after Begin() until the next Begin().
 //
@@ -326,7 +326,7 @@ class CssCascade final {
   std::span<std::uint8_t> Self(std::size_t level) noexcept;
   std::span<std::uint8_t> LastChild(std::size_t level) noexcept;
   // Whether the compound stored at `at` matches the element. Sets `length`
-  // to the number of bytes that the compound takes.
+  // to the number of bytes that the compound occupies.
   bool Matches(std::size_t at, const Element& element, std::size_t& length) noexcept;
   bool Asks(std::size_t at, const XmlAttributes& attributes) noexcept;
   // Whether the parts of a selector that test the elements around the one

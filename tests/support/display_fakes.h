@@ -16,7 +16,7 @@ namespace bn::test {
 // A panel that records the calls made to it. It is absent (Start() fails)
 // unless the test makes it present, and busy only when the test makes it busy.
 //
-// It follows the rules that core/display.h gives for the two planes. A fast
+// It follows the rules that core/display.h states for the two planes. A fast
 // refresh leaves unchanged the pixels that are white in both planes, and
 // afterward the two planes have swapped roles. Switching the drive voltages off
 // restores their original roles. So `shown` is what a real panel would show,
@@ -39,7 +39,7 @@ class FakeDisplay final : public hw::PlaneController {
 
   FakeDisplay() { Resize(size); }
 
-  // Gives the panel another shape, blank. Call it before Start().
+  // Changes the panel's shape, and blanks it. Call it before Start().
   void Resize(core::DisplaySize newSize) {
     size = newSize;
     const std::size_t bytes = size.RowBytes() * size.height;

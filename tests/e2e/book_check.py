@@ -89,7 +89,8 @@ def sheets_expected(chapters: int) -> dict:
     """The sheets that the documents of a book with `chapters` chapters are given, computed from what make_book()
     puts in them: the lines that the checksum covers (epub/sheets_digest.h), and the counts."""
     lines = b""
-    left_out = {"link for another medium": 0, "link to no file of the book": 0, "import of no file of the book": 0}
+    left_out = {"link for another medium": 0, "link to a file not in the book": 0,
+                "import of a file not in the book": 0}
     for chapter in range(chapters):
         lines += b"D OEBPS/chapter%02d.xhtml\nS OEBPS/book.css\n" % chapter
         if chapter == 0:
@@ -99,10 +100,10 @@ def sheets_expected(chapters: int) -> dict:
             lines += b"X link for another medium 1\n"
             left_out["link for another medium"] += 1
         if chapter == 1:
-            lines += b"X link to no file of the book 1\n"
-            left_out["link to no file of the book"] += 1
-        lines += b"X import of no file of the book 1\n"
-        left_out["import of no file of the book"] += 1
+            lines += b"X link to a file not in the book 1\n"
+            left_out["link to a file not in the book"] += 1
+        lines += b"X import of a file not in the book 1\n"
+        left_out["import of a file not in the book"] += 1
     # The spine's last document, which has no head.
     lines += b"D OEBPS/kept-as-it-is.xhtml\n"
     return {"documents": chapters + 1, "given": chapters + 1, "read": 1, "own": 1, "checksum": zlib.crc32(lines),
@@ -271,31 +272,31 @@ def reported(lines: list[str]) -> dict[str, dict]:
         book = books.setdefault(number, {})
         if begun := re.match(r"(\d+) bytes, (/.*)$", rest):
             book.update(size=int(begun[1]), path=begun[2])
-        elif ended := re.match(r"(ok|FAILED)\. (?:(\d+) of )?(\d+) entr(?:y|ies), (\d+) bytes out of (\d+)\. "
-                               r"Directory found in (\d+) reads?, \d+ ms\.(?: First to fail: entry (\d+), (.*))?$",
-                               rest):
+        elif ended := re.match(r"(ok|FAILED)\. (?:(\d+) of )?(\d+) entr(?:y|ies), (\d+) bytes read from (\d+) "
+                               r"in the file\. Finding the directory took (\d+) reads?, \d+ ms\."
+                               r"(?: First to fail: entry (\d+), (.*))?$", rest):
             book.update(ok=ended[1] == "ok", failed=int(ended[2] or 0), entries=int(ended[3]), out=int(ended[4]),
                         **{"in": int(ended[5])}, open_reads=int(ended[6]),
                         first_failed=int(ended[7] or 0), failure=ended[8] or "")
         elif times := re.match(r"card \d+ ms for (\d+) reads? of (\d+) bytes \(\d+ KB/s\); inflating \d+ ms: "
-                               r"(\d+) bytes in \(\d+ KB/s\), (\d+) out \(\d+ KB/s\); all \d+ ms\.$", rest):
+                               r"(\d+) bytes in \(\d+ KB/s\), (\d+) out \(\d+ KB/s\); total \d+ ms\.$", rest):
             book.update(reads=int(times[1]), read_bytes=int(times[2]), inflated_in=int(times[3]),
                         inflated_out=int(times[4]))
         elif xml := re.match(r"XML: (\d+) documents?, (\d+) bytes, (\d+) events?, checksum ([0-9a-f]{8}); "
                              r"parsing \d+ ms \(\d+ KB/s\); most memory (\d+)\."
-                             r"(?: Not XML: (\d+)\.)?(?: Refused for memory: (\d+)\.)?$", rest):
+                             r"(?: Not XML: (\d+)\.)?(?: Out of memory: (\d+)\.)?$", rest):
             book.update(xml_documents=int(xml[1]), xml_bytes=int(xml[2]), xml_events=int(xml[3]),
                         xml_checksum=int(xml[4], 16), xml_memory=int(xml[5]), xml_not=int(xml[6] or 0),
                         xml_refused=int(xml[7] or 0))
-        elif opened := re.match(r"opened (\d+) times? in (\d+) us, the longest (\d+) us; number (\d+) in its folder\.$",
-                                rest):
+        elif opened := re.match(r"opened (\d+) times? in (\d+) us, the longest (\d+) us; position (\d+) in the "
+                                r"listing of its folder\.$", rest):
             book.update(opens=int(opened[1]), open_us=int(opened[2]), open_longest=int(opened[3]),
                         listed_at=int(opened[4]))
-        elif went := re.match(r"places: 16 far apart, (\d+) reads? in (\d+) us, the longest (\d+) us\.$", rest):
+        elif went := re.match(r"places: 16 far apart, (\d+) reads? in (\d+) us, the slowest place (\d+) us\.$", rest):
             book.update(place_reads=int(went[1]), place_us=int(went[2]), place_longest=int(went[3]))
         elif rest == "ok. Not read through.":
             book.update(ok=True, not_read_through=True)
-        elif unread := re.match(r"FAILED\. It cannot be read: (.*)$", rest):
+        elif unread := re.match(r"FAILED\. The check cannot read it: (.*)$", rest):
             book.update(ok=False, unreadable=unread[1])
         elif names := re.match(r"package: (title \".*\"|no title), (author \".*\"|no author), "
                                r"(language \".*\"|no language)\.$", rest):
@@ -380,7 +381,7 @@ def main() -> int:
         said = "\n".join(lines)
         expect(any(line.startswith("book check: card ") for line in lines),
                f"the book check did not finish in 30 seconds. It said:\n{said}")
-        expect(any(re.match(r"book check: the checksum alone, 262144 bytes in \d+ us \(\d+ KB/s\)\.$", line)
+        expect(any(re.match(r"book check: checksumming 262144 bytes in memory took \d+ us \(\d+ KB/s\)\.$", line)
                    for line in lines), f"no line about the checksum:\n{said}")
 
         found = reported(lines)
@@ -467,7 +468,7 @@ def main() -> int:
                    (("nav", (chapters + 1) // 2, 1) if tables == 2 else ("ncx", chapters + 1, 2)),
                    f"{name}: {chapters} chapters, and its table of contents has {book['toc_entries']} entries "
                    f"in {book['toc_levels']} levels as {book['toc_kind']}:\n{said}")
-            # The sheets that its documents ask for, against bn-css, which opens the book, reads its package and its
+            # The sheets that its documents request, against bn-css, which opens the book, reads its package and its
             # table of contents, and then finds the sheets the same way, read for read; and against what this test
             # put in each chapter's head. (The damaged book's heads are intact: the damage is further in.)
             theirs_styles = css_sheets(css_tool, path)
@@ -521,7 +522,7 @@ def main() -> int:
 
         # All of them together.
         last = (f"book check: FAILED. 2 of 5 books, 1 of {total['entries']} entries, "
-                f"{total['out']} bytes out of {total['in']}.")
+                f"{total['out']} bytes read from {total['in']} in the files.")
         expect(last in lines, f"the last line should be {last!r}:\n{said}")
         expect(any(line.startswith(f"book check: card ") and
                    f" ms for {total['reads']} reads of {total['read_bytes']} bytes " in line for line in lines),
@@ -534,21 +535,22 @@ def main() -> int:
                             r"over 12 KB: 0, over 16 KB: 0\.$", line) for line in lines),
                f"the line about the parser's memory:\n{said}")
         expect(any(line.startswith("book check: packages: 4 read; ") and
-                   f" ms for {package_total['reads']} reads of {package_total['read_bytes']} bytes; the longest "
-                   in line and line.endswith(f" ms; the most memory {package_total['memory']}.") for line in lines),
+                   f" ms for {package_total['reads']} reads of {package_total['read_bytes']} bytes; the slowest book "
+                   in line and line.endswith(f" ms; the most memory for one book {package_total['memory']}.")
+                   for line in lines),
                f"the packages of all the books together should be {package_total}:\n{said}")
         expect(any(line.startswith(f"book check: contents: 4 read ({toc_total['nav']} nav), {toc_total['entries']} "
                                    "entries; ") and
-                   f" ms for {toc_total['reads']} reads of {toc_total['read_bytes']} bytes; the longest " in line
+                   f" ms for {toc_total['reads']} reads of {toc_total['read_bytes']} bytes; the slowest book " in line
                    for line in lines) and toc_total["nav"] == 2,
                f"the tables of contents of all the books together should be {toc_total}:\n{said}")
         expect(f"book check: styles: {styles_total['documents']} documents of 4 books, {styles_total['given']} "
                f"sheets given, {styles_total['read']} read, {styles_total['own']} with rules of their own." in lines,
                f"the styles of all the books together should be {styles_total}:\n{said}")
         expect(any(line.startswith("book check: styles: ") and
-                   f" ms for {styles_total['reads']} reads of {styles_total['read_bytes']} bytes; the longest "
-                   in line and line.endswith(f" ms; the most a table took {styles_total['table']} bytes, names "
-                                             f"{styles_total['names']}.") for line in lines),
+                   f" ms for {styles_total['reads']} reads of {styles_total['read_bytes']} bytes; the slowest book "
+                   in line and line.endswith(f" ms; the most memory for one book: table {styles_total['table']} bytes, "
+                                             f"names {styles_total['names']} bytes.") for line in lines),
                f"what finding the styles of all the books cost should be {styles_total}:\n{said}")
         for kind, count in styles_left_out.items():
             expect(f"book check: styles: left out {count}: {kind}." in lines,
@@ -571,11 +573,11 @@ def main() -> int:
             expect(most - 1 <= book["place_reads"] <= most and book["place_us"] >= book["place_longest"],
                    f"{book['path']}: going to sixteen places should take {most} reads or one fewer:\n{said}")
         place_reads = sum(book["place_reads"] for book in opened)
-        expect(any(re.match(rf"book check: places: {place_reads} reads in \d+ ms; the longest \d+ us\.$", line)
+        expect(any(re.match(rf"book check: places: {place_reads} reads in \d+ ms; the slowest place \d+ us\.$", line)
                    for line in lines), f"the line about going to places, with {place_reads} reads:\n{said}")
         expect("top.epub" not in said and "too-deep" not in said,
                f"only /books and the folders in it are read:\n{said}")
-        expect("book check: 1 folder inside a folder not looked in: only one level down is." in lines,
+        expect("book check: skipped 1 folder inside a folder: the check looks only one level down." in lines,
                f"the folder two levels down should be mentioned:\n{said}")
 
         # A brief check opens the same books and reads none through: it reports the same packages and tables of

@@ -36,7 +36,7 @@ FontLigatures ReadLigatures(std::span<const std::uint8_t> gsubBytes, std::span<c
       std::size_t sub = lookup + gsub.U16(lookup + 6 + (2 * s));
       std::uint16_t kind = type;
       if (type == kExtension) {
-        // An extension gives a subtable's location with a longer offset.
+        // An extension stores a subtable's location as a longer offset.
         kind = gsub.U16(sub + 2);
         sub += gsub.U32(sub + 4);
       }

@@ -265,7 +265,7 @@ TEST(LetterPainter, RejectsWhatItCannotDraw) {
   measures.width = 7;
   EXPECT_EQ(LetterPainter::Measure({.index = 0, .advance = 600, .outline = box}, 1000, Pixels(512), measures),
             LetterStatus::kTooLarge);
-  // Measure() sets the measures of a refused glyph to zero.
+  // Measure() sets the measures of a rejected glyph to zero.
   EXPECT_EQ(measures.advance, 0);
   EXPECT_EQ(measures.width, 0);
   EXPECT_EQ(LetterPainter::Measure({.index = 0, .advance = 0, .outline = cut}, 1000, Pixels(20), measures),

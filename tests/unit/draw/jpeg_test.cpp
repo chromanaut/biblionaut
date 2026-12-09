@@ -17,11 +17,11 @@
 #include "core/byte_source.h"
 #include "jpeg_builder.h"
 
-// These tests give `JpegReader` JPEG files of every kind it reads, which the
+// These tests pass `JpegReader` JPEG files of every kind it reads, which the
 // test makes from the coefficients of their blocks. They compare the rows that
 // `JpegReader` returns with the pixels that those coefficients produce when
-// computed in real numbers (jpeg_builder.h). Then they give it files of the
-// kinds it refuses, and files damaged in each way that it checks for.
+// computed in real numbers (jpeg_builder.h). Then they pass it files of the
+// kinds it rejects, and files damaged in each way that it checks for.
 
 namespace {
 
@@ -484,7 +484,7 @@ TEST(Jpeg, ReadsAProgressivePictureFromItsFirstScanAtAnEighth) {
       options.frame = 0xC2;
       options.shift = static_cast<std::uint8_t>(shift);
       options.grayAverageAlone = alone;
-      // Whatever reduction the caller asks for, `JpegReader` reads an eighth.
+      // Whatever reduction the caller requests, `JpegReader` reads an eighth.
       const Reading reading = ReadJpeg(JpegFile(picture, options), JpegReduction::kNone);
       EXPECT_TRUE(reading.header.progressive);
       EXPECT_EQ(reading.reduction, JpegReduction::kEighth);
@@ -642,7 +642,7 @@ TEST(Jpeg, RejectsUnsupportedKindsOnceItHasReadTheirHeader) {
   JpegPicture later = colour;
   later.height = 0;
   refused(JpegFile(later), "height later");
-  // And the same when the caller asks only for the header.
+  // And the same when the caller requests only the header.
   JpegReader reader({});
   const Bytes cmykFile = JpegFile(cmyk);
   bn::core::MemoryByteSource source(cmykFile);
@@ -959,7 +959,7 @@ TEST(Jpeg, ReadsOnePictureAfterAnother) {
     EXPECT_EQ(reader.Read(source, &sink), JpegStatus::kOk);
     EXPECT_EQ(sink.count, file == &secondFile ? 30U : 12U);
   }
-  // A picture's tables are its own: `JpegReader` refuses a second picture
+  // A picture's tables are its own: `JpegReader` rejects a second picture
   // without them.
   const Bytes withoutTables =
       WithSegment(WithSegment(WithSegment(WithSegment(secondFile, 0xC4, {}), 0xC4, {}), 0xC4, {}), 0xC4, {});

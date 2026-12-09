@@ -6,8 +6,8 @@
 
 // The characters that HTML's names stand for.
 //
-// A document of a book may write a character by the name that HTML gives
-// it: `&nbsp;`, `&mdash;`, `&eacute;`. XML defines five of them. The parser
+// A document of a book may write a character by its HTML name: `&nbsp;`,
+// `&mdash;`, `&eacute;`. XML defines five of these names. The parser
 // reports the others by name (xml.h), and HtmlEntity() returns the
 // character that each name stands for.
 

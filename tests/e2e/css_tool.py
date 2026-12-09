@@ -276,7 +276,7 @@ def class_of_family(name: str, known: list[tuple[str, str, bool]]) -> tuple[str 
     def places_of(known_name: str) -> list[int]:
         return [at for at in range(len(letters)) if letters.startswith(known_name, at)]
 
-    # A known name of kind `nothing` says nothing about a face. It never matches, and hides any match inside it.
+    # A known name of kind `nothing` indicates nothing about a face. It never matches, and hides any match inside it.
     nothings = [(at, at + len(known_name)) for known_name, kind, _ in known if kind == "nothing"
                 for at in places_of(known_name)]
     candidates = []

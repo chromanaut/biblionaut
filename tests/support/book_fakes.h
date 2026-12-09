@@ -37,22 +37,44 @@ class FakeBook final : public epub::BookFiles {
     return found == failAfter_.end() ? kNever : found->second;
   }
 
-  [[nodiscard]] core::ByteSource* Open(std::string_view path) noexcept override {
-    ++opens;
-    opened.emplace_back(path);
-    const auto found = files_.find(path);
-    if (found == files_.end()) {
-      return nullptr;
-    }
-    source_.Start(*this, found->second, FailsAfter(path));
-    return &source_;
+  // The fake keeps the path as the caller passed it, not a copy, so a caller
+  // that lets the path go before the opening ends reads freed memory, which
+  // the sanitizer reports.
+  void BeginOpen(std::string_view path) noexcept override {
+    opening_ = path;
+    stepsLeft_ = std::max<std::size_t>(stepsToOpen, 1);
   }
 
+  [[nodiscard]] bool StepOpen(core::ByteSource*& source) noexcept override {
+    source = nullptr;
+    if (stepsLeft_ == 0) {
+      return false;
+    }
+    ++openSteps;
+    if (--stepsLeft_ > 0) {
+      return true;
+    }
+    ++opens;
+    opened.emplace_back(opening_);
+    const auto found = files_.find(opening_);
+    if (found == files_.end()) {
+      return false;
+    }
+    source_.Start(*this, found->second, FailsAfter(opening_));
+    source = &source_;
+    return false;
+  }
+
+  // How many steps an opening takes, as finding a file in a book of many
+  // files does.
+  std::size_t stepsToOpen = 1;
+  // The openings that ended, with the path of each, and the steps of opening.
   std::size_t opens = 0;
   std::vector<std::string> opened;
+  std::size_t openSteps = 0;
   std::uint64_t bytesRead = 0;
   // The most bytes that one read returns. A test sets it below what the caller
-  // asks for, to try the caller on pieces whose sizes differ from its own.
+  // requests, to try the caller on pieces whose sizes differ from its own.
   std::size_t pieceBytes = kNever;
 
  private:
@@ -86,6 +108,8 @@ class FakeBook final : public epub::BookFiles {
   };
 
   std::map<std::string, std::string, std::less<>> files_;
+  std::string_view opening_;   // The path of the opening in progress,
+  std::size_t stepsLeft_ = 0;  // and the steps it still takes: 0 for no opening.
   std::map<std::string, std::size_t, std::less<>> failAfter_;
   Source source_;
 };

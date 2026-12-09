@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Reports which of the pinned dependencies has a newer release than the one
-pinned, and fails if any has.
+"""Reports which pinned dependencies have a newer release than the pinned
+one, and fails if any does.
 
 The file that downloads each dependency pins it by version and by the
 SHA-256 of the download (cmake/BnDownload.cmake), and no service that
-watches for new releases looks there. expat matters most: the firmware
+watches for new releases reads that file. expat matters most: the firmware
 parses every book's XML with it, and its releases fix faults that a file
 can trigger. A workflow runs this script every day
 (.github/workflows/deps.yml).
@@ -14,14 +14,15 @@ project's releases (or, for FreeType, its tags) that are neither drafts nor
 pre-releases, not the one GitHub calls latest: ESP-IDF, for one, publishes
 releases of an older line after those of a newer one.
 
-Move to a newer version by hand, in the file that the script names: change
-the version and the hash together, and THIRD_PARTY.md's entry.
+Update a pin by hand, in the file that the script names: change the
+version and the hash together, and update the dependency's entry in
+THIRD_PARTY.md.
 
 Usage: tools/check-deps.py [--newest NAME=VERSION ...]
-  --newest gives the newest version of each project it names, instead of
-  asking GitHub; the script asks GitHub about every other project. If
-  GITHUB_TOKEN or GH_TOKEN is set, the script sends it with the requests,
-  and GitHub then limits them less.
+  --newest sets the newest version of the project that it names, and the
+  script does not query GitHub for that project; it queries GitHub for
+  every other project. If GITHUB_TOKEN or GH_TOKEN is set, the script
+  sends it with its requests, and GitHub then allows more requests.
 """
 
 from __future__ import annotations
@@ -69,7 +70,7 @@ def pinned(dependency: Dependency) -> str:
     text = (ROOT / dependency.file).read_text(encoding="utf-8")
     found = re.search(dependency.pinned, text)
     if not found:
-        raise RuntimeError(f"{dependency.file} pins no version of {dependency.name} that this can read")
+        raise RuntimeError(f"{dependency.file} pins no version of {dependency.name} that the script can read")
     return found.group(1)
 
 
@@ -94,7 +95,7 @@ def newest(dependency: Dependency) -> str:
         if found:
             versions.append(found.group(1).replace("_", ".").replace("-", "."))
     if not versions:
-        raise RuntimeError(f"no release of {dependency.name} found in {dependency.repository}'s {kind}")
+        raise RuntimeError(f"found no release of {dependency.name} among {dependency.repository}'s {kind}")
     return max(versions, key=numbers)
 
 
@@ -109,11 +110,11 @@ def main(arguments: list[str]) -> int:
             print(__doc__.strip())
             return 0
         else:
-            print(f"check-deps: unknown argument {option}; --help says what there is", file=sys.stderr)
+            print(f"check-deps: unknown argument {option}; --help lists the arguments", file=sys.stderr)
             return 2
     unknown = set(given) - {d.name for d in DEPENDENCIES}
     if unknown:
-        print(f"check-deps: no dependency is called {', '.join(sorted(unknown))}", file=sys.stderr)
+        print(f"check-deps: no dependency is named {', '.join(sorted(unknown))}", file=sys.stderr)
         return 2
 
     behind = []
@@ -124,17 +125,19 @@ def main(arguments: list[str]) -> int:
         try:
             latest = given.get(dependency.name) or newest(dependency)
         except (OSError, urllib.error.URLError, RuntimeError, ValueError) as error:
-            print(f"{dependency.name:<{width}}  {have:<10}  newest not known: {error}")
+            print(f"{dependency.name:<{width}}  {have:<10}  newest version unknown: {error}")
             unanswered.append(dependency)
             continue
         if numbers(latest) > numbers(have):
             behind.append(dependency)
-            said = f"{latest} is out: move to it in {dependency.file}"
+            said = f"{latest} is available: update the pin in {dependency.file}"
         else:
-            said = "the newest"
+            said = "up to date"
         print(f"{dependency.name:<{width}}  {have:<10}  {said}")
     if behind:
-        print(f"check-deps: {len(behind)} behind; the version and its hash are moved together, with THIRD_PARTY.md's entry")
+        have_newer = "dependency has" if len(behind) == 1 else "dependencies have"
+        print(f"check-deps: {len(behind)} {have_newer} a newer release; update each pin's version and hash together, "
+              "and its dependency's entry in THIRD_PARTY.md")
     return 1 if behind or unanswered else 0
 
 

@@ -19,7 +19,7 @@ core::Counter xmlFailures{"xml_failures"};
 core::Gauge xmlMemory{"xml_memory"};
 
 // The salt that a parser uses until a caller sets another. It is no secret,
-// so it gives no protection, but it gives the same tables every time.
+// so it provides no protection, but it produces the same tables every time.
 constexpr std::array<std::uint8_t, 16> kFixedSalt = {0x42, 0x69, 0x62, 0x6C, 0x69, 0x6F, 0x6E, 0x61,
                                                      0x75, 0x74, 0x2D, 0x78, 0x6D, 0x6C, 0x2D, 0x31};
 

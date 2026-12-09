@@ -20,8 +20,8 @@
 // The target builds the same faces for every input: a serif that kerns and
 // forms ligatures, an italic that kerns other pairs, and a fallback face
 // with letters that neither has. The serif stands below the baseline and
-// the italic above it. The target also gives the style with no face of its
-// own a third vertical position, which that style does not take.
+// the italic above it. The target also assigns the style with no face of its
+// own a third vertical position, which that style does not use.
 //
 // What must hold for any input:
 //
@@ -29,7 +29,7 @@
 //     add up to:
 //       - each stretch between spaces in one style is as wide as the
 //         measure finds it when it measures the stretch by itself, and the
-//         placer takes a stretch that is too long to draw as one in the
+//         placer draws a stretch that is too long to draw as one in the
 //         parts that the header specifies;
 //       - each space is as wide as its style's space;
 //       - the line includes all of the extra width, if it has a place
@@ -132,7 +132,7 @@ struct Told {
 };
 
 // How far above the baseline each style's text stands: the serif, the
-// italic, and the style with no face of its own, which takes the serif's.
+// italic, and the style with no face of its own, which uses the serif's.
 constexpr std::array<std::int16_t, 3> kRises = {-4, 9, 23};
 
 using Step = bn::layout::GlyphSink::Step;
@@ -267,7 +267,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     endsInStretch = true;
   }
   flush();
-  // The target asks for a hyphen only where the line ends in a stretch, as
+  // The target requests a hyphen only where the line ends in a stretch, as
   // the setter does.
   const bool shown = hyphen && endsInStretch;
   expected += shown ? last.hyphen : 0;

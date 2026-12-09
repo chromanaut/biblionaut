@@ -9,7 +9,7 @@
 // multiplication. Where every pixel is divided by the same number, a Divider
 // converts that number once into a multiplier and two shifts, and each
 // division is then a multiplication, a subtraction, an addition and two
-// shifts. The quotient is exactly what `/` gives, rounded down, for every
+// shifts. The quotient is exactly what `/` returns, rounded down, for every
 // 32-bit dividend and every 32-bit divisor except 0.
 //
 // The method is Torbjörn Granlund and Peter L. Montgomery's, "Division by

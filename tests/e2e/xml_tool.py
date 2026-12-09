@@ -208,7 +208,7 @@ def main() -> int:
                    f"{name}: the summary is {result.stderr!r}")
             events += len(got)
 
-        # bn-xml refuses what is not XML, and still reports the events before the error.
+        # bn-xml rejects what is not XML, and still reports the events before the error.
         for name, data in bad.items():
             path = work / name
             path.write_bytes(data)

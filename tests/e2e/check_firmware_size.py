@@ -278,7 +278,7 @@ def main() -> int:
     expect(
         "a report of another version",
         False,
-        ["it is not of version 1"],
+        ["its version is not 1"],
         size=report(338185, 73305).replace('"1.2"', '"2.0"'),
     )
     expect(
@@ -302,7 +302,7 @@ def main() -> int:
     expect(
         "two limits on lines next to each other",
         False,
-        ["line 3 is a limit next to another", "two pull requests raising different limits would conflict"],
+        ["line 3 is a limit on the line after another limit", "two pull requests that raise different limits would conflict"],
         limits=LIMITS.replace("393216\n\n", "393216\n"),
     )
     expect(
@@ -327,7 +327,7 @@ def main() -> int:
     expect(
         "a build that does not say what it was configured from",
         False,
-        ["does not say what it was configured from"],
+        ["does not name the directory it was configured from"],
         cache=plain.replace(f"CMAKE_HOME_DIRECTORY:INTERNAL={project}\n", ""),
     )
 

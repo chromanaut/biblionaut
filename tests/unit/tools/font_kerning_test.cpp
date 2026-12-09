@@ -224,15 +224,15 @@ TEST(FontKerning, TriesALookupsSubtablesInOrder) {
   const Bytes list = ListOfPairs({{10, {After(20, -50), After(21, 0)}}});
   const Bytes table =
       TableOfClasses({10, 11}, {{10, 1}, {11, 1}}, {{20, 1}, {21, 1}, {22, 2}}, {{0, 0, 0}, {0, -9, -8}});
-  // The list first: a pair that it lists is kerned as it says, even by nothing,
-  // and a pair that it does not list passes on to the table.
+  // The list first: a pair that it lists is kerned as the list specifies, even
+  // by nothing, and a pair that it does not list passes on to the table.
   EXPECT_EQ(ReadKerning(KernedBy({{.subtables = {list, table}}}), {}, kGlyphs).pairs,
             (Pairs{{10, 20, -50}, {10, 22, -8}, {11, 20, -9}, {11, 21, -9}, {11, 22, -8}}));
   // The table first: it answers for every pair whose first glyph it covers, and
   // the code never reaches the list for those pairs.
   EXPECT_EQ(ReadKerning(KernedBy({{.subtables = {table, list}}}), {}, kGlyphs).pairs,
             (Pairs{{10, 20, -9}, {10, 21, -9}, {10, 22, -8}, {11, 20, -9}, {11, 21, -9}, {11, 22, -8}}));
-  // A table that does not cover the first glyph gives no value for its pairs.
+  // A table that does not cover the first glyph has no value for its pairs.
   const Bytes other = TableOfClasses({11}, {{11, 1}}, {{20, 1}}, {{0, 0}, {0, -9}});
   EXPECT_EQ(ReadKerning(KernedBy({{.subtables = {other, list}}}), {}, kGlyphs).pairs,
             (Pairs{{10, 20, -50}, {11, 20, -9}}));
@@ -365,7 +365,7 @@ TEST(FontKerning, KernsNoPairWithAGlyphThatItsLookupSkips) {
   // Skipping ligatures, and skipping base glyphs.
   EXPECT_EQ(with(0x0004), (Pairs{{10, 20, -1}, {10, 30, -2}, {30, 20, -4}}));
   EXPECT_EQ(with(0x0002), (Pairs{{12, 20, -3}, {30, 20, -4}}));
-  // With no GDEF, the code cannot tell which glyphs are marks.
+  // With no GDEF, the code cannot determine which glyphs are marks.
   EXPECT_EQ(ReadKerning(KernedBy({{.flag = 0x0008, .subtables = {ListOfPairs(pairs)}}}), {}, kGlyphs).pairs,
             (Pairs{{10, 20, -1}, {10, 30, -2}, {12, 20, -3}, {30, 20, -4}}));
 

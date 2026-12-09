@@ -43,7 +43,7 @@ using bn::epub::XmlParser;
 using bn::epub::XmlStatus;
 using bn::epub::ZipStatus;
 
-// Far more than a device would give the parser, so that the memory a
+// Far more than a device would provide the parser, so that the memory a
 // document uses is the memory it needs, not a limit it reached, and so that
 // the parser shortens no token of a megabyte or less. --memory sets a
 // smaller amount.
@@ -56,21 +56,23 @@ void PrintUsage(const char* program) {
                "\n"
                "Reads XML the way the firmware does.\n"
                "\n"
-               "  events  prints what the parser finds in the XML file FILE, an event a line:\n"
+               "  events  prints what the parser finds in the XML file FILE, one event per line:\n"
                "            (name   an element begins        )name   it ends\n"
                "            Aname value   an attribute       -text   text\n"
                "            &name   an entity that was not expanded\n"
-               "  book    parses every XML file in the EPUB (or other ZIP file) FILE, those\n"
-               "          whose names end in .xhtml .html .htm .xml .opf or .ncx, and prints\n"
-               "          for each: how it ended, the checksum (CRC-32) of its events as\n"
-               "          `events` would print them, how many there were, the most memory\n"
-               "          the parser used, the line it stopped at, and its name; and at the end\n"
-               "          what all of them came to, with the count and the checksum of all their\n"
-               "          events run together, which is what the firmware's book check reports\n"
+               "  book    parses every XML file in the EPUB (or other ZIP file) FILE, that is,\n"
+               "          every file whose name ends in .xhtml .html .htm .xml .opf or .ncx,\n"
+               "          and prints a line for each: the parser's status, the checksum\n"
+               "          (CRC-32) of its events as `events` would print them, the number of\n"
+               "          events, the most memory the parser used, the line where the parser\n"
+               "          stopped, and the file's name; and at the end the totals for all the\n"
+               "          files, with the number and the checksum of all their events\n"
+               "          concatenated, which is what the firmware's book check reports\n"
                "\n"
-               "  --memory BYTES  the memory the parser is given (default: %zu)\n"
+               "  --memory BYTES  the memory for the parser (default: %zu)\n"
                "\n"
-               "Ends with 0 if every document was XML, 1 if not or if something could not be read.\n",
+               "Exits with 0 if every document was XML, 1 if not or if something could not be\n"
+               "read.\n",
                program, program, kDefaultMemoryBytes);
 }
 
@@ -286,7 +288,8 @@ int Book(const std::string& path, std::size_t memoryBytes) {
       break;
     }
     if (next != ZipStatus::kOk && next != ZipStatus::kUnsupported) {
-      std::fprintf(stderr, "error: %s: the directory: %s\n", path.c_str(), bn::epub::ZipStatusName(next));
+      std::fprintf(stderr, "error: %s: cannot read the ZIP directory: %s\n", path.c_str(),
+                   bn::epub::ZipStatusName(next));
       return 1;
     }
     const std::string_view entryName(name.data(), entry.nameLength);

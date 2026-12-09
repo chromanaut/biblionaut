@@ -204,7 +204,7 @@ int Failed(const char* what, SegmentStatus status) {
 
 // Words() returns the words of a line, which has a space between each two
 // words. After() returns the rest of a line after a number of words, which
-// is text and may contain spaces of its own.
+// is text and may itself contain spaces.
 std::vector<std::string_view> Words(std::string_view line) {
   std::vector<std::string_view> words;
   std::size_t start = 0;
@@ -639,7 +639,7 @@ int PrintChapter(const std::string& path, std::size_t number) {
     if (place.found && (place.offset != block.offset || place.charactersBefore != block.charactersBefore ||
                         place.kind != block.kind)) {
       indexAgrees = false;
-      std::printf("# the index says other of the next block than the block does\n");
+      std::printf("# the index does not agree with the next block\n");
     }
     // An id at the very start of a block counts as one between that block
     // and the block before it, so the tool prints it before the block.
@@ -727,8 +727,8 @@ int PrintChapter(const std::string& path, std::size_t number) {
   }
 
   std::printf(
-      "# %u blocks, %u characters, %u left out, %zu index pages, %zu anchor pages, %zu ids, %u items of no "
-      "kind known\n",
+      "# %u blocks, %u characters, %u left out, %zu index pages, %zu anchor pages, %zu ids, %u items of an "
+      "unknown kind\n",
       static_cast<unsigned>(reader.Blocks()), static_cast<unsigned>(reader.Characters()),
       static_cast<unsigned>(record.leftOut), reader.IndexPages(), reader.AnchorPages(), ids.size(),
       static_cast<unsigned>(reader.UnknownItems()));
@@ -746,7 +746,7 @@ int PrintChapter(const std::string& path, std::size_t number) {
   alignas(4) static std::array<std::uint8_t, bn::epub::kCharacterSetBytes> memory{};
   bn::epub::CharacterSet set(memory);
   if (const SegmentStatus status = reader.ReadCharacters(set); status != SegmentStatus::kOk) {
-    std::fprintf(stderr, "error: its characters: %s\n", bn::epub::SegmentStatusName(status));
+    std::fprintf(stderr, "error: the chapter's characters: %s\n", bn::epub::SegmentStatusName(status));
     return 1;
   }
   if (!reader.CharactersKept()) {

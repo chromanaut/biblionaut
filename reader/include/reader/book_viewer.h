@@ -40,7 +40,7 @@ namespace bn::reader {
 // What the application shows in place of the test pattern when it is asked to
 // show a book (App::ViewBook()): the books imported into the bundles in the
 // card's /pages (epub/bundle.h), one page at a time, laid out in the faces of
-// the fonts image as a book's styles ask (layout/face_setting.h).
+// the fonts image as a book's styles request (layout/face_setting.h).
 //
 // The actions (reader/actions.h) move through it:
 //
@@ -93,9 +93,9 @@ namespace bn::reader {
 // (BookShelf::ToBeMade()). The viewer does not leave a half-made bundle behind.
 // The memory, the note after kImportNoteAfterUs and sleep are handled as for a
 // chapter (below), and any request waits meanwhile, as it does while any book's
-// first page is pending. A book whose bundle cannot be made shows a note that
-// says so and why, with no page of the book; closing the menu on it tries
-// again.
+// first page is pending. For a book whose bundle cannot be made, the viewer
+// shows a note that states this and why, with no page of the book; closing the
+// menu on that note makes the viewer try again.
 //
 // When the viewer reaches a document that has not been imported yet,
 // reader::BookImporter (reader/book_importer.h) imports it, starting with the
@@ -118,16 +118,17 @@ namespace bn::reader {
 // for a page's own pictures. It imports the chapter, and then allocates all
 // of that memory again.
 //
-// A chapter that the viewer cannot import, because the EPUB is missing, there
-// is not enough free memory, or importing it failed, shows a note that says so
-// and why. The viewer records nothing about the chapter, and tries again when
-// it next reaches it. While the importer imports a chapter, a press in the
-// other direction cancels the import, as it abandons a pending page, and so
-// does putting the panel to sleep; any other request waits for the page.
+// For a chapter that the viewer cannot import, because the EPUB is missing,
+// there is not enough free memory, or importing it failed, the viewer shows a
+// note that states this and why. The viewer records nothing about the chapter,
+// and tries again when it next reaches it. While the importer imports a
+// chapter, a press in the other direction cancels the import, as it abandons a
+// pending page, and so does putting the panel to sleep; any other request waits
+// for the page.
 //
-// Where the importer could not import all of a chapter, a note says so and why,
-// as the chapter's record in the bundle states (epub/chapter_import.h). The
-// note is a page of the viewer's own words, drawn as the menu is. A refused
+// Where the importer could not import all of a chapter, a note reports this and
+// why, as the chapter's record in the bundle states (epub/chapter_import.h).
+// The note is a page of the viewer's own words, drawn as the menu is. A refused
 // chapter, of which the importer could import nothing, is that note and nothing
 // else. A chapter that was cut short has the note as the page after its last
 // page. Paging reaches a note and moves past it as it does any other page: the
@@ -143,9 +144,9 @@ namespace bn::reader {
 // page that ended where the page shown begins, and the finder lays it out again
 // the same way, which produces the same lines. From a chapter's start, it is
 // the page that ended the previous chapter, where that chapter is whole. A page
-// that the finder filled up anew could hold a line or two more at its top,
-// where the page shown there on the way forward ended early to keep lines
-// together. Opening another book, or choosing another size, typeface or
+// that the finder filled upward anew could hold a line or two more at its top,
+// where the page that the viewer showed on the way forward ended early to keep
+// lines together. Opening another book, or choosing another size, typeface or
 // alignment, empties the history. Where the history has no such page, the
 // finder fills the page before upward, as it does a page that was never shown.
 //
@@ -163,9 +164,9 @@ namespace bn::reader {
 //
 // The viewer reads the fonts image through a core::ByteMap, as a device has it.
 //
-// The viewer makes each picture that the drawer placed on the page at the size
-// it is shown, from the book's EPUB, unless the picture cache has it, and the
-// picture's rows go into the page's bands as they are made
+// The viewer makes each picture that the drawer placed on the page, at the size
+// that the page shows it, from the book's EPUB, unless the picture cache has
+// it. It writes the picture's rows into the page's bands as it makes them
 // (reader/page_pictures.h). The viewer logs a line about what happened to each
 // picture, and one about what it did not draw on the page for lack of room.
 //
@@ -193,19 +194,20 @@ namespace bn::reader {
 // Once the viewer has drawn and written the page after ahead, or where it will
 // not do so, the finder lays out ahead the page before the one shown, in the
 // same turns: the page as it was shown, where the viewer has it, and otherwise
-// the page filled up to the top of the page shown. Up then takes that page as
-// Down takes the page after, and only draws and writes it. The finder lays it
-// out only in the chapter of the page shown, and only while no more than
-// kKeptFaces faces are held, so that it releases no face that the page after
-// was drawn in. The viewer does not lay out the page before ahead while drawing
-// ahead is off (DrawAhead()). A tour asks for its next page only once there is
-// nothing more to do ahead, as a person reading turns a page once it is read.
+// the page filled up to the top of the page shown. Up then uses that page as
+// Down uses the page after: the viewer only draws and writes it. The finder
+// lays it out only in the chapter of the page shown, and only while no more
+// than kKeptFaces faces are held, so that it releases no face that the page
+// after was drawn in. The viewer does not lay out the page before ahead while
+// drawing ahead is off (DrawAhead()). A tour requests its next page only once
+// there is nothing more to do ahead, as a person reading turns a page once it
+// is read.
 //
-// Every press counts. The viewer takes presses in the order they arrive, and
-// keeps up to kMostWaiting of them while it cannot take them yet. It drops a
+// Every press counts. The viewer handles presses in the order they arrive, and
+// keeps up to kMostWaiting of them while it cannot handle them yet. It drops a
 // press that arrives while that many wait, and logs a line. While a page is
-// pending, the viewer takes a press as soon as it can:
-//   - a press the same way as the one that asked for the page (Down after
+// pending, the viewer handles a press as soon as it can:
+//   - a press the same way as the one that requested the page (Down after
 //     Down) waits until the page is laid out, and the viewer then skips the
 //     page without drawing or showing it;
 //   - a press the other way (Up after Down, Left after Right) abandons the
@@ -213,7 +215,7 @@ namespace bn::reader {
 //     out the last of them again, as it laid it out before, and shows it.
 //     Otherwise the page shown stays, and the viewer leaves the panel alone;
 //   - a press for a chapter waits until the pending page is laid out, and
-//     the viewer takes it from that page;
+//     the viewer handles it from that page;
 //   - the menu waits for the page, and opens once the page is on the panel.
 // So Down, Down and Up while a refresh is under way show the page after the one
 // shown, and Down and Up show nothing new. The viewer keeps the goal of the
@@ -221,8 +223,8 @@ namespace bn::reader {
 // kMostLegs of them; a press that would skip more waits until the pending page
 // is shown. The viewer lets a refresh that has begun finish, but skips its
 // grays. While a book's first page is pending, there is no page of the book to
-// return to, so the viewer takes a press once that page is drawn, from it.
-// While the menu is open, the menu takes each press, in order, once the panel
+// return to, so the viewer handles a press from that page once it is drawn.
+// While the menu is open, the menu handles each press, in order, once the panel
 // is at rest, and the viewer then draws and shows the menu once. For each page
 // shown, the viewer logs where the page is and how long making it took, and, on
 // another line, how long the panel took to show it.
@@ -252,14 +254,14 @@ class BookViewer final : public Screen, private MenuSource {
     kAsleep,
   };
 
-  // Which note a page is, if it is a note, and what the note says.
+  // Which note a page is, if it is a note, and so what the note states.
   enum class Note : std::uint8_t {
     kNone,             // A page of the chapter's text.
     kRefused,          // The importer could import none of the chapter.
     kCutShort,         // The importer could not import the rest of the chapter, after the page before.
     kNotImported,      // The chapter is not imported, and the viewer could not import it now.
     kBookNotImported,  // The book has no bundle that the viewer can use, and it could not make one now.
-    kBookNotOpened,    // The viewer cannot open the book, or show its page (NotOpened says why).
+    kBookNotOpened,    // The viewer cannot open the book, or show its page (NotOpened holds the reason).
     kNoBooks,          // The folder has no books.
   };
 
@@ -276,9 +278,10 @@ class BookViewer final : public Screen, private MenuSource {
 
   // Why the viewer could not import a chapter, or a book's bundle, now.
   enum class NotImported : std::uint8_t {
-    kNoEpub,    // The book's EPUB is not on the card.
-    kNoMemory,  // There is not enough free memory.
-    kFailed,    // Importing it failed.
+    kNoEpub,      // The book's EPUB is not on the card.
+    kNoMemory,    // There is not enough free memory.
+    kFailed,      // Importing it failed.
+    kCardFailed,  // The card failed to read the book twice while the importer imported the chapter.
   };
 
   // What a bundle that the viewer makes records as its maker.
@@ -348,7 +351,7 @@ class BookViewer final : public Screen, private MenuSource {
   // Makes the viewer move through the books by itself, to time it on a device
   // with nobody at the buttons: in each book, kTourForward pages forward from
   // its start and then kTourBack back. The viewer times each page from when the
-  // tour asked for it, as it times a page that a button asks for from the
+  // tour requested it, as it times a page that a button requests from the
   // press. It logs a line when the tour is done, and the buttons then work as
   // usual. Call before Start().
   void Tour() noexcept { tour_ = true; }
@@ -388,14 +391,16 @@ class BookViewer final : public Screen, private MenuSource {
   std::size_t Chapter() const noexcept { return chapter_; }
   layout::ChapterPlace First() const noexcept { return page_.first; }
   layout::ChapterPlace Next() const noexcept { return page_.next; }
-  // Whether that page is a note, and what the last note drawn says.
+  // Whether that page is a note, and the title and text of the last note
+  // drawn.
   Note PageNote() const noexcept { return note_; }
   const std::string& NoteTitle() const noexcept { return noteTitle_; }
   const std::string& NoteText() const noexcept { return noteText_; }
   // Whether the viewer is importing a chapter or a book's bundle; how many
   // chapters it has imported, how many bundles it has made, and how many times
   // it freed the memory of the pages for an import; the title of the note that
-  // says it is importing; and why the last import that failed did not succeed.
+  // it shows while it imports; and why the last import that failed did not
+  // succeed.
   bool Importing() const noexcept { return phase_ == Phase::kImporting; }
   std::size_t ChaptersImported() const noexcept { return imported_; }
   std::size_t BooksMade() const noexcept { return booksMade_; }
@@ -452,7 +457,7 @@ class BookViewer final : public Screen, private MenuSource {
     kPicturing,    // The viewer is making the page's pictures that the cache does not have.
     kShowing,      // The panel is showing the page.
     kMenu,         // The menu is on the panel, or on its way to it.
-    kImporting,    // The importer is importing the chapter that the finder looked for (Import says how far).
+    kImporting,    // The importer is importing the chapter that the finder looked for (Import records how far).
   };
 
   // How far importing a chapter, or making a book's bundle, has progressed.
@@ -468,7 +473,7 @@ class BookViewer final : public Screen, private MenuSource {
     kMaking,     // and the importer makes the bundle.
   };
 
-  // What was asked for, which the viewer does when it can.
+  // What was requested, which the viewer does when it can.
   enum class Asked : std::uint8_t {
     kNothing,
     kNextPage,
@@ -506,9 +511,9 @@ class BookViewer final : public Screen, private MenuSource {
   // Passes the reading choices to the face setting. Returns false if the image
   // has no face to lay out text in.
   bool Choose() noexcept;
-  // What a press of `action` asks for on a page: nothing for Back.
+  // What a press of `action` requests on a page: nothing for Back.
   static Asked AskedOf(Action action) noexcept;
-  // Moves the oldest press that waits into `asked_`, if nothing is asked
+  // Moves the oldest press that waits into `asked_`, if no request is pending
   // and the menu is not open.
   void TakeWaiting() noexcept;
   // Removes the oldest press that waits, and returns it.
@@ -517,20 +522,20 @@ class BookViewer final : public Screen, private MenuSource {
     GlyphPanel::Press press;
   };
   Waiting PopWaiting() noexcept;
-  // Gives the menu every press that waits, in order, and shows the menu
+  // Passes every press that waits to the menu, in order, and shows the menu
   // once after them, unless one of them closed it.
   void TakeMenuPresses() noexcept;
-  // Does what a button asked for, if the viewer can do it from the page that is
+  // Does what a button requested, if the viewer can do it from the page that is
   // shown or pending. Returns true if the finder is now looking for a page.
   bool TakeAsked() noexcept;
-  // Begins the page that `goal` leads to, which `asked` asked for. It abandons
-  // the pending page if the viewer is drawing or writing it, and takes the page
-  // laid out or drawn ahead where that is the page asked for.
+  // Begins the page that `goal` leads to, which `asked` requested. It abandons
+  // the pending page if the viewer is drawing or writing it, and uses the page
+  // that was laid out or drawn ahead where that is the requested page.
   void BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhead drawn) noexcept;
   // Removes the pending page from the route and begins the page skipped before
   // it, as the finder laid it out. The route holds at least two pages.
   void BackAlongRoute() noexcept;
-  // Whether the pending page was asked for from a page of the book that is on
+  // Whether the pending page was requested from a page of the book that is on
   // the panel, so that the viewer can abandon it for that page.
   bool FromShown() const noexcept;
   // Handles a press made while a page is pending, now if it can. Returns true
@@ -560,8 +565,8 @@ class BookViewer final : public Screen, private MenuSource {
   // DrawAheadWanted() returns whether the viewer should draw the page after
   // ahead and has not finished it. DrawAheadReady() returns whether a turn of
   // that work can run now, without waiting for the panel. DrawAheadStep() does
-  // a turn of it, until `until`. TakeDrawnAhead() takes the page drawn ahead,
-  // as far as `drawn` had progressed, as the page asked for.
+  // a turn of it, until `until`. TakeDrawnAhead() uses the page drawn ahead,
+  // as far as `drawn` had progressed, as the requested page.
   bool DrawAheadWanted() const noexcept;
   bool DrawAheadReady() const noexcept;
   void DrawAheadStep(std::uint64_t until) noexcept;
@@ -597,17 +602,18 @@ class BookViewer final : public Screen, private MenuSource {
   // again afterward (below). ImportStep() does a step of the import, and
   // ImportFailed() handles what it could not do. FinishImport() frees the
   // importer and opens the book again. AfterImport() acts once the book is open
-  // again: the finder looks for the page again, or the viewer does whatever
-  // else is to be done. GiveUpImport() cancels the import for a press or for
-  // sleep. ShowImportNote() and ShowNotImported() show the notes that the
-  // viewer is importing the chapter, and that it could not.
+  // again: the finder looks for the page again, or the viewer handles an import
+  // that was canceled or failed. GiveUpImport() cancels the import for a press
+  // or for sleep. ShowImportNote() and ShowNotImported() show the notes that
+  // the viewer is importing the chapter, and that it could not.
   void BeginImport() noexcept;
   // Making the bundle of the book being opened, which has no bundle that the
   // viewer can use. BeginMaking() begins it. FindStep() does a step of it,
   // until the viewer has allocated the importer and the importer has opened the
   // EPUB. AfterMaking() acts once the importer is freed: the viewer opens the
-  // book, or does whatever else is to be done. ShowBookNotImported() shows the
-  // note that the viewer could not make the bundle.
+  // book, or handles an attempt to make the bundle that was canceled or failed.
+  // ShowBookNotImported() shows the note that the viewer could not make the
+  // bundle.
   void BeginMaking() noexcept;
   void FindStep() noexcept;
   void AfterMaking() noexcept;
@@ -642,14 +648,14 @@ class BookViewer final : public Screen, private MenuSource {
   void Drawn() noexcept;
   void ShowDrawn() noexcept;
   void Finished() noexcept;
-  // What a tour does when what it asked for has been done.
+  // What a tour does once the viewer has done what the tour requested.
   void TourOn() noexcept;
   void SayFaces() noexcept;
   void Fail() noexcept;
 
   // The menu. OpenMenu() opens it from the page shown. ShowMenu() and
   // DrawMenu() draw it as the list it shows and pass it to the panel.
-  // CloseMenu() closes it, and asks for the page shown before it again.
+  // CloseMenu() closes it, and requests the page shown before it again.
   void OpenMenu() noexcept;
   void ShowMenu() noexcept;
   void DrawMenu() noexcept;
@@ -675,7 +681,7 @@ class BookViewer final : public Screen, private MenuSource {
   bool tour_ = false;
   bool tourDone_ = false;
   std::size_t tourSteps_ = 0;
-  Asked tourAsk_ = Asked::kNothing;  // What the tour asks for once nothing is left to do ahead.
+  Asked tourAsk_ = Asked::kNothing;  // What the tour requests once nothing is left to do ahead.
 
   // The page after the one shown, drawn ahead: whether the viewer draws it
   // ahead, how far it has progressed, whether the viewer began its pictures and
@@ -709,7 +715,7 @@ class BookViewer final : public Screen, private MenuSource {
   std::size_t waitingCount_ = 0;
 
   // The route from the page shown: the goal that the finder laid out each page
-  // from, what asked for the page, and whether the finder laid it out as it was
+  // from, what requested the page, and whether the finder laid it out as it was
   // shown. The last is the pending page, and the others are the pages skipped
   // before it.
   struct Leg {
@@ -746,11 +752,11 @@ class BookViewer final : public Screen, private MenuSource {
   bool needsShow_ = false;  // The viewer abandoned it, or skipped it, before the panel showed it.
   std::size_t chapter_ = 0;
   Note note_ = Note::kNone;         // It is a note,
-  std::uint8_t noteReason_ = 0;     // for the reason its chapter's record gave,
+  std::uint8_t noteReason_ = 0;     // for the reason its chapter's record states,
   std::string noteTitle_;           // and the last note drawn has this title
   std::string noteText_;            // and this text.
-  GlyphPanel::Press press_;         // The press that asked for it, if any,
-  Asked flight_ = Asked::kNothing;  // and what that press asked for.
+  GlyphPanel::Press press_;         // The press that requested it, if any,
+  Asked flight_ = Asked::kNothing;  // and what that press requested.
   bool hasShown_ = false;           // The page on the panel is of a chapter:
   std::size_t shownBook_ = 0;       // of this book,
   std::size_t shownChapter_ = 0;    // this chapter,
@@ -772,7 +778,7 @@ class BookViewer final : public Screen, private MenuSource {
   };
   // The pages shown of the open book, each once, the last kPagesRemembered of
   // them, with the newest just before `historyAt_`; and whether the pending
-  // page was asked for as it was shown.
+  // page was requested as it was shown.
   std::array<PageShown, kPagesRemembered> history_{};
   std::size_t historyCount_ = 0;
   std::size_t historyAt_ = 0;

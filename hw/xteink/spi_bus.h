@@ -18,7 +18,7 @@ inline constexpr gpio_num_t kPinSdCardSelect = GPIO_NUM_12;
 // The most that one transfer carries: a band of 80 rows for the panel.
 inline constexpr std::size_t kSpiMaxTransferBytes = 8000;
 
-// Sets up the bus on the first call, and tells an SD card to stay off it.
+// Sets up the bus on the first call, and commands an SD card to stay off it.
 // Returns false if the bus could not be set up.
 [[nodiscard]] bool StartSharedSpiBus() noexcept;
 

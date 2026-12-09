@@ -128,12 +128,12 @@ TEST(TouchTurns, WhereAFingerLandsDecidesWhichButtonItHoldsUntilItLifts) {
 
 TEST(TouchTurns, AFingerOnTheTopBandSetsTheLightAsItSlidesAndHoldsNoButton) {
   TouchFinger finger;
-  // Where the finger lands, Down() returns the light that the place asks for.
+  // Where the finger lands, Down() returns the light that the place specifies.
   EXPECT_EQ(finger.Down({.across = 500, .down = 40}), std::optional<std::uint16_t>(250));
   EXPECT_TRUE(finger.IsDown());
   EXPECT_EQ(finger.Held(), std::nullopt);
   // As the finger slides, Down() returns a light again only where the place
-  // asks for a different one, on the page or not.
+  // specifies a different one, on the page or not.
   EXPECT_EQ(finger.Down({.across = 500, .down = 60}), std::nullopt);
   EXPECT_EQ(finger.Down({.across = 600, .down = 500}), std::optional<std::uint16_t>(360));
   EXPECT_EQ(finger.Held(), std::nullopt);

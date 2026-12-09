@@ -31,7 +31,7 @@
 // between them after a gray pass, driven by an SSD1677 controller over SPI.
 //
 // The controller keeps two images of the screen in its own memory. This
-// driver writes rows of pixels into either, tells the controller to refresh
+// driver writes rows of pixels into either, commands the controller to refresh
 // the panel from them, and watches the controller's BUSY line to know when
 // it has finished. The driver holds no copy of the screen itself.
 //
@@ -120,9 +120,9 @@ constexpr std::uint8_t kHotTemperature = 0x5A;
 //
 // A pixel's two bits, one in each plane, select one of the first four
 // groups of ten bytes; the old-image plane's bit is the high one. Each byte
-// holds four phases of two bits, and each phase gives the voltage that
+// holds four phases of two bits, and each phase selects the voltage that
 // drives the pixel (00 none, 01 toward black, 10 toward white). The groups
-// of five after them give the number of frames each phase lasts. So a
+// of five after them hold the number of frames each phase lasts. So a
 // pixel marked in neither plane is not driven; a pixel marked in the old
 // plane alone (10) is driven toward white the longest, to a light gray; and
 // a pixel marked in both (11) is driven for less time, to a dark gray.
@@ -730,7 +730,7 @@ class X4Display final : public hw::PlaneController {
 
   // Sends `command` and reads the controller's answer: `skip` meaningless
   // bytes, then enough bytes to fill `out`. The select line stays low from
-  // the command to the last byte, which tells the controller to send the
+  // the command to the last byte, which signals the controller to send the
   // answer. The reading device must hold the bus.
   bool Receive(std::uint8_t command, std::size_t skip, std::span<std::uint8_t> out) noexcept {
     spi_transaction_t send = {};

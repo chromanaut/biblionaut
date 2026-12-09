@@ -8,7 +8,7 @@
 #include "zip_builder.h"
 
 // Books that a test describes: EPUB files with a package, a table of contents,
-// a style sheet and documents. They are for tests of code that takes in a whole
+// a style sheet and documents. They are for tests of code that reads a whole
 // book and does not depend on how any one part of it is read.
 
 namespace bn::test {
@@ -26,6 +26,25 @@ inline std::vector<std::uint8_t> Epub(const std::vector<BookFile>& files) {
     builder.Add(file.name, {file.contents.begin(), file.contents.end()}, {.deflate = file.name != "mimetype"});
   }
   return builder.Finish();
+}
+
+// The same files with a file of 8,000 bytes after each. The filler barely
+// compresses, so no two of the book's files lie in the same 4 KB block of the
+// EPUB, and code that reads the book through a core::BlockFile reads storage
+// for each file that it opens.
+inline std::vector<BookFile> SpreadOut(const std::vector<BookFile>& book) {
+  std::vector<BookFile> files;
+  std::uint32_t state = 1;
+  for (const BookFile& file : book) {
+    files.push_back(file);
+    std::string filler;
+    for (int i = 0; i < 8000; ++i) {
+      state = (state * 1664525U) + 1013904223U;
+      filler += static_cast<char>('!' + ((state >> 24U) % 90U));
+    }
+    files.push_back({.name = "filler/" + std::to_string(files.size()), .contents = filler});
+  }
+  return files;
 }
 
 // A document with `body` in its body, which links the book's style sheet.

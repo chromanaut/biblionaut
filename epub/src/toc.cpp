@@ -18,8 +18,8 @@ constexpr int kMaxDepth = 0xFFFF;
 bool IsList(std::string_view local) noexcept { return local == "ol" || local == "ul"; }
 
 // Whether a nav element marks itself as the table of contents: an attribute
-// called type, with whatever prefix the document gave EPUB's names (it is
-// always "epub:"), has "toc" among its words.
+// called type, with whatever prefix the document assigned to EPUB's names (it
+// is always "epub:"), has "toc" among its words.
 bool IsTocNav(const XmlAttributes& attributes) noexcept {
   for (std::size_t i = 0; i < attributes.Count(); ++i) {
     if (XmlLocalName(attributes.Name(i)) == "type" && HasWord(attributes.Value(i), "toc")) {

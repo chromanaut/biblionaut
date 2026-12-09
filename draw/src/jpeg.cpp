@@ -136,7 +136,7 @@ static_assert(ReadsTheSameFromEitherEnd(kWhole) && ReadsTheSameFromEitherEnd(kHa
 // contribute the same with the sign reversed, so the transform computes
 // each product once for both pixels: one pixel is the sum of the even and
 // odd sums, and the other is their difference. The results equal, bit for
-// bit, what multiplying by the whole table gives, with half the
+// bit, what multiplying by the whole table yields, with half the
 // multiplications.
 template <std::size_t N>
 void Transform(const std::array<std::int32_t, 64>& block, std::array<std::int32_t, 64>& work,

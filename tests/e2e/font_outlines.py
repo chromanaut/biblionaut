@@ -271,7 +271,7 @@ def main() -> int:
             line = next((line for line in said if line.startswith(f"{names[face['role']]:<8} {styles[face['style']]:<11} "
                                                                   "outlines:")), "")
             expect(f" {len(has)} glyphs ({len(wanted) - len(has)} lacking, 0 left out), " in line and
-                   f"; {face['units']} units to the em, ascent {face['ascent']}, descent {face['descent']}, capitals "
+                   f"; {face['units']} units to the em, ascent {face['ascent']}, descent {face['descent']}, cap height "
                    f"{face['cap_height']}, x-height {face['x_height']}" in line, f"{what}: build said {line!r}")
             for code, (glyph, advance, outline) in sorted(face["by_code"].items()):
                 font_glyph = font.glyphs[code]
@@ -324,9 +324,9 @@ def main() -> int:
             expect(result.returncode == 0, f"letter U+{code:04X} ended with {result.returncode}: "
                    f"{result.stderr.decode()!r}")
             text = result.stdout.decode()
-            found = re.search(r"advance (\d+), picture (\d+) by (\d+), left (-?\d+), top (-?\d+), ink (\d+); capitals "
-                              r"(\d+) 64ths high\n.*\nbeside FreeType's drawing of it: (\d+) pixels the same, (\d+) a "
-                              r"level of ink apart, (\d+) more\n", text)
+            found = re.search(r"advance (\d+), picture (\d+) by (\d+), left (-?\d+), top (-?\d+), ink (\d+); "
+                              r"cap height (\d+) 64ths of a pixel\n.*\ncompared with FreeType's rendering: (\d+) pixels the "
+                              r"same, (\d+) one ink level apart, (\d+) more than one\n", text)
             expect(found is not None, f"letter said {text!r}")
             advance, width, height, left, top, ink, cap, same, by_one, by_more = (int(group) for group in found.groups())
             expect(by_more == 0 and by_one * 20 <= same and same > 500, f"U+{code:04X} at {size}: {same} pixels as "
@@ -353,7 +353,7 @@ def main() -> int:
                    f"U+{code:04X} at {size} came out otherwise a row at a time")
             letters += 1
 
-        # bn-font refuses what it cannot do, and reports why.
+        # bn-font rejects what it cannot do, and reports why.
         result = run(tool, "letter", str(image_path), "mono", "regular", "U+0041", "100", str(work / "none.pgm"))
         expect(result.returncode == 1 and b"no outline" in result.stderr, f"a monospace letter: {result.stderr!r}")
         result = run(tool, "letter", str(image_path), "serif", "regular", "U+0061", "100", str(work / "none.pgm"))

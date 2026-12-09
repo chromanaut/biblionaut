@@ -16,7 +16,7 @@ export IDF_TOOLS_PATH="$root/.esp/tools"
 if [ -d "$idf_dir/.git" ]; then
   found="$(git -C "$idf_dir" describe --tags --exact-match 2>/dev/null || echo unknown)"
   if [ "$found" != "$IDF_VERSION" ]; then
-    echo "error: $idf_dir holds ESP-IDF $found, but $IDF_VERSION is wanted." >&2
+    echo "error: $idf_dir holds ESP-IDF $found, but this repository requires $IDF_VERSION." >&2
     echo "Delete .esp/esp-idf and run this script again." >&2
     exit 1
   fi

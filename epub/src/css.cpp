@@ -104,7 +104,7 @@ constexpr std::array<Word, 4> kFontWeights = {{{"normal", CssKeyword::kNormal},
 constexpr std::array<Word, 2> kFontVariants = {
     {{"normal", CssKeyword::kNormal}, {"small-caps", CssKeyword::kSmallCaps}}};
 // The keywords that `font-variant-numeric` accepts besides normal, each
-// with its kind: a value may not give two keywords of the same kind.
+// with its kind: a value may not contain two keywords of the same kind.
 struct NumericWord {
   std::string_view name;
   std::uint32_t kind;
@@ -179,7 +179,7 @@ constexpr std::array<Word, 12> kListStyleTypes = {{{"none", CssKeyword::kNone},
                                                    {"upper-latin", CssKeyword::kUpperAlpha},
                                                    {"lower-roman", CssKeyword::kLowerRoman},
                                                    {"upper-roman", CssKeyword::kUpperRoman}}};
-// The marker's position, which `list-style` may give and CssReader skips.
+// The marker's position, which `list-style` may contain and CssReader skips.
 constexpr std::array<std::string_view, 2> kListStylePositions = {"inside", "outside"};
 // The line styles of a border.
 constexpr std::array<Word, 10> kBorderStyles = {{{"none", CssKeyword::kNone},
@@ -510,7 +510,7 @@ class Declaring {
   }
 
   // `font`: style, variant and weight in any order, then the size, with
-  // the line height after a `/` if the value gives one, then the family.
+  // the line height after a `/` if the value has one, then the family.
   // It sets whatever the value leaves out to normal, as CSS specifies.
   bool Font(std::string_view text) const noexcept {
     CssValue all;
@@ -574,7 +574,7 @@ class Declaring {
 
   // `list-style`: the marker's type, its position and a picture for the
   // marker, in any order. The function keeps only the type. A `none`
-  // applies to the picture if the value also gives a type, and a type that
+  // applies to the picture if the value also has a type, and a type that
   // the value leaves out is a disc, as CSS specifies.
   bool ListStyle(std::string_view text) const noexcept {
     CssValue type;
@@ -1721,7 +1721,7 @@ bool CssMediaApplies(std::string_view query) noexcept {
     std::string_view one = Trimmed(First(query, comma));
     query = comma == std::string_view::npos ? std::string_view() : After(query, comma + 1);
     // A query with a condition in parentheses never applies, whatever the
-    // rest says: see the top of the header.
+    // rest contains: see the top of the header.
     if (one.empty() || one.contains('(')) {
       continue;
     }

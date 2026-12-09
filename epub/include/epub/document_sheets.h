@@ -14,15 +14,15 @@
 #include "epub/css_rules.h"
 #include "epub/xml.h"
 
-// Finds the style sheets that a document asks for.
+// Finds the style sheets that a document requests.
 //
-// A document of a book receives the rules it asks for and no others, in the
+// A document of a book receives the rules it requests and no others, in the
 // order CSS specifies. DocumentSheets finds them: it parses the document's
 // head, reads each sheet that the head names into the book's rule table
 // (CssRules) once for the whole book, and returns the list of sheets that
 // CssCascade::Begin() accepts for that document.
 //
-// What a document asks for, in the order of its list:
+// What a document requests, in the order of its list:
 //
 //   1. The sheets it links, in link order. Each linked sheet comes after the
 //      sheets it imports with `@import`, and each of those comes after its
@@ -97,12 +97,15 @@
 // with a source), and DocumentSheets then opens only the sheets by their
 // paths, each once per book.
 //
-// DocumentSheets does its work one step at a time (Step()). A step opens one
-// file of the book, or has the XML parser read one chunk of the document
-// (XmlParser::kChunkBytes), or has the CSS reader read one chunk of a sheet
-// (CssReader::kChunkBytes), or makes one move in computing the list, which
-// examines at most kMaxSheets sheets. A step never does two of these, so it
-// reads at most kMostBytesPerStep bytes of the book.
+// DocumentSheets does its work one step at a time (Step()). A step does one
+// step of opening a file of the book (BookFiles::StepOpen()), or has the XML
+// parser read one chunk of the document (XmlParser::kChunkBytes), or has the
+// CSS reader read one chunk of a sheet (CssReader::kChunkBytes), or makes one
+// move in computing the list, which examines at most kMaxSheets sheets. A
+// step never does two of these, so it reads at most kMostBytesPerStep bytes
+// of the book's files, or what one step of opening a file reads. The book
+// decides how many steps finding a file takes, and does not decide how long
+// a step takes.
 //
 // The document and the sheets are untrusted: whatever their bytes, every
 // document ends with a list and the counts of what was left out.
@@ -182,7 +185,7 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   // one head is 2.0 KB).
   static constexpr std::size_t kNamesBytes = 2048;
   static constexpr std::size_t kStyleBytes = 4096;
-  // The most bytes of the book that one Step() reads.
+  // The most bytes of the book's files that one Step() reads.
   static constexpr std::size_t kMostBytesPerStep =
       XmlParser::kChunkBytes > CssReader::kChunkBytes ? XmlParser::kChunkBytes : CssReader::kChunkBytes;
 
@@ -233,7 +236,7 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   void Begin(std::string_view path, core::ByteSource& source) noexcept;
 
   // Does the next step. Returns true if there is more to do, false once
-  // the document has its list or could not be opened: Status() says which.
+  // the document has its list or could not be opened: Status() reports which.
   [[nodiscard]] bool Step() noexcept;
 
   // Calls Begin(), then Step() until it returns false.
@@ -283,12 +286,14 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
     std::uint8_t next = 0;
   };
   enum class Phase : std::uint8_t {
-    kIdle,      // No document.
-    kOpening,   // About to open the document.
-    kHead,      // Parsing its head.
-    kWalking,   // Computing the list from the links.
-    kSheet,     // Reading a sheet of the book.
-    kOwnStyle,  // Reading the document's own `<style>` text.
+    kIdle,             // No document.
+    kOpening,          // About to open the document.
+    kFindingDocument,  // Finding the document among the book's files.
+    kHead,             // Parsing its head.
+    kWalking,          // Computing the list from the links.
+    kFindingSheet,     // Finding a sheet among the book's files.
+    kSheet,            // Reading a sheet of the book.
+    kOwnStyle,         // Reading the document's own `<style>` text.
     kDone,
   };
   static constexpr std::uint8_t kNone = 0xFF;
@@ -312,9 +317,16 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   void StepWalk() noexcept;
   void StepSheet() noexcept;
   void StepOwnStyle() noexcept;
-  // Opens the sheet to be read and begins it in the table; or finds that
-  // its file is missing, or that the table has no room for it.
+  // Begins parsing the head of the document that `source` returns; or ends
+  // the search with kNoDocument if `source` is null.
+  void BeginHead(core::ByteSource* source) noexcept;
+  // Begins the sheet in the table and begins opening its file, and does the
+  // first step of the opening; or finds that the table has no room for the
+  // sheet.
   void OpenSheet(std::uint8_t sheet) noexcept;
+  // Does a step of opening the sheet's file. At the end, begins reading the
+  // sheet, or finds that its file is missing.
+  void StepFindSheet() noexcept;
   // Undoes a partly read sheet, as if DocumentSheets had never begun it.
   void DropSheetInHand() noexcept;
   // Begins reading the next of the document's `<style>` texts; returns
@@ -372,7 +384,7 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   std::uint8_t pending_ = kNone;
   bool pendingIsImport_ = false;
 
-  // The sheet being read, and the table's place before it.
+  // The sheet being found or read, and the table's place before it.
   std::uint8_t reading_ = kNone;
   CssRules::Place sheetPlace_{};
 

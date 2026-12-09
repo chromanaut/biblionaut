@@ -13,14 +13,14 @@
 // KIND with a hyphen for a space, "progressive-4:2:0"). REDUCTION is how
 // many times smaller in each direction JpegReader read the picture (1, 2,
 // 4 or 8). ROWS is how many rows JpegReader produced. ROOM is how much
-// memory the rows need at that reduction (what JpegReader would have to be
-// given). PASSED is how many marker segments JpegReader skipped, SCANS how
-// many scans it skipped, and JUNK how many bytes between segments were not
-// a marker. For an EPUB each line ends with the entry's name, and a last
-// line gives the totals.
+// memory the rows need at that reduction (what a caller would have to
+// provide JpegReader). PASSED is how many marker segments JpegReader
+// skipped, SCANS how many scans it skipped, and JUNK how many bytes between
+// segments were not a marker. For an EPUB each line ends with the entry's
+// name, and a last line states the totals.
 //
 // Given a new size, `read` reads the picture at the reduction that the
-// firmware would choose for that size, unless the command gives one, and
+// firmware would choose for that size, unless the command specifies one, and
 // also passes the rows through the scaler. CRC and ROWS then describe the
 // new picture, and the line ends with
 //
@@ -58,7 +58,7 @@ using bn::draw::Scaler;
 using bn::draw::ScaleStatus;
 using bn::epub::ZipStatus;
 
-// The most memory for rows that this tool gives JpegReader: the tool
+// The most memory for rows that this tool provides JpegReader: the tool
 // reports a picture that needs more as having no room.
 constexpr std::uint64_t kMostRoom = 268435456;
 
@@ -73,37 +73,40 @@ void PrintUsage(const char* program) {
                "\n"
                "  read    reads the picture in FILE to its end, and prints a line:\n"
                "              STATUS CRC WIDTH HEIGHT KIND REDUCTION ROWS ROOM PASSED SCANS JUNK\n"
-               "          how the reading ended; the CRC-32 of the rows of gray it gave, one\n"
-               "          after another; what the header says; how many times smaller it was\n"
-               "          read; how many rows it gave; how much memory its rows need; how many\n"
-               "          marker segments and scans it passed over; and how many bytes between\n"
-               "          segments were not a marker\n"
+               "          the status that the reading ended with; the CRC-32 of the gray rows\n"
+               "          that the JPEG reader produced, one after another; the header's fields;\n"
+               "          the reduction it decoded at; the number of rows it produced; the\n"
+               "          memory its rows need; the number of marker segments and of scans it\n"
+               "          skipped; and how many bytes between segments were not a marker\n"
                "\n"
-               "  --pieces BYTES  give the reader the file this many bytes at a time (default:\n"
-               "                  4096, as the card's driver does)\n"
-               "  --rows BYTES    how much memory the reader has for rows (default: what the\n"
-               "                  picture needs, if that is no more than 256 MB)\n"
-               "  --reduce N      read it N times smaller each way: 1, 2, 4 or 8 (default: 1,\n"
-               "                  or with a new size what the firmware would choose for it; a\n"
-               "                  progressive picture is always read at 8)\n"
-               "  --width W       make the picture W pixels wide, and\n"
-               "  --height H      H high, as the firmware's scaler does: with one of them, the\n"
-               "                  other keeps the picture's shape. The CRC and the rows are then\n"
-               "                  the new picture's, and the line ends with `scaled W H`\n"
-               "  --out PICTURE   write the rows it gave there, as a PGM file: a byte a pixel\n"
+               "  --pieces BYTES  pass the file to the JPEG reader BYTES bytes at a time\n"
+               "                  (default: 4096, as the card's driver does)\n"
+               "  --rows BYTES    allocate BYTES bytes for the JPEG reader's rows (default: as\n"
+               "                  many as the picture needs, if that is no more than 256 MB)\n"
+               "  --reduce N      decode the picture N times smaller in each direction: 1, 2,\n"
+               "                  4 or 8 (default: 1, or, with --width or --height, the\n"
+               "                  reduction that the firmware would choose for the new size;\n"
+               "                  the JPEG reader always decodes a progressive picture at 8)\n"
+               "  --width W       scale the picture to W pixels wide, and\n"
+               "  --height H      H pixels high, with the firmware's scaler; given only one of\n"
+               "                  them, the tool keeps the picture's aspect ratio. The CRC, ROWS\n"
+               "                  and the PGM file then describe the scaled picture, and the\n"
+               "                  line ends with `scaled W H`\n"
+               "  --out PICTURE   write the rows to PICTURE as a PGM file, one byte per pixel\n"
                "\n"
-               "  header  reads no more of the picture in FILE than its header, with no memory\n"
-               "          for rows, as a book's importer does, and prints a line:\n"
+               "  header  reads only the header of the picture in FILE, with no memory for\n"
+               "          rows, as a book's importer does, and prints a line:\n"
                "              STATUS WIDTH HEIGHT KIND BYTES\n"
-               "          where BYTES is how much of the file that took\n"
+               "          where BYTES is the number of bytes that the JPEG reader read from\n"
+               "          the file\n"
                "\n"
-               "  book    reads every JPEG in the EPUB (or ZIP) FILE, an entry at a time, as\n"
-               "          `read` does (at its whole size, or N times smaller with --reduce),\n"
-               "          and prints a line for each, with the entry's name at its end; then a\n"
-               "          line that adds them up\n"
+               "  book    reads every JPEG in the EPUB (or ZIP) FILE, one entry at a time, as\n"
+               "          `read` does (at full size, or N times smaller with --reduce), and\n"
+               "          prints a line for each, followed by the entry's name; then it prints\n"
+               "          a line of totals\n"
                "\n"
-               "Ends with 0 if every picture was read to its end, 1 if one was not or a file\n"
-               "cannot be read or written, and 2 if the command is not understood.\n",
+               "Exits with 0 if the JPEG reader read every picture to its end, 1 if it did not\n"
+               "or if a file cannot be read or written, and 2 if the command line is invalid.\n",
                program, program, program);
 }
 
@@ -429,7 +432,8 @@ int Book(const std::string& path, std::size_t rowLimit, unsigned reduce) {
       break;
     }
     if (next != ZipStatus::kOk && next != ZipStatus::kUnsupported) {
-      std::fprintf(stderr, "error: %s: the directory: %s\n", path.c_str(), bn::epub::ZipStatusName(next));
+      std::fprintf(stderr, "error: %s: cannot read the ZIP directory: %s\n", path.c_str(),
+                   bn::epub::ZipStatusName(next));
       return 1;
     }
     const std::string_view entryName(name.data(), std::min<std::size_t>(entry.nameLength, name.size()));

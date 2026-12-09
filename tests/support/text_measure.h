@@ -9,14 +9,14 @@
 
 // A text measure for tests, in place of a font. Each character's width follows
 // from its first byte alone, so a test can compute the width of any text by
-// adding up. It also counts the requests made of it, and records anything it
-// was given that it should not have been given.
+// adding up. It also counts the requests made of it, and records anything that
+// it received and should not have received.
 //
 // A hyphen shown at a line's end has the same width after any piece, unless the
 // test sets `hyphenWiderByPlace`. Then the hyphen is wider by that amount for
 // each byte of the stretch before it, as a measure that lays out a line's last
-// letters differently would make it, so that a test can tell which position's
-// hyphen a line received.
+// letters differently would make it, so that a test can determine which
+// position's hyphen a line received.
 
 namespace bn::test {
 
@@ -37,16 +37,16 @@ class TestMeasure final : public layout::TextMeasure {
   // comes before it.
   std::uint16_t hyphenWiderByPlace = 0;
 
-  // The requests made of it: how many times it was asked for the widths of
+  // The requests made of it: how many times a caller requested the widths of
   // pieces, and how many bytes of text those requests covered in all.
   std::size_t calls = 0;
   std::size_t bytes = 0;
-  // It was given a soft hyphen or a zero width space to measure, which appear
+  // It received a soft hyphen or a zero width space to measure, which appear
   // on no line, or a piece that begins or ends inside a character.
   bool measuredAMark = false;
   bool cutInsideACharacter = false;
-  // It was asked for pieces whose ends are out of order, or whose last end is
-  // not where the text ends.
+  // It received a request for pieces whose ends are out of order, or whose last
+  // end is not where the text ends.
   bool badPieces = false;
 
   // The width of one character, whose first byte is `first`. A character's

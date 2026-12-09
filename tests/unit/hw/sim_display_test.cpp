@@ -390,7 +390,7 @@ TEST(SimDisplay, AFastRefreshSkipsOnlyPixelsThatBothPlanesHoldAsWhite) {
 }
 
 TEST(SimDisplay, AFastRefreshDrivesBlackRegardlessOfTheOldPlane) {
-  // Both planes say rows 100 to 149 are black, but the panel is white: a
+  // In both planes, rows 100 to 149 are black, but the panel is white: a
   // wrong old-image plane costs nothing where the new image is black.
   SimFixture fixture;
   ASSERT_TRUE(fixture.display.Start());
@@ -451,7 +451,7 @@ TEST(SimDisplay, AFastRefreshSwapsThePlanes) {
   EXPECT_TRUE(Same(fixture.display.Shown(), second));
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), second));
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), first));
-  // Reading the plane back gives the same.
+  // Reading the plane back returns the same.
   std::vector<std::uint8_t> rows(kRowBytes * kRows);
   ASSERT_TRUE(fixture.display.ReadRows(DisplayPlane::kOld, 0, rows));
   EXPECT_EQ(rows, second);
@@ -655,7 +655,7 @@ TEST(SimDisplay, RejectsRowsThatDoNotFit) {
   EXPECT_FALSE(fixture.display.WriteRows(DisplayPlane::kNew, 478, rows));
   EXPECT_FALSE(fixture.display.WriteRows(DisplayPlane::kOld, 480, std::span(rows).first(kRowBytes)));
   EXPECT_TRUE(fixture.display.WriteRows(DisplayPlane::kOld, 477, rows));
-  // Nothing refused left a mark.
+  // No rejected write left a mark.
   EXPECT_TRUE(RowIsWhite(fixture.display.Plane(DisplayPlane::kNew), 0));
   EXPECT_TRUE(RowIsWhite(fixture.display.Plane(DisplayPlane::kNew), 479));
   EXPECT_TRUE(RowIsBlack(fixture.display.Plane(DisplayPlane::kOld), 479));
@@ -708,7 +708,7 @@ TEST(SimDisplay, RejectsAWindowThatDoesNotFit) {
   EXPECT_TRUE(refused({.firstRow = 0, .rows = 2, .firstByte = 0, .bytes = 2}, 3)) << "too few bytes";
   EXPECT_TRUE(refused({.firstRow = 0, .rows = 1, .firstByte = 0, .bytes = 2}, 4)) << "too many bytes";
   EXPECT_FALSE(refused({.firstRow = 479, .rows = 1, .firstByte = 98, .bytes = 2}, 2)) << "the last corner";
-  // Nothing refused left a mark.
+  // No rejected write left a mark.
   const std::span<const std::uint8_t> plane = fixture.display.Plane(DisplayPlane::kNew);
   EXPECT_EQ(std::count(plane.begin(), plane.end(), 0x00), 2);
 }

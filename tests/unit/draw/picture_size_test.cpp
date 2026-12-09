@@ -182,7 +182,7 @@ TEST(PictureSizes, ReadsAnSvgsSizeAsTheDrawingViewerSizesOne) {
 
 TEST(PictureSizes, ReadsTheSizeOfAJpegItWouldNotDraw) {
   // Of 12 bits, and arithmetic-coded: `PictureSizes` reads and checks the
-  // header, which gives the picture's size.
+  // header, which holds the picture's size.
   bn::test::JpegPicture picture;
   picture.width = 20;
   picture.height = 10;

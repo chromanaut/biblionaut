@@ -52,7 +52,7 @@ They allocate from arenas, not from the general heap, and they call nothing that
 - **Every failure is a return value**, usually a status with a `...Name()` function for diagnostics.
   A call that also returns a value should return `std::expected` of the value and the status, as `PlaceFile::Read` does, so that a failure leaves no value to read.
   Most of the calls that also return a value fill in a reference that the caller passes instead.
-  The code trusts nothing that a book or a card holds: a reader ends with a status, whatever bytes it receives.
+  The code trusts nothing that a book or a card holds: every piece that reads such bytes ends with a status, whatever bytes it receives.
 
 ## How a book is read
 
@@ -60,38 +60,38 @@ The code pulls a book through a chain of small buffers, and never holds a whole 
 
 1. Storage, which keeps at most eight files open at once ([Storage](storage.md)).
 2. A `BlockFile`, one 4 KB buffer over a file.
-3. The ZIP reader, which finds the entries, and the reader of one entry, which inflates it through a 32 KB window ([ZIP files](zip.md), [Decompression](inflater.md)).
+3. The ZIP reader, which finds the entries, and the entry reader, which inflates one entry through a 32 KB window ([ZIP files](zip.md), [Decompression](inflater.md)).
 4. The XML parser, which reads and parses 1 KB per step ([XML](xml.md)) and reports what it finds to a handler, such as the package reader ([The package](package.md)).
 
-A style sheet passes through the same chain as far as the reader of its entry, and the CSS reader then reads it 1 KB per step, as the XML parser reads a document ([Style sheets](css.md)).
+A style sheet passes through the same chain as far as the entry reader, and the CSS reader then reads it 1 KB per step, as the XML parser reads a document ([Style sheets](css.md)).
 
 ## One loop, in slices
 
 The application is one loop that calls `App::Tick()`.
 The code does long work a piece at a time (`XmlParser::Step()`, `Package::Step()`, `CssReader::Step()`, a check's `Tick()` that works for about 20 ms and returns), so that the panel and the buttons keep working around it.
 Each such piece states a bound on the work that one call does, which no input can exceed, and a test checks that the piece stays within it (`Inflater::MostInputFor()`, `LineBreaker::MostWorkFor()`, `CssCascade::MostWorkFor()`).
-Where a piece calls other pieces that have bounds of their own, it calls them a stated number of times in one call.
+Where a piece calls other bounded pieces, it calls them a stated number of times in one call.
 On the device a watchdog monitors the loop: if no turn runs for five seconds, the watchdog stops the firmware with a crash report ([Diagnostics](diagnostics.md#crash-reports)).
 
 Outside the loop, the hardware layer does work that does not wait for a turn.
-On the device, an ESP-IDF timer reads the buttons, in ESP-IDF's own timer task.
+On the device, an ESP-IDF timer reads the buttons, in ESP-IDF's timer task.
 An interrupt on the panel's BUSY line signals the end of a refresh, and on the T5 a task on the second core sends the refresh itself.
 
-Whatever this work shares with the loop goes through one of three things: a FreeRTOS queue or semaphore, a lock, or a `std::atomic` with the memory ordering it needs.
-It never goes through `volatile`, which orders nothing between processor cores.
+Anything that this work shares with the loop passes through one of three things: a FreeRTOS queue or semaphore, a lock, or a `std::atomic` with the memory ordering it needs.
+It never relies on `volatile`, which orders nothing between processor cores.
 A critical section uses ESP-IDF's spinlock (`portENTER_CRITICAL` on a `portMUX_TYPE`); code never makes one by masking interrupts or suspending the scheduler.
 
 None of this code relies on there being one core, or on a task's priority, to keep two pieces of code from running at once: on a chip with two cores they run at the same moment.
 
-When one task hands work to another and receives it back, together with the memory they share, the work goes through `hw::Handoff` (`hw/handoff.h`).
-The giver writes the work and hands it over; the worker takes it, does the work and hands it back.
+When one task hands work to another and receives it back, together with the memory they share, the two tasks use `hw::Handoff` (`hw/handoff.h`).
+The first task writes the work and hands it over; the worker receives it, does the work and hands it back.
 Each side touches the shared memory only while it holds the work.
 The T5's panel controller hands each refresh to its refresh task this way (`hw/t5/panel_controller.h`).
 
-The end of each busy period of the X4's or the X3's BUSY line goes through `hw::BusyWatch` (`hw/busy_watch.h`).
+The X4's and the X3's drivers pass the end of each busy period of the BUSY line through `hw::BusyWatch` (`hw/busy_watch.h`).
 Before a busy period starts, the driver announces it, together with what the BUSY interrupt handler should record of it; when the period ends, the handler claims the end.
 The driver may give up waiting at the same moment the handler claims the end, and only one of the two succeeds.
-The handler that claims the end also wakes the loop, which goes on with the panel at once instead of at the end of its pause.
+The handler that claims the end also wakes the loop, which continues with the panel at once instead of at the end of its pause.
 Both drivers' handlers call one function for this (`hw/xteink/busy_end.h`), so neither can leave out a step that the other takes.
 
 Every task, and an interrupt handler too, records trace spans into one ring (`core/trace.h`), and every access to the ring holds one lock: on the device, the ESP-IDF spinlock that `core::TraceSync` wraps.

@@ -56,15 +56,15 @@ MAX_PATH = 512
 MAX_PART = 256
 OWN_STYLE = b"<style>"
 
-# The kinds of things left out, by the names that the tool gives them, in
+# The kinds of things left out, by the names that the tool uses for them, in
 # the tool's order.
-KINDS = ("link for another medium", "link to no file of the book", "link after the most followed",
-         "import of no file of the book", "import too deep", "import of a sheet on the way to it",
-         "import after the most remembered", "sheet with no room", "sheet not read to its end",
-         "style for another medium", "style too long", "import in a style", "head not read through")
+KINDS = ("link for another medium", "link to a file not in the book", "link over the limit",
+         "import of a file not in the book", "import too deep", "circular import",
+         "import over the limit", "sheet over the limit", "sheet read only in part",
+         "style for another medium", "style too long", "import in a style", "head read only in part")
 # The kinds that report that the tool ran out of room, or that a file was
 # damaged: this test does not compute them.
-NOT_WORKED_OUT = ("import after the most remembered", "sheet with no room", "sheet not read to its end")
+NOT_WORKED_OUT = ("import over the limit", "sheet over the limit", "sheet read only in part")
 
 
 class Failure(Exception):
@@ -205,7 +205,7 @@ class Book:
         left: Counter = Counter()
         links, styles, through = head_of(self.read(name))
         if not through:
-            left["head not read through"] += 1
+            left["head read only in part"] += 1
 
         followed: list[bytes] = []
         for attributes in links:
@@ -219,9 +219,9 @@ class Book:
                 continue
             path = resolved(folder_of(name), attributes["href"])
             if path is None:
-                left["link to no file of the book"] += 1
+                left["link to a file not in the book"] += 1
             elif len(followed) == MAX_LINKS:
-                left["link after the most followed"] += 1
+                left["link over the limit"] += 1
             else:
                 followed.append(path)
 
@@ -232,10 +232,10 @@ class Book:
                 left["import too deep"] += 1
                 return
             if is_import and sheet is not None and sheet in within:
-                left["import of a sheet on the way to it"] += 1
+                left["circular import"] += 1
                 return
             if sheet is None or not self.has(sheet):
-                left["import of no file of the book" if is_import else "link to no file of the book"] += 1
+                left["import of a file not in the book" if is_import else "link to a file not in the book"] += 1
                 return
             for url in self.imports_from(sheet):
                 give(resolved(folder_of(sheet), url), True, within + (sheet,))
@@ -576,7 +576,7 @@ def main() -> int:
             given += counts[1]
             left += counts[2]
             books += 1
-            # The same book with a package, gone through in its spine's order.
+            # The same book with a package, walked in its spine's order.
             with_package, spine = with_a_package(files, rng)
             write_book(path, with_package, rng)
             in_spines += check_spine(tool, path, files, spine, what)
@@ -584,13 +584,13 @@ def main() -> int:
         expect(given > 150 and left > 100, f"the books were too plain: {given} sheets given and {left} things left out")
         expect(in_spines > 200, f"the spines were too short: {in_spines} documents in all")
 
-        # A book with no package has no spine to go through.
+        # A book with no package has no spine to walk.
         (work / "bare.zip").unlink(missing_ok=True)
         write_book(work / "bare.zip", {b"a.xhtml": page("")}, rng)
         bare = subprocess.run([tool, "sheets", str(work / "bare.zip"), "--spine"], capture_output=True, check=False)
         expect(bare.returncode == 1 and b"no container" in bare.stderr, f"a book with no package: {bare}")
         (work / "bare.zip").unlink()
-        # And --by-name applies only to going through a spine.
+        # And --by-name applies only to walking a spine.
         odd = subprocess.run([tool, "sheets", str(work / "bare.zip"), "--by-name"], capture_output=True, check=False)
         expect(odd.returncode == 2, f"--by-name without --spine: {odd}")
 

@@ -38,9 +38,9 @@ using bn::epub::ZipStatus;
 
 // More than any book needs, so that the memory a book uses is the memory it
 // needs. Where BN_DEVICE names a device, the default is instead what that
-// device's budget gives the package reader. --memory sets the amount.
+// device's budget provides the package reader. --memory sets the amount.
 constexpr std::size_t kDefaultMemoryBytes = 256UL * 1024UL;
-// The memory the XML parser receives: what a device without PSRAM gives it.
+// The memory the XML parser receives: what a device without PSRAM provides it.
 constexpr std::size_t kXmlMemoryBytes = bn::epub::kBudgetWithoutPsram.xmlBytes;
 
 void PrintUsage(const char* program) {
@@ -50,39 +50,42 @@ void PrintUsage(const char* program) {
                "\n"
                "info reads the package of the EPUB FILE the way the firmware does, and prints:\n"
                "\n"
-               "  title, author, language   as the book gives them\n"
+               "  title, author, language   as the book states them\n"
                "  package                   the path of its package file\n"
-               "  manifest                  how many files it lists\n"
-               "  cover, nav, ncx           its cover picture and its tables of contents:\n"
-               "                            the kind of file and its path, or - for none\n"
-               "  spine                     how many documents it is read as, and then a line\n"
-               "                            for each in reading order: + for one in the main\n"
-               "                            run of the book and - for one set aside, the kind\n"
-               "                            of file, and its path (? if it is not in the book)\n"
+               "  manifest                  the number of files it lists\n"
+               "  cover                     its cover picture's media type and path, or - for\n"
+               "                            none\n"
+               "  nav, ncx                  the path of each table of contents, or - for none\n"
+               "  spine                     the number of documents in the spine, and then a\n"
+               "                            line for each in reading order: + for a document in\n"
+               "                            the main flow and - for a non-linear one, its media\n"
+               "                            type, and its path (? if it is not in the book)\n"
                "  checksum                  of all of the above (epub/package_digest.h): what\n"
                "                            a device's book check reports for the same book\n"
-               "  memory                    the most of its memory the reader used, in bytes\n"
-               "  cost                      what it asked of the file\n"
+               "  memory                    the most memory the package reader used, in bytes\n"
+               "  cost                      the counters after reading the package\n"
                "\n"
-               "toc reads the book's table of contents as well, and prints which kind it\n"
-               "read (toc: nav, or toc: ncx), then a line for each entry, with tabs between:\n"
+               "toc also reads the book's table of contents, and prints which kind it read\n"
+               "(toc: nav, or toc: ncx), then a line for each entry, with tabs between the\n"
+               "fields:\n"
                "\n"
-               "  how far in it is, from 0; the document it points into, by its place in the\n"
-               "  spine from 0, or - for none; the place within the document (the id after\n"
-               "  the link's #), or - for its start; and what the entry is called\n"
+               "  its depth, from 0; the document it links to, by its position in the spine\n"
+               "  from 0, or - for none; the place within the document (the id after the\n"
+               "  link's #), or - for its start; and its label\n"
                "\n"
-               "and then how many entries there were, a checksum of them\n"
-               "(epub/toc_digest.h), which is what a device's book check reports for the same\n"
-               "book, and the cost of all of it.\n"
+               "and then the number of entries, a checksum of them (epub/toc_digest.h), which\n"
+               "is what a device's book check reports for the same book, and the counters\n"
+               "after reading the package and the table of contents.\n"
                "\n"
                "  --nav, --ncx    read that table of contents, where a book has both. Without\n"
-               "                  either: the nav if the book has one, the NCX if not\n"
-               "  --memory BYTES  the memory the reader is given for the manifest and the\n"
-               "                  spine (default: %zu, or the budget of the device\n"
+               "                  either, toc reads the nav if the book has one, and the NCX\n"
+               "                  if not\n"
+               "  --memory BYTES  the memory for the package reader's manifest and spine\n"
+               "                  (default: %zu, or the budget of the device that\n"
                "                  BN_DEVICE names)\n"
                "\n"
                "In a path or a name, a backslash and any byte below a space are printed as\n"
-               "\\xNN. Ends with 0 if what was asked for was read, 1 if not.\n",
+               "\\xNN. Exits with 0 if it read what was requested, 1 if not.\n",
                program, program, kDefaultMemoryBytes);
 }
 
@@ -190,7 +193,7 @@ int Info(const std::string& path, std::size_t memoryBytes) {
     std::printf("unknown: %u\n", static_cast<unsigned>(package.UnknownSpineItems()));
   }
   if (package.CutShort()) {
-    std::printf("cut short: the package file stopped being XML after its spine\n");
+    std::printf("cut short: the package file has an XML error after its spine\n");
   }
   std::printf("checksum: %08x\n", static_cast<unsigned>(bn::epub::PackageChecksum(package)));
   std::printf("memory: %zu\n", package.MemoryUsed());
@@ -237,7 +240,7 @@ int Toc(const std::string& path, std::size_t memoryBytes, TocKind kind) {
   std::printf("entries: %u\n", static_cast<unsigned>(toc.Entries()));
   std::printf("checksum: %08x\n", static_cast<unsigned>(lines.Checksum()));
   if (toc.CutShort()) {
-    std::printf("cut short: the file stopped being XML after these\n");
+    std::printf("cut short: the file has an XML error after these entries\n");
   }
   std::printf("cost: %s\n", cost.data());
   return 0;

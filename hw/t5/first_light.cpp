@@ -248,16 +248,16 @@ class FirstLight {
     boot.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&boot);
     if (!IsT5() || !buffers_.Take() || !pictures_.Draw()) {
-      esp_rom_printf("first light: not a T5, or no memory for the rows or the pictures\n");
+      esp_rom_printf("first light: this is not a T5, or there is not enough memory for the rows or the pictures\n");
       return false;
     }
     esp_rom_printf(
-        "first light: VCOM -%u mV, rows driven %u us a frame, each byte's first pixel in its highest bits. Each "
-        "step waits for the user key; BOOT stops.\n",
+        "first light: VCOM -%u mV, each row driven for %u us in a frame, each byte's first pixel in its highest "
+        "bits. Each step waits for a press of the user key; BOOT stops the sequence.\n",
         static_cast<unsigned>(power_.Vcom()), static_cast<unsigned>(kTiming.rowUs));
     SayTimings();
 
-    if (!Step(1, "the voltages alone: up for two seconds, and down, the panel's drivers not enabled")) {
+    if (!Step(1, "the voltages alone: up for two seconds, then down, with the panel's drivers not enabled")) {
       return true;
     }
     if (!Up()) {
@@ -267,15 +267,15 @@ class FirstLight {
     Down();
 
     if (!Step(2,
-              "VCOM measured by the power chip: the rails up with VCOM let float, the panel scanned for 25 "
-              "seconds with frames that drive no pixel, and measured at 0.1 s and every second")) {
+              "the power chip measures VCOM: the rails come up with VCOM floating, frames that drive no pixel scan "
+              "the panel for 25 seconds, and the chip measures VCOM at 0.1 s and every second")) {
       return true;
     }
     if (!ChooseVcom()) {
       return false;
     }
 
-    if (!Step(3, "the panel cleared: every pixel to black, then to white, ten frames each")) {
+    if (!Step(3, "the panel cleared: every pixel driven to black, then to white, for ten frames each")) {
       return true;
     }
     if (!Refresh([this] { return Clear(); }, InterruptCore::kOther)) {
@@ -283,35 +283,35 @@ class FirstLight {
     }
 
     if (!Step(4,
-              "the test picture, from a cleared panel, four frames, the bus's interrupt on the core that times the "
-              "rows, as before")) {
+              "the test picture, from a cleared panel, in four frames, with the bus's interrupt on the core that "
+              "times the rows, as before")) {
       return true;
     }
     if (!Picture(InterruptCore::kThis)) {
       return false;
     }
-    if (!Step(5, "the same, the bus's interrupt on the other core")) {
+    if (!Step(5, "the same, with the bus's interrupt on the other core")) {
       return true;
     }
     if (!Picture(InterruptCore::kOther)) {
       return false;
     }
     if (!Step(6,
-              "the square moved a square's width to the right: the changed pixels four frames, then those turning "
-              "white four more")) {
+              "the square moved a square's width to the right: four frames of the changed pixels, then four more of "
+              "the pixels turning white")) {
       return true;
     }
     if (!Refresh([this] { return Change(pictures_.still, pictures_.moved); }, InterruptCore::kOther)) {
       return false;
     }
-    if (!Step(7, "the square moved back, the same way")) {
+    if (!Step(7, "the square moved back, in the same way")) {
       return true;
     }
     if (!Refresh([this] { return Change(pictures_.moved, pictures_.still); }, InterruptCore::kOther)) {
       return false;
     }
 
-    if (!Step(8, "the panel cleared to white, and the end")) {
+    if (!Step(8, "the panel cleared to white, the last step")) {
       return true;
     }
     (void)Refresh([this] { return Clear(); }, InterruptCore::kOther);
@@ -346,7 +346,7 @@ class FirstLight {
   // Logs what the step is and waits for a press. Returns true for the key,
   // false for BOOT.
   bool Step(int number, const char* what) noexcept {
-    esp_rom_printf("first light: step %d, %s. The key goes on; BOOT stops.\n", number, what);
+    esp_rom_printf("first light: step %d, %s. The key continues; BOOT stops.\n", number, what);
     if (WaitForPress() == Press::kBoot) {
       esp_rom_printf("first light: stopped by BOOT\n");
       return false;
@@ -371,8 +371,8 @@ class FirstLight {
     const RowCost one = TimeRows(PictureRows(kDriveToPicture, pictures_.still, pictures_.still));
     const RowCost two = TimeRows(PictureRows(kDriveChanges, pictures_.still, pictures_.moved));
     esp_rom_printf(
-        "first light: with nothing powered, the clock read in %u ns; a delay of %u us took %u us; a row made "
-        "from one picture in %u us at most (%u.%u on average), from two in %u (%u.%u)\n",
+        "first light: with nothing powered, a read of the clock took %u ns; a delay of %u us took %u us; making "
+        "a row from one picture took %u us at most (%u.%u on average), and from two, %u (%u.%u)\n",
         static_cast<unsigned>(readsUs * 1000 / kReads), static_cast<unsigned>(kTiming.rowUs),
         static_cast<unsigned>(delayUs), static_cast<unsigned>(one.mostUs),
         static_cast<unsigned>(one.averageTenthsUs / 10), static_cast<unsigned>(one.averageTenthsUs % 10),
@@ -437,8 +437,8 @@ class FirstLight {
     bus_.Stop();
     Down();
     if (!sent || got < kSettledReadings) {
-      esp_rom_printf("first light: VCOM %s, %u readings; the steps after keep -%u mV, with nothing to choose\n",
-                     sent ? "not measured enough" : "measurement FAILED", static_cast<unsigned>(got),
+      esp_rom_printf("first light: VCOM %s, %u readings; the later steps keep -%u mV, with no choice to make\n",
+                     sent ? "measured too few times" : "measurement FAILED", static_cast<unsigned>(got),
                      static_cast<unsigned>(power_.Vcom()));
       return true;
     }
@@ -449,12 +449,12 @@ class FirstLight {
     const std::uint16_t middle = last[kSettledReadings / 2];
     if (last.back() - last.front() > kVcomSettledMv || middle < kVcomLeastMv || middle > kVcomMostMv) {
       esp_rom_printf(
-          "first light: VCOM did not settle, or not at a panel's VCOM; the steps after keep -%u mV, with nothing to "
-          "choose\n",
+          "first light: VCOM did not settle, or settled outside the range of a panel's VCOM; the later steps keep "
+          "-%u mV, with no choice to make\n",
           static_cast<unsigned>(power_.Vcom()));
       return true;
     }
-    esp_rom_printf("first light: VCOM settled at -%u mV. The key takes it for the steps after; BOOT keeps -%u mV.\n",
+    esp_rom_printf("first light: VCOM settled at -%u mV. The key uses it for the later steps; BOOT keeps -%u mV.\n",
                    static_cast<unsigned>(middle), static_cast<unsigned>(power_.Vcom()));
     if (WaitForPress() == Press::kKey) {
       power_.SetVcom(middle);
@@ -485,13 +485,13 @@ class FirstLight {
   void Down() noexcept {
     PanelPowerReport report;
     const bool down = power_.Down(report);
-    esp_rom_printf("first light: voltages %s after %u us (rails 0x%02X); the chip asleep\n",
+    esp_rom_printf("first light: voltages %s after %u us (rails 0x%02X); the chip is asleep\n",
                    down ? "down" : "NOT seen down", static_cast<unsigned>(report.railsDownUs), report.powerGood);
   }
 
   // Brings the voltages up, drives the lines, then enables the panel's
-  // drivers and sets MODE high around `frames`. Afterward it takes all of
-  // this down in the opposite order, whatever `frames` returned.
+  // drivers and sets MODE high around `frames`. Afterward it switches all of
+  // this off in the opposite order, whatever `frames` returned.
   template <typename Frames>
   bool Refresh(Frames frames, InterruptCore core) noexcept {
     if (!Up()) {
@@ -518,23 +518,24 @@ class FirstLight {
     const std::uint64_t perFrameUs = framesSent_ == 0 ? 0 : clockedUs_ / framesSent_;
     const std::uint64_t perRowTenthsUs = perFrameUs * 10 / kRows;
     esp_rom_printf(
-        "first light: %s %u frames, %u us a frame (%u.%u us for each of its %u rows); %u rows driven too long "
-        "while the next was made or begun\n",
+        "first light: %s %u frames, %u us per frame (%u.%u us for each of its %u rows); %u rows driven too long "
+        "while the firmware made the next row or began to send it\n",
         sent ? "sent" : "FAILED after", static_cast<unsigned>(framesSent_), static_cast<unsigned>(perFrameUs),
         static_cast<unsigned>(perRowTenthsUs / 10), static_cast<unsigned>(perRowTenthsUs % 10),
         static_cast<unsigned>(kRows), static_cast<unsigned>(lateRows_));
     const T5PanelBus::Times& times = bus_.Measured();
     esp_rom_printf(
-        "first light: the bus's interrupt on %s core; the gate clock high %u times, %u us at most, %u times over "
-        "%u us, %u of them with the interrupt in the last 10 us of a row's time or after it (%u such in all)\n",
+        "first light: the bus's interrupt on %s core; the gate clock went high %u times, for %u us at most, and %u "
+        "times for longer than %u us, %u of them with the interrupt in the last 10 us of a row's time or after it "
+        "(%u such interrupts in all)\n",
         core == InterruptCore::kThis ? "the same" : "the other", static_cast<unsigned>(times.gateHighs),
         static_cast<unsigned>(times.longestHighUs), static_cast<unsigned>(times.highsOverLimit),
         static_cast<unsigned>(kTiming.rowUs + kDriveSlackUs), static_cast<unsigned>(times.highsOverWithInterrupt),
         static_cast<unsigned>(times.interruptsNearFall));
     const std::uint64_t shiftTenthsUs = times.shifts == 0 ? 0 : times.shiftsUs * 10 / times.shifts;
     esp_rom_printf(
-        "first light: a row begun in %u us at most, and in after %u.%u us on average, %u at most; %u late to "
-        "shift\n",
+        "first light: starting to send a row took %u us at most; shifting a row in took %u.%u us on average, "
+        "%u at most; %u rows were late to shift in\n",
         static_cast<unsigned>(times.longestShiftCallUs), static_cast<unsigned>(shiftTenthsUs / 10),
         static_cast<unsigned>(shiftTenthsUs % 10), static_cast<unsigned>(times.longestShiftUs),
         static_cast<unsigned>(bus_.LateShifts()));
@@ -550,7 +551,7 @@ class FirstLight {
                               std::span<const std::uint8_t>(buffers_.idle, kSentBytes), kTiming);
       clockedUs_ += Now() - began;
       ++framesSent_;
-      // Gives the idle task a turn, so that the watchdog does not fire.
+      // Lets the idle task run, so that the watchdog does not fire.
       vTaskDelay(1);
     }
     return true;

@@ -166,16 +166,16 @@ target_link_libraries(epub_tests PRIVATE ZLIB::ZLIB)
 target_compile_definitions(epub_tests
   PRIVATE "BN_TEST_NORMALIZATION_FILE=\"$<TARGET_PROPERTY:bn_unicode,BN_NORMALIZATION_TEST>\"")
 
-# The tests give the line breaker paragraphs they make up, and check it
-# against trying every way of breaking them. They give the hyphenator tables
-# they write themselves, and check it against applying every pattern at
-# every position in a word. They give the page chooser runs of lines they
-# make up, and check it against adding up the lines' heights over the whole
-# run. They check the American English table that the build generates
-# against the file it was generated from, and against words whose breaks
-# TeX gives. The measure in the faces of a fonts image (FaceMeasure) and
-# the code that gives a book's blocks and runs their faces (FaceSetting)
-# receive images that the tests write.
+# The tests pass paragraphs that they make up to the line breaker, and check
+# it against trying every way of breaking them. They pass tables that they
+# write themselves to the hyphenator, and check it against applying every
+# pattern at every position in a word. They pass runs of lines that they
+# make up to the page chooser, and check it against adding up the lines'
+# heights over the whole run. They check the American English table that
+# the build generates against the file it was generated from, and against
+# words whose breaks TeX reports. The measure in the faces of a fonts image
+# (FaceMeasure) and the code that assigns faces to a book's blocks and runs
+# (FaceSetting) receive images that the tests write.
 bn_add_unit_test(layout_tests
   SOURCES
     unit/layout/american_english_test.cpp
@@ -265,8 +265,7 @@ bn_add_unit_test(reader_tests
 # bn_reader does not pass on either, to lay out the text a second time. The
 # book viewer's tests use the writers of a bundle and of a chapter's segment
 # from epub, which bn_reader does not pass on either. The pages check's
-# tests give it its tables in the form in which the built-in tables are
-# listed.
+# tests pass it tables in the same form as the built-in tables.
 target_include_directories(reader_tests PRIVATE
   $<TARGET_PROPERTY:bn_draw,INTERFACE_INCLUDE_DIRECTORIES>
   $<TARGET_PROPERTY:bn_epub,INTERFACE_INCLUDE_DIRECTORIES>
@@ -391,9 +390,9 @@ if(Python3_Interpreter_FOUND AND NOT WIN32)
       ${PROJECT_SOURCE_DIR}/tools/queued ${CMAKE_CURRENT_BINARY_DIR}/queued)
 
   # tools/device-port, which finds a device's serial port by its name, and
-  # the refusals of tools/idf that depend on it, given a registry of devices
-  # that the test writes, in macOS's form and Linux's. The test flashes
-  # nothing.
+  # the checks in tools/idf that use it to reject a command, given a registry
+  # of devices that the test writes, in macOS's form and Linux's. The test
+  # flashes nothing.
   add_test(
     NAME e2e.DevicePort
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/device_port.py
@@ -409,8 +408,8 @@ if(Python3_Interpreter_FOUND)
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_docs)
 
   # tools/check-deps.py, which reports which pinned dependency has a newer
-  # release. The test gives it the newest versions instead of letting it ask
-  # GitHub.
+  # release. The test passes it the newest versions instead of letting it
+  # query GitHub.
   add_test(
     NAME e2e.CheckDeps
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_deps.py
@@ -423,9 +422,9 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_sdkconfig.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_sdkconfig)
 
-  # tools/check-firmware-size.py, which fails a firmware build that takes
-  # more flash or RAM than its limits, on builds, size reports and limits
-  # the test writes.
+  # tools/check-firmware-size.py, which fails a firmware build that uses more
+  # flash or RAM than its limits allow, on builds, size reports and limits
+  # that the test writes.
   add_test(
     NAME e2e.CheckFirmwareSize
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_firmware_size.py
@@ -475,8 +474,8 @@ if(Python3_Interpreter_FOUND)
 
   # bn-css cascade --styles, and through it the styles each element of a
   # document resolves to, against a second computation that keeps the
-  # document as a tree and has its own list of the styles HTML gives its
-  # elements.
+  # document as a tree and has its own list of the styles that HTML assigns
+  # to its elements.
   add_test(
     NAME e2e.Styles
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/styles_tool.py
@@ -543,7 +542,7 @@ if(Python3_Interpreter_FOUND)
   set_tests_properties(e2e.PagesTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
   # bn-css sheets and bn-css document, and through them the code that finds
-  # the style sheets a document asks for, against a second computation in
+  # the style sheets a document requests, against a second computation in
   # the test, for books it makes: each document's list, how many things of
   # each kind were left out, and what the rules then produce.
   add_test(
@@ -694,7 +693,7 @@ if(Python3_Interpreter_FOUND)
     # The text viewer, run by the desktop application with a fonts image
     # that bn-font makes of Courier Prime, against what must hold for its
     # pages wherever their lines break: the ink on the panel is the ink
-    # bn-font gives for each of the text's letters. The test also runs it
+    # bn-font renders for each of the text's letters. The test also runs it
     # with an image of one of the fonts that join letters: a page has as
     # many glyphs as its words have when joined.
     add_test(
@@ -707,7 +706,7 @@ if(Python3_Interpreter_FOUND)
     # The book viewer, run by the desktop application with an image of
     # Courier Prime over a bundle bn-bundle makes: its pages against bn-pages'
     # for the same bundle, and the ink on the panel against the ink bn-font
-    # gives for each letter of a page's text.
+    # renders for each letter of a page's text.
     add_test(
       NAME e2e.BookViewer
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/book_viewer.py

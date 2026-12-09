@@ -46,8 +46,8 @@ class SheetsDigest {
   // finding, or which `sheets` could not open. What was left out for it is
   // what `sheets` has counted since the previous document was added.
   void Add(std::string_view path, const DocumentSheets& sheets) noexcept;
-  // Adds a document that could not be opened before anything could ask
-  // for its sheets.
+  // Adds a document that could not be opened before anything could request
+  // its sheets.
   void AddUnopened(std::string_view path) noexcept;
 
   std::uint32_t Checksum() const noexcept { return checksum_; }

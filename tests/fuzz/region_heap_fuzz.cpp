@@ -7,7 +7,7 @@
 //   byte 0   bits 0 to 2: how large the block is
 //            bits 3 to 5: how many bytes past a multiple of eight it starts
 //   then     requests, three bytes each: what to do, and a two-byte number
-//            (low byte first) that gives a size, or chooses a piece
+//            (low byte first) that specifies a size, or selects a piece
 //
 //   what to do, by the first byte's remainder on division by eight:
 //     0, 1  allocate a piece
@@ -30,7 +30,7 @@
 //   - the heap counts a mistake, rejects it, and changes nothing;
 //   - the heap's records agree with one another after every request, and
 //     its counts match the requests;
-//   - the heap refuses a request only for lack of room, and counts it;
+//   - the heap fails a request only for lack of room, and counts it;
 //   - the heap can allocate the largest piece that it reports it could
 //     allocate, and nothing larger.
 

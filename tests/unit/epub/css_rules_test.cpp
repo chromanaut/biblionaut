@@ -344,7 +344,7 @@ TEST(CssRules, StoresAListOfFamiliesAsOneByteAndNoneOfItsNames) {
       "'Times New Roman', serif }");
   EXPECT_EQ(longNames.rules.Bytes(), shortName.rules.Bytes());
   EXPECT_EQ(longNames.rules.Names(), 1U) << "the element's name, and no family's";
-  // It takes as many bytes as a keyword does: the property, the form and a
+  // It uses as many bytes as a keyword does: the property, the form and a
   // byte.
   Book word;
   (void)word.Sheet("p { font-style: italic }");
@@ -411,7 +411,7 @@ TEST(CssCascade, AppliesEachAttributeTestOfASelector) {
   EXPECT_EQ(which("[a^='']"), ".........");
   EXPECT_EQ(which("[a$='']"), ".........");
   EXPECT_EQ(which("[a*='']"), ".........");
-  // The value's letters in any case, if the selector says so.
+  // The value's letters in any case, if the selector specifies it.
   EXPECT_EQ(which("[a=x i]"), "..x.....x");
   EXPECT_EQ(which("[a~=X i]"), "..xx....x");
   EXPECT_EQ(which("[a*=Z i]"), "....xxxx.");
@@ -604,7 +604,7 @@ TEST(CssCascade, IgnoresRulesAddedSinceTheDocumentBegan) {
 TEST(CssCascade, DoesNoMoreWorkForAnElementThanMostWorkForAllows) {
   // Forty selectors that the cascade has to try a `p` against. Each tests eight
   // things of an element far outside it, which makes forty nodes that the
-  // cascade tries every element against. Each also asks for six elements
+  // cascade tries every element against. Each also requires six elements
   // directly inside one another on the way out, which the cascade has to look
   // for at every depth.
   std::string sheet;
@@ -616,7 +616,7 @@ TEST(CssCascade, DoesNoMoreWorkForAnElementThanMostWorkForAllows) {
   ASSERT_TRUE(book.Whole());
   EXPECT_EQ(book.rules.Nodes(), 41U);
   // A `p` thirty deep in `a` elements, with thirty attributes of which the one
-  // tested is the last, so that each test goes through them all.
+  // tested is the last, so that each test examines them all.
   std::string document = "<r>";
   for (int i = 0; i < 30; ++i) {
     document += "<a>";
@@ -633,7 +633,7 @@ TEST(CssCascade, DoesNoMoreWorkForAnElementThanMostWorkForAllows) {
   const Walked walked = Walk(book, {number}, document);
   EXPECT_TRUE(walked.agreed);
   // The bound that MostWorkFor() states is within twice what such a document
-  // takes, so it is not so loose that it means nothing.
+  // needs, so it is not so loose that it means nothing.
   EXPECT_LE(walked.mostWork, walked.mostAllowed);
   EXPECT_GT(walked.mostWork * 2, walked.mostAllowed);
 }
@@ -662,7 +662,7 @@ TEST(CssRules, StoresEachNameOnceAndCountsWhatItContains) {
   EXPECT_EQ(book.rules.Rules(), 2U);
 
   // A rule with several selectors stores its declarations once; a number that
-  // needs four bytes takes four.
+  // needs four bytes uses four.
   const std::size_t middle = book.rules.Bytes();
   (void)book.Sheet("p, .note, p.note { text-indent: 99999px; float: left }");
   EXPECT_EQ(book.rules.Selectors(), 5U);

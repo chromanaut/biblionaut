@@ -214,9 +214,10 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
         start = held((right if from_right else left) + indent, 0, room - (left if from_right else right))
         block["rest"] = (page - left - right) * 4
         block["first"] = (page - start - (left if from_right else right)) * 4
-        # Where the block says nothing, or says zero, which is `line-height: normal`, lines are as far apart as the
-        # baselines of the regular face of the role the reader chose, at the step. Otherwise they are as far apart
-        # as the block says, held to their limits in terms of the step, with the least winning where the two cross.
+        # Where the block specifies no line height, or zero, which is `line-height: normal`, lines are as far apart
+        # as the baselines of the regular face of the role that the reader chose, at the step. Otherwise they are as
+        # far apart as the block specifies, held to their limits in terms of the step, with the least winning where
+        # the two cross.
         step = step_for(size, block["size"], 1000)
         of_step = lambda thousandths: (step * thousandths + 500) // 1000  # noqa: E731
         line = faces[(reader, "regular", step)]["line"]
@@ -500,8 +501,9 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
         expect(len(looks) >= len(set(order)) - 2 and not differ,
                f"{what}: {differ} look different in different places, of {len(looks)} characters seen alone")
         drawn += 1
-    for wrong, said in ((["--fonts", image, "--width", 1000], b"no --width"), ([], b"give --fonts"),
-                        (["--fonts", image, "--device", "none"], b"no device is called none: x4, x3, t5")):
+    for wrong, said in ((["--fonts", image, "--width", 1000], b"--width and --height are not allowed"),
+                        ([], b"it needs --fonts"),
+                        (["--fonts", image, "--device", "none"], b"no device named none; the devices are x4, x3, t5")):
         ran = run(tool, "page", bundle, 0, "start", *wrong, "--image", work / "refused.png")
         expect(ran.returncode == 1 and said in ran.stderr and not (work / "refused.png").exists(),
                f"--image with {wrong}: {ran.returncode} {ran.stderr!r}")
@@ -594,7 +596,7 @@ def main() -> int:
                 if chapter is None:
                     continue
                 described = work / f"{name}-{number}.txt"
-                # Its cells, if any, say where their rows and tables begin, as the importer would write them.
+                # Its cells, if any, record where their rows and tables begin, as the importer would write them.
                 described.write_bytes(segment_tool.to_text(segment_tool.with_starts(chapter)))
                 wrote = run(bundle_tool, "write-chapter", bundle, number, described)
                 expect(wrote.returncode == 0, f"write-chapter {number} ended with {wrote.returncode}: "
@@ -626,9 +628,9 @@ def main() -> int:
                 said = ran.stdout.decode().splitlines()
                 expect(ran.returncode == 0 and len(said) == 6, f"walking the {name} book: {ran.returncode} "
                        f"{ran.stdout[-200:]!r} {ran.stderr!r}")
-                first = re.fullmatch(r"set in the (serif|sans) at (\d+) px, the book's body (\w+): a number was "
-                                     r"given a face (\d+) times,", said[0])
-                second = re.fullmatch(r"and (\d+) runs were set in their block's own face with every number in use, "
+                first = re.fullmatch(r"set in the (serif|sans) at (\d+) px, the book's body (\w+): the setting "
+                                     r"assigned a number a face (\d+) times,", said[0])
+                second = re.fullmatch(r"and set (\d+) runs in their block's own face with every number in use, "
                                       r"(\d+) with no room to hold their face", said[1])
                 expect(first is not None and second is not None, f"walking the {name} book said {said[:2]!r}")
                 expect((first.group(1), int(first.group(2)), first.group(3)) == (reader, size, body or "undetermined"),
@@ -649,7 +651,7 @@ def main() -> int:
         expect(wrote.returncode == 0, f"write-chapter ended with {wrote.returncode}: {wrote.stderr.decode()!r}")
         drawn = check_image(tool, plain, image, work)
 
-        # A size equally near two steps takes the smaller; and the tool
+        # A size equally near two steps rounds to the smaller, and the tool
         # reports a file that is not an image.
         for asked, step in ((30, 26), (31, 34), (1, 20), (500, 34)):
             ran = run(tool, "walk", work / "serif.bundle", 3, "--fonts", image, "--size", asked)

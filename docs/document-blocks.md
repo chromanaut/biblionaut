@@ -4,7 +4,7 @@ A bundle stores a chapter as blocks of text, each with a record of how it is lai
 A document has no blocks: it has elements, with text anywhere among them.
 `epub/document_blocks.h` finds the blocks.
 A `DocumentBlocks` walks through a document together with a `StyleStack` ([Computed element styles](element-styles.md)).
-Its caller tells it when each element opens and closes and where text or a picture occurs.
+Its caller calls it when each element opens and closes, and where text or a picture occurs.
 It reports where each block begins and ends, the block's kind and its record, and how the text at any point is styled.
 It stores none of the text and writes nothing: the code that passes a chapter's blocks to the writer of its segment does that ([Importing a chapter](chapter-import.md)).
 
@@ -13,7 +13,7 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
 - **The content makes a block, not an element.**
   When no block is open, a block begins at the first text that is more than white space, or at a picture or a `br`.
   The block ends where a block element opens or closes.
-  So an element that contains only blocks makes no block of its own.
+  So an element that contains only blocks does not make a block itself.
   Text directly inside a `div`, an `li` or a `td` is a block.
   Text beside blocks in one element makes one block before them and another after them.
   A line of verse written as a `span` that the book makes a block element is a block.
@@ -69,7 +69,7 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   It treats a table nested deeper than that as no table, so that table's blocks have the cell around it.
   A rowspan beyond those columns holds nothing in the rows below.
   `TablesLeftOut()` counts each such table and rowspan.
-  Whatever lays out the table decides the widths of the columns.
+  The code that lays out the table decides the widths of the columns.
 - **Drop caps**, in the two ways a book writes one.
   A block's record carries the first-letter style (`p::first-letter`) of the nearest enclosing element that has such a style and whose first block it is, and whether that rule floats the letter.
   A block also records that it begins floated if its first text is inside a floated inline element (`<span class="dropcap">`), and the call that closes that element reports where the floated text ends (`BlockChange::floatEnds`).
@@ -82,7 +82,7 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
 
 **It does not report** anything about the text itself, links, which of the book's pictures a picture is and its size, the widths of a table's columns, or what an `svg` written in the document draws.
 The code that writes a chapter handles those.
-The caller tells it which elements are pictures, by calling `Picture()`.
+The caller recognizes which elements are pictures, and calls `Picture()` for each one.
 `IsPicture()` returns the same answer for every caller: an `img`, or an SVG `image` with or without a prefix, in letters of either case.
 
 **How much memory.**
@@ -93,7 +93,7 @@ The `StyleStack` counts an element nested deeper than that, and the element inhe
 Such an element, if it is a block element, still ends the open block when it opens.
 It also ends the open block when it closes, if it is no more than 64 levels deeper than the deepest kept element.
 What it sets when it opens still counts: its top margin and padding, a page break before it, and its first-letter style.
-What would have waited until it closed does not count, and neither do its sides or the kind it would give a block.
+What would have waited until it closed does not count, and neither do its sides or the kind it would assign to a block.
 One call does the work of the `StyleStack`'s call, reads each byte of a text at most once, and, where a block begins, looks once at each kept open element and each open table.
 An element of a table looks at each of the 64 columns at most twice.
 `MostWorkFor()` returns the most work a call can do.
@@ -162,18 +162,18 @@ blocks b58446c6 elements=8 lines=35 table_bytes=307 nodes=2 level_bytes=2 left_o
 Over `corpus/`:
 
 ```
-The blocks of the 141 documents they were looked for in: 6895 blocks:
-  5368 paragraphs, 243 headings, 332 items of lists, 905 cells of tables, 47 rules
-       332  in   12 books  the first block of an item, with its marker
+The blocks of the 141 documents that the script compared: 6895 blocks:
+  5368 paragraphs, 243 headings, 332 list items, 905 table cells, 47 rules
+       332  in   12 books  the first block of a list item, with its marker
       2876  in   17 books  a line ended by br
         40  in   15 books  a picture
-         1  in    1 books  a first letter with a style of its own
+         1  in    1 books  a first letter with its own style
          1  in    1 books  of those, floated: a drop cap
          0  in    0 books  a block that begins in floated text
-        12  in    1 books  a block in something floated
+        12  in    1 books  a block inside a floated element
         53  in    4 books  a block centered by its margins
-       930  in   11 books  a block in a table's cell, which says where the cell is
-         0  in    0 books  a table deeper than are followed, or a rowspan past them
+       930  in   11 books  a block in a table cell, which records where the cell is
+         0  in    0 books  a table nested deeper than the tracked depth, or a rowspan beyond the tracked columns
   the most work for one call: 18 at the median, 64 for nine in ten, 64 at the most
 ```
 

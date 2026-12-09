@@ -30,8 +30,8 @@ from pathlib import Path
 INTERVAL = re.compile(r"t=(\d+) usb=([01]) mv=(\d+) lo=(\d+) hi=(\d+) asleep_ms=(\d+) awake_ms=(\d+) sleeps=(\d+) "
                       r"turns=(\d+) turn_gap_us=(\d+) reads=(\d+) read_gap_us=(\d+) unsettled=(\d+) events=(\d+) "
                       r"refreshes=(\d+)$")
-EVENT = re.compile(r"t=(\d+) (press|release|hold) (back|confirm|left|right|up|down|power), with the loop (\d+) us "
-                   r"after it was first read$")
+EVENT = re.compile(r"t=(\d+) (press|release|hold) (back|confirm|left|right|up|down|power), received by the loop "
+                   r"(\d+) us after the reading that first showed it$")
 REFRESH = re.compile(r"t=(\d+) refresh (\d+) took (\d+) us$")
 GAUGE = re.compile(r"t=(\d+) gauge ma=(-?\d+) lo=(-?\d+) hi=(-?\d+) readings=(\d+) mah=(\d+)$")
 
@@ -128,7 +128,7 @@ def main() -> int:
         refreshes = [REFRESH.match(line) for line in lines if REFRESH.match(line)]
         expect(len(refreshes) >= 2 and [int(r[2]) for r in refreshes] == list(range(1, len(refreshes) + 1)) and
                all(int(r[3]) > 0 for r in refreshes), f"the first picture's refresh and each press's:\n{said}")
-        # After each interval line, what the gauge measured since the last one: the check asks it once a second, as
+        # After each interval line, what the gauge measured since the last one: the check queries it once a second, as
         # often as the lines come here.
         for at, line in enumerate(lines):
             if INTERVAL.match(line):
@@ -172,10 +172,11 @@ def main() -> int:
         third = file_lines(folder / "0003.log")
         low = [line for line in third if INTERVAL.match(line)]
         expect(len(low) == 3 and all(INTERVAL.match(line)[3] == "3350" for line in low), f"three low lines:\n{third}")
-        expect(re.match(r"t=\d+ the battery has read too low 3 lines running: switching off$", third[-1]) is not None,
+        expect(re.match(r"t=\d+ the battery has read too low on 3 lines in a row: the check switches the device off$",
+                        third[-1]) is not None,
                f"its last line: {third[-1]!r}")
 
-        # The check refuses settings that it cannot parse, before it does anything.
+        # The check rejects settings that it cannot parse, before it does anything.
         code, _, _ = run_application(app, card, capture, 100, BN_POWER_CHECK="asleep")
         expect(code == 2, f"a mode there is none of should be refused, not end with {code}")
         code, _, _ = run_application(app, card, capture, 100, BN_POWER_CHECK="light", BN_POWER_CHECK_STOP_MV="low")

@@ -25,15 +25,15 @@
 //     every covered glyph's number, or a substitute listed for each glyph.
 //   - The code passes a glyph through the lookups in turn, each applied to
 //     the previous lookup's result. Within a lookup, the first subtable that
-//     covers the glyph gives its substitute, as in a font.
+//     covers the glyph provides its substitute, as in a font.
 //
-// The image stores them as characters of their own, at the code points
-// where the Adobe Glyph List puts them: the small capitals of a to z at
-// U+F761 to U+F77A (`Asmall` to `Zsmall`), and the old-style figures 0 to 9
-// at U+F730 to U+F739 (`zerooldstyle` to `nineoldstyle`). So code that
-// reads the image finds them as it finds any character, and the measure
-// looks one up in place of a lowercase letter in text styled in small
-// capitals, or in place of a figure in text styled with old-style figures.
+// The image stores them as separate characters, at the code points where the
+// Adobe Glyph List puts them: the small capitals of a to z at U+F761 to U+F77A
+// (`Asmall` to `Zsmall`), and the old-style figures 0 to 9 at U+F730 to U+F739
+// (`zerooldstyle` to `nineoldstyle`). So code that reads the image finds them
+// as it finds any character, and the measure looks one up in place of a
+// lowercase letter in text styled in small capitals, or in place of a figure in
+// text styled with old-style figures.
 //
 // The code leaves out, and counts, subtables of the feature that are not
 // single substitutions. The table comes from a font, and the code does not
@@ -63,7 +63,7 @@ struct FontSubstitutes {
 
 // The glyphs that the font whose GSUB table is `gsubBytes` substitutes for
 // each of `glyphs` under `feature`. A missing or empty table, or one without
-// the feature, gives no substitutes.
+// the feature, yields no substitutes.
 FontSubstitutes ReadSubstitutes(std::span<const std::uint8_t> gsubBytes, std::uint32_t feature,
                                 std::span<const std::uint16_t> glyphs);
 

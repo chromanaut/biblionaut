@@ -25,7 +25,7 @@
 // pen position, and the pen moves on by the step that the measure gave the
 // glyph, kerned with the next glyph in the stretch. So two letters are the
 // same distance apart here as anywhere else, and a line of words ends where
-// the setter was told it would. Nothing is kerned across a space, a change
+// the setter computed that it would. Nothing is kerned across a space, a change
 // of style or a character that is not drawn.
 //
 // A space, a tab or a carriage return moves the pen by the width of a space
@@ -43,7 +43,7 @@
 // raised or lowered glyph as for any other glyph, so raising or lowering
 // text moves nothing along the line.
 //
-// The caller may pass text with two marks of its own. The placer keeps the
+// The caller may pass text with two marks that it defines. The placer keeps the
 // marks with each byte and reports them with every pen movement
 // (GlyphSink::OnStep()): over a glyph, by the glyph's step; over a space, by
 // the space's width plus that place's share of the justification; and over
@@ -62,9 +62,9 @@
 // wider than the setter counted it.
 //
 // The text arrives in pieces, in order, and a stretch may span several
-// pieces. The placer keeps a piece's bytes only until the call that gave
-// them returns. A call goes through the bytes it is given once, and looks up
-// a glyph for each of their characters at most once more. Used by one task.
+// pieces. The placer keeps a piece's bytes only until the call that passed
+// them returns. A call reads the bytes it is passed once, and looks up a glyph
+// for each of their characters at most once more. Used by one task.
 
 namespace bn::layout {
 
@@ -163,7 +163,7 @@ class LinePlacer {
   bool keeping_ = false;
   std::uint16_t keptStyle_ = 0;
   std::uint8_t keptMarks_ = 0;
-  std::uint8_t lastMarks_ = 0;  // The marks of the last byte of text, which a hyphen takes.
+  std::uint8_t lastMarks_ = 0;  // The marks of the last byte of text, which a hyphen receives.
 };
 
 }  // namespace bn::layout

@@ -484,8 +484,8 @@ void ParagraphSetter::AskHyphenator() noexcept {
   // Whether a line may end where the rest of an address begins, judged by
   // its first bytes and the last bytes of the part before.
   breakFirst_ = wasAddress && AddressBreakAt(0);
-  // Do not ask about a part of a run longer than a word, about an address,
-  // or about a word whose breaks the book gives with soft hyphens.
+  // Pass the hyphenator no part of a run longer than a word, no address, and
+  // no word whose breaks the book marks with soft hyphens.
   if (hyphenator_ == nullptr || wordCut_ || wordGoesOn_ || address_ || look.softHyphen) {
     return;
   }

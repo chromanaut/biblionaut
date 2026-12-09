@@ -27,7 +27,7 @@
 // Switching off uses the charger's ship mode: on battery, the board then
 // has no power at all until the power key is pressed or USB power arrives,
 // and the device then starts from nothing. While USB power is present, the
-// charger powers the board from it whatever the firmware tells it, and
+// charger powers the board from it whatever the firmware commands, and
 // would only stop charging, so the port leaves the device on.
 
 namespace bn::hw {
@@ -50,7 +50,7 @@ constexpr std::uint8_t kChargerControl = 0x09;
 constexpr unsigned kBatteryOff = 0x20U;
 constexpr unsigned kBatteryOffLater = 0x08U;
 
-// The loop calls ExternalPower() at every turn, but the port asks the
+// The loop calls ExternalPower() at every turn, but the port queries the
 // charger only this often.
 constexpr std::int64_t kAskChargerEveryUs = 250'000;
 // How long the card gets to finish its last command before the power goes

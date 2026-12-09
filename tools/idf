@@ -15,7 +15,7 @@
 # A command that reaches a device (flashing, the monitor, erasing) goes to
 # the device named by --device NAME, which tools/device-port finds by its
 # MAC, or to the port given with -p. If more than one device is attached and
-# neither option is given, this script refuses the command: an X4's firmware
+# neither option is given, this script rejects the command: an X4's firmware
 # must not reach an X3, nor an X3's firmware an X4.
 #
 # However the port is given, this script passes it to idf.py both with -p
@@ -37,7 +37,7 @@ args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --board)
-      [ $# -ge 2 ] || { echo "error: --board needs a name, as --board t5" >&2; exit 1; }
+      [ $# -ge 2 ] || { echo "error: --board requires a name, such as --board t5" >&2; exit 1; }
       board="$2"
       shift 2
       ;;
@@ -46,7 +46,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --device)
-      [ $# -ge 2 ] || { echo "error: --device needs a name, as --device x4" >&2; exit 1; }
+      [ $# -ge 2 ] || { echo "error: --device requires a name, such as --device x4" >&2; exit 1; }
       device="$2"
       shift 2
       ;;
@@ -62,7 +62,7 @@ while [ $# -gt 0 ]; do
 done
 
 # A board other than the X4 and the X3 gets its own build directory and
-# settings. Their options go before the other arguments, since idf.py takes
+# settings. Their options go before the other arguments, since idf.py expects
 # its options first. A build directory given with -B replaces the default
 # one, and the settings go in it.
 if [ -n "$board" ] && [ "$board" != "xteink" ]; then
@@ -124,7 +124,7 @@ for arg in ${args[@]+"${args[@]}"}; do
 done
 if [ -n "${ESPPORT:-}" ]; then
   if [ $port_given -eq 1 ] && [ "$port" != "$ESPPORT" ]; then
-    echo "error: -p says $port and ESPPORT says $ESPPORT: give one" >&2
+    echo "error: -p names $port and ESPPORT names $ESPPORT: use only one" >&2
     exit 1
   fi
   port_given=1
@@ -141,7 +141,7 @@ if [ -n "$device" ]; then
 elif [ $reaches_device -eq 1 ] && [ $port_given -eq 0 ]; then
   attached="$("$root/tools/device-port" --count)"
   if [ "$attached" -gt 1 ]; then
-    echo "error: $attached devices are attached; say which with --device NAME (or -p PORT):" >&2
+    echo "error: $attached devices are attached; select one with --device NAME (or -p PORT):" >&2
     "$root/tools/device-port" --list | sed 's/^/  /' >&2
     exit 1
   fi

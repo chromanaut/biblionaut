@@ -28,8 +28,8 @@ A command that states nothing receives the whole machine, and so does a
 command that asks for all of its processors or more. Commands still start
 in the order they arrived: a command waits until every command before it
 has begun, so small commands that arrive later do not keep a command that
-wants the whole machine waiting. The queue takes the machine to have as
-many processors as Python counts, or $BN_QUEUE_CORES.
+wants the whole machine waiting. The queue assumes that the machine has
+as many processors as Python counts, or $BN_QUEUE_CORES if it is set.
 
 There is one exception to the order. Most commands that go through the
 queue finish in seconds, such as a build of the file just changed. In
@@ -49,7 +49,8 @@ commands that arrived first have started.
 A command can state the longest it will take, and the queue enforces that
 limit:
 
-    tools/queued --limit 20 COMMAND...    over in 20 seconds, or ended then
+    tools/queued --limit 20 COMMAND...    the queue ends COMMAND if it is
+                                          still running after 20 seconds
 
 When its turn has lasted that long, the queue ends the command and
 everything it started. It first asks them to stop (SIGTERM), and five
@@ -60,21 +61,23 @@ ahead in the same way from its first turn, before the queue has recorded
 any turn for it. A limit is meant for a build of one file, or one test,
 that the queue has not seen before, and for whatever might not end by
 itself, which would otherwise hold its turn until someone notices. A
-limit belongs to a turn. A command that takes no turn runs as it is, for
-as long as it likes: one that a command with a turn started, or one that
-runs while BN_QUEUE_OFF is set.
+limit belongs to a turn. A command that takes no turn runs with no limit:
+a command that another command with a turn started, or any command while
+BN_QUEUE_OFF is set.
 
     tools/queued --name NAME COMMAND...   a separate queue: a command in
                                           one queue does not wait for
                                           another. Without it the name is
                                           "heavy".
-    tools/queued --limit SECONDS COMMAND...  ended if its turn lasts longer
+    tools/queued --limit SECONDS COMMAND...
+                                          the queue ends COMMAND if its
+                                          turn lasts longer
     tools/queued --background COMMAND...  for what is in no hurry and is
                                           not being timed: see below
     tools/queued --list                   what is running and what is
                                           waiting
-    tools/queued --watch                  the same, kept up to date until
-                                          you stop it with Ctrl-C
+    tools/queued --watch                  the same, updated until you stop
+                                          it with Ctrl-C
 
 A device with one cable also needs commands to take turns. A run on it,
 flashing and capturing together as one command, can take its turn in a
@@ -102,9 +105,8 @@ background command runs at the priority it was started at, still in the
 background queue: the queue's own test sets it where the test waits for
 such commands to begin and end and does not check their priority.
 
-The queue passes a command the number of processors its turn has, in
-$BN_QUEUE_TURN_CORES, so that the command can run that many things at
-once.
+The queue sets $BN_QUEUE_TURN_CORES to the number of processors that the
+command's turn has, so that the command can run that many jobs at once.
 
 How it works. A turn is a set of locks on files, taken with flock(2), in
 a folder that every checkout on the machine shares:
@@ -114,17 +116,17 @@ becomes the command. So the command holds the locks itself, they are
 released when the command and whatever it started have ended, however
 they end, and a command that is killed leaves nothing to clean up.
 
-A process that this program leaves behind for the purpose, the guard,
-ends a command that has a limit, and holds none of the locks. To end
+For a command that has a limit, this program forks a process, the guard,
+which ends the command at its limit and holds none of the locks. To end
 whatever the command started along with it, this program makes such a
 command the leader of its own process group, unless it already is one
 (as it is when someone types it at a terminal), and the guard ends the
-whole group. A process that has left the group is out of the guard's
-reach, and the turn lasts as long as that process does. And a key at a
-terminal that stops a script does not stop a command that the script
-started with a limit: that command ends by itself, or at its limit.
+whole group. The guard cannot end a process that has left the group, and
+the turn lasts as long as that process does. And a key at a terminal that
+stops a script does not stop a command that the script started with a
+limit: that command ends by itself, or at its limit.
 
-NAME.lock stands for the whole machine. A command that wants all of it
+NAME.lock represents the whole machine. A command that wants all of it
 locks the file exclusively. A command that shares the machine locks it
 shared, together with the others that share, and also locks exclusively
 as many of the files in NAME.cores, one for each processor, as it asked
@@ -152,9 +154,9 @@ with the processors a turn had, it shows whether they were used. A turn
 that ended within a second or so has nothing in that field: the machine
 does not count so finely. (The log does not record the machine's load:
 when the work is many short processes, the load runs far above the
-number of processors.) A process that this program leaves behind for the
-purpose, the witness, writes the line. The witness holds none of the
-locks, and waits for them to be released.
+number of processors.) This program forks another process, the witness,
+which writes the line. The witness holds none of the locks, and waits
+until everything else has released them.
 
 When BN_QUEUE_OFF is set to any value, this program runs the command at
 once and unchanged. It also runs the command at once if it cannot use
@@ -196,7 +198,7 @@ LOOK_AGAIN_SECONDS = 0.05
 LOG = "turns.log"
 BRIEF_SECONDS = 30  # A turn that ran less than this was short.
 BRIEF_TURNS = 3  # How many of a command's last turns must have been short; at least two must be recorded.
-GRACE_SECONDS = 5  # Between asking a command that has outrun its limit to end and forcing it to.
+GRACE_SECONDS = 5  # Between requesting that a command that has outrun its limit end, and forcing it to.
 # What commands that share the machine write in the lock file, where a
 # command that has the whole machine describes itself, for a tools/queued
 # that supports only whole turns to show.
@@ -391,7 +393,7 @@ def running(folder: Path, name: str) -> list[tuple[str, Path]]:
     finally:
         os.close(descriptor)  # This also releases the lock, if it was taken to look.
     if whole and all(cores_of(line) is not None for line, _ in found):
-        # Something has the whole machine and keeps no file that says so: a
+        # Something has the whole machine and keeps no file that records it: a
         # tools/queued that supports only whole turns started it, and such a
         # tools/queued describes the command in the lock itself.
         found.insert(0, (read_line(lock), lock))
@@ -566,7 +568,7 @@ def take_turn(folder: Path, name: str, command: list[str], cores: int | None, sa
                     break
             now = [line or UNSAID for line, _ in going_now]
             going = f" Running now: {'; '.join(now)}." if now else ""
-            others = f" {len(ahead)} waiting before this." if ahead else ""
+            others = f" Commands ahead of this one: {len(ahead)}." if ahead else ""
             saying = f"queued: waiting for a turn ({name}).{going}{others}"
             if saying != said:
                 print(saying, file=sys.stderr, flush=True)
@@ -587,7 +589,7 @@ def take_turn(folder: Path, name: str, command: list[str], cores: int | None, sa
     mark, mark_descriptor = locked_file(folder / f"{name}.running", line)
     waited = time.monotonic() - began
     if said is not None:
-        print(f"queued: its turn came after {duration(waited)}.", file=sys.stderr, flush=True)
+        print(f"queued: the command waited {duration(waited)} for its turn.", file=sys.stderr, flush=True)
     return Turn([lock, *mine, mark_descriptor], mark, time.time(), waited, cores or machine_cores(name))
 
 
@@ -643,7 +645,7 @@ def leave_a_witness(folder: Path, name: str, command: list[str], turn: Turn) -> 
             while not os.path.exists(hold) and time.monotonic() < until:
                 time.sleep(0.02)
         at_its_start = processor_ticks()
-        # Shared, so that nothing takes the turn to be running while the
+        # Shared, so that nothing considers the turn to be running while the
         # witness records it (is_held()).
         fcntl.flock(mark, fcntl.LOCK_SH)
         ran = time.time() - turn.began
@@ -651,7 +653,7 @@ def leave_a_witness(folder: Path, name: str, command: list[str], turn: Turn) -> 
         with open(folder / LOG, "a") as log:
             log.write(f"{before}\t{ran:.0f}\t{after}\t{in_use}\n")
         turn.mark.unlink()
-    except BaseException:  # noqa: BLE001 - whatever goes wrong here is nobody's to hear of.
+    except BaseException:  # noqa: BLE001 - nothing here can report what goes wrong.
         pass
     finally:
         os._exit(0)
@@ -703,7 +705,7 @@ class Row(NamedTuple):
     queue: str
     doing: str  # "running", "waiting", or another note about the queue.
     since: float | None
-    share: str  # The processors it has or asked for.
+    share: str  # The processors it has or requested.
     where: str
     command: str
 
@@ -958,13 +960,13 @@ def leave_a_guard(turn: Turn, command: list[str], limit: int, group: int | None)
         if over_within(turn.began + limit - time.time()):
             os._exit(0)
         try:
-            os.write(2, f"queued: {shlex.join(command)} has run for the {limit} s it was given, and is being ended.\n".encode())
+            os.write(2, f"queued: {shlex.join(command)} has run for its limit of {limit} s; the queue is ending it.\n".encode())
         except OSError:
             pass
         end(signal.SIGTERM)
         if not over_within(GRACE_SECONDS):
             end(signal.SIGKILL)
-    except BaseException:  # noqa: BLE001 - whatever goes wrong here is nobody's to hear of.
+    except BaseException:  # noqa: BLE001 - nothing here can report what goes wrong.
         pass
     finally:
         os._exit(0)
@@ -996,7 +998,7 @@ def main(arguments: list[str]) -> int:
         if option == "--name" and arguments:
             name = arguments.pop(0)
             if not name or not all(letter.isalnum() or letter in "-_" for letter in name):
-                print("queued: a queue's name is letters, digits, - and _", file=sys.stderr)
+                print("queued: a queue's name may contain only letters, digits, - and _", file=sys.stderr)
                 return 2
             continue
         if option == "--background":
@@ -1005,18 +1007,18 @@ def main(arguments: list[str]) -> int:
         if option == "--cores" and arguments:
             wanted = arguments.pop(0)
             if not wanted.isdigit() or int(wanted) < 1:
-                print("queued: --cores wants how many processors the command uses, 1 or more", file=sys.stderr)
+                print("queued: --cores requires the number of processors that the command uses, 1 or more", file=sys.stderr)
                 return 2
             cores = int(wanted)
             continue
         if option == "--limit" and arguments:
             wanted = arguments.pop(0)
             if not wanted.isdigit() or int(wanted) < 1:
-                print("queued: --limit wants how many seconds the command may run, 1 or more", file=sys.stderr)
+                print("queued: --limit requires the number of seconds that the command may run, 1 or more", file=sys.stderr)
                 return 2
             limit = int(wanted)
             continue
-        print(f"queued: unknown option {option}; --help says what there is", file=sys.stderr)
+        print(f"queued: unknown option {option}; --help lists the options", file=sys.stderr)
         return 2
     if not arguments:
         print(
@@ -1032,7 +1034,7 @@ def main(arguments: list[str]) -> int:
     # Tell whatever the command starts not to wait for a turn in this queue,
     # since it already has one. This program sets the variable even when it
     # takes no turn, so that a script that calls this program for itself can
-    # tell that it has been through it.
+    # determine that it has already run through this program.
     os.environ[HELD] = ":".join(part for part in [*held, name] if part)
     if os.environ.get("BN_QUEUE_OFF"):
         return become(arguments)
@@ -1052,7 +1054,7 @@ def main(arguments: list[str]) -> int:
     try:
         turn = take_turn(folder, name, arguments, cores, said_brief)
     except OSError as error:
-        print(f"queued: {folder}: {error.strerror}. Running without waiting for a turn.", file=sys.stderr)
+        print(f"queued: {folder}: {error.strerror}. The command runs without waiting for a turn.", file=sys.stderr)
         return become(command)
     leave_a_witness(folder, name, arguments, turn)
     if limit is not None:

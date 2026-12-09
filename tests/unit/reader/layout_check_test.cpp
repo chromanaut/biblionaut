@@ -112,7 +112,7 @@ class Sink final : public bn::layout::TextLineSink {
   std::uint64_t hyphens = 0;
 };
 
-// Lays out the file as the check does, giving the setter the whole of each run
+// Lays out the file as the check does, passing the setter the whole of each run
 // at once.
 Expected SetPlainly(const std::string& contents, Hyphenator* hyphenator) {
   std::vector<LineBreaker::Node> nodes(LayoutCheck::kNodes);
@@ -195,7 +195,7 @@ struct CheckFixture {
     check = std::make_unique<LayoutCheck>(storage, clock, stream, builtIn);
   }
 
-  // Turns until the check is no longer running. Returns how many it took.
+  // Runs turns until the check is no longer running. Returns how many it ran.
   // NOLINTNEXTLINE(readability-make-member-function-const): it changes the check, which is only pointed to.
   int RunToTheEnd() {
     int turns = 0;
@@ -407,7 +407,7 @@ TEST(LayoutCheck, SetsTheTextWithoutHyphenationWhenThereIsNoTable) {
   ExpectSetAs(fixture.check->PassFigures(0), plain, "not hyphenated");
   ExpectSetAs(fixture.check->PassFigures(1), plain, "every call timed");
   EXPECT_EQ(fixture.LineWith("layout check: no table"),
-            "layout check: no table at /layout/hyphenation.bnhy (not found): the text is set without hyphenation.");
+            "layout check: no table at /layout/hyphenation.bnhy (not found): the check does not hyphenate the text.");
   EXPECT_NE(fixture.LineWith("layout check: not hyphenated, every call timed: "), "");
   EXPECT_EQ(fixture.LineWith("hyphenator, "), "") << "with no table, the check hyphenates no words";
 }
@@ -429,8 +429,8 @@ TEST(LayoutCheck, SkipsHyphenationWhenTheCardsTableIsBadOrTooLarge) {
   fixture.check->Begin();
   fixture.RunToTheEnd();
   EXPECT_EQ(fixture.LineWith("is not a table"),
-            "layout check: the file at /layout/hyphenation.bnhy is not a table (bad table): the text is set without "
-            "hyphenation.");
+            "layout check: the file at /layout/hyphenation.bnhy is not a table (bad table): the check does not "
+            "hyphenate the text.");
 }
 
 // A table in which a word may be broken between a b and an a, with which the
@@ -455,8 +455,8 @@ TEST(LayoutCheck, UsesTheBuiltInTableWhenTheCardHasNone) {
   ExpectSetAs(fixture.check->PassFigures(0), SetPlainly(text, &hyphenator), "hyphenated");
   ExpectSetAs(fixture.check->PassFigures(1), SetPlainly(text, nullptr), "not hyphenated");
   EXPECT_EQ(fixture.LineWith("layout check: no table"),
-            "layout check: no table at /layout/hyphenation.bnhy (not found): the built-in table, " +
-                std::to_string(table.size()) + " bytes; no break before 1 letter or after 1 letter.");
+            "layout check: no table at /layout/hyphenation.bnhy (not found): using the built-in table, " +
+                std::to_string(table.size()) + " bytes; at least 1 letter before a break and 1 after.");
   EXPECT_NE(fixture.LineWith("layout check: hyphenator, 8 long words: "), "");
 }
 
@@ -503,8 +503,9 @@ TEST(LayoutCheck, UsesTheBuiltInTableWhenTheCardsCannotBeUsed) {
   fixture.check->Begin();
   fixture.RunToTheEnd();
   EXPECT_EQ(fixture.LineWith("is not a table"),
-            "layout check: the file at /layout/hyphenation.bnhy is not a table (bad table): the built-in table, " +
-                std::to_string(BetweenAAndB().size()) + " bytes; no break before 1 letter or after 1 letter.");
+            "layout check: the file at /layout/hyphenation.bnhy is not a table (bad table): using the built-in "
+            "table, " +
+                std::to_string(BetweenAAndB().size()) + " bytes; at least 1 letter before a break and 1 after.");
 }
 
 TEST(LayoutCheck, SkipsHyphenationWhenTheBuiltInTableIsBad) {
@@ -517,8 +518,8 @@ TEST(LayoutCheck, SkipsHyphenationWhenTheBuiltInTableIsBad) {
   EXPECT_FALSE(fixture.check->Hyphenating());
   EXPECT_EQ(fixture.check->Passes(), 2U);
   EXPECT_EQ(fixture.LineWith("layout check: no table"),
-            "layout check: no table at /layout/hyphenation.bnhy (not found): the built-in table is not one (bad "
-            "table): the text is set without hyphenation.");
+            "layout check: no table at /layout/hyphenation.bnhy (not found): the built-in table is not valid (bad "
+            "table): the check does not hyphenate the text.");
 }
 
 TEST(LayoutCheck, FailsWithNoTextToSet) {
@@ -530,7 +531,7 @@ TEST(LayoutCheck, FailsWithNoTextToSet) {
   EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
   EXPECT_EQ(fixture.check->Passes(), 0U);
   EXPECT_EQ(fixture.LineWith("FAILED"),
-            "layout check: FAILED. no text at /layout/paragraphs.txt (not found): make it with tools/layout-text.py.");
+            "layout check: FAILED. No text at /layout/paragraphs.txt (not found): make it with tools/layout-text.py.");
   // The check still did the parts that do not need the text.
   EXPECT_NE(fixture.LineWith("layout check: breaker, 1024 nodes: "), "");
   EXPECT_NE(fixture.LineWith("layout check: setter, awkward text: "), "");
@@ -550,7 +551,7 @@ TEST(LayoutCheck, FailsWhenTheTextCannotBeRead) {
   fixture.RunToTheEnd();
 
   EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
-  EXPECT_NE(fixture.LineWith("layout check: FAILED. the text could not be read"), "") << fixture.AllLines();
+  EXPECT_NE(fixture.LineWith("layout check: FAILED. The check cannot read the text: "), "") << fixture.AllLines();
 }
 
 TEST(LayoutCheck, BringsTheBreakersCallsCloseToTheirBound) {
@@ -573,9 +574,9 @@ TEST(LayoutCheck, BringsTheBreakersCallsCloseToTheirBound) {
     }
   }
   EXPECT_EQ(fixture.LineWith("layout check: breaker, 256 nodes: "),
-            "layout check: breaker, 256 nodes: the dearest call " +
-                std::to_string(fixture.check->Breaker(1).longestUs) + " us, " +
-                std::to_string(fixture.check->Breaker(1).mostWork) + " of 37888 work; 1540 calls in " +
+            "layout check: breaker, 256 nodes: the longest call " +
+                std::to_string(fixture.check->Breaker(1).longestUs) + " us, the most work " +
+                std::to_string(fixture.check->Breaker(1).mostWork) + " of 37888; 1540 calls in " +
                 std::to_string(fixture.check->Breaker(1).allUs) + " us.");
 }
 
@@ -600,7 +601,7 @@ TEST(LayoutCheck, TimesTheSetterOnAwkwardTextAndTheHyphenatorOnLongWords) {
   EXPECT_GT(words.mostWork, 0U);
   EXPECT_LE(words.mostWork, words.bound);
   EXPECT_NE(fixture.LineWith("layout check: hyphenator, 8 long words: "), "");
-  EXPECT_NE(fixture.LineWith("layout check: the made-up face alone, 65536 bytes in "), "");
+  EXPECT_NE(fixture.LineWith("layout check: the made-up face alone measured 65536 bytes in "), "");
   EXPECT_GT(fixture.check->FaceUs(), 0U);
 }
 

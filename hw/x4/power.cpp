@@ -200,7 +200,7 @@ class X4PowerPort final : public core::Power {
 
  private:
 #if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
-  // Runs in the idle task each time the chip has gone through its sleep
+  // Runs in the idle task each time the chip has completed its sleep
   // sequence, with how long it slept. Nothing here may wait.
   static esp_err_t OnWake(std::int64_t sleptUs, void* self) noexcept {
     auto* power = static_cast<X4PowerPort*>(self);

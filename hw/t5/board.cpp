@@ -152,7 +152,7 @@ void Look() noexcept {
     return;
   }
   if (!HoldPanelOff()) {
-    esp_rom_printf("T5: the expander would not take the panel's power chip's settings\n");
+    esp_rom_printf("T5: the expander rejected the settings for the panel's power chip\n");
   }
   found = true;
 }
@@ -166,7 +166,7 @@ void SayAnswering() noexcept {
     }
   }
   line[length] = '\0';
-  esp_rom_printf("T5: I2C answers at%s\n", length == 0 ? " nothing" : line);
+  esp_rom_printf("T5: devices answer on I2C at%s\n", length == 0 ? " no address" : line);
 }
 
 void SayExpander() noexcept {
@@ -175,7 +175,7 @@ void SayExpander() noexcept {
   std::array<std::uint8_t, 8> registers{};
   for (std::size_t pair = 0; pair < registers.size(); pair += 2) {
     if (!Read(kExpander, static_cast<std::uint8_t>(kExpanderInput0 + pair), &registers[pair], 2)) {
-      esp_rom_printf("T5: expander: not read\n");
+      esp_rom_printf("T5: expander: the read failed\n");
       return;
     }
   }
@@ -191,7 +191,7 @@ void SayGauge() noexcept {
   std::uint16_t tenthsKelvin = 0;
   if (!ReadWord(kGauge, kGaugeVoltage, millivolts) || !ReadWord(kGauge, kGaugeCharge, percent) ||
       !ReadWord(kGauge, kGaugeCurrent, current) || !ReadWord(kGauge, kGaugeTemperature, tenthsKelvin)) {
-    esp_rom_printf("T5: gauge: not read\n");
+    esp_rom_printf("T5: gauge: the read failed\n");
     return;
   }
   const int tenthsCelsius = static_cast<int>(tenthsKelvin) - 2732;
@@ -204,7 +204,7 @@ void SayCharger() noexcept {
   std::uint8_t part = 0;
   std::uint8_t status = 0;
   if (!Read(kCharger, kChargerPart, &part, 1) || !Read(kCharger, kChargerStatus, &status, 1)) {
-    esp_rom_printf("T5: charger: not read\n");
+    esp_rom_printf("T5: charger: the read failed\n");
     return;
   }
   const unsigned bits = part;
@@ -214,7 +214,7 @@ void SayCharger() noexcept {
 void SayClock() noexcept {
   std::array<std::uint8_t, 16> registers{};
   if (!Read(kClock, 0x00, registers.data(), registers.size())) {
-    esp_rom_printf("T5: clock: not read\n");
+    esp_rom_printf("T5: clock: the read failed\n");
     return;
   }
   char line[64];
@@ -266,7 +266,8 @@ void SayPsram() noexcept {
     heap_caps_free(bytes);
   }
   esp_rom_printf("T5: PSRAM: %u KB, %u KB free; 256 KB written and read back %s\n", static_cast<unsigned>(total / 1024),
-                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), right ? "right" : "WRONG");
+                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
+                 right ? "correctly" : "WRONG");
 }
 
 }  // namespace

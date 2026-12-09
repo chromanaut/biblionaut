@@ -57,7 +57,7 @@ FACES = ((0, 2, "serif", "italic", "NotoSerif-Italic.ttf"), (1, 0, "sans", "regu
 KNOWN = {"ff": 0xFB00, "fi": 0xFB01, "fl": 0xFB02, "ffi": 0xFB03, "ffl": 0xFB04}
 
 BUILD_LINE = re.compile(r"^(\S+) +(\S+) +(\d+) px: +(\d+) glyphs .*; (\d+) ligatures"
-                        r"(?:, (\d+) of their glyphs no character's)?(?:; stems lined up in \d+ glyphs)?$")
+                        r"(?:, (\d+) of their glyphs belong to no character)?(?:; stems aligned in \d+ glyphs)?$")
 INFO_LINE = re.compile(r"^(\S+) +(\S+) +(\d+) px: +(\d+) glyphs; .*; ligatures (\d+)$")
 LIGATURE_LINE = re.compile(r"^  ((?:U\+[0-9A-F]{4,6} ?){2,3}): glyph (\d+), advance (\d+)$")
 
@@ -257,7 +257,7 @@ def main() -> int:
         looked_at += more
         kerned += more_kerned
         expect(more_kerned > 0, "no ligature's glyph is kerned with anything: nothing was tried")
-        # What info refuses.
+        # What info rejects.
         image = str(work / "without.bnfn")
         expect(run(tool, "info", image, "--ligatures").returncode == 1, "info --ligatures with no characters")
         expect(run(tool, "info", image, "--ligatures", "--glyphs", "U+0066").returncode == 1,

@@ -53,9 +53,9 @@ core::CrashStore& SystemCrashStore() noexcept;
 // code uses this.
 core::Display& SystemDisplay() noexcept;
 
-// Makes the panel read its planes back and check them whenever it comes to
-// rest (hw::PlanePanel::CheckPlanes()). Call this before anything starts the
-// panel.
+// Makes the panel read its planes back and check them whenever it is idle
+// after something has changed them (hw::PlanePanel::CheckPlanes()). Call
+// this before anything starts the panel.
 void CheckPanelPlanes() noexcept;
 
 // The panel's controller, with its two planes. On a device, it is the
@@ -73,7 +73,7 @@ hw::PlaneController& SystemPlaneController() noexcept;
 
 // The buttons. The desktop has none, but the BN_INPUT environment variable
 // can script presses there, each at a time in milliseconds after the start:
-// "2000:down,2600:down,4000:confirm". A third field gives how long the button
+// "2000:down,2600:down,4000:confirm". A third field sets how long the button
 // is held, also in milliseconds ("5000:power:1500"). The button names are
 // back, confirm, left, right, up, down and power.
 core::Input& SystemInput() noexcept;
@@ -108,7 +108,7 @@ core::StartCause WhyStarted() noexcept;
 // new run as if after a deep sleep (app/desktop/main.cpp).
 //
 // The desktop has no battery. There the BN_BATTERY_MV environment variable
-// gives the voltage that the battery reads (4000 if not set), and
+// sets the voltage that the battery reads (4000 if not set), and
 // BN_ON_BATTERY, if set, makes it report that no USB power is present.
 // Switching the device off ends the program.
 core::Power& SystemPower() noexcept;
@@ -130,8 +130,8 @@ const char* DeviceFound() noexcept;
 
 // How much PSRAM the heap makes available to an ordinary request (`new`,
 // `malloc`). On a device, this is the PSRAM that the chip found at start, or
-// none where there is none or the build reserves it for requests that ask
-// for it by name. On the desktop, it is the PSRAM of the simulated device.
+// none where there is none or the build reserves it for requests that name
+// it explicitly. On the desktop, it is the PSRAM of the simulated device.
 // It determines how much memory an import receives (epub/memory_budget.h).
 std::size_t HeapPsramBytes() noexcept;
 

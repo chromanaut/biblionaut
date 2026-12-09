@@ -15,11 +15,11 @@
 #include "core/byte_source.h"
 #include "gif_builder.h"
 
-// These tests give `GifReader` GIF files that the test's own LZW encoder makes,
+// These tests pass `GifReader` GIF files that the test's own LZW encoder makes,
 // at every code size and with every way of placing an image on the screen. They
 // compare the rows that `GifReader` returns with the gray that each pixel of
 // the screen should have, which gif_builder.h computes one pixel at a time.
-// Then they give it files damaged in each way that `GifReader` checks for.
+// Then they pass it files damaged in each way that `GifReader` checks for.
 
 namespace {
 
@@ -93,6 +93,8 @@ struct Reading {
   std::uint32_t mostRowsInAStep = 0;
   std::uint32_t passedOver = 0;
   bool transparent = false;
+  bool imageKnown = false;
+  std::uint64_t imagePixels = 0;
 };
 
 // Reads `file` a step at a time from a source that returns `piece` bytes from
@@ -136,6 +138,8 @@ Reading ReadGif(std::span<const std::uint8_t> file, std::size_t piece = 4096, st
   reading.pixels = sink.pixels;
   reading.passedOver = reader.ExtensionsPassedOver();
   reading.transparent = reader.Transparent();
+  reading.imageKnown = reader.ImageKnown();
+  reading.imagePixels = reader.ImagePixels();
   EXPECT_EQ(sink.count, reading.rows);
   // Once it has stopped, it stays stopped.
   EXPECT_FALSE(reader.Step());
@@ -216,7 +220,7 @@ TEST(Gif, DecodesEveryCodeSizeToTheGrayItsColorsLook) {
 
 TEST(Gif, ReadsCodesAsTheyGrowToTwelveBitsAndTheTableFills) {
   // Random pixels, from every index, fill the table many times over. The
-  // encoder either clears the table when it is full or goes on with it full,
+  // encoder either clears the table when it is full or continues with it full,
   // since encoders do both.
   std::mt19937 random = Repeatable(20);
   const std::vector<GifColour> table = RandomTable(random, 256);
@@ -293,7 +297,7 @@ TEST(Gif, UsesTheLastControlBeforeTheImageAndNotOneBeforeText) {
     EXPECT_EQ(reading.pixels, bn::test::PlainGifRows(20, 20, image, table));
   }
   {
-    // A second control names another colour.
+    // A second control names another color.
     const Bytes file = GifFile().Screen(20, 20, table).Control(true, 3).Control(true, 5).Image(image).End().Bytes();
     EXPECT_EQ(ReadGif(file).pixels, bn::test::PlainGifRows(20, 20, image, table, true, 5));
   }
@@ -473,7 +477,7 @@ TEST(Gif, RejectsWhatIsNotAGif) {
     EXPECT_EQ(reading.status, GifStatus::kNotGif) << start;
     EXPECT_FALSE(reading.headerKnown);
   }
-  // Too short to tell.
+  // Too short to identify.
   const Bytes shortFile = {'G', 'I', 'F'};
   EXPECT_EQ(ReadGif(shortFile).status, GifStatus::kTruncated);
   EXPECT_EQ(ReadGif(Bytes{}).status, GifStatus::kTruncated);
@@ -608,6 +612,38 @@ TEST(Gif, ReadsOnePictureAfterAnother) {
     sink.width = 21;
     ASSERT_EQ(reader.Read(source, &sink), GifStatus::kOk);
     EXPECT_EQ(sink.pixels, bn::test::PlainGifRows(21, 4, image, table, transparent, 2));
+  }
+}
+
+TEST(Gif, CountsThePixelsItDecodesForTheImage) {
+  std::mt19937 random = Repeatable(51);
+  const std::vector<GifColour> table = RandomTable(random, 4);
+  struct Place {
+    std::uint16_t left, top, width, height;
+    std::uint64_t pixels;
+  };
+  // On a screen 20 by 15. Inside the screen. Past the right edge, and wholly
+  // to the right of the screen: `GifReader` decodes those pixels to reach the
+  // next row. Past the bottom, and below the screen: `GifReader` decodes no
+  // row below the screen's last. Of no width.
+  const std::array<Place, 6> places = {Place{3, 4, 10, 6, 60}, Place{15, 2, 9, 10, 90}, Place{25, 3, 6, 6, 36},
+                                       Place{5, 12, 4, 9, 12}, Place{2, 15, 6, 6, 0},   Place{4, 4, 0, 6, 0}};
+  for (const Place& place : places) {
+    GifImage image = RandomImage(random, place.width, place.height, 4);
+    image.left = place.left;
+    image.top = place.top;
+    const Bytes file = GifFile().Screen(20, 15, table).Image(image).End().Bytes();
+    const Reading reading = ReadGif(file);
+    ASSERT_EQ(reading.status, GifStatus::kOk) << place.left << ' ' << place.top;
+    EXPECT_TRUE(reading.imageKnown);
+    EXPECT_EQ(reading.imagePixels, place.pixels) << place.left << ' ' << place.top;
+
+    // The header alone reveals nothing about the image.
+    GifReader header({}, {});
+    bn::core::MemoryByteSource source(file);
+    EXPECT_EQ(header.Read(source, nullptr), GifStatus::kOk);
+    EXPECT_FALSE(header.ImageKnown());
+    EXPECT_EQ(header.ImagePixels(), 0U);
   }
 }
 

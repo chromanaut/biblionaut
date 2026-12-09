@@ -78,97 +78,105 @@ void PrintUsage(const char* program) {
                "       %s figures BUNDLE [OPTIONS]\n"
                "       %s contents BUNDLE ENTRY [OPTIONS]\n"
                "\n"
-               "Sets a chapter of a bundle in pages, reading it as the firmware does and with\n"
-               "the firmware's own setting of lines and choosing of pages: in the made-up face\n"
-               "bn-lines sets text in, or with --fonts in the faces of a fonts image, as a\n"
-               "book is read. CHAPTER is a document of the book's spine, from 0.\n"
+               "Lays out a chapter of a bundle in pages. The tool reads the chapter as the\n"
+               "firmware does, and lays it out with the firmware's own paragraph setter and page\n"
+               "chooser: in the made-up face that bn-lines uses, or with --fonts in the faces of\n"
+               "a fonts image, as the reader lays out a book. CHAPTER is a document of the\n"
+               "book's spine, from 0.\n"
                "\n"
-               "lines prints the lines of COUNT blocks from the block FIRST (all of them from\n"
-               "the first, if neither is given): for each block a line that says which it is,\n"
-               "its kind, its level and how many characters it is, and the marker before it\n"
-               "for the first block of an item of a list, and then its lines.\n"
+               "lines prints the lines of COUNT blocks, starting at block FIRST (every block, if\n"
+               "neither is given). For each block it prints a line with the block's number, its\n"
+               "kind, its level, how many characters it has, how many characters come before it\n"
+               "and how many lines it has, and, for the first block of a list item, the marker\n"
+               "before it; then the block's lines.\n"
                "\n"
-               "page prints the page a chapter entered at PLACE is shown: the one that begins\n"
-               "with the line the place is on, or a little above it where that line is kept\n"
-               "with those before. PLACE is one of\n"
+               "page prints the page shown when the chapter is entered at PLACE: the page that\n"
+               "begins with the line that holds the place, or a little above it where that line\n"
+               "is kept with the lines before it. PLACE is one of\n"
                "\n"
                "  start               the chapter's first line\n"
-               "  block B [INTO]      so many characters into a block\n"
-               "  characters N        the chapter's character of that number\n"
-               "  source S [INTO]     so many characters into the last block that began at or\n"
-               "                      before a place in the source document: what a saved\n"
-               "                      position is\n"
-               "  id NAME             an id of the document\n"
+               "  block B [INTO]      INTO characters into block B\n"
+               "  characters N        character N of the chapter\n"
+               "  source S [INTO]     INTO characters into the last block that begins at or\n"
+               "                      before place S in the source document, which is the form\n"
+               "                      of a saved position\n"
+               "  id NAME             the id NAME in the document\n"
                "\n"
-               "forward prints the page that begins with the line holding the character INTO\n"
-               "of BLOCK, and back the page that ends with the line above it; back ... end,\n"
-               "the chapter's last page as it is filled up from the chapter's end. Where the\n"
-               "page above comes to a line that starts a page, it is that line's page filled\n"
-               "down. Above a chapter's first line it is the last page of the chapter before.\n"
+               "forward prints the page that begins with the line that holds character INTO of\n"
+               "BLOCK. back prints the page that ends with the line above that line; with end in\n"
+               "place of BLOCK and INTO, it prints the chapter's last page, filled upward from\n"
+               "the chapter's end. Where filling upward reaches a line that starts a page, back\n"
+               "prints the page filled down from that line. Above a chapter's first line, it\n"
+               "prints the last page of the nearest earlier chapter that has been imported.\n"
                "\n"
-               "walk goes through every page of CHAPTER, or of every chapter that is imported,\n"
-               "from its first line to its last, and then tries the other ways of coming to a\n"
-               "page against those pages: the page above each, and the page each place a\n"
-               "reader might enter at is shown. With --pages it prints where each page\n"
-               "begins. It ends with 1 if any of them does not agree.\n"
+               "walk lays out every page of CHAPTER, or of every imported chapter, from its\n"
+               "first line to its last. Then it checks the other ways of reaching a page against\n"
+               "those pages: the page above each page, and the page shown at each place where a\n"
+               "reader might enter the chapter. With --pages it prints where each page begins.\n"
+               "walk exits with 1 if any of them disagrees.\n"
                "\n"
-               "figures goes through every chapter that is imported three ways, as the device\n"
-               "check for pages does, and prints what each came to: how many pages and lines,\n"
-               "and the checksum of the pages, which that check prints for the same bundle.\n"
-               "Down is each page from where the one before ended; up, from the chapter's end,\n"
-               "each page the one above the page before; and entered, the pages going down\n"
-               "came to, each as the chapter entered at its first line is shown.\n"
+               "figures lays out every imported chapter in three ways, as the pages check does\n"
+               "on a device, and prints for each way the number of pages and of lines and the\n"
+               "checksum of the pages, which the pages check logs for the same bundle. Down\n"
+               "begins each page where the page before it ended. Up begins at the chapter's end,\n"
+               "and each page is the page above the page before. Entered lays out again each\n"
+               "page that down reached, as the page shown when the chapter is entered at that\n"
+               "page's first line.\n"
                "\n"
-               "contents prints the page the entry ENTRY of the table of contents, from 0,\n"
+               "contents prints the page that entry ENTRY of the table of contents, from 0,\n"
                "leads to.\n"
                "\n"
-               "  --width N           how wide the page's text is, in quarters of a pixel\n"
+               "  --width N           the width of the page's text, in quarters of a pixel\n"
                "                      (default: 1760)\n"
-               "  --height N          how high it is, in pixels (default: 760)\n"
-               "  --table TABLE       the hyphenation table to break words by, of the language\n"
-               "                      it says: the output of bn-hyphen pack (default: words\n"
-               "                      are not broken)\n"
+               "  --height N          the height of the page's text, in pixels (default: 760)\n"
+               "  --table TABLE       the hyphenation table to break words with, the output of\n"
+               "                      bn-hyphen pack; the tool breaks only words in the language\n"
+               "                      that the table declares (default: no hyphenation)\n"
                "  --default-language TAG\n"
-               "                      the language a book that names none is taken to be in\n"
+               "                      the language to assume for a book that names none\n"
                "                      (default: the language of TABLE)\n"
-               "  --fonts IMAGE       the fonts image to set the text in: the output of\n"
+               "  --fonts IMAGE       the fonts image to lay out the text in, the output of\n"
                "                      bn-font build (default: the made-up face)\n"
-               "  --face KIND         serif or sans: the kind of face the book's own text is\n"
-               "                      read in, with --fonts (default: serif)\n"
-               "  --size N            the size text is read at, in pixels, with --fonts: the\n"
-               "                      nearest size the image has is taken (default: 30)\n"
-               "  --spacing M,I,S,L,X the limits a book's spacing is held to, each in\n"
-               "                      thousandths or none: a margin, of the page's width; an\n"
-               "                      indent, of it; the space above or below a block, of the\n"
-               "                      page's height; and the least and the most a line's\n"
-               "                      height may be, of its text's size (default: the\n"
-               "                      reader's, layout::SpacingLimits)\n"
-               "  --justify HOW       ragged, book or justified: how lines stand that the book\n"
-               "                      sets at the side lines start from or spreads, with\n"
-               "                      --fonts (default: book; the reader's is ragged)\n"
+               "  --face KIND         serif or sans: the kind of face for the book's own text,\n"
+               "                      with --fonts (default: serif)\n"
+               "  --size N            the text size in pixels, with --fonts; the tool uses the\n"
+               "                      nearest size that the image has (default: 30)\n"
+               "  --spacing M,I,S,L,X the limits on a book's spacing, each in thousandths or\n"
+               "                      none: a margin, of the page's width; an indent, of the\n"
+               "                      page's width; the space above or below a block, of the\n"
+               "                      page's height; and the least and the most line height,\n"
+               "                      of the text's size (default: the reader's limits,\n"
+               "                      layout::SpacingLimits)\n"
+               "  --justify HOW       ragged, book or justified: how to align the lines that the\n"
+               "                      book aligns to the start or justifies, with --fonts\n"
+               "                      (default: book; the reader's default is ragged)\n"
                "\n"
                "With --image FILE, page, forward, back and contents also draw the page as the\n"
-               "book viewer does on a device and write it to FILE as a PNG; it needs --fonts,\n"
-               "and the page is the device's, less the margin, in place of --width and\n"
-               "--height. The book's pictures are made from its EPUB, found beside the bundle\n"
-               "as the viewer finds it, and kept in .picture-cache beside the bundle.\n"
+               "book viewer draws it on a device, and write it to FILE as a PNG. --image needs\n"
+               "--fonts, and the page is the device's panel less the margin, in place of --width\n"
+               "and --height. The tool makes the book's pictures from its EPUB, which it finds\n"
+               "beside the bundle as the viewer does, and caches them in .picture-cache beside\n"
+               "the bundle.\n"
                "\n"
-               "  --device NAME       the device it is drawn for, of those the desktop\n"
+               "  --device NAME       the device to draw for, one of those that the desktop\n"
                "                      simulates: x4, x3 or t5 (default: x4)\n"
-               "  --margin N          the room left round the text, in pixels (default: 8, the\n"
+               "  --margin N          the space around the text, in pixels (default: 8, the\n"
                "                      reader's), at most a quarter of the panel's narrower side\n"
-               "  --glyphs            print each glyph placed: where and how large, its face\n"
-               "                      and the character it is\n"
+               "  --glyphs            print each glyph placed: its position and size, its face\n"
+               "                      and its character\n"
                "\n"
-               "A page is printed as a line that says the chapter, where the page begins and\n"
-               "ends (a block and a character of it, or \"end\"), how many lines it has, how\n"
-               "high they stand, and whether it was filled down from its first line or up\n"
-               "from its last. Then each of its lines: the block, the characters of the block\n"
-               "that are on the line (from, and up to), how wide they are, how high the line\n"
-               "is, the space above it, and letters for what it is (k kept with the line\n"
-               "before, s starts a page, h a hyphen is shown at its end, l the last of its\n"
-               "paragraph, or -); and after a bar its text. A picture is printed as \\x1A, and\n"
-               "a backslash and any other byte below a space as \\xNN.\n",
+               "The tool prints a page as a line with the chapter, where the page begins and\n"
+               "ends (a block and a character in it, or \"end\"), how many lines the page has, how\n"
+               "far down they reach, and whether the page was filled down from its first line or\n"
+               "up from its last. Then it prints each of the page's lines: the block, the\n"
+               "characters of the block that are on the line (from, and up to), their width, the\n"
+               "line's height, the space above it, and letters for what the line is (k kept with\n"
+               "the line before, s starts a page, h ends with a hyphen, l the last line of its\n"
+               "paragraph, a number the lines beside a drop cap from this one down, r in the\n"
+               "same table row as the line before, or - for none of these); for a line of a\n"
+               "table row laid out side by side, \"cell\" and where its cell's lines begin and how\n"
+               "wide they may be; and after a bar, the line's text. A picture prints as \\x1A,\n"
+               "and a backslash or any other byte below a space as \\xNN.\n",
                program, program, program, program, program, program, program, program);
 }
 
@@ -220,7 +228,7 @@ struct Options {
   std::vector<std::string> words;  // The arguments after the command that are not options.
 };
 
-// Reads limits as --spacing gives them: five values separated by commas,
+// Reads limits as --spacing specifies them: five values separated by commas,
 // each a number of thousandths or "none".
 bool Limits(const std::string& word, bn::layout::SpacingLimits& limits) {
   std::array<std::uint16_t, 5> values{};
@@ -408,8 +416,8 @@ class Setting {
       return;
     }
     std::printf(
-        "set in the %s at %u px, the book's body %s: a number was given a face %u times,\n"
-        "and %u runs were set in their block's own face with every number in use, %u with no room to hold their face\n",
+        "set in the %s at %u px, the book's body %s: the setting assigned a number a face %u times,\n"
+        "and set %u runs in their block's own face with every number in use, %u with no room to hold their face\n",
         kind_ == bn::draw::FaceRole::kSans ? "sans" : "serif", static_cast<unsigned>(faces_.Size()),
         bn::layout::BodyClassName(body_), static_cast<unsigned>(faces_.FacesSet()),
         static_cast<unsigned>(faces_.RunsGivenUp()), static_cast<unsigned>(faces_.RunsNotHeld()));
@@ -586,7 +594,7 @@ int DrawImage(const Out& out, std::size_t number, OpenChapter& chapter, const Pa
               static_cast<unsigned>(bn::core::Crc32(drawn.levels)));
   const bn::reader::PageDrawer::LeftOut& left = drawn.drawerLeftOut;
   if (drawn.glyphsLeftOut + left.letters + left.markers + left.rules + left.lines + left.pictures != 0) {
-    std::printf("left out: glyphs %zu, capitals' glyphs %zu, markers %zu, rules %zu, lines %zu, pictures %zu\n",
+    std::printf("left out: glyphs %zu, drop caps' glyphs %zu, markers %zu, rules %zu, lines %zu, pictures %zu\n",
                 drawn.glyphsLeftOut, left.letters, left.markers, left.rules, left.lines, left.pictures);
   }
   for (const bn::tools::DrawnPicture& picture : drawn.pictures) {
@@ -606,7 +614,7 @@ int DrawImage(const Out& out, std::size_t number, OpenChapter& chapter, const Pa
   return 0;
 }
 
-// Prints a page, and draws it if --image asks for an image of it.
+// Prints a page, and draws it if --image requests an image of it.
 int Give(const Out& out, std::size_t number, OpenChapter& chapter, const Page& page) {
   const int printed = PrintPage(number, chapter.pager, page);
   if (printed != 0 || out.options.imagePath.empty()) {
@@ -725,9 +733,9 @@ struct Walked {
   std::uint32_t checksum = 0;
 };
 
-// Goes through every page of a chapter, and tests the other ways of reaching
-// a page against those pages. Returns false, and prints what was wrong, if
-// any of them disagrees or the chapter cannot be read.
+// Walks every page of a chapter, and tests the other ways of reaching a page
+// against those pages. Returns false, and prints what was wrong, if any of them
+// disagrees or the chapter cannot be read.
 bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& walked) {
   Pager& pager = chapter.pager;
   const auto wrong = [number](const std::string& what) {
@@ -744,7 +752,7 @@ bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& wal
       return wrong(pager.Error());
     }
     if (!page.found || page.lines.empty() || page.lines.front() != first || !(page.next > first)) {
-      return wrong("the page from " + name(first) + " does not begin there, or holds nothing");
+      return wrong("the page from " + name(first) + " does not begin there, or is empty");
     }
     first = page.next;
     pages.push_back(page);
@@ -775,7 +783,7 @@ bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& wal
     walked.dropped += !set->lines.empty() && set->lines.front().beside != 0 ? 1 : 0;
   }
   if (lines != all) {
-    return wrong("its pages hold " + std::to_string(lines) + " lines, and it has " + std::to_string(all));
+    return wrong("its pages hold " + std::to_string(lines) + " lines, but the chapter has " + std::to_string(all));
   }
 
   // The page above each page: either it ends where that page begins, and
@@ -803,7 +811,7 @@ bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& wal
       const std::optional<ChapterLine> first = LineAt(pager, above.first);
       if (!first || !first->starts || !firsts.contains(above.first)) {
         return wrong("the page above " + name(before) + " was filled down from " + name(above.first) +
-                     ", which starts no page");
+                     ", which does not start a page");
       }
       continue;
     }
@@ -857,8 +865,8 @@ bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& wal
   return true;
 }
 
-// The results of going through chapters in each way, as the pages check
-// reports them (reader/pages_check.h): down, up and entered.
+// The results of walking chapters in each way, as the pages check reports them
+// (reader/pages_check.h): down, up and entered.
 struct Figured {
   std::size_t chapters = 0;
   std::uint64_t blocks = 0;
@@ -920,11 +928,11 @@ bool AddPage(std::size_t number, Pager& pager, const Page& page, bn::layout::Pag
   return true;
 }
 
-// Goes through a chapter in the three ways that the pages check does: down
-// from its first line, each page starting where the one before ended; up
-// from its end, each page being the one above the page before; and again
-// through the pages found going down, each as the page shown when the
-// chapter is entered at that page's first line.
+// Walks a chapter in the three ways that the pages check does: down from its
+// first line, each page starting where the one before ended; up from its end,
+// each page being the one above the page before; and again through the pages
+// found going down, each as the page shown when the chapter is entered at that
+// page's first line.
 bool Figure(std::size_t number, OpenChapter& chapter, Figured& figured) {
   Pager& pager = chapter.pager;
   const auto wrong = [number](const std::string& what) {
@@ -953,7 +961,7 @@ bool Figure(std::size_t number, OpenChapter& chapter, Figured& figured) {
     const std::optional<ChapterLine> line = LineAt(pager, at);
     if (!line || !pager.Entering(at.block, line->begin, page) || !page.found || !(page.next > at) ||
         !AddPage(number, pager, page, figured.ways[2])) {
-      return wrong(pager.Error().empty() ? "there is no page entered at" : pager.Error());
+      return wrong(pager.Error().empty() ? "there is no page entered at a page's first line" : pager.Error());
     }
   }
   return true;
@@ -969,19 +977,19 @@ int ReadContents(Bundle& bundle, std::uint32_t entry, std::uint32_t& chapter, st
   const std::uint32_t bytes = bundle.Table(BundleTable::kContents).bytes;
   std::vector<std::uint8_t> table(bytes);
   if (bundle.ReadTable(BundleTable::kContents, 0, table) != BundleStatus::kOk) {
-    std::fprintf(stderr, "error: the table of contents could not be read\n");
+    std::fprintf(stderr, "error: cannot read the table of contents\n");
     return 1;
   }
   std::size_t at = 0;
   for (std::uint32_t i = 0;; ++i) {
     if (at + 6 > table.size()) {
-      std::fprintf(stderr, "error: the table of contents is cut off\n");
+      std::fprintf(stderr, "error: the table of contents is truncated\n");
       return 1;
     }
     const std::size_t fragmentBytes = table[at + 1];
     const std::size_t labelBytes = table[at + 4] | (std::size_t{table[at + 5]} << 8U);
     if (at + 6 + fragmentBytes + labelBytes > table.size()) {
-      std::fprintf(stderr, "error: the table of contents is cut off\n");
+      std::fprintf(stderr, "error: the table of contents is truncated\n");
       return 1;
     }
     if (i == entry) {
@@ -1039,8 +1047,8 @@ int Run(const std::string& command, const Options& options) {
     }
     const auto count = [](std::uint64_t value) { return static_cast<unsigned long long>(value); };
     setting.Print();
-    std::printf("capitals dropped %llu, of %llu blocks that say they begin with one\n", count(walked.dropped),
-                count(walked.capitals));
+    std::printf("drop caps laid out %llu, of %llu blocks whose records state that they begin with one\n",
+                count(walked.dropped), count(walked.capitals));
     std::printf("chapters %zu, pages %llu, lines %llu, blocks %llu, characters %llu\n", chapters, count(walked.pages),
                 count(walked.lines), count(walked.blocks), count(walked.characters));
     std::printf("pages above a page %llu, and places entered at %llu: all agree with the pages\n", count(walked.backs),
@@ -1105,7 +1113,7 @@ int Run(const std::string& command, const Options& options) {
         into = chapter.reader.Place().into;
         atEnd = chapter.reader.Place().atEnd;
       } else {
-        std::printf("# the chapter has no place of that name: its start\n");
+        std::printf("# the chapter has no place of that name, so the tool enters it at its start\n");
       }
     }
     return Enter(out, chapterNumber, chapter, block, into, atEnd);
@@ -1186,15 +1194,17 @@ bool PlaceOnDevice(const std::string& command, Options& options) {
     return true;
   }
   if (command != "page" && command != "forward" && command != "back" && command != "contents") {
-    std::fprintf(stderr, "error: --image draws one page: of page, forward, back or contents\n");
+    std::fprintf(stderr, "error: --image draws one page, so it works only with page, forward, back or contents\n");
     return false;
   }
   if (options.fontsPath.empty()) {
-    std::fprintf(stderr, "error: --image draws a page in a fonts image's faces: give --fonts\n");
+    std::fprintf(stderr, "error: --image draws the page in the faces of a fonts image, so it needs --fonts\n");
     return false;
   }
   if (options.geometryGiven) {
-    std::fprintf(stderr, "error: with --image the page is the device's less the margin: no --width or --height\n");
+    std::fprintf(stderr,
+                 "error: with --image the page is the device's panel less the margin, so --width and --height "
+                 "are not allowed\n");
     return false;
   }
   const bn::hw::DeviceProfile* device = bn::hw::FindDevice(options.device);
@@ -1204,7 +1214,8 @@ bool PlaceOnDevice(const std::string& command, Options& options) {
       names += names.empty() ? "" : ", ";
       names += known.name;
     }
-    std::fprintf(stderr, "error: no device is called %s: %s\n", options.device.c_str(), names.c_str());
+    std::fprintf(stderr, "error: there is no device named %s; the devices are %s\n", options.device.c_str(),
+                 names.c_str());
     return false;
   }
   const bool quarter =

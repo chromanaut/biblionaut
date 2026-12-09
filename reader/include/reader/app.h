@@ -184,7 +184,7 @@ class App {
   // before the panel, and the first drawing appears once the panel is ready.
   // Call before Start(). Do not combine it with the checks, which would use
   // the card while the viewer reads drawings from it.
-  // With `tour`, the viewer goes through the drawings twice by itself
+  // With `tour`, the viewer shows the drawings twice by itself
   // (DrawingViewer::Tour()).
   void ViewDrawings(std::string_view folder, bool tour = false) noexcept;
   // The viewer, if ViewDrawings() was called; null otherwise.
@@ -194,7 +194,7 @@ class App {
   // faces of the fonts image (the services' `fonts`), a page at a time, in
   // place of the test pattern (reader/text_viewer.h). Call before Start().
   // Do not combine it with the checks or the drawing viewer. With `tour`,
-  // the viewer goes through the text by itself (TextViewer::Tour()).
+  // the viewer pages through the text by itself (TextViewer::Tour()).
   void ViewText(bool tour = false) noexcept;
   // The viewer, if ViewText() was called; null otherwise.
   const TextViewer* TextsViewer() const noexcept { return textViewer_; }
@@ -203,7 +203,7 @@ class App {
   // laid out in the faces of the fonts image (the services' `fonts`), in
   // place of the test pattern (reader/book_viewer.h). Call before Start().
   // Do not combine it with the checks or the other viewers. With `tour`,
-  // the viewer goes through some pages of each book by itself
+  // the viewer turns some pages of each book by itself
   // (BookViewer::Tour()). The viewer starts by justifying lines as
   // `justify` names: "ragged", "book" (as the book specifies) or
   // "justified", and ragged where `justify` is empty. For any other name,
@@ -255,7 +255,7 @@ class App {
   std::array<DeviceCheck*, 6> checks_{};
   // In place of the test pattern, if requested: the drawing viewer, which
   // the application stores twice for the same reason as the checks, and
-  // which uses 94 KB of memory of its own.
+  // which itself uses 94 KB of memory.
   DrawingViewer* drawingViewer_ = nullptr;
   TextViewer* textViewer_ = nullptr;
   BookViewer* bookViewer_ = nullptr;

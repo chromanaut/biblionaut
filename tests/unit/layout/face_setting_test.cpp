@@ -175,8 +175,8 @@ class FaceSettingTest : public testing::Test {
     return measures.style;
   }
 
-  // The measured width of an a in a run, with the setting asked as the pager
-  // asks it: about the block first, and then about the run.
+  // The measured width of an a in a run, with the setting queried as the pager
+  // queries it: for the block first, and then for the run.
   std::uint32_t RunWidth(const RunStyle& run, std::uint16_t blockSize = 1000) {
     const SegmentBlock block = BlockOfSize(blockSize);
     BlockMeasures measures;
@@ -1020,7 +1020,7 @@ TEST_F(FaceSettingTest, SetsACenteredBlockAtItsWidthInTheMiddleOfTheRoom) {
 TEST_F(FaceSettingTest, LimitsHowNarrowACenteredBlockCanGet) {
   // The margin limit is a fifth of the page, 80 pixels, on each side. A
   // block centered at 40% would be 120 in from each side, so it is 240 wide
-  // instead of 160. One at 70% is 280 wide, as the book says.
+  // instead of 160. One at 70% is 280 wide, as the book specifies.
   ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
   bn::layout::BlockPlace place = setting_.PlaceOf(CenteredAt(Percent(40)));
   EXPECT_EQ(place.restLeft, 80);
@@ -1101,7 +1101,7 @@ TEST_F(FaceSettingTest, KeepsABooksSpacingAsWrittenWithNoLimits) {
 
 TEST_F(FaceSettingTest, AppliesTheDefaultLimitsUnlessTheReaderChoosesOthers) {
   EXPECT_EQ(ReadingChoices{}.spacing, bn::layout::SpacingLimits{});
-  // Choosing again with other limits gives other answers.
+  // Choosing again with other limits produces other measures.
   SegmentBlock block;
   block.style.marginLeft = Percent(30);
   ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
@@ -1147,8 +1147,8 @@ TEST_F(FaceSettingTest, SetsALinesHeightAsItsBlockSpecifiesOrByTheReadersFaceAtI
   block.style.lineMultiple = 65535;
   EXPECT_EQ(BlockOf(block).lineHeight, 1966);
 
-  // A length, where the multiple is zero. A negative length still gives a line
-  // a pixel high.
+  // A length, where the multiple is zero. A negative length still produces a
+  // line a pixel high.
   block.style.lineMultiple = 0;
   block.style.lineHeight = Em(96);
   EXPECT_EQ(BlockOf(block).lineHeight, 30);
@@ -1156,7 +1156,7 @@ TEST_F(FaceSettingTest, SetsALinesHeightAsItsBlockSpecifiesOrByTheReadersFaceAtI
   EXPECT_EQ(BlockOf(block).lineHeight, 1);
 
   // The setting does not read a height that the record holds without the bit
-  // that says it has one.
+  // that marks it as present.
   block.style.has = bn::epub::kBlockSize;
   block.style.lineMultiple = 3000;
   EXPECT_EQ(BlockOf(block).lineHeight, LineOf(kSans, 30));
@@ -1697,7 +1697,7 @@ TEST_F(FaceSettingTest, MakesARulesLineAsWideAsTheBookCentersIt) {
   block.style.breaking = bn::epub::kBreakRuleLine;
   ASSERT_TRUE(setting_.Rule(block, 30, 0, 0, rule));
   EXPECT_EQ(rule.width, 95);
-  // A width of zero gives no line.
+  // A width of zero produces no line.
   block.style.breaking = static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBreakRuleLine} | bn::epub::kBreakCentred);
   block.style.width = Percent(0);
   EXPECT_FALSE(setting_.Rule(block, 30, 0, 0, rule));
@@ -1899,7 +1899,7 @@ TEST_F(FaceSettingTest, JustifiesLinesAsTheReaderChooses) {
   EXPECT_EQ(alignOf(Justification::kRagged, StyleAlign::kJustify, 0), LineAlign::kLeft);
   EXPECT_EQ(alignOf(Justification::kRagged, StyleAlign::kJustify, 1), LineAlign::kRight);
   EXPECT_EQ(alignOf(Justification::kRagged, StyleAlign::kStart, 0), LineAlign::kLeft);
-  // As the book says.
+  // As in the book.
   EXPECT_EQ(alignOf(Justification::kAsTheBook, StyleAlign::kJustify, 0), LineAlign::kJustified);
   EXPECT_EQ(alignOf(Justification::kAsTheBook, StyleAlign::kStart, 0, false), LineAlign::kLeft);
   // Justified: a block aligned to the start side, whether the book specifies
@@ -1921,7 +1921,7 @@ TEST_F(FaceSettingTest, JustifiesLinesAsTheReaderChooses) {
   }
   EXPECT_EQ(alignOf(Justification::kAsTheBook, StyleAlign::kJustify, 0, true, true), LineAlign::kJustified);
   EXPECT_STREQ(bn::layout::JustificationName(Justification::kRagged), "ragged");
-  EXPECT_STREQ(bn::layout::JustificationName(Justification::kAsTheBook), "as the book says");
+  EXPECT_STREQ(bn::layout::JustificationName(Justification::kAsTheBook), "as in the book");
   EXPECT_STREQ(bn::layout::JustificationName(Justification::kJustified), "justified");
 }
 
@@ -2223,9 +2223,9 @@ TEST_F(MarkerTest, BeginsASpaceAfterTheFirstLineEndsInABlockReadFromRightToLeft)
 
 TEST_F(MarkerTest, ExtendsPastThePagesTextAsFarAsTheRoomBesideItAndMovesTheItemInByTheShortfall) {
   Open(true);
-  // "12." and a space are 28 pixels, and an item that the book gives no margin
-  // has no room for them. Where the choices state no room beside the page's
-  // text, the marker reaches past the text by all 28.
+  // "12." and a space are 28 pixels, and an item for which the book sets no
+  // margin has no room for them. Where the choices state no room beside the
+  // page's text, the marker reaches past the text by all 28.
   SegmentBlock item = Item(StyleMarker::kDecimal, 12);
   item.style.marginLeft = {};
   EXPECT_EQ(MarkerOf(item).pen, -28);

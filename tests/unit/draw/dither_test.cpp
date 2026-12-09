@@ -58,7 +58,7 @@ TEST(Dither, KeepsAPatchAsLightAsItsGraysWere) {
     }
   }
   // A ramp from black to white, from left to right: each column, top to bottom,
-  // comes out about as light as it was.
+  // comes out about as light as it was before dithering.
   std::vector<std::uint8_t> ramp(16384);  // 256 by 64.
   for (std::size_t at = 0; at < ramp.size(); ++at) {
     ramp[at] = static_cast<std::uint8_t>(at % 256);

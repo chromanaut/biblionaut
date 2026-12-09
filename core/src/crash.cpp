@@ -122,7 +122,7 @@ class Reader {
     return bytes.empty() ? 0 : LoadLe32(bytes.first<4>());
   }
 
-  // Returns the next `count` bytes, or an empty span (and marks the reader
+  // Returns the next `count` bytes, or an empty span (and marks this Reader
   // failed) if fewer are left.
   std::span<const std::uint8_t> Take(std::size_t count) noexcept {
     if (count > rest_.size()) {

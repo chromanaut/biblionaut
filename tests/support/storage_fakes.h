@@ -24,8 +24,8 @@ namespace bn::test {
 // never synced is left empty. Changes to names (creating, removing, renaming)
 // take effect at once and survive.
 //
-// A card may behave differently, because it is free to store what it was given
-// in any order until it is told to sync, and a test can ask for that
+// A card may behave differently, because it may store the data it receives in
+// any order until the caller syncs, and a test can request that behavior
 // (`unsynced`). All of what was written and not synced may survive. Or only
 // what was written over bytes that the file already had may survive, with the
 // file no longer than it was. Or, of that, only what the last write put there
@@ -101,7 +101,7 @@ class FakeStorage final : public core::Storage {
   static constexpr std::size_t kSectorBytes = 512;
 
   // The power fails: the storage forgets every open file, loses or keeps
-  // unsynced writes as `unsynced` says, and nothing works until PowerOn().
+  // unsynced writes as `unsynced` specifies, and nothing works until PowerOn().
   void PowerOff() {
     powered = false;
     for (OpenFile& file : open_) {
@@ -316,7 +316,7 @@ class FakeStorage final : public core::Storage {
       return core::StorageStatus::kExists;
     }
     if (failRenames || IsOpen(oldName) || found->second.isDirectory) {
-      return core::StorageStatus::kFailed;  // (Renaming directories is not modelled.)
+      return core::StorageStatus::kFailed;  // (Renaming directories is not modeled.)
     }
     entries[newName] = std::move(found->second);
     entries.erase(oldName);
@@ -498,8 +498,8 @@ class FakeStorage final : public core::Storage {
   // Makes a file's bytes at least `size` long. It grows them into a new
   // allocation, never into the spare capacity of the old one. libFuzzer brings
   // its own copy of this vector's code, built without AddressSanitizer, and
-  // AddressSanitizer takes bytes that this copy adds within the spare capacity
-  // for bytes past the end.
+  // AddressSanitizer treats bytes that this copy adds within the spare capacity
+  // as bytes past the end.
   static void Grow(Bytes& data, std::size_t size) {
     if (data.size() < size) {
       Bytes grown(size);

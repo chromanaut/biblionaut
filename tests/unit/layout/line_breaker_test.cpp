@@ -115,7 +115,7 @@ void Add(LineBreaker& breaker, const Item& item) {
 
 // Breaks a paragraph in `nodeCount` nodes. If `held` is not 0, the caller has
 // room for only that many items: whenever more than that many are not yet on an
-// emitted line, it asks for lines until only half as many are. With `goesOn`,
+// emitted line, it requests lines until only half as many are. With `goesOn`,
 // the paragraph continues after these items (LineBreaker::Finish()).
 //
 // Every call must stay within the work that the breaker states one call may do.
@@ -232,7 +232,7 @@ void ExpectSound(const Items& items, const std::vector<Line>& lines, const Width
   }
 }
 
-// Returns what a set of lines costs, by the rule that the header gives.
+// Returns what a set of lines costs, by the rule that the header states.
 std::uint64_t CostOf(const Items& items, const std::vector<Line>& lines, const Widths& first, std::uint16_t rest) {
   std::uint64_t cost = 0;
   for (std::size_t n = 0; n < lines.size(); ++n) {
@@ -260,8 +260,8 @@ std::uint64_t CostOf(const Items& items, const std::vector<Line>& lines, const W
 // the items between two of those. Every word is narrow enough for every line,
 // so there is always a way that fits.
 
-// A generator that gives the same numbers on every machine, which the standard
-// library's distributions do not promise.
+// A generator that produces the same numbers on every machine, which the
+// standard library's distributions do not promise.
 class Dice {
  public:
   explicit Dice(std::uint32_t seed) : state_(seed) {}
@@ -461,8 +461,9 @@ TEST(LineBreaker, EndsLinesAtSpacesAndLeavesThoseSpacesOut) {
 }
 
 TEST(LineBreaker, MovesAWordDownEarlyToEvenOutTheLines) {
-  // Filling each line as full as it will go gives "aaa bb", "cc", "ddddd", with
-  // a gap of four after "cc". Moving "bb" down leaves gaps of three and one.
+  // Filling each line as full as it will go produces "aaa bb", "cc", "ddddd",
+  // with a gap of four after "cc". Moving "bb" down leaves gaps of three and
+  // one.
   EXPECT_EQ(LinesOf("aaa bb cc ddddd", {}, 6), (Text{"aaa", "bb cc", "ddddd"}));
 }
 
@@ -679,7 +680,7 @@ TEST(LineBreaker, RejectsTooFewNodesAndWidthsItCannotUse) {
   EXPECT_EQ(breaker.Begin(LineWidths{.first = tooMany, .rest = 10}, collector), BreakStatus::kBadWidths);
   EXPECT_EQ(breaker.Status(), BreakStatus::kBadWidths);
 
-  // After a refusal, the breaker ignores the items that it is given.
+  // Once it rejects the widths, the breaker ignores the items passed to it.
   breaker.AddBox(3);
   EXPECT_EQ(breaker.Items(), 0U);
   EXPECT_EQ(breaker.Finish(), BreakStatus::kNotStarted);
@@ -1007,12 +1008,12 @@ TEST(LineBreaker, SettlesOnlyAsManyLinesAsTheCallerRequests) {
     Add(breaker, item);
   }
 
-  // Settle(0) asks for nothing that the breaker has not already emitted.
+  // Settle(0) requests nothing that the breaker has not already emitted.
   breaker.Settle(0);
   EXPECT_TRUE(collector.lines.empty());
 
-  // Settle(1) asks for the first item to be on an emitted line, so the breaker
-  // emits the first line.
+  // Settle(1) requests that the first item be on an emitted line, so the
+  // breaker emits the first line.
   breaker.Settle(1);
   EXPECT_EQ(AsText(items, collector.lines), (Text{"aa bb"}));
   EXPECT_EQ(breaker.Pending(), 4U);
@@ -1020,7 +1021,7 @@ TEST(LineBreaker, SettlesOnlyAsManyLinesAsTheCallerRequests) {
   breaker.Settle(4);
   EXPECT_EQ(collector.lines.size(), 1U);
 
-  // Now the caller asks for every item. The breaker can emit the second line,
+  // Now the caller requests every item. The breaker can emit the second line,
   // but the third line is still growing, and the breaker keeps it.
   breaker.Settle(1000);
   EXPECT_EQ(AsText(items, collector.lines), (Text{"aa bb", "cc dd"}));
@@ -1053,8 +1054,8 @@ TEST(LineBreaker, SettlesNothingWhileAllThatIsLeftWouldGoOnOneLine) {
 
 TEST(LineBreaker, LetsACallerHoldALimitedNumberOfItems) {
   // The breaker has nodes to spare, so the only lines that it emits early are
-  // the ones the caller asks for. The caller asks whenever it holds more items
-  // than it wants to. There are no forced breaks to make it easy.
+  // the ones the caller requests. The caller requests them whenever it holds
+  // more items than it wants to. There are no forced breaks to make it easy.
   Dice dice(21);
   const Items items = MadeUp(dice, 20000, 40, false);
   const Widths first = {150};
@@ -1078,7 +1079,7 @@ TEST(LineBreaker, LetsACallerHoldALimitedNumberOfItems) {
   ExpectSound(items, collector.lines, first, kRest);
   EXPECT_EQ(breaker.OverfullLines(), 0U);
   EXPECT_GT(breaker.SettledEarly(), 0U);
-  // Once the caller has asked, it never holds more items than it wants to.
+  // After its first request, the caller never holds more items than it wants.
   EXPECT_LE(furthestBehind, kHeld);
   const std::uint64_t cheapest = CheapestWorkedForwards(items, first, kRest);
   const std::uint64_t cost = CostOf(items, collector.lines, first, kRest);
@@ -1185,7 +1186,7 @@ TEST(LineBreaker, KeepsEachCallWithinItsBoundOnAwkwardParagraphs) {
       width = static_cast<std::uint16_t>(dice.Below(4) == 0 ? dice.Between(1, 30000) : dice.Between(1, rest));
     }
     const Items items = Awkward(dice, dice.Between(1, 1500), rest);
-    // In every other round, the caller asks for lines early.
+    // In every other round, the caller requests lines early.
     const std::uint32_t held = round % 2 == 0 ? 0 : dice.Between(2, 400);
 
     const Broken broken = BreakWith(items, first, rest, nodeCount, held);

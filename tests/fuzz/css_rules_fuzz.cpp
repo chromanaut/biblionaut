@@ -30,7 +30,7 @@
 //   - if the table left no rule out, the cascade assigns every element, and
 //     its first letter, exactly what the reference assigns, however little
 //     memory the cascade has;
-//   - no element takes more work than MostWorkFor() allows;
+//   - no element requires more work than MostWorkFor() allows;
 //   - every value set names a property, a keyword and a unit that exist,
 //     and has a number within kCssMaxNumber;
 //   - a table that was rolled back is as it was: it has the same size, and
@@ -93,9 +93,9 @@ constexpr std::array<std::size_t, 4> kTableBytes = {65535, 4096, 300, 40};
 constexpr std::array<std::size_t, 4> kCascadeBytes = {4096, 96, 6, 0};
 constexpr std::array<std::size_t, 4> kStyleLevels = {32, 3, 1, 0};
 constexpr std::size_t kMostSheets = 4;
-// The target cuts off a document of more elements than this, and gives an
-// element no more attributes than this: it tests the table, not how long a
-// test can be made to take.
+// The target truncates a document that has more elements than this, and
+// passes an element no more attributes than this: it tests the table, not
+// how long a test can be made to take.
 constexpr std::size_t kMostElements = 200;
 constexpr std::size_t kMostAttributes = 24;
 

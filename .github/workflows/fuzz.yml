@@ -10,12 +10,18 @@ name: Fuzz
 #   - started by hand, for as long as requested, on the named targets:
 #       gh workflow run fuzz.yml -f seconds=3600 -f targets='svg png'
 #
-# A pull request does not have to pass it, and nothing waits for it. When it
-# finds something, it reports it, the run fails, and the input is among the
-# run's artifacts.
+# The rules for main do not require this workflow, so a pull request can
+# merge before its run finishes, or after its run fails. Closing or merging
+# a pull request cancels its run if that run is still in progress, and the
+# nightly run for main fuzzes the merged code. When a run finds an input
+# that makes a target fail, the run reports the input, uploads it as an
+# artifact, and fails.
 
 on:
   pull_request:
+    # GitHub's default activity types for a pull request, and closed (see
+    # concurrency).
+    types: [opened, synchronize, reopened, closed]
     paths:
       - "core/**"
       - "epub/**"
@@ -44,9 +50,13 @@ on:
         description: The targets to run, with spaces between them (all of them, if none is named)
         default: ""
 
-# A new push to a pull request cancels the run for its previous push.
+# A new run cancels any run in its group that is still in progress. The
+# runs for a pull request share a group keyed by its number, so a push to a
+# pull request cancels the run for its previous push. Closing or merging a
+# pull request starts a run in which GitHub skips every job, so that run
+# only cancels the run in progress.
 concurrency:
-  group: fuzz-${{ github.event_name }}-${{ github.ref }}
+  group: fuzz-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -55,8 +65,11 @@ permissions:
 jobs:
   # The targets are whatever tools/fuzz.py lists, so this workflow fuzzes a
   # new target without naming it. The plan divides them into jobs of four.
+  # GitHub skips this job, and the fuzz jobs that need it, in the run that
+  # closing a pull request starts.
   plan:
     name: Which targets, and for how long
+    if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     outputs:
       seconds: ${{ steps.plan.outputs.seconds }}
@@ -89,7 +102,7 @@ jobs:
               sys.exit(f"error: seconds is a whole number, 1 or more, not {seconds!r}.")
 
           # Four targets are eight runs, which a runner's four processors do
-          # four at a time: a job fuzzes for twice the seconds asked.
+          # four at a time: a job fuzzes for twice the seconds requested.
           jobs = [{"number": at // 4 + 1, "targets": " ".join(targets[at : at + 4])} for at in range(0, len(targets), 4)]
           print(f"seconds={seconds}")
           print(f"jobs={json.dumps(jobs)}")
@@ -115,9 +128,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The files the build downloads (cmake/BnDownload.cmake), as the
-      # newest run that saved them left them. Configuring the build
-      # downloads whatever is missing.
+      # Restores the files that the build downloads (cmake/BnDownload.cmake)
+      # from the newest run that saved them. Configuring the build downloads
+      # whatever is missing.
       - name: Restore downloads from cache
         id: downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

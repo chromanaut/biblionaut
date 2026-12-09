@@ -11,7 +11,7 @@ Reviewers then read the baseline's diff.
 - **The device's own code draws the pages.**
   `bn-pages` lays out a page with the firmware's pager and draws it with the book viewer's page drawer and glyph panel, and the viewer's own picture maker makes the page's pictures from the book's EPUB ([The book viewer](book-viewer.md)).
 - **`bn-pages` draws the pages in a fonts image of the fonts that the build downloads for its tests**, and the script runs `bn-font` to build that image on each run ([Fonts](fonts.md)).
-  The image holds Noto Sans as the serif's regular, Noto Serif Italic as its italic, and Courier Prime's regular and bold as the monospace, at the five sizes of the reader's ladder, with the capitals' outlines.
+  The image holds Noto Sans as the serif's regular, Noto Serif Italic as its italic, and Courier Prime's regular and bold as the monospace, at the five sizes of the ladder (`presets/ladder.preset`), with the capitals' outlines.
   The build downloads the presets' fonts only when it makes a preset's image, and the tests do not need them.
   The tests' fonts have no regular serif, so Noto Sans stands in for one.
 - **The firmware's built-in table for American English breaks words.**
@@ -72,15 +72,15 @@ The run keeps the page's image and the output of `bn-pages` in a separate folder
 For a baseline in which someone changed a checksum and a glyph's position by hand:
 
 ```
-hamlet-table: the page is not the baseline's (tests/drawn-pages/hamlet-table.txt): - is the baseline, + what bn-pages draws now.
+hamlet-table: the page differs from the baseline (tests/drawn-pages/hamlet-table.txt): - marks a line of the baseline, + a line that bn-pages prints now.
 @@ -20,1 +20,1 @@
 -image hamlet-table.png: 480x800, x4, margin 8, 4 levels: glyphs 128, pictures 0 of 0, checksum d381ce80
 +image hamlet-table.png: 480x800, x4, margin 8, 4 levels: glyphs 128, pictures 0 of 0, checksum d381ce8f
 @@ -22,1 +22,1 @@
 -glyph 1108 23 14 17 serif regular 30 U+0061
 +glyph 108 23 14 17 serif regular 30 U+0061
-Kept in /var/folders/8b/2jrz5tsj2wx9pp2k85_pgmw40000gn/T/bn-check-drawn-pages-llsb4l0u/differing: hamlet-table.png, the page as it is drawn now, and hamlet-table.txt, what bn-pages said.
-If the change is meant to draw them so, rewrite the baseline in the same change: tools/check-drawn-pages.py --rewrite
+Saved in /var/folders/8b/2jrz5tsj2wx9pp2k85_pgmw40000gn/T/bn-check-drawn-pages-llsb4l0u/differing: hamlet-table.png, the page as bn-pages draws it now, and hamlet-table.txt, what bn-pages printed.
+If the change is meant to draw them this way, rewrite the baseline in the same change: tools/check-drawn-pages.py --rewrite
 The pages are in /var/folders/8b/2jrz5tsj2wx9pp2k85_pgmw40000gn/T/bn-check-drawn-pages-llsb4l0u
 ```
 

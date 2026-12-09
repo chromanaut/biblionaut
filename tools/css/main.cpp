@@ -3,10 +3,10 @@
 // prints a line for each of its style sheets and a count of what the CSS
 // reader skipped. For a document and the sheets it is given, it prints
 // what the rules resolve to for each of the document's elements. For an
-// EPUB's documents, it prints the sheets that each one asks for, found as
-// the firmware finds them, and what was left out in finding them. It takes
+// EPUB's documents, it prints the sheets that each one requests, found as
+// the firmware finds them, and what was left out in finding them. It visits
 // the documents either by their names in the ZIP file, or from the book's
-// spine in reading order, as someone reading the book goes through it.
+// spine in reading order, as someone reads the book.
 //
 // It writes what it finds one item to a line, in a form designed for
 // comparison with another CSS parser's reading of the same sheet:
@@ -39,7 +39,7 @@
 //   F property: value    a property set for its first letter
 //   >                    the element closes
 //
-// And the sheets a document asks for:
+// And the sheets a document requests:
 //
 //   D name               a document of the book
 //   S path               a sheet it is given, in the order their rules
@@ -90,12 +90,12 @@ using bn::epub::ZipStatus;
 // The most bytes of a skipped item's text that the tool writes out.
 constexpr std::size_t kMostDroppedText = 80;
 
-// The memory that `cascade` gives a document's parser, far more than a
-// document needs, and the memory it gives the cascade for the open
+// The memory that `cascade` provides a document's parser, far more than a
+// document needs, and the memory it provides the cascade for the open
 // elements.
 constexpr std::size_t kParserBytes = 1024UL * 1024UL;
 constexpr std::size_t kCascadeBytes = 4096;
-// The memory that `sheets --spine` gives the package reader: more than any
+// The memory that `sheets --spine` provides the package reader: more than any
 // book needs.
 constexpr std::size_t kPackageBytes = 256UL * 1024UL;
 
@@ -111,87 +111,100 @@ void PrintUsage(const char* program) {
                "\n"
                "Reads CSS the way the firmware does.\n"
                "\n"
-               "  rules  prints what the reader finds in the style sheet FILE, a thing a line:\n"
-               "           {   a rule begins              }   it ends\n"
-               "           S a,b,c selector   a selector, after its counts of ids, classes and elements\n"
-               "           D property: value  something the rule sets\n"
-               "           I url   an @import             X kind: text   something passed over\n"
+               "  rules  prints what the CSS reader finds in the style sheet FILE, an item to a\n"
+               "         line:\n"
+               "           {   a rule begins              }   the rule ends\n"
+               "           S a,b,c selector   a selector, after its counts of ids, classes and\n"
+               "                              element names\n"
+               "           D property: value  a declaration of the rule\n"
+               "           I url   an @import             X kind: text   something skipped\n"
                "  style  prints the same for TEXT read as a `style` attribute: its declarations\n"
-               "  family prints, for TEXT read as a font-family value, each of its names with the\n"
-               "         kind of face it is and what said so (`keyword`, `name`), or `-` for a name\n"
-               "         that is not known; and then the kind of face the whole value comes to,\n"
-               "         which is that of the first name that says. With --names in place of TEXT,\n"
-               "         every name that is known, after its kind of face: `nothing` for a word\n"
-               "         that says none, and `word` after one that counts only as a whole word\n"
-               "  book   reads every style sheet in the EPUB (or other ZIP file) FILE, those whose\n"
-               "         names end in .css, and prints for each: how it ended, the checksum\n"
-               "         (CRC-32) of what `rules` would print for it, its rules, the declarations\n"
-               "         in them, how many things were passed over, and its name; at the end how\n"
-               "         many font-family values they have, how many of those a keyword classed, a\n"
-               "         known name, or nothing, and how many came to each kind of face; what all\n"
-               "         the sheets came to; and then what keeping all their rules in one table\n"
-               "         takes: its bytes, and the names, nodes, rules and selectors in it, and how\n"
-               "         many rules it had to leave out\n"
-               "  cascade  keeps the rules of each SHEET in a table, goes through the XML file\n"
-               "         DOCUMENT with them, the first sheet's rules applying first, and prints for\n"
-               "         each element what they come to:\n"
-               "           < name   an element opens      >   it closes\n"
-               "           P property: value   something set for it, the value that wins\n"
-               "           F property: value   something set for its first letter\n"
-               "  sheets   finds, for every document of the EPUB (or other ZIP file) BOOK, those\n"
-               "         whose names end in .xhtml, .html or .htm, the style sheets it asks for:\n"
-               "         those its head links, each after the sheets it imports, and its own\n"
-               "         `<style>` rules. Prints for each:\n"
+               "  family prints each name in TEXT, read as a font-family value, with its family\n"
+               "         class and what decided the class (`keyword` or `name`), or `-` for a\n"
+               "         name that has no class; and then the class of the whole value, which\n"
+               "         is the class of its first name that has one. With --names in place of\n"
+               "         TEXT, prints every known name after its family class: `nothing` for a\n"
+               "         name that has no class, and `word` after a name that matches only as\n"
+               "         a whole word\n"
+               "  book   reads every style sheet in the EPUB (or other ZIP file) FILE, that is,\n"
+               "         every entry whose name ends in .css, and prints for each sheet how\n"
+               "         reading ended, the checksum (CRC-32) of what `rules` would print for\n"
+               "         it, its rules, the declarations in them, how many items the CSS\n"
+               "         reader skipped, and its name. At the end it prints how many\n"
+               "         font-family values the sheets have, how many of those a keyword, a\n"
+               "         known name or nothing classified, and how many have each family\n"
+               "         class; the totals for all the sheets; and then the memory that one\n"
+               "         table of all their rules uses: its bytes, the names, nodes, rules and\n"
+               "         selectors in it, and how many rules and how many sheets it left out\n"
+               "  cascade  stores the rules of each SHEET in a table, parses the XML file\n"
+               "         DOCUMENT with them, with the first sheet's rules applied first, and\n"
+               "         prints for each element what the rules resolve to:\n"
+               "           < name   an element opens      >   the element closes\n"
+               "           P property: value   a property set for it, with the value that wins\n"
+               "           F property: value   a property set for its first letter\n"
+               "  sheets   finds the style sheets that each document of the EPUB (or other ZIP\n"
+               "         file) BOOK asks for, where a document is an entry whose name ends in\n"
+               "         .xhtml, .html or .htm: the sheets that its head links, each after the\n"
+               "         sheets it imports, and its own `<style>` rules. Prints for each:\n"
                "           D name   the document          S path   a sheet it is given, in order\n"
                "         with `S <style>` for its own rules; and at the end how many documents\n"
-               "         and sheets there were, a checksum of all of that, the reads of the file\n"
-               "         it took, what was left out by its kind, and what the table of the\n"
-               "         book's rules takes\n"
-               "  document  finds the sheets of the one DOCUMENT of BOOK in the same way, prints\n"
-               "         them and what was left out, and then goes through the document with them\n"
-               "         and prints what `cascade` prints\n"
+               "         and sheets there were, a checksum of those lists, how many reads of\n"
+               "         the file the finding took, what was left out, by kind, and the memory\n"
+               "         that the table of the book's rules uses\n"
+               "  document  finds the sheets of the one DOCUMENT of BOOK in the same way,\n"
+               "         prints them and what was left out, and then parses the document with\n"
+               "         them and prints what `cascade` prints\n"
                "\n"
-               "  --dropped  with book: after that, a line for each different thing that was\n"
-               "             passed over: `dropped`, how many times, its kind, and what it was;\n"
-               "             and one for each different font-family value that nothing classed:\n"
-               "             `unclassed`, how many times, and its names\n"
-               "  --in BOOK  with cascade: DOCUMENT and each SHEET are the names of entries in the\n"
-               "             EPUB (or other ZIP file) BOOK\n"
-               "             with sheets: under each document, a line for each thing left out:\n"
+               "  --dropped  with book: after the totals, a line for each distinct item that\n"
+               "             the CSS reader skipped: `dropped`, how many times, its kind, and\n"
+               "             its text; and one for each distinct font-family value that nothing\n"
+               "             classified: `unclassed`, how many times, and its names\n"
+               "             with sheets: under each document, a line for each item that was\n"
+               "             left out:\n"
                "               X kind: text\n"
-               "  --spine    with sheets: the documents are those of the book's spine, in reading\n"
-               "             order, each opened from where the book's package says it is, as a\n"
-               "             reader goes through a book; not every file with a document's name\n"
-               "  --by-name  with --spine: each document is found in the ZIP file by its name\n"
-               "             all the same, to see what that costs in reads beside going to it\n"
-               "  --styles   with cascade or document: print for each element not what the rules\n"
-               "             set for it but what it comes to, with what it takes from the element\n"
-               "             it is inside and what its element gives it, as amounts:\n"
-               "               C display: block     what it is to a page's lines, if not part of one\n"
-               "               C size: 1500         its text's size, in thousandths of the reader's\n"
-               "               C text: bold italic  how its text is set\n"
-               "               C margin-top: 1.5em  a length, as ems of the reader's size, pixels\n"
-               "                                    and percentages of the page's width, added\n"
-               "             and the rest by their names; `book` after what the book said, and\n"
-               "             nothing after what the element is given by being what it is; F for\n"
-               "             what its first letter comes to\n"
-               "  --blocks   with cascade or document: print not the elements but the blocks of\n"
-               "             text the document is made into, as a bundle keeps them:\n"
-               "               B heading 2          a block begins: its kind, a heading's level\n"
-               "               R space-before: 1em  something of its record, a line for each thing\n"
-               "                                    that is not as a block that says nothing has it\n"
-               "               S text bold          how the text from here on is set\n"
+               "  --in BOOK  with cascade: DOCUMENT and each SHEET are the names of entries in\n"
+               "             the EPUB (or other ZIP file) BOOK\n"
+               "  --spine    with sheets: the documents are those of the book's spine, in the\n"
+               "             order a person reads them, each opened at the position that the\n"
+               "             book's package records for it, instead of every file with a\n"
+               "             document's name\n"
+               "  --by-name  with --spine: look each document up in the ZIP file by its name\n"
+               "             instead, to compare what that costs in reads with opening it at\n"
+               "             its position\n"
+               "  --styles   with cascade or document: print each element's computed style\n"
+               "             instead of the declarations that the rules make for it, including\n"
+               "             what it inherits from its parent and the defaults of its element\n"
+               "             type:\n"
+               "               C display: block     its display, if it is not inline\n"
+               "               C size: 1500         its text size, in thousandths of the\n"
+               "                                    reader's text size\n"
+               "               C text: bold italic  its text style\n"
+               "               C margin-top: 1.5em  a length, as ems of the reader's text size,\n"
+               "                                    pixels and percentages of the page's width,\n"
+               "                                    added together\n"
+               "             and the other properties by their names; `book` after a value\n"
+               "             that comes from the book, and nothing after a default of the\n"
+               "             element's type; F lines for its first letter's style\n"
+               "  --blocks   with cascade or document: print the blocks of text that the\n"
+               "             document becomes, as a bundle stores them, instead of its elements:\n"
+               "               B heading 2          a block begins: its kind, and a heading's\n"
+               "                                    level\n"
+               "               R space-before: 1em  a value of its record: a line for each\n"
+               "                                    value that differs from the record of a\n"
+               "                                    block for which the book sets nothing\n"
+               "               S text bold          the style of the text from here on\n"
                "               L   a line ends (br)       P   a picture (img)\n"
-               "               F   the floated text the block began with ends\n"
+               "               F   the floated text that began the block ends\n"
                "               E   the block ends\n"
-               "  --sum      with cascade or document: print one line in place of the elements,\n"
-               "             with the checksum (CRC-32) of their lines, how many elements and lines\n"
-               "             there were, and what the table and the cascade took; with --styles,\n"
-               "             also how many languages the document names and how many times each\n"
-               "             kind of thing was not taken as written; with --blocks, the blocks\n"
-               "             of each kind as well, and what else was counted of them\n"
+               "  --sum      with cascade or document: print one line instead of the elements,\n"
+               "             with the checksum (CRC-32) of their lines, how many elements and\n"
+               "             lines there were, and the figures of the table and the cascade;\n"
+               "             with --styles, also how many languages the document names and how\n"
+               "             many times each kind of thing was not applied as written; with\n"
+               "             --blocks, also the blocks of each kind, the other counts of the\n"
+               "             blocks, and the figures that --styles adds\n"
                "\n"
-               "Ends with 0, or 1 if something could not be read.\n",
+               "Exits with 0 if all went well, 1 if something could not be read.\n",
                program, program, program, program, program, program, program);
 }
 
@@ -472,7 +485,7 @@ std::string BitsText(std::uint16_t bits) {
 
 const char* Book(bool fromBook) { return fromBook ? " book" : ""; }
 
-// Walks a document alongside its parser, asks the cascade about each
+// Walks a document alongside its parser, queries the cascade for each
 // element, and writes down the cascade's answer or, with a style stack,
 // what the element resolves to.
 class Styler final : public bn::epub::XmlHandler {
@@ -672,7 +685,7 @@ std::string StyleText(const bn::epub::TextStyle& text, const bn::epub::StyleStac
   return out.empty() ? "plain" : out;
 }
 
-// Walks a document alongside its parser, asks the cascade about each
+// Walks a document alongside its parser, queries the cascade for each
 // element, and writes down the blocks that the document becomes.
 class Blocker final : public bn::epub::XmlHandler {
  public:
@@ -968,7 +981,7 @@ int Book(const std::string& path, bool printDropped) {
 
   Writer writer(false);
   // Every sheet's rules also go into one table, as large as a table can
-  // be, to measure what keeping them takes.
+  // be, to measure the memory that keeping them requires.
   std::vector<std::uint8_t> tableMemory(bn::epub::CssRules::kMaxBytes);
   bn::epub::CssRules table(tableMemory);
   Both both(writer, table);
@@ -988,7 +1001,8 @@ int Book(const std::string& path, bool printDropped) {
       break;
     }
     if (next != ZipStatus::kOk && next != ZipStatus::kUnsupported) {
-      std::fprintf(stderr, "error: %s: the directory: %s\n", path.c_str(), bn::epub::ZipStatusName(next));
+      std::fprintf(stderr, "error: %s: cannot read the ZIP directory: %s\n", path.c_str(),
+                   bn::epub::ZipStatusName(next));
       return 1;
     }
     const std::string_view entryName(name.data(), std::min<std::size_t>(entry.nameLength, name.size()));
@@ -1296,10 +1310,10 @@ void PrintLines(const std::vector<std::string>& lines) {
   }
 }
 
-// Which documents `sheets` goes through, and how it reaches each one.
+// Which documents `sheets` visits, and how it reaches each one.
 enum class Through : std::uint8_t {
   kNames,        // Every file with a document's name, in the ZIP file's order, each found by its name.
-  kSpine,        // The spine in reading order, each opened from where the package says it is.
+  kSpine,        // The spine in reading order, each opened from where the package states it is.
   kSpineByName,  // The spine in reading order, each found by its name.
 };
 
@@ -1397,7 +1411,7 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
     }
   }
   // Without the current document's own rules, the table holds what the
-  // book's sheets take.
+  // book's sheets occupy.
   finder.sheets.Begin({});
   std::printf(
       "sheets_documents=%u sheets_unopened=%u sheets_given=%llu sheets_read=%zu sheets_names_bytes=%zu "

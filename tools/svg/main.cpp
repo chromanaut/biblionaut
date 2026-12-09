@@ -53,68 +53,75 @@ void PrintUsage(const char* program) {
                "\n"
                "Reads an SVG drawing, or the outline of one shape, the way the firmware does.\n"
                "\n"
-               "  draw  draws the SVG file FILE in a picture that starts white, and says what\n"
-               "        the drawing took and what the file held that was left out. The picture\n"
-               "        is drawn a strip at a time, the file being read through once for each\n"
-               "        strip, which is how the firmware draws a picture taller than the memory\n"
-               "        it has for one.\n"
+               "  draw  renders the SVG file FILE into a picture that starts white, and reports\n"
+               "        what the rendering cost and what the SVG renderer left out of the file.\n"
+               "        It renders the picture one strip at a time and reads the whole file\n"
+               "        again for each strip, as the firmware draws a picture that is too tall\n"
+               "        for the memory it has for one.\n"
                "\n"
-               "  --width W           the picture's width in pixels, and\n"
-               "  --height H          its height. With one of them, the other keeps the\n"
-               "                      drawing's shape; with neither, the picture is the size the\n"
-               "                      drawing says it is\n"
-               "  --rows ROWS         how many rows a strip has (default: the whole picture)\n"
-               "  --tolerance PIXELS  how far a line may stand from its curve (default: 0.0625)\n"
-               "  --pieces BYTES      give the file to the reader this many bytes at a time\n"
-               "                      (default: 1024)\n"
-               "  --definitions BYTES how much memory there is for what the file defines, for\n"
-               "                      `use` to draw (default: 32768)\n"
-               "  --thinnest PIXELS   draw no stroke thinner than this (default: each as wide\n"
-               "                      as it is)\n"
-               "  --spool             read the file once, keeping what it draws for each strip,\n"
-               "                      and draw each strip from what was kept\n"
-               "  --out PICTURE       write the picture there, as a PGM file: a byte a pixel\n"
+               "  --width W           the picture's width in pixels\n"
+               "  --height H          the picture's height in pixels. Given one of the two, the\n"
+               "                      tool computes the other from the drawing's aspect ratio;\n"
+               "                      given neither, the picture has the size that the drawing\n"
+               "                      specifies\n"
+               "  --rows ROWS         the number of rows in a strip (default: the whole picture)\n"
+               "  --tolerance PIXELS  the largest distance between a curve and the line\n"
+               "                      segments that approximate it (default: 0.0625)\n"
+               "  --pieces BYTES      pass the file to the SVG renderer this many bytes at a\n"
+               "                      time (default: 1024)\n"
+               "  --definitions BYTES the memory for what the file defines for `use` to draw\n"
+               "                      (default: 32768)\n"
+               "  --thinnest PIXELS   the minimum stroke width: the SVG renderer draws a thinner\n"
+               "                      stroke at this width (default: 0, which draws each stroke\n"
+               "                      at its own width)\n"
+               "  --spool             read the file once, record what it draws in each strip,\n"
+               "                      and draw each strip from the recording\n"
+               "  --out PICTURE       write the picture to PICTURE as a PGM file, one byte per\n"
+               "                      pixel\n"
                "\n"
-               "  path  reads the path data in FILE, which is the value of a `d` attribute and\n"
-               "        nothing else, and prints what it draws. For each command, a line with\n"
-               "        its letter and its numbers as places in the drawing:\n"
+               "  path  reads the path data in FILE, which holds the value of a `d` attribute\n"
+               "        and nothing else, and prints what the data draws. For each command, it\n"
+               "        prints a line with the command's letter and its parameters, with each\n"
+               "        point in the drawing's absolute coordinates:\n"
                "            M x y           L x y           Z\n"
                "            Q x1 y1 x y     C x1 y1 x2 y2 x y\n"
                "            A rx ry degrees large sweep x y\n"
-               "        and under it, set in by a space, the straight lines it became, in\n"
-               "        pixels:  m x y  where an outline begins,  l x y  and  z\n"
+               "        and under it, indented by one space, the line segments that the command\n"
+               "        produced, in pixels:  m x y  where an outline begins,  l x y  and  z\n"
                "\n"
-               "  --transform TEXT    an SVG transform every point is put through (default: none)\n"
-               "  --tolerance PIXELS  how far a line may stand from its curve (default: 0.25)\n"
-               "  --pieces BYTES      give the reader the data this many bytes at a time\n"
-               "                      (default: all at once)\n"
-               "  --count             print no commands or lines, only how many there were\n"
+               "  --transform TEXT    an SVG transform to apply to every point (default: none)\n"
+               "  --tolerance PIXELS  the largest distance between a curve and the line\n"
+               "                      segments that approximate it (default: 0.25)\n"
+               "  --pieces BYTES      pass the data to the path data parser this many bytes at\n"
+               "                      a time (default: all at once)\n"
+               "  --count             print no commands or line segments, only their numbers\n"
                "\n"
-               "  fill  draws the shape the path data in FILE outlines, in a picture W pixels\n"
-               "        wide and H high that starts white, and says what the drawing took. The\n"
-               "        picture is drawn a strip at a time, the data being read through once\n"
-               "        for each strip, which is how the firmware draws a picture taller than\n"
-               "        the memory it has for one.\n"
+               "  fill  fills the shape that the path data in FILE outlines, in a picture W\n"
+               "        pixels wide and H pixels high that starts white, and reports what the\n"
+               "        filling cost. It fills the picture one strip at a time and reads the\n"
+               "        whole path data again for each strip, as the firmware draws a picture\n"
+               "        that is too tall for the memory it has for one.\n"
                "\n"
                "  --size WxH          the picture's size in pixels\n"
-               "  --rule RULE         nonzero (the default) or evenodd: which parts of an outline\n"
-               "                      that crosses itself are inside\n"
-               "  --gray 0-255        what the shape is filled with, from black, the default, to\n"
-               "                      white\n"
-               "  --opacity 0-255     how much of what is under it the shape hides (default: 255,\n"
-               "                      all of it)\n"
-               "  --rows ROWS         how many rows a strip has (default: the whole picture)\n"
-               "  --out PICTURE       write the picture there, as a PGM file: a byte a pixel\n"
+               "  --rule RULE         nonzero (the default) or evenodd: the rule that decides\n"
+               "                      which parts of a self-intersecting outline are inside\n"
+               "  --gray 0-255        the gray to fill the shape with, from 0 for black, the\n"
+               "                      default, to 255 for white\n"
+               "  --opacity 0-255     the shape's opacity, from 0 for transparent to 255, the\n"
+               "                      default, for opaque\n"
+               "  --rows ROWS         the number of rows in a strip (default: the whole picture)\n"
+               "  --out PICTURE       write the picture to PICTURE as a PGM file, one byte per\n"
+               "                      pixel\n"
                "\n"
-               "Ends with 0 if the file was read to its end, 1 if it is not what it should be\n"
-               "from some point on (what came before that is still printed, or drawn) or a file\n"
-               "cannot be read or written. A drawing with things in it that were left out still\n"
-               "ends with 0.\n",
+               "Exits with 0 if it read the file to its end, 1 if the file is invalid from some\n"
+               "point on (the tool still prints or draws everything before that point) or if it\n"
+               "cannot read or write a file. A drawing still exits with 0 when the SVG renderer\n"
+               "leaves some of its contents out.\n",
                program, program, program);
 }
 
-// A position as the tool prints it: to four decimal places, which tells any
-// two apart.
+// A position as the tool prints it: to four decimal places, which
+// distinguishes any two.
 std::string Text(Fixed value) {
   std::array<char, 32> text{};
   std::snprintf(text.data(), text.size(), "%.4f", static_cast<double>(value) / bn::draw::kFixedOne);
@@ -269,7 +276,7 @@ int Path(const Options& options) {
   std::fflush(stdout);
 
   if (clamped || reader.Clamped() || flattener.Clamped()) {
-    std::fprintf(stderr, "a number was too large and was held at the largest that fits\n");
+    std::fprintf(stderr, "a number was too large, and the tool clamped it to the largest value that fits\n");
   }
   if (status != SvgPathStatus::kOk) {
     std::fprintf(stderr, "error: %s: %s at byte %u, after %u commands and %u lines\n", options.file.c_str(),
@@ -313,7 +320,7 @@ int Fill(const Options& options) {
     bn::draw::Filler filler;
     if (!filler.Begin(std::span(picture).subspan(top * options.width, rows * options.width), options.width,
                       static_cast<std::int32_t>(top), cells)) {
-      std::fprintf(stderr, "error: a strip of %zu rows of %zu pixels cannot be drawn\n", rows, options.width);
+      std::fprintf(stderr, "error: the tool cannot draw a strip of %zu rows of %zu pixels\n", rows, options.width);
       return 2;
     }
     PathFlattener flattener(filler, matrix, options.tolerance);
@@ -342,10 +349,10 @@ int Fill(const Options& options) {
     }
   }
   if (clamped) {
-    std::fprintf(stderr, "a number was too large and was held at the largest that fits\n");
+    std::fprintf(stderr, "a number was too large, and the tool clamped it to the largest value that fits\n");
   }
   std::fprintf(stderr,
-               "%zu by %zu in %zu %s of %zu rows: %u commands, %llu lines and %llu cells added to in all, "
+               "%zu by %zu in %zu %s of %zu rows: %u commands, %llu lines and %llu cell updates in all, "
                "%zu bytes of cells\n",
                options.width, options.height, strips, strips == 1 ? "strip" : "strips", stripRows,
                static_cast<unsigned>(commands), static_cast<unsigned long long>(lines),
@@ -379,7 +386,7 @@ int Draw(const Options& options) {
   const Fixed tolerance = options.toleranceGiven ? options.tolerance : SvgRenderer::kDefaultTolerance;
   const auto pixels = [](std::size_t count) { return static_cast<Fixed>(count * bn::draw::kFixedOne); };
   // Feeds the file to the renderer a piece at a time: all of it, or only up
-  // to the tag that gives the drawing's size.
+  // to the tag that states the drawing's size.
   const auto read = [&data, piece](SvgRenderer& renderer, bool onlyTheSize) {
     for (std::size_t at = 0; at < data.size(); at += piece) {
       std::string_view bytes(data.data() + at, std::min(piece, data.size() - at));
@@ -401,7 +408,7 @@ int Draw(const Options& options) {
     return 1;
   };
 
-  // First read the drawing's size, which its first tag gives, and from that
+  // First read the drawing's size, which its first tag states, and from that
   // work out the picture's size.
   SvgRenderer renderer;
   std::vector<std::uint8_t> definitions(options.definitions);
@@ -417,7 +424,7 @@ int Draw(const Options& options) {
   Fixed naturalHeight = 0;
   renderer.Size().Natural(naturalWidth, naturalHeight);
   if (naturalWidth <= 0 || naturalHeight <= 0) {
-    std::fprintf(stderr, "error: %s: a drawing of no size\n", options.file.c_str());
+    std::fprintf(stderr, "error: %s: the drawing has no size\n", options.file.c_str());
     return 1;
   }
   std::size_t width = options.width;
@@ -451,7 +458,7 @@ int Draw(const Options& options) {
     const auto bands =
         bn::draw::SpoolWriter::BandsFor(static_cast<std::int32_t>(height), static_cast<std::int32_t>(stripRows));
     if (bands > bn::draw::SpoolWriter::kMostBands) {
-      std::fprintf(stderr, "error: %zu strips are more than can be kept for (%zu)\n", bands,
+      std::fprintf(stderr, "error: %zu strips are more than the spool can record (%zu)\n", bands,
                    bn::draw::SpoolWriter::kMostBands);
       return 2;
     }
@@ -461,8 +468,8 @@ int Draw(const Options& options) {
     bn::draw::SpoolWriter writer;
     if (!writer.Begin(static_cast<std::int32_t>(width), static_cast<std::int32_t>(height),
                       static_cast<std::int32_t>(stripRows), buffers, chunkBands, store)) {
-      std::fprintf(stderr, "error: a picture of %zu by %zu in strips of %zu rows cannot be kept\n", width, height,
-                   stripRows);
+      std::fprintf(stderr, "error: the spool cannot record a picture of %zu by %zu in strips of %zu rows\n", width,
+                   height, stripRows);
       return 2;
     }
     renderer.Begin(&writer, pixels(width), pixels(height), tolerance);
@@ -478,14 +485,14 @@ int Draw(const Options& options) {
       if (!filler.Begin(std::span(picture).subspan(top * width, rows * width), width, static_cast<std::int32_t>(top),
                         cells) ||
           !writer.BeginBand(band, chunk)) {
-        std::fprintf(stderr, "error: a strip of %zu rows of %zu pixels cannot be drawn\n", rows, width);
+        std::fprintf(stderr, "error: the tool cannot draw a strip of %zu rows of %zu pixels\n", rows, width);
         return 2;
       }
       while (writer.ReplayStep(filler)) {
       }
       ++strips;
     }
-    std::fprintf(stderr, "spool: %s, %u chunks of %zu bytes, %llu lines and %llu fillings kept\n",
+    std::fprintf(stderr, "spool: %s, %u chunks of %zu bytes, %llu lines and %llu fillings recorded\n",
                  bn::draw::SpoolStatusName(writer.Status()), static_cast<unsigned>(writer.Chunks()),
                  bn::draw::SpoolWriter::kChunkBytes, static_cast<unsigned long long>(writer.Lines()),
                  static_cast<unsigned long long>(writer.Fills()));
@@ -498,7 +505,7 @@ int Draw(const Options& options) {
     bn::draw::Filler filler;
     if (!filler.Begin(std::span(picture).subspan(top * width, rows * width), width, static_cast<std::int32_t>(top),
                       cells)) {
-      std::fprintf(stderr, "error: a strip of %zu rows of %zu pixels cannot be drawn\n", rows, width);
+      std::fprintf(stderr, "error: the tool cannot draw a strip of %zu rows of %zu pixels\n", rows, width);
       return 2;
     }
     renderer.Begin(&filler, pixels(width), pixels(height), tolerance);
@@ -528,15 +535,15 @@ int Draw(const Options& options) {
                static_cast<unsigned>(report.commands), static_cast<unsigned long long>(lines),
                cells.size() * sizeof(std::int16_t));
   if (report.kept != 0) {
-    std::fprintf(stderr, "definitions: %u bytes kept of %zu, and %u gone through again in a strip\n",
+    std::fprintf(stderr, "definitions: %u bytes stored of %zu, and %u read again in a strip\n",
                  static_cast<unsigned>(report.kept), definitions.size(), static_cast<unsigned>(report.reused));
   }
   if (report.widened != 0) {
-    std::fprintf(stderr, "strokes: %u of %u drawn wider, as thin as they may be\n",
-                 static_cast<unsigned>(report.widened), static_cast<unsigned>(report.strokes));
+    std::fprintf(stderr, "strokes: %u of %u widened to the minimum width\n", static_cast<unsigned>(report.widened),
+                 static_cast<unsigned>(report.strokes));
   }
   if (report.rules != 0 || report.gradients != 0) {
-    std::fprintf(stderr, "style: %u rules of a style sheet and %u linear gradients kept\n",
+    std::fprintf(stderr, "style: %u style sheet rules and %u linear gradients stored\n",
                  static_cast<unsigned>(report.rules), static_cast<unsigned>(report.gradients));
   }
   if (report.leftOut != 0) {

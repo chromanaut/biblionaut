@@ -103,7 +103,7 @@ struct Fixture {
     ADD_FAILURE() << "never settled";
     return most;
   }
-  // Nothing was asked of the panel in the last few turns.
+  // The viewer requested nothing of the panel in the last few turns.
   bool Quiet() {
     quietTurns_ = display.calls.size() == lastCalls_ ? quietTurns_ + 1 : 0;
     lastCalls_ = display.calls.size();
@@ -299,7 +299,7 @@ TEST(DrawingViewer, OnATourShowsEachDrawingTwiceWithNoPressTheSecondTimeFromTheC
   const std::vector<std::string> cached = fixture.CacheLines();
   ASSERT_EQ(cached.size(), 6U);
   for (std::size_t i = 0; i < 3; ++i) {
-    EXPECT_EQ(cached[i].find("drawing " + std::to_string(i + 1) + " cache: kept, "), 0U) << cached[i];
+    EXPECT_EQ(cached[i].find("drawing " + std::to_string(i + 1) + " cache: stored, "), 0U) << cached[i];
     EXPECT_EQ(cached[i + 3].find("drawing " + std::to_string(i + 1) + " cache: read "), 0U) << cached[i + 3];
   }
 }
@@ -427,7 +427,7 @@ TEST(DrawingViewer, LogsHowEachDrawingEndedAndWhatTheRendererLeftOut) {
   ASSERT_FALSE(fixture.Lines().empty());
   const std::string line = fixture.Lines().back();
   EXPECT_NE(line.find("drawing 1 of 1: words.svg, ok, 1 shape, 2 strokes,"), std::string::npos) << line;
-  EXPECT_NE(line.find("left out: text,"), std::string::npos) << line;
+  EXPECT_NE(line.find("left out, or not drawn as written: text,"), std::string::npos) << line;
 }
 
 TEST(DrawingViewer, LogsWhereEachDrawingsTimeWentOnceItIsShown) {
@@ -543,7 +543,7 @@ TEST(DrawingViewer, LeavesThePanelBlankWithNoDrawingsAndLogsWhy) {
   EXPECT_EQ(fixture.viewer->Drawings(), 0U);
   EXPECT_TRUE(fixture.Refreshes().empty());
   ASSERT_FALSE(fixture.Lines().empty());
-  EXPECT_EQ(fixture.Lines().back(), "drawings: none in /drawings");
+  EXPECT_EQ(fixture.Lines().back(), "drawings: /drawings holds no drawing or picture");
   // The viewer draws a file that is not a drawing, or a broken drawing, as far
   // as it goes, and the file's line states what the file is.
   Fixture broken;
@@ -610,7 +610,7 @@ std::vector<std::uint8_t> GrayPng(std::uint32_t width, std::uint32_t height, Gra
 }
 
 // A gray GIF, `width` by `height`, with each pixel the value `gray` returns for
-// it, in a table of every gray; interlaced if asked.
+// it, in a table of every gray; interlaced if requested.
 template <typename Gray>
 std::vector<std::uint8_t> GrayGif(std::uint32_t width, std::uint32_t height, Gray gray, bool interlaced = false) {
   bn::test::GifImage image;
@@ -667,8 +667,8 @@ TEST(DrawingViewer, RotatesAPictureAsThePanelIsRotatedForReading) {
 }
 
 TEST(DrawingViewer, PassesThePanelNoBandBeforeDrawingIt) {
-  // Two bands. The panel, given turns of its own while the viewer has not yet
-  // drawn the second, takes nothing more than the first.
+  // Two bands. The test runs turns of the panel alone while the viewer has not
+  // yet drawn the second, and the panel writes nothing more than the first.
   Fixture fixture;
   fixture.Put("a.svg", Svg(40, 24, "<rect width='20' height='24'/>"));
   fixture.Start();
@@ -890,7 +890,7 @@ TEST(DrawingViewer, ShowsAWhitePageForAnInterlacedGifAndLogsWhy) {
 }
 
 // A gray JPEG, `width` by `height`, with each block of 8 by 8 black or white as
-// `black` returns for it; progressive if asked, and CMYK if asked.
+// `black` returns for it; progressive if requested, and CMYK if requested.
 template <typename Black>
 std::vector<std::uint8_t> GrayJpeg(std::uint32_t width, std::uint32_t height, Black black, bool progressive = false,
                                    bool cmyk = false) {
@@ -1053,7 +1053,7 @@ TEST(DrawingViewer, ShowsFromTheCacheExactlyWhatItShowedBefore) {
       EXPECT_EQ(Shown(fixture), drawn) << int{std::to_underlying(turn)} << " " << isPicture;
       const std::vector<std::string> cached = fixture.CacheLines();
       ASSERT_EQ(cached.size(), 2U);
-      EXPECT_NE(cached[0].find(" cache: kept, "), std::string::npos) << cached[0];
+      EXPECT_NE(cached[0].find(" cache: stored, "), std::string::npos) << cached[0];
       EXPECT_NE(cached[1].find(" cache: read "), std::string::npos) << cached[1];
       EXPECT_EQ(fixture.storage.OpenCount(), 0);
     }
@@ -1105,8 +1105,8 @@ TEST(DrawingViewer, RedrawsAndCachesAgainWhatTheCacheFindsDamaged) {
     EXPECT_EQ(fixture.Lines()[1].find(", from the cache"), std::string::npos) << fixture.Lines()[1];
     const std::vector<std::string> cached = fixture.CacheLines();
     ASSERT_EQ(cached.size(), 2U);
-    EXPECT_NE(cached[1].find(" cache: kept, "), std::string::npos) << cached[1];
-    EXPECT_NE(cached[1].find(", after it was found damaged"), std::string::npos) << cached[1];
+    EXPECT_NE(cached[1].find(" cache: stored, "), std::string::npos) << cached[1];
+    EXPECT_NE(cached[1].find(", after the cache reported its copy as damaged"), std::string::npos) << cached[1];
     fixture.Press(bn::core::Button::kConfirm);
     fixture.Settle();
     EXPECT_NE(fixture.Lines()[2].find(", from the cache, "), std::string::npos) << fixture.Lines()[2];
@@ -1124,13 +1124,13 @@ TEST(DrawingViewer, LogsWhenTheCardCannotStoreWhatItShows) {
   EXPECT_GT(fixture.BlackCount(), 0U);
   const std::vector<std::string> cached = fixture.CacheLines();
   ASSERT_EQ(cached.size(), 1U);
-  EXPECT_EQ(cached[0], "drawing 1 cache: not kept: store failed");
+  EXPECT_EQ(cached[0], "drawing 1 cache: not stored: store failed");
 }
 
 TEST(DrawingViewer, RedrawsADrawingItAbandonedBeforeCachingItInFull) {
   // Two drawings on a panel of ten bands: the viewer abandons the first for the
   // second once it has written one of the first's bands, and then goes back to
-  // the first. It draws the first whole, and does not take it half-kept from
+  // the first. It draws the first whole, and does not read it half-kept from
   // the cache.
   std::string body;
   for (int i = 0; i < 100; ++i) {
@@ -1171,7 +1171,7 @@ TEST(DrawingViewer, RedrawsADrawingItAbandonedBeforeCachingItInFull) {
   // What it found from the first time was unfinished.
   const std::vector<std::string> cached = fixture.CacheLines();
   ASSERT_FALSE(cached.empty());
-  EXPECT_NE(cached.back().find(", after it was found damaged"), std::string::npos) << cached.back();
+  EXPECT_NE(cached.back().find(", after the cache reported its copy as damaged"), std::string::npos) << cached.back();
 }
 
 // ---- Grays ----
@@ -1182,7 +1182,7 @@ void WithGrays(Fixture& fixture, bn::core::DisplaySize size = {.width = 40, .hei
   fixture.display.Resize(size);
 }
 
-// The refreshes and gray passes asked for, in order, and what was to follow
+// The refreshes and gray passes requested, in order, and what was to follow
 // each: 'F' full, 'H' half, 'G' a gray pass; then 'p' if the voltages were
 // to be switched off after it, 's' if they were to stay up.
 std::string RefreshesAndAfters(const FakeDisplay& display) {
@@ -1322,8 +1322,8 @@ TEST(DrawingViewer, HasNoGrayPassForAPictureWithNoGrays) {
 TEST(DrawingViewer, LeavesAPictureInBlackAndWhiteWhenTheCacheCannotStoreIt) {
   // Its grays come back from the cache. With nothing kept, there is no gray
   // pass: the viewer switches the voltages off and logs a line that states why.
-  // The panel kept the voltages up for the grays it saw, until the viewer asked
-  // for them to go off.
+  // The panel kept the voltages up for the grays it saw, until the viewer
+  // requested that they go off.
   Fixture fixture;
   WithGrays(fixture);
   fixture.storage.Put("/drawings/p.png", GrayPng(40, 24, FourBands));
@@ -1336,7 +1336,7 @@ TEST(DrawingViewer, LeavesAPictureInBlackAndWhiteWhenTheCacheCannotStoreIt) {
   EXPECT_EQ(fixture.display.LevelAt(15, 12), 0);  // Dark gray, left black.
   const std::vector<std::string> timed = fixture.Lines(true);
   ASSERT_EQ(timed.size(), 1U);
-  EXPECT_NE(timed[0].find("; not in grays: it was not kept in the cache"), std::string::npos) << timed[0];
+  EXPECT_NE(timed[0].find("; not in grays: it was not stored in the cache"), std::string::npos) << timed[0];
 }
 
 TEST(DrawingViewer, DoesNotKeepAPressWaitingForAPicturesGrays) {
@@ -1359,7 +1359,7 @@ TEST(DrawingViewer, DoesNotKeepAPressWaitingForAPicturesGrays) {
   EXPECT_EQ(RefreshesAndAfters(fixture.display), "FsHsGp");
   const std::vector<std::string> timed = fixture.Lines(true);
   ASSERT_EQ(timed.size(), 2U);
-  EXPECT_NE(timed[0].find("; not in grays: something else was asked for"), std::string::npos) << timed[0];
+  EXPECT_NE(timed[0].find("; not in grays: something else was requested"), std::string::npos) << timed[0];
 }
 
 TEST(DrawingViewer, ShowsAPictureInBlackAndWhiteOnAPanelWithoutGrays) {
@@ -1407,7 +1407,7 @@ TEST(DrawingViewer, ShowsADrawingInFourLevelsThroughAGrayPassOnAPanelWithGrays) 
   EXPECT_EQ(fixture.display.oldAtGray[0][(12 * 5) + 2], 0xFF);
   EXPECT_EQ(fixture.display.newAtGray[0][(12 * 5) + 2], 0xF0);
   const std::vector<std::string> timed = fixture.Lines(true);
-  // The gray planes have a line of their own, the last one, after the drawing's
+  // The gray planes have a separate line, the last one, after the drawing's
   // long line and its spool's line.
   ASSERT_EQ(timed.size(), 3U);
   EXPECT_EQ(timed[2].rfind("drawing 1 timed: gray planes ", 0), 0U) << timed[2];
@@ -1530,7 +1530,7 @@ TEST(DrawingViewer, ShowsDrawingsAndPicturesInTurnExactlyAsItShowsEachAlone) {
     EXPECT_EQ(fixture.display.shown, alone[at]) << "step " << step << ", " << names[at];
   }
   for (const std::string& line : fixture.CacheLines()) {
-    EXPECT_NE(line.find("not kept"), std::string::npos) << line;
+    EXPECT_NE(line.find("not stored"), std::string::npos) << line;
   }
 }
 

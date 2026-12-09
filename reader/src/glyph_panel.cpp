@@ -29,7 +29,8 @@ bool GlyphPanel::Start() noexcept {
     phase_ = Phase::kFailed;
     return false;
   }
-  // Asked once: they decide where each pixel of a page goes.
+  // This class reads the size and the turn once: they decide where each pixel
+  // of a page goes.
   size_ = display_.Size();
   turn_ = display_.ReadingTurn();
   const core::DisplaySize size = size_;
@@ -480,7 +481,7 @@ void GlyphPanel::MakeBand(const Band& band) noexcept {
       });
     }
   }
-  // The pictures' rows that fall in the band, each asked for once, in the order
+  // The pictures' rows that fall in the band, each requested once, in the order
   // of the page's rows, since the bands come in that order.
   for (std::size_t i = 0; i < pictureCount_; ++i) {
     const Box& box = boxes_[i];

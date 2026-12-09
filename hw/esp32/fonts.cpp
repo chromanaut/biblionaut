@@ -31,7 +31,7 @@ constexpr std::size_t kPageBytes = 65536;
 // The most stretches mapped at once.
 constexpr std::size_t kMostStretches = 32;
 
-// Stretches mapped since start, those refused for lack of address space or
+// Stretches mapped since start, those rejected for lack of address space or
 // of a free slot in the list, and the most room ever occupied at once.
 core::Counter fontMaps{"font_maps"};
 core::Counter fontMapsRefused{"font_maps_refused"};

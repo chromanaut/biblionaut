@@ -188,7 +188,7 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
               f"{pictures[1]} of them none of the book's, {pictures[2]} standing by themselves; {pictures[3]} "
               f"size{'' if pictures[3] == 1 else 's'} read.")
     expect(wanted in of_book, f"{book}: the check did not say {wanted!r}:\n" + "\n".join(of_book))
-    for begun in ("opened in ", "made in ", "imported in ", "the longest chapter, ", "read back in "):
+    for begun in ("opened in ", "made in ", "imported in ", "the slowest chapter, ", "read back in "):
         expect(any(line.startswith(begun) for line in of_book), f"{book}: the check said nothing that begins "
                f"{begun!r}:\n" + "\n".join(of_book))
 
@@ -237,7 +237,8 @@ def main() -> int:
 
         lines = run_check(app, trace_tool, card, work / "capture.bin")
         expect("import check: passed." in lines, "the check did not pass:\n" + "\n".join(lines))
-        expect(lines[0].startswith("import check: every EPUB under /books made a bundle in /imported, "),
+        expect(lines[0].startswith("import check: builds a bundle in /imported of every EPUB under /books and imports "
+                                   "every chapter; "),
                f"the check began with {lines[0]!r}")
         of_books = said_of_books(lines)
         expect(sorted(of_books) == sorted("/books/" + book for book in made),
@@ -264,7 +265,7 @@ def main() -> int:
                          "\n" + "\n".join(of_books["/books/shelf/styled.epub"])) is not None,
                "the styled book has no drop cap:\n" + "\n".join(of_books["/books/shelf/styled.epub"]))
 
-        # In the folder that the check is told: the same bundles there, and the other folder unchanged.
+        # In the folder that the test names to the check: the same bundles there, and the other folder unchanged.
         before = {path.name: path.read_bytes() for path in (card / "imported").iterdir()}
         (card / "pages").mkdir()
         (card / "pages" / "other.bundle").write_bytes(b"another's")
@@ -282,9 +283,10 @@ def main() -> int:
         (books / "none.epub").write_bytes(b"not a ZIP file at all " * 100)
         lines = run_check(app, trace_tool, card, work / "capture.bin")
         expect("import check: passed." not in lines, "the check passed with a file that is no book")
-        expect("import check: FAILED: 1 of 5 books could not be imported, or its bundle read back as it was written."
-               in lines, "the check did not say one book of five failed:\n" + "\n".join(lines))
-        expect(any(re.fullmatch(r"book \d+: FAILED\. it is not a ZIP file that can be read: .*\.", line)
+        expect("import check: FAILED: 1 of 5 books failed: the check could not import it, or could not read its "
+               "bundle back as written." in lines,
+               "the check did not say one book of five failed:\n" + "\n".join(lines))
+        expect(any(re.fullmatch(r"book \d+: FAILED\. the importer cannot read the EPUB as a ZIP file: .*\.", line)
                    for line in lines), "the check did not say which book failed, or how:\n" + "\n".join(lines))
         of_books = said_of_books(lines)
         for book in made:
@@ -295,7 +297,7 @@ def main() -> int:
         empty = work / "empty"
         (empty / "books").mkdir(parents=True)
         lines = run_check(app, trace_tool, empty, work / "capture.bin")
-        expect("import check: FAILED. no book found: put a file ending in .epub in /books." in lines,
+        expect("import check: FAILED. No book found: put a file ending in .epub in /books." in lines,
                "with no book the check said:\n" + "\n".join(lines))
         expect("import check: passed." not in lines, "the check passed with no book")
     except Failure as failure:

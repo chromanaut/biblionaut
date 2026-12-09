@@ -9,7 +9,7 @@
 //   byte 5       the shape to draw, by this byte modulo 3: a disc, a circle
 //                or a square
 //   bytes 6, 7   the shape's box, its width and its height in pixels
-//   byte 8       the room the target gives the picture: the bytes that the
+//   byte 8       the room the target provides the picture: the bytes that the
 //                picture needs plus this byte read as signed, and never
 //                fewer than zero
 //

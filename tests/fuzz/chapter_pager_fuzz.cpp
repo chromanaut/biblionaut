@@ -20,15 +20,15 @@
 //                   checksum, blocks and characters are the directory's
 //   byte 1   the height of a page: three times this byte, plus one
 //   byte 2   the width of a page's text: eight times this byte, plus 200
-//   2 bytes  the seed from which the target computes the places it asks
-//            about; and, for a chapter that the target writes, the top bit
-//            specifies that the target changes one bit of the chapter after
-//            everything else, and asks for each block's lines again
+//   2 bytes  the seed from which the target computes the places whose
+//            pages it requests; and, for a chapter that the target writes,
+//            the top bit specifies that the target changes one bit of the
+//            chapter last, and then requests each block's lines again
 //
 //   then, for a chapter that the target writes, items for the writer, each
 //   a byte whose low three bits select the kind, followed by what that kind
 //   needs: the start of a block (its kind and its page-break requests,
-//   whether it continues the block before, whose end then says so, and
+//   whether it continues the block before, whose end then records that, and
 //   which of six lengths it has, each a byte); text, from the bytes that
 //   follow; text that the target generates to a length; a style; a picture;
 //   the end of a block; a run of small blocks; and the start or end of a
@@ -50,10 +50,10 @@
 //     with more lines than there are records ends, or begins, where the
 //     records run out, and reports that it did. With the fewest entries, a
 //     page filled up still consists of the chapter's lines in order, and
-//     ends where the target asked it to;
+//     ends where the target requested;
 //   - with one bit of the chapter changed, the pager either returns no lines
 //     for a block (the segment reader reports why) or returns the lines it
-//     returned before, except for what the first of them takes from the
+//     returned before, except for what the first of them inherits from the
 //     block before. The pager reads that block's head without the rest of
 //     the block, and so without its checksum;
 //   - paging down from the chapter's first line, each page begins where the
@@ -70,9 +70,9 @@
 // a cell and none above the row's first line.
 //
 // For both: no step makes more than one call to the segment reader or the
-// setter, asks the file for more than a page of data, or takes in more lines
-// than the line breaker has nodes, and no piece of work takes more steps
-// than the chapter's bytes allow.
+// setter, requests more than a page of data from the file, or accepts more
+// lines than the line breaker has nodes, and no piece of work takes more
+// steps than the chapter's bytes allow.
 
 #include <algorithm>
 #include <array>
@@ -149,10 +149,10 @@ constexpr std::size_t kMostCharacters = 4000;
 // index, at two reads each. So some pages cost a hundred times what others
 // do, and the target must finish an input within a few seconds at the
 // lowest priority the machine offers, where the engine at times gets almost
-// no processor time. The target stops asking for pages down, for pages up
-// to places and around them, and for pages of any bytes once each kind has
-// cost `kMostWorkOfAKind`. At `kMostWork`, the target abandons the input
-// where it stands, partway through a page if necessary.
+// no processor time. The target stops requesting pages down, pages up to
+// places and around them, and pages of any bytes once each kind has cost
+// `kMostWorkOfAKind`. At `kMostWork`, the target abandons the input where it
+// stands, partway through a page if necessary.
 constexpr std::uint64_t kByteIs = 3;
 constexpr std::uint64_t kReadIs = 50;
 constexpr std::uint64_t kMostWorkOfAKind = 8000;
@@ -245,7 +245,7 @@ struct Block {
   // bits of the last style item that has no characters before it.
   std::size_t capitalEnd = std::string::npos;
   std::uint16_t capitalBits = 0;
-  // Its end says that the next block continues it.
+  // Its end records that the next block continues it.
   bool carriedOn = false;
 };
 
@@ -574,8 +574,8 @@ struct Desk {
   }
   // How much work has been done.
   std::uint64_t Work() const { return (kByteIs * face.BytesMeasured()) + (kReadIs * storage.reads.size()); }
-  // The pages that the target asks for from here on may cost `work`, and
-  // the target asks for no more once they have.
+  // The pages that the target requests from here on may cost `work`, and
+  // the target requests no more once they have.
   void Allow(std::uint64_t work) { allowed = Work() + work; }
   bool Spent() const { return Work() >= allowed; }
 
@@ -992,7 +992,7 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
       BN_FUZZ_CHECK(up.status == PagerStatus::kOk && !up.page.found, "a page above the chapter's first line");
     } else if (choices.fewEntries) {
       // The chooser may have run out of entries: the page still consists of
-      // the chapter's lines in order, and ends where the target asked it to
+      // the chapter's lines in order, and ends where the target requested
       // unless it reached a line that starts a page.
       BN_FUZZ_CHECK(up.status == PagerStatus::kOk && up.page.found, "no page above a line that has lines above it");
       const std::size_t first = LinesAbove(all, up.page.first);
@@ -1099,7 +1099,7 @@ void Mend(Bytes& segment, std::size_t directory) {
     }
   }
   // A table's columns page: as many columns as the byte before its length
-  // says.
+  // states.
   at += pictures * 8;
   for (std::size_t table = 0; table < tables && at + 12 <= segment.size(); ++table, at += 12) {
     const std::size_t where = Get32(segment, at + 4);

@@ -25,7 +25,7 @@ constexpr std::uint8_t kSdCardIdle = 0x01;
 // The byte read when nothing answers.
 constexpr std::uint8_t kNoReply = 0xFF;
 
-// Tells an SD card to stay off the bus, and returns its reply.
+// Commands an SD card to stay off the bus, and returns its reply.
 //
 // A card starts in its native mode, in which it has no select line: it
 // treats everything on the clock and data-out wires as addressed to it, and

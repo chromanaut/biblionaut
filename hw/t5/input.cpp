@@ -68,7 +68,7 @@ core::Counter inputDropped{"input_dropped"};
 
 // The touch panel: Goodix's GT911, at either address (t5/board.h); its
 // product's name, "911", at 0x8140; and its largest x and y, two bytes each,
-// low byte first, at 0x8048. Its registers take two bytes of address, the
+// low byte first, at 0x8048. Its registers have addresses of two bytes, the
 // high byte first.
 constexpr std::array<std::uint8_t, 2> kTouchAddresses = {0x5D, 0x14};
 constexpr std::uint16_t kTouchProduct = 0x8140;
@@ -165,7 +165,7 @@ class T5Input final : public core::Input {
                        .swap = kTouchSwap,
                        .flipAcross = kTouchFlipAcross,
                        .flipDown = kTouchFlipDown};
-        esp_rom_printf("T5: touch panel at 0x%02X, x to %u and y to %u\n", static_cast<unsigned>(address),
+        esp_rom_printf("T5: touch panel at 0x%02X, x up to %u and y up to %u\n", static_cast<unsigned>(address),
                        static_cast<unsigned>(touchFrame_.xMax), static_cast<unsigned>(touchFrame_.yMax));
         return;
       }

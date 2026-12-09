@@ -62,8 +62,8 @@ It decides which elements' text goes into which paragraph, and the space between
   The stack reports a break before or after an element as such.
   "avoid" after an element becomes "keep with the next element", and "avoid" inside it becomes "keep together".
 - **A first letter** (`p::first-letter`).
-  The stack reports the text style of that letter, computed from its element's text style, and whether the rule floats it, which is how a book asks for a drop cap.
-- **`inherit`** takes the parent's value for the properties that are inherited.
+  The stack reports the text style of that letter, computed from its element's text style, and whether the rule floats it, which is how a book specifies a drop cap.
+- **`inherit`** uses the parent's value for the properties that are inherited.
   For a property that is not inherited (margins and padding, width and height, borders, `display`, `float`, page breaks), the stack treats `inherit` as if nothing were declared, and counts it.
   `initial` is the property's initial value.
 
@@ -159,17 +159,17 @@ styles 102c8947 elements=8 lines=62 table_bytes=307 nodes=2 level_bytes=2 left_o
 Over `corpus/`:
 
 ```
-Computed element styles, in the 141 documents the stack of styles was tried on: 15299 elements, of which 80393 things are said:
+Computed element styles, in the 141 documents that the script compared: 15299 elements, with 80393 lines of computed values:
   languages a document's elements name between them: 1 at the median, 2 for nine in ten, 3 at the most
-  left out:    140  in   14 books  a margin or a padding of the page
-  left out:     72  in    1 books  mathematics, or a note of a ruby
-  left out:      2  in    2 books  no page to end before an element
+  left out:    140  in   14 books  page margin or padding
+  left out:     72  in    1 books  mathematics or ruby annotation
+  left out:      2  in    2 books  break-before avoid
 ```
 
 **Tests.**
 The unit tests have a test for each rule above, which checks the computed styles of a few elements written for that rule.
 An end-to-end test (`tests/e2e/styles_tool.py`) computes the same styles a second time in Python, by a different method.
-It takes the declarations for each element from the Python implementation of the cascade, keeps the whole document as a tree, has its own list of HTML's user-agent defaults, and walks down the tree.
+It reads the declarations for each element from the Python implementation of the cascade, keeps the whole document as a tree, has its own list of HTML's user-agent defaults, and walks down the tree.
 The two must agree line for line on a document written to exercise every rule, and on 160 randomly generated documents and style sheets, some of them nested deeper than the stack keeps and naming more languages than it has room for.
 `tools/check-books.py` compares them on the first documents of real books.
 The fuzz target of the rule table and the cascade also runs a `StyleStack` over every document ([Fuzzing](fuzzing.md)).

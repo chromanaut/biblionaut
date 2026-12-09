@@ -260,7 +260,7 @@ TEST(ZipArchive, GoesThroughTheEntriesInOrder) {
   EXPECT_EQ(f.ReadAll(entry).out, sample.container);
 
   // A name with less room than it needs: Next() writes as much as fits, and
-  // gives the name's whole length.
+  // reports the name's whole length.
   ZipArchive::Cursor third;
   std::array<char, 5> small{};
   ASSERT_EQ(f.archive.Next(third, entry, small), ZipStatus::kOk);
@@ -307,6 +307,111 @@ TEST(ZipArchive, StartsEachSearchWhereTheLastOneEnded) {
   EXPECT_EQ(cost(name(50), ZipStatus::kOk), 1u);
   // The entry just found is the furthest away of all.
   EXPECT_EQ(cost(name(50), ZipStatus::kOk), 100u);
+}
+
+TEST(ZipArchive, ExaminesABoundedPartOfTheDirectoryInEachStepOfASearch) {
+  ZipBuilder builder;
+  const auto name = [](int number) { return "OEBPS/text/chapter-" + std::to_string(10'000 + number) + ".xhtml"; };
+  for (int i = 0; i < 5'000; ++i) {
+    builder.Add(name(i), BytesOf("x"));
+  }
+  ZipFixture f(builder.Finish());
+  ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
+  ZipEntry entry;
+  // Begin away from the first entry, so that the search wraps around.
+  ASSERT_EQ(f.archive.Find(name(3'000), entry), ZipStatus::kOk);
+
+  // Runs a search for `wanted` a step at a time, and checks every step
+  // against its bound. Returns the steps it took.
+  const auto search = [&](const std::string& wanted, ZipStatus expected) {
+    ZipArchive::Search state;
+    std::uint32_t steps = 0;
+    for (;;) {
+      const std::uint32_t recordsBefore = CounterNow("zip_records");
+      const std::size_t readsBefore = f.storage.reads.size();
+      const ZipStatus status = f.archive.FindStep(wanted, state, entry);
+      ++steps;
+      EXPECT_LE(CounterNow("zip_records") - recordsBefore, ZipArchive::kRecordsPerFindStep)
+          << wanted << " step " << steps;
+      EXPECT_LE(f.storage.reads.size() - readsBefore, 3u) << wanted << " step " << steps;
+      if (status != ZipStatus::kMore) {
+        EXPECT_EQ(status, expected) << wanted;
+        return steps;
+      }
+      if (steps > 10'000) {
+        ADD_FAILURE() << "the search for " << wanted << " did not end";
+        return steps;
+      }
+    }
+  };
+
+  // A name with the same length as every entry's name, so the search compares
+  // it with each of them.
+  const std::string missing = "OEBPS/text/chapter-99999.xhtml";
+  ASSERT_EQ(missing.size(), name(0).size());
+  const std::uint32_t finds = CounterNow("zip_finds");
+  const std::uint32_t records = CounterNow("zip_records");
+  const std::uint32_t taken = search(missing, ZipStatus::kNotFound);
+  EXPECT_GE(taken, 5'000 / ZipArchive::kRecordsPerFindStep);
+  EXPECT_EQ(CounterNow("zip_records") - records, 5'000u) << "every record once";
+  EXPECT_EQ(CounterNow("zip_finds") - finds, 1u) << "one search, however many steps";
+
+  // The entry before the one found last is the furthest away. A search in
+  // steps finds the entry that Find() finds, and the next search starts after
+  // it.
+  EXPECT_GE(search(name(2'999), ZipStatus::kOk), 4'999 / ZipArchive::kRecordsPerFindStep);
+  const std::uint32_t found = entry.headerOffset;
+  ZipEntry whole;
+  ASSERT_EQ(f.archive.Find(name(2'999), whole), ZipStatus::kOk);
+  EXPECT_EQ(found, whole.headerOffset);
+  EXPECT_EQ(search(name(3'000), ZipStatus::kOk), 1u);
+}
+
+TEST(ZipArchive, EndsAStepOfASearchAfterFourKilobytesOfLongRecords) {
+  // Each record is over 1 KB long, with its comment, so a step examines four
+  // of them and not sixteen.
+  ZipBuilder builder;
+  const auto name = [](int number) { return "item" + std::to_string(1000 + number); };
+  for (int i = 0; i < 200; ++i) {
+    builder.Add(name(i), BytesOf("x"), {.comment = std::string(1'100, 'c')});
+  }
+  ZipFixture f(builder.Finish());
+  ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
+  ZipEntry entry;
+  ZipArchive::Search state;
+  std::uint32_t steps = 0;
+  ZipStatus status = ZipStatus::kMore;
+  while (status == ZipStatus::kMore && steps < 1'000) {
+    const std::uint32_t recordsBefore = CounterNow("zip_records");
+    const std::size_t readsBefore = f.storage.reads.size();
+    status = f.archive.FindStep("item9999", state, entry);
+    ++steps;
+    EXPECT_LE(CounterNow("zip_records") - recordsBefore, 4u) << "step " << steps;
+    EXPECT_LE(f.storage.reads.size() - readsBefore, 3u) << "step " << steps;
+  }
+  EXPECT_EQ(status, ZipStatus::kNotFound);
+  EXPECT_GE(steps, 50u);
+}
+
+TEST(ZipArchive, EndsASearchInStepsAsItEndsAWholeSearch) {
+  const Sample sample;
+  ZipFixture f(sample.zip);
+  ZipEntry entry;
+  ZipArchive::Search state;
+  EXPECT_EQ(f.archive.FindStep("mimetype", state, entry), ZipStatus::kNotOpen);
+  ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
+  state = {};
+  EXPECT_EQ(f.archive.FindStep("OEBPS/images/cover.jpg", state, entry), ZipStatus::kOk);
+  EXPECT_EQ(f.ReadAll(entry).out, sample.picture);
+  state = {};
+  EXPECT_EQ(f.archive.FindStep("oebps/images/cover.jpg", state, entry), ZipStatus::kNotFound);
+  EXPECT_STREQ(bn::epub::ZipStatusName(ZipStatus::kMore), "more");
+
+  // A ZIP file with no entries has nothing to examine.
+  ZipFixture empty(ZipBuilder().Finish());
+  ASSERT_EQ(empty.archive.Open(empty.file), ZipStatus::kOk);
+  state = {};
+  EXPECT_EQ(empty.archive.FindStep("mimetype", state, entry), ZipStatus::kNotFound);
 }
 
 TEST(ZipArchive, ReadsTheDirectoryOnceToFindEveryEntryInOrder) {
@@ -361,7 +466,7 @@ TEST(ZipArchive, FindsTheEndRecordBehindAComment) {
 }
 
 TEST(ZipArchive, FindsTheEndRecordWhereverItFalls) {
-  // The search behind a comment goes through the end of the file a piece
+  // The search behind a comment reads the end of the file a piece
   // at a time. The test moves the record along a byte at a time, so that it
   // straddles the boundary between two pieces in every way it can.
   for (std::size_t pad = 0; pad < 300; ++pad) {
@@ -419,7 +524,7 @@ TEST(ZipArchive, RejectsZip64AndFilesInSeveralParts) {
     ZipFixture f(zip);
     return f.archive.Open(f.file);
   };
-  // The marks that say "the real number is elsewhere".
+  // The marks that mean "the real number is elsewhere".
   EXPECT_EQ(opened(field::kEndEntries, 0xFFFF, false), ZipStatus::kUnsupported);
   EXPECT_EQ(opened(field::kEndEntriesHere, 0xFFFF, false), ZipStatus::kUnsupported);
   EXPECT_EQ(opened(field::kEndDirectorySize, 0xFFFFFFFF, true), ZipStatus::kUnsupported);
@@ -552,7 +657,7 @@ TEST(ZipArchive, RejectsADirectoryThatContradictsItself) {
     }
     EXPECT_EQ(f.archive.Next(cursor, entry, name), ZipStatus::kDamaged);
   }
-  // Fewer promised than there are: ZipArchive takes the file at its word.
+  // Fewer promised than there are: ZipArchive trusts the file.
   {
     Bytes zip = sample.zip;
     Put16(zip, end + field::kEndEntries, 2);
@@ -855,7 +960,7 @@ TEST(ZipEntryReader, RejectsEntriesItCannotRead) {
     EXPECT_EQ(read(field::kRecordMethod, method).status, ZipStatus::kUnsupported) << method;
   }
   // Flags that are no obstacle: names in UTF-8, sizes after the data, and
-  // the two that say how hard the compressor tried.
+  // the two that record how hard the compressor tried.
   for (const std::uint32_t flags : {0x0800U, 0x0008U, 0x0002U, 0x0006U, 0x080EU}) {
     const ZipFixture::Result result = read(field::kRecordFlags, flags);
     EXPECT_TRUE(result.finished) << flags;
@@ -967,7 +1072,7 @@ TEST(ZipEntryReader, RejectsAnEntryOfEmptyBlocksAfterReadingLittleOfIt) {
   // An entry whose compressed data the test replaces with a megabyte of
   // blocks with nothing in them. The directory still records what it did
   // before, so ZipEntryReader opens the entry and reads from it. Each read
-  // returns soon, without going through the whole megabyte to find that it
+  // returns soon, without reading the whole megabyte to find that it
   // produces nothing.
   ZipBuilder builder;
   builder.Add("before", Text(300, 1), {.deflate = true});
@@ -1003,7 +1108,7 @@ TEST(ZipEntryName, IsReadBackFromTheEntrysOwnHeader) {
   const Sample sample;
   ZipFixture f(sample.zip);
   ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-  // For every entry of the file, the name that the directory gives it
+  // For every entry of the file, the name that the directory records for it
   // matches the name read back from the entry's own header.
   ZipArchive::Cursor cursor;
   std::array<char, 300> listed{};

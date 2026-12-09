@@ -13,7 +13,7 @@
 //
 // The GIF reader reads a picture from a ByteSource a piece at a time and never
 // holds the whole picture in memory. It reads the header first, the logical
-// screen descriptor, which gives the picture's size, and then, if the caller
+// screen descriptor, which holds the picture's size, and then, if the caller
 // wants them, the rows, top first, passing each row to a RowSink as soon as the
 // row is complete. It keeps only the row being decoded and the tables that
 // decompress the picture's data.
@@ -133,7 +133,7 @@ class GifReader final {
   // `tables` and `rows` are where the GIF reader decompresses a picture's data
   // and keeps its row. The caller supplies both, and they must last as long as
   // the GIF reader is in use. Either may be empty, or too small, if the GIF
-  // reader will read only headers: if the caller asks for a picture's rows and
+  // reader will read only headers: if the caller requests a picture's rows and
   // they do not fit, the GIF reader rejects the picture with kNoRoom once it
   // has read the header.
   GifReader(std::span<std::uint8_t> tables, std::span<std::uint8_t> rows) noexcept;
@@ -143,7 +143,7 @@ class GifReader final {
   ~GifReader() = default;
 
   // Prepares to read a picture from `source`, which must last until the
-  // reading finishes. With a sink, Step() goes on through the picture's rows
+  // reading finishes. With a sink, Step() continues through the picture's rows
   // and passes each row to the sink. Without one, Step() stops once it has
   // read and checked the header, and Header() then returns the header's
   // fields. Begin() reads nothing.
@@ -169,6 +169,17 @@ class GifReader final {
   // read the image's descriptor.
   bool Transparent() const noexcept { return transparent_; }
 
+  // Whether the GIF reader has read the first image's descriptor, and how many
+  // pixels it decodes for that image: the image's width times the number of
+  // its rows that lie on the screen. The GIF reader decodes the pixels of
+  // those rows that lie past the screen's right edge too, because the data
+  // stores a row's pixels in order. So an image up to 65,535 pixels wide can
+  // cost far more work than the screen's size suggests, and a caller that
+  // limits the work for a picture checks this count as well as the header. The
+  // GIF reader outputs no row before it has read the descriptor.
+  bool ImageKnown() const noexcept { return imageKnown_; }
+  std::uint64_t ImagePixels() const noexcept;
+
   // How many rows the GIF reader has passed to the sink.
   std::uint32_t RowsGiven() const noexcept { return rowsGiven_; }
   // How many extensions before the first image the GIF reader skipped: every
@@ -193,7 +204,7 @@ class GifReader final {
     kDone,         // Finished, one way or another.
   };
 
-  // The result of asking for the next code.
+  // The result of reading the next code.
   enum class Code : std::uint8_t { kGot, kPause, kFailed };
 
   bool ReadScreen() noexcept;
@@ -251,8 +262,9 @@ class GifReader final {
   bool taken_ = false;
   std::uint32_t passedOver_ = 0;
 
-  // The image: where it lies on the screen, and how far the GIF reader has
-  // decoded its pixels.
+  // The image: whether the GIF reader has read its descriptor, where it lies on
+  // the screen, and how far the GIF reader has decoded its pixels.
+  bool imageKnown_ = false;
   std::uint32_t left_ = 0;
   std::uint32_t top_ = 0;
   std::uint32_t width_ = 0;

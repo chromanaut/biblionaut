@@ -258,7 +258,7 @@ std::size_t UpByHand(const Lines& lines, std::size_t end, std::uint16_t pageHeig
 std::size_t HoldingByHand(const Lines& lines, std::size_t asked, std::uint16_t pageHeight) {
   for (std::size_t place = asked;; --place) {
     if (place != asked && HeightOf(lines, place, asked + 1) > pageHeight) {
-      return asked;  // Too far up for the line asked for to be on the page.
+      return asked;  // Too far up for the requested line to be on the page.
     }
     if (MayBegin(lines[place]) || place == 0) {
       return place;
@@ -266,8 +266,8 @@ std::size_t HoldingByHand(const Lines& lines, std::size_t asked, std::uint16_t p
   }
 }
 
-// A generator that gives the same numbers on every machine, which the standard
-// library's distributions do not promise.
+// A generator that produces the same numbers on every machine, which the
+// standard library's distributions do not promise.
 class Dice {
  public:
   explicit Dice(std::uint32_t seed) : state_(seed) {}
@@ -742,7 +742,7 @@ TEST(PageFromBottom, RejectsTooFewEntriesAndAPageOfNoHeight) {
   PageFromBottom page(entries);
   EXPECT_EQ(page.Begin(0), PageStatus::kBadHeight);
   // Neither page does anything with the lines that it is then passed, and
-  // neither asks for more.
+  // neither requests more.
   for (PageFromBottom* each : {&tooFew, &page}) {
     each->BeginBlock();
     each->Add(Plain(20));
@@ -840,8 +840,8 @@ TEST(PageHolding, ReportsWhichBlockPassedContainsItsFirstLine) {
   EXPECT_EQ(above.firstBlock, 1U);
   EXPECT_EQ(FindHolding(heading, {0, 2, 3}, 4, 300).firstBlock, 0U);
 
-  // Where the lines kept above the line asked for are more than a page, the
-  // page begins with the line asked for, though the blocks above were passed.
+  // Where the lines kept above the requested line are more than a page, the
+  // page begins with the requested line, though the blocks above were passed.
   Lines lines(31, Kept(20));
   lines[0] = Starting(20);
   lines = Numbered(lines);
@@ -887,9 +887,9 @@ TEST(PageHolding, BeginsWithTheHighestLinePassedWhenTheLinesRunOut) {
 }
 
 TEST(PageHolding, DoesNotWrapAroundOnHeightsThatAddUpToMoreThan32BitsHold) {
-  // Above the line asked for, lines kept together whose heights add up to a
+  // Above the requested line, lines kept together whose heights add up to a
   // little more than 32 bits can hold, so that a count that wrapped around
-  // would come to 40.
+  // would total 40.
   Lines lines(65539, Kept(65535));
   lines[0] = Starting(20);
   lines[65538] = Kept(41);
@@ -969,7 +969,7 @@ TEST(Pages, AgreeWithPagesWorkedOutOverTheWholeRun) {
   Dice dice(5);
   std::uint32_t tooTall = 0;
   std::uint32_t atPageStart = 0;
-  std::uint32_t above = 0;     // Pages that began above the line asked for,
+  std::uint32_t above = 0;     // Pages that began above the requested line,
   std::uint32_t tooFarUp = 0;  // and ones that would have had to begin too far above it.
   for (int round = 0; round < 300; ++round) {
     const Lines lines = MadeUp(dice, dice.Between(1, 600));
@@ -1003,7 +1003,7 @@ TEST(Pages, AgreeWithPagesWorkedOutOverTheWholeRun) {
       ASSERT_EQ(holding.first, begins) << "round " << round << ", at " << asked;
       ASSERT_EQ(holding.lines, asked - begins + 1) << "round " << round << ", at " << asked;
       ASSERT_EQ(holding.height, HeightOf(lines, begins, asked + 1)) << "round " << round << ", at " << asked;
-      // The page that begins there shows the line asked for.
+      // The page that begins there shows the requested line.
       ASSERT_GT(FillDown(lines, begins, pageHeight).end, asked) << "round " << round << ", at " << asked;
       above += begins < asked ? 1U : 0U;
       tooFarUp += begins == asked && !MayBegin(lines[asked]) ? 1U : 0U;

@@ -122,8 +122,8 @@ bool LevelPanel::Abandon() noexcept {
     report_.givenUp = true;
     phase_ = Phase::kIdle;
   }
-  // A refresh under way continues, and the panel tells the picture nothing
-  // at its end.
+  // A refresh under way continues, and at its end the panel makes no call
+  // to the picture.
   return true;
 }
 

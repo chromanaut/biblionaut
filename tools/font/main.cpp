@@ -50,15 +50,17 @@ void PrintUsage(const char* program) {
                "usage: %s build PRESET... --out IMAGE [--fonts FOLDER]\n"
                "       %s info IMAGE [--glyphs U+XXXX[-U+YYYY]...] [--kerning U+XXXX[-U+YYYY]...]\n"
                "                 [--ligatures U+XXXX[-U+YYYY]...]\n"
+               "                 [--outlines U+XXXX[-U+YYYY]...]\n"
                "       %s sizes IMAGE\n"
                "       %s letter IMAGE ROLE STYLE U+XXXX SIZE OUT.pgm [--rows N] [--against FONT]\n"
                "\n"
-               "The fonts image: every face the firmware draws text in, at every size.\n"
+               "Builds and reads the fonts image: every face the firmware draws text in, at\n"
+               "every size.\n"
                "\n"
-               "  build  draws the faces a preset names at the sizes it gives, and writes\n"
-               "         the image. Several presets are read as one, so that the sizes, a\n"
-               "         family's faces and a monospace face can be kept apart. A preset is\n"
-               "         a text file:\n"
+               "  build  rasterizes the faces that the presets name at the sizes they list,\n"
+               "         and writes the image. It reads several presets as one, so that the\n"
+               "         sizes, a family's faces and a monospace face can be in separate\n"
+               "         files. A preset is a text file:\n"
                "\n"
                "           sizes 26 30 34\n"
                "           serif regular      Serif-Regular.ttf\n"
@@ -66,58 +68,63 @@ void PrintUsage(const char* program) {
                "           sans italic        Sans-Italic.ttf\n"
                "           mono bold          Mono-Bold.ttf\n"
                "\n"
-               "         Roles are serif, sans, mono and fallback; styles regular, italic,\n"
-               "         bold and bold-italic. A file not named from / is found from the\n"
-               "         preset's folder, or from FOLDER if --fonts names one. The fallback\n"
-               "         may be named more than once for a style: what its first file\n"
-               "         lacks is drawn from the first after it that has it.\n"
-               "         `characters U+0020-U+007E ...` chooses what is drawn; without it, the\n"
-               "         default set: Latin, Greek, Cyrillic, their marks, punctuation and the\n"
-               "         common symbols. `default` among the characters names that set. A face\n"
-               "         is kerned as its font is: for each face it says how many pairs, and in\n"
-               "         how many classes its glyphs are as the first of two and as the second.\n"
-               "         A face has the ligatures its font makes by itself, of two letters or\n"
-               "         three; those of its glyphs that only stand for one are counted with\n"
-               "         the rest. A face has its font's underline and strike-out: where the\n"
-               "         top of each is from the baseline, below it less than nothing, and how\n"
-               "         thick, in pixels. `outlines capitals` has the image keep, for\n"
-               "         every role and style, the outlines of the capitals a paragraph\n"
-               "         may begin with, for letters far larger than text;\n"
-               "         `outlines U+0041-U+005A ...` those of the characters named.\n"
-               "         `small-capitals` has each face of the serif and the sans draw its\n"
-               "         font's small capitals of a to z besides, as U+F761 to U+F77A;\n"
-               "         `oldstyle-figures` its old-style figures of 0 to 9, as U+F730 to\n"
-               "         U+F739.\n"
+               "         The roles are serif, sans, mono and fallback; the styles are\n"
+               "         regular, italic, bold and bold-italic. The tool looks for a font\n"
+               "         file whose path does not begin with / in the preset's folder, or in\n"
+               "         FOLDER if --fonts names one. A preset may name the fallback more\n"
+               "         than once for a style: the tool draws each character that the\n"
+               "         first file lacks from the first later file that has it.\n"
+               "         `characters U+0020-U+007E ...` chooses the characters to draw;\n"
+               "         without it, the tool draws the default set: Latin, Greek, Cyrillic,\n"
+               "         their marks, punctuation and the common symbols. `default` among\n"
+               "         the characters stands for that set. Each face has its font's\n"
+               "         kerning: the line for each face reports the number of kerned pairs,\n"
+               "         and the number of kerning classes of first glyphs and of second\n"
+               "         glyphs. A face has the ligatures of two or three letters that its\n"
+               "         font forms by default; a glyph that only a ligature uses counts\n"
+               "         among the face's glyphs. A face has its font's underline and\n"
+               "         strike-out: the top of each line in pixels above the baseline\n"
+               "         (negative below it), and its thickness in pixels.\n"
+               "         `outlines capitals` makes the image also store, for every role and\n"
+               "         style, the outlines of the capitals that a paragraph may begin\n"
+               "         with, for letters far larger than text; `outlines U+0041-U+005A ...`\n"
+               "         stores those of the characters named. `small-capitals` makes each\n"
+               "         serif and sans face also draw its font's small capitals of a to z,\n"
+               "         as U+F761 to U+F77A; `oldstyle-figures` does the same for its\n"
+               "         old-style figures 0 to 9, as U+F730 to U+F739.\n"
                "\n"
-               "  info   says what an image holds: its faces, and with --glyphs what each\n"
-               "         has for the characters named: the glyph's number, how far it\n"
-               "         moves the pen in quarters of a pixel, its picture's size and\n"
-               "         where it lies from the pen, its levels of ink added up, and its\n"
-               "         classes for kerning. With --kerning, every two of the characters\n"
-               "         named that a face kerns, and by how many quarters of a pixel the\n"
-               "         second is set further on: less than nothing is nearer. With\n"
-               "         --ligatures, every two and every three of the characters named\n"
-               "         that a face draws one glyph for, with the glyph's number and how\n"
-               "         far it moves the pen. It says what faces of outlines the image\n"
-               "         has, and with --outlines what each has for the characters named:\n"
-               "         the glyph's number, how far it moves the pen in the font's units,\n"
-               "         how long its outline is, how many points, and the box round them.\n"
+               "  info   prints what an image holds: its faces and, with --glyphs, what each\n"
+               "         face has for the characters named: the glyph's number, its advance\n"
+               "         width in quarters of a pixel, its bitmap's size and position\n"
+               "         relative to the pen, the sum of its ink levels, its kerning\n"
+               "         classes, and how far its sides moved to align its stems, in 64ths\n"
+               "         of a pixel. With --kerning, it prints every pair of the characters\n"
+               "         named that a face kerns, and the kerning in quarters of a pixel\n"
+               "         that the face adds before the second: a negative number places it\n"
+               "         closer. With --ligatures, it prints every sequence of two or three\n"
+               "         of the characters named that a face draws as one glyph, with the\n"
+               "         glyph's number and its advance width. It also lists the image's\n"
+               "         faces of outlines and, with --outlines, what each has for the\n"
+               "         characters named: the glyph's number, its advance width in the\n"
+               "         font's units, the length of its outline in bytes, its number of\n"
+               "         points, and their bounding box.\n"
                "\n"
-               "  sizes  says what an image's pictures would take kept in other ways than\n"
-               "         the image keeps them: as runs, compressed a glyph at a time, and\n"
-               "         compressed in groups; for each size, and for all of them.\n"
+               "  sizes  reports how many bytes an image's bitmaps would occupy in encodings\n"
+               "         other than the image's own: as runs, compressed one glyph at a\n"
+               "         time, and compressed in groups; for each size, and for all sizes\n"
+               "         together.\n"
                "\n"
-               "  letter fills a character's outline as the firmware does, at SIZE pixels to\n"
-               "         the em, which need not be a whole number, and writes the picture\n"
-               "         as a PGM file. It says how far the letter moves the pen in quarters\n"
-               "         of a pixel, its picture's size and where it lies from the pen, its\n"
-               "         levels of ink added up, and what the filling came to. --rows is\n"
-               "         how many rows are filled at once, 16 at the most. --against sets\n"
-               "         the picture beside FreeType's own drawing of the character from\n"
-               "         FONT at that size, and counts the pixels that differ.\n"
+               "  letter fills a character's outline as the firmware does, at SIZE pixels\n"
+               "         per em, which need not be a whole number, and writes the bitmap as\n"
+               "         a PGM file. It reports the letter's advance width in quarters of a\n"
+               "         pixel, its bitmap's size and position relative to the pen, the sum\n"
+               "         of its ink levels, and what the filling cost. --rows sets how many\n"
+               "         rows it fills at once, at most 16. --against compares the bitmap\n"
+               "         with FreeType's own rendering of the character from FONT at that\n"
+               "         size, and counts the pixels that differ.\n"
                "\n"
-               "Ends with 0 if all went well, 1 if the preset or a font cannot be read, or\n"
-               "the image cannot be written or is not one.\n",
+               "Exits with 0 if it succeeds, 1 if it cannot read the preset or a font, cannot\n"
+               "write the image, or the file it reads is not an image.\n",
                program, program, program, program);
 }
 
@@ -133,7 +140,7 @@ bool ReadFile(const std::string& path, std::string& contents) {
 
 std::string FolderOf(const std::string& path) {
 #ifdef _WIN32
-  const std::size_t slash = path.find_last_of("/\\");  // Windows takes either.
+  const std::size_t slash = path.find_last_of("/\\");  // Windows accepts either.
 #else
   const std::size_t slash = path.rfind('/');
 #endif
@@ -218,12 +225,12 @@ int RunBuild(const std::vector<std::string>& arguments) {
                   face.kernLookupsLeftOut == 1 ? "lookup that looks" : "lookups that look");
     }
     if (face.kernAdjustmentsLeftOut > 0) {
-      std::printf(", %zu pairs move more than an advance", face.kernAdjustmentsLeftOut);
+      std::printf(", %zu pairs adjust something besides the first glyph's advance width", face.kernAdjustmentsLeftOut);
     }
     if (face.ligatures > 0) {
       std::printf("; %zu ligatures", face.ligatures);
       if (face.ligatureGlyphs > 0) {
-        std::printf(", %zu of their glyphs no character's", face.ligatureGlyphs);
+        std::printf(", %zu of their glyphs belong to no character", face.ligatureGlyphs);
       }
     } else {
       std::printf("; no ligatures");
@@ -232,7 +239,7 @@ int RunBuild(const std::vector<std::string>& arguments) {
       std::printf(", %zu left out", face.ligaturesLeftOut);
     }
     if ((face.style & bn::draw::kItalic) == 0) {
-      std::printf("; stems lined up in %zu glyphs", face.stemsLinedUp);
+      std::printf("; stems aligned in %zu glyphs", face.stemsLinedUp);
     }
     std::printf("\n");
     pictures += face.pictureBytes;
@@ -241,7 +248,7 @@ int RunBuild(const std::vector<std::string>& arguments) {
   for (const bn::font_tool::BuiltOutlines& face : built.outlines) {
     std::printf(
         "%-8s %-11s outlines: %4zu glyphs (%zu lacking, %zu left out), %zu points, %zu bytes; %u units to the "
-        "em, ascent %d, descent %d, capitals %u, x-height %u\n",
+        "em, ascent %d, descent %d, cap height %u, x-height %u\n",
         std::string(RoleName(face.role)).c_str(), std::string(StyleName(face.style)).c_str(), face.glyphs, face.lacking,
         face.leftOut, face.points, face.outlineBytes, static_cast<unsigned>(face.units), static_cast<int>(face.ascent),
         static_cast<int>(face.descent), static_cast<unsigned>(face.capHeight), static_cast<unsigned>(face.xHeight));
@@ -271,7 +278,8 @@ void PrintGlyphs(const bn::draw::Face& face, const std::vector<bn::font_tool::Co
         }
       }
       std::printf(
-          "  U+%04X: glyph %u, advance %u, %u by %u at %d, %d, ink %u, kerns as %u and %u, sides moved %d and %d\n",
+          "  U+%04X: glyph %u, advance %u, %u by %u at %d, %d, ink %u, kerning classes %u and %u, sides moved %d and "
+          "%d\n",
           static_cast<unsigned>(codePoint), static_cast<unsigned>(glyph.index), static_cast<unsigned>(glyph.advance),
           static_cast<unsigned>(glyph.width), static_cast<unsigned>(glyph.height), static_cast<int>(glyph.left),
           static_cast<int>(glyph.top), ink, static_cast<unsigned>(glyph.kernFirst),
@@ -460,12 +468,12 @@ int RunLetter(const std::vector<std::string>& arguments) {
     std::fprintf(stderr, "bn-font: cannot write %s\n", words[5].c_str());
     return 1;
   }
-  std::printf("U+%04X at %s px: advance %u, picture %u by %u, left %d, top %d, ink %zu; capitals %u 64ths high\n",
-              static_cast<unsigned>(codePoints.first), words[4].c_str(), static_cast<unsigned>(measures.advance),
-              static_cast<unsigned>(measures.width), static_cast<unsigned>(measures.height),
-              static_cast<int>(measures.left), static_cast<int>(measures.top), ink,
-              static_cast<unsigned>(bn::draw::LetterPainter::CapitalsAt(face, fixed)));
-  std::printf("filled %zu rows at a time: %u lines, %u cells added to, %u pixels looked at\n", painter.StripRows(),
+  std::printf(
+      "U+%04X at %s px: advance %u, picture %u by %u, left %d, top %d, ink %zu; cap height %u 64ths of a pixel\n",
+      static_cast<unsigned>(codePoints.first), words[4].c_str(), static_cast<unsigned>(measures.advance),
+      static_cast<unsigned>(measures.width), static_cast<unsigned>(measures.height), static_cast<int>(measures.left),
+      static_cast<int>(measures.top), ink, static_cast<unsigned>(bn::draw::LetterPainter::CapitalsAt(face, fixed)));
+  std::printf("filled %zu rows at a time: %u lines, %u cell updates, %u pixels examined\n", painter.StripRows(),
               static_cast<unsigned>(painter.Lines()), static_cast<unsigned>(painter.CellsTouched()),
               static_cast<unsigned>(painter.PixelsVisited()));
   if (against.empty()) {
@@ -504,8 +512,8 @@ int RunLetter(const std::vector<std::string>& arguments) {
       byMore += apart > 1 ? 1 : 0;
     }
   }
-  std::printf("beside FreeType's drawing of it: %zu pixels the same, %zu a level of ink apart, %zu more\n", same, byOne,
-              byMore);
+  std::printf("compared with FreeType's rendering: %zu pixels the same, %zu one ink level apart, %zu more than one\n",
+              same, byOne, byMore);
   return 0;
 }
 
@@ -578,7 +586,7 @@ int RunInfo(const std::vector<std::string>& arguments) {
   for (std::size_t i = 0; i < fonts.OutlineFaces(); ++i) {
     const bn::draw::OutlineFace face = fonts.OutlinesAt(i);
     std::printf(
-        "%-8s %-11s outlines: %4u glyphs; %u units to the em, ascent %d, descent %d, capitals %u, x-height %u\n",
+        "%-8s %-11s outlines: %4u glyphs; %u units to the em, ascent %d, descent %d, cap height %u, x-height %u\n",
         std::string(RoleName(face.Role())).c_str(), std::string(StyleName(face.Style())).c_str(),
         static_cast<unsigned>(face.Glyphs()), static_cast<unsigned>(face.Units()), static_cast<int>(face.Ascent()),
         static_cast<int>(face.Descent()), static_cast<unsigned>(face.CapHeight()),
@@ -613,14 +621,14 @@ int RunSizes(const std::vector<std::string>& arguments) {
   const auto print = [](const bn::font_tool::SizeOfFaces& faces) {
     const bn::font_tool::PictureSizes& pictures = faces.pictures;
     const std::size_t whole = pictures.asTheyAre;
-    PrintShare("as they are", pictures.asTheyAre, whole);
-    PrintShare("run-length, a glyph", pictures.runLength, whole);
-    PrintShare("DEFLATE, a glyph", pictures.deflate, whole);
-    PrintShare("the best, a glyph", pictures.best, whole);
+    PrintShare("uncompressed", pictures.asTheyAre, whole);
+    PrintShare("run-length, per glyph", pictures.runLength, whole);
+    PrintShare("DEFLATE, per glyph", pictures.deflate, whole);
+    PrintShare("smallest, per glyph", pictures.best, whole);
     PrintShare("DEFLATE, groups of 16", pictures.groupsOf16, whole);
     PrintShare("DEFLATE, groups of 64", pictures.groupsOf64, whole);
     PrintShare("DEFLATE, groups of 256", pictures.groupsOf256, whole);
-    PrintShare("DEFLATE, a face", pictures.wholeFaces, whole);
+    PrintShare("DEFLATE, per face", pictures.wholeFaces, whole);
   };
   for (const bn::font_tool::SizeOfFaces& faces : sizes.sizes) {
     std::printf("%u px: %zu faces, %zu glyphs\n", static_cast<unsigned>(faces.size), faces.faces, faces.glyphs);
@@ -628,7 +636,7 @@ int RunSizes(const std::vector<std::string>& arguments) {
   }
   std::printf("all: %zu faces, %zu glyphs\n", sizes.all.faces, sizes.all.glyphs);
   print(sizes.all);
-  std::printf("the best, a glyph: %zu as they are, %zu run-length, %zu DEFLATE\n", sizes.all.pictures.bestAsTheyAre,
+  std::printf("smallest, per glyph: %zu uncompressed, %zu run-length, %zu DEFLATE\n", sizes.all.pictures.bestAsTheyAre,
               sizes.all.pictures.bestRunLength, sizes.all.pictures.bestDeflate);
   return 0;
 }

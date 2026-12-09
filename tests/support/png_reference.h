@@ -34,8 +34,8 @@ struct PngReference {
   // of the data is bad, or when zlib rejects the data: PngReader may then stop
   // sooner or later, depending on how far ahead its inflater has read.
   bool exact = true;
-  // The rows exceeded what the caller asked it to compute, so it stopped. The
-  // rows it has are correct, and how the decoding would end is unknown.
+  // The rows exceeded what the caller requested it to compute, so it stopped.
+  // The rows it has are correct, and how the decoding would end is unknown.
   bool leftOff = false;
 };
 

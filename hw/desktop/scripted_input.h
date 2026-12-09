@@ -17,7 +17,7 @@ namespace bn::hw {
 // 4 s. A third field is how long the button is held, in milliseconds
 // ("5000:power:1500"); without it a press lasts 80 ms. The names are back,
 // confirm, left, right, up, down and power. A press held for 600 ms or more
-// also gives a hold event, as on a device.
+// also produces a hold event, as on a device.
 //
 // On a device with a touch panel, "touch/ACROSS/DOWN" in place of a button's
 // name is a finger on the page in reading orientation, ACROSS and DOWN
@@ -31,7 +31,8 @@ class ScriptedInput final : public core::Input {
   static constexpr std::uint64_t kHoldUs = 600'000;
 
   // Skips the entries of `script` that cannot be parsed, which Problems()
-  // lists. Parses a touch only if `touch` says the device has a touch panel.
+  // lists. Parses a touch only if `touch` is true, for a device with a touch
+  // panel.
   ScriptedInput(core::Clock& clock, std::string_view script, bool touch = false);
 
   [[nodiscard]] bool Start() noexcept override;

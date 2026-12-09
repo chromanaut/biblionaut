@@ -4,9 +4,19 @@ on:
   push:
     branches: [main]
   pull_request:
+    # GitHub's default activity types for a pull request, and closed (see
+    # concurrency).
+    types: [opened, synchronize, reopened, closed]
 
+# A new run cancels any run in its group that is still in progress. The
+# runs for a pull request share a group keyed by its number, so a push to a
+# pull request cancels the run for its previous push. Closing or merging a
+# pull request starts a run in which GitHub skips every job, so that run
+# only cancels the run in progress. So the project's Mac does not run jobs
+# for a pull request that has already merged (docs/checks.md). A push to
+# main cancels main's run in progress.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -17,9 +27,11 @@ jobs:
   # Markdown file, so a pull request that changes nothing else cannot change
   # what they check. For such a pull request, CI skips the jobs that build
   # and test, and checks only the documents. A push to main runs every job.
-  # A renamed file counts under both its names.
+  # A renamed file counts under both its names. GitHub skips this job, and
+  # every job that needs it, in the run that closing a pull request starts.
   changes:
     name: What changed
+    if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     permissions:
       pull-requests: read
@@ -72,6 +84,7 @@ jobs:
 
   docs:
     name: Documents
+    if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,9 +105,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The files the build downloads (cmake/BnDownload.cmake), as the
-      # newest run that saved them left them. Configuring the build
-      # downloads whatever is missing.
+      # Restores the files that the build downloads (cmake/BnDownload.cmake)
+      # from the newest run that saved them. Configuring the build downloads
+      # whatever is missing.
       - name: Restore downloads from cache
         id: downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -191,9 +204,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The files the build downloads (cmake/BnDownload.cmake), as the
-      # newest run that saved them left them. Configuring the build
-      # downloads whatever is missing.
+      # Restores the files that the build downloads (cmake/BnDownload.cmake)
+      # from the newest run that saved them. Configuring the build downloads
+      # whatever is missing.
       - name: Restore downloads from cache
         id: downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -212,7 +225,7 @@ jobs:
         run: |
           sudo apt-get update
           # The tests check the inflater against zlib, and zip makes some
-          # of the files that the tests give the ZIP reader.
+          # of the files that the tests pass to the ZIP reader.
           sudo apt-get install -y ninja-build ${{ matrix.cxx }} zip zlib1g-dev
           echo "CC=${{ matrix.cc }}" >> "$GITHUB_ENV"
           echo "CXX=${{ matrix.cxx }}" >> "$GITHUB_ENV"
@@ -245,12 +258,12 @@ jobs:
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
 
-      # How long each test took, as the newest run of this build that saved
-      # it left it: CTest's own record, which a clean checkout lacks. With
-      # it, CTest starts the tests that take longest first. Without it,
-      # CTest starts them in the order they are declared, the end-to-end
-      # tests after every unit test, and the longest of those end the run
-      # alone.
+      # Restores CTest's record of how long each test took, from the newest
+      # run of this build that saved it. A clean checkout lacks the record.
+      # With it, CTest starts the tests that take longest first. Without it,
+      # CTest starts them in the order they are declared, so the end-to-end
+      # tests start after every unit test, and the longest of them run alone
+      # at the end of the run.
       - name: Restore test times from cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -259,9 +272,9 @@ jobs:
           restore-keys: test-times-${{ runner.os }}-${{ matrix.preset }}-
 
       # One test per core. Each test is a separate program, and under the
-      # sanitizers on macOS starting one takes about a tenth of a second: run
-      # one at a time, the tests would spend most of the run starting.
-      # Windows gives its number of cores in its environment.
+      # sanitizers on macOS starting one takes about a tenth of a second. If
+      # they ran one at a time, the tests would spend most of the run
+      # starting. Windows reports its number of cores in its environment.
       - name: Test
         id: test
         shell: bash
@@ -382,9 +395,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The files the build downloads (cmake/BnDownload.cmake), as the
-      # newest run that saved them left them. Configuring the build
-      # downloads whatever is missing.
+      # Restores the files that the build downloads (cmake/BnDownload.cmake)
+      # from the newest run that saved them. Configuring the build downloads
+      # whatever is missing.
       - name: Restore downloads from cache
         id: downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -471,13 +484,14 @@ jobs:
   # for main require it and nothing else, so a job can be added, renamed or
   # skipped without changing them. It waits for every job above, and a new
   # job goes in its needs, or nothing waits for it. It fails if any of them
-  # failed, was cancelled, or was skipped for any reason other than a pull
-  # request that changed only documents. It runs whatever happened before it
-  # (always()), since GitHub counts a required check that is skipped as
-  # passed.
+  # failed, was canceled, or was skipped for any reason other than a pull
+  # request that changed only documents. It runs whatever the other jobs'
+  # results are (always()), because GitHub counts a skipped required check as
+  # passed. GitHub skips it only in the run that closing a pull request
+  # starts.
   passed:
     name: CI passed
-    if: always()
+    if: always() && github.event.action != 'closed'
     needs: [changes, docs, lint, host, threads, firmware]
     runs-on: ubuntu-24.04
     steps:

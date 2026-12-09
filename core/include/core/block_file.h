@@ -13,14 +13,14 @@ namespace bn::core {
 // One open file, with a current position, a known size and its own buffer.
 //
 // An SD card is slow to start a read and fast to continue one, so it works
-// best when asked for whole blocks, at offsets that are multiples of the
-// block size, as rarely as possible. BlockFile reads one buffer's size at a
+// best with as few reads as possible, each of whole blocks at an offset that
+// is a multiple of the block size. BlockFile reads one buffer's size at a
 // time, at offsets that are multiples of that size, and serves small reads
 // from the buffer. A read that starts on a block boundary and is at least
 // one block long goes directly into the caller's memory. A 4096-byte buffer
 // suits a card. The caller owns the buffer because it is too big for a
-// stack: give each file its own buffer, from an arena or static storage,
-// and keep it alive as long as the file.
+// stack: give each file its own buffer, from an arena or static storage, and
+// keep it alive as long as the file.
 //
 // Writes are not buffered: each write goes to storage when it is made, so
 // write in pieces of a sensible size. No written data is safe until Sync()
@@ -81,6 +81,12 @@ class BlockFile final : public ByteSource {
   // has failed since the file was opened.
   StorageStatus LastStatus() const noexcept { return lastStatus_; }
 
+  // How many reads storage has failed since the file was opened. A read that
+  // ends early because the file is shorter than the caller expected is not
+  // counted, so a change in this count means that the card failed, and not
+  // that the file is damaged.
+  std::uint32_t FailedReads() const noexcept { return failedReads_; }
+
  private:
   // Makes one read of storage and counts it.
   bool Load(std::uint32_t offset, std::span<std::uint8_t> dst, std::size_t& read) noexcept;
@@ -99,6 +105,7 @@ class BlockFile final : public ByteSource {
   // Where the last read or write of storage ended.
   std::uint32_t storageEnd_ = 0;
   StorageStatus lastStatus_ = StorageStatus::kOk;
+  std::uint32_t failedReads_ = 0;
 };
 
 }  // namespace bn::core

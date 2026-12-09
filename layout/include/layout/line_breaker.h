@@ -42,7 +42,7 @@
 // caller may have room for only a limited number of items. When the
 // breaker's room runs out, it settles the lines of the earlier half of what
 // it holds as they would be if the paragraph ended there. When the caller's
-// room runs out, the breaker settles as many lines as the caller asks for.
+// room runs out, the breaker settles as many lines as the caller requests.
 // It emits those lines and recomputes the rest from where they end. The
 // breaker breaks a paragraph that fits in the cheapest way there is, and a
 // longer one in the cheapest way within a window that moves along it.
@@ -147,7 +147,7 @@ class LineBreaker final {
   };
 
   // kMinNodes is the fewest nodes the breaker works with, and kUsualNodes a
-  // sensible number for ordinary text. A place where a line could end takes
+  // sensible number for ordinary text. A place where a line could end uses
   // one node, and a few more near the start of a paragraph whose first lines
   // have their own widths. There should be enough nodes for several lines'
   // worth of places: with fewer than one line's worth, the breaker ends
@@ -169,7 +169,7 @@ class LineBreaker final {
 
   // The most work one call does with `nodes` nodes to work in, whatever the
   // paragraph. Work is counted in nodes visited: considered as the place a
-  // line might begin, or passed over in finding lines and emitting them.
+  // line might begin, or skipped while finding lines and emitting them.
   //
   // The call that does the most is one that finds the nodes used up. It
   // settles some lines, and then recomputes the cheapest way to every place
@@ -190,7 +190,7 @@ class LineBreaker final {
   LineBreaker& operator=(const LineBreaker&) = delete;
   ~LineBreaker() = default;
 
-  // Starts a paragraph whose lines may be as wide as `widths` says, and
+  // Starts a paragraph whose lines may be as wide as `widths` specifies, and
   // passes its lines to `sink`, which must stay alive until Finish()
   // returns. The breaker abandons a paragraph that was in progress.
   [[nodiscard]] BreakStatus Begin(const LineWidths& widths, LineSink& sink) noexcept;
@@ -220,7 +220,7 @@ class LineBreaker final {
   // cannot emit the line being added to, and emits nothing while everything
   // left would go on one line. The lines are the ones the paragraph would
   // have if it ended with what has been added so far. The breaker chose
-  // them without knowing what follows, so ask for no more than is needed.
+  // them without knowing what follows, so request no more than is needed.
   void Settle(std::uint32_t item) noexcept;
 
   // Ends the paragraph and emits every line not yet emitted. Returns kOk, or
@@ -241,13 +241,13 @@ class LineBreaker final {
   // How many of those were too wide.
   std::uint32_t OverfullLines() const noexcept { return overfull_; }
   // How many of them the breaker emitted before the paragraph ended,
-  // because it ran out of nodes or because Settle() asked. While this is 0,
-  // the lines are a cheapest breaking of the whole paragraph.
+  // because it ran out of nodes or because the caller called Settle(). While
+  // this is 0, the lines are a cheapest breaking of the whole paragraph.
   std::uint32_t SettledEarly() const noexcept { return settledEarly_; }
   // The most nodes this paragraph has had in use at once.
   std::size_t MostNodes() const noexcept { return mostNodes_; }
   // The most work one call has done on this paragraph, counted as
-  // MostWorkFor() counts it, and never more than that says.
+  // MostWorkFor() counts it, and never more than MostWorkFor() returns.
   std::uint32_t MostWork() const noexcept { return mostWork_; }
 
  private:

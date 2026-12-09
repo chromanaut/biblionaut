@@ -214,9 +214,10 @@ def main() -> int:
         lines = run_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)
         expect("pages check: passed." not in lines, f"the check should fail:\n{everything}")
-        expect(any(re.fullmatch(r"pages check: bundle \d+: FAILED\. /pages/not-one\.bundle: it is not a bundle that "
-                                r"can be read: .+\.", line) for line in lines), f"what was said of it:\n{everything}")
-        expect(any(line.startswith("pages check: FAILED: 1 of 2 bundles ") for line in lines),
+        expect(any(re.fullmatch(r"pages check: bundle \d+: FAILED\. /pages/not-one\.bundle: the check cannot read it "
+                                r"as a bundle: .+\.", line) for line in lines), f"what was said of it:\n{everything}")
+        expect(any(line.startswith("pages check: FAILED: the check could not lay out 1 of 2 bundles,")
+                   for line in lines),
                f"what it came to:\n{everything}")
         again = said_of_bundles(lines)
         expect(again == {"imported.bundle": said["imported.bundle"]}, f"the bundle came to something else:\n"
@@ -225,7 +226,7 @@ def main() -> int:
         # No folder of bundles at all.
         shutil.rmtree(pages)
         lines = run_check(app, trace_tool, card, capture)
-        expect(any(line.startswith("pages check: FAILED. /pages: the folder cannot be listed: ") for line in lines)
+        expect(any(line.startswith("pages check: FAILED. The check cannot list /pages: ") for line in lines)
                and "pages check: passed." not in lines, "with no folder:\n" + "\n".join(lines))
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)

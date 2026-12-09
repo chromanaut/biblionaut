@@ -15,10 +15,10 @@
 
 // Helpers for tests of hyphenation. A test writes patterns as TeX writes them,
 // in the lowercase letters a to z: "hy3ph", ".un1", "4m1p". This header finds
-// the hyphenation points that patterns give a word by laying every pattern over
-// every position where it could go. It also builds a table of patterns in the
-// plainest possible way, sharing no code with anything else, and shows a word
-// as a table breaks it, with a `-` at each break.
+// the hyphenation points that patterns assign a word by laying every pattern
+// over every position where it could go. It also builds a table of patterns in
+// the plainest possible way, sharing no code with anything else, and shows a
+// word as a table breaks it, with a `-` at each break.
 
 namespace bn::test {
 
@@ -43,7 +43,7 @@ inline HyphenPattern ParseHyphenPattern(std::string_view text) {
   return pattern;
 }
 
-// The hyphenation points that the patterns give `word`, each as the number of
+// The hyphenation points that the patterns assign `word`, each as the number of
 // letters before it. `word` holds lowercase letters and nothing else.
 inline std::vector<std::size_t> PlacesByHand(const std::vector<std::string>& patterns, std::string_view word,
                                              std::size_t leftMin, std::size_t rightMin) {
@@ -199,17 +199,17 @@ inline std::vector<std::uint8_t> PlainHyphenTable(const std::vector<std::string>
   return table;
 }
 
-// The hyphenation points that a table gives a stretch of letters, found by
+// The hyphenation points that a table assigns a stretch of letters, found by
 // reading the table in the plainest way, with the layout that
 // layout/hyphenator.h describes. From every position in the stretch, and from
 // the mark at each end of it, the search follows the states down for as long as
 // there are letters to follow. It searches each state one edge at a time from
-// its first edge, up to the edge marked last and no further than the table says
-// a state is wide, and takes the first edge on the wanted letter. `letters` are
-// the letters that the table assigns to the stretch's characters, and each
-// point is the number of letters before it. The table must be one that opens.
-// The function reads nothing outside the table, whatever its edges and values
-// are.
+// its first edge, up to the edge marked last and no further than the table
+// states a state is wide, and follows the first edge on the wanted letter.
+// `letters` are the letters that the table assigns to the stretch's characters,
+// and each point is the number of letters before it. The table must be one that
+// opens. The function reads nothing outside the table, whatever its edges and
+// values are.
 inline std::vector<std::size_t> PlacesByReadingTable(std::span<const std::uint8_t> table,
                                                      std::span<const std::uint8_t> letters) {
   const auto number16 = [&](std::size_t at) { return std::uint32_t{table[at]} | (std::uint32_t{table[at + 1]} << 8U); };
@@ -274,8 +274,8 @@ inline std::vector<std::size_t> PlacesByReadingTable(std::span<const std::uint8_
   return places;
 }
 
-// The hyphenation points that an open table gives `word`, each as the number of
-// bytes of the word before it.
+// The hyphenation points that an open table assigns `word`, each as the number
+// of bytes of the word before it.
 inline std::vector<std::size_t> PlacesByTable(layout::Hyphenator& hyphenator, std::string_view word) {
   std::array<std::uint8_t, layout::Hyphenator::kMaxLetters> places{};
   const std::size_t count = hyphenator.Find(word, places);

@@ -2,17 +2,17 @@
 
 `layout/paragraph_setter.h` sits between a paragraph's text and the line breaker.
 It accepts the text as it arrives, in runs that each have a style.
-It finds the words, asks the hyphenator where each word may be broken, and asks a measure how wide the word's pieces are.
+It finds the words, queries the hyphenator for where each word may be broken, and queries a measure for the widths of the word's pieces.
 It passes the breaker its items, and for each line the breaker passes back, it reports which bytes of the paragraph's text are on that line.
 It does not work with fonts.
 It measures text with a `TextMeasure` that the caller provides, in whatever unit the lines' widths are in.
 
 - **Spaces** are where a line may end.
   Several spaces in a row count as one space as wide as all of them together.
-  The setter drops the spaces at the start of a paragraph and the spaces after a line end that the text asks for.
+  The setter drops the spaces at the start of a paragraph and the spaces after a line end that the text forces.
   A line feed is such a line end.
 - **Words** are everything else, including a no-break space.
-  A word may change style partway through and still be one word: the setter asks the hyphenator about the whole word, and measures each part in its own style.
+  A word may change style partway through and still be one word: the setter passes the hyphenator the whole word, and measures each part in its own style.
   A character is in the style its first byte arrived in.
   If a run ends partway through a character, the setter puts the bytes that complete the character in that style.
   So a word changes style only where a character begins.
@@ -21,7 +21,7 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
   - Where the hyphenator allows a break, at a penalty the caller sets, with a hyphen shown.
   - At a soft hyphen, in the same way.
     A word that contains a soft hyphen may break at its soft hyphens, and never where the hyphenator would have chosen.
-    At either of these two kinds of break, the hyphen is as wide as the measure says a hyphen is at that place.
+    At either of these two kinds of break, the hyphen is as wide as the measure reports for a hyphen at that place.
     For each piece of a word, the measure returns the piece's width and also what a hyphen shown after the piece adds to the line's width.
     So a measure whose face draws a word's letters differently where a line ends among them (kerned with the hyphen, or with no ligature across the line end) lets the setter count the line's width as the line will be drawn.
   - After a hyphen or a dash written in the word, with no penalty and nothing extra shown.
@@ -31,8 +31,8 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
     A book puts a word joiner where no line may end, for example on either side of the dash between two years.
     A word joiner prevents a line break only after a dash: a word joiner beside a space does not keep the words on either side of the space together.
   - At a zero width space.
-- **Addresses** on the web and for e-mail are never broken with a hyphen shown, except at a soft hyphen that the book put in one, and the setter does not ask the hyphenator about them.
-  A line may end inside an address where the Chicago Manual of Style says a URL or an e-mail address may be broken, with nothing extra shown, at the penalty of a hyphen.
+- **Addresses** on the web and for e-mail are never broken with a hyphen shown, except at a soft hyphen that the book put in one, and the setter does not pass them to the hyphenator.
+  A line may end inside an address where the Chicago Manual of Style allows a URL or an e-mail address to be broken, with nothing extra shown, at the penalty of a hyphen.
   To the breaker, an address is a word whose breaks are at those places, and the breaker breaks an address no more readily than it hyphenates a word.
   The break points are:
   - after a colon, but not inside `://`;
@@ -62,12 +62,12 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
   When the setter splits a run of bytes too long to be one word into parts, a later part is an address if the part before it was.
   The same rules decide whether a line may end where the later part begins, using the last bytes of the part before.
 - **What the setter reports for a line**: where the line's text begins and ends in the paragraph, how wide the line is, and how many places between words it has (the count that justifying it to the full width needs).
-  It also reports whether to show a hyphen after the line, and whether the line ends the paragraph or ends where the text asked.
+  It also reports whether to show a hyphen after the line, and whether the line ends the paragraph or ends where the text forces a line end.
   A line's text begins with the first character of its first word and ends with the last character of its last word.
 - **A paragraph that continues**: when a paragraph continues after the text that the caller passed to the setter, to be laid out separately from that point (one of the blocks that a paragraph too long for one block was cut into), the caller finishes it with `Finish(true)`.
   The breaker then chooses its last line and charges its cost as it does for any other line, instead of letting it run short as a paragraph's last line may.
   The setter does not report that line as ending the paragraph, so the line is justified as the others are.
-  A line that the text asked to end is still a last line.
+  A line that the text forces to end is still a last line.
 - **Nothing runs past the end of a line.**
   Where a stretch has nowhere to end a line and is wider than the paragraph's narrowest line, a line may end between any two of its characters, as a last resort.
   The setter then fills the lines the stretch runs over as it fills lines of words.
@@ -81,7 +81,7 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
   The setter object itself is about 1 KB, most of it for the word it is working on.
 - **Flash**: 8.2 KB, as compiled for the device, of which recognizing addresses and finding where they may be broken occupies 2.5 KB.
 - **One call's work**: a paragraph needs many calls, and a call need not accept all the text it is offered.
-  Each call looks at no more than a word's worth of bytes (255), asks the hyphenator about one word at most, has the measure go over a word's worth of bytes at most, and passes the breaker one item at most (`ParagraphSetter::MostWorkFor`).
+  Each call looks at no more than a word's worth of bytes (255), passes the hyphenator one word at most, has the measure read a word's worth of bytes at most, and passes the breaker one item at most (`ParagraphSetter::MostWorkFor`).
   The setter scans a word once, a byte at a time, for soft hyphens and for whether it is an address, in the call that first cuts the word into pieces.
   The hyphenator and the breaker bound their own work.
 - **Not done**:
@@ -115,10 +115,10 @@ Each line shows where it begins and ends in the paragraph's text, its width, its
 $ ./build/host/tools/lines/bn-lines text.txt --table table.bnhy --width 640 --figures
 paragraphs 1, bytes of text 99, lines 6, the most in one paragraph 6
 lines with a hyphen shown 1, too wide 0
-words the hyphenator was asked about 18, places made as a last resort 0
+words the hyphenator was asked about 18, last-resort breaks 0
 lines settled early 0, in 0 paragraphs; lines cut short when the records ran out 0
-nodes in use at the most 22 of 256
-calls 98; the most work in one, by the setter 36 of 1533, by the breaker 17 of 37888
+most nodes in use at once 22 of 256
+calls 98; the most work in a call: setter 36 of 1533, breaker 17 of 37888
 bytes measured 82; checksum of the lines 65aeed32
 ```
 

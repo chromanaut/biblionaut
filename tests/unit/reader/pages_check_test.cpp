@@ -81,7 +81,7 @@ class SteppingClock final : public bn::core::Clock {
 // A table of English in which a word may be broken between an a and a b.
 Bytes BetweenAAndB() { return bn::test::PlainHyphenTable({"a1b"}, 1, 1, {}, "en-US"); }
 
-// The reader's default language, as the application has it.
+// The application's default language.
 constexpr std::string_view kDefaultLanguage = "en";
 
 // ---- The pages of a bundle, found with the test's own pager ----
@@ -92,7 +92,7 @@ struct Walked {
   std::uint32_t checksum = 0;
 };
 
-// What going through every chapter of the bundle at `path` produces, down, up
+// What walking every chapter of the bundle at `path` produces, down, up
 // and entered, with this function driving the pager and none of the check
 // involved.
 std::array<Walked, 3> WalkByHand(FakeStorage& storage, const std::string& path, std::span<const std::uint8_t> table) {
@@ -175,7 +175,7 @@ struct CheckFixture {
     check = std::make_unique<PagesCheck>(storage, clock, stream, tables, kDefaultLanguage);
   }
 
-  // Turns until the check is no longer running. Returns how many it took.
+  // Runs turns until the check is no longer running. Returns how many it ran.
   // NOLINTNEXTLINE(readability-make-member-function-const): it changes the check, which is only pointed to.
   int RunToTheEnd() {
     int turns = 0;
@@ -398,7 +398,7 @@ TEST(PagesCheck, HyphenatesWithTheBuiltInTableItIsGiven) {
   bad.RunToTheEnd();
   ASSERT_EQ(bad.check->CurrentState(), State::kPassed) << bad.AllLines();
   EXPECT_FALSE(bad.check->Hyphenating());
-  EXPECT_NE(bad.LineWith("the built-in table is not one"), "") << bad.AllLines();
+  EXPECT_NE(bad.LineWith("the check cannot open the built-in table"), "") << bad.AllLines();
   EXPECT_EQ(bad.Figures(Way::kDown).checksum, plain.Figures(Way::kDown).checksum);
 }
 
@@ -476,14 +476,14 @@ TEST(PagesCheck, FailsWhenTheFolderIsMissingOrHasNoBundle) {
   none.check->Begin();
   none.RunToTheEnd();
   EXPECT_EQ(none.check->CurrentState(), State::kFailed);
-  EXPECT_NE(none.LineWith("pages check: FAILED. /pages: the folder cannot be listed: "), "") << none.AllLines();
+  EXPECT_NE(none.LineWith("pages check: FAILED. The check cannot list /pages: "), "") << none.AllLines();
 
   CheckFixture empty;
   empty.storage.Put("/pages/.hidden", {1});
   empty.check->Begin();
   empty.RunToTheEnd();
   EXPECT_EQ(empty.check->CurrentState(), State::kFailed);
-  EXPECT_NE(empty.LineWith("pages check: FAILED. /pages: the folder has no bundle in it"), "") << empty.AllLines();
+  EXPECT_NE(empty.LineWith("pages check: FAILED. /pages holds no bundle."), "") << empty.AllLines();
   EXPECT_EQ(empty.Recorded(bn::reader::kSpanPagesCheck), std::vector<std::uint32_t>{0});
   EXPECT_EQ(empty.storage.ListedCount(), 0);
 }
@@ -499,12 +499,12 @@ TEST(PagesCheck, LogsWhichFileIsNotABundleAndContinuesWithTheNext) {
   EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
   EXPECT_EQ(fixture.check->Bundles(), 2U);
   EXPECT_EQ(fixture.check->BundlesFailed(), 1U);
-  EXPECT_NE(fixture.LineWith("pages check: bundle 1: FAILED. /pages/a-is-not.bundle: it is not a bundle that can be "),
+  EXPECT_NE(fixture.LineWith("pages check: bundle 1: FAILED. /pages/a-is-not.bundle: the check cannot read it as a "),
             "")
       << fixture.AllLines();
   EXPECT_EQ(fixture.check->Totals().ways[0].pages, byHand[0].pages);
   EXPECT_EQ(fixture.Figures(Way::kDown).checksum, byHand[0].checksum);
-  EXPECT_NE(fixture.LineWith("pages check: FAILED: 1 of 2 bundles could not be gone through"), "");
+  EXPECT_NE(fixture.LineWith("pages check: FAILED: the check could not lay out 1 of 2 bundles"), "");
   EXPECT_EQ(fixture.LineWith("pages check: passed."), "");
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
@@ -534,7 +534,7 @@ TEST(PagesCheck, FailsWheneverTheCardStopsResponding) {
     fixture.storage.failListingAfter = 0;
     const int turns = fixture.RunToTheEnd();
     EXPECT_LT(turns, 2'000'000) << "after " << after;
-    // If the card fails late enough, the check asks nothing more of it.
+    // If the card fails late enough, the check requests nothing more of it.
     if (fixture.check->CurrentState() == State::kFailed) {
       ++failed;
       EXPECT_NE(fixture.LineWith("FAILED"), "") << "after " << after;

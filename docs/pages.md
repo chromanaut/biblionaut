@@ -2,21 +2,21 @@
 
 `bn-pages` (`tools/pages`) lays out a chapter of a bundle in pages and prints the pages as text.
 It can also draw a page as the book viewer draws it on a device.
-The pages are the pager's ([The chapter pager](chapter-pager.md)): the pager reads the chapter through its segment's reader ([Segments](segment.md)), the paragraph setter lays out each block in lines ([The paragraph setter](paragraph-setter.md)), and the page chooser chooses the pages among those lines ([The page chooser](page-chooser.md)).
+The pages are the pager's ([The chapter pager](chapter-pager.md)): the pager reads the chapter through the segment reader ([Segments](segment.md)), the paragraph setter lays out each block in lines ([The paragraph setter](paragraph-setter.md)), and the page chooser chooses the pages among those lines ([The page chooser](page-chooser.md)).
 The tool adds three things:
 
-- The measures of a block on a page, worked out from its record, which the pager asks for.
+- The measures of a block on a page, worked out from its record, which the pager requests.
   Without a fonts image, the tool answers with rules made up for the purpose, in the made-up face.
   Given a fonts image, it uses the firmware's own answer for a page laid out in the image's faces ([The face setting](face-setting.md)).
 - The text of each line, which the pager does not return, so the tool reads it a second time.
 - The printing.
 
-With it, the project tests the format, its reader and the layout together on the desktop, and counts how many pages a book takes in real faces.
+With it, the project tests the segment format, the segment reader and the layout together on the desktop, and counts how many pages a book takes in real faces.
 
 ## What it does
 
 - **It reads a chapter only in the ways a device can**, because it reads the chapter with the same code a device uses.
-- **It checks the pager against itself as it goes**: every line of a page must match a line of its block as the pager returns that block's lines when asked for them alone, with the same width, height, space above and marks.
+- **It checks the pager against itself as it goes**: every line of a page must match a line of its block as the pager returns that block's lines when the tool requests them alone, with the same width, height, space above and marks.
 - **The tool identifies a page by its first line**, and a line by its block and the character of the block that the line begins with.
   So a place in a chapter is a block and a number of characters into it, in whichever form the command names the place: as a block and characters, as a count of the chapter's characters, as a place in the source document and a number of characters after it (the form of a saved position), or as an id.
 - **There are three ways to reach a page**, and the page chooser provides each of them:
@@ -26,10 +26,10 @@ With it, the project tests the format, its reader and the layout together on the
     Above a chapter's first line, the result is the last page of the nearest earlier chapter that has been imported;
   - *about a place* where the reader enters the chapter: the page begins with the line that holds the place, or a little above it where that line is kept with the lines before it.
 - **`walk` tests the three ways against each other** over a chapter or a whole book.
-  First it takes every page going down from the first line, and together these pages must hold every line exactly once.
-  Then it takes the page above each of them, which must end where that page begins and must hold the page before it.
-  Then, for each of a great many places, it takes the page shown when the chapter is entered at that place; the page must hold the place, and must begin with the place's line if a page may begin there.
-- **`figures` goes through a book in three ways, as the pages check does** ([Timing pages on a device](pages-check.md)), and for each way prints the number of pages and of lines and the checksum of the pages, as that check prints them for the same bundle:
+  First it lays out every page going down from the first line, and together these pages must hold every line exactly once.
+  Then it lays out the page above each of them, which must end where that page begins and must hold the page before it.
+  Then, for each of a great many places, it lays out the page shown when the chapter is entered at that place; the page must hold the place, and must begin with the place's line if a page may begin there.
+- **`figures` lays out a book's pages in three ways, as the pages check does** ([Timing pages on a device](pages-check.md)), and for each way prints the number of pages and of lines and the checksum of the pages, as that check prints them for the same bundle:
   - down from each chapter's first line, each page starting where the one before ended;
   - up from each chapter's end, each page being the one above the page before;
   - for each page found going down, the page shown when the chapter is entered at that page's first line.
@@ -40,22 +40,22 @@ Without a fonts image, the tool uses rules made up for the purpose, in the made-
 The pages check lays out pages by the same rules.
 
 - Widths are in quarters of a pixel, as the made-up face measures them, and heights are in pixels.
-  The page's text is 440 pixels wide and 760 high unless `--width` and `--height` say otherwise.
+  The page's text is 440 pixels wide and 760 high unless `--width` and `--height` specify otherwise.
   The reader's text size is 16 pixels.
 - A length is the sum of three amounts: a multiple of the reader's text size, a number of pixels, and a fraction of the page's width.
-  The importer writes a length that the book gave in em as a multiple of the reader's text size, whatever the size of the block's own text.
+  The importer writes a length that the book specified in em as a multiple of the reader's text size, whatever the size of the block's own text.
 - A block's lines are as wide as the page's text less the block's margins, and its first line is narrower by its indent as well.
   In a block that the book centers, each side receives half of the room that the block's width leaves, as in an image's faces.
   Each margin, and the indent, stays within its limit, as in an image's faces ([The face setting](face-setting.md), "A book's spacing on a small page").
-- A line's height is what the block's line height says (a multiple of its text size, or a length), within its limits.
-  Where the block says nothing, or says `line-height: normal`, a line is one and a quarter times the block's text size.
+- A line's height is what the block's line height specifies (a multiple of its text size, or a length), within its limits.
+  Where the block specifies no line height, or specifies `line-height: normal`, a line is one and a quarter times the block's text size.
   In a block that is a picture, where the picture comes before any text, a line is as high as the picture, scaled down to the page's width if it is wider, and at most the page's height.
   Where the picture's size is not known, the line is as high as the picture's declared height, and where neither is given, it is 100 pixels.
 - The space above a block's first line is the block's space before plus the space after of the block before it, each within its limit.
-- A block's first line starts a page if the block asks for a page break before it, and a chapter's first line always starts a page.
-  A block's first line is kept with the line before if the block before asks to be kept with the next.
-  In a block that asks to be kept together, every line after the first is kept with the line before it.
-  Whatever a block asks, its second line and its last line are kept with the line before ([The chapter pager](chapter-pager.md)): no page ends after a block's first line, and no page begins with its last.
+- A block's first line starts a page if the block requests a page break before it, and a chapter's first line always starts a page.
+  A block's first line is kept with the line before if the block before specifies that it is kept with the next.
+  In a block that specifies that its lines are kept together, every line after the first is kept with the line before it.
+  Whatever a block specifies, its second line and its last line are kept with the line before ([The chapter pager](chapter-pager.md)): no page ends after a block's first line, and no page begins with its last.
 - A paragraph that continues in the blocks after it is one paragraph ([The chapter pager](chapter-pager.md)):
   - A block that continues in the next block ends no paragraph, and its last line is laid out like any other line and is kept with nothing.
   - The first line of a block that continues another has no space above it, and is kept with the line before only where the block keeps its lines together.
@@ -81,7 +81,7 @@ In an image's faces, a drop cap is laid out as [The face setting](face-setting.m
 
 In either case, the tool does not:
 
-- lay out text as written where a block asks for its white space to be preserved, which the setter does not do either;
+- lay out text as written where a block specifies that its white space is preserved, which the setter does not do either;
 - show a link as anything but text, or a list's marker as anything but text except on a page that `--image` draws;
 - break words unless it is given a hyphenation table; even then, it breaks only words of text in the language that the table declares, and never a heading's words.
 
@@ -104,7 +104,7 @@ In either case, the tool does not:
 `--width` and `--height` set the page's size, in quarters of a pixel and in pixels respectively.
 `--table` names a hyphenation table, the output of `bn-hyphen pack`.
 The table declares its language, and the tool breaks a run's words with it only where the run is in that language ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
-`--default-language` sets the language that the tool assumes for a book that names none, as the reader's default language does on a device; without it, the tool uses the table's language.
+`--default-language` sets the language that the tool assumes for a book that names none, as the application's default language does on a device; without it, the tool uses the table's language.
 `--fonts` names a fonts image to lay out the text in, the output of `bn-font build`.
 With it, `--face serif` or `--face sans` sets the kind of face that the tool lays out the book's own text in, and `--size` sets the size in pixels; the tool uses the nearest size the image has.
 `--spacing M,I,S,L,X` sets the limits on a book's spacing, in the made-up face and in an image's faces alike.
@@ -114,7 +114,7 @@ Each limit is a number of thousandths, or `none`:
 - the most the space above or below a block may be, as thousandths of the page's height;
 - the least and the most a line's height may be, as thousandths of its text's size.
 
-Without `--spacing`, the tool uses the reader's limits ([The face setting](face-setting.md), "A book's spacing on a small page").
+Without `--spacing`, the tool uses the application's default limits ([The face setting](face-setting.md), "A book's spacing on a small page").
 
 The tool prints a page as a line that shows the chapter, where the page begins and where it ends (a block and a character in it, or `end`), how many lines the page has, how far down the page they reach, and whether the page was filled `down` or `up`.
 Its lines follow, one to a line of output, each with:
@@ -128,7 +128,7 @@ Its lines follow, one to a line of output, each with:
   - `k`: kept with the line before;
   - `s`: starts a page;
   - `h`: a hyphen is shown at its end;
-  - `l`: the last line of its paragraph, or a line that the text asked to end;
+  - `l`: the last line of its paragraph, or a line that the text forces to end;
   - a number: how many lines beside a drop cap there are from this line down;
   - `r`: in the same row of a table as the line before, so the page chooser counts the two as one line;
   - `-`: none of these;
@@ -186,7 +186,7 @@ block 7 kind 3 level 0 characters 9 before 195 lines 1 marker 1.
 ```
 
 This is the page that begins with the paragraph's second line (`forward ... 1 62`, the line that holds its 63rd character).
-The page begins there as asked, even though that line is kept with the one before it, and a page going down from the chapter's start would not begin there:
+The page begins there as requested, even though that line is kept with the one before it, and a page going down from the chapter's start would not begin there:
 
 ```
 page chapter 0 from 1+32 to 2+54 lines 6 height 120 down
@@ -209,14 +209,14 @@ page chapter 0 from 1+66 to 2+0 lines 3 height 60 up
 1 127 137 288 20 0 kl |was on it.
 ```
 
-`walk --pages` prints where each page going down begins, and then what the walk found: how many capitals were dropped, out of the blocks whose records say they begin with one, and the totals for each of the three ways of reaching a page:
+`walk --pages` prints where each page going down begins, and then what the walk found: how many drop caps the setting laid out, out of the blocks whose records state that they begin with one, and the totals for each of the three ways of reaching a page:
 
 ```
 page chapter 0 from 0+0 lines 4 height 92
 page chapter 0 from 1+99 lines 5 height 100
 page chapter 0 from 2+84 lines 3 height 60
 page chapter 0 from 4+0 lines 3 height 60
-capitals dropped 0, of 0 blocks that say they begin with one
+drop caps laid out 0, of 0 blocks whose records state that they begin with one
 chapters 1, pages 4, lines 15, blocks 5, characters 359
 pages above a page 4, and places entered at 9: all agree with the pages
 checksum of where the pages begin 28e5b440
@@ -267,13 +267,13 @@ page chapter 2 from 0+0 to 1+266 lines 11 height 709 down
 ```
 
 And this is `walk` over the whole book.
-It first reports the face and size the text was laid out in, how many times one of the measure's numbers was given a face, and how many runs were laid out in their block's own face, either because the block already had eight faces or because there was no room to hold their face.
-The book has no block that says it begins with a drop cap:
+It first reports the face and size the text was laid out in, how many times the setting assigned one of the measure's numbers a face, and how many runs it laid out in their block's own face, either because the block already had eight faces or because there was no room to hold their face.
+The book has no block whose record states that it begins with a drop cap:
 
 ```
-set in the serif at 30 px, the book's body serif: a number was given a face 7 times,
-and 0 runs were set in their block's own face with every number in use, 0 with no room to hold their face
-capitals dropped 0, of 0 blocks that say they begin with one
+set in the serif at 30 px, the book's body serif: the setting assigned a number a face 7 times,
+and set 0 runs in their block's own face with every number in use, 0 with no room to hold their face
+drop caps laid out 0, of 0 blocks whose records state that they begin with one
 chapters 15, pages 386, lines 6387, blocks 879, characters 168838
 pages above a page 386, and places entered at 4116: all agree with the pages
 checksum of where the pages begin 46da9937
@@ -289,10 +289,10 @@ So `--image` needs `--fonts`.
 The page is the device's panel in the orientation for reading a book, less the margin around the text on every side, so the tool rejects `--width` and `--height` with `--image`.
 `--device` names the device, from those the desktop simulates ([The panel and the buttons](panel-and-buttons.md)): `x4`, 480 by 800, the default; `x3`, 528 by 792; or `t5`, 540 by 960.
 `--margin` sets the room left around the text, in pixels.
-It is 8 by default, which is the reader's margin, and at most a quarter of the panel's narrower side, as the viewer limits it.
+It is 8 by default, which is the margin that the application leaves by default, and at most a quarter of the panel's narrower side, as the viewer limits it.
 The image is in as many levels of gray as the device's panel shows, which is four on all three devices; on a panel with two levels, the darker two would be black and the lighter two white.
-`--justify`, with `--fonts`, sets how the tool lays out the lines that the book aligns to the start (the side where lines begin) or spreads to both sides: `ragged`, `book` (as the book says, the tool's default) or `justified`.
-The reader's own default is `ragged`.
+`--justify`, with `--fonts`, sets how the tool lays out the lines that the book aligns to the start (the side where lines begin) or spreads to both sides: `ragged`, `book` (as the book specifies, the tool's default) or `justified`.
+The book viewer's default is `ragged`.
 
 The tool makes a book's pictures from its EPUB, which it finds beside the bundle as the viewer finds it on a card ([Page pictures](page-pictures.md)).
 It makes them at the size they are shown and in the panel's levels, and caches them in `.picture-cache` in the bundle's folder, where the viewer keeps them on the card.
@@ -308,7 +308,7 @@ The tool names what the glyph is by the face of the image that it belongs to (ro
 - `#` and the glyph's number among the face's glyphs, for a glyph that stands for no character of the Basic Multilingual Plane in its face, such as a ligature that some fonts have for letters that no single character represents;
 - `own`, for a picture that the drawer made itself, such as a capital, a marker or a line of ink.
 
-Below are the first page of the chapter above, drawn on the X4 with the reader's margin and ragged lines (`page alice.bundle 2 start --fonts fonts.bnfn --table american_english.bnhy --justify ragged --image alice.png --glyphs`), and a page with a picture whose EPUB is not beside the bundle:
+Below are the first page of the chapter above, drawn on the X4 with the application's default margin and ragged lines (`page alice.bundle 2 start --fonts fonts.bnfn --table american_english.bnhy --justify ragged --image alice.png --glyphs`), and a page with a picture whose EPUB is not beside the bundle:
 
 ```
 page chapter 2 from 0+0 to 2+0 lines 12 height 750 down
@@ -319,7 +319,7 @@ image alice.png: 480x800, x4, margin 8, 4 levels: glyphs 274, pictures 0 of 0, c
 glyph 137 197 21 27 serif regular 38 U+0043
 ...
 image nobook.png: 480x800, x4, margin 8, 4 levels: glyphs 317, pictures 0 of 1, checksum 02c7004c
-picture 7, 71x75: not shown, its EPUB was not found
+picture 7, 71x75: not shown, the viewer did not find its EPUB
 ```
 
 `e2e.DrawnPages` checks every change against a baseline of a handful of pages of the books in `corpus/`, drawn this way ([Drawn pages](drawn-pages.md)).
@@ -336,7 +336,7 @@ It compares what `bn-pages` prints with a second calculation in Python of the fo
 - A drop cap, which the script works out from the block's characters and those rules.
   The script works out which of the block's first characters the drop cap is, and the lines beside it, narrower by it, marked and kept together.
   It works out the first of those lines, which begins with the capital and is as wide as the rest of its text, and a block with fewer lines than its capital stands beside, made as high as those lines.
-  The test also checks how many capitals `walk` reports as dropped, out of how many blocks that say they have one.
+  The test also checks how many drop caps `walk` reports as laid out, out of how many blocks whose records state that they have one.
 - Every page going down, the page above a line, and the page entered at a place (by its block, by a count of characters, by a place in the source, by an id), against pages that the script chooses by adding up the lines' heights over the whole chapter; and the same on a page of another size.
 - The page that an entry of the table of contents leads to, the page above a chapter's first line, and a saved place found again after its chapter is rewritten.
 - The pages and lines that `figures` reports for each of its ways, against the pages that the script chooses in the same three ways.
@@ -348,7 +348,7 @@ They are Noto Sans as the serif's regular face, Noto Serif Italic as its italic,
 Its second calculation covers:
 
 - The face each run of a block is in, from the book's body class, the reader's choice, the run's class, the run's italic and its size; and the block's own face for a run that would be the block's ninth face.
-  This shows in the width of each line: its characters added up, each by how far `bn-font info` says its face moves the pen, to the nearest pixel.
+  This shows in the width of each line: its characters added up, each by how far `bn-font info` reports that its face moves the pen, to the nearest pixel.
   The text uses only letters that no face of the image kerns or joins, which the test checks first.
 - What each block's record amounts to in pixels at the reader's text size, and the pages chosen by adding up the lines' heights.
 - A book whose body is serif, one whose body is sans, and one with a chapter that has not been imported, each read in the serif and in the sans at three sizes; and the body class that `walk` reports, against a count made in the test.

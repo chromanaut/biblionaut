@@ -210,16 +210,16 @@ bool BookShelf::BeginCheck() noexcept {
   }
   check_.reset(new (std::nothrow) EpubCheck());
   if (!check_) {
-    stream_.SendText("book: no memory to look at the EPUB beside its bundle; the bundle is taken as it is");
+    stream_.SendText("book: no memory to check the EPUB beside its bundle; the shelf uses the bundle as it is");
     return false;
   }
   if (const core::StorageStatus opened = check_->file.Open(storage_, path, core::OpenMode::kRead);
       opened != core::StorageStatus::kOk) {
     check_.reset();
     LogLine line;
-    line.Text("book: the EPUB beside its bundle would not open (")
+    line.Text("book: the shelf cannot open the EPUB beside its bundle (")
         .Text(core::StorageStatusName(opened))
-        .Text("); the bundle is taken as it is");
+        .Text("); it uses the bundle as it is");
     stream_.SendText(line.View());
     return false;
   }
@@ -270,7 +270,7 @@ std::string BookShelf::PlacePath() const {
 bool BookShelf::ReadPlace() noexcept {
   const std::string path = PlacePath();
   if (path.empty()) {
-    stream_.SendText("book: its name is too long for its place to be saved");
+    stream_.SendText("book: its name is too long for the shelf to save its place");
     return false;
   }
   std::expected<epub::SavedPlace, epub::PlaceStatus> read = places_.Read(path);
@@ -286,18 +286,18 @@ bool BookShelf::ReadPlace() noexcept {
     // The file may hold a place, so the shelf does not save the book's first
     // page over it (KeepPlace()).
     unread_ = true;
-    line.Text("book: where it was left could not be read (")
+    line.Text("book: the shelf could not read where it was left (")
         .Text(epub::PlaceStatusName(read.error()))
         .Text(", ")
         .Text(core::StorageStatusName(places_.StoreStatus()))
-        .Text("); from its start");
+        .Text("); the viewer opens it from its start");
     stream_.SendText(line.View());
     return false;
   }
   const epub::SavedPlace& place = *read;
   const epub::BundleBook& book = bundle_.Book();
   if (!epub::PlaceIsOf(place, book) || place.chapter >= chapters_) {
-    line.Text("book: the place saved is not one in this bundle's EPUB; from its start");
+    line.Text("book: the saved place is not in this bundle's EPUB; the viewer opens it from its start");
     stream_.SendText(line.View());
     return false;
   }
@@ -312,7 +312,7 @@ bool BookShelf::ReadPlace() noexcept {
       .Text("+")
       .Number(place.into);
   if (place.textRules != book.textRules) {
-    line.Text(", imported under other text rules, found again by where in the source it began (")
+    line.Text(", imported under other text rules, so the finder finds it by where it began in the source (")
         .Number(place.source)
         .Text(")");
   }
@@ -360,7 +360,7 @@ void BookShelf::SavePlace() noexcept {
   if (status != epub::PlaceStatus::kOk) {
     // The shelf tries again for the next page shown.
     placesMade_ = false;
-    line.Text("book: its place could not be saved (")
+    line.Text("book: the shelf could not save its place (")
         .Text(epub::PlaceStatusName(status))
         .Text(", ")
         .Text(core::StorageStatusName(places_.StoreStatus()))

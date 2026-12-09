@@ -42,7 +42,8 @@ NOTHING = b"This was never a document of any kind.\n"
 EXPECTED = [
     "The documents of their spines, imported: 1 whole, 1 cut-short, 2 refused, 1 no-document, by the tool and by "
     "Python alike; the chapters have 4 blocks and 44 characters.",
-    "2 of the chapters walked, in 2 pages of 4 lines: every page reached three ways, and all agree.",
+    "bn-pages walked 2 of the chapters, in 2 pages of 4 lines: it reached every page three ways, and all three "
+    "agree.",
 ]
 
 
@@ -101,7 +102,7 @@ def main() -> int:
         code, said = check(bundle, pages)
         expect(code == 0, "check-books.py ended with " + str(code) + ":\n" + "\n".join(said))
         got = [line for line in said if line.startswith("The documents of their spines, imported") or
-               " of the chapters walked, " in line]
+               line.startswith("bn-pages walked ")]
         expect(got == EXPECTED, "of the book's chapters check-books.py said:\n" + "\n".join(got) +
                "\nand it should say:\n" + "\n".join(EXPECTED))
 
@@ -121,7 +122,7 @@ def main() -> int:
              pages, "bn-bundle import: chapter 4 "),
             ("a chapter of another document",
              stand_in(work / "bundle-5", bundle, r"path=OPS/whole\.xhtml$", "path=OPS/broken.xhtml"),
-             pages, "bn-bundle import: chapter 0 is of 'OPS/broken.xhtml'"),
+             pages, "bn-bundle import: chapter 0 is from 'OPS/broken.xhtml'"),
             ("a chapter left out of what importing prints",
              stand_in(work / "bundle-6", bundle, r"^chapter 2 ", None),
              pages, "bn-bundle import: 4 chapters, and the book's spine has 5 items"),
@@ -130,9 +131,9 @@ def main() -> int:
              "bn-pages walk 0: its last lines are"),
             ("a chapter read with a block more than was imported",
              bundle, stand_in(work / "pages-2", pages, r", blocks 3, ", ", blocks 4, "),
-             "bn-pages walk 0: 1 chapters of 4 blocks and 39 characters; importing said 1 of 3 blocks and 39"),
+             "bn-pages walk 0: 1 chapters of 4 blocks and 39 characters; the import reported 1 of 3 blocks and 39"),
             ("a walk that printed nothing",
-             bundle, stand_in(work / "pages-3", pages, r"", None), "bn-pages walk 0: ended with 0"),
+             bundle, stand_in(work / "pages-3", pages, r"", None), "bn-pages walk 0: exited with 0"),
         ]
         for what, bundle_tool, pages_tool, wanted in wrong:
             code, said = check(bundle_tool, pages_tool)

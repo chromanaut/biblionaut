@@ -95,8 +95,8 @@ const std::vector<CodePoints>& DefaultCharacters() {
 }
 
 const std::vector<CodePoints>& DefaultOutlines() {
-  // The capitals: each run goes from its first code point to its last,
-  // taking every one or every other one, since parts of the alphabets
+  // The capitals: each run goes from its first code point to its last, and
+  // includes every one or every other one, since parts of the alphabets
   // alternate capitals and lowercase letters.
   struct Run {
     std::uint32_t first;

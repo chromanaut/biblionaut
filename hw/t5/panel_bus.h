@@ -39,7 +39,7 @@ namespace bn::hw {
 
 class T5PanelBus final : public PanelLines {
  public:
-  // The bytes of codes a row takes: 960 pixels, four to a byte.
+  // The bytes of codes a row occupies: 960 pixels, four to a byte.
   static constexpr std::size_t kRowBytes = 240;
   // The bytes that drive nothing, sent after the codes, and the total bytes
   // sent.
@@ -53,8 +53,8 @@ class T5PanelBus final : public PanelLines {
   // The source driver's clock, as the T5S3-Reader runs it on this board.
   static constexpr std::uint32_t kClockHz = 16'000'000;
   // Each row is driven for 50 us per frame, and the gate clock is low for
-  // 2 us between rows. At the start of a frame, the gate driver passes over
-  // its four outputs before the panel's first row, as M5GFX starts a frame
+  // 2 us between rows. At the start of a frame, the gate driver skips the
+  // four outputs before the panel's first row, as M5GFX starts a frame
   // on this panel (THIRD_PARTY.md).
   static constexpr FrameTiming kTiming{.rowUs = 50, .gapUs = 2, .rowsBeforeFirst = 4};
 

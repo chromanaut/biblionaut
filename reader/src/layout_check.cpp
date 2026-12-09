@@ -29,7 +29,7 @@ core::Gauge layoutLongestCallUs{"layout_longest_call_us"};
 // The node counts the check times the breaker with.
 constexpr std::array<std::size_t, 3> kBreakerNodes = {64, 256, LayoutCheck::kMostNodes};
 // How many items of the breaker's most expensive paragraph the check
-// gives the breaker in one step.
+// passes the breaker in one step.
 constexpr std::size_t kItemsPerStep = 256;
 
 // The texts built to be awkward for the setter, each laid out at two
@@ -132,13 +132,13 @@ const char* LayoutCheck::LongestStepName() const noexcept {
     case Step::kTimeFace:
       return "timing the face";
     case Step::kBreak:
-      return "breaking the dearest paragraph";
+      return "breaking the most expensive paragraph";
     case Step::kOpenTable:
       return "opening the table";
     case Step::kReadTable:
       return "reading the table";
     case Step::kSetAwkward:
-      return "setting awkward text";
+      return "laying out awkward text";
     case Step::kFindWords:
       return "hyphenating long words";
     case Step::kOpenText:
@@ -146,9 +146,9 @@ const char* LayoutCheck::LongestStepName() const noexcept {
     case Step::kReadText:
       return "reading the text";
     case Step::kSetText:
-      return "setting the text";
+      return "laying out the text";
     case Step::kEndPass:
-      return "ending a setting";
+      return "ending a pass";
   }
   return "unknown";
 }
@@ -262,7 +262,7 @@ void LayoutCheck::TimeFace() noexcept {
     return;
   }
   LogLine line;
-  line.Text("layout check: the made-up face alone, ")
+  line.Text("layout check: the made-up face alone measured ")
       .Number(kFaceBytes)
       .Text(" bytes in ")
       .Number(faceUs_)
@@ -290,7 +290,7 @@ void LayoutCheck::Break() noexcept {
     breakerItems_ = 0;
     run.bound = LineBreaker::MostWorkFor(nodes);
     if (breaker_->Begin({.first = {}, .rest = LineBreaker::kMaxWidth}, brokenLines_) != layout::BreakStatus::kOk) {
-      Fail("the breaker would not begin its dearest paragraph.");
+      Fail("The breaker failed to begin the most expensive paragraph.");
       return;
     }
   }
@@ -322,13 +322,13 @@ void LayoutCheck::Break() noexcept {
   LogLine line;
   line.Text("layout check: breaker, ")
       .Number(nodes)
-      .Text(" nodes: the dearest call ")
+      .Text(" nodes: the longest call ")
       .Number(run.longestUs)
-      .Text(" us, ")
+      .Text(" us, the most work ")
       .Number(run.mostWork)
       .Text(" of ")
       .Number(run.bound)
-      .Text(" work; ")
+      .Text("; ")
       .Number(run.calls)
       .Text(" calls in ")
       .Number(run.allUs)
@@ -358,7 +358,7 @@ void LayoutCheck::OpenTable() noexcept {
         .Text(kTablePath)
         .Text(" is ")
         .Number(file_.Size())
-        .Text(" bytes, and there is room for ")
+        .Text(" bytes, over the limit of ")
         .Number(table_.size())
         .Text(": ");
     file_.Close();
@@ -373,9 +373,7 @@ void LayoutCheck::ReadTable() noexcept {
   const std::size_t want = std::min<std::size_t>(kChunkBytes, tableSize_ - count_);
   if (want > 0 && !file_.ReadExactly(std::span(table_).subspan(count_, want))) {
     LogLine line;
-    line.Text("layout check: the table could not be read (")
-        .Text(core::StorageStatusName(file_.LastStatus()))
-        .Text("): ");
+    line.Text("layout check: reading the table failed (").Text(core::StorageStatusName(file_.LastStatus())).Text("): ");
     file_.Close();
     OpenBuiltIn(line);
     return;
@@ -402,30 +400,32 @@ void LayoutCheck::ReadTable() noexcept {
       .Number(tableSize_)
       .Text(" bytes, read in ")
       .Number(tableUs_ / 1000)
-      .Text(" ms; no break before ")
+      .Text(" ms; at least ")
       .Count(hyphenator_.LeftMin(), " letter", " letters")
-      .Text(" or after ")
-      .Count(hyphenator_.RightMin(), " letter.", " letters.");
+      .Text(" before a break and ")
+      .Number(hyphenator_.RightMin())
+      .Text(" after.");
   (void)stream_.SendText(line.View());
   MoveTo(Step::kSetAwkward);
 }
 
 void LayoutCheck::OpenBuiltIn(LogLine& line) noexcept {
   if (builtIn_.empty()) {
-    line.Text("the text is set without hyphenation.");
+    line.Text("the check does not hyphenate the text.");
   } else if (const layout::HyphenStatus status = hyphenator_.Open(builtIn_); status != layout::HyphenStatus::kOk) {
-    line.Text("the built-in table is not one (")
+    line.Text("the built-in table is not valid (")
         .Text(layout::HyphenStatusName(status))
-        .Text("): the text is set without hyphenation.");
+        .Text("): the check does not hyphenate the text.");
   } else {
     tableOpen_ = true;
     tableBuiltIn_ = true;
-    line.Text("the built-in table, ")
+    line.Text("using the built-in table, ")
         .Number(builtIn_.size())
-        .Text(" bytes; no break before ")
+        .Text(" bytes; at least ")
         .Count(hyphenator_.LeftMin(), " letter", " letters")
-        .Text(" or after ")
-        .Count(hyphenator_.RightMin(), " letter.", " letters.");
+        .Text(" before a break and ")
+        .Number(hyphenator_.RightMin())
+        .Text(" after.");
   }
   (void)stream_.SendText(line.View());
   MoveTo(Step::kSetAwkward);
@@ -447,7 +447,7 @@ void LayoutCheck::SetAwkward() noexcept {
   const std::size_t which = count_ / kAwkwardWidths.size();
   if (which >= kAwkwardTexts) {
     LogLine line;
-    line.Text("layout check: setter, awkward text: the dearest call ")
+    line.Text("layout check: setter, awkward text: the longest call ")
         .Number(setterRun_.longestUs)
         .Text(" us, the most work ")
         .Number(setterRun_.mostWork)
@@ -471,7 +471,7 @@ void LayoutCheck::SetAwkward() noexcept {
     settings_ = {.widths = {.first = {}, .rest = kAwkwardWidths[count_ % kAwkwardWidths.size()]}, .hyphenPenalty = 0};
     setter_.UseHyphenator(tableOpen_ ? &hyphenator_ : nullptr);
     if (setter_.Begin(settings_, face_, lines_) != ParagraphStatus::kOk) {
-      Fail("the setter would not begin the awkward text.");
+      Fail("The setter failed to begin the awkward text.");
       return;
     }
     style_ = 0;
@@ -500,17 +500,17 @@ void LayoutCheck::FindWords() noexcept {
     LogLine line;
     line.Text("layout check: hyphenator, ")
         .Number(kLongWords.size())
-        .Text(" long words: the dearest ")
+        .Text(" long words: the slowest ")
         .Number(wordRun_.longestUs)
         .Text(" us for ")
         .Number(kWordRepeats)
-        .Text(" (")
+        .Text(" calls (")
         .Number(wordRun_.longestUs * 1000 / kWordRepeats)
-        .Text(" ns a word), ")
+        .Text(" ns a call), the most work ")
         .Number(wordRun_.mostWork)
         .Text(" of ")
         .Number(wordRun_.bound)
-        .Text(" work.");
+        .Text(".");
     (void)stream_.SendText(line.View());
     MoveTo(Step::kOpenText);
     return;
@@ -536,7 +536,7 @@ void LayoutCheck::OpenText() noexcept {
   const StorageStatus status = file_.Open(storage_, kTextPath, core::OpenMode::kRead);
   if (status != StorageStatus::kOk) {
     LogLine line;
-    line.Text("no text at ")
+    line.Text("No text at ")
         .Text(kTextPath)
         .Text(" (")
         .Text(core::StorageStatusName(status))
@@ -569,7 +569,7 @@ void LayoutCheck::BeginPass() noexcept {
   measuredBefore_ = face_.BytesMeasured();
   lines_.Clear();
   if (!file_.Seek(0)) {
-    Fail("the text could not be gone back to the start of.");
+    Fail("The check cannot seek to the start of the text.");
     return;
   }
   chunkLength_ = 0;
@@ -589,7 +589,7 @@ void LayoutCheck::ReadText() noexcept {
   const std::ptrdiff_t read = file_.Read(chunk_);
   if (read < 0) {
     LogLine line;
-    line.Text("the text could not be read (").Text(core::StorageStatusName(file_.LastStatus())).Text(").");
+    line.Text("The check cannot read the text: ").Text(core::StorageStatusName(file_.LastStatus())).Text(".");
     Fail(line.View());
     return;
   }
@@ -605,7 +605,7 @@ void LayoutCheck::BeginParagraphIfNone() noexcept {
     return;
   }
   if (setter_.Begin(settings_, face_, lines_) != ParagraphStatus::kOk) {
-    Fail("the setter would not begin a paragraph.");
+    Fail("The setter failed to begin a paragraph.");
     return;
   }
   paragraphOpen_ = true;
@@ -710,10 +710,10 @@ std::size_t LayoutCheck::TimedAdd(std::string_view text) noexcept {
     ++Current().calls;
     taken = setter_.AddText(text, style_);
   }
-  // The hyphenator keeps the work of the last word it was asked about until
-  // it is asked again, so the check reads that work only when the setter
-  // asked. (The check times the awkward text into its own Dearest, and that
-  // work does not belong to a pass.)
+  // The hyphenator keeps the work of the last word that it was queried about
+  // until the next query, so the check reads that work only when the setter
+  // queried it. (The check times the awkward text into its own Dearest, and
+  // that work does not belong to a pass.)
   if (timing_ == nullptr && setter_.WordsAsked() != askedBefore) {
     Current().mostHyphenatorWork = std::max(Current().mostHyphenatorWork, hyphenator_.LastWork());
   }
@@ -811,7 +811,7 @@ void LayoutCheck::SayPass(const Pass& pass) noexcept {
   line.Clear();
   line.Text("layout check: ")
       .Text(name)
-      .Text(": setting ")
+      .Text(": layout ")
       .Number(pass.setUs / 1000)
       .Text(" ms (")
       .Number(KbPerSecond(pass.bytes, pass.setUs))
@@ -819,9 +819,9 @@ void LayoutCheck::SayPass(const Pass& pass) noexcept {
       .Number(pageUs)
       .Text(" us for ")
       .Number(kPageLines)
-      .Text(" lines; the face about ")
+      .Text(" lines; the face's share about ")
       .Number(faceShareUs / 1000)
-      .Text(" ms of it; card ")
+      .Text(" ms; card reads ")
       .Number(pass.cardUs / 1000)
       .Text(" ms.");
   (void)stream_.SendText(line.View());
@@ -849,10 +849,9 @@ void LayoutCheck::SayPass(const Pass& pass) noexcept {
       .Text(name)
       .Text(": ")
       .Count(pass.wordsAsked, " word asked about, ", " words asked about, ")
-      .Number(pass.lastResortCuts)
-      .Text(" last resort, ")
+      .Count(pass.lastResortCuts, " last-resort break, ", " last-resort breaks, ")
       .Count(pass.settledEarly, " line", " lines")
-      .Text(" early in ")
+      .Text(" settled early in ")
       .Number(pass.paragraphsSettledEarly)
       .Text(", ")
       .Number(pass.linesCutShort)
@@ -895,11 +894,11 @@ void LayoutCheck::Finish() noexcept {
     const Pass& last = passes_[passCount_ - 1];
     if (first.checksum != last.checksum || first.lines != last.lines) {
       LogLine line;
-      line.Text("layout check: FAILED. The lines are not the same when every call is timed: checksum ")
+      line.Text("layout check: FAILED. The lines differ when every call is timed: checksum ")
           .Hex8(last.checksum)
-          .Text(", where it was ")
+          .Text(", and ")
           .Hex8(first.checksum)
-          .Text(".");
+          .Text(" in the first pass.");
       (void)stream_.SendText(line.View());
       passed = false;
     }

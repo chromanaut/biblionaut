@@ -6,16 +6,16 @@ So do these other pieces:
 - the heap that the XML parser allocates its memory from;
 - the hyphenator, the paragraph setter and the code that measures text in a fonts image's faces, which all receive a book's words;
 - the pager, which receives a chapter's bytes from the card;
-- the reader of the file that stores a book's place, since the card can hold anything in that file;
+- `epub::PlaceFile`, which reads the file that stores a book's place, since the card can hold anything in that file;
 - each reader of a drawing;
 - the readers of PNG and JPEG pictures, the scaler, and the picture maker, which combines them with the ditherer;
-- the reader of the fonts image, since the partition can hold anything in its place.
+- `draw::FontImage`, which reads the fonts image, since the partition can hold anything in its place.
 
-A fuzz target is one function that receives some bytes, passes them through the reader, and ends the program if the reader does anything it should not.
-The sanitizers catch any access outside the reader's memory and any undefined behavior.
-The target checks everything else itself: what the reader's header promises, and that no single call does more work than the header allows a call to do.
+A fuzz target is one function that receives some bytes, passes them to the code under test, and ends the program if that code does anything it should not.
+The sanitizers catch any access outside that code's memory and any undefined behavior.
+The target checks everything else itself: what the code's header promises, and that no single call does more work than the header allows a call to do.
 
-For each target, the list below names the code that reads its input, and then what the target checks, beyond the reader staying inside its memory:
+For each target, the list below names the code that reads its input, and then what the target checks, beyond that code staying inside its memory:
 
 - `inflate` feeds its input to `core::Inflater` twice, with the stream and the output split into pieces in two different ways.
 
@@ -27,7 +27,8 @@ For each target, the list below names the code that reads its input, and then wh
   It walks the directory from end to end, looks up and reads the first few entries, and then opens those entries the way the code opens a book's files: by their places and by their names.
 
   Each call reads no more from storage than it is allowed: 19 reads to open a file, 2 for an entry of the directory, and, for a call on an entry, the inflater's bound converted to blocks.
-  An entry that the reader reports as sound produced as many bytes as the directory records for it, with the directory's checksum.
+  A search in steps ends as a whole search does, in no more steps than the directory has entries, plus one; a step of it makes at most 3 reads, and a step of opening a book's file by its name at most 5.
+  An entry that `ZipEntryReader` reports as sound produced as many bytes as the directory records for it, with the directory's checksum.
   A file that the target opens by its place has the path that its own header records, truncated to the room available, and it opens if and only if that path was read in full and the entry can be opened.
 
 - `xml` feeds its input to `epub::XmlParser`, with more or less memory, and with a handler that may stop the parser or try to call it from inside a callback.
@@ -35,7 +36,7 @@ For each target, the list below names the code that reads its input, and then wh
   The limiter must keep the same bytes however the input is divided into pieces, and must leave an input unchanged if it shortens no token of it.
   Where the input is well-formed, what the limiter keeps must be well-formed too, with the same tags and text, and with the start of each attribute's value.
 
-  Each step reads from its source once, asking for 1 KB.
+  Each step reads from its source once, requesting 1 KB.
   A step begins no more elements than that kilobyte and the one item it finishes can hold, which is 342.
   So the parser keeps nothing it read at an earlier step to report at a later one.
   The parser's heap is consistent after every step.
@@ -50,7 +51,7 @@ For each target, the list below names the code that reads its input, and then wh
   A book that was read has documents, and each document can be found again by its entry's name.
   The second reading reports what the first reported.
 
-- `toc` feeds its input to `epub::TocReader` one step at a time, twice, with a handler that may ask for no more entries.
+- `toc` feeds its input to `epub::TocReader` one step at a time, twice, with a handler that may request no more entries.
 
   No step reads more than five blocks.
   Every label consists of whole characters, has its white space collapsed, and is within its length limit.
@@ -59,14 +60,14 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `css` feeds its input to `epub::CssReader` twice, with the sheet split into pieces in two different ways, and then reads the same bytes as a `style` attribute.
 
-  Each step reads from its source once, asking for 1 KB.
-  The reader reports each rule whole and in order.
+  Each step reads from its source once, requesting 1 KB.
+  `CssReader` reports each rule whole and in order.
   A selector has no more parts or classes than there is room for, and no more attribute conditions, and its specificity is what its parts account for.
   A number is within its bounds, and is not negative where the property cannot be.
   A list item's marker type is one of the keywords for marker types, and those keywords mean nothing else.
   The same holds for a border's line style, and a border's width is a length that is not a percentage.
   A list of font families receives the family class of the first name in it that has one; the target finds that name by classifying each name separately.
-  The reader's counts match what it reported.
+  `CssReader`'s counts match what it reported.
   Both readings report the same things.
 
 - `css_rules` feeds its input to `epub::CssRules`, `epub::CssCascade`, `epub::StyleStack` and `epub::DocumentBlocks`.
@@ -110,16 +111,17 @@ For each target, the list below names the code that reads its input, and then wh
   One file may fail part way through.
   The target finds the sheets of each document, and hands every other document over already open.
   It may abandon the first document part way through and start it again, and at the end it finds the first document's sheets again.
+  The book takes from one to four steps to open a file, as the input chooses.
 
   Every document ends with a list of sheets.
-  A step opens at most one file or reads at most `kMostBytesPerStep` bytes of the book, and never does both.
+  A step does at most one step of opening a file or reads at most `kMostBytesPerStep` bytes of the book, and never does both.
   A list has no sheet twice.
   Every sheet in a list is in the table, and every sheet except the document's own is a file of the book.
   The table holds the sheets that were read and no others.
-  What the reader reports as left out matches its counts.
+  What `DocumentSheets` reports as left out matches its counts.
   Until something is left out for lack of room, the list and the counts match a simple reference computation (`tests/support/sheets_reference.h`).
   Until something is left out for lack of room, and where the table kept every rule it was given, the document's own rules are as many as its `<style>` texts contain, each read to its own end.
-  Where nothing was left out for lack of room, a document found a second time has the same list, and the reader opens nothing for it except the document itself.
+  Where nothing was left out for lack of room, a document found a second time has the same list, and `DocumentSheets` opens nothing for it except the document itself.
   No file except a document is opened twice for the book, apart from the sheet that was being read when a document was abandoned.
   The digest of what the documents received (`epub/sheets_digest.h`) counts what was found; unless something was left out for lack of room, or the first document was abandoned part way, it also equals the checksum of the lines that the reference computation produces.
 
@@ -130,7 +132,7 @@ For each target, the list below names the code that reads its input, and then wh
   The target imports the document into a bundle, commits it, and reads it back.
 
   The import ends.
-  A step opens at most one file or reads at most `kMostBytesPerStep` bytes of the book, never both, and writes at most `kMostPagesPerStep` pages.
+  A step does at most one step of opening a file or reads at most `kMostBytesPerStep` bytes of the book, never both, and writes at most `kMostPagesPerStep` pages.
   Once the import has ended, a step does nothing.
   Unless storage failed, the import ends successfully, with a chapter that is whole, cut short or refused.
   A chapter is whole only if the importer read the document to its end.
@@ -140,16 +142,16 @@ For each target, the list below names the code that reads its input, and then wh
   Each block is of a kind that the importer writes, every heading has a level from 1 to 6 and no other block has one, and a horizontal rule has no content.
   Text consists of whole characters and contains none of the bytes that never occur in text.
   A style item is followed by text, and changes something from the style item before it.
-  A picture's number is either the number for a picture that the book does not have, or a number that `BookPictures` returned when the importer asked it about a path.
+  A picture's number is either the number for a picture that the book does not have, or a number that `BookPictures` returned when the importer passed it a path.
   A picture has no more alternative text than the importer keeps.
   A picture lies in a line, except in a block that holds a picture by itself, which holds that one picture and nothing else.
-  A block whose record gives its drop cap a number of characters has at least that many characters, and begins with text or a picture.
+  A block whose record assigns its drop cap a number of characters has at least that many characters, and begins with text or a picture.
   Each id is in a block that exists, or just after the last block, no further into its block than the block's length, and the ids follow the document's order.
   Each block's position in the source is within the document, and not before the previous block's position.
 
   A link starts inside no other link, has text, a style item or a picture after its start, and ends before its block does.
   A link out of the book records no destination.
-  Any other link leads to a chapter number that `BookChapters` returned when the importer asked it about a path, and names its place with a name no longer than the importer keeps.
+  Any other link leads to a chapter number that `BookChapters` returned when the importer passed it a path, and names its place with a name no longer than the importer keeps.
 
   A block that continues another block follows a block whose end marks that the next block continues it, and only such a block does.
   A continuing block has none of the properties that only a paragraph's first block has.
@@ -233,7 +235,7 @@ For each target, the list below names the code that reads its input, and then wh
 
   For any bytes:
 
-  - opening and every query end in a status, in no more steps than the format allows, and no call asks the file for more than a page of data;
+  - opening and every query end in a status, in no more steps than the format allows, and no call requests more than a page of data from the file;
   - walking from block to block ends;
   - no item, name or language exceeds its limit, and no block that is read to its end has more characters than a block may have;
   - a place that is found belongs to a block before the directory;
@@ -263,7 +265,7 @@ For each target, the list below names the code that reads its input, and then wh
 - `paragraph` feeds its input to `layout::ParagraphSetter`: a paragraph's text in runs of up to seven styles, with line ends requested in it, on lines from 1 to 30,000 wide, measured in four ways.
 
   The setter finishes a paragraph in a number of calls that depends only on the paragraph's length.
-  No call does more than `MostWorkFor()` allows, passes the line breaker more than one item, asks the hyphenator about more than one word, or asks the measure about more than a word's worth of bytes.
+  No call does more than `MostWorkFor()` allows, passes the line breaker more than one item, passes the hyphenator more than one word, or passes the measure more than a word's worth of bytes.
   The lines hold all the text, once and in order.
   Each line is as wide as its text adds up to, and has the number of word spaces it reports.
   A line is too wide only when it holds a single character that is itself too wide.
@@ -299,7 +301,7 @@ For each target, the list below names the code that reads its input, and then wh
   - the text up to a cut, followed by a hyphen;
   - after a cut inside a ligature, the glyphs followed for as many glyphs as the header specifies and no further.
 
-  Every width is a whole number of pixels, and nothing is written past the pieces that were asked for.
+  Every width is a whole number of pixels, and nothing is written past the pieces that were requested.
   The widths of a stretch's pieces add up to the whole when the stretch is cut only between its glyphs.
 
 - `line_placer` feeds its input to `layout::LinePlacer`, in faces built for the target that kern and form ligatures.
@@ -308,7 +310,7 @@ For each target, the list below names the code that reads its input, and then wh
 
   The line ends where the widths that the measure finds for its parts add up to:
 
-  - each stretch between spaces in one style is as wide as the measure finds it when the measure lays it out by itself, and the placer takes a stretch that is too long to draw as one in the parts that the header specifies;
+  - each stretch between spaces in one style is as wide as the measure finds it when the measure lays it out by itself, and the placer splits a stretch that is too long to draw as one into the parts that the header specifies;
   - each space is as wide as its style's space;
   - the line includes all of the extra width that justification adds, if the line has a word space;
   - where the line shows a hyphen, it includes the width that the measure finds for the hyphen.
@@ -337,13 +339,13 @@ For each target, the list below names the code that reads its input, and then wh
   The input holds records of blocks and run styles with arbitrary contents, and the target queries them in the order that the pager does.
   The target also sets up:
 
-  - two hyphenators whose tables name languages, and the reader's default language, the book's language and a chapter's languages, each a tag of arbitrary bytes;
+  - two hyphenators whose tables name languages, and the application's default language, the book's language and a chapter's languages, each a tag of arbitrary bytes;
   - one of four fonts images built for the target: one with every kind of face; one with no regular serif, which records the underline and strike-through lines of its faces, some of zero thickness and some far too thick or too far from the baseline; one with more sizes than the setting keeps as steps; and one with only a fallback face;
   - the image, which the target either holds whole or reads one face at a time with limited room;
   - a reader who chose the serif or the sans;
   - a page with room beside it for any list's marker, for none, or for 8 or 24 pixels.
 
-  The steps are the smallest sizes at which the image has a regular face of the reader's kind, and the reader's size is the step nearest to the size that the reader asked for.
+  The steps are the smallest sizes at which the image has a regular face of the reader's kind, and the reader's size is the step nearest to the size that the reader chose.
   A block's lines are as wide as the page less the block's margins and indent, each of them clamped to its limit, and the lines lie where the margins and the indent place them.
   The lines are as high as the block's record and the reader's face specify, clamped to their limits.
   The spaces above and below the block are its lengths, clamped to their limits.
@@ -375,7 +377,7 @@ For each target, the list below names the code that reads its input, and then wh
   A block has a drop cap only where the rules allow one, with at most three characters, each of which has an outline in the face that its style resolves to.
   The drop cap stands on the last of the lines that its size requires, beside those lines and one more for each line that its tail reaches into (one of the image's outlines is a capital with a tail).
   The lines beside it are narrower than the block's other lines by its ink and a third of the block's step, but no narrower than a tenth of the page.
-  Asking about a drop cap changes none of the measure's numbers.
+  A query about a drop cap changes none of the measure's numbers.
   In an image that the target reads one face at a time, a number's face is one that the image holds (`FontImage::Hold()`), or none.
 
 - `chapter_pager` feeds its input to `layout::ChapterPager`.
@@ -387,7 +389,7 @@ For each target, the list below names the code that reads its input, and then wh
 
   - every piece of work ends `kOk`;
   - a block's lines are the lines that the setter produces from the block's whole text, each with the height, the space above and the marks that its block and the previous block assign it;
-  - where the target's rules give a block a drop cap, the lines are those of the rest of its text, and the lines beside the drop cap are narrower, marked, and kept together;
+  - where the target's rules assign a block a drop cap, the lines are those of the rest of its text, and the lines beside the drop cap are narrower, marked, and kept together;
   - the page down from a line, the page up to a line and the page around a position consist of the lines that summing heights over the whole chapter selects, each at the position that the sum yields;
   - a page with more lines than there are records ends, or begins, where the records run out, and reports that it did;
   - paging down from the first line, each page begins where the previous one ended;
@@ -397,22 +399,22 @@ For each target, the list below names the code that reads its input, and then wh
   A page that is returned has lines that follow one another down the page, and a page of more than one line does not exceed the page's height.
   The lines of a table row, laid out side by side, count as one line, each in a cell and none above the row's first line.
 
-  For both, no step makes more than one call to the segment reader or the setter, asks the file for more than a page of data, or takes in more lines than the breaker has nodes.
+  For both, no step makes more than one call to the segment reader or the setter, requests more than a page of data from the file, or accepts more lines than the breaker has nodes.
   No piece of work takes more steps than the chapter's bytes allow.
 
-- `svg_tags` feeds its input to `draw::SvgTagReader` twice: once whole, and once in pieces, where the target hands back to the reader the end of each piece that it passes.
+- `svg_tags` feeds its input to `draw::SvgTagReader` twice: once whole, and once in pieces, where the target hands back to `SvgTagReader` the end of each piece that it passes.
 
   Each call either consumes a byte or reports something.
-  The reader reports things in an order that tags can have, and `Depth()` is the number of elements that were opened and not closed.
+  `SvgTagReader` reports things in an order that tags can have, and `Depth()` is the number of elements that were opened and not closed.
   Each tag is in the file where `TagOffset()` reports that it began.
-  The reader reports no more bytes than it consumed, and an entity stands for one character.
-  Once reading has failed, the reader reports nothing more.
+  `SvgTagReader` reports no more bytes than it consumed, and an entity stands for one character.
+  Once reading has failed, `SvgTagReader` reports nothing more.
   Both readings report the same things.
 
 - `svg_sheet` feeds its input to `draw::SvgSheetReader` twice: the whole sheet, and the sheet cut into pieces of one of eight sizes.
 
   Each call either consumes a byte or reports something.
-  The reader reports a rule as its selectors, the properties it sets and its end, in that order.
+  `SvgSheetReader` reports a rule as its selectors, the properties it sets and its end, in that order.
   A selector is a class or an element's name, made of the characters that a name may contain.
   A property's name is lowercase with no spaces.
   No selector, property name or value is longer than its limit.
@@ -427,7 +429,7 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `svg_path` feeds its input to `draw::SvgPathReader`, `PathFlattener` and `Filler`: it draws a shape whole, and again in strips with its path data cut into pieces.
 
-  A call returns at most one command more than it was asked for.
+  A call returns at most one command more than the caller requested.
   A curve becomes at most 1,024 lines, and an arc at most 32,768.
   A line adds to no more cells than `MostCellsPerLine()`.
   The filler writes nothing outside the strip, and leaves every cell empty.
@@ -442,32 +444,33 @@ For each target, the list below names the code that reads its input, and then wh
   Every strip's reading of the file is the same reading, including the style rules and gradients it kept, and the two pictures are identical, byte for byte.
   The same holds when the target stores the file in a `SpoolWriter` and plays it back one band at a time, where each step reads one chunk and fills at most once.
 
-- `png` feeds its input to `draw::PngReader` in four ways: for the header alone with no memory, with the room and the pieces that the input chooses, with all the room the reader needs, and against a simple reference reading of the same file with zlib (`tests/support/png_reference.h`).
+- `png` feeds its input to `draw::PngReader` in four ways: for the header alone with no memory, with the room and the pieces that the input chooses, with all the room that `PngReader` needs, and against a simple reference reading of the same file with zlib (`tests/support/png_reference.h`).
 
   No step reads more from its source than `MostInputPerStep()`, and reading the header alone reads exactly 33 bytes.
   Rows arrive in order, each as wide as the picture, and a picture is complete only with all of them.
-  The reader reports a lack of room only when it has less than `RowBytesFor()`, and reports a picture as interlaced only if the file's header marks it so.
+  `PngReader` reports a lack of room only when it has less than `RowBytesFor()`, and reports a picture as interlaced only if the file's header marks it so.
   Reading the header alone reports what the whole reading reports about it.
-  With the room it needs, the reader produces the same rows whatever pieces the input comes in.
-  The rows are the reference reading's rows, and the reader ends where and how the reference reading ends, except for data that the inflater rejects as bad and zlib accepts.
+  With the room it needs, `PngReader` produces the same rows whatever pieces the input comes in.
+  The rows are the reference reading's rows, and `PngReader` ends where and how the reference reading ends, except for data that the inflater rejects as bad and zlib accepts.
 
-- `gif` feeds its input to `draw::GifReader` in four ways: for the header alone with no memory, with the room and the pieces that the input chooses, with all the room the reader needs, and against a simple reference reading of the same file whose table stores each code's full string (`tests/support/gif_reference.h`).
+- `gif` feeds its input to `draw::GifReader` in four ways: for the header alone with no memory, with the room and the pieces that the input chooses, with all the room that `GifReader` needs, and against a simple reference reading of the same file whose table stores each code's full string (`tests/support/gif_reference.h`).
 
   No step reads more from its source than `MostInputPerStep()` or produces more than one row, and reading the header alone reads exactly 13 bytes.
   Rows arrive in order, each as wide as the screen, and a picture is complete only with all of them.
-  The reader reports a lack of room only when it has less than `RowBytesFor()`.
+  `GifReader` reports a lack of room only when it has less than `RowBytesFor()`.
   Reading the header alone reports what the whole reading reports about it.
-  With the room it needs, the reader produces the same rows whatever pieces the input comes in.
-  The reader ends where and how the reference reading ends, with the same rows, and skipping the same extensions.
+  With the room it needs, `GifReader` produces the same rows whatever pieces the input comes in.
+  `GifReader` ends where and how the reference reading ends, with the same rows, and skips the same extensions.
+  `GifReader` outputs no row before it has read the image descriptor, and the number of pixels that it reports it decodes for the image is the number that the reference reading counts a row at a time.
 
-- `jpeg` feeds its input to `draw::JpegReader` in four ways: for the header alone with no memory, with the reduction, the room and the pieces that the input chooses, with all the room the reader needs in pieces of 4 KB, and at an eighth of the size.
+- `jpeg` feeds its input to `draw::JpegReader` in four ways: for the header alone with no memory, with the reduction, the room and the pieces that the input chooses, with all the room that `JpegReader` needs in pieces of 4 KB, and at an eighth of the size.
 
   No step reads more from its source than `MostInputPerStep()`, or produces more than one row.
   Rows arrive in order, each as wide as the picture is read, and a picture is complete only with all of them.
   The reduction used is the one requested, or an eighth for a progressive picture, and the dimensions read are the picture's dimensions divided by it.
-  The reader reports a lack of room only when it has less than `RowBytesFor()`, and any header it accepts is one for which it can report the room needed.
+  `JpegReader` reports a lack of room only when it has less than `RowBytesFor()`, and any header it accepts is one for which it can report the room needed.
   Reading the header alone reports what the whole reading reports about it, and fails in the same way.
-  The reader produces the same rows whatever pieces the input comes in, and ends at an eighth of the size in the same way as at the requested reduction.
+  `JpegReader` produces the same rows whatever pieces the input comes in, and ends at an eighth of the size in the same way as at the requested reduction.
 
 - `picture_size` feeds its input to `draw::PictureSizes`, reading the file as the kind that the input specifies, in pieces of the size that the input specifies and in pieces of 4 KB, each time after the same sizer has read a GIF of a known size.
 
@@ -477,7 +480,7 @@ For each target, the list below names the code that reads its input, and then wh
   A size is at least one pixel each way, and is the same whatever pieces the file comes in.
   The size is the one that the readers report when they read the whole file:
 
-  - for a PNG or a JPEG, the size in its header, where the reader that stops at the header ends successfully;
+  - for a PNG or a JPEG, the size in its header, where reading only the header ends successfully;
   - for a GIF, the two numbers after its signature;
   - for a drawing, its size as the renderer computes it.
 
@@ -489,7 +492,7 @@ For each target, the list below names the code that reads its input, and then wh
   The rest of the header's sector is zero, and a picture abandoned part way through is not found whole.
   The memory that the cache gathers rows in is from one to eight sectors, and some of those sizes include part of one more sector.
   The cache returns only whole rows, and no more rows than the picture has.
-  A picture read through without error has the file's own rows, is the picture asked for, and has the checksum that its header records.
+  A picture read through without error has the file's own rows, is the picture requested, and has the checksum that its header records.
   Stored again, it reads back the same.
 
 - `scale` feeds its input to `draw::Scaler`, with sizes that the input specifies (zero sides and sides past the largest allowed among them) and pixels that the input provides.
@@ -511,12 +514,16 @@ For each target, the list below names the code that reads its input, and then wh
   The rows arrive in order, each as wide as the picture made, no more of them than the picture is high and as many as the maker reports.
   Every pixel is the gray of one of the levels.
   A finished picture has every row, and an unfinished one reports why.
+  A picture that the maker rejects as too large, which for a GIF it can do after `Make()` has accepted the picture, has produced no row.
+  Neither has a GIF whose first image has more pixels for the GIF reader to decode than `PictureMaker::kMostPixels`: the target reads the file as far as the image descriptor with its own GIF reader to count them.
   The target abandons a picture once its steps have covered 4,000,000 pixels, counting a step as a row of the wider of the picture read and the picture made.
   The limit is there because a GIF of a few hundred bytes can claim a screen thousands of pixels wide and tens of thousands high, and its reader produces every row of it.
+  A GIF's image can also be far wider than its screen, and decoding a pixel costs far more than producing a white one.
+  So for an image of more than 500,000 pixels to decode, the target takes no more steps than the GIF reader needs to decode that many, at 1,024 pixels a step.
 
 - `font` feeds its input to `draw::FontImage` and `draw::Face`.
   The target opens an image twice and examines its first twelve faces and its last.
-  It asks each face for the code points at the edges of its ranges and for four code points that the input names.
+  It looks up in each face the code points at the edges of its ranges and four code points that the input names.
 
   Opening ends the same way both times, and a rejected image has no faces.
   A search by a face's own role, style and size finds that face.
@@ -543,8 +550,8 @@ For each target, the list below names the code that reads its input, and then wh
 - `outline` feeds its input to `draw::OutlineReader` and `draw::LetterPainter`.
   `OutlineReader` reports and measures the input's bytes as an outline, and `LetterPainter` fills them as a letter at a size and an em that the input specifies, with memory for as few rows at once as the input specifies.
 
-  The target has the reader report an outline twice, and the reader reports it the same way both times, with no more items than the outline's points plus twice its contours, and begins and closes each contour once.
-  Every point that the reader reports lies inside the box that measuring finds, and that box extends no further than a point can.
+  The target has `OutlineReader` report an outline twice, and `OutlineReader` reports it the same way both times, with no more items than the outline's points plus twice its contours, and begins and closes each contour once.
+  Every point that `OutlineReader` reports lies inside the box that measuring finds, and that box extends no further than a point can.
   The painter rejects a letter for its size, for bytes that are not an outline, or as too large.
   Otherwise the painter makes the letter a picture of at most 255 pixels each way.
   The painter draws the letter in no more steps than the picture has rows, and writes only inside the bytes provided for its picture.
@@ -552,16 +559,16 @@ For each target, the list below names the code that reads its input, and then wh
   Given one byte too few for the picture, or for a row of the filling, the painter reports that it has too little memory, and does not start the letter.
 
 The `package` and `toc` targets do not take a ZIP file as their input.
-Nearly every change to a ZIP file would fail an entry's checksum, and the engine would never reach the reader behind it.
+Nearly every change to a ZIP file would fail an entry's checksum, and the engine would never reach the code that reads what the entry holds.
 Instead, these targets receive the text of the files and build a valid ZIP file around them each time (`package` can also take the ZIP file itself).
 The `png` target does the same for a picture.
-Unless its input asks for the file as it is, the target repairs every chunk's checksum.
-It may also treat what the `IDAT` chunks hold as the rows themselves, and compress them before the reader sees them, in chunks of the size that the input chooses.
-The `gif` target, unless its input asks for the file as it is, treats what its first image's data blocks hold as the image's indices and compresses them itself.
+Unless its input requests the file unchanged, the target repairs every chunk's checksum.
+It may also treat what the `IDAT` chunks hold as the rows themselves, and compress them before `PngReader` sees them, in chunks of the size that the input chooses.
+The `gif` target, unless its input requests the file unchanged, treats what its first image's data blocks hold as the image's indices and compresses them itself.
 It puts clear codes and the end code where the input chooses, in blocks of the length that the input chooses.
 It does so because nearly any change to compressed data would produce a code that cannot occur.
 Each target's source describes how its input is laid out.
-The first byte or two hold its choices: how much memory the reader has, how large a piece it requests at a time, when the handler stops, and how many rows a strip of a picture has.
+The first byte or two hold its choices: how much memory the code under test has, how large a piece it requests at a time, when the handler stops, and how many rows a strip of a picture has.
 
 The targets that draw use a picture of at most 64 by 48 pixels.
 They abandon a drawing once it reaches 200,000 lines, which a few bytes of arcs can request, and they then do not compare its pictures.
@@ -603,7 +610,7 @@ Each target is built in two ways.
   It runs each target in two builds at once: one with AddressSanitizer, and one without.
   It does so because the heap inside a block is laid out one way with AddressSanitizer and another way without it, and the firmware uses the layout without it.
   The inputs that the engine has kept are in `.fuzz/corpus/`, and the next run starts from them, so a run gets further the more runs have come before it.
-  The engine saves an input that makes a target fail in `.fuzz/found/`, where `tools/fuzz.py` tells it to, and the summary that `tools/fuzz.py` prints explains how to reproduce the failure and how to reduce the input (`tools/fuzz.py --shrink FILE TARGET`).
+  The engine saves an input that makes a target fail in the folder that `tools/fuzz.py` passes it, `.fuzz/found/`, and the summary that `tools/fuzz.py` prints explains how to reproduce the failure and how to reduce the input (`tools/fuzz.py --shrink FILE TARGET`).
   It needs the LLVM version named in `tools/llvm-version`, because Apple's compiler has no fuzzing engine.
 
 Fuzzing is not one of the checks that a pull request must pass.
@@ -619,7 +626,8 @@ A run that finds something fails.
 Its summary names the target and the input, in the lines that `tools/fuzz.py` ends with.
 The input is among the run's files, along with what each run printed.
 `gh run download` fetches them, and the summary's own lines explain how to reproduce the failure on a developer's computer and how to reduce the input.
-Nothing waits for these runs, so check a pull request's run before merging the pull request.
+The rules for `main` do not require these runs, so check a pull request's run before you merge the pull request.
+Closing or merging a pull request cancels its run if that run is still in progress, and the nightly run for `main` fuzzes the merged code.
 The workflow fuzzes whatever targets `tools/fuzz.py` lists, so the workflow fuzzes a new target without naming it.
 
 On a developer's computer, run `tools/fuzz.py` for a minute on the targets of what changed, which finds problems that lie near the seeds.

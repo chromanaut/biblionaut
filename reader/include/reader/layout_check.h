@@ -34,7 +34,7 @@ class LogLine;
 //      nodes, and times every call;
 //   3. reads the hyphenation table at kTablePath, if there is one, and
 //      otherwise uses the table it was given, if any. The application
-//      gives it the built-in table of the application's default language, the
+//      passes it the built-in table of the application's default language, the
 //      language that the application assumes for plain text;
 //   4. lays out text built to be awkward for the setter, timing every call,
 //      and has the hyphenator find the hyphenation points in some long
@@ -237,8 +237,8 @@ class LayoutCheck final : public DeviceCheck {
   void FillAwkward() noexcept;
   // Starts the next setting of the text, or ends the run.
   void BeginPass() noexcept;
-  // Gives `text` to the setter in the current style, in as many calls as
-  // that takes.
+  // Passes `text` to the setter in the current style, in as many calls as
+  // that needs.
   void Feed(std::string_view text) noexcept;
   // Called before a byte of the text, which begins a paragraph's text or
   // continues it: begins a paragraph if none is open.

@@ -164,7 +164,7 @@ elseif(BN_BOOK_TOUR)
   message(FATAL_ERROR "BN_BOOK_TOUR goes through the book viewer's books: configure with BN_BOOK_VIEWER ON.")
 endif()
 
-# A firmware that checks, at start, that the panel takes windows narrower
+# A firmware that checks, at start, that the panel accepts windows narrower
 # than whole rows (see BN_WINDOW_CHECK in the project file). Only such a
 # build compiles its code, window_check.cpp.
 if(BN_WINDOW_CHECK)
@@ -212,8 +212,8 @@ if(BN_POWER_CHECK)
                         "place: configure with BN_DRAWING_VIEWER, BN_TEXT_VIEWER and BN_BOOK_VIEWER OFF.")
   endif()
   # The settings that ESP-IDF made for this build directory must be the ones
-  # this kind of firmware needs, because ESP-IDF keeps them whatever is asked
-  # for later.
+  # this kind of firmware needs, because ESP-IDF keeps them whatever a later
+  # configuration requests.
   if(BN_POWER_CHECK STREQUAL "awake" AND CONFIG_PM_ENABLE)
     message(FATAL_ERROR "BN_POWER_CHECK=awake is the firmware without power management, and this build "
                         "directory's settings have it. Build in a directory of its own (see BN_POWER_CHECK in "

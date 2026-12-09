@@ -25,8 +25,12 @@ struct GifReference {
   std::vector<std::uint8_t> gray;  // The rows it produced, one after another.
   std::uint32_t rows = 0;
   std::uint32_t passed = 0;
-  // The rows exceeded what the caller asked it to compute, so it stopped. The
-  // rows it has are correct, and how the decoding would end is unknown.
+  // Whether it read the first image's descriptor, and the pixels of the image
+  // in the rows that lie on the screen, counted a row at a time.
+  bool imageKnown = false;
+  std::uint64_t imagePixels = 0;
+  // The rows exceeded what the caller requested it to compute, so it stopped.
+  // The rows it has are correct, and how the decoding would end is unknown.
   bool leftOff = false;
 };
 
@@ -145,6 +149,12 @@ inline GifReference ReadGifPlainly(std::span<const std::uint8_t> file, std::uint
       top = bytes[2] | (std::uint32_t{bytes[3]} << 8U);
       imageWidth = bytes[4] | (std::uint32_t{bytes[5]} << 8U);
       imageHeight = bytes[6] | (std::uint32_t{bytes[7]} << 8U);
+      out.imageKnown = true;
+      for (std::uint32_t y = 0; y < imageHeight; ++y) {
+        if (top + y < height) {
+          out.imagePixels += imageWidth;
+        }
+      }
       const std::uint8_t packed = bytes[8];
       if ((packed & 0x40U) != 0) {
         return ended(GifStatus::kInterlaced);

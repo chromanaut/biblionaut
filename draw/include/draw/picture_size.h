@@ -11,13 +11,13 @@
 #include "draw/svg_render.h"
 
 // Reads a picture's size in pixels from the start of its file, using draw's
-// readers. Importing a chapter asks a core::PictureSizer for this size.
+// readers. The chapter importer requests this size from a core::PictureSizer.
 //
 //   - PNG: the header, which must be the first chunk. The sizer reads
 //     nothing after it.
 //   - JPEG: the frame header, which comes after any segments that the file
 //     has before it; the JPEG reader skips those, a step at a time. Any
-//     header that the JPEG reader accepts gives a size, whether or not it
+//     header that the JPEG reader accepts yields a size, whether or not it
 //     can decode the picture (one of 12 bits, of four components, or with
 //     arithmetic coding).
 //   - GIF: the logical screen's width and height, which follow the

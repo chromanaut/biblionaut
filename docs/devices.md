@@ -51,7 +51,7 @@ The X4 Classic, sold in its place, is a different device with an ESP32-S3 (below
 
 The X3's controller stores no waveforms of its own, so the firmware sends it a waveform before every refresh ([The X3's panel](panel-and-buttons.md#the-x3s-panel)).
 A BQ27220 gauge, the same gauge as the T5's, measures the X3's battery.
-The gauge is on the I2C wires that the firmware probes to tell an X3 from an X4.
+The gauge is on the I2C wires that the firmware probes to distinguish an X3 from an X4.
 The firmware releases that bus after it has probed it, so it does not read the battery.
 This project has not found which of the X3's pins signals that USB power is present, how to switch the X3 off, or which of its pins can wake it.
 Reports say that later X3s have a different controller, a UC8279D, which the firmware does not drive.
@@ -74,7 +74,7 @@ This firmware has not been tried on any of them.
 
 | Device | Chip | Panel | What a firmware for it would need |
 |---|---|---|---|
-| Xteink X4 Classic | ESP32-S3, 8 MB of PSRAM | 4.3 in, 800 by 480; an SSD1677, UC8179 or UC8279, depending on the unit | A board of its own: eight buttons, each on its own pin, the card on SDMMC, a CW2017 gauge, and the UC8179 and the UC8279 |
+| Xteink X4 Classic | ESP32-S3, 8 MB of PSRAM | 4.3 in, 800 by 480; an SSD1677, UC8179 or UC8279, depending on the unit | Its own board: eight buttons, each on its own pin, the card on SDMMC, a CW2017 gauge, and the UC8179 and the UC8279 |
 | Xteink X4 Pro | ESP32-S3, 8 MB of PSRAM | The X4's glass; an SSD1677, UC8179 or UC8279, depending on the batch | Everything a firmware for the X4 Classic needs, plus touch (a GT911) and a two-color front light |
 | M5Stack PaperS3 | ESP32-S3, 8 MB of PSRAM | 4.7 in, 960 by 540, an ED047TC1 with no controller | The panel's voltages from the processor's own pins, and touch as the only control: its one button belongs to a microcontroller that controls power |
 | M5Stack PaperMono | ESP32-S3, 8 MB of PSRAM | 3.97 in, 800 by 480, with an SSD1677 controller | The panel's power and reset through an expander, M5Stack's own power microcontroller, and FT6336 touch |
@@ -89,13 +89,13 @@ The X4 Classic, also sold as the X4 V2, is sold in the X4's place, and it is a d
 It is an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, on the X4 Pro's board.
 Its panel is the X4's size, 4.3 in and 800 by 480.
 Each unit has an SSD1677, a UC8179 or a UC8279, and a buyer cannot choose which.
-A firmware tells the three apart by asking the controller to identify itself.
+A firmware distinguishes the three by asking the controller to identify itself.
 It has eight buttons, each on its own pin: a page button on each side, Power, and four under the panel.
 Its card is on SDMMC, with one data line.
 Its battery holds 920 mAh (reported).
 A CW2017 gauge measures the battery, and the gauge reads nothing until it receives a profile of the battery.
 The device also has a clock and a motion sensor on I2C, and no front light.
-A firmware for it would be a board of its own, with drivers for the UC8179 and the UC8279 beside the X4's SSD1677 driver.
+A firmware for it would need its own board, with drivers for the UC8179 and the UC8279 beside the X4's SSD1677 driver.
 
 ### Xteink X4 Pro
 
@@ -117,12 +117,12 @@ The processor's own pins switch on the panel's logic and start the boost and cha
 Resistors set its common voltage, and nothing measures its temperature.
 Touch (a GT911) is its only control.
 Its one button belongs to a small microcontroller that controls its power.
-The processor cannot read that microcontroller, and switches the device off by telling the microcontroller to.
+The processor cannot read that microcontroller, and switches the device off by sending the microcontroller a command.
 The processor measures the 1,800 mAh battery as a voltage on an analog pin, and the charger has no I2C.
 Its card is on SPI, on its own bus.
 It has a clock, a motion sensor and a buzzer, and no front light.
 A firmware for it would drive the panel frame by frame, as the T5's firmware does.
-But each device's panel or card is on pins that the other device uses for something else, so the PaperS3 would need a board of its own.
+But each device's panel or card is on pins that the other device uses for something else, so the PaperS3 would need its own board.
 
 ### M5Stack PaperMono
 
@@ -131,7 +131,7 @@ Its panel is 3.97 in and 800 by 480 at 235 ppi, with an SSD1677 controller on SP
 An I/O expander of M5Stack's own design supplies the panel's reset and power.
 M5Stack's power microcontroller, the M5PM1, dims its one-color front light.
 It has touch (an FT6336) and two buttons, and NFC and LoRa, which a Lite model leaves out.
-M5Stack calls the waveforms in its own library unstable, and asks for a full refresh after about ten fast refreshes.
+M5Stack calls the waveforms in its own library unstable, and recommends a full refresh after about ten fast refreshes.
 A firmware for it would drive the SSD1677 as the X4's firmware does, through the expander and the power microcontroller.
 
 ### Metalio E-Ink 4
@@ -164,7 +164,7 @@ The two are one device, the A4 with a front light and the Lite without one: an E
 Its panel is 3.98 in and 768 by 552 at 238 ppi, with a UC8279C controller, for which this project has found no datasheet.
 Its waveforms come from the stock firmware, and the controller's memory is written from the bottom up.
 It has touch (a GSLX680), which needs its own firmware loaded at every start, and which reads a Home key.
-Up, Down and Power are on pins of their own.
+Up, Down and Power are each on their own pin.
 On some units a CW2015 gauge measures its 2,000 mAh battery, and on others the processor measures the battery as a voltage.
 Its card is on SPI, on its own bus.
 The A4's light is warm and cool, driven by an LM3630A.
@@ -173,12 +173,12 @@ Reports say that it ships with a firmware derived from CrossPoint, and that it a
 ### BOOX Picco
 
 The Picco is an ESP32-S3, and whether it has PSRAM is disputed.
-BOOX's page says 8 MB, and an analysis of its firmware says none, which would leave it the same memory as the X4 and the X3 to work in.
+BOOX's page states 8 MB, and an analysis of its firmware finds none, which would leave it the same memory as the X4 and the X3 to work in.
 Its panel is 3.97 in and 800 by 480 at 235 ppi, the same size as the PaperMono's and the Metalio E-Ink 4's.
 Its controller and its grays are not stated.
 It has page buttons, a power button, a mode switch and touch, a two-color front light, a 920 mAh battery and a microSD card.
 It ships with BOOX's own firmware, derived from CrossPoint.
-The sources for this section do not say whether it accepts other firmware, and BOOX says that other firmware voids its warranty.
+The sources for this section do not state whether it accepts other firmware, and BOOX states that other firmware voids its warranty.
 Nobody has published a pin map or a part list for it.
 
 ## A firmware for another device

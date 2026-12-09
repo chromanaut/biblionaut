@@ -369,7 +369,7 @@ TEST(SvgPath, AddsUpAnyNumberOfSmallRelativeStepsToTheRightPosition) {
   ends("l.0001 0zm.0001 0", "M 1 0");
 }
 
-// Reads `data` with Step(), asking for `commands` at a time, and checks each
+// Reads `data` with Step(), requesting `commands` at a time, and checks each
 // call against the bounds that a call must keep.
 Outcome DrawInSteps(std::string_view data, std::uint32_t commands) {
   Written written;
@@ -385,12 +385,12 @@ Outcome DrawInSteps(std::string_view data, std::uint32_t commands) {
     if (taken == 0) {
       break;
     }
-    // Each call passes on the number of commands it was asked for, or one more,
+    // Each call passes on the number of commands requested, or one more,
     // and each command makes one call to the sink, or two.
     EXPECT_LE(reader.Commands() - before, commands + 1);
     EXPECT_LE(written.Told() - told, std::size_t{2} * (commands + 1));
     // A call that stopped before the end had passed on at least the number of
-    // commands that it was asked for.
+    // commands requested.
     if (taken < data.size() - at && reader.Status() == SvgPathStatus::kOk) {
       EXPECT_GE(reader.Commands() - before, commands);
     }
@@ -425,7 +425,7 @@ TEST(SvgPath, AStepPassesOnAtMostOneCommandMoreThanRequested) {
   EXPECT_EQ(written.All(), "M 0 0");
   EXPECT_EQ(reader.Step("1 2ZL9 9", 1), 4u);
   EXPECT_EQ(written.All(), "M 0 0|L 1 2|Z");
-  // A step that is asked for no commands consumes no bytes.
+  // A step called with 0 commands consumes no bytes.
   EXPECT_EQ(reader.Step("L9 9", 0), 0u);
   EXPECT_EQ(reader.Commands(), 3u);
 }

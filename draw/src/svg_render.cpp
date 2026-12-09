@@ -232,13 +232,13 @@ const char* SvgLeftOutName(SvgLeftOut what) noexcept {
     case SvgLeftOut::kImage:
       return "a picture";
     case SvgLeftOut::kUse:
-      return "use of what is not defined";
+      return "a use of an undefined element";
     case SvgLeftOut::kStyleSheet:
-      return "what a style sheet says that is not read";
+      return "ignored style sheet content";
     case SvgLeftOut::kStroke:
       return "a stroke";
     case SvgLeftOut::kPaintServer:
-      return "a paint that is not a linear gradient before it";
+      return "a paint other than an earlier linear gradient";
     case SvgLeftOut::kClip:
       return "a clip path";
     case SvgLeftOut::kMask:
@@ -256,25 +256,25 @@ const char* SvgLeftOutName(SvgLeftOut what) noexcept {
     case SvgLeftOut::kTooDeep:
       return "nesting too deep";
     case SvgLeftOut::kLateTransform:
-      return "a transform after long path data";
+      return "a transform that follows long path data";
     case SvgLeftOut::kBadValue:
-      return "an attribute that could not be read";
+      return "an invalid attribute value";
     case SvgLeftOut::kBadPath:
-      return "path data that goes wrong";
+      return "path data with an error";
     case SvgLeftOut::kHeldNumber:
       return "a number too large";
     case SvgLeftOut::kGroupOpacity:
       return "opacity on a group";
     case SvgLeftOut::kViewportClip:
-      return "the edges of an inner svg that is turned";
+      return "the edges of a rotated or skewed nested svg";
     case SvgLeftOut::kSwitch:
       return "a switch";
     case SvgLeftOut::kUnknownEntity:
       return "an unknown entity";
     case SvgLeftOut::kNoRoom:
-      return "definitions there was no room for";
+      return "definitions that did not fit";
     case SvgLeftOut::kUseLimit:
-      return "use past its limit";
+      return "a use beyond the reuse limits";
   }
   return "unknown";
 }
@@ -388,7 +388,7 @@ std::size_t SvgRenderer::Step(std::string_view bytes) noexcept {
     // A piece of a style sheet's text is the one thing that the renderer keeps
     // not here but as the sheet reader reads it (ReadSheet()). A piece's length
     // depends on the bytes available, and a rule that ends in the middle of a
-    // piece also takes memory.
+    // piece also uses memory.
     if (keeping_) {
       std::string_view passing(bytes.data() + taken,
                                failed ? std::min<std::size_t>(tags_.ErrorOffset() - before, used) : used);
@@ -436,7 +436,7 @@ bool SvgRenderer::Handle(SvgTagReader& reader, const SvgTagToken& token, std::si
         // the kept bytes, and a piece of it straight from the file is the last
         // of those bytes so far. The renderer does not keep an entity as what
         // it stands for, so it cannot compare a name written with one against
-        // the name that a `use` asks for.
+        // the name that a `use` refers to.
         if (!token.ofInput) {
           idPlain_ = false;
         } else if (idLength_ == 0) {
@@ -1421,7 +1421,7 @@ void SvgRenderer::BeginAttribute(std::string_view name) noexcept {
     return;
   }
 
-  // The lengths that give a shape's position and size.
+  // The lengths that set a shape's position and size.
   struct LengthName {
     std::string_view name;
     Slot slot;
@@ -1807,7 +1807,7 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
       break;
     case Property::kOverflow:
       // Whether a nested `svg` lets its contents show beyond its edges. It does
-      // not, unless this property says it does.
+      // not, unless this property is "visible" or "auto".
       overflows_ = IsWord(value, "visible") || IsWord(value, "auto");
       break;
   }
@@ -2218,7 +2218,7 @@ bool SvgRenderer::OpenRoot() noexcept {
   if (placed) {
     pending_.matrix = Multiply(place_, pending_.matrix, clamped);
     // Nothing is drawn outside the picture, whatever the drawing's `overflow`
-    // says: there is nothing there to draw on. When the picture is placed
+    // specifies: there is nothing there to draw on. When the picture is placed
     // turned by other than a multiple of a quarter turn, it is not a rectangle
     // of pixels, and the renderer draws what lies outside it.
     const bool square = place_.b == 0 && place_.c == 0;
@@ -2276,8 +2276,8 @@ bool SvgRenderer::OpenInnerSvg() noexcept {
   if (space.width <= 0 || space.height <= 0) {
     return false;
   }
-  // The renderer clips its contents to its edges, unless its `overflow` says
-  // otherwise.
+  // The renderer clips its contents to its edges, unless its `overflow` is
+  // "visible" or "auto".
   if (!overflows_) {
     BoxIn(space);
   }
@@ -2410,8 +2410,8 @@ bool SvgRenderer::DrawShape() noexcept {
       if (heldSize_ == 0 || (!shown && !stroked)) {
         return false;
       }
-      // Its data was short enough to hold, and the renderer goes through it now
-      // that it has read the whole tag: for the fill, and then for the stroke.
+      // Its data was short enough to hold, and the renderer reads it now that
+      // it has read the whole tag: for the fill, and then for the stroke.
       if (shown) {
         BeginOutline(ElementMatrix());
         drain_ = filling;
@@ -2461,7 +2461,7 @@ void SvgRenderer::StrokeNext() noexcept {
   strokeNext_ = false;
   BeginStroke(strokeMatrix_, pending_.strokeStyle);
   if (element_ == Element::kPath || element_ == Element::kPolygon || element_ == Element::kPolyline) {
-    // The renderer goes through the held data again.
+    // The renderer reads the held data again.
     heldAt_ = 0;
     draining_ = true;
     drain_ = strokeFilling_;
@@ -2606,7 +2606,7 @@ void SvgRenderer::Drain() noexcept {
     EndOutline();
     FillOutline(true, drain_);
     if (strokeNext_) {
-      // The renderer goes through its data again, for its stroke.
+      // The renderer reads its data again, for its stroke.
       heldAt_ = 0;
       return;
     }
@@ -2664,7 +2664,16 @@ std::size_t SvgRenderer::TakePathData(std::string_view piece, bool ofInput) noex
     heldSize_ = 0;
     return piece.size();
   }
-  // The renderer strokes the data if by then the shape has a stroke and no
+  // The renderer applies the style sheet's rules to the shape now, by its
+  // name and by the classes that the tag has specified so far, and again when
+  // the tag ends. So it strokes a shape to which a rule gives a stroke and no
+  // fill. Every search of the kept records ends its call, so this is the only
+  // search that this call makes.
+  if (rules_ > 0) {
+    Style();
+    ++report_.looked;
+  }
+  // The renderer strokes the data if by now the shape has a stroke and no
   // fill, and fills it otherwise. A fill that refers to a paint counts as a
   // fill, since the renderer looks up what it refers to only when the tag ends.
   streaming_ = true;

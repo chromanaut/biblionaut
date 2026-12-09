@@ -38,7 +38,7 @@ constexpr std::uint32_t LoadLe16(std::span<const std::uint8_t, 2> in) noexcept {
 }
 
 // The number of entries in a color table, from the three bits that a
-// descriptor gives.
+// descriptor holds.
 constexpr std::uint16_t TableEntries(std::uint8_t packed) noexcept {
   return static_cast<std::uint16_t>(2U << (packed & 7U));
 }
@@ -89,6 +89,7 @@ void GifReader::Begin(core::ByteSource& source, RowSink* sink) noexcept {
   firstBlock_ = false;
   taken_ = false;
   passedOver_ = 0;
+  imageKnown_ = false;
   left_ = 0;
   top_ = 0;
   width_ = 0;
@@ -252,6 +253,7 @@ bool GifReader::StartImage() noexcept {
   top_ = LoadLe16(std::span(bytes).subspan<2, 2>());
   width_ = LoadLe16(std::span(bytes).subspan<4, 2>());
   height_ = LoadLe16(std::span(bytes).subspan<6, 2>());
+  imageKnown_ = true;
   const std::uint8_t packed = bytes[8];
   if ((packed & 0x40U) != 0) {
     return Fail(GifStatus::kInterlaced);
@@ -263,6 +265,15 @@ bool GifReader::StartImage() noexcept {
     stage_ = Stage::kCodeSize;
   }
   return true;
+}
+
+std::uint64_t GifReader::ImagePixels() const noexcept {
+  if (!imageKnown_ || top_ >= header_.height) {
+    return 0;
+  }
+  // The GIF reader stops at the screen's last row, so it decodes no row of
+  // the image below that.
+  return std::uint64_t{width_} * std::min<std::uint32_t>(height_, header_.height - top_);
 }
 
 bool GifReader::ReadExtension() noexcept {

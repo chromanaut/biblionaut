@@ -78,7 +78,7 @@ class FakeLevels final : public LevelController {
   bool busy = false;
   bool pending = false;
   bool send = true;     // Its refreshes are sent.
-  bool refuse = false;  // It refuses a refresh.
+  bool refuse = false;  // It rejects a refresh.
   std::vector<std::uint8_t> shown;
   std::vector<std::uint8_t> next;
   std::vector<core::RefreshMode> refreshes;
@@ -133,7 +133,7 @@ class Picture final : public core::PanelPicture {
   void RefreshStarted() noexcept override { ++refreshes; }
   void OnThePanel() noexcept override { ++shown; }
 
-  int asked = 0;      // Strips asked for.
+  int asked = 0;      // Strips requested.
   int refreshes = 0;  // Refreshes started.
   int shown = 0;      // Times it was on the panel.
   std::size_t failAt = std::numeric_limits<std::size_t>::max();
@@ -390,7 +390,7 @@ TEST_F(LevelPanelTest, LetsARefreshUnderWayFinishWhenItsPictureIsAbandoned) {
   EXPECT_TRUE(panel.Busy());
   fake.busy = false;
   RunOut();
-  EXPECT_EQ(bands.shown, 0);  // Nothing tells the picture it was shown.
+  EXPECT_EQ(bands.shown, 0);  // Nothing notifies the picture that it was shown.
   EXPECT_TRUE(Shows(Bands, 4));
   EXPECT_FALSE(panel.LastShow().givenUp);
 }

@@ -308,7 +308,7 @@ TEST(PictureMaker, ReportsAnInterlacedGifOnceItsRowsBegin) {
   m.maker.BeginHeader(header, PictureKind::kGif);
   while (m.maker.Step()) {
   }
-  // The header does not say so.
+  // The header does not state that the rows are interlaced.
   ASSERT_EQ(m.maker.Status(), PictureMakeStatus::kOk);
   MemoryByteSource source(gif.Bytes());
   Rows rows;
@@ -391,7 +391,7 @@ TEST(PictureMaker, RejectsAPictureWhoseRowsNeedMoreThanItsRoom) {
 
 TEST(PictureMaker, RejectsAPictureOverItsPixelLimitOnceItHasReadTheHeader) {
   // Headers alone, each one pixel past the most and then at it. The GIF's
-  // screen is the picture, whatever its image, and the maker refuses a JPEG by
+  // screen is the picture, whatever its image, and the maker rejects a JPEG by
   // its full size, however much it would reduce the JPEG when reading it.
   const auto gifOf = [](std::uint16_t width, std::uint16_t height) {
     bn::test::GifImage image;
@@ -442,6 +442,91 @@ TEST(PictureMaker, RejectsAPictureOverItsPixelLimitOnceItHasReadTheHeader) {
     EXPECT_TRUE(m.maker.HeaderKnown());
   }
   EXPECT_STREQ(bn::draw::PictureMakeStatusName(PictureMakeStatus::kTooLarge), "too large");
+}
+
+TEST(PictureMaker, RejectsAGifWhoseImageHasMorePixelsToDecodeThanItsPixelLimit) {
+  // A screen two pixels wide, and an image 65,535 wide: the GIF reader decodes
+  // every pixel of each of the image's rows that lie on the screen. The file
+  // holds one pixel of data, because the maker rejects the picture before it
+  // reads any.
+  const auto gifOf = [](std::uint16_t screenHeight, std::uint16_t top, std::uint16_t imageHeight) {
+    bn::test::GifImage image;
+    image.top = top;
+    image.width = 65535;
+    image.height = imageHeight;
+    image.indices = {0};
+    bn::test::GifFile gif;
+    gif.Screen(2, screenHeight, GrayTable()).Image(image).End();
+    return gif.Bytes();
+  };
+  static_assert(std::uint64_t{65535} * 256 <= PictureMaker::kMostPixels);
+  static_assert(std::uint64_t{65535} * 257 > PictureMaker::kMostPixels);
+  // 257 rows of the image on the screen: at its top, and lower down with rows
+  // below the screen that `GifReader` does not decode.
+  for (const Bytes& file : {gifOf(257, 0, 257), gifOf(300, 43, 65535)}) {
+    Maker m;
+    Rows rows;
+    MemoryByteSource header(file);
+    m.maker.BeginHeader(header, PictureKind::kGif);
+    while (m.maker.Step()) {
+    }
+    // The header holds the screen's size, which is small.
+    ASSERT_EQ(m.maker.Status(), PictureMakeStatus::kOk);
+    MemoryByteSource source(file);
+    ASSERT_TRUE(m.maker.Make(source, 2, 8, 2, rows));
+    while (m.maker.Step()) {
+    }
+    EXPECT_EQ(m.maker.Status(), PictureMakeStatus::kTooLarge);
+    EXPECT_FALSE(m.maker.Finished());
+    EXPECT_TRUE(rows.rows.empty());
+  }
+  // 256 rows of it on the screen: the maker reads the data, which ends early.
+  for (const Bytes& file : {gifOf(256, 0, 256), gifOf(300, 44, 65535)}) {
+    Maker m;
+    Rows rows;
+    EXPECT_EQ(Make(m, file, PictureKind::kGif, 2, 8, 2, rows), PictureMakeStatus::kUnreadable);
+  }
+  // None of it on the screen: `GifReader` decodes nothing, and the picture is
+  // the white screen.
+  Maker m;
+  Rows rows;
+  EXPECT_EQ(Make(m, gifOf(300, 300, 65535), PictureKind::kGif, 2, 8, 2, rows), PictureMakeStatus::kOk);
+  EXPECT_EQ(rows.rows.size(), 8U);
+  // The maker rejects an interlaced image as interlaced, however many pixels
+  // it has.
+  bn::test::GifImage passes;
+  passes.width = 65535;
+  passes.height = 300;
+  passes.interlaced = true;
+  passes.indices = {0};
+  bn::test::GifFile interlaced;
+  interlaced.Screen(2, 300, GrayTable()).Image(passes).End();
+  Maker second;
+  Rows none;
+  EXPECT_EQ(Make(second, interlaced.Bytes(), PictureKind::kGif, 2, 8, 2, none), PictureMakeStatus::kInterlaced);
+}
+
+TEST(PictureMaker, MakesAGifWhoseImageIsWiderThanItsScreen) {
+  // The screen is the picture: the maker makes the part of the image that lies
+  // on it.
+  bn::test::GifImage image;
+  image.width = 24;
+  image.height = 5;
+  for (std::uint32_t y = 0; y < 5; ++y) {
+    for (std::uint32_t x = 0; x < 24; ++x) {
+      image.indices.push_back(x < 12 ? std::uint8_t{0} : std::uint8_t{255});
+    }
+  }
+  bn::test::GifFile gif;
+  gif.Screen(12, 5, GrayTable()).Image(image).End();
+  Maker m;
+  Rows rows;
+  ASSERT_EQ(Make(m, gif.Bytes(), PictureKind::kGif, 12, 5, 2, rows), PictureMakeStatus::kOk);
+  EXPECT_TRUE(m.maker.Finished());
+  ASSERT_EQ(rows.rows.size(), 5U);
+  for (const Bytes& row : rows.rows) {
+    EXPECT_EQ(row, Bytes(12, 0));
+  }
 }
 
 TEST(PictureMaker, RejectsASizeOfZeroOrWiderThanItsMemory) {

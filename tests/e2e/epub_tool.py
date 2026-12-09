@@ -498,7 +498,7 @@ def main() -> int:
         expect(cost["zip_finds"] == "0" and int(cost["zip_records"]) <= 3 * 607,
                f"many-chapters.epub: the cost was {lines[-1]!r}")
 
-        # With less memory than that, bn-epub refuses the book, and with
+        # With less memory than that, bn-epub rejects the book, and with
         # exactly that much it does not.
         result = info(tool, work / "many-chapters.epub", "--memory", str(604 * 16 + 600 * 24))
         expect(result.returncode == 0, f"many-chapters.epub in exactly enough memory: {result.stderr!r}")
@@ -506,10 +506,10 @@ def main() -> int:
         expect(result.returncode == 1 and b"no memory" in result.stderr and result.stdout == b"",
                f"many-chapters.epub in too little memory: {result.stderr!r} {result.stdout[:80]!r}")
 
-        # bn-epub refuses a book whose package needs more memory than an X4
+        # bn-epub rejects a book whose package needs more memory than an X4
         # provides (24,576 bytes) where BN_DEVICE names an X4 or an X3, and
         # reads it where BN_DEVICE names a T5 or is not set, or where
-        # --memory gives it enough.
+        # --memory allows enough.
         package, files = novel(700, "3.0")
         write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
         for device, options, read in (("x4", (), False), ("x3", (), False), ("t5", (), True), (None, (), True),
@@ -523,7 +523,7 @@ def main() -> int:
                 expect(result.returncode == 1 and b"no memory" in result.stderr,
                        f"{what}: {result.returncode}, {result.stderr!r}")
 
-        # bn-epub refuses what is not a book, and reports why.
+        # bn-epub rejects what is not a book, and reports why.
         with zipfile.ZipFile(work / "no-container.epub", "w") as archive:
             archive.writestr("content.opf", "<package/>")
         with zipfile.ZipFile(work / "no-package.epub", "w") as archive:

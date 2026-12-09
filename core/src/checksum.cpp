@@ -6,7 +6,7 @@ namespace bn::core {
 
 namespace {
 
-// The standard 256-entry table that gives each byte value's effect on the
+// The standard 256-entry table that holds each byte value's effect on the
 // checksum. The compiler computes it, so that each byte costs one lookup.
 // It occupies 1 KB of flash.
 //

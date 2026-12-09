@@ -37,15 +37,14 @@ TEST(TaskNumbers, NumbersTasksInTheOrderOfTheirFirstRequest) {
   EXPECT_EQ(numbers.Count(), 2u);
 }
 
-// More threads than the table holds ask for their numbers at once, as the
-// firmware's tasks do on two cores when they first record a trace. Each
-// thread asks many times, and searches the table without the lock while
+// More threads than the table holds request their numbers at once, as the
+// firmware's tasks do on two cores when they first record a trace. Each thread
+// requests its number many times, and searches the table without the lock while
 // other threads add themselves to it. Every thread must get the same answer
-// each time, and the numbers must go to as many threads as the table holds,
-// one each. The threads run through many tables in turn, so that many
-// searches overlap additions. Under ThreadSanitizer (the threads preset), a
-// read of an entry that nothing orders after its write fails the test as
-// well.
+// each time, and the numbers must go to as many threads as the table holds, one
+// each. The threads run through many tables in turn, so that many searches
+// overlap additions. Under ThreadSanitizer (the threads preset), a read of an
+// entry that nothing orders after its write fails the test as well.
 TEST(TaskNumbers, AssignsEachOfManyThreadsOneNumberWhenTheyRequestAtOnce) {
   constexpr std::size_t kSize = 12;
   constexpr std::size_t kThreads = 16;

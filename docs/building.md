@@ -160,8 +160,8 @@ On this chip, RAM that holds code is not available to the heap.
 The chip's flash driver comes from the chip's ROM, and the ring buffer's functions for interrupt handlers and the C library's locks stay in flash.
 ESP-IDF keeps such code in RAM so that the code can run while the chip writes its flash, and this firmware never writes its flash.
 On an X4, these settings add 13 KB to the heap (298 KB free with the test pattern showing, against 285 KB), and make the largest block that the heap can allocate 16 KB larger.
-Reading the same books took as long with them as without (108.5 s and 108.6 s), and so did the card's own check and writing to the panel.
-Taking a picture from the cache and preparing it for display took 2% longer (207 ms against 204 ms).
+Reading the same books took as long with them as without (108.5 s and 108.6 s), and so did the storage check and writing to the panel.
+Reading a picture from the cache and preparing it for display took 2% longer (207 ms against 204 ms).
 A fourth setting, which moves the heap's own functions to flash, would free another 17 KB.
 But ESP-IDF then moves the SPI driver's interrupt handler out of RAM with them, and the card's driver uses that handler for every block of data.
 With that setting, the card read 6% slower and reading the books took 4% longer, so the firmware leaves it at its default.
@@ -172,9 +172,9 @@ ESP-IDF writes `app/firmware/sdkconfig` itself, with the settings a build was fi
 After a change to `sdkconfig.defaults` or to the pinned ESP-IDF, delete that file and build again; otherwise the build does not pick up the change.
 The build stops if you have not done so.
 `tools/check-sdkconfig.py` runs once ESP-IDF has generated the settings, and fails if a setting that the defaults name differs from the defaults, or if another version of ESP-IDF generated the settings; it reports which.
-Stale settings build a firmware without whatever the defaults have gained since ESP-IDF wrote them: settings that are older than the fonts partition build a firmware with no fonts partition and 13 KB less heap.
-A firmware that needs settings other than the defaults, as two kinds of the power check do ([Power](power.md#keeping-a-record-of-the-battery)), needs a build directory of its own, with its own `sdkconfig`.
-The build refuses to continue in a directory whose settings are not the ones it needs.
+A build with stale settings makes a firmware without the settings that the defaults have gained since ESP-IDF wrote them: a build with settings older than the fonts partition makes a firmware with no fonts partition and 13 KB less heap.
+A firmware that needs settings other than the defaults, as two kinds of the power check do ([Power](power.md#keeping-a-record-of-the-battery)), needs its own build directory, with its own `sdkconfig`.
+The build stops in a directory whose settings are not the ones it needs.
 
 Flashing replaces whatever firmware is on the device, including its bootloader and partition table.
 The partition table (`app/firmware/partitions.csv`) reserves nearly 2 MB for the firmware, and the 14 MB after it for the fonts image.
@@ -203,7 +203,7 @@ While more than one device is attached, `tools/idf` rejects any command that rea
 
 ```
 $ tools/idf flash
-error: 2 devices are attached; say which with --device NAME (or -p PORT):
+error: 2 devices are attached; select one with --device NAME (or -p PORT):
   x4 02:00:00:00:00:04 /dev/cu.usbmodem101
   x3 02:00:00:00:00:03 /dev/cu.usbmodem1101
 ```
@@ -273,7 +273,7 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_LAYOUT_CHECK=ON` | Times the layout code, and lays out the text of real books | [Timing layout on a device](layout-check.md) |
 | `-DBN_PAGES_CHECK=ON` | Lays out the chapters of the bundles on the card in pages, in each way a reader can reach one, and times them | [Timing pages on a device](pages-check.md) |
 | `-DBN_IMPORT_CHECK=ON`, plus `-DBN_IMPORT_CHECK_FOLDER=/pages` to make the bundles in a folder other than `/imported` | Makes a bundle of every book on the card, imports its chapters, writes each bundle to the card, and reports what that cost | [Importing books on a device](import-check.md) |
-| `-DBN_POWER_CHECK=awake`, `light` or `clock`, each in a build directory of its own | Keeps a record on the card of what happens to the battery, and spends idle time in the way the mode names | [Power](power.md#keeping-a-record-of-the-battery) |
+| `-DBN_POWER_CHECK=awake`, `light` or `clock`, each in its own build directory | Keeps a record on the card of what happens to the battery, and spends idle time in the way the mode names | [Power](power.md#keeping-a-record-of-the-battery) |
 | `-DBN_PLANE_CHECK=ON` | Reads back the panel's two planes whenever the panel comes to rest | [The panel's two planes](panel-and-buttons.md#the-panels-two-planes) |
 | `-DBN_WINDOW_CHECK=ON` | Writes windows of a plane, reads them back and times them | [Windows of a plane](panel-and-buttons.md#windows-of-a-plane) |
 | `-DBN_GRAY_CHECK=ON` | Shows a picture in the panel's four gray levels, for a person to inspect | [Grays](panel-and-buttons.md#grays) |

@@ -12,7 +12,7 @@
 // The devices that the desktop can simulate, each described once: its
 // panel, how long the panel takes for each operation, how the device is held
 // for reading, and its buttons. The desktop's panel (SimDisplay) and window
-// (PanelView, DeviceLayout) take what they do for a device from here.
+// (PanelView, DeviceLayout) read each device's description from here.
 
 namespace bn::hw {
 

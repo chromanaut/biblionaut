@@ -267,8 +267,8 @@ bool PageDrawer::Step() noexcept {
 }
 
 void PageDrawer::BlockBegun() noexcept {
-  // Asks the face setting as the pager asked it: about the block's record, and
-  // then about a run that specifies no style, so that each run receives the
+  // Queries the face setting as the pager queried it: about the block's record,
+  // and then about a run that specifies no style, so that each run receives the
   // face it was laid out in.
   layout::BlockMeasures measures;
   setting_.MeasureBlock(head_, measures);
@@ -380,7 +380,7 @@ void PageDrawer::Feed(std::string_view text) noexcept {
       }
       if (line.Is(layout::kLineFirst) && line.beside != 0) {
         // The pager records this line as beginning with the capital's
-        // characters, so `begin` does not give where the line's first word
+        // characters, so `begin` does not mark where the line's first word
         // begins. The setter received the text after the capital and left
         // out the spaces before its first word, as it does at the start of
         // any paragraph, so the drawer skips them too. A capital that is a

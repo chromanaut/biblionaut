@@ -22,7 +22,7 @@ core::Counter planeChecks{"plane_checks"};
 core::Counter planesUnexpected{"planes_unexpected"};
 
 // Converts a row of a picture's pixels into a plane's bits through `table`,
-// which gives the bits of each byte's `perByte` pixels.
+// which holds the bits of each byte's `perByte` pixels.
 void TurnRow(std::span<const std::uint8_t> pixels, const std::array<std::uint8_t, 256>& table, std::uint32_t perByte,
              std::span<std::uint8_t> bits) noexcept {
   if (perByte == 8) {
@@ -462,7 +462,7 @@ void PlanePanel::BuildTables(std::uint32_t levels) noexcept {
   }
   const std::uint32_t bits = core::BitsPerPixel(levels);
   if (bits == 0) {
-    return;  // No picture has such levels: Show() and Prepare() refuse it.
+    return;  // No picture has such levels: Show() and Prepare() reject it.
   }
   tableLevels_ = levels;
   pixelsPerByte_ = 8 / bits;

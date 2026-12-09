@@ -11,7 +11,7 @@
 // Reads a JPEG picture, as ITU-T T.81 defines it.
 //
 // The JPEG reader reads a picture from a ByteSource a piece at a time and never
-// holds the whole picture in memory. It reads the header first, which gives the
+// holds the whole picture in memory. It reads the header first, which holds the
 // picture's size and kind, and then, if the caller wants them, the rows, top
 // first, passing each row to a RowSink. It keeps one MCU row of the picture:
 // the 8 to 32 rows of pixels that it decodes together at full size, and fewer
@@ -33,7 +33,7 @@
 //
 // Downscaling while decoding. The JPEG reader can decode a picture at a half, a
 // quarter or an eighth of its size in each dimension (JpegReduction), which
-// saves work and memory: each 8-by-8 block gives 4 by 4 pixels, 2 by 2 or one.
+// saves work and memory: each 8-by-8 block yields 4 by 4 pixels, 2 by 2 or one.
 // Each output pixel is the average of the full-size pixels it covers in the
 // block, which the JPEG reader computes from the block's frequencies in one
 // transform, without reconstructing the full block. At an eighth, that is the
@@ -47,7 +47,7 @@
 // two bytes per pixel. But the first scan holds each block's average, which is
 // the picture at an eighth of its size, and the JPEG reader can decode that
 // scan one MCU row at a time, like any other. So the JPEG reader decodes a
-// progressive picture at an eighth, whatever reduction the caller asks for,
+// progressive picture at an eighth, whatever reduction the caller requests,
 // from the first scan that holds Y's averages, and does not read the rest of
 // its scans. The JPEG reader treats as zero the low bits of an average that a
 // later scan would refine.
@@ -166,7 +166,7 @@ class JpegReader final {
   static JpegReduction ReductionFor(const JpegHeader& header, std::uint32_t shownWidth,
                                     std::uint32_t shownHeight) noexcept;
   // The reduction that the JPEG reader applies to a picture when the caller
-  // asks for `asked`: an eighth if the picture is progressive.
+  // requests `asked`: an eighth if the picture is progressive.
   static JpegReduction ReductionTaken(const JpegHeader& header, JpegReduction asked) noexcept;
   // The picture's sides when decoded at a reduction (ReductionTaken()): each
   // side divided by the reduction, rounded up.
@@ -196,8 +196,8 @@ class JpegReader final {
 
   // `rows` is where the JPEG reader keeps an MCU row. The caller supplies it,
   // and it must last as long as the JPEG reader is in use. It may be empty, or
-  // too small, if the JPEG reader will read only headers: if the caller asks
-  // for a picture's rows and they do not fit, the JPEG reader rejects the
+  // too small, if the JPEG reader will read only headers: if the caller
+  // requests a picture's rows and they do not fit, the JPEG reader rejects the
   // picture with kNoRoom once it has read the header.
   explicit JpegReader(std::span<std::uint8_t> rows) noexcept;
 
@@ -207,7 +207,7 @@ class JpegReader final {
 
   // Prepares to read a picture from `source` at a reduction (an eighth for a
   // progressive picture). `source` must last until the reading finishes.
-  // With a sink, Step() goes on through the picture's rows and passes each
+  // With a sink, Step() continues through the picture's rows and passes each
   // row to the sink. Without one, Step() stops once it has read and checked
   // the header, and Header() then returns the header's fields. Begin() reads
   // nothing.
@@ -391,7 +391,7 @@ class JpegReader final {
   bool ranOut_ = false;          // The JPEG reader has consumed a bit past the end of the data.
 
   // An MCU row, as pixels: `rowsPerMcu_` rows of `bufferWidth_`.
-  std::uint32_t blockSide_ = 8;  // Pixels a block gives in each dimension: 8 divided by the reduction.
+  std::uint32_t blockSide_ = 8;  // Pixels that a block yields in each dimension: 8 divided by the reduction.
   std::uint32_t bufferWidth_ = 0;
   std::uint32_t rowsPerMcu_ = 0;
   std::uint32_t outWidth_ = 0;

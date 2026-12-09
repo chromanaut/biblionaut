@@ -32,34 +32,34 @@ namespace bn::reader {
 //      further, or the top directory and its folders if there is no
 //      /books or no book in it;
 //   3. treats each file it finds whose name ends in ".epub" as a book, and
-//      first opens it as a reader would. It finds the book's directory and
-//      reads its package (epub/package.h), which states the book's title
+//      first opens it as an EPUB reader would. It finds the book's directory
+//      and reads its package (epub/package.h), which states the book's title
 //      and where its documents are, and then reads its table of contents
-//      (epub/toc.h). Next it finds the style sheets that each document of
-//      the spine asks for (epub/document_sheets.h), in reading order. It
-//      opens each document at the position the package records for it and
-//      reads the document's head: the sheets it links, the sheets those
-//      import, and its own `<style>` rules, all into one table of the
-//      book's rules. Last, before it closes the book, it reads a little at
-//      sixteen places far apart in the file, jumping back and forth, to
-//      measure what seeking to a place in a file costs on this card;
+//      (epub/toc.h). Next it finds the style sheets that each document of the
+//      spine requests (epub/document_sheets.h), in reading order. It opens each
+//      document at the position the package records for it and reads the
+//      document's head: the sheets it links, the sheets those import, and its
+//      own `<style>` rules, all into one table of the book's rules. Last,
+//      before it closes the book, it reads a little at sixteen places far apart
+//      in the file, jumping back and forth, to measure what seeking to a place
+//      in a file costs on this card;
 //   4. opens the book again, reads every entry to its end, which checks
 //      the entry's size and checksum, and looks up each entry by name;
 //   5. parses each entry with an XML file's name as it reads the entry,
-//      counts what the parser finds, and takes a checksum of it;
+//      counts what the parser finds, and computes a checksum of it;
 //   6. logs the figures for each book, and for all of them together, as
 //      lines of text on the diagnostic stream.
 //
 // Step 3 does what `bn-epub info`, `bn-epub toc` and `bn-css sheets --spine`
 // do to a file on the desktop, step 4 does what `bn-zip check` does, read
 // for read, and step 5 does what `bn-xml book` does, so that the results
-// can be compared. A book should give the same package and the same table
+// can be compared. A book should produce the same package and the same table
 // of contents (compared by their checksums, epub/package_digest.h and
 // epub/toc_digest.h) in the same number of reads. Its documents should
 // receive the same sheets (compared by their checksum,
-// epub/sheets_digest.h) in the same number of reads. It should give the
+// epub/sheets_digest.h) in the same number of reads. It should produce the
 // same entries, the same bytes and the same number of reads again, and its
-// XML should give the same events.
+// XML should produce the same events.
 //
 // The check measures time four ways: the time inside storage, which on a
 // device is the card; the time reading out compressed entries, less
@@ -161,7 +161,7 @@ class BookCheck final : public DeviceCheck {
     std::uint64_t tocUs = 0;         // and all the time it took.
     std::uint64_t tocLongestUs = 0;  // The longest one book took.
 
-    // Finding the sheets that each document of the spine asks for, which
+    // Finding the sheets that each document of the spine requests, which
     // the check does next, with the book still open. The figures above
     // include none of this either.
     std::uint32_t stylesBooks = 0;      // Books whose documents had their sheets found.
@@ -205,14 +205,14 @@ class BookCheck final : public DeviceCheck {
   static constexpr std::uint64_t kSliceUs = 20'000;
   // How much is checksummed to time the checksum.
   static constexpr std::size_t kChecksumBytes = 64 * kChunkBytes;
-  // The memory the check gives the XML parser: more than any document
+  // The memory that the check passes to the XML parser: more than any document
   // should need, so that the memory a document uses is the memory it needs.
   static constexpr std::size_t kXmlMemoryBytes = 32768;
-  // The memory the check gives the package reader for a book's files and
-  // documents: 16 bytes per file and 24 per document.
+  // The memory that the check passes to the package reader for a book's files
+  // and documents: 16 bytes per file and 24 per document.
   static constexpr std::size_t kPackageMemoryBytes = 24576;
-  // The memory the check gives the table of a book's rules: more than any
-  // book of the library needs (the most is 24 KB).
+  // The memory that the check passes to the table of a book's rules: more than
+  // any book of the library needs (the most is 24 KB).
   static constexpr std::size_t kTableBytes = 32768;
   // How many places in a book's file the check seeks to: its start, its
   // end, and fourteen between, in an order that puts each far from the one
@@ -268,7 +268,7 @@ class BookCheck final : public DeviceCheck {
 
   // Feeds the XML parser the entry that the check is reading. It reads the
   // entry a chunk at a time, exactly as reading the entry out does, and
-  // gives the parser as much of the chunk as the parser asks for.
+  // passes the parser as much of the chunk as the parser requests.
   class Feeder final : public core::ByteSource {
    public:
     explicit Feeder(BookCheck& owner) noexcept : owner_(owner) {}
@@ -434,7 +434,7 @@ class BookCheck final : public DeviceCheck {
   epub::TocDigest tocDigest_;
   std::uint32_t tocChecksum_ = 0;
 
-  // For the sheets the documents ask for: everything that finding them
+  // For the sheets that the documents request: everything that finding them
   // needs besides the members above, in a separate block. Null in a brief
   // check, and when the check could not allocate it.
   struct Styles;

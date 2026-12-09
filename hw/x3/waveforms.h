@@ -10,9 +10,9 @@
 // planes: the old-image plane's bit and the new-image plane's, with 1 for
 // white, (1,1), (0,1), (1,0) and (0,0).
 //
-// A table is seven groups of six bytes. The first byte of a group gives, in
+// A table is seven groups of six bytes. The first byte of a group holds, in
 // two bits per phase for four phases, the voltage that drives the pixel: 00
-// none, 01 toward black, 10 toward white. The next four bytes give the
+// none, 01 toward black, 10 toward white. The next four bytes hold the
 // number of frames each phase lasts, and the last byte the number of times
 // the group runs.
 //
@@ -63,7 +63,7 @@ inline constexpr Table kFullBb = {{
 // The half refresh's bank: according to the SDK, taken from the same
 // firmware (at 0x402ad0, the first of its modes there). The tables for white
 // to white and black to white are identical, and so are the two to black: a
-// pixel goes to the level the new-image plane gives, whatever the old-image
+// pixel goes to the level the new-image plane holds, whatever the old-image
 // plane holds.
 // For the common electrode.
 inline constexpr Table kHalfVcom = {{

@@ -19,7 +19,7 @@
 namespace bn::hw {
 
 // Encodes a picture of `size`, with rows as hw::PlaneController::WriteRows()
-// takes them, as the bytes of a PNG file: 1 bit per pixel, not compressed.
+// accepts them, as the bytes of a PNG file: 1 bit per pixel, not compressed.
 std::vector<std::uint8_t> EncodePng(core::DisplaySize size, std::span<const std::uint8_t> rows);
 
 // Encodes a picture of `size` in four levels, one byte per pixel from 0 for
@@ -59,7 +59,7 @@ std::vector<std::uint8_t> EncodeFourLevelPng(core::DisplaySize size, std::span<c
 // their level in the image shown, and leaves the rest as the panel shows
 // them, right or wrong. Every refresh is sent, and after each one the image
 // shown becomes the next image. Start() makes both images white, whatever
-// the panel shows. So code that asks for a fast refresh while the image
+// the panel shows. So code that requests a fast refresh while the image
 // shown differs from what the panel shows gets the same wrong pixels here
 // that it would on a T5. Each kind rejects the other kind's calls, because a
 // device of one kind has none of the other kind's interface.
@@ -105,7 +105,7 @@ class SimDisplay final : public hw::PlaneController {
   void Stop() noexcept override;
 
   // What the panel shows (once the refresh in progress, if any, is over),
-  // in black and white, as WriteRows() takes rows: a gray counts as black.
+  // in black and white, as WriteRows() accepts rows: a gray counts as black.
   std::span<const std::uint8_t> Shown() const noexcept { return shown_; }
   // The same, one byte per pixel, row after row: each pixel's level, from 0
   // for black to Levels() - 1 for white.

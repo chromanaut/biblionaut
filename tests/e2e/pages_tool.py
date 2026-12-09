@@ -64,7 +64,7 @@ from epub_tool import Failure, expect  # noqa: E402
 
 PICTURE = 0x1A  # The byte that stands for a picture among a block's characters.
 TEXT_SIZE = 16
-# The limits on a book's spacing that this test passes to bn-pages, which are the test's own and not the reader's
+# The limits on a book's spacing that this test passes to bn-pages, which are the test's own and not the application's
 # defaults: the most that a margin, an indent and a space may be, in thousandths of the page's width or height, and the
 # least and the most that a line's height may be, in thousandths of its text's size. None means no limit.
 LIMITS = (200, 120, 300, 900, 2000)
@@ -289,9 +289,9 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         made["left"] = left
         made["rest"] = width - left - right
         made["first"] = width - start - (left if from_right else right)
-        # Lines are one and a quarter times the text's size apart where the block says nothing, or says zero, which
-        # is `line-height: normal`. Otherwise they are as far apart as the block says, held to their limits in
-        # terms of the text's size, with the least winning where the two limits cross.
+        # Lines are one and a quarter times the text's size apart where the block specifies no line height, or zero,
+        # which is `line-height: normal`. Otherwise they are as far apart as the block specifies, held to their
+        # limits in terms of the text's size, with the least winning where the two limits cross.
         of_size = lambda thousandths: whole(TEXT_SIZE * size * thousandths, 1_000_000)  # noqa: E731
         line = of_size(1250)
         if "line" in said and any(said["line"][0]):
@@ -320,7 +320,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         made["starts"] = number == 0 or bool(breaking & 1)
         after_before = held(pixels(said["after"][0], width), 0, most_space) if "after" in said else 0
         kept = bool(breaking & 2)
-        # The capital is as many of the block's first characters as its record says. A character is a lead byte and
+        # The capital is as many of the block's first characters as its record states. A character is a lead byte and
         # as many continuation bytes after it as the lead byte announces. Depending on its size, the capital stands
         # beside two lines or three, or is not dropped; and it is not dropped where it would leave a line narrower
         # than a tenth of the page.
@@ -409,7 +409,7 @@ def line_of(printed: bytes) -> dict:
     """A line as bn-pages prints one."""
     fields, _, text = printed.partition(b" |")
     words = fields.split(b" ")
-    # A line of a table row laid out side by side also gives where its cell's columns begin and how wide they are.
+    # A line of a table row laid out side by side also states where its cell's columns begin and how wide they are.
     cell = (0, 0)
     if len(words) == 9 and words[7] == b"cell":
         left, _, room = words[8].partition(b"+")
@@ -559,7 +559,7 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
             expect(line["keep"] == (not in_row and kept), f"{here}: kept, or not")
             expect(line["starts"] == (not in_row and index == 0 and block["starts"]), f"{here}: starts a page, or not")
             # The last line of its paragraph (a block that continues in the next does not end its paragraph), or
-            # a line that the text asked to end.
+            # a line that ends at a line end in the text.
             asked = b"\n" in characters[line["end"]:len(characters) if final else lines[index + 1]["begin"]]
             expect(line["last"] == ((final and not carried_on) or asked), f"{here}: the last of its paragraph, or not")
         expect(not characters[at:].strip(b" \t\r\n"), f"{where}: something was left out after its last line")
@@ -930,7 +930,7 @@ def particular_chapter() -> dict:
     things += plain(1, 20, even, {"left": ((0, 320, 0), True), "right": ((64, 0, 640), False)})
     things += plain(1, 30, even, {"indent": ((200, 0, 0), True)})
     # A heading that is kept with what follows it, at the foot of a page; a
-    # block that is kept together; a page break where the book asks for one.
+    # block that is kept together; a page break where the book requests one.
     things += plain(2, 40, b"A heading that is kept with the next", {"breaking": ((2,), True)})
     things += plain(1, 50, even)
     things += plain(1, 60, b" ".join([b"kept"] * 300), {"breaking": ((4,), False), "before": ((0, 320, 0), True),
@@ -949,7 +949,7 @@ def particular_chapter() -> dict:
                ("text", b" and words again, "), ("style", 1, 0, 0, False, 0, 1000), ("text", b"bold, "),
                ("style", 3, 0, 0, False, 0, 1000), ("text", b"bold and italic, "),
                ("style", 2, 0, 0, False, 0, 1000), ("text", b"italic."), ("end",)]
-    # Lines the text asks to end; and a block of nothing but spaces.
+    # Text with line ends in it, and a block of nothing but spaces.
     things += plain(1, 140, b"one line\nand another\n\nafter an empty one")
     things += plain(1, 150, b"   ")
     # Text larger and smaller, with lines spaced further apart.
@@ -975,7 +975,7 @@ def particular_chapter() -> dict:
     things += [("block", 1, 0, 189, {"breaking": ((512,), True)}), ("style", 2, 0, 0, False, 0, 2000),
                ("text", "\u201cA".encode()), ("style", 0, 0, 0, False, 0, 1000), ("text", b"bcd abcd, said."), ("end",)]
     # A capital that is too small to be dropped and stays in its line, bold
-    # as its style item makes it: the record says two characters, and the
+    # as its style item makes it: the record states two characters, and the
     # style changes after one.
     things += [("block", 1, 0, 189, {"breaking": ((512,), True)}), ("style", 1, 0, 0, False, 0, 1500),
                ("text", b"W"), ("style", 0, 0, 0, False, 0, 1000), ("text", even[:900]), ("end",)]
@@ -1114,7 +1114,7 @@ def main() -> int:
 
         checked = set_lines = 0
         figures = [[0, 0], [0, 0], [0, 0]]
-        capitals = [0, 0]  # Blocks that say they begin with a drop cap, and those whose capital is dropped.
+        capitals = [0, 0]  # Blocks marked as beginning with a drop cap, and those whose capital is dropped.
         rows = [0, 0]  # Rows laid out side by side, and those of more than one line.
         for number, chapter in chapters.items():
             # On the smaller page, no limit applies to a book's spacing.
@@ -1156,7 +1156,7 @@ def main() -> int:
                f"walking the book: {ran.returncode} {ran.stdout[:120]!r} {ran.stderr!r}; by the chapters, {capitals[1]} "
                f"capitals are dropped of {capitals[0]}")
 
-        # The whole book in three ways, as the pages check goes through one.
+        # The whole book in three ways, as the pages check walks one.
         ran = run(tool, "figures", bundle, *spacing(LIMITS))
         said = ran.stdout.decode().split("\n")
         expect(ran.returncode == 0 and len(said) == 5 and said[0].startswith("chapters 4 of "),

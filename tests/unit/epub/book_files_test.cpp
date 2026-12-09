@@ -332,7 +332,7 @@ TEST(ZipBookFiles, FindsAFileAmongThousandsInStepsOfBoundedWork) {
   // The first file is the next record: the search wraps around to it.
   EXPECT_LE(open("OEBPS/css/book.css", source), 2);
   EXPECT_EQ(BookFixture::ReadFrom(source), "p { text-indent: 1em }");
-  // A file that the book does not have takes the whole directory.
+  // A file that the book does not have costs a search of the whole directory.
   EXPECT_GE(open("OEBPS/css/gone.css", source), 3'000 / 16);
   EXPECT_EQ(source, nullptr);
   EXPECT_EQ(book.files.Status(), ZipStatus::kNotFound);

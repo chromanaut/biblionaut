@@ -29,7 +29,7 @@
 //   - BookBundler reports that a book whose package could not be read is no
 //     book to build a bundle of (kNoBook), and writes nothing for it;
 //   - the build ends, with a status it can return, and BookBundler never
-//     refuses a sound ZIP file whose package was read;
+//     rejects a sound ZIP file whose package was read;
 //   - no step reads more of the book than a step may (five blocks), writes
 //     more than two pages of the bundle, each a whole page at a page
 //     boundary, or syncs more than once;
@@ -40,7 +40,7 @@
 //   - each of its four tables passes its checksum;
 //   - its strings are the package's title, author, language and
 //     identifier;
-//   - a document's record gives the location of its file as the package
+//   - a document's record holds the location of its file as the package
 //     states it, its kind, and whether it is in the book's linear reading
 //     order;
 //   - a picture's record that marks its file as present is of the first

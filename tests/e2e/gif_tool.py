@@ -75,7 +75,7 @@ class Reading:
     rows: list[bytes] = field(default_factory=list)
     room: int = 0
     passed: int = 0
-    header_bytes: int = 0  # How much of the file the header alone takes.
+    header_bytes: int = 0  # How much of the file the header alone occupies.
 
     def crc(self) -> int:
         crc = 0

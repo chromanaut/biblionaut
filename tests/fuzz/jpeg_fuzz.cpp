@@ -4,7 +4,7 @@
 //
 //   byte 0   how many bytes the source returns in each call: 4096 for 0,
 //            and otherwise that many
-//   byte 1   bits 0 and 1: the reduction to ask for: 1, 2, 4 or 8
+//   byte 1   bits 0 and 1: the reduction to request: 1, 2, 4 or 8
 //            bit 2: the target reads only the header
 //            bit 3: the room for rows is a byte less than RowBytesFor()
 //              returns
@@ -25,7 +25,7 @@
 //     eighth for a progressive picture; and the picture's sides at that
 //     reduction are its own divided by the reduction, rounded up;
 //   - once it has stopped, it stays stopped;
-//   - reading the header alone gives the same header as the whole reading,
+//   - reading the header alone produces the same header as the whole reading,
 //     and the JPEG reader accepts a header only if it can compute the room
 //     that the picture needs;
 //   - however the file is passed in, the reading ends the same way with the

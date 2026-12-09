@@ -17,12 +17,12 @@
 // pattern puts there, and the word may be broken where that number is odd.
 // So one pattern can allow a break, and a longer one can forbid it again.
 //
-// The patterns come to this code as a table, which the bn-hyphen tool builds
+// This code reads the patterns as a table, which the bn-hyphen tool builds
 // from a language's patterns. The hyphenator reads the table in place,
 // wherever its bytes are: it copies nothing out of it and allocates nothing.
 // The table names its language with a tag (Language()). The hyphenator does
-// not trust the table. Whatever its bytes are, the hyphenator answers for a
-// word within a bound that the table itself states (MostWorkFor()), and
+// not trust the table. Whatever its bytes are, the hyphenator finds the places
+// in a word within a bound that the table itself states (MostWorkFor()), and
 // reads nothing outside the table.
 //
 // The table, whose numbers are little-endian:
@@ -55,8 +55,8 @@
 //     value     (2)   bit 15: this is the last edge of its state. The rest:
 //                     0 if no pattern ends with this edge; otherwise one
 //                     more than where its numbers begin among the values
-//   The hyphenator goes through a state's edges in order, up to the one
-//   marked last and no further than `widest` of them, and takes the first
+//   The hyphenator walks a state's edges in order, up to the one marked
+//   last and no further than `widest` of them, and follows the first
 //   edge on the wanted letter. It does so for a table whose states are not
 //   what bn-hyphen would write, and in the first state as in any other.
 //   the values. A pattern's numbers, leaving out the positions whose number
@@ -98,8 +98,8 @@ class Hyphenator final {
   Hyphenator() noexcept = default;
 
   // Opens `table` as the language's patterns. The hyphenator uses the bytes
-  // where they lie, and they must stay there for as long as the caller asks
-  // about words. Open() goes over the letter list once and the edges of the
+  // where they lie, and they must stay there for as long as the caller looks
+  // up words. Open() reads the letter list once and the edges of the
   // first state, and reads nothing else of the table. It caches which letter
   // each character below 128 is, and which edge of the first state is taken
   // on each letter, since Find() needs those at every letter of every word.
@@ -147,7 +147,7 @@ class Hyphenator final {
   // ones it adds.
   std::size_t FindIn(std::size_t first, std::size_t end, std::span<std::uint8_t> places, std::size_t count) noexcept;
   // Lays over `levels` the numbers of the pattern that ends `length`
-  // symbols after position `from`, if they are where `value` says.
+  // symbols after position `from`, if they are where `value` indicates.
   void Apply(std::uint16_t value, std::size_t from, std::size_t length, std::span<std::uint8_t> levels) noexcept;
   std::uint8_t LetterOf(std::uint32_t codePoint) const noexcept;
 

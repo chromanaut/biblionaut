@@ -10,7 +10,7 @@ namespace bn::core {
 // Bytes that are read in place, one stretch at a time. On a device the
 // bytes are a partition of its flash, and the device reads a stretch by
 // mapping it into the processor's address space, which has room for only a
-// limited amount at once. So a caller asks for the stretch it needs, reads
+// limited amount at once. So a caller requests the stretch it needs, reads
 // it through the returned span, and releases it when it has finished.
 class ByteMap {
  public:
@@ -36,7 +36,7 @@ class ByteMap {
 
 // A ByteMap over memory that the caller keeps alive and in place. It can
 // count room in pages, as a device does, and have a limited number of them,
-// so that the desktop refuses the same requests that a device would.
+// so that the desktop rejects the same requests that a device would.
 class MemoryByteMap final : public ByteMap {
  public:
   // The maximum number of stretches mapped at once.

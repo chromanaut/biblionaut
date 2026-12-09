@@ -103,7 +103,7 @@ struct Fixture {
     ADD_FAILURE() << "never settled";
     return most;
   }
-  // Nothing was asked of the panel in the last few turns.
+  // The viewer requested nothing of the panel in the last few turns.
   bool Quiet() {
     quietTurns_ = display.calls.size() == lastCalls_ ? quietTurns_ + 1 : 0;
     lastCalls_ = display.calls.size();
@@ -610,7 +610,7 @@ std::vector<std::uint8_t> GrayPng(std::uint32_t width, std::uint32_t height, Gra
 }
 
 // A gray GIF, `width` by `height`, with each pixel the value `gray` returns for
-// it, in a table of every gray; interlaced if asked.
+// it, in a table of every gray; interlaced if requested.
 template <typename Gray>
 std::vector<std::uint8_t> GrayGif(std::uint32_t width, std::uint32_t height, Gray gray, bool interlaced = false) {
   bn::test::GifImage image;
@@ -667,8 +667,8 @@ TEST(DrawingViewer, RotatesAPictureAsThePanelIsRotatedForReading) {
 }
 
 TEST(DrawingViewer, PassesThePanelNoBandBeforeDrawingIt) {
-  // Two bands. The panel, given turns of its own while the viewer has not yet
-  // drawn the second, takes nothing more than the first.
+  // Two bands. The test runs turns of the panel alone while the viewer has not
+  // yet drawn the second, and the panel writes nothing more than the first.
   Fixture fixture;
   fixture.Put("a.svg", Svg(40, 24, "<rect width='20' height='24'/>"));
   fixture.Start();
@@ -890,7 +890,7 @@ TEST(DrawingViewer, ShowsAWhitePageForAnInterlacedGifAndLogsWhy) {
 }
 
 // A gray JPEG, `width` by `height`, with each block of 8 by 8 black or white as
-// `black` returns for it; progressive if asked, and CMYK if asked.
+// `black` returns for it; progressive if requested, and CMYK if requested.
 template <typename Black>
 std::vector<std::uint8_t> GrayJpeg(std::uint32_t width, std::uint32_t height, Black black, bool progressive = false,
                                    bool cmyk = false) {
@@ -1130,7 +1130,7 @@ TEST(DrawingViewer, LogsWhenTheCardCannotStoreWhatItShows) {
 TEST(DrawingViewer, RedrawsADrawingItAbandonedBeforeCachingItInFull) {
   // Two drawings on a panel of ten bands: the viewer abandons the first for the
   // second once it has written one of the first's bands, and then goes back to
-  // the first. It draws the first whole, and does not take it half-kept from
+  // the first. It draws the first whole, and does not read it half-kept from
   // the cache.
   std::string body;
   for (int i = 0; i < 100; ++i) {
@@ -1182,7 +1182,7 @@ void WithGrays(Fixture& fixture, bn::core::DisplaySize size = {.width = 40, .hei
   fixture.display.Resize(size);
 }
 
-// The refreshes and gray passes asked for, in order, and what was to follow
+// The refreshes and gray passes requested, in order, and what was to follow
 // each: 'F' full, 'H' half, 'G' a gray pass; then 'p' if the voltages were
 // to be switched off after it, 's' if they were to stay up.
 std::string RefreshesAndAfters(const FakeDisplay& display) {
@@ -1322,8 +1322,8 @@ TEST(DrawingViewer, HasNoGrayPassForAPictureWithNoGrays) {
 TEST(DrawingViewer, LeavesAPictureInBlackAndWhiteWhenTheCacheCannotStoreIt) {
   // Its grays come back from the cache. With nothing kept, there is no gray
   // pass: the viewer switches the voltages off and logs a line that states why.
-  // The panel kept the voltages up for the grays it saw, until the viewer asked
-  // for them to go off.
+  // The panel kept the voltages up for the grays it saw, until the viewer
+  // requested that they go off.
   Fixture fixture;
   WithGrays(fixture);
   fixture.storage.Put("/drawings/p.png", GrayPng(40, 24, FourBands));
@@ -1407,7 +1407,7 @@ TEST(DrawingViewer, ShowsADrawingInFourLevelsThroughAGrayPassOnAPanelWithGrays) 
   EXPECT_EQ(fixture.display.oldAtGray[0][(12 * 5) + 2], 0xFF);
   EXPECT_EQ(fixture.display.newAtGray[0][(12 * 5) + 2], 0xF0);
   const std::vector<std::string> timed = fixture.Lines(true);
-  // The gray planes have a line of their own, the last one, after the drawing's
+  // The gray planes have a separate line, the last one, after the drawing's
   // long line and its spool's line.
   ASSERT_EQ(timed.size(), 3U);
   EXPECT_EQ(timed[2].rfind("drawing 1 timed: gray planes ", 0), 0U) << timed[2];

@@ -68,7 +68,7 @@ core::Counter inputDropped{"input_dropped"};
 
 // The touch panel: Goodix's GT911, at either address (t5/board.h); its
 // product's name, "911", at 0x8140; and its largest x and y, two bytes each,
-// low byte first, at 0x8048. Its registers take two bytes of address, the
+// low byte first, at 0x8048. Its registers have addresses of two bytes, the
 // high byte first.
 constexpr std::array<std::uint8_t, 2> kTouchAddresses = {0x5D, 0x14};
 constexpr std::uint16_t kTouchProduct = 0x8140;

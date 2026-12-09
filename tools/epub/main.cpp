@@ -37,9 +37,9 @@ using bn::epub::ZipStatus;
 
 // More than any book needs, so that the memory a book uses is the memory it
 // needs. Where BN_DEVICE names a device, the default is instead what that
-// device's budget gives the package reader. --memory sets the amount.
+// device's budget provides the package reader. --memory sets the amount.
 constexpr std::size_t kDefaultMemoryBytes = 256UL * 1024UL;
-// The memory the XML parser receives: what a device would give it.
+// The memory the XML parser receives: what a device would provide it.
 constexpr std::size_t kXmlMemoryBytes = 16UL * 1024UL;
 
 void PrintUsage(const char* program) {

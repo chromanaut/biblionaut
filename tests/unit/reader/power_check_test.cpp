@@ -40,7 +40,7 @@ struct PowerFixture {
                                          settings);
   }
 
-  // Lets `us` go by and gives the check a turn.
+  // Advances the clock by `us` and runs a turn of the check.
   void TickAfter(std::uint64_t us) {
     clock.now += us;
     check->Tick();
@@ -330,7 +330,7 @@ TEST(PowerCheck, RecordsEachRefreshAndHowLongItTook) {
   fixture.TickAfter(100'000);
   EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").size(), 1U);
 
-  // The panel finishes 1.5 s after the viewer asked for the refresh, and the
+  // The panel finishes 1.5 s after the viewer requested the refresh, and the
   // viewer notices that.
   fixture.clock.now += 1'400'000;
   fixture.display.busy = false;

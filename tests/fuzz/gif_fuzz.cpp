@@ -5,7 +5,7 @@
 //   byte 0   bits 0 to 2: how many bytes the source returns in each call
 //            bits 3 and 4: how much room there is for rows: what the
 //              picture needs, a byte less, 64 bytes, or a lot
-//            bit 5: the target uses the file as it is; otherwise it takes
+//            bit 5: the target uses the file as it is; otherwise it treats
 //              what the first image's data blocks hold as the image's
 //              indices, and compresses them before the GIF reader sees
 //              them
@@ -38,11 +38,11 @@
 //   - the GIF reader reports no room only when the room is less than
 //     RowBytesFor() the header;
 //   - once it has stopped, it stays stopped;
-//   - reading the header alone gives the same header as the whole reading;
+//   - reading the header alone produces the same header as the whole reading;
 //   - with the room it needs, it ends as it ends in pieces of 4 KB, with
 //     the same rows;
 //   - it ends as the reference decoder ends, with the same rows and the
-//     same number of extensions passed over.
+//     same number of extensions skipped.
 
 #include <algorithm>
 #include <array>

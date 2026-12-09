@@ -6,11 +6,11 @@
 #include <cstdint>
 #include <optional>
 
-// Gives each task a small number, in the order in which the tasks first ask
-// for one. The tracer stores the number in each trace record to identify the
-// task that recorded it (core::TraceSync::CurrentTask()).
+// Assigns each task a small number, in the order in which the tasks first
+// request one. The tracer stores the number in each trace record to identify
+// the task that recorded it (core::TraceSync::CurrentTask()).
 //
-// A task asks for its number every time it records, on either core, so
+// A task requests its number every time it records, on either core, so
 // NumberOf() searches the table without a lock. Only a task that has no
 // number yet takes the lock, to add itself. The table only grows. NumberOf()
 // writes a new entry before it stores the new count with release ordering,

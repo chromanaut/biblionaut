@@ -18,9 +18,9 @@ The breaker passes the lines to the caller's `LineSink`, each as a range of thos
 - **A paragraph that continues**: when a paragraph continues after the items the caller passed, to be broken separately from that point, the caller finishes it with `Finish(true)`.
   The breaker then does not treat its last line as a last line, and charges it what any other line costs, so that the breaker does not leave it short.
   The chapter pager lays out a paragraph too long for one block a block at a time in this way ([The chapter pager](chapter-pager.md)).
-- **The first lines can have widths of their own**, up to eight of them, and the rest share one width.
+- **The first lines can each have their own width**, up to eight of them, and the rest share one width.
   These widths indent a first line, and leave room beside a drop cap that is several lines high.
-- **Memory**: the caller provides an array of nodes, 32 bytes each, one for each break point that has not been settled yet: a place where a line could end that is still in play, and up to nine for one near the start of a paragraph whose first lines have widths of their own.
+- **Memory**: the caller provides an array of nodes, 32 bytes each, one for each break point that has not been settled yet: a place where a line could end that is still in play, and up to nine for one near the start of a paragraph whose first lines have their own widths.
   The breaker allocates nothing.
   256 nodes (8 KB) hold a whole paragraph of about 250 such break points.
 - **Flash**: 4.1 KB as compiled for the device.
@@ -29,7 +29,7 @@ The breaker passes the lines to the caller's `LineSink`, each as a range of thos
   So the breaker passes on no lines before the paragraph ends, unless something forces it to.
   When the nodes run out, the breaker settles the lines of the earlier half of the nodes as they would be if the paragraph ended there, and recomputes the rest from that point.
   The breaker breaks a paragraph of any length in the same memory, and the lines come out no further behind the items than the nodes allow.
-  A caller that has room for only a limited number of items can ask for lines sooner (`Settle()`).
+  A caller that has room for only a limited number of items can request lines sooner (`Settle()`).
 - **What that costs.**
   The breaker finds the cheapest breaking there is for a paragraph that fits in its nodes.
   For a paragraph that does not, the lines that the breaker settles early are not always the ones that the cheapest breaking of the whole paragraph would choose.
@@ -49,11 +49,11 @@ The breaker passes the lines to the caller's `LineSink`, each as a range of thos
 The tests break paragraphs written by hand for each rule, and compare the breaker with two other ways of finding the cheapest breaking, written for the tests.
 One tries every possible breaking, on 600 generated paragraphs short enough for that, and on 300 more that continue after their items.
 The other works forward through the whole paragraph and keeps everything in memory, on paragraphs of up to 60,000 words.
-With the fewest nodes the breaker accepts, and with a caller that asks for lines early, the lines must still fit and hold every item exactly once.
+With the fewest nodes the breaker accepts, and with a caller that requests lines early, the lines must still fit and hold every item exactly once.
 
 Every call in those tests must stay within the work one call may do.
 The tests build one paragraph for that check alone: a first line that is exactly full, followed by more break points than there are nodes, all within one line's width.
 With 256 nodes, its most expensive call visits 33,154 nodes, which is within an eighth of the bound.
 The most expensive call for a generated paragraph of ordinary shape visits 2,600 to 10,400 nodes.
 The tests generate another 400 paragraphs to be awkward, with boxes of zero width, boxes wider than any line, spaces of zero width and breaks at every penalty, in 32 to 300 nodes.
-Half of them have a caller that asks for lines early.
+Half of them have a caller that requests lines early.

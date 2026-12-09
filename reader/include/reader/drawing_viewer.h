@@ -67,7 +67,7 @@ namespace bn::reader {
 //
 // The viewer dithers a drawing or picture to as many levels as the panel shows
 // (core::Display::Levels()), if that is two or four. It shows each one with a
-// half or full refresh, and the panel may ask for its strips more than once. On
+// half or full refresh, and the panel may request its strips more than once. On
 // a panel with grays, such as the X4's, the panel shows it in black and white
 // and then with a gray pass, and after that writes it once more so that a fast
 // refresh can follow (core/display.h). The first time, the strips are what the
@@ -83,7 +83,7 @@ namespace bn::reader {
 // Nothing here waits. Tick() draws for about kSliceUs and returns, so the
 // buttons and the rest of the application keep working around it, and a drawing
 // of megabytes takes many turns of the loop. A press while the viewer draws one
-// drawing begins the one that the press asks for. A press while the panel shows
+// drawing begins the one that the press requests. A press while the panel shows
 // one abandons it (core::Display::Abandon()), and the panel skips its grays if
 // it has not shown them yet. The viewer has the panel switch its drive voltages
 // off as soon as each one is shown: the next one is not shown with a fast
@@ -120,15 +120,15 @@ namespace bn::reader {
 // thing at a time.
 class DrawingViewer final : public Screen {
  public:
-  // The folder on storage in which the firmware and the desktop that ask for
-  // this viewer look for drawings.
+  // The folder on storage in which the firmware and the desktop look for
+  // drawings when they run this viewer.
   static constexpr std::string_view kFolder = "/drawings";
 
   enum class State : std::uint8_t {
     kNotStarted,
     kReady,
-    kFailed,  // The panel failed to start, refused something or never finished, or no memory.
-    kAsleep,  // Asked to sleep, and the panel is asleep (Sleep()).
+    kFailed,  // The panel failed to start, rejected something or never finished, or no memory.
+    kAsleep,  // The application called Sleep(), and the panel is asleep.
   };
 
   // Rows of the panel drawn at a time.
@@ -178,7 +178,7 @@ class DrawingViewer final : public Screen {
   // Sets the panel up, finds the drawings, and begins the first. With no
   // drawings to show, it leaves the panel white and logs the reason.
   void Start() noexcept override;
-  // Takes a button event. Only presses matter.
+  // Handles a button event. Only presses matter.
   void OnInput(const core::InputEvent& event) noexcept override;
   // Draws, or moves on, when the panel and the clock allow. Call often.
   void Tick() noexcept override;
@@ -196,12 +196,12 @@ class DrawingViewer final : public Screen {
   std::size_t Drawings() const noexcept { return names_.size(); }
   std::size_t Current() const noexcept { return current_; }
   std::size_t Shown() const noexcept { return shown_; }
-  // Goes through the drawings twice by itself, the second time from the cache,
-  // for timing them with nobody at the buttons. Once one is shown, the viewer
+  // Shows the drawings twice by itself, the second time from the cache, for
+  // timing them with nobody at the buttons. Once one is shown, the viewer
   // begins the next as if Down had been pressed then; after the last, it begins
-  // the first, or logs a line that says the tour is over. In the same way, it
-  // skips a file that it cannot show, once it has logged the line that states
-  // why. Call before Start().
+  // the first, or logs a line that states that the tour is over. In the same
+  // way, it skips a file that it cannot show, once it has logged the line that
+  // states why. Call before Start().
   void Tour() noexcept { touring_ = true; }
 
  private:
@@ -230,10 +230,10 @@ class DrawingViewer final : public Screen {
 
   // What the viewer shows, in the form in which the panel receives it: a
   // drawing in bands of kBandRows panel rows, a picture in strips of eight of
-  // the page's rows, from the top of the page. The first time the panel asks
-  // for the strips, they are what the viewer drew, each ready once it is drawn,
-  // or what the viewer read from the cache; each time after, the viewer reads
-  // them from the cache.
+  // the page's rows, from the top of the page. The first time the panel
+  // requests the strips, they are what the viewer drew, each ready once it is
+  // drawn, or what the viewer read from the cache; each time after, the viewer
+  // reads them from the cache.
   class Sheet final : public core::PanelPicture {
    public:
     explicit Sheet(DrawingViewer& viewer) noexcept : viewer_(viewer) {}
@@ -251,16 +251,16 @@ class DrawingViewer final : public Screen {
   // Begins drawing `index`, starting by reading its size.
   void Begin(std::size_t index) noexcept;
   // Once a drawing has been placed, begins its bands, either reading the file
-  // once and recording it or reading it for each band, and gives the panel what
-  // it shows. False if it cannot.
+  // once and recording it or reading it for each band, and passes the panel
+  // what it shows. False if it cannot.
   bool StartBands() noexcept;
   // Once a picture's size is known, begins reading the picture through and
-  // gives the panel what it shows. False if it cannot.
+  // passes the panel what it shows. False if it cannot.
   bool StartPictureRead() noexcept;
 
-  // Gives the panel what the viewer shows: drawn by the viewer the first time
-  // the panel asks for it if `made`, or else read from the cache. False, with
-  // the viewer failed, if the panel refuses it.
+  // Passes the panel what the viewer shows: drawn by the viewer the first time
+  // the panel requests it if `made`, or else read from the cache. False, and
+  // the viewer fails, if the panel rejects it.
   bool ShowSheet(bool made) noexcept;
   // What the panel receives: how many strips, where each lies, whether one is
   // available now, and its pixels.
@@ -334,7 +334,7 @@ class DrawingViewer final : public Screen {
   void OpenStrip(std::size_t index) noexcept;
   void FlushStrip() noexcept;
   // Passes the strips to the page's end to the panel: false if the panel
-  // refused any of them.
+  // rejected any of them.
   bool FinishStrips() noexcept;
   // Gathers a row of a picture for the cache; FlushCachedRows() passes the rows
   // gathered to the cache. The viewer gathers as many rows as cacheRows_ holds,
@@ -343,8 +343,8 @@ class DrawingViewer final : public Screen {
   void CachePictureRow(std::span<const std::uint8_t> grays) noexcept;
   void FlushCachedRows() noexcept;
   // On a tour, once a file has been shown or the viewer has found that it
-  // cannot show it: asks for the next, or after the last for the first, or logs
-  // a line that says the tour is over.
+  // cannot show it: requests the next, or after the last the first, or logs a
+  // line that states that the tour is over.
   void TourOn(std::uint64_t now) noexcept;
   void SayPicture() noexcept;
   void SayNotShown(std::string_view why) noexcept;
@@ -385,7 +385,7 @@ class DrawingViewer final : public Screen {
   Phase phase_ = Phase::kIdle;
   std::size_t current_ = 0;
   std::size_t shown_ = 0;
-  std::size_t wanted_ = 0;     // What the buttons ask for: drawn next if it is not `current_`.
+  std::size_t wanted_ = 0;     // What the buttons request: drawn next if it is not `current_`.
   bool redrawWanted_ = false;  // The same again,
   core::RefreshMode redrawMode_ = core::RefreshMode::kHalf;  // with this refresh.
   bool firstRefresh_ = true;
@@ -513,7 +513,7 @@ class DrawingViewer final : public Screen {
   std::uint64_t packingUs_ = 0;
 
   // The strips of a picture: the next page row not yet reached, the open strip
-  // and where it lies on the panel, and whether the panel refused one.
+  // and where it lies on the panel, and whether the panel rejected one.
   std::size_t nextRow_ = 0;
   bool stripOpen_ = false;
   std::size_t stripIndex_ = 0;

@@ -94,7 +94,7 @@ std::uint32_t SquareRoot(std::uint64_t value) noexcept;
 //   x' = a x + c y + e
 //   y' = b x + d y + f
 //
-// The members are in the order in which SVG gives the six numbers.
+// The members are in the order in which SVG lists the six numbers.
 struct Matrix {
   Coefficient a = kCoefficientOne;
   Coefficient b = 0;

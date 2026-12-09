@@ -18,7 +18,7 @@ tools/idf --device x4 -DBN_PAGES_CHECK=ON build flash
 tools/idf --device x4 -DBN_PAGES_CHECK=OFF build flash     # back to the normal firmware
 ```
 
-For each bundle, in the order the card lists them, the check opens the bundle and then each chapter that has been imported, and goes through the chapter four times (`reader/pages_check.h`).
+For each bundle, in the order the card lists them, the check opens the bundle and then each chapter that has been imported, and lays out the chapter's pages four times (`reader/pages_check.h`).
 
 1. **Down**, from the chapter's first line.
    Each page starts where the one before it ended, as it does when someone turns to the next page.
@@ -35,7 +35,7 @@ For each bundle, in the order the card lists them, the check opens the bundle an
 The check lays out the pages as [`bn-pages`](pages.md) does: by the made-up rules (`layout/made_up_setting.h`) in the made-up face, on a page 1,760 quarter pixels wide and 760 pixels high, with 256 nodes and 768 records for the setter.
 It allows a record and an entry for every line a page could hold (761, since a line is at least one pixel high), so that no page is cut short for lack of them.
 The check hyphenates a run's words with the built-in table for the run's language, and does not hyphenate them at all where there is no built-in table for that language, as `bn-pages` does with that table ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
-It reads the book's own language when it opens the bundle, and uses the reader's default language where the book names none.
+It reads the book's own language when it opens the bundle, and uses the application's default language where the book names none.
 
 The check logs what it finds as lines of text.
 It logs each bundle's lines one per turn, so as not to send the serial line more than it can hold, and the run's last lines all in its last step.
@@ -75,11 +75,11 @@ Then, for each of the first three ways, it reports:
 - how long the pages took, the card's share of that time, and the card's reads;
 - what the pager did: the blocks it passed to the setter, the heads it read only for what a block passes on to the block after it, the blocks it reached by the index and by a place it had kept, and the blocks it read through on the way to another block;
 - how many characters the pager passed to the setter and how many the pages' lines hold, and the bytes the face measured (keeping the place where each of a block's lines begins would save the difference between the two counts of characters);
-- the pager's steps, the calls of the reader and of the setter in them, and the lines those calls produced;
+- the pager's steps, the calls of the segment reader and of the setter in them, and the lines those calls produced;
 - the slowest page: its chapter, the place the page was requested at (a block and a character in it), and what the page cost;
 - how many pages took no longer than 10, 25, 50, 100, 250, 500 and 1,000 milliseconds, and how many took longer.
 
-For the fourth way it reports the pages again, and the longest step, with whether that step was a call of the reader or of the setter.
+For the fourth way it reports the pages again, and the longest step, with whether that step was a call of the segment reader or of the setter.
 Last, the check reports the figures for all the bundles together: for each way, the time per page, the card's share of it, and the slowest page.
 
 For the same bundle and table, `bn-pages figures` prints the pages, the lines and the checksum of each of the first three ways, so a device's pages can be shown to match the desktop's.
@@ -100,7 +100,7 @@ entered: pages 253, lines 8098, checksum 82cdcd48
 
 The run passes if the check could lay out every chapter of every bundle in every way and the two ways down produced the same pages.
 Those two ways differ only in that the second times every step.
-A file that is not a bundle, or a chapter that cannot be read, fails the run, and the check still goes through the bundles after it.
+A file that is not a bundle, or a chapter that cannot be read, fails the run, and the check still checks the bundles after it.
 A card with no `/pages`, or with no bundle in `/pages`, also fails the run.
 
 The check also reports what it finds in the metrics and in the trace.
@@ -113,8 +113,8 @@ One step of the check is one of these:
 - opening the hyphenation tables, which logs the run's first line;
 - opening the folder, or listing the next name in it;
 - one piece of opening a bundle or a chapter;
-- steps of the pager, up to and including the first step that calls the reader, and at most 64;
-- taking in a page that the pager has finished;
+- steps of the pager, up to and including the first step that calls the segment reader, and at most 64;
+- recording a page that the pager has finished;
 - one line about a bundle;
 - the run's last lines, all together.
 

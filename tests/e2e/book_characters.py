@@ -54,7 +54,7 @@ SECOND = ["Кириллица", "中文 \U0001d400 bold",
 NEVER_DRAWN = {0x00AD, 0x200B}
 # The characters that the firmware draws itself (layout/font_coverage.h).
 READERS_OWN = set(range(0x20, 0x7F)) | {0x2010, 0x2022, 0x25AA, 0x25E6, 0xFFFD}
-# The characters that the preset of the first image asks to draw.
+# The characters that the first image's preset requests.
 ASKED = "U+0020-U+007E U+0370-U+03FF U+0400-U+04FF U+1F00-U+1FFF U+2010-U+2027"
 
 

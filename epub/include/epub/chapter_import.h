@@ -28,7 +28,7 @@
 // segment (segment.h) at the end of the book's bundle.
 //
 // The importer reads the document twice from its start. First a DocumentSheets
-// reads its head, to find the style sheets the document asks for. Then the
+// reads its head, to find the style sheets the document requests. Then the
 // importer reads all of it, with a cascade over those sheets and a
 // DocumentBlocks, which reports where each block of text begins and ends and
 // what record it has. The importer passes what they report, together with the
@@ -40,17 +40,17 @@
 //     CSS specifies: any run of it within a block becomes one space, and the
 //     importer keeps none at a block's start, at its end, or on either side of
 //     a line end. The importer writes the space only when something follows it
-//     on its line, and gives it the style of the first white-space character in
-//     the run it stands for.
+//     on its line, and assigns it the style of the first white-space character
+//     in the run it stands for.
 //   - Where white space is preserved (`pre`), the importer keeps the text as it
 //     is, except for the white space before a block's first text. Of that white
 //     space, it keeps only what follows the last line end, at most kMostHeld
-//     bytes, and gives it the style of the text. White space that the importer
-//     keeps counts as something written, for the rule above: collapsed white
-//     space beside it becomes a space.
+//     bytes, and assigns it the style of the text. White space that the
+//     importer keeps counts as something written, for the rule above: collapsed
+//     white space beside it becomes a space.
 //   - `br` becomes a line feed in the text. As in CSS, a line feed that ends a
 //     block's text ends the block's last line and does not add another.
-//   - A character written as the name HTML gives it (`&nbsp;`) becomes that
+//   - A character written by its HTML name (`&nbsp;`) becomes that
 //     character (html_entities.h). The importer drops a name that names no
 //     character, and counts it.
 //   - Nothing else changes: a soft hyphen stays, and the importer composes no
@@ -86,8 +86,8 @@
 //     the caller passes for the book, ignoring case. The writer numbers the
 //     chapter's languages in the order in which the importer first writes text
 //     in each. A bit of a run's style counts as the book's only where the bit
-//     is set and one of the book's sheets set it. The importer keeps nothing of
-//     a sheet that states what text is not (a paragraph that is not bold, a
+//     is set and one of the book's sheets set it. The importer records nothing
+//     where a sheet states what text is not (a paragraph that is not bold, a
 //     heading that is not bold). So text that an element made bold and the
 //     book made plain is plain text, and nothing records that the book made it
 //     plain.
@@ -163,7 +163,7 @@
 // the importer cannot read it from the book, the chapter is cut short. The
 // importer keeps what came before the failure, as far as the parser reported
 // it; the parser reads a document a piece at a time. If the importer could read
-// nothing of the document, it refuses the chapter.
+// none of the document, it refuses the chapter.
 //
 // The chapter's record counts as left out what the writer could not keep, a
 // character name that names no character, white space that there was no room to
@@ -381,7 +381,7 @@ inline constexpr std::uint16_t kImportVersion = 9;
 // writes a block end, a link end, a block head and a style item. A table that
 // was open when the step began can end in the step, with a page of its columns
 // of at most 68 bytes. Any other table that the step ends also began in the
-// step, and its block and its page take fewer bytes of the segment than a rule
+// step, and its block and its page use fewer bytes of the segment than a rule
 // and a character do, from more bytes of the document. In all, the step writes
 // under 48 KB. The writer writes a page when the page is full, so, counting
 // what the step before left of a page, a step writes at most twelve pages.
@@ -553,9 +553,9 @@ class ChapterImporter final : private XmlHandler {
     std::array<char, kMostHeld> held{};  // White space as written, which the importer may still drop.
     std::size_t heldFill = 0;
     std::uint32_t heldOver = 0;  // How much more there was no room to hold.
-    // For each of the StyleStack's languages, one more than the number the
-    // writer gives it, or 0 for a language that the importer has not yet asked
-    // the writer for.
+    // For each of the StyleStack's languages, one more than the number that
+    // the writer assigns it, or 0 for a language that the importer has not yet
+    // requested from the writer.
     std::array<std::uint8_t, StyleStack::kMaxLanguages + 1> languages{};
 
     // Where the last tag began, and where the last tag before the current block
@@ -626,7 +626,7 @@ class ChapterImporter final : private XmlHandler {
   // ended, or a block began.
   void Ended() noexcept;
   void Began() noexcept;
-  // Takes text of the document as the parser reports it, composes it
+  // Receives text of the document as the parser reports it, composes it
   // (MarkComposer), and passes it to Told().
   void Tell(std::string_view text) noexcept;
   // Passes on what the composer holds back: before an element begins or ends,

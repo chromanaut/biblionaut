@@ -244,8 +244,8 @@ bool Pager::RefOf(ChapterPlace place, LineRef& line) {
 }
 
 bool Pager::Take(Page& page) {
-  // The pager's page and lines are lost once anything asks it for a block's
-  // lines, so Take() copies them first.
+  // The pager's page and lines are lost once anything requests a block's
+  // lines from it, so Take() copies them first.
   const layout::ChapterPage made = pager_.Page();
   const std::vector<layout::ChapterLine> lines(pager_.Lines().begin(), pager_.Lines().end());
   page.found = made.found;

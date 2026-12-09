@@ -143,8 +143,8 @@ TEST(PagePictures, MakesAPictureFromTheEpubBesideItsBundleAndSuppliesItsRowsAsIn
         EXPECT_EQ(rows[y][x], 3 - LevelAt(x, y)) << x << "," << y;
       }
     }
-    // Reading the rows again from the first row, as the panel does when it asks
-    // for its grays, returns the same rows.
+    // Reading the rows again from the first row, as the panel does when it
+    // requests them for its grays, returns the same rows.
     EXPECT_EQ(fixture.Rows(0, 12, 6), rows);
   }
 }
@@ -320,7 +320,7 @@ TEST(PagePictures, RemakesAPictureWhoseMakingWasAbandoned) {
   for (int step = 0; step < 40; ++step) {
     ASSERT_TRUE(fixture.pictures.Step());
   }
-  // Part of the way through, the viewer asks for another page.
+  // Part of the way through, the viewer requests another page.
   fixture.pictures.Clear();
   EXPECT_EQ(fixture.pictures.Count(), 0U);
   ASSERT_EQ(fixture.pictures.Add(0, 40, 40), 0U);

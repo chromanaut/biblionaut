@@ -9,13 +9,13 @@
 //   the rest the picture's file, or bytes that look like one
 //
 // The target reads the file's size twice, in pieces of the size that byte
-// 0 gives and in pieces of 4 KB, and compares it with what draw's own
+// 0 chooses and in pieces of 4 KB, and compares it with what draw's own
 // readers report for the whole file. What must hold, whatever the bytes
 // are:
 //
 //   - no step reads more from its source than MostBytesPerStep(), and the
 //     reading ends, in no more than a few steps for each byte of the file;
-//   - nothing of the picture read before remains: before each reading, the
+//   - no part of the picture read before remains: before each reading, the
 //     target reads a picture of a known size with the same PictureSizes;
 //   - once the reading is over, a step does nothing, and the size stays
 //     unchanged;

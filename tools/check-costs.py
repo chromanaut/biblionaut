@@ -72,7 +72,7 @@ FEW = (
     "idpf-epub3-samples/svg-in-spine.epub",  # No chapter of text: its pages are drawings.
     "standard-ebooks/william-shakespeare_hamlet.epub",  # A play: many short blocks.
 )
-# How long a check may take, in seconds, before the script gives up the run.
+# How long a check may take, in seconds, before the script abandons the run.
 LIMIT = 900
 # The most differing lines that the script shows when the run fails.
 MOST_SHOWN = 60

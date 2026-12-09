@@ -353,7 +353,7 @@ def main() -> int:
                    f"U+{code:04X} at {size} came out otherwise a row at a time")
             letters += 1
 
-        # bn-font refuses what it cannot do, and reports why.
+        # bn-font rejects what it cannot do, and reports why.
         result = run(tool, "letter", str(image_path), "mono", "regular", "U+0041", "100", str(work / "none.pgm"))
         expect(result.returncode == 1 and b"no outline" in result.stderr, f"a monospace letter: {result.stderr!r}")
         result = run(tool, "letter", str(image_path), "serif", "regular", "U+0061", "100", str(work / "none.pgm"))

@@ -47,7 +47,7 @@ struct SvgLength {
 [[nodiscard]] bool ParseSvgLengths(std::string_view text, std::span<SvgLength> lengths, std::size_t& count,
                                    bool& clamped) noexcept;
 
-// Converts a length to units of the drawing, taking a percentage of `whole`.
+// Converts a length to units of the drawing; a percentage is of `whole`.
 Fixed LengthIn(const SvgLength& length, Fixed whole, bool& clamped) noexcept;
 
 // ---- Paint ----
@@ -59,7 +59,7 @@ Fixed LengthIn(const SvgLength& length, Fixed whole, bool& clamped) noexcept;
 struct SvgPaint {
   enum class Kind : std::uint8_t {
     kNone,     // Nothing.
-    kGray,     // A color, as `gray`, with the opacity that `alpha` gives.
+    kGray,     // A color, as `gray`, with opacity `alpha`.
     kCurrent,  // The value of `color`.
     kInherit,  // The paint of the parent element.
   };
@@ -113,7 +113,7 @@ struct SvgBox {
 struct SvgFit {
   enum class Align : std::uint8_t { kMin, kMid, kMax };
 
-  // Where the box goes on each axis if it does not fill the space.
+  // Where the box lies on each axis if it does not fill the space.
   Align x = Align::kMid;
   Align y = Align::kMid;
   // The box is stretched to fill the space in each direction, without keeping

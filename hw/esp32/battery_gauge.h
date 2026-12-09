@@ -13,12 +13,12 @@
 // reads the gauge: it writes nothing to it, and the gauge keeps its maker's
 // settings.
 //
-// Those settings, which this code does not read, determine what the gauge
-// can measure. With TI's defaults (SLUUBD4A, the gauge's technical
-// reference), the gauge reports a current within 5 mA of zero as zero, and
-// below 10 mA it puts itself to sleep and measures once every 20 s. So it can
-// tell an awake device from one with its clock lowered, but it cannot measure
-// what light sleep draws. For that, use the charge it counts over a long run.
+// Those settings, which this code does not read, determine what the gauge can
+// measure. With TI's defaults (SLUUBD4A, the gauge's technical reference), the
+// gauge reports a current within 5 mA of zero as zero, and below 10 mA it puts
+// itself to sleep and measures once every 20 s. So it can distinguish an awake
+// device from one with its clock lowered, but it cannot measure what light
+// sleep draws. For that, use the charge it counts over a long run.
 //
 // One task uses it. Other tasks can share the bus, because ESP-IDF's driver
 // acquires the bus for each transfer.

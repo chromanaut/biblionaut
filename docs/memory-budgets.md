@@ -25,7 +25,7 @@ A device's budget depends on the memory it has, not on its name or its chip: an 
 2 MB is the least PSRAM that any ESP32-S3 with PSRAM is made with, and the larger budget is an eighth of it.
 
 - **On a device**, the amount is the PSRAM that the chip found at startup.
-  It is zero in a build whose heap does not serve `new` from PSRAM on its own (`CONFIG_SPIRAM_USE_MALLOC`): in such a build, a request receives PSRAM only if it asks for PSRAM explicitly.
+  It is zero in a build whose heap does not serve `new` from PSRAM on its own (`CONFIG_SPIRAM_USE_MALLOC`): in such a build, a request receives PSRAM only if it requests PSRAM explicitly.
   A new board with PSRAM receives the larger budget with no change to `BudgetForPsram()`, once its build configures PSRAM as the S3's build does.
 - **In the desktop application**, the amount is the PSRAM of the simulated device (`heapPsramBytes` in `hw/desktop/device_profile.h`): none on the X4 or the X3, and 8 MB on the T5 ([The panel and the buttons](panel-and-buttons.md)).
 - **In `bn-bundle` and `bn-epub`**, the amount is the PSRAM of the device that `BN_DEVICE` names, which the tools look up in their own table (`tools/support/device_budget.h`).

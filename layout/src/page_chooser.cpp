@@ -135,7 +135,7 @@ void PageFromBottom::BeginBlock() noexcept {
   size_ = 0;
   blockLines_ = 0;
   bottom_ = 0;
-  // What this block's lines may take: the page, less the lines below and
+  // What this block's lines may occupy: the page, less the lines below and
   // the gap between those and this block's last line.
   room_ = static_cast<std::int32_t>(pageHeight_);
   if (highest_.lines != 0) {
@@ -330,7 +330,7 @@ bool PageHolding::EndBlock() noexcept {
 
   const bool lowest = highest_.lines == 0;
   if (lowest) {
-    // The line asked for is the last line of the first block passed that
+    // The requested line is the last line of the first block passed that
     // has a line.
     asked_.tag = last_.tag;
     asked_.block = block;
@@ -340,8 +340,8 @@ bool PageHolding::EndBlock() noexcept {
   const std::uint32_t below = lowest ? 0U : highest_.height + topGap_;
 
   if (mayBegin_) {
-    // The nearest line above that a page may begin with. If the line asked
-    // for is on the page that begins there, that page is the result, as it
+    // The nearest line above that a page may begin with. If the requested
+    // line is on the page that begins there, that page is the result, as it
     // is when the two are the same line, whatever its height.
     const std::uint32_t height = sinceBegin_ + below;
     chosen_ = asked_;

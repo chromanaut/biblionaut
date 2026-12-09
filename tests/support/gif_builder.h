@@ -261,8 +261,8 @@ inline std::uint8_t PlainGifGray(const GifColour& colour) {
 // The rows that a screen `width` by `height` should show with `image` on it.
 // They are white outside the image. Inside it, each pixel has the gray of its
 // index in `table` (the image's own table, or the global one), padded with
-// black to the power of two that the file gives it. An index past that is
-// black, and the index that stands for "none", if there is one, is white.
+// black to the power of two that the file specifies for it. An index past that
+// is black, and the index that stands for "none", if there is one, is white.
 inline std::vector<std::uint8_t> PlainGifRows(std::uint32_t width, std::uint32_t height, const GifImage& image,
                                               const std::vector<GifColour>& table, bool transparent = false,
                                               std::uint8_t none = 0) {

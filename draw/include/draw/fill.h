@@ -67,9 +67,9 @@ struct GrayRamp {
 // the picture's pixels, and then the shape's filling, which consumes the lines
 // passed since the previous filling. A Filler draws them into a strip of the
 // picture as they arrive; a SpoolWriter (draw/spool.h) records them, to draw
-// into each strip later. Width(), Top() and Rows() give the part of the picture
-// that the caller needs, so that the flattener need not divide finely what lies
-// outside it.
+// into each strip later. Width(), Top() and Rows() return the part of the
+// picture that the caller needs, so that the flattener need not divide finely
+// what lies outside it.
 class Canvas : public LineSink {
  public:
   virtual void Fill(FillRule rule, std::uint8_t gray, std::uint8_t opacity) noexcept = 0;
@@ -88,8 +88,8 @@ class Canvas : public LineSink {
 //
 // It is a LineSink, so a PathFlattener can pass its lines to it. The caller
 // passes it the lines of one shape, and then Fill() lays the shape over the
-// strip, over whatever the strip already holds, which is how one shape comes to
-// lie on top of another. Edges are antialiased: a pixel that the outline passes
+// strip, over whatever the strip already holds, so that one shape can lie on
+// top of another. Edges are antialiased: a pixel that the outline passes
 // through receives as much of the gray as the shape covers of it, computed from
 // the outline itself and not by sampling points.
 //
@@ -98,8 +98,8 @@ class Canvas : public LineSink {
 // pixel, and then forgets the line. So the strip determines the memory that it
 // needs, two bytes per pixel and four per row, not the drawing: an outline of a
 // hundred thousand lines needs no more than one of three. The caller draws a
-// picture taller than the available memory as several strips, going through the
-// drawing once for each strip, and the picture comes out the same however it is
+// picture taller than the available memory as several strips, and renders the
+// drawing once for each strip. The picture comes out the same however it is
 // divided into strips.
 //
 // Lines may lie anywhere. The filler skips a line above or below the strip, a

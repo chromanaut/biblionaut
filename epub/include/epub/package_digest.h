@@ -13,7 +13,7 @@ namespace bn::epub {
 // checksum: the CRC-32 of these lines, each with its line end.
 //
 //   title: A Tale of Two Cities      the title, the author and the language,
-//   author: Charles Dickens          or "-" for one that the book does not give
+//   author: Charles Dickens          or "-" for one that the book lacks
 //   language: en
 //   package: OEBPS/content.opf       the path of the package file
 //   manifest: 44                     how many files the manifest lists
@@ -26,8 +26,8 @@ namespace bn::epub {
 //                                    entry, or '?' if it is not in the book
 //   unknown: 0                       documents that the spine names and the
 //                                    manifest does not list
-//   cut short: 0                     1 if the package file went wrong after
-//                                    its spine
+//   cut short: 0                     1 if the parser found an error in the
+//                                    package file after its spine
 //
 // PackageChecksum() writes an entry as three numbers: the offset of its
 // header in the ZIP file and the number of bytes it holds, in decimal, and

@@ -73,7 +73,7 @@ class Picture final : public core::PanelPicture {
   void RefreshStarted() noexcept override { ++refreshes; }
   void OnThePanel() noexcept override { ++shown; }
 
-  int asked = 0;      // Strips asked for.
+  int asked = 0;      // Strips requested.
   int refreshes = 0;  // Refreshes started.
   int shown = 0;      // Times it was on the panel.
   std::size_t failAt = std::numeric_limits<std::size_t>::max();
@@ -126,7 +126,7 @@ class PlanePanelTest : public ::testing::Test {
     }
   }
 
-  // Gives the panel one step at a time, with the controller finishing each
+  // Runs the panel one step at a time, with the controller finishing each
   // operation at once, for as long as `more` returns true.
   void StepWhile(const std::function<bool()>& more) {
     for (int step = 0; step < 10'000 && more(); ++step) {
@@ -691,7 +691,7 @@ TEST_F(PlanePanelTest, WaitsForARefreshAsLongAsAControllerMayTake) {
   EXPECT_TRUE(Shows(Squares, 2));
 }
 
-TEST_F(PlanePanelTest, StopsAControllerThatRefusesAWriteWhileItsVoltagesAreOn) {
+TEST_F(PlanePanelTest, StopsAControllerThatRejectsAWriteWhileItsVoltagesAreOn) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
   Picture stripes(2, Stripes);

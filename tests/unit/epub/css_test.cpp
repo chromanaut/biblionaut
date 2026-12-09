@@ -309,8 +309,8 @@ TEST(CssReader, ReportsAnAttributesNameAsADocumentWritesIt) {
   EXPECT_EQ(Read("[EPUB|Type~=\"Note\"], [xml|lang], [|title], [*|HREF], [DATA-x=A] {}"),
             "{\nS 0,1,0 [epub:type~=\"Note\"]\nS 0,1,0 [xml:lang]\nS 0,1,0 [title]\nS 0,1,0 [*|href]\n"
             "S 0,1,0 [data-x=\"A\"]\n}\n");
-  // CssReader tells a prefix apart from the operator that begins with the same
-  // character.
+  // CssReader distinguishes a prefix from the operator that begins with the
+  // same character.
   EXPECT_EQ(Read("[a|b|=c], [a|=c], [*|a|=c] {}"),
             "{\nS 0,1,0 [a:b|=\"c\"]\nS 0,1,0 [a|=\"c\"]\nS 0,1,0 [*|a|=\"c\"]\n}\n");
   // CssReader removes the backslashes from both halves before it joins them.
@@ -337,7 +337,7 @@ TEST(CssReader, DropsBracketsThatDoNotContainAnAttributeTest) {
   // CssReader reports what it drops as the sheet wrote it, with the name not
   // yet lowercased or joined.
   EXPECT_EQ(Read("[Epub|TYPE=\"x\" y], i {}"), "X attribute selector: [Epub|TYPE=\"x\" y]\n{\nS 0,0,1 i\n}\n");
-  // Brackets that are not closed take the rest of the list with them, because a
+  // Brackets that are not closed consume the rest of the list, because a
   // comma inside brackets does not separate two selectors.
   EXPECT_EQ(Read("[a , b {} i {}"), "X attribute selector: [a , b\nX rule: \n{\nS 0,0,1 i\n}\n");
   EXPECT_EQ(Read("p[a=b, b {} i {}"), "X attribute selector: p[a=b, b\nX rule: \n{\nS 0,0,1 i\n}\n");

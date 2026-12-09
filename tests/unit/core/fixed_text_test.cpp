@@ -88,8 +88,8 @@ TEST(FixedText, CollapsesRunsOfSpaceToOneSpace) {
   text.RemoveTrailingSpace();
   EXPECT_EQ(text.View(), "The Book of Sand");
 
-  // Text appended in pieces gives the same result as the whole text appended at
-  // once, wherever the pieces are cut.
+  // Text appended in pieces produces the same result as the whole text appended
+  // at once, wherever the pieces are cut.
   const std::string whole = "  A \n tale   of two\tcities \n";
   for (std::size_t cut = 0; cut <= whole.size(); ++cut) {
     FixedText<64> pieces;

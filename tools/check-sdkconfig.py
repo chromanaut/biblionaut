@@ -50,7 +50,7 @@ def main(argv: list[str]) -> int:
     version = argv[2]
     has = settings(sdkconfig)
 
-    # What the defaults ask for, and which file asked for it last.
+    # What the defaults request, and which file requested it last.
     wanted: dict[str, tuple[str, str]] = {}
     for name in argv[3:]:
         defaults = Path(name)

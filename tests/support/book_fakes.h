@@ -74,7 +74,7 @@ class FakeBook final : public epub::BookFiles {
   std::size_t openSteps = 0;
   std::uint64_t bytesRead = 0;
   // The most bytes that one read returns. A test sets it below what the caller
-  // asks for, to try the caller on pieces whose sizes differ from its own.
+  // requests, to try the caller on pieces whose sizes differ from its own.
   std::size_t pieceBytes = kNever;
 
  private:

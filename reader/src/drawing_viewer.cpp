@@ -406,8 +406,8 @@ void DrawingViewer::TickSome() noexcept {
       return;
 
     case Phase::kFromCache: {
-      // The panel takes the strips, which the viewer reads from the cache as
-      // the panel asks for them.
+      // The panel receives the strips, which the viewer reads from the cache as
+      // the panel requests them.
       const std::uint64_t cacheBefore = cacheUs_;
       display_.Tick(now + kSliceUs);
       writingUs_ += (clock_.NowUs() - now) - (cacheUs_ - cacheBefore);
@@ -428,7 +428,7 @@ void DrawingViewer::TickSome() noexcept {
 
     case Phase::kRefreshing:
       if ((wanted_ != current_ || sleepAsked_) && display_.Holding()) {
-        // Something else was asked for: do not wait for this one's grays.
+        // Another request waits: do not wait for this one's grays.
         static_cast<void>(display_.Abandon());
       }
       display_.Tick(now + kSliceUs);
@@ -563,7 +563,7 @@ core::PanelRect DrawingViewer::SheetRect(std::size_t index) const noexcept {
 
 bool DrawingViewer::SheetReady(std::size_t index) const noexcept {
   // A strip that the viewer makes is ready once it is made; the viewer reads a
-  // strip from the cache when the panel asks for it.
+  // strip from the cache when the panel requests it.
   return !madeFirst_ || sheetPasses_ > 1 || index < madeStrips_;
 }
 
@@ -665,7 +665,7 @@ std::span<const std::uint8_t> DrawingViewer::CacheStrip(std::size_t index) noexc
 bool DrawingViewer::HandStrip(std::size_t index) noexcept {
   madeStrips_ = index + 1;
   const std::uint64_t started = clock_.NowUs();
-  // A step of the panel's: it takes the strip, and after the last begins
+  // A step of the panel's: it accepts the strip, and after the last begins
   // the refresh.
   display_.Tick(started);
   writingUs_ += clock_.NowUs() - started;

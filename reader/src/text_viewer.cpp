@@ -307,8 +307,8 @@ void TextViewer::Tick() noexcept {
     }
 
     case Phase::kShowing:
-      // Something else was asked for while the panel writes the page's rows:
-      // abandon this page for it.
+      // A button requested something else while the panel writes the page's
+      // rows: abandon this page for it.
       if (panel_.Writing() && asked_ != Asked::kNothing && TakeAsked()) {
         BeginPage();
         return;

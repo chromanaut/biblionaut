@@ -184,7 +184,7 @@ int Open(const std::string& path, OpenFor how) noexcept {
   int file = -1;
   const errno_t error = ::_wsopen_s(&file, wide.c_str(), flags, _SH_DENYNO, _S_IREAD | _S_IWRITE);
   if (error != 0) {
-    // Windows refuses to open a directory as a file, and reports only that
+    // Windows does not open a directory as a file, and reports only that
     // access is denied.
     const DWORD attributes = ::GetFileAttributesW(wide.c_str());
     const bool directory = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;

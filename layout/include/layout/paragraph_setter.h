@@ -13,7 +13,7 @@
 //
 // The line breaker chooses where lines end, and sees a paragraph only as
 // widths. The setter sits between the breaker and the text. It accepts a
-// paragraph's text as it arrives and finds the words. It asks where each
+// paragraph's text as it arrives and finds the words. It queries where each
 // word may be broken and how wide the word's pieces are, and passes all of
 // that to the breaker. For each line that the breaker passes back, it
 // reports which part of the paragraph's text is on the line.
@@ -26,17 +26,16 @@
 // style, whatever the next run's style is. Places in the text are counted in
 // bytes from the start of the paragraph, across all its runs.
 //
-// The setter asks a TextMeasure how wide text is, in whatever unit the
+// The setter queries a TextMeasure for how wide text is, in whatever unit the
 // lines' widths are in. Nothing here knows about fonts or pixels.
 //
 // How the setter treats the text:
 //
 //   - A space or a tab is a place where a line may end. Several in a row
 //     count as one space as wide as all of them together. The setter drops
-//     the spaces at the start of the paragraph and the spaces after a line
-//     end that the text asks for.
-//   - A line feed is a line end that the text asks for. A carriage return is
-//     a space.
+//     the spaces at the start of the paragraph and the spaces after a forced
+//     line end.
+//   - A line feed is a forced line end. A carriage return is a space.
 //   - Everything else is words: any other character, including a no-break
 //     space, is part of the word it is in.
 //   - A line may end inside a word where the hyphenator allows a break, at a
@@ -62,8 +61,8 @@
 //     zero width space is on no line either.
 //   - The setter never breaks an address on the web or for e-mail with a
 //     hyphen shown, except at a soft hyphen that the book put in it, and it
-//     does not ask the hyphenator about an address. A line may end inside an
-//     address where the Chicago Manual of Style says a URL or an e-mail
+//     does not pass an address to the hyphenator. A line may end inside an
+//     address where the Chicago Manual of Style states that a URL or an e-mail
 //     address may be broken, at the penalty of a hyphen, with nothing extra
 //     shown: after a colon, but not inside "://", and after a double slash;
 //     before a single slash, a dot, a hyphen-minus, an underscore, a tilde,
@@ -115,11 +114,11 @@
 // sink. When the records run out, the setter calls the breaker's Settle() to
 // emit lines early. If that frees no records, because one line holds more
 // items than there are records, the setter ends the line at the current
-// point in the text, as it ends a line that the text asks to end.
+// point in the text, as it ends a line at a forced line end.
 //
 // No call does much work, whatever the text. Each call looks at no more than
-// a word's worth of bytes, asks the hyphenator about one word at most, has
-// the measure go over no more than a word's worth of bytes, and passes the
+// a word's worth of bytes, passes the hyphenator one word at most, has the
+// measure read no more than a word's worth of bytes, and passes the
 // breaker one item at most, which may make the breaker emit lines:
 // MostWorkFor(). So a paragraph takes many calls, and AddText() need not
 // accept all the text it is offered.
@@ -171,7 +170,7 @@ struct TextLine {
   std::uint32_t end = 0;
   // How wide the line's contents are, as the measure reports: its words, the
   // spaces between them, and the hyphen if one is shown, as wide as the
-  // measure said a hyphen is at that place.
+  // measure reported a hyphen to be at that place.
   std::uint32_t width = 0;
   // Which line of the paragraph: 0 for the first.
   std::uint32_t number = 0;
@@ -181,7 +180,7 @@ struct TextLine {
   // A hyphen is shown after the last character: the line ends where the
   // hyphenator, or a soft hyphen, allowed the word to be broken.
   bool hyphen = false;
-  // It ends with the paragraph or where the text asked for a line to end.
+  // It ends with the paragraph or at a forced line end.
   // Such a line is not justified to the full width when the others are.
   bool last = false;
   // It is wider than the line allows.
@@ -236,13 +235,13 @@ class ParagraphSetter final : private LineSink {
 
   // kMinRecords is the fewest records the setter works with, and
   // kUsualRecords a sensible number to use with LineBreaker::kUsualNodes:
-  // each place where a line could end takes two items or more, the place
+  // each place where a line could end uses two items or more, the place
   // itself and what lies between it and the place before.
   static constexpr std::size_t kMinRecords = 64;
   static constexpr std::size_t kUsualRecords = 768;
   // The most bytes of a word that the setter handles as one word. It splits
   // a longer run of bytes with no space in it into parts of this many bytes.
-  // It asks the hyphenator about none of the parts, and a line may end
+  // It passes none of the parts to the hyphenator, and a line may end
   // between any two of their characters as a last resort. (The setter first
   // finishes a character that is in progress at this many bytes.) It equals
   // the most bytes that the hyphenator's longest word can have.
@@ -258,7 +257,7 @@ class ParagraphSetter final : private LineSink {
   static constexpr std::uint32_t kLastResortPenalty = 1U << 24U;
 
   // Whether the setter treats `ch` as a space between words: a space, a tab
-  // or a carriage return. No line begins with one. Code that gives a line's
+  // or a carriage return. No line begins with one. Code that passes a line's
   // text to something else, such as LinePlacer, uses this to agree with the
   // setter.
   static constexpr bool IsSpace(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\r'; }
@@ -266,11 +265,11 @@ class ParagraphSetter final : private LineSink {
   // The most work one call does with `records` records, whatever the text.
   // Work is counted in bytes of text looked at, bytes passed to the measure,
   // and records visited for the lines that the setter emits. A call
-  // looks at a word's worth of bytes twice at most and has the measure go
-  // over as many bytes once. It visits no more records than there are.
+  // looks at a word's worth of bytes twice at most and has the measure read
+  // as many bytes once. It visits no more records than there are.
   //
   // This does not count the work of the hyphenator and the breaker, which
-  // bound their own work: a call asks the hyphenator about one word at most,
+  // bound their own work: a call passes the hyphenator one word at most,
   // and either passes the breaker one item at most or has it settle lines once.
   static constexpr std::uint32_t MostWorkFor(std::size_t records) noexcept {
     return static_cast<std::uint32_t>((3 * kWordBufferBytes) + records);
@@ -327,10 +326,10 @@ class ParagraphSetter final : private LineSink {
   // How many places to end a line the setter made as a last resort, whether
   // or not a line ended at them.
   std::uint32_t LastResortCuts() const noexcept { return lastResortCuts_; }
-  // How many words the hyphenator was asked about.
+  // How many words the setter passed to the hyphenator.
   std::uint32_t WordsAsked() const noexcept { return wordsAsked_; }
   // The most work one call has done on this paragraph, counted as
-  // MostWorkFor() counts it, and never more than that says.
+  // MostWorkFor() counts it, and never more than MostWorkFor() returns.
   std::uint32_t MostWork() const noexcept { return mostWork_; }
   // The breaker, for what it reports about the paragraph: how many nodes it
   // used, and how many lines it emitted early or found too wide.
@@ -341,7 +340,7 @@ class ParagraphSetter final : private LineSink {
   // when the word reached kMaxWordBytes.
   static constexpr std::size_t kWordBufferBytes = kMaxWordBytes + 3;
   // The most pieces of a word that the setter measures and holds at once. It
-  // goes through a word with more pieces this many at a time.
+  // processes a word with more pieces this many at a time.
   static constexpr std::size_t kMaxPieces = 64;
 
   // What follows a piece of a word.
@@ -382,8 +381,8 @@ class ParagraphSetter final : private LineSink {
   // Marks the current word complete: nothing more is added to it. `cut` is
   // true if that is because it could hold no more, and not because it ended.
   void WordIsWhole(bool cut) noexcept;
-  // Scans the current word to find whether it is an address, and asks the
-  // hyphenator about it if it is a word to ask about.
+  // Scans the current word to find whether it is an address, and passes it
+  // to the hyphenator if it is a word to hyphenate.
   void AskHyphenator() noexcept;
   // Finds and measures the next pieces of the current word.
   void PreparePieces() noexcept;

@@ -11,7 +11,7 @@ Reviewers then read the baseline's diff.
 - **The device's own code draws the pages.**
   `bn-pages` lays out a page with the firmware's pager and draws it with the book viewer's page drawer and glyph panel, and the viewer's own picture maker makes the page's pictures from the book's EPUB ([The book viewer](book-viewer.md)).
 - **`bn-pages` draws the pages in a fonts image of the fonts that the build downloads for its tests**, and the script runs `bn-font` to build that image on each run ([Fonts](fonts.md)).
-  The image holds Noto Sans as the serif's regular, Noto Serif Italic as its italic, and Courier Prime's regular and bold as the monospace, at the five sizes of the reader's ladder, with the capitals' outlines.
+  The image holds Noto Sans as the serif's regular, Noto Serif Italic as its italic, and Courier Prime's regular and bold as the monospace, at the five sizes of the ladder (`presets/ladder.preset`), with the capitals' outlines.
   The build downloads the presets' fonts only when it makes a preset's image, and the tests do not need them.
   The tests' fonts have no regular serif, so Noto Sans stands in for one.
 - **The firmware's built-in table for American English breaks words.**

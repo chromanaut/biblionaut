@@ -426,7 +426,7 @@ def main() -> int:
         # grays from the log, it would accept no run but the slowest.
         expect(all(page["grays"] for page in said), f"a page was said to be shown without its grays: {lines}")
         # Every document of the book is imported, and no style sheet names a
-        # family for its text: the viewer takes its body as serif.
+        # family for its text: the viewer treats its body as serif.
         expect(any(line.startswith("book: book.bundle: ") and f"{documents} chapters, its body serif; laid out in the "
                    f"serif at {SIZES[1]} px" in line for line in lines), f"what was said of the book: {lines[:2]}")
 

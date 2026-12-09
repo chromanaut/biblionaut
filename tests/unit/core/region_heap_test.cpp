@@ -15,7 +15,7 @@ using bn::core::RegionHeap;
 
 constexpr std::size_t kOverhead = RegionHeap::kOverhead;
 
-// What a piece of `size` bytes takes from the region.
+// How much of the region a piece of `size` bytes occupies.
 constexpr std::size_t Cost(std::size_t size) { return std::max<std::size_t>(8, (size + 7) / 8 * 8) + kOverhead; }
 
 // A heap over 4 KB of memory that the fixture owns.
@@ -386,7 +386,7 @@ TEST(RegionHeap, ResetFreesEverythingAndKeepsTheHighWater) {
 }
 
 TEST(RegionHeap, HandlesMemoryThatIsTooSmallOrMisaligned) {
-  // No memory, or too little to hold one piece: the heap refuses every request.
+  // No memory, or too little to hold one piece: the heap fails every request.
   RegionHeap none{std::span<std::uint8_t>()};
   EXPECT_EQ(none.Capacity(), 0u);
   EXPECT_EQ(none.Allocate(1), nullptr);
@@ -688,7 +688,7 @@ TEST_F(RegionHeapDeathTest, CatchesAWritePastTheEndOfAPiece) {
   HeapFixture fixture;
   auto* piece = static_cast<volatile std::uint8_t*>(fixture.heap.Allocate(20));
   ASSERT_NE(piece, nullptr);
-  piece[19] = 1;  // The last byte asked for.
+  piece[19] = 1;  // The last byte requested.
   EXPECT_DEATH(piece[20] = 1, "use-after-poison");
   EXPECT_DEATH(piece[31] = 1, "use-after-poison");
 }

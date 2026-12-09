@@ -265,8 +265,8 @@ bool SimDisplay::StartGrayRefresh(hw::AfterRefresh after) noexcept {
   }
   // Assumed to copy as the other refreshes do: an X3 sends the gray pass with
   // the same setting that turns the copy on, though nobody has tested whether
-  // a gray pass copies. Either way, the planes say nothing about the picture
-  // afterward.
+  // a gray pass copies. Either way, what the planes hold afterward does not
+  // describe the picture.
   KeepAfterRefresh();
   Finish(device_.times.grayRefreshUs, kSpanRefreshGray, after, Refresh{.gray = true});
   return true;

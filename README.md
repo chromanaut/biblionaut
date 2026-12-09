@@ -25,7 +25,7 @@ It reads only EPUB, and it has no wireless connection.
 - **One loop, in slices.**
   Long work runs for about 20 ms a turn, and each piece states the most work that one call to it may do, so the buttons stay responsive throughout.
 - **Nothing in a book is trusted.**
-  Whatever bytes a reader receives, it ends in a status.
+  Whatever bytes a reader receives, reading ends in a status.
   Each reader has a fuzz target ([Fuzzing](docs/fuzzing.md)).
   End-to-end tests compare the output of the desktop tools that run the readers with the output of code that shares none of the tools' code, on files that the tests generate and on the real books in `corpus/` ([Real books](docs/real-books.md)).
 - **A firmware can be built to check one thing** on a device.

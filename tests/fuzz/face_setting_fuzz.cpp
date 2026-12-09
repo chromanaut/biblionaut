@@ -22,7 +22,7 @@
 //                   limited room for faces
 //            bits 6, 7: the room the panel has beside the page's text: as
 //                   much as any marker needs, none, 8 pixels or 24
-//   byte 1   the size the reader asked for, in pixels
+//   byte 1   the size the reader requested, in pixels
 //   2 bytes  the width of the page's text, in pixels
 //   byte 4   the height of the page's text: eight times this byte
 //   byte 5   the room for faces, where the target reads the image one face
@@ -54,19 +54,19 @@
 //        most twelve), and those bytes; or, if neither is set and the fifth
 //        bit is, the target passes a chapter's languages: how many tags the
 //        chapter has (1, at most 31), and then the tags of the languages of
-//        two hyphenators' tables, of the reader's default language, of the
-//        book's language and of each of the chapter's, each as its length
-//        (1, at most 31) and its bytes; or, if none of those three bits is
-//        set and the top three are, new limits on a book's spacing (1): the
-//        reader's own, none, or one of two sets that the target defines.
-//        These replace the limits in force, which are the reader's own until
-//        then.
+//        two hyphenators' tables, of the application's default language, of
+//        the book's language and of each of the chapter's, each as its
+//        length (1, at most 31) and its bytes; or, if none of those three
+//        bits is set and the top three are, new limits on a book's spacing
+//        (1): the reader's own, none, or one of two sets that the target
+//        defines. These replace the limits in force, which are the reader's
+//        own until then.
 //
 // What must hold:
 //
 //   - the steps are the smallest sizes at which the image has a regular face
 //     of the reader's kind, no more of them than the setting keeps, and the
-//     reader's size is the step nearest to the size the reader asked for,
+//     reader's size is the step nearest to the size the reader requested,
 //     the smaller of two equally near steps. The setting rejects an image
 //     with no such face, and then every run receives the number 0, which
 //     has no face;
@@ -95,7 +95,7 @@
 //     before the target passes a chapter's languages. Otherwise a run
 //     receives the first of the two hyphenators whose table's tag has the
 //     primary subtag of the run's tag, or none if neither does. A run in
-//     the book's own language takes the book's tag, or the default
+//     the book's own language receives the book's tag, or the default
 //     language's where the book names none. Letters of either case match,
 //     and a three-letter ISO 639-2 code matches its two-letter code, as a
 //     simple reference computation from the tags determines;
@@ -144,7 +144,7 @@
 //     more for each line that its tail reaches into. The lines beside it are
 //     narrower than the block's lines after its first by its ink and a
 //     third of the block's step, and no narrower than a tenth of the page.
-//     The setting tells the pager the same, and asking about a drop cap
+//     The setting reports the same to the pager, and querying a drop cap
 //     changes none of the measure's numbers;
 //   - in an image that the target reads one face at a time, a number's face
 //     is one that the image holds, or none, and the image holds no more
@@ -351,7 +351,7 @@ struct Plain {
     return best;
   }
 
-  // In whole thousandths of a pixel, as layout/face_setting.h says that the
+  // In whole thousandths of a pixel, as layout/face_setting.h states that the
   // setting computes the size.
   std::uint16_t StepFor(std::uint16_t blockSize, std::uint16_t runSize) const {
     const std::uint64_t thousandths = (std::uint64_t{size} * blockSize * runSize) / 1000U;

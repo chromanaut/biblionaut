@@ -76,7 +76,7 @@ class Language:
             written = "".join((str(number) if number else "") + letter for number, letter in zip(numbers, letters))
             written += str(numbers[-1]) if numbers[-1] else ""
             self.pattern_text.append(written)
-            # A pattern given twice takes the larger of its numbers at each place.
+            # A pattern that appears twice keeps the larger of its numbers at each place.
             before = self.patterns.get(letters, [0] * len(numbers))
             self.patterns[letters] = [max(a, b) for a, b in zip(before, numbers)]
 

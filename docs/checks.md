@@ -2,10 +2,10 @@
 
 CI (`.github/workflows/ci.yml`) runs all of these checks on every push to `main` and on every pull request, except a pull request that changes only Markdown files.
 No build or test reads a Markdown file, so such a pull request cannot change what they check.
-CI's first job, What changed, asks GitHub which files a pull request changes, and counts a renamed file under both its old and its new name.
+CI's first job, What changed, queries GitHub for the files that a pull request changes, and counts a renamed file under both its old and its new name.
 If a pull request changes only documents, CI skips the jobs that build and test, and checks only the documents (`tools/check-docs.py`, in the job Documents).
 A pull request needs one check to pass before it can be merged: `CI passed`.
-That is the last job; it waits for all the others, and fails if any of them failed, was cancelled, or was skipped for any reason other than a documents-only pull request.
+That is the last job; it waits for all the others, and fails if any of them failed, was canceled, or was skipped for any reason other than a documents-only pull request.
 So a change can add, rename or skip a job without changing the rules for `main`.
 A new job goes in the `needs` of `CI passed`; otherwise nothing waits for it.
 To run the checks locally:
@@ -45,7 +45,7 @@ Whoever maintains the project's own Mac, where CI's lint job runs, installs it t
 
 ## The Linux check
 
-`tools/linux-check.sh` makes CI's two Linux builds, and runs no tests in them unless asked to.
+`tools/linux-check.sh` makes CI's two Linux builds, and runs no tests in them unless its arguments request them.
 The builds, which compile the tests too, show what GCC 14 and libstdc++ reject and Apple's clang and libc++ accept.
 Examples are a header that one library includes by itself and the other does not, a line that GCC parses as a function declaration, and a struct initialized with some of its members named and not the rest.
 The tests find what only GCC's sanitizers or the Linux C library catch, such as a null pointer passed to `fwrite`.
@@ -56,7 +56,7 @@ The run uses the whole machine for all of that time.
 
 The Linux check keeps its two builds in Docker volumes, so only the first run builds everything.
 The check names the volumes for the checkout's directory (`biblionaut-linux-build` and `biblionaut-linux-build-release` for a checkout in `biblionaut`), and each run prints their names.
-Remove them with `docker volume rm` when you are done with a checkout.
+Remove them with `docker volume rm` when you no longer need a checkout.
 Each checkout has its own volumes because a build is valid only for the tree it was built from.
 Ninja rebuilds what is older than its source.
 A file that one checkout last changed a week ago is older than what another checkout built yesterday, so with that other checkout's build, ninja would rebuild nothing, and the tests that ran would be the other checkout's.
@@ -75,8 +75,8 @@ CI's Linux jobs run on x86-64, where the check is not slow, and they run it.
 Four checks use every processor for minutes: the Linux check, the two clang-tidy runs, and fuzzing (`tools/fuzz.py`).
 When two of them start together from two checkouts of the repository on one machine, each takes twice as long, and when several people or programs work on one machine, that happens all the time.
 So each of the four waits for its turn before it starts.
-`tools/queued` gives the machine to one command at a time, in the order the commands arrived, whichever checkout each was started from.
-`tools/linux-check.sh`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py` and `tools/fuzz.py` all go through it.
+`tools/queued` grants the machine to one command at a time, in the order the commands arrived, whichever checkout each was started from.
+`tools/linux-check.sh`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py` and `tools/fuzz.py` all run through it.
 
 A command that uses only a few processors does not need the machine to itself.
 It states how many it uses, `tools/queued --cores 2 COMMAND`, and shares the machine with other commands that state theirs, as long as their total is no more than the machine has.
@@ -99,17 +99,17 @@ The queue's own test sets it where the test waits for such commands to begin and
 `tools/fuzz.py` takes two turns: one with the whole machine to build its targets, which is soon over, and then one in the background for its runs, with one processor for each of the runs it makes at the same time.
 
 There is one exception to the order.
-Most commands that go through the queue finish in seconds, such as a build of the file just changed.
+Most commands that the queue runs finish in seconds, such as a build of the file just changed.
 In strict order, these commands would do most of the waiting, behind something that takes a quarter of an hour and whatever is waiting for that to finish.
 So a command that has been short does not wait behind long ones.
-While something that is not short is running, a short command starts as soon as a processor is free, with as many free processors as it asked for at most, and `--list` and `--watch` mark it `brief`.
+While something that is not short is running, a short command starts as soon as a processor is free, with at most as many free processors as it requested, and `--list` and `--watch` mark it `brief`.
 A command has been short if its last three recorded turns (the same words in the same folder) each ran for under half a minute; it needs at least two recorded turns.
 `BN_QUEUE_BRIEF` sets another number of seconds, and with 0 no command counts as short.
 This holds up the commands that arrived first only while the long command runs: once only short commands are running, no more short commands start until the commands that arrived first have started.
 
 A command can state the longest it will take, `tools/queued --limit 20 COMMAND`, and the queue enforces that limit.
 When its turn has lasted that long, the queue ends the command and everything it started.
-It first asks them to stop (SIGTERM), and five seconds later forces them to (SIGKILL), and it reports this on the command's standard error:
+It first requests that they stop (SIGTERM), and five seconds later forces them to stop (SIGKILL), and it reports this on the command's standard error:
 
 ```
 queued: sh -c 'sleep 30 & sleep 30; wait' has run for its limit of 2 s; the queue is ending it.
@@ -118,9 +118,9 @@ queued: sh -c 'sleep 30 & sleep 30; wait' has run for its limit of 2 s; the queu
 A limit of half a minute or less, the time that makes a command short, counts as having been short, so such a command goes ahead in the same way from its first turn.
 That is meant for a build of one file, or a single test, that the queue has not seen before, which would otherwise wait behind everything the first two times.
 A limit of any length is meant for whatever might not end by itself, such as a test with a fault planted in it, which would otherwise hold its turn, and everyone behind it, until someone notices.
-A limit belongs to a turn: a command that takes no turn runs as it is, with no limit.
+A limit belongs to a turn: a command that takes no turn runs directly, with no limit.
 A command takes no turn when a command that already has its own turn started it, or when `BN_QUEUE_OFF` is set.
-To end what the command started along with it, the queue makes a command with a limit the leader of its own process group, unless it already is one, as it is when someone types it at a terminal.
+To end what the command started along with it, the queue makes a command with a limit the leader of a new process group, unless it already leads one, as it is when someone types it at a terminal.
 So Ctrl-C at a terminal does not reach a command that a script started with a limit; that command ends by itself or at its limit.
 
 A command that has to wait prints what it is waiting for, and `tools/queued --list` prints what is running and what is waiting:
@@ -155,8 +155,8 @@ A turn is a set of locks on files in `~/.cache/biblionaut/queue`, and the runnin
 So a turn ends when the command and whatever it started have ended, however they end.
 A command that is killed leaves nothing to clean up, and one that is killed while it waits holds nobody up.
 One lock stands for the whole machine.
-A command that wants the whole machine holds that lock exclusively; commands that share the machine hold it together, and each also holds a lock of its own for every processor it asked for.
-An older `tools/queued` that does not support sharing, in a checkout that has not been updated, takes that one lock exclusively, so it waits for the commands that share, and they wait for it.
+A command that wants the whole machine holds that lock exclusively; commands that share the machine hold it together, and each also holds one lock for each processor it requested.
+An older `tools/queued` that does not support sharing, in a checkout that has not been updated, acquires that one lock exclusively, so it waits for the commands that share, and they wait for it.
 `--list` and `--watch` find out which locks are held by trying each lock for a moment, so a command that finds a lock held tries once more before it reports that it is waiting.
 
 When each turn ends, the queue records it as a line in `turns.log` in the same folder, with these fields separated by tabs: when the turn began, the queue, how many processors it had, the seconds it waited, the seconds it ran, where it was started, the command, and how many of the machine's processors were busy while it ran:
@@ -169,9 +169,9 @@ When each turn ends, the queue records it as a line in `turns.log` in the same f
 
 The last field is an average over the turn, out of the number of processors the machine has.
 It comes from the machine's own count of the time its processors were not idle.
-So it covers everything that ran during the turn, whatever started it and wherever it ran: the other turns, work that never went through a queue, and a container's work, which no count of a command's own time would include.
+So it covers everything that ran during the turn, whatever started it and wherever it ran: the other turns, work that no queue ran, and a container's work, which no count of a command's own time would include.
 Compared with the processors a turn had, it shows whether they were used: a turn that had all ten while two were busy could have shared.
-It can show that the machine was full, but not that more was asked of it than it has.
+It can show that the machine was full, but not that its work requested more processors than it has.
 The commands in this example did nothing but wait, so the busy processors here were running the rest of the machine's work.
 A turn that ends within a second or so has nothing in that field, since a Mac updates that count only a few times a second.
 The log does not record the machine's load, though the load is easier to obtain: when the work is many short processes, the load runs far above the number of processors, and shows nothing about whether they were all busy.
@@ -191,7 +191,7 @@ None of this changes CI: each CI job has a machine to itself, with nothing to wa
 
 ## Tests in parallel
 
-CI gives each host build its own job, so that the builds run at the same time, except the two macOS builds on the project's own Mac, which take turns.
+CI runs each host build in its own job, so that the builds run at the same time, except the two macOS builds on the project's own Mac, which take turns.
 It runs the tests one per core, as `tools/linux-check.sh --tests` does.
 A local run is much the same: the `host` and `host-release` test presets run as many tests at a time as the machine has processors, where ctest by default runs one.
 `-j N` on the command line, or `CTEST_PARALLEL_LEVEL` in the environment, sets another number.
@@ -202,7 +202,7 @@ A local build keeps its times, and orders its tests this way from its second run
 A CI job starts from a clean checkout.
 So before its tests, each host build restores from GitHub's cache the newest times file it saved (`test-times-` and the system and the preset), and saves it again after them, whether they passed or not, as it does the downloads ([CI's downloads](#cis-downloads)).
 Deleting the caches whose names begin with `test-times-` starts the times afresh.
-So that tests can run side by side, each test writes only files that no other test writes, in a directory or under names of its own.
+So that tests can run side by side, each test writes only files that no other test writes, in its own directory or under its own names.
 When a host build's tests fail, the job uploads the pages that `e2e.DrawnPages` found drawn differently, with their images, as an artifact of the run (`drawn-pages-` and the system and the preset, [Drawn pages](drawn-pages.md)).
 
 ## Fuzzing
@@ -222,7 +222,7 @@ The firmware run covers the device code under `hw/` and `app/firmware`, which no
 `thread_tests` tests code that two tasks share, or that a task shares with an interrupt handler.
 Examples are the firmware's loop and a task on the other core, a panel's driver and the handler of its BUSY line, and the tasks that record traces or update metrics while the loop sends them out.
 `thread_tests` is a separate test program whose tests start threads.
-One thread plays each task or interrupt handler, and the threads go through what they share thousands of times, using the same code the firmware uses (`hw/handoff.h`, `hw/busy_watch.h`, `hw/task_numbers.h`, `core/trace.h`, `core/metrics.h`).
+One thread plays each task or interrupt handler, and the threads exercise what they share thousands of times, using the same code the firmware uses (`hw/handoff.h`, `hw/busy_watch.h`, `hw/task_numbers.h`, `core/trace.h`, `core/metrics.h`).
 Every build runs these tests, but in an ordinary build a test passes whenever the work comes back right.
 On a computer whose cores happen to see each other's writes in time, which is most of the time, a fault in how two tasks share memory goes unnoticed.
 The `threads` preset builds these tests alone with ThreadSanitizer (`BN_THREAD_SANITIZER`).
@@ -236,7 +236,7 @@ A test that starts threads goes in `thread_tests` (`tests/CMakeLists.txt`), whos
 
 ThreadSanitizer judges only the accesses a test lets it see, and a test can hide the very race it is meant to find.
 A side that copies the shared data into its own memory, a copy that the compiler may turn into a single `memcpy`, can hide a race that the removal of an ordering introduces.
-A side that also waits on something other than the code under test, such as a signal of the test's own, is ordered by that, and hides an ordering missing from the code.
+A side that also waits on something other than the code under test, such as a signal that only the test uses, is ordered by that, and hides an ordering missing from the code.
 So each side reads the shared data where it uses it, into memory that the test sets up before the threads start, and proceeds in every way the firmware's code does: waiting on a signal, querying the shared state, and giving up.
 Try a new test of this kind by removing each ordering in the code under test, one at a time; the test must fail after each removal.
 
@@ -266,9 +266,9 @@ Each build has its own limits, and the line of each limit names the build by the
 The limits of the firmware with no switches name no switch.
 The script finds a build's switches in its `CMakeCache.txt`: the `BN_` settings whose value differs from the default that the firmware's `CMakeLists.txt` declares.
 A setting that holds the path of a file or a folder is never a switch.
-So the script works for whichever build CI makes, and for one built by hand, in `app/firmware/build` or in a directory of its own (`tools/check-firmware-size.py build/fw-book-viewer`).
+So the script works for whichever build CI makes, and for one built by hand, in `app/firmware/build` or in its own directory (`tools/check-firmware-size.py build/fw-book-viewer`).
 The firmware with no switches must have a limit for each figure.
-For a build with switches that has no limits of its own, such as a device check, the script prints its figures, and the build passes.
+For a build with switches that has no limits in the file, such as a device check, the script prints its figures, and the build passes.
 
 A limit is the size rounded up to a whole step, plus one more step: 32 KB for the image and 2 KB for RAM.
 So a build has between one and two steps of room to grow before a change has to raise its limit again.

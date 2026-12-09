@@ -67,8 +67,8 @@ constexpr std::size_t kAnchorPageBytes = kHead + kPage;
 // page can have, for the table that was open when the step began. Any other
 // table whose page the step writes has its first block among the step's blocks,
 // and after that block the end of its cell, `</td>`, where no block begins. So
-// such a table's block and page take at least eight bytes of the document,
-// where a pair takes six.
+// such a table's block and page occupy at least eight bytes of the document,
+// where a pair occupies six.
 constexpr std::size_t kColumnsPageBytes = kHead + (kSegmentTableColumns * kColumnBytes);
 static_assert(kCharacterBytes + kColumnsPageBytes <= kRuleBytes + kCharacterBytes,
               "a table's block and its columns page can come to more than a pair");
@@ -648,9 +648,9 @@ bool ChapterImporter::StepDocument() noexcept {
 bool ChapterImporter::Emit(const RunStyle& run) noexcept {
   RunStyle item = run;
   if (run.language != 0) {
-    // The writer numbers the languages in the order in which the importer asks
-    // for them. The importer keeps one more than the writer's number, or 0 for
-    // a language it has not asked for yet.
+    // The writer numbers the languages in the order in which the importer
+    // requests them. The importer keeps one more than the writer's number, or 0
+    // for a language it has not requested yet.
     std::uint8_t& asked = hand_.languages[run.language];
     if (asked == 0) {
       asked = static_cast<std::uint8_t>(writer_.Language(blocks_.Styles().Language(run.language)) + 1U);
@@ -1260,10 +1260,10 @@ void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
     }
   }
   // Which file: a reference that names no file leads to this document. The
-  // document's path is the name that the book's ZIP file gives it, which may be
-  // one that no reference resolves to, such as one that begins with '/'. Then
-  // the importer cannot know which chapter the document is, and the link leads
-  // out of the book.
+  // document's path is the name of its entry in the book's ZIP file, which may
+  // be one that no reference resolves to, such as one that begins with '/'.
+  // Then the importer cannot know which chapter the document is, and the link
+  // leads out of the book.
   std::string_view path = Path();
   if (href.front() != '#' && href.front() != '?') {
     const std::size_t length = ResolveBookPath(BookDirectory(Path()), href, picturePath_);

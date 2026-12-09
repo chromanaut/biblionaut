@@ -15,7 +15,7 @@ tools/idf --device x4 -DBN_IMPORT_CHECK=OFF build flash     # back to the normal
 
 The check writes the bundles to the card's `/imported` folder, and creates the folder if it does not exist.
 `-DBN_IMPORT_CHECK_FOLDER=/pages` (on the desktop, `BN_IMPORT_CHECK_FOLDER`) makes the check write them to another folder instead.
-In `/pages` they are where the [pages check](pages-check.md) looks for bundles, so the pages check then goes through every book on the card.
+In `/pages` they are where the [pages check](pages-check.md) looks for bundles, so the pages check then covers every book on the card.
 If the folder already holds a bundle of the same name, the check rebuilds it from scratch.
 The check touches nothing else in the folder, and no book.
 
@@ -25,14 +25,14 @@ If there is no `/books`, or `/books` holds no book, it searches the top director
 For each book:
 
 1. **Open.**
-   The check opens the file as a reader opens it, twice, and reads its package.
+   The check opens the file twice, as code that reads a book does, and reads its package.
 2. **Build.**
    The check builds the book's bundle: the book's strings, its spine, its pictures and its table of contents, with no chapter imported yet.
    The bundle's name is the book's path under the directory the check searched, with a `-` for each `/` and `.bundle` in place of `.epub`: `/books/core/a.epub` becomes `core-a.bundle`.
 3. **Import.**
    The check opens the bundle for adding, and imports and commits each document of the spine, in order.
 4. **Read back.**
-   The check closes the bundle, opens it again as a read-only reader would, and reads it.
+   The check closes the bundle, opens it again as code that only reads it would, and reads it.
    It checks the bundle's four tables against their checksums, checks that every chapter's record is the record that the check committed, and then reads every byte after the bundle's first page.
 5. **Characters.**
    The check gathers the characters that the chapters use from each imported chapter's page of characters ([Segments](segment.md)).
@@ -133,7 +133,7 @@ The lines that `bn-bundle import` prints report each chapter's drop caps, steps 
 
 The run passes if there was at least one book, and the check opened every book it found, built its bundle, committed every chapter, and read the bundle back as it was written.
 The check attributes a document that is cut short or refused to the book itself, as `bn-bundle import` does, and does not fail the run for it.
-When a book fails, the check logs it with the reason, still imports the books after it, and deletes from the card whatever it had written of that book's bundle.
+When a book fails, the check logs it with the reason, still imports the books after it, and deletes from the card the part of that book's bundle that it had written.
 A card with no book fails the run, and so does a folder for the bundles that the check cannot create.
 
 The check also reports to the metrics and the trace.
@@ -161,7 +161,7 @@ Without PSRAM, the check's importer allocates 134 KB more from the heap in separ
 With PSRAM, the parser's, the package reader's and the table of rules' memory total 256 KB, and the importer allocates them from PSRAM.
 So the device's heap never has to supply a block larger than the check's own 43 KB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
 If the importer cannot allocate a piece, the check does not run, and the device reports that there is not enough memory for it.
-The reader of the pictures' sizes needs 20 KB more, which the importer also allocates separately.
+The code that reads the pictures' sizes (`draw::PictureSizes`) needs 20 KB more, which the importer also allocates separately.
 If that allocation fails, the importer reads no sizes, and the check reports for each book that it read none.
 
 The check does not report what a chapter's pages cost: the [pages check](pages-check.md) reports that for the bundles this check builds.

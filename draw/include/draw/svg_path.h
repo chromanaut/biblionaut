@@ -54,7 +54,7 @@ const char* SvgPathStatusName(SvgPathStatus status) noexcept;
 // The path reader converts relative coordinates to absolute ones, and splits
 // a command written once and followed by several sets of numbers into several
 // commands. It converts horizontal and vertical lines to ordinary lines, and
-// supplies the first control point of a curve that takes it from the curve
+// supplies the first control point of a curve that derives it from the curve
 // before.
 //
 // The path reader does not trust the data. Whatever bytes it holds, reading
@@ -65,7 +65,7 @@ const char* SvgPathStatusName(SvgPathStatus status) noexcept;
 //
 // Nor can the data make a call take long. The path reader examines each byte
 // once, and Step() returns once it has passed the sink as many commands as the
-// caller asked for. So a caller that reads a path one piece at a time decides
+// caller requested. So a caller that reads a path one piece at a time decides
 // how much one piece may draw. A command is one call to the sink, or two where
 // it begins a new outline after the previous one was closed.
 class SvgPathReader {
@@ -81,9 +81,9 @@ class SvgPathReader {
   // Consumes bytes from the front of `text` until it has passed the sink
   // `commands` commands or has consumed them all, and returns how many bytes
   // it consumed: the rest is for the next call. It can pass one command more
-  // than the caller asked for, because the letter that closes an outline can
-  // also be what ends the number before it. Asked for no commands, it
-  // consumes nothing.
+  // than the caller requested, because the letter that closes an outline can
+  // also be what ends the number before it. With `commands` 0, it consumes
+  // nothing.
   [[nodiscard]] std::size_t Step(std::string_view text, std::uint32_t commands) noexcept;
 
   // Signals that the data has ended, which may complete its last command.

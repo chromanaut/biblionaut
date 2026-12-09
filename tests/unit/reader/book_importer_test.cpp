@@ -55,7 +55,7 @@ struct Card {
 // each file that it opens.
 std::vector<bn::test::BookFile> BookSpreadOut() { return bn::test::SpreadOut(BookOfEveryKind(40)); }
 
-// Steps until there is no more; returns how many steps that took.
+// Runs steps until there is no more work; returns how many it ran.
 std::size_t StepThrough(BookImporter& importer) {
   std::size_t steps = 0;
   while (importer.Step()) {

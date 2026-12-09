@@ -340,8 +340,8 @@ StyleMarker AsMarker(CssKeyword keyword) noexcept {
   }
 }
 
-// The values that `align` may give a block's lines, and that `type` may
-// give the marker before a list's items. The letters of a numbered list
+// The values that `align` may set for a block's lines, and that `type` may
+// set for the marker before a list's items. The letters of a numbered list
 // are case-sensitive, and a bullet's name may be in any case.
 struct AlignWord {
   std::string_view word;

@@ -60,7 +60,7 @@ class T5PanelPower {
   // VCOM in millivolts below 0, as printed on the panel (-1.6 V is 1600).
   explicit T5PanelPower(std::uint16_t vcomMv) noexcept : vcomMv_(vcomMv) {}
 
-  // Brings the voltages up. If a step fails, takes everything down again
+  // Brings the voltages up. If a step fails, switches everything off again
   // and returns false; `report` names the step.
   [[nodiscard]] bool Up(PanelPowerReport& report) noexcept;
 
@@ -87,7 +87,7 @@ class T5PanelPower {
   [[nodiscard]] bool SetOutputEnable(bool high) noexcept;
   [[nodiscard]] bool SetMode(bool high) noexcept;
 
-  // Takes the voltages down and puts the chip to sleep. Returns false if it
+  // Switches the voltages off and puts the chip to sleep. Returns false if it
   // did not see the rails go down in time; it puts the chip to sleep
   // regardless.
   bool Down(PanelPowerReport& report) noexcept;

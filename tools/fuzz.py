@@ -314,7 +314,7 @@ def main() -> int:
     # are not being timed, so they have their turn in the background, where
     # they hold up nothing that is in a hurry or being timed: one of the
     # background's processors for each run, and no more runs at once than
-    # the turn gives. When a command that already holds a turn starts this
+    # the turn allows. When a command that already holds a turn starts this
     # script, the script does all of its work in that turn.
     if not {"heavy", "background"} & set(os.environ.get("BN_QUEUE_HELD", "").split(":")):
         here = Path(__file__).resolve()

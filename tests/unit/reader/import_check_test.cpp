@@ -79,7 +79,7 @@ class ForgetfulStorage final : public bn::core::Storage {
   explicit ForgetfulStorage(FakeStorage& storage) noexcept : storage_(storage) {}
 
   bool forgets = false;
-  // It also spoils whatever it is asked to write between these offsets of any
+  // It also spoils whatever the code writes between these offsets of any
   // file, whenever that happens: it writes something else there instead.
   std::uint32_t spoilsFrom = 0;
   std::uint32_t spoilsTo = 0;
@@ -287,7 +287,7 @@ struct CheckFixture {
   // Makes the check again, so that it puts its bundles in `folder`.
   void MakeCheck(std::string_view folder) { check = std::make_unique<ImportCheck>(storage, clock, stream, folder); }
 
-  // Turns until the check is no longer running. Returns how many it took.
+  // Runs turns until the check is no longer running. Returns how many it ran.
   // NOLINTNEXTLINE(readability-make-member-function-const): it changes the check, which is only pointed to.
   int RunToTheEnd() {
     int turns = 0;
@@ -819,7 +819,7 @@ TEST(ImportCheck, ReportsWhichBookItCannotImportMakesNoBundleForItAndGoesOn) {
 
 TEST(ImportCheck, ImportsWithPsramABookThatIsTooBigWithoutIt) {
   // A book whose manifest lists so many files that its package needs more
-  // memory than a device without PSRAM gives the package reader.
+  // memory than a device without PSRAM allots the package reader.
   std::vector<bn::test::BookFile> files = BookOfEveryKind();
   std::string items;
   for (int file = 0; file < 2000; ++file) {
@@ -891,7 +891,7 @@ TEST(ImportCheck, FailsABookWhoseBundleNameWouldBeTooLong) {
 }
 
 TEST(ImportCheck, ImportsEachBookWithItsOwnSheets) {
-  // Two books whose sheets have the same name and say different things.
+  // Two books whose sheets have the same name and different contents.
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub",
                       Epub(BookOfEveryKind(4, "Another",
@@ -985,7 +985,7 @@ TEST(ImportCheck, FailsARunWhoseListingStopsEvenIfItHasImportedBooks) {
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
   fixture.storage.Put("/books/b.epub", Epub(BookOfEveryKind()));
-  // The listing gives one book, and then the card stops listing.
+  // The listing returns one book, and then the card stops listing.
   fixture.storage.failListingAfter = 1;
   fixture.check->Begin();
   fixture.RunToTheEnd();

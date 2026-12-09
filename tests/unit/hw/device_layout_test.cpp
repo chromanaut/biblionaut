@@ -388,7 +388,7 @@ TEST(DeviceLayout, MapsAPointToTheSamePlaceOnThePageWhicheverWayTheLayoutIsTurne
     EXPECT_EQ(place.across, 300) << device.name;
     EXPECT_EQ(place.down, 600) << device.name;
     // The same place, found in the turned layout by turning it the way the
-    // layout was turned: a quarter-turn clockwise takes across to down, and
+    // layout was turned: a quarter-turn clockwise maps across to down, and
     // down to across from the right.
     const unsigned turns = (4 - unsigned{std::to_underlying(device.turn)}) % 4;
     float across = 0.3F;

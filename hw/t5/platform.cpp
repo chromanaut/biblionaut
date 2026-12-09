@@ -29,7 +29,7 @@
 // checks) runs as on any device.
 //
 // The T5 also has no controller with two planes of one bit per pixel, which
-// only the X4's and the X3's controller checks ask for, so that controller
+// only the X4's and the X3's controller checks use, so that controller
 // is absent too.
 //
 // Its power port is the one in t5/power.h.

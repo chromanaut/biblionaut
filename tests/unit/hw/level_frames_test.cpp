@@ -32,7 +32,7 @@ Drive CodeAt(std::span<const std::uint8_t> codes, std::size_t pixel, PixelOrder 
   return static_cast<Drive>((unsigned{codes[pixel / 4]} >> shift) & 3U);
 }
 
-// A table that gives each of the sixteen changes from a level to a level its
+// A table that assigns each of the sixteen changes from a level to a level its
 // own drive, so that a code in the wrong pixel shows.
 LevelTable Distinct() {
   LevelTable table;
@@ -115,8 +115,8 @@ TEST(LevelFrames, MakesEachRowFromTheSameRowOfBothImagesAndDrivesNothingPastThem
 }
 
 // The T5's panel as first light found it, in eighths of the way from black to
-// white. Four frames take a pixel from white to black, two eighths a frame, and
-// eight frames take it from black to white, an eighth a frame. A pixel driven
+// white. Four frames move a pixel from white to black, two eighths a frame, and
+// eight frames move it from black to white, an eighth a frame. A pixel driven
 // past either end goes no further. The grays are a black pixel driven two
 // frames toward white, and one driven four.
 constexpr std::array<int, 4> kAt = {0, 2, 4, 8};

@@ -260,7 +260,7 @@ TEST(ZipArchive, GoesThroughTheEntriesInOrder) {
   EXPECT_EQ(f.ReadAll(entry).out, sample.container);
 
   // A name with less room than it needs: Next() writes as much as fits, and
-  // gives the name's whole length.
+  // reports the name's whole length.
   ZipArchive::Cursor third;
   std::array<char, 5> small{};
   ASSERT_EQ(f.archive.Next(third, entry, small), ZipStatus::kOk);
@@ -466,7 +466,7 @@ TEST(ZipArchive, FindsTheEndRecordBehindAComment) {
 }
 
 TEST(ZipArchive, FindsTheEndRecordWhereverItFalls) {
-  // The search behind a comment goes through the end of the file a piece
+  // The search behind a comment reads the end of the file a piece
   // at a time. The test moves the record along a byte at a time, so that it
   // straddles the boundary between two pieces in every way it can.
   for (std::size_t pad = 0; pad < 300; ++pad) {
@@ -524,7 +524,7 @@ TEST(ZipArchive, RejectsZip64AndFilesInSeveralParts) {
     ZipFixture f(zip);
     return f.archive.Open(f.file);
   };
-  // The marks that say "the real number is elsewhere".
+  // The marks that mean "the real number is elsewhere".
   EXPECT_EQ(opened(field::kEndEntries, 0xFFFF, false), ZipStatus::kUnsupported);
   EXPECT_EQ(opened(field::kEndEntriesHere, 0xFFFF, false), ZipStatus::kUnsupported);
   EXPECT_EQ(opened(field::kEndDirectorySize, 0xFFFFFFFF, true), ZipStatus::kUnsupported);
@@ -657,7 +657,7 @@ TEST(ZipArchive, RejectsADirectoryThatContradictsItself) {
     }
     EXPECT_EQ(f.archive.Next(cursor, entry, name), ZipStatus::kDamaged);
   }
-  // Fewer promised than there are: ZipArchive takes the file at its word.
+  // Fewer promised than there are: ZipArchive trusts the file.
   {
     Bytes zip = sample.zip;
     Put16(zip, end + field::kEndEntries, 2);
@@ -960,7 +960,7 @@ TEST(ZipEntryReader, RejectsEntriesItCannotRead) {
     EXPECT_EQ(read(field::kRecordMethod, method).status, ZipStatus::kUnsupported) << method;
   }
   // Flags that are no obstacle: names in UTF-8, sizes after the data, and
-  // the two that say how hard the compressor tried.
+  // the two that record how hard the compressor tried.
   for (const std::uint32_t flags : {0x0800U, 0x0008U, 0x0002U, 0x0006U, 0x080EU}) {
     const ZipFixture::Result result = read(field::kRecordFlags, flags);
     EXPECT_TRUE(result.finished) << flags;
@@ -1072,7 +1072,7 @@ TEST(ZipEntryReader, RejectsAnEntryOfEmptyBlocksAfterReadingLittleOfIt) {
   // An entry whose compressed data the test replaces with a megabyte of
   // blocks with nothing in them. The directory still records what it did
   // before, so ZipEntryReader opens the entry and reads from it. Each read
-  // returns soon, without going through the whole megabyte to find that it
+  // returns soon, without reading the whole megabyte to find that it
   // produces nothing.
   ZipBuilder builder;
   builder.Add("before", Text(300, 1), {.deflate = true});
@@ -1108,7 +1108,7 @@ TEST(ZipEntryName, IsReadBackFromTheEntrysOwnHeader) {
   const Sample sample;
   ZipFixture f(sample.zip);
   ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-  // For every entry of the file, the name that the directory gives it
+  // For every entry of the file, the name that the directory records for it
   // matches the name read back from the entry's own header.
   ZipArchive::Cursor cursor;
   std::array<char, 300> listed{};

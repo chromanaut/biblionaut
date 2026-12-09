@@ -11,13 +11,13 @@
 // rows of gray that PngReader produced, one after another. WIDTH, HEIGHT,
 // KIND and DEPTH are the header's fields ("-" for each if the header was
 // not read). ROWS is how many rows PngReader produced. ROOM is how much
-// memory the rows need (what PngReader would have to be given). PASSED is
-// how many chunks PngReader skipped, and BAD is how many of those had a
-// wrong checksum. For an EPUB each line ends with the entry's name, and a
-// last line gives the totals.
+// memory the rows need (what a caller would have to provide PngReader).
+// PASSED is how many chunks PngReader skipped, and BAD is how many of those
+// had a wrong checksum. For an EPUB each line ends with the entry's name,
+// and a last line states the totals.
 //
 // Given a new size, `read` also passes the rows through the scaler, as the
-// firmware does to show a picture at the size that layout gives it. CRC and
+// firmware does to show a picture at the size that layout assigns it. CRC and
 // ROWS then describe the new picture, and the line ends with
 //
 //   scaled NEWWIDTH NEWHEIGHT
@@ -52,7 +52,7 @@ using bn::draw::Scaler;
 using bn::draw::ScaleStatus;
 using bn::epub::ZipStatus;
 
-// The most memory for rows that this tool gives PngReader: the tool reports
+// The most memory for rows that this tool provides PngReader: the tool reports
 // a picture that needs more as having no room.
 constexpr std::uint64_t kMostRoom = 268435456;
 

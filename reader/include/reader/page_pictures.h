@@ -32,7 +32,7 @@ namespace bn::reader {
 // (reader/book_epub.h): the EPUB is the first file, among the names it may
 // have, whose length is the one the bundle records for its EPUB, and whose
 // ZIP directory has the checksum the bundle records
-// (epub::ZipDirectorySum). So PagePictures opens nothing of the EPUB for a
+// (epub::ZipDirectorySum). So PagePictures does not open the EPUB for a
 // book whose pictures the cache has, looks for only one of these names at
 // a time, and lists no folder.
 //

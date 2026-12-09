@@ -9,7 +9,7 @@
 // The tests make outlines here at 30 pixels to the em, in 64ths of a pixel. A
 // stem's straight edge must be at least a sixth of the em long (320), and the
 // stem no wider than that. Each outline moves the pen 32 pixels, past all of
-// its points, unless a test says otherwise.
+// its points, unless a test specifies otherwise.
 
 namespace {
 

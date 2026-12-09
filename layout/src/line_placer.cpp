@@ -54,7 +54,7 @@ void LinePlacer::Add(std::string_view text, std::uint16_t style, std::uint8_t ma
       }
       draw::Glyph space;
       if (ch != '\n' && measure_->GlyphFor(style, ' ', space)) {
-        // As wide as the measure says a space is (FaceMeasure::SpaceWidth()).
+        // As wide as the measure reports a space (FaceMeasure::SpaceWidth()).
         by += FaceMeasure::PenStep(space);
       }
       if (by != 0) {

@@ -164,7 +164,7 @@ struct PackageFixture {
   std::size_t steps = 0;                 // How many steps the last reading took,
   std::size_t mostReadByAStep = 0;       // the most bytes any of them read from storage,
   std::uint32_t mostRecordsByAStep = 0;  // and the most directory records any of them read, if counted:
-  bool countRecords = false;             // counting is slow, so it happens only where a test asks for it.
+  bool countRecords = false;             // counting is slow, so it happens only where a test requests it.
 
   FakeStorage storage;
   std::array<std::uint8_t, 4096> directoryBuffer{};
@@ -291,7 +291,7 @@ TEST(Package, FindsTheBooksFilesInOnePassInAnyOrderInTheZip) {
     // package from where container.xml was, and then reads through the
     // directory once: never more than three times over, however the files
     // lie. Package does its own looking, a step at a time, and does not use
-    // ZipArchive's Find(), which goes on until it has an answer.
+    // ZipArchive's Find(), which continues until it has an answer.
     EXPECT_EQ(CounterNow("zip_finds") - finds, 0u);
     EXPECT_LE(CounterNow("zip_records") - records, 3 * files.size());
   }
@@ -372,7 +372,7 @@ TEST(Package, LeavesNoGapInTheSpineWhereItLeavesOutADocument) {
 
 // Package keeps ids and paths as numbers of 48 bits. These two ids, and
 // these two paths, have numbers that match in their low 32 bits and
-// differ only in the rest, so Package tells them apart only if it compares
+// differ only in the rest, so Package distinguishes them only if it compares
 // the whole number.
 TEST(Package, DistinguishesNamesWhoseHashesShareTheirLow32Bits) {
   ASSERT_EQ(bn::epub::NameHash("id12514") & 0xFFFFFFFFU, bn::epub::NameHash("id93504") & 0xFFFFFFFFU);
@@ -501,7 +501,7 @@ TEST(Package, UsesTheIdentifierThePackageNamesOrElseTheFirstNonEmptyOne) {
   EXPECT_EQ(f.package->Identifier(), "urn:uuid:1234 5678") << "the named identifier, tidied like the title";
 
   // Where the named identifier is empty, or no identifier has that id,
-  // Package takes the first identifier that has any text.
+  // Package uses the first identifier that has any text.
   ASSERT_EQ(f.Read(book("<dc:identifier id=\"id\">  </dc:identifier><dc:identifier/>\n"
                         "<dc:identifier id=\"isbn\">9780000000002</dc:identifier>\n"
                         "<dc:identifier>another</dc:identifier>\n")),
@@ -510,8 +510,8 @@ TEST(Package, UsesTheIdentifierThePackageNamesOrElseTheFirstNonEmptyOne) {
   ASSERT_EQ(f.Read(book("<dc:Identifier>written the old way</dc:Identifier>\n")), PackageStatus::kOk);
   EXPECT_EQ(f.package->Identifier(), "written the old way");
 
-  // Where the package names no identifier, Package takes the first. A book
-  // may also give none.
+  // Where the package names no identifier, Package uses the first. A book
+  // may also have none.
   ASSERT_EQ(f.Read({{"META-INF/container.xml", Container("content.opf")},
                     {"content.opf",
                      "<package><metadata><identifier id=\"x\">first</identifier><identifier id=\"id\">second"
@@ -718,14 +718,14 @@ TEST(Package, FindsTheCoverTheWayTheBookNamesIt) {
               PackageStatus::kOk);
     return f.PathOf(f.package->Cover()) + " " + bn::epub::MediaTypeName(f.package->CoverType());
   };
-  // EPUB 2's way: a meta element that gives the picture's id.
+  // EPUB 2's way: a meta element that holds the picture's id.
   EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"pic\"/>", ""), "cover.jpg jpeg");
   EXPECT_EQ(coverOf("<meta content=\"other\" name=\"cover\"/>", ""), "other.png png");
   EXPECT_EQ(coverOf("<meta name=\"calibre:series\" content=\"other\"/><meta name=\"cover\" content=\"pic\"/>"
                     "<meta name=\"cover\" content=\"other\"/><meta name=\"last\" content=\"other\"/>",
                     ""),
             "cover.jpg jpeg");
-  // Some books give the id of the cover's page there, which is not a picture.
+  // Some books put the id of the cover's page there, which is not a picture.
   EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"page\"/>", ""), "- other");
   // Or an id that no item has, or no cover at all.
   EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"nothing\"/>", ""), "- other");
@@ -740,7 +740,7 @@ TEST(Package, FindsTheCoverTheWayTheBookNamesIt) {
   EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"pic\"/>",
                     "<item id=\"x\" href=\"other.png\" media-type=\"image/png\" properties=\"cover-image\"/>"),
             "other.png png");
-  // Of two items marked as the cover, Package takes the first.
+  // Of two items marked as the cover, Package uses the first.
   EXPECT_EQ(coverOf("",
                     "<item id=\"x\" href=\"other.png\" media-type=\"image/png\" properties=\"cover-image\"/>"
                     "<item id=\"y\" href=\"cover.jpg\" media-type=\"image/jpeg\" properties=\"cover-image\"/>"),
@@ -773,15 +773,14 @@ TEST(Package, FindsTheTablesOfContents) {
   EXPECT_EQ(tocsOf(ncx + nav, " toc=\"ncx\""), "nav nav.xhtml, ncx toc.ncx");
   EXPECT_EQ(tocsOf(nav, ""), "nav nav.xhtml, ncx -");
   EXPECT_EQ(tocsOf("", ""), "nav -, ncx -");
-  // Where there are two, the spine says which. Where the spine names none,
-  // or names an id that no item has, Package takes the first NCX file.
+  // Where there are two, the spine names which. Where the spine names none,
+  // or names an id that no item has, Package uses the first NCX file.
   EXPECT_EQ(tocsOf(ncx + second, " toc=\"ncx2\""), "nav -, ncx second.ncx");
   EXPECT_EQ(tocsOf(second + ncx, ""), "nav -, ncx second.ncx");
   EXPECT_EQ(tocsOf(ncx, " toc=\"no-such-id\""), "nav -, ncx toc.ncx");
-  // Package takes the spine at its word, whatever media type the manifest
-  // gives the file.
+  // Package trusts the spine, whatever media type the manifest lists.
   EXPECT_EQ(tocsOf("<item id=\"t\" href=\"toc.ncx\" media-type=\"text/xml\"/>\n", " toc=\"t\""), "nav -, ncx toc.ncx");
-  // Of two items marked as the nav, Package takes the first.
+  // Of two items marked as the nav, Package uses the first.
   EXPECT_EQ(
       tocsOf(nav + "<item id=\"n2\" href=\"a.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n", ""),
       "nav nav.xhtml, ncx -");
@@ -807,15 +806,15 @@ TEST(Package, FindsThePackageFileTheContainerNames) {
     return files;
   };
   PackageFixture f;
-  // Two are named: the one that says it is a package is the one, wherever
-  // it comes.
+  // Two are named: the one whose media type states that it is a package is
+  // the one, wherever it comes.
   ASSERT_EQ(f.Read(with("<container><rootfiles><rootfile full-path=\"other.pdf\" media-type=\"application/pdf\"/>"
                         "<rootfile full-path=\"OEBPS/content.opf\" media-type=\"Application/OEBPS-Package+XML\"/>"
                         "<rootfile full-path=\"my book/content.opf\" media-type=\"application/oebps-package+xml\"/>"
                         "</rootfiles></container>")),
             PackageStatus::kOk);
   EXPECT_EQ(f.package->PackagePath(), "OEBPS/content.opf");
-  // Where none says what it is, Package takes the first.
+  // Where none states its media type, Package uses the first.
   ASSERT_EQ(f.Read(with("<container><rootfile full-path=\"my book/content.opf\"/>"
                         "<rootfile full-path=\"OEBPS/content.opf\"/></container>")),
             PackageStatus::kOk);
@@ -827,7 +826,7 @@ TEST(Package, FindsThePackageFileTheContainerNames) {
   ASSERT_EQ(f.Read(with(Container("my%20book/./content.opf"))), PackageStatus::kOk);
   EXPECT_EQ(f.package->PackagePath(), "my book/content.opf");
   EXPECT_EQ(f.Spine(), std::vector<std::string>{"+ xhtml my book/a.xhtml"});
-  // A container that fails to parse after it names the package has said enough.
+  // A container that fails to parse after it names the package is still enough.
   ASSERT_EQ(f.Read(with("<container><rootfile full-path=\"OEBPS/content.opf\"/><oops></container>")),
             PackageStatus::kOk);
   EXPECT_EQ(f.package->PackagePath(), "OEBPS/content.opf");
@@ -876,7 +875,7 @@ TEST(Package, RejectsAPackageFileThatListsNothingToRead) {
   EXPECT_EQ(read(Opf(kMetadata, item, "")), PackageStatus::kNotPackage) << "an empty spine";
   EXPECT_EQ(read(Opf(kMetadata, "", "<itemref idref=\"a\"/>")), PackageStatus::kNotPackage)
       << "a spine that names nothing the manifest has";
-  // A package that ends before its spine gives Package nothing to go on.
+  // A package that ends before its spine leaves Package nothing to use.
   const std::string whole = Opf(kMetadata, item, "<itemref idref=\"a\"/>");
   EXPECT_EQ(read(whole.substr(0, whole.find("<spine"))), PackageStatus::kNotPackage);
   // The parts must be where a package has them: an item counts only as an
@@ -1002,7 +1001,7 @@ TEST(Package, NeedsSixteenBytesAFileAndTwentyFourADocument) {
   EXPECT_EQ(f.package->MemoryUsed(), needed);
 
   // With one file's worth of memory too little, or one document's, Package
-  // refuses the book, and leaves nothing half listed.
+  // rejects the book, and leaves nothing half listed.
   EXPECT_EQ(f.Read(book, needed - 4), PackageStatus::kNoMemory);
   EXPECT_TRUE(f.package->Spine().empty());
   EXPECT_EQ(f.Read(book, forFiles + 12), PackageStatus::kNoMemory);
@@ -1143,7 +1142,7 @@ TEST(Package, CanReadOneBookAfterAnother) {
   PackageFixture f;
   ASSERT_EQ(f.Read(Epub2Book()), PackageStatus::kOk);
   Package& package = *f.package;
-  // The same Package reads another book, and keeps nothing of the first.
+  // The same Package reads another book, and keeps nothing from the first.
   ZipBuilder builder;
   builder.Add("META-INF/container.xml", BytesOf(Container("p.opf")));
   builder.Add("p.opf", BytesOf(Opf("<dc:title>Second</dc:title>",
@@ -1259,7 +1258,7 @@ TEST(Package, ReturnsTheSpineIndexOfAPath) {
   EXPECT_EQ(unread.SpineIndexOf("a.xhtml"), Package::kNotInSpine);
 }
 
-// Returns an entry as the checksum's lines give it, from what the ZIP
+// Returns an entry as the checksum's lines show it, from what the ZIP
 // file's directory records for the file of that name.
 std::string EntryLine(PackageFixture& f, const std::string& name) {
   bn::epub::ZipEntry found;
@@ -1387,7 +1386,7 @@ TEST(Package, ReadsInStepsAndReportsNothingAboutTheBookUntilTheEnd) {
   EXPECT_FALSE(f.package->Step());
   EXPECT_EQ(bn::epub::PackageChecksum(*f.package), whole);
 
-  // Reading the whole package in one call gives the same result.
+  // Reading the whole package in one call yields the same result.
   EXPECT_EQ(f.package->Read(f.archive, f.entries, f.reader, f.xml), PackageStatus::kOk);
   EXPECT_EQ(bn::epub::PackageChecksum(*f.package), whole);
 }
@@ -1411,7 +1410,7 @@ TEST(Package, BeginsAgainCleanlyPartWayThroughAReading) {
 
 TEST(Package, TakesShortStepsThroughAZipFileOfThousandsOfEntries) {
   // A book that lists a file that its ZIP file lacks, in a ZIP file with
-  // five thousand others: Package has to go through the directory to its
+  // five thousand others: Package has to read the directory to its
   // end to know that the file is not there. However many entries there are,
   // a step looks at only so many of them.
   Files files = Epub2Book();
@@ -1487,7 +1486,7 @@ TEST(Package, MatchesALongSpineToALongManifestInManySteps) {
 
 TEST(Package, TakesShortStepsThroughAPackageFileOfAMegabyte) {
   // A megabyte of comment inside the metadata, which costs the parser no
-  // memory, so the parser never refuses it for lack of memory. The test runs
+  // memory, so the parser never rejects it for lack of memory. The test runs
   // once with text that compresses to almost nothing, so that the megabyte
   // is work for the inflater and the parser and not for storage, and once
   // with text that does not.

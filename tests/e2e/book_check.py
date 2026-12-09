@@ -468,7 +468,7 @@ def main() -> int:
                    (("nav", (chapters + 1) // 2, 1) if tables == 2 else ("ncx", chapters + 1, 2)),
                    f"{name}: {chapters} chapters, and its table of contents has {book['toc_entries']} entries "
                    f"in {book['toc_levels']} levels as {book['toc_kind']}:\n{said}")
-            # The sheets that its documents ask for, against bn-css, which opens the book, reads its package and its
+            # The sheets that its documents request, against bn-css, which opens the book, reads its package and its
             # table of contents, and then finds the sheets the same way, read for read; and against what this test
             # put in each chapter's head. (The damaged book's heads are intact: the damage is further in.)
             theirs_styles = css_sheets(css_tool, path)

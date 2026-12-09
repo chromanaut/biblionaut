@@ -15,7 +15,7 @@ class RowSink {
   // Row `y` of the picture, counted from 0 at the top. `gray` is its pixels
   // from the left, one byte each, from black (0) to white (255): as many as
   // the picture is wide. The piece that calls Row() owns the pixels, which
-  // stay unchanged only until that piece is next asked to continue.
+  // stay unchanged only until the next call to that piece.
   virtual void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept = 0;
 
  protected:

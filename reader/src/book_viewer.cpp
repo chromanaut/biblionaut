@@ -29,7 +29,7 @@ bool HasRegular(const draw::FontImage& fonts, draw::FaceRole kind) noexcept {
   return false;
 }
 
-// The reason that a chapter's record gives, as the importer defines it: kNone
+// The reason that a chapter's record states, as the importer defines it: kNone
 // for a number that names no reason.
 epub::ImportReason ReasonOf(std::uint8_t reason) noexcept {
   return reason < epub::kImportReasons ? static_cast<epub::ImportReason>(reason) : epub::ImportReason::kNone;
@@ -37,7 +37,7 @@ epub::ImportReason ReasonOf(std::uint8_t reason) noexcept {
 
 // The words of a note: which chapter, and why, in words that someone reading
 // the book can understand without knowing how a book is imported. The note
-// calls importing "preparing", and says what the person reading can do where
+// calls importing "preparing", and states what the person reading can do where
 // there is something to do.
 void NoteWords(BookViewer::Note note, epub::ImportReason reason, std::size_t chapter, std::size_t chapters,
                std::string& title, std::string& text) {
@@ -350,7 +350,7 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
     stream_.SendText(line.View());
     return;
   }
-  // The viewer decides what the press is for when it takes it: whether
+  // The viewer decides what the press is for when it handles it: whether
   // the menu is open then, not now.
   waiting_[(waitingAt_ + waitingCount_) % kMostWaiting] = {.action = action,
                                                            .press = {.atUs = event.timeUs, .button = event.button}};
@@ -387,7 +387,7 @@ BookViewer::Waiting BookViewer::PopWaiting() noexcept {
 }
 
 void BookViewer::TakeWaiting() noexcept {
-  // The menu takes its own presses (TakeMenuPresses()).
+  // The menu handles its own presses (TakeMenuPresses()).
   while (asked_ == Asked::kNothing && waitingCount_ > 0 && !menu_.IsOpen()) {
     const Waiting oldest = PopWaiting();
     asked_ = AskedOf(oldest.action);
@@ -403,14 +403,14 @@ bool BookViewer::TakeAsked() noexcept {
   if (asked == Asked::kNothing) {
     return false;
   }
-  // The page it leads to, if any, was asked for by its press.
+  // Its press requested the page it leads to, if any.
   press_ = pressAsked_;
   pressAsked_ = {};
   // What the viewer drew ahead is the page after the one shown. The viewer
-  // takes it if that is what the press asked for, and discards it otherwise.
+  // uses it if that is what the press requested, and discards it otherwise.
   const DrawnAhead drawn = drawnAhead_;
   drawnAhead_ = DrawnAhead::kNone;
-  // Whether a page is pending, from which TakeOver() takes the press.
+  // Whether a page is pending, from which TakeOver() handles the press.
   const bool onWay = phase_ != Phase::kIdle;
   // The viewer abandons a page whose pictures it is making, or whose rows the
   // panel is writing, for a book.
@@ -498,8 +498,9 @@ bool BookViewer::TakeAsked() noexcept {
     }
     return false;
   }
-  // A press that the viewer takes while no page is pending begins a new route
-  // from the page shown. A press taken from the pending page skips that page.
+  // A press that the viewer handles while no page is pending begins a new route
+  // from the page shown. A press that the viewer handles from the pending page
+  // skips that page.
   // TakeOver() leaves a press waiting while the route is full.
   if (!onWay) {
     legs_ = 0;
@@ -514,8 +515,8 @@ bool BookViewer::TakeAsked() noexcept {
 
 void BookViewer::BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhead drawn) noexcept {
   // The viewer abandons a page that the drawer is drawing, whose pictures the
-  // viewer is making, or whose rows the panel is writing, for the page asked
-  // for.
+  // viewer is making, or whose rows the panel is writing, for the requested
+  // page.
   const bool writing = panel_.Writing() || phase_ == Phase::kPicturing;
   const bool drawing = phase_ == Phase::kDrawing;
   if (writing) {
@@ -570,7 +571,7 @@ bool BookViewer::OtherWay(Asked asked, Asked before) noexcept {
 }
 
 bool BookViewer::FromShown() const noexcept {
-  // The viewer asked for a book's first page from no page of the book, even
+  // The viewer requested a book's first page from no page of the book, even
   // where the book is the one on the panel again.
   return hasShown_ && shownBook_ == shelf_.Book() && flight_ != Asked::kBook;
 }
@@ -584,14 +585,14 @@ bool BookViewer::TakeOver() noexcept {
   // rows.
   const bool drawn = phase_ == Phase::kPicturing || phase_ == Phase::kShowing;
   if (!FromShown()) {
-    // There is no page of the book to return to: the viewer does what was asked
-    // from the pending page once that page is drawn.
+    // There is no page of the book to return to: the viewer does what the press
+    // requested from the pending page once that page is drawn.
     return drawn && TakeAsked();
   }
   if (OtherWay(asked_, flight_)) {
     asked_ = Asked::kNothing;
-    // Where the viewer skipped pages on the way, the press takes it back to the
-    // last of them, and the viewer times that page from this press.
+    // Where the viewer skipped pages on the way, the press returns the viewer
+    // to the last of them, and the viewer times that page from this press.
     press_ = pressAsked_;
     pressAsked_ = {};
     if (legs_ > 1) {
@@ -611,9 +612,9 @@ bool BookViewer::TakeOver() noexcept {
     }
     return true;
   }
-  // The viewer takes any other press from the pending page, so that every press
-  // counts. Where that page ends is known once the pager has laid it out: the
-  // press waits until then, and skips the page at the turn that would have
+  // The viewer handles any other press from the pending page, so that every
+  // press counts. Where that page ends is known once the pager has laid it out:
+  // the press waits until then, and skips the page at the turn that would have
   // begun drawing it. A press waits for the page to be shown while the route
   // holds as many pages as it can.
   if (phase_ == Phase::kSeeking || phase_ == Phase::kPaging || legs_ == kMostLegs) {
@@ -783,7 +784,7 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
   const std::uint64_t began = clock_.NowUs();
   switch (drawnAhead_) {
     case DrawnAhead::kNone:
-      // Into the list that the page shown no longer needs, as a page asked for
+      // Into the list that the page shown no longer needs, as a requested page
       // is drawn.
       finder_.CopyAhead();
       drawnAheadUs_ = 0;
@@ -820,7 +821,7 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
       } while (more && clock_.NowUs() < until);
       madeAheadUs_ += clock_.NowUs() - began;
       if (!more) {
-        // The viewer logs the pictures once it takes the page: until then, it
+        // The viewer logs the pictures once it uses the page: until then, it
         // may discard the page.
         drawnAhead_ = DrawnAhead::kDrawn;
       }
@@ -971,7 +972,7 @@ void BookViewer::Tick() noexcept {
         return;
       }
       // A page that the panel is writing ahead does not keep a request waiting:
-      // the panel continues with it if it is the page asked for, and stops once
+      // the panel continues with it if it is the requested page, and stops once
       // the viewer draws another.
       if ((!busy || panel_.WritingAhead()) && TakeAsked()) {
         return;
@@ -987,8 +988,8 @@ void BookViewer::Tick() noexcept {
       } else if (BeforeWanted(before)) {
         finder_.BeforeStep(before, clock_.NowUs() + kAheadSliceUs);
       } else if (tourAsk_ != Asked::kNothing && !busy) {
-        // The viewer times the page asked for from now, as it times a page that
-        // a button asks for from the press.
+        // The viewer times the requested page from now, as it times a page that
+        // a button requests from the press.
         asked_ = tourAsk_;
         tourAsk_ = Asked::kNothing;
         pressAsked_ = {.atUs = clock_.NowUs(), .asked = true};
@@ -1091,8 +1092,8 @@ void BookViewer::Tick() noexcept {
         }
         return;
       }
-      // The viewer takes an action, or puts the device to sleep, once the panel
-      // is at rest.
+      // The viewer carries out an action, or puts the device to sleep, once the
+      // panel is at rest.
       const bool busy = panel_.Busy(now);
       if (busy && panel_.Failed()) {
         Fail();
@@ -1250,9 +1251,10 @@ void BookViewer::Stay() noexcept {
       .Text(" to show");
   stream_.SendText(line.View());
   if (needsShow_) {
-    // The viewer abandoned the page, or skipped it, for what was asked. It lays
-    // the page out again as it was laid out, where the route has it. It calls
-    // Go() and not BeginPage(), which calls this function through Looked().
+    // The viewer abandoned the page, or skipped it, for what was requested. It
+    // lays the page out again as it was laid out, where the route has it. It
+    // calls Go() and not BeginPage(), which calls this function through
+    // Looked().
     if (legs_ > 1) {
       --legs_;
       const Leg& leg = route_[legs_ - 1];
@@ -1262,7 +1264,7 @@ void BookViewer::Stay() noexcept {
       return;
     }
     // Otherwise it lays out the page again from its first line, as a page that
-    // no press asked for.
+    // no press requested.
     legs_ = 0;
     flight_ = Asked::kNothing;
     asShown_ = false;
@@ -1324,7 +1326,7 @@ void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept
 }
 
 void BookViewer::DrawAndShowNote() noexcept {
-  // The panel keeps nothing of the page before, including its pictures.
+  // The panel keeps none of the page before, including its pictures.
   pictures_->Clear();
   menuDrawer_.DrawNote(noteTitle_, noteText_, panel_, {letters_.get(), kLetterBytes}, margin_);
   ShowDrawn();
@@ -1554,7 +1556,8 @@ void BookViewer::ImportStep() noexcept {
       }
       if (importer_->CurrentState() != BookImporter::State::kAdding) {
         // After a read that the card failed, the bundle records nothing about
-        // the chapter, and the viewer imports it when the reader next asks.
+        // the chapter, and the viewer imports it when it next reaches the
+        // chapter.
         ImportFailed(importer_->Failed() == BookImporter::Failure::kCardNotRead ? NotImported::kCardFailed
                                                                                 : NotImported::kFailed);
         return;
@@ -2007,7 +2010,7 @@ void BookViewer::Finished() noexcept {
     if (cameDrawnAhead_) {
       line.Text(" (drawn ahead in ").Number(cameDrawnAheadUs_ / 1000).Text(" ms)");
     }
-    // The panel's figures have a line of their own: with them, a page's line
+    // The panel's figures go on a separate line: with them, a page's line
     // would be longer than a line of log text can be.
     stream_.SendText(line.View());
     line.Clear();
@@ -2034,7 +2037,7 @@ void BookViewer::Finished() noexcept {
     line.Text("; no grays: ").Text(panel_.GrayNote());
   }
   stream_.SendText(line.View());
-  // What did not fit has a line of its own, which the figures above leave no
+  // What did not fit goes on a separate line, which the figures above leave no
   // room for. The page drawer did not draw a note, so its counts belong to
   // another page.
   const PageDrawer::LeftOut left = note_ == Note::kNone ? drawer_.Left() : PageDrawer::LeftOut{};
@@ -2114,7 +2117,7 @@ void BookViewer::SayFaces() noexcept {
 void BookViewer::TourOn() noexcept {
   // The first page of a book counts as one of the pages turned forward.
   ++tourSteps_;
-  // Tick() asks for it once nothing is left to do ahead.
+  // Tick() requests it once nothing is left to do ahead.
   if (tourSteps_ < kTourForward) {
     tourAsk_ = Asked::kNextPage;
   } else if (tourSteps_ < kTourForward + kTourBack) {
@@ -2156,7 +2159,7 @@ void BookViewer::ShowMenu() noexcept {
 }
 
 void BookViewer::DrawMenu() noexcept {
-  // The panel keeps nothing of the page, including its pictures.
+  // The panel keeps none of the page, including its pictures.
   pictures_->Clear();
   menuDrawer_.Draw(menu_, panel_, {letters_.get(), kLetterBytes}, margin_);
 }
@@ -2179,7 +2182,7 @@ void BookViewer::TakeMenuPresses() noexcept {
         last = oldest.press;
         break;
       case Menu::Result::kClosed:
-        // The press that closed the menu asks for the page again, and the
+        // The press that closed the menu requests the page again, and the
         // presses after it wait for that page.
         pressAsked_ = oldest.press;
         CloseMenu();
@@ -2196,7 +2199,7 @@ void BookViewer::CloseMenu() noexcept {
   phase_ = Phase::kIdle;
   stream_.SendText("book: the menu is closed");
   // The viewer opens a chosen book. Otherwise the press that closed the menu
-  // asks for the page shown before the menu again.
+  // requests the page shown before the menu again.
   if (asked_ != Asked::kBook) {
     asked_ = menuChanged_ ? Asked::kAgain : Asked::kReturn;
   }
@@ -2261,8 +2264,8 @@ std::string BookViewer::MenuLabel(std::uint16_t list, std::size_t index) const {
     case kMenuSize:
       return index < setting_.Steps().size() ? std::to_string(setting_.Steps()[index]) + " px" : std::string();
     case kMenuTypeface: {
-      // The label of a typeface that the image has no face for says so, and
-      // choosing it does nothing.
+      // The label of a typeface for which the image has no face states this,
+      // and choosing it does nothing.
       const std::string name = index == 0 ? "Serif" : "Sans";
       return HasRegular(fonts_, index == 0 ? draw::FaceRole::kSerif : draw::FaceRole::kSans)
                  ? name

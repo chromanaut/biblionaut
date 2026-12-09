@@ -256,7 +256,7 @@ def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None
     they are rather than as bn-epub prints them.
     """
     with zipfile.ZipFile(path) as archive:
-        # The first entry of each name, with the names read as UTF-8 whatever the ZIP file says about them.
+        # The first entry of each name, with the names read as UTF-8 whatever the ZIP file states about them.
         names: dict[str, zipfile.ZipInfo] = {}
         for info in archive.infolist():
             names.setdefault(epub_tool.entry_name(info), info)
@@ -363,7 +363,7 @@ def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None
                             entry(depth - 1, child, child.get("href"))
                             has_entry[depth] = True
                         elif name == "span" and not has_entry.get(depth):
-                            # A heading with no link of its own, which takes the first link inside it if there is one.
+                            # A heading with no link of its own, which uses the first link inside it if there is one.
                             inner = next((e.get("href") for e in child.iter()
                                           if e is not child and local(e.tag) == "a" and e.get("href") is not None), None)
                             entry(depth - 1, child, inner)
@@ -612,7 +612,7 @@ def check_sheets(tool: str, path: Path, figures: dict) -> list[str]:
     with zipfile.ZipFile(path) as archive:
         by_name = {zip_tool.name_bytes(info): info for info in archive.infolist()}
         if len(by_name) != len(archive.infolist()):
-            return []  # Two entries with one name: this check cannot say which one the tool should find.
+            return []  # Two entries with one name: this check cannot determine which one the tool should find.
         documents = [name for name in by_name if name.lower().endswith((b".xhtml", b".html", b".htm"))]
         if list(lists) != documents:
             return [f"bn-css sheets: the {len(lists)} documents it processed are not the {len(documents)} that Python "
@@ -713,7 +713,7 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
     with zipfile.ZipFile(path) as archive:
         by_name = {zip_tool.name_bytes(info): info for info in archive.infolist()}
         if len(by_name) != len(archive.infolist()):
-            return []  # Two entries with one name: this check cannot say which one the tool should find.
+            return []  # Two entries with one name: this check cannot determine which one the tool should find.
         documents = [(name, info) for name, info in by_name.items() if name.lower().endswith((b".xhtml", b".html", b".htm"))]
         book = sheets_tool.Book(lambda name: name in by_name, lambda name: archive.read(by_name[name]))
         left = MAX_CASCADE_ELEMENTS
@@ -1367,7 +1367,7 @@ def picture_size(data: bytes, kind: str) -> tuple[int, int] | None | str:
         reading = png_tool.read_png(data, rows_wanted=False)
         return reading.header[:2] if reading.header and all(reading.header[:2]) else None
     if kind == "jpeg":
-        # A header that the second reading can read gives a size, whether or not the firmware draws the picture.
+        # A header that the second reading can read provides a size, whether or not the firmware draws the picture.
         reading = jpeg_tool.read_jpeg(data, rows_wanted=False)
         return reading.header[:2] if reading.header and all(reading.header[:2]) else None
     if kind == "gif":
@@ -1443,7 +1443,7 @@ def check_pictures(path: Path, made: Path, chapters: list, expected: list, figur
 
 def check_chapters(bundle: str, pages: str, walk_all: bool, path: Path, made: Path, figures: dict) -> list[str]:
     """The book's chapters: how `bn-bundle import` reports that each document of the spine ended, compared with
-    how Python's reading of the book says it should end; and `bn-pages walk` over the chapters, or over the first
+    how Python's reading of the book expects it to end; and `bn-pages walk` over the chapters, or over the first
     short ones."""
     try:
         expected = expected_chapters(path)
@@ -1466,7 +1466,7 @@ def check_chapters(bundle: str, pages: str, walk_all: bool, path: Path, made: Pa
     problems = []
     for number, ((state, reason, _, _, said_path), (want, reasons, name)) in enumerate(zip(chapters, expected)):
         # A document that Python reads whole may still need more memory
-        # than the tool gives the parser: the tool reports that, and the
+        # than the tool provides the parser: the tool reports that, and the
         # script counts it.
         if want == "whole" and state in ("cut-short", "refused") and reason == "no-memory":
             figures["chapters short of memory"] = figures.get("chapters short of memory", 0) + 1

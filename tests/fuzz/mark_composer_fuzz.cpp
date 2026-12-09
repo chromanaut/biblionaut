@@ -28,7 +28,7 @@
 //     must produce the same output;
 //   - the output is no longer than the input, since composing only ever
 //     makes text shorter or leaves its length unchanged;
-//   - the composer is done with each piece after at most as many calls as
+//   - the composer finishes each piece after at most as many calls as
 //     the piece has bytes, plus two, and holds nothing after a flush.
 
 #include <algorithm>

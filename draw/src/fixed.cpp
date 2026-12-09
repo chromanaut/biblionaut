@@ -11,8 +11,8 @@ namespace {
 // SinCosOf() and AngleOf() use CORDIC: they rotate a point through a fixed list
 // of ever smaller angles, each with a tangent that is a power of two, so that
 // each rotation is two shifts and two additions. Rotating towards a target
-// angle gives its sine and cosine; rotating a point down onto the x axis and
-// summing the rotations gives its angle.
+// angle yields its sine and cosine; rotating a point down onto the x axis and
+// summing the rotations yields its angle.
 //
 // The angles whose tangents are 1, 1/2, 1/4 and so on, as Angles.
 constexpr std::array<std::int32_t, 31> kTurns = {

@@ -67,7 +67,7 @@ struct StrokeStyle {
 // square and overlap on the corner's inner side, and the pixels along that
 // side's edge there come out darker than they should.
 //
-// It stores nothing of the outline except the current point, the start of the
+// It stores none of the outline except the current point, the start of the
 // current subpath, and its first and last lines until it knows how they begin
 // and end. One line passed to it becomes at most kMostLinesPerLine lines, and
 // the end of a subpath or of a dash at most kMostLinesPerEnd. It begins at most

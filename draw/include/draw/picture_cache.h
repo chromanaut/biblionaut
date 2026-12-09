@@ -38,7 +38,7 @@ enum class PictureCacheStatus : std::uint8_t {
   kOther,        // Something else is stored there: another picture, or this one before its file changed.
   kDamaged,      // What is stored there is incomplete, or differs from what the cache wrote.
   kStoreFailed,  // A storage call failed.
-  // The caller asked for something impossible: a key with no pixels or with
+  // The caller requested something impossible: a key with no pixels or with
   // levels out of range, rows that are incomplete or more than the picture
   // has, rows when no picture has been begun, a folder path that is too
   // long, or a buffer smaller than a sector.
@@ -80,9 +80,10 @@ const char* PictureCacheStatusName(PictureCacheStatus status) noexcept;
 // The cache writes a picture row after row, and the header last, so a file
 // that a button press or a power loss leaves half written has no header, and
 // the cache finds it damaged. The cache does not sync the file, so it also
-// finds damaged whatever the card had not written when the power failed: at
-// the latest when it reads the last row and the rows' checksum does not
-// match the header's. A caller that finds a picture damaged makes it again.
+// finds a picture damaged if the card had not written all of it when the
+// power failed: at the latest when it reads the last row, and the rows'
+// checksum does not match the header's. A caller that finds a picture damaged
+// remakes it.
 //
 // The cache does not trust what it reads: whatever a file holds, reading it
 // ends in a status, and the cache never returns a row that is not complete.
@@ -100,7 +101,7 @@ class PictureCache {
   // longer one, the cache rejects every call.
   static constexpr std::size_t kLongestFolder = 64;
 
-  // The bits that a pixel takes at `levels` levels: 1, 2, 4 or 8. 0 for a
+  // The bits that a pixel uses at `levels` levels: 1, 2, 4 or 8. 0 for a
   // number of levels that the cache cannot store.
   static constexpr unsigned BitsFor(std::uint32_t levels) noexcept {
     return levels < 2 ? 0 : levels <= 2 ? 1 : levels <= 4 ? 2 : levels <= 16 ? 4 : levels <= 256 ? 8 : 0;
@@ -116,7 +117,7 @@ class PictureCache {
   // Sets the memory in which the cache gathers rows on their way to and from
   // storage: the cache uses as many whole sectors of `buffer` as it holds.
   // Until the cache has at least one sector, it rejects every call. A few KB
-  // is the right size: a picture then takes only a few reads and writes.
+  // is the right size: a picture then needs only a few reads and writes.
   // Storage may need the buffer at an address that is a multiple of four to
   // use it directly. The buffer must outlive the cache, or last until the
   // next call of GatherIn(), which ends whatever was begun.

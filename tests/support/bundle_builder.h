@@ -26,7 +26,7 @@ struct BookPiece {
   std::string text;
   epub::RunStyle run;
   // The picture's number among the book's pictures, and its size in pixels. The
-  // piece gives no size if either side is 0.
+  // piece specifies no size if either side is 0.
   std::uint16_t picture = epub::kSegmentNoPicture;
   std::uint16_t width = 0;
   std::uint16_t height = 0;
@@ -44,7 +44,7 @@ struct BookBlock {
 // A chapter: its blocks, or a document that was not imported, and the tags of
 // the languages that its style items name, where the first tag is language 1.
 // An imported chapter is whole, cut short after its blocks, or refused with no
-// blocks, as `state` says, for the reason `reason` (epub::ImportReason).
+// blocks, as `state` records, for the reason `reason` (epub::ImportReason).
 struct BookChapter {
   bool imported = true;
   std::vector<BookBlock> blocks;
@@ -225,8 +225,8 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
     }
     while (writer.Step()) {
     }
-    // The sizes of the pictures that the chapter shows, where the test gives
-    // them.
+    // The sizes of the pictures that the chapter shows, where the test
+    // specifies them.
     for (std::size_t i = 0; i < writer.Pictures(); ++i) {
       for (const BookBlock& block : chapter.blocks) {
         for (const BookPiece& piece : block.pieces) {

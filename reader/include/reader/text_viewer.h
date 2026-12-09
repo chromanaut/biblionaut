@@ -66,7 +66,7 @@ namespace bn::reader {
 // (layout/line_placer.h computes the positions), and the panel shows the page
 // from that list, in black and white and then, on a panel that has grays, in
 // its grays (reader/glyph_panel.h). On a page with more glyphs than the list
-// holds, the viewer leaves out the rest and logs a line that says so.
+// holds, the viewer leaves out the rest and logs a line that states this.
 //
 // Nothing here waits. Tick() works for about kSliceUs and returns. The viewer
 // reads a paragraph some bytes at a time and passes it to the setter one call
@@ -75,9 +75,9 @@ namespace bn::reader {
 // and the buttons keep working around it. The viewer acts on a button once the
 // page in progress is laid out and the panel is free. While a page's refresh
 // has not begun, the viewer abandons the page, and its grays, for the one that
-// the button asks for.
+// the button requests.
 //
-// The viewer records where each page it has gone through begins, as a byte of a
+// The viewer records where each page it has reached begins, as a byte of a
 // paragraph's text, so a place stays valid in any face and size. A change of
 // size or face lays out the page shown again from where it began, in the new
 // faces, and keeps where the pages before it began. Going back shows a page
@@ -133,7 +133,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   TextViewer(const TextViewer&) = delete;
   TextViewer& operator=(const TextViewer&) = delete;
 
-  // Makes the viewer go through the text by itself, for timing it on a device
+  // Makes the viewer page through the text by itself, for timing it on a device
   // with nobody at the buttons. At each of the image's sizes, from the smallest
   // to the largest, it shows kTourPages pages in the serif or the sans, and
   // then as many in the other if the image has both at that size. The viewer
@@ -210,7 +210,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
     kPlacing,    // Placing its lines on the page.
   };
 
-  // What a button asked for, which the viewer does when it can.
+  // What a button requested, which the viewer does when it can.
   enum class Asked : std::uint8_t { kNothing, kNext, kPrevious, kSize, kFace };
 
   // Selects the faces in use from the role and the size: releases the faces it
@@ -219,7 +219,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   void UseFaces() noexcept;
   // What a tour does when a page has been shown.
   void TourOn() noexcept;
-  // Does what a button asked for, if the viewer can do it from the page shown.
+  // Does what a button requested, if the viewer can do it from the page shown.
   // True if there is now a page to lay out.
   bool TakeAsked() noexcept;
   void BeginPage() noexcept;
@@ -271,7 +271,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   std::uint16_t lineHeight_ = 0;
   std::uint16_t ascent_ = 0;
 
-  // The text, and where the pages gone through begin.
+  // The text, and where the pages that the viewer has reached begin.
   std::array<std::uint8_t, 4096> fileBuffer_{};
   core::BlockFile file_{fileBuffer_};
   std::vector<Place> pages_;

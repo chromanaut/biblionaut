@@ -23,8 +23,8 @@
 // return, and a way to identify a line by its number in its block, as a tool
 // that prints lines needs.
 //
-// The pager asks what a block's record measures on a page, and whoever
-// creates a Pager answers: by the made-up rules in the made-up face
+// The pager queries what a block's record measures on a page, and the code
+// that creates a Pager answers: by the made-up rules in the made-up face
 // (layout/made_up_setting.h), which the pages check also lays out by, or in
 // a fonts image's faces (layout/face_setting.h).
 //
@@ -47,7 +47,7 @@ struct ChapterLine {
   bool keep = false;         // It is kept with the line before.
   bool starts = false;       // It starts a page.
   bool hyphen = false;       // A hyphen is shown at its end.
-  bool last = false;         // It ends its paragraph, or a line the text asked to end.
+  bool last = false;         // It ends its paragraph, or ends at a line end in the text.
   bool overfull = false;     // It is wider than its block's lines may be.
   bool first = false;        // It is its block's first line.
   // How many lines beside its block's drop cap there are from this line
@@ -55,7 +55,7 @@ struct ChapterLine {
   std::uint8_t beside = 0;
   // For a line in a row of a table laid out side by side, `sameRow` is set
   // where the line is not the row's first, and means that the page chooser
-  // treats it as one line with the line before. `left` and `room` give where
+  // treats it as one line with the line before. `left` and `room` state where
   // its cell's columns begin and how wide they are. A `room` of 0 marks a
   // line in no such row.
   bool sameRow = false;

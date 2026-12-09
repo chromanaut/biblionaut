@@ -29,8 +29,8 @@ If more than one device is plugged in, name the port (for example `/dev/cu.usbmo
 `--no-reset` attaches without restarting the device, and `bn-trace` then shows whatever the device has buffered since something last read from it.
 
 The hello also reports why the device started, as the device's hardware records it (`core/start.h`).
-The reasons are: power coming on, the reset pin, a host on the USB port (which is how `bn-trace` restarts the device), the firmware itself, a crash, a watchdog, the supply voltage falling too low, waking from deep sleep, or unknown, where the hardware gives no reason the firmware has a name for.
-With the reason in the boot line, you can tell a run that was cut short from a fresh start:
+The reasons are: power coming on, the reset pin, a host on the USB port (which is how `bn-trace` restarts the device), the firmware itself, a crash, a watchdog, the supply voltage falling too low, waking from deep sleep, or unknown, where the hardware reports a reason that the firmware has no name for.
+With the reason in the boot line, you can distinguish a run that was cut short from a fresh start:
 
 ```
 === boot 1: 0.1.0-dev+5e81f9e (stream protocol 3), started by power on ===
@@ -94,7 +94,7 @@ The T5's chip saves all of its registers in both cases.
 With ESP-IDF's default settings, the watchdog watches only the idle task, and prints a warning on the console every five seconds while the device stays hung.
 The firmware's own settings for the watchdog are in `app/firmware/sdkconfig.defaults`.
 
-Before each turn, the loop pauses for as long as the application asks (`App::PauseUs()`).
+Before each turn, the loop pauses for as long as the application requests (`App::PauseUs()`).
 The pause is 10 ms, which is the longest a button press waits before the application acts on it.
 When the screen has work waiting that it can do now, such as a drawing that it is reading or drawing (`Screen::WorkWaiting()`), the loop does not pause.
 Even then, it pauses at least once every 250 ms, so that the idle task, which the watchdog also watches, can run.
@@ -102,8 +102,8 @@ The desktop's loop does the same, with a pause of 10 ms unless `BN_TURN_PAUSE_MS
 A value of 0 runs the turns back to back, for a run that only needs the work done ([What the real books cost](costs.md)).
 A longer pause stands in for a slower machine, which runs fewer of the application's turns a second, as CI's machines do.
 
-The hardware layer makes the pause itself (`hw::WaitForTurn()`).
-The pause ends early when the hardware layer has a button event for the application or the panel has come to rest.
+The hardware layer performs the pause (`hw::WaitForTurn()`).
+The pause ends early when the hardware layer has a button event for the application or the panel becomes idle.
 A firmware that can sleep makes the pause longer when the application is idle ([Power](power.md#idle-time)).
 
 To see a report without waiting for a bug, build a firmware that crashes on purpose ten seconds after it starts:

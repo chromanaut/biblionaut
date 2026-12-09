@@ -843,7 +843,7 @@ TEST(SvgRender, AUseDrawsWhatDefsContainsWhereTheUseIs) {
   EXPECT_DOUBLE_EQ(two.Covered(), 16);
 }
 
-TEST(SvgRender, AUseMovesWhatItDrawsByItsTransformAndThenToItsPlace) {
+TEST(SvgRender, AUseMovesWhatItDrawsByItsXAndYInsideItsTransform) {
   EXPECT_TRUE(DrawBody(With(kBlock, "<use href='#a' transform='scale(2)' x='3' y='1'/>")).IsBox(6, 2, 14, 8, kBlack));
   // A group around the `use` moves it as it moves anything else.
   EXPECT_TRUE(DrawBody(With(kBlock, "<g transform='translate(20 10)'><use href='#a' x='1'/></g>"))

@@ -70,16 +70,16 @@
 //     row group each is in; and its column, which is the first column of its
 //     row that no cell of a row above holds by its `rowspan`, as HTML lays out
 //     a table. It also records the cell's `rowspan` and `colspan` (1 for
-//     anything but a whole number of at least 1, and 255 for any number above
-//     255), whether the cell is a `th`, and how deeply its table is nested in
-//     tables, 1 for a table in no other. A block in a cell of a table nested
-//     inside a cell has the inner cell, and a block in the inner table but
-//     outside its cells has the outer cell. A row group (`thead`, `tbody`,
-//     `tfoot`) ends the rowspans of the rows before it. A cell outside any row
-//     is in the first row, and a cell inside a cell of the same table is part
-//     of that cell. DocumentBlocks recognizes tables by their elements' names:
-//     it does not follow a sheet that makes another element a table
-//     (`display: table`).
+//     anything but a whole number of at least 1 written in at most nine digits,
+//     and 255 for any such number above 255), whether the cell is a `th`, and
+//     how deeply its table is nested in tables, 1 for a table in no other. A
+//     block in a cell of a table nested inside a cell has the inner cell, and a
+//     block in the inner table but outside its cells has the outer cell. A row
+//     group (`thead`, `tbody`, `tfoot`) ends the rowspans of the rows before
+//     it. A cell outside any row is in the first row, and a cell inside a cell
+//     of the same table is part of that cell. DocumentBlocks recognizes tables
+//     by their elements' names: it does not follow a sheet that makes another
+//     element a table (`display: table`).
 //   - DocumentBlocks tracks tables nested up to kMostOpenTables deep, and
 //     rowspans over the first kMostTableColumns columns of each. It treats a
 //     table nested deeper than that as no table (its blocks have the cell

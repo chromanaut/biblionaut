@@ -164,6 +164,8 @@ TEST(SvgSheet, ReadsTheSameInAnyPieces) {
 }
 
 TEST(SvgSheet, ReadsAnyBytesToTheEndWithEveryCallBounded) {
+  // Each sheet is pieces of CSS, and among them, one in five times, a byte of
+  // any value.
   constexpr std::string_view kParts[] = {".a", "{", "}", ";",  ":",    "fill", " ", ",", "'",   "\"", "\\", "/*",
                                          "*/", "(", ")", "@m", "<!--", "-->",  "g", "#", "red", "\n", "/",  "*"};
   std::mt19937 random = Repeatable(7);
@@ -171,7 +173,11 @@ TEST(SvgSheet, ReadsAnyBytesToTheEndWithEveryCallBounded) {
     std::string sheet;
     const std::size_t parts = random() % 40;
     for (std::size_t part = 0; part < parts; ++part) {
-      sheet += kParts[random() % std::size(kParts)];
+      if (random() % 5 == 0) {
+        sheet += static_cast<char>(random() % 256);
+      } else {
+        sheet += kParts[random() % std::size(kParts)];
+      }
     }
     const Reading whole = Read(sheet);
     // Every call consumes a byte or returns a token, and the SvgSheetReader

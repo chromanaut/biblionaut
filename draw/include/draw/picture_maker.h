@@ -25,7 +25,8 @@ enum class PictureMakeStatus : std::uint8_t {
   kUnreadable,  // The PNG, JPEG or GIF reader stopped: ReaderStatusName() reports why.
   kInterlaced,  // A PNG or a GIF whose rows are interlaced, which the maker does not read.
   kNoRoom,      // The picture's rows, as decoded, need more than the room supplied for them.
-  kBadSize,     // The requested size is zero, wider than the memory supplied, or one that the scaler rejects.
+  kBadSize,     // The requested size is zero, wider than the memory supplied, or one that the scaler rejects;
+                // or the ditherer rejects the request, as it does one for a single level.
   kTooLarge,    // More pixels than kMostPixels, according to the header or to a GIF's image descriptor.
 };
 

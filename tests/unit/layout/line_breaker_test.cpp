@@ -936,7 +936,7 @@ TEST(LineBreaker, BreaksAParagraphOfAnyLengthInTheSameMemory) {
   EXPECT_LE(cost, cheapest + (cheapest / 4));
 }
 
-TEST(LineBreaker, KeepsItsNumbersSmallHoweverWideTheParagraphGrows) {
+TEST(LineBreaker, BreaksAParagraphWhoseWidthsAddUpToMoreThan32BitsCanHold) {
   // Boxes as wide as a box can usefully be, and enough of them that their
   // widths add up to more than 32 bits can hold.
   std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
@@ -981,7 +981,9 @@ TEST(LineBreaker, SaturatesTheWidthOfAStretchWiderThan32BitsCanHold) {
   EXPECT_EQ(collector.lines[0].width, std::numeric_limits<std::uint32_t>::max());
 }
 
-TEST(LineBreaker, EmitsNoLinesBeforeTheEndUnlessItHasTo) {
+TEST(LineBreaker, EmitsNoLinesBeforeTheEndWhileNothingForcesItTo) {
+  // The nodes have room for every place in the paragraph, and the caller does
+  // not call Settle().
   const Items items = FromText("aa bb cc dd ee ff gg hh ii jj");
   std::array<LineBreaker::Node, LineBreaker::kMinNodes> nodes{};
   LineBreaker breaker(nodes);

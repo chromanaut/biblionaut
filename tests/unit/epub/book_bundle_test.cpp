@@ -617,10 +617,10 @@ TEST(BookBundler, RejectsWhatItCannotMakeABundleOf) {
   EXPECT_EQ(f.bundleFile.Size(), 0u) << "and the bundler wrote nothing";
 }
 
-TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundle) {
+TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundleUnlessOnlyTheSyncFailed) {
   // The test counts the steps that the bundler takes to make the bundle of a
-  // book of some size, then makes storage fail, for reads and for writes,
-  // before each of those steps. The table of contents is the first file of the
+  // book of some size, then makes storage fail, for reads, for writes and for
+  // syncs, before each of those steps. The table of contents is the first file of the
   // ZIP file, blocks away from the package and from the directory, and its
   // entries have labels that do not compress, so that the table is itself
   // several blocks long. Reading it then needs reads of storage in separate
@@ -686,9 +686,12 @@ TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundle) {
           << fault << " before step " << before;
       failedReading += fault == 0 ? 1 : 0;
       failedWriting += fault != 0 ? 1 : 0;
-      if (fault != 2) {
-        // (A sync that fails leaves whatever the card holds, which here is the
-        // whole bundle: only the status shows that it must be remade.)
+      if (fault == 2) {
+        // A sync that fails leaves whatever the card holds, which here is the
+        // whole bundle: only the status shows that it must be remade.
+        EXPECT_EQ(f.Open(), BundleStatus::kOk) << "before step " << before;
+        EXPECT_TRUE(f.storage.Contents("/book.bundle") == whole) << "before step " << before;
+      } else {
         EXPECT_NE(f.Open(), BundleStatus::kOk) << "the bundler failed and left a bundle: " << fault << " " << before;
       }
     }

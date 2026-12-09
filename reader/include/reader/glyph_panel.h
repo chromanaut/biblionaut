@@ -211,8 +211,9 @@ class GlyphPanel {
   // Show() of it as a page turned starts the refresh at once. It does so only
   // if no page is being shown, the next page turned would be shown with a fast
   // refresh, and the panel accepts it. The panel writes its strips in the
-  // following turns (Tick(), WorkWaiting()), and a Show() while it writes them
-  // continues from them. True if the panel accepted it.
+  // following turns (Tick(), WorkWaiting()). A Show() while the panel writes
+  // them stops that writing, and the panel then writes the page again in full
+  // (core::Display::Abandon()). True if the panel accepted it.
   [[nodiscard]] bool Prepare() noexcept;
   // Whether the page in the list has been given to the panel to write ahead,
   // and has not changed or been shown since.

@@ -529,7 +529,7 @@ TEST(PictureMaker, MakesAGifWhoseImageIsWiderThanItsScreen) {
   }
 }
 
-TEST(PictureMaker, RejectsASizeOfZeroOrWiderThanItsMemory) {
+TEST(PictureMaker, RejectsASizeOfZeroOrWiderThanItsMemoryOrOneLevel) {
   const Bytes file = GrayPng(8, 8, [](std::uint32_t, std::uint32_t) { return std::uint8_t{9}; });
   Maker m;
   Rows rows;

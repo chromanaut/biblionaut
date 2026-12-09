@@ -433,7 +433,7 @@ TEST(Gif, KeepsAStepWithinItsBoundForDataInOneByteSubBlocks) {
   EXPECT_GT(reading.mostTakenInAStep, 2 * GifReader::kDataBytesPerStep);
 }
 
-TEST(Gif, OutputsAtMostOneRowAStepAndDecodesNoMorePixelsThanItsBound) {
+TEST(Gif, OutputsAtMostOneRowAStepAndTakesSeveralStepsForAWideRow) {
   // A row wider than a step's pixels takes more than one step.
   std::mt19937 random = Repeatable(61);
   const std::vector<GifColour> table = RandomTable(random, 2);
@@ -447,13 +447,19 @@ TEST(Gif, OutputsAtMostOneRowAStepAndDecodesNoMorePixelsThanItsBound) {
   sink.width = 3000;
   reader.Begin(source, &sink);
   std::size_t steps = 0;
-  while (reader.Step()) {
+  for (;;) {
+    const std::uint32_t rowsBefore = sink.count;
+    const bool more = reader.Step();
+    EXPECT_LE(sink.count - rowsBefore, 1U);
+    if (!more) {
+      break;
+    }
     ++steps;
   }
   ASSERT_EQ(reader.Status(), GifStatus::kOk);
   EXPECT_EQ(sink.pixels, bn::test::PlainGifRows(3000, 6, image, table));
-  // At least three steps to each row of the image, and one step to each row
-  // below it.
+  // At least three steps to each row of the image, since a step decodes at
+  // most kPixelsPerStep of its 3000 pixels, and one step to each row below it.
   EXPECT_GE(steps, (4 * 3) + 2);
 }
 

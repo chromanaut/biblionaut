@@ -47,7 +47,7 @@ TEST(TouchTurns, ReadsThePanelsOwnKeyOnlyFromAFreshReport) {
   EXPECT_FALSE(ParseTouchReport(stale).key);
 }
 
-TEST(TouchTurns, ReadsAReportNotYetReadyAsNotFreshAndTooFewBytesAsNothing) {
+TEST(TouchTurns, ReadsAReportNotYetReadyOrTooShortAsNotFresh) {
   const std::array<std::uint8_t, 9> stale = {0x01, 0x00, 0x23, 0x01, 0x45, 0x03, 0x10, 0x00, 0x00};
   EXPECT_FALSE(ParseTouchReport(stale).fresh);
   const std::array<std::uint8_t, 8> few = {0x81, 0x00, 0x23, 0x01, 0x45, 0x03, 0x10, 0x00};
@@ -85,6 +85,15 @@ TEST(TouchTurns, TheTopOfThePageSetsTheLightAndTurnsNoPage) {
   EXPECT_TRUE(OnLightBand({.across = 500, .down = 0}));
   EXPECT_TRUE(OnLightBand({.across = 500, .down = 79}));
   EXPECT_FALSE(OnLightBand({.across = 500, .down = 80}));
+
+  // A finger that lands on the band sets the light and holds no button; one
+  // that lands just below it holds the button that turns the page.
+  TouchFinger finger;
+  EXPECT_EQ(finger.Down({.across = 500, .down = 79}), std::optional<std::uint16_t>(250));
+  EXPECT_EQ(finger.Held(), std::nullopt);
+  finger.Lift();
+  EXPECT_EQ(finger.Down({.across = 500, .down = 80}), std::nullopt);
+  EXPECT_EQ(finger.Held(), Button::kDown);
 }
 
 TEST(TouchTurns, TheBottomOfThePageStandsForConfirmAndTurnsNoPage) {

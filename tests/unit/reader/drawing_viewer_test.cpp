@@ -759,9 +759,10 @@ TEST(DrawingViewer, WritesAPictureToARotatedPanelOneColumnAByteWideAtATime) {
   }
 }
 
-TEST(DrawingViewer, ReadsAPictureFileOnce) {
-  // The viewer reads its header, and then the whole file once, on a panel for
-  // which it would once have read the picture three times.
+TEST(DrawingViewer, ReadsNoMoreThanAPictureFileAndItsHeader) {
+  // The viewer reads the picture's header, and then the whole file once, on a
+  // panel for which it would once have read the picture three times. The test
+  // allows 16 KB for the header.
   Fixture fixture;
   fixture.display.Resize({.width = 40, .height = 400});
   const std::vector<std::uint8_t> file = GrayPng(300, 300, [](std::uint32_t x, std::uint32_t y) {
@@ -943,8 +944,21 @@ TEST(DrawingViewer, ShowsAJpegDecodedAtTheSmallestSizeThatIsAtLeastTheSizeShown)
 
 TEST(DrawingViewer, ShowsAProgressiveJpegFromItsFirstScanAtAnEighth) {
   Fixture fixture;
-  fixture.storage.Put("/drawings/p.JPEG",
-                      GrayJpeg(160, 96, [](std::uint32_t x, auto) { return x < 10; }, /*progressive=*/true));
+  std::vector<std::uint8_t> file =
+      GrayJpeg(160, 96, [](std::uint32_t x, auto) { return x < 10; }, /*progressive=*/true);
+  // The scans after the first name a component that the picture does not have,
+  // so a JPEG reader that read their headers would reject the picture.
+  std::size_t scans = 0;
+  for (std::size_t at = 0; at + 5 < file.size(); ++at) {
+    if (file[at] == 0xFF && file[at + 1] == 0xDA) {
+      ++scans;
+      if (scans > 1) {
+        file[at + 5] = 9;
+      }
+    }
+  }
+  ASSERT_EQ(scans, 3U);
+  fixture.storage.Put("/drawings/p.JPEG", file);
   fixture.Start();
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->Shown(), 1U) << (fixture.Lines().empty() ? "" : fixture.Lines().back());

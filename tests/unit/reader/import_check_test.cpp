@@ -1153,9 +1153,10 @@ TEST(ImportCheck, FailsABookWhoseBundleDoesNotReadBackAsItWasCommitted) {
   EXPECT_FALSE(fixture.storage.Has("/imported/a.bundle"));
 }
 
-TEST(ImportCheck, EndsInAFailureWhereverTheCardStopsResponding) {
+TEST(ImportCheck, EndsWithItsFilesClosedWhereverTheCardStopsRespondingAndPassesOnceItAnswers) {
   // Count how many turns a whole run takes; then make the card fail after each
-  // of several numbers of turns.
+  // of several numbers of turns. A run whose card fails after the check has
+  // finished with it passes, so the test requires only that many runs fail.
   // With this clock a turn holds a few steps and no more.
   constexpr std::uint64_t kClockStep = 2000;
   int whole = 0;

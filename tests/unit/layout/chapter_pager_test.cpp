@@ -2330,7 +2330,7 @@ TEST(ChapterPager, LaysOutARowAgainInOrderFromTheBlockItWasReachedThroughWithout
   EXPECT_EQ(f.pager.BlocksFound(), 1U);
 }
 
-TEST(ChapterPager, FindsRowsWithoutReadingBlocksThroughOrHeadsBack) {
+TEST(ChapterPager, FindsEachRowReadingThroughOnlyTheFirstRowsBlocks) {
   // Twenty rows of two cells, walked down and up. The pager reads the two
   // blocks of the table's first row through once, for its columns, before it
   // lays out that row, and reads nothing else through. (Going up, the pager no

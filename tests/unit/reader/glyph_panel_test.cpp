@@ -367,7 +367,7 @@ TEST(GlyphPanel, FreesItsMemoryOnceAPagesRefreshHasBegunAndAllocatesItAgainToSho
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
 }
 
-TEST(GlyphPanel, ShowsAPageRequestedWhileItIsWrittenAheadOnceTheWritingIsDone) {
+TEST(GlyphPanel, WritesAPageOnceWhenItIsRequestedBeforeAnyOfItIsWrittenAhead) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
@@ -377,12 +377,37 @@ TEST(GlyphPanel, ShowsAPageRequestedWhileItIsWrittenAheadOnceTheWritingIsDone) {
   const std::size_t ahead = fixture.display.calls.size();
   ASSERT_TRUE(panel.Prepare());
   // The test requests the page before the panel has written any of it, and the
-  // panel writes it once, not twice.
+  // panel writes its three bands once.
   panel.Show(Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), 3U);
   EXPECT_EQ(panel.Mode(), RefreshMode::kFast);
   EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
+}
+
+TEST(GlyphPanel, WritesAPageAgainInFullWhenItIsRequestedPartWayThroughWritingItAhead) {
+  // A Show() while the panel writes the page ahead stops that writing, and the
+  // panel writes all three bands again: the bands already written, and then
+  // the whole page.
+  for (std::size_t written = 1; written <= 2; ++written) {
+    Fixture fixture;
+    GlyphPanel& panel = fixture.panel;
+    fixture.ShowAt(5, fixture.letter, Change::kAnew);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown);
+    panel.Clear();
+    panel.Place(fixture.letter, 30, 20);
+    const std::size_t ahead = fixture.display.calls.size();
+    ASSERT_TRUE(panel.Prepare());
+    for (std::size_t band = 0; band < written; ++band) {
+      fixture.OneBand();
+    }
+    ASSERT_TRUE(panel.WritingAhead());
+    ASSERT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), written);
+    panel.Show(Change::kTurn);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown);
+    EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), written + 3) << written << " bands ahead";
+    EXPECT_EQ(fixture.display.LevelAt(30, 12), 0) << written << " bands ahead";
+  }
 }
 
 TEST(GlyphPanel, DoesNotWriteAPageAheadIfItIsTheFirstOrDueForAHalfRefreshOrWhileAPageIsShown) {

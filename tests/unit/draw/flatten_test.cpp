@@ -397,7 +397,7 @@ TEST(Flatten, DrawsFewerLinesForALooserTolerance) {
   }
 }
 
-TEST(Flatten, NeverCutsACurveIntoMoreThanAThousandLines) {
+TEST(Flatten, NeverCutsACurveIntoMoreThanItsLimitOfLinesAndReachesItForACurveThatBendsOneWay) {
   // From one end of a position's range to the other and back.
   Kept kept;
   PathFlattener flattener(kept, Matrix());
@@ -738,7 +738,7 @@ TEST(Flatten, CanDrawAnArcInAsManyLinesAsItsBoundAndNoMore) {
   flattener.ArcTo(AsLength(300000), AsLength(300000), 0, true, true, AsPoint({-300000, 1}));
   EXPECT_FALSE(flattener.Clamped());
   EXPECT_LE(flattener.Lines(), PathFlattener::kMostLinesPerArc);
-  EXPECT_GT(flattener.Lines(), PathFlattener::kMostLinesPerArc / 2);
+  EXPECT_EQ(flattener.Lines(), PathFlattener::kMostLinesPerArc);
   EXPECT_EQ(PathFlattener::kMostLinesPerArc, 32768u);
 }
 

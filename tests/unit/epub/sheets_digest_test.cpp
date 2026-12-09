@@ -69,7 +69,7 @@ void PutBook(FakeBook& book) {
   book.Put("css/fonts.css", "body { font-family: serif }");
 }
 
-TEST(SheetsDigest, TakesEachDocumentAsLinesAndChecksumsThem) {
+TEST(SheetsDigest, RepresentsEachDocumentAsLinesAndChecksumsThem) {
   Fixture f;
   PutBook(f.book);
   EXPECT_EQ(f.digest.Checksum(), 0U);
@@ -103,7 +103,7 @@ TEST(SheetsDigest, CountsWhatWasLeftOutForEachDocumentAndNotSinceTheBookBegan) {
                                             "D c.xhtml\n"));
 }
 
-TEST(SheetsDigest, ADocumentThatCouldNotBeOpenedIsItsNameAndALineThatSaysSo) {
+TEST(SheetsDigest, RepresentsADocumentThatCouldNotBeOpenedAsItsDLineAndAnNLine) {
   Fixture f;
   PutBook(f.book);
   f.Find("text/one.xhtml");
@@ -117,7 +117,7 @@ TEST(SheetsDigest, ADocumentThatCouldNotBeOpenedIsItsNameAndALineThatSaysSo) {
   EXPECT_EQ(f.digest.Given(), 3U);
 }
 
-TEST(SheetsDigest, FindingsThatDifferComeToDifferentChecksums) {
+TEST(SheetsDigest, ReturnsDifferentChecksumsForDifferentFindings) {
   // The same documents in another order; one more sheet; the same sheets in
   // another order; one more thing left out.
   const auto checksum = [](const std::vector<std::string>& order, const std::string& headOfOne) {
@@ -141,7 +141,7 @@ TEST(SheetsDigest, FindingsThatDifferComeToDifferentChecksums) {
   EXPECT_NE(checksum({"one.xhtml"}, links), first);
 }
 
-TEST(SheetsDigest, StartsAgainFromNothingForAnotherBook) {
+TEST(SheetsDigest, ResetsToZeroForAnotherBook) {
   Fixture f;
   f.book.Put("a.xhtml", Page(LinkTo("gone.css") + LinkTo("a.css")));
   f.book.Put("a.css", "p { margin-left: 0 }");
@@ -160,7 +160,7 @@ TEST(SheetsDigest, StartsAgainFromNothingForAnotherBook) {
   EXPECT_EQ(f.digest.Checksum(), once);
 }
 
-TEST(SheetsDigest, TakesAPathAsItsBytesWhateverTheyAre) {
+TEST(SheetsDigest, ChecksumsAPathsBytesWithoutEscapingThem) {
   Fixture f;
   const std::string odd = std::string("a\tb\\c d") + '\x01' + "\xc3\xa9.xhtml";
   f.book.Put(odd, Page(""));

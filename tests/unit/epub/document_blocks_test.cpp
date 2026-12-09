@@ -333,7 +333,7 @@ std::string Blocks(std::string_view only, std::string_view sheet, std::string_vi
   return Walk(only, sheet, document).lines;
 }
 
-TEST(DocumentBlocks, ABlockIsMadeByWhatIsInItAndNotByAnElement) {
+TEST(DocumentBlocks, MakesABlockFromItsContentNotFromAnElement) {
   // Text directly inside a division is a block, and so are the text before a
   // block inside it and the text after. An element that holds only blocks makes
   // no block of its own, and an empty element makes none.
@@ -349,14 +349,14 @@ TEST(DocumentBlocks, ABlockIsMadeByWhatIsInItAndNotByAnElement) {
             "paragraph: |.\n");
 }
 
-TEST(DocumentBlocks, WhatIsPartOfALineNeitherBeginsNorEndsABlock) {
+TEST(DocumentBlocks, BeginsAndEndsNoBlockAtAnInlineElement) {
   EXPECT_EQ(Blocks("style", "", "<body><p>one <i>two <b>three</b></i> four<span/> five</p> <i>six</i> seven</body>"),
             "paragraph: | [plain] [italic] [bold italic] [plain].\n"
             // White space between blocks begins nothing, and the text after it does.
             "paragraph: | [italic] [plain].\n");
 }
 
-TEST(DocumentBlocks, AnElementTheBookMakesABlockEndsAndBeginsBlocks) {
+TEST(DocumentBlocks, EndsAndBeginsBlocksAtAnElementTheBookMakesABlock) {
   // A line of verse written as a `span` that is a block, in a paragraph.
   EXPECT_EQ(Blocks("none", "span { display: block } div { display: inline }",
                    "<body><p><span>one</span><span>two</span> three</p><div>four</div> five</body>"),
@@ -367,13 +367,13 @@ TEST(DocumentBlocks, AnElementTheBookMakesABlockEndsAndBeginsBlocks) {
             "paragraph: |.\n");
 }
 
-TEST(DocumentBlocks, ABlockThatIsOpenWhenTheDocumentEndsIsNotEnded) {
+TEST(DocumentBlocks, LeavesOpenABlockThatIsOpenWhenTheDocumentEnds) {
   // No block element closes after it.
   EXPECT_EQ(Blocks("none", "", "<span>one</span>"), "paragraph: |");
   EXPECT_EQ(Walk("none", "", "<span> </span>").blocks, 0U);
 }
 
-TEST(DocumentBlocks, ItsKindIsFromTheNearestThingAroundItThatNamesOne) {
+TEST(DocumentBlocks, SetsABlocksKindFromTheNearestEnclosingElementThatNamesOne) {
   EXPECT_EQ(Blocks("none", "",
                    "<body><h1>a</h1><h2>b</h2><h3>c</h3><h4>d</h4><h5>e</h5><H6>f</H6><h7>g</h7><h0>g</h0>"
                    "<h2><div>h</div><span>i</span></h2><div><h3>j</h3>k</div><p>l</p></body>"),
@@ -393,7 +393,7 @@ TEST(DocumentBlocks, ItsKindIsFromTheNearestThingAroundItThatNamesOne) {
             "paragraph: |.\n");
 }
 
-TEST(DocumentBlocks, TheFirstBlockBegunInsideAnItemIsAListItemAndHasItsMarker) {
+TEST(DocumentBlocks, MakesTheFirstBlockInsideAnItemAListItemWithTheItemsMarker) {
   EXPECT_EQ(Blocks("marker", "",
                    "<body><ul><li>one</li><li><p>two</p><p>three</p></li><li><div><div>four</div></div>five</li>"
                    "<li><ul><li>six</li></ul>seven</li><li><h3>eight</h3><p>nine</p></li><li><hr/>ten</li>"
@@ -418,7 +418,7 @@ TEST(DocumentBlocks, TheFirstBlockBegunInsideAnItemIsAListItemAndHasItsMarker) {
             "list-item: marker disc 9 |.\n");
 }
 
-TEST(DocumentBlocks, TheFirstBlockBegunInsideACellIsATablesCell) {
+TEST(DocumentBlocks, MakesTheFirstBlockInsideACellATableCell) {
   EXPECT_EQ(Blocks("marker", "td.inline { display: inline }",
                    "<body><table><tr><th>one</th><td>two<p>three</p>four</td></tr>"
                    "<tr><td><ul><li>five</li></ul></td><td><h2>six</h2></td><td/>"
@@ -434,7 +434,7 @@ TEST(DocumentBlocks, TheFirstBlockBegunInsideACellIsATablesCell) {
             "paragraph: |.\n");
 }
 
-TEST(DocumentBlocks, ABlockInACellSaysWhereTheCellIsInItsTable) {
+TEST(DocumentBlocks, RecordsForABlockInACellWhereTheCellIsInItsTable) {
   // A cell's column is the first column of its row that no cell of a row above
   // occupies through its rowspan.
   EXPECT_EQ(Blocks("cell", "",
@@ -453,7 +453,7 @@ TEST(DocumentBlocks, ABlockInACellSaysWhereTheCellIsInItsTable) {
             "table-cell: cell 0 2 3 1x1 d1 |.\n");
 }
 
-TEST(DocumentBlocks, TablesAreCountedAndARowGroupEndsTheRowspansBeforeIt) {
+TEST(DocumentBlocks, NumbersTablesAndEndsRowspansWhereARowGroupOpensOrCloses) {
   EXPECT_EQ(Blocks("cell", "",
                    "<body><p>before</p><table><tr><td>a</td></tr></table><p>between</p>"
                    "<table><td>outside a row</td><tr><td rowspan='5'>b</td><td>c</td></tr>"
@@ -470,7 +470,7 @@ TEST(DocumentBlocks, TablesAreCountedAndARowGroupEndsTheRowspansBeforeIt) {
             "table-cell: cell 1 3 0 1x1 d1 |.\n");
 }
 
-TEST(DocumentBlocks, ASpanIsOneUnlessItIsAWholeNumberFromOneAndIsHeldTo255) {
+TEST(DocumentBlocks, ReadsASpanAsOneUnlessItIsAWholeNumberOfAtLeastOneAndClampsItTo255) {
   EXPECT_EQ(Blocks("cell", "",
                    "<body><table><tr><td rowspan='0'>a</td><td colspan='x'>b</td><td rowspan='-2'>c</td>"
                    "<td rowspan='+2' colspan='3000'>d</td><td colspan='1234567890'>e</td></tr></table></body>"),
@@ -481,7 +481,7 @@ TEST(DocumentBlocks, ASpanIsOneUnlessItIsAWholeNumberFromOneAndIsHeldTo255) {
             "table-cell: cell 0 0 258 1x1 d1 |.\n");
 }
 
-TEST(DocumentBlocks, ABlockInATableInsideACellHasTheInnerCellAndOutsideItsCellsTheOuter) {
+TEST(DocumentBlocks, RecordsTheInnerCellForABlockInANestedTablesCellAndOtherwiseTheOuter) {
   EXPECT_EQ(Blocks("cell", "",
                    "<body><table><tr><td>a<table><caption>cap</caption><tr><td>b</td><th>c</th></tr></table>d</td>"
                    "<td>e</td></tr></table></body>"),
@@ -494,7 +494,7 @@ TEST(DocumentBlocks, ABlockInATableInsideACellHasTheInnerCellAndOutsideItsCellsT
             "table-cell: cell 0 0 1 1x1 d1 |.\n");
 }
 
-TEST(DocumentBlocks, ACellInsideACellOfItsTableIsPartOfItAndOnePartOfALineIsNone) {
+TEST(DocumentBlocks, TreatsACellInsideACellOfItsTableAsPartOfThatCellAndAnInlineCellAsNoCell) {
   EXPECT_EQ(Blocks("cell", "td.inline { display: inline }",
                    "<body><table><tr><td>a<td>b</td>c</td><td>d</td><td class='inline'>e</td></tr></table>"
                    "<td>no table</td></body>"),
@@ -508,7 +508,7 @@ TEST(DocumentBlocks, ACellInsideACellOfItsTableIsPartOfItAndOnePartOfALineIsNone
             "table-cell: |.\n");
 }
 
-TEST(DocumentBlocks, ATableDeeperThanAreFollowedIsTakenForNoneAndCounted) {
+TEST(DocumentBlocks, TreatsATableDeeperThanItTracksAsNoTableAndCountsIt) {
   std::string document = "<body>";
   for (int depth = 1; depth <= 6; ++depth) {
     document += "<table><tr><td>" + std::to_string(depth);
@@ -544,7 +544,7 @@ TEST(DocumentBlocks, ATableDeeperThanAreFollowedIsTakenForNoneAndCounted) {
   EXPECT_EQ(blocks.TablesLeftOut(), 1U);
 }
 
-TEST(DocumentBlocks, ARuleIsABlockByItself) {
+TEST(DocumentBlocks, MakesARuleABlockByItself) {
   EXPECT_EQ(Blocks("above", "hr.none { display: none } hr.inline { display: inline }",
                    "<body><p>one</p><hr/><p>two</p>three<hr class='inline'/>four<hr class='none'/>five<HR/></body>"),
             "paragraph: above 1em |.\n"
@@ -558,7 +558,7 @@ TEST(DocumentBlocks, ARuleIsABlockByItself) {
             "rule: above 0.5em |.\n");
 }
 
-TEST(DocumentBlocks, ARuleHasALineWhereItsBorderShowsAlongItsTopOrItsBottom) {
+TEST(DocumentBlocks, RecordsALineForARuleWhoseBorderShowsAlongItsTopOrBottom) {
   EXPECT_EQ(Blocks("line",
                    "hr.none { border: none } hr.top { border-bottom: none } hr.zero { border-width: 0 } "
                    "hr.under { border: none; border-bottom: 1px solid } p { border-top: 1px solid }",
@@ -575,7 +575,7 @@ TEST(DocumentBlocks, ARuleHasALineWhereItsBorderShowsAlongItsTopOrItsBottom) {
             "paragraph: |.\n");
 }
 
-TEST(DocumentBlocks, AnItemHasTheNextNumberOfItsListOrWhatItsValueSays) {
+TEST(DocumentBlocks, NumbersEachItemNextInItsListUnlessItsValueSetsAnother) {
   EXPECT_EQ(
       Blocks("marker", ".item { display: list-item } .gone { display: none }",
              "<body><ol><li>a</li><li>b</li><li value='7'>c</li><li>d</li><li value='x'>e</li>"
@@ -625,7 +625,7 @@ TEST(DocumentBlocks, AnItemHasTheNextNumberOfItsListOrWhatItsValueSays) {
       "list-item: marker decimal 1 |.\n");
 }
 
-TEST(DocumentBlocks, BrEndsALineAndWhereNoBlockIsOpenBeginsOne) {
+TEST(DocumentBlocks, EndsALineAtABrAndBeginsABlockAtOneWhereNoneIsOpen) {
   EXPECT_EQ(Blocks("none", "br.none { display: none } br.block { display: block; margin: 1em }",
                    "<body><p>one<br/>two<br/><br/>three</p><p><br/>four</p><div><br/></div><br/>"
                    "<p>five<br class='none'/>six<br class='block'/>seven</p><p><br class='none'/></p></body>"),
@@ -638,7 +638,7 @@ TEST(DocumentBlocks, BrEndsALineAndWhereNoBlockIsOpenBeginsOne) {
             "paragraph: | /.\n");
 }
 
-TEST(DocumentBlocks, OfItsLinesABlockHasWhatTheNearestBlockAroundItHas) {
+TEST(DocumentBlocks, SetsABlocksLinesFromTheNearestEnclosingBlockElement) {
   EXPECT_EQ(Blocks("align size lines indent direction spaces style",
                    "div { text-align: center; line-height: 1.5; text-indent: 2em; font-size: 2em } "
                    "span { text-align: right; line-height: 3; text-indent: 0; font-size: 0.5em } "
@@ -655,7 +655,7 @@ TEST(DocumentBlocks, OfItsLinesABlockHasWhatTheNearestBlockAroundItHas) {
             "paragraph: | [500*].\n");
 }
 
-TEST(DocumentBlocks, ToEachSideItHasTheMarginAndThePaddingOfEveryBlockItIsInside) {
+TEST(DocumentBlocks, AddsTheMarginsAndPaddingOfEveryEnclosingBlockToEachSide) {
   EXPECT_EQ(Blocks("left right",
                    "body { margin: 0 10% } .a { margin: 0 1em 0 2em; padding: 0 3px 0 5px } .b { margin-left: 5% } "
                    ".c { margin-left: auto; margin-right: -1em } span { margin: 0 4em; padding: 0 4em } "
@@ -682,7 +682,7 @@ TEST(DocumentBlocks, ToEachSideItHasTheMarginAndThePaddingOfEveryBlockItIsInside
             "paragraph: left -0.015625em* |.\n");
 }
 
-TEST(DocumentBlocks, AboveItHasTheLargestOfTheMarginsThatMeetThere) {
+TEST(DocumentBlocks, SpacesABlockByTheLargestOfTheMarginsThatMeetAboveIt) {
   EXPECT_EQ(Blocks("above",
                    ".two { margin: 2em 0 } .three { margin: 3em 0 0 } .px { margin: 20px 0 } .pc { margin: 4% 0 } "
                    ".none { margin: 0 }",
@@ -711,7 +711,7 @@ TEST(DocumentBlocks, AboveItHasTheLargestOfTheMarginsThatMeetThere) {
             "paragraph: |.\n");
 }
 
-TEST(DocumentBlocks, AMarginBelowNothingIsAddedToTheLargestAboveIt) {
+TEST(DocumentBlocks, AddsANegativeMarginToTheLargestPositiveOneAboveABlock) {
   EXPECT_EQ(Blocks("above", ".up { margin-top: -1em } .far { margin-top: -3em } .down { margin-bottom: 2em }",
                    "<body><div class='up'>zero</div><p>one</p><p class='up'>two</p><div class='far'>"
                    "<p class='up'>three</p></div>"
@@ -727,7 +727,7 @@ TEST(DocumentBlocks, AMarginBelowNothingIsAddedToTheLargestAboveIt) {
             "paragraph: above -1em* |.\n");
 }
 
-TEST(DocumentBlocks, PaddingIsAddedAndKeepsApartTheMarginsToEitherSideOfIt) {
+TEST(DocumentBlocks, AddsPaddingAndKeepsTheMarginsOnEitherSideOfItApart) {
   EXPECT_EQ(Blocks("above",
                    ".pad { margin: 2em 0; padding: 5px 0 7px } .in { margin: 3em 0 } .zero { padding: 0 } "
                    "span { padding: 9em 0; margin: 9em 0 }",
@@ -740,7 +740,7 @@ TEST(DocumentBlocks, PaddingIsAddedAndKeepsApartTheMarginsToEitherSideOfIt) {
             "paragraph: above 3em* |.\n");
 }
 
-TEST(DocumentBlocks, AnElementWithNothingInItMakesNoBlockAndItsMarginsMeetThoseAroundIt) {
+TEST(DocumentBlocks, MakesNoBlockForAnEmptyElementButLetsItsMarginsMeetThoseAroundIt) {
   EXPECT_EQ(Blocks("above",
                    ".gap { margin: 3em 0 1em } .tall { height: 2em; margin: 1em 0 } .in { height: 10px } "
                    "span { height: 9em }",
@@ -766,7 +766,7 @@ TEST(DocumentBlocks, AnElementWithNothingInItMakesNoBlockAndItsMarginsMeetThoseA
             "paragraph: |.\nparagraph: above 10px* |.\n");
 }
 
-TEST(DocumentBlocks, APageThatEndsAfterAnElementEndsBeforeTheBlockThatFollows) {
+TEST(DocumentBlocks, RecordsAPageBreakAfterAnElementAsOneBeforeTheBlockThatFollows) {
   EXPECT_EQ(Blocks("breaks",
                    ".before { page-break-before: always } .after { page-break-after: always } "
                    "span { page-break-before: always }",
@@ -787,7 +787,7 @@ TEST(DocumentBlocks, APageThatEndsAfterAnElementEndsBeforeTheBlockThatFollows) {
             "paragraph: |.\n");
 }
 
-TEST(DocumentBlocks, WhatIsToBeKeptOnOnePageIsByTheNearestBlockAroundIt) {
+TEST(DocumentBlocks, SetsWhatToKeepOnOnePageFromTheNearestEnclosingBlock) {
   EXPECT_EQ(Blocks("breaks", ".with { break-after: avoid } .together { break-inside: avoid } h3 { break-after: auto }",
                    "<body><h2>one</h2><h3>two</h3><p class='with together'>three <i>four</i></p>"
                    "<div class='together'><p>five</p>six</div><div class='with'><span>seven</span></div></body>"),
@@ -799,7 +799,7 @@ TEST(DocumentBlocks, WhatIsToBeKeptOnOnePageIsByTheNearestBlockAroundIt) {
             "paragraph: breaks with-next* |.\n");
 }
 
-TEST(DocumentBlocks, SaysWhatIsFloatedAndWhatIsCentredByItsMargins) {
+TEST(DocumentBlocks, ReportsWhatIsFloatedAndWhatIsCenteredByItsMargins) {
   EXPECT_EQ(Blocks("floated centred",
                    ".side { float: right } .mid { width: 60%; margin: 0 auto } .left { width: 60%; margin-left: auto } "
                    ".wide { margin: 0 auto } .narrow { width: 60% }",
@@ -818,7 +818,7 @@ TEST(DocumentBlocks, SaysWhatIsFloatedAndWhatIsCentredByItsMargins) {
             "paragraph: |.\n");
 }
 
-TEST(DocumentBlocks, SaysHowDeepInQuotationsAndInListsABlockIs) {
+TEST(DocumentBlocks, ReportsHowDeeplyABlockIsNestedInQuotationsAndLists) {
   EXPECT_EQ(Blocks("quotes lists", "blockquote.inline { display: inline }",
                    "<body><blockquote>one<blockquote><p>two</p></blockquote><ul><li>three<ol><li>four</li></ol></li>"
                    "</ul></blockquote><p>five</p><blockquote class='inline'>six</blockquote>"
@@ -833,7 +833,7 @@ TEST(DocumentBlocks, SaysHowDeepInQuotationsAndInListsABlockIs) {
             "paragraph: quotes 1 |.\n");
 }
 
-TEST(DocumentBlocks, ABlockHasTheFirstLettersStyleOfTheElementItIsTheFirstBlockOf) {
+TEST(DocumentBlocks, AppliesAnElementsFirstLetterStyleToItsFirstBlock) {
   EXPECT_EQ(Blocks("letter",
                    "p.drop::first-letter { float: left; font-size: 3em; font-weight: bold } "
                    "div.cap::first-letter { font-variant: small-caps } "
@@ -861,7 +861,7 @@ TEST(DocumentBlocks, ABlockHasTheFirstLettersStyleOfTheElementItIsTheFirstBlockO
             "paragraph: |.\n");
 }
 
-TEST(DocumentBlocks, ABlockBeginsFloatedIfItsFirstTextStandsInAFloatedPartOfALine) {
+TEST(DocumentBlocks, RecordsThatABlockBeginsFloatedIfItsFirstTextIsInAFloatedInlineElement) {
   EXPECT_EQ(Blocks("begins", ".drop { float: left } div.drop { float: right } br { float: left }",
                    "<body><p><span class='drop'>T</span>he first.</p><p>The <span class='drop'>s</span>econd.</p>"
                    "<p><b><span class='drop'>T</span></b>hird.</p><p><span class='drop'><i>F</i></span>ourth.</p>"
@@ -892,7 +892,7 @@ TEST(DocumentBlocks, ABlockBeginsFloatedIfItsFirstTextStandsInAFloatedPartOfALin
             "paragraph: | /.\n");
 }
 
-TEST(DocumentBlocks, SaysOfTextWhetherItIsPartOfABlockAndHowItIsSet) {
+TEST(DocumentBlocks, ReportsWhetherTextIsPartOfABlockAndHowItIsStyled) {
   EXPECT_EQ(Blocks("style", ".gone { display: none } i { font-size: 2em }",
                    "<html lang='en'><body> <p> one <b> </b><i>two</i> <span class='gone'>three <b>four</b></span>"
                    " five&#160;</p> <p class='gone'>six</p><p lang='fr'><b>seven</b></p></body></html>"),
@@ -901,7 +901,7 @@ TEST(DocumentBlocks, SaysOfTextWhetherItIsPartOfABlockAndHowItIsSet) {
             "paragraph: | [bold in-fr].\n");
 }
 
-TEST(DocumentBlocks, APictureIsAsTextThatIsMoreThanWhiteSpace) {
+TEST(DocumentBlocks, TreatsAPictureAsTextThatIsMoreThanWhiteSpace) {
   EXPECT_EQ(Blocks("none", "img.block { display: block } .gone { display: none }",
                    "<body><p>one <img/> two</p><div><img/></div><img/> <img/><img class='block'/>"
                    "<img class='gone'/><p class='gone'><img/></p></body>"),
@@ -912,7 +912,7 @@ TEST(DocumentBlocks, APictureIsAsTextThatIsMoreThanWhiteSpace) {
             "paragraph: | #.\n");
 }
 
-TEST(DocumentBlocks, AnElementDeeperThanIsKeptStillEndsBlocksAndHasItsTopMargin) {
+TEST(DocumentBlocks, StillEndsBlocksAndAppliesTheTopMarginOfAnElementDeeperThanItKeeps) {
   const std::string_view sheet = "div { margin: 2em 0; padding: 0 1em } p { margin: 3em 0 }";
   // The `i` is as deep as the `p` that closed before it, and is part of a line.
   const std::string_view document =
@@ -937,7 +937,7 @@ TEST(DocumentBlocks, AnElementDeeperThanIsKeptStillEndsBlocksAndHasItsTopMargin)
             "paragraph: above 2em* |");
 }
 
-TEST(DocumentBlocks, ABlockMoreThan64DeeperThanIsKeptEndsABlockOnlyAsItOpens) {
+TEST(DocumentBlocks, EndsABlockOnlyAsABlockElementOpensMoreThan64LevelsDeeperThanItKeeps) {
   const auto document = [](std::size_t deep) {
     std::string text = "<a>";
     for (std::size_t i = 0; i < deep; ++i) {
@@ -956,7 +956,7 @@ TEST(DocumentBlocks, ABlockMoreThan64DeeperThanIsKeptEndsABlockOnlyAsItOpens) {
   EXPECT_EQ(Walk("none", "", document(64), 1).lines, "paragraph: |.\nparagraph: |");
 }
 
-TEST(DocumentBlocks, WithNoMemoryBlocksStillBeginAndEndAndSayNothingOfThemselves) {
+TEST(DocumentBlocks, WithNoMemoryStillBeginsAndEndsBlocksButRecordsOnlyTheSpaceAboveAndARulesLine) {
   const Walked walked = Walk("", "p { margin: 1em 2em; text-align: center } li { font-weight: bold }",
                              "<body><p>one</p><ul><li>two<br/>three</li></ul><hr/><h2>four</h2></body>", 0);
   EXPECT_EQ(walked.lines,
@@ -990,7 +990,7 @@ bn::epub::CssStyle Setting(bn::epub::CssProperty property, std::int32_t number, 
   return style;
 }
 
-TEST(DocumentBlocks, WhiteSpaceIsASpaceATabALineEndAReturnOrAFormFeed) {
+TEST(DocumentBlocks, TreatsASpaceTabLineFeedReturnOrFormFeedAsWhiteSpace) {
   std::vector<std::uint8_t> memory(StyleStack::kLanguagesBytes + (2 * DocumentBlocks::kLevelBytes));
   DocumentBlocks blocks(memory);
   blocks.Begin();
@@ -1005,7 +1005,7 @@ TEST(DocumentBlocks, WhiteSpaceIsASpaceATabALineEndAReturnOrAFormFeed) {
   }
 }
 
-TEST(DocumentBlocks, ADocumentBegunStartsFromNothing) {
+TEST(DocumentBlocks, ResetsEverythingWhenADocumentBegins) {
   std::vector<std::uint8_t> memory(StyleStack::kLanguagesBytes + (2 * DocumentBlocks::kLevelBytes));
   DocumentBlocks blocks(memory);
   blocks.Begin();
@@ -1068,7 +1068,7 @@ TEST(DocumentBlocks, ADocumentBegunStartsFromNothing) {
   EXPECT_TRUE(blocks.HasBlock());
 }
 
-TEST(DocumentBlocks, AnElementClosedThatWasNeverOpenedIsNothing) {
+TEST(DocumentBlocks, IgnoresClosingAnElementThatIsNotOpen) {
   std::vector<std::uint8_t> memory(StyleStack::kLanguagesBytes + (2 * DocumentBlocks::kLevelBytes));
   DocumentBlocks blocks(memory);
   blocks.Begin();
@@ -1081,7 +1081,7 @@ TEST(DocumentBlocks, AnElementClosedThatWasNeverOpenedIsNothing) {
   EXPECT_EQ(blocks.Record().kind, BlockKind::kParagraph);
 }
 
-TEST(DocumentBlocks, KeepsNoMoreOpenElementsThanItsNumbersHaveRoomFor) {
+TEST(DocumentBlocks, KeepsNoMoreOpenElementsThanItsLevelLimitOrItsMemoryAllows) {
   std::vector<std::uint8_t> memory(StyleStack::kLanguagesBytes + (300 * DocumentBlocks::kLevelBytes));
   const DocumentBlocks blocks(memory);
   EXPECT_EQ(blocks.Levels(), DocumentBlocks::kMaxLevels);
@@ -1091,7 +1091,7 @@ TEST(DocumentBlocks, KeepsNoMoreOpenElementsThanItsNumbersHaveRoomFor) {
   EXPECT_EQ(DocumentBlocks(one).Levels(), 1U);
 }
 
-TEST(DocumentBlocks, DoesNoMoreWorkThanItSaysItMay) {
+TEST(DocumentBlocks, DoesNoMoreWorkThanMostWorkForReturns) {
   std::vector<std::uint8_t> memory(StyleStack::kLanguagesBytes + (4 * DocumentBlocks::kLevelBytes));
   DocumentBlocks blocks(memory);
   blocks.Begin();

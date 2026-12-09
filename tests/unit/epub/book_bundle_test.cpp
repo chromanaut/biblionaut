@@ -303,7 +303,7 @@ struct BookFixture {
   int steps = 0;
 };
 
-TEST(BookBundler, MakesABundleOfWhatTheBookSaysOfItself) {
+TEST(BookBundler, MakesABundleOfWhatTheBookStatesAboutItself) {
   BookFixture f;
   ASSERT_EQ(f.ReadBook(SmallBook()), PackageStatus::kOk);
   ASSERT_EQ(f.Make(), BookBundleStatus::kOk);
@@ -445,7 +445,7 @@ Files BigBook(int documents, int pictures, int entries) {
   return files;
 }
 
-TEST(BookBundler, FillsThePicturesInTheManifestsOrderWhateverOrderTheZipHasThemIn) {
+TEST(BookBundler, FillsInThePicturesInManifestOrderRegardlessOfTheZipFilesOrder) {
   BookFixture f;
   // 400 pictures: three passes over the directory, of 170, 170 and 60.
   Files files = BigBook(3, 400, 5);
@@ -497,10 +497,10 @@ TEST(BookBundler, FillsThePicturesInTheManifestsOrderWhateverOrderTheZipHasThemI
   EXPECT_EQ(f.bundler.Passes(), 2u);
 }
 
-TEST(BookBundler, DoesALittleAStepHoweverLargeTheBook) {
+TEST(BookBundler, BoundsEachStepsWorkHoweverLargeTheBook) {
   BookFixture f;
   ASSERT_EQ(f.ReadBook(BigBook(600, 400, 900), 131'072), PackageStatus::kOk);
-  ASSERT_EQ(f.Make(), BookBundleStatus::kOk) << "each step is held to its bounds as the bundle is made";
+  ASSERT_EQ(f.Make(), BookBundleStatus::kOk) << "Make() checks each step against its bounds";
   EXPECT_GT(f.steps, 100);
   ASSERT_EQ(f.Open(), BundleStatus::kOk);
   EXPECT_EQ(f.bundle.Book().documents, 600u);
@@ -517,7 +517,7 @@ TEST(BookBundler, DoesALittleAStepHoweverLargeTheBook) {
   }
 }
 
-TEST(BookBundler, MakesABundleOfABookWhoseContentsAreMissingOrSpoiled) {
+TEST(BookBundler, MakesABundleOfABookWhoseContentsAreMissingOrDamaged) {
   const auto with = [](const std::string& ncx, bool listed = true) {
     Files files = SmallBook();
     for (auto& [path, contents] : files) {
@@ -583,7 +583,7 @@ TEST(BookBundler, KeepsNoMoreEntriesOfTheContentsThanABundleHasRoomFor) {
   EXPECT_EQ(f.bundle.Check(BundleTable::kContents), BundleStatus::kOk);
 }
 
-TEST(BookBundler, RefusesWhatItCannotMakeABundleOf) {
+TEST(BookBundler, RejectsWhatItCannotMakeABundleOf) {
   BookFixture f;
   ASSERT_EQ(f.ReadBook(SmallBook()), PackageStatus::kOk);
   // A file for the bundle that already has something in it.
@@ -614,10 +614,10 @@ TEST(BookBundler, RefusesWhatItCannotMakeABundleOf) {
   ASSERT_EQ(f.bundleFile.Open(f.storage, "/book.bundle", OpenMode::kCreate), StorageStatus::kOk);
   EXPECT_EQ(f.bundler.Make(*f.package, f.archive, f.entries, f.reader, f.xml, f.bundleFile, BookFixture::About()),
             BookBundleStatus::kNoBook);
-  EXPECT_EQ(f.bundleFile.Size(), 0u) << "and nothing was written";
+  EXPECT_EQ(f.bundleFile.Size(), 0u) << "and the bundler wrote nothing";
 }
 
-TEST(BookBundler, EndsInAStatusWhenStorageFailsAndLeavesNoBundle) {
+TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundle) {
   // The test counts how many steps making the bundle of a book of some size
   // takes, then makes storage fail, for reads and for writes, before each of
   // those steps. The table of contents is the first file of the ZIP file,
@@ -679,7 +679,7 @@ TEST(BookBundler, EndsInAStatusWhenStorageFailsAndLeavesNoBundle) {
         // could not be read.
         EXPECT_EQ(f.Open(), BundleStatus::kOk) << fault << " " << before;
         EXPECT_TRUE(f.storage.Contents("/book.bundle") == whole)
-            << "storage failed and a different bundle was made: " << fault << " before step " << before;
+            << "storage failed and the bundler made a different bundle: " << fault << " before step " << before;
         continue;
       }
       EXPECT_EQ(status, fault == 0 ? BookBundleStatus::kUnreadable : BookBundleStatus::kStoreFailed)
@@ -689,7 +689,7 @@ TEST(BookBundler, EndsInAStatusWhenStorageFailsAndLeavesNoBundle) {
       if (fault != 2) {
         // (A sync that fails leaves whatever the card holds, which here is the
         // whole bundle: the status is what says to make it again.)
-        EXPECT_NE(f.Open(), BundleStatus::kOk) << "a making that failed left a bundle: " << fault << " " << before;
+        EXPECT_NE(f.Open(), BundleStatus::kOk) << "the bundler failed and left a bundle: " << fault << " " << before;
       }
     }
   }

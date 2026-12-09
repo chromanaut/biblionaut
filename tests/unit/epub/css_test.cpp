@@ -178,7 +178,7 @@ std::string Declared(std::string_view declaration) {
   return lines.substr(begin.size(), lines.size() - begin.size() - end.size());
 }
 
-TEST(CssReader, TellsOfARulesSelectorsAndWhatItSets) {
+TEST(CssReader, ReportsARulesSelectorsAndDeclarations) {
   EXPECT_EQ(Read("p.first, h1 { text-indent: 0; font-weight: bold }\n.note { margin-left: 2em; }"),
             "{\n"
             "S 0,1,1 p.first\n"
@@ -195,7 +195,7 @@ TEST(CssReader, TellsOfARulesSelectorsAndWhatItSets) {
   EXPECT_EQ(Read("p{}"), "{\nS 0,0,1 p\n}\n");
 }
 
-TEST(CssReader, ReadsSelectorsByElementClassAndIdJoinedByDescentOrAsChild) {
+TEST(CssReader, ReadsTypeClassAndIdSelectorsJoinedByDescendantOrChildCombinators) {
   struct Checker final : bn::epub::CssHandler {
     void OnRuleBegin() noexcept override {}
     void OnSelector(const bn::epub::CssSelector& selector) noexcept override {
@@ -235,7 +235,7 @@ TEST(CssReader, ReadsSelectorsByElementClassAndIdJoinedByDescentOrAsChild) {
   EXPECT_EQ(Read("\n div\t#main\n>p.x { }"), "{\nS 1,1,2 div #main > p.x\n}\n");
 }
 
-TEST(CssReader, ReadsTheElementStraightAfterAnother) {
+TEST(CssReader, ReadsTheNextSiblingCombinator) {
   EXPECT_EQ(Read("h2 + p, h1+p.first, div > h2 + p i, a+b+c {}"),
             "{\nS 0,0,2 h2 + p\nS 0,1,2 h1 + p.first\nS 0,0,4 div > h2 + p i\nS 0,0,3 a + b + c\n}\n");
   // A `+` that is part of a number, or of anything in brackets, is not a
@@ -248,7 +248,7 @@ TEST(CssReader, ReadsTheElementStraightAfterAnother) {
   }
 }
 
-TEST(CssReader, ReadsWhatASelectorAsksOfAnAttribute) {
+TEST(CssReader, ReadsTheAttributeTestsOfASelector) {
   struct Checker final : bn::epub::CssHandler {
     void OnRuleBegin() noexcept override {}
     void OnSelector(const bn::epub::CssSelector& selector) noexcept override {
@@ -303,7 +303,7 @@ TEST(CssReader, ReadsWhatASelectorAsksOfAnAttribute) {
             "{\nS 1,4,1 a#y.x[href][rel=\"\"]\nS 0,1,2 td[colspan=\"2\"] p\n}\n");
 }
 
-TEST(CssReader, WritesAnAttributesNameAsADocumentHasIt) {
+TEST(CssReader, ReportsAnAttributesNameAsADocumentWritesIt) {
   // In lowercase, with a `:` after a namespace's prefix. `|` with no prefix
   // means no namespace, which is the namespace of a plain name; `*|` means any.
   EXPECT_EQ(Read("[EPUB|Type~=\"Note\"], [xml|lang], [|title], [*|HREF], [DATA-x=A] {}"),
@@ -317,7 +317,7 @@ TEST(CssReader, WritesAnAttributesNameAsADocumentHasIt) {
   EXPECT_EQ(Read(R"([\65 pub|t\79pe], [e\70 ub\:type] {})"), "{\nS 0,1,0 [epub:type]\nS 0,1,0 [epub:type]\n}\n");
 }
 
-TEST(CssReader, TakesTheQuotesAndBackslashesOutOfAnAttributesValue) {
+TEST(CssReader, RemovesTheQuotesAndBackslashesFromAnAttributesValue) {
   // Either kind of quotes, with the other kind inside kept as it is; a quote, a
   // character by its number and a line end after a backslash; and anything else
   // inside quotes stands for itself.
@@ -327,7 +327,7 @@ TEST(CssReader, TakesTheQuotesAndBackslashesOutOfAnAttributesValue) {
             "S 0,1,0 [a=\"Abc\"]\nS 0,1,0 [a=\"12\"]\nS 0,1,0 [a=\"10\"]\nS 0,1,0 [a=\"]{,;\"]\n}\n");
 }
 
-TEST(CssReader, DropsBracketsThatDoNotHoldATestOfAnAttribute) {
+TEST(CssReader, DropsBracketsThatDoNotContainAnAttributeTest) {
   for (const char* bad :
        {"[]",     "[ ]",  "[a=]", "[a=1]",   "[=b]",   "[a b]", "[a=b c]", "[a=b ii]", "[a=b i i]",  "[a==b]", "[a~b]",
         "[a!=b]", "[1a]", "[a|]", "[a|b|c]", "[|a|b]", "[*|]",  "[*a]",    "[a='b'x]", "[a='b''c']", "p[a][]"}) {
@@ -349,11 +349,11 @@ TEST(CssReader, DropsBracketsThatDoNotHoldATestOfAnAttribute) {
   EXPECT_EQ(Read("[a=\"b\\ \n{} i {}"), "X attribute selector: [a=\"b\\\nX rule: \n{\nS 0,0,1 i\n}\n");
 }
 
-TEST(CssReader, WritesElementNamesSmallAndLeavesClassesAndIdsAsTheyAre) {
+TEST(CssReader, LowercasesElementNamesAndLeavesClassesAndIdsAsTheyAre) {
   EXPECT_EQ(Read("DIV.Note P#Top{}"), "{\nS 1,1,2 div.Note p#Top\n}\n");
 }
 
-TEST(CssReader, TakesTheBackslashesOutOfNames) {
+TEST(CssReader, DecodesBackslashEscapesInNames) {
   // A backslash before a character that could not otherwise be in a name;
   // and a character by its number, with the space that ends the number.
   EXPECT_EQ(Read(R"(.a\:b, .\31 0, #x\2e y, .caf\e9, .\1F600 z {})"),
@@ -369,7 +369,7 @@ TEST(CssReader, TakesTheBackslashesOutOfNames) {
             "c\n}\n");
 }
 
-TEST(CssReader, ReadsFirstLetterAndTakesLinkAsAlwaysSo) {
+TEST(CssReader, ReadsFirstLetterAndTreatsLinkAsAlwaysMatching) {
   EXPECT_EQ(Read("p::first-letter, p.x:first-letter, a:link, a.ref:LINK {}"),
             "{\nS 0,0,2 p ::first-letter\nS 0,1,2 p.x ::first-letter\nS 0,1,1 a\nS 0,2,1 a.ref\n}\n");
   // Nothing can come after it, in its own part of the selector or in
@@ -381,7 +381,7 @@ TEST(CssReader, ReadsFirstLetterAndTakesLinkAsAlwaysSo) {
       "X selector: p::first-letter[x]\nX rule: \n");
 }
 
-TEST(CssReader, DropsASelectorItDoesNotReadAndKeepsTheOthersOfItsRule) {
+TEST(CssReader, DropsASelectorItDoesNotSupportAndKeepsTheRulesOtherSelectors) {
   EXPECT_EQ(Read("h1 ~ p, p[lang=], a:hover, p::before, li:nth-child(2n + 1), h2 ~ p, q:after, p { margin-top: 0 }"),
             "X sibling selector: h1 ~ p\n"
             "X attribute selector: p[lang=]\n"
@@ -404,7 +404,7 @@ TEST(CssReader, DropsASelectorItDoesNotReadAndKeepsTheOthersOfItsRule) {
   }
 }
 
-TEST(CssReader, DropsARuleNoneOfWhoseSelectorsCouldBeRead) {
+TEST(CssReader, DropsARuleThatHasNoSelectorsLeft) {
   PiecewiseSource source("p ~ p, a:visited { margin: 0; color: red } b { font-style: italic }", 4096);
   Recorder recorder;
   CssReader reader;
@@ -418,7 +418,7 @@ TEST(CssReader, DropsARuleNoneOfWhoseSelectorsCouldBeRead) {
   EXPECT_EQ(reader.Dropped(CssDropped::kProperty), 0U);
 }
 
-TEST(CssReader, DropsASelectorWithMorePartsClassesOrAttributesThanThereIsRoomFor) {
+TEST(CssReader, DropsASelectorThatExceedsTheLimitOfPartsClassesOrAttributeTests) {
   std::string parts = "a";
   for (std::size_t i = 1; i < CssReader::kMaxCompounds; ++i) {
     parts += " > a";
@@ -443,7 +443,7 @@ TEST(CssReader, DropsASelectorWithMorePartsClassesOrAttributesThanThereIsRoomFor
   EXPECT_EQ(Read(attributes + "[c], i {}"), "X selector: " + attributes + "[c]\n{\nS 0,0,1 i\n}\n");
 }
 
-TEST(CssReader, ReadsEachPropertyItKnows) {
+TEST(CssReader, ReadsEachPropertyItSupports) {
   const std::vector<std::pair<const char*, const char*>> cases = {
       {"font-style: italic", "D font-style: italic\n"},
       {"font-style: oblique", "D font-style: oblique\n"},
@@ -528,7 +528,7 @@ TEST(CssReader, ReadsEachPropertyItKnows) {
   }
 }
 
-TEST(CssReader, TakesMarginAndPaddingApartIntoTheFourSides) {
+TEST(CssReader, ExpandsMarginAndPaddingIntoTheFourSides) {
   EXPECT_EQ(Declared("margin: 1em"),
             "D margin-top: 1em\nD margin-right: 1em\nD margin-bottom: 1em\nD margin-left: 1em\n");
   EXPECT_EQ(Declared("margin: 1em auto"),
@@ -548,7 +548,7 @@ TEST(CssReader, TakesMarginAndPaddingApartIntoTheFourSides) {
   EXPECT_EQ(Declared("margin:"), "X value: margin:\n");
 }
 
-TEST(CssReader, TakesOfListStyleWhatStandsBeforeAnItem) {
+TEST(CssReader, KeepsOnlyTheMarkerTypeOfListStyle) {
   EXPECT_EQ(Declared("list-style: none"), "D list-style-type: none\n");
   EXPECT_EQ(Declared("list-style: square"), "D list-style-type: square\n");
   // CssReader skips the marker's position and its picture, in any order.
@@ -582,7 +582,7 @@ TEST(CssReader, TakesOfListStyleWhatStandsBeforeAnItem) {
   EXPECT_EQ(Declared("list-style-image: none"), "X property: list-style-image\n");
 }
 
-TEST(CssReader, ReadsTheLineAlongABoxsTopAndBottom) {
+TEST(CssReader, ReadsTheTopAndBottomBorders) {
   EXPECT_EQ(Declared("border-top-style: solid"), "D border-top-style: solid\n");
   EXPECT_EQ(Declared("border-bottom-style: Hidden"), "D border-bottom-style: hidden\n");
   EXPECT_EQ(Declared("border-top-width: 2px"), "D border-top-width: 2px\n");
@@ -603,7 +603,7 @@ TEST(CssReader, ReadsTheLineAlongABoxsTopAndBottom) {
   EXPECT_EQ(Declared("border-left: 1px solid"), "X property: border-left\n");
 }
 
-TEST(CssReader, TakesBorderApartIntoTheTopAndTheBottom) {
+TEST(CssReader, ExpandsBorderIntoTheTopAndBottomBorders) {
   EXPECT_EQ(Declared("border: 1px solid #000"),
             "D border-top-style: solid\nD border-bottom-style: solid\nD border-top-width: 1px\n"
             "D border-bottom-width: 1px\n");
@@ -637,7 +637,7 @@ TEST(CssReader, TakesBorderApartIntoTheTopAndTheBottom) {
   EXPECT_EQ(Declared("border:"), "X value: border:\n");
 }
 
-TEST(CssReader, TakesOfBorderStyleAndWidthTheTopsAndTheBottoms) {
+TEST(CssReader, KeepsOnlyTheTopAndBottomOfBorderStyleAndWidth) {
   EXPECT_EQ(Declared("border-style: solid"), "D border-top-style: solid\nD border-bottom-style: solid\n");
   EXPECT_EQ(Declared("border-style: solid none"), "D border-top-style: solid\nD border-bottom-style: solid\n");
   EXPECT_EQ(Declared("border-style: none solid dotted"), "D border-top-style: none\nD border-bottom-style: dotted\n");
@@ -651,7 +651,7 @@ TEST(CssReader, TakesOfBorderStyleAndWidthTheTopsAndTheBottoms) {
   EXPECT_EQ(Declared("border-style: solid inherit"), "X value: border-style: solid inherit\n");
 }
 
-TEST(CssReader, TakesFontApart) {
+TEST(CssReader, ExpandsTheFontShorthand) {
   EXPECT_EQ(Declared("font: 12px serif"),
             "D font-style: normal\nD font-variant: normal\nD font-variant-numeric: normal\nD font-weight: normal\n"
             "D font-size: 12px\n"
@@ -675,7 +675,7 @@ TEST(CssReader, TakesFontApart) {
   EXPECT_EQ(Declared("font: caption"), "X value: font: caption\n");
 }
 
-TEST(CssReader, TurnsEveryUnitOfLengthIntoOneOfFour) {
+TEST(CssReader, ConvertsEveryUnitOfLengthToOneOfFour) {
   EXPECT_EQ(Declared("width: 12pt"), "D width: 16px\n");
   EXPECT_EQ(Declared("width: 1pc"), "D width: 16px\n");
   EXPECT_EQ(Declared("width: 0.5in"), "D width: 48px\n");
@@ -692,7 +692,7 @@ TEST(CssReader, TurnsEveryUnitOfLengthIntoOneOfFour) {
   EXPECT_EQ(Declared("width: 0.0004em"), "D width: 0em\n");
 }
 
-TEST(CssReader, HoldsANumberToTheMostItCanBe) {
+TEST(CssReader, ClampsANumberToTheLargestValue) {
   EXPECT_EQ(Declared("width: 99999999999999999999999999px"), "D width: 100000px\n");
   EXPECT_EQ(Declared("text-indent: -99999999999999999999999999em"), "D text-indent: -100000em\n");
   EXPECT_EQ(Declared("width: 99999in"), "D width: 100000px\n");
@@ -741,7 +741,7 @@ TEST(CssReader, DropsAValueItDoesNotUnderstand) {
   }
 }
 
-TEST(CssReader, DropsAPropertyItDoesNotKnowByItsName) {
+TEST(CssReader, DropsAnUnsupportedPropertyAndReportsItsName) {
   EXPECT_EQ(Declared("color: #333; -webkit-hyphens: auto; Text-Transform: uppercase; _height: 1px"),
             "X property: color\nX property: -webkit-hyphens\nX property: Text-Transform\nX property: _height\n");
   // And text that is not a declaration.
@@ -750,7 +750,7 @@ TEST(CssReader, DropsAPropertyItDoesNotKnowByItsName) {
             "X declaration: ok\n");
 }
 
-TEST(CssReader, MarksWhatIsImportant) {
+TEST(CssReader, MarksImportantDeclarations) {
   EXPECT_EQ(Declared("margin-top: 1em !important"), "D margin-top: 1em !important\n");
   EXPECT_EQ(Declared("margin-top: 1em!IMPORTANT"), "D margin-top: 1em !important\n");
   EXPECT_EQ(Declared("margin: 1em 2em ! important"),
@@ -761,7 +761,7 @@ TEST(CssReader, MarksWhatIsImportant) {
   EXPECT_EQ(Declared("margin-top: !important"), "X value: margin-top: !important\n");
 }
 
-TEST(CssReader, PassesOverComments) {
+TEST(CssReader, SkipsComments) {
   EXPECT_EQ(
       Read("/* one */ p /* two */ { /* three */ margin-top /* four */ : 1em /* five */ ; /* six */ } /* seven */"),
       "{\nS 0,0,1 p\nD margin-top: 1em\n}\n");
@@ -789,7 +789,7 @@ TEST(CssReader, KeepsWhatIsInsideQuotesAndBracketsAsText) {
             "{\nS 0,0,1 p\nD font-family: open; margin-top: 1em\n}\n{\nS 0,0,1 b\n}\n");
 }
 
-TEST(CssReader, ReadsTheRulesOfAMediaBlockOnlyIfItIsForAReader) {
+TEST(CssReader, ReadsTheRulesOfAMediaBlockOnlyIfItIsForAReadingDevice) {
   EXPECT_EQ(Read("@media screen { p { margin-top: 1em } b {} } i {}"),
             "{\nS 0,0,1 p\nD margin-top: 1em\n}\n{\nS 0,0,1 b\n}\n{\nS 0,0,1 i\n}\n");
   EXPECT_EQ(Read("@media print { p { margin-top: 1em } @page { margin: 0 } b {} } i {}"),
@@ -810,7 +810,7 @@ TEST(CssReader, ReadsTheRulesOfAMediaBlockOnlyIfItIsForAReader) {
   }
 }
 
-TEST(CssReader, TellsOfAnImport) {
+TEST(CssReader, ReportsAnImport) {
   EXPECT_EQ(Read("@import url(a.css);\n@import url(\"b c.css\");\n@import 'd.css';\n@import \"e.css\" screen;\n"
                  "@import url( f.css ) not amzn-mobi;\n@IMPORT \"g.css\""),
             "I a.css\nI b c.css\nI d.css\nI e.css\nI f.css\nI g.css\n");
@@ -824,7 +824,7 @@ TEST(CssReader, TellsOfAnImport) {
   EXPECT_EQ(Read("@import url(data:text/css;base64,AA==); b {}"), "I data:text/css;base64,AA==\n{\nS 0,0,1 b\n}\n");
 }
 
-TEST(CssReader, PassesOverTheOtherAtRulesWithTheirBlocks) {
+TEST(CssReader, SkipsTheOtherAtRulesWithTheirBlocks) {
   EXPECT_EQ(Read("@charset \"utf-8\";\n"
                  "@namespace epub \"http://www.idpf.org/2007/ops\";\n"
                  "@font-face { font-family: \"X\"; src: url(x.ttf) }\n"
@@ -839,7 +839,7 @@ TEST(CssReader, PassesOverTheOtherAtRulesWithTheirBlocks) {
   EXPECT_EQ(Read("@ { p {} } b {}"), "X at-rule: \n{\nS 0,0,1 b\n}\n");
 }
 
-TEST(CssReader, GoesOnAfterAMistake) {
+TEST(CssReader, ContinuesAfterAnError) {
   // A brace that closes nothing; a declaration with no semicolon after
   // it; a rule with a block inside it; a semicolon where a rule should be.
   EXPECT_EQ(Read("} p { margin-top: 1em }"), "{\nS 0,0,1 p\nD margin-top: 1em\n}\n");
@@ -858,7 +858,7 @@ TEST(CssReader, GoesOnAfterAMistake) {
   EXPECT_EQ(Read("\xEF\xBB\xBF@import \"a.css\"; p {}"), "I a.css\n{\nS 0,0,1 p\n}\n");
 }
 
-TEST(CssReader, EndsWhatIsOpenAtTheEndOfTheSheet) {
+TEST(CssReader, ClosesWhatIsOpenAtTheEndOfTheSheet) {
   EXPECT_EQ(Read("p { margin-top: 1em"), "{\nS 0,0,1 p\nD margin-top: 1em\n}\n");
   EXPECT_EQ(Read("p { margin-top: 1em;"), "{\nS 0,0,1 p\nD margin-top: 1em\n}\n");
   EXPECT_EQ(Read("@media screen { p { margin-top: 1em"), "{\nS 0,0,1 p\nD margin-top: 1em\n}\n");
@@ -868,7 +868,7 @@ TEST(CssReader, EndsWhatIsOpenAtTheEndOfTheSheet) {
   EXPECT_EQ(Read("@font-face { src: url(x)"), "X at-rule: font-face\n");
 }
 
-TEST(CssReader, DropsWhatIsLongerThanThereIsRoomForAndGoesOn) {
+TEST(CssReader, DropsAPreludeOrDeclarationThatIsTooLongAndContinues) {
   std::string selectors;
   while (selectors.size() <= CssReader::kMaxPrelude) {
     selectors += "p.some-class-or-other, ";
@@ -910,7 +910,7 @@ std::string EverySort() {
   return sheet;
 }
 
-TEST(CssReader, SaysTheSameHoweverTheSheetIsCutUp) {
+TEST(CssReader, ReportsTheSameHoweverTheSourceSplitsTheSheet) {
   const std::string sheet = EverySort();
   const std::string whole = Read(sheet, sheet.size());
   EXPECT_GT(whole.size(), 20'000U);
@@ -919,7 +919,7 @@ TEST(CssReader, SaysTheSameHoweverTheSheetIsCutUp) {
   }
 }
 
-TEST(CssReader, ReadsOnePieceAtAStepAndNoMore) {
+TEST(CssReader, ReadsOneChunkAtEachStepAndNoMore) {
   const std::string sheet = EverySort();
   PiecewiseSource source(sheet, 4096);
   Recorder recorder;
@@ -943,7 +943,7 @@ TEST(CssReader, ReadsOnePieceAtAStepAndNoMore) {
   EXPECT_EQ(static_cast<std::size_t>(source.reads), steps);
 }
 
-TEST(CssReader, CountsWhatItToldOfAndWhatItPassedOver) {
+TEST(CssReader, CountsWhatItReportedAndWhatItDropped) {
   const std::string sheet =
       "p, b:hover, i[x=], u ~ s, q::after, 1 { margin: 0; color: red; width: 1vh; oops }\n"
       "a:visited { }\n@font-face { }\n@media print { }\n"
@@ -977,7 +977,7 @@ TEST(CssReader, CountsWhatItToldOfAndWhatItPassedOver) {
   EXPECT_EQ(std::adjacent_find(names.begin(), names.end()), names.end());
 }
 
-TEST(CssReader, DoesNothingUntilItIsBegunAndCanReadOneSheetAfterAnother) {
+TEST(CssReader, DoesNothingBeforeBeginAndCanReadOneSheetAfterAnother) {
   CssReader reader;
   EXPECT_EQ(reader.Status(), CssStatus::kNotStarted);
   EXPECT_FALSE(reader.Step());
@@ -1029,7 +1029,7 @@ TEST(CssDeclarations, AreReadFromAStyleAttribute) {
   EXPECT_EQ(recorder.lines, "");
 }
 
-TEST(CssFamilies, AreTakenOffAListOneAtATime) {
+TEST(CssFamilies, AreSplitFromAListOneAtATime) {
   const auto names = [](std::string_view list, std::size_t room = 64) {
     std::vector<char> name(room);
     std::string out;
@@ -1055,7 +1055,7 @@ TEST(CssFamilies, AreTakenOffAListOneAtATime) {
             "[\xE3\x83\x92\xE3\x83\xA9\xE3\x82\xAE\xE3\x83\x8E][mincho]");
 }
 
-TEST(CssReader, EndsWhateverBytesItIsGiven) {
+TEST(CssReader, FinishesReadingAnySequenceOfBytes) {
   // Sheets with bytes changed, removed and inserted at random, and bytes that
   // never were a sheet: CssReader reads each to its end, a piece at a step.
   const std::string sheet = EverySort().substr(0, 3000);

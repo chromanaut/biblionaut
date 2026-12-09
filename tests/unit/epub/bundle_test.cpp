@@ -203,7 +203,7 @@ TEST(ChapterState, EveryStateHasAName) {
   EXPECT_STREQ(bn::epub::ChapterStateName(ChapterState::kRefused), "refused");
 }
 
-TEST(Bundle, ANewBundleOpensAndSaysWhatItWasMadeOf) {
+TEST(Bundle, OpensANewBundleAndReportsWhatItWasMadeFrom) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(5, 3), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -263,7 +263,8 @@ TEST(Bundle, ReadsEachOfTheBooksStringsByItself) {
   std::string_view text = "not read";
   ASSERT_EQ(fixture.bundle.ReadString(BundleString::kTitle, room, text), BundleStatus::kOk);
   EXPECT_EQ(text, "A Title");
-  EXPECT_EQ(static_cast<const void*>(text.data()), static_cast<const void*>(room.data())) << "it is in the room";
+  EXPECT_EQ(static_cast<const void*>(text.data()), static_cast<const void*>(room.data()))
+      << "the text is in the caller's buffer";
   ASSERT_EQ(fixture.bundle.ReadString(BundleString::kAuthor, room, text), BundleStatus::kOk);
   EXPECT_EQ(text, "");
   ASSERT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room, text), BundleStatus::kOk);
@@ -279,7 +280,7 @@ TEST(Bundle, ReadsEachOfTheBooksStringsByItself) {
   EXPECT_EQ(text, "");
 }
 
-TEST(Bundle, FindsATableOfStringsDamagedWhereALengthGoesPastItsEnd) {
+TEST(Bundle, ReturnsDamagedWhereALengthRunsPastTheEndOfTheStringsTable) {
   for (const Bytes& strings : {Bytes{}, Bytes{7}, StringsOf({"A Title"}), StringsOf({"A Title", "x", "en"}),
                                Part(StringsOf({"A Title", "", "en-GB", "id"}), 0, 18)}) {
     BundleFixture fixture;
@@ -307,7 +308,7 @@ TEST(Bundle, FindsATableOfStringsDamagedWhereALengthGoesPastItsEnd) {
   EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room, text), BundleStatus::kDamaged);
 }
 
-TEST(Bundle, ReadsNoStringOfABundleNotOpenOrWhileWorkIsUnderWay) {
+TEST(Bundle, ReadsNoStringWhenNotOpenOrWhileWorkIsInProgress) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(1, 0, StringsOf({"A Title", "", "en", ""})), BundleStatus::kOk);
   std::array<std::uint8_t, 23> room{};
@@ -324,7 +325,7 @@ TEST(Bundle, ReadsNoStringOfABundleNotOpenOrWhileWorkIsUnderWay) {
   EXPECT_EQ(text, "en");
 }
 
-TEST(Bundle, IsLaidOutAsTheFormatSays) {
+TEST(Bundle, IsLaidOutAsTheFormatDefines) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(5, 3), BundleStatus::kOk);
   const Bytes& bytes = fixture.OnCard();
@@ -394,7 +395,7 @@ TEST(Bundle, IsLaidOutAsTheFormatSays) {
   ASSERT_EQ(fixture.bundle.Commit(3, record), BundleStatus::kOk);
   const Bytes& after = fixture.OnCard();
   const std::size_t begin = 8192 + 4096 + 20 + (3 * 88);
-  EXPECT_EQ(U32(after, 8192 + 4096 + 4), 3u) << "the other slot, with the next number";
+  EXPECT_EQ(U32(after, 8192 + 4096 + 4), 3u) << "the other slot, with the next sequence number";
   EXPECT_EQ(after[begin], 2) << "cut short";
   EXPECT_EQ(after[begin + 1], 5);
   EXPECT_EQ(U16(after, begin + 2), 9u);
@@ -411,22 +412,22 @@ TEST(Bundle, IsLaidOutAsTheFormatSays) {
   for (std::size_t i = 0; i < 32; ++i) {
     EXPECT_EQ(after[begin + 56 + i], 3 + i);
   }
-  EXPECT_EQ(U32(after, 8192 + 4096 + 12), 16384u + 1024u) << "the segments end where its last sector does";
+  EXPECT_EQ(U32(after, 8192 + 4096 + 12), 16384u + 1024u) << "the segments end at the end of the segment's last sector";
   EXPECT_EQ(U32(after, 8192 + 4096 + 460), Crc(after, 8192 + 4096, 8192 + 4096 + 460));
 }
 
-TEST(Bundle, ASlotIsItsRecordsFilledOutToPages) {
+TEST(Bundle, SizesASlotAsItsRecordsPaddedToWholePages) {
   EXPECT_EQ(BundleSlotBytes(0), 4096u);
   EXPECT_EQ(BundleSlotBytes(1), 4096u);
-  EXPECT_EQ(BundleSlotBytes(46), 4096u) << "24 and 46 of 88 are 4,072";
+  EXPECT_EQ(BundleSlotBytes(46), 4096u) << "24 bytes and 46 records of 88 bytes total 4,072";
   EXPECT_EQ(BundleSlotBytes(47), 8192u);
-  EXPECT_EQ(BundleSlotBytes(279), 24576u) << "six pages to the byte";
+  EXPECT_EQ(BundleSlotBytes(279), 24576u) << "exactly six pages";
   EXPECT_EQ(BundleSlotBytes(280), 28672u);
   EXPECT_EQ(BundleSlotBytes(2014), 180224u);
   EXPECT_EQ(BundleSlotBytes(65535), 5767168u);
 }
 
-TEST(Bundle, GivesBackTheRecordsOfTheSpineAndOfThePictures) {
+TEST(Bundle, ReturnsTheRecordsOfTheSpineAndOfThePictures) {
   BundleFixture fixture;
   // Enough of each that the tables run over several pages of the file.
   ASSERT_EQ(fixture.Make(400, 300), BundleStatus::kOk);
@@ -500,7 +501,7 @@ TEST(Bundle, CommitsChaptersAndFindsThemAgainWhenOpened) {
     ASSERT_EQ(fixture.bundle.Commit(chapter, record), BundleStatus::kOk);
     committed[chapter] = record;
     end += static_cast<std::uint32_t>(((bytes + 511) / 512) * 512);
-    EXPECT_EQ(fixture.bundle.DataEnd(), end) << "filled out to its sector";
+    EXPECT_EQ(fixture.bundle.DataEnd(), end) << "padded to the end of its sector";
     EXPECT_EQ(fixture.bundle.Sequence(), ++sequence);
     EXPECT_EQ(fixture.OnCard().size(), end);
   }
@@ -531,7 +532,7 @@ TEST(Bundle, CommitsChaptersAndFindsThemAgainWhenOpened) {
   }
 }
 
-TEST(Bundle, WritesTheSlotsInTurnAndNeverTheOneInForce) {
+TEST(Bundle, WritesTheSlotsAlternatelyAndNeverTheOneInForce) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(5, 0), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -545,7 +546,7 @@ TEST(Bundle, WritesTheSlotsInTurnAndNeverTheOneInForce) {
     ASSERT_EQ(fixture.bundle.Commit(n, record), BundleStatus::kOk);
     const Bytes& after = fixture.OnCard();
     EXPECT_EQ(Part(after, slots[inForce], 4096), Part(before, slots[inForce], 4096))
-        << "the slot in force is left as it is";
+        << "the slot in force is unchanged";
     EXPECT_EQ(Part(after, 0, 8192), Part(before, 0, 8192)) << "and so are the header and tables";
     // What a commit writes: the rest of the segment's sector, and one slot.
     ASSERT_EQ(fixture.storage.written.size(), 2u);
@@ -557,7 +558,7 @@ TEST(Bundle, WritesTheSlotsInTurnAndNeverTheOneInForce) {
   }
 }
 
-TEST(Bundle, KeepsARecordThatLiesAcrossTwoPagesAndASlotThatEndsWithItsPage) {
+TEST(Bundle, StoresARecordThatSpansTwoPagesAndASlotThatFillsItsLastPage) {
   // The record of the 47th chapter begins 4,068 bytes into the slot. And a slot
   // of 279 records fills exactly six pages, with its checksum in the last four
   // bytes.
@@ -585,7 +586,7 @@ TEST(Bundle, KeepsARecordThatLiesAcrossTwoPagesAndASlotThatEndsWithItsPage) {
   }
 }
 
-TEST(Bundle, AChapterCommittedAgainTakesTheOldOnesPlaceInTheCount) {
+TEST(Bundle, CountsOnlyTheLastCommitOfAChapterInTheTotals) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(3, 0), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -634,7 +635,7 @@ TEST(Bundle, CommitsAChapterThatHasNoSegment) {
   EXPECT_EQ(fixture.bundle.Totals().notImported, 1u);
 }
 
-TEST(Bundle, RecordsEachStepOfACommitAndTheWholeInTheTrace) {
+TEST(Bundle, TracesEachStepOfACommitAndTheWholeCommit) {
   using Records = std::vector<std::pair<bn::core::SpanId, std::uint32_t>>;
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(3, 0), BundleStatus::kOk);
@@ -669,7 +670,7 @@ TEST(Bundle, RecordsEachStepOfACommitAndTheWholeInTheTrace) {
       (Records{{bn::epub::kSpanCommitCopy, 0}, {bn::epub::kSpanCommitSyncSlot, 0}, {bn::epub::kSpanBundleCommit, 2}}));
 }
 
-TEST(Bundle, RefusesToCommitWhatCannotBe) {
+TEST(Bundle, RejectsAnInvalidCommit) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(3, 0), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -689,20 +690,21 @@ TEST(Bundle, RefusesToCommitWhatCannotBe) {
   EXPECT_EQ(fixture.bundle.Commit(1, wrong), BundleStatus::kMisused) << "longer than was written";
   wrong = record;
   wrong.directoryOffset = 661;
-  EXPECT_EQ(fixture.bundle.Commit(1, wrong), BundleStatus::kMisused) << "a directory that runs out of its segment";
+  EXPECT_EQ(fixture.bundle.Commit(1, wrong), BundleStatus::kMisused)
+      << "a directory that runs past the end of its segment";
   wrong = record;
   wrong.state = static_cast<ChapterState>(5);
-  EXPECT_EQ(fixture.bundle.Commit(1, wrong), BundleStatus::kMisused) << "a state there is none of";
+  EXPECT_EQ(fixture.bundle.Commit(1, wrong), BundleStatus::kMisused) << "a state that does not exist";
   wrong = BundleChapter{};
   wrong.segmentOffset = record.segmentOffset;
-  EXPECT_EQ(fixture.bundle.Commit(1, wrong), BundleStatus::kMisused) << "a place, and no segment";
+  EXPECT_EQ(fixture.bundle.Commit(1, wrong), BundleStatus::kMisused) << "an offset, and no segment";
 
   EXPECT_EQ(fixture.OnCard(), before) << "none of which wrote anything";
   EXPECT_TRUE(fixture.bundle.IsOpen());
-  EXPECT_EQ(fixture.bundle.Commit(1, record), BundleStatus::kOk) << "and the bundle is as good as it was";
+  EXPECT_EQ(fixture.bundle.Commit(1, record), BundleStatus::kOk) << "and the bundle still works";
 }
 
-TEST(Bundle, TakesTheOtherSlotWhenTheNewerIsSpoiled) {
+TEST(Bundle, UsesTheOlderSlotWhenTheNewerIsDamaged) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(5, 0), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -723,8 +725,9 @@ TEST(Bundle, TakesTheOtherSlotWhenTheNewerIsSpoiled) {
   ASSERT_EQ(fixture.bundle.ReadChapter(0, record), BundleStatus::kOk);
   EXPECT_EQ(record, first);
   ASSERT_EQ(fixture.bundle.ReadChapter(1, record), BundleStatus::kOk);
-  EXPECT_EQ(record, BundleChapter{}) << "the chapter the spoiled slot recorded is not imported";
-  EXPECT_EQ(fixture.bundle.DataEnd(), second.segmentOffset) << "and its segment's place is where the next is written";
+  EXPECT_EQ(record, BundleChapter{}) << "the chapter that the damaged slot recorded reads as not imported";
+  EXPECT_EQ(fixture.bundle.DataEnd(), second.segmentOffset)
+      << "and the next segment is written where that chapter's segment began";
   EXPECT_EQ(fixture.bundle.Totals().notImported, 4u);
 
   // The next commit writes over the spoiled slot, and all is well again.
@@ -743,7 +746,7 @@ TEST(Bundle, TakesTheOtherSlotWhenTheNewerIsSpoiled) {
   EXPECT_FALSE(fixture.bundle.IsOpen());
 }
 
-TEST(Bundle, FindsAnyByteOfItsHeaderOrOfTheSlotInForceThatHasChanged) {
+TEST(Bundle, DetectsAChangeToAnyByteOfItsHeaderOrOfTheSlotInForce) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(60, 2), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -780,7 +783,7 @@ TEST(Bundle, FindsAnyByteOfItsHeaderOrOfTheSlotInForceThatHasChanged) {
   EXPECT_EQ(fixture.bundle.Sequence(), 3u);
 }
 
-TEST(Bundle, SaysWhenAFileIsNoBundleOrOneOfAnotherVersion) {
+TEST(Bundle, ReportsAFileThatIsNotABundleOrIsOfAnotherVersion) {
   BundleFixture fixture;
   fixture.storage.Put(kPath, {});
   EXPECT_EQ(fixture.Open(), BundleStatus::kNotBundle);
@@ -789,12 +792,13 @@ TEST(Bundle, SaysWhenAFileIsNoBundleOrOneOfAnotherVersion) {
   fixture.storage.Put(kPath, Pattern(50'000, 3));
   EXPECT_EQ(fixture.Open(), BundleStatus::kNotBundle);
   fixture.storage.Put(kPath, Bytes(50'000, 0));
-  EXPECT_EQ(fixture.Open(), BundleStatus::kNotBundle) << "the page a bundle being made has for a header";
+  EXPECT_EQ(fixture.Open(), BundleStatus::kNotBundle) << "the header page of a bundle that is still being made";
 
   ASSERT_EQ(fixture.Make(5, 0), BundleStatus::kOk);
   Bytes& bytes = fixture.storage.entries.at(kPath).data;
   bytes[4] = static_cast<std::uint8_t>(bn::epub::kBundleFormat - 1);
-  EXPECT_EQ(fixture.Open(), BundleStatus::kOtherVersion) << "whatever else it holds, as the format before";
+  EXPECT_EQ(fixture.Open(), BundleStatus::kOtherVersion)
+      << "the previous format's version, whatever else the file holds";
   bytes[4] = static_cast<std::uint8_t>(bn::epub::kBundleFormat);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   // Cut short partway through the second slot, and then before the first.
@@ -808,10 +812,10 @@ TEST(Bundle, SaysWhenAFileIsNoBundleOrOneOfAnotherVersion) {
   EXPECT_EQ(fixture.Open(), BundleStatus::kDamaged);
   EXPECT_FALSE(fixture.bundle.IsOpen());
   BundleChapter record;
-  EXPECT_EQ(fixture.bundle.ReadChapter(0, record), BundleStatus::kMisused) << "nothing is to be had of it";
+  EXPECT_EQ(fixture.bundle.ReadChapter(0, record), BundleStatus::kMisused) << "no record can be read from it";
 }
 
-TEST(Bundle, AHeaderThatPassesItsChecksumMustStillSayWhatAHeaderSays) {
+TEST(Bundle, RejectsAHeaderThatPassesItsChecksumButHoldsInvalidValues) {
   // Each of these is a header with one number changed and its checksum
   // corrected, as a faulty maker would write it.
   struct Change {
@@ -841,7 +845,7 @@ TEST(Bundle, AHeaderThatPassesItsChecksumMustStillSayWhatAHeaderSays) {
   }
 }
 
-TEST(Bundle, ASlotThatPassesItsChecksumMustStillHoldRecords) {
+TEST(Bundle, RejectsASlotThatPassesItsChecksumButHoldsInvalidValues) {
   // The same for a slot: a record with one number changed, and the slot's
   // checksum corrected. The bundle then takes the other slot.
   struct Change {
@@ -898,7 +902,7 @@ TEST(Bundle, ASlotThatPassesItsChecksumMustStillHoldRecords) {
   }
 }
 
-TEST(Bundle, DoesNoMoreThanAPageOfWorkAStep) {
+TEST(Bundle, DoesAtMostOnePageOfWorkPerStep) {
   // A book of 2,014 documents: slots of 44 pages.
   BundleFixture fixture;
   BundleMaker maker(fixture.page);
@@ -931,7 +935,7 @@ TEST(Bundle, DoesNoMoreThanAPageOfWorkAStep) {
     return steps;
   };
   EXPECT_EQ(stepped([&maker] { return maker.Step(); }, "making"), 44 + 44 + 1 + 1)
-      << "a page of a slot a step, the header page, the sync";
+      << "one page of a slot per step, the header page, the sync";
   ASSERT_EQ(maker.Status(), BundleStatus::kOk);
   fixture.file.Close();
 
@@ -944,14 +948,14 @@ TEST(Bundle, DoesNoMoreThanAPageOfWorkAStep) {
 
   ASSERT_EQ(bundle.BeginCheck(BundleTable::kSpine), BundleStatus::kOk);
   EXPECT_EQ(stepped([&bundle] { return bundle.Step(); }, "checking"), 12)
-      << "48,336 bytes from ten bytes into a page: to the end of that page, then a page of the file a step";
+      << "48,336 bytes from ten bytes into a page: to the end of that page, then one page of the file per step";
   ASSERT_EQ(bundle.Status(), BundleStatus::kOk);
 
   BundleChapter record;
   ASSERT_TRUE(fixture.WriteSegment(1, Pattern(700, 1), record));
   ASSERT_EQ(bundle.BeginCommit(2013, record), BundleStatus::kOk);
   EXPECT_EQ(stepped([&bundle] { return bundle.Step(); }, "committing"), 1 + 1 + 44 + 1)
-      << "the segment's sector filled, a sync, the slot, a sync";
+      << "the segment's sector padded, a sync, the slot, a sync";
   ASSERT_EQ(bundle.Status(), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   BundleChapter got;
@@ -959,7 +963,7 @@ TEST(Bundle, DoesNoMoreThanAPageOfWorkAStep) {
   EXPECT_EQ(got, record);
 }
 
-TEST(Bundle, IsNotToBeAskedAnythingWhileWorkIsUnderWay) {
+TEST(Bundle, RejectsRequestsWhileWorkIsInProgressOrWhenNotOpen) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(100, 2), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -997,7 +1001,7 @@ TEST(Bundle, IsNotToBeAskedAnythingWhileWorkIsUnderWay) {
   EXPECT_EQ(crampedMaker.Begin(fixture.file), BundleStatus::kMisused);
 }
 
-TEST(Bundle, SaysWhichEpubItIsOf) {
+TEST(Bundle, MatchesOnlyTheEpubItWasMadeFrom) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(5, 0), BundleStatus::kOk);
   EXPECT_FALSE(fixture.bundle.IsOf(1'234'567, 0x5B7A1234, 0xD1EC7000)) << "not open";
@@ -1060,7 +1064,7 @@ TEST(Bundle, EndsInAStatusWhenStorageFails) {
         more = fixture.bundle.Step();
       }
       if (!more) {
-        EXPECT_EQ(stepsBefore, 1 + 1 + 3 + 1) << "the segment filled out and synced, three pages of slot, a sync";
+        EXPECT_EQ(stepsBefore, 1 + 1 + 3 + 1) << "the segment padded and synced, three pages of slot, a sync";
         break;
       }
       fixture.storage.failReads = fault == 0;
@@ -1097,7 +1101,7 @@ TEST(Bundle, EndsInAStatusWhenStorageFails) {
   EXPECT_EQ(fixture.Make(5, 0), BundleStatus::kStoreFailed);
 }
 
-TEST(BundleMaker, TakesItsTablesInOrderAndARecordForEveryFile) {
+TEST(BundleMaker, RequiresItsTablesInOrderAndARecordForEveryFile) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.file.Open(fixture.storage, kPath, OpenMode::kCreate), StorageStatus::kOk);
   BundleMaker maker(fixture.page);
@@ -1113,7 +1117,7 @@ TEST(BundleMaker, TakesItsTablesInOrderAndARecordForEveryFile) {
   ASSERT_EQ(maker.WriteFile(FileNumber(0, 1)), BundleStatus::kOk);
   ASSERT_EQ(maker.BeginTable(BundleTable::kPictures), BundleStatus::kOk);
   ASSERT_EQ(maker.WriteFile(FileNumber(0, 4)), BundleStatus::kOk);
-  EXPECT_EQ(maker.Finish(BookOf(2, 1)), BundleStatus::kMisused) << "the contents not begun";
+  EXPECT_EQ(maker.Finish(BookOf(2, 1)), BundleStatus::kMisused) << "the contents table is not begun";
   ASSERT_EQ(maker.BeginTable(BundleTable::kContents), BundleStatus::kOk);
   EXPECT_EQ(maker.Finish(BookOf(2, 1)), BundleStatus::kMisused) << "one document's record where the book has two";
   EXPECT_EQ(maker.Finish(BookOf(1, 2)), BundleStatus::kMisused) << "and one picture's where it has two";
@@ -1208,7 +1212,7 @@ void MakeAndCommit(BundleFixture& fixture, std::uint16_t documents, Told& told) 
   }
 }
 
-TEST(Bundle, LosesNoCommittedChapterWheneverThePowerGoes) {
+TEST(Bundle, LosesNoCommittedChapterWheneverThePowerFails) {
   struct Torn {
     std::size_t bytes;
     bool spoils;
@@ -1380,7 +1384,7 @@ TEST(Bundle, RecordsNoChapterWhoseSegmentTheCardMayNotHave) {
       ++recorded;
       ASSERT_EQ(got, record) << first << " " << second;
       ASSERT_EQ(Part(fixture.OnCard(), at, 700), now)
-          << "a chapter is recorded, and its segment is another's: the power went after " << first
+          << "a chapter is recorded with another segment's bytes: the power failed after " << first
           << " changes and then " << second;
     }
   }

@@ -1143,7 +1143,7 @@ struct SegmentFixture {
     EXPECT_LE(storage.written.size(), before + most) << "a call wrote more pages than it may";
     mostWrites = std::max(mostWrites, storage.written.size() - before);
     for (std::size_t i = before; i < storage.written.size(); ++i) {
-      EXPECT_EQ(storage.written[i].offset, segmentBegin + (pagesWritten * 4096)) << "a page out of its turn";
+      EXPECT_EQ(storage.written[i].offset, segmentBegin + (pagesWritten * 4096)) << "a page written out of order";
       EXPECT_TRUE(storage.written[i].size == 4096 || lastPage) << "a write that is not a whole page";
       ++pagesWritten;
     }
@@ -1318,7 +1318,7 @@ std::uint32_t Pair(std::span<const std::uint8_t> bytes, std::size_t at) {
   return bytes[at] | (std::uint32_t{bytes[at + 1]} << 8U);
 }
 
-TEST(BlockStyle, IsWrittenAsOnlyTheFieldsItHasAndReadBackTheSame) {
+TEST(BlockStyle, StoresOnlyItsPresentFieldsAndLoadsBackUnchanged) {
   // A style with no fields writes no bytes.
   std::array<std::uint8_t, bn::epub::kBlockStyleMostBytes> bytes{};
   EXPECT_EQ(bn::epub::StoreBlockStyle(BlockStyle{}, bytes), 0U);
@@ -1408,17 +1408,17 @@ TEST(BlockStyle, IsWrittenAsOnlyTheFieldsItHasAndReadBackTheSame) {
     copy.at(at) = value;
     return !bn::epub::LoadBlockStyle(std::span(copy).first(length), read);
   };
-  EXPECT_TRUE(spoiled(4, 6, bn::epub::kBlockStyleMostBytes)) << "an alignment there is none of";
-  EXPECT_TRUE(spoiled(5, 2, bn::epub::kBlockStyleMostBytes)) << "a direction there is none of";
+  EXPECT_TRUE(spoiled(4, 6, bn::epub::kBlockStyleMostBytes)) << "an alignment that does not exist";
+  EXPECT_TRUE(spoiled(5, 2, bn::epub::kBlockStyleMostBytes)) << "a direction that does not exist";
   BlockStyle one;
   one.has = bn::epub::kBlockSize;
   ASSERT_EQ(bn::epub::StoreBlockStyle(one, bytes), 6U);
-  EXPECT_TRUE(spoiled(2, 5, 6)) << "the book's, and not there";
+  EXPECT_TRUE(spoiled(2, 5, 6)) << "marked as the book's, and not present";
   EXPECT_TRUE(spoiled(0, 0, 4)) << "masks with no field";
-  EXPECT_FALSE(spoiled(4, 9, 6)) << "(a size is any number)";
+  EXPECT_FALSE(spoiled(4, 9, 6)) << "(any number is a valid size)";
 }
 
-TEST(Segment, IsLaidOutAsTheFormatSays) {
+TEST(Segment, IsLaidOutAsTheFormatDefines) {
   // A chapter small enough to list its bytes here one by one.
   SegmentFixture f;
   f.MakeBundle(3);
@@ -1465,7 +1465,7 @@ TEST(Segment, IsLaidOutAsTheFormatSays) {
   ASSERT_GE(bytes.size(), blocks.size() + 4);
   EXPECT_EQ(Bytes(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(blocks.size())), blocks);
   std::size_t at = blocks.size();
-  EXPECT_EQ(U32(bytes, at), Crc(bytes, 0, at)) << "the heading's checksum, of all of it before";
+  EXPECT_EQ(U32(bytes, at), Crc(bytes, 0, at)) << "the heading's checksum, over every byte of the heading before it";
   at += 4;
   const std::size_t second = at;
   const Bytes paragraph = {
@@ -1506,7 +1506,7 @@ TEST(Segment, IsLaidOutAsTheFormatSays) {
     EXPECT_EQ(U32(bytes, entry + 4), records.at(i).at(1)) << i;
     EXPECT_EQ(U32(bytes, entry + 8), records.at(i).at(2)) << i;
     EXPECT_EQ(bytes.at(entry + 12), records.at(i).at(3)) << i;
-    EXPECT_EQ(bytes.at(entry + 13), records.at(i).at(4)) << "the low byte of its bits for breaking";
+    EXPECT_EQ(bytes.at(entry + 13), records.at(i).at(4)) << "the low byte of its breaking bits";
     EXPECT_EQ(U16(bytes, entry + 14), 0U);
   }
   at = index + 48;
@@ -1576,7 +1576,7 @@ TEST(Segment, IsLaidOutAsTheFormatSays) {
   EXPECT_EQ(record.characterRows, rows);
 }
 
-TEST(Segment, KeepsTheCharactersItsTextUsesAndSaysWhenSomeHadNoRoom) {
+TEST(Segment, KeepsTheCharactersItsTextUsesAndReportsWhenSomeHadNoRoom) {
   SegmentFixture f;
   f.MakeBundle(3);
   // Text in three rows, one of them past the first 65,536 characters; a byte
@@ -1633,7 +1633,7 @@ TEST(Segment, KeepsTheCharactersItsTextUsesAndSaysWhenSomeHadNoRoom) {
   EXPECT_EQ(set.Rows(), 0U);
 }
 
-TEST(Segment, KeepsNoCharactersWhereItWasGivenNothingToKeepThemIn) {
+TEST(Segment, KeepsNoCharactersWhenTheWriterHasNoMemoryForThem) {
   SegmentFixture f(false);
   f.MakeBundle(2);
   // Text: the directory records that its characters were not kept, which does
@@ -1665,7 +1665,7 @@ TEST(Segment, KeepsNoCharactersWhereItWasGivenNothingToKeepThemIn) {
   EXPECT_TRUE(f.reader.CharactersKept());
 }
 
-TEST(Segment, HoldsWhatWasWrittenWhateverTheChapter) {
+TEST(Segment, ContainsWhatWasWrittenForAnyChapter) {
   for (const std::uint32_t seed : {1U, 2U, 3U, 6U}) {
     SegmentFixture f;
     f.MakeBundle(4);
@@ -1911,7 +1911,7 @@ TEST(SegmentReader, FindsAPlaceByItsBlockItsCharactersItsSourceAndItsId) {
   EXPECT_FALSE(f.reader.Place().found);
 }
 
-TEST(SegmentReader, GivesThePlacesOfOtherBlocksFromTheIndexPageItHasInHand) {
+TEST(SegmentReader, ReturnsThePlacesOfOtherBlocksFromTheIndexPageItHolds) {
   SegmentFixture f;
   f.MakeBundle(2);
   const std::vector<Op> ops = MakeChapter(12, 900, 0, false);
@@ -1984,7 +1984,7 @@ TEST(SegmentReader, GivesThePlacesOfOtherBlocksFromTheIndexPageItHasInHand) {
   EXPECT_FALSE(f.reader.PlaceInHand(601, place));
 }
 
-TEST(SegmentReader, TakesTheFirstOfTwoIdsOfOneNameAndAnIdBetweenBlocksIsAtTheNext) {
+TEST(SegmentReader, FindsTheFirstOfTwoIdsWithOneNameAndPlacesAnIdBetweenBlocksAtTheNext) {
   SegmentFixture f;
   f.MakeBundle(1);
   const std::vector<Op> ops = {
@@ -2019,7 +2019,7 @@ TEST(SegmentReader, TakesTheFirstOfTwoIdsOfOneNameAndAnIdBetweenBlocksIsAtTheNex
   EXPECT_EQ(walked.anchors.size(), 4U);
 }
 
-TEST(SegmentWriter, CutsLongTextIntoItemsAtCharactersAndCountsTheRowsItUses) {
+TEST(SegmentWriter, SplitsLongTextIntoItemsBetweenCharactersAndRecordsTheRowsTheTextUses) {
   SegmentFixture f;
   f.MakeBundle(1);
   // Characters of three bytes, passed so that the room left in an item is one
@@ -2112,7 +2112,7 @@ BlockStyle CellStyle(std::uint16_t column, std::uint8_t span, std::uint8_t depth
   return style;
 }
 
-TEST(SegmentWriter, MeasuresEachTablesColumnsAndTheReaderGivesThemBack) {
+TEST(SegmentWriter, MeasuresEachTablesColumnsSoThatTheSegmentReaderReturnsThem) {
   SegmentFixture f;
   f.MakeBundle(2);
   const auto cell = [](std::vector<Op>& ops, std::uint16_t column, std::uint8_t span, std::uint8_t depth,
@@ -2312,7 +2312,7 @@ TEST(SegmentWriter, LeavesOutAndCountsWhatThereIsNoRoomFor) {
     EXPECT_EQ(f.writer.Language("l" + std::to_string(i)), i + 1);
   }
   EXPECT_EQ(f.writer.Language("one-more"), 0);
-  EXPECT_EQ(f.writer.Language(std::string(23, 'y')), 0) << "(of a length a tag may be, but there are fifteen)";
+  EXPECT_EQ(f.writer.Language(std::string(23, 'y')), 0) << "(a valid length for a tag, but fifteen are kept already)";
   EXPECT_EQ(f.writer.Language("l7"), 8);
   EXPECT_EQ(f.writer.LeftOut(), 3U);
 
@@ -2392,7 +2392,7 @@ TEST(SegmentWriter, LeavesOutAndCountsWhatThereIsNoRoomFor) {
   EXPECT_FALSE(f.reader.Place().found);
 }
 
-TEST(SegmentWriter, RefusesWhatIsOutOfTurnAndStaysRefused) {
+TEST(SegmentWriter, RejectsCallsOutOfOrderAndKeepsRejecting) {
   SegmentFixture f;
   f.MakeBundle(1);
   const auto begun = [&f] {
@@ -2410,11 +2410,11 @@ TEST(SegmentWriter, RefusesWhatIsOutOfTurnAndStaysRefused) {
   EXPECT_EQ(cramped.Begin(f.file, f.bundle.DataEnd()), SegmentStatus::kMisused);
 
   EXPECT_EQ(begun()->Text("x"), SegmentStatus::kMisused) << "text outside a block";
-  EXPECT_EQ(f.writer.Text("x"), SegmentStatus::kMisused) << "and it stays so";
+  EXPECT_EQ(f.writer.Text("x"), SegmentStatus::kMisused) << "and the writer keeps rejecting";
   EXPECT_EQ(f.writer.BeginBlock(SegmentBlockKind::kParagraph, 0, {}, 0), SegmentStatus::kMisused);
   EXPECT_EQ(begun()->EndBlock(), SegmentStatus::kMisused);
   EXPECT_EQ(begun()->BeginBlock(SegmentBlockKind::kHeading, 0, {}, 0), SegmentStatus::kMisused)
-      << "a heading of no level";
+      << "a heading with no level";
   EXPECT_EQ(begun()->BeginBlock(SegmentBlockKind::kHeading, 7, {}, 0), SegmentStatus::kMisused);
   EXPECT_EQ(begun()->BeginBlock(SegmentBlockKind::kParagraph, 1, {}, 0), SegmentStatus::kMisused);
   EXPECT_EQ(begun()->BeginBlock(static_cast<SegmentBlockKind>(0), 0, {}, 0), SegmentStatus::kMisused);
@@ -2433,7 +2433,7 @@ TEST(SegmentWriter, RefusesWhatIsOutOfTurnAndStaysRefused) {
   EXPECT_EQ(inBlock()->BeginEndBlocks(), SegmentStatus::kMisused) << "a block is open";
   RunStyle run;
   run.language = 1;
-  EXPECT_EQ(inBlock()->Style(run), SegmentStatus::kMisused) << "a language that was never told";
+  EXPECT_EQ(inBlock()->Style(run), SegmentStatus::kMisused) << "a language that the writer was never given";
   run.language = 0;
   run.familyClass = 8;
   EXPECT_EQ(inBlock()->Style(run), SegmentStatus::kMisused);
@@ -2455,7 +2455,7 @@ TEST(SegmentWriter, RefusesWhatIsOutOfTurnAndStaysRefused) {
   ASSERT_EQ(writer->BeginEndBlocks(), SegmentStatus::kOk);
   while (writer->Step()) {
   }
-  EXPECT_EQ(writer->SetPictureSize(0, 1, 1), SegmentStatus::kMisused) << "a picture there is none of";
+  EXPECT_EQ(writer->SetPictureSize(0, 1, 1), SegmentStatus::kMisused) << "a picture that does not exist";
   writer = begun();
   ASSERT_EQ(writer->BeginEndBlocks(), SegmentStatus::kOk);
   while (writer->Step()) {
@@ -2556,7 +2556,7 @@ TEST(SegmentWriter, EndsInAStatusWhenStorageFails) {
     }
     EXPECT_EQ(status, SegmentStatus::kStoreFailed) << "with write " << failing << " failing";
     EXPECT_EQ(f.writer.Status(), SegmentStatus::kStoreFailed);
-    EXPECT_EQ(f.writer.EndBlock(), SegmentStatus::kStoreFailed) << "and nothing more is taken";
+    EXPECT_EQ(f.writer.EndBlock(), SegmentStatus::kStoreFailed) << "and the writer accepts nothing more";
     // The bundle is unchanged: the chapter is not imported.
     f.storage.failWrites = StorageStatus::kOk;
     ASSERT_EQ(f.OpenBundle(), BundleStatus::kOk);
@@ -2564,7 +2564,7 @@ TEST(SegmentWriter, EndsInAStatusWhenStorageFails) {
   }
 }
 
-TEST(SegmentReader, SaysASegmentIsDamagedWhateverByteOfItIsChanged) {
+TEST(SegmentReader, ReportsDamageOrReadsAsWrittenWhicheverByteOfASegmentChanges) {
   // A chapter of a few pages, with two index pages and two anchor pages, and
   // every byte of it changed in turn. Every request then either ends in a
   // status that reports the damage, or returns what the chapter held: never
@@ -2610,12 +2610,12 @@ TEST(SegmentReader, SaysASegmentIsDamagedWhateverByteOfItIsChanged) {
       return false;
     }
     if (Listed(set) != characters || !set.Whole()) {
-      ADD_FAILURE() << what << ": the page of characters was taken and says something else";
+      ADD_FAILURE() << what << ": the page of characters was accepted and holds something else";
       return false;
     }
     if (f.reader.Blocks() != want.blocks.size() || f.reader.Characters() != want.characters ||
         f.reader.SourceBytes() != 99 || f.reader.Language(1) != "fr" || f.reader.Language(2) != "de") {
-      ADD_FAILURE() << what << ": the directory was taken and says something else";
+      ADD_FAILURE() << what << ": the directory was accepted and records something else";
       return false;
     }
     if (f.reader.SeekStart() != SegmentStatus::kOk) {
@@ -2629,7 +2629,7 @@ TEST(SegmentReader, SaysASegmentIsDamagedWhateverByteOfItIsChanged) {
       if (got.kind != want.blocks[i].kind || got.level != want.blocks[i].level ||
           !(got.style == want.blocks[i].style) || got.items != want.blocks[i].items ||
           got.characters != want.blocks[i].characters) {
-        ADD_FAILURE() << what << ": block " << i << " was given, and is not what was written";
+        ADD_FAILURE() << what << ": block " << i << " was returned, and is not what was written";
         return false;
       }
     }
@@ -2645,7 +2645,7 @@ TEST(SegmentReader, SaysASegmentIsDamagedWhateverByteOfItIsChanged) {
       }
       if (f.reader.Place().charactersBefore != want.blocks[block].charactersBefore ||
           f.reader.Place().source != want.blocks[block].source || f.reader.Place().kind != want.blocks[block].kind) {
-        ADD_FAILURE() << what << ": the index's record of block " << block << " was given, and is something else";
+        ADD_FAILURE() << what << ": the index's record of block " << block << " was returned, and is something else";
         return false;
       }
     }
@@ -2695,7 +2695,7 @@ TEST(SegmentReader, SaysASegmentIsDamagedWhateverByteOfItIsChanged) {
   EXPECT_LE(harmless, 4U);
 }
 
-TEST(SegmentWriter, TakesABlockThatBeginsBeforeTheLastAsBeginningWhereTheLastDid) {
+TEST(SegmentWriter, TreatsABlockThatBeginsBeforeTheLastAsBeginningWhereTheLastDid) {
   // The segment reader searches the index by where each block began, which
   // works only if those positions never decrease.
   SegmentFixture f;
@@ -2796,7 +2796,7 @@ void CommitOneBlock(SegmentFixture& f, Bytes block, std::uint32_t characters, st
   ASSERT_EQ(f.bundle.Commit(0, record), BundleStatus::kOk);
 }
 
-TEST(SegmentReader, TakesABlockThatSaysWhatCannotBeForDamaged) {
+TEST(SegmentReader, ReportsABlockWithInvalidValuesAsDamaged) {
   // Blocks written here a byte at a time, each with the correct checksum of its
   // bytes, so that the checksum is not what reveals the fault.
   struct Case {
@@ -2877,7 +2877,7 @@ TEST(SegmentReader, TakesABlockThatSaysWhatCannotBeForDamaged) {
   }
 }
 
-TEST(SegmentReader, HoldsABlockToTheMostCharactersABlockMayHaveAndSaysWhetherItIsCarriedOn) {
+TEST(SegmentReader, RejectsABlockOverTheCharacterLimitAndReportsWhetherOneIsCarriedOn) {
   // A block of text items of 4,088 bytes, the most that an item may hold, and
   // an item with the rest; each block with the correct checksum of its bytes.
   const auto blockOf = [](std::uint32_t characters) {
@@ -2931,7 +2931,7 @@ TEST(SegmentReader, HoldsABlockToTheMostCharactersABlockMayHaveAndSaysWhetherItI
   }
 }
 
-TEST(SegmentWriter, WritesNoBlockOfMoreCharactersThanABlockMayHaveAndSaysWhereOneIsCarriedOn) {
+TEST(SegmentWriter, WritesNoBlockOfMoreCharactersThanABlockMayHaveAndRecordsWhereOneIsCarriedOn) {
   constexpr std::uint32_t kMost = bn::epub::kSegmentMostBlockCharacters;
   SegmentFixture f;
   f.MakeBundle(1);
@@ -3002,7 +3002,7 @@ TEST(SegmentWriter, WritesNoBlockOfMoreCharactersThanABlockMayHaveAndSaysWhereOn
   }
 }
 
-TEST(SegmentReader, PassesOverAnItemOfAKindItDoesNotKnowAndGivesABlockOfOneAsItsNumber) {
+TEST(SegmentReader, SkipsAnItemOfAnUnknownKindAndReturnsABlockOfAnUnknownKindWithItsNumber) {
   SegmentFixture f;
   f.MakeBundle(1);
   // A block of kind 9, with an item of kind 12 between two text items: the item
@@ -3024,7 +3024,7 @@ TEST(SegmentReader, PassesOverAnItemOfAKindItDoesNotKnowAndGivesABlockOfOneAsIts
   EXPECT_EQ(f.reader.Place().kind, 9);
 }
 
-TEST(SegmentReader, RefusesARecordThatIsOfNoSegmentAndWhatIsAskedOutOfTurn) {
+TEST(SegmentReader, RejectsARecordThatDescribesNoSegmentAndRequestsOutOfOrder) {
   SegmentFixture f;
   f.MakeBundle(2);
   f.WriteAndCommit(0, MakeChapter(41, 20));
@@ -3050,7 +3050,7 @@ TEST(SegmentReader, RefusesARecordThatIsOfNoSegmentAndWhatIsAskedOutOfTurn) {
   EXPECT_EQ(opens(changed), SegmentStatus::kDamaged) << "a segment past the file's end";
   changed = record;
   changed.directoryOffset = record.segmentBytes - 10;
-  EXPECT_EQ(opens(changed), SegmentStatus::kDamaged) << "a directory that runs out of its segment";
+  EXPECT_EQ(opens(changed), SegmentStatus::kDamaged) << "a directory that runs past the end of its segment";
   changed = record;
   changed.directoryBytes = 19;
   EXPECT_EQ(opens(changed), SegmentStatus::kDamaged) << "a directory too short to be one";
@@ -3076,9 +3076,9 @@ TEST(SegmentReader, RefusesARecordThatIsOfNoSegmentAndWhatIsAskedOutOfTurn) {
   ASSERT_EQ(f.reader.SeekStart(), SegmentStatus::kOk);
   EXPECT_EQ(f.reader.NextItem(item), SegmentStatus::kMisused);
   ASSERT_EQ(f.reader.ReadBlock(block), SegmentStatus::kOk);
-  EXPECT_EQ(f.reader.ReadBlock(block), SegmentStatus::kMisused) << "its items are not read yet";
+  EXPECT_EQ(f.reader.ReadBlock(block), SegmentStatus::kMisused) << "its items have not been read yet";
   ASSERT_EQ(f.reader.BeginFindBlock(3), SegmentStatus::kOk);
-  EXPECT_EQ(f.reader.BeginFindBlock(4), SegmentStatus::kMisused) << "while something is being looked for";
+  EXPECT_EQ(f.reader.BeginFindBlock(4), SegmentStatus::kMisused) << "while a search is in progress";
   EXPECT_EQ(f.reader.NextItem(item), SegmentStatus::kMisused);
   SegmentPicture picture;
   bool found = false;
@@ -3135,7 +3135,7 @@ TEST(SegmentReader, EndsInAStatusWhenStorageFails) {
   ExpectSameBlock(got, want.blocks.at(0), 0);
 }
 
-TEST(Segment, AChapterIsThereOrNotWheneverThePowerGoes) {
+TEST(Segment, LeavesAChapterWholeOrAbsentWheneverThePowerFails) {
   // Two chapters imported, with the power failing at every change of the card
   // while the second is written and committed. What is left opens as a bundle;
   // the first chapter reads as it was written; and the second is either not
@@ -3190,7 +3190,7 @@ TEST(Segment, AChapterIsThereOrNotWheneverThePowerGoes) {
         continue;
       }
       ++imported;
-      EXPECT_TRUE(readsAs(2, wantSecond)) << "a chapter that is there is not whole, at cut " << cut;
+      EXPECT_TRUE(readsAs(2, wantSecond)) << "a chapter that is present is not whole, at cut " << cut;
     }
   }
   EXPECT_GT(imported, 0);

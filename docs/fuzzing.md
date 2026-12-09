@@ -623,7 +623,8 @@ A run that finds something fails.
 Its summary names the target and the input, in the lines that `tools/fuzz.py` ends with.
 The input is among the run's files, along with what each run printed.
 `gh run download` fetches them, and the summary's own lines explain how to reproduce the failure on a developer's computer and how to reduce the input.
-Nothing waits for these runs, so check a pull request's run before merging the pull request.
+The rules for `main` do not require these runs, so check a pull request's run before you merge the pull request.
+Closing or merging a pull request cancels its run if that run is still in progress, and the nightly run for `main` fuzzes the merged code.
 The workflow fuzzes whatever targets `tools/fuzz.py` lists, so the workflow fuzzes a new target without naming it.
 
 On a developer's computer, run `tools/fuzz.py` for a minute on the targets of what changed, which finds problems that lie near the seeds.

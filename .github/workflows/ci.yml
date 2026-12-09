@@ -4,9 +4,19 @@ on:
   push:
     branches: [main]
   pull_request:
+    # GitHub's default activity types for a pull request, and closed (see
+    # concurrency).
+    types: [opened, synchronize, reopened, closed]
 
+# A new run cancels any run in its group that is still in progress. The
+# runs for a pull request share a group keyed by its number, so a push to a
+# pull request cancels the run for its previous push. Closing or merging a
+# pull request starts a run in which GitHub skips every job, so that run
+# only cancels the run in progress. So the project's Mac does not run jobs
+# for a pull request that has already merged (docs/checks.md). A push to
+# main cancels main's run in progress.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -17,9 +27,11 @@ jobs:
   # Markdown file, so a pull request that changes nothing else cannot change
   # what they check. For such a pull request, CI skips the jobs that build
   # and test, and checks only the documents. A push to main runs every job.
-  # A renamed file counts under both its names.
+  # A renamed file counts under both its names. GitHub skips this job, and
+  # every job that needs it, in the run that closing a pull request starts.
   changes:
     name: What changed
+    if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     permissions:
       pull-requests: read
@@ -72,6 +84,7 @@ jobs:
 
   docs:
     name: Documents
+    if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -472,12 +485,13 @@ jobs:
   # skipped without changing them. It waits for every job above, and a new
   # job goes in its needs, or nothing waits for it. It fails if any of them
   # failed, was canceled, or was skipped for any reason other than a pull
-  # request that changed only documents. It runs whatever the results of the
-  # jobs before it are (always()), since GitHub counts a required check that
-  # is skipped as passed.
+  # request that changed only documents. It runs whatever the other jobs'
+  # results are (always()), because GitHub counts a skipped required check as
+  # passed. GitHub skips it only in the run that closing a pull request
+  # starts.
   passed:
     name: CI passed
-    if: always()
+    if: always() && github.event.action != 'closed'
     needs: [changes, docs, lint, host, threads, firmware]
     runs-on: ubuntu-24.04
     steps:

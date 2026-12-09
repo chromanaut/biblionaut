@@ -404,8 +404,15 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         size = FONT_SIZES.get(lower(size_text)) or length(size_text)
         if size is None:
             return False
+        # Spaces are allowed on either side of the slash.
+        if slash < 0 and rest.strip(SPACE).startswith("/"):
+            piece, rest = next_piece(rest)
+            slash = 0
         if slash >= 0:
-            height = NORMAL.get(lower(piece[slash + 1:])) or length(piece[slash + 1:], number=True)
+            height_text = piece[slash + 1:]
+            if not height_text:
+                height_text, rest = next_piece(rest)
+            height = NORMAL.get(lower(height_text)) or length(height_text, number=True)
             if height is None:
                 return False
         family = rest.strip(SPACE)
@@ -1295,6 +1302,7 @@ kbd { font-family: monospace } samp { font-family: Foo, ui-monospace }
 .far { font-family: \65 b garamond, "caf\e9  sans", ui-monospace, system-ui, math, "", ,, }
 .none { font-family: "", ,, } .tab { font-family: "a	b\\c" }
 .end { font-family: inherit; font: 12px x }
+.slash { font: bold 1em / 1.2 serif; font: 1em /1.2 a; font: 1em/ normal b; font: 1em / c; font: 1em /; font: 1em / 2 }
 """
     made["empty.css"] = b""
     made["no-rules.css"] = b"/* nothing but a comment */\n\n"

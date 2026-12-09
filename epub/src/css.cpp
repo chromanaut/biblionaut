@@ -546,14 +546,23 @@ class Declaring {
       }
       piece = NextPiece(text);
     }
-    // The size, and the line height after a slash.
-    const std::size_t slash = piece.find('/');
+    // The size, and the line height after a slash. CSS allows spaces on
+    // either side of the slash, so the slash can end the size's piece, begin
+    // the next piece, or be a piece by itself.
+    std::size_t slash = piece.find('/');
     const std::string_view sizeText = First(piece, slash);
     if (!FindWord(kFontSizes, sizeText, size) && !ParseLength(sizeText, {}, size)) {
       return false;
     }
+    if (slash == std::string_view::npos && Trimmed(text).starts_with('/')) {
+      piece = NextPiece(text);
+      slash = 0;
+    }
     if (slash != std::string_view::npos) {
-      const std::string_view heightText = After(piece, slash + 1);
+      std::string_view heightText = After(piece, slash + 1);
+      if (heightText.empty()) {
+        heightText = NextPiece(text);
+      }
       if (!FindWord(kNormalOnly, heightText, lineHeight) && !ParseLength(heightText, {.number = true}, lineHeight)) {
         return false;
       }

@@ -2291,8 +2291,20 @@ std::string BookViewer::MenuLabel(std::uint16_t list, std::size_t index) const {
     }
     case kMenuLines:
       return index < kJustificationLabels.size() ? kJustificationLabels[index] : "";
-    case kMenuBooks:
-      return index < shelf_.Names().size() ? shelf_.Names()[index] : std::string();
+    case kMenuBooks: {
+      if (index >= shelf_.Names().size()) {
+        return {};
+      }
+      // The book's name as its owner named its file: without the ending
+      // that the firmware gives the file it makes of the book, which means
+      // nothing to a reader.
+      constexpr std::string_view kEnding = ".bundle";
+      std::string_view name = shelf_.Names()[index];
+      if (name.size() > kEnding.size() && name.ends_with(kEnding)) {
+        name.remove_suffix(kEnding.size());
+      }
+      return std::string(name);
+    }
     default:
       break;
   }

@@ -2373,7 +2373,7 @@ TEST(BookViewer, DrawsABlockPictureInItsLineAtItsSizeAndAlignedAsTheBlockSpecifi
   // The viewer does not treat the EPUB beside the bundle as another book: the
   // menu's only book is this one, which the menu opens again.
   EXPECT_EQ(fixture.viewer->Books().size(), 1U);
-  ASSERT_TRUE(fixture.Choose({"Books", "book.bundle"}));
+  ASSERT_TRUE(fixture.Choose({"Books", "book"}));
   EXPECT_EQ(fixture.LinesThatBegin("book: book.epub").size(), 0U) << fixture.AllLines();
   EXPECT_EQ(fixture.LinesThatBegin("book: book.bundle: ").size(), 2U) << fixture.AllLines();
 }
@@ -2972,6 +2972,26 @@ TEST(BookViewer, ShowsTheMenuAsASeparatePageAndThePageAgainWhenTheMenuCloses) {
   // And the buttons act on the page again.
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 18+0");
+}
+
+TEST(BookViewer, NamesEachBookInTheBooksListWithoutTheEndingOfItsFile) {
+  Fixture fixture;
+  fixture.Book("alice.bundle", {Short(1)});
+  fixture.Book("plain", {Short(1)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kUp);  // Books.
+  fixture.Go(Button::kConfirm);
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Books");
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 2U);
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(0), "alice");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "plain");
+  // The second book still opens when it is chosen.
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kConfirm);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
 }
 
 TEST(BookViewer, ShowsAListLongerThanThePageAPageOfItsItemsAtATime) {

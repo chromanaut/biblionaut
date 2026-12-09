@@ -83,7 +83,7 @@ bool ReadCodePoints(std::string_view text, CodePoints& codePoints);
 // Reads a preset. File names without a leading `/` are relative to `folder`.
 Preset ReadPreset(std::string_view text, std::string_view folder);
 
-// The text of one preset file, the name that its error messages give it, and
+// The text of one preset file, the name that its error messages use for it, and
 // the folder that its file names not beginning with `/` are relative to.
 struct PresetText {
   std::string name;

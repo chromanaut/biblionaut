@@ -249,7 +249,7 @@ class Packer {
       }
     }
     // A pattern that appears twice gets, at each place, the larger of the
-    // numbers that its two occurrences give.
+    // numbers that its two occurrences specify.
     std::array<std::uint8_t, 256> byBack{};
     for (const auto& [back, number] : nodes_[node].value) {
       byBack[back] = number;
@@ -425,7 +425,7 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
   packed.exceptions = all.size() - packed.patterns;
 
   // The language's letters: every letter that a pattern uses, and every one
-  // that the list of letters gives. The letters are numbered in the order of
+  // that the list of letters names. The letters are numbered in the order of
   // their code points.
   tokens.clear();
   if (!Tokens(letters, true, tokens, packed.error)) {

@@ -6,7 +6,7 @@
 //                   a PNG, unless byte 5 makes it a GIF
 //                   bits 1 to 3: the levels, 2, 3, 4, 5, 8, 16, 255 or 256
 //                   bits 4 to 7: the most bytes the source returns in each
-//                   call: one more than this, or all it is asked for if 15
+//                   call: one more than this, or all that is requested if 15
 //   bytes 1 and 2   the width of the picture to make, and bytes 3 and 4 its
 //                   height: each a 16-bit number, low byte first, with 0
 //                   kept as 0 and anything else brought into 1 to 96
@@ -16,8 +16,8 @@
 //                   GIF
 //   the rest        the file
 //
-// The file stands for a book's file, and the size for what layout asks
-// for. What must hold, whatever they are:
+// The file stands for a book's file, and the size for what layout requests.
+// What must hold, whatever they are:
 //
 //   - reading the header ends, and a known header describes a picture of
 //     nonzero width and height;

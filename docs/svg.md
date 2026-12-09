@@ -18,31 +18,31 @@ No calculation can overflow: a result too large for its type saturates at the la
 - `SvgPathReader` (`draw/svg_path.h`) parses path data and passes the commands it finds to a `PathSink`.
   The caller supplies the data in pieces of any size, split at any byte, so a path never has to be in memory all at once: a path in a book can be several megabytes long.
   The commands the sink receives are simpler than the commands in the source.
-  The reader converts every relative coordinate to an absolute one, splits a command with several sets of parameters into one command per set, and supplies the control point that the shorthand curve commands omit.
+  `SvgPathReader` converts every relative coordinate to an absolute one, splits a command with several sets of parameters into one command per set, and supplies the control point that the shorthand curve commands omit.
 - `ParseSvgTransform` (`draw/svg_transform.h`) parses a `transform` attribute, a list of `matrix`, `translate`, `scale`, `rotate`, `skewX` and `skewY`, into a single matrix.
 - `PathFlattener` (`draw/flatten.h`) is a `PathSink` that transforms each point by a matrix and flattens each curve into line segments.
   It uses as many segments as it needs so that none lies further from the curve than a tolerance, which is a quarter of a pixel unless the caller sets another.
   It passes each segment to a `LineSink` as soon as it computes it, and keeps none.
-  When the caller tells it which part of the picture is being drawn (`KeepTo()`), it emits a curve that lies wholly above, below or to one side of that part as a single segment, which does not change any pixel drawn there.
+  When the caller passes it the part of the picture that is being drawn (`KeepTo()`), it emits a curve that lies wholly above, below or to one side of that part as a single segment, which does not change any pixel drawn there.
 - **Arcs**: the flattener draws an arc as SVG defines it, whatever the matrix does to it.
   If the radii are too short to reach from one endpoint to the other, it scales them up until they are just long enough, and an arc with a zero radius is a straight line.
   It draws an arc so shallow that it stays within the tolerance of a straight line as that line, so a radius of any size is harmless: an arc in a book can have a radius many digits long.
-- **Memory**: on the device the reader is 168 bytes and the flattener 128 bytes, and flattening a curve uses about half a kilobyte of stack.
-  The reader and the flattener allocate nothing, and their memory does not grow with the length of the path.
+- **Memory**: on the device the path reader is 168 bytes and the flattener 128 bytes, and flattening a curve uses about half a kilobyte of stack.
+  The path reader and the flattener allocate nothing, and their memory does not grow with the length of the path.
 - **Flash**: 18 KB, as compiled for the device.
 - **Speed**: not measured on a device.
-- **Bad input**: the reader does not trust the data.
+- **Bad input**: the path reader does not trust the data.
   Whatever bytes the data contains, reading ends with a status.
-  When path data contains an error, the reader passes on every command before the one with the error and nothing after it, as SVG requires.
+  When path data contains an error, the path reader passes on every command before the one with the error and nothing after it, as SVG requires.
   `ErrorOffset()` reports where the error is.
 - **What a call can cost**: the data cannot make a call take long.
-  The reader examines each byte once, and its `Step()` returns as soon as it has passed the sink the number of commands the caller asked for, or one more.
+  The path reader examines each byte once, and its `Step()` returns as soon as it has passed the sink the number of commands that the caller requested, or one more.
   Whatever its parameters, one command produces one line segment, a curve of at most 1,024 segments, or an arc of at most 32,768.
   So a caller that reads a path one piece at a time decides how much one piece may draw.
 - **Limits**: a position has a resolution of 1/4096 and a range of ±524,287, and a scale factor has a range of ±2,047.
 - **Precision**: every segment is within the tolerance of its curve.
   A matrix's coefficients are exact to one part in a million, so the far edge of a drawing 32,000 units wide lands within a fiftieth of a pixel of its true position.
-  When a path uses relative coordinates, the reader accumulates them with far more precision than a position holds, so thousands of small relative moves still end at the right point.
+  When a path uses relative coordinates, the path reader accumulates them with far more precision than a position holds, so thousands of small relative moves still end at the right point.
 
 `bn-svg` runs the same code on the desktop.
 Given path data in a file, it prints each command with its parameters as absolute coordinates, and under each command the line segments it produced, in pixels:
@@ -79,7 +79,7 @@ Z
 ```
 
 The input is `M10 20h30a15 15 0 0 1-30 0z`, a line and half a circle.
-`--tolerance` sets the largest distance a segment may lie from its curve, `--pieces` passes the data to the reader a few bytes at a time, and `--count` prints only the last line.
+`--tolerance` sets the largest distance a segment may lie from its curve, `--pieces` passes the data to the path reader a few bytes at a time, and `--count` prints only the last line.
 
 The unit tests compare the fixed-point arithmetic with floating point.
 They compare sines and angles with the C library's, and they compare the segments produced for curves, and for arcs of every shape, with the true curve, computed from the formula that defines it.
@@ -95,13 +95,13 @@ Edges are antialiased: a pixel that the outline crosses receives the gray in pro
 - **How it works**: the filler keeps no outline.
   As each segment arrives, the filler adds it into a row of cells, one cell per pixel.
   The segment adds its contribution to the coverage of the pixels it crosses and of every pixel to their right.
-  Summing the cells along a row then gives how much of each pixel the outline has gone around, in 256ths, counted once for each time around, and the fill rule converts that into coverage.
+  Summing the cells along a row then yields how much of each pixel the outline has gone around, in 256ths, counted once for each time around, and the fill rule converts that into coverage.
   The filler supports both of SVG's fill rules, `nonzero` and `evenodd`.
 - **Memory**: the strip determines the memory, not the drawing.
   In addition to the strip itself, the cells occupy two bytes per pixel and four bytes per row: 30,848 bytes for 32 rows of 480 pixels.
   An outline of 100,000 segments needs no more memory than an outline of three.
   The object is 68 bytes on the device.
-- **Strips**: the caller draws a picture taller than the available memory as several strips, and goes through the drawing once for each strip.
+- **Strips**: the caller draws a picture taller than the available memory as several strips, and reads the drawing once for each strip.
   The result is the same, byte for byte, however the picture is divided into strips.
 - **Compositing**: the filler draws a shape over whatever the strip already holds, and with an opacity below full (255), what lies underneath shows through.
 - **Segments outside the strip**: segments may lie anywhere.
@@ -203,10 +203,10 @@ It keeps none of the file from one strip to the next, and within a strip it keep
 - **Tags**: `SvgTagReader` (`draw/svg_tags.h`) parses as much of XML as a drawing needs.
   The expat library, which parses a book's other XML, holds a whole tag in memory at once, and a drawing can have a tag of several megabytes: the outline of an engraving is a single attribute, and so is an embedded image in a cover.
   So this reader passes an attribute's value on in pieces as it arrives, and keeps none of it.
-  A piece is at most 512 bytes (`kLongestPiece`), however much input the reader has at once.
-  The renderer consumes the front of a piece and hands the rest back, and without that limit the reader would scan the rest again on every call.
+  A piece is at most 512 bytes (`kLongestPiece`), however much input the tag reader has at once.
+  The renderer consumes the front of a piece and hands the rest back, and without that limit the tag reader would scan the rest again on every call.
   On the X4, with the renderer reading 8 KB at a time, an engraving of 3.5 MB takes 7.0 s to render with the limit and 9.6 s without it.
-  The reader handles elements and attributes, the five predefined entities, numeric character references and CDATA sections, and skips comments, processing instructions and a document type declaration.
+  The tag reader handles elements and attributes, the five predefined entities, numeric character references and CDATA sections, and skips comments, processing instructions and a document type declaration.
   It does not check that an end tag matches its element's name, and an entity that a file declares for itself expands to nothing.
 - **Style sheets** (`draw/svg_sheet.h`): `SvgSheetReader` parses the text of a `<style>` element as it arrives, in pieces split anywhere.
   For each rule it reports the selectors, then each declaration, then the end of the rule.
@@ -229,7 +229,7 @@ It keeps none of the file from one strip to the next, and within a strip it keep
     It draws the stroke over the fill.
   - `display` and `visibility` hide elements.
   - An `svg` inside another has its own position, size and `viewBox`, and the renderer clips its contents to its edges unless its `overflow` allows them to show outside.
-  - The renderer fits the whole drawing to the picture by its `viewBox` and `preserveAspectRatio`, and draws nothing outside the picture, whatever its `overflow` says, unless `PlaceOn()` turns the picture by other than a multiple of a quarter turn.
+  - The renderer fits the whole drawing to the picture by its `viewBox` and `preserveAspectRatio`, and draws nothing outside the picture, whatever its `overflow` specifies, unless `PlaceOn()` turns the picture by other than a multiple of a quarter turn.
     When the caller places the picture in a larger one, as the viewer places it on the page, the drawing covers its own area and no more.
 - **Definitions**: `use` draws an element that `defs` holds.
   The renderer translates the element by the `use` element's `x` and `y` and then applies the `use` element's `transform`, so `x` and `y` are in the coordinates that the `transform` sets up.
@@ -256,12 +256,12 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   A gradient whose `href` refers to a gradient later in the file inherits nothing from it.
 - **What it leaves out**, each of which the report lists (`SvgReport`): text, images, radial gradients and patterns (and a stroke painted with any gradient), style sheet content that the sheet reader does not support, clip paths, masks, filters and markers.
   The renderer draws three things approximately.
-  The renderer applies `opacity` on a group or a `use` to each shape inside it separately, which gives a different result where the shapes overlap.
+  The renderer applies `opacity` on a group or a `use` to each shape inside it separately, which produces a different result where the shapes overlap.
   It draws every child of a `switch`, not only the first that suits, and reports that it did (`SvgLeftOut::kSwitch`).
   And it does not clip a nested `svg` that a transform has rotated by other than a multiple of a quarter turn, or skewed, because its edges then do not lie along pixel boundaries.
 - **Attribute order**: attributes may come in any order, with limits for long path data.
   The renderer draws an outline as its path data arrives, so a `transform` written after a shape's path data would arrive too late.
-  The renderer therefore holds path data of up to 512 bytes until the tag ends, and goes through it once for the fill and again for the stroke.
+  The renderer therefore holds path data of up to 512 bytes until the tag ends, and reads it once for the fill and again for the stroke.
   In books, the path data that a transform follows is short enough to fit in those 512 bytes.
   If a transform follows longer path data, the renderer leaves the shape out and reports it.
   The renderer either fills or strokes longer path data as it arrives: it strokes the data if by then the shape has a stroke and no fill, and fills it otherwise.

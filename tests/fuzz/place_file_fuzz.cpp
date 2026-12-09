@@ -78,7 +78,7 @@ void Put32(Bytes& bytes, std::size_t at, std::uint32_t value) {
   }
 }
 
-// What a slot holds, read at the offsets the format gives.
+// What a slot holds, read at the offsets that the format specifies.
 struct Slot {
   bool whole = false;
   std::uint32_t sequence = 0;
@@ -119,7 +119,8 @@ int Newer(const Bytes& bytes) {
   return first.whole ? 0 : -1;
 }
 
-// Reads the place, and checks that reading asks of storage only what it may.
+// Reads the place, and checks that reading requests from storage only what
+// it may.
 std::expected<SavedPlace, PlaceStatus> Read(FakeStorage& storage, PlaceFile& file) {
   const std::size_t size = storage.entries.at(kPath).data.size();
   storage.reads.clear();

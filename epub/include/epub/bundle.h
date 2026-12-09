@@ -54,7 +54,7 @@
 // the segment.
 //
 // Whatever bytes a file holds, opening it ends in a status, and so does
-// every later request. A checksum tells when a bundle has to be rebuilt,
+// every later request. A checksum shows when a bundle has to be rebuilt,
 // but reading a bundle does not rely on its checksums to be safe.
 //
 // The bundle does long work a piece at a time: the caller begins opening,
@@ -230,7 +230,7 @@ struct BundleTotals {
 //   Begin(file)
 //   for each table, in the order of BundleTable:
 //     BeginTable(table), then Write() or WriteFile() as often as wanted
-//   Finish(book), then Step() until it says there is no more
+//   Finish(book), then Step() until it returns false
 //
 // The caller passes the book's description at the end, not at the start,
 // because some of it, such as how many entries its table of contents has,
@@ -344,8 +344,8 @@ class Bundle {
   Bundle& operator=(const Bundle&) = delete;
   ~Bundle() = default;
 
-  // Begins opening the bundle in `file`; then Step() until it says there
-  // is no more. It first forgets any bundle that was open.
+  // Begins opening the bundle in `file`; then call Step() until it returns
+  // false. It first forgets any bundle that was open.
   [[nodiscard]] BundleStatus BeginOpen(core::BlockFile& file) noexcept;
   // The same, to its end, in one call: for a tool or a test.
   [[nodiscard]] BundleStatus Open(core::BlockFile& file) noexcept;
@@ -461,7 +461,7 @@ class Bundle {
   // Starts checking whichever slot appears newer among those not yet
   // rejected. False if none is left.
   bool ChooseSlot() noexcept;
-  // Takes in part of a slot's records as opening reads them, to total
+  // Processes part of a slot's records as opening reads them, to total
   // them and to check that each is a valid record. False if one is not.
   bool Count(std::span<const std::uint8_t> bytes) noexcept;
   bool CountRecord() noexcept;

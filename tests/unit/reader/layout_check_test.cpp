@@ -112,7 +112,7 @@ class Sink final : public bn::layout::TextLineSink {
   std::uint64_t hyphens = 0;
 };
 
-// Lays out the file as the check does, giving the setter the whole of each run
+// Lays out the file as the check does, passing the setter the whole of each run
 // at once.
 Expected SetPlainly(const std::string& contents, Hyphenator* hyphenator) {
   std::vector<LineBreaker::Node> nodes(LayoutCheck::kNodes);
@@ -195,7 +195,7 @@ struct CheckFixture {
     check = std::make_unique<LayoutCheck>(storage, clock, stream, builtIn);
   }
 
-  // Turns until the check is no longer running. Returns how many it took.
+  // Runs turns until the check is no longer running. Returns how many it ran.
   // NOLINTNEXTLINE(readability-make-member-function-const): it changes the check, which is only pointed to.
   int RunToTheEnd() {
     int turns = 0;

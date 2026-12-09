@@ -2,17 +2,17 @@
 //
 // The input:
 //
-//   byte 0   bits 0 to 2: how many bytes the target asks for in each call
+//   byte 0   bits 0 to 2: how many bytes the target requests in each call
 //            bits 3 to 5: how many bytes the source returns in each call
 //   the rest a DEFLATE stream, or bytes that look like one
 //
 // The inflater reads the stream twice: once in pieces of 1 KB from a source
-// that returns all it is asked for, and once in the pieces that byte 0
+// that returns all that is requested, and once in the pieces that byte 0
 // chooses. zlib reads it too. What must hold, whatever the bytes are:
 //
 //   - no call reads more from the source than MostInputFor() allows a call
 //     of its size;
-//   - a call returns no more than it was asked for, and returns nothing
+//   - a call returns no more than was requested, and returns nothing
 //     only when the stream has ended correctly;
 //   - once the stream has ended or failed, it stays so;
 //   - the two readings return the same bytes and end the same way, however

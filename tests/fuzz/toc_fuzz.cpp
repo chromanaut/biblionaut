@@ -7,7 +7,7 @@
 //            bits 2 and 3: which one the target requests: the best, the
 //                          nav, the NCX
 //            bit 4:        the book's files are compressed
-//            bits 5 to 7:  the handler asks for no more after its first,
+//            bits 5 to 7:  the handler requests no more after its first,
 //                          second, third, tenth or hundredth entry; 0 and
 //                          the rest, never
 //   byte 1   bit 0:        how much memory the XML parser has
@@ -28,7 +28,7 @@
 //     space at either end. The entry's fragment is at most kMaxFragment
 //     bytes long. The entry points at one of the book's documents or at
 //     none, and an entry that points at no document has no fragment;
-//   - TocReader counts the entries it reports. A handler that asked for no
+//   - TocReader counts the entries it reports. A handler that requested no
 //     more entries receives no more, and the reading then reports that it
 //     was stopped;
 //   - TocReader reports a table as cut short only if it reported an entry
@@ -62,7 +62,7 @@ using bn::epub::TocStatus;
 
 constexpr std::array<std::size_t, 2> kParserMemoryBytes = {32768, 12288};
 constexpr std::array<TocKind, 4> kKinds = {TocKind::kBest, TocKind::kNav, TocKind::kNcx, TocKind::kBest};
-// The handler asks for no more entries after this many; 0 for never.
+// The handler requests no more entries after this many; 0 for never.
 constexpr std::array<std::uint32_t, 8> kStopAfter = {0, 1, 2, 3, 10, 100, 0, 0};
 
 constexpr std::string_view kContainer =
@@ -92,7 +92,7 @@ std::string PackageFile(bool hasNav, bool hasNcx) {
   return text;
 }
 
-// Checks each entry it receives, and asks for no more after `stopAfter`.
+// Checks each entry it receives, and requests no more after `stopAfter`.
 class Listener final : public bn::epub::TocHandler {
  public:
   Listener(std::size_t documents, std::uint32_t stopAfter) noexcept : documents_(documents), stopAfter_(stopAfter) {}

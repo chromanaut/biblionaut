@@ -1,7 +1,7 @@
 # Font family classes
 
 A book names its fonts, but the device has only its own.
-So the rules table keeps only one thing from a `font-family` value: the class of face that the value asks for, called its family class.
+So the rules table keeps only one thing from a `font-family` value: the class of face that the value requests, called its family class.
 `epub/css.h` defines the family class as `CssFamilyClass`, and every `font-family` value resolves to one of these five values:
 
 | Class | What it is |
@@ -10,7 +10,7 @@ So the rules table keeps only one thing from a `font-family` value: the class of
 | `sans` | A face without serifs |
 | `mono` | A face whose letters all have the same width |
 | `script` | Handwriting, or a face drawn to imitate it |
-| `other` | The value names something, but nothing known about it says which of the other classes it is: a picture face, a display face, or an unknown name |
+| `other` | The value names something, but nothing known about it places it in one of the other classes: a picture face, a display face, or an unknown name |
 
 The type's sixth value, `kUnset`, means that no family was named.
 
@@ -39,7 +39,7 @@ Three rules keep that matching from going wrong:
   The classifier does not match `mono` in `Monotype Corsiva`, which is `script` because of `corsiva`, and `Monotype Sorts` has no class at all.
 
 **The known names** number 229: the faces that books name most often, the faces that a computer or a reading device is likely to have, and the words for each class.
-A name that is not among them has no class, and nothing else happens: the value takes its class from its other names, or is `other`.
+A name that is not among them has no class, and nothing else happens: the value gets its class from its other names, or is `other`.
 
 **The classifier reads** the first 128 bytes of each name, the first 64 letters among those bytes, and, for whole-word matches, the first 16 words.
 Only Latin letters count as letters, so a name in another alphabet has no class.
@@ -88,7 +88,7 @@ sans arialmt
 `bn-css book` counts the `font-family` values in a book's sheets.
 It reports how many there are, how many a keyword classified, how many a known name classified, how many nothing classified, and how many have each class.
 With `--dropped`, it also names each value that nothing classified.
-This is its output for the IDPF sample `israelsailing.epub`, which is in `corpus/`, without the three lines about what the reader skipped:
+This is its output for the IDPF sample `israelsailing.epub`, which is in `corpus/`, without the three lines about what `CssReader` skipped:
 
 ```
 ok cc2dddb0     36    108      9 OEBPS/default.css
@@ -112,7 +112,7 @@ Family classes: 61 font-family values in the sheets of 20 books:
 **How it is tested.**
 The unit tests check the class of names written in every way that books write them, and check that every known name is found on its own.
 An end-to-end test (`tests/e2e/css_tool.py`) computes the classes a second time, in Python, by a different method.
-It asks the tool for the known names, which are a list of facts, and shares nothing else with the tool.
+It reads the known names from the tool, which are a list of facts, and shares nothing else with the tool.
 The two must agree on 1,500 random values built from known names, from unknown names and from strings that are not names at all, and on the counts of a book's values.
 `tools/check-books.py` compares the two on the sheets of real books.
-The CSS reader's fuzz target classifies each value one name at a time, and checks that the reader reports the class of the first name that has one.
+The CSS reader's fuzz target classifies each value one name at a time, and checks that `CssReader` reports the class of the first name that has one.

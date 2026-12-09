@@ -24,7 +24,7 @@ A checksum is a CRC-32, the one a ZIP file uses.
 Any change to what a bundle or a segment holds, byte for byte, raises it.
 Opening a bundle of another version fails with `kOtherVersion`, and the bundle has to be rebuilt from its EPUB: no code reads an older version.
 
-- **The header page and the tables** are written when the bundle is created and never again.
+- **The header page and the tables**: the container writes them when it creates the bundle, and never again.
   The header page records which EPUB the bundle was built from (its size, when it was last written, and the checksum of its ZIP directory), how many documents and pictures the book has, where the tables, the slots and the segments are, and each table's checksum.
   Its last four bytes are the checksum of the rest of the page.
   The spine table and the pictures table hold a 24-byte record for each file: where the file is in the EPUB, as `ZipEntry` describes it, and two bytes whose meaning the code that fills the table defines.
@@ -61,16 +61,16 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
 - **What opening checks, and what it does not.**
   Opening checks the header page and the chosen slot against their checksums, and then against what a header and a slot can validly hold: tables that follow one another, slots whose length matches their records, segments that lie within the segments area, and a directory inside its segment.
   Opening also totals the chapters' figures (`Totals()`), since it reads every record anyway.
-  It does not read the tables: `Check()` reads a table and compares it with its checksum when the caller asks.
+  It does not read the tables: `Check()` reads a table and compares it with its checksum when the caller requests it.
 - **Bad input**: whatever a file holds, opening it ends in a status: `kNotBundle` (the file is too short, or does not begin as a bundle does), `kOtherVersion`, `kDamaged` (it fails a checksum, or contains values that cannot be valid), or `kStoreFailed`.
-  A checksum tells when a bundle has to be rebuilt, but reading a bundle does not rely on its checksums to be safe.
-  The fuzz target passes the reader files whose checksums it corrects to match whatever else they hold.
+  A checksum shows when a bundle has to be rebuilt, but reading a bundle does not rely on its checksums to be safe.
+  The fuzz target passes `Bundle` files whose checksums it corrects to match the rest of their bytes.
 
 **Power loss.**
 The tests' fake storage loses power after as many changes to the card as a test chooses.
 It can also lose power partway through a write: it then writes some of the write's first bytes, and leaves garbage in the rest of every sector that the write would have touched.
 Each test also chooses what the card keeps of the bytes written since the last sync: none of them, all of them, only those that overwrote bytes the file already had, or, of those, only the bytes that the last write put there.
-A card may keep what it is given in any order until it is told to sync.
+A card may keep the bytes written to it in any order until the code syncs it.
 One test creates a bundle and commits six chapters to it.
 It cuts the power at every change to the card that this involves, in each of those four ways, and cuts the write in progress short in eight ways: about 2,000 cuts.
 After each cut, the file is either not a bundle, which only an unfinished creation leaves, or a bundle in which every chapter is as the last commit that returned left it, or as the commit in progress would have left it, with all of its segment.

@@ -27,10 +27,10 @@ namespace bn::hw {
 // a requested fast one.
 //
 // The controller manages the drive voltages: a panel driven frame by frame
-// takes them down after every refresh. So the panel ignores how long a
-// picture asks for them to be kept up, and a picture has no grays to leave
-// out when it is hurried. No method waits except Sleep(): Tick() writes
-// strips until the time it is given.
+// switches them off after every refresh. So the panel ignores how long Show()
+// asks for them to be kept up, and a picture has no grays to leave out when it
+// is hurried. No method waits except Sleep(): Tick() writes strips until the
+// time it is given.
 class LevelPanel final : public core::Display {
  public:
   // If a refresh is still under way after this long, the panel treats it as
@@ -74,7 +74,7 @@ class LevelPanel final : public core::Display {
   struct PassState {
     core::PanelPicture* picture = nullptr;
     bool ahead = false;    // Written ahead (Prepare()), not to be shown now.
-    std::size_t next = 0;  // The strip asked for next.
+    std::size_t next = 0;  // The strip to request next.
     std::uint64_t startedUs = 0;
     std::uint32_t traceStartUs = 0;
   };
@@ -91,7 +91,7 @@ class LevelPanel final : public core::Display {
   // them into `out`.
   void TurnRow(std::span<const std::uint8_t> pixels, std::uint32_t levels, std::span<std::uint8_t> out) const noexcept;
   void EndPass(std::uint64_t now) noexcept;
-  // Called when a strip could not be produced or did not fit: gives up the
+  // Called when a strip could not be produced or did not fit: abandons the
   // pass, and with it the picture, or whatever the pass was writing the
   // picture for.
   void GiveUpPass() noexcept;

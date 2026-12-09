@@ -32,7 +32,7 @@ class PictureSizer {
   // After Step() has returned false: returns whether the size was found,
   // and if so sets the picture's width and height, each at least one pixel.
   [[nodiscard]] virtual bool Size(std::uint32_t& width, std::uint32_t& height) const noexcept = 0;
-  // The most bytes one Step() takes from its source, whatever the file.
+  // The most bytes one Step() reads from its source, whatever the file.
   virtual std::size_t MostBytesPerStep() const noexcept = 0;
 
  protected:

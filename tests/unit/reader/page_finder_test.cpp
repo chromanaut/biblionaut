@@ -207,7 +207,7 @@ TEST(PageFinder, ReportsWhenThereIsNoFurtherChapterInTheDirectionOfTheSearch) {
 
   fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
   EXPECT_EQ(fixture.Look(), Found::kNoChapter);
-  // The chapter before the first one, as the viewer asks for it: one less than
+  // The chapter before the first one, as the viewer requests it: one less than
   // chapter 0.
   fixture.finder.Go({.chapter = SIZE_MAX, .entry = Entry::kEnd, .place = {}, .direction = -1});
   EXPECT_EQ(fixture.Look(), Found::kNoChapter);
@@ -284,7 +284,7 @@ TEST(PageFinder, TakesAPageLaidOutAheadThatMatchesTheOneLaidOutOnRequest) {
   const std::vector<ChapterLine> ahead = Copy(fixture.finder.Lines());
   const ChapterPlace aheadFirst = fixture.finder.Page().first;
 
-  // The same page, laid out when the viewer asks for it.
+  // The same page, laid out when the viewer requests it.
   fixture.finder.ForgetCameAhead();
   fixture.finder.Go(down);
   ASSERT_EQ(fixture.Look(), Found::kPage);
@@ -326,7 +326,7 @@ TEST(PageFinder, FindsThePageWhereABookWasLeft) {
   EXPECT_EQ(fixture.finder.Lines()[0].block, 7U);
 }
 
-// Searches for the page that `go` asks for, in the second of three chapters,
+// Searches for the page that `go` requests, in the second of three chapters,
 // once for each read that the search makes, with the card failing that read
 // and no other. The chapter is longer than the 4 KB that the file reads at
 // once, so the search reads the card at each of its stages. Returns how many

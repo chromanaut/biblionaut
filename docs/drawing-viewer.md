@@ -2,9 +2,9 @@
 
 In place of the test pattern ([The panel and the buttons](panel-and-buttons.md)), the application can show the SVG, PNG, JPEG and GIF files in the card's `drawings` folder (`reader/drawing_viewer.h`).
 It draws a drawing with the SVG renderer (`draw/svg_render.h`, [Drawings](svg.md)), and it reads a picture (`draw/png.h`, `draw/jpeg.h`, `draw/gif.h`) and scales it (`draw/scale.h`).
-It decodes a JPEG at the smallest size it can while the result is still at least as large as it is shown.
+It decodes a JPEG at the smallest size that is still at least as large as the size at which the viewer shows it.
 It fits each one to the page in the orientation in which the device is held for reading, as large as fits and centered, turns it into the panel's rows, and dithers its grays to the panel's levels (`draw/dither.h`).
-The viewer is for seeing the work of the renderer and the picture reader on a panel, and it is the first place they run in the application's loop.
+The viewer is for seeing the work of the renderer and the picture readers on a panel, and it is the first place they run in the application's loop.
 On the desktop, with `BN_STORAGE` naming the folder that stands for the card:
 
 ```
@@ -19,8 +19,8 @@ BN_STORAGE=card BN_DRAWINGS=1 ./build/window/app/desktop/biblionaut-desktop --wi
 | Back | The same one again, with a full refresh |
 
 A firmware built with `-DBN_DRAWING_VIEWER=ON` does the same with `/drawings` on its card.
-In that firmware nothing else drives the panel, and the build refuses to combine it with any of the checks.
-With `-DBN_DRAWING_TOUR=ON` as well, or `BN_DRAWING_TOUR` set on the desktop, the viewer goes through the drawings twice by itself, the second time from the cache (below).
+In that firmware nothing else drives the panel, and the build fails if any of the checks is combined with it.
+With `-DBN_DRAWING_TOUR=ON` as well, or `BN_DRAWING_TOUR` set on the desktop, the viewer shows the drawings twice by itself, the second time from the cache (below).
 It begins each one as the previous one's last refresh ends, as if Down had been pressed then, and logs a line when the tour is over.
 On the tour, the viewer also skips a file that it cannot show, as if Down had been pressed, once it has logged a line that states why.
 The tour is for timing the drawings with nobody at the buttons.
@@ -32,10 +32,10 @@ tools/idf --device x4 -DBN_DRAWING_VIEWER=ON -DBN_DRAWING_TOUR=ON build flash
 
 The viewer draws a drawing one band of 16 panel rows at a time.
 It reads the drawing's file once and records what it draws (below), dithers each band to the panel's levels, and passes the band to the panel as a strip of what it shows, which the panel accepts at once ([The panel and the buttons](panel-and-buttons.md)).
-It shows the drawing with a half or full refresh, and asks the panel to switch the drive voltages off as soon as the drawing is shown.
+It shows the drawing with a half or full refresh, and requests that the panel switch the drive voltages off as soon as the drawing is shown.
 On a panel with grays, such as the X4's, it shows the drawing first in black and white, with each gray as black, and then a gray pass brings out the grays, as it does for a picture (below).
 A turn of the loop draws for about 20 ms and returns, so a drawing of megabytes takes many turns and the viewer responds to the buttons throughout.
-A press while the viewer draws a drawing abandons it for the one the press asks for, and a press while the panel shows a drawing abandons it: its refresh finishes, and the viewer skips its grays if it has not shown them yet.
+A press while the viewer draws a drawing abandons it for the one the press selects, and a press while the panel shows a drawing abandons it: its refresh finishes, and the viewer skips its grays if it has not shown them yet.
 For each drawing the viewer logs a line that states what it was, how it ended, how many shapes it filled and stroked, how long it took from the press to its refresh, and what the renderer left out:
 
 ```
@@ -64,7 +64,7 @@ The viewer allocates about 97 KB when it starts:
 
 The viewer also stores what it shows in the picture cache on the card (`/.picture-cache`, [The picture cache](picture-cache.md)), at the size shown and in the panel's levels, two bits per pixel for the X4's four levels.
 It stores a drawing in the panel's orientation, and a picture in the page's orientation, with the picture's rows in the order they came.
-When the viewer shows one again, and its file still has the same size and last-modified time, it reads it from the cache a strip at a time as the panel asks for it, and draws nothing.
+When the viewer shows one again, and its file still has the same size and last-modified time, it reads it from the cache a strip at a time as the panel requests it, and draws nothing.
 It draws what the cache does not have, and stores it as it passes the strips to the panel.
 It draws and stores again a drawing or picture that the cache finds damaged, or half written because a press abandoned it.
 It does not store a drawing whose file it could not read in full, or a picture that it did not read in full.
@@ -105,13 +105,13 @@ A strip is eight of the page's rows.
 On a panel rotated a quarter turn, that is eight of the panel's columns over the panel's full height, which the X4's panel writes as one window a byte wide ([Windows of a plane](panel-and-buttons.md#windows-of-a-plane)); otherwise it is eight of the panel's rows.
 The strips above and below the picture are white.
 So the viewer keeps none of what the panel shows except the strip it is filling.
-The viewer does not show a picture whose rows would need more than 16 KB of the reader's memory, one with more pixels than the picture maker accepts ([Making a picture](pictures.md#making-a-picture)), an interlaced PNG, a JPEG of a kind it does not read, or a file that is not a picture; for each, it logs a line that states why.
+The viewer does not show a picture whose rows would need more than 16 KB of the PNG, JPEG or GIF reader's memory, one with more pixels than the picture maker accepts ([Making a picture](pictures.md#making-a-picture)), an interlaced PNG, a JPEG of a kind it does not read, or a file that is not a picture; for each, it logs a line that states why.
 A GIF's header does not record whether the GIF is interlaced: the viewer finds an interlaced one only when its rows begin, and then shows the page white and logs a line that states why.
 
 The viewer dithers a picture to as many levels as the panel shows (`core::Display::Levels()`): four on the X4 and on the desktop's X4, with the grays shown by a gray pass ([Grays](panel-and-buttons.md#grays)).
 It shows the picture first with a half or full refresh in black and white, with each of its grays as black, and stores it in the cache at two bits per pixel; the drive voltages stay on.
-Then the panel asks for its strips again, which the viewer reads back from the cache, and the gray pass brings out the grays.
-The panel asks for the strips once more after that, which the viewer again reads from the cache, to write the picture into the old-image plane ([The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).
+Then the panel requests its strips again, which the viewer reads back from the cache, and the gray pass brings out the grays.
+The panel requests the strips once more after that, which the viewer again reads from the cache, to write the picture into the old-image plane ([The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).
 A picture with no grays has no gray pass, and a drawing or picture that the viewer could not store stays black and white.
 A press for another drawing or picture during the first refresh does not wait for the grays.
 
@@ -134,7 +134,7 @@ The first time the viewer shows a picture, it allocates about 46 KB for pictures
 The viewer needs the rest of a picture's memory only while it reads the picture.
 For that, it uses memory that belongs to the drawings and that a picture leaves idle, because the viewer shows one thing at a time and keeps nothing from the previous one when it begins the next:
 
-- the reader's rows, 16 KB, and the scaler's sums, 6 KB, lie in the 24 KB for what a drawing defines;
+- the picture reader's rows, 16 KB, and the scaler's sums, 6 KB, lie in the 24 KB for what a drawing defines;
 - a row being dithered lies in a band's grays;
 - the 4 KB buffer that the picture's file is read through lies in the 8 KB that a drawing's file is read into.
 

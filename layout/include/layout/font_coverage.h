@@ -93,7 +93,7 @@ struct CharactersFound {
   bool facesUnread = false;
 };
 
-// The most bytes that a line of SayCharacters() takes.
+// The most bytes that a line of SayCharacters() uses.
 inline constexpr std::size_t kMostCharactersSaid = 160;
 
 // Writes into `room`, and returns, "characters: 158 in 9 rows." where there is

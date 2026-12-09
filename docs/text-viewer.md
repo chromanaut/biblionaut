@@ -29,12 +29,12 @@ The viewer then lays out the pages after that page again from its end, so going 
 Going back over pages that began in another size or face can repeat or skip a few lines between two of them, because each page begins where it began in the other size or face.
 
 The viewer reads the text as `bn-lines` does: an empty line ends a paragraph, a line end inside a paragraph ends a line of the text there, and text between two asterisks is italic.
-The paragraph setter lays out each paragraph: it measures the paragraph with the image's faces, and hyphenates it with the built-in table of the reader's default language, which the viewer assumes plain text is in ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
+The paragraph setter lays out each paragraph: it measures the paragraph with the image's faces, and hyphenates it with the built-in table of the application's default language, which the viewer assumes plain text is in ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
 The viewer justifies every line to the full width except the last line of a paragraph and a line that ends where the text ends a line.
 The viewer leaves a 24-pixel margin around the text (`TextViewer::kMargin`) and puts a third of a line between paragraphs.
 Every glyph sits on a whole pixel, and each glyph is the same number of pixels after the glyph before it wherever that pair occurs, kerned as their face kerns them.
 The viewer draws letters that the face joins as the face's ligature, and joins the letters of each line on their own, so a word broken between two f's has an f and the hyphen on one line and its remaining letters joined afresh on the next ([the measure](fonts.md#reading-the-image) explains how, and why).
-The viewer draws a line with the same code the book viewer uses ([The line placer](line-placer.md)), which goes through each of the line's words with the measure's own `GlyphRun`, so the page shows exactly what the measure measured.
+The viewer draws a line with the same code the book viewer uses ([The line placer](line-placer.md)), which draws each of the line's words with the measure's own `GlyphRun`, so the page shows exactly what the measure measured.
 In a justified line, the line placer spreads the leftover width between the words in whole pixels: each gap receives the same number of pixels, and as many gaps as there are pixels still left over receive one more, spread evenly along the line.
 
 The viewer keeps no picture of the page.
@@ -94,7 +94,7 @@ It then logs a line that states what it holds: how many faces, how much of the i
 That line also reports any face that there is no room for, and the viewer does not draw the text that would have used that face.
 The desktop counts room the same way as the device it simulates.
 
-With `-DBN_TEXT_TOUR=ON` as well (`BN_TEXT_TOUR` on the desktop), the viewer goes through the text by itself, so that it can be timed with nobody at the buttons.
+With `-DBN_TEXT_TOUR=ON` as well (`BN_TEXT_TOUR` on the desktop), the viewer pages through the text by itself, so that it can be timed with nobody at the buttons.
 It goes from the image's smallest size to its largest, and shows two pages in the serif or the sans and two in the other at each size.
 On an X4, with the image of the `noto` preset in its partition and a file of text on its card:
 
@@ -122,7 +122,7 @@ Over the twenty pages, laying out a page took at most 41 ms, including kerning, 
 Making a page's rows from the list of glyphs and writing them to the panel took 46 to 73 ms; writing the marks for its grays took about as long again, and so did writing the old-image plane after them.
 The rest of the time is the panel's own: a fast refresh took 498 to 507 ms (the sixteenth page, which the viewer showed with a half refresh, took 1.58 seconds), and a gray pass took 0.2 seconds.
 Each of the ten times the viewer changed faces (serif and sans at each of the five sizes), it held two faces.
-It mapped 22 stretches of the image in all, and none of the mappings was refused.
+It mapped 22 stretches of the image in all, and none of the mappings failed.
 At most 896 KB of the 10.1 MB image was mapped at once, and 237,056 bytes of the heap stayed free.
 The person looking at the panel judges whether the letters are easy to read at each size.
 

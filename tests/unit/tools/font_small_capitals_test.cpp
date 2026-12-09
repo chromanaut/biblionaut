@@ -82,7 +82,7 @@ TEST(FontSmallCapitals, ReadsASubstitutionThatAddsANumberToEachGlyph) {
   EXPECT_EQ(read.glyphs, (Found{368, 369, 370, 0}));
   EXPECT_EQ(read.subtablesLeftOut, 0U);
   EXPECT_FALSE(read.damaged);
-  // A number that takes a glyph past the last wraps around in 16 bits, as in a
+  // A number that moves a glyph past the last wraps around in 16 bits, as in a
   // font: it is a negative number written in 16 bits.
   EXPECT_EQ(ReadSmallCapitals(SmallCapitalsBy({Substituting({Delta({68}, 0xFFFE)})}), kGlyphs).glyphs,
             (Found{66, 0, 0, 0}));

@@ -10,11 +10,10 @@ namespace bn::draw {
 // What a style sheet contained that the sheet reader did not parse. Dropped()
 // has one bit for each kind that the sheet reader encountered.
 enum class SvgSheetDropped : std::uint8_t {
-  kSelector = 1U << 0U,  // A selector other than a class or an element's name: its rule is passed over.
-  kAtRule = 1U << 1U,    // An `@` rule, such as `@media` or `@import`: passed over, with its block.
-  kTooLong = 1U
-      << 2U,  // Selectors, or a declaration, too long to hold: that rule, or that declaration, is passed over.
-  kUnended = 1U << 3U,  // The sheet ended inside a rule, a comment or a string: what was not finished is lost.
+  kSelector = 1U << 0U,  // A selector other than a class or an element's name: its rule is skipped.
+  kAtRule = 1U << 1U,    // An `@` rule, such as `@media` or `@import`: skipped, with its block.
+  kTooLong = 1U << 2U,   // Selectors, or a declaration, too long to hold: that rule, or that declaration, is skipped.
+  kUnended = 1U << 3U,   // The sheet ended inside a rule, a comment or a string: what was not finished is lost.
 };
 
 // What a selector matches.
@@ -32,8 +31,8 @@ struct SvgSelector {
 struct SvgSheetToken {
   enum class Kind : std::uint8_t {
     kNone,         // Nothing yet: the text ran out.
-    kSelector,     // A rule begins, or goes on, with this selector. Every selector of a rule comes before any of
-                   // its declarations.
+    kSelector,     // A rule begins, or continues, with this selector. Every selector of a rule comes before any
+                   // of its declarations.
     kDeclaration,  // The rule sets `property` to `value`.
     kRuleEnd,      // The rule is over.
   };

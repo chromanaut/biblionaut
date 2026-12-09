@@ -23,7 +23,7 @@ namespace bn::reader {
 //      block in the middle and appends one at the end, syncs, and reads
 //      back those two blocks and the blocks on either side;
 //   6. holds as many files open at once as storage allows, each a different
-//      file, and checks that storage refuses one more;
+//      file, and checks that storage rejects one more;
 //   7. replaces a small file twice in the safe way (core/file_replacement.h),
 //      and checks that it holds the second contents;
 //   8. removes everything it created.
@@ -92,7 +92,8 @@ class StorageCheck final : public DeviceCheck {
 
   State CurrentState() const noexcept { return state_; }
   // After a failure: the step that failed, and the status storage returned,
-  // which is kOk if storage did what was asked but the bytes were wrong.
+  // which is kOk if storage did what the check requested but the bytes were
+  // wrong.
   Step FailedStep() const noexcept { return failedStep_; }
   core::StorageStatus FailedStatus() const noexcept { return failedStatus_; }
 

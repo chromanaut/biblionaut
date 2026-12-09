@@ -15,7 +15,7 @@ enum class StartCause : std::uint8_t {
   kUnknown = 0,  // The hardware does not report a cause, or reports one that has no name here.
   kPowerOn,      // Power came on.
   kResetPin,     // The reset pin was pulled: on a device with a reset button, the button.
-  kHost,         // A computer on the USB port asked for it, as it does when firmware is flashed.
+  kHost,         // A computer on the USB port requested it, as it does when firmware is flashed.
   kSoftware,     // The firmware restarted itself.
   kCrash,        // A fault or an abort ended the run before. core/crash.h has what is kept of it.
   kWatchdog,     // A watchdog found that the previous run had stopped turning, or was stuck.

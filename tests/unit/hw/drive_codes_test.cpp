@@ -44,8 +44,8 @@ TEST(DriveCodes, AByteOfOneDriveIsThatCodeFourTimes) {
 
 TEST(DriveCodes, MapsEachPixelThroughTheTableByWhatItShowsAndShouldShow) {
   const DriveTable table{Drive::kNone, Drive::kWhite, Drive::kBlack, Drive::kWhite};
-  // Every pair of `from` and `to` values, in every position a pixel can take in
-  // a byte of the picture and in a byte of the codes.
+  // Every pair of `from` and `to` values, in every position a pixel can occupy
+  // in a byte of the picture and in a byte of the codes.
   std::vector<bool> from;
   std::vector<bool> to;
   for (std::size_t column = 0; column < 64; ++column) {

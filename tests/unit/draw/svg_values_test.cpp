@@ -32,7 +32,7 @@ constexpr Fixed Units(double value) { return static_cast<Fixed>(value * kFixedOn
 
 // ---- Lengths ----
 
-// Returns a length in pixels, taking a percentage of 200, or -1 if `text` is
+// Returns a length in pixels, where a percentage is of 200, or -1 if `text` is
 // not a length.
 double Pixels(std::string_view text) {
   SvgLength length;

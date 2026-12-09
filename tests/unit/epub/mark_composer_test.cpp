@@ -101,14 +101,14 @@ TEST(MarkComposer, ComposesHangulSyllablesByUnicodesRule) {
   EXPECT_EQ(Composed(Utf8({0x1100, 0x1161})), Utf8({0xAC00}));
   EXPECT_EQ(Composed(Utf8({0x1100, 0x1161, 0x11A8})), Utf8({0xAC01}));
   EXPECT_EQ(Composed(Utf8({0xAC00, 0x11A8})), Utf8({0xAC01}));
-  // A syllable that has its trailing consonant takes no other.
+  // A syllable that has its trailing consonant accepts no other.
   EXPECT_EQ(Composed(Utf8({0xAC01, 0x11A8})), Utf8({0xAC01, 0x11A8}));
 }
 
 TEST(MarkComposer, ReturnsUnchangedTextInPlaceAndHoldsBackOnlyALastCharacterThatMightCompose) {
   MarkComposer composer;
   // Text that ends in a full stop, which composes with nothing, comes out whole
-  // as it is.
+  // and unchanged.
   const std::string ended = "Nothing here changes: caf\xC3\xA9 \xE4\xB8\xAD\xE6\x96\x87.";
   composer.Give(ended);
   const std::string_view all = composer.Next();
@@ -168,7 +168,7 @@ TEST(MarkComposer, CutsARunOfMoreMarksThanItComposesAndLeavesInvalidUtf8Unchange
   EXPECT_EQ(Composed(""), "");
 }
 
-// Unicode's own normalization tests: each line gives a text in its five forms,
+// Unicode's own normalization tests: each line holds a text in its five forms,
 // and the decomposed forms compose to the composed forms.
 std::vector<std::uint32_t> Field(const std::string& field) {
   std::vector<std::uint32_t> characters;

@@ -15,17 +15,17 @@
 // this code reads it. It reads:
 //
 //   - The lookups of `kern` for the default language of every script that
-//     the font names, merged, in the font's order. The presets' fonts give
-//     every script the same lookups, or give a script its own lookups for
+//     the font names, merged, in the font's order. The presets' fonts assign
+//     every script the same lookups, or assign a script separate lookups for
 //     its own letters. So a pair is kerned as its script kerns it, and two
 //     letters of different scripts as the font's tables kern them.
 //   - Of those lookups, the ones that are pair adjustments (type 2, or type
 //     9 holding one). The code tries a lookup's subtables in order. A list
-//     of pairs (format 1) gives no value for a pair that it does not list,
+//     of pairs (format 1) has no value for a pair that it does not list,
 //     and the code tries the next subtable. A table of classes (format 2)
-//     gives a value for every pair whose first glyph it covers, and ends the
+//     has a value for every pair whose first glyph it covers, and ends the
 //     lookup for those pairs. The code adds up the values that several
-//     lookups give for one pair.
+//     lookups assign to one pair.
 //   - A lookup that skips marks, base glyphs or ligatures (which GDEF's
 //     glyph classes distinguish) kerns no pair that contains one of them. In
 //     running text such a lookup would kern two letters across a mark

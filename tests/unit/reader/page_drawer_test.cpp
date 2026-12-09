@@ -170,7 +170,7 @@ TEST(PageDrawer, PassesTheLinePlacerAtMostAFeedOfTextAStep) {
   }
   ASSERT_TRUE(done);
   // Each letter is one glyph, and every five bytes of text hold four letters.
-  // That gives the most glyphs a feed can hold, and a step that passed the
+  // That yields the most glyphs a feed can hold, and a step that passed the
   // placer one byte more could exceed it.
   constexpr std::size_t kMostLetters =
       ((PageDrawer::kFeedBytes / 5) * 4) + std::min<std::size_t>(PageDrawer::kFeedBytes % 5, 4);

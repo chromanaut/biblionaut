@@ -11,7 +11,7 @@
 //
 // The target reads the file twice: once whole, using every piece as the
 // tag reader reports it, and once cut into pieces, giving parts back as
-// byte 0 says. What must hold, whatever the bytes are:
+// byte 0 specifies. What must hold, whatever the bytes are:
 //
 //   - a call consumes no more than it was passed, and reports nothing only
 //     when it has consumed all of it;
@@ -62,7 +62,7 @@ constexpr std::array<std::size_t, 8> kPieces = {SIZE_MAX, 1, 2, 3, 7, 64, 255, 1
 constexpr std::array<std::size_t, 4> kTaken = {SIZE_MAX, 1, 3, 16};
 
 // Whether `text` is one character of UTF-8 and nothing more: as many bytes
-// as its first byte gives, all of them present.
+// as its first byte indicates, all of them present.
 bool IsOneCharacter(std::string_view text) {
   if (text.empty() || !bn::fuzz::IsWholeCharacters(text)) {
     return false;
@@ -75,7 +75,7 @@ bool IsOneCharacter(std::string_view text) {
 // The result of a reading.
 struct Reading {
   // Every item that the tag reader reported, in order, each preceded by a
-  // byte that gives its kind. The pieces of one value, or of one run of
+  // byte that identifies its kind. The pieces of one value, or of one run of
   // text, are joined: where they are cut is the only thing that may differ
   // between two readings.
   std::string told;

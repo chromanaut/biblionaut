@@ -93,7 +93,7 @@ bool ReadPairLookup(const Table& gpos, std::uint16_t index, PairLookup& lookup) 
     std::size_t sub = at + gpos.U16(at + 6 + (2 * i));
     std::uint16_t kind = type;
     if (type == kExtension) {
-      // An extension gives a subtable's location with a longer offset.
+      // An extension stores a subtable's location as a longer offset.
       kind = gpos.U16(sub + 2);
       sub += gpos.U32(sub + 4);
     }

@@ -265,7 +265,7 @@ def main() -> int:
                          "\n" + "\n".join(of_books["/books/shelf/styled.epub"])) is not None,
                "the styled book has no drop cap:\n" + "\n".join(of_books["/books/shelf/styled.epub"]))
 
-        # In the folder that the check is told: the same bundles there, and the other folder unchanged.
+        # In the folder that the test names to the check: the same bundles there, and the other folder unchanged.
         before = {path.name: path.read_bytes() for path in (card / "imported").iterdir()}
         (card / "pages").mkdir()
         (card / "pages" / "other.bundle").write_bytes(b"another's")

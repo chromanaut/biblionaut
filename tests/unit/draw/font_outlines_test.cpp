@@ -204,7 +204,7 @@ TEST(FontOutlines, AreHeldLikeFacesInAnImageOpenedThroughAMap) {
   const std::vector<std::uint8_t> wanted = OutlineOf({BoxContour(0, 0, 300, 900)});
   EXPECT_EQ(std::vector<std::uint8_t>(glyph.outline.begin(), glyph.outline.end()), wanted);
   // A face found again while it is held is already held, and holding it again
-  // asks the map for nothing.
+  // requests nothing from the map.
   const auto asked = map.asked;
   EXPECT_TRUE(fonts.OutlinesAt(1).Held());
   EXPECT_TRUE(fonts.FindOutlines(FaceRole::kSans, kBold | kItalic).Find('A', glyph));

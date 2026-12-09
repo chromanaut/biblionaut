@@ -60,7 +60,7 @@ OPTIONAL_SOURCES = {
     ROOT / "app" / "firmware" / "main" / "partition_check.cpp": ["-DBN_PARTITION_CHECK=1"],
 }
 
-# Options GCC takes and clang does not.
+# Options GCC accepts and clang does not.
 GCC_ONLY_OPTIONS = {"-fno-shrink-wrap", "-fstrict-volatile-bitfields", "-fno-tree-switch-conversion"}
 GCC_ONLY_PREFIXES = ("-specs=", "--specs=", "-mtune=", "-mlongcalls", "-mdisable-hardware-atomics")
 # The firmware build's own choices about which compiler warnings are errors.

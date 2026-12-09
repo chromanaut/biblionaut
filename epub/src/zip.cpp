@@ -68,7 +68,7 @@ ZipStatus FindEndRecord(core::BlockFile& file, std::span<std::uint8_t, kEndRecor
 
   // Otherwise a comment follows the end record, and the record lies within
   // the last kEndRecordBytes + kMaxCommentBytes bytes of the file. The code
-  // takes the last position in that range that could hold the end record:
+  // chooses the last position in that range that could hold the end record:
   // other ZIP readers search backward from the end of the file, so they find
   // that position first.
   const std::uint32_t reach = static_cast<std::uint32_t>(kEndRecordBytes) + kMaxCommentBytes;

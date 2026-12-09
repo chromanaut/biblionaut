@@ -13,7 +13,7 @@
 //   - the reading ends, and each step calls its source once and requests no
 //     more than kChunkBytes;
 //   - CssReader reports each rule whole and in order: its beginning, one or
-//     more selectors, its declarations and its end, with nothing of another
+//     more selectors, its declarations and its end, with no part of another
 //     rule in between;
 //   - a selector has from one to kMaxCompounds parts, no more than
 //     kMaxClasses classes and no more than kMaxAttributes attribute tests.
@@ -23,8 +23,8 @@
 //   - a declaration names a property and a keyword that exist. A number is
 //     within kCssMaxNumber, and is not negative where the property cannot
 //     be. A list item marker is one of the keywords for a marker, and no
-//     other property takes those keywords. A border's style is one of the
-//     keywords for a line style, which no other property takes, and its
+//     other property accepts those keywords. A border's style is one of the
+//     keywords for a line style, which no other property accepts, and its
 //     width is a length that is not a percentage;
 //   - a list of families resolves to a family class: that of the first of
 //     its names that has one, and `other` if none does;

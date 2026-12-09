@@ -308,7 +308,7 @@ TEST(PictureMaker, ReportsAnInterlacedGifOnceItsRowsBegin) {
   m.maker.BeginHeader(header, PictureKind::kGif);
   while (m.maker.Step()) {
   }
-  // The header does not say so.
+  // The header does not state that the rows are interlaced.
   ASSERT_EQ(m.maker.Status(), PictureMakeStatus::kOk);
   MemoryByteSource source(gif.Bytes());
   Rows rows;
@@ -391,7 +391,7 @@ TEST(PictureMaker, RejectsAPictureWhoseRowsNeedMoreThanItsRoom) {
 
 TEST(PictureMaker, RejectsAPictureOverItsPixelLimitOnceItHasReadTheHeader) {
   // Headers alone, each one pixel past the most and then at it. The GIF's
-  // screen is the picture, whatever its image, and the maker refuses a JPEG by
+  // screen is the picture, whatever its image, and the maker rejects a JPEG by
   // its full size, however much it would reduce the JPEG when reading it.
   const auto gifOf = [](std::uint16_t width, std::uint16_t height) {
     bn::test::GifImage image;
@@ -462,7 +462,7 @@ TEST(PictureMaker, RejectsAGifWhoseImageHasMorePixelsToDecodeThanItsPixelLimit) 
   static_assert(std::uint64_t{65535} * 256 <= PictureMaker::kMostPixels);
   static_assert(std::uint64_t{65535} * 257 > PictureMaker::kMostPixels);
   // 257 rows of the image on the screen: at its top, and lower down with rows
-  // below the screen that the reader does not decode.
+  // below the screen that `GifReader` does not decode.
   for (const Bytes& file : {gifOf(257, 0, 257), gifOf(300, 43, 65535)}) {
     Maker m;
     Rows rows;
@@ -470,7 +470,7 @@ TEST(PictureMaker, RejectsAGifWhoseImageHasMorePixelsToDecodeThanItsPixelLimit) 
     m.maker.BeginHeader(header, PictureKind::kGif);
     while (m.maker.Step()) {
     }
-    // The header gives the screen, which is small.
+    // The header holds the screen's size, which is small.
     ASSERT_EQ(m.maker.Status(), PictureMakeStatus::kOk);
     MemoryByteSource source(file);
     ASSERT_TRUE(m.maker.Make(source, 2, 8, 2, rows));
@@ -486,7 +486,7 @@ TEST(PictureMaker, RejectsAGifWhoseImageHasMorePixelsToDecodeThanItsPixelLimit) 
     Rows rows;
     EXPECT_EQ(Make(m, file, PictureKind::kGif, 2, 8, 2, rows), PictureMakeStatus::kUnreadable);
   }
-  // None of it on the screen: the reader decodes nothing, and the picture is
+  // None of it on the screen: `GifReader` decodes nothing, and the picture is
   // the white screen.
   Maker m;
   Rows rows;

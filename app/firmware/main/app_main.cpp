@@ -58,10 +58,10 @@ static_assert(sizeof(bn::reader::TextViewer) <= kMostInOnePiece,
 static_assert(sizeof(bn::reader::DrawingViewer) <= kMostInOnePiece,
               "the drawing viewer is larger than the largest block the heap can allocate");
 
-// Plain console output goes through the ROM printf: it is unbuffered and does
-// not touch the C library's buffered stdio. This toolchain's picolibc has an
-// off-by-one in its buffered put path (fputc and friends) that can write one
-// byte past the stream buffer and corrupt the heap.
+// Plain console output uses the ROM printf: it is unbuffered and does not touch
+// the C library's buffered stdio. This toolchain's picolibc has an off-by-one
+// in its buffered put path (fputc and friends) that can write one byte past the
+// stream buffer and corrupt the heap.
 //
 // The firmware uses it only before the diagnostic stream starts and for fatal
 // conditions: ROM output bypasses the serial driver, so printing while frames
@@ -198,7 +198,7 @@ extern "C" void app_main() {
     esp_rom_printf("This device's flash has no fonts partition: flash the firmware's partition table.\n");
   }
 #ifdef BN_BOOK_MARGIN
-  // The margin the build was given, in place of the reader's.
+  // The margin the build was given, in place of the application's default.
   constexpr std::optional<std::uint32_t> kMargin = BN_BOOK_MARGIN;
 #else
   constexpr std::optional<std::uint32_t> kMargin;
@@ -238,11 +238,11 @@ extern "C" void app_main() {
     esp_rom_printf("The watchdog rejected the application's task, so nothing will detect a hang.\n");
   }
   while (true) {
-    // A pause before each turn, if the application asks for one: none
+    // A pause before each turn, if the application requests one: none
     // while it has work waiting, except for one now and then. The hardware
     // layer makes the pause. The layer ends the pause sooner if it has
     // something for the application, such as a button event or the panel
-    // coming to rest. With no work pending, the layer may lengthen the
+    // becoming idle. With no work pending, the layer may lengthen the
     // pause, and sleep through it if this firmware can sleep. (The hardware
     // layer reads the buttons, and times presses, on its own schedule.)
     if (app.PauseUs() > 0) {

@@ -95,8 +95,8 @@ TEST(Divider, MatchesDivisionForNumbersAndDivisorsAtRandom) {
   std::mt19937 random = Repeatable(20261117);
   std::uniform_int_distribution<std::uint32_t> any(1, kLargest);
   for (std::uint32_t round = 0; round < 20000; ++round) {
-    // The shift gives divisors of every size, not only the large ones that most
-    // random numbers are.
+    // The shift yields divisors of every size, not only the large ones that
+    // most random numbers are.
     const std::uint32_t divisor = std::max<std::uint32_t>(1, any(random) >> (round % 32U));
     const Divider by(divisor);
     for (int at = 0; at < 50; ++at) {

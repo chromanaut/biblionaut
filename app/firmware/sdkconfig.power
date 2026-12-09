@@ -20,7 +20,7 @@ CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
 
 # The USB port does not work while the chip sleeps. With this the chip
 # does not sleep while a computer is connected to the port, so the
-# diagnostic stream and flashing go on working there.
+# diagnostic stream and flashing keep working there.
 CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
 
 # Powers the processor down while the chip sleeps, and keeps its state in

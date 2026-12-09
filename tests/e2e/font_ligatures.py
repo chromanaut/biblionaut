@@ -257,7 +257,7 @@ def main() -> int:
         looked_at += more
         kerned += more_kerned
         expect(more_kerned > 0, "no ligature's glyph is kerned with anything: nothing was tried")
-        # What info refuses.
+        # What info rejects.
         image = str(work / "without.bnfn")
         expect(run(tool, "info", image, "--ligatures").returncode == 1, "info --ligatures with no characters")
         expect(run(tool, "info", image, "--ligatures", "--glyphs", "U+0066").returncode == 1,

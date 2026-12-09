@@ -32,7 +32,7 @@ class TocDigest final : public TocHandler {
  public:
   TocDigest() noexcept = default;
 
-  // Always returns true: it never asks to stop.
+  // Always returns true: it never stops the reading.
   bool OnEntry(const TocEntry& entry) noexcept override;
 
   // Resets the count and the checksum to zero.

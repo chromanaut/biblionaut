@@ -204,7 +204,7 @@ int Failed(const char* what, SegmentStatus status) {
 
 // Words() returns the words of a line, which has a space between each two
 // words. After() returns the rest of a line after a number of words, which
-// is text and may contain spaces of its own.
+// is text and may itself contain spaces.
 std::vector<std::string_view> Words(std::string_view line) {
   std::vector<std::string_view> words;
   std::size_t start = 0;

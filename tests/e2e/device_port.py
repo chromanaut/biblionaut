@@ -245,7 +245,7 @@ def idf_builds_another_board_in_a_directory_of_its_own(tools: Path, work: Path) 
 
 
 def idf_leaves_alone_what_reaches_no_device(tools: Path, work: Path) -> None:
-    # With two devices attached, tools/idf does not refuse a command that
+    # With two devices attached, tools/idf does not reject a command that
     # reaches no device: it passes the command on to ESP-IDF, which the
     # test's copy of the tools lacks, so that nothing is built.
     bench = Bench(work, "idf-build")

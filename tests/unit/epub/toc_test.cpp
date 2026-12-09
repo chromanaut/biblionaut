@@ -144,7 +144,7 @@ class Collector final : public bn::epub::TocHandler {
     return stopAfter == 0 || lines.size() < stopAfter;
   }
   Lines lines;
-  std::size_t stopAfter = 0;  // Asks for no more entries once it has this many; 0 for never.
+  std::size_t stopAfter = 0;  // Requests no more entries once it has this many; 0 for never.
 };
 
 // Everything needed to read the table of contents of a book built for
@@ -182,7 +182,7 @@ struct TocFixture {
   }
 
   // Opens a book and reads its table of contents. Returns the entries, or
-  // one line that says how the reading failed.
+  // one line that states how the reading failed.
   Lines EntriesOf(const BookPlan& plan, TocKind kind = TocKind::kBest) {
     EXPECT_EQ(Open(BookOf(plan)), PackageStatus::kOk);
     const TocStatus status = Read(kind);
@@ -248,7 +248,7 @@ TEST(TocReader, ReadsFromAnNcxOnlyThePointsInItsMap) {
 TEST(TocReader, ReadsATableOfContentsTheSameAfterAnyEarlierReading) {
   TocFixture f;
   // A point inside text that comes before the map's first point: whether
-  // TocReader takes that text as a label decides the point's label, and
+  // TocReader reads that text as a label decides the point's label, and
   // nothing left from the previous reading may decide it.
   const std::string ncx =
       Ncx("<navInfo><text><navPoint>Loose<navLabel><text>Inner</text></navLabel>"
@@ -336,9 +336,10 @@ TEST(TocReader, FindsTheNavWhoseTypeHasTheWordToc) {
   EXPECT_EQ(f.EntriesOf({.nav = "<html xmlns:ops=\"http://www.idpf.org/2007/ops\"><body><nav ops:type=\"toc\">" + list +
                                 "</nav></body></html>"}),
             Lines{"0 0 - One"});
-  // Of two navs that say so, TocReader reads the first.
+  // Of two navs whose type marks them as the table of contents, TocReader
+  // reads the first.
   EXPECT_EQ(f.EntriesOf({.nav = NavDocument(TocNav(list) + TocNav(other))}), Lines{"0 0 - One"});
-  // It is the type that has to say so, not the nav's id or its class.
+  // The type has to mark it, not the nav's id or its class.
   EXPECT_EQ(f.EntriesOf({.nav = NavDocument("<nav epub:type=\"landmarks\" id=\"toc\" class=\"toc\">" + other +
                                             "</nav>" + TocNav(list))}),
             Lines{"0 0 - One"});
@@ -441,7 +442,7 @@ TEST(TocReader, ReportsAFileThatIsNotATableOfContents) {
   EXPECT_EQ(f.EntriesOf({.nav = NavDocument("<p>A page with no nav in it.</p>")}), Lines{"(not a table of contents)"});
   // A map with no points is a table of contents with no entries.
   EXPECT_EQ(f.EntriesOf({.ncx = Ncx("")}), Lines{});
-  // A file that stops being XML before its first entry gives nothing to keep.
+  // A file that stops being XML before its first entry leaves nothing to keep.
   EXPECT_EQ(f.EntriesOf({.ncx = "<ncx><navMap><navPoint><navLabel><text>Never ended"}),
             Lines{"(not a table of contents)"});
   EXPECT_FALSE(f.toc.CutShort());
@@ -511,7 +512,7 @@ TEST(TocReader, ReadsATableOfContentsInSteps) {
   EXPECT_FALSE(f.toc.Step());
   EXPECT_EQ(f.collector.lines.size(), 200u);
 
-  // Reading it all at once gives the same entries.
+  // Reading it all at once yields the same entries.
   EXPECT_EQ(f.Read(), TocStatus::kOk);
   EXPECT_EQ(f.collector.lines, expected);
 }
@@ -644,7 +645,7 @@ TEST(TocDigest, ChecksumsALineForEachEntry) {
   EXPECT_EQ(digest.Levels(), 2u);
   EXPECT_EQ(digest.WithoutDocument(), 1u);
 
-  // The digest goes on over whatever it receives, until Reset() restarts it.
+  // The digest continues over whatever it receives, until Reset() restarts it.
   ASSERT_EQ(f.toc.Read(f.package, f.entries, f.reader, f.xml, digest), TocStatus::kOk);
   EXPECT_EQ(digest.Checksum(), bn::core::Crc32(BytesOf(lines + lines)));
   EXPECT_EQ(digest.Entries(), 10u);

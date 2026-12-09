@@ -389,7 +389,7 @@ std::int32_t PixelsOf(std::int32_t units, std::uint16_t size, std::uint32_t unit
 
 // Converts a font's line, whose top is `top` and whose thickness is
 // `thickness` in the font's units, to a face's line at `size`. The face's
-// line is 0 thick, with its top at 0, if the font gives it no thickness, and
+// line is 0 thick, with its top at 0, if the font specifies no thickness, and
 // is otherwise at least a pixel thick.
 void LineOf(std::int32_t top, std::int32_t thickness, std::uint16_t size, std::uint32_t unitsToTheEm,
             std::int16_t& faceTop, std::uint16_t& faceThickness) {
@@ -404,7 +404,7 @@ void LineOf(std::int32_t top, std::int32_t thickness, std::uint16_t size, std::u
 }
 
 // Stores the underline and the strike-out of `face` at `size` in `built`: the
-// top of each, measured from the baseline as the tables give it (OpenType's
+// top of each, measured from the baseline as the tables state it (OpenType's
 // `post` and `OS/2`, which FreeType returns unchanged), and its thickness.
 void LinesOf(FT_Face face, std::uint16_t size, BuiltFace& built) {
   const auto* post = static_cast<const TT_Postscript*>(FT_Get_Sfnt_Table(face, FT_SFNT_POST));
@@ -883,7 +883,7 @@ Built BuildImage(const Preset& preset) {
     // the font's own glyph numbers and units, and converts them for each
     // size. It rasterizes a glyph that stands for a ligature and belongs to
     // no character with the face's glyphs, and kerns it. Where the preset
-    // asks for them, a serif or sans face's old-style figures 0 to 9 and
+    // requests them, a serif or sans face's old-style figures 0 to 9 and
     // small capitals of a to z, in the order of the characters they are
     // drawn as, are kerned as its other glyphs are.
     std::vector<GlyphOf> forms;

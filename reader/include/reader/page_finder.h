@@ -24,8 +24,8 @@
 
 namespace bn::reader {
 
-// Finds the page of a book that the book viewer (reader/book_viewer.h) asks
-// for, and lays it out. The finder looks up the page's chapter in the open
+// Finds the page of a book that the book viewer (reader/book_viewer.h)
+// requests, and lays it out. The finder looks up the page's chapter in the open
 // bundle and opens it, and the chapter pager (layout/chapter_pager.h) chooses
 // the page: filled down from a place, filled up to a place, or the page about a
 // place.
@@ -41,7 +41,7 @@ namespace bn::reader {
 // shows a note. The finder returns a refused chapter as its note, whichever way
 // the goal enters it. A chapter that was cut short has its note as the page
 // after its last page. The finder returns that note when the goal enters the
-// chapter at its end, or asks for the page down from its last line or about its
+// chapter at its end, or requests the page down from its last line or about its
 // end. A note has no lines, and the finder lays out nothing ahead from a note.
 //
 // The finder logs and skips a chapter whose bytes are damaged, so that one
@@ -51,35 +51,35 @@ namespace bn::reader {
 // book was left. The search then stops and reports the failure (kCardFailed),
 // with its goal unchanged, so that Again() searches for the same page.
 //
-// The pager lays out a chapter as the face setting has been asked to lay it
-// out. It breaks a run's words with the built-in table for the run's language,
-// and does not break them at all where there is no table for that language
-// (layout/chapter_hyphenators.h). The finder works out which table each of a
-// chapter's languages uses when it opens the chapter. A run that names no
-// language uses the book's own language, and a book that names none uses the
-// application's default language.
+// The pager lays out a chapter with the reading choices that the viewer passed
+// to the face setting. It breaks a run's words with the built-in table for the
+// run's language, and does not break them at all where there is no table for
+// that language (layout/chapter_hyphenators.h). The finder works out which
+// table each of a chapter's languages uses when it opens the chapter. A run
+// that names no language uses the book's own language, and a book that names
+// none uses the application's default language.
 //
 // The pager returns a page's lines in its own records, and the page found is a
 // copy of them (Lines()), so that the pager can lay out the page after it ahead
 // (AheadStep()) while the viewer draws and shows the page found. The finder
 // lays out ahead from the end of the page shown, and only in that page's
 // chapter: it does not lay out the first page of the next chapter ahead. The
-// finder returns a page laid out ahead as the page asked for if it is that page
-// (TakeAhead()). It discards the page when the viewer asks for anything else,
+// finder returns a page laid out ahead as the requested page if it is that page
+// (TakeAhead()). It discards the page when the viewer requests anything else,
 // or when anything changes how pages are laid out (Forget()).
 //
 // Once the finder has copied the lines of the page after into the page found
 // (CopyAhead()), it keeps that page's ChapterPage beside them, and the pager is
 // free. The finder can then lay out ahead, in the pager, the page before the
 // one shown (BeforeStep()), from a goal that the viewer passes it: down from a
-// place or up to a place, in the chapter that is open. Up then takes that page
-// as Down takes the page after, and Down still takes the page after, from the
+// place or up to a place, in the chapter that is open. Up then uses that page
+// as Down uses the page after, and Down still uses the page after, from the
 // copy.
 //
-// The face setting holds every face that a page asks for and releases none.
-// When a page begins, whether the finder lays it out ahead or the viewer asks
-// for it, and more than kKeptFaces faces are held, the finder releases them
-// all, and the page then holds only its own faces.
+// The face setting holds every face that a page requests and releases none.
+// When a page begins, whether the finder lays it out ahead or the viewer
+// requests it, and more than kKeptFaces faces are held, the finder releases
+// them all, and the page then holds only its own faces.
 //
 // Nothing here waits. SeekStep() does one step of finding a chapter or opening
 // it (it reads one record of the bundle, or does one step of the chapter's
@@ -212,20 +212,20 @@ class PageFinder final {
   // Lays it out ahead for one turn, until `until`.
   void AheadStep(std::size_t chapter, layout::ChapterPlace from, std::uint64_t until) noexcept;
   // Whether the page after or the page before that the finder laid out ahead is
-  // the page of `goal`. TakeAhead() takes it as that page, and returns kPaging
+  // the page of `goal`. TakeAhead() uses it as that page, and returns kPaging
   // while the pager is still laying it out, or the result of PagingDone() once
   // it has finished.
   bool CanTakeAhead(const Goal& goal) const noexcept;
   // Whether the page after the one shown, in `chapter` from `from`, has been
   // laid out ahead and has lines. CopyAhead() copies those lines into the page
-  // found (Lines()), so that the viewer can draw the page before it asks for
-  // it. The page stays laid out ahead, and the finder takes it or discards it
+  // found (Lines()), so that the viewer can draw the page before it requests
+  // it. The page stays laid out ahead, and the finder uses it or discards it
   // as before.
   bool AheadSet(std::size_t chapter, layout::ChapterPlace from) const noexcept;
   void CopyAhead() noexcept;
   Found TakeAhead(const Goal& goal) noexcept;
   // Whether the finder laid out the page found ahead, in part or in full, and
-  // how long that took before the viewer asked for it. Both hold until
+  // how long that took before the viewer requested it. Both hold until
   // ForgetCameAhead().
   bool CameAhead() const noexcept { return cameAhead_; }
   std::uint64_t CameAheadUs() const noexcept { return cameAheadUs_; }
@@ -284,9 +284,9 @@ class PageFinder final {
   }
   // Abandons whatever the pager has under way, the page after laid out ahead or
   // a page that the finder is looking for, so that the pager can begin another.
-  // A page laid out ahead stops partway when the viewer asks for anything but
+  // A page laid out ahead stops partway when the viewer requests anything but
   // the page after it. A page that the finder is looking for stops partway when
-  // the viewer asks for something else while the pager lays it out.
+  // the viewer requests something else while the pager lays it out.
   void GiveUpWork() noexcept;
   // When a page begins with more faces held than kKeptFaces, releases them all.
   void KeepFewFaces() noexcept;

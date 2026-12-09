@@ -50,7 +50,7 @@ SIZES = (22, 30)
 CHARACTERS = ((0x20, 0x7E), (0xA0, 0x17F), (0x300, 0x30F), (0x391, 0x3C9), (0x410, 0x44F), (0x2010, 0x2026),
               (0xFB00, 0xFB04))
 # The faces of the image, in the order an image stores them: role, style,
-# the names that bn-font gives the role and the style, and the file.
+# the names that bn-font uses for the role and the style, and the file.
 FACES = ((0, 2, "serif", "italic", "NotoSerif-Italic.ttf"), (1, 0, "sans", "regular", "NotoSans-Regular.ttf"))
 # Pairs that the fonts kern, in font units of a thousand to the em, which a
 # shaping engine, HarfBuzz, read from the fonts when this was written.
@@ -340,7 +340,7 @@ def main() -> int:
         expect([face.kern(face.by_code[ord("r")], face.by_code[ord(",")]) for face in sans] == [-14, -19],
                "the sans does not kern a comma after an r by 14 and 19 quarters")
 
-        # What info refuses.
+        # What info rejects.
         expect(run(tool, "info", str(image_path), "--kerning").returncode == 1, "info --kerning with no characters")
         expect(run(tool, "info", str(image_path), "--kerning", "--glyphs", "U+0041").returncode == 1,
                "info --kerning with no characters before --glyphs")

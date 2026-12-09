@@ -33,7 +33,7 @@ enum class PackageStatus : std::uint8_t {
 const char* PackageStatusName(PackageStatus status) noexcept;
 
 // The kind of a file of the book, according to the media type that the
-// package gives it.
+// package declares for it.
 enum class MediaType : std::uint8_t {
   kOther = 0,
   kXhtml,
@@ -120,7 +120,7 @@ static_assert(sizeof(SpineItem) == sizeof(ZipEntry));
 //
 // Since Package keeps no name, it checks none: it would mistake two
 // different names that hash to the same number for each other. NameHash()
-// says how rarely that happens. A caller that must be sure can read an
+// documents how rarely that happens. A caller that must be sure can read an
 // entry's name back with ReadZipEntryName().
 //
 // Package works a piece at a time: call Begin(), then Step() until it
@@ -130,8 +130,8 @@ static_assert(sizeof(SpineItem) == sizeof(ZipEntry));
 // step takes. A step does one of these and no more: looks at
 // kEntriesPerStep entries of the ZIP file's directory, or at as many as lie
 // in kDirectoryBytesPerStep bytes of it; parses 1 KB of a file; makes
-// kComparesPerStep comparisons among the manifest's files; or goes through
-// the manifest a few times, which the block's size bounds. Where files are
+// kComparesPerStep comparisons among the manifest's files; or walks the
+// manifest a few times, which the block's size bounds. Where files are
 // read 4 KB at a time, a step reads at most five blocks from storage, and
 // usually one or none.
 //
@@ -162,7 +162,7 @@ class Package final : private XmlHandler {
                                     XmlParser& xml) noexcept;
 
   // Does the next piece of the reading. Returns true if there is more to
-  // do, false once the reading is over: Status() says how it ended.
+  // do, false once the reading is over: Status() reports how it ended.
   [[nodiscard]] bool Step() noexcept;
 
   // Calls Begin(), then Step() until it returns false: the whole reading in
@@ -177,8 +177,9 @@ class Package final : private XmlHandler {
   PackageStatus Status() const noexcept { return status_; }
 
   // The book's title, the author it names, and its language as a code
-  // ("en", "pt-BR"): the first of each that the book gives, with each run of
-  // spaces and line ends collapsed to one space. Empty if the book gives none.
+  // ("en", "pt-BR"): the first of each that the book declares, with each run
+  // of spaces and line ends collapsed to one space. Empty if the book declares
+  // none.
   std::string_view Title() const noexcept { return title_.View(); }
   std::string_view Author() const noexcept { return author_.View(); }
   std::string_view Language() const noexcept { return language_.View(); }
@@ -186,8 +187,8 @@ class Package final : private XmlHandler {
   // UUID: the identifier that the package names as its unique one, if that
   // one is not empty, and otherwise the first one that is not empty. Package
   // collapses its spaces as in the title, and keeps at most kMaxIdentifier
-  // bytes of it. Empty if the book gives none. Two books can give the same
-  // one, and a book need not give one.
+  // bytes of it. Empty if the book declares none. Two books can declare the
+  // same one, and a book need not declare one.
   static constexpr std::size_t kMaxIdentifier = 128;
   std::string_view Identifier() const noexcept {
     return uniqueIdentifier_.Empty() ? identifier_.View() : uniqueIdentifier_.View();
@@ -210,10 +211,10 @@ class Package final : private XmlHandler {
   std::size_t SpineIndexOf(std::string_view path) const noexcept;
 
   // How many of the manifest's files are pictures: JPEG, PNG, GIF or SVG, by
-  // the media type that the manifest gives them. Package identifies a
+  // the media type that the manifest declares for them. Package identifies a
   // picture by its index among the pictures, in the manifest's order, from
   // 0. It stores nothing more for a picture: PictureOf() counts the index
-  // when a caller asks for it.
+  // when a caller requests it.
   std::uint32_t Pictures() const noexcept { return Reading() ? 0 : pictureCount_; }
 
   // What PictureOf() returns for a file.
@@ -243,8 +244,8 @@ class Package final : private XmlHandler {
   // names that the manifest does not list (Spine() leaves those out).
   std::uint32_t ManifestItems() const noexcept { return itemCount_; }
   std::uint32_t UnknownSpineItems() const noexcept { return unknownSpineItems_; }
-  // The package file stopped being XML partway through, after its spine:
-  // Package kept what came before the error.
+  // The parser reported an error partway through the package file, after its
+  // spine: Package kept what came before the error.
   bool CutShort() const noexcept { return cutShort_; }
   // The most of the block that was in use at once, in bytes.
   std::size_t MemoryUsed() const noexcept { return memoryUsed_; }
@@ -388,7 +389,7 @@ class Package final : private XmlHandler {
   core::FixedText<128> author_;
   core::FixedText<16> language_;
   // The first identifier that is not empty, and the one that the package
-  // names as its unique identifier, by the id that the package gives it.
+  // names as its unique identifier, by the id that the package assigns it.
   core::FixedText<kMaxIdentifier> identifier_;
   core::FixedText<kMaxIdentifier> uniqueIdentifier_;
   std::uint64_t uniqueId_ = 0;
@@ -398,7 +399,7 @@ class Package final : private XmlHandler {
   Found cover_;
   Found nav_;
   Found ncx_;
-  // The ids that the package gives for the cover and the NCX, kept until
+  // The ids that the package names for the cover and the NCX, kept until
   // Package matches the ids.
   std::uint64_t coverId_ = 0;
   std::uint64_t ncxId_ = 0;

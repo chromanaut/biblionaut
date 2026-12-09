@@ -369,7 +369,7 @@ def those_that_say_how_many_processors_share_the_machine(queued: Path, work: Pat
         check("queued: waiting for a turn (heavy). Running now: " in said and " A " in said and " B " in said, f"one that waits names all that are running ({said!r})")
         wait_for(lambda: bench.listed() == ["heavy: nothing running."], "--list to say that nothing is running")
 
-        # Asking for as many processors as the machine has, or more, means the whole machine; and the
+        # Requesting as many processors as the machine has, or more, means the whole machine; and the
         # count must be a number of processors, at least one.
         bench.start("D", "--cores", "1")
         wait_for(lambda: bench.begun("D"), "a job of one processor to begin")
@@ -537,7 +537,7 @@ def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work:
     try:
         # Two commands that the queue has seen be short twice each: one that
         # states no count of processors, and so wants the whole machine, and
-        # one that asks for one processor.
+        # one that requests one processor.
         for _ in range(2):
             bench.run_through("S")
             bench.run_through("T", "--cores", "1")
@@ -574,7 +574,7 @@ def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work:
         rows = [row for row in bench.listed() if " S " in row]
         check(len(rows) == 1 and rows[0].startswith("heavy: running: ") and rows[0].endswith(", brief, 2 cores."), f"it is listed as short, with the two it has ({rows})")
         # With every processor taken, the other short command waits for a
-        # processor, and starts when one is free, with the one it asked for.
+        # processor, and starts when one is free, with the one it requested.
         other = bench.start_heard("T", "--cores", "1")
         wait_for(lambda: "Running now: " in other.read_text(), "the other short one to wait, with no processor free")
         check(bench.begun_times("T") == 2, "it has not begun")
@@ -983,8 +983,8 @@ def priority() -> int:
     return os.getpriority(4, 0) if sys.platform == "darwin" else os.nice(0)
 
 
-# Prints how it runs: its priority, as priority() reports it, and how many
-# processors the queue told it that it has.
+# Prints how it runs: its priority, as priority() reports it, and the number
+# of processors that the queue passed it.
 SAYS_HOW = """\
 import os, sys
 low = os.getpriority(4, 0) if sys.platform == "darwin" else os.nice(0)
@@ -1073,7 +1073,7 @@ def the_background_holds_nothing_up(queued: Path, work: Path) -> None:
         )
 
         # The queue passes a command the number of processors its turn has:
-        # as many as it asked for, or all that the background queue has.
+        # as many as it requested, or all that the background queue has.
         said = how("--background", "--cores", "1")
         check(said == f"{own} 1", f"one in the background ({said})")
         said = how("--background")

@@ -216,7 +216,7 @@ def places(text: bytes, written: bool, start: int, excluded) -> list[tuple[int, 
     for at in range(start + 1, min(len(text), start + MOST + 1)):
         held = at - start
         after = text[at:at + 1]
-        # Only a line end may take a block's last character; and no place is inside a character.
+        # Only a line end may occupy a block's last character, and no place is inside a character.
         if excluded(at) or (held == MOST and text[at - 1:at] != b"\n") or (after[0] & 0xC0) == 0x80:
             continue
         before = text[max(start, at - 64):at]
@@ -242,7 +242,7 @@ def check_paragraph(number: int, paragraph: Paragraph, blocks: list[dict], first
         here = f"{what}, block {first + index}"
         mine = b"".join(item[1] for item in block["items"] if item[0] == "text")
         mine.decode()  # Whole characters, or this raises.
-        # A block leaves room for a line end after its text: only a line end takes its last character.
+        # A block leaves room for a line end after its text: only a line end occupies its last character.
         expect(block["characters"] <= (MOST if mine.endswith(b"\n") else MOST - 1),
                f"{here}: {block['characters']} characters")
         expect(text[at:at + len(mine)] == mine, f"{here}: its text is not the paragraph's from {at}: "

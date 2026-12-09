@@ -15,8 +15,9 @@
 //
 // A StyleStack (style_stack.h) reports the style that each element of a
 // document resolves to. A DocumentBlocks walks through the document together
-// with one. Its caller tells it when each element opens and closes and where
-// text or a picture occurs. It reports what a bundle keeps of the document:
+// with one. Its caller reports to it when each element opens and closes and
+// where text or a picture occurs. It reports what a bundle keeps of the
+// document:
 // where each block of text begins and ends, the block's kind and its record,
 // and how the text at any point is styled. It stores none of the text, and
 // writes nothing.
@@ -239,7 +240,7 @@ class DocumentBlocks final {
   // What it sets when it opens still counts: its top margin and padding, a page
   // break before it, and its first-letter style. What would have waited until
   // it closed does not count, and neither do its sides or the kind it would
-  // give a block.
+  // assign a block.
   explicit DocumentBlocks(std::span<std::uint8_t> memory) noexcept;
 
   DocumentBlocks(const DocumentBlocks&) = delete;
@@ -273,7 +274,7 @@ class DocumentBlocks final {
   bool InNothing() const noexcept { return hiddenFrom_ != kNone; }
 
   // The StyleStack that it walks through the document with: for the languages'
-  // tags, and for what it could not take as written.
+  // tags, and for what it could not accept as written.
   const StyleStack& Styles() const noexcept { return stack_; }
   std::size_t Depth() const noexcept { return stack_.Depth(); }
   std::size_t Levels() const noexcept { return levels_; }

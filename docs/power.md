@@ -16,7 +16,7 @@ Three of these are easy to confuse:
 ## The battery, and switching off
 
 On an X4 (`hw/x4/power.cpp`) the battery's voltage reaches an analog pin, halved, and the firmware reads it with the same converter the buttons use.
-Both go through one owner of the converter (`hw/xteink/adc.h`).
+The firmware reads both through one owner of the converter (`hw/xteink/adc.h`).
 A voltage is the mean of 64 readings, corrected with the chip's own calibration where the chip has one.
 One pin reports whether USB power is present.
 The firmware reads that pin with the chip's internal pull-up switched off.
@@ -44,7 +44,7 @@ For that, use the charge that the gauge counts, over a long run.
 The T5's charger, TI's BQ25896, reports whether USB power is present, and the firmware queries it at most four times a second.
 Switching off uses the charger's ship mode, which disconnects the battery.
 The board then has no power until USB power arrives or, according to LilyGo, someone presses the power key, which starts the firmware from nothing.
-When USB power is present the firmware leaves the device on, because the charger would power the board from USB whatever it was told, and would only stop charging.
+When USB power is present the firmware leaves the device on, because the charger would power the board from USB whatever command it received, and would only stop charging.
 The firmware also leaves the device on if the charger does not accept the command.
 If the charger does not accept the command, the firmware does not fall back on the chip's deepest sleep: ESP-IDF keeps the code that enters it in internal RAM, and on the T5 that code would occupy about 2.5 KB.
 The T5 accepts no mode but awake, and the firmware does not put it to sleep, because the firmware cannot read its power key.
@@ -61,9 +61,9 @@ A firmware in its ordinary build never sleeps and never lowers its clock: ESP-ID
 Even so, it does two things that serve a firmware that can sleep:
 
 - **The hardware layer makes the loop's pause.**
-  When the application asks for a pause before its next turn (`App::PauseUs()`, [Diagnostics](diagnostics.md)), the loop waits in `hw::WaitForTurn()`.
+  When the application requests a pause before its next turn (`App::PauseUs()`, [Diagnostics](diagnostics.md)), the loop waits in `hw::WaitForTurn()`.
   That wait ends early when the hardware layer has something for the loop: a button event, or the panel coming to rest.
-  The loop tells the hardware layer whether the application has work in progress (`App::Idle()`: the panel is busy, or a check is working).
+  The loop reports to the hardware layer whether the application has work in progress (`App::Idle()`: the panel is busy, or a check is working).
   If it does, the hardware layer keeps the chip awake and at full speed, and the wait is 10 ms.
   If not, the wait is 10 ms in an ordinary firmware and 30 ms in one that can sleep, which is the shortest wait that always lets the chip sleep.
   When the firmware runs a viewer instead of the test pattern, the application never reports that it is idle.
@@ -119,7 +119,7 @@ t=2 gauge ma=-38 lo=-38 hi=-38 readings=1 mah=1000
 ```
 
 The first line names the firmware and the kind of check, and why the device started.
-That way you can tell a start in the night caused by a watchdog, or by the supply falling too low, from a start by the device's owner.
+That way you can distinguish a start in the night caused by a watchdog, or by the supply falling too low, from a start by the device's owner.
 
 The lines that begin with a time and `usb=` come at the set interval.
 Each one records:

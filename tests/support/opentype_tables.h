@@ -93,7 +93,7 @@ inline TableBytes Classes(const std::map<std::uint16_t, std::uint16_t>& classOf,
 }
 
 // A lookup: its type, its flag, and its subtables. A lookup written as an
-// extension has the table's type for extensions, and gives the offset of each
+// extension has the table's type for extensions, and holds the offset of each
 // subtable of `type`.
 struct Lookup {
   std::uint16_t type = 2;

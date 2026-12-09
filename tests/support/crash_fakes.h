@@ -40,7 +40,7 @@ inline core::CrashReport SampleCrashReport() {
   return report;
 }
 
-// Holds whatever report the test gives it.
+// Holds whatever report the test passes it.
 class FakeCrashStore final : public core::CrashStore {
  public:
   const core::CrashReport* Saved() noexcept override { return hasReport ? &report : nullptr; }

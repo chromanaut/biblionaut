@@ -39,7 +39,7 @@
 // resized to the new height, to a whole gray level. So every new pixel is
 // within one gray level of the same computation in real arithmetic. The
 // scaler does no division per pixel: it converts each divisor that every
-// pixel of a row shares into a multiplier once (draw/divide.h), which gives
+// pixel of a row shares into a multiplier once (draw/divide.h), which yields
 // the same quotient.
 //
 // The caller supplies the memory: two rows of the new width at four bytes

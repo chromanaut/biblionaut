@@ -8,15 +8,15 @@
 // Files, as the rest of the firmware sees them: the SD card on a device, a
 // folder on the desktop.
 //
-// This is the bare interface a hardware port implements, with one call for
-// each operation on the card. Code that reads or writes a file goes through
-// BlockFile (core/block_file.h), which adds a buffer, a position and the
-// counters. Code that must not leave a file half written goes through
-// FileReplacement (core/file_replacement.h).
+// This is the bare interface a hardware port implements, with one call for each
+// operation on the card. Code that reads or writes a file uses BlockFile
+// (core/block_file.h), which adds a buffer, a position and the counters. Code
+// that must not leave a file half written uses FileReplacement
+// (core/file_replacement.h).
 
 namespace bn::core {
 
-// How something asked of storage ended.
+// How a storage operation ended.
 enum class StorageStatus : std::uint8_t {
   kOk = 0,
   kAbsent,       // There is no storage: no card, or Start() has not succeeded.
@@ -110,7 +110,7 @@ class Storage {
   [[nodiscard]] virtual StorageStatus Size(FileHandle file, std::uint32_t& size) noexcept = 0;
 
   // Reads up to dst.size() bytes starting `offset` bytes into the file.
-  // `read` receives how many were read: fewer than asked for only where the
+  // `read` receives how many were read: fewer than requested only where the
   // file ends, and 0 at or past its end.
   [[nodiscard]] virtual StorageStatus ReadAt(FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,
                                              std::size_t& read) noexcept = 0;

@@ -20,7 +20,7 @@
 //   - a step calls its source once, and requests no more than kChunkBytes;
 //   - the parser's heap is consistent after every step, and the parser never
 //     frees memory that the heap did not allocate to it;
-//   - the parser reports running out of memory only when its heap refused
+//   - the parser reports running out of memory only when its heap failed
 //     an allocation;
 //   - every name, value and piece of text that the parser reports can be
 //     read in full, and text arrives in whole characters;
@@ -42,7 +42,7 @@
 //   - the byte offset that the parser reports is not past what it has read;
 //   - after a handler stops the parser, the handler receives nothing more.
 //     A handler that tries to begin or step the parser from inside a call
-//     is refused and changes nothing;
+//     is rejected and changes nothing;
 //   - afterwards, the same parser reads a small well-formed document correctly.
 
 #include <array>
@@ -66,7 +66,7 @@ using bn::epub::XmlStatus;
 
 // The first two are enough for any small document. The others are too
 // small to begin with, or run out early: they test how the parser handles
-// a refused allocation.
+// a failed allocation.
 constexpr std::array<std::size_t, 4> kMemoryBytes = {32768, 16384, 8192, 2048};
 constexpr unsigned kAmpleMemories = 2;
 constexpr std::array<std::size_t, 8> kSourcePieces = {1024, 1, 2, 7, 100, 513, 1000, 1023};
@@ -85,7 +85,7 @@ std::span<const std::uint8_t> BytesOf(std::string_view text) {
   return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
 }
 
-// Receives a document's calls, checks them, and misbehaves as the input asks.
+// Receives a document's calls, checks them, and misbehaves as byte 0 chooses.
 class Listener final : public bn::epub::XmlHandler {
  public:
   Listener(XmlParser& parser, std::uint32_t stopAt, bool meddles) noexcept
@@ -205,7 +205,7 @@ struct Reading {
 };
 
 // Parses the document with `parser`, the source returning `piece` bytes a
-// call, the handler acting as `behaviour` says, and each step limited to
+// call, the handler acting as `behaviour` specifies, and each step limited to
 // `tagsPerStep` tags. Checks what must hold after each step and at the end.
 Reading Read(XmlParser& parser, std::span<const std::uint8_t> document, std::size_t piece, unsigned behaviour,
              std::size_t tagsPerStep) {

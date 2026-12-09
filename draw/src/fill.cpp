@@ -136,7 +136,7 @@ void Filler::AddLine(Place from, Place to) noexcept {
   if (rows_ == 0 || from.y == to.y) {
     return;
   }
-  // Take the line from its upper end to its lower end, with `sign` recording
+  // Orient the line from its upper end to its lower end, with `sign` recording
   // the direction it actually ran.
   std::int32_t sign = 1;
   if (from.y > to.y) {
@@ -262,8 +262,8 @@ void Filler::AddSlice(std::int32_t row, std::int32_t x0, std::int32_t x1, std::i
   }
 
   // Across several pixels. The loop computes what each pixel has gained once
-  // the line has passed it, one pixel at a time, rounds it, and gives each cell
-  // the difference between its pixel and the previous one.
+  // the line has passed it, one pixel at a time, rounds it, and adds to each
+  // cell the difference between its pixel and the previous one.
   const std::int32_t sign = height < 0 ? -1 : 1;
   const auto size = static_cast<std::uint32_t>(height < 0 ? -height : height);
   const auto span = static_cast<std::uint32_t>(further - nearer);

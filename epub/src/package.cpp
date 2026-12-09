@@ -594,7 +594,8 @@ Package::Looked Package::LookFor(std::string_view name, ZipEntry& entry) noexcep
   for (std::uint32_t entries = 0; entries < kEntriesPerStep && gone < kDirectoryBytesPerStep; ++entries) {
     if (looked_ >= archive_->EntryCount()) {
       // The search has looked at every entry. (An archive that is not open
-      // has no entries, and reports that it is not open when asked for one.)
+      // has no entries, and reports that it is not open when a caller requests
+      // one.)
       return archive_->IsOpen() ? Looked::kMissing : Looked::kUnreadable;
     }
     ZipEntry candidate;
@@ -633,7 +634,7 @@ bool Package::BeginParsing(const ZipEntry& entry) noexcept {
   return true;
 }
 
-// container.xml says where the package file is.
+// container.xml states where the package file is.
 void Package::FindContainer() noexcept {
   ZipEntry entry;
   switch (LookFor(kContainerName, entry)) {

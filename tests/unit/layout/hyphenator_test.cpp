@@ -41,8 +41,8 @@ constexpr std::size_t kListedCount = 8;
 constexpr std::size_t kEdgeCount = 10;
 constexpr std::size_t kListedBytes = 4;
 
-// A generator that gives the same numbers on every machine, which the standard
-// library's distributions do not promise.
+// A generator that produces the same numbers on every machine, which the
+// standard library's distributions do not promise.
 class Dice {
  public:
   explicit Dice(std::uint32_t seed) : state_(seed) {}
@@ -440,11 +440,11 @@ std::vector<std::size_t> PlacesByReadingTheTable(const Table& table, std::string
 
 TEST(Hyphenator, ReadsItsFirstStateAsItReadsEveryOther) {
   // Every start in a word begins at the first state, which is why Open() caches
-  // what that state holds. The cache must give the same result as going through
+  // what that state holds. The cache must produce the same result as walking
   // the state's edges, in a table whose first state is not what bn-hyphen would
   // write as much as in one whose first state is. The tables have two edges on
-  // one letter, no edge marked last, or more edges than the table says a state
-  // has, or bytes changed anywhere among the edges.
+  // one letter, no edge marked last, or more edges than the table states a
+  // state has, or bytes changed anywhere among the edges.
   Dice dice(29);
   Patterns patterns = kHyphenation;
   for (int i = 0; i < 60; ++i) {
@@ -473,8 +473,8 @@ TEST(Hyphenator, ReadsItsFirstStateAsItReadsEveryOther) {
       }
     }
   }
-  // No edge of the first state marked last, and a header that gives a state
-  // more edges or fewer than it has.
+  // No edge of the first state marked last, and a header that states more or
+  // fewer edges for a state than it has.
   for (int widest = 1; widest <= 40; ++widest) {
     Table spoiled = good;
     spoiled[14] = static_cast<std::uint8_t>(widest);
@@ -550,7 +550,7 @@ TEST(Hyphenator, KeepsNothingOfAPreviousTableWhenItOpensAnother) {
     const std::string word = MadeUpWord(dice, dice.Between(1, 30), 5);
     ASSERT_EQ(PlacesByTable(hyphenator, word), PlacesByHand(many, word, 1, 1)) << word;
   }
-  // And a rejected table leaves nothing of the table before it either.
+  // And a rejected table keeps none of the table before it either.
   Table refused = manyTable;
   refused[0] ^= 0xFFU;
   ASSERT_EQ(hyphenator.Open(refused), HyphenStatus::kBadTable);

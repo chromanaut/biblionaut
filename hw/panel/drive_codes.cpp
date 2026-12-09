@@ -53,7 +53,7 @@ bool DriveRows::Make(std::span<const std::uint8_t> from, std::span<const std::ui
   if (from.size() < rowBytes || to.size() < rowBytes || out.size() < outBytes) {
     return false;
   }
-  // Eight whole pixels at a time: a byte of each picture gives two bytes of
+  // Eight whole pixels at a time: a byte of each picture produces two bytes of
   // codes. A row is made while the row before is driven, so this loop must
   // be fast.
   const std::size_t wholeBytes = columns / 8;

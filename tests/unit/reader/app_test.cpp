@@ -55,7 +55,7 @@ struct AppFixture {
   bn::hw::PlanePanel panel{display, clock};
   bn::test::FakeInput input;
   bn::test::FakeStorage storage;  // A card with nothing on it.
-  bn::core::MemoryByteMap fonts;  // No fonts image unless a test gives one.
+  bn::core::MemoryByteMap fonts;  // No fonts image unless a test provides one.
   bn::test::FakePower power;      // Cannot sleep unless a test says otherwise.
   bn::reader::App app{bn::reader::Services{.clock = clock,
                                            .traceSync = sync,
@@ -541,7 +541,7 @@ TEST(App, CanTimeTheLayoutCodeAtStartAndAtEachPressOfPower) {
   EXPECT_EQ(fixture.app.LayoutChecker()->CurrentState(), LayoutState::kPassed);
   EXPECT_TRUE(fixture.app.Idle());
   EXPECT_EQ(fixture.app.LayoutChecker()->PassFigures(0).paragraphs, 2U);
-  // With no table on the card, the application gives the check American
+  // With no table on the card, the application passes the check American
   // English's table.
   EXPECT_TRUE(fixture.app.LayoutChecker()->HyphenatingBuiltIn());
   EXPECT_EQ(fixture.app.LayoutChecker()->Passes(), 3U);
@@ -582,7 +582,7 @@ TEST(App, CanLayOutTheBundlesOnTheCardInPagesAtStartAndAtEachPressOfPower) {
   EXPECT_TRUE(fixture.app.Idle());
   EXPECT_EQ(fixture.app.PagesChecker()->Bundles(), 1U);
   EXPECT_EQ(fixture.app.PagesChecker()->Totals().blocks, 12U);
-  // The application gives the check American English's table.
+  // The application passes the check American English's table.
   EXPECT_TRUE(fixture.app.PagesChecker()->Hyphenating());
   EXPECT_NE(fixture.Metrics().find("pages_check=1["), std::string::npos) << fixture.Metrics();
   EXPECT_EQ(fixture.storage.changes, changesBefore) << "the check writes nothing";
@@ -1047,8 +1047,8 @@ TEST(App, CanRecordTheBatteryAndPassesEveryButtonEventToThePowerCheck) {
 }
 
 TEST(App, KeepsEachCheckInASlotOfItsOwn) {
-  // Asked for all of them at once, which no build does, the application begins
-  // each one: none has taken the place of another among its checks.
+  // With all of them requested at once, which no build does, the application
+  // begins each one: none has taken the place of another among its checks.
   AppFixture fixture;
   fixture.app.CheckStorage();
   fixture.app.CheckBooks();

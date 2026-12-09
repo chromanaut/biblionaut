@@ -14,7 +14,7 @@ namespace bn::core {
 //
 // The Inflater is a ByteSource that reads from another ByteSource. It reads
 // compressed bytes from `source` as it needs them, and Read() returns the
-// decompressed bytes in pieces of whatever size the caller asks for, so a
+// decompressed bytes in pieces of whatever size the caller requests, so a
 // whole file never has to be in memory at once, compressed or decompressed.
 // The only memory that grows with the data is the window: the last 32 KB of
 // output, which later data in the stream can refer back to. The caller
@@ -54,11 +54,11 @@ class Inflater final : public ByteSource {
   // and the block after them that produces output.
   static constexpr unsigned kMaxBlocksPerRead = kMaxEmptyBlocksInARow + 1;
 
-  // The most bytes one call reads from its source when asked for `wanted`
-  // bytes, whatever the stream. A byte of output costs at most two bytes of
-  // input (a literal with the longest pattern, or the shortest repeat with
-  // every extra bit). The start of a block costs at most 286 bytes, for the
-  // longest codes a block can carry, and a call starts at most
+  // The most bytes one call reads from its source when the caller requests
+  // `wanted` bytes, whatever the stream. A byte of output costs at most two
+  // bytes of input (a literal with the longest pattern, or the shortest repeat
+  // with every extra bit). The start of a block costs at most 286 bytes, for
+  // the longest codes a block can carry, and a call starts at most
   // kMaxBlocksPerRead blocks. The inflater also reads 260 bytes ahead.
   static constexpr std::size_t MostInputFor(std::size_t wanted) noexcept { return (2 * wanted) + 5632; }
 

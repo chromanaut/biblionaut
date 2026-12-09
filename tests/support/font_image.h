@@ -13,13 +13,13 @@
 // for each pixel. Nothing here shares code with the font builder or with the
 // code that reads the image.
 //
-// A test gives a face's kerning one pair of code points at a time. This builder
-// puts no two glyphs in one class. Each character that is the first of some
-// pair has its own class as a first glyph, in code-point order, and each
+// A test specifies a face's kerning one pair of code points at a time. This
+// builder puts no two glyphs in one class. Each character that is the first of
+// some pair has its own class as a first glyph, in code-point order, and each
 // character that is the second of some pair has its own class as a second
 // glyph.
 //
-// A test gives a face's ligatures by the characters that make them up. The
+// A test specifies a face's ligatures by the characters that make them up. The
 // glyph that stands for a ligature is the glyph of some character, or one of
 // the face's extra glyphs, which belong to no character and come after all the
 // others.

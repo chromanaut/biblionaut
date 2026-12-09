@@ -13,12 +13,12 @@
 
 // A chapter of a bundle in pages.
 //
-// This is where the reader of a chapter's segment (epub/segment.h), the
-// paragraph setter and the page chooser meet. The pager reads a block, has
-// the setter lay it out in lines, and passes the lines to a chooser, one
-// block after another, until it has found the page: the page that begins
-// with a line, filled down; the page that ends above a line, filled up; or
-// the page shown when a chapter is entered at some place.
+// This is where the segment reader (epub/segment.h), the paragraph setter and
+// the page chooser meet. The pager reads a block, has the setter lay it out in
+// lines, and passes the lines to a chooser, one block after another, until it
+// has found the page: the page that begins with a line, filled down; the page
+// that ends above a line, filled up; or the page shown when a chapter is
+// entered at some place.
 //
 // The pager identifies a line by its block and by the character of the
 // block that the line begins with, and a page by its first line. It counts
@@ -28,7 +28,7 @@
 // The pager does not know what a block's record means on a page: how wide
 // its lines are, how high they are, what space is above and below it, which
 // face a run is in. The code that creates a pager passes it a BlockSetting
-// to ask, and the TextMeasure that the setter measures text with.
+// to query, and the TextMeasure that the setter measures text with.
 //
 // How the pager reads a chapter:
 //
@@ -67,28 +67,29 @@
 //     last line with the one before it. So no paragraph is left with one
 //     line at the foot of a page, or with one line at the top of the next
 //     (two lines at each end, which is what CSS sets for `orphans` and
-//     `widows` unless a book says otherwise), and a block of three lines or
+//     `widows` unless a book sets them), and a block of three lines or
 //     fewer is on one page. The pager knows which line is the block's last
 //     only when the block ends. The setter marks that line, as it marks a
-//     line that the text asked to end (TextLine::last), and the pager holds
+//     line that ends at a forced break (TextLine::last), and the pager holds
 //     back a line with that mark until the next line arrives or the block
 //     ends.
 //   - The importer stores a paragraph longer than a block may be in blocks
 //     that each continue the one before (epub::kBreakCarriesOn), and the
 //     pager lays it out as one paragraph as far as it can while working one
-//     block at a time. A block whose end says that the next block continues
+//     block at a time. A block whose end records that the next block continues
 //     it (SegmentItem::carriedOn) ends no paragraph: the setter chooses and
 //     lays out its last line as any other line (ParagraphSetter::Finish())
 //     and does not mark it last, and the pager does not keep it with the
 //     line before. The first line of a block that continues another has no
-//     space above it, whatever either block says, and is kept with the line
-//     before only where its own block keeps its lines together, whatever the
-//     block before asks. The block's second line is not kept with its first.
+//     space above it, whatever either block's record sets, and is kept with
+//     the line before only where its own block keeps its lines together,
+//     whatever the block before sets. The block's second line is not kept
+//     with its first.
 //     The block's last line, where the paragraph ends, is kept with the line
 //     before even where that line is in the block before.
-//   - A drop cap. Where a block's record says that a number of its first
-//     characters form one (epub::kBreakDropped), the pager asks the setting
-//     what the capital needs: how many of the block's first lines stand
+//   - A drop cap. Where a block's record states that a number of its first
+//     characters form one (epub::kBreakDropped), the pager queries the setting
+//     for what the capital needs: how many of the block's first lines stand
 //     beside it, and how much narrower it makes them. The pager then does
 //     not pass the capital to the setter. The setter lays out the rest of
 //     the block's text, with its first lines as wide as the block's later
@@ -104,25 +105,24 @@
 //     next block begins below the capital.
 //
 //     The capital is the block's first characters, as many as the record
-//     says. A character is a byte and the bytes after it that continue it,
-//     as many as the first byte says, three at the most. A style item before
-//     the first of them is the style that the capital stands under. A style
-//     item after the first character, a picture, or the block's end ends the
-//     capital early. If no character comes before a picture, there is no
+//     states. A character is a byte and the bytes after it that continue it,
+//     as many as the first byte indicates, three at the most. A style item
+//     before the first of them is the style that the capital stands under. A
+//     style item after the first character, a picture, or the block's end ends
+//     the capital early. If no character comes before a picture, there is no
 //     capital: a picture that a book drops stays in the line, as any picture
-//     among the words does. Where the setting reports that the capital
-//     stands beside no line, or is as wide as the block's lines after the
-//     first, the setter lays it out in the line with the rest, as the
-//     block's text has it.
+//     among the words does. Where the setting reports that the capital stands
+//     beside no line, or is as wide as the block's lines after the first, the
+//     setter lays it out in the line with the rest, as the block's text has it.
 //   - A line is at least one pixel high, whatever the setting returns.
 //   - The pager lays out a row of a table side by side. A block in a cell
 //     (epub::kBlockTable) records how many blocks back its row of the
 //     outermost table begins, and where that table begins
-//     (epub::kBlockTableStart). A row is the consecutive blocks that say
-//     their row begins at the same block, including the blocks of tables
+//     (epub::kBlockTableStart). A row is the consecutive blocks that record
+//     that their row begins at the same block, including the blocks of tables
 //     inside its cells, and the pager reaches it from any of them through
 //     the index. The pager lays out the row from its first block on, and the
-//     row ends where a block's head says that the block is in no cell or in
+//     row ends where a block's head records that the block is in no cell or in
 //     another row.
 //
 //     A table has as many columns as the furthest that any cell of its first
@@ -138,7 +138,7 @@
 //     high as its highest cell, with the space above it and the keep and
 //     page-start flags of its first block's first line. A page breaks
 //     between rows, and a page's records hold every line of every cell of
-//     the rows on it. Each record says where its block's lines are in its
+//     the rows on it. Each record holds where its block's lines are in its
 //     cell (ChapterLine::left, room), and the pager marks each record except
 //     the row's first kLineSameRow. The pager drops no capital in a row laid
 //     out side by side.
@@ -148,8 +148,8 @@
 //     narrowestColumn, where a table is inside one of its cells, where the
 //     row is higher than the page, or where it has more lines than there are
 //     records for a page. It also lays out in order a block in a cell that
-//     does not say where its row begins. Only the row itself, together with
-//     what its blocks say about their table's first row, decides which way
+//     does not record where its row begins. Only the row itself, together with
+//     what its blocks record about their table's first row, decides which way
 //     the pager lays it out, so that every way of reaching a page agrees. If
 //     the pager has begun a row side by side and must lay it out in order
 //     after all, it starts again from the block that led it to the row, and
@@ -170,17 +170,17 @@
 // first pass counted. The pager then drops lines from the top of the page
 // until the remaining lines fit, and sets ChapterPage::cutShort.
 //
-// The pager works one step at a time. A step makes one call of the reader
-// that reads, or one call of the setter that lays out text, and accepts the
-// lines that call returns, which are no more than the breaker has nodes.
-// For each of those lines, and for a line held back from the step before,
-// the step makes one call of a chooser. Those calls bound their own work (a
+// The pager works one step at a time. A step makes one call of the segment
+// reader that reads, or one call of the setter that lays out text, and accepts
+// the lines that call returns, which are no more than the breaker has nodes.
+// For each of those lines, and for a line held back from the step before, the
+// step makes one call of a chooser. Those calls bound their own work (a segment
 // reader's call reads storage twice at the most; ParagraphSetter::
 // MostWorkFor(); PageFromBottom visits no more entries than it was given).
 // LastStep() reports what a step did.
 //
-// The caller may use the reader for anything else between one piece of work
-// and the next, but not during one. Used by one task.
+// The caller may use the segment reader for anything else between one piece
+// of work and the next, but not during one. Used by one task.
 
 namespace bn::layout {
 
@@ -191,7 +191,7 @@ enum class PagerStatus : std::uint8_t {
   kNoMemory,     // Fewer records for lines than kMinLines, or fewer entries than the chooser works with.
   kBadHeight,    // A page of no height.
   kNoSuchBlock,  // A block that the chapter does not have.
-  kReadFailed,   // The reader could not read the chapter: ReaderStatus() reports how.
+  kReadFailed,   // The segment reader could not read the chapter: ReaderStatus() reports how.
   kSetFailed,    // The setter failed to begin a block: SetterStatus() reports why.
   kGivenUp,      // Abandoned before it finished (ChapterPager::GiveUp()).
 };
@@ -213,7 +213,7 @@ struct ChapterPlace {
 inline constexpr std::uint8_t kLineKept = 1U << 0U;      // It is kept with the line before it.
 inline constexpr std::uint8_t kLineStarts = 1U << 1U;    // It starts a page, whatever is above it.
 inline constexpr std::uint8_t kLineHyphen = 1U << 2U;    // A hyphen is shown at its end.
-inline constexpr std::uint8_t kLineLast = 1U << 3U;      // It ends its paragraph, or where the text asked.
+inline constexpr std::uint8_t kLineLast = 1U << 3U;      // It ends its paragraph, or at a forced break.
 inline constexpr std::uint8_t kLineOverfull = 1U << 4U;  // It is wider than its block's lines may be.
 inline constexpr std::uint8_t kLineFirst = 1U << 5U;     // It is its block's first line.
 // It is in the same row of a table as the line before it, and the page
@@ -321,7 +321,7 @@ struct DroppedMeasures {
 };
 
 // How many lines a drop cap stands beside, by its size, which a run's style
-// gives in thousandths of its block's size: none under 1.8 times, which is a
+// states in thousandths of its block's size: none under 1.8 times, which is a
 // first letter set larger and not dropped; two up to four times; and three
 // above that. A book chose the size for its own face and its own line
 // spacing, which the reader's face and spacing replace, so this function
@@ -352,8 +352,8 @@ struct SpacingLimits {
   // quarter.
   std::uint16_t mostSpace = 250;
   // The closest and the furthest apart a block's lines may be, where the
-  // book says how far, in thousandths of the size at which the block's text
-  // is laid out; 0 and kNoSpacingLimit for no limit. By default the size
+  // book specifies how far, in thousandths of the size at which the block's
+  // text is laid out; 0 and kNoSpacingLimit for no limit. By default the size
   // itself, so that lines do not overlap, and twice the size.
   std::uint16_t leastLineHeight = 1000;
   std::uint16_t mostLineHeight = 2000;
@@ -400,7 +400,7 @@ struct SideMargins {
 SideMargins CenteredMargins(std::int64_t left, std::int64_t right, std::int64_t width, std::int64_t pageWidth) noexcept;
 
 // Where a block's lines stand, given its left and right margins and its
-// first line's indent as the book gives them, on a page whose text is
+// first line's indent as the book sets them, on a page whose text is
 // `pageWidth` wide, all in one unit. Each margin is limited to between zero
 // and the limit's share of the page, whatever the margins of the blocks it
 // is inside add up to, since a record's margins are the sum of theirs. The
@@ -448,23 +448,24 @@ struct RunMeasures {
   Hyphenator* hyphenator = nullptr;
 };
 
-// What the pager asks of the code that knows how a book should look.
+// What the pager requests from the code that knows how a book should look.
 //
-// The pager asks about a block's record before any of the block's runs, and
-// asks about no other block's record until it has laid out the block. It
-// may first ask about the record of the block before, for the space after
-// that block, and then asks about none of that block's runs. It may also
-// first ask about the record of the first block of a cell of a table, for
-// how wide the table's columns are. For a block whose record says that it
-// begins with a drop cap, the pager asks about the capital once it knows the
-// capital's characters: after the run with an empty style and any style
-// item before the capital, and before any run after it.
+// The pager requests the measures of a block's record before those of any of
+// the block's runs, and requests no other block's record until it has laid
+// out the block. It may first request the record of the block before, for
+// the space after that block, and then requests none of that block's runs.
+// It may also first request the record of the first block of a cell of a
+// table, for how wide the table's columns are. For a block whose record
+// states that it begins with a drop cap, the pager requests the capital's
+// measures once it knows the capital's characters: after the run with an
+// empty style and any style item before the capital, and before any run
+// after it.
 class BlockSetting {
  public:
   // The measures of the block whose head this is.
   virtual void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept = 0;
-  // The measures of a run of the block's text. The pager asks where a
-  // block's text begins, with an empty style, and at every style item.
+  // The measures of a run of the block's text. The pager requests them where
+  // a block's text begins, with an empty style, and at every style item.
   virtual void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run,
                           RunMeasures& measures) noexcept = 0;
   // The measures of a block's drop cap: `capital` is its characters, and
@@ -495,7 +496,7 @@ class ChapterLineSink {
 
 // Gathers the characters of a drop cap that a block's record declares,
 // from the front of the block's text as its items arrive, by the pager's
-// rule (above). It takes as many characters as the record says, where a
+// rule (above). It gathers as many characters as the record states, where a
 // character is a byte and the bytes after it that continue it, three more
 // at the most. The capital stands under the style item that comes before its
 // first character, and a style item after the first character, a picture or
@@ -508,13 +509,13 @@ class CapitalGatherer {
   static constexpr std::size_t kMostBytes = 12;
 
   // Begins a block whose head is `head`, and starts gathering if its record
-  // says that the block begins with a drop cap.
+  // states that the block begins with a drop cap.
   void Begin(const epub::SegmentBlock& head) noexcept;
   // Whether it is still reading the capital's characters.
   bool Gathering() const noexcept { return gathering_; }
   // It has read at least one byte of the capital.
   bool Started() const noexcept { return size_ != 0; }
-  // Takes the capital's characters from the front of `text`, and leaves
+  // Consumes the capital's characters from the front of `text`, and leaves
   // `text` with what comes after them.
   void Take(std::string_view& text) noexcept;
   // Records a style item before the capital's first character: the style
@@ -529,7 +530,7 @@ class CapitalGatherer {
 
  private:
   bool gathering_ = false;
-  std::uint8_t wanted_ = 0;  // How many more characters to take,
+  std::uint8_t wanted_ = 0;  // How many more characters to gather,
   std::uint8_t goesOn_ = 0;  // and how many more bytes the current character may have.
   std::uint8_t size_ = 0;
   std::array<char, kMostBytes> bytes_{};
@@ -560,28 +561,28 @@ class ChapterPager final : private TextLineSink {
   // The most characters that the pager lays out for a page and does not
   // show, in the blocks that the page's lines are in. The pager lays out a
   // block from its start and only as far as a page needs, and a block has
-  // epub::kSegmentMostBlockCharacters at the most, a limit that the reader
-  // enforces on every segment. When the pager fills a page down, it lays out
-  // and does not show the text above the page's first line in that line's
-  // block, and the text below its last line, in that line's block or, where
-  // the last line ends its block, in the next block: two blocks' worth,
-  // however long the paragraph is. When it fills a page up, or about a
-  // place, it finds the page first and then fills it down, which lays out
-  // the page's own lines twice and twice that amount besides. The pager also
-  // lays out, beyond these amounts, lines kept together that move to the
-  // next page together, and a row of a table that it lays out in order after
-  // it has laid the row out side by side.
+  // epub::kSegmentMostBlockCharacters at the most, a limit that the segment
+  // reader enforces on every segment. When the pager fills a page down, it lays
+  // out and does not show the text above the page's first line in that line's
+  // block, and the text below its last line, in that line's block or, where the
+  // last line ends its block, in the next block: two blocks' worth, however
+  // long the paragraph is. When it fills a page up, or about a place, it finds
+  // the page first and then fills it down, which lays out the page's own lines
+  // twice and twice that amount besides. The pager also lays out, beyond these
+  // amounts, lines kept together that move to the next page together, and a row
+  // of a table that it lays out in order after it has laid the row out side by
+  // side.
   static constexpr std::uint64_t kMostUnshownDown = 2ULL * epub::kSegmentMostBlockCharacters;
   static constexpr std::uint64_t kMostUnshown = 2 * kMostUnshownDown;
 
   // What a step did.
   struct StepWork {
-    std::uint8_t readerCalls = 0;  // Calls of the reader that read.
+    std::uint8_t readerCalls = 0;  // Calls of the segment reader that read.
     std::uint8_t setterCalls = 0;  // Calls of the setter that lay out text.
     std::uint32_t lines = 0;       // Lines accepted.
   };
 
-  // `reader` has a chapter open whenever the caller asks for any work.
+  // `reader` has a chapter open whenever the caller requests any work.
   // `setter` lays out the blocks, with the memory it was given, and
   // `measure` is what it measures text with. `setting` answers what a block's
   // record means on a page. `entries` are for the chooser that fills a page
@@ -597,7 +598,7 @@ class ChapterPager final : private TextLineSink {
   ~ChapterPager() = default;
 
   // Each of these begins a piece of work. The caller then calls Step(), and
-  // Page() or the sink then has what was asked for. `pageHeight` is the
+  // Page() or the sink then has what was requested. `pageHeight` is the
   // height of a page.
 
   // Finds the page that begins with the line holding a place: the last line
@@ -626,12 +627,12 @@ class ChapterPager final : private TextLineSink {
   // and the caller may then begin another. The pager keeps what it
   // remembers of blocks.
   void GiveUp() noexcept;
-  // How the reader failed, after kReadFailed, and the setter after
+  // How the segment reader failed, after kReadFailed, and the setter after
   // kSetFailed.
   epub::SegmentStatus ReaderStatus() const noexcept { return readerStatus_; }
   ParagraphStatus SetterStatus() const noexcept { return setterStatus_; }
 
-  // The page that was asked for, once the work has ended with kOk, and its
+  // The page that was requested, once the work has ended with kOk, and its
   // lines. They remain valid until the next piece of work begins.
   const ChapterPage& Page() const noexcept { return page_; }
   std::span<const ChapterLine> Lines() const noexcept { return lines_.first(page_.lines); }
@@ -640,8 +641,8 @@ class ChapterPager final : private TextLineSink {
   ChapterPlace End() const noexcept { return {.block = reader_.Blocks(), .into = 0}; }
 
   // Forgets what the pager remembers of blocks. The caller calls it when the
-  // reader has another chapter open, or the setting gives different answers
-  // than it did.
+  // segment reader has another chapter open, or the setting returns different
+  // measures than it did.
   void Forget() noexcept;
 
   // What the last step did.
@@ -691,7 +692,7 @@ class ChapterPager final : private TextLineSink {
     kFinish,      // The setter is returning the last lines.
     kRowHead,     // The head of a block of a row, for where the row ends and how far its cells reach.
     kRowGive,     // Going up: passing each of a row's blocks after its first to the chooser with no line.
-    kHeadInHand,  // Taking the head of the block after a row, which the pager read to find where the row ended.
+    kHeadInHand,  // Using the head of the block after a row, which the pager read to find where the row ended.
     kColumns,     // Reading the measures of a table's columns, for the row whose first block's head is held.
   };
   // What a block passes to the next block.
@@ -749,8 +750,8 @@ class ChapterPager final : private TextLineSink {
   // Begins laying out the current block, with its lines as wide as the
   // record and the capital leave them. Returns false if the setter fails.
   bool BeginSetter() noexcept;
-  // Called once the capital is known, as much of it as there is: asks the
-  // setting for its measures, and begins laying out the block. Returns
+  // Called once the capital is known, as much of it as there is: requests
+  // its measures from the setting, and begins laying out the block. Returns
   // false if that failed.
   bool SettleCapital() noexcept;
   void Remember(std::uint32_t block, bool keepWithNext, std::uint16_t spaceAfter) noexcept;
@@ -759,7 +760,7 @@ class ChapterPager final : private TextLineSink {
   void Keep(std::uint32_t block, std::uint32_t offset, std::uint32_t charactersBefore) noexcept;
   const Kept* PlaceOf(std::uint32_t block) const noexcept;
 
-  // Takes a line of the current block; and ends the block, either read to
+  // Accepts a line of the current block; and ends the block, either read to
   // its end or left at a line after which no more of it is wanted.
   void TakeLine(const ChapterLine& line) noexcept;
   void BlockOver(bool whole) noexcept;
@@ -767,8 +768,8 @@ class ChapterPager final : private TextLineSink {
   // Rows of tables.
   static InTable PlaceInTable(const epub::SegmentBlock& head) noexcept;
   // Finds where the row and the table of the block whose head this is
-  // begin. Returns false for a block in no cell, for one that does not say,
-  // and for one whose record is impossible.
+  // begin. Returns false for a block in no cell, for one that does not record
+  // them, and for one whose record is impossible.
   static bool StartsOf(const epub::SegmentBlock& head, std::uint32_t block, std::uint32_t& row,
                        std::uint32_t& table) noexcept;
   // Whether the block whose head this is belongs to the row being laid out
@@ -832,7 +833,7 @@ class ChapterPager final : private TextLineSink {
   void GiveRow() noexcept;
   // The line that a row laid out side by side counts as in choosing pages.
   ChapterLine RowAsLine() const noexcept;
-  // How many records the first `lines` lines of a page take, where the
+  // How many records the first `lines` lines of a page use, where the
   // lines are counted as pages are chosen.
   std::uint32_t RecordsOf(std::uint32_t lines) const noexcept;
 
@@ -871,8 +872,8 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t rowsSideBySide_ = 0;
   std::uint32_t rowsInOrder_ = 0;
 
-  // Reading: which block the reader will read next, if the pager knows; and
-  // the block that the pager is going to.
+  // Reading: which block the segment reader will read next, if the pager knows;
+  // and the block that the pager is going to.
   bool placed_ = false;
   std::uint32_t nextBlock_ = 0;
   std::uint32_t goingTo_ = 0;
@@ -893,7 +894,7 @@ class ChapterPager final : private TextLineSink {
   std::uint16_t spaceAbove_ = 0;
   std::uint16_t lineHeight_ = 0;
   std::uint16_t style_ = 0;
-  std::string_view text_;       // What is left of the current text item. It points into the reader's page.
+  std::string_view text_;       // What is left of the current text item. It points into the segment reader's page.
   std::string_view picture_;    // What is left of the byte that stands for a picture.
   bool somethingSeen_ = false;  // Text or a picture has appeared in the block.
   std::uint16_t pictureNumber_ = 0;
@@ -902,7 +903,7 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t blockLines_ = 0;
   bool stop_ = false;  // A line showed that no more of the block is wanted.
 
-  // The capital that the current block begins with, if its record says it
+  // The capital that the current block begins with, if its record states it
   // has one.
   CapitalGatherer capital_;          // Its characters and the style item they stand under,
   std::uint16_t capitalStyle_ = 0;   // and the measure's number for that.
@@ -913,10 +914,10 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t droppedBytes_ = 0;   // and how many bytes the pager did not pass to the setter.
   // The latest line that may be the block's last, held back until the pager
   // knows: a line beside the capital, or one that the setter marks as ending
-  // where the text asked or with the block.
+  // at a forced break or with the block.
   bool hasHeld_ = false;
   ChapterLine held_;
-  // The block's end says that the next block continues it.
+  // The block's end records that the next block continues it.
   bool carriedOn_ = false;
 
   // Remembered rows of tables.
@@ -931,7 +932,7 @@ class ChapterPager final : private TextLineSink {
   std::array<FirstRow, kFirstRowsRemembered> firstRows_{};
   std::size_t firstRowNext_ = 0;
   // Tables, by their first block: the measures of their columns, as the
-  // chapter's columns page gives them; none, where it has none.
+  // chapter's columns page records them; none, where it has none.
   struct TableColumns {
     std::uint32_t first = Kept::kNoBlock;
     std::uint8_t count = 0;
@@ -990,7 +991,7 @@ class ChapterPager final : private TextLineSink {
   ChapterPlace fillFirst_;    // Filling a page found by going up: its first line,
   std::uint32_t toPass_ = 0;  // how many lines there are no records for,
   std::uint32_t y_ = 0;       // and how far down the lines so far reach;
-  bool pastAsked_ = false;    // and whether its last line is a row that holds the place asked for,
+  bool pastAsked_ = false;    // and whether its last line is a row that holds the requested place,
   ChapterPlace afterRow_;     // so that the page ends before the place after the row.
 };
 

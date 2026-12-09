@@ -20,7 +20,7 @@ namespace bn::reader {
 // This class keeps no picture of the page. The code that lays out a page places
 // its glyphs here, each with the position of its picture on the page. The panel
 // receives the page as a picture with four levels (core::PanelPicture), whose
-// strips this class makes from that list as the panel asks for them, kBandRows
+// strips this class makes from that list as the panel requests them, kBandRows
 // of the panel's rows at a time, rotated to the orientation in which the device
 // is held for reading (core::Display::ReadingTurn()), with the darker ink where
 // two glyphs overlap. On a page of more than kMostGlyphs glyphs, this class
@@ -30,7 +30,7 @@ namespace bn::reader {
 // black, and the panel shows it as that level of gray: the panel shows a page
 // of four levels in its own levels (core/display.h). On a panel with four
 // levels, such as the X4's, that is a refresh in black and white and then a
-// gray pass, for which the panel asks for the strips again; on a panel with
+// gray pass, for which the panel requests the strips again; on a panel with
 // two, a pixel with two or three levels of ink is black.
 //
 // While no page is being shown, the panel can write a page ahead of showing it
@@ -50,11 +50,11 @@ namespace bn::reader {
 // it as one. This class has the panel switch the drive voltages off as soon as
 // each page is shown.
 //
-// The panel may ask for the page's strips again after it is shown, to write the
+// The panel may request the page's strips again after it is shown, to write the
 // page once more so that a fast refresh can follow. So the page is still being
 // shown, and its list must not change, until Tick() reports that it is shown.
 // Changing the list before then (Clear(), Place(), PlaceOwn(), PlacePicture())
-// abandons the page: the panel asks nothing more of it, and shows the page
+// abandons the page: the panel requests nothing more of it, and shows the page
 // after it with a half refresh where a fast one would not be correct.
 //
 // This class reads the glyphs' pictures from the fonts image when it makes a
@@ -69,8 +69,8 @@ namespace bn::reader {
 // A picture on the page that is not a glyph, such as a book's picture, is
 // placed as a box (PlacePicture()) whose rows its owner supplies as they are
 // needed (PictureRows), with each pixel's ink as a glyph's; this class keeps
-// none of it. It asks for the picture's rows in the order of the page's rows,
-// from the first, each once every time the panel asks for the page's strips. So
+// none of it. It requests the picture's rows in the order of the page's rows,
+// from the first, each once every time the panel requests the page's strips. So
 // it passes a page with a picture in strips of the page's rows, from its top.
 // On a panel rotated a quarter turn, such as the X4's, a strip of kBandRows of
 // those rows is a rectangle of the panel 16 columns wide and the panel's full
@@ -78,7 +78,7 @@ namespace bn::reader {
 // of whole rows (hw::PlaneController::WriteWindow()). It passes a page with no
 // picture in strips of the panel's rows, as they lie.
 //
-// Nothing here waits. Tick() gives the panel a turn until a given time,
+// Nothing here waits. Tick() runs the panel's work until a given time,
 // returns, and reports when the page is shown. Start() allocates the memory for
 // the list and a strip, about 40 KB for the X4's panel, most of it the list,
 // and a row of a picture as wide as the page.
@@ -101,9 +101,9 @@ class GlyphPanel {
     kAnew,  // Anything else, such as another chapter or book: with a half refresh.
   };
 
-  // What asked for a page: the press of a button, with when the button went
+  // What requested a page: the press of a button, with when the button went
   // down, on the clock this class is given, and which button it was; or, with
-  // `asked`, no button, and when the page was asked for, as a tour asks for its
+  // `asked`, no button, and when the page was requested, as a tour requests its
   // pages. With no time, this class records nothing.
   struct Press {
     std::uint64_t atUs = 0;
@@ -200,11 +200,11 @@ class GlyphPanel {
   std::size_t LeftOut() const noexcept { return leftOut_; }
 
   // Begins showing the page in the list: `change` states how it follows the
-  // page on the panel, and `press` what asked for it. For a press, the trace
+  // page on the panel, and `press` what requested it. For a press, the trace
   // records the spans from the press to the start of the refresh
   // (press_to_refresh) and to the page being on the panel in black and white
-  // (press_to_shown); for a page asked for by no button, the same spans from
-  // when it was asked for (asked_to_refresh, asked_to_shown).
+  // (press_to_shown); for a page that no button requested, the same spans from
+  // when it was requested (asked_to_refresh, asked_to_shown).
   void Show(Change change, Press press) noexcept;
   void Show(Change change) noexcept { Show(change, Press{}); }
   // Writes the page in the list into the panel ahead of showing it, so that
@@ -217,7 +217,7 @@ class GlyphPanel {
   // Whether the page in the list has been given to the panel to write ahead,
   // and has not changed or been shown since.
   bool Prepared() const noexcept { return prepared_; }
-  // Continues showing the page: gives the panel a turn until `until`, or until
+  // Continues showing the page: runs the panel's work until `until`, or until
   // it has nothing to do but wait. With `hurried`, the panel leaves a page that
   // it has shown in black and white as it is, and skips its grays, because
   // something else is wanted.
@@ -232,7 +232,7 @@ class GlyphPanel {
   // The panel has strips of the page to write now, without waiting for
   // anything.
   bool WorkWaiting() const noexcept;
-  // Gives the panel a turn until `until`, at least one step, for the work it
+  // Runs the panel's work until `until`, at least one step, for the work it
   // has in progress, such as switching off after an abandoned page, and returns
   // whether it is still busy. A panel that never finishes fails (Failed()).
   bool Busy(std::uint64_t until) noexcept;
@@ -253,9 +253,9 @@ class GlyphPanel {
   std::uint64_t GrayPlanesUs() const noexcept { return report_.grayWriteUs; }
   std::uint64_t GrayPassUs() const noexcept { return report_.grayPassUs; }
   std::uint64_t OldPlaneUs() const noexcept { return report_.settleUs; }
-  // For a page asked for by a press, or by no button at a given time: the time
-  // from then to the start of its refresh, and to the page being on the panel
-  // in black and white. 0 without either.
+  // For a page that a press requested, or that no button requested at a given
+  // time: the time from then to the start of its refresh, and to the page being
+  // on the panel in black and white. 0 without either.
   std::uint64_t PressToRefreshUs() const noexcept { return pressToRefreshUs_; }
   std::uint64_t PressToShownUs() const noexcept { return pressToShownUs_; }
 
@@ -342,7 +342,7 @@ class GlyphPanel {
   Phase phase_ = Phase::kIdle;
   bool refreshStarted_ = false;  // Of the page being shown.
   bool firstRefresh_ = true;
-  core::RefreshMode asked_ = core::RefreshMode::kFull;  // The refresh asked for the page being shown.
+  core::RefreshMode asked_ = core::RefreshMode::kFull;  // The refresh requested for the page being shown.
   std::uint32_t sinceHalf_ = 0;  // Pages shown with fast refreshes since the last half or full one.
   core::RefreshMode mode_ = core::RefreshMode::kFull;
   core::ShowReport report_;

@@ -13,7 +13,7 @@
 //
 //   then the text. A byte of 0 in it is not text: the target cuts the
 //   stretch into pieces there. The target drops text past 255 bytes, and
-//   cuts past the most pieces that the paragraph setter asks for at once.
+//   cuts past the most pieces that the paragraph setter requests at once.
 //
 // The target builds the same faces for every input: a serif that kerns and
 // forms ligatures, among them two pairs whose letters are each other's in

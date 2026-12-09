@@ -1,7 +1,7 @@
 # The book shelf
 
 `reader::BookShelf` (`reader/book_shelf.h`) holds the [book viewer](book-viewer.md)'s books.
-It lists the bundles in the card's `/pages` folder and the EPUBs there that have no bundle, opens the book the viewer asks for, reports whether that book's bundle must be rebuilt, and keeps where each book was left.
+It lists the bundles in the card's `/pages` folder and the EPUBs there that have no bundle, opens the book that the viewer requests, reports whether that book's bundle must be rebuilt, and keeps where each book was left.
 
 ## What it does
 
@@ -10,7 +10,7 @@ It lists the bundles in the card's `/pages` folder and the EPUBs there that have
   An EPUB (a file whose name ends in `.epub`, in any case) and a bundle beside it are the same book when the bundle's name, without `.bundle` if it ends in that, matches the EPUB's name without `.epub`, ignoring case.
   The shelf does not list such an EPUB separately.
   The shelf lists an EPUB with no bundle beside it as the bundle it is to have: its name with `.bundle` in place of `.epub`.
-- **The shelf opens a book** a step at a time ([The bundle](bundle.md)), after closing whatever book was open.
+- **The shelf opens a book** a step at a time ([The bundle](bundle.md)), after it closes the book that was open, if any.
   If the file cannot be opened, `BeginOpen()` returns why, and the viewer shows a note that the book cannot be opened and logs the reason.
   Once the book is open, the shelf reads the book's chapter count and language from its bundle, and treats a language that cannot be read as no language named.
 - **The shelf reports that a book must be rebuilt** from its EPUB when the book's bundle cannot be used (`ToBeMade()`); the viewer rebuilds it with the book importer ([Books without a usable bundle](book-viewer.md#books-without-a-usable-bundle)).
@@ -30,7 +30,7 @@ It lists the bundles in the card's `/pages` folder and the EPUBs there that have
   Otherwise the shelf opens the book at its start, and if a place was saved but cannot be used, the shelf logs the reason.
   If the card fails to read the place, the shelf reads it once more.
   If that read fails too, the file may still hold a place, so the shelf does not save the page that the book opens at: it saves a place only once the reader turns to another page.
-- **The shelf keeps the place of the page shown**, and saves it when the viewer asks ([Where a book was left](book-viewer.md#where-a-book-was-left)), but only if it differs from the place already saved, or from the place the shelf read when it opened the book.
+- **The shelf keeps the place of the page shown**, and saves it when the viewer requests it ([Where a book was left](book-viewer.md#where-a-book-was-left)), but only if it differs from the place already saved, or from the place the shelf read when it opened the book.
   The shelf logs that it saved the place and how long saving took, or why it could not save it.
   If saving fails, the shelf recreates the folder before it tries to save the next place it keeps.
   Opening another book discards a place that the shelf kept and has not saved, and the viewer saves that place before it opens another book.

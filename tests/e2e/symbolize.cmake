@@ -188,7 +188,8 @@ if(NOT output STREQUAL expected)
   message(FATAL_ERROR "bn-symbolize did not flag a wrong assumption as expected. Compare:\n  ${work}/output.txt\n  ${work}/expected.txt")
 endif()
 
-# --elf wins over what the text says, with a warning when they disagree.
+# --elf overrides the build that the text identifies, with a warning when
+# they disagree.
 execute_process(
   COMMAND "${PYTHON}" "${SCRIPT}" --archive-dir "${archive}" --addr2line "${addr2line}" --elf "${work}/second.elf"
   INPUT_FILE "${work}/input.txt"

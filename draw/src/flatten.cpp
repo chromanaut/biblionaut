@@ -45,7 +45,7 @@ struct Quad {
 // ends. A curve is never further from that line than a quarter of how far its
 // control points lie from where a straight line would have them: the offsets
 // are (x1, y1) for one control point and (x2, y2) for the other. The test
-// takes the larger horizontal and the larger vertical offset of the two, so
+// uses the larger horizontal and the larger vertical offset of the two, so
 // that it errs towards dividing. `flatness` is sixteen times the tolerance
 // squared.
 bool Within(std::int64_t x1, std::int64_t y1, std::int64_t x2, std::int64_t y2, std::uint64_t flatness) noexcept {
@@ -236,7 +236,7 @@ bool PathFlattener::Outside(Point a, Point b, Point c, Point d) const noexcept {
 // The flattener halves a curve, and halves each half, until every piece is flat
 // enough to be a line. The pieces not yet examined wait in a small array, which
 // never holds more than one piece for each level of halving, because the
-// flattener always takes the first half of a piece before the second.
+// flattener always examines the first half of a piece before the second.
 
 void PathFlattener::QuadTo(Point control, Point to) noexcept {
   Bound(control);
@@ -412,7 +412,7 @@ void PathFlattener::ArcTo(Fixed radiusX, Fixed radiusY, Angle turn, bool largeAr
       const Angle endAngle = AngleOf(Clamp32(-v - ellipse.offsetY, unused), Clamp32(-u - ellipse.offsetX, unused));
       Angle way = sweep ? endAngle - startAngle : startAngle - endAngle;
       // Rounding can make an angle of almost nothing look like almost a whole
-      // turn, and the reverse. `largeArc` tells which it was.
+      // turn, and the reverse. `largeArc` distinguishes the two.
       if (!largeArc && way > kHalfTurn) {
         way = way > kHalfTurn + kQuarterTurn ? 0 : kHalfTurn;
       }

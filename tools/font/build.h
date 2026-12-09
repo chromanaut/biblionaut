@@ -43,27 +43,26 @@
 // that glyph with the face's other glyphs, after all of them, and kerns it
 // as the font kerns it.
 //
-// Where the preset asks for them, a face of the serif or the sans includes
-// its font's small capitals of the letters a to z that the face draws, and
-// its font's old-style figures of the figures 0 to 9 that the face draws,
-// where its font has them. They are characters of their own
-// (font/small_capitals.h), rasterized and kerned as the face's other
-// characters are.
+// Where the preset requests them, a face of the serif or the sans includes its
+// font's small capitals of the letters a to z that the face draws, and its
+// font's old-style figures of the figures 0 to 9 that the face draws, where its
+// font has them. They are separate characters (font/small_capitals.h),
+// rasterized and kerned as the face's other characters are.
 //
 // A face has its font's underline and strike-out: the top of each and its
-// thickness, as the font's `post` and `OS/2` tables give them in its units.
+// thickness, as the font's `post` and `OS/2` tables state them in its units.
 // The builder rounds each value to the nearest pixel at the face's size,
 // rounding halves up, and makes a line with any thickness at all at least a
-// pixel thick. A line that the font gives no thickness, or has no table for,
-// is 0 thick, and the image records nothing for it.
+// pixel thick. A line for which the font specifies no thickness, or has no
+// table, is 0 thick, and the image records nothing for it.
 //
-// Where the preset asks for outlines, each style of the serif, the sans and
+// Where the preset requests outlines, each style of the serif, the sans and
 // the fallback also has a face of outlines from the same file, and a
 // monospace face has none. It holds the font's own outline of each requested
 // character that the font has, in the font's units and not aligned to any
 // pixels, with the glyph's advance width, and the font's metrics in those
 // units. The cap height is the font's own value, or the height of its H
-// where the font gives none. The builder leaves out, and counts, a glyph
+// where the font specifies none. The builder leaves out, and counts, a glyph
 // whose outline is larger than an image can hold. A font whose glyphs are
 // bitmaps rather than outlines has no face of outlines.
 
@@ -121,7 +120,7 @@ struct BuiltOutlines {
   std::uint8_t style = 0;
   std::uint16_t units = 0;
   std::size_t glyphs = 0;
-  std::size_t lacking = 0;  // Characters asked for that the font has no glyph for.
+  std::size_t lacking = 0;  // Characters requested that the font has no glyph for.
   std::size_t leftOut = 0;  // Glyphs whose outlines are larger than an image can hold.
   std::size_t points = 0;
   std::size_t outlineBytes = 0;
@@ -137,7 +136,7 @@ struct Built {
   std::vector<std::uint8_t> image;
   std::vector<BuiltFace> faces;
   std::vector<BuiltOutlines> outlines;
-  // Where the image differs from what the preset asked for, such as a style
+  // Where the image differs from what the preset requested, such as a style
   // that the preset does not name.
   std::vector<std::string> warnings;
 };

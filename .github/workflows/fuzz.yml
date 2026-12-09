@@ -89,7 +89,7 @@ jobs:
               sys.exit(f"error: seconds is a whole number, 1 or more, not {seconds!r}.")
 
           # Four targets are eight runs, which a runner's four processors do
-          # four at a time: a job fuzzes for twice the seconds asked.
+          # four at a time: a job fuzzes for twice the seconds requested.
           jobs = [{"number": at // 4 + 1, "targets": " ".join(targets[at : at + 4])} for at in range(0, len(targets), 4)]
           print(f"seconds={seconds}")
           print(f"jobs={json.dumps(jobs)}")
@@ -115,9 +115,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The files the build downloads (cmake/BnDownload.cmake), as the
-      # newest run that saved them left them. Configuring the build
-      # downloads whatever is missing.
+      # Restores the files that the build downloads (cmake/BnDownload.cmake)
+      # from the newest run that saved them. Configuring the build downloads
+      # whatever is missing.
       - name: Restore downloads from cache
         id: downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

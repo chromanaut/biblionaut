@@ -12,7 +12,7 @@
 
 namespace bn::test {
 
-// Collects what the caller writes. A test can make it refuse writes, like a
+// Collects what the caller writes. A test can make it reject writes, like a
 // serial buffer with no room.
 class FakeSink final : public core::ByteSink {
  public:

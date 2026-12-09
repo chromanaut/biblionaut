@@ -1,7 +1,7 @@
 # A document's style sheets
 
 `epub/document_sheets.h` finds the style sheets that apply to a document.
-A document receives the rules it asks for and no others, in the order CSS specifies.
+A document receives the rules that it requests and no others, in the order CSS specifies.
 `DocumentSheets` parses the document's head, reads each style sheet that the head names into the book's rule table once for the whole book, and returns the list of sheets that `CssCascade::Begin()` accepts.
 
 - **The sheets the document links**, in link order.
@@ -29,7 +29,7 @@ A document receives the rules it asks for and no others, in the order CSS specif
   When the caller passes the open document, `DocumentSheets` opens only the document's sheets, each once per book.
   A caller that has the book's package knows where each spine document is in the ZIP file, and does not need to find it by name.
   `DocumentSheets` still resolves the document's links from the path's folder.
-  `DocumentSheets` reads the open document only as far as the end of its head, and never after it has opened a sheet, so the caller can pass a document open on the same reader that the book's files are opened with.
+  `DocumentSheets` reads the open document only as far as the end of its head, and never after it has opened a sheet, so the caller can pass a document that is open on the same `ByteSource` through which the book's files are read.
 - **The work is done in steps.**
   A step does one step of opening a file of the book, or has the XML parser read 1 KB of the document, or has the CSS reader read 1 KB of a sheet, or makes one move in computing the list, and never two of these.
   Finding a sheet that lies far from the document in the ZIP file's directory, or one that the book does not have, takes a number of steps that grows with the directory.
@@ -74,7 +74,7 @@ Books made from Word can have `<!--[if gte mso 9]><style>...` in their documents
 **Memory.**
 The object is about 2 KB.
 Its caller provides two buffers.
-The first holds the paths of the book's sheets, and 2 KB is recommended: in each book of `corpus/`, the documents ask for at most 4 sheets between them, and the names of the book's sheets occupy at most 50 bytes ("On real books", below).
+The first holds the paths of the book's sheets, and 2 KB is recommended: in each book of `corpus/`, the documents request at most 4 sheets between them, and the names of the book's sheets occupy at most 50 bytes ("On real books", below).
 The second holds one document's `<style>` text, plus one byte after each `<style>` element's text to terminate it, and 4 KB is recommended.
 `DocumentSheets` reads through the XML parser, the CSS reader and the rule table, all of which its caller already has.
 
@@ -122,13 +122,13 @@ left_out link_for_another_medium=1 link_to_a_file_not_in_the_book=1
 css_table_bytes=100 css_table_names=3 css_table_nodes=0 css_table_rules=3 css_table_selectors=3 css_table_left_out=0
 ```
 
-The tool read three sheets for the six it listed, and one document has rules of its own.
-The night sheet is an alternate style sheet, which the document does not ask for, so it is not among the things left out.
+The tool read three sheets for the six it listed, and one document has its own `<style>` rules.
+The night sheet is an alternate style sheet, which the document does not request, so it is not among the things left out.
 
 **The spine.**
-With `--spine`, the tool goes through the documents of the book's spine, in reading order.
-The tool opens each one from where the book's package says it is and passes it in already open.
-A reading application goes through a book this way, and so does the book check on a device ([Reading the books on a card](book-check.md)).
+With `--spine`, the tool walks the documents of the book's spine, in reading order.
+The tool opens each one from the position that the book's package records for it, and passes it in already open.
+A reading application reads a book this way, and so does the book check on a device ([Reading the books on a card](book-check.md)).
 The tool reads the package and the table of contents first, as the check does, so that its file reads are the check's file reads.
 For the same book, whose spine lists the second document first:
 
@@ -169,7 +169,7 @@ For each document in turn, the lines are:
 - and `X`, a kind and a count for each kind of thing left out for it, in the order of `SheetLeftOut` (`epub/document_sheets.h`), such as `X link for another medium 1`.
 
 A document that could not be opened contributes its `D` line and a line `N`.
-Two results with the same checksum covered the same documents in the same order, gave each the same sheets in the same order, and left out the same number of things of each kind for each document.
+Two results with the same checksum covered the same documents in the same order, returned the same sheets in the same order for each, and left out the same number of things of each kind for each document.
 
 `bn-css document` finds one document's sheets in the same way, then runs through the document with them, as `bn-css cascade` does with the sheets passed to it:
 
@@ -192,12 +192,12 @@ The test passes every other document in already open.
 `e2e.SheetsTool` compares `bn-css sheets` with a third implementation, in Python (`tests/e2e/sheets_tool.py`), on books that the test generates.
 That implementation parses the head with Python's expat, and reads a sheet's imports with the Python CSS reader of `tests/e2e/css_tool.py`.
 The test also compares `bn-css document` with the Python cascade of `tests/e2e/css_cascade_tool.py`, given the sheets that the Python implementation found, so that the path from a document's bytes to an element's style is checked end to end.
-It also gives each of its books a package whose spine lists the documents in another order, leaves some out and names one that does not exist, and it checks that `bn-css sheets --spine` follows that order both ways, by place and by name.
+It also writes into each of its books a package whose spine lists the documents in another order, leaves some out and names one that does not exist, and it checks that `bn-css sheets --spine` follows that order both ways, by place and by name.
 The checksum is computed three separate ways: by the unit tests from lines written out by hand, by the fuzz target from the reference implementation's result, and by that end-to-end test from the Python implementation's result, never from anything the tool printed.
 `tools/check-books.py` runs these comparisons on real books ([Real books](real-books.md)).
 
 **On real books.**
-`tools/check-books.py --css-report` reports what the documents of a folder of books ask for.
+`tools/check-books.py --css-report` reports what the documents of a folder of books request.
 Over `corpus/`:
 
 ```
@@ -212,7 +212,7 @@ The spines, in reading order: 840 documents, and the reads of the file needed to
   each document found in the ZIP file by its name: 1080 in all; for a book, 17 at the median, 115 for nine in ten, 185 at the most
 ```
 
-The last two lines of the report show what it costs to find the sheets: a document found in the ZIP file by its name costs more reads than one opened from where the package says it is.
+The last two lines of the report show what it costs to find the sheets: a document found in the ZIP file by its name costs more reads than one opened from the position that the package records.
 A search of a ZIP file's directory starts from where the last search ended, so it costs next to nothing while names are requested in the directory's own order.
 A spine is often in another order, and a sheet read between two documents also moves the search.
 So code that has the package opens each document from its place.

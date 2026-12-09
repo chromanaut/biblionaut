@@ -23,7 +23,7 @@
 // the panel shows and the next one in PSRAM, at two bits per pixel, and a
 // dedicated task on the second core sends a refresh from them. The task
 // brings the voltages up (t5/panel_power.h), sends the frames of the
-// refresh's phases, and takes the voltages down. In each frame, a table
+// refresh's phases, and switches the voltages off. In each frame, a table
 // drives each pixel from its level in one image to its level in the other
 // (hw/level_frames.h, LevelPhasesFor()). The task then copies the next
 // image over the one shown. Busy() is true until the task has finished, and
@@ -31,8 +31,8 @@
 // the refresh to the task and back, and while the task holds the refresh,
 // the images belong to the task.
 //
-// Every refresh takes the voltages down afterward, so each refresh pays
-// about 33 ms to bring them up again and about 180 ms to take them down.
+// Every refresh switches the voltages off afterward, so each refresh spends
+// about 33 ms to bring them up again and about 180 ms to switch them off.
 //
 // The panel is turned a quarter clockwise in the T5 as it is held: the
 // panel's first row is the right edge, and its first column the top.

@@ -9,7 +9,7 @@
 //
 // As its panel starts, each driver also checks that it is running in its own
 // device, and leaves the panel alone if not: a controller of the other kind
-// gives the same command numbers different meanings.
+// assigns the same command numbers different meanings.
 
 namespace bn::hw {
 

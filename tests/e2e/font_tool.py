@@ -366,7 +366,7 @@ def main() -> int:
     asked = [code for first, last in CHARACTERS for code in range(first, last + 1)]
     written = " ".join(f"U+{first:04X}-U+{last:04X}" for first, last in CHARACTERS)
     try:
-        # The preset has a folder of its own beside it, so that the build finds
+        # The preset has its own folder beside it, so that the build finds
         # one file relative to the preset, and the other by its path from the
         # root.
         preset = work / "presets" / "courier.preset"
@@ -581,7 +581,7 @@ def main() -> int:
                f"a serif with one style: ended with {result.returncode} and said {result.stderr!r}")
         expect(len(read_image((work / "serif.bnfn").read_bytes())) == 1, "a serif with one style: not one face")
 
-        # What bn-font refuses: a preset with an error, a font file that is
+        # What bn-font rejects: a preset with an error, a font file that is
         # missing or is not a font, and a file that is not an image.
         refused = {
             "no-sizes": (f"mono regular {fonts / FILES[0][2]}\n", "no sizes are given"),

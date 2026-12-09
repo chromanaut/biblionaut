@@ -25,8 +25,9 @@
 //     parent element's paint does not also refer to a gradient or pattern;
 //   - a percentage of zero is zero;
 //   - a transform of nothing but whitespace is valid, and changes nothing;
-//   - FitBox() places a box where SVG says it goes, as this target computes
-//     it in floating point: within a thirtieth of a pixel at its corners.
+//   - FitBox() places a box where the SVG specification places it, as this
+//     target computes it in floating point: within a thirtieth of a pixel at
+//     its corners.
 
 #include <algorithm>
 #include <array>

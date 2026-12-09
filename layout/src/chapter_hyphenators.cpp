@@ -14,7 +14,7 @@ namespace {
 // (`ger` and `deu`), each followed by that two-letter code: five letters per
 // code, in the order of the three-letter codes, so that a binary search can
 // find a code. The codes come from the list that the Library of Congress
-// publishes as the standard's registration authority, which gives each
+// publishes as the standard's registration authority, which lists each
 // code's ISO 639-1 code beside it; THIRD_PARTY.md records this.
 constexpr std::string_view kLanguageCodes =
     "aaraaabkabafrafakaakalbsqamhamaraararganarmhyasmasavaavaveaeaymayazeazbakbabambmbaqeubelbebenbnbisbi"

@@ -5,7 +5,7 @@
 # request from every compiler that builds this code. CMake has no C++26 mode
 # for MSVC, nor for GCC before 14, such as Ubuntu 24.04's own GCC, which
 # builds the firmware's host tools. (ESP-IDF builds the firmware itself as
-# GNU C++26, whatever it is told.)
+# GNU C++26, regardless of the standard that the build requests.)
 add_library(bn_options INTERFACE)
 target_compile_features(bn_options INTERFACE cxx_std_23)
 if(MSVC)

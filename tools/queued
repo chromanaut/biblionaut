@@ -198,7 +198,7 @@ LOOK_AGAIN_SECONDS = 0.05
 LOG = "turns.log"
 BRIEF_SECONDS = 30  # A turn that ran less than this was short.
 BRIEF_TURNS = 3  # How many of a command's last turns must have been short; at least two must be recorded.
-GRACE_SECONDS = 5  # Between asking a command that has outrun its limit to end and forcing it to.
+GRACE_SECONDS = 5  # Between requesting that a command that has outrun its limit end, and forcing it to.
 # What commands that share the machine write in the lock file, where a
 # command that has the whole machine describes itself, for a tools/queued
 # that supports only whole turns to show.
@@ -393,7 +393,7 @@ def running(folder: Path, name: str) -> list[tuple[str, Path]]:
     finally:
         os.close(descriptor)  # This also releases the lock, if it was taken to look.
     if whole and all(cores_of(line) is not None for line, _ in found):
-        # Something has the whole machine and keeps no file that says so: a
+        # Something has the whole machine and keeps no file that records it: a
         # tools/queued that supports only whole turns started it, and such a
         # tools/queued describes the command in the lock itself.
         found.insert(0, (read_line(lock), lock))
@@ -645,7 +645,7 @@ def leave_a_witness(folder: Path, name: str, command: list[str], turn: Turn) -> 
             while not os.path.exists(hold) and time.monotonic() < until:
                 time.sleep(0.02)
         at_its_start = processor_ticks()
-        # Shared, so that nothing takes the turn to be running while the
+        # Shared, so that nothing considers the turn to be running while the
         # witness records it (is_held()).
         fcntl.flock(mark, fcntl.LOCK_SH)
         ran = time.time() - turn.began
@@ -653,7 +653,7 @@ def leave_a_witness(folder: Path, name: str, command: list[str], turn: Turn) -> 
         with open(folder / LOG, "a") as log:
             log.write(f"{before}\t{ran:.0f}\t{after}\t{in_use}\n")
         turn.mark.unlink()
-    except BaseException:  # noqa: BLE001 - whatever goes wrong here is nobody's to hear of.
+    except BaseException:  # noqa: BLE001 - nothing here can report what goes wrong.
         pass
     finally:
         os._exit(0)
@@ -705,7 +705,7 @@ class Row(NamedTuple):
     queue: str
     doing: str  # "running", "waiting", or another note about the queue.
     since: float | None
-    share: str  # The processors it has or asked for.
+    share: str  # The processors it has or requested.
     where: str
     command: str
 
@@ -966,7 +966,7 @@ def leave_a_guard(turn: Turn, command: list[str], limit: int, group: int | None)
         end(signal.SIGTERM)
         if not over_within(GRACE_SECONDS):
             end(signal.SIGKILL)
-    except BaseException:  # noqa: BLE001 - whatever goes wrong here is nobody's to hear of.
+    except BaseException:  # noqa: BLE001 - nothing here can report what goes wrong.
         pass
     finally:
         os._exit(0)
@@ -1034,7 +1034,7 @@ def main(arguments: list[str]) -> int:
     # Tell whatever the command starts not to wait for a turn in this queue,
     # since it already has one. This program sets the variable even when it
     # takes no turn, so that a script that calls this program for itself can
-    # tell that it has been through it.
+    # determine that it has already run through this program.
     os.environ[HELD] = ":".join(part for part in [*held, name] if part)
     if os.environ.get("BN_QUEUE_OFF"):
         return become(arguments)

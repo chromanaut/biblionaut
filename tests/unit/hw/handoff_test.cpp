@@ -35,7 +35,7 @@ TEST(Handoff, AcceptsNoMoreWorkUntilTheWorkerIsDone) {
   if (!taken) {
     FAIL() << "the worker took no request";
   }
-  EXPECT_EQ(taken->round, 7u);  // The first, not the one refused.
+  EXPECT_EQ(taken->round, 7u);  // The first, not the one rejected.
   EXPECT_TRUE(handoff.Busy());  // Taken is not done.
 
   handoff.Done(Result{.round = 7, .sum = 70});

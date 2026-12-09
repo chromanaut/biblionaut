@@ -23,7 +23,7 @@ namespace {
 
 // How many rows the check reads back, or writes as whole rows, at a time.
 constexpr std::size_t kBandRows = 80;
-// The most bytes a row of a supported panel takes: the X4's 100.
+// The most bytes a row of a supported panel occupies: the X4's 100.
 constexpr std::size_t kMostRowBytes = 100;
 
 using Windows = std::array<hw::DisplayWindow, 8>;
@@ -260,7 +260,7 @@ void RunWindowCheck() noexcept {
     }
     Check(display, plane, "odd windows over whole rows", base, true, over, took);
   }
-  // Windows that WriteWindow() must refuse.
+  // Windows that WriteWindow() must reject.
   const std::array<std::uint8_t, 2> two{};
   const bool refused =
       !display.WriteWindow(

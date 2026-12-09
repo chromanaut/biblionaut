@@ -6,37 +6,37 @@ The package reader finds the file, and `TocReader` reads it.
 - **Two kinds.**
   EPUB 3 has an XHTML page with a list of links in it (the "nav"), and EPUB 2 has an XML file made for the purpose (the "NCX").
   Many books have both, and the two often differ.
-  For a book with both, the reader reads the nav unless the caller asks for the NCX.
+  For a book with both, `TocReader` reads the nav unless the caller requests the NCX.
 - **One entry at a time.**
-  The reader passes each entry to a `TocHandler` as soon as it finds the entry, and passes an entry before the entries under it.
+  `TocReader` passes each entry to a `TocHandler` as soon as it finds the entry, and passes an entry before the entries under it.
   It passes the entry's label, its depth, the document it points into, and the place within that document.
-  The reader keeps none of this, so a table of contents of any length costs the same memory: the reader itself, which is about 1 KB, and what the XML parser needs.
+  `TocReader` keeps none of this, so a table of contents of any length costs the same memory: the `TocReader` object, which is about 1 KB, and what the XML parser needs.
 - **What counts as an entry.**
   In an NCX, each `navPoint` in the `navMap` is an entry, with the text of its label and the `src` of its content, nested as the points are nested.
   In a nav, within the `nav` element whose `epub:type` is `toc`, each link in a list is an entry.
   So is each `span` that stands in place of a link, as a heading with no link.
   Entries nest as the lists nest.
-  The reader skips page lists, landmarks and anything else the two files hold.
+  `TocReader` skips page lists, landmarks and anything else the two files hold.
 - **Where an entry points.**
-  The reader resolves an entry's link the same way as any link in a book, relative to the folder that holds the table of contents, and looks it up in the package (`Package::SpineIndexOf`).
+  `TocReader` resolves an entry's link the same way as any link in a book, relative to the folder that holds the table of contents, and looks it up in the package (`Package::SpineIndexOf`).
   The result is the document's position in the spine, and the part of the link after its `#` is the place within the document.
   An entry that points at nothing, or at something that is not a document of the spine, has no document.
 - **Labels.**
-  The reader collapses every run of spaces and line ends in a label to one space.
+  `TocReader` collapses every run of spaces and line ends in a label to one space.
   The text of any element inside a link (italics, a line break) is part of the label.
-  The reader truncates a label longer than 256 bytes at a character boundary and marks it as truncated.
+  `TocReader` truncates a label longer than 256 bytes at a character boundary and marks it as truncated.
 - **In pieces.**
   The caller calls `Begin()` and then `Step()`, which reads 1 KB of the file each time, so that the caller can read a long table of contents a little in each turn.
   Or the caller calls `Read()` to read all of it at once.
-  One reader can read one table after another, and it reads each as if it were the first: it keeps nothing from one reading for the next.
+  One `TocReader` can read one table after another, and it reads each as if it were the first: it keeps nothing from one reading for the next.
 - **Speed**: on an X4, reading the table of contents took 4 to 159 ms a book, with a median of 18 ms, for tables of 1 to 385 entries (measured on the device).
   That is about 0.5 ms an entry over all of them.
   The card accounts for under a fifth of that time, and it delivered most tables in one read or two.
   Inflating and parsing the file and resolving each entry took the rest of the time, at about 450 KB of the file a second.
   The table of contents was ready 36 to 433 ms after the book was opened, with a median of 64 ms, including the time to read its package first.
-- **Bad input**: the reader does not trust the file.
+- **Bad input**: `TocReader` does not trust the file.
   Whatever bytes the file holds, reading ends with a status: `kNoToc` for a book that has none, `kNotToc` for a file with no table of contents in it, `kNoMemory`, or `kUnreadable`.
-  If the file stops being XML part way through, the reader still passes on the entries that came before the error, and `CutShort()` reports that the file was cut short.
+  If the file stops being XML part way through, `TocReader` still passes on the entries that came before the error, and `CutShort()` reports that the file was cut short.
 
 `bn-epub` prints a table of contents:
 
@@ -69,7 +69,7 @@ cost: packages_read=1 packages_failed=0 xml_documents=3 xml_failures=0 zip_finds
 ```
 
 The first line names the kind that `bn-epub` read.
-Each entry then has a line of its own, with tabs between the fields:
+Each entry then has its own line, with tabs between the fields:
 
 - the entry's depth, from 0;
 - the document it points into, by its position in the spine from 0, or `-` for none;
@@ -78,8 +78,8 @@ Each entry then has a line of its own, with tabs between the fields:
 
 The last lines show the number of entries, a checksum of them (`epub/toc_digest.h`), and the counters after reading the package and the table of contents.
 A device's book check reports the same checksum for the same book.
-`--nav` and `--ncx` ask for that kind.
+`--nav` and `--ncx` request that kind.
 If the book cannot be opened or its table of contents cannot be read, `bn-epub` prints the reason and exits with 1.
 
-The unit tests check what the reader reports for tables of contents written for them, of both kinds, for one with every bit flipped, and for one truncated at every possible length.
+The unit tests check what `TocReader` reports for tables of contents written for them, of both kinds, for one with every bit flipped, and for one truncated at every possible length.
 The end-to-end test (`tests/e2e/epub_tool.py`) builds books whose two tables of contents differ, and compares `bn-epub toc` with a reading of each by Python's own XML parser, written separately for the test: every entry must agree.

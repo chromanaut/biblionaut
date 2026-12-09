@@ -15,7 +15,7 @@
 # A command that reaches a device (flashing, the monitor, erasing) goes to
 # the device named by --device NAME, which tools/device-port finds by its
 # MAC, or to the port given with -p. If more than one device is attached and
-# neither option is given, this script refuses the command: an X4's firmware
+# neither option is given, this script rejects the command: an X4's firmware
 # must not reach an X3, nor an X3's firmware an X4.
 #
 # However the port is given, this script passes it to idf.py both with -p
@@ -62,7 +62,7 @@ while [ $# -gt 0 ]; do
 done
 
 # A board other than the X4 and the X3 gets its own build directory and
-# settings. Their options go before the other arguments, since idf.py takes
+# settings. Their options go before the other arguments, since idf.py expects
 # its options first. A build directory given with -B replaces the default
 # one, and the settings go in it.
 if [ -n "$board" ] && [ "$board" != "xteink" ]; then

@@ -24,9 +24,9 @@ No button on an X4 produces the menu action; a screen opens its menu with select
 
 A menu (`reader/menu.h`) is a set of nested lists of what a screen offers.
 It is the same for every screen, and it knows nothing about drawing.
-The menu and its drawer ask the screen (`reader::MenuSource`) for a list's contents whenever they need them: the list's title, how many items it has, and each item's text and kind.
+The menu and its drawer request a list's contents from the screen (`reader::MenuSource`) whenever they need them: the list's title, how many items it has, and each item's text and kind.
 An item opens another list, is one of its list's options (and reports whether it is the one in force), or is an action.
-So the screen builds a list when the menu or its drawer asks for it, from what the screen has at that moment (the sizes a fonts image has, the books on the card), and no list is a fixed table.
+So the screen builds a list when the menu or its drawer requests it, from what the screen has at that moment (the sizes a fonts image has, the books on the card), and no list is a fixed table.
 
 | Action | In a menu |
 |---|---|
@@ -63,6 +63,6 @@ The drawer draws a list or a note in one call, with no steps: a list has only as
 ## Tests
 
 `tests/unit/reader/actions_test.cpp` checks that each of the X4's buttons produces its action, and that a release and a hold produce none.
-`tests/unit/reader/menu_test.cpp` goes through a menu like a reader's: a font list containing lists of sizes and typefaces, an action, an empty list, and a list that opens itself.
+`tests/unit/reader/menu_test.cpp` walks a menu of the kind that a reading screen has: a font list containing lists of sizes and typefaces, an action, an empty list, and a list that opens itself.
 It covers moving the mark around a list in either direction, opening a list at the option in force, choosing an option and going up a list, an action that keeps the menu open or closes it, going back up to the top and out, closing the menu from any list, an empty list, lists at the greatest depth, a list that gets shorter, and the window of a long list that holds the mark.
 The book viewer's tests check how a menu and a note are drawn: they draw the viewer's lists and notes in the glyph panel and count their rows there ([The book viewer](book-viewer.md#tests)).

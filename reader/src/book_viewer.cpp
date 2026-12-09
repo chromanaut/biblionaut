@@ -269,6 +269,7 @@ bool BookViewer::Choose() noexcept { return setting_.Choose(choices_); }
 
 void BookViewer::OpenBook(std::size_t index) noexcept {
   ForgetShown();
+  bookPending_ = true;
   legs_ = 0;
   drawnAhead_ = DrawnAhead::kNone;
   pictures_->NoBook();
@@ -581,8 +582,10 @@ bool BookViewer::OtherWay(Asked asked, Asked before) noexcept {
 
 bool BookViewer::FromShown() const noexcept {
   // The viewer requested a book's first page from no page of the book, even
-  // where the book is the one on the panel again.
-  return hasShown_ && shownBook_ == shelf_.Book() && flight_ != Asked::kBook;
+  // where the book is the one that was on the panel before the menu. That
+  // holds until the viewer has shown a page of the book, whatever the presses
+  // since have requested from the pending page.
+  return hasShown_ && shownBook_ == shelf_.Book() && flight_ != Asked::kBook && !bookPending_;
 }
 
 bool BookViewer::TakeOver() noexcept {
@@ -2110,6 +2113,7 @@ void BookViewer::Finished() noexcept {
         .Text(" ms to the page");
     stream_.SendText(pressed.View());
   }
+  bookPending_ = false;
   hasShown_ = hasPage_;
   shownBook_ = shelf_.Book();
   shownChapter_ = chapter_;

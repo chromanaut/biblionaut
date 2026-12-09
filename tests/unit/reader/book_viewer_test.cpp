@@ -2043,6 +2043,37 @@ TEST(BookViewer, LaysOutPagesAsUsualAfterAbandoningOneForAPressTheOtherWay) {
   }
 }
 
+TEST(BookViewer, ShowsAPageWhenTheOpenBookIsChosenAgainAndAPressGoesBackBeforeItsFirstPage) {
+  for (int ticks = 0; ticks <= 40; ticks += 5) {
+    Fixture fixture;
+    fixture.Book("book", {Short(60)});
+    fixture.Start();
+    fixture.Settle();
+    fixture.Go(Button::kDown);
+    ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
+    // The Books list, with its mark on the open book.
+    fixture.Go(Button::kConfirm);
+    fixture.Go(Button::kUp);
+    fixture.Go(Button::kConfirm);
+    ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Books");
+    const std::size_t shown = fixture.viewer->Shown();
+    // The book chosen, then Down, and Up some turns later, before the book's
+    // first page is on the panel.
+    fixture.clock.step = 30000;
+    fixture.Press(Button::kConfirm);
+    fixture.Press(Button::kDown);
+    for (int turn = 0; turn < ticks; ++turn) {
+      fixture.viewer->Tick();
+    }
+    fixture.Press(Button::kUp);
+    fixture.clock.step = 10;
+    fixture.Settle();
+    // The panel shows a page of the book, not the list.
+    EXPECT_FALSE(fixture.viewer->MenuOpen()) << ticks;
+    EXPECT_GT(fixture.viewer->Shown(), shown) << ticks << "\n" << fixture.AllLines();
+  }
+}
+
 TEST(BookViewer, KeepsThePageShownWhenThePressAfterGoesTheOtherWay) {
   Fixture fixture;
   fixture.Book("book", {Short(30)});

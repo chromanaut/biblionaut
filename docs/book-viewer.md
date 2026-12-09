@@ -241,6 +241,8 @@ While a page is pending, the viewer handles a press as soon as it can:
   If the viewer skipped pages on the way to it, it lays out the last of them again, as it laid out that page before, and shows it.
   Otherwise it keeps the page shown and leaves the panel alone.
   If the panel shows the note that a chapter is being prepared, as it does after the viewer has imported a chapter for the abandoned page, the viewer draws and shows the current page again.
+- When the viewer has opened a book and has not yet shown a page of it, a press the other way has no page to return to, even when the reader chose the book that was already open.
+  The viewer handles every press from the pending page once it has drawn that page, until it shows a page of the book.
 - The menu waits until the page is on the panel, and opens from it.
 
 So presses made during a refresh end where the reader expects them to.

@@ -58,6 +58,7 @@ The menu has these lists (`reader/menu.h` defines the menu, in which any screen 
 - **Font**: Size, the sizes the image has; and Typeface, the serif or the sans.
 - **Alignment**: left, as in the book, or justified.
 - **Books**: the books on the card, with the open book among them.
+  The list names each book as its file is named, without the `.epub` or `.bundle` ending.
 
 The viewer applies a chosen option at once, and shows the menu again, one list up, with the new choice.
 The viewer marks a typeface that the image has no face for "(not available)" in its list, and choosing it leaves the list unchanged.

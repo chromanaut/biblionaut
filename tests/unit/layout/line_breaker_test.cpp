@@ -800,7 +800,7 @@ TEST(LineBreaker, FindsACheapestWayForAParagraphThatContinuesWhereEveryWayCanBeT
   }
 }
 
-TEST(LineBreaker, AgreesWithTheOtherWayOfWorkingItOutOnShortParagraphs) {
+TEST(CheapestWorkedForwards, AgreesWithTryingEveryBreakingOnShortParagraphs) {
   // So that the check used for long paragraphs is itself checked against
   // trying every way.
   Dice dice(77);

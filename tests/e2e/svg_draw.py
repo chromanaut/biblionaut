@@ -994,12 +994,12 @@ def check_the_tool(tool: str, work: Path) -> None:
     result, _, left_out, pixels = draw(tool, work, defined)
     kept = len("<rect id='dot' width='4' height='4'/></defs>")
     expect(result.returncode == 0 and not left_out and gray_at(pixels, 30, 22, 12) == 0
-           and f"definitions: {kept} bytes kept of 32768, and {kept - len('</defs>')} gone through again in a strip\n".encode()
+           and f"definitions: {kept} bytes stored of 32768, and {kept - len('</defs>')} read again in a strip\n".encode()
            in result.stderr, f"something defined and used: {result.stderr!r}")
     result, _, left_out, pixels = draw(tool, work, defined, "--definitions", "30")
     expect(result.returncode == 0 and left_out == {"definitions there was no room for", "use of what is not defined"}
            and gray_at(pixels, 30, 22, 12) == 255 and gray_at(pixels, 30, 5, 3) == 128
-           and b"definitions: 30 bytes kept of 30, and 0 gone through again in a strip\n" in result.stderr,
+           and b"definitions: 30 bytes stored of 30, and 0 read again in a strip\n" in result.stderr,
            f"too little room for what is defined: {result.stderr!r}")
     result, _, _, pixels = draw(tool, work, defined, "--definitions", str(kept + 8), "--rows", "3", "--pieces", "5")
     expect(result.returncode == 0 and gray_at(pixels, 30, 22, 12) == 0, f"just room enough for what is defined: {result.stderr!r}")

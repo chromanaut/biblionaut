@@ -83,7 +83,7 @@ It also assigns each run of a block's text one of the measure's style numbers, a
   Lines are aligned left, aligned right, centered or justified as the block's record specifies.
   Where the record specifies the start side, or nothing, lines are aligned left, or right in a block read from right to left.
 - **The reader chooses how lines are justified** (`ReadingChoices::justification`), with three options.
-  "As the book says" keeps the book's alignment.
+  "As in the book" keeps the book's alignment.
   "Ragged" aligns to the start side a block that the book justifies.
   "Justified" justifies a block that is aligned to the start side, whether the book specifies that side or specifies nothing.
   Under all three options, a block that the book centers, or aligns to its end side (the right, or the left in a block read from right to left), keeps that alignment, and the reader's choice never justifies a heading, because a two-line heading justified to both sides shows wide gaps.

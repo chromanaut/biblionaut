@@ -427,7 +427,7 @@ With 100 bytes there is room for the leaf but not for the sprig, so the renderer
 ```
 a drawing of 60 by 40, as 240 by 160 in 5 strips of 32 rows: 10 elements, 1 shapes filled, 0 stroked, 6 commands, 260 lines in all, 15488 bytes of cells
 definitions: 92 bytes stored of 100, and 0 read again in a strip
-left out, or not drawn as written: use of what is not defined, definitions there was no room for
+left out, or not drawn as written: a use of an undefined element, definitions that did not fit
 ```
 
 The unit tests draw files small enough that every pixel's expected value can be written by hand, or compare a drawing with another drawing that must come out the same.

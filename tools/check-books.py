@@ -1629,11 +1629,11 @@ def print_css_report(totals: dict, books: int) -> None:
                         if key.startswith("styles left out\t")), reverse=True)
         if not kinds:
             print("  nothing was left out")
-        names = {"styles_too_deep": "an element deeper than is kept", "page_margins": "a margin or a padding of the page",
-                 "inherits_of_own": "inherit for what is an element's own",
-                 "languages_left_out": "a language there was no room for",
-                 "breaks_avoided_before": "no page to end before an element",
-                 "not_shown": "mathematics, or a note of a ruby"}
+        names = {"styles_too_deep": "element nested too deep", "page_margins": "page margin or padding",
+                 "inherits_of_own": "inherit on a non-inherited property",
+                 "languages_left_out": "language tag that does not fit",
+                 "breaks_avoided_before": "break-before avoid",
+                 "not_shown": "mathematics or ruby annotation"}
         for count, kind in kinds:
             in_books = totals.get("books styles left out" + chr(9) + kind, 0)
             print(f"  left out: {count:6}  in {in_books:4} books  {names.get(kind, kind)}")

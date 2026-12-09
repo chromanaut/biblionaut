@@ -394,7 +394,7 @@ TEST(Hyphenator, HasANameForEachStatus) {
   EXPECT_EQ(std::string(HyphenStatusName(HyphenStatus::kOk)), "ok");
   EXPECT_EQ(std::string(HyphenStatusName(HyphenStatus::kNotOpen)), "not open");
   EXPECT_EQ(std::string(HyphenStatusName(HyphenStatus::kBadTable)), "bad table");
-  EXPECT_EQ(std::string(HyphenStatusName(HyphenStatus::kOtherVersion)), "another version");
+  EXPECT_EQ(std::string(HyphenStatusName(HyphenStatus::kOtherVersion)), "unsupported version");
 }
 
 TEST(Hyphenator, AgreesWithLayingEveryPatternOverEveryPlace) {

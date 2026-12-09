@@ -43,7 +43,7 @@ const char* HyphenStatusName(HyphenStatus status) noexcept {
     case HyphenStatus::kBadTable:
       return "bad table";
     case HyphenStatus::kOtherVersion:
-      return "another version";
+      return "unsupported version";
   }
   return "unknown";
 }

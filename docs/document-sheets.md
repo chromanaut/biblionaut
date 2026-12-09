@@ -48,18 +48,18 @@ It does not read one linked for `(min-device-width: 0px)` either, which some boo
 | What is left out | The kind it is counted as |
 |---|---|
 | A link or a `<style>` for another device type | `link for another medium`, `style for another medium` |
-| A link or an import of something that is not a file of the book (`https://...`), or of a file the book does not have | `link to no file of the book`, `import of no file of the book` |
-| A link after the first 8 in a document | `link after the most followed` |
+| A link or an import of something that is not a file of the book (`https://...`), or of a file the book does not have | `link to a file not in the book`, `import of a file not in the book` |
+| A link after the first 8 in a document | `link over the limit` |
 | An import more than 4 levels below a link | `import too deep` |
-| An import of a sheet that is already on the chain of imports leading to it | `import of a sheet on the way to it` |
-| An import after the first 64 in a book | `import after the most remembered` |
-| A sheet with no room: the book already has 64 known sheets, or the memory for their names is full, or the table already holds its 64 sheets | `sheet with no room` |
-| A sheet whose file could not be read to the end; the rules read before the failure are kept | `sheet not read to its end` |
+| An import of a sheet that is already on the chain of imports leading to it | `circular import` |
+| An import after the first 64 in a book | `import over the limit` |
+| A sheet with no room: the book already has 64 known sheets, or the memory for their names is full, or the table already holds its 64 sheets | `sheet over the limit` |
+| A sheet whose file could not be read to the end; the rules read before the failure are kept | `sheet read only in part` |
 | A `<style>` whose text does not fit in the remaining memory for it | `style too long` |
 | An `@import` inside a `<style>`, which is not followed | `import in a style` |
-| A head that could not be parsed to the end, because the document is not XML or its file failed; the sheets named before the failure are still returned | `head not read through` |
+| A head that could not be parsed to the end, because the document is not XML or its file failed; the sheets named before the failure are still returned | `head read only in part` |
 
-`DocumentSheets` does not count a file that fails in a step after the one that reads its `<body>` tag as `head not read through`, because the parser reports a tag in the same step that reads the tag's last byte.
+`DocumentSheets` does not count a file that fails in a step after the one that reads its `<body>` tag as `head read only in part`, because the parser reports a tag in the same step that reads the tag's last byte.
 
 **Where this differs from CSS.**
 There are three differences, each deliberate:
@@ -111,14 +111,14 @@ S OEBPS/css/fonts.css
 S OEBPS/css/book.css
 S <style>
 X link for another medium: ../css/kindle.css
-X link to no file of the book: OEBPS/text/gone.css
+X link to a file not in the book: OEBPS/text/gone.css
 D OEBPS/text/two.xhtml
 S OEBPS/css/fonts.css
 S OEBPS/css/book.css
 S OEBPS/css/poems.css
-sheets_documents=2 sheets_unopened=0 sheets_given=6 sheets_read=3 sheets_names_bytes=75 sheets_left_out=2 sheets_own=1 sheets_absent=0 sheets_checksum=b2af330b
+sheets_documents=2 sheets_unopened=0 sheets_given=6 sheets_read=3 sheets_names_bytes=75 sheets_left_out=2 sheets_own=1 sheets_absent=0 sheets_checksum=0b6cdfdb
 sheets_reads=1 sheets_read_bytes=2478
-left_out link_for_another_medium=1 link_to_no_file_of_the_book=1
+left_out link_for_another_medium=1 link_to_a_file_not_in_the_book=1
 css_table_bytes=100 css_table_names=3 css_table_nodes=0 css_table_rules=3 css_table_selectors=3 css_table_left_out=0
 ```
 
@@ -146,10 +146,10 @@ S OEBPS/css/fonts.css
 S OEBPS/css/book.css
 S <style>
 X link for another medium: ../css/kindle.css
-X link to no file of the book: OEBPS/text/gone.css
-sheets_documents=2 sheets_unopened=0 sheets_given=6 sheets_read=3 sheets_names_bytes=75 sheets_left_out=2 sheets_own=1 sheets_absent=0 sheets_checksum=b55acb95
+X link to a file not in the book: OEBPS/text/gone.css
+sheets_documents=2 sheets_unopened=0 sheets_given=6 sheets_read=3 sheets_names_bytes=75 sheets_left_out=2 sheets_own=1 sheets_absent=0 sheets_checksum=624a09bd
 sheets_reads=0 sheets_read_bytes=0
-left_out link_for_another_medium=1 link_to_no_file_of_the_book=1
+left_out link_for_another_medium=1 link_to_a_file_not_in_the_book=1
 css_table_bytes=100 css_table_names=3 css_table_nodes=0 css_table_rules=3 css_table_selectors=3 css_table_left_out=0
 ```
 

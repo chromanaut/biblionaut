@@ -65,21 +65,21 @@ const char* SheetLeftOutName(SheetLeftOut what) noexcept {
     case SheetLeftOut::kLinkMedia:
       return "link for another medium";
     case SheetLeftOut::kLinkNotInBook:
-      return "link to no file of the book";
+      return "link to a file not in the book";
     case SheetLeftOut::kLinkTooMany:
-      return "link after the most followed";
+      return "link over the limit";
     case SheetLeftOut::kImportNotInBook:
-      return "import of no file of the book";
+      return "import of a file not in the book";
     case SheetLeftOut::kImportTooDeep:
       return "import too deep";
     case SheetLeftOut::kImportLoop:
-      return "import of a sheet on the way to it";
+      return "circular import";
     case SheetLeftOut::kImportTooMany:
-      return "import after the most remembered";
+      return "import over the limit";
     case SheetLeftOut::kSheetTooMany:
-      return "sheet with no room";
+      return "sheet over the limit";
     case SheetLeftOut::kSheetNotRead:
-      return "sheet not read to its end";
+      return "sheet read only in part";
     case SheetLeftOut::kStyleMedia:
       return "style for another medium";
     case SheetLeftOut::kStyleTooLong:
@@ -87,7 +87,7 @@ const char* SheetLeftOutName(SheetLeftOut what) noexcept {
     case SheetLeftOut::kStyleImport:
       return "import in a style";
     case SheetLeftOut::kHeadNotRead:
-      return "head not read through";
+      return "head read only in part";
   }
   return "?";
 }

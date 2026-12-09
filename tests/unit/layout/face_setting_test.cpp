@@ -1899,7 +1899,7 @@ TEST_F(FaceSettingTest, JustifiesLinesAsTheReaderChooses) {
   EXPECT_EQ(alignOf(Justification::kRagged, StyleAlign::kJustify, 0), LineAlign::kLeft);
   EXPECT_EQ(alignOf(Justification::kRagged, StyleAlign::kJustify, 1), LineAlign::kRight);
   EXPECT_EQ(alignOf(Justification::kRagged, StyleAlign::kStart, 0), LineAlign::kLeft);
-  // As the book says.
+  // As in the book.
   EXPECT_EQ(alignOf(Justification::kAsTheBook, StyleAlign::kJustify, 0), LineAlign::kJustified);
   EXPECT_EQ(alignOf(Justification::kAsTheBook, StyleAlign::kStart, 0, false), LineAlign::kLeft);
   // Justified: a block aligned to the start side, whether the book specifies
@@ -1921,7 +1921,7 @@ TEST_F(FaceSettingTest, JustifiesLinesAsTheReaderChooses) {
   }
   EXPECT_EQ(alignOf(Justification::kAsTheBook, StyleAlign::kJustify, 0, true, true), LineAlign::kJustified);
   EXPECT_STREQ(bn::layout::JustificationName(Justification::kRagged), "ragged");
-  EXPECT_STREQ(bn::layout::JustificationName(Justification::kAsTheBook), "as the book says");
+  EXPECT_STREQ(bn::layout::JustificationName(Justification::kAsTheBook), "as in the book");
   EXPECT_STREQ(bn::layout::JustificationName(Justification::kJustified), "justified");
 }
 

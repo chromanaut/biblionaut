@@ -89,7 +89,8 @@ def sheets_expected(chapters: int) -> dict:
     """The sheets that the documents of a book with `chapters` chapters are given, computed from what make_book()
     puts in them: the lines that the checksum covers (epub/sheets_digest.h), and the counts."""
     lines = b""
-    left_out = {"link for another medium": 0, "link to no file of the book": 0, "import of no file of the book": 0}
+    left_out = {"link for another medium": 0, "link to a file not in the book": 0,
+                "import of a file not in the book": 0}
     for chapter in range(chapters):
         lines += b"D OEBPS/chapter%02d.xhtml\nS OEBPS/book.css\n" % chapter
         if chapter == 0:
@@ -99,10 +100,10 @@ def sheets_expected(chapters: int) -> dict:
             lines += b"X link for another medium 1\n"
             left_out["link for another medium"] += 1
         if chapter == 1:
-            lines += b"X link to no file of the book 1\n"
-            left_out["link to no file of the book"] += 1
-        lines += b"X import of no file of the book 1\n"
-        left_out["import of no file of the book"] += 1
+            lines += b"X link to a file not in the book 1\n"
+            left_out["link to a file not in the book"] += 1
+        lines += b"X import of a file not in the book 1\n"
+        left_out["import of a file not in the book"] += 1
     # The spine's last document, which has no head.
     lines += b"D OEBPS/kept-as-it-is.xhtml\n"
     return {"documents": chapters + 1, "given": chapters + 1, "read": 1, "own": 1, "checksum": zlib.crc32(lines),

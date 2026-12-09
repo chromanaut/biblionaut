@@ -40,7 +40,7 @@ std::string Broken(Hyphenator& hyphenator, std::string_view word) {
   return shown;
 }
 
-TEST(AmericanEnglish, IsTheTableBnHyphenMadeByteForByte) {
+TEST(AmericanEnglish, MatchesTheTableBnHyphenWritesByteForByte) {
   // The build packs the patterns into a file and then writes that file's bytes
   // out for the compiler, so the compiled table is the packed file.
   std::ifstream file(BN_AMERICAN_ENGLISH_TABLE, std::ios::binary);
@@ -65,7 +65,7 @@ TEST(AmericanEnglish, BreaksWordsAsTeXDoes) {
   EXPECT_EQ(Broken(hyphenator, "present"), "present");
 }
 
-TEST(AmericanEnglish, SaysItIsOfAmericanEnglish) {
+TEST(AmericanEnglish, NamesAmericanEnglishAsItsLanguage) {
   Hyphenator hyphenator;
   ASSERT_EQ(hyphenator.Open(AmericanEnglish().table), HyphenStatus::kOk);
   EXPECT_EQ(hyphenator.Language(), "en-US");
@@ -78,7 +78,7 @@ TEST(AmericanEnglish, LeavesTwoLettersBeforeABreakAndThreeAfterOne) {
   EXPECT_EQ(hyphenator.RightMin(), 3U);
 }
 
-TEST(AmericanEnglish, ComesWithItsCopyrightNotice) {
+TEST(AmericanEnglish, IncludesItsCopyrightNotice) {
   const std::string_view notice = AmericanEnglish().notice;
   EXPECT_NE(notice.find("Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken"), std::string_view::npos);
   EXPECT_NE(notice.find("provided the copyright notice and this notice are preserved"), std::string_view::npos);

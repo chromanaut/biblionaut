@@ -225,7 +225,7 @@ class AmericanEnglish {
 
 // ---- Words and spaces ----
 
-TEST(ParagraphSetter, SaysWhichOfTheTextIsOnEachLine) {
+TEST(ParagraphSetter, ReportsWhichBytesOfTheTextAreOnEachLine) {
   TestMeasure measure = Tens();
   const Set set = SetText("aaa bbb ccc ddd", measure, {.width = 70});
 
@@ -244,7 +244,7 @@ TEST(ParagraphSetter, SaysWhichOfTheTextIsOnEachLine) {
   EXPECT_FALSE(set.lines[1].overfull);
 }
 
-TEST(ParagraphSetter, SetsTheLastLineOfAParagraphThatGoesOnAsItSetsAnyOther) {
+TEST(ParagraphSetter, SetsTheLastLineOfAParagraphThatContinuesAsItSetsAnyOther) {
   // Where the paragraph ends here, its last line may be short. Where it
   // continues after this text, its last line here is not a last line, and costs
   // what the other lines do, so the setter evens out the two lines.
@@ -268,7 +268,7 @@ TEST(ParagraphSetter, MakesTheLinesEvenRatherThanFillingEachInTurn) {
   EXPECT_EQ(set.shown, (Shown{"aaaa", "bbb cc", "dddddddd", "ee"}));
 }
 
-TEST(ParagraphSetter, TakesSpacesInARowAsOneSpaceAsWideAsAllOfThem) {
+TEST(ParagraphSetter, CountsSpacesInARowAsOneSpaceAsWideAsAllOfThem) {
   TestMeasure measure = Tens();
   const Set set = SetText("aaa   bbb\tccc", measure, {.width = 200});
 
@@ -288,7 +288,7 @@ TEST(ParagraphSetter, LeavesOutTheSpacesAtEitherEndOfAParagraph) {
   EXPECT_EQ(set.lines[0].width, 70U);
 }
 
-TEST(ParagraphSetter, LeavesTheSpaceALineEndsAtOffBothLines) {
+TEST(ParagraphSetter, LeavesTheSpaceWhereALineEndsOffBothLines) {
   TestMeasure measure = Tens();
   const Set set = SetText("aaa   bbb", measure, {.width = 40});
 
@@ -299,7 +299,7 @@ TEST(ParagraphSetter, LeavesTheSpaceALineEndsAtOffBothLines) {
   EXPECT_EQ(set.lines[0].spaces, 0U);
 }
 
-TEST(ParagraphSetter, CountsThePlacesALineCanBeStretchedAt) {
+TEST(ParagraphSetter, CountsThePlacesWhereALineCanBeStretched) {
   TestMeasure measure = Tens();
   const Set set = SetText("a b c d e f g", measure, {.width = 70});
 
@@ -309,14 +309,14 @@ TEST(ParagraphSetter, CountsThePlacesALineCanBeStretchedAt) {
   EXPECT_EQ(set.lines[1].spaces, 2U);
 }
 
-TEST(ParagraphSetter, GivesTheFirstLinesWidthsOfTheirOwn) {
+TEST(ParagraphSetter, SetsTheFirstLinesToWidthsOfTheirOwn) {
   TestMeasure measure = Tens();
   const Set set = SetText("aaa bbb ccc ddd eee", measure, {.width = 70, .first = {30, 30}});
 
   EXPECT_EQ(set.shown, (Shown{"aaa", "bbb", "ccc ddd", "eee"}));
 }
 
-TEST(ParagraphSetter, SetsNothingOfAParagraphWithNoWords) {
+TEST(ParagraphSetter, EmitsNoLinesForAParagraphWithNoWords) {
   TestMeasure measure = Tens();
 
   EXPECT_TRUE(SetText("", measure).lines.empty());
@@ -336,7 +336,7 @@ TEST(ParagraphSetter, EndsALineAtALineFeed) {
   EXPECT_EQ(set.lines[1].begin, 8U);
 }
 
-TEST(ParagraphSetter, LeavesTheSpacesRoundALineFeedOffBothLines) {
+TEST(ParagraphSetter, LeavesTheSpacesAroundALineFeedOffBothLines) {
   TestMeasure measure = Tens();
   const Set set = SetText("aaa  \n  bbb", measure, {.width = 200});
 
@@ -348,7 +348,7 @@ TEST(ParagraphSetter, LeavesTheSpacesRoundALineFeedOffBothLines) {
   EXPECT_EQ(set.lines[1].width, 30U);
 }
 
-TEST(ParagraphSetter, MakesAnEmptyLineOfTwoLineFeedsTogether) {
+TEST(ParagraphSetter, EmitsAnEmptyLineForTwoLineFeedsInARow) {
   TestMeasure measure = Tens();
   const Set set = SetText("aaa\n\nbbb", measure, {.width = 200});
 
@@ -360,14 +360,14 @@ TEST(ParagraphSetter, MakesAnEmptyLineOfTwoLineFeedsTogether) {
   EXPECT_TRUE(set.lines[1].last);
 }
 
-TEST(ParagraphSetter, MakesNoLineOfALineFeedThatNothingFollows) {
+TEST(ParagraphSetter, EmitsNoLineAfterALineFeedThatNothingFollows) {
   TestMeasure measure = Tens();
 
   EXPECT_EQ(SetText("aaa\n", measure).shown, (Shown{"aaa"}));
   EXPECT_EQ(SetText("\naaa", measure).shown, (Shown{"", "aaa"}));
 }
 
-TEST(ParagraphSetter, EndsALineWhenAskedToWithoutAByteOfText) {
+TEST(ParagraphSetter, EndsALineAtEndLineWithoutAddingAByteOfText) {
   TestMeasure measure = Tens();
   std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
   std::vector<ParagraphSetter::Record> records(ParagraphSetter::kUsualRecords);
@@ -402,7 +402,7 @@ TEST(ParagraphSetter, EndsALineWhenAskedToWithoutAByteOfText) {
 
 // ---- Breaking words ----
 
-TEST(ParagraphSetter, BreaksAWordWhereTheHyphenatorSaysAndShowsAHyphen) {
+TEST(ParagraphSetter, BreaksAWordWhereTheHyphenatorAllowsAndShowsAHyphen) {
   TestMeasure measure = Tens();
   BetweenAAndB language;
   const Set set = SetText("xx aaabbb", measure, {.width = 70, .hyphenator = language.Get()});
@@ -416,7 +416,7 @@ TEST(ParagraphSetter, BreaksAWordWhereTheHyphenatorSaysAndShowsAHyphen) {
   EXPECT_EQ(set.wordsAsked, 2U);
 }
 
-TEST(ParagraphSetter, GivesALineThatEndsInsideAWordTheHyphenThatPlaceHas) {
+TEST(ParagraphSetter, CountsTheHyphenWidthOfThePlaceWhereALineEndsInsideAWord) {
   // A hyphen 10 wide, plus one for each byte of the measured stretch before it:
   // 13 after "aaa".
   TestMeasure measure = Tens();
@@ -465,7 +465,7 @@ TEST(ParagraphSetter, GivesALineThatEndsInsideAWordTheHyphenThatPlaceHas) {
   EXPECT_EQ(two.lines[0].width, 75U);
 }
 
-TEST(ParagraphSetter, LeavesAWordWholeWhereBreakingItIsDearerThanTheGap) {
+TEST(ParagraphSetter, LeavesAWordWholeWhereBreakingItCostsMoreThanTheGap) {
   // Without the break the first line has 50 left on it, which costs 2,500.
   TestMeasure measure = Tens();
   BetweenAAndB language;
@@ -499,7 +499,7 @@ TEST(ParagraphSetter, BreaksAtASoftHyphenAndLeavesItOffBothLines) {
   EXPECT_FALSE(measure.measuredAMark);
 }
 
-TEST(ParagraphSetter, GivesASoftHyphenNoWidthWhereNoLineEndsAtIt) {
+TEST(ParagraphSetter, CountsNoWidthForASoftHyphenWhereNoLineEndsAtIt) {
   TestMeasure measure = Tens();
   const Set set = SetText(
       "aaa\xC2\xAD"
@@ -555,7 +555,7 @@ TEST(ParagraphSetter, EndsALineAfterADash) {
             (Shown{"xx aaa\xE2\x80\x93", "bbb"}));
 }
 
-TEST(ParagraphSetter, EndsNoLineAfterAHyphenThatIsNotToBeParted) {
+TEST(ParagraphSetter, EndsNoLineAfterAHyphenThatMustStayWithWhatFollows) {
   TestMeasure measure = Tens();
 
   // A hyphen that begins the word.
@@ -575,7 +575,7 @@ TEST(ParagraphSetter, EndsNoLineAfterAHyphenThatIsNotToBeParted) {
   EXPECT_EQ(SetText("aaa- bbb", measure, {.width = 40}).shown, (Shown{"aaa-", "bbb"}));
 }
 
-TEST(ParagraphSetter, EndsNoLineAfterADashThatClosingPunctuationFollows) {
+TEST(ParagraphSetter, EndsNoLineAfterADashFollowedByClosingPunctuation) {
   TestMeasure measure = Tens();
 
   // A question mark after a dash, the quotation mark that closes interrupted
@@ -605,7 +605,7 @@ TEST(ParagraphSetter, EndsNoLineAfterADashThatClosingPunctuationFollows) {
                    "bbb"}));
 }
 
-TEST(ParagraphSetter, EndsNoLineAfterADashThatAJoinerFollows) {
+TEST(ParagraphSetter, EndsNoLineAfterADashFollowedByAJoiner) {
   TestMeasure measure = Tens();
 
   // With nothing between the dash and the next letter, a line ends there.
@@ -643,7 +643,7 @@ TEST(ParagraphSetter, EndsNoLineAfterADashThatAJoinerFollows) {
   EXPECT_EQ(SetText("xx " + dashes + "bb", measure, {.width = 80}).shown, (Shown{"xx " + dashes, "bb"}));
 }
 
-TEST(ParagraphSetter, EndsNoLineAfterADashThoughTheJoinerAfterItIsInAnotherStyle) {
+TEST(ParagraphSetter, EndsNoLineAfterADashFollowedByAJoinerInAnotherStyle) {
   TestMeasure measure = Tens();
   const Runs runs = {{.text = "xx aaa\xE2\x80\x94", .style = 0},
                      {.text = "\xE2\x81\xA0"
@@ -658,7 +658,7 @@ TEST(ParagraphSetter, EndsNoLineAfterADashThoughTheJoinerAfterItIsInAnotherStyle
                                                                               "bbb"}));
 }
 
-TEST(ParagraphSetter, AJoinerKeepsALineFromEndingNowhereElse) {
+TEST(ParagraphSetter, LetsAJoinerPreventALineEndOnlyAfterADash) {
   TestMeasure measure = Tens();
 
   // A joiner before a dash: the line ends after the dash as it would without
@@ -764,7 +764,7 @@ TEST(ParagraphSetter, HyphenatesAWordBesideAnAddressAsItWould) {
   EXPECT_FALSE(set.lines[1].hyphen);
 }
 
-TEST(ParagraphSetter, BreaksAnAddressAtTheHyphensPrice) {
+TEST(ParagraphSetter, BreaksAnAddressAtTheHyphenPenalty) {
   // Without the break, the first line has 50 left on it, which costs 2,500.
   // With it, the line has 20 left, which costs 400 plus the price.
   TestMeasure measure = Tens();
@@ -786,7 +786,7 @@ TEST(ParagraphSetter, BreaksAnAddressBeforeAHyphenAndNeverAfterOne) {
   EXPECT_EQ(SetText("abcd/efg-hij", measure, {.width = 100}).shown, (Shown{"abcd/efg-", "hij"}));
 }
 
-TEST(ParagraphSetter, BreaksAnAddressAfterADoubleSlashAndAColonButNotInsideTheirPair) {
+TEST(ParagraphSetter, BreaksAnAddressAfterADoubleSlashAndAColonButNotBetweenThem) {
   TestMeasure measure = Tens();
 
   // A break between "http:" and "//" would fill the first line.
@@ -851,7 +851,7 @@ bool SetAsAnAddress(const std::string& word) {
   return set.lines.size() > 1 && set.lastResortCuts == 0;
 }
 
-TEST(ParagraphSetter, TakesTheAddressesOfTheWebAndOfEMail) {
+TEST(ParagraphSetter, RecognizesWebAndEMailAddresses) {
   for (const std::string_view address : {
            "http://ab.cd",
            "HTTPS://AB",
@@ -929,7 +929,7 @@ TEST(ParagraphSetter, BreaksAnAddressAtASoftHyphenTheBookPutInIt) {
   EXPECT_TRUE(set.lines[0].hyphen);
 }
 
-TEST(ParagraphSetter, TakesTheRestOfAnAddressTooLongForAWordAsAnAddress) {
+TEST(ParagraphSetter, TreatsTheRestOfAnAddressTooLongForAWordAsAnAddress) {
   // The setter takes the run in parts of 252 bytes, each of which begins with
   // the slash of a "/abcdefgh". The setter asks the hyphenator about none of
   // them, and a line ends before every slash, which is also where a part
@@ -990,7 +990,7 @@ TEST(ParagraphSetter, MeasuresEachPartOfAWordInItsOwnStyle) {
   EXPECT_EQ(set.lines[0].spaces, 2U);
 }
 
-TEST(ParagraphSetter, TakesAWordThatChangesStyleForOneWord) {
+TEST(ParagraphSetter, TreatsAWordThatChangesStyleAsOneWord) {
   // The setter asks the hyphenator about the whole word, and the hyphenator
   // breaks it where the style changes. The hyphen is in the style of the text
   // before it.
@@ -1014,7 +1014,7 @@ TEST(ParagraphSetter, EndsNoLineWhereOnlyTheStyleChanges) {
   EXPECT_EQ(set.shown, (Shown{"xx", "aaabbb"}));
 }
 
-TEST(ParagraphSetter, TakesAWordInMoreStylesThanItHoldsAtOnceInParts) {
+TEST(ParagraphSetter, SplitsAWordInMoreStylesThanAWordCanHoldIntoParts) {
   // No line ends where one part meets the next, and the setter asks the
   // hyphenator about none of the word.
   TestMeasure measure = Tens();
@@ -1033,7 +1033,7 @@ TEST(ParagraphSetter, TakesAWordInMoreStylesThanItHoldsAtOnceInParts) {
   EXPECT_EQ(set.wordsAsked, 0U);
 }
 
-TEST(ParagraphSetter, KeepsACharacterInTheStyleItsFirstByteCameIn) {
+TEST(ParagraphSetter, KeepsACharacterInTheStyleItsFirstByteArrivedIn) {
   // An e with an accent, whose second byte comes in a run of style 3, in which
   // everything is 15 wider, and then a soft hyphen and two letters in style 0.
   // The hyphen shown after the e is in the e's style, which is the style of its
@@ -1059,7 +1059,7 @@ TEST(ParagraphSetter, KeepsACharacterInTheStyleItsFirstByteCameIn) {
   EXPECT_FALSE(again.cutInsideACharacter);
 }
 
-TEST(ParagraphSetter, GivesAByteThatGoesOnWithNothingTheStyleItComesIn) {
+TEST(ParagraphSetter, KeepsALoneContinuationByteInTheStyleItArrivedIn) {
   // After a space, a continuation byte begins a word, with no character before
   // it to continue. It is in the style it arrived in, 0, and not in the style
   // of the word before, in which everything is 15 wider. So the hyphen shown
@@ -1189,7 +1189,7 @@ TEST(ParagraphSetter, CutsWhereAWordOfTwoStylesIsTooWideTogether) {
   EXPECT_EQ(set.lastResortCuts, 1U);
 }
 
-TEST(ParagraphSetter, LetsALineBeTooWideOnlyForOneCharacterThatIs) {
+TEST(ParagraphSetter, LetsALineBeTooWideOnlyForACharacterWiderThanTheLine) {
   TestMeasure measure = Tens();
   const Set set = SetText("ab c", measure, {.width = 5});
 
@@ -1200,7 +1200,7 @@ TEST(ParagraphSetter, LetsALineBeTooWideOnlyForOneCharacterThatIs) {
   }
 }
 
-TEST(ParagraphSetter, DoesNotPartAMarkFromTheLetterItIsSetOver) {
+TEST(ParagraphSetter, DoesNotSeparateACombiningMarkFromItsLetter) {
   // Each e is followed by a combining acute accent, a character of its own.
   TestMeasure measure = Tens();
   const Set set = SetText(
@@ -1215,7 +1215,7 @@ TEST(ParagraphSetter, DoesNotPartAMarkFromTheLetterItIsSetOver) {
   EXPECT_FALSE(measure.cutInsideACharacter);
 }
 
-TEST(ParagraphSetter, CutsARunOfBytesTooLongToTakeAsOneWord) {
+TEST(ParagraphSetter, CutsARunOfBytesTooLongToAcceptAsOneWord) {
   TestMeasure measure = Tens();
   const std::string word(600, 'a');
   const Set set = SetText("xx " + word + " yy", measure, {.width = 100});
@@ -1249,7 +1249,7 @@ TEST(ParagraphSetter, CutsALongRunOfBytesBetweenCharacters) {
   EXPECT_EQ(characters, 401U);
 }
 
-TEST(ParagraphSetter, AsksTheHyphenatorNothingOfARunTooLongToBeAWord) {
+TEST(ParagraphSetter, DoesNotQueryTheHyphenatorAboutARunTooLongToBeAWord) {
   TestMeasure measure = Tens();
   BetweenAAndB language;
   std::string word;
@@ -1266,7 +1266,7 @@ TEST(ParagraphSetter, AsksTheHyphenatorNothingOfARunTooLongToBeAWord) {
 
 // ---- However the text comes ----
 
-TEST(ParagraphSetter, SetsAParagraphTheSameHoweverItsTextIsCutUp) {
+TEST(ParagraphSetter, SetsAParagraphTheSameHoweverItsTextIsSplitAcrossCalls) {
   BetweenAAndB language;
   const std::string text =
       "  The aaabbb of well-known ab\xC2\xAD"
@@ -1289,7 +1289,7 @@ TEST(ParagraphSetter, SetsAParagraphTheSameHoweverItsTextIsCutUp) {
 
 // ---- Memory ----
 
-TEST(ParagraphSetter, GivesOutLinesEarlyWhenItsRecordsRunOut) {
+TEST(ParagraphSetter, EmitsLinesEarlyWhenItsRecordsRunOut) {
   TestMeasure measure = Tens();
   std::string text;
   for (int i = 0; i < 400; ++i) {
@@ -1312,7 +1312,7 @@ TEST(ParagraphSetter, GivesOutLinesEarlyWhenItsRecordsRunOut) {
   }
 }
 
-TEST(ParagraphSetter, EndsALineWhereItStandsWhenItHasMoreItemsThanThereAreRecords) {
+TEST(ParagraphSetter, EndsALineAtTheCurrentPointWhenOneLineHasMoreItemsThanThereAreRecords) {
   // Nothing has any width, so that a line is never full.
   TestMeasure measure;
   measure.nothingHasWidth = true;
@@ -1331,7 +1331,7 @@ TEST(ParagraphSetter, EndsALineWhereItStandsWhenItHasMoreItemsThanThereAreRecord
   EXPECT_EQ(words, text);
 }
 
-TEST(ParagraphSetter, WillNotWorkWithTooLittleMemoryOrWithWidthsTheBreakerWillNotHave) {
+TEST(ParagraphSetter, RejectsTooLittleMemoryAndWidthsTheBreakerRejects) {
   TestMeasure measure = Tens();
 
   EXPECT_EQ(SetText("aaa", measure, {.records = ParagraphSetter::kMinRecords - 1}).begun, ParagraphStatus::kNoMemory);
@@ -1340,7 +1340,7 @@ TEST(ParagraphSetter, WillNotWorkWithTooLittleMemoryOrWithWidthsTheBreakerWillNo
   EXPECT_EQ(SetText("aaa", measure, {.records = ParagraphSetter::kMinRecords}).begun, ParagraphStatus::kOk);
 }
 
-TEST(ParagraphSetter, DoesNothingWithTextBeforeAParagraphIsBegun) {
+TEST(ParagraphSetter, DoesNothingWithTextBeforeBegin) {
   TestMeasure measure = Tens();
   std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
   std::vector<ParagraphSetter::Record> records(ParagraphSetter::kUsualRecords);
@@ -1498,14 +1498,14 @@ int CheckLines(const Set& set, TestMeasure& measure, const Setting& setup, const
   for (std::size_t i = 0; i < set.lines.size(); ++i) {
     const TextLine& line = set.lines[i];
     if (line.number != i) {
-      fail("is not numbered as it comes", i);
+      fail("has the wrong line number", i);
     }
     if (line.begin > line.end || line.end > text.size() || line.begin < before) {
-      fail("is not a stretch of the text after the line before", i);
+      fail("is not a range of the text after the previous line", i);
       return failures;
     }
     if (!onNoLine(before, line.begin)) {
-      fail("leaves text before it that is on no line", i);
+      fail("skips text before it that is on no line", i);
     }
     before = line.end;
     const std::string_view on(text.data() + line.begin, line.end - line.begin);
@@ -1513,7 +1513,7 @@ int CheckLines(const Set& set, TestMeasure& measure, const Setting& setup, const
       fail("begins or ends with a space", i);
     }
     if (on.find('\n') != std::string_view::npos) {
-      fail("has a line feed on it", i);
+      fail("contains a line feed", i);
     }
     // Its width, added up from its text: each space in a run of spaces is one
     // space wide, and the marks have no width.
@@ -1533,19 +1533,21 @@ int CheckLines(const Set& set, TestMeasure& measure, const Setting& setup, const
     }
     width += line.hyphen ? measure.HyphenWidth(0) : 0U;
     if (line.width != width) {
-      fail("is said to be " + std::to_string(line.width) + " wide and adds up to " + std::to_string(width), i);
+      fail("has width " + std::to_string(line.width) + ", but its contents add up to " + std::to_string(width), i);
     }
     if (line.spaces != spaces) {
-      fail("is said to have " + std::to_string(line.spaces) + " spaces and has " + std::to_string(spaces), i);
+      fail("has a space count of " + std::to_string(line.spaces) + ", but its text has " + std::to_string(spaces) +
+               " places between words",
+           i);
     }
     const std::uint32_t allowed = i < setup.first.size() ? setup.first[i] : setup.width;
     if (line.overfull != (line.width > allowed)) {
-      fail("is wrong about being too wide", i);
+      fail("has an overfull flag that disagrees with its allowed width", i);
     }
     // One character can be wider than a line, and then nothing else that has
     // any width is on the line with it.
     if (line.overfull && (characters != 1 || spaces != 0)) {
-      fail("is too wide with more on it than one character", i);
+      fail("is too wide and contains more than one character", i);
     }
   }
   if (!onNoLine(before, text.size())) {
@@ -1554,12 +1556,12 @@ int CheckLines(const Set& set, TestMeasure& measure, const Setting& setup, const
   }
   if (set.tooManyCalls) {
     ++failures;
-    ADD_FAILURE() << what << ": took more calls than the text accounts for";
+    ADD_FAILURE() << what << ": needed more calls than the length of the text allows";
   }
   return failures;
 }
 
-TEST(ParagraphSetter, PutsAllOfAnyTextOnLinesThatAddUp) {
+TEST(ParagraphSetter, PlacesAllOfAnyTextOnLinesWhoseWidthsAddUp) {
   BetweenAAndB language;
   int failures = 0;
   for (std::uint32_t seed = 1; seed <= 400 && failures == 0; ++seed) {
@@ -1796,7 +1798,7 @@ void ExpectTheSecondWaysLines(const Set& set, const std::string& text, const Set
   }
 }
 
-TEST(ParagraphSetter, SetsAParagraphAsASecondWayOfMakingItsItemsDoes) {
+TEST(ParagraphSetter, SetsTheSameLinesAsASecondWayOfMakingTheItems) {
   BetweenAAndB language;
   int compared = 0;
   for (std::uint32_t seed = 1; seed <= 600; ++seed) {
@@ -1828,7 +1830,7 @@ TEST(ParagraphSetter, SetsAParagraphAsASecondWayOfMakingItsItemsDoes) {
   EXPECT_GT(compared, 500);
 }
 
-TEST(ParagraphSetter, SetsAddressesAsASecondWayOfMakingItsItemsDoes) {
+TEST(ParagraphSetter, SetsAddressesInTheSameLinesAsASecondWayOfMakingTheItems) {
   // Paragraphs mostly of addresses and words like them, on lines that hold one
   // or two of them, so that many lines end inside an address.
   BetweenAAndB language;
@@ -1877,7 +1879,7 @@ TEST(ParagraphSetter, SetsAddressesAsASecondWayOfMakingItsItemsDoes) {
 
 // ---- One call's work ----
 
-TEST(ParagraphSetter, DoesNoMoreInOneCallThanItSaysItWill) {
+TEST(ParagraphSetter, DoesNoMoreWorkInOneCallThanItsStatedBound) {
   BetweenAAndB language;
   for (std::uint32_t seed = 1; seed <= 200; ++seed) {
     std::mt19937 random(std::mt19937::result_type{seed} * 31337U);
@@ -1904,7 +1906,7 @@ TEST(ParagraphSetter, DoesNoMoreInOneCallThanItSaysItWill) {
   }
 }
 
-TEST(ParagraphSetter, IsHeldToThatByTextMadeToBeAwkward) {
+TEST(ParagraphSetter, KeepsEachCallWithinItsBoundOnAwkwardText) {
   // Texts laid out with the fewest records allowed: one run of bytes with no
   // space in it, with every character wider than the line, soft hyphens end to
   // end, a word in a new style at every letter, and hundreds of line feeds.

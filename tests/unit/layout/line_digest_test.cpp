@@ -12,7 +12,7 @@ namespace {
 using bn::layout::LineDigest;
 using bn::layout::TextLine;
 
-TEST(LineDigest, TakesEachLineAsItsHeaderSays) {
+TEST(LineDigest, AddsEachLineAsItsHeaderDescribes) {
   const TextLine line{.begin = 0x01020304,
                       .end = 0x05060708,
                       .width = 1760,
@@ -30,7 +30,7 @@ TEST(LineDigest, TakesEachLineAsItsHeaderSays) {
   EXPECT_EQ(digest.Lines(), 1U);
 }
 
-TEST(LineDigest, TellsLinesApartByAnythingAboutThem) {
+TEST(LineDigest, DistinguishesLinesThatDifferInAnyWay) {
   const TextLine base{.begin = 10, .end = 40, .width = 900, .number = 1, .spaces = 4};
   const auto checksumOf = [](const TextLine& line) {
     LineDigest digest;

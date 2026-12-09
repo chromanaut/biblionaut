@@ -20,7 +20,7 @@ std::string Text(StyleMarker marker, std::uint32_t number) {
   return std::string(MarkerText(std::to_underlying(marker), number, room));
 }
 
-TEST(ListMarker, ADiscACircleAndASquareAreTheirCharactersWhateverTheNumber) {
+TEST(ListMarker, WritesADiscACircleAndASquareAsTheirCharactersForAnyNumber) {
   for (const std::uint32_t number : {0U, 1U, 4000U}) {
     EXPECT_EQ(Text(StyleMarker::kDisc, number), "\xE2\x80\xA2");
     EXPECT_EQ(Text(StyleMarker::kCircle, number), "\xE2\x97\xA6");
@@ -28,7 +28,7 @@ TEST(ListMarker, ADiscACircleAndASquareAreTheirCharactersWhateverTheNumber) {
   }
 }
 
-TEST(ListMarker, ANumberIsWrittenInFiguresFollowedByAFullStop) {
+TEST(ListMarker, WritesANumberInDigitsFollowedByAPeriod) {
   EXPECT_EQ(Text(StyleMarker::kDecimal, 0), "0.");
   EXPECT_EQ(Text(StyleMarker::kDecimal, 7), "7.");
   EXPECT_EQ(Text(StyleMarker::kDecimal, 1250), "1250.");
@@ -40,7 +40,7 @@ TEST(ListMarker, ANumberIsWrittenInFiguresFollowedByAFullStop) {
   EXPECT_EQ(Text(StyleMarker::kDecimalLeadingZero, 123), "123.");
 }
 
-TEST(ListMarker, LettersGoFromAToZAndThenTwoAndThreeLetters) {
+TEST(ListMarker, WritesLettersFromAToZAndThenTwoAndThreeLetters) {
   const std::array<std::pair<std::uint32_t, const char*>, 9> cases = {{{1, "a."},
                                                                        {2, "b."},
                                                                        {26, "z."},
@@ -59,7 +59,7 @@ TEST(ListMarker, LettersGoFromAToZAndThenTwoAndThreeLetters) {
   EXPECT_EQ(Text(StyleMarker::kUpperAlpha, 0), "0.");
 }
 
-TEST(ListMarker, RomanNumeralsGoFromOneTo3999AndFiguresBeyond) {
+TEST(ListMarker, WritesRomanNumeralsFrom1To3999AndDigitsBeyond) {
   const std::array<std::pair<std::uint32_t, const char*>, 14> cases = {{{1, "i."},
                                                                         {3, "iii."},
                                                                         {4, "iv."},
@@ -84,7 +84,7 @@ TEST(ListMarker, RomanNumeralsGoFromOneTo3999AndFiguresBeyond) {
   EXPECT_EQ(Text(StyleMarker::kUpperRoman, UINT32_MAX), "4294967295.");
 }
 
-TEST(ListMarker, NoneAndANumberThatIsNoMarkerHaveNoText) {
+TEST(ListMarker, WritesNoTextForNoneOrForANumberThatIsNoMarker) {
   EXPECT_EQ(Text(StyleMarker::kNone, 3), "");
   std::array<char, kMostMarkerBytes> room{};
   for (std::uint32_t marker = std::to_underlying(StyleMarker::kUpperRoman) + 1U; marker < 256; ++marker) {
@@ -92,7 +92,7 @@ TEST(ListMarker, NoneAndANumberThatIsNoMarkerHaveNoText) {
   }
 }
 
-TEST(ListMarker, NoTextIsLongerThanTheMostThereIsRoomFor) {
+TEST(ListMarker, NeverWritesMoreThanTheMostMarkerBytes) {
   // The longest texts that the styles write: 3888 in roman numerals, and the
   // largest number in figures.
   EXPECT_LE(Text(StyleMarker::kLowerRoman, 3888).size(), kMostMarkerBytes);

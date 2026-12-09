@@ -169,7 +169,7 @@ class FaceMeasureTest : public testing::Test {
   std::array<std::uint16_t, 8> hyphens_{};
 };
 
-TEST_F(FaceMeasureTest, MovesThePenAWholeNumberOfPixelsAfterAGlyphAHalfGoingUp) {
+TEST_F(FaceMeasureTest, MovesThePenAWholeNumberOfPixelsAfterAGlyphRoundingAHalfUp) {
   const auto step = [](std::uint16_t advance) {
     Glyph glyph;
     glyph.advance = advance;
@@ -186,7 +186,7 @@ TEST_F(FaceMeasureTest, MovesThePenAWholeNumberOfPixelsAfterAGlyphAHalfGoingUp) 
   EXPECT_EQ(step(0xFFFF), 0x4000);
 }
 
-TEST_F(FaceMeasureTest, MeasuresAPieceAsItsGlyphsStepsAddedUpInWholePixels) {
+TEST_F(FaceMeasureTest, MeasuresAPieceAsTheSumOfItsGlyphsStepsInWholePixels) {
   // The pieces "hyph", "en" and "ation". In pixels, h is 12 wide, y 16, p 14,
   // e 11, n 13, a 10, t 15, i 12 and o 14, and a width counts four units to
   // the pixel.
@@ -203,7 +203,7 @@ TEST_F(FaceMeasureTest, MeasuresAPieceAsItsGlyphsStepsAddedUpInWholePixels) {
   EXPECT_EQ(Width(""), 0);
 }
 
-TEST_F(FaceMeasureTest, GivesALetterTheSameRoomWhereverItComes) {
+TEST_F(FaceMeasureTest, MeasuresALetterAtTheSameWidthWhereverItAppears) {
   // A c is 10.5 pixels wide. Eight of them add up to 84 pixels unrounded, and a
   // pen rounded to the nearest pixel after each c would move 11 and 10
   // alternately. Here each c is 11, wherever the word is cut.
@@ -270,7 +270,7 @@ TEST_F(FaceMeasureTest, KernsALetterWithTheNextBeforeItRoundsTheStep) {
   EXPECT_EQ(measure_.PenStep(0, glyph(0, 0x3B1), glyph(0, 0x3B3)), FaceMeasure::PenStep(glyph(0, 0x3B1)));
 }
 
-TEST_F(FaceMeasureTest, TakesInHowFarAGlyphsSidesWereMovedBeforeItRoundsTheStep) {
+TEST_F(FaceMeasureTest, IncludesTheMovesOfAGlyphsSidesBeforeItRoundsTheStep) {
   // An n of 12.5 pixels whose right side was moved back 20 64ths to align its
   // stems, and an i whose left side was moved forward 25. The moves put the two
   // glyphs 45 64ths further apart than the font places them, and the step
@@ -306,7 +306,7 @@ TEST_F(FaceMeasureTest, TakesInHowFarAGlyphsSidesWereMovedBeforeItRoundsTheStep)
   EXPECT_EQ(measure_.PenStep(0, mark, i), 0);
 }
 
-TEST(FaceMeasure, MeasuresAWordByItsGlyphsSidesMovesAsItIsDrawn) {
+TEST(FaceMeasure, MeasuresAWordAsItIsDrawnWithItsGlyphsSidesMoved) {
   // An n of 12.5 pixels whose left side was moved forward 10 64ths and its
   // right side back 30, and an i of 6 pixels whose left side was moved back 20
   // and its right side forward 25.
@@ -389,7 +389,7 @@ TEST_F(FaceMeasureTest, MeasuresACharacterOfSeveralBytesInThePieceItBegins) {
   EXPECT_EQ(widths, (std::array<std::uint16_t, 2>{4 * (11 + 12), 4 * 15}));
 }
 
-TEST_F(FaceMeasureTest, GivesTheSpaceAndTheHyphenOfAStyle) {
+TEST_F(FaceMeasureTest, ReturnsTheSpaceAndTheHyphenOfAStyle) {
   // Each is rounded to the nearest pixel, as a letter is: spaces of 5 and 5.5
   // pixels.
   EXPECT_EQ(measure_.SpaceWidth(0), 4 * 5);
@@ -436,7 +436,7 @@ TEST_F(FaceMeasureTest, DrawsWhatAStyleLacksFromTheFallbackAndThenAsGlyphZero) {
   EXPECT_EQ(glyph.advance, 36);
 }
 
-TEST_F(FaceMeasureTest, GivesNoRoomToASoftHyphenOrAZeroWidthSpace) {
+TEST_F(FaceMeasureTest, MeasuresASoftHyphenAndAZeroWidthSpaceAsZeroWidth) {
   EXPECT_FALSE(FaceMeasure::Drawn(0x00AD));
   EXPECT_FALSE(FaceMeasure::Drawn(0x200B));
   EXPECT_TRUE(FaceMeasure::Drawn('a'));
@@ -450,7 +450,7 @@ TEST_F(FaceMeasureTest, GivesNoRoomToASoftHyphenOrAZeroWidthSpace) {
             4 * (10 + 10 + 11));
 }
 
-TEST(FaceMeasure, DrawsEveryCharacterButThoseUnicodeSaysAreShownAsNothing) {
+TEST(FaceMeasure, DrawsEveryCharacterButThoseUnicodeRecommendsShowingAsNothing) {
   // The first and the last character of each run of them, listed here a second
   // time, independently of the code's own list.
   const std::vector<std::pair<std::uint32_t, std::uint32_t>> runs = {
@@ -481,7 +481,7 @@ TEST(FaceMeasure, DrawsEveryCharacterButThoseUnicodeSaysAreShownAsNothing) {
   }
 }
 
-TEST_F(FaceMeasureTest, GivesNoRoomToACharacterThatIsNotDrawn) {
+TEST_F(FaceMeasureTest, MeasuresACharacterThatIsNotDrawnAsZeroWidth) {
   // A word joiner, U+FEFF, a variation selector, a zero width non-joiner, a
   // direction mark, and a tag, which is four bytes long.
   Glyph glyph;
@@ -532,7 +532,7 @@ TEST_F(FaceMeasureTest, KernsAndJoinsNothingAcrossACharacterThatIsNotDrawn) {
             (std::vector<std::pair<std::uint16_t, std::size_t>>{{45, 1}, {0, 4}, {80, 6}}));
 }
 
-TEST(FaceMeasure, DoesNotDrawSuchACharacterThoughAFaceHasAGlyphForIt) {
+TEST(FaceMeasure, DoesNotDrawADefaultIgnorableCharacterThoughAFaceHasAGlyphForIt) {
   // A serif with glyphs for the word joiner and for U+FEFF, as some fonts have,
   // and a fallback with a glyph for a variation selector.
   ImageFace serif = bn::test::EmptyFace(0, 0);
@@ -609,7 +609,7 @@ std::uint32_t WidthIn(FaceMeasure& measure, std::string_view text, std::uint16_t
   return widths[0] / FaceMeasure::kUnitsToAPixel;
 }
 
-TEST(FaceMeasure, DrawsSmallLettersInSmallCapitalsAsTheFacesSmallCapitalsWhereItHasThem) {
+TEST(FaceMeasure, DrawsLowercaseLettersInSmallCapitalsAsTheFacesSmallCapitalsWhereItHasThem) {
   const std::vector<std::uint8_t> image = SmallCapitalFaces();
   FontImage fonts;
   ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
@@ -715,7 +715,7 @@ TEST(FaceMeasure, DrawsFiguresWithOldStyleFiguresAsTheFacesOldStyleFiguresWhereI
   EXPECT_EQ(WidthIn(measure, "012", 1), 30U);
 }
 
-TEST_F(FaceMeasureTest, GivesAStyleWithNoFaceOfItsOwnStyleZeros) {
+TEST_F(FaceMeasureTest, MeasuresAStyleWithNoFaceOfItsOwnAsStyleZero) {
   EXPECT_EQ(measure_.FaceOf(2).Style(), 0);
   EXPECT_EQ(Width("abc", 2), 4 * (10 + 10 + 11));
   EXPECT_EQ(measure_.SpaceWidth(7), 4 * 5);
@@ -725,7 +725,7 @@ TEST_F(FaceMeasureTest, GivesAStyleWithNoFaceOfItsOwnStyleZeros) {
   EXPECT_EQ(Width("abc", 0xFFFF), 4 * (10 + 10 + 11));
 }
 
-TEST_F(FaceMeasureTest, AStyleStandsWhereItIsSetAndMeasuresAsItWouldOnTheBaseline) {
+TEST_F(FaceMeasureTest, KeepsAStylesRiseAsSetAndMeasuresTheStyleAsOnTheBaseline) {
   const std::uint32_t before = Width("abc", 1);
   EXPECT_EQ(measure_.RiseOf(1), 0);
   measure_.SetRise(1, 9);
@@ -755,7 +755,7 @@ TEST_F(FaceMeasureTest, MeasuresNothingWithNoFaces) {
   EXPECT_FALSE(none.HyphenGlyph(0, glyph));
 }
 
-TEST_F(FaceMeasureTest, HoldsAPieceTooWideForItsNumberAtTheMostPixelsThereAre) {
+TEST_F(FaceMeasureTest, LimitsAPieceTooWideForSixteenBitsToTheMostPixels) {
   // 255 letters of 75 pixels each are more quarters of a pixel than 16 bits can
   // hold.
   ImageFace wide;
@@ -778,7 +778,7 @@ TEST_F(FaceMeasureTest, HoldsAPieceTooWideForItsNumberAtTheMostPixelsThereAre) {
   EXPECT_EQ(one[0], 0xFFFC);
 }
 
-TEST_F(FaceMeasureTest, StopsAtTheEndOfTheTextWhateverThePiecesSay) {
+TEST_F(FaceMeasureTest, StopsAtTheEndOfTheTextWhereverThePiecesEnd) {
   const std::array<std::uint8_t, 3> ends = {2, 200, 255};
   std::array<std::uint16_t, 3> widths = {1, 1, 1};
   measure_.Measure("abc", 0, ends, widths, hyphens_);
@@ -979,7 +979,7 @@ TEST_F(FaceMeasureTest, CountsAWordCutInsideALigatureAsEachOfItsLinesIsDrawn) {
   EXPECT_EQ(Pieces("ffi", {1}).hyphens, (std::vector<std::uint32_t>{10 + 7 - 8, 7}));
 }
 
-TEST_F(FaceMeasureTest, FindsTheGlyphsAfterACutAfreshUntilTheyFallInWithTheWholeWords) {
+TEST_F(FaceMeasureTest, FindsTheGlyphsAfterACutAfreshUntilTheyMatchThoseOfTheWholeWord) {
   // The pieces "of" and "fline". The whole word is an o, the glyph for two f's,
   // and then an l, an i, an n and an e: 83 pixels. From the cut onward, it is
   // the glyph for an f and an l, of 21 pixels, which ends one letter past the
@@ -994,7 +994,7 @@ TEST_F(FaceMeasureTest, FindsTheGlyphsAfterACutAfreshUntilTheyFallInWithTheWhole
   EXPECT_EQ(nine.widths, (std::vector<std::uint32_t>{91 - 80, 80}));
 }
 
-TEST_F(FaceMeasureTest, GivesUpAfterSoManyGlyphsAndCountsTheTextAfterTheCutNoNarrowerThanItIs) {
+TEST_F(FaceMeasureTest, StopsLookingForAMatchAfterItsGlyphLimitAndCountsTheTextAfterTheCutNoNarrowerThanItIs) {
   // Thirty f's are fifteen glyphs for two f's, 300 pixels. From a cut after the
   // first f, they are fourteen such glyphs and an f, 291 pixels, and the two
   // sequences do not match before the end. After kMostGlyphsApart glyphs, the
@@ -1333,7 +1333,7 @@ constexpr std::string_view kAlpha = "\xCE\xB1";
 constexpr std::string_view kAlphaBeta = "\xCE\xB1\xCE\xB2";
 constexpr std::string_view kBetaAlpha = "\xCE\xB2\xCE\xB1";
 
-TEST(FaceMeasure, DrawsWhatAStyleLacksFromTheFallbackFaceTheStyleWasGiven) {
+TEST(FaceMeasure, DrawsWhatAStyleLacksFromTheStylesOwnFallbackFace) {
   const std::vector<std::uint8_t> image = TwoSizes();
   FontImage fonts;
   ASSERT_EQ(fonts.Open(image), FontStatus::kOk);

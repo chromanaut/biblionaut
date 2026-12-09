@@ -30,7 +30,7 @@ using bn::layout::SameLanguage;
 
 constexpr std::string_view kAmerican = "en-US";
 
-TEST(SameLanguage, IsTheSamePrimarySubtagInLettersOfEitherCase) {
+TEST(SameLanguage, ComparesThePrimarySubtagCaseInsensitively) {
   for (const std::string_view written : {"en", "en-US", "EN-gb", "En", "en-Latn-US", "en-x-mine", "EN"}) {
     EXPECT_TRUE(SameLanguage(written, kAmerican)) << written;
     EXPECT_TRUE(SameLanguage(kAmerican, written)) << written;
@@ -41,7 +41,7 @@ TEST(SameLanguage, IsTheSamePrimarySubtagInLettersOfEitherCase) {
   }
 }
 
-TEST(SameLanguage, TakesAnUnderscoreAsSomeBooksWriteItForAHyphen) {
+TEST(SameLanguage, AcceptsTheUnderscoreSomeBooksWriteForAHyphen) {
   EXPECT_TRUE(SameLanguage("en_US", kAmerican));
   EXPECT_TRUE(SameLanguage("EN_gb", "en"));
   EXPECT_FALSE(SameLanguage("enm_GB", kAmerican));
@@ -71,7 +71,7 @@ TEST(SameLanguage, ReadsAThreeLetterCodeAsItsTwoLetterOne) {
   EXPECT_FALSE(SameLanguage("grc", "el"));
 }
 
-TEST(SameLanguage, FindsNoLanguageInATagWithNoPrimarySubtag) {
+TEST(SameLanguage, ReturnsFalseForATagWithNoPrimarySubtag) {
   for (const std::string_view written : {"", "-en", "_en", "-", "-US"}) {
     EXPECT_FALSE(SameLanguage(written, kAmerican)) << written;
     EXPECT_FALSE(SameLanguage(written, written)) << written;
@@ -79,7 +79,7 @@ TEST(SameLanguage, FindsNoLanguageInATagWithNoPrimarySubtag) {
   EXPECT_FALSE(SameLanguage("en", ""));
 }
 
-TEST(LanguageCodes, AreInOrderOnceEachInSmallLettersAndTwoLettersEach) {
+TEST(LanguageCodes, AreSortedUniqueAndLowercaseWithATwoLetterCodeEach) {
   std::vector<LanguageCode> codes;
   codes.reserve(LanguageCodeCount());
   for (std::size_t i = 0; i < LanguageCodeCount(); ++i) {
@@ -131,14 +131,14 @@ struct Tables {
   std::vector<Hyphenator> hyphenators;
 };
 
-TEST(ChapterHyphenators, HasNoHyphenatorForAnyLanguageOfAChapterOfWhichNothingIsTold) {
+TEST(ChapterHyphenators, HasNoHyphenatorForAnyLanguageWhenGivenNoChapter) {
   const ChapterHyphenators none;
   for (unsigned language = 0; language < 256; ++language) {
     EXPECT_EQ(none.For(static_cast<std::uint8_t>(language)), nullptr) << language;
   }
 }
 
-TEST(ChapterHyphenators, GivesAnEnglishBookItsTableAndTheGermanInItTheGermanOne) {
+TEST(ChapterHyphenators, UsesTheEnglishTableForAnEnglishBookAndTheGermanOneForItsGerman) {
   Tables tables({"en-US", "de-1996"});
   const std::array<std::string_view, 3> chapter = {"de", "la", "en-GB"};
   const ChapterHyphenators chosen(tables.hyphenators, "en", "en-GB", chapter);
@@ -148,7 +148,7 @@ TEST(ChapterHyphenators, GivesAnEnglishBookItsTableAndTheGermanInItTheGermanOne)
   EXPECT_EQ(chosen.For(3), tables.At(0));
 }
 
-TEST(ChapterHyphenators, GivesTheEnglishInAGermanBookTheEnglishTableAndTheBookNone) {
+TEST(ChapterHyphenators, UsesTheEnglishTableForEnglishInAGermanBookAndNoneForTheBook) {
   Tables tables({"en-US"});
   const std::array<std::string_view, 2> chapter = {"en", "fr"};
   const ChapterHyphenators chosen(tables.hyphenators, "en", "de", chapter);
@@ -157,7 +157,7 @@ TEST(ChapterHyphenators, GivesTheEnglishInAGermanBookTheEnglishTableAndTheBookNo
   EXPECT_EQ(chosen.For(2), nullptr);
 }
 
-TEST(ChapterHyphenators, TakesTagsInLettersOfEitherCaseWithRegionsAndOfThreeLetters) {
+TEST(ChapterHyphenators, MatchesTagsInEitherCaseWithRegionsAndOfThreeLetters) {
   Tables tables({"en-US"});
   const std::array<std::string_view, 6> chapter = {"En", "en-gb", "fr-CA", "EN_au", "ENM", "eng"};
   const ChapterHyphenators chosen(tables.hyphenators, "en", "eng", chapter);
@@ -169,7 +169,7 @@ TEST(ChapterHyphenators, TakesTagsInLettersOfEitherCaseWithRegionsAndOfThreeLett
   EXPECT_EQ(chosen.For(7), nullptr);
 }
 
-TEST(ChapterHyphenators, TakesABookThatNamesNoLanguageToBeInTheDefaultOne) {
+TEST(ChapterHyphenators, TreatsABookThatNamesNoLanguageAsInTheDefaultLanguage) {
   Tables tables({"en-US", "de"});
   const std::array<std::string_view, 2> chapter = {"de", "en"};
   EXPECT_EQ(ChapterHyphenators(tables.hyphenators, "en", "", chapter).For(0), tables.At(0));
@@ -180,7 +180,7 @@ TEST(ChapterHyphenators, TakesABookThatNamesNoLanguageToBeInTheDefaultOne) {
   EXPECT_EQ(ChapterHyphenators(tables.hyphenators, "en", "-", chapter).For(0), nullptr);
 }
 
-TEST(ChapterHyphenators, GivesALanguageTheFirstHyphenatorWithATableOfItOpen) {
+TEST(ChapterHyphenators, ChoosesTheFirstHyphenatorWithATableOfTheLanguageOpen) {
   Tables tables({"de-AT", "de-DE", "en"});
   // ChapterHyphenators skips a hyphenator that has no table open.
   tables.hyphenators.insert(tables.hyphenators.begin(), Hyphenator());
@@ -203,7 +203,7 @@ TEST(ChapterHyphenators, HasNoHyphenatorForANumberTheChapterHasNoLanguageOf) {
   }
 }
 
-TEST(ChapterHyphenators, LooksAtNoTagPastTheMostAChapterHas) {
+TEST(ChapterHyphenators, IgnoresTagsPastTheMostAChapterCanHave) {
   Tables tables({"en"});
   const std::vector<std::string_view> chapter(bn::epub::kSegmentLanguages + 3, "en");
   const ChapterHyphenators chosen(tables.hyphenators, "en", "en", chapter);

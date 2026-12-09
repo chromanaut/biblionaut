@@ -91,7 +91,7 @@ TEST(FontSmallCapitals, ReadsASubstitutionThatAddsANumberToEachGlyph) {
             (Found{78, 79, 80, 0}));
 }
 
-TEST(FontSmallCapitals, ReadsASubstitutionThatGivesAGlyphForEach) {
+TEST(FontSmallCapitals, ReadsASubstitutionThatListsASubstituteForEachGlyph) {
   const FontSubstitutes read =
       ReadSmallCapitals(SmallCapitalsBy({Substituting({Each({{68, 500}, {70, 502}})})}), kGlyphs);
   EXPECT_EQ(read.glyphs, (Found{500, 0, 502, 0}));
@@ -100,7 +100,7 @@ TEST(FontSmallCapitals, ReadsASubstitutionThatGivesAGlyphForEach) {
             (Found{0, 501, 0, 0}));
 }
 
-TEST(FontSmallCapitals, TakesAGlyphThroughTheLookupsInTurnAndTheFirstSubtableOfEachThatCoversIt) {
+TEST(FontSmallCapitals, PassesAGlyphThroughTheLookupsInTurnAndTheFirstSubtableOfEachThatCoversIt) {
   // The first lookup's first subtable covers a, and its second covers a and b.
   // The second lookup then replaces the first's substitute for a.
   const Bytes gsub = SmallCapitalsBy(
@@ -111,7 +111,7 @@ TEST(FontSmallCapitals, TakesAGlyphThroughTheLookupsInTurnAndTheFirstSubtableOfE
             (Found{0, 0, 0, 0}));
 }
 
-TEST(FontSmallCapitals, ReadsOnlySmcpAndCountsWhatIsNotASingleSubstitution) {
+TEST(FontSmallCapitals, ReadsOnlySmcpAndCountsSubtablesThatAreNotSingleSubstitutions) {
   // Nothing under another feature, nor in an empty table or with no table.
   EXPECT_EQ(ReadSmallCapitals(SmallCapitalsBy({Substituting({Delta({68}, 1)})}, "c2sc"), kGlyphs).glyphs,
             (Found{0, 0, 0, 0}));

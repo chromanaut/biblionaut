@@ -678,6 +678,18 @@ TEST(CssReader, ExpandsTheFontShorthand) {
             "D font-style: inherit\nD font-variant: inherit\nD font-variant-numeric: inherit\nD font-weight: inherit\n"
             "D font-size: inherit\n"
             "D line-height: inherit\nD font-family: inherit\n");
+  // Spaces on either side of the slash, or on both, change nothing.
+  const std::string tight = Declared("font: bold 1em/1.2 serif");
+  EXPECT_NE(tight.find("D line-height: 1.2\n"), std::string::npos) << tight;
+  EXPECT_NE(tight.find("D font-family: serif\n"), std::string::npos) << tight;
+  EXPECT_EQ(Declared("font: bold 1em / 1.2 serif"), tight);
+  EXPECT_EQ(Declared("font: bold 1em /1.2 serif"), tight);
+  EXPECT_EQ(Declared("font: bold 1em/ 1.2 serif"), tight);
+  EXPECT_EQ(Declared("font: bold 1em\t/\n1.2 serif"), tight);
+  // A slash needs a line height after it, and a family after that.
+  EXPECT_EQ(Declared("font: 1em / serif"), "X value: font: 1em / serif\n");
+  EXPECT_EQ(Declared("font: 1em /"), "X value: font: 1em /\n");
+  EXPECT_EQ(Declared("font: 1em / 1.2"), "X value: font: 1em / 1.2\n");
   // With no size or no family, it is not a font, and neither is one of the
   // names of a system font.
   EXPECT_EQ(Declared("font: bold serif"), "X value: font: bold serif\n");

@@ -22,7 +22,7 @@ dram 75776
 
 # With the book viewer, which is how a book is read on a device, and which
 # imports each chapter when reading reaches it.
-image 884736 -DBN_BOOK_VIEWER=ON
+image 950272 -DBN_BOOK_VIEWER=ON
 
 dram 75776 -DBN_BOOK_VIEWER=ON
 

@@ -375,7 +375,7 @@ text
 picture 2 1 0 0 0 0 0 0 a lamp
 text ,\x0Aand on.
 end
-# 5 blocks, 74 characters, 0 left out, 1 index pages, 1 anchor pages, 1 ids, 0 items of no kind known
+# 5 blocks, 74 characters, 0 left out, 1 index pages, 1 anchor pages, 1 ids, 0 items of an unknown kind
 # text by class: 0 69 0 0 0 0
 # rows of characters: 00
 # characters: 25 in 1 row: U+000A U+0020 U+002C U+002E U+0031 U+0041 U+0046 U+0049 U+004F U+0061-U+0069 U+006E-U+006F U+0072-U+0074 U+0077 U+00E9

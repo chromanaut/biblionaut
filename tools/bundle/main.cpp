@@ -77,97 +77,109 @@ void PrintUsage(const char* program) {
                "\n"
                "make reads the EPUB BOOK the way the firmware does and writes its bundle to\n"
                "BUNDLE: the book's strings, its spine, its pictures and its table of contents,\n"
-               "with every chapter not imported. It prints how many of each it wrote, and how\n"
-               "many times it went through the EPUB's directory for the pictures.\n"
+               "with no chapter imported. It prints the numbers of documents, pictures and\n"
+               "entries of the table of contents that it wrote, how many of the pictures are in\n"
+               "the EPUB, how many passes through the EPUB's directory it made to find them, the\n"
+               "bits that record what was amiss with the book, and the bundle's size in bytes.\n"
                "\n"
-               "  --written SECONDS   when the EPUB was last written, to put in the bundle,\n"
-               "                      where the file's own time is not the one wanted\n"
+               "  --written SECONDS   the time to record as when the EPUB was last written, in\n"
+               "                      place of the file's own time\n"
                "\n"
                "import reads the chapter NUMBER of the EPUB BOOK, from 0, or every chapter, the\n"
-               "way the firmware does, and writes each into BUNDLE, which make made of the book,\n"
-               "committing it. It prints a line for each: what became of it (whole, cut-short,\n"
-               "refused, no-document), why if it was cut short or refused, its blocks and\n"
-               "characters, the bytes of its segment, how many things were left out of it, how\n"
-               "many of its blocks begin with a drop cap, and how many steps it took.\n"
-               "And then a line for the memory importing was given, and how much of the\n"
-               "parser's and of the table of rules' it used at the most.\n"
+               "way the firmware does, writes each into BUNDLE, which make built from the book,\n"
+               "and commits it. It prints a line for each chapter: how its import ended (whole,\n"
+               "cut-short, refused, no-document) and why, its blocks and characters, the bytes\n"
+               "of its segment, how many things the importer left out of it and of which kinds,\n"
+               "how many of its blocks begin with a drop cap, how many languages it names, its\n"
+               "pictures and links, how many steps the import took, and the document's path.\n"
+               "Then it prints a line with the memory that the import received, part by part,\n"
+               "and the most that the import used of the parser's memory and of the table of\n"
+               "rules.\n"
                "\n"
                "info reads a bundle and prints what it holds:\n"
                "\n"
                "  format, text rules, importer, made by\n"
-               "                      the versions it was made under, and what made it\n"
-               "  epub                the EPUB it is of: its size, when it was last written,\n"
-               "                      and the checksum of its ZIP directory\n"
-               "  package             the checksum of what its package said (bn-epub info)\n"
-               "  amiss               what was wrong with the book when it was made, or -\n"
+               "                      the versions that the bundle was built under, and what\n"
+               "                      built it\n"
+               "  epub                the EPUB it was built from: its size, when it was last\n"
+               "                      written, and the checksum of its ZIP directory\n"
+               "  package             the checksum of its package, as bn-epub info prints it\n"
+               "  amiss               what the bundle records as wrong with the book, or -\n"
                "  title, author, language, identifier\n"
-               "                      as the book gives them, or - for one it does not give\n"
-               "  spine               how many documents, and a line for each: + for one in\n"
-               "                      the run of the book and - for one set aside, its kind,\n"
-               "                      and where the file is in the EPUB as three numbers (where\n"
-               "                      its header is, how many bytes it holds, and their\n"
-               "                      checksum), or ? for a file the EPUB does not have\n"
-               "  pictures            how many, and a line for each: its kind and where it\n"
-               "                      is, with \"cover\" after the cover; or ?\n"
-               "  contents            how many entries, and a line for each as bn-epub toc\n"
+               "                      as the book states them, or - for one it does not state\n"
+               "  spine               the number of documents, and a line for each: + for a\n"
+               "                      document in the main flow and - for a non-linear one, its\n"
+               "                      media type, and where the file is in the EPUB as three\n"
+               "                      numbers (the offset of its header, its size in bytes, and\n"
+               "                      its checksum), or ? for a file that the EPUB does not have\n"
+               "  pictures            the number of pictures, and a line for each: its media\n"
+               "                      type and where it is, with \"cover\" after the cover; or ?\n"
+               "  contents            the number of entries, and a line for each as bn-epub toc\n"
                "                      prints one\n"
-               "  slot                the number of the slot in force, how long a slot is,\n"
-               "                      and where the segments begin and end\n"
-               "  chapters            how many are in each state\n"
-               "  chapter N           for each that was imported: its state, its blocks and\n"
-               "                      characters, how many things were left out of it, how\n"
-               "                      long its segment is and where, and its directory's\n"
-               "                      length, place in the segment and checksum\n"
-               "  tables              whether each of the four is what its checksum says\n"
+               "  slot                the sequence number of the slot in force, the size of a\n"
+               "                      slot in bytes, and where the segments begin and end\n"
+               "  chapters            how many chapters are in each state\n"
+               "  chapter N           for each imported chapter: its state, its blocks and\n"
+               "                      characters, how many things were left out of it, its\n"
+               "                      segment's length and offset, and its directory's length,\n"
+               "                      offset in the segment and checksum\n"
+               "  tables              for each of the four tables, whether it matches its\n"
+               "                      checksum\n"
                "\n"
-               "figures reads a bundle and prints what the import check says of the bundle a\n"
-               "device makes of the same book, in the same words, to be set beside it:\n"
+               "figures reads a bundle and prints, in the same words, what the import check logs\n"
+               "about the bundle that a device builds from the same book, so that the two can be\n"
+               "compared:\n"
                "\n"
-               "  bundle              how many documents, pictures and entries of the contents,\n"
-               "                      and the checksums of the package and of the EPUB's directory\n"
-               "  chapter N           for each document of the spine: what became of it (whole,\n"
-               "                      cut short or refused and why, no document, not imported),\n"
-               "                      and of one imported its blocks and characters, the bytes\n"
-               "                      of its segment, how many things were left out of it and\n"
-               "                      the checksum of its directory\n"
-               "  chapters            how many are in each state, and what they hold together\n"
-               "  read back           how long the bundle is, the checksum of its chapters'\n"
-               "                      records, and the checksum of all of it after its first\n"
-               "                      page, which is all of it but what says when the EPUB was\n"
-               "                      written and what made the bundle\n"
-               "  characters          how many characters its imported chapters use between\n"
+               "  bundle              the numbers of documents, pictures and entries of the\n"
+               "                      table of contents, the checksums of the package and of the\n"
+               "                      EPUB's directory, and, if anything was wrong with the\n"
+               "                      book, Amiss: and the bits that record what\n"
+               "  chapter N           for each document of the spine: how its import ended\n"
+               "                      (whole, cut short or refused and why, no document, not\n"
+               "                      imported), and for an imported one, its blocks and\n"
+               "                      characters, the bytes of its segment, how many things were\n"
+               "                      left out of it, and the checksum of its directory\n"
+               "  chapters            how many chapters are in each state, and what they hold\n"
+               "                      together\n"
+               "  read back           the bundle's size in bytes, the checksum of its chapters'\n"
+               "                      records, and the checksum of everything after its first\n"
+               "                      page (the page that records when the EPUB was last written\n"
+               "                      and what built the bundle)\n"
+               "  characters          how many characters the imported chapters use between\n"
                "                      them, in how many rows of 256, and with --fonts, a fonts\n"
-               "                      image as bn-font builds one, how many of those a page\n"
-               "                      draws and how many of them no face of the image has;\n"
-               "                      nothing where a chapter's characters were not kept\n"
+               "                      image that bn-font builds, how many of those characters a\n"
+               "                      page draws and how many of them no face of the image has;\n"
+               "                      no line where a chapter's characters were not kept\n"
                "\n"
-               "characters prints the characters the imported chapters of the bundles use\n"
-               "between them as a preset of bn-font: a line beginning with # that says how\n"
-               "many there are, and then a line that names the characters a page draws of\n"
-               "them (not a control character, nor one never drawn, such as a soft hyphen)\n"
-               "and those the reader draws of its own (Basic Latin, U+2010, U+2022, U+25AA,\n"
-               "U+25E6 and U+FFFD). With --fonts, a line beginning with # before that says\n"
-               "how many of the characters drawn no face of the image has, and which.\n"
+               "characters prints the characters that the imported chapters of the bundles use\n"
+               "between them, as a preset for bn-font: a line beginning with # that states how\n"
+               "many there are, and then a line that names those of them that a page draws (not\n"
+               "a control character, nor one that is never drawn, such as a soft hyphen) and the\n"
+               "characters that the firmware draws itself (Basic Latin, U+2010, U+2022, U+25AA,\n"
+               "U+25E6 and U+FFFD). With --fonts, another line beginning with #, before the\n"
+               "last, states how many of the characters drawn are in no face of the image, and\n"
+               "which ones.\n"
                "\n"
                "chapter prints the chapter NUMBER of a bundle, from 0, as text: a line for each\n"
-               "block, each thing in a block, and each id, in the document's order, and lines\n"
-               "beginning with # for what the chapter's record and directory say of it.\n"
+               "block, each item in a block, and each id, in the document's order, and lines\n"
+               "beginning with # for what the chapter's record and directory record about it.\n"
                "\n"
-               "write-chapter writes the chapter that the file TEXT describes, in the text that\n"
+               "write-chapter writes the chapter that the file TEXT describes, in the form that\n"
                "chapter prints, as the chapter NUMBER of the bundle, and commits it. It prints\n"
-               "how many blocks and characters it wrote, how long the segment and its\n"
-               "directory are, how many things were left out, and how many pictures.\n"
+               "how many blocks and characters it wrote, the lengths of the segment and of its\n"
+               "directory, how many things were left out, and how many pictures it wrote.\n"
                "\n"
-               "find looks in a chapter for the block of a number, the block a count of\n"
-               "characters falls in, the last block that began at or before a place in the\n"
-               "source document, or an id, and prints where that is: the block, where it\n"
-               "begins in the segment, the characters before it, where it began in the\n"
-               "source, its kind and its bits for breaking as the index has them, and how far\n"
-               "into the block the place is; \"end\" for the chapter's end, \"none\" for a\n"
-               "place the chapter does not have.\n"
+               "find searches the chapter NUMBER for a place: with block, the block of that\n"
+               "number; with characters, the block that a count of characters falls in; with\n"
+               "source, the last block that began at or before that place in the source\n"
+               "document; with id, that id. It prints where the place is: the block, where the\n"
+               "block begins in the segment, the characters before it, where it began in the\n"
+               "source, its kind and breaking bits as the index records them, and how far into\n"
+               "the block the place is; \"end\" for the chapter's end, \"none\" for a place that the\n"
+               "chapter does not have.\n"
                "\n"
-               "In a name, a backslash and any byte below a space are printed as \\xNN. Ends\n"
-               "with 0 if what was asked for was done, 1 if not.\n",
+               "In a name, a backslash and any byte below a space are printed as \\xNN. Exits\n"
+               "with 0 if it did what was requested, 1 if not.\n",
                program, program, program, program, program, program, program, program);
 }
 
@@ -288,7 +300,7 @@ int Info(const std::string& path) {
   const auto readTable = [&bundle, &path](BundleTable table, std::vector<std::uint8_t>& bytes) {
     bytes.resize(bundle.Table(table).bytes);
     if (bundle.ReadTable(table, 0, bytes) != BundleStatus::kOk) {
-      std::fprintf(stderr, "error: %s: a table could not be read\n", path.c_str());
+      std::fprintf(stderr, "error: %s: cannot read a table\n", path.c_str());
       return false;
     }
     return true;
@@ -316,7 +328,7 @@ int Info(const std::string& path) {
   for (std::size_t i = 0; i < book.documents; ++i) {
     BundleFile entry;
     if (bundle.ReadSpine(i, entry) != BundleStatus::kOk) {
-      std::fprintf(stderr, "error: %s: a document's record could not be read\n", path.c_str());
+      std::fprintf(stderr, "error: %s: cannot read a document's record\n", path.c_str());
       return 1;
     }
     std::printf("%c %s %s\n", (entry.flags & bn::epub::kBundleFileInRun) != 0 ? '+' : '-', KindName(entry.kind),
@@ -326,7 +338,7 @@ int Info(const std::string& path) {
   for (std::size_t i = 0; i < book.pictures; ++i) {
     BundleFile entry;
     if (bundle.ReadPicture(i, entry) != BundleStatus::kOk) {
-      std::fprintf(stderr, "error: %s: a picture's record could not be read\n", path.c_str());
+      std::fprintf(stderr, "error: %s: cannot read a picture's record\n", path.c_str());
       return 1;
     }
     if ((entry.flags & bn::epub::kBundleFilePresent) == 0) {
@@ -367,7 +379,7 @@ int Info(const std::string& path) {
   for (std::size_t i = 0; i < book.documents; ++i) {
     BundleChapter chapter;
     if (bundle.ReadChapter(i, chapter) != BundleStatus::kOk) {
-      std::fprintf(stderr, "error: %s: a chapter's record could not be read\n", path.c_str());
+      std::fprintf(stderr, "error: %s: cannot read a chapter's record\n", path.c_str());
       return 1;
     }
     ++states.at(std::size_t{std::to_underlying(chapter.state)});
@@ -382,7 +394,7 @@ int Info(const std::string& path) {
   for (std::size_t i = 0; i < book.documents; ++i) {
     BundleChapter chapter;
     if (bundle.ReadChapter(i, chapter) != BundleStatus::kOk) {
-      std::fprintf(stderr, "error: %s: a chapter's record could not be read\n", path.c_str());
+      std::fprintf(stderr, "error: %s: cannot read a chapter's record\n", path.c_str());
       return 1;
     }
     if (chapter.segmentBytes != 0) {
@@ -465,7 +477,7 @@ int Figures(const std::string& path, const std::string& fontsPath) {
   for (std::size_t i = 0; i < book.documents; ++i) {
     BundleChapter chapter;
     if (bundle.ReadChapter(i, chapter) != BundleStatus::kOk) {
-      std::fprintf(stderr, "error: %s: a chapter's record could not be read\n", path.c_str());
+      std::fprintf(stderr, "error: %s: cannot read a chapter's record\n", path.c_str());
       return 1;
     }
     ++states.at(std::size_t{std::to_underlying(chapter.state)});

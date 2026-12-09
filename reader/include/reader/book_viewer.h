@@ -275,6 +275,7 @@ class BookViewer final : public Screen, private MenuSource {
   // other than for lack of a bundle (NotImported).
   enum class NotOpened : std::uint8_t {
     kNotABook,       // Its file is not a bundle, and there is no EPUB of its name.
+    kNameTooLong,    // Its file's name makes a path longer than the card's file system accepts.
     kUnreadable,     // The viewer could not read its file, or open its bundle.
     kNotPrepared,    // The importer made its bundle, and the viewer still cannot open it.
     kNothingToShow,  // No chapter of it has anything to show.

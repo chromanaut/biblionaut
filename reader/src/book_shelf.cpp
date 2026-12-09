@@ -5,6 +5,7 @@
 #include <new>
 #include <utility>
 
+#include "core/checksum.h"
 #include "epub/zip.h"
 #include "log_line.h"
 
@@ -69,6 +70,34 @@ bool KeepAmongTheFirst(std::vector<std::string>& kept, std::string_view name, st
     kept.emplace(place, name);
   }
   return false;
+}
+
+// The name of the file that keeps the place of the book named `name`: the
+// name itself where the file's path is one that storage accepts. A longer
+// name becomes its beginning, a tilde, and the CRC-32 of the whole name in
+// eight hexadecimal digits, so that two long names that begin alike keep
+// their places in different files.
+std::string PlaceName(std::string_view name) {
+  const std::size_t most = core::Storage::kMaxPath - BookShelf::kPlaces.size() - 1;
+  if (name.size() <= most) {
+    return std::string(name);
+  }
+  constexpr std::size_t kMark = 9;  // The tilde and the digits.
+  std::size_t kept = most - kMark;
+  // The beginning ends between two characters, not inside one: a byte of
+  // the form 10xxxxxx continues a character of UTF-8.
+  while (kept > 0 && (static_cast<unsigned char>(name[kept]) & 0xC0U) == 0x80U) {
+    --kept;
+  }
+  const std::vector<std::uint8_t> bytes(name.begin(), name.end());
+  const std::uint32_t sum = core::Crc32(bytes);
+  std::string shortened(name.substr(0, kept));
+  shortened += '~';
+  constexpr std::string_view kHex = "0123456789abcdef";
+  for (unsigned shift = 32; shift != 0; shift -= 4) {
+    shortened += kHex[(sum >> (shift - 4)) & 0xFU];
+  }
+  return shortened;
 }
 
 // The statuses of a bundle that must be rebuilt from its EPUB.
@@ -155,6 +184,8 @@ std::string BookShelf::BundlePath() const {
   path += names_[book_];
   return path;
 }
+
+bool BookShelf::NameTooLong() const { return BundlePath().size() > core::Storage::kMaxPath; }
 
 std::string BookShelf::EpubBesidePath() const {
   if (epubs_[book_].empty()) {
@@ -304,14 +335,14 @@ bool BookShelf::Opened() noexcept {
 std::string BookShelf::PlacePath() const {
   std::string path(kPlaces);
   path += '/';
-  path += names_[book_];
+  path += PlaceName(names_[book_]);
   return core::IsStoragePath(path) ? path : std::string();
 }
 
 bool BookShelf::ReadPlace() noexcept {
   const std::string path = PlacePath();
   if (path.empty()) {
-    stream_.SendText("book: its name is too long for the shelf to save its place");
+    stream_.SendText("book: the shelf cannot save its place under its name");
     return false;
   }
   std::expected<epub::SavedPlace, epub::PlaceStatus> read = places_.Read(path);

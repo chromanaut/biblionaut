@@ -82,6 +82,7 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   When the viewer opens a book that has no bundle it can use, it first makes a bundle for the book (below).
   A file that is not a bundle, and has no EPUB of the same name to make one from, shows a note that it cannot be opened: "This file is not a book the device can read".
   A book whose bundle the viewer cannot read from the card, or whose chapters have nothing to show, also shows a note that it cannot be opened, and each note states the reason in a sentence.
+  A book whose file name makes its bundle's path longer than the 255 bytes a path on the card holds (an EPUB's name of more than 246 bytes) shows a note that asks the reader to give the file a shorter name.
   A page that the viewer cannot lay out again shows a note, "This page cannot be shown".
   When the card fails a read while the finder looks for a page, the viewer searches for the same page once more, because a card can fail one read and succeed at the next.
   If the card fails again, the viewer keeps the page that is on the panel and shows no page of another chapter in its place, and the next press searches again.

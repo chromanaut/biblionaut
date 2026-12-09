@@ -98,6 +98,81 @@ struct Fixture {
   std::unique_ptr<BookShelf> shelf = std::make_unique<BookShelf>(storage, clock, stream);
 };
 
+TEST(BookShelf, KeepsThePlaceOfABookWhoseNameIsTooLongForThePlacesFolder) {
+  // Two bundles whose names are 248 bytes, the longest that the folder of
+  // books holds, and differ only in their last letter. Each name is of
+  // two-byte characters, so a cut at a fixed byte could fall inside one.
+  std::string stem;
+  while (stem.size() < 240) {
+    stem += "\xC3\xA9";  // U+00E9.
+  }
+  const std::string first = stem + "a.bundle";
+  const std::string second = stem + "b.bundle";
+  ASSERT_EQ(first.size(), 248U);
+  Fixture fixture;
+  fixture.Book("/pages/" + first);
+  fixture.Book("/pages/" + second);
+  fixture.shelf->List();
+  ASSERT_EQ(fixture.shelf->Names().size(), 2U);
+
+  ASSERT_TRUE(fixture.Open(0));
+  EXPECT_FALSE(fixture.shelf->NameTooLong());
+  EXPECT_FALSE(fixture.shelf->ReadPlace());
+  fixture.shelf->KeepPlace(1, ChapterPlace{.block = 3, .into = 0}, 40);
+  fixture.shelf->SavePlace();
+  ASSERT_TRUE(fixture.Open(1));
+  EXPECT_FALSE(fixture.shelf->ReadPlace());
+  fixture.shelf->KeepPlace(0, ChapterPlace{.block = 7, .into = 0}, 90);
+  fixture.shelf->SavePlace();
+
+  // Each book has its own place, at a new start too.
+  fixture.NewShelf();
+  fixture.shelf->List();
+  ASSERT_TRUE(fixture.Open(0));
+  ASSERT_TRUE(fixture.shelf->ReadPlace());
+  EXPECT_EQ(fixture.shelf->Left().chapter, 1U);
+  EXPECT_EQ(fixture.shelf->Left().block, 3U);
+  ASSERT_TRUE(fixture.Open(1));
+  ASSERT_TRUE(fixture.shelf->ReadPlace());
+  EXPECT_EQ(fixture.shelf->Left().chapter, 0U);
+  EXPECT_EQ(fixture.shelf->Left().block, 7U);
+
+  // The place files' names are whole characters of the books' names, a
+  // tilde and eight digits, and their paths are ones that storage accepts.
+  std::size_t places = 0;
+  for (const auto& [path, entry] : fixture.storage.entries) {
+    if (!path.starts_with("/pages/.places/")) {
+      continue;
+    }
+    ++places;
+    EXPECT_TRUE(bn::core::IsStoragePath(path)) << path.size();
+    const std::string name = path.substr(15);
+    ASSERT_GT(name.size(), 9U);
+    const std::string beginning = name.substr(0, name.size() - 9);
+    EXPECT_EQ(name[name.size() - 9], '~');
+    EXPECT_EQ(beginning.size() % 2, 0U) << beginning.size();
+    EXPECT_TRUE(first.starts_with(beginning));
+  }
+  EXPECT_EQ(places, 2U);
+}
+
+TEST(BookShelf, ReportsANameTooLongForItsBundle) {
+  // An EPUB whose name is the longest that the folder of books holds: its
+  // bundle's name, two bytes longer, is not.
+  const std::string epub = std::string(243, 'n') + ".epub";
+  ASSERT_EQ(epub.size(), 248U);
+  Fixture fixture;
+  fixture.storage.Put("/pages/" + epub, bn::test::Epub(bn::test::BookOfChapters(2, 3)));
+  fixture.Book("/pages/short.bundle");
+  fixture.shelf->List();
+  ASSERT_EQ(fixture.shelf->Names().size(), 2U);
+  EXPECT_FALSE(fixture.shelf->BeginOpen(0).empty());
+  EXPECT_TRUE(fixture.shelf->NameTooLong());
+  EXPECT_EQ(fixture.shelf->ToBeMade(), BookShelf::Remake::kNo);
+  ASSERT_TRUE(fixture.Open(1));
+  EXPECT_FALSE(fixture.shelf->NameTooLong());
+}
+
 TEST(BookShelf, ListsTheBooksInNameOrderAndSkipsHiddenFilesAndTheEpubsBesideThem) {
   Fixture fixture;
   fixture.storage.Put("/pages/b.bundle", {1});

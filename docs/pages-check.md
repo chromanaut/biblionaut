@@ -46,21 +46,21 @@ The sample leaves out the lines for up and entered where they are the same as th
 pages check: pages 1760 quarter pixels wide and 760 pixels high, in the made-up face; words broken by the built-in table, 38054 bytes.
 pages check: bundle 1 is /pages/hamlet.bundle.
 pages check: bundle 1: 12 chapters of 12 documents, 4735 blocks, 176945 characters.
-pages check: bundle 1: opened in 181 us, 5 reads; its chapters in 1397 us, 24 reads, the longest 259 us.
+pages check: bundle 1: opened in 181 us, 5 reads; its chapters in 1397 us, 24 reads, the slowest chapter 259 us.
 pages check: bundle 1: down: 253 pages, 8098 lines, 0 cut short, 42 lines at the most; checksum 82cdcd48.
-pages check: bundle 1: down: 19 ms, 75 us a page; the card 1 ms of it, in 367 reads of 1466 KB.
+pages check: bundle 1: down: 19 ms, 75 us a page; the card took 1 ms of it, in 367 reads of 1466 KB.
 pages check: bundle 1: down: 6799 blocks set, 126 heads read, 27 found by the index, 3052 by a place kept, 20 read through.
 pages check: bundle 1: down: 270490 characters set for 174135 shown, 227273 bytes measured.
 pages check: bundle 1: down: 301176 steps, 27069 calls of the reader and 274107 of the setter, 12453 lines taken in.
-pages check: bundle 1: down: the longest page 289 us, chapter 4 at 254+0: 64 blocks set, 2662 characters, 6 reads.
+pages check: bundle 1: down: the slowest page 289 us, chapter 4 at 254+0: 64 blocks set, 2662 characters, 6 reads.
 pages check: bundle 1: down: pages within 10 ms 253, 25 ms 0, 50 ms 0, 100 ms 0, 250 ms 0, 500 ms 0, 1000 ms 0; longer 0.
 ...
 pages check: bundle 1: down again, every step timed: 253 pages, 8098 lines; checksum 82cdcd48; 26 ms.
-pages check: bundle 1: down again, every step timed: the longest step 24 us, a call of the reader that gave 0 lines; 301176 steps.
+pages check: bundle 1: down again, every step timed: the longest step 24 us, a call of the reader that produced 0 lines; 301176 steps.
 pages check: bundle 2 is /pages/alice.bundle.
 ...
 pages check: 2 bundles, 27 chapters, 5614 blocks, 345783 characters.
-pages check: down: 364 pages in 31 ms, 85 us a page, the card 3 us of it; the longest 289 us.
+pages check: down: 364 pages in 31 ms, 85 us a page, the card took 3 us of it; the slowest page 289 us.
 ...
 pages check: the longest step of the pager 41 us, a call of the setter.
 pages check: passed.
@@ -76,11 +76,11 @@ Then, for each of the first three ways, it reports:
 - what the pager did: the blocks it passed to the setter, the heads it read only for what a block passes on to the block after it, the blocks it reached by the index and by a place it had kept, and the blocks it read through on the way to another block;
 - how many characters the pager passed to the setter and how many the pages' lines hold, and the bytes the face measured (keeping the place where each of a block's lines begins would save the difference between the two counts of characters);
 - the pager's steps, the calls of the reader and of the setter in them, and the lines those calls produced;
-- the page that took longest: its chapter, the place the page was requested at (a block and a character in it), and what the page cost;
+- the slowest page: its chapter, the place the page was requested at (a block and a character in it), and what the page cost;
 - how many pages took no longer than 10, 25, 50, 100, 250, 500 and 1,000 milliseconds, and how many took longer.
 
 For the fourth way it reports the pages again, and the longest step, with whether that step was a call of the reader or of the setter.
-Last, the check reports the figures for all the bundles together: for each way, the time per page, the card's share of it, and the longest page.
+Last, the check reports the figures for all the bundles together: for each way, the time per page, the card's share of it, and the slowest page.
 
 For the same bundle and table, `bn-pages figures` prints the pages, the lines and the checksum of each of the first three ways, so a device's pages can be shown to match the desktop's.
 Pass it the table that the build makes, which is the built-in table.

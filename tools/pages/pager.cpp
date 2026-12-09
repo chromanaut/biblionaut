@@ -88,7 +88,7 @@ bool Pager::Read(std::uint32_t block, SetBlock& set, std::string& characters) {
   // block, reads on from that indexed block.
   const std::uint32_t indexed = std::min(block, reader_.IndexedBlocks() - 1);
   if (const SegmentStatus status = reader_.FindBlock(indexed); status != SegmentStatus::kOk) {
-    return Fail("the index", status);
+    return Fail("reading the index", status);
   }
   const SegmentPlace place = reader_.Place();
   if (!place.found) {
@@ -96,7 +96,7 @@ bool Pager::Read(std::uint32_t block, SetBlock& set, std::string& characters) {
     return false;
   }
   if (const SegmentStatus status = reader_.Seek(place); status != SegmentStatus::kOk) {
-    return Fail("going to a block", status);
+    return Fail("seeking to a block", status);
   }
   for (std::uint32_t at = indexed; at <= block; ++at) {
     SegmentBlock head;
@@ -105,7 +105,7 @@ bool Pager::Read(std::uint32_t block, SetBlock& set, std::string& characters) {
       status = reader_.ReadBlock(head);
     }
     if (status != SegmentStatus::kOk) {
-      return Fail("a block's head", status);
+      return Fail("reading a block's head", status);
     }
     characters.clear();
     for (;;) {
@@ -115,7 +115,7 @@ bool Pager::Read(std::uint32_t block, SetBlock& set, std::string& characters) {
         continue;
       }
       if (status != SegmentStatus::kOk) {
-        return Fail("an item", status);
+        return Fail("reading an item", status);
       }
       if (item.kind == ItemKind::kEnd) {
         set.characters = item.characters;
@@ -154,7 +154,7 @@ bool Pager::Block(std::uint32_t block, std::shared_ptr<const SetBlock>& set) {
     }
     for (const layout::ChapterLine& line : gathered.lines) {
       if (line.end < line.begin || line.end > characters.size()) {
-        error_ = "block " + std::to_string(block) + " has a line of characters it has not";
+        error_ = "block " + std::to_string(block) + " has a line outside its characters";
         return false;
       }
       ChapterLine one;
@@ -270,7 +270,7 @@ bool Pager::Take(Page& page) {
     }
     if (!Same(on, set->lines[line.line])) {
       error_ = "the line at " + std::to_string(on.block) + "+" + std::to_string(on.begin) +
-               " is not on a page what it is in its block";
+               " differs on the page from the same line in its block";
       return false;
     }
     page.lines.push_back(line);
@@ -284,7 +284,7 @@ bool Pager::Forward(LineRef first, Page& page) {
   page.first = first;
   page.next = End();
   ChapterPlace place;
-  return PlaceOf(first, place) && Run(pager_.BeginDown(place, geometry_.height), "a page") && Take(page);
+  return PlaceOf(first, place) && Run(pager_.BeginDown(place, geometry_.height), "laying out a page") && Take(page);
 }
 
 bool Pager::Back(LineRef before, Page& page) {
@@ -292,7 +292,7 @@ bool Pager::Back(LineRef before, Page& page) {
   page.filledDown = false;
   page.next = before;
   ChapterPlace place;
-  return PlaceOf(before, place) && Run(pager_.BeginUp(place, geometry_.height), "a page") && Take(page);
+  return PlaceOf(before, place) && Run(pager_.BeginUp(place, geometry_.height), "laying out a page") && Take(page);
 }
 
 bool Pager::Entering(std::uint32_t block, std::uint32_t into, Page& page) {
@@ -301,7 +301,7 @@ bool Pager::Entering(std::uint32_t block, std::uint32_t into, Page& page) {
     error_ = "the chapter has no block " + std::to_string(block);
     return false;
   }
-  return Run(pager_.BeginAbout({.block = block, .into = into}, geometry_.height), "a page") && Take(page);
+  return Run(pager_.BeginAbout({.block = block, .into = into}, geometry_.height), "laying out a page") && Take(page);
 }
 
 }  // namespace bn::tools

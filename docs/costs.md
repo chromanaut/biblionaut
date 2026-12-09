@@ -19,7 +19,7 @@ CTest runs it as `e2e.CorpusCosts`, so a change that makes a device do more work
   The checks use no floating point for anything they count, and nothing they count depends on the order in which the card lists its files.
   The script keeps each line in the checks' own wording, with the times removed, so that someone can find the line in a device's output.
 - **The script leaves out these figures**, each for the reason given:
-  - every time, and the lines that report on timing: the page that took the longest, how many pages took how long, and the fourth way down, which is the first with every step timed;
+  - every time, and the lines that report on timing: the slowest page, how many pages took how long, and the fourth way down, which is the first with every step timed;
   - the most memory the parser used, which depends on the size of a pointer and, in a build with AddressSanitizer, on the room that its heap inside a block leaves around each allocation;
   - the memory the package reader used, which depends on the size of a pointer;
   - what a check reports about all the books together, which changes whenever any book's counts change: keeping it would make any two changes that move counts conflict;

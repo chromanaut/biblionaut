@@ -115,10 +115,10 @@ Each line shows where it begins and ends in the paragraph's text, its width, its
 $ ./build/host/tools/lines/bn-lines text.txt --table table.bnhy --width 640 --figures
 paragraphs 1, bytes of text 99, lines 6, the most in one paragraph 6
 lines with a hyphen shown 1, too wide 0
-words the hyphenator was asked about 18, places made as a last resort 0
+words the hyphenator was asked about 18, last-resort breaks 0
 lines settled early 0, in 0 paragraphs; lines cut short when the records ran out 0
-nodes in use at the most 22 of 256
-calls 98; the most work in one, by the setter 36 of 1533, by the breaker 17 of 37888
+most nodes in use at once 22 of 256
+calls 98; the most work in a call: setter 36 of 1533, breaker 17 of 37888
 bytes measured 82; checksum of the lines 65aeed32
 ```
 

@@ -41,23 +41,23 @@ The check logs what it finds as lines of text.
 This run was on a desktop, over the text of the 28 books in `corpus/` (`tools/layout-text.py corpus`), with no table on the card, so the check used the built-in table:
 
 ```
-layout check: the made-up face alone, 65536 bytes in 484 us (132231 KB/s).
-layout check: breaker, 64 nodes: the dearest call 7 us, 2146 of 3328 work; 388 calls in 31 us.
-layout check: breaker, 256 nodes: the dearest call 66 us, 33154 of 37888 work; 1540 calls in 278 us.
-layout check: breaker, 1024 nodes: the dearest call 943 us, 525826 of 544768 work; 6148 calls in 3936 us.
-layout check: no table at /layout/hyphenation.bnhy (not found): the built-in table, 38054 bytes; no break before 2 letters or after 3 letters.
-layout check: setter, awkward text: the dearest call 26 us, the most work 756 of 1533, the breaker's 11361 of 37888; 35666 calls in 4723 us.
-layout check: hyphenator, 8 long words: the dearest 98 us for 64 (1531 ns a word), 1653 of 81915 work.
+layout check: the made-up face alone measured 65536 bytes in 484 us (132231 KB/s).
+layout check: breaker, 64 nodes: the longest call 7 us, the most work 2146 of 3328; 388 calls in 31 us.
+layout check: breaker, 256 nodes: the longest call 66 us, the most work 33154 of 37888; 1540 calls in 278 us.
+layout check: breaker, 1024 nodes: the longest call 943 us, the most work 525826 of 544768; 6148 calls in 3936 us.
+layout check: no table at /layout/hyphenation.bnhy (not found): using the built-in table, 38054 bytes; at least 2 letters before a break and 3 after.
+layout check: setter, awkward text: the longest call 26 us, the most work 756 of 1533, the breaker's 11361 of 37888; 35666 calls in 4723 us.
+layout check: hyphenator, 8 long words: the slowest 98 us for 64 calls (1531 ns a call), the most work 1653 of 81915.
 layout check: text: 17350039 bytes in /layout/paragraphs.txt.
 layout check: hyphenated: 50313 paragraphs, 17233557 bytes, 329877 lines (30698 with a hyphen, 0 too wide); checksum ac38c370.
-layout check: hyphenated: setting 944 ms (17818 KB/s), 85 us for 30 lines; the face about 108 ms of it; card 7 ms.
+layout check: hyphenated: layout 944 ms (17818 KB/s), 85 us for 30 lines; the face's share about 108 ms; card reads 7 ms.
 layout check: hyphenated: the longest paragraph 2415 us, 141354 bytes in 1585 lines; the most work in a call: setter 494, breaker 3242, hyphenator 1064.
-layout check: hyphenated: 2435315 words asked about, 104 last resort, 76811 lines early in 2397, 0 cut short; 256 nodes; 14704031 bytes measured.
+layout check: hyphenated: 2435315 words asked about, 104 last-resort breaks, 76811 lines settled early in 2397, 0 cut short; 256 nodes; 14704031 bytes measured.
 layout check: hyphenated: 13872350 calls.
 ...
 layout check: hyphenated, every call timed: 50313 paragraphs, 17233557 bytes, 329877 lines (30698 with a hyphen, 0 too wide); checksum ac38c370.
 layout check: passed.
-layout check: the longest step: 1227 us, setting the text.
+layout check: the longest step: 1227 us, laying out the text.
 ```
 
 The lines for each pass over the text report:

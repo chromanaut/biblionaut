@@ -1151,8 +1151,8 @@ def main() -> int:
         ran = run(tool, "walk", bundle, *spacing(LIMITS))
         expect(capitals[1] >= 6, f"only {capitals[1]} capitals are dropped in the chapters written for this")
         expect(ran.returncode == 0 and ran.stdout.startswith(
-            b"capitals dropped %d, of %d blocks that say they begin with one\nchapters 4, pages " % (capitals[1],
-                                                                                                     capitals[0])),
+            b"drop caps laid out %d, of %d blocks whose records state that they begin with one\nchapters 4, pages "
+            % (capitals[1], capitals[0])),
                f"walking the book: {ran.returncode} {ran.stdout[:120]!r} {ran.stderr!r}; by the chapters, {capitals[1]} "
                f"capitals are dropped of {capitals[0]}")
 

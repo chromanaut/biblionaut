@@ -209,14 +209,14 @@ page chapter 0 from 1+66 to 2+0 lines 3 height 60 up
 1 127 137 288 20 0 kl |was on it.
 ```
 
-`walk --pages` prints where each page going down begins, and then what the walk found: how many capitals were dropped, out of the blocks whose records say they begin with one, and the totals for each of the three ways of reaching a page:
+`walk --pages` prints where each page going down begins, and then what the walk found: how many drop caps the setting laid out, out of the blocks whose records state that they begin with one, and the totals for each of the three ways of reaching a page:
 
 ```
 page chapter 0 from 0+0 lines 4 height 92
 page chapter 0 from 1+99 lines 5 height 100
 page chapter 0 from 2+84 lines 3 height 60
 page chapter 0 from 4+0 lines 3 height 60
-capitals dropped 0, of 0 blocks that say they begin with one
+drop caps laid out 0, of 0 blocks whose records state that they begin with one
 chapters 1, pages 4, lines 15, blocks 5, characters 359
 pages above a page 4, and places entered at 9: all agree with the pages
 checksum of where the pages begin 28e5b440
@@ -267,13 +267,13 @@ page chapter 2 from 0+0 to 1+266 lines 11 height 709 down
 ```
 
 And this is `walk` over the whole book.
-It first reports the face and size the text was laid out in, how many times one of the measure's numbers was given a face, and how many runs were laid out in their block's own face, either because the block already had eight faces or because there was no room to hold their face.
+It first reports the face and size the text was laid out in, how many times the setting assigned one of the measure's numbers a face, and how many runs it laid out in their block's own face, either because the block already had eight faces or because there was no room to hold their face.
 The book has no block that says it begins with a drop cap:
 
 ```
-set in the serif at 30 px, the book's body serif: a number was given a face 7 times,
-and 0 runs were set in their block's own face with every number in use, 0 with no room to hold their face
-capitals dropped 0, of 0 blocks that say they begin with one
+set in the serif at 30 px, the book's body serif: the setting assigned a number a face 7 times,
+and set 0 runs in their block's own face with every number in use, 0 with no room to hold their face
+drop caps laid out 0, of 0 blocks whose records state that they begin with one
 chapters 15, pages 386, lines 6387, blocks 879, characters 168838
 pages above a page 386, and places entered at 4116: all agree with the pages
 checksum of where the pages begin 46da9937
@@ -336,7 +336,7 @@ It compares what `bn-pages` prints with a second calculation in Python of the fo
 - A drop cap, which the script works out from the block's characters and those rules.
   The script works out which of the block's first characters the drop cap is, and the lines beside it, narrower by it, marked and kept together.
   It works out the first of those lines, which begins with the capital and is as wide as the rest of its text, and a block with fewer lines than its capital stands beside, made as high as those lines.
-  The test also checks how many capitals `walk` reports as dropped, out of how many blocks that say they have one.
+  The test also checks how many drop caps `walk` reports as laid out, out of how many blocks whose records state that they have one.
 - Every page going down, the page above a line, and the page entered at a place (by its block, by a count of characters, by a place in the source, by an id), against pages that the script chooses by adding up the lines' heights over the whole chapter; and the same on a page of another size.
 - The page that an entry of the table of contents leads to, the page above a chapter's first line, and a saved place found again after its chapter is rewritten.
 - The pages and lines that `figures` reports for each of its ways, against the pages that the script chooses in the same three ways.

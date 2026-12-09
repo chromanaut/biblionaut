@@ -167,8 +167,8 @@ def settings_in(lines: list[str]) -> dict[str, dict[str, int]]:
                 paragraphs=int(match.group(2)), bytes=int(match.group(3)), lines=int(match.group(4)),
                 hyphens=int(match.group(5)), too_wide=int(match.group(6)), checksum=int(match.group(7), 16))
         match = re.match(r"layout check: ((?:not )?hyphenated(?:, every call timed)?): (\d+) words? asked about, "
-                         r"(\d+) last resort, (\d+) lines? early in (\d+), (\d+) cut short; (\d+) nodes; "
-                         r"(\d+) bytes measured\.$", line)
+                         r"(\d+) last-resort breaks?, (\d+) lines? settled early in (\d+), (\d+) cut short; "
+                         r"(\d+) nodes; (\d+) bytes measured\.$", line)
         if match:
             found.setdefault(match.group(1), {}).update(
                 words_asked=int(match.group(2)), last_resort=int(match.group(3)), early=int(match.group(4)),
@@ -184,10 +184,10 @@ def figures_of(lines_tool: Path, text: Path, table: Path | None) -> dict[str, in
     printed = result.stdout.decode()
     pattern = (r"paragraphs (\d+), bytes of text (\d+), lines (\d+), the most in one paragraph \d+\n"
                r"lines with a hyphen shown (\d+), too wide (\d+)\n"
-               r"words the hyphenator was asked about (\d+), places made as a last resort (\d+)\n"
+               r"words the hyphenator was asked about (\d+), last-resort breaks (\d+)\n"
                r"lines settled early (\d+), in (\d+) paragraphs; lines cut short when the records ran out (\d+)\n"
-               r"nodes in use at the most (\d+) of \d+\n"
-               r"calls \d+; the most work in one, by the setter \d+ of \d+, by the breaker \d+ of \d+\n"
+               r"most nodes in use at once (\d+) of \d+\n"
+               r"calls \d+; the most work in a call: setter \d+ of \d+, breaker \d+ of \d+\n"
                r"bytes measured (\d+); checksum of the lines ([0-9a-f]{8})\n$")
     match = re.match(pattern, printed)
     expect(match is not None, f"what bn-lines printed:\n{printed}")
@@ -264,11 +264,12 @@ def main() -> int:
         compare(said, "hyphenated", hyphenated, everything)
         compare(said, "not hyphenated", plain, everything)
         compare(said, "hyphenated, every call timed", hyphenated, everything)
-        for expected_line in (r"layout check: the made-up face alone, 65536 bytes in \d+ us \(\d+ KB/s\)\.",
-                              r"layout check: breaker, 1024 nodes: the dearest call \d+ us, \d+ of 544768 work; "
-                              r"6148 calls in \d+ us\.",
-                              r"layout check: table: \d+ bytes, read in \d+ ms; no break before 2 letters or after 2 "
-                              r"letters\.",
+        for expected_line in (r"layout check: the made-up face alone measured 65536 bytes in \d+ us "
+                              r"\(\d+ KB/s\)\.",
+                              r"layout check: breaker, 1024 nodes: the longest call \d+ us, the most work \d+ of "
+                              r"544768; 6148 calls in \d+ us\.",
+                              r"layout check: table: \d+ bytes, read in \d+ ms; at least 2 letters before a break "
+                              r"and 2 after\.",
                               r"layout check: hyphenated, every call timed: \d+ calls, the longest \d+ us\.",
                               rf"layout check: text: {text.stat().st_size} bytes in /layout/paragraphs\.txt\."):
             expect(any(re.fullmatch(expected_line, line) for line in lines),
@@ -279,8 +280,8 @@ def main() -> int:
         lines = run_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)
         expect("layout check: passed." in lines, f"without a table, the check should pass:\n{everything}")
-        expect(f"layout check: no table at /layout/hyphenation.bnhy (not found): the built-in table, "
-               f"{built_in.stat().st_size} bytes; no break before 2 letters or after 3 letters." in lines,
+        expect(f"layout check: no table at /layout/hyphenation.bnhy (not found): using the built-in table, "
+               f"{built_in.stat().st_size} bytes; at least 2 letters before a break and 3 after." in lines,
                f"without a table on the card, the built-in one:\n{everything}")
         said = settings_in(lines)
         expect(list(said) == ["hyphenated", "not hyphenated", "hyphenated, every call timed"],
@@ -296,7 +297,7 @@ def main() -> int:
         text.unlink()
         lines = run_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)
-        expect("layout check: FAILED. no text at /layout/paragraphs.txt (not found): make it with "
+        expect("layout check: FAILED. No text at /layout/paragraphs.txt (not found): make it with "
                "tools/layout-text.py." in lines, f"without the text, the check should fail:\n{everything}")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)

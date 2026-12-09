@@ -165,7 +165,7 @@ const char* PagesCheck::LongestStepName() const noexcept {
     case Step::kNone:
       return "none";
     case Step::kOpenTable:
-      return "opening the table";
+      return "opening the hyphenation tables";
     case Step::kOpenFolder:
       return "opening the folder";
     case Step::kNextBundle:
@@ -177,11 +177,11 @@ const char* PagesCheck::LongestStepName() const noexcept {
     case Step::kOpenChapter:
       return "opening a chapter";
     case Step::kPage:
-      return "setting a page";
+      return "laying out a page";
     case Step::kTakePage:
-      return "taking a page in";
+      return "recording a finished page";
     case Step::kSayBundle:
-      return "saying what a bundle came to";
+      return "logging a bundle's figures";
   }
   return "unknown";
 }
@@ -290,7 +290,8 @@ void PagesCheck::OpenTable() noexcept {
   if (tables_.empty()) {
     line.Text("words are not broken.");
   } else if (opened == 0) {
-    line.Text(tables_.size() == 1 ? "the built-in table is not one (" : "no built-in table is one (")
+    line.Text(tables_.size() == 1 ? "the check cannot open the built-in table ("
+                                  : "the check cannot open any built-in table (")
         .Text(layout::HyphenStatusName(refused))
         .Text("): words are not broken.");
   } else {
@@ -306,7 +307,9 @@ void PagesCheck::OpenFolder() noexcept {
   const StorageStatus status = meter_.OpenDirectory(kFolder, listing_);
   if (status != StorageStatus::kOk) {
     listing_ = core::kNoDirectory;
-    Fail("the folder cannot be listed", core::StorageStatusName(status));
+    LogLine why;
+    why.Text("The check cannot list ").Text(kFolder);
+    Fail(why.View(), core::StorageStatusName(status));
     return;
   }
   // The path of anything the check finds there starts with the folder's
@@ -329,14 +332,18 @@ void PagesCheck::NextBundle() noexcept {
   core::FileInfo info;
   const StorageStatus status = meter_.NextInDirectory(listing_, name, length, info);
   if (status != StorageStatus::kOk) {
-    Fail("the listing stopped", core::StorageStatusName(status));
+    LogLine why;
+    why.Text("The listing of ").Text(kFolder).Text(" stopped");
+    Fail(why.View(), core::StorageStatusName(status));
     return;
   }
   if (length == 0) {
     meter_.CloseDirectory(listing_);
     listing_ = core::kNoDirectory;
     if (bundles_ == 0) {
-      Fail("the folder has no bundle in it", "nothing to set");
+      LogLine why;
+      why.Text(kFolder).Text(" holds no bundle");
+      Fail(why.View(), {});
       return;
     }
     Finish();
@@ -379,11 +386,11 @@ void PagesCheck::OpenBundle() noexcept {
     opened_ = Opened::kBundle;
     const std::string_view path(path_.data(), pathLength_);
     if (const StorageStatus status = file_.Open(meter_, path, core::OpenMode::kRead); status != StorageStatus::kOk) {
-      FailBundle("it cannot be opened", core::StorageStatusName(status));
+      FailBundle("the check cannot open it", core::StorageStatusName(status));
       return;
     }
     if (const BundleStatus status = book_.BeginOpen(file_); status != BundleStatus::kOk) {
-      FailBundle("it is not a bundle that can be read", epub::BundleStatusName(status));
+      FailBundle("the check cannot read it as a bundle", epub::BundleStatusName(status));
       return;
     }
     count_ = 1;
@@ -393,7 +400,7 @@ void PagesCheck::OpenBundle() noexcept {
     return;
   }
   if (book_.Status() != BundleStatus::kOk) {
-    FailBundle("it is not a bundle that can be read", epub::BundleStatusName(book_.Status()));
+    FailBundle("the check cannot read it as a bundle", epub::BundleStatusName(book_.Status()));
     return;
   }
   bundle_.documents = book_.Book().documents;
@@ -421,9 +428,8 @@ void PagesCheck::NextChapter() noexcept {
   openingUs_ = 0;
   opened_ = Opened::kChapter;
   LogLine what;
-  what.Text("chapter ").Number(chapter_);
   if (const BundleStatus status = book_.ReadChapter(chapter_, record_); status != BundleStatus::kOk) {
-    what.Text(": its record cannot be read");
+    what.Text("The check cannot read the record of chapter ").Number(chapter_);
     FailBundle(what.View(), epub::BundleStatusName(status));
     return;
   }
@@ -432,7 +438,7 @@ void PagesCheck::NextChapter() noexcept {
     return;
   }
   if (const SegmentStatus status = reader_.BeginOpen(file_, record_); status != SegmentStatus::kOk) {
-    what.Text(" cannot be opened");
+    what.Text("The check cannot open chapter ").Number(chapter_);
     FailBundle(what.View(), epub::SegmentStatusName(status));
     return;
   }
@@ -445,7 +451,7 @@ void PagesCheck::OpenChapter() noexcept {
   }
   if (reader_.Status() != SegmentStatus::kOk) {
     LogLine what;
-    what.Text("chapter ").Number(chapter_).Text(" cannot be opened");
+    what.Text("The check cannot open chapter ").Number(chapter_);
     FailBundle(what.View(), epub::SegmentStatusName(reader_.Status()));
     return;
   }
@@ -617,7 +623,7 @@ void PagesCheck::TakePage() noexcept {
         .Number(place_.block)
         .Text("+")
         .Number(place_.into);
-    FailBundle(what.View(), "the page after it is no further on");
+    FailBundle(what.View(), "the next page does not advance through the chapter");
     return;
   }
   place_ = next;
@@ -654,7 +660,7 @@ bool PagesCheck::BundleLine(std::size_t index, LogLine& line) const noexcept {
         .Number(bundle_.chaptersUs)
         .Text(" us, ")
         .Count(bundle_.chaptersReads, " read", " reads")
-        .Text(", the longest ")
+        .Text(", the slowest chapter ")
         .Number(bundle_.longestChapterUs)
         .Text(" us.");
     return true;
@@ -679,7 +685,7 @@ bool PagesCheck::BundleLine(std::size_t index, LogLine& line) const noexcept {
         line.Number(figures.us / 1000)
             .Text(" ms, ")
             .Number(Each(figures.us, figures.pages))
-            .Text(" us a page; the card ")
+            .Text(" us a page; the card took ")
             .Number(figures.cardUs / 1000)
             .Text(" ms of it, in ")
             .Count(figures.reads, " read", " reads")
@@ -715,7 +721,7 @@ bool PagesCheck::BundleLine(std::size_t index, LogLine& line) const noexcept {
             .Text(" taken in.");
         break;
       case 5:
-        line.Text("the longest page ")
+        line.Text("the slowest page ")
             .Number(figures.longestUs)
             .Text(" us, chapter ")
             .Number(figures.longestChapter)
@@ -756,16 +762,16 @@ bool PagesCheck::BundleLine(std::size_t index, LogLine& line) const noexcept {
         .Number(timed.longestStepUs)
         .Text(" us, a call of the ")
         .Text(timed.longestStepRead ? "reader" : "setter")
-        .Text(" that gave ")
+        .Text(" that produced ")
         .Count(timed.longestStepLines, " line", " lines")
         .Text("; ")
         .Count(timed.steps, " step.", " steps.");
     return true;
   }
   if (inTimed == kLinesOfTimedWay && !bundleAgrees_) {
-    line.Text("FAILED. The pages are not the same when every step is timed: checksum ")
+    line.Text("FAILED. The pages differ when every step is timed: checksum ")
         .Hex8(timed.checksum)
-        .Text(", where it was ")
+        .Text(", where the first way down produced ")
         .Hex8(bundle_.ways[kDown].checksum)
         .Text(".");
     return true;
@@ -826,7 +832,11 @@ void PagesCheck::FailBundle(std::string_view why, std::string_view status) noexc
 
 void PagesCheck::Fail(std::string_view why, std::string_view status) noexcept {
   LogLine line;
-  line.Text("pages check: FAILED. ").Text(kFolder).Text(": ").Text(why).Text(": ").Text(status).Text(".");
+  line.Text("pages check: FAILED. ").Text(why);
+  if (!status.empty()) {
+    line.Text(": ").Text(status);
+  }
+  line.Text(".");
   (void)stream_.SendText(line.View());
   ++bundlesFailed_;
   Finish();
@@ -857,9 +867,9 @@ void PagesCheck::Finish() noexcept {
           .Number(figures.us / 1000)
           .Text(" ms, ")
           .Number(Each(figures.us, figures.pages))
-          .Text(" us a page, the card ")
+          .Text(" us a page, the card took ")
           .Number(Each(figures.cardUs, figures.pages))
-          .Text(" us of it; the longest ")
+          .Text(" us of it; the slowest page ")
           .Number(figures.longestUs)
           .Text(" us.");
       (void)stream_.SendText(line.View());
@@ -875,11 +885,11 @@ void PagesCheck::Finish() noexcept {
     (void)stream_.SendText("pages check: passed.");
   } else {
     line.Clear();
-    line.Text("pages check: FAILED: ")
+    line.Text("pages check: FAILED: the check could not lay out ")
         .Number(bundlesFailed_)
         .Text(" of ")
         .Count(bundles_, " bundle", " bundles")
-        .Text(" could not be gone through, or came to other pages the second time down.");
+        .Text(", or the second way down produced different pages.");
     (void)stream_.SendText(line.View());
   }
   line.Clear();

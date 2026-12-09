@@ -500,8 +500,9 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
         expect(len(looks) >= len(set(order)) - 2 and not differ,
                f"{what}: {differ} look different in different places, of {len(looks)} characters seen alone")
         drawn += 1
-    for wrong, said in ((["--fonts", image, "--width", 1000], b"no --width"), ([], b"give --fonts"),
-                        (["--fonts", image, "--device", "none"], b"no device is called none: x4, x3, t5")):
+    for wrong, said in ((["--fonts", image, "--width", 1000], b"--width and --height are not allowed"),
+                        ([], b"it needs --fonts"),
+                        (["--fonts", image, "--device", "none"], b"no device named none; the devices are x4, x3, t5")):
         ran = run(tool, "page", bundle, 0, "start", *wrong, "--image", work / "refused.png")
         expect(ran.returncode == 1 and said in ran.stderr and not (work / "refused.png").exists(),
                f"--image with {wrong}: {ran.returncode} {ran.stderr!r}")
@@ -626,9 +627,9 @@ def main() -> int:
                 said = ran.stdout.decode().splitlines()
                 expect(ran.returncode == 0 and len(said) == 6, f"walking the {name} book: {ran.returncode} "
                        f"{ran.stdout[-200:]!r} {ran.stderr!r}")
-                first = re.fullmatch(r"set in the (serif|sans) at (\d+) px, the book's body (\w+): a number was "
-                                     r"given a face (\d+) times,", said[0])
-                second = re.fullmatch(r"and (\d+) runs were set in their block's own face with every number in use, "
+                first = re.fullmatch(r"set in the (serif|sans) at (\d+) px, the book's body (\w+): the setting "
+                                     r"assigned a number a face (\d+) times,", said[0])
+                second = re.fullmatch(r"and set (\d+) runs in their block's own face with every number in use, "
                                       r"(\d+) with no room to hold their face", said[1])
                 expect(first is not None and second is not None, f"walking the {name} book said {said[:2]!r}")
                 expect((first.group(1), int(first.group(2)), first.group(3)) == (reader, size, body or "undetermined"),

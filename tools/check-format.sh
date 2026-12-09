@@ -36,14 +36,22 @@ if [ -z "$clang_format" ]; then
 fi
 
 cd "$root"
+# The list goes through a file, so that the script sees git fail: a command
+# inside <( ) can fail without the script noticing.
+listing="$(mktemp)"
+trap 'rm -f "$listing"' EXIT
+if ! git ls-files -z --cached --others --exclude-standard -- '*.h' '*.cpp' > "$listing"; then
+  echo "error: git could not list the repository's files, so nothing was checked." >&2
+  exit 1
+fi
 files=()
 while IFS= read -r -d '' file; do
   [ -f "$file" ] && files+=("$file")
-done < <(git ls-files -z --cached --others --exclude-standard -- '*.h' '*.cpp')
+done < "$listing"
 
 if [ "${#files[@]}" -eq 0 ]; then
-  echo "No C++ sources found."
-  exit 0
+  echo "error: git lists no C++ sources in $root, so nothing was checked." >&2
+  exit 1
 fi
 
 if [ "${1:-}" = "--fix" ]; then

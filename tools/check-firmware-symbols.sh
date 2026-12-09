@@ -44,7 +44,15 @@ fi
 # std::__throw_*, the throw and catch entry points, and the unwinder.
 pattern='std::__throw_|__cxa_throw|__cxa_rethrow|__cxa_allocate_exception|__cxa_begin_catch|__cxa_bad_|_Unwind_'
 
-found="$("$nm" -C -A --undefined-only "${libraries[@]}" 2>/dev/null | grep -E "$pattern" || true)"
+# The symbols go through a file, so that the script sees nm fail: in a
+# pipeline that ends in `|| true`, a failed nm reads as "nothing found".
+symbols="$(mktemp)"
+trap 'rm -f "$symbols"' EXIT
+if ! "$nm" -C -A --undefined-only "${libraries[@]}" > "$symbols"; then
+  echo "error: $nm could not read the libraries under $build/bn, so nothing was checked." >&2
+  exit 1
+fi
+found="$(grep -E "$pattern" "$symbols" || true)"
 if [ -n "$found" ]; then
   echo "error: a portable part calls something that can throw:" >&2
   echo "$found" | sed "s|$build/||" >&2

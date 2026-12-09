@@ -351,6 +351,31 @@ TEST(Package, ResolvesEachFileFromTheWayThePackageRefersToIt) {
   EXPECT_EQ(missing.size, 0u);
 }
 
+TEST(Package, ReadsAChapterWhoseMediaTypeIsWrittenAnotherWayOrNotAtAll) {
+  const std::string manifest =
+      "<item id=\"a\" href=\"a.xhtml\" media-type=\"text/x-oeb1-document\"/>\n"
+      "<item id=\"b\" href=\"b.xhtml\" media-type=\"application/xhtml+xml; charset=utf-8\"/>\n"
+      "<item id=\"c\" href=\"c.xhtml\" media-type=\" application/xhtml+xml \"/>\n"
+      "<item id=\"d\" href=\"d.HTML\"/>\n"
+      "<item id=\"e\" href=\"e.xml\"/>\n"
+      "<item id=\"f\" href=\"f.xhtml\" media-type=\"text/plain\"/>\n";
+  PackageFixture f;
+  ASSERT_EQ(f.Read({{"META-INF/container.xml", Container("content.opf")},
+                    {"content.opf", Opf(kMetadata, manifest,
+                                        "<itemref idref=\"a\"/><itemref idref=\"b\"/><itemref idref=\"c\"/>"
+                                        "<itemref idref=\"d\"/><itemref idref=\"e\"/><itemref idref=\"f\"/>")},
+                    {"a.xhtml", "a"},
+                    {"b.xhtml", "b"},
+                    {"c.xhtml", "c"},
+                    {"d.HTML", "d"},
+                    {"e.xml", "e"},
+                    {"f.xhtml", "f"}}),
+            PackageStatus::kOk);
+  // A type that the package declares decides, whatever the file's name ends in.
+  EXPECT_EQ(f.Spine(), (std::vector<std::string>{"+ xhtml a.xhtml", "+ xhtml b.xhtml", "+ xhtml c.xhtml",
+                                                 "+ xhtml d.HTML", "+ other e.xml", "+ other f.xhtml"}));
+}
+
 TEST(Package, LeavesNoGapInTheSpineWhereItLeavesOutADocument) {
   const std::string manifest =
       "<item id=\"a\" href=\"a.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
@@ -1660,6 +1685,24 @@ TEST(Package, RecordsItsReadingAndTheFourPartsOfItInTheTrace) {
                      {bn::epub::kSpanPackageRead, std::uint32_t{std::to_underlying(PackageStatus::kNoContainer)}}}));
 }
 
+TEST(MediaType, IsKnownByAFilesEndingWhereThePackageDeclaresNone) {
+  using bn::epub::MediaTypeOfPath;
+  EXPECT_EQ(MediaTypeOfPath("OEBPS/one.xhtml"), MediaType::kXhtml);
+  EXPECT_EQ(MediaTypeOfPath("OEBPS/ONE.HTML"), MediaType::kXhtml);
+  EXPECT_EQ(MediaTypeOfPath("one.htm"), MediaType::kXhtml);
+  EXPECT_EQ(MediaTypeOfPath("a/b.css"), MediaType::kCss);
+  EXPECT_EQ(MediaTypeOfPath("toc.ncx"), MediaType::kNcx);
+  EXPECT_EQ(MediaTypeOfPath("p.jpg"), MediaType::kJpeg);
+  EXPECT_EQ(MediaTypeOfPath("p.JPEG"), MediaType::kJpeg);
+  EXPECT_EQ(MediaTypeOfPath("p.png"), MediaType::kPng);
+  EXPECT_EQ(MediaTypeOfPath("p.gif"), MediaType::kGif);
+  EXPECT_EQ(MediaTypeOfPath("a.b/c.xhtml"), MediaType::kXhtml);
+  for (const char* other :
+       {"", ".xhtml", "OEBPS/.xhtml", "a.xhtml/", "xhtml", "one.xml", "one.xhtml.bak", "one.svg", "one.otf", "one"}) {
+    EXPECT_EQ(MediaTypeOfPath(other), MediaType::kOther) << other;
+  }
+}
+
 TEST(MediaType, IsKnownByTheNamesBooksUse) {
   using bn::epub::MediaTypeOf;
   EXPECT_EQ(MediaTypeOf("application/xhtml+xml"), MediaType::kXhtml);
@@ -1677,10 +1720,19 @@ TEST(MediaType, IsKnownByTheNamesBooksUse) {
         "application/font-sfnt", "application/x-font-truetype", "font/opentype", "FONT/WOFF2"}) {
     EXPECT_EQ(MediaTypeOf(font), MediaType::kFont) << font;
   }
-  for (const char* other : {"", "text/plain", "application/xml", "application/vnd.adobe-page-template+xml",
-                            "image/webp", "application/xhtml+xml ", "text/htm", "image/jpeg2", "fon"}) {
+  for (const char* other :
+       {"", "text/plain", "application/xml", "application/vnd.adobe-page-template+xml", "image/webp",
+        "application/xhtml+xml2", "text/htm", "image/jpeg2", "fon", ";", " ", "; text/html"}) {
     EXPECT_EQ(MediaTypeOf(other), MediaType::kOther) << other;
   }
+  // Spaces around the name and parameters after it make no difference.
+  EXPECT_EQ(MediaTypeOf("application/xhtml+xml "), MediaType::kXhtml);
+  EXPECT_EQ(MediaTypeOf(" \tapplication/xhtml+xml\n"), MediaType::kXhtml);
+  EXPECT_EQ(MediaTypeOf("application/xhtml+xml; charset=utf-8"), MediaType::kXhtml);
+  EXPECT_EQ(MediaTypeOf("text/css ;charset=utf-8"), MediaType::kCss);
+  // The Open eBook types that EPUB 2 allows.
+  EXPECT_EQ(MediaTypeOf("text/x-oeb1-document"), MediaType::kXhtml);
+  EXPECT_EQ(MediaTypeOf("text/x-oeb1-css"), MediaType::kCss);
   EXPECT_STREQ(bn::epub::MediaTypeName(MediaType::kOther), "other");
   EXPECT_STREQ(bn::epub::MediaTypeName(MediaType::kXhtml), "xhtml");
   EXPECT_STREQ(bn::epub::MediaTypeName(MediaType::kCss), "css");

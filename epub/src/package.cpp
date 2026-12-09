@@ -64,13 +64,29 @@ const char* PackageStatusName(PackageStatus status) noexcept {
 }
 
 MediaType MediaTypeOf(std::string_view name) noexcept {
+  // The type alone: without parameters ("; charset=utf-8") and without the
+  // spaces that a package may leave around it.
+  if (const std::size_t end = name.find(';'); end != std::string_view::npos) {
+    name.remove_suffix(name.size() - end);
+  }
+  const auto isSpace = [](char ch) { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r'; };
+  while (!name.empty() && isSpace(name.front())) {
+    name.remove_prefix(1);
+  }
+  while (!name.empty() && isSpace(name.back())) {
+    name.remove_suffix(1);
+  }
   struct Known {
     std::string_view name;
     MediaType type;
   };
-  constexpr std::array<Known, 9> kKnown = {{
+  constexpr std::array<Known, 11> kKnown = {{
       {"application/xhtml+xml", MediaType::kXhtml},
       {"text/html", MediaType::kXhtml},
+      // The types of the Open eBook Publication Structure, which EPUB 2
+      // allows and books converted from it keep.
+      {"text/x-oeb1-document", MediaType::kXhtml},
+      {"text/x-oeb1-css", MediaType::kCss},
       {"text/css", MediaType::kCss},
       {"application/x-dtbncx+xml", MediaType::kNcx},
       {"image/jpeg", MediaType::kJpeg},
@@ -91,6 +107,38 @@ MediaType MediaTypeOf(std::string_view name) noexcept {
       if (SameButForCase(std::string_view(name.data() + at, part.size()), part)) {
         return MediaType::kFont;
       }
+    }
+  }
+  return MediaType::kOther;
+}
+
+MediaType MediaTypeOfPath(std::string_view path) noexcept {
+  struct Known {
+    std::string_view ending;
+    MediaType type;
+  };
+  constexpr std::array<Known, 9> kKnown = {{
+      {".xhtml", MediaType::kXhtml},
+      {".html", MediaType::kXhtml},
+      {".htm", MediaType::kXhtml},
+      {".css", MediaType::kCss},
+      {".ncx", MediaType::kNcx},
+      {".jpg", MediaType::kJpeg},
+      {".jpeg", MediaType::kJpeg},
+      {".png", MediaType::kPng},
+      {".gif", MediaType::kGif},
+  }};
+  // The file's own name, after the folders it is in: a name that is only an
+  // ending (".xhtml") has no kind, in a folder or not.
+  std::string_view name = path;
+  if (const std::size_t slash = name.rfind('/'); slash != std::string_view::npos) {
+    name.remove_prefix(slash + 1);
+  }
+  for (const Known& known : kKnown) {
+    if (name.size() > known.ending.size() &&
+        SameButForCase(std::string_view(name.data() + (name.size() - known.ending.size()), known.ending.size()),
+                       known.ending)) {
+      return known.type;
     }
   }
   return MediaType::kOther;
@@ -296,7 +344,10 @@ void Package::ManifestItem(const XmlAttributes& attributes) noexcept {
       flags = With(flags, kIsCoverImage);
     }
   }
-  if (!AddItem(NameHash(id), NameHash(std::string_view(path.data(), length)), MediaTypeOf(type), flags)) {
+  // An item that declares no media type has the kind that its name ends in.
+  const std::string_view resolved(path.data(), length);
+  const MediaType kind = type.empty() ? MediaTypeOfPath(resolved) : MediaTypeOf(type);
+  if (!AddItem(NameHash(id), NameHash(resolved), kind, flags)) {
     OutOfMemory();
   }
 }

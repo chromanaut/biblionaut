@@ -326,13 +326,14 @@ class BundlePictures final : public BookPictures {
 // is in its table; 5 when a rule recorded whether the book shows it as a line
 // (kBreakRuleLine); 6 when a block in a cell recorded how far back its row and
 // its table begin (kBlockTableStart); 7 when links were written; 8 when a block
-// in a cell recorded how many columns its table's first row reaches; and it is
-// 9 since a table's columns are measured and written for the pager to share
-// out. The first was 2 when a paragraph longer than a block may be was
+// in a cell recorded how many columns its table's first row reaches; 9 when a
+// table's columns were measured and written for the pager to share out; and it
+// is 10 since a chapter whose media type is written another way, or not at
+// all, is imported (epub/package.h, MediaTypeOf()). The first was 2 when a paragraph longer than a block may be was
 // continued in blocks after it, and is 3 since a letter and the marks after it
 // are composed (epub/mark_composer.h).
 inline constexpr std::uint16_t kImportTextRules = 3;
-inline constexpr std::uint16_t kImportVersion = 9;
+inline constexpr std::uint16_t kImportVersion = 10;
 
 // The record of a document of the spine that the importer does not import at
 // all, from its entry in the bundle's table. A document whose file the book

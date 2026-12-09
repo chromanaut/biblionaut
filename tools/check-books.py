@@ -279,7 +279,7 @@ def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None
         nav = next((e for e in items if "nav" in (e.get("properties") or "").split()), None)
         ncx = by_id.get(spine_element.get("toc")) if spine_element.get("toc") else None
         if ncx is None:
-            ncx = next((e for e in items if (e.get("media-type") or "").lower() == "application/x-dtbncx+xml"), None)
+            ncx = next((e for e in items if epub_tool.kind_of_file(e) == "ncx"), None)
 
         tables: dict[str, list[tuple[bytes, bytes]] | None] = {}
         for kind, item in (("nav", nav), ("ncx", ncx)):

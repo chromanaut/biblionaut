@@ -482,8 +482,8 @@ TEST(App, CanReadTheBooksOnTheCardAtStartAndAtEachPressOfPower) {
   const auto passedLines = [&fixture] {
     int count = 0;
     for (const StreamItem& item : fixture.ItemsOfType(FrameType::kText)) {
-      count += item.Text() == "book check: passed. 1 book, 2 entries, 20003 bytes out of " +
-                                  std::to_string(fixture.app.BookChecker()->Totals().bytesIn) + "."
+      count += item.Text() == "book check: passed. 1 book, 2 entries, 20003 bytes read from " +
+                                  std::to_string(fixture.app.BookChecker()->Totals().bytesIn) + " in the files."
                    ? 1
                    : 0;
     }

@@ -612,6 +612,7 @@ Each target is built in two ways.
   It does so because the heap inside a block is laid out one way with AddressSanitizer and another way without it, and the firmware uses the layout without it.
   The inputs that the engine has kept are in `.fuzz/corpus/`, and the next run starts from them, so a run gets further the more runs have come before it.
   The engine saves an input that makes a target fail in the folder that `tools/fuzz.py` passes it, `.fuzz/found/`, and the summary that `tools/fuzz.py` prints explains how to reproduce the failure and how to reduce the input (`tools/fuzz.py --shrink FILE TARGET`).
+  An input can fail in one build and pass in the other, so the summary names the build that the input failed in, and `--shrink` reduces the input in a build where it fails: the build whose folder in `.fuzz/found/` holds it, if it fails there, or else the first build in which it fails.
   It needs the LLVM version named in `tools/llvm-version`, because Apple's compiler has no fuzzing engine.
 
 Fuzzing is not one of the checks that a pull request must pass.

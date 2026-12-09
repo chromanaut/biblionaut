@@ -50,10 +50,13 @@ ignores):
     .fuzz/logs/              what each run printed
 
 For each input that made a target fail, the last lines of the summary
-explain how to reproduce the failure, and how to reduce the input to the
-smallest one that still fails. Once the fault is fixed, that small input
-goes into tests/fuzz/inputs/<target>/ under a name that begins with
-found-, and the tests run it from then on.
+explain how to reproduce the failure in the build it failed in, and how to
+reduce the input to the smallest one that still fails. An input can fail
+in one build and pass in the other, so --shrink reduces it in a build
+where it fails: the build whose folder holds it, if it fails there, or
+else the first build in which it fails. Once the fault is fixed, that
+small input goes into tests/fuzz/inputs/<target>/ under a name that
+begins with found-, and the tests run it from then on.
 
 It needs the LLVM whose major version tools/llvm-version names, which the
 format and tidy checks need too: Apple's compiler has no fuzzing engine.
@@ -255,11 +258,29 @@ def run_one(preset: str, target: str, seconds: int) -> dict:
     }
 
 
+def fails(preset: str, target: str, path: Path) -> bool:
+    """Whether `path` makes `target` fail in a build."""
+    command = [str(program(preset, target)), f"-timeout={INPUT_TIMEOUT}", str(path)]
+    done = subprocess.run(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return done.returncode != 0
+
+
 def shrink(target: str, path: Path, seconds: int) -> None:
-    """Reduces an input that makes `target` fail to a small one that still does."""
-    preset = BUILDS[0]
-    if not program(preset, target).exists():
+    """Reduces an input that makes `target` fail to a small one that still does.
+
+    An input can fail in one build and pass in the other: the heap inside a
+    block is laid out differently in each. So the function reduces the input
+    in a build where it fails: the build whose folder of .fuzz/found/ holds
+    it, if it fails there, or else the first build in which it fails.
+    """
+    if not path.is_file():
+        sys.exit(f"error: {path} is not a file.")
+    if not all(program(preset, target).exists() for preset in BUILDS):
         build(find_clang())
+    builds = sorted(BUILDS, key=lambda preset: preset != path.resolve().parent.name)
+    preset = next((preset for preset in builds if fails(preset, target, path)), None)
+    if preset is None:
+        sys.exit(f"error: {path} does not make fuzz_{target} fail in any build ({', '.join(BUILDS)}).")
     small = path.with_name(path.name + ".small")
     command = [
         str(program(preset, target)),
@@ -270,10 +291,11 @@ def shrink(target: str, path: Path, seconds: int) -> None:
         str(path),
     ]
     subprocess.run(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-    if small.exists():
-        print(f"{small} ({small.stat().st_size} bytes, from {path.stat().st_size})")
-    else:
-        sys.exit(f"error: {path} does not make fuzz_{target} fail in the {preset} build.")
+    if not small.exists():
+        sys.exit(f"error: the engine wrote no reduced input in {seconds} s, "
+                 f"though {path} fails in the {preset} build.")
+    print(f"{small} ({small.stat().st_size} bytes, from {path.stat().st_size})")
+    print(f"  it fails in the {preset} build: {program(preset, target).relative_to(ROOT)} {small}")
 
 
 def main() -> int:
@@ -285,7 +307,8 @@ def main() -> int:
                              "and no more than the queue's turn has)")
     parser.add_argument("--list", action="store_true", help="print the names of the targets and exit")
     parser.add_argument("--shrink", metavar="FILE", type=Path,
-                        help="reduce FILE, an input that makes the one named TARGET fail, to a smaller input in FILE.small")
+                        help="reduce FILE, an input that makes the one named TARGET fail, to a smaller input in "
+                             "FILE.small, in the build where it fails")
     # Options that this script passes to itself, from one turn of the machine
     # to the next.
     parser.add_argument("--only-build", action="store_true", help=argparse.SUPPRESS)
@@ -360,7 +383,7 @@ def main() -> int:
 
     for result in failed:
         for path in result["found"]:
-            replay = program("host", result["target"]).relative_to(ROOT)
+            replay = program(result["preset"], result["target"]).relative_to(ROOT)
             print(f"\n{path.relative_to(ROOT)}")
             print(f"  to reproduce it:  {replay} {path.relative_to(ROOT)}")
             print(f"  to reduce it:     tools/fuzz.py --shrink {path.relative_to(ROOT)} {result['target']}")

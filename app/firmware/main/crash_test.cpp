@@ -93,7 +93,7 @@ void AnnounceCrashTest() noexcept {
                        : "Crash test build (%s): this run follows a crash, so it will not crash again.\n",
                  BN_CRASH_TEST_NAME);
   if (armed && static_cast<CrashTest>(BN_CRASH_TEST) == CrashTest::kHang) {
-    esp_rom_printf("It will stop there and wait: the watchdog ends it %d seconds later.\n",
+    esp_rom_printf("The firmware will then hang until the watchdog stops it %d seconds later.\n",
                    CONFIG_ESP_TASK_WDT_TIMEOUT_S);
   }
 }

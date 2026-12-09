@@ -800,8 +800,8 @@ TEST(ImportCheck, ReportsWhichBookItCannotImportMakesNoBundleForItAndGoesOn) {
   EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
   EXPECT_EQ(fixture.check->Books(), 3U);
   EXPECT_EQ(fixture.check->FailedBooks(), 2U);
-  EXPECT_EQ(fixture.LinesWith(": FAILED. it is not a ZIP file that can be read: "), 1) << fixture.AllLines();
-  EXPECT_EQ(fixture.LinesWith(": FAILED. its package cannot be read: "), 1) << fixture.AllLines();
+  EXPECT_EQ(fixture.LinesWith(": FAILED. the importer cannot read the EPUB as a ZIP file: "), 1) << fixture.AllLines();
+  EXPECT_EQ(fixture.LinesWith(": FAILED. the importer cannot read the book's package: "), 1) << fixture.AllLines();
   EXPECT_EQ(fixture.storage.Contents("/imported/a.bundle"), Bytes({'o', 'l', 'd'}));
   EXPECT_FALSE(fixture.storage.Has("/imported/b.bundle"));
   ASSERT_TRUE(fixture.storage.Has("/imported/c.bundle"));
@@ -837,7 +837,7 @@ TEST(ImportCheck, ImportsWithPsramABookThatIsTooBigWithoutIt) {
   small.check->Begin();
   small.RunToTheEnd();
   EXPECT_EQ(small.check->CurrentState(), State::kFailed);
-  EXPECT_EQ(small.LinesWith(": FAILED. its package cannot be read: "), 1) << small.AllLines();
+  EXPECT_EQ(small.LinesWith(": FAILED. the importer cannot read the book's package: "), 1) << small.AllLines();
   EXPECT_FALSE(small.storage.Has("/imported/a.bundle"));
 
   CheckFixture large;
@@ -1099,7 +1099,7 @@ TEST(ImportCheck, FailsABookWhoseBundleCannotBeWrittenAndRemovesWhatItMade) {
   fixture.check->Begin();
   fixture.RunToTheEnd();
   EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
-  EXPECT_EQ(fixture.LinesWith("book 1: FAILED. its bundle cannot be made: "), 1) << fixture.AllLines();
+  EXPECT_EQ(fixture.LinesWith("book 1: FAILED. the importer cannot build its bundle: "), 1) << fixture.AllLines();
   EXPECT_FALSE(fixture.storage.Has("/imported/a.bundle"));
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 

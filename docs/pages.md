@@ -319,7 +319,7 @@ image alice.png: 480x800, x4, margin 8, 4 levels: glyphs 274, pictures 0 of 0, c
 glyph 137 197 21 27 serif regular 38 U+0043
 ...
 image nobook.png: 480x800, x4, margin 8, 4 levels: glyphs 317, pictures 0 of 1, checksum 02c7004c
-picture 7, 71x75: not shown, its EPUB was not found
+picture 7, 71x75: not shown, the viewer did not find its EPUB
 ```
 
 `e2e.DrawnPages` checks every change against a baseline of a handful of pages of the books in `corpus/`, drawn this way ([Drawn pages](drawn-pages.md)).

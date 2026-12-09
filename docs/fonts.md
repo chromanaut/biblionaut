@@ -763,20 +763,20 @@ At startup, before the application runs, the check logs (`app/firmware/main/part
 On an X4:
 
 ```
-partition check: flash: the chip says 16384 KB (ESP_OK); the build takes it to be 16384 KB (ESP_OK).
+partition check: flash: the chip reports 16384 KB (ESP_OK); the build assumes 16384 KB (ESP_OK).
 partition check: partition nvs: type 1, subtype 0x02, at 0x009000, 20 KB.
 partition check: partition phy_init: type 1, subtype 0x01, at 0x00e000, 4 KB.
 partition check: partition factory: type 0, subtype 0x00, at 0x010000, 4032 KB.
 partition check: partition fonts: type 1, subtype 0x40, at 0x400000, 12288 KB.
 partition check: pages of address space free for data: 123 (7872 KB).
-partition check: the whole partition at once, 12288 KB: ESP_ERR_NO_MEM.
-partition check: the most mapped at once: 123 pages (7872 KB).
-partition check: a window of 64 KB: mapped in 16 us and unmapped in 4 us, on average of 100 (0 failed).
-partition check: a window of 1024 KB: mapped in 79 us and unmapped in 7 us, on average of 100 (0 failed).
+partition check: mapping the whole partition at once, 12288 KB: ESP_ERR_NO_MEM.
+partition check: the most that maps at once: 123 pages (7872 KB).
+partition check: a window of 64 KB: mapped in 16 us and unmapped in 4 us, on average over 100 (0 failed).
+partition check: a window of 1024 KB: mapped in 79 us and unmapped in 7 us, on average over 100 (0 failed).
 partition check: read all 12288 KB in 824 ms (14902 KB/s), through windows of 1024 KB.
-partition check: every word is what it should be (3145728 words).
-partition check: scattered over 4096 KB: 20000 reads of 64 bytes in 87541 us (4377 ns a read).
-partition check: within 8 KB: 20000 reads of 64 bytes in 17349 us (867 ns a read).
+partition check: every word holds its expected value (3145728 words).
+partition check: scattered over 4096 KB: 20000 reads of 64 bytes in 87541 us (4377 ns per read).
+partition check: within 8 KB: 20000 reads of 64 bytes in 17349 us (867 ns per read).
 partition check: passed.
 ```
 

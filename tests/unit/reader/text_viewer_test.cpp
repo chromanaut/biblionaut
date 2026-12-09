@@ -818,7 +818,7 @@ TEST(TextViewer, SkipsTheGraysOfAPageWhenAnotherIsRequestedMeanwhile) {
   EXPECT_TRUE(fixture.viewer->GrayShown());
   const std::vector<std::string> lines = fixture.LinesThatBegin("text: page ");
   ASSERT_EQ(lines.size(), 2U);
-  EXPECT_NE(lines[0].find("; no grays: something else was asked for"), std::string::npos) << lines[0];
+  EXPECT_NE(lines[0].find("; no grays: something else was requested"), std::string::npos) << lines[0];
   EXPECT_EQ(lines[1].find("no grays"), std::string::npos) << lines[1];
 
   // The viewer does not wait for what it cannot do: a press on the first page
@@ -891,7 +891,7 @@ TEST(TextViewer, ShowsAnEmptyPageWhenTheCardHasNoText) {
                           [](std::uint8_t level) { return level == 3; }));
   const std::vector<std::string> lines = fixture.Lines();
   ASSERT_EQ(lines.size(), 3U);
-  EXPECT_EQ(lines[0], "text: no text at /layout/paragraphs.txt (not found).");
+  EXPECT_EQ(lines[0], "text: the viewer cannot open /layout/paragraphs.txt (not found).");
   EXPECT_EQ(lines[1].rfind("text: serif 30 px: 2 faces held, ", 0), 0U) << lines[1];
   EXPECT_EQ(lines[2].rfind("text: page 1, serif 30 px, 0 lines, 0 glyphs: ", 0), 0U) << lines[2];
 
@@ -912,7 +912,7 @@ TEST(TextViewer, FailsWithAFontsImageItCannotUse) {
   fixture.Start();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kFailed);
   EXPECT_TRUE(fixture.viewer->Resting());
-  EXPECT_EQ(fixture.LastLine(), "text: the fonts image is no good (bad image).");
+  EXPECT_EQ(fixture.LastLine(), "text: the fonts image is not valid (bad image).");
   EXPECT_TRUE(fixture.display.calls.empty());
   fixture.viewer->Tick();
   fixture.Press(Button::kRight);
@@ -922,7 +922,7 @@ TEST(TextViewer, FailsWithAFontsImageItCannotUse) {
   Fixture mono({bn::test::EmptyFace(2, 0, 20)});
   mono.Start();
   EXPECT_EQ(mono.viewer->CurrentState(), State::kFailed);
-  EXPECT_EQ(mono.LastLine(), "text: the fonts image has no serif or sans in regular.");
+  EXPECT_EQ(mono.LastLine(), "text: the fonts image has no regular serif or sans face.");
 
   // With a sans alone, the viewer shows the text in the sans.
   Fixture sans({TestFace(1, 0, 20)});

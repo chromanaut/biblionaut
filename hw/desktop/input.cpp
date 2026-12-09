@@ -16,7 +16,7 @@ core::Input& SystemInput() noexcept {
   if (!reported) {
     reported = true;
     for (const std::string& problem : instance.Problems()) {
-      std::fprintf(stderr, "warning: BN_INPUT entry '%s' is not understood and is ignored\n", problem.c_str());
+      std::fprintf(stderr, "warning: cannot parse BN_INPUT entry '%s', so the desktop ignores it\n", problem.c_str());
     }
   }
   return instance;

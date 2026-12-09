@@ -140,13 +140,13 @@ void PowerCheck::Begin() noexcept {
       .Text(" mV");
   Put(line.View());
   if (!started) {
-    Put("power check: this device says nothing of its power: the readings will be 0");
+    Put("power check: this device does not report its power: every reading is 0");
   }
   if (!modeSet) {
     line.Clear();
-    line.Text("power check: this firmware cannot do \"")
+    line.Text("power check: this firmware does not support \"")
         .Text(core::PowerModeName(settings_.mode))
-        .Text("\": it was built without power management, and stays awake");
+        .Text("\": it was built without power management, so the device stays awake");
     Put(line.View());
   }
 }
@@ -154,17 +154,17 @@ void PowerCheck::Begin() noexcept {
 void PowerCheck::OpenFile() noexcept {
   const auto complain = [this](std::string_view what, core::StorageStatus status) {
     LogLine line;
-    line.Text("power check: no file on the card: ")
+    line.Text("power check: the check has no file on the card: ")
         .Text(what)
         .Text(" (")
         .Text(core::StorageStatusName(status))
-        .Text("). Lines go to the stream only");
+        .Text("). It sends its lines only on the stream.");
     Say(line.View());
   };
 
   const core::StorageStatus made = storage_.MakeDirectory(kFolder);
   if (made != core::StorageStatus::kOk && made != core::StorageStatus::kExists) {
-    complain("its folder cannot be made", made);
+    complain("it cannot create its folder", made);
     return;
   }
 
@@ -197,11 +197,11 @@ void PowerCheck::OpenFile() noexcept {
     }
   }
   if (failed != core::StorageStatus::kOk) {
-    complain("its folder cannot be looked in", failed);
+    complain("it cannot look up the files in its folder", failed);
     return;
   }
   if (free > kMaxFiles) {
-    complain("every number is taken", core::StorageStatus::kExists);
+    complain("every file number is in use", core::StorageStatus::kExists);
     return;
   }
 
@@ -211,7 +211,7 @@ void PowerCheck::OpenFile() noexcept {
   const core::StorageStatus opened = storage_.Open(FilePath(free).View(), core::OpenMode::kCreate, file_);
   if (opened != core::StorageStatus::kOk) {
     file_ = core::kNoFile;
-    complain("it cannot be made", opened);
+    complain("it cannot create the file", opened);
     return;
   }
   number_ = free;
@@ -288,7 +288,7 @@ void PowerCheck::Tick() noexcept {
   const bool external = power_.ExternalPower();
   if (external != external_) {
     external_ = external;
-    line.Text("t=").Number(Seconds(now)).Text(external ? " USB power came" : " USB power went");
+    line.Text("t=").Number(Seconds(now)).Text(external ? " USB power connected" : " USB power disconnected");
     Put(line.View());
   }
 
@@ -301,9 +301,9 @@ void PowerCheck::Tick() noexcept {
         .Text(KindName(pending.event.kind))
         .Text(" ")
         .Text(ButtonName(pending.event.button))
-        .Text(", with the loop ")
+        .Text(", received by the loop ")
         .Number(pending.seenUs > pending.event.timeUs ? pending.seenUs - pending.event.timeUs : 0)
-        .Text(" us after it was first read");
+        .Text(" us after the reading that first showed it");
     Put(line.View());
   }
   pendingCount_ = 0;
@@ -385,8 +385,8 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
     return;
   }
   line.Clear();
-  line.Text("t=").Number(Seconds(now)).Text(" the battery has read too low ").Number(kStopAfterLines);
-  line.Text(" lines running: switching off");
+  line.Text("t=").Number(Seconds(now)).Text(" the battery has read too low on ").Number(kStopAfterLines);
+  line.Text(" lines in a row: the check switches the device off");
   Put(line.View());
   if (file_ != core::kNoFile) {
     storage_.Close(file_);
@@ -449,9 +449,9 @@ void PowerCheck::Put(std::string_view line) noexcept {
       storage_.Close(file_);
       file_ = core::kNoFile;
       LogLine lost;
-      lost.Text("power check: the file could not be written (")
+      lost.Text("power check: the check cannot write its file (")
           .Text(core::StorageStatusName(status))
-          .Text("). Lines go to the stream only");
+          .Text("). It sends its lines only on the stream.");
       Say(lost.View());
     }
   }

@@ -247,7 +247,7 @@ class GlyphPanel {
   const char* RefreshName() const noexcept;
   bool GrayShown() const noexcept { return report_.grays; }
   bool OldPlaneWritten() const noexcept { return report_.settled; }
-  const char* GrayNote() const noexcept { return report_.graysLeftOut ? "something else was asked for" : nullptr; }
+  const char* GrayNote() const noexcept { return report_.graysLeftOut ? "something else was requested" : nullptr; }
   std::uint64_t PlanesUs() const noexcept { return report_.writeUs; }
   std::uint64_t RefreshUs() const noexcept { return report_.refreshUs; }
   std::uint64_t GrayPlanesUs() const noexcept { return report_.grayWriteUs; }

@@ -163,7 +163,7 @@ void DrawingViewer::Start() noexcept {
   cacheBuffer_.reset(new (std::nothrow) std::uint8_t[kCacheBufferBytes]);
   if (!renderer_ || !gray_ || !cells_ || !errors_ || !stripPixels_ || !definitions_ || !chunk_ || !cacheRows_ ||
       !cacheBuffer_) {
-    stream_.SendText("drawings: no memory to draw them in");
+    stream_.SendText("drawings: the viewer cannot allocate the memory to draw them");
     Fail();
     return;
   }
@@ -195,7 +195,7 @@ void DrawingViewer::Start() noexcept {
   std::sort(names_.begin(), names_.end());
   if (names_.empty()) {
     LogLine line;
-    line.Text("drawings: none in ").Text(folder_);
+    line.Text("drawings: ").Text(folder_).Text(" holds no drawing or picture");
     stream_.SendText(line.View());
     return;
   }
@@ -450,7 +450,7 @@ void DrawingViewer::Finished(std::uint64_t now) noexcept {
   grayPlanesUs_ = report.grayWriteUs;
   grayPassUs_ = report.grayPassUs;
   if (!report.grays && report.graysLeftOut) {
-    grayNote_ = sheetNote_ != nullptr ? sheetNote_ : "something else was asked for";
+    grayNote_ = sheetNote_ != nullptr ? sheetNote_ : "something else was requested";
   }
   ++shown_;
   drawingsShown.Add();
@@ -585,11 +585,11 @@ std::span<const std::uint8_t> DrawingViewer::CacheStrip(std::size_t index) noexc
   if (index == 0 && !first) {
     // Read it from its start once more: for its grays, or to write it again.
     if (!fromCache_ && !cacheKept_) {
-      sheetNote_ = "it was not kept in the cache";
+      sheetNote_ = "it was not stored in the cache";
       return {};
     }
     if (cache_.BeginRead(key_) != draw::PictureCacheStatus::kOk) {
-      sheetNote_ = "it could not be read back from the cache";
+      sheetNote_ = "the viewer could not read it back from the cache";
       return {};
     }
   }
@@ -625,7 +625,7 @@ std::span<const std::uint8_t> DrawingViewer::CacheStrip(std::size_t index) noexc
         cacheFailed_ = true;
         cacheFailure_ = read;
       } else {
-        sheetNote_ = "it could not be read back from the cache";
+        sheetNote_ = "the viewer could not read it back from the cache";
       }
       return {};
     }
@@ -716,7 +716,7 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
   if (storage_.Open(path, core::OpenMode::kRead, file_) != core::StorageStatus::kOk ||
       storage_.Size(file_, fileSize_) != core::StorageStatus::kOk) {
     LogLine line;
-    line.Text("drawing ").Number(index + 1).Text(": cannot read ").Text(names_[index]);
+    line.Text("drawing ").Number(index + 1).Text(": the viewer cannot read ").Text(names_[index]);
     stream_.SendText(line.View());
     CloseFile();
     phase_ = Phase::kIdle;
@@ -828,11 +828,11 @@ bool DrawingViewer::FeedSome(std::uint64_t until) noexcept {
 
 bool DrawingViewer::StartRecording() noexcept {
   if (!spool_ || !chunkBands_) {
-    spoolFailure_ = "no memory";
+    spoolFailure_ = "the viewer could not allocate the recorder";
     return false;
   }
   if (!spoolStore_.Open(kSpoolPath)) {
-    spoolFailure_ = "the card would not take it";
+    spoolFailure_ = "the viewer cannot create the spool file on the card";
     return false;
   }
   // The filler does not need its cells until the viewer has read the file:
@@ -843,7 +843,7 @@ bool DrawingViewer::StartRecording() noexcept {
   const std::span<std::uint8_t> buffers(reinterpret_cast<std::uint8_t*>(cells_.get()), cells * sizeof(std::int16_t));
   if (!spool_->Begin(static_cast<std::int32_t>(size.width), static_cast<std::int32_t>(size.height),
                      static_cast<std::int32_t>(kBandRows), buffers, {chunkBands_.get(), kSpoolChunks}, spoolStore_)) {
-    spoolFailure_ = "not a picture it can keep";
+    spoolFailure_ = "the spool cannot record a panel of this size";
     spoolStore_.Close();
     return false;
   }
@@ -1044,10 +1044,10 @@ void DrawingViewer::Say() noexcept {
   line.Count(report.strokes, " stroke", " strokes").Text(", ");
   line.Number((clock_.NowUs() - drawingStartedUs_) / 1000).Text(" ms");
   if (fileFailed_) {
-    line.Text(", the file could not all be read");
+    line.Text(", the viewer could not read the whole file");
   }
   if (report.leftOut != 0) {
-    line.Text("; left out:");
+    line.Text("; left out, or not drawn as written:");
     for (unsigned bit = 0; bit < 32; ++bit) {
       if ((report.leftOut & (1U << bit)) != 0) {
         line.Text(" ").Text(draw::SvgLeftOutName(static_cast<draw::SvgLeftOut>(1U << bit))).Text(",");
@@ -1191,12 +1191,12 @@ bool DrawingViewer::PictureMemory() noexcept {
 
 bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
   if (!PictureMemory()) {
-    SayNotShown("no memory to show it in");
+    SayNotShown("the viewer cannot allocate the memory to show it");
     return false;
   }
   const std::string path = folder_ + "/" + names_[index];
   if (pictureFile_->Open(storage_, path, core::OpenMode::kRead) != core::StorageStatus::kOk) {
-    SayNotShown("cannot read it");
+    SayNotShown("the viewer cannot read it");
     return false;
   }
   if (!ReadPictureHeader()) {
@@ -1232,7 +1232,7 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
       why.Text("its rows need ").Number(maker_->RowRoom()).Text(" bytes");
       SayNotShown(why.View());
     } else {
-      SayNotShown("it cannot be scaled");
+      SayNotShown("the viewer cannot scale it");
     }
     return false;
   }
@@ -1254,7 +1254,7 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
     return true;
   }
   if (!StartPictureRead()) {
-    SayNotShown("it cannot be scaled");
+    SayNotShown("the viewer cannot scale it");
     return false;
   }
   return true;
@@ -1505,7 +1505,7 @@ void DrawingViewer::KeyFor(std::size_t left, std::size_t top, std::size_t width,
 
 bool DrawingViewer::FindInCache() noexcept {
   if (!known_) {
-    cacheNote_ = "its file's time is not known";
+    cacheNote_ = "the viewer cannot read the file's size and last-modified time";
     return false;
   }
   const std::uint64_t started = clock_.NowUs();
@@ -1585,7 +1585,7 @@ void DrawingViewer::FinishCaching() noexcept {
   // have failed, and next time it may not.
   if (!picture_ && fileFailed_) {
     cache_.Close();
-    cacheNote_ = "the file could not all be read";
+    cacheNote_ = "the viewer could not read the whole file";
     return;
   }
   const std::uint64_t started = clock_.NowUs();
@@ -1604,12 +1604,12 @@ void DrawingViewer::SayCache() noexcept {
   if (fromCache_) {
     line.Text("read ").Number(cacheBytes_ / 1024).Text(" KB in ").Number(cacheUs_ / 1000).Text(" ms");
   } else if (cacheKept_) {
-    line.Text("kept, ").Number(cacheBytes_ / 1024).Text(" KB in ").Number(cacheUs_ / 1000).Text(" ms");
+    line.Text("stored, ").Number(cacheBytes_ / 1024).Text(" KB in ").Number(cacheUs_ / 1000).Text(" ms");
     if (cacheNote_ != nullptr) {
-      line.Text(", after it was found ").Text(cacheNote_);
+      line.Text(", after the cache reported its copy as ").Text(cacheNote_);
     }
   } else {
-    line.Text("not kept: ").Text(cacheNote_ != nullptr ? cacheNote_ : "no reason given");
+    line.Text("not stored: ").Text(cacheNote_ != nullptr ? cacheNote_ : "no reason given");
   }
   stream_.SendText(line.View());
 }

@@ -39,17 +39,24 @@ namespace {
 // class that the application can allocate this way to the limit, whichever
 // build switch enables it, so that the firmwares CI builds check them all.
 constexpr std::size_t kMostInOnePiece = 131072;
-static_assert(sizeof(bn::reader::BookCheck) <= kMostInOnePiece, "the book check is more than a block the heap has");
-static_assert(sizeof(bn::reader::LayoutCheck) <= kMostInOnePiece, "the layout check is more than a block the heap has");
-static_assert(sizeof(bn::reader::PagesCheck) <= kMostInOnePiece, "the pages check is more than a block the heap has");
-static_assert(sizeof(bn::reader::ImportCheck) <= kMostInOnePiece, "the import check is more than a block the heap has");
+static_assert(sizeof(bn::reader::BookCheck) <= kMostInOnePiece,
+              "the book check is larger than the largest block the heap can allocate");
+static_assert(sizeof(bn::reader::LayoutCheck) <= kMostInOnePiece,
+              "the layout check is larger than the largest block the heap can allocate");
+static_assert(sizeof(bn::reader::PagesCheck) <= kMostInOnePiece,
+              "the pages check is larger than the largest block the heap can allocate");
+static_assert(sizeof(bn::reader::ImportCheck) <= kMostInOnePiece,
+              "the import check is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::reader::StorageCheck) <= kMostInOnePiece,
-              "the storage check is more than a block the heap has");
-static_assert(sizeof(bn::reader::PowerCheck) <= kMostInOnePiece, "the power check is more than a block the heap has");
-static_assert(sizeof(bn::reader::BookViewer) <= kMostInOnePiece, "the book viewer is more than a block the heap has");
-static_assert(sizeof(bn::reader::TextViewer) <= kMostInOnePiece, "the text viewer is more than a block the heap has");
+              "the storage check is larger than the largest block the heap can allocate");
+static_assert(sizeof(bn::reader::PowerCheck) <= kMostInOnePiece,
+              "the power check is larger than the largest block the heap can allocate");
+static_assert(sizeof(bn::reader::BookViewer) <= kMostInOnePiece,
+              "the book viewer is larger than the largest block the heap can allocate");
+static_assert(sizeof(bn::reader::TextViewer) <= kMostInOnePiece,
+              "the text viewer is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::reader::DrawingViewer) <= kMostInOnePiece,
-              "the drawing viewer is more than a block the heap has");
+              "the drawing viewer is larger than the largest block the heap can allocate");
 
 // Plain console output goes through the ROM printf: it is unbuffered and does
 // not touch the C library's buffered stdio. This toolchain's picolibc has an
@@ -83,7 +90,7 @@ void AnnounceSavedCrash() noexcept {
   }
   // No addresses here: anyone reading them would take them as belonging to
   // this firmware, and the crash may have been in an earlier one.
-  esp_rom_printf("Crash report saved %u restart(s) ago: %s, in task %s. bn-trace shows all of it.\n",
+  esp_rom_printf("Crash report saved %u restart(s) ago: %s, in task %s. bn-trace decodes the whole report.\n",
                  static_cast<unsigned>(report->bootsSince), report->reason.data(), report->task.data());
 }
 
@@ -104,88 +111,89 @@ extern "C" void app_main() {
 
   static bn::reader::App app(bn::reader::DefaultServices());
 #ifdef BN_PLANE_CHECK
-  esp_rom_printf("Plane check build: the panel's planes are read back whenever it comes to rest.\n");
+  esp_rom_printf("Plane check build: the firmware reads back the panel's planes whenever the panel becomes idle.\n");
   bn::hw::CheckPanelPlanes();
 #endif
 #ifdef BN_STORAGE_CHECK
-  esp_rom_printf("Storage check build: the SD card is written to at start and at each press of Power.\n");
+  esp_rom_printf("Storage check build: the check writes to the SD card at start and at each press of Power.\n");
   app.CheckStorage();
 #endif
 #ifdef BN_BOOK_CHECK
 #ifdef BN_BOOK_CHECK_BRIEF
   esp_rom_printf(
-      "Book check build, brief: every book on the SD card is opened at start and at each press of "
-      "Power, and none is read through.\n");
+      "Book check build, brief: the check opens every book on the SD card at start and at each press of "
+      "Power, and reads none of them in full.\n");
   app.CheckBooks(true);
 #else
-  esp_rom_printf("Book check build: every book on the SD card is read at start and at each press of Power.\n");
+  esp_rom_printf("Book check build: the check reads every book on the SD card at start and at each press of Power.\n");
   app.CheckBooks();
 #endif
   if (app.BookChecker() == nullptr) {
-    esp_rom_printf("There is not the memory for the book check: it will not run.\n");
+    esp_rom_printf("There is not enough memory for the book check, so it will not run.\n");
   }
 #endif
 #ifdef BN_LAYOUT_CHECK
-  esp_rom_printf("Layout check build: the layout code is timed at start and at each press of Power.\n");
+  esp_rom_printf("Layout check build: the check times the layout code at start and at each press of Power.\n");
   app.CheckLayout();
   if (app.LayoutChecker() == nullptr) {
-    esp_rom_printf("There is not the memory for the layout check: it will not run.\n");
+    esp_rom_printf("There is not enough memory for the layout check, so it will not run.\n");
   }
 #endif
 #ifdef BN_PAGES_CHECK
   esp_rom_printf(
-      "Pages check build: the bundles in /pages on the SD card are set in pages at start and at each press of "
-      "Power.\n");
+      "Pages check build: the check lays out the bundles in /pages on the SD card in pages at start and at each "
+      "press of Power.\n");
   app.CheckPages();
   if (app.PagesChecker() == nullptr) {
-    esp_rom_printf("There is not the memory for the pages check: it will not run.\n");
+    esp_rom_printf("There is not enough memory for the pages check, so it will not run.\n");
   }
 #endif
 #ifdef BN_IMPORT_CHECK
   esp_rom_printf(
-      "Import check build: every book under /books on the SD card is made a bundle, written to the card, at start "
-      "and at each press of Power.\n");
+      "Import check build: the check imports every book under /books on the SD card into a bundle that it writes "
+      "to the card, at start and at each press of Power.\n");
   app.CheckImport(BN_IMPORT_CHECK_FOLDER);
   if (app.ImportChecker() == nullptr) {
-    esp_rom_printf("There is not the memory for the import check: it will not run.\n");
+    esp_rom_printf("There is not enough memory for the import check, so it will not run.\n");
   }
 #endif
 #ifdef BN_DRAWING_VIEWER
   esp_rom_printf(
-      "Drawing viewer build: the SVG, PNG, JPEG and GIF files in /drawings on the SD card are shown, Down and Up "
-      "going from one to the next.\n");
+      "Drawing viewer build: the viewer shows the SVG, PNG, JPEG and GIF files in /drawings on the SD card, and "
+      "Down and Up move from one to the next.\n");
 #ifdef BN_DRAWING_TOUR
-  esp_rom_printf("Drawing tour: each drawing is shown once, by itself, and timed.\n");
+  esp_rom_printf("Drawing tour: the viewer shows each drawing once, with no button presses, and times it.\n");
   app.ViewDrawings(bn::reader::DrawingViewer::kFolder, true);
 #else
   app.ViewDrawings(bn::reader::DrawingViewer::kFolder);
 #endif
   if (app.DrawingsViewer() == nullptr) {
-    esp_rom_printf("There is not the memory for the drawing viewer: it will not run.\n");
+    esp_rom_printf("There is not enough memory for the drawing viewer, so it will not run.\n");
   }
 #endif
 #ifdef BN_TEXT_VIEWER
   esp_rom_printf(
-      "Text viewer build: the text of /layout/paragraphs.txt on the SD card is shown in the faces of the fonts "
-      "partition's image, Right and Left turning the page, Confirm changing the size and Back the face.\n");
+      "Text viewer build: the viewer shows the text of /layout/paragraphs.txt on the SD card in the faces of the "
+      "fonts partition's image. Right and Left turn the page, Confirm changes the size and Back changes the face.\n");
   if (bn::hw::SystemFonts().Size() == 0) {
     esp_rom_printf("This device's flash has no fonts partition: flash the firmware's partition table.\n");
   }
 #ifdef BN_TEXT_TOUR
-  esp_rom_printf("Text tour: two pages in each face at each size are shown, by itself, and timed.\n");
+  esp_rom_printf(
+      "Text tour: the viewer shows two pages in each face at each size, with no button presses, and times them.\n");
   app.ViewText(true);
 #else
   app.ViewText();
 #endif
   if (app.TextsViewer() == nullptr) {
-    esp_rom_printf("There is not the memory for the text viewer: it will not run.\n");
+    esp_rom_printf("There is not enough memory for the text viewer, so it will not run.\n");
   }
 #endif
 #ifdef BN_BOOK_VIEWER
   esp_rom_printf(
-      "Book viewer build: the books in the bundles of /pages on the SD card are shown in the faces of the fonts "
-      "partition's image, Down and Up turning the page, Right and Left going to the chapter after and the one "
-      "before, Confirm changing the size and, held, the face, and Back going to the next book.\n");
+      "Book viewer build: the viewer shows the books in the bundles of /pages on the SD card in the faces of the "
+      "fonts partition's image. Down and Up turn the page, Right and Left go to the next and the previous chapter, "
+      "Confirm changes the size and, held, the face, and Back goes to the next book.\n");
   if (bn::hw::SystemFonts().Size() == 0) {
     esp_rom_printf("This device's flash has no fonts partition: flash the firmware's partition table.\n");
   }
@@ -196,25 +204,25 @@ extern "C" void app_main() {
   constexpr std::optional<std::uint32_t> kMargin;
 #endif
 #ifdef BN_BOOK_TOUR
-  esp_rom_printf("Book tour: some pages of each book are shown, by itself, and timed.\n");
+  esp_rom_printf("Book tour: the viewer shows some pages of each book, with no button presses, and times them.\n");
   static_cast<void>(app.ViewBook(true, "", kMargin));
 #else
   static_cast<void>(app.ViewBook(false, "", kMargin));
 #endif
   if (app.BooksViewer() == nullptr) {
-    esp_rom_printf("There is not the memory for the book viewer: it will not run.\n");
+    esp_rom_printf("There is not enough memory for the book viewer, so it will not run.\n");
   }
 #endif
 #ifdef BN_POWER_CHECK
   esp_rom_printf("Power check build (" BN_POWER_CHECK_NAME
-                 "): a record of what the battery is used for is kept in "
+                 "): the check records what uses the battery in "
                  "/biblionaut-power on the SD card.\n");
   bn::reader::PowerCheck::Settings power;
   power.mode = static_cast<bn::core::PowerMode>(BN_POWER_CHECK);
   power.stopMillivolts = BN_POWER_CHECK_STOP_MV;
   app.CheckPower(power);
   if (app.PowerChecker() == nullptr) {
-    esp_rom_printf("There is not the memory for the power check: it will not run.\n");
+    esp_rom_printf("There is not enough memory for the power check, so it will not run.\n");
   }
 #endif
   app.Start();
@@ -227,7 +235,7 @@ extern "C" void app_main() {
   // watch the start: the panel takes seconds to show its first picture, and
   // a card takes seconds to be found.
   if (esp_task_wdt_add(nullptr) != ESP_OK) {
-    esp_rom_printf("The watchdog would not take the application's task: a hang will not be noticed.\n");
+    esp_rom_printf("The watchdog rejected the application's task, so nothing will detect a hang.\n");
   }
   while (true) {
     // A pause before each turn, if the application asks for one: none

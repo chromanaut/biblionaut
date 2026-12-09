@@ -141,8 +141,8 @@ const DeviceProfile& Chosen() noexcept {
       return device;
     }
   }
-  std::fprintf(stderr, "warning: BN_DEVICE '%s' is not a device the desktop knows, so it simulates the %s\n", name,
-               kDevices[0].name);
+  std::fprintf(stderr, "warning: BN_DEVICE '%s' is not a device that the desktop simulates, so it simulates the %s\n",
+               name, kDevices[0].name);
   return kDevices[0];
 }
 

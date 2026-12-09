@@ -107,12 +107,12 @@ On the desktop, run it with `BN_POWER_CHECK=light`, with `BN_STORAGE` naming the
 ```
 power check: version 0.1.0-dev+0a59cd9, build light, started by power on, a line every 1 s, off under 3400 mV
 t=0 refresh 1 took 193275 us
-t=0 press down, with the loop 8027 us after it was first read
+t=0 press down, received by the loop 8027 us after the reading that first showed it
 t=0 refresh 2 took 24157 us
-t=0 release down, with the loop 11130 us after it was first read
+t=0 release down, received by the loop 11130 us after the reading that first showed it
 t=1 usb=0 mv=3987 lo=3987 hi=3987 asleep_ms=0 awake_ms=1010 sleeps=0 turns=81 turn_gap_us=18336 reads=0 read_gap_us=0 unsettled=0 events=2 refreshes=2
 t=1 gauge ma=-38 lo=-38 hi=-38 readings=1 mah=1000
-t=1 press back, with the loop 4872 us after it was first read
+t=1 press back, received by the loop 4872 us after the reading that first showed it
 t=1 refresh 3 took 209593 us
 t=2 usb=0 mv=3987 lo=3987 hi=3987 asleep_ms=0 awake_ms=1001 sleeps=0 turns=80 turn_gap_us=23435 reads=0 read_gap_us=0 unsettled=0 events=1 refreshes=1
 t=2 gauge ma=-38 lo=-38 hi=-38 readings=1 mah=1000

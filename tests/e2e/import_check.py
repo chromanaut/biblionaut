@@ -286,7 +286,7 @@ def main() -> int:
         expect("import check: FAILED: 1 of 5 books failed: the check could not import it, or could not read its "
                "bundle back as written." in lines,
                "the check did not say one book of five failed:\n" + "\n".join(lines))
-        expect(any(re.fullmatch(r"book \d+: FAILED\. it is not a ZIP file that can be read: .*\.", line)
+        expect(any(re.fullmatch(r"book \d+: FAILED\. the importer cannot read the EPUB as a ZIP file: .*\.", line)
                    for line in lines), "the check did not say which book failed, or how:\n" + "\n".join(lines))
         of_books = said_of_books(lines)
         for book in made:

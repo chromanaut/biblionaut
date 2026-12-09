@@ -285,16 +285,16 @@ After each fill, and once after the eight odd windows, it reads the plane back a
 On the X4:
 
 ```
-window check: a panel of 800 by 480, 100 bytes a row
-window check: new plane, whole rows: right, written in 14230 us
-window check: new plane, columns of a byte: right, written in 31226 us
-window check: new plane, eight rows at a time: right, written in 23048 us
-window check: new plane, odd windows over whole rows: right, written in 2622 us
-window check: old plane, whole rows: right, written in 14179 us
-window check: old plane, columns of a byte: right, written in 31180 us
-window check: old plane, eight rows at a time: right, written in 23041 us
-window check: old plane, odd windows over whole rows: right, written in 2613 us
-window check: windows outside the panel, or not filled exactly, refused
+window check: a panel of 800 by 480, 100 bytes per row
+window check: new plane, whole rows: correct, written in 14230 us
+window check: new plane, columns one byte wide: correct, written in 31226 us
+window check: new plane, eight rows at a time: correct, written in 23048 us
+window check: new plane, odd windows over whole rows: correct, written in 2622 us
+window check: old plane, whole rows: correct, written in 14179 us
+window check: old plane, columns one byte wide: correct, written in 31180 us
+window check: old plane, eight rows at a time: correct, written in 23041 us
+window check: old plane, odd windows over whole rows: correct, written in 2613 us
+window check: windows outside the panel, or with the wrong number of bytes, rejected
 window check: done
 ```
 
@@ -336,23 +336,23 @@ On the X4:
 
 ```
 gray check: a full refresh to white took 3719 ms
-gray check: the picture, the drive voltages off between the refreshes
+gray check: the picture, with the drive voltages off between the refreshes
 gray check: black and white written in 290 ms
 gray check: the half refresh took 1709 ms
-gray check: in black and white, every gray black; held 5 s
+gray check: in black and white, with every gray shown as black; held 5 s
 gray check: the gray planes written in 581 ms
 gray check: the gray pass took 288 ms
-gray check: LOOK NOW: four patches, black to white; the four-level ramp smoother than the two-level one; held 30 s
+gray check: LOOK NOW: four patches, black to white; the four-level ramp should look smoother than the two-level one; held 30 s
 gray check: the squares written in 300 ms
 gray check: the half refresh took 1709 ms
-gray check: LOOK NOW: large squares; any trace of the patches or the ramps is grays not cleared; held 15 s
-gray check: the picture, the drive voltages kept up from one to the other
+gray check: LOOK NOW: large squares; any trace of the patches or the ramps is grays that the refresh did not clear; held 15 s
+gray check: the picture, with the drive voltages on from one refresh to the next
 gray check: black and white written in 290 ms
 gray check: the half refresh took 1569 ms
-gray check: in black and white, every gray black; held 5 s
+gray check: in black and white, with every gray shown as black; held 5 s
 gray check: the gray planes written in 581 ms
 gray check: the gray pass took 208 ms
-gray check: LOOK NOW: four patches, black to white; the four-level ramp smoother than the two-level one; held 30 s
+gray check: LOOK NOW: four patches, black to white; the four-level ramp should look smoother than the two-level one; held 30 s
 gray check: done
 ```
 

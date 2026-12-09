@@ -27,54 +27,57 @@ void OnHeapFailure(const bn::core::HeapFailure& failure) noexcept {
 void PrintUsage(const char* program) {
   std::fprintf(stderr,
                "usage: %s [--run-ms N] [--window]\n"
-               "  --run-ms N   keep running for N milliseconds (default: start and exit;\n"
-               "               with --window, until the window is closed)\n"
-               "  --window     show the panel in a window, and take the buttons from the\n"
-               "               keyboard as well as from BN_INPUT (a build configured with\n"
-               "               -DBN_DESKTOP_WINDOW=ON)\n"
+               "  --run-ms N   run for N milliseconds (default: start and exit; with\n"
+               "               --window, run until the window is closed)\n"
+               "  --window     show the panel in a window, and read the buttons from the\n"
+               "               keyboard as well as from BN_INPUT (needs a build configured\n"
+               "               with -DBN_DESKTOP_WINDOW=ON)\n"
                "Set BN_SERIAL_OUT to a file name to capture the diagnostic stream.\n"
                "Set BN_TURN_PAUSE_MS to how long the loop waits before each turn, in\n"
-               "milliseconds (10): 0 has the turns come one after another.\n"
-               "Set BN_PLANE_CHECK to have the panel's planes read back and checked\n"
-               "whenever it comes to rest.\n"
-               "Set BN_STORAGE to a folder to stand for the SD card, and BN_STORAGE_CHECK\n"
-               "to have it put through its paces at start and at each (scripted) press\n"
+               "milliseconds (10); 0 runs the turns one after another.\n"
+               "Set BN_PLANE_CHECK to read back and check the panel's planes whenever the\n"
+               "panel becomes idle.\n"
+               "Set BN_STORAGE to a folder that stands in for the SD card, and\n"
+               "BN_STORAGE_CHECK to test the folder at start and at each (scripted) press\n"
                "of Power.\n"
-               "Set BN_BOOK_CHECK instead to have every EPUB in that folder's books folder\n"
-               "read from end to end, at the same moments; and BN_BOOK_CHECK_BRIEF with it\n"
-               "to have each only opened, and none read through.\n"
-               "Set BN_LAYOUT_CHECK instead to have the layout code timed, and the text in\n"
-               "that folder's layout folder set in lines, at the same moments.\n"
-               "Set BN_PAGES_CHECK instead to have the chapters of the bundles in that\n"
-               "folder's pages folder set in pages and timed, at the same moments.\n"
-               "Set BN_IMPORT_CHECK instead to have every EPUB in that folder's books folder\n"
-               "made a bundle and every chapter of it imported, at the same moments: the\n"
-               "bundles go in the folder's imported folder, or in the one that\n"
+               "Set BN_BOOK_CHECK instead to read every EPUB in that folder's books folder\n"
+               "from end to end, at the same moments; set BN_BOOK_CHECK_BRIEF as well to\n"
+               "only open each one, and read none of them in full.\n"
+               "Set BN_LAYOUT_CHECK instead to time the layout code, and to lay out the\n"
+               "text in that folder's layout folder in lines, at the same moments.\n"
+               "Set BN_PAGES_CHECK instead to lay out the chapters of the bundles in that\n"
+               "folder's pages folder in pages, and time them, at the same moments.\n"
+               "Set BN_IMPORT_CHECK instead to make a bundle of every EPUB in that folder's\n"
+               "books folder and import every chapter of it, at the same moments: the check\n"
+               "writes the bundles in the folder's imported folder, or in the one that\n"
                "BN_IMPORT_CHECK_FOLDER names (/pages).\n"
-               "Set BN_DRAWINGS instead to have the SVG, PNG, JPEG and GIF files in that\n"
-               "folder's drawings folder shown in place of the test pattern, Down and Up\n"
-               "going from one to the next; and BN_DRAWING_TOUR as well to have it go\n"
-               "round them twice by itself.\n"
-               "Set BN_TEXT to a fonts image (made by bn-font) instead to have the text of\n"
-               "that folder's layout/paragraphs.txt set in its faces a page at a time:\n"
-               "Right and Left turn the page, Confirm changes the size and Back the face;\n"
-               "and BN_TEXT_TOUR as well to have it go through two pages in each face at\n"
-               "each size by itself.\n"
-               "Set BN_BOOK to a fonts image instead to have the books in the bundles of\n"
-               "that folder's pages folder (made by bn-bundle) shown a page at a time:\n"
-               "Down and Up turn the page, Right and Left go to the chapter after and the\n"
-               "one before, Confirm changes the size and, held, the face, and Back goes to\n"
-               "the next book and, held, justifies lines the next way; BN_BOOK_TOUR as well\n"
-               "to have it go through some pages of each book by itself; BN_BOOK_JUSTIFY\n"
-               "as ragged, book or justified for how it justifies lines to begin with (as\n"
-               "the book says, for book; ragged unless it is set); and BN_BOOK_MARGIN as\n"
-               "the pixels it leaves round the text (8; a quarter of the panel's narrower\n"
-               "side at the most, 120).\n"
-               "Set BN_POWER_CHECK to awake, light or clock to have a record kept in that\n"
-               "folder of what is done with the battery (BN_BATTERY_MV, and BN_ON_BATTERY).\n"
-               "BN_POWER_CHECK_LINE_MS is how often it writes a line (60000),\n"
-               "BN_POWER_CHECK_AWAKE_MS how long it holds the device awake at the start\n"
-               "(60000), and BN_POWER_CHECK_STOP_MV the voltage it switches off under (3400).\n",
+               "Set BN_DRAWINGS instead to show the SVG, PNG, JPEG and GIF files in that\n"
+               "folder's drawings folder in place of the test pattern, with Down and Up\n"
+               "moving from one to the next; set BN_DRAWING_TOUR as well to have the viewer\n"
+               "go through them twice with no button presses.\n"
+               "Set BN_TEXT instead to a fonts image (made by bn-font) to lay out the text\n"
+               "of that folder's layout/paragraphs.txt in its faces a page at a time:\n"
+               "Right and Left turn the page, Confirm changes the size and Back changes the\n"
+               "face; set BN_TEXT_TOUR as well to have the viewer show two pages in each\n"
+               "face at each size with no button presses.\n"
+               "Set BN_BOOK instead to a fonts image to show the books in the bundles of\n"
+               "that folder's pages folder (made by bn-bundle) a page at a time: Down and\n"
+               "Up turn the page, Right and Left go to the next and the previous chapter,\n"
+               "Confirm changes the size and, held, the face, and Back goes to the next\n"
+               "book and, held, switches to the next way of justifying lines. Set\n"
+               "BN_BOOK_TOUR as well to have the viewer show some pages of each book with\n"
+               "no button presses; BN_BOOK_JUSTIFY to ragged, book or justified for how\n"
+               "the viewer justifies lines at first (book follows the book's own setting;\n"
+               "ragged if the variable is not set); and BN_BOOK_MARGIN to the margin around\n"
+               "the text, in pixels (8; at most a quarter of the panel's narrower side, 120\n"
+               "on an X4).\n"
+               "Set BN_POWER_CHECK to awake, light or clock to record in that folder what\n"
+               "uses the battery (BN_BATTERY_MV sets the battery's voltage in millivolts,\n"
+               "and BN_ON_BATTERY simulates running on the battery).\n"
+               "BN_POWER_CHECK_LINE_MS sets how often the check writes a line (60000),\n"
+               "BN_POWER_CHECK_AWAKE_MS how long it keeps the device awake at the start\n"
+               "(60000), and BN_POWER_CHECK_STOP_MV the voltage below which it switches the\n"
+               "device off (3400).\n",
                program);
 }
 
@@ -311,12 +314,14 @@ int main(int argc, char** argv) {
   // NOLINTEND(concurrency-mt-unsafe)
   if (checks.power) {
     if (!PowerCheckSettings(powerMode, checks.powerSettings)) {
-      std::fprintf(stderr, "BN_POWER_CHECK must be awake, light or clock, and the numbers that go with it numbers.\n");
+      std::fprintf(
+          stderr, "BN_POWER_CHECK must be awake, light or clock, and the variables that go with it must be numbers.\n");
       return 2;
     }
     if (checks.drawings || checks.text || checks.book) {
       std::fprintf(stderr,
-                   "BN_POWER_CHECK records the test pattern's refreshes: not with BN_DRAWINGS, BN_TEXT or BN_BOOK.\n");
+                   "BN_POWER_CHECK records the test pattern's refreshes, so it cannot run with BN_DRAWINGS, BN_TEXT or "
+                   "BN_BOOK.\n");
       return 2;
     }
   }
@@ -326,25 +331,25 @@ int main(int argc, char** argv) {
       1) {
     std::fprintf(stderr,
                  "BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK, BN_IMPORT_CHECK, BN_DRAWINGS, "
-                 "BN_TEXT and BN_BOOK would get in each other's way: set one of them.\n");
+                 "BN_TEXT and BN_BOOK conflict with each other: set only one of them.\n");
     return 2;
   }
   if (checks.justify != nullptr && std::string_view(checks.justify) != "ragged" &&
       std::string_view(checks.justify) != "book" && std::string_view(checks.justify) != "justified") {
-    std::fprintf(stderr, "BN_BOOK_JUSTIFY: %s is none of ragged, book and justified\n", checks.justify);
+    std::fprintf(stderr, "BN_BOOK_JUSTIFY: %s is not ragged, book or justified\n", checks.justify);
     return 2;
   }
   if (bookMargin != nullptr) {
     std::uint64_t pixels = 0;
     if (!NumberFrom("BN_BOOK_MARGIN", 0, pixels)) {
-      std::fprintf(stderr, "BN_BOOK_MARGIN: %s is no number of pixels\n", bookMargin);
+      std::fprintf(stderr, "BN_BOOK_MARGIN: %s is not a number of pixels\n", bookMargin);
       return 2;
     }
     checks.margin = static_cast<std::uint32_t>(std::min<std::uint64_t>(pixels, UINT32_MAX));
   }
   // The hardware layer reads the image, as it reads a device's partition.
   if ((checks.text || checks.book) && bn::hw::SystemFonts().Size() == 0) {
-    std::fprintf(stderr, "%s: cannot read %s, or there is nothing in it\n", checks.text ? "BN_TEXT" : "BN_BOOK",
+    std::fprintf(stderr, "%s: cannot read %s, or it is empty\n", checks.text ? "BN_TEXT" : "BN_BOOK",
                  checks.text ? textImage : bookImage);
     return 2;
   }
@@ -374,7 +379,7 @@ int main(int argc, char** argv) {
   // panel's simulation, the scripted presses still to come, the counters.
   bn::core::StartCause cause = defaults.startCause;
   while (Run(ForRun(defaults, buttons, cause), checks, window.get(), limit) == Ended::kAsleep) {
-    std::printf("Asleep: Power wakes it.\n");
+    std::printf("Asleep: press Power to wake the device.\n");
     std::fflush(stdout);
     if (!WaitForPower(buttons, window.get(), limit)) {
       break;

@@ -152,7 +152,7 @@ constexpr Bank kGrayBank = {0x29, {&x3::kGrayVcom, &x3::kGrayWw, &x3::kGrayBb, &
 // limit for a refresh, one for switching the voltages on or off. When the
 // voltages are already on, the controller answers a command to switch them
 // on with no spell of BUSY at all.
-constexpr std::int64_t kMaxRefreshUs = 30'000'000;
+constexpr std::int64_t kMaxRefreshUs = std::int64_t{hw::kLongestBusyUs};
 constexpr std::int64_t kMaxPowerUs = 2'000'000;
 // The longest a write waits for BUSY to be high again after its commands.
 constexpr std::int64_t kMaxSettleUs = 1'000'000;
@@ -358,6 +358,27 @@ class X3Display final : public hw::PlaneController {
     length_ = 0;
     next_ = 0;
     return true;
+  }
+
+  void Stop() noexcept override {
+    // Only a controller that Start() has set up: in an X4 these pins reach
+    // a controller of another kind, and a pulse would wake a controller
+    // that is asleep.
+    if (!started_) {
+      return;
+    }
+    // The same pulse as Start() sends. On a reset the controller disables
+    // every function and releases its source, gate, border and VCOM
+    // outputs, as its datasheet states, so the refresh ends, with the
+    // steps of its chain that were still to come.
+    StopExpecting();
+    length_ = 0;
+    next_ = 0;
+    gpio_set_level(kPinReset, 0);
+    esp_rom_delay_us(2000);
+    gpio_set_level(kPinReset, 1);
+    started_ = false;
+    analogOn_ = false;
   }
 
  private:

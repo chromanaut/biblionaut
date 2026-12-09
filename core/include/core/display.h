@@ -258,7 +258,7 @@ class Display {
   virtual void Hurry() noexcept = 0;
 
   // True if the panel refused an operation or never finished one. The panel
-  // shows nothing more.
+  // shows nothing more until it is started again (Start()).
   virtual bool Failed() const noexcept = 0;
 
   // The result of showing the last picture, so far.

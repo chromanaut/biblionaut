@@ -48,11 +48,20 @@ namespace bn::hw {
 // plane at a time. It writes a picture of two levels unchanged, because its
 // bytes are already the planes' bits. No method waits except Sleep(): Tick()
 // writes strips until the time it is given.
+//
+// If the controller refuses an operation, or stays busy for longer than
+// kGiveUpUs, the panel has failed (Failed()). It then stops the controller
+// (PlaneController::Stop()), so that the drive voltages do not stay on, and
+// does nothing more until Start(), which begins as after Sleep(): the panel
+// may show part of a picture, and the first picture is shown by a half or
+// full refresh.
 class PlanePanel final : public core::Display {
  public:
   // If a refresh, or switching the voltages off, is still under way after
-  // this long, the panel treats it as failed.
-  static constexpr std::uint64_t kGiveUpUs = 20'000'000;
+  // this long, the panel treats it as failed: a second longer than a
+  // driver waits, so that the panel never gives up on work that the driver
+  // still expects to end.
+  static constexpr std::uint64_t kGiveUpUs = kLongestBusyUs + 1'000'000;
   // How many bytes of a plane the panel converts from a picture's pixels and
   // writes at a time.
   static constexpr std::size_t kChunkBytes = 2048;

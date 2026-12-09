@@ -102,6 +102,7 @@ class SimDisplay final : public hw::PlaneController {
   bool Busy() noexcept override;
   [[nodiscard]] bool PowerOff() noexcept override;
   [[nodiscard]] bool Sleep() noexcept override;
+  void Stop() noexcept override;
 
   // What the panel shows (once the refresh in progress, if any, is over),
   // in black and white, as WriteRows() takes rows: a gray counts as black.

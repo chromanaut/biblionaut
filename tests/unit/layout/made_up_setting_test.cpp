@@ -43,7 +43,7 @@ BlockMeasures MeasuresOf(const BlockStyle& style, const PageGeometry& geometry =
   return measures;
 }
 
-TEST(MadeUpSetting, GivesABlockThatSaysNothingTheWholePageAndALineAndAQuarterOfItsSize) {
+TEST(MadeUpSetting, SetsABlockThatSpecifiesNothingAcrossThePageWithLinesOneAndAQuarterTimesItsSize) {
   const BlockMeasures plain = MeasuresOf({});
   EXPECT_EQ(plain.firstWidth, 1760);
   EXPECT_EQ(plain.restWidth, 1760);
@@ -75,13 +75,13 @@ TEST(MadeUpSetting, AddsUpTheThreeAmountsOfALength) {
   EXPECT_EQ(measures.spaceAfter, 44);
 }
 
-TEST(MadeUpSetting, PutsHalfTheReadersSizeBetweenATablesColumnsAndNoneNarrowerThanATenthOfThePage) {
+TEST(MadeUpSetting, SetsATablesColumnsHalfTheReadersSizeApartAndNoneNarrowerThanATenthOfThePage) {
   const BlockMeasures plain = MeasuresOf({});
   EXPECT_EQ(plain.columnGap, 32);
   EXPECT_EQ(plain.narrowestColumn, 176);
 }
 
-TEST(MadeUpSetting, TakesALineHeightAsAMultipleOfTheSizeOrAsALength) {
+TEST(MadeUpSetting, ReadsALineHeightAsAMultipleOfTheSizeOrAsALength) {
   BlockStyle multiple;
   multiple.has = bn::epub::kBlockLineHeight;
   multiple.size = 1500;
@@ -98,7 +98,7 @@ TEST(MadeUpSetting, TakesALineHeightAsAMultipleOfTheSizeOrAsALength) {
   EXPECT_EQ(MeasuresOf(length).lineHeight, 1);
 }
 
-TEST(MadeUpSetting, TakesALineHeightOfNothingAsNormal) {
+TEST(MadeUpSetting, ReadsALineHeightOfZeroAsNormal) {
   // This is how the importer writes `line-height: normal`: one and a quarter
   // times the text's size, as where the block specifies nothing.
   BlockStyle normal;
@@ -114,7 +114,7 @@ TEST(MadeUpSetting, TakesALineHeightOfNothingAsNormal) {
 constexpr SpacingLimits kLimits{
     .mostMargin = 200, .mostIndent = 50, .mostSpace = 300, .leastLineHeight = 900, .mostLineHeight = 1500};
 
-TEST(MadeUpSetting, HoldsALineHeightToItsLimitsOfTheTextsSize) {
+TEST(MadeUpSetting, LimitsALineHeightInProportionToTheTextsSize) {
   BlockStyle style;
   style.has = bn::epub::kBlockLineHeight;
   for (const auto& [multiple, high] :
@@ -142,7 +142,7 @@ TEST(MadeUpSetting, HoldsALineHeightToItsLimitsOfTheTextsSize) {
   EXPECT_EQ(MeasuresOf(style, {}, kLimits).lineHeight, 32);
 }
 
-TEST(MadeUpSetting, HoldsEachMarginToItsLimitOfThePage) {
+TEST(MadeUpSetting, LimitsEachMarginToAFractionOfThePagesWidth) {
   // A fifth of 1,760 is 352, on either side and however the margin is
   // specified.
   BlockStyle style;
@@ -169,7 +169,7 @@ TEST(MadeUpSetting, HoldsEachMarginToItsLimitOfThePage) {
   EXPECT_EQ(MeasuresOf(style, {.width = 1000, .height = 760}, kLimits).left, 200);
 }
 
-TEST(MadeUpSetting, HoldsTheMarginsOfBlocksOneInsideAnotherTogether) {
+TEST(MadeUpSetting, LimitsTheCombinedMarginsOfNestedBlocks) {
   // A quotation 40 pixels in from each side, as a browser indents one, is 160
   // quarters in. Two, one inside the other, are 320 in. Three would be 480 in,
   // and the setting limits them to 352.
@@ -203,7 +203,7 @@ TEST(MadeUpSetting, SetsACenteredBlockAtItsWidthInTheMiddleOfThePage) {
   EXPECT_EQ(measures.restWidth, 1760 - 352 - 352);
 }
 
-TEST(MadeUpSetting, HoldsTheFirstLinesIndentByItselfOnTopOfTheMargin) {
+TEST(MadeUpSetting, LimitsTheFirstLinesIndentByItselfAndAddsItToTheMargin) {
   // An indent of at most 88 is unchanged, and a larger one becomes 88.
   BlockStyle style;
   style.marginLeft = {.em = 0, .px = 320, .percent = 0};
@@ -226,7 +226,7 @@ TEST(MadeUpSetting, HoldsTheFirstLinesIndentByItselfOnTopOfTheMargin) {
   EXPECT_EQ(MeasuresOf(style, {}, kLimits).firstWidth, 1760 - 88);
 }
 
-TEST(MadeUpSetting, HoldsAHangingIndentByItselfAndToTheEdgeOfThePage) {
+TEST(MadeUpSetting, LimitsAHangingIndentByItselfAndToTheEdgeOfThePage) {
   // A hanging first line begins as far back as its indent specifies, 88 at
   // most, and no further back than the page's edge.
   BlockStyle style;
@@ -247,7 +247,7 @@ TEST(MadeUpSetting, HoldsAHangingIndentByItselfAndToTheEdgeOfThePage) {
   EXPECT_EQ(measures.firstWidth, 1760 - 352 + 64);
 }
 
-TEST(MadeUpSetting, InABlockReadFromRightToLeftHoldsTheIndentAtTheRight) {
+TEST(MadeUpSetting, PlacesTheIndentAtTheRightInABlockReadFromRightToLeft) {
   BlockStyle style;
   style.direction = 1;
   style.marginLeft = {.em = 0, .px = 320, .percent = 0};
@@ -262,7 +262,7 @@ TEST(MadeUpSetting, InABlockReadFromRightToLeftHoldsTheIndentAtTheRight) {
   EXPECT_EQ(measures.firstWidth, 1760 - 160 - 352 - 64);
 }
 
-TEST(MadeUpSetting, HoldsTheSpaceAboveAndBelowABlockToItsLimitOfThePage) {
+TEST(MadeUpSetting, LimitsTheSpaceAboveAndBelowABlockToAFractionOfThePagesHeight) {
   // The limit is 228 of 760. Ten of the reader's ems, 160 pixels, are
   // unchanged, and so is 30% of the page's width, 132. Twenty ems, and the
   // page's width, become 228.
@@ -283,7 +283,7 @@ TEST(MadeUpSetting, HoldsTheSpaceAboveAndBelowABlockToItsLimitOfThePage) {
   EXPECT_EQ(measures.spaceAfter, 120);
 }
 
-TEST(MadeUpSetting, WithNoLimitsTakesABooksSpacingAsItIsWritten) {
+TEST(MadeUpSetting, KeepsABooksSpacingAsWrittenWithNoLimits) {
   BlockStyle style;
   style.has = bn::epub::kBlockLineHeight;
   style.lineMultiple = 3000;
@@ -299,7 +299,7 @@ TEST(MadeUpSetting, WithNoLimitsTakesABooksSpacingAsItIsWritten) {
   EXPECT_EQ(measures.lineHeight, 48);
 }
 
-TEST(MadeUpSetting, HoldsABooksSpacingToTheReadersLimitsUnlessGivenOthers) {
+TEST(MadeUpSetting, LimitsABooksSpacingByTheDefaultLimitsUnlessGivenOthers) {
   BlockStyle style;
   style.has = bn::epub::kBlockLineHeight;
   style.lineMultiple = 9000;
@@ -318,7 +318,7 @@ TEST(MadeUpSetting, HoldsABooksSpacingToTheReadersLimitsUnlessGivenOthers) {
   EXPECT_EQ(given.lineHeight, limited.lineHeight);
 }
 
-TEST(MadeUpSetting, HoldsWhateverABlockSaysToWhatAPageCanShow) {
+TEST(MadeUpSetting, LimitsAnyBlockStyleToWhatAPageCanShow) {
   constexpr std::int16_t kMost = std::numeric_limits<std::int16_t>::max();
   constexpr std::int16_t kLeast = std::numeric_limits<std::int16_t>::min();
   for (const SpacingLimits& limits : {kLimits, kNoSpacingLimits, SpacingLimits{}}) {
@@ -369,7 +369,7 @@ TEST(MadeUpSetting, NumbersARunsStyleByItsWeightAndSlant) {
   RunMeasures measures;
   setting.MeasureRun(block, RunStyle{}, measures);
   EXPECT_EQ(measures.style, 0);
-  EXPECT_EQ(measures.hyphenator, nullptr) << "none, until a chapter's are told";
+  EXPECT_EQ(measures.hyphenator, nullptr) << "none until the setting receives a chapter's hyphenators";
   setting.MeasureRun(block, RunStyle{.bits = bn::epub::kTextBold}, measures);
   EXPECT_EQ(measures.style, 1);
   setting.MeasureRun(block, RunStyle{.bits = bn::epub::kTextItalic, .language = 3}, measures);
@@ -379,7 +379,7 @@ TEST(MadeUpSetting, NumbersARunsStyleByItsWeightAndSlant) {
   EXPECT_EQ(measures.style, 3);
 }
 
-TEST(MadeUpSetting, GivesTheRunsOfAHeadingNoHyphenator) {
+TEST(MadeUpSetting, AssignsTheRunsOfAHeadingNoHyphenator) {
   OneLanguage english("en");
   MadeUpSetting setting({});
   setting.HyphenateIn(bn::layout::ChapterHyphenators({&english.hyphenator, 1}, "en", "en", {}));
@@ -396,7 +396,7 @@ TEST(MadeUpSetting, GivesTheRunsOfAHeadingNoHyphenator) {
   EXPECT_EQ(measures.hyphenator, &english.hyphenator);
 }
 
-TEST(MadeUpSetting, GivesEachRunTheHyphenatorOfItsLanguage) {
+TEST(MadeUpSetting, AssignsEachRunTheHyphenatorOfItsLanguage) {
   OneLanguage english("EN-us");
   MadeUpSetting setting({});
   SegmentBlock heading;
@@ -480,7 +480,7 @@ TEST(MadeUpSetting, DoesNotDropACapitalThatWouldLeaveALineNarrowerThanATenthOfTh
   EXPECT_EQ(DroppedOf(3000, "T", style).lines, 2);
 }
 
-TEST(MadeUpSetting, MakesAPictureFitThePageOrTakesItAsItIsDeclared) {
+TEST(MadeUpSetting, FitsAPictureToThePageOrUsesItsDeclaredHeight) {
   MadeUpSetting setting({});  // A page 440 pixels wide and 760 high.
   const SegmentBlock block;
   const StyleLength none;

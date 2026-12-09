@@ -10,7 +10,7 @@ namespace {
 
 using bn::layout::MadeUpFace;
 
-TEST(MadeUpFace, GivesEachKindOfCharacterItsWidth) {
+TEST(MadeUpFace, ReturnsTheWidthOfEachKindOfCharacter) {
   EXPECT_EQ(MadeUpFace::CharacterWidth('a', 0), 36);
   EXPECT_EQ(MadeUpFace::CharacterWidth('i', 0), 18);
   EXPECT_EQ(MadeUpFace::CharacterWidth('.', 0), 18);

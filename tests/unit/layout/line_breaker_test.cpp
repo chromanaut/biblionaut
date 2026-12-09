@@ -430,7 +430,7 @@ std::uint64_t CheapestWorkedForwards(const Items& items, const Widths& first, st
 
 // ---- Tests ----
 
-TEST(LineBreaker, PutsAParagraphThatFitsOnOneLine) {
+TEST(LineBreaker, EmitsOneLineForAParagraphThatFits) {
   const Items items = FromText("one two three");
   const Broken broken = BreakWith(items, {}, 20);
 
@@ -460,7 +460,7 @@ TEST(LineBreaker, EndsLinesAtSpacesAndLeavesThoseSpacesOut) {
   EXPECT_TRUE(broken.lines[1].last);
 }
 
-TEST(LineBreaker, TakesAWordDownEarlyToEvenOutTheLines) {
+TEST(LineBreaker, MovesAWordDownEarlyToEvenOutTheLines) {
   // Filling each line as full as it will go gives "aaa bb", "cc", "ddddd", with
   // a gap of four after "cc". Moving "bb" down leaves gaps of three and one.
   EXPECT_EQ(LinesOf("aaa bb cc ddddd", {}, 6), (Text{"aaa", "bb cc", "ddddd"}));
@@ -472,7 +472,7 @@ TEST(LineBreaker, LetsTheLastLineBeShort) {
   EXPECT_EQ(LinesOf("aaaaaa bbb c", {}, 10), (Text{"aaaaaa bbb", "c"}));
 }
 
-TEST(LineBreaker, ChargesTheLastLineOfAParagraphThatGoesOn) {
+TEST(LineBreaker, ChargesTheLastLineOfAParagraphThatContinues) {
   // Where the paragraph continues after these items, the line that would be
   // their last line by themselves is not a last line here. The breaker evens
   // out the two lines, and neither reports that it ends the paragraph.
@@ -488,7 +488,7 @@ TEST(LineBreaker, ChargesTheLastLineOfAParagraphThatGoesOn) {
   EXPECT_TRUE(BreakWith(ended, {}, 10, 16384, 0, true).lines.back().last);
 }
 
-TEST(LineBreaker, GivesEachOfTheFirstLinesItsOwnWidth) {
+TEST(LineBreaker, BreaksEachOfTheFirstLinesToItsOwnWidth) {
   // Two narrow lines, as beside a drop cap, and then the full width.
   EXPECT_EQ(LinesOf("aa bb cc dd ee ff gg", {4, 4}, 10), (Text{"aa", "bb", "cc dd ee", "ff gg"}));
   // A first line that is shorter, as with an indent.
@@ -519,7 +519,7 @@ TEST(LineBreaker, ShowsTheHyphenAndCountsItsWidth) {
   EXPECT_EQ(LinesOf("aaaa bbbb~cccc", {}, 9, 0), (Text{"aaaa", "bbbbcccc"}));
 }
 
-TEST(LineBreaker, KeepsABreakNoLineEndsAtAmongTheItemsOfItsLine) {
+TEST(LineBreaker, KeepsABreakWhereNoLineEndsAmongTheItemsOfItsLine) {
   const Items items = FromText("aa~bb cc~dd");
   const Broken broken = BreakWith(items, {}, 20);
 
@@ -530,7 +530,7 @@ TEST(LineBreaker, KeepsABreakNoLineEndsAtAmongTheItemsOfItsLine) {
   EXPECT_EQ(AsText(items, broken.lines), (Text{"aabb ccdd"}));
 }
 
-TEST(LineBreaker, EndsALineWhereItIsMadeTo) {
+TEST(LineBreaker, EndsALineAtAForcedBreak) {
   const Items items = FromText("aa bb|cc dd");
   const Broken broken = BreakWith(items, {}, 20);
 
@@ -558,7 +558,7 @@ TEST(LineBreaker, LeavesAnEmptyLineBetweenTwoForcedBreaks) {
   EXPECT_TRUE(broken.lines[1].last);
 }
 
-TEST(LineBreaker, GivesNoLineAfterAForcedBreakThatNothingFollows) {
+TEST(LineBreaker, EmitsNoLineAfterAForcedBreakThatNothingFollows) {
   EXPECT_EQ(LinesOf("aa bb|", {}, 20), (Text{"aa bb"}));
   EXPECT_EQ(LinesOf("aa bb| ", {}, 20), (Text{"aa bb"}));
 }
@@ -578,7 +578,7 @@ TEST(LineBreaker, DropsSpacesAtTheStartAfterAForcedBreakAndAtTheEnd) {
   EXPECT_TRUE(broken.pendingInOrder);
 }
 
-TEST(LineBreaker, TakesSpacesInARowAsOne) {
+TEST(LineBreaker, MergesSpacesInARowIntoOne) {
   const Items apart = FromText("aa   bb");
   const Broken broken = BreakWith(apart, {}, 4);
   EXPECT_EQ(AsText(apart, broken.lines), (Text{"aa", "bb"}));
@@ -617,7 +617,7 @@ TEST(LineBreaker, BreaksAStretchThatIsTooWideWhereItCan) {
   EXPECT_EQ(broken.overfullLines, 1U);
 }
 
-TEST(LineBreaker, TakesAParagraphThatIsAllOneStretchTooWide) {
+TEST(LineBreaker, EmitsAParagraphThatIsAllOneStretchTooWideAsOneLine) {
   const Items items = FromText("aaaaaaaaaaaa");
   const Broken broken = BreakWith(items, {4}, 6);
 
@@ -637,7 +637,7 @@ TEST(LineBreaker, IgnoresABreakWithNoBoxBeforeItOrAfterIt) {
   ExpectSound(items, broken.lines, {}, 3);
 }
 
-TEST(LineBreaker, GivesNoLinesForAParagraphWithNoBoxes) {
+TEST(LineBreaker, EmitsNoLinesForAParagraphWithNoBoxes) {
   for (const std::string_view text : {"", "   ", "~", " ~ "}) {
     const Items items = FromText(text);
     const Broken broken = BreakWith(items, {}, 10);
@@ -647,7 +647,7 @@ TEST(LineBreaker, GivesNoLinesForAParagraphWithNoBoxes) {
   }
 }
 
-TEST(LineBreaker, NumbersTheLinesAndSaysWhichEndTheParagraph) {
+TEST(LineBreaker, NumbersTheLinesAndMarksWhichOnesEndTheParagraph) {
   const Items items = FromText("aa bb cc dd ee ff gg hh");
   const Broken broken = BreakWith(items, {}, 5);
 
@@ -658,7 +658,7 @@ TEST(LineBreaker, NumbersTheLinesAndSaysWhichEndTheParagraph) {
   }
 }
 
-TEST(LineBreaker, RefusesTooFewNodesAndWidthsItCannotUse) {
+TEST(LineBreaker, RejectsTooFewNodesAndWidthsItCannotUse) {
   Collector collector;
   std::array<LineBreaker::Node, LineBreaker::kMinNodes> nodes{};
 
@@ -690,7 +690,7 @@ TEST(LineBreaker, RefusesTooFewNodesAndWidthsItCannotUse) {
   EXPECT_EQ(breaker.Begin(LineWidths{.first = most, .rest = LineBreaker::kMaxWidth}, collector), BreakStatus::kOk);
 }
 
-TEST(LineBreaker, DoesNothingBeforeItIsBegunOrAfterItIsFinished) {
+TEST(LineBreaker, DoesNothingBeforeBeginOrAfterFinish) {
   Collector collector;
   std::array<LineBreaker::Node, LineBreaker::kMinNodes> nodes{};
   LineBreaker breaker(nodes);
@@ -734,7 +734,7 @@ TEST(LineBreaker, BreaksOneParagraphAfterAnother) {
   }
 }
 
-TEST(LineBreaker, AbandonsAParagraphWhenAnotherIsBegun) {
+TEST(LineBreaker, AbandonsAParagraphWhenBeginStartsAnother) {
   Collector collector;
   std::array<LineBreaker::Node, LineBreaker::kMinNodes> nodes{};
   LineBreaker breaker(nodes);
@@ -779,7 +779,7 @@ TEST(LineBreaker, FindsACheapestWayWhereEveryWayCanBeTried) {
   }
 }
 
-TEST(LineBreaker, FindsACheapestWayForAParagraphThatGoesOnWhereEveryWayCanBeTried) {
+TEST(LineBreaker, FindsACheapestWayForAParagraphThatContinuesWhereEveryWayCanBeTried) {
   Dice dice(2027);
   for (int round = 0; round < 300; ++round) {
     const Items items = MadeUp(dice, dice.Between(1, 7), 8, round % 3 == 0);
@@ -886,7 +886,7 @@ TEST(LineBreaker, StaysNearTheCheapestWayWhenAParagraphOutgrowsItsNodes) {
   }
 }
 
-TEST(LineBreaker, StillGivesLinesThatFitWithTheFewestNodes) {
+TEST(LineBreaker, StillEmitsLinesThatFitWithTheFewestNodes) {
   Dice dice(3);
   std::uint32_t forced = 0;
   for (int round = 0; round < 60; ++round) {
@@ -958,7 +958,7 @@ TEST(LineBreaker, KeepsItsNumbersSmallHoweverWideTheParagraphGrows) {
   }
 }
 
-TEST(LineBreaker, TakesAStretchWiderThanItsNumbersCanCount) {
+TEST(LineBreaker, SaturatesTheWidthOfAStretchWiderThan32BitsCanHold) {
   // Nowhere to end a line, and widths that add up to more than 32 bits can
   // hold. The result is one line that is too wide, and its width stops at the
   // largest value that it can hold.
@@ -980,7 +980,7 @@ TEST(LineBreaker, TakesAStretchWiderThanItsNumbersCanCount) {
   EXPECT_EQ(collector.lines[0].width, std::numeric_limits<std::uint32_t>::max());
 }
 
-TEST(LineBreaker, GivesNothingOutBeforeTheEndUnlessItHasTo) {
+TEST(LineBreaker, EmitsNoLinesBeforeTheEndUnlessItHasTo) {
   const Items items = FromText("aa bb cc dd ee ff gg hh ii jj");
   std::array<LineBreaker::Node, LineBreaker::kMinNodes> nodes{};
   LineBreaker breaker(nodes);
@@ -997,7 +997,7 @@ TEST(LineBreaker, GivesNothingOutBeforeTheEndUnlessItHasTo) {
   EXPECT_EQ(breaker.SettledEarly(), 0U);
 }
 
-TEST(LineBreaker, SettlesOnlyAsManyLinesAsItIsAskedFor) {
+TEST(LineBreaker, SettlesOnlyAsManyLinesAsTheCallerRequests) {
   const Items items = FromText("aa bb cc dd ee ff");
   std::array<LineBreaker::Node, LineBreaker::kMinNodes> nodes{};
   LineBreaker breaker(nodes);
@@ -1051,7 +1051,7 @@ TEST(LineBreaker, SettlesNothingWhileAllThatIsLeftWouldGoOnOneLine) {
   EXPECT_EQ(breaker.SettledEarly(), 0U);
 }
 
-TEST(LineBreaker, LetsACallerHoldOnlySoManyItems) {
+TEST(LineBreaker, LetsACallerHoldALimitedNumberOfItems) {
   // The breaker has nodes to spare, so the only lines that it emits early are
   // the ones the caller asks for. The caller asks whenever it holds more items
   // than it wants to. There are no forced breaks to make it easy.
@@ -1103,7 +1103,7 @@ Items DearestToSettle(std::size_t places) {
   return items;
 }
 
-TEST(LineBreaker, DoesNoMoreInOneCallThanItSaysItWill) {
+TEST(LineBreaker, DoesNoMoreWorkInOneCallThanItsStatedBound) {
   for (const std::size_t nodeCount :
        {LineBreaker::kMinNodes, std::size_t{100}, LineBreaker::kUsualNodes, std::size_t{1000}}) {
     const Items items = DearestToSettle(3 * nodeCount);
@@ -1173,7 +1173,7 @@ Items Awkward(Dice& dice, std::size_t words, std::uint32_t lineWidth) {
   return items;
 }
 
-TEST(LineBreaker, IsHeldToThatByParagraphsMadeToBeAwkward) {
+TEST(LineBreaker, KeepsEachCallWithinItsBoundOnAwkwardParagraphs) {
   Dice dice(77);
   std::uint32_t settledEarly = 0;
   std::uint32_t overfull = 0;

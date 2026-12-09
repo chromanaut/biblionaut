@@ -56,7 +56,7 @@ struct Outline {
   }
 };
 
-TEST(FontStems, MovesAStemSoThatItsLeftEdgeIsOnAPixelsAndKeepsItsWidth) {
+TEST(FontStems, MovesAStemSoThatItsLeftEdgeIsOnAPixelBoundaryAndKeepsItsWidth) {
   for (const bool clockwise : {true, false}) {
     Outline outline;
     // 1.30 pixels in, and 2.45 pixels wide.
@@ -71,14 +71,14 @@ TEST(FontStems, MovesAStemSoThatItsLeftEdgeIsOnAPixelsAndKeepsItsWidth) {
   }
 }
 
-TEST(FontStems, TakesAStemHalfAPixelOutToTheLeft) {
+TEST(FontStems, MovesAStemThatIsHalfAPixelOutToTheLeft) {
   Outline outline;
   outline.Rectangle(96, 0, 253, 1024);
   EXPECT_TRUE(outline.LineUp().moved);
   EXPECT_EQ(outline.Xs(), (std::vector<std::int32_t>{64, 64, 221, 221}));
 }
 
-TEST(FontStems, LeavesAStemOnAPixelsEdgeWhereItIs) {
+TEST(FontStems, LeavesAStemOnAPixelBoundaryWhereItIs) {
   Outline outline;
   outline.Rectangle(128, 0, 285, 1024);
   const StemsLinedUp lined = outline.LineUp();
@@ -87,7 +87,7 @@ TEST(FontStems, LeavesAStemOnAPixelsEdgeWhereItIs) {
   EXPECT_EQ(outline.Xs(), (std::vector<std::int32_t>{128, 128, 285, 285}));
 }
 
-TEST(FontStems, MovesTheStemsAfterTheFirstByTheirDistanceFromItAndWhatIsBetweenInProportion) {
+TEST(FontStems, MovesLaterStemsByTheirDistanceFromTheFirstAndPointsBetweenInProportion) {
   Outline outline;
   // The first stem is 3.06 pixels in, and moves 4 64ths left. The second is
   // 8.45 pixels after it, and moves to 8 pixels after it, 33 64ths left.
@@ -106,7 +106,7 @@ TEST(FontStems, MovesTheStemsAfterTheFirstByTheirDistanceFromItAndWhatIsBetweenI
                                                      485, 485, 540, 540}));
 }
 
-TEST(FontStems, KeepsTheRoomBetweenTwoStemsWithinHalfAPixelOfTheFonts) {
+TEST(FontStems, KeepsTheSpaceBetweenTwoStemsWithinHalfAPixelOfTheFonts) {
   Outline outline;
   // The first stem is 30 64ths past a pixel edge, and the second is 4.06 pixels
   // after it. Moved each to its own nearest edge, 30 left and 30 right, they
@@ -121,7 +121,7 @@ TEST(FontStems, KeepsTheRoomBetweenTwoStemsWithinHalfAPixelOfTheFonts) {
   EXPECT_EQ(outline.Xs(), (std::vector<std::int32_t>{0, 0, 70, 70, 256, 256, 326, 326}));
 }
 
-TEST(FontStems, MovesWhatIsBeyondTheOutermostStemsWithThem) {
+TEST(FontStems, MovesPointsBeyondTheOutermostStemsWithThem) {
   Outline outline;
   outline.Rectangle(196, 0, 353, 1024);
   // A foot on the left, and one on the right.
@@ -153,7 +153,7 @@ TEST(FontStems, FindsTheStemBesideAnArmJoinedToItsMiddle) {
   EXPECT_EQ(outline.Xs(), (std::vector<std::int32_t>{128, 128, 278, 278, 928, 928, 278, 278}));
 }
 
-TEST(FontStems, MovesAGlyphThatWouldReachPastItsAdvanceAPixelBack) {
+TEST(FontStems, ShiftsAGlyphAPixelBackIfItWouldReachPastItsAdvance) {
   // Lining up the stem would move it 28 64ths right, and a foot reaches to 9.84
   // pixels in a glyph whose advance is 10 pixels. At 10.28 pixels the foot
   // would reach into the next letter's space, so the whole glyph moves 36 left
@@ -170,7 +170,7 @@ TEST(FontStems, MovesAGlyphThatWouldReachPastItsAdvanceAPixelBack) {
   EXPECT_EQ(outline.Xs(), (std::vector<std::int32_t>{64, 64, 214, 214, 264, 264, 594, 594}));
 }
 
-TEST(FontStems, LeavesAGlyphThatWouldReachPastItsAdvanceEitherWayAsItWas) {
+TEST(FontStems, LeavesAGlyphAsItWasIfBothMovesReachIntoANeighborsSpace) {
   // As above, with a foot on the left as well, starting 10 64ths after the pen,
   // which a move of a pixel back would put before the pen.
   Outline outline;
@@ -188,7 +188,7 @@ TEST(FontStems, LeavesAGlyphThatWouldReachPastItsAdvanceEitherWayAsItWas) {
   EXPECT_EQ(outline.Xs(), (std::vector<std::int32_t>{128, 128, 278, 278, 328, 328, 658, 658, 38, 38, 108, 108}));
 }
 
-TEST(FontStems, TakesStemsThatOverlapAcrossAsOne) {
+TEST(FontStems, CountsStemsThatOverlapHorizontallyAsOne) {
   Outline outline;
   outline.Rectangle(100, 0, 250, 1024);
   outline.Rectangle(110, 1100, 260, 2000);
@@ -224,7 +224,7 @@ TEST(FontStems, LeavesAnOutlineWithNoStemAsItIs) {
   }
 }
 
-TEST(FontStems, LeavesAnOutlineWhoseContoursDoNotFitItsPointsAsItIs) {
+TEST(FontStems, LeavesAnOutlineWhoseContoursDoNotMatchItsPointsAsItIs) {
   Outline outline;
   outline.Rectangle(83, 0, 240, 1024);
   outline.ends = {5};

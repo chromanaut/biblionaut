@@ -134,7 +134,7 @@ class LinePlacerTest : public testing::Test {
   Teller teller_;
 };
 
-TEST_F(LinePlacerTest, TellsOfEachGlyphWhereThePenIsAndMovesThePenByTheGlyphsStep) {
+TEST_F(LinePlacerTest, ReportsEachGlyphsPenPositionAndMovesThePenByTheGlyphsStep) {
   EXPECT_EQ(Place("bcd", false, 7), 37);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{7, 17, 27}));
   // An a moves the pen half a pixel more, which is a whole pixel on the page,
@@ -146,7 +146,7 @@ TEST_F(LinePlacerTest, TellsOfEachGlyphWhereThePenIsAndMovesThePenByTheGlyphsSte
   EXPECT_TRUE(teller_.told.empty());
 }
 
-TEST_F(LinePlacerTest, MovesThePenByEverySpaceOfARunAndTakesTheRunAsOnePlaceBetweenWords) {
+TEST_F(LinePlacerTest, MovesThePenByEverySpaceOfARunAndTreatsTheRunAsOnePlaceBetweenWords) {
   EXPECT_EQ(Place("b c"), 25);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 15}));
   // Two spaces, a tab and a carriage return are each as wide as a space.
@@ -165,7 +165,7 @@ TEST_F(LinePlacerTest, MovesThePenByEverySpaceOfARunAndTakesTheRunAsOnePlaceBetw
   EXPECT_EQ(placer_.End(false), 26);
 }
 
-TEST_F(LinePlacerTest, SharesWhatALineIsSpreadByAmongItsPlacesAndTheOddPixelsEvenlyAlongIt) {
+TEST_F(LinePlacerTest, SharesALinesJustificationAmongItsPlacesAndSpreadsTheLeftoverPixelsEvenly) {
   // Four words and three places, 55 pixels wide before any spread.
   EXPECT_EQ(Place("b b b b", false, 0, 3, 3), 58);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 16, 32, 48}));
@@ -198,7 +198,7 @@ TEST_F(LinePlacerTest, SharesWhatALineIsSpreadByAmongItsPlacesAndTheOddPixelsEve
   }
 }
 
-TEST_F(LinePlacerTest, KernsTwoGlyphsOfAStretchAndNothingAcrossASpaceAStyleOrWhatIsNotDrawn) {
+TEST_F(LinePlacerTest, KernsWithinAStretchButNotAcrossASpaceAStyleChangeOrACharacterThatIsNotDrawn) {
   EXPECT_EQ(Place("qu"), 18);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 8}));
   EXPECT_EQ(Place("q u"), 25);
@@ -217,7 +217,7 @@ TEST_F(LinePlacerTest, KernsTwoGlyphsOfAStretchAndNothingAcrossASpaceAStyleOrWha
   EXPECT_EQ(teller_.told[1].width, 9);
 }
 
-TEST_F(LinePlacerTest, JoinsAndKernsTheLettersOfAStretchThatComesInSeveralPieces) {
+TEST_F(LinePlacerTest, JoinsAndKernsTheLettersOfAStretchThatArrivesInSeveralPieces) {
   teller_.told.clear();
   placer_.Begin(teller_, 0, 0, 0);
   placer_.Add("bf", kSerif);
@@ -246,7 +246,7 @@ TEST_F(LinePlacerTest, JoinsAndKernsTheLettersOfAStretchThatComesInSeveralPieces
   EXPECT_EQ(teller_.told[2].width, 9);
 }
 
-TEST_F(LinePlacerTest, ShowsAHyphenAfterTheLastGlyphOfALineThatEndsInsideAWordKernedWithIt) {
+TEST_F(LinePlacerTest, PlacesAHyphenKernedWithTheLastGlyphOfALineThatEndsInsideAWord) {
   EXPECT_EQ(Place("bb", true), 26);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 10, 20}));
   ASSERT_EQ(teller_.told.size(), 3U);
@@ -259,7 +259,7 @@ TEST_F(LinePlacerTest, ShowsAHyphenAfterTheLastGlyphOfALineThatEndsInsideAWordKe
   EXPECT_EQ(teller_.told.size(), 2U);
 }
 
-TEST_F(LinePlacerTest, TellsOfEachGlyphWhereItsStyleStandsAndMovesThePenAsForAnyOther) {
+TEST_F(LinePlacerTest, ReportsEachGlyphAtItsStylesRiseAndAdvancesThePenAsForAnyOther) {
   const auto line = [this] {
     teller_.told.clear();
     placer_.Begin(teller_, 0, 0, 0);
@@ -286,7 +286,7 @@ TEST_F(LinePlacerTest, TellsOfEachGlyphWhereItsStyleStandsAndMovesThePenAsForAny
   EXPECT_EQ(teller_.Rises(), (std::vector<int>{0, -5, -5, -5}));
 }
 
-TEST_F(LinePlacerTest, DrawsWhatAFaceLacksFromItsFallbackOrAsItsMarkForNone) {
+TEST_F(LinePlacerTest, DrawsACharacterTheFaceLacksFromTheFallbackOrAsTheFacesGlyphZero) {
   EXPECT_EQ(Place("b\xCE\xB1"
                   "b"),
             29);
@@ -298,7 +298,7 @@ TEST_F(LinePlacerTest, DrawsWhatAFaceLacksFromItsFallbackOrAsItsMarkForNone) {
   EXPECT_EQ(teller_.told.size(), 3U);
 }
 
-TEST_F(LinePlacerTest, DrawsAStretchLongerThanIsTakenAsOneInPartsAndKernsNothingFromOneToTheNext) {
+TEST_F(LinePlacerTest, DrawsATooLongStretchInPartsAndKernsNothingFromOnePartToTheNext) {
   const std::size_t most = LinePlacer::kMostStretchBytes;
   // The q is the last byte of the first part, and the u the first of the
   // second.
@@ -321,7 +321,7 @@ TEST_F(LinePlacerTest, DrawsAStretchLongerThanIsTakenAsOneInPartsAndKernsNothing
   EXPECT_EQ(Place(text), static_cast<int>(most * 50));
 }
 
-TEST_F(LinePlacerTest, TellsEveryMoveOfThePenFromTheLinesStartToItsEnd) {
+TEST_F(LinePlacerTest, ReportsEveryMovementOfThePenFromTheLinesStartToItsEnd) {
   // Glyphs, a space, a glyph kerned with the one after it, and the hyphen,
   // kerned with the o before it.
   EXPECT_EQ(Place("bc quo", true, 7), 65);
@@ -339,7 +339,7 @@ TEST_F(LinePlacerTest, TellsEveryMoveOfThePenFromTheLinesStartToItsEnd) {
   }
 }
 
-TEST_F(LinePlacerTest, TellsEachMoveWithTheStyleRiseAndMarksOfItsText) {
+TEST_F(LinePlacerTest, ReportsEachMovementWithTheStyleRiseAndMarksOfItsText) {
   measure_.SetRise(kItalic, 5);
   teller_.steps.clear();
   placer_.Begin(teller_, 0, 0, 1);
@@ -361,7 +361,7 @@ TEST_F(LinePlacerTest, TellsEachMoveWithTheStyleRiseAndMarksOfItsText) {
   }
 }
 
-TEST_F(LinePlacerTest, TellsAGlyphWithTheMarksOfTheFirstByteItStandsFor) {
+TEST_F(LinePlacerTest, ReportsAGlyphWithTheMarksOfTheFirstByteItStandsFor) {
   // The ligature of an f and an i with the f marked and the i not, then the
   // other way around, and then a character whose bytes have different marks.
   teller_.steps.clear();
@@ -394,7 +394,7 @@ TEST_F(LinePlacerTest, TellsAGlyphWithTheMarksOfTheFirstByteItStandsFor) {
   EXPECT_EQ(teller_.Steps(), "0-6:3");
 }
 
-TEST_F(LinePlacerTest, DoesNothingUntilALineIsBegunOrOnceItIsOver) {
+TEST_F(LinePlacerTest, DoesNothingBeforeBeginOrAfterEnd) {
   placer_.Add("bbb", kSerif);
   EXPECT_EQ(placer_.End(true), 0);
   EXPECT_TRUE(teller_.told.empty());
@@ -415,7 +415,7 @@ class Gathered final : public bn::layout::TextLineSink {
   std::vector<bn::layout::TextLine> lines;
 };
 
-TEST_F(LinePlacerTest, EndsEveryLineOfASetParagraphWhereTheSetterWasToldItWould) {
+TEST_F(LinePlacerTest, EndsEveryLineOfALaidOutParagraphAtTheWidthTheSetterReported) {
   bn::layout::Hyphenator hyphenator;
   ASSERT_EQ(hyphenator.Open(bn::hyphenation::BuiltIn().front().table), bn::layout::HyphenStatus::kOk);
   std::vector<bn::layout::LineBreaker::Node> nodes(bn::layout::LineBreaker::kUsualNodes);

@@ -42,11 +42,12 @@ The portable parts (`core`, `epub`, `draw`, `layout`) follow stricter rules.
 They allocate from arenas, not from the general heap, and they call nothing that can throw, so every failure reaches their caller as a return value.
 `reader` and `hw` may use the general heap and the standard library's allocating types where that is simpler.
 
-- **No general heap**: no `std::string`, `std::vector`, `std::function`, `std::shared_ptr`, iostreams or C stdio streams (`snprintf` into a caller's buffer is fine).
-  `tools/check-banned.py` enforces this in the portable parts.
+- **No general heap**: no `std::string`, `std::vector`, `std::function`, `std::shared_ptr` or other standard type that allocates, no `new` or `malloc`, no iostreams and no C stdio streams (placement new into the caller's memory and `snprintf` into a caller's buffer are fine).
+  `tools/check-banned.py` enforces this in the portable parts ([Banned constructs](checks.md#banned-constructs)).
 - **Nothing that can throw**, which rules out more than it seems: `string_view::substr`, `.at()`, `optional::value()`.
   `tools/check-firmware-symbols.sh` finds any call into exception support in the firmware's build of these parts.
   The `.value()` of `std::optional` and `std::expected` leaves no such call, only an abort, so `tools/check-banned.py` rejects it: test for the value, then read it with `*` or `->`.
+  It rejects `std::visit`, and `std::get` on a `std::variant`, for the same reason.
 - **Memory comes from the caller**: a span to work in, an `Arena`, or a `RegionHeap` inside a block that the caller provides (this is how expat receives its memory).
   An object that needs more memory than it was given reports that; it does not allocate more.
 - **Every failure is a return value**, usually a status with a `...Name()` function for diagnostics.

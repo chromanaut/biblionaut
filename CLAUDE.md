@@ -241,7 +241,7 @@ Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 
 `core`, `epub`, `draw` and `layout` target a device with a few hundred KB of RAM:
 
-- No general heap allocation: no `std::string`, `std::vector`, `std::function` or `std::shared_ptr`, no iostreams, no C stdio streams (`snprintf` into a caller's buffer is fine).
+- No general heap allocation: no `std::string`, `std::vector`, `std::function`, `std::shared_ptr` or other standard type that allocates, no `new` or `malloc`, no iostreams, no C stdio streams (placement new into the caller's memory and `snprintf` into a caller's buffer are fine).
   `tools/check-banned.py` enforces this.
 - Nothing that can throw; with exceptions disabled, a throw aborts.
   That rules out more than it seems: `string_view::substr`, `.at()`, `optional::value()`.

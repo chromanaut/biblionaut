@@ -31,9 +31,19 @@ link counts as its text and not its address. Anything longer than a short
 entry goes after the table, one sentence per line, or the table becomes a
 list. --fix does not shorten a row.
 
+Two files list the documents in docs/, for anyone looking for the one
+they need: README.md, in its list under the heading Documentation, and
+CLAUDE.md, in its table after "Where to start:". Nothing else would show
+that a new document is missing from them, so each must name every
+document in docs/, and nothing that is not there. A file that has no
+such list fails, because then nothing was checked. The script checks the
+lists only when it checks the whole repository, and --fix does not
+change them.
+
 Usage: tools/check-docs.py [--fix] [FILE ...]
-  With no FILE, checks every Markdown file that git tracks. --fix rewrites
-  the files that do not have one sentence per line.
+  With no FILE, checks every Markdown file that git tracks, and the two
+  lists of the documents. --fix rewrites the files that do not have one
+  sentence per line.
 """
 
 from __future__ import annotations
@@ -62,6 +72,10 @@ CLOSERS = ")]\"'”’*_"
 OPENERS = "`*_([\"'“‘"
 MOST_IN_A_ROW = 300
 LINK_ADDRESS = re.compile(r"\]\([^)]*\)")
+
+# A document as the README's list links to it, and as CLAUDE.md's table names it.
+README_DOCUMENT = re.compile(r"\]\(docs/([^)#\s/]+\.md)(?:#[^)]*)?\)")
+CLAUDE_DOCUMENT = re.compile(r"`docs/([^`\s/]+\.md)`")
 
 
 def code_spans(text: str) -> list[tuple[int, int]]:
@@ -315,6 +329,56 @@ def long_rows(text: str) -> list[tuple[int, int]]:
     return found
 
 
+def readme_list(lines: list[str]) -> tuple[int, int] | None:
+    """The lines of the README's section Documentation, up to the next heading of its level."""
+    start = next((n for n, line in enumerate(lines) if line.rstrip() == "## Documentation"), None)
+    if start is None:
+        return None
+    end = next((n for n in range(start + 1, len(lines)) if lines[n].startswith("## ")), len(lines))
+    return start + 1, end
+
+
+def claude_table(lines: list[str]) -> tuple[int, int] | None:
+    """The rows of the table that follows "Where to start:" in CLAUDE.md."""
+    start = next((n for n, line in enumerate(lines) if line.rstrip() == "Where to start:"), None)
+    if start is None:
+        return None
+    first = start + 1
+    while first < len(lines) and not lines[first].strip():
+        first += 1
+    end = first
+    while end < len(lines) and TABLE.match(lines[end]):
+        end += 1
+    return (first, end) if end > first else None
+
+
+def unlisted_documents(root: Path) -> list[str]:
+    """What is wrong with the two lists of the documents in docs/: a document
+    that one of them leaves out, a name in one of them that is not a
+    document, or a list that is not there."""
+    documents = {path.name for path in (root / "docs").glob("*.md")}
+    problems = []
+    for name, find, where, pattern in (
+        ("README.md", readme_list, "list under Documentation", README_DOCUMENT),
+        ("CLAUDE.md", claude_table, 'table after "Where to start:"', CLAUDE_DOCUMENT),
+    ):
+        path = root / name
+        lines = path.read_text(encoding="utf-8").split("\n") if path.is_file() else []
+        span = find(lines)
+        if span is None:
+            problems.append(f"{name}: has no {where}, so its documents were not checked")
+            continue
+        named: dict[str, int] = {}
+        for number in range(*span):
+            for match in pattern.finditer(lines[number]):
+                named.setdefault(match.group(1), number + 1)
+        for document in sorted(documents - named.keys()):
+            problems.append(f"{name}: docs/{document} is not in the {where}")
+        for document in sorted(named.keys() - documents):
+            problems.append(f"{name}:{named[document]}: the {where} names docs/{document}, which does not exist")
+    return problems
+
+
 def markdown_files(root: Path) -> list[Path]:
     listed = subprocess.run(
         ["git", "-C", str(root), "ls-files", "*.md"], check=True, capture_output=True, text=True
@@ -346,11 +410,16 @@ def main(arguments: list[str]) -> int:
         print(f"{shown(path)}: {'rewritten' if fix else 'does not have one sentence per line'}")
     for path, number, length in long:
         print(f"{shown(path)}:{number}: a row of a table of {length} characters, more than {MOST_IN_A_ROW}")
+    unlisted = [] if names else unlisted_documents(root)
+    for problem in unlisted:
+        print(problem)
     if wrong and not fix:
         print("tools/check-docs.py --fix rewrites them.", file=sys.stderr)
     if long:
         print("Keep table entries short: put a longer explanation after the table, one sentence per line, or turn the table into a list.", file=sys.stderr)
-    return 1 if long or (wrong and not fix) else 0
+    if unlisted:
+        print('Give each document in docs/ a line in the README\'s list under Documentation, and a place in CLAUDE.md\'s table after "Where to start:".', file=sys.stderr)
+    return 1 if long or unlisted or (wrong and not fix) else 0
 
 
 if __name__ == "__main__":

@@ -18,7 +18,14 @@ passes it files that the test writes, and checks what the tool promises:
   - a table row of more than 300 characters fails and is named with its
     line, and --fix leaves it as it is and still fails; a row of 300
     passes however long its links' addresses, which are not counted, and
-    so does a longer line of code that begins as a row does.
+    so does a longer line of code that begins as a row does;
+  - checking a whole repository (a copy of the tool in a repository the
+    test makes), it passes when README.md's list under Documentation and
+    CLAUDE.md's table after "Where to start:" each name every document in
+    docs/, and fails, naming the file and the document, when one of them
+    leaves a document out, names one that does not exist, or is missing;
+    a document named elsewhere in either file does not count, and a check
+    of named files does not check the lists.
 
   check_docs.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -139,6 +146,102 @@ def run(tool: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(tool), *arguments], capture_output=True, text=True, check=False)
 
 
+README = """\
+# A project
+
+[Beta](docs/beta.md) is named here too.
+
+## Documentation
+
+- [Alpha](docs/alpha.md): the first.
+- [Beta](docs/beta.md#a-section): the second.
+
+## License
+"""
+
+CLAUDE = """\
+# CLAUDE.md
+
+Where to start:
+
+| To work on | Read |
+|---|---|
+| The first | `docs/alpha.md` |
+| The second | `docs/beta.md` (A section) |
+
+More about `docs/beta.md`.
+"""
+
+
+def check_lists(tool: Path, repository: Path, readme: str, claude: str) -> subprocess.CompletedProcess[str]:
+    """Runs the tool over the whole repository, with these two lists of its documents."""
+    (repository / "README.md").write_text(readme, encoding="utf-8")
+    (repository / "CLAUDE.md").write_text(claude, encoding="utf-8")
+    return run(tool)
+
+
+def check_documents_listed(tools: Path, work: Path, failures: list[str]) -> None:
+    repository = work / "repository"
+    (repository / "tools").mkdir(parents=True)
+    (repository / "docs").mkdir()
+    shutil.copy(tools / "check-docs.py", repository / "tools")
+    tool = repository / "tools" / "check-docs.py"
+    for name in ("alpha", "beta"):
+        (repository / "docs" / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(repository)], capture_output=True, check=True)
+
+    checked = check_lists(tool, repository, README, CLAUDE)
+    if checked.returncode != 0:
+        failures.append(f"lists that name every document failed: {checked.stdout}{checked.stderr}")
+
+    cases = [
+        (
+            "a README that names a document only outside its list",
+            README.replace("- [Beta](docs/beta.md#a-section): the second.\n", ""),
+            CLAUDE,
+            "README.md: docs/beta.md is not in the list under Documentation",
+        ),
+        (
+            "a CLAUDE.md that names a document only after its table",
+            README,
+            CLAUDE.replace("| The second | `docs/beta.md` (A section) |\n", ""),
+            'CLAUDE.md: docs/beta.md is not in the table after "Where to start:"',
+        ),
+        (
+            "a README whose list names a document that does not exist",
+            README.replace("the second.\n", "the second.\n- [Gamma](docs/gamma.md): the third.\n"),
+            CLAUDE,
+            "README.md:9: the list under Documentation names docs/gamma.md, which does not exist",
+        ),
+        (
+            "a README with no section Documentation",
+            README.replace("## Documentation", "## Documents"),
+            CLAUDE,
+            "README.md: has no list under Documentation, so its documents were not checked",
+        ),
+        (
+            'a CLAUDE.md with no "Where to start:"',
+            README,
+            CLAUDE.replace("Where to start:", "Where to begin:"),
+            'CLAUDE.md: has no table after "Where to start:", so its documents were not checked',
+        ),
+        (
+            'a CLAUDE.md with no table after "Where to start:"',
+            README,
+            CLAUDE.replace("Where to start:\n\n", "Where to start:\n\nSee below.\n\n"),
+            'CLAUDE.md: has no table after "Where to start:", so its documents were not checked',
+        ),
+    ]
+    for case, readme, claude, expected in cases:
+        checked = check_lists(tool, repository, readme, claude)
+        if checked.returncode != 1 or expected not in checked.stdout:
+            failures.append(f"{case} was not refused with {expected!r}: {checked.returncode} {checked.stdout}")
+
+    named = run(tool, str(repository / "docs" / "alpha.md"))
+    if named.returncode != 0:
+        failures.append(f"a check of named files checked the lists: {named.stdout}{named.stderr}")
+
+
 def main() -> int:
     tools = Path(sys.argv[1])
     work = Path(sys.argv[2])
@@ -185,6 +288,8 @@ def main() -> int:
     fixed = run(tool, "--fix", str(long))
     if fixed.returncode != 1 or long.read_text(encoding="utf-8") != LONG_ROW:
         failures.append(f"--fix changed a long row, or passed it: {fixed.returncode} {fixed.stdout}")
+
+    check_documents_listed(tools, work, failures)
 
     for failure in failures:
         print(f"FAIL: {failure}")

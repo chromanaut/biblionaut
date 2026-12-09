@@ -26,6 +26,7 @@ To run the checks locally:
 | Formatting | `tools/check-format.sh` (`--fix` rewrites files) |
 | Constructs the portable parts may not use ([Banned constructs](#banned-constructs)) | `tools/check-banned.py` |
 | Every Markdown file has one sentence per line and no table row over 300 characters, so that changes to different sentences of a paragraph merge without conflict | `tools/check-docs.py` (`--fix` rewrites files) |
+| Every document in `docs/` has a line in the README's list and a place in the table after "Where to start:" in `CLAUDE.md`, and neither names a document that does not exist | `tools/check-docs.py`, given no file |
 | clang-tidy (rules in `.clang-tidy`) on everything the host build compiles | `tools/check-tidy.sh` |
 | clang-tidy on what the firmware build compiles: the device code, and the portable parts as built for the device | `tools/check-firmware-tidy.py` (after a firmware build) |
 | Firmware builds | `tools/idf build` |
@@ -415,7 +416,7 @@ The rest are scripts for the macOS and Linux shells, and run in WSL, in a separa
 | The desktop application with its window, and its end-to-end test | Windows: `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | The tests that start threads, with ThreadSanitizer | WSL: `cmake --preset threads && cmake --build --preset threads && ctest --preset threads` |
 | Both builds as CI's Linux jobs run them | WSL, where they run directly, not in Docker: `cmake --preset host && cmake --build --preset host && ctest --preset host`, and the same with `host-release` |
-| Constructs the portable parts may not use, and Markdown with one sentence per line | Either: `python tools/check-banned.py`, `python tools/check-docs.py` |
+| Constructs the portable parts may not use, and the checks of the documents | Either: `python tools/check-banned.py`, `python tools/check-docs.py` |
 | Formatting, and clang-tidy on the host build | WSL: `tools/check-format.sh`, `tools/check-tidy.sh` |
 | The firmware's build, and the three checks after it | WSL: `tools/idf build`, then `tools/check-firmware-symbols.sh`, `tools/check-firmware-tidy.py` and `tools/check-firmware-size.py` |
 | Fuzzing | WSL: `tools/fuzz.py` |

@@ -13,7 +13,7 @@ Everything except the hardware layer also builds and runs on a desktop, where ne
 
 The documentation lives in `docs/`, one document per piece; `README.md` explains what the project is for and lists the documents, one line each.
 Keep each document in step with its code: read a piece's document before you change the piece, and update the document in the same change.
-A new piece gets its own document and a line in the README's list.
+A new piece gets its own document, a line in the README's list, and a place in the table after "Where to start:" (below).
 A document explains what its piece does, its limits and the reasons for them, how to run its tool or check, and what they print.
 It does not keep a figure's history, the faults its tests were tried against, or the results of runs over book collections outside the repository.
 
@@ -24,6 +24,7 @@ Update this file when a rule, a command or a check changes.
 Git merges line by line, so two changes to different sentences of the same paragraph merge without a conflict.
 A table row is a single line however long it is, so the check also rejects rows longer than 300 characters (a link counts as its text).
 Keep table entries short; put longer explanations after the table, one sentence per line, or turn the table into a list.
+Given no file, `tools/check-docs.py` checks the whole repository, and then also fails if the README's list or the table below leaves out a document in `docs/` or names one that does not exist.
 
 Where to start:
 
@@ -31,15 +32,17 @@ Where to start:
 |---|---|
 | The parts, what each may use, the loop | `docs/architecture.md` |
 | Building, flashing, how a firmware detects its device | `docs/building.md` |
+| The devices Biblionaut runs on, and their power | `docs/devices.md`, `docs/power.md` |
 | The T5, a separate board | `docs/t5.md` |
 | The checks, CI, and the tools | `docs/checks.md`, `docs/tools.md`, `docs/fuzzing.md` |
 | Storage, ZIP, decompression, XML, the package, the table of contents | `docs/storage.md`, `docs/zip.md`, `docs/inflater.md`, `docs/xml.md`, `docs/package.md`, `docs/toc.md` |
 | Style sheets and the styles each element resolves to | `docs/css.md`, `docs/css-cascade.md`, `docs/css-families.md`, `docs/document-sheets.md`, `docs/element-styles.md`, `docs/document-blocks.md` |
-| Importing a book, and the files on the card | `docs/chapter-import.md`, `docs/bundle.md`, `docs/segment.md`, `docs/place-file.md` |
+| Importing a book, and the files on the card | `docs/book-importer.md`, `docs/chapter-import.md`, `docs/mark-composer.md`, `docs/memory-budgets.md`, `docs/bundle.md`, `docs/segment.md`, `docs/place-file.md` |
 | Laying out text in lines and pages | `docs/hyphenation.md`, `docs/line-breaker.md`, `docs/paragraph-setter.md`, `docs/page-chooser.md`, `docs/chapter-pager.md`, `docs/face-setting.md`, `docs/line-placer.md`, `docs/pages.md` |
 | Fonts | `docs/fonts.md` |
 | Drawings and pictures | `docs/svg.md`, `docs/pictures.md`, `docs/picture-cache.md`, `docs/drawing-spool.md`, `docs/page-pictures.md` |
 | The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/menus.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
+| The parts of the book viewer | `docs/book-shelf.md`, `docs/page-finder.md`, `docs/page-drawer.md` |
 | The device checks and their desktop counterparts | `docs/building.md` (Firmwares that check one thing), `docs/book-check.md`, `docs/layout-check.md`, `docs/pages-check.md`, `docs/import-check.md` |
 | Traces, metrics, the diagnostic stream, crash reports | `docs/diagnostics.md` |
 | The real books the tests read, what they cost, and pages of them drawn | `docs/real-books.md`, `docs/costs.md`, `docs/drawn-pages.md` |
@@ -121,7 +124,7 @@ CI runs all of these (`.github/workflows/ci.yml`); run them all before you hand 
 |---|---|
 | Formatting | `tools/check-format.sh` (`--fix` rewrites) |
 | Constructs the portable parts must not use | `tools/check-banned.py` |
-| Markdown with one sentence per line | `tools/check-docs.py` (`--fix` rewrites) |
+| Markdown with one sentence per line, and every document listed in the README and after "Where to start:" | `tools/check-docs.py` (`--fix` rewrites) |
 | clang-tidy on the host build | `tools/check-tidy.sh` |
 | Firmware build | `tools/idf build` |
 | Nothing in the portable parts can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |

@@ -79,6 +79,17 @@ struct Fixture {
     return shelf->Opened();
   }
 
+  // Every line that the shelf has logged.
+  std::string Log() const {
+    std::string log;
+    for (const bn::test::StreamItem& item : bn::test::ParseStream(sink.received)) {
+      if (item.isFrame && item.type == bn::core::FrameType::kText) {
+        log.append(item.Text()).append("\n");
+      }
+    }
+    return log;
+  }
+
   bn::test::FakeStorage storage;
   SteppingClock clock;
   bn::test::TraceFixture<64> trace;
@@ -140,6 +151,54 @@ TEST(BookShelf, ListsNoMoreThanItsLimitOfBooksCountingBundlesAndEpubsTogether) {
   ASSERT_EQ(fixture.shelf->Names().size(), BookShelf::kMostBooks);
   EXPECT_EQ(fixture.shelf->Names()[0], "100.bundle");
   EXPECT_EQ(fixture.shelf->Names()[1], "100x.bundle");
+}
+
+TEST(BookShelf, ListsTheFirstBooksByNameWhateverOrderTheFolderListsThemIn) {
+  // More bundles than the shelf lists, more EPUBs without bundles, and a
+  // folder that lists them last name first, as a card may.
+  std::vector<std::string> expected;
+  Fixture fixture;
+  for (std::size_t i = 0; i < BookShelf::kMostBooks + 20; ++i) {
+    const std::string name = std::to_string(100 + i);
+    fixture.storage.Put("/pages/" + name + ".bundle", {1});
+    fixture.storage.Put("/pages/" + name + "x.epub", {1});
+    expected.push_back(name + ".bundle");
+    expected.push_back(name + "x.bundle");
+  }
+  std::sort(expected.begin(), expected.end());
+  expected.resize(BookShelf::kMostBooks);
+
+  for (const bool backwards : {false, true}) {
+    fixture.storage.listBackwards = backwards;
+    fixture.shelf->List();
+    EXPECT_EQ(fixture.shelf->Names(), expected) << "listed backwards: " << backwards;
+    // Each book listed for its EPUB still has that EPUB beside it.
+    static_cast<void>(fixture.shelf->BeginOpen(1));
+    EXPECT_EQ(fixture.shelf->EpubBesidePath(), "/pages/100x.epub") << "listed backwards: " << backwards;
+    fixture.shelf->CloseBundle();
+  }
+  EXPECT_NE(fixture.Log().find("more books than the shelf lists"), std::string::npos) << fixture.Log();
+}
+
+TEST(BookShelf, KeepsTheEpubBesideEachBookItListsWhenAFolderHoldsMoreEpubs) {
+  // "a.c100.epub" comes before "a.epub", but "a.bundle" before
+  // "a.c100.bundle": the EPUBs beside the books listed are the first in the
+  // order of their bundles' names, not of their own.
+  Fixture fixture;
+  fixture.storage.Put("/pages/a.bundle", {1});
+  fixture.storage.Put("/pages/a.epub", {1});
+  for (std::size_t i = 0; i < BookShelf::kMostBooks; ++i) {
+    fixture.storage.Put("/pages/a.c" + std::to_string(100 + i) + ".epub", {1});
+  }
+  fixture.shelf->List();
+  ASSERT_EQ(fixture.shelf->Names().size(), BookShelf::kMostBooks);
+  ASSERT_EQ(fixture.shelf->Names()[0], "a.bundle");
+  static_cast<void>(fixture.shelf->BeginOpen(0));
+  EXPECT_EQ(fixture.shelf->EpubBesidePath(), "/pages/a.epub");
+  fixture.shelf->CloseBundle();
+  static_cast<void>(fixture.shelf->BeginOpen(1));
+  EXPECT_EQ(fixture.shelf->EpubBesidePath(), "/pages/a.c100.epub");
+  fixture.shelf->CloseBundle();
 }
 
 TEST(BookShelf, OpensABookAndReadsItsChapterCountAndLanguage) {

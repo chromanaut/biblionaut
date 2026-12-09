@@ -37,6 +37,40 @@ std::string_view BundleStem(std::string_view name) noexcept {
 }
 std::string_view EpubStem(std::string_view name) noexcept { return name.substr(0, name.size() - kEpubEnding.size()); }
 
+// The name that the shelf lists an EPUB under: its bundle's name.
+std::string ListedName(std::string_view epub) { return std::string(EpubStem(epub)).append(kBundleEnding); }
+
+// Whether the shelf lists one name before another: a bundle by its own name,
+// an EPUB by its bundle's. An EPUB's own name does not always sort where its
+// bundle's does ("a.c.epub" comes before "a.epub", but "a.bundle" before
+// "a.c.bundle").
+bool ListedBefore(std::string_view a, std::string_view b) {
+  if (IsEpubName(a) && IsEpubName(b)) {
+    return ListedName(a) < ListedName(b);
+  }
+  return a < b;
+}
+
+// Adds `name` to `kept`, which holds the first names in the order that the
+// shelf lists them (ListedBefore()) that it has found so far, `most` at
+// most: a name that comes after `most` others is left out, or pushes the
+// last one out. So the names kept are the first in order whatever order the
+// folder lists its files in, and the memory they take has a bound. All the
+// names in `kept` are of one kind. Returns false if a name was left out or
+// pushed out.
+bool KeepAmongTheFirst(std::vector<std::string>& kept, std::string_view name, std::size_t most) {
+  const auto place = std::upper_bound(kept.begin(), kept.end(), name, ListedBefore);
+  if (kept.size() < most) {
+    kept.emplace(place, name);
+    return true;
+  }
+  if (place != kept.end()) {
+    kept.pop_back();
+    kept.emplace(place, name);
+  }
+  return false;
+}
+
 // The statuses of a bundle that must be rebuilt from its EPUB.
 bool IsUnusable(epub::BundleStatus status) noexcept {
   return status == epub::BundleStatus::kNotBundle || status == epub::BundleStatus::kOtherVersion ||
@@ -68,6 +102,7 @@ void BookShelf::List() noexcept {
   }
   std::vector<std::string> bundles;
   std::vector<std::string> epubs;
+  bool more = false;  // The folder holds more files of a kind than the shelf keeps.
   std::array<char, kLongestName + 1> name{};
   std::size_t length = 0;
   core::FileInfo info;
@@ -78,9 +113,12 @@ void BookShelf::List() noexcept {
     if (info.isDirectory || found.starts_with('.')) {
       continue;
     }
-    std::vector<std::string>& kind = IsEpubName(found) ? epubs : bundles;
-    if (kind.size() < kMostBooks) {
-      kind.emplace_back(found);
+    // The first of each kind by name, not the first that the folder lists:
+    // a card lists its files in no order that means anything to a reader.
+    // EPUBs are kept in the order of their bundles' names, so that the EPUBs
+    // kept are those of the books listed.
+    if (!KeepAmongTheFirst(IsEpubName(found) ? epubs : bundles, found, kMostBooks)) {
+      more = true;
     }
   }
   storage_.CloseDirectory(directory);
@@ -95,10 +133,13 @@ void BookShelf::List() noexcept {
   for (const std::string& epub : epubs) {
     if (std::none_of(names_.begin(), names_.begin() + static_cast<std::ptrdiff_t>(listed),
                      [&](const std::string& bundle) { return besideEpub(bundle, epub); })) {
-      names_.push_back(std::string(EpubStem(epub)).append(kBundleEnding));
+      names_.push_back(ListedName(epub));
     }
   }
   std::sort(names_.begin(), names_.end());
+  if (more || names_.size() > kMostBooks) {
+    stream_.SendText("book: the folder holds more books than the shelf lists; it lists the first by name");
+  }
   names_.resize(std::min(names_.size(), kMostBooks));
   // And the EPUB beside each, if there is one.
   for (const std::string& bundle : names_) {

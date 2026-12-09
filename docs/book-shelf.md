@@ -6,6 +6,7 @@ It lists the bundles in the card's `/pages` folder and the EPUBs there that have
 ## What it does
 
 - **The books** are the files in the folder, in the order of their names, 64 at most.
+  If the folder holds more, the shelf lists the first 64 in that order, whatever order the card lists its files in, and logs that it left some out.
   The shelf skips any name that begins with a dot, such as the `._` files a Mac writes beside each file it copies to a card.
   An EPUB (a file whose name ends in `.epub`, in any case) and a bundle beside it are the same book when the bundle's name, without `.bundle` if it ends in that, matches the EPUB's name without `.epub`, ignoring case.
   The shelf does not list such an EPUB separately.
@@ -51,7 +52,7 @@ Its unit tests write bundles and files onto a simulated card, and check:
 
 - that the shelf lists the books in the order of their names, skips hidden files, the folder of places and another folder, and does not list EPUBs beside bundles separately;
 - that the shelf lists an EPUB with no bundle as the bundle it is to have, whatever the case of its `.epub`, and reports that the bundle needs to be built when the book is opened;
-- that the shelf lists no more than 64 books, bundles and EPUBs together;
+- that the shelf lists no more than 64 books, bundles and EPUBs together, and that they are the first 64 by name whatever order the folder lists its files in, each with the EPUB beside it, even where an EPUB's own name sorts elsewhere than its bundle's (`a.c.epub` comes before `a.epub`, but `a.bundle` before `a.c.bundle`);
 - that the shelf reports a bundle of another version, and a file that is not a bundle, as needing to be rebuilt, and closes their files;
 - that a bundle the book importer built opens with its EPUB beside it;
 - that the shelf reports the bundle as needing to be rebuilt when the EPUB beside it has the same length but its files are in another order, has the same length but is not a ZIP file, or has another length;

@@ -929,9 +929,11 @@ struct PagerFixture {
       const ChapterPager::StepWork& work = pager.LastStep();
       EXPECT_LE(storage.reads.size() - before, 2U) << "more than two reads of storage in a step";
       EXPECT_LE(bytes, 8192U);
-      EXPECT_LE(work.readerCalls + work.setterCalls, 1) << "a step that called both, or one twice";
+      EXPECT_LE(work.readerCalls + work.setterCalls, 1)
+          << "a step that called both the segment reader and the setter, or one of them twice";
       EXPECT_LE(work.lines, nodes.size());
-      EXPECT_TRUE(work.readerCalls != 0 || storage.reads.size() == before) << "a read with no call of the reader";
+      EXPECT_TRUE(work.readerCalls != 0 || storage.reads.size() == before)
+          << "a read of storage with no call of the segment reader";
       mostLines = std::max(mostLines, work.lines);
       if (steps > 4'000'000) {
         ADD_FAILURE() << "the work does not end";
@@ -1310,7 +1312,7 @@ void ExpectRowPage(const PagerFixture::Got& got, const ByHand& hand, std::size_t
 
 // ---- A block's lines ----
 
-TEST(ChapterPager, GivesEachBlocksLinesAsTheSetterSetsTheBlocksText) {
+TEST(ChapterPager, ReturnsEachBlocksLinesAsTheSetterLaysOutTheBlocksText) {
   PagerFixture f;
   f.Write(MadeUpChapter(11, 70), {{1, {300, 200}}, {4, {800, 2000}}, {7, {10, 10}}});
   const Lines all = f.ByHand();
@@ -1336,7 +1338,7 @@ TEST(ChapterPager, GivesEachBlocksLinesAsTheSetterSetsTheBlocksText) {
   EXPECT_GT(all.size(), f.Blocks() * 3U);
 }
 
-TEST(ChapterPager, GivesABlockThatComesToNoLineOneLineWithNothingOnIt) {
+TEST(ChapterPager, MakesOneEmptyLineForABlockThatProducesNoLine) {
   PagerFixture f;
   TestBlock rule;
   rule.kind = SegmentBlockKind::kRule;
@@ -1358,7 +1360,7 @@ TEST(ChapterPager, GivesABlockThatComesToNoLineOneLineWithNothingOnIt) {
   EXPECT_EQ(page.page.height, 20U + 7U + 9U + 20U + 20U);
 }
 
-TEST(ChapterPager, PutsTheSpaceAfterABlockAboveTheNextAndTheBlocksOwnSpaceWithIt) {
+TEST(ChapterPager, AddsTheSpaceAfterABlockToTheSpaceBeforeTheNext) {
   PagerFixture f;
   f.Write({Paragraph("One.", StyleThat({.before = 50, .after = 11})), Paragraph("Two.", StyleThat({.before = 5})),
            Paragraph("Three."), Paragraph(WordsFrom(3, 400), StyleThat({.before = 6}))});
@@ -1525,7 +1527,7 @@ TEST(ChapterPager, MakesTheLinesOfABlockThatIsAPictureAsHighAsThePicture) {
   EXPECT_EQ(f.rules.picturesAsked, 4);
 }
 
-TEST(ChapterPager, GivesAPictureAmongWordsToTheSetterAsOneCharacter) {
+TEST(ChapterPager, PassesAPictureAmongWordsToTheSetterAsOneCharacter) {
   PagerFixture f;
   TestBlock block = Paragraph("ab ");
   block.pieces.push_back(Picture(1));
@@ -1548,7 +1550,7 @@ TEST(ChapterPager, GivesAPictureAmongWordsToTheSetterAsOneCharacter) {
   EXPECT_EQ(one[0].width, picture);
 }
 
-TEST(ChapterPager, AsksTheSettingWhatEachRunOfABlockComesTo) {
+TEST(ChapterPager, AsksTheSettingToMeasureEachRunOfABlock) {
   PagerFixture f;
   TestBlock block = Paragraph("aa ");
   block.pieces.push_back(InStyle(1));
@@ -1571,7 +1573,7 @@ TEST(ChapterPager, AsksTheSettingWhatEachRunOfABlockComesTo) {
   EXPECT_EQ(f.LinesOf(1)[0].width, 72U);
 }
 
-TEST(ChapterPager, AsksOfABlocksRecordBeforeAnyOfItsRunsAndOfNoOtherBlocksUntilItIsSet) {
+TEST(ChapterPager, AsksAboutABlocksRecordBeforeItsRunsAndNoOtherRecordUntilItHasLaidOutTheBlock) {
   PagerFixture f;
   f.pageHeight = 60;
   Chapter chapter;
@@ -1602,7 +1604,7 @@ TEST(ChapterPager, AsksOfABlocksRecordBeforeAnyOfItsRunsAndOfNoOtherBlocksUntilI
   EXPECT_EQ(f.rules.runsOutOfTurn, 0);
 }
 
-TEST(ChapterPager, BreaksAWordWithTheHyphenatorTheSettingGivesForItsRun) {
+TEST(ChapterPager, BreaksAWordWithTheHyphenatorTheSettingChoosesForItsRun) {
   bn::layout::Hyphenator hyphenator;
   ASSERT_EQ(hyphenator.Open(bn::hyphenation::BuiltIn().front().table), bn::layout::HyphenStatus::kOk);
   // Lines that hold one long word and part of the next, in a block whose second
@@ -1672,7 +1674,7 @@ struct PagesCase {
 
 class ChapterPagerPages : public testing::TestWithParam<PagesCase> {};
 
-TEST_P(ChapterPagerPages, AreTheOnesAddingTheLinesHeightsUpChooses) {
+TEST_P(ChapterPagerPages, MatchThePagesChosenByAddingUpTheLinesHeights) {
   const PagesCase& given = GetParam();
   PagerFixture f;
   f.rules.width = given.width;
@@ -1814,7 +1816,7 @@ Chapter WithTables(Chapter chapter, std::uint32_t seed) {
 
 class ChapterPagerTables : public testing::TestWithParam<PagesCase> {};
 
-TEST_P(ChapterPagerTables, AreTheOnesAddingTheLinesAndTheRowsHeightsUpChooses) {
+TEST_P(ChapterPagerTables, MatchThePagesChosenByAddingUpTheLinesAndRowsHeights) {
   const PagesCase& given = GetParam();
   // Enough records that no page is cut short for lack of them: a page of rows
   // has a record for every line of every cell.
@@ -1934,7 +1936,7 @@ INSTANTIATE_TEST_SUITE_P(MadeUp, ChapterPagerTables,
                                          PagesCase{.seed = 22, .blocks = 120, .pageHeight = 760, .width = 1760},
                                          PagesCase{.seed = 23, .blocks = 60, .pageHeight = 300, .width = 900}));
 
-TEST(ChapterPager, SetsTheCellsOfARowSideBySide) {
+TEST(ChapterPager, LaysOutTheCellsOfARowSideBySide) {
   PagerFixture f;
   f.rules.width = 1220;  // Three columns of 400 and two gaps of 10.
   f.rules.columnGap = 10;
@@ -1974,7 +1976,7 @@ TEST(ChapterPager, SetsTheCellsOfARowSideBySide) {
   EXPECT_EQ(f.pager.RowsInOrder(), 0U);
 }
 
-TEST(ChapterPager, SharesATablesColumnsByWhatTheirCellsComeTo) {
+TEST(ChapterPager, SharesATablesColumnsByWhatTheirCellsNeed) {
   PagerFixture f;
   f.rules.width = 1220;  // 1210 for the columns, and a gap of 10.
   f.rules.columnGap = 10;
@@ -2015,7 +2017,7 @@ TEST(ChapterPager, SharesATablesColumnsByWhatTheirCellsComeTo) {
   EXPECT_EQ(f.pager.RowsInOrder(), 0U);
 }
 
-TEST(ChapterPager, SharesATablesColumnsEvenlyWhereTheSettingSaysNothingOfACharactersWidth) {
+TEST(ChapterPager, SharesATablesColumnsEvenlyWithNoCharacterWidthFromTheSetting) {
   PagerFixture f;
   f.rules.width = 1220;
   f.rules.columnGap = 10;
@@ -2028,7 +2030,7 @@ TEST(ChapterPager, SharesATablesColumnsEvenlyWhereTheSettingSaysNothingOfACharac
   EXPECT_EQ(got.lines[1].room, 605U);
 }
 
-TEST(ChapterPager, SetsTheColumnsOfARowThatReadsFromTheRightFromTheRight) {
+TEST(ChapterPager, PlacesTheColumnsOfARightToLeftRowFromTheRight) {
   PagerFixture f;
   f.rules.width = 1220;
   f.rules.columnGap = 10;
@@ -2073,7 +2075,7 @@ TEST(ChapterPager, BreaksAPageBetweenRowsAndNeverInsideOne) {
   EXPECT_EQ(hand.units.size(), 6U);
 }
 
-TEST(ChapterPager, SetsARowInOrderWhereATableIsInsideACell) {
+TEST(ChapterPager, LaysOutARowInOrderWhereATableIsInsideACell) {
   PagerFixture f;
   TestBlock inner = Paragraph("inner");
   InCell(inner, 1, 0, 0, 1, 2);
@@ -2091,7 +2093,7 @@ TEST(ChapterPager, SetsARowInOrderWhereATableIsInsideACell) {
   EXPECT_EQ(f.pager.RowsInOrder(), 1U);
 }
 
-TEST(ChapterPager, SetsARowInOrderWhereATableInsideACellComesBeforeItsFirstCell) {
+TEST(ChapterPager, LaysOutARowInOrderWhereATableInsideACellComesBeforeTheRowsFirstCell) {
   PagerFixture f;
   TestBlock inner = Paragraph("inner");
   InCell(inner, 1, 0, 0, 1, 2);
@@ -2107,7 +2109,7 @@ TEST(ChapterPager, SetsARowInOrderWhereATableInsideACellComesBeforeItsFirstCell)
   EXPECT_EQ(f.LinesOf(2).front().room, 0);
 }
 
-TEST(ChapterPager, FillsAPageUpThroughRowsOfMoreRecordsThanThereAreFromTheFirstThereIsRoomFor) {
+TEST(ChapterPager, FillsAPageUpWithOnlyTheWholeRowsThatTheRecordsHold) {
   // Eight records, and ten rows of two cells each, of which a page holds eight.
   // The page above the chapter's end holds the last four rows whole, gives up
   // the rows above them, and ends at the chapter's end.
@@ -2134,7 +2136,7 @@ TEST(ChapterPager, FillsAPageUpThroughRowsOfMoreRecordsThanThereAreFromTheFirstT
   EXPECT_EQ(got.page.height, 80U);
 }
 
-TEST(ChapterPager, FillsAPageUpWithLinesBelowRowsThatTookTheRecordsGivingWayAtItsTop) {
+TEST(ChapterPager, FillsAPageUpWithTheLinesBelowRowsAndOnlyTheRowsThatTheRecordsStillHold) {
   // A paragraph, six rows of two cells, and two paragraphs, of which a page
   // holds eight, and eight records. The page above the chapter's end is the
   // last three rows and the two paragraphs.
@@ -2218,7 +2220,7 @@ TEST(ChapterPager, FillsAPageUpNoHigherThanThePageWhereTheIndexAndTheBlocksDisag
   EXPECT_EQ(got.page.height, 100U);
 }
 
-TEST(ChapterPager, SetsARowInOrderWhereItsColumnsWouldBeTooNarrow) {
+TEST(ChapterPager, LaysOutARowInOrderWhereItsColumnsWouldBeTooNarrow) {
   PagerFixture f;
   f.rules.width = 1000;
   f.rules.narrowestColumn = 300;
@@ -2233,7 +2235,7 @@ TEST(ChapterPager, SetsARowInOrderWhereItsColumnsWouldBeTooNarrow) {
   }
 }
 
-TEST(ChapterPager, SetsACellThatDoesNotSayWhereItsRowBeginsInOrder) {
+TEST(ChapterPager, LaysOutInOrderACellThatDoesNotRecordWhereItsRowBegins) {
   // As a bundle made before cells said so.
   PagerFixture f;
   f.markStarts = false;
@@ -2247,7 +2249,7 @@ TEST(ChapterPager, SetsACellThatDoesNotSayWhereItsRowBeginsInOrder) {
   EXPECT_EQ(f.pager.RowsSideBySide(), 0U);
 }
 
-TEST(ChapterPager, TakesATablesColumnsFromItsFirstRow) {
+TEST(ChapterPager, CountsATablesColumnsFromItsFirstRow) {
   PagerFixture f;
   f.rules.width = 1220;
   f.rules.columnGap = 20;
@@ -2262,7 +2264,7 @@ TEST(ChapterPager, TakesATablesColumnsFromItsFirstRow) {
   EXPECT_EQ(got.lines[4].top, got.lines[3].top + 20);
 }
 
-TEST(ChapterPager, TakesABlocksMarginsInsideItsCellSoThatColumnsLineUp) {
+TEST(ChapterPager, AppliesABlocksMarginsInsideItsCellSoThatColumnsLineUp) {
   // As in a play: a first row with a cell in the second column only, padded
   // on its left, and then rows of a name padded on its right and a speech
   // padded on its left. The columns share the page's text whatever cell a
@@ -2305,7 +2307,7 @@ TEST(ChapterPager, EntersAPageInATableWithoutGoingBackToItsFirstRow) {
   EXPECT_EQ(f.pager.RowsInOrder(), 0U);
 }
 
-TEST(ChapterPager, BeginsARowSetInOrderAgainFromWhereItWasWithoutTheIndex) {
+TEST(ChapterPager, LaysOutARowAgainInOrderFromTheBlockItWasReachedThroughWithoutTheIndex) {
   // A table's first row of two cells, then a row of a short cell and a cell of
   // sixty blocks, higher than the page. Reached through a block far into it,
   // the second row is laid out side by side, found too high, and laid out again
@@ -2359,7 +2361,7 @@ TEST(ChapterPager, FindsRowsWithoutReadingBlocksThroughOrHeadsBack) {
   EXPECT_EQ(f.pager.BlocksPassed(), 2U);
 }
 
-TEST(ChapterPager, SetsARowInOrderWhereItIsHigherThanThePageOrHasMoreLinesThanThereAreRecords) {
+TEST(ChapterPager, LaysOutARowInOrderWhereItIsHigherThanThePageOrHasMoreLinesThanThereAreRecords) {
   const std::string text = WordsFrom(5, 900);
   {
     PagerFixture f;
@@ -2384,7 +2386,7 @@ TEST(ChapterPager, SetsARowInOrderWhereItIsHigherThanThePageOrHasMoreLinesThanTh
   }
 }
 
-TEST(ChapterPager, ComesToARowFromAnyOfItsBlocksAndGoesUpPastIt) {
+TEST(ChapterPager, ReachesARowFromAnyOfItsBlocksAndGoesUpPastIt) {
   PagerFixture f;
   f.pageHeight = 60;
   f.Write({Paragraph("One."), Paragraph("Two."), Cell("a", 0, 0), Cell("b", 0, 1), Cell("c", 0, 1), Cell("d", 0, 2),
@@ -2465,7 +2467,7 @@ TEST(ChapterPager, BeginsAPageWithTheLineThatHoldsAPlace) {
   EXPECT_EQ(before.lines[1].block, 1U);
 }
 
-TEST(ChapterPager, SaysThereIsNoPageAboveAChaptersFirstLineAndGivesItsLastPageFromItsEnd) {
+TEST(ChapterPager, ReportsNoPageAboveAChaptersFirstLineAndReturnsItsLastPageFromItsEnd) {
   PagerFixture f;
   f.pageHeight = 60;
   f.Write({Paragraph("One."), Paragraph("Two."), Paragraph("Three."), Paragraph("Four."), Paragraph("Five.")});
@@ -2492,7 +2494,7 @@ TEST(ChapterPager, SaysThereIsNoPageAboveAChaptersFirstLineAndGivesItsLastPageFr
   EXPECT_EQ(first.page.next, (ChapterPlace{.block = 3, .into = 0}));
 }
 
-TEST(ChapterPager, EndsAPageWhereItsRecordsRunOutAndGoesOnFromThere) {
+TEST(ChapterPager, EndsAPageWhereTheRecordsRunOutAndContinuesFromThere) {
   PagerFixture f(8);
   f.pageHeight = 400;
   const std::string text = WordsFrom(21, 2500);
@@ -2545,7 +2547,7 @@ TEST(ChapterPager, EndsAPageWhereItsRecordsRunOutAndGoesOnFromThere) {
   EXPECT_EQ(up.page.height, 160U);
 }
 
-TEST(ChapterPager, FillsAPageUpWithNoMoreEntriesThanTheChooserWillWorkWith) {
+TEST(ChapterPager, FillsAPageUpWithTheFewestEntriesTheChooserWorksWith) {
   PagerFixture f(64, PageFromBottom::kMinEntries);
   f.pageHeight = 300;
   f.Write({Paragraph(WordsFrom(4, 3000))});
@@ -2559,7 +2561,7 @@ TEST(ChapterPager, FillsAPageUpWithNoMoreEntriesThanTheChooserWillWorkWith) {
 
 // ---- How the pager reads ----
 
-TEST(ChapterPager, RemembersWhatABlockGivesTheOneAfterIt) {
+TEST(ChapterPager, RemembersWhatABlockPassesToTheNextBlock) {
   PagerFixture f;
   f.pageHeight = 760;
   Chapter chapter;
@@ -2597,7 +2599,7 @@ TEST(ChapterPager, RemembersWhatABlockGivesTheOneAfterIt) {
   EXPECT_EQ(f.pager.HeadsRead(), 2U);
 }
 
-TEST(ChapterPager, GoesToABlockWhosePlaceItKeptWithoutLookingInTheIndex) {
+TEST(ChapterPager, GoesToABlockWhoseLocationItKeptWithoutLookingInTheIndex) {
   PagerFixture f;
   f.pageHeight = 760;
   Chapter chapter;
@@ -2660,7 +2662,7 @@ TEST(ChapterPager, GoesToABlockWhosePlaceItKeptWithoutLookingInTheIndex) {
   EXPECT_GT(f.rules.blocksAsked, 300);
 }
 
-TEST(ChapterPager, SetsNoBlockBelowThePageItFillsUp) {
+TEST(ChapterPager, LaysOutNoBlockBelowThePageItFillsUp) {
   PagerFixture f;
   f.pageHeight = 45;  // Two lines of 20, with 5 between them.
   Chapter chapter;
@@ -2678,7 +2680,7 @@ TEST(ChapterPager, SetsNoBlockBelowThePageItFillsUp) {
   EXPECT_EQ(f.pager.CharactersSet(), 5U * 22U);
 }
 
-TEST(ChapterPager, SetsOnlyAsMuchOfABlockAsAPageNeeds) {
+TEST(ChapterPager, LaysOutOnlyAsMuchOfABlockAsAPageNeeds) {
   PagerFixture f;
   f.pageHeight = 100;
   f.Write({Paragraph(WordsFrom(8, bn::epub::kSegmentMostBlockCharacters - 16))});
@@ -2711,7 +2713,7 @@ Chapter ParagraphCarriedOn(const std::string& text, const BlockStyle& style = {}
   return chapter;
 }
 
-TEST(ChapterPager, SetsAParagraphCarriedOnInBlocksAsOneParagraph) {
+TEST(ChapterPager, LaysOutAParagraphCarriedOnInBlocksAsOneParagraph) {
   PagerFixture f;
   // A paragraph of three blocks: indented, with space before it and after, and
   // kept with what follows. The second block says that it also has space before
@@ -2767,7 +2769,7 @@ TEST(ChapterPager, SetsAParagraphCarriedOnInBlocksAsOneParagraph) {
   EXPECT_EQ(f.LinesOf(3).front().gap, 30U);
 }
 
-TEST(ChapterPager, SetsNoMoreForAPageOfAParagraphOfAnyLengthThanItsBlocksBound) {
+TEST(ChapterPager, BoundsWhatItLaysOutForAPageByTheBlockSizeLimitHoweverLongTheParagraph) {
   // A paragraph of 120,000 characters, in blocks of no more than a block may
   // have, opened at many places. What the pager lays out for a page and does
   // not show is no more than ChapterPager states, however far into the
@@ -2826,7 +2828,7 @@ TEST(ChapterPager, SetsNoMoreForAPageOfAParagraphOfAnyLengthThanItsBlocksBound) 
   EXPECT_LT(most[2], 120000U / 4);
 }
 
-TEST(ChapterPager, ComesToABlockPastTheIndexByReadingOnFromTheLastTheIndexHas) {
+TEST(ChapterPager, ReachesABlockPastTheIndexByReadingOnFromTheLastIndexedBlock) {
   PagerFixture f;
   f.pageHeight = 100;
   f.MakeBundle();
@@ -2869,7 +2871,7 @@ TEST(ChapterPager, ComesToABlockPastTheIndexByReadingOnFromTheLastTheIndexHas) {
   EXPECT_EQ(begins(f.Up({65538, 0})), std::vector<std::uint32_t>({65533, 65534, 65535, 65536, 65537}));
 }
 
-TEST(ChapterPager, LeavesTheReaderToBeUsedBetweenOnePageAndTheNext) {
+TEST(ChapterPager, LetsOtherCodeUseTheSegmentReaderBetweenOnePageAndTheNext) {
   PagerFixture f;
   f.Write(MadeUpChapter(31, 30));
   const Lines all = f.ByHand();
@@ -2909,7 +2911,7 @@ TestBlock Dropping(unsigned characters, std::vector<Piece> pieces, Says says = {
   return block;
 }
 
-TEST(ChapterPager, SetsTheLinesBesideADroppedCapitalNarrowerAndKeepsThemWithIt) {
+TEST(ChapterPager, NarrowsTheLinesBesideADropCapAndKeepsThemTogether) {
   PagerFixture f;
   const std::string rest = "he " + WordsFrom(7, 900);
   f.Write({Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words(rest)}), Paragraph("After.")});
@@ -2953,7 +2955,7 @@ TEST(ChapterPager, SetsTheLinesBesideADroppedCapitalNarrowerAndKeepsThemWithIt) 
   EXPECT_FALSE(f.LinesOf(1)[0].Is(bn::layout::kLineKept));
 }
 
-TEST(ChapterPager, SetsTheFirstLineBesideADroppedCapitalWithoutItsIndent) {
+TEST(ChapterPager, LaysOutTheFirstLineBesideADropCapWithoutItsIndent) {
   PagerFixture f;
   const std::string rest = "he " + WordsFrom(7, 900);
   // A first line indented by 200, which the lines beside the capital do not
@@ -3017,7 +3019,7 @@ TEST(ChapterPager, MakesABlockWithFewerLinesThanItsCapitalStandsBesideAsHighAsTh
   EXPECT_EQ(page.page.height, 240U);
 }
 
-TEST(ChapterPager, SetsACapitalInItsLineWhereItIsNotDropped) {
+TEST(ChapterPager, LeavesACapitalInItsLineWhereItIsNotDropped) {
   PagerFixture f;
   f.rules.droppedWidth = 280;  // And 20 for the capital's one byte: 300.
   const std::string rest = "he " + WordsFrom(9, 600);
@@ -3054,7 +3056,7 @@ TEST(ChapterPager, SetsACapitalInItsLineWhereItIsNotDropped) {
   EXPECT_EQ(f.pager.CapitalsDropped(), 0U);
 }
 
-TEST(ChapterPager, TakesABlocksFirstCharactersAsItsCapitalWhateverItemsTheyComeIn) {
+TEST(ChapterPager, GathersABlocksFirstCharactersAsItsCapitalInAnyItemsTheyArriveIn) {
   PagerFixture f;
   Piece link;
   link.what = Piece::What::kLink;
@@ -3147,7 +3149,7 @@ TEST(ChapterPager, KeepsTheLinesBesideACapitalOnOnePage) {
   EXPECT_EQ(about.page.first, (ChapterPlace{4, 0}));
 }
 
-TEST(ChapterPager, CountsALineTheTextEndsAmongThoseBesideACapital) {
+TEST(ChapterPager, CountsALineThatTheTextEndsAmongTheLinesBesideACapital) {
   PagerFixture f;
   // Words all one width: four letters and the space before them are 162,
   // so lines 1,080 wide hold six of them and lines 1,200 wide seven.
@@ -3174,7 +3176,7 @@ TEST(ChapterPager, CountsALineTheTextEndsAmongThoseBesideACapital) {
   EXPECT_EQ(lines[1].begin, 4U);
 }
 
-TEST(ChapterPager, EndsInAStatusWhereTheSetterWillNotSetABlockThatHasACapital) {
+TEST(ChapterPager, EndsInAStatusWhereTheSetterRejectsABlockThatHasACapital) {
   PagerFixture f;
   // The pager begins laying out such a block once it knows the capital: where
   // the block's text gives all of it, at a style item, at a picture, and at the
@@ -3197,7 +3199,7 @@ TEST(ChapterPager, EndsInAStatusWhereTheSetterWillNotSetABlockThatHasACapital) {
   EXPECT_EQ(f.pager.CapitalsDropped(), 4U);
 }
 
-TEST(ChapterPager, GivesNoLineOfABlockThatCouldNotBeReadToTheNext) {
+TEST(ChapterPager, AddsNoLineOfABlockThatCouldNotBeReadToTheNextBlock) {
   PagerFixture f;
   // A capital beside eight lines of a word with nowhere to end a line, in
   // pieces of sixty bytes with a style item after each. Such a word fills the
@@ -3311,7 +3313,7 @@ TEST(ChapterPager, EndsInAStatusWhereverStorageFails) {
   }
 }
 
-TEST(ChapterPager, EndsInAStatusWhateverAChaptersBytesAre) {
+TEST(ChapterPager, EndsInAStatusForAnyBytesInAChapter) {
   PagerFixture f;
   f.pageHeight = 150;
   f.Write(MadeUpChapter(51, 12));
@@ -3355,7 +3357,7 @@ TEST(ChapterPager, EndsInAStatusWhateverAChaptersBytesAre) {
   EXPECT_EQ(found, 60);
 }
 
-TEST(ChapterPager, RefusesWhatCannotBe) {
+TEST(ChapterPager, RejectsWorkThatCannotBeDoneAndEndsWorkThatFailsOrIsGivenUp) {
   PagerFixture f;
   f.pageHeight = 100;
   f.Write({Paragraph(WordsFrom(2, 2000)), Paragraph("Two.")});
@@ -3411,7 +3413,7 @@ TEST(ChapterPager, RefusesWhatCannotBe) {
   EXPECT_EQ(f.pager.BeginLines(0, sink, f.pageHeight), PagerStatus::kMisused);
 }
 
-TEST(ChapterPager, RefusesTooFewRecordsAndTooFewEntries) {
+TEST(ChapterPager, RejectsTooFewRecordsAndTooFewEntries) {
   PagerFixture few(ChapterPager::kMinLines - 1);
   few.Write({Paragraph("One.")});
   Gathered sink;
@@ -3429,7 +3431,7 @@ TEST(ChapterPager, RefusesTooFewRecordsAndTooFewEntries) {
   EXPECT_EQ(fewEntries.About({1, 0}).page.lines, 1U);
 }
 
-TEST(ChapterPager, GivesALineNoHeightTheHeightOfOnePixel) {
+TEST(ChapterPager, MakesALineOfNoHeightOnePixelHigh) {
   PagerFixture f(16);
   f.rules.usualLineHeight = 0;
   f.pageHeight = 10;
@@ -3466,7 +3468,7 @@ SegmentBlock HeadDropping(unsigned characters) {
   return head;
 }
 
-TEST(CapitalGatherer, GathersNothingOfABlockWhoseRecordSaysItHasNoCapital) {
+TEST(CapitalGatherer, GathersNothingOfABlockWhoseRecordDeclaresNoCapital) {
   bn::layout::CapitalGatherer gatherer;
   gatherer.Begin(HeadDropping(0));
   EXPECT_FALSE(gatherer.Gathering());
@@ -3476,7 +3478,7 @@ TEST(CapitalGatherer, GathersNothingOfABlockWhoseRecordSaysItHasNoCapital) {
   EXPECT_TRUE(gatherer.Capital().empty());
 }
 
-TEST(CapitalGatherer, TakesAsManyCharactersAsTheRecordSaysWithTheBytesThatGoOnWithEach) {
+TEST(CapitalGatherer, GathersAsManyCharactersAsTheRecordDeclaresWithTheirContinuationBytes) {
   bn::layout::CapitalGatherer gatherer;
   gatherer.Begin(HeadDropping(2));
   EXPECT_TRUE(gatherer.Gathering());
@@ -3497,7 +3499,7 @@ TEST(CapitalGatherer, TakesAsManyCharactersAsTheRecordSaysWithTheBytesThatGoOnWi
   EXPECT_TRUE(gatherer.Capital().empty());
 }
 
-TEST(CapitalGatherer, EndsWhereACharacterHasFewerBytesThanItsFirstSays) {
+TEST(CapitalGatherer, EndsWhereACharacterHasFewerBytesThanItsFirstByteDeclares) {
   bn::layout::CapitalGatherer gatherer;
   gatherer.Begin(HeadDropping(1));
   std::string_view text = "\xE2\x80T";
@@ -3507,7 +3509,7 @@ TEST(CapitalGatherer, EndsWhereACharacterHasFewerBytesThanItsFirstSays) {
   EXPECT_EQ(text, "T");
 }
 
-TEST(CapitalGatherer, StandsUnderTheStyleItWasToldOfAndEndsWhenToldTo) {
+TEST(CapitalGatherer, RecordsTheStyleTheCapitalStandsUnderAndEndsOnRequest) {
   bn::layout::CapitalGatherer gatherer;
   gatherer.Begin(HeadDropping(3));
   RunStyle run;
@@ -3525,7 +3527,7 @@ TEST(CapitalGatherer, StandsUnderTheStyleItWasToldOfAndEndsWhenToldTo) {
   EXPECT_EQ(text, "nd");
 }
 
-TEST(DroppedLines, AreNoneUnderTwiceTheTextTwoUpToFourTimesItAndThreeOverThat) {
+TEST(DroppedLines, AreNoneBelowOnePointEightTimesTheTextSizeThenTwoUpToFourTimesThenThree) {
   EXPECT_EQ(bn::layout::DroppedLines(1000), 0);
   EXPECT_EQ(bn::layout::DroppedLines(1799), 0);
   EXPECT_EQ(bn::layout::DroppedLines(1800), 2);
@@ -3538,7 +3540,7 @@ TEST(DroppedLines, AreNoneUnderTwiceTheTextTwoUpToFourTimesItAndThreeOverThat) {
 constexpr bn::layout::SpacingLimits kLimits{
     .mostMargin = 200, .mostIndent = 50, .mostSpace = 300, .leastLineHeight = 900, .mostLineHeight = 1500};
 
-TEST(BlockSpacing, HoldsEachMarginToItsShareOfThePageAndNoLessThanNothing) {
+TEST(BlockSpacing, LimitsEachMarginToItsShareOfThePageAndToNoLessThanZero) {
   // A fifth of 400 is 80, and a fifth of 433 is 86.6, which rounds down to a
   // whole unit.
   bn::layout::BlockSides held = bn::layout::HeldSides(100, -20, 0, false, 400, kLimits);
@@ -3589,7 +3591,7 @@ TEST(BlockSpacing, SplitsTheRoomACenteredBlockLeavesBetweenItsMargins) {
   EXPECT_EQ(held.right, 80);
 }
 
-TEST(BlockSpacing, HoldsTheIndentByItselfAndTakesItFromTheMarginAsHeld) {
+TEST(BlockSpacing, LimitsTheIndentSeparatelyAndMeasuresItFromTheLimitedMargin) {
   // Left to right: an indent of up to a twentieth, 20, measured from the margin
   // as limited, whatever that is; and a hanging indent back to the page's edge.
   EXPECT_EQ(bn::layout::HeldSides(20, 10, 15, false, 400, kLimits).firstLeft, 35);
@@ -3608,7 +3610,7 @@ TEST(BlockSpacing, HoldsTheIndentByItselfAndTakesItFromTheMarginAsHeld) {
   EXPECT_EQ(bn::layout::HeldSides(20, 10, -30, true, 400, kLimits).firstRight, 0);
 }
 
-TEST(BlockSpacing, WithNoLimitsKeepsALineATenthOfThePageWideAtTheLeast) {
+TEST(BlockSpacing, KeepsALineAtLeastATenthOfThePageWideWithNoLimits) {
   using bn::layout::kNoSpacingLimits;
   // Margins and indents as the book gives them, within the page.
   bn::layout::BlockSides held = bn::layout::HeldSides(150, 100, 80, false, 400, kNoSpacingLimits);
@@ -3633,7 +3635,7 @@ TEST(BlockSpacing, WithNoLimitsKeepsALineATenthOfThePageWideAtTheLeast) {
   EXPECT_EQ(bn::layout::HeldSides(-50, 0, 0, false, 400, kNoSpacingLimits).left, 0);
 }
 
-TEST(BlockSpacing, HoldsSpaceToItsShareOfThePagesHeightOrToNothingButItsRange) {
+TEST(BlockSpacing, LimitsSpaceToItsShareOfThePagesHeightOrOnlyToItsRange) {
   EXPECT_EQ(bn::layout::HeldSpace(100, 752, kLimits), 100);
   EXPECT_EQ(bn::layout::HeldSpace(300, 752, kLimits), 225);
   EXPECT_EQ(bn::layout::HeldSpace(-5, 752, kLimits), 0);
@@ -3643,7 +3645,7 @@ TEST(BlockSpacing, HoldsSpaceToItsShareOfThePagesHeightOrToNothingButItsRange) {
   EXPECT_EQ(bn::layout::HeldSpace(-5, 752, bn::layout::kNoSpacingLimits), 0);
 }
 
-TEST(BlockSpacing, HoldsALineHeightToItsSharesOfTheTextsSize) {
+TEST(BlockSpacing, LimitsALineHeightToSharesOfTheTextSize) {
   // For a size of 30, to the nearest unit: 27 and 45.
   const auto ofThirty = [](std::int64_t thousandths) { return ((30 * thousandths) + 500) / 1000; };
   EXPECT_EQ(bn::layout::HeldLineHeight(36, kLimits, ofThirty), 36);
@@ -3660,7 +3662,7 @@ TEST(BlockSpacing, HoldsALineHeightToItsSharesOfTheTextsSize) {
   EXPECT_EQ(bn::layout::HeldLineHeight(9000, bn::layout::kNoSpacingLimits, ofThirty), 9000);
 }
 
-TEST(BlockSpacing, ARecordThatSaysItsLinesAreNothingApartSaysNormal) {
+TEST(BlockSpacing, TreatsALineHeightOfZeroInARecordAsNormal) {
   bn::epub::BlockStyle style;
   EXPECT_FALSE(bn::layout::SaysLineHeight(style));
   style.has = bn::epub::kBlockLineHeight;

@@ -148,7 +148,7 @@ std::string Words(std::size_t count) {
   return text;
 }
 
-TEST(PageDrawer, GivesThePlacerNoMoreThanItsFeedOfTextAStep) {
+TEST(PageDrawer, PassesTheLinePlacerAtMostAFeedOfTextAStep) {
   Fixture fixture;
   // One paragraph of 800 words, more than a page, whose text the chapter holds
   // as an item of 4000 bytes.
@@ -188,7 +188,7 @@ TEST(PageDrawer, GivesThePlacerNoMoreThanItsFeedOfTextAStep) {
   EXPECT_EQ(fixture.panel.Glyphs().size(), letters);
 }
 
-TEST(PageDrawer, SaysWhereThePagesFirstBlockBeganInTheSource) {
+TEST(PageDrawer, ReportsWhereThePagesFirstBlockBeganInTheSource) {
   Fixture fixture;
   BookChapter chapter;
   chapter.blocks.push_back(BookParagraph("abcd abcd"));

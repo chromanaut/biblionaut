@@ -58,11 +58,11 @@ TEST(CharacterSet, KeepsCharactersByRowsInTheOrderOfTheirNumbers) {
   EXPECT_FALSE(f.set.Has(0x4E01));
 }
 
-TEST(CharacterSet, KeepsNoCharacterPastTheLastOrOfARowPastTheMost) {
+TEST(CharacterSet, KeepsNoCharacterPastU10FFFFOrInARowItHasNoRoomFor) {
   SetFixture f;
   f.set.Add(0x110000);
   EXPECT_EQ(f.set.Rows(), 0U);
-  EXPECT_TRUE(f.set.Whole()) << "a number past the last is no character";
+  EXPECT_TRUE(f.set.Whole()) << "a number past U+10FFFF is not a character";
   // Adds a character in each of as many rows as there is room for, from the
   // last row down, and then one more.
   for (std::uint32_t row = 0; row < kCharacterSetRows; ++row) {
@@ -119,7 +119,7 @@ TEST(CharacterSet, AddsToTheRightRowWhicheverRowWasAddedToLastAndWhereverItHasMo
   EXPECT_EQ(FromBytes(f.set), (std::set<std::uint32_t>{0x10FFFF}));
 }
 
-TEST(CharacterSet, AddsToTheRightRowWhereverRowsWereMadeBeforeIt) {
+TEST(CharacterSet, AddsToTheRightRowWhenRowsAreInsertedBeforeIt) {
   SetFixture f;
   // Characters in 110 rows, 86 of the Basic Multilingual Plane and 24
   // above it, drawn in an order that creates rows before those the set
@@ -151,7 +151,7 @@ TEST(CharacterSet, AddsToTheRightRowWhereverRowsWereMadeBeforeIt) {
   EXPECT_EQ(f.set.Count(), given.size());
 }
 
-TEST(CharacterSet, ForgetsWhereItsRowsWereWhenClearedOrMadeAgainInTheSameMemory) {
+TEST(CharacterSet, ForgetsWhereItsRowsWereWhenClearedOrRecreatedInTheSameMemory) {
   SetFixture f;
   for (const std::uint32_t character : {0x61U, 0x4E00U, 0x3042U}) {
     f.set.Add(character);
@@ -178,7 +178,7 @@ TEST(CharacterSet, ForgetsWhereItsRowsWereWhenClearedOrMadeAgainInTheSameMemory)
     CharacterSet set(memory);
     set.Add(0x4E00);
     set.Add(0x0102);
-    EXPECT_EQ(FromBytes(set), (std::set<std::uint32_t>{0x0102, 0x4E00})) << "memory of " << int{fill};
+    EXPECT_EQ(FromBytes(set), (std::set<std::uint32_t>{0x0102, 0x4E00})) << "memory filled with " << int{fill};
   }
 }
 
@@ -197,7 +197,7 @@ TEST(CharacterSet, AddsTheCharactersOfARowToThoseItHas) {
   EXPECT_FALSE(f.set.Whole());
 }
 
-TEST(CharacterSet, TakesACharacterOutAndLeavesItsRow) {
+TEST(CharacterSet, RemovesACharacterAndKeepsItsRow) {
   SetFixture f;
   f.set.Add('x');
   f.set.Add('y');

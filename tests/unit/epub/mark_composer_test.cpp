@@ -79,7 +79,7 @@ TEST(MarkComposer, ComposesALetterAndTheMarksAfterItThatUnicodeComposesItWith) {
   EXPECT_EQ(Composed(Utf8({'e', 0x0323, 0x0301})), Utf8({0x1EB9, 0x0301}));
 }
 
-TEST(MarkComposer, ChangesNoCharacterThatIsOneAlready) {
+TEST(MarkComposer, LeavesEachPrecomposedCharacterAsItIs) {
   // NFC would change each of these: the angle brackets to CJK's, Greek with
   // oxia to Greek with tonos, the em quad to an em space, the angstrom sign to
   // A with a ring, a Devanagari letter with nukta and a compatibility ideograph
@@ -92,7 +92,7 @@ TEST(MarkComposer, ChangesNoCharacterThatIsOneAlready) {
   EXPECT_EQ(Composed(Utf8({0x00EA, 0x0323})), Utf8({0x00EA, 0x0323}));
 }
 
-TEST(MarkComposer, PutsMarksInTheOrderOfTheirClassesWhereNoneComposes) {
+TEST(MarkComposer, SortsMarksByCombiningClassWhereNoneComposes) {
   // Arabic: a shadda before a fathatan goes after it.
   EXPECT_EQ(Composed(Utf8({0x064A, 0x0651, 0x064B, 0x0627})), Utf8({0x064A, 0x064B, 0x0651, 0x0627}));
 }
@@ -105,7 +105,7 @@ TEST(MarkComposer, ComposesHangulSyllablesByUnicodesRule) {
   EXPECT_EQ(Composed(Utf8({0xAC01, 0x11A8})), Utf8({0xAC01, 0x11A8}));
 }
 
-TEST(MarkComposer, GivesTextThatChangesNothingAsItIsHoldingBackOnlyALastCharacterThatMightCompose) {
+TEST(MarkComposer, ReturnsUnchangedTextInPlaceAndHoldsBackOnlyALastCharacterThatMightCompose) {
   MarkComposer composer;
   // Text that ends in a full stop, which composes with nothing, comes out whole
   // as it is.
@@ -129,7 +129,7 @@ TEST(MarkComposer, GivesTextThatChangesNothingAsItIsHoldingBackOnlyALastCharacte
   EXPECT_FALSE(composer.Holding());
 }
 
-TEST(MarkComposer, ComposesAcrossThePiecesTextComesInButNotAcrossWhatItLetGoOf) {
+TEST(MarkComposer, ComposesAcrossPiecesButNotAcrossAFlush) {
   const std::string text = Utf8({'c',    'a',    'f', 'e',    0x0301, ' ',    'e', 0x0302, 0x0323, ' ', 0x1100,
                                  0x1161, 0x11A8, ' ', 0x064A, 0x0651, 0x064B, ' ', 'o',    0x0308, '.'});
   const std::string whole = Composed(text);
@@ -150,7 +150,7 @@ TEST(MarkComposer, ComposesAcrossThePiecesTextComesInButNotAcrossWhatItLetGoOf) 
   EXPECT_EQ(composer.Flush(), "b");
 }
 
-TEST(MarkComposer, CutsARunOfMoreMarksThanItComposesAndKeepsBytesThatAreNotUtf8) {
+TEST(MarkComposer, CutsARunOfMoreMarksThanItComposesAndLeavesInvalidUtf8Unchanged) {
   // After as many marks as the composer accepts, the next mark begins a new
   // run: the dot below does not move before the umlauts, and does not compose
   // with the a.

@@ -150,7 +150,7 @@ Walked Walk(Book& book, const std::vector<std::uint8_t>& sheets, std::string_vie
                             !bn::test::CssReference::Same(firstLetter, plainFirstLetter))) {
         walked_.agreed = false;
         ADD_FAILURE() << "for <" << name << "> at depth " << depth << " the cascade has {" << StyleText(style)
-                      << "} first-letter {" << StyleText(firstLetter) << "}, and the plain working-out {"
+                      << "} first-letter {" << StyleText(firstLetter) << "}, and the reference implementation has {"
                       << StyleText(plain) << "} first-letter {" << StyleText(plainFirstLetter) << "}";
       }
 
@@ -203,7 +203,7 @@ std::string Styles(std::string_view sheet, std::string_view document) {
   return Walk(book, {number}, document).lines;
 }
 
-TEST(CssCascade, GivesAnElementWhatTheRulesThatAreTrueOfItSet) {
+TEST(CssCascade, ReturnsWhatTheRulesThatMatchAnElementSet) {
   EXPECT_EQ(Styles("p { margin-top: 1em } .note { text-indent: 0 } #x { float: left } div { display: block }",
                    "<div><p class='note' id='x'/><p/><span class='note'>text</span></div>"),
             "div {display: block}\n"
@@ -220,13 +220,13 @@ TEST(CssCascade, GivesAnElementWhatTheRulesThatAreTrueOfItSet) {
   EXPECT_EQ(Styles("p { margin: 0 }", "<a><b/></a>"), "a\n b\n");
 }
 
-TEST(CssCascade, TakesAnElementsNameInAnyCaseAndItsClassesAndIdAsWritten) {
+TEST(CssCascade, MatchesAnElementsNameInAnyCaseAndItsClassesAndIdExactly) {
   EXPECT_EQ(Styles("P { float: left } .Note { float: right } #Top { width: 1px }",
                    "<d><P/><p/><p class='note'/><p class='Note'/><i id='top'/><i id='Top'/></d>"),
             "d\n P {float: left}\n p {float: left}\n p {float: left}\n p {float: right}\n i\n i {width: 1px}\n");
 }
 
-TEST(CssCascade, LetsTheSelectorThatRanksHigherWin) {
+TEST(CssCascade, LetsTheSelectorWithHigherSpecificityWin) {
   // An id wins over a class, and a class over an element's name, wherever each
   // is written.
   EXPECT_EQ(Styles("#x { float: left } .a { float: right } p { float: none }",
@@ -253,7 +253,7 @@ TEST(CssCascade, LetsTheSelectorThatRanksHigherWin) {
             "a\n a\n  a\n   a\n    a\n     a\n      a\n       p {float: left; width: 1px; height: 2px}\n");
 }
 
-TEST(CssCascade, LetsWhatIsWrittenLaterWinBetweenSelectorsOfOneRank) {
+TEST(CssCascade, LetsTheLaterDeclarationWinBetweenSelectorsOfEqualSpecificity) {
   EXPECT_EQ(Styles(".a { float: left } .b { float: right }", "<d><p class='a b'/><p class='b a'/></d>"),
             "d\n p {float: right}\n p {float: right}\n");
   EXPECT_EQ(
@@ -266,14 +266,14 @@ TEST(CssCascade, LetsWhatIsWrittenLaterWinBetweenSelectorsOfOneRank) {
             "p {margin-top: 2px; margin-right: 1px; margin-bottom: 1px; margin-left: 1px; float: right; width: 1px}\n");
 }
 
-TEST(CssCascade, LetsWhatIsImportantWinOverRankAndOrder) {
+TEST(CssCascade, LetsImportantDeclarationsWinOverSpecificityAndOrder) {
   EXPECT_EQ(Styles("p { float: left !important; width: 1px !important } #x { float: right; width: 2px !important } "
                    ".a { float: none }",
                    "<p class='a' id='x'/>"),
             "p {float: left; width: 2px}\n");
 }
 
-TEST(CssCascade, PutsAnElementsOwnStyleOverTheRulesButNotOverWhatIsImportant) {
+TEST(CssCascade, PrefersAnElementsStyleAttributeToRulesExceptImportantOnes) {
   EXPECT_EQ(Styles("#x { float: left; width: 1px !important; height: 1px !important }",
                    "<d><p id='x' style='float: right; width: 2px; height: 2px !important; text-indent: 1em; "
                    "text-indent: 2em; color: red'/><p style='margin: 0 1px'/><p style=''/></d>"),
@@ -283,7 +283,7 @@ TEST(CssCascade, PutsAnElementsOwnStyleOverTheRulesButNotOverWhatIsImportant) {
             " p\n");
 }
 
-TEST(CssCascade, GivesBackEveryKindOfValueAsItWasWritten) {
+TEST(CssCascade, ReturnsEveryKindOfValueAsTheSheetWroteIt) {
   EXPECT_EQ(Styles("p { font-family: Georgia, \"Times New Roman\" , serif; font-weight: 700; line-height: 1.25; "
                    "margin: -0.5em 12pt 150% 0; text-indent: 40000px; width: 32.768px; height: 32.767px; "
                    "font-size: larger; padding-top: 0.001rem }",
@@ -293,7 +293,7 @@ TEST(CssCascade, GivesBackEveryKindOfValueAsItWasWritten) {
             "margin-left: 0px; padding-top: 0.001rem; width: 32.768px; height: 32.767px}\n");
 }
 
-TEST(CssCascade, GivesAListOfFamiliesAsTheKindOfFaceItComesTo) {
+TEST(CssCascade, ReturnsAListOfFamiliesAsTheFamilyClassItResolvesTo) {
   EXPECT_EQ(
       Styles("p { font-family: \"No Such Face\", 'Courier New', serif } i { font-family: \"Trade Gothic LT Std\" } "
              "b { font-family: Zapfino } u { font-family: \"A Face Nothing Knows\" } "
@@ -319,7 +319,7 @@ TEST(CssCascade, GivesAListOfFamiliesAsTheKindOfFaceItComesTo) {
             "line-height: normal; font-variant-numeric: normal}\n");
 }
 
-TEST(CssCascade, GivesWhatStandsBeforeAnItemOfAList) {
+TEST(CssCascade, ReturnsTheMarkerTypeOfAListItem) {
   // The last of the properties, by its own name and by the shorthand that sets
   // three things at once; from a rule, and from an element's own `style`.
   EXPECT_EQ(Styles("ol.toc { list-style-type: none } ul { list-style: square inside } "
@@ -335,7 +335,7 @@ TEST(CssCascade, GivesWhatStandsBeforeAnItemOfAList) {
             " ol {height: 1px; list-style-type: lower-alpha}\n");
 }
 
-TEST(CssRules, KeepsOfAListOfFamiliesAByteAndNoneOfItsNames) {
+TEST(CssRules, StoresAListOfFamiliesAsOneByteAndNoneOfItsNames) {
   Book shortName;
   (void)shortName.Sheet("p { font-family: x }");
   Book longNames;
@@ -351,7 +351,7 @@ TEST(CssRules, KeepsOfAListOfFamiliesAByteAndNoneOfItsNames) {
   EXPECT_EQ(shortName.rules.Bytes(), word.rules.Bytes());
 }
 
-TEST(CssCascade, FollowsASelectorOutThroughTheElementsAnElementIsInside) {
+TEST(CssCascade, MatchesASelectorAgainstAnElementsAncestors) {
   // Inside, at any depth; and directly inside.
   EXPECT_EQ(Styles("div p { float: left } div > p { width: 1px } section div i { height: 1px }",
                    "<section><p/><div><p><i/></p><q><p/></q></div></section>"),
@@ -368,7 +368,7 @@ TEST(CssCascade, FollowsASelectorOutThroughTheElementsAnElementIsInside) {
             "a\n a {float: left; width: 1px; height: 1px}\n");
 }
 
-TEST(CssCascade, FollowsASelectorBackThroughTheElementsBeforeAnElement) {
+TEST(CssCascade, MatchesASelectorAgainstAnElementsPrecedingSiblings) {
   // The element directly before, with or without text between them, inside the
   // same element; never an element's parent, nor one inside another element.
   EXPECT_EQ(Styles("h2 + p { text-indent: 0 }",
@@ -386,7 +386,7 @@ TEST(CssCascade, FollowsASelectorBackThroughTheElementsBeforeAnElement) {
             "table\n tr\n  td\n tr\n  td {float: left}\n  td {float: left}\n i\n tr\n  td\n  td {width: 1px}\n");
 }
 
-TEST(CssCascade, AsksOfAnAttributeWhatTheSelectorAsks) {
+TEST(CssCascade, AppliesEachAttributeTestOfASelector) {
   const std::string document =
       "<d><p/><p a=''/><p a='x'/><p a='x y'/><p a='y x-z'/><p a='x-z'/><p a='xz'/><p a='zx'/><p a='X'/></d>";
   const auto which = [&document](std::string_view selector) {
@@ -420,7 +420,7 @@ TEST(CssCascade, AsksOfAnAttributeWhatTheSelectorAsks) {
   EXPECT_EQ(which("[a][b]"), ".........");
 }
 
-TEST(CssCascade, TakesAnAttributesNameWithItsPrefixAsADocumentWritesIt) {
+TEST(CssCascade, MatchesAnAttributesNameWithItsPrefixAsADocumentWritesIt) {
   EXPECT_EQ(Styles("[epub|type~=chapter] { float: left } [type] { width: 1px } [*|type] { height: 1px } "
                    "[LANG] { text-indent: 0 }",
                    "<d xmlns:epub='e' xmlns:o='o'><p epub:type='a chapter'/><p type='chapter'/>"
@@ -429,13 +429,13 @@ TEST(CssCascade, TakesAnAttributesNameWithItsPrefixAsADocumentWritesIt) {
             " p {float: left; height: 1px}\n");
 }
 
-TEST(CssCascade, TriesEveryElementAgainstTheSelectorsThatNameNeitherElementClassNorId) {
+TEST(CssCascade, TestsEveryElementAgainstSelectorsThatNameNoElementClassOrId) {
   EXPECT_EQ(
       Styles("* { float: left } [hidden] { width: 1px } *[hidden] > * { height: 1px }", "<d><p hidden=''><i/></p></d>"),
       "d {float: left}\n p {float: left; width: 1px}\n  i {float: left; height: 1px}\n");
 }
 
-TEST(CssCascade, KeepsWhatIsSetForAFirstLetterApart) {
+TEST(CssCascade, KeepsAFirstLettersStyleSeparate) {
   EXPECT_EQ(Styles("p.first::first-letter { float: left; font-size: 3em } p { font-size: 1em } "
                    "div > p::first-letter { line-height: 1 } p:first-letter { font-size: 2em }",
                    "<div><p class='first' style='float: right'/><p/></div>"),
@@ -444,7 +444,7 @@ TEST(CssCascade, KeepsWhatIsSetForAFirstLetterApart) {
             " p {font-size: 1em} first-letter {font-size: 2em; line-height: 1}\n");
 }
 
-TEST(CssCascade, GivesADocumentTheSheetsItAsksForAndNoOthers) {
+TEST(CssCascade, AppliesOnlyTheSheetsItsCallerPasses) {
   Book book;
   const std::uint8_t first = book.Sheet("p { float: left; width: 1px }");
   const std::uint8_t second = book.Sheet("p { float: right } div p { height: 1px }");
@@ -470,7 +470,7 @@ TEST(CssCascade, GivesADocumentTheSheetsItAsksForAndNoOthers) {
   EXPECT_EQ(Walk(book, {9, first, 200}, document).lines, "div\n p {float: left; width: 1px}\n");
 }
 
-TEST(CssCascade, LooksAtOnlySoManyOfAnElementsClasses) {
+TEST(CssCascade, ExaminesOnlyAFixedNumberOfAnElementsClasses) {
   std::string classes;
   for (std::size_t i = 0; i < CssCascade::kMaxClasses; ++i) {
     classes += "c" + std::to_string(i) + (i % 2 == 0 ? " " : "\t\n");
@@ -498,7 +498,7 @@ TEST(CssCascade, LooksAtOnlySoManyOfAnElementsClasses) {
   EXPECT_LT(often, once + 100);
 }
 
-TEST(CssCascade, KeepsOfAnOpenElementOnlyABitForEachNode) {
+TEST(CssCascade, KeepsOnlyTwoBitsPerNodeForEachOpenElement) {
   Book book;
   // No selector tests the elements around the one it styles: the cascade keeps
   // nothing, and no depth is too deep.
@@ -522,7 +522,7 @@ TEST(CssCascade, KeepsOfAnOpenElementOnlyABitForEachNode) {
   EXPECT_EQ(Walk(book, {plain, around}, "<div><p/></div>").levelBytes, 2U);
 }
 
-TEST(CssCascade, GivesAnElementTooDeepToKeepTheRulesThatAskNothingOfTheElementsAroundIt) {
+TEST(CssCascade, AppliesTheRulesThatTestOnlyTheElementItselfToAnElementTooDeepToKeep) {
   Book book;
   const std::uint8_t sheet = book.Sheet(
       "p { float: left } d p { width: 1px } d > p { height: 1px } "
@@ -571,7 +571,7 @@ TEST(CssCascade, GivesAnElementTooDeepToKeepTheRulesThatAskNothingOfTheElementsA
   EXPECT_EQ(none.lines, "d\n p {float: left}\n  i\n  i\n  p {float: left}\n   i\n p {float: left}\n p {float: left}\n");
 }
 
-TEST(CssCascade, DoesNotSeeRulesAddedSinceTheDocumentBegan) {
+TEST(CssCascade, IgnoresRulesAddedSinceTheDocumentBegan) {
   Book book;
   const std::uint8_t first = book.Sheet("p { float: left }");
   std::vector<std::uint8_t> memory(1024);
@@ -601,7 +601,7 @@ TEST(CssCascade, DoesNotSeeRulesAddedSinceTheDocumentBegan) {
   EXPECT_EQ(cascade.Depth(), 0U);
 }
 
-TEST(CssCascade, DoesNoMoreWorkForAnElementThanItSays) {
+TEST(CssCascade, DoesNoMoreWorkForAnElementThanMostWorkForAllows) {
   // Forty selectors that the cascade has to try a `p` against. Each tests eight
   // things of an element far outside it, which makes forty nodes that the
   // cascade tries every element against. Each also asks for six elements
@@ -638,7 +638,7 @@ TEST(CssCascade, DoesNoMoreWorkForAnElementThanItSays) {
   EXPECT_GT(walked.mostWork * 2, walked.mostAllowed);
 }
 
-TEST(CssRules, KeepsEachNameOnceAndCountsWhatItHolds) {
+TEST(CssRules, StoresEachNameOnceAndCountsWhatItContains) {
   Book book;
   EXPECT_EQ(book.rules.Bytes(), 2U);
   const std::uint8_t sheet = book.Sheet("p.note { margin-top: 1em }");
@@ -678,7 +678,7 @@ TEST(CssRules, DoesNotKeepARuleThatSetsNothingOrHasNoSelector) {
   EXPECT_EQ(book.rules.LeftOutForRoom(), 0U);
 }
 
-TEST(CssRules, LeavesOutWholeARuleThereIsNoRoomForAndKeepsTheRest) {
+TEST(CssRules, LeavesOutAWholeRuleThatDoesNotFitAndKeepsTheRest) {
   // Room for the first rule and not for the second, whose names are long;
   // then for a third that is small.
   Book book(64);
@@ -717,7 +717,7 @@ TEST(CssRules, LeavesOutWholeARuleThereIsNoRoomForAndKeepsTheRest) {
   }
 }
 
-TEST(CssRules, HoldsRulesUpToTheLastByteOfItsBlock) {
+TEST(CssRules, StoresRulesUpToTheLastByteOfItsBlock) {
   // The same sheet in blocks of every size up to what it needs: each table
   // keeps as many of its rules as fit, from the first, and the rules it keeps
   // match the same elements.
@@ -744,7 +744,7 @@ TEST(CssRules, HoldsRulesUpToTheLastByteOfItsBlock) {
   }
 }
 
-TEST(CssRules, LeavesOutARuleThatWouldTakeItPastTheMostNodes) {
+TEST(CssRules, LeavesOutARuleThatWouldExceedTheNodeLimit) {
   std::string sheet;
   for (std::size_t i = 0; i < CssRules::kMaxNodes; ++i) {
     sheet += "a" + std::to_string(i) + " p { margin-top: " + std::to_string(i) + "px }\n";
@@ -776,7 +776,7 @@ TEST(CssRules, LeavesOutARuleThatWouldTakeItPastTheMostNodes) {
   EXPECT_EQ(StyleText(style), "");
 }
 
-TEST(CssRules, GoesBackToWhereItStood) {
+TEST(CssRules, RollsBackToAnEarlierPlace) {
   Book book;
   const std::uint8_t kept = book.Sheet("p { float: left } div p.a { width: 1px } [hidden] { display: none }");
   const std::string_view document = "<div><p class='a'/><p class='b' hidden=''/><i/><q/></div>";
@@ -854,7 +854,7 @@ TEST(CssRules, GoesBackToWhereItStood) {
   EXPECT_EQ(book.rules.Names(), 0U);
 }
 
-TEST(CssRules, TakesASheetAtATimeAndOnlySoManySheets) {
+TEST(CssRules, AcceptsOneSheetAtATimeUpToTheSheetLimit) {
   std::vector<std::uint8_t> memory(4096);
   CssRules rules(memory);
   std::uint8_t sheet = 0xFF;
@@ -889,7 +889,7 @@ TEST(CssRules, TakesASheetAtATimeAndOnlySoManySheets) {
   EXPECT_EQ(rules.Bytes(), bytes);
 }
 
-TEST(CssCascade, SaysWhatThePlainWorkingOutSaysOfSheetsAndDocumentsMadeAtRandom) {
+TEST(CssCascade, AgreesWithTheReferenceImplementationOnRandomSheetsAndDocuments) {
   std::mt19937 rng(20261116);  // NOLINT(bugprone-random-generator-seed): the same run every time.
   const auto below = [&rng](std::size_t limit) -> std::size_t { return rng() % limit; };
   const auto one = [&below](std::initializer_list<const char*> of) {

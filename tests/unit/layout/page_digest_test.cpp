@@ -41,7 +41,7 @@ ChapterPage APage() {
   return page;
 }
 
-TEST(PageDigest, TakesEachPageAndItsLinesAsItsHeaderSays) {
+TEST(PageDigest, AddsEachPageAndItsLinesAsItsHeaderDescribes) {
   PageDigest digest;
   const std::array<ChapterLine, 1> lines = {ALine()};
   digest.Add(0x31323334, APage(), lines);
@@ -57,7 +57,7 @@ TEST(PageDigest, TakesEachPageAndItsLinesAsItsHeaderSays) {
   EXPECT_EQ(digest.Lines(), 1U);
 }
 
-TEST(PageDigest, TellsPagesApartByAnythingAboutThem) {
+TEST(PageDigest, DistinguishesPagesThatDifferInAnyWay) {
   const auto checksumOf = [](std::uint32_t chapter, const ChapterPage& page, const std::vector<ChapterLine>& lines) {
     PageDigest digest;
     digest.Add(chapter, page, lines);

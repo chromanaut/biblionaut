@@ -20,7 +20,7 @@ std::string Resolve(const std::string& base, const std::string& reference, std::
   return length == 0 ? "(none)" : std::string(path.data(), length);
 }
 
-TEST(BookPath, IsTheReferenceAddedToTheDirectoryOfWhatRefersToIt) {
+TEST(BookPath, AppendsTheReferenceToTheReferringDocumentsDirectory) {
   EXPECT_EQ(Resolve("", "content.opf"), "content.opf");
   EXPECT_EQ(Resolve("OEBPS/", "chapter1.xhtml"), "OEBPS/chapter1.xhtml");
   EXPECT_EQ(Resolve("OEBPS/", "text/chapter1.xhtml"), "OEBPS/text/chapter1.xhtml");
@@ -29,7 +29,7 @@ TEST(BookPath, IsTheReferenceAddedToTheDirectoryOfWhatRefersToIt) {
   EXPECT_EQ(Resolve("OEBPS/", "caf\xC3\xA9.xhtml"), "OEBPS/caf\xC3\xA9.xhtml");
 }
 
-TEST(BookPath, WorksOutDotsAndDoubleDots) {
+TEST(BookPath, ResolvesDotsAndDoubleDots) {
   EXPECT_EQ(Resolve("OEBPS/text/", "../images/cover.jpg"), "OEBPS/images/cover.jpg");
   EXPECT_EQ(Resolve("OEBPS/text/", "../../mimetype"), "mimetype");
   EXPECT_EQ(Resolve("OEBPS/text/", "./a.xhtml"), "OEBPS/text/a.xhtml");
@@ -58,7 +58,7 @@ TEST(BookPath, DropsWhatComesAfterAHashOrAQuestionMark) {
   EXPECT_EQ(Resolve("OEBPS/", "?x"), "(none)");
 }
 
-TEST(BookPath, TurnsPercentEscapesIntoTheBytesTheyStandFor) {
+TEST(BookPath, DecodesPercentEscapesIntoTheBytesTheyStandFor) {
   EXPECT_EQ(Resolve("OEBPS/", "Title%20Page.xhtml"), "OEBPS/Title Page.xhtml");
   EXPECT_EQ(Resolve("OEBPS/", "caf%C3%A9.xhtml"), "OEBPS/caf\xC3\xA9.xhtml");
   EXPECT_EQ(Resolve("OEBPS/", "a%2fb%2Fc.xhtml"), "OEBPS/a/b/c.xhtml");
@@ -80,7 +80,7 @@ TEST(BookPath, TurnsPercentEscapesIntoTheBytesTheyStandFor) {
   EXPECT_EQ(Resolve("my%20books/", "a.xhtml"), "my%20books/a.xhtml");
 }
 
-TEST(BookPath, IsNoFileOfTheBookForAReferenceToSomewhereElse) {
+TEST(BookPath, ResolvesNoFileForAReferenceOutsideTheBook) {
   for (const char* reference :
        {"http://example.com/a.xhtml", "https://example.com/", "mailto:someone@example.com", "//example.com/a.css",
         "data:image/png;base64,AAAA", "tel:123", "x-scheme+1.0:rest", ""}) {
@@ -93,7 +93,7 @@ TEST(BookPath, IsNoFileOfTheBookForAReferenceToSomewhereElse) {
   EXPECT_EQ(Resolve("OEBPS/", ":b"), "OEBPS/:b");
 }
 
-TEST(BookPath, IsNoFileWhenThePathHasNoRoom) {
+TEST(BookPath, ResolvesNoFileWhenThePathDoesNotFit) {
   EXPECT_EQ(Resolve("OEBPS/", "abc.xhtml", 15), "OEBPS/abc.xhtml");
   EXPECT_EQ(Resolve("OEBPS/", "abc.xhtml", 14), "(none)");
   EXPECT_EQ(Resolve("", "abc", 3), "abc");
@@ -110,7 +110,7 @@ TEST(BookPath, IsNoFileWhenThePathHasNoRoom) {
   EXPECT_EQ(Resolve("", "%41" + std::string(255, 'a')), "A" + std::string(255, 'a'));
 }
 
-TEST(BookPath, KnowsTheDirectoryAFileIsIn) {
+TEST(BookPath, ReturnsTheDirectoryThatHoldsAFile) {
   EXPECT_EQ(BookDirectory("OEBPS/text/chapter1.xhtml"), "OEBPS/text/");
   EXPECT_EQ(BookDirectory("OEBPS/content.opf"), "OEBPS/");
   EXPECT_EQ(BookDirectory("content.opf"), "");
@@ -118,7 +118,7 @@ TEST(BookPath, KnowsTheDirectoryAFileIsIn) {
   EXPECT_EQ(BookDirectory("a/"), "a/");
 }
 
-TEST(BookPath, GivesThePlaceWithinAFileThatAReferenceMeans) {
+TEST(BookPath, ReturnsTheFragmentThatAReferenceNames) {
   const auto fragment = [](const std::string& reference, std::size_t room = 64) {
     std::array<char, 64> out{};
     const std::size_t length = bn::epub::ReferenceFragment(reference, std::span(out).first(room));
@@ -140,7 +140,7 @@ TEST(BookPath, GivesThePlaceWithinAFileThatAReferenceMeans) {
   EXPECT_EQ(fragment(""), "");
   EXPECT_EQ(fragment("a.xhtml#12345678", 8), "12345678");
   EXPECT_EQ(fragment("a.xhtml#123456789", 8), "");
-  EXPECT_EQ(fragment("a.xhtml#%41%42%43%44", 4), "ABCD") << "the room is for what it comes to";
+  EXPECT_EQ(fragment("a.xhtml#%41%42%43%44", 4), "ABCD") << "the room is for the decoded fragment";
 }
 
 TEST(NameHash, IsTheSameForTheSameNameAndDifferentForDifferentOnes) {

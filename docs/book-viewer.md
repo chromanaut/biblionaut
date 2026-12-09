@@ -376,23 +376,28 @@ Over the tour's 16 pages of Alice and of Pride and Prejudice, the work took thes
 - Once a page was requested, the panel took 37 to 86 ms to write a page of text into its planes; writing one ahead took 28 to 46 ms.
 - For a page of text, the panel took 58 to 89 ms for the marks of its grays, and 34 to 64 ms for the old-image plane after them.
 
-Over the whole tour of 256 pages, the viewer had written ahead each of the 99 pages turned forward in a chapter.
-The refresh of each of those pages began in the turn in which the tour asked for it, and the page was on the panel in black and white 503 or 504 ms later.
-For the 50 pages up that the viewer showed with a fast refresh, the refresh began 51 to 228 ms after the request, with a median of 108.
+Over the whole tour of 280 pages, the viewer had written ahead each of the 111 pages turned forward in a chapter.
+The refresh of each of those pages began within 3 ms of the tour's request, and the page was on the panel in black and white 503 to 506 ms later.
+The viewer showed 55 pages up with a fast refresh, and had laid out 53 of them ahead; it left the other two to the request because more than eight faces were held.
+The refresh of a page up began 46 to 171 ms after the request, with a median of 69.
 A page with a picture takes longer, because the glyph panel reads the picture's rows from the cache for each write.
 Writing the planes of Alice's cover, a picture across the page, took 280 ms, and each of the other two writes, the marks of its grays and the old-image plane, took about as long again.
 The rest is the panel's own time.
 A fast refresh, which shows a page of the same chapter as the page before, took 503 ms.
 That is longer than the panel's 417 ms because the drive voltages, which switch off after each page, come on again.
 A half refresh, which shows the first page of a chapter, took 1.57 seconds, and a gray pass took 0.2 seconds.
-When the finder fills a page up anew, it lays the page out twice, up from its end to find where it begins and then down from there, so the pager takes up to twice as long for it: 13 to 57 ms for pages up, against 1 to 43 ms for pages down, where the figure for a page laid out ahead counts the time laying it out took.
+When the finder fills a page up anew, it lays the page out twice, up from its end to find where it begins and then down from there, so the pager can take twice as long for it as for a page down.
 The finder lays out a page up that was shown before only once, the way it was.
+Every page up on the tour was one that the viewer had shown before, and once the tour requested it, the pager took 0 to 21 ms for it.
 
-With somebody at the buttons, on an X4, the viewer had laid out ahead each page that the reader turned forward in a chapter while the panel was at rest.
-Its refresh began 54 to 92 ms after the press (24 presses, most of them 75 to 82 ms), and it was on the panel in black and white 0.56 to 0.6 seconds after the press.
-For a page up, which the viewer does not lay out ahead, the refresh began 109 to 213 ms after the press (5 presses).
-A press that came while a page was still pending waited for that page's refresh and its old-image plane, and its refresh began up to 0.68 seconds after the press (0.94 seconds behind a half refresh).
-The first page of another chapter or book, shown with a half refresh, was on the panel 1.7 to 2.5 seconds after the press.
+With somebody at the buttons, on an X4, the viewer had laid out, drawn and written ahead each page that the reader turned forward in a chapter while the panel was at rest.
+Where the viewer had finished writing the page ahead, its refresh began 5 to 7 ms after the press (10 presses), and the page was on the panel in black and white 509 or 510 ms after the press.
+Where the press came before the viewer had finished writing the page ahead, the refresh began 58 and 81 ms after the press (2 presses).
+For a page up with the panel at rest, the viewer had laid out the page ahead, and its refresh began 74 to 92 ms after the press (10 presses), with the page on the panel 577 to 596 ms after the press.
+Up pressed just after a page was shown, before the viewer had laid out the page before, began its refresh 191 ms after the press.
+A press that came while a page was still pending waited for that page's refresh and its old-image plane, and its refresh began up to 0.81 seconds after the press (1.12 seconds behind a half refresh).
+The first page of another chapter or book, shown with a half refresh, was on the panel 1.65 to 2.32 seconds after the press.
+Seven presses of Down and eight of Up within 7.5 seconds ended on the page before the one where they began, so the viewer took every press.
 
 This run shows drop caps on the same X4, in a book written for the purpose whose paragraphs float their first letters at five times and at three times their text size (its bundle is `capitals.bundle`, beside the others on the card):
 

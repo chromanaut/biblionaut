@@ -118,7 +118,7 @@ struct Fixture {
   PagePictures pictures{storage, clock, "/.picture-cache", 4, 100};
 };
 
-TEST(PagePictures, MakesAPictureFromTheEpubBesideItsBundleAndGivesItsRowsAsInk) {
+TEST(PagePictures, MakesAPictureFromTheEpubBesideItsBundleAndSuppliesItsRowsAsInk) {
   for (const bool deflate : {true, false}) {
     Fixture fixture;
     const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(12, 6)}};
@@ -171,7 +171,7 @@ TEST(PagePictures, MakesAGifAsItMakesAPng) {
   }
 }
 
-TEST(PagePictures, FindsTheEpubWhereTheImportCheckWouldHaveFoundTheBookItNamesABundleAfter) {
+TEST(PagePictures, FindsTheEpubAtThePathThatTheImportCheckNamedTheBundleAfter) {
   const std::vector<std::pair<std::string, std::string>> cases = {
       {"/pages/alice.bundle", "/books/alice.epub"},
       {"/pages/fiction-alice.bundle", "/books/fiction/alice.epub"},
@@ -193,7 +193,7 @@ TEST(PagePictures, FindsTheEpubWhereTheImportCheckWouldHaveFoundTheBookItNamesAB
   }
 }
 
-TEST(PagePictures, PassesOverAFileOfItsNameThatIsNotItsEpubAndSaysWhenNoneIs) {
+TEST(PagePictures, SkipsAFileWithTheEpubsNameThatIsNotTheBundlesEpubAndReportsAMissingEpub) {
   Fixture fixture;
   const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(8, 8)}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/alice.epub", "/pages/alice.bundle", files, {}));
@@ -221,7 +221,7 @@ TEST(PagePictures, PassesOverAFileOfItsNameThatIsNotItsEpubAndSaysWhenNoneIs) {
   EXPECT_FALSE(HasRow(fixture.pictures, 0, 4));
 }
 
-TEST(PagePictures, FindsItsEpubThoughTheFileWasWrittenAtAnotherTime) {
+TEST(PagePictures, FindsTheBundlesEpubEvenIfTheFileWasWrittenAtAnotherTime) {
   Fixture fixture;
   const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(4, 4)}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/book.epub", "/pages/book.bundle", files, {}));
@@ -257,7 +257,7 @@ TEST(PagePictures, ShowsAPictureTheCacheHasWithoutLookingForTheEpub) {
   EXPECT_EQ(fixture.Rows(0, 10, 5), rows);
 }
 
-TEST(PagePictures, SaysWhyAPictureIsNotShown) {
+TEST(PagePictures, ReportsWhyAPictureIsNotShown) {
   Fixture fixture;
   const std::vector<PictureFile> files = {
       {.name = "a.gif", .bytes = Bytes(20, 1), .kind = MediaType::kGif},
@@ -292,7 +292,7 @@ TEST(PagePictures, SaysWhyAPictureIsNotShown) {
   }
 }
 
-TEST(PagePictures, DoesNotShowAPictureOfMorePixelsThanThePictureMakerTakes) {
+TEST(PagePictures, DoesNotShowAPictureWithMorePixelsThanThePictureMakerAccepts) {
   // A screen of 4097 by 4097 with an image of one pixel: a file of a few bytes
   // that would produce many rows.
   bn::test::GifImage image;
@@ -310,7 +310,7 @@ TEST(PagePictures, DoesNotShowAPictureOfMorePixelsThanThePictureMakerTakes) {
   EXPECT_EQ(std::string(fixture.pictures.Note(0)), "too large");
 }
 
-TEST(PagePictures, MakesAgainAPictureWhoseMakingWasGivenUp) {
+TEST(PagePictures, RemakesAPictureWhoseMakingWasAbandoned) {
   Fixture fixture;
   const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(40, 40)}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
@@ -332,7 +332,7 @@ TEST(PagePictures, MakesAgainAPictureWhoseMakingWasGivenUp) {
   EXPECT_EQ(rows[39][1], 3 - LevelAt(1, 39));
 }
 
-TEST(PagePictures, KeepsNothingOfAPictureThatCannotBeReadWhole) {
+TEST(PagePictures, StoresNothingOfAPictureThatCannotBeReadInFull) {
   Fixture fixture;
   Bytes cut = LevelsPng(30, 30);
   cut.resize(cut.size() - 40);
@@ -351,7 +351,7 @@ TEST(PagePictures, KeepsNothingOfAPictureThatCannotBeReadWhole) {
   }
 }
 
-TEST(PagePictures, AddsNoMoreThanAPageMayHaveNorOneOfNoSizeOrWiderThanThePage) {
+TEST(PagePictures, AddsNoMorePicturesThanAPageMayHaveAndNoneOfZeroSizeOrWiderThanThePage) {
   Fixture fixture;
   for (std::size_t i = 0; i < PagePictures::kMostPictures; ++i) {
     EXPECT_EQ(fixture.pictures.Add(0, 4, 4), i);

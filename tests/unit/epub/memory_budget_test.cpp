@@ -9,17 +9,17 @@ using bn::epub::kBudgetWithoutPsram;
 using bn::epub::kBudgetWithPsram;
 using bn::epub::kLeastPsramBytes;
 
-TEST(MemoryBudget, GivesADeviceWithPsramTheLargerBudget) {
+TEST(MemoryBudget, ReturnsTheLargerBudgetForADeviceWithPsram) {
   EXPECT_EQ(&BudgetForPsram(kLeastPsramBytes), &kBudgetWithPsram);
   EXPECT_EQ(&BudgetForPsram(8388608), &kBudgetWithPsram);
 }
 
-TEST(MemoryBudget, GivesADeviceWithoutEnoughPsramTheLeast) {
+TEST(MemoryBudget, ReturnsTheSmallerBudgetWithoutEnoughPsram) {
   EXPECT_EQ(&BudgetForPsram(0), &kBudgetWithoutPsram);
   EXPECT_EQ(&BudgetForPsram(kLeastPsramBytes - 1), &kBudgetWithoutPsram);
 }
 
-TEST(MemoryBudget, GivesADeviceWithPsramMoreOfEveryRegion) {
+TEST(MemoryBudget, AllotsADeviceWithPsramMoreForEveryRegion) {
   EXPECT_GT(kBudgetWithPsram.packageBytes, kBudgetWithoutPsram.packageBytes);
   EXPECT_GT(kBudgetWithPsram.xmlBytes, kBudgetWithoutPsram.xmlBytes);
   EXPECT_GT(kBudgetWithPsram.rulesBytes, kBudgetWithoutPsram.rulesBytes);

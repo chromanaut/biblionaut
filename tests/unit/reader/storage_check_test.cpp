@@ -77,7 +77,7 @@ TEST(StorageCheck, DoesNothingUntilItIsBegun) {
   EXPECT_EQ(fixture.storage.opens, 0);
 }
 
-TEST(StorageCheck, PassesOnStorageThatWorksAndLeavesNothingBehind) {
+TEST(StorageCheck, PassesWithStorageThatWorksAndLeavesNothingBehind) {
   CheckFixture fixture;
   fixture.check.Begin();
   EXPECT_EQ(fixture.check.CurrentState(), State::kRunning);
@@ -92,7 +92,7 @@ TEST(StorageCheck, PassesOnStorageThatWorksAndLeavesNothingBehind) {
 
   // What it did on the way: 64 blocks written, one write of storage each;
   // the file read back in 64 reads, then 16 more all over it.
-  EXPECT_EQ(fixture.storage.writes, 64 + 2 + 2) << "a block written over and one added, and the two small files";
+  EXPECT_EQ(fixture.storage.writes, 64 + 2 + 2) << "one block overwritten, one appended, and the two small files";
   std::size_t wholeBlocks = 0;
   for (const FakeStorage::ReadCall& call : fixture.storage.reads) {
     wholeBlocks += call.size == StorageCheck::kBlockBytes ? 1 : 0;
@@ -122,7 +122,7 @@ TEST(StorageCheck, DoesOnePieceEachTurn) {
   EXPECT_EQ(fixture.storage.reads.size(), readsBefore + 1) << "a block a turn";
 }
 
-TEST(StorageCheck, ChangesTheFileWhereItIsAndAddsToIt) {
+TEST(StorageCheck, OverwritesPartOfTheFileInPlaceAndAppendsToIt) {
   CheckFixture fixture;
   fixture.check.Begin();
   fixture.RunUntilChanging();
@@ -197,7 +197,7 @@ TEST(StorageCheck, CanBeRunAgainButNotWhileItIsRunning) {
   EXPECT_EQ(fixture.storage.entries.size(), 1u);
 }
 
-TEST(StorageCheck, IsNotPutOffByWhatAnEarlierRunLeftBehind) {
+TEST(StorageCheck, PassesWhenAnEarlierRunLeftFilesBehind) {
   CheckFixture fixture;
   fixture.storage.Put("/biblionaut-check/data.bin", FakeStorage::Bytes(10, 0x77));
   fixture.storage.Put("/biblionaut-check/settings", FakeStorage::Bytes(10, 0x77));
@@ -209,7 +209,7 @@ TEST(StorageCheck, IsNotPutOffByWhatAnEarlierRunLeftBehind) {
   EXPECT_EQ(fixture.storage.entries.size(), 1u);
 }
 
-TEST(StorageCheck, FailsWhereStorageFailsAndSaysWhereAndHow) {
+TEST(StorageCheck, FailsWhenStorageFailsAndReportsTheStepAndStatus) {
   // No card.
   {
     CheckFixture fixture;
@@ -232,7 +232,7 @@ TEST(StorageCheck, FailsWhereStorageFailsAndSaysWhereAndHow) {
     EXPECT_EQ(fixture.check.FailedStep(), Step::kWrite);
     EXPECT_EQ(fixture.check.FailedStatus(), StorageStatus::kNoSpace);
     EXPECT_EQ(fixture.storage.OpenCount(), 0);
-    EXPECT_EQ(fixture.storage.entries.size(), 1u) << "it still clears up";
+    EXPECT_EQ(fixture.storage.entries.size(), 1u) << "it still cleans up";
     std::array<bn::core::TraceRecord, 64> records{};
     const std::size_t count = fixture.trace.tracer.Drain(records);
     bool failed = false;
@@ -276,7 +276,7 @@ TEST(StorageCheck, FailsWhereStorageFailsAndSaysWhereAndHow) {
   }
 }
 
-TEST(StorageCheck, FailsOnStorageThatDoesNotKeepToTheRulesForOpenFiles) {
+TEST(StorageCheck, FailsOnStorageThatBreaksTheRulesForOpenFiles) {
   // A file that is open to be written can be opened again.
   {
     CheckFixture fixture;
@@ -287,7 +287,7 @@ TEST(StorageCheck, FailsOnStorageThatDoesNotKeepToTheRulesForOpenFiles) {
     EXPECT_EQ(fixture.check.FailedStep(), Step::kUpdate);
     EXPECT_EQ(fixture.check.FailedStatus(), StorageStatus::kOk) << "it opened, and should not have";
     EXPECT_EQ(fixture.storage.OpenCount(), 0);
-    EXPECT_EQ(fixture.storage.entries.size(), 1u) << "it still clears up";
+    EXPECT_EQ(fixture.storage.entries.size(), 1u) << "it still cleans up";
     EXPECT_EQ(fixture.Recorded(bn::reader::kInstantStorageCheckFailed), (std::vector<std::uint32_t>{1200}));
   }
   // One more file can be open than the interface says.
@@ -318,7 +318,7 @@ TEST(StorageCheck, FailsOnStorageThatDoesNotKeepToTheRulesForOpenFiles) {
   }
 }
 
-TEST(StorageCheck, FailsIfChangingTheFileDidNotLeaveWhatItShould) {
+TEST(StorageCheck, FailsIfChangingTheFileLeavesTheWrongContents) {
   // The file is gone when the check is about to change it.
   {
     CheckFixture fixture;
@@ -360,7 +360,7 @@ TEST(StorageCheck, FailsIfChangingTheFileDidNotLeaveWhatItShould) {
   }
 }
 
-TEST(StorageCheck, FailsIfWhatComesBackIsNotWhatWasWritten) {
+TEST(StorageCheck, FailsIfWhatItReadsBackIsNotWhatItWrote) {
   // One byte wrong, late in the file: the read from end to end finds it.
   {
     CheckFixture fixture;

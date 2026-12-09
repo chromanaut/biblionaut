@@ -111,7 +111,7 @@ struct Fixture {
 
 using Paths = std::vector<std::string>;
 
-TEST(DocumentSheets, GivesADocumentTheSheetsItLinksInTheOrderOfItsLinks) {
+TEST(DocumentSheets, ReturnsTheSheetsADocumentLinksInLinkOrder) {
   Fixture f;
   f.book.Put("page.xhtml", Page(LinkTo("b.css") + LinkTo("a.css")));
   f.book.Put("a.css", "p { text-indent: 1em }");
@@ -134,7 +134,7 @@ TEST(DocumentSheets, FindsASheetFromTheDocumentsFolderWhetherAManifestListsItOrN
   EXPECT_EQ(f.Find("OEBPS/text/ch1.xhtml"), (Paths{"OEBPS/css/book.css", "OEBPS/text/ch1.css", "top.css"}));
 }
 
-TEST(DocumentSheets, ALinkCountsIfItIsAStyleSheetThatIsNotAnAlternateAndIsCss) {
+TEST(DocumentSheets, FollowsALinkOnlyIfItIsACssStyleSheetAndNotAnAlternate) {
   Fixture f;
   f.book.Put("page.xhtml",
              Page("<link rel='StyleSheet' href='caps.css'/>"
@@ -156,7 +156,7 @@ TEST(DocumentSheets, ALinkCountsIfItIsAStyleSheetThatIsNotAnAlternateAndIsCss) {
   EXPECT_EQ(f.LeftOutInAll(), 0U);
 }
 
-TEST(DocumentSheets, PassesOverALinkForAnotherMediumByTheRuleOfMediaBlocks) {
+TEST(DocumentSheets, SkipsALinkForAnotherMediumByTheRuleForMediaBlocks) {
   Fixture f;
   f.book.Put("page.xhtml", Page(LinkTo("kindle.css", "media='amzn-mobi'") + LinkTo("all.css", "media='all'") +
                                 LinkTo("screen.css", "media='screen'") + LinkTo("others.css", "media='not amzn-mobi'") +
@@ -209,7 +209,7 @@ TEST(DocumentSheets, FollowsTheFirstLinksOfADocumentAndCountsTheRest) {
   EXPECT_EQ(f.told.leftOut.back(), "link after the most followed: s10.css");
 }
 
-TEST(DocumentSheets, PutsTheSheetsASheetImportsBeforeItAndTheirsBeforeThem) {
+TEST(DocumentSheets, ListsEachImportedSheetBeforeTheSheetThatImportsIt) {
   Fixture f;
   f.book.Put("page.xhtml", Page(LinkTo("css/a.css") + LinkTo("z.css")));
   f.book.Put("css/a.css", "@import 'b.css'; @import url(more/c.css); p { margin-left: 0 }");
@@ -223,7 +223,7 @@ TEST(DocumentSheets, PutsTheSheetsASheetImportsBeforeItAndTheirsBeforeThem) {
   EXPECT_EQ(f.LeftOutInAll(), 0U);
 }
 
-TEST(DocumentSheets, AnImportForAnotherMediumIsNotFollowed) {
+TEST(DocumentSheets, DoesNotFollowAnImportForAnotherMedium) {
   Fixture f;
   f.book.Put("page.xhtml", Page(LinkTo("a.css")));
   f.book.Put("a.css", "@import 'print.css' print; @import 'screen.css' screen; p { margin-left: 0 }");
@@ -232,7 +232,7 @@ TEST(DocumentSheets, AnImportForAnotherMediumIsNotFollowed) {
   EXPECT_EQ(f.Find("page.xhtml"), (Paths{"screen.css", "a.css"}));
 }
 
-TEST(DocumentSheets, FollowsImportsSoFarDownFromALinkAndNoFurther) {
+TEST(DocumentSheets, FollowsImportsOnlyToAFixedDepthBelowALink) {
   Fixture f;
   f.book.Put("page.xhtml", Page(LinkTo("s0.css")));
   for (int i = 0; i < 7; ++i) {
@@ -254,7 +254,7 @@ TEST(DocumentSheets, FollowsImportsSoFarDownFromALinkAndNoFurther) {
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kImportNotInBook), 1U);
 }
 
-TEST(DocumentSheets, PassesOverAnImportOfASheetThatIsOnTheWayToIt) {
+TEST(DocumentSheets, SkipsAnImportOfASheetOnTheChainLeadingToIt) {
   Fixture f;
   f.book.Put("page.xhtml", Page(LinkTo("a.css") + LinkTo("self.css")));
   f.book.Put("a.css", "@import 'b.css'; p { margin-left: 0 }");
@@ -266,7 +266,7 @@ TEST(DocumentSheets, PassesOverAnImportOfASheetThatIsOnTheWayToIt) {
             (Paths{"import of a sheet on the way to it: a.css", "import of a sheet on the way to it: self.css"}));
 }
 
-TEST(DocumentSheets, CountsAnImportOfNoFileOfTheBookForEachDocumentThatComesToIt) {
+TEST(DocumentSheets, CountsAnImportOfNoFileOfTheBookForEachDocumentThatReachesIt) {
   Fixture f;
   f.book.Put("one.xhtml", Page(LinkTo("a.css")));
   f.book.Put("two.xhtml", Page(LinkTo("a.css")));
@@ -278,7 +278,7 @@ TEST(DocumentSheets, CountsAnImportOfNoFileOfTheBookForEachDocumentThatComesToIt
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kImportNotInBook), 4U);
 }
 
-TEST(DocumentSheets, ASheetNamedTwiceStandsWhereItWasNamedLast) {
+TEST(DocumentSheets, ListsASheetNamedTwiceWhereItWasNamedLast) {
   Fixture f;
   f.book.Put("links.xhtml", Page(LinkTo("a.css") + LinkTo("b.css") + LinkTo("a.css")));
   f.book.Put("imports.xhtml", Page(LinkTo("c.css") + LinkTo("d.css")));
@@ -334,7 +334,7 @@ TEST(DocumentSheets, KeepsADocumentsOwnStyleAfterItsLinkedSheetsAndOnlyForThatDo
   EXPECT_EQ(f.LeftOutInAll(), 0U);
 }
 
-TEST(DocumentSheets, TheCascadeGivesWhatTheListsOrderSays) {
+TEST(DocumentSheets, ReturnsAListWhoseOrderTheCascadeFollows) {
   Fixture f;
   f.book.Put("page.xhtml",
              Page(LinkTo("first.css") + LinkTo("second.css") + "<style>p.own { text-indent: 4em }</style>"));
@@ -361,7 +361,7 @@ TEST(DocumentSheets, TheCascadeGivesWhatTheListsOrderSays) {
   EXPECT_EQ(indent("own"), std::pair(4000, 2000));
 }
 
-TEST(DocumentSheets, ReadsSeveralStyleElementsAsOneSheetEachEndingWhereItEnds) {
+TEST(DocumentSheets, ReadsSeveralStyleElementsAsOneSheetAndClosesEachAtItsEnd) {
   Fixture f;
   // The first style's rule is not closed: the style's end closes it, as the end
   // of a sheet does, and DocumentSheets reads the second as written.
@@ -391,7 +391,7 @@ TEST(DocumentSheets, LeavesOutAStyleThatDoesNotFitAndKeepsThoseThatDo) {
   EXPECT_EQ(exact.LeftOut(SheetLeftOut::kStyleTooLong), 1U);
 }
 
-TEST(DocumentSheets, PassesOverAStyleOfAnotherTypeOrForAnotherMedium) {
+TEST(DocumentSheets, SkipsAStyleOfAnotherTypeOrForAnotherMedium) {
   Fixture f;
   f.book.Put("page.xhtml", Page("<style type='text/x-other'>p { text-indent: 1em }</style>"
                                 "<style media='print'>p { text-indent: 2em }</style>"
@@ -411,7 +411,7 @@ TEST(DocumentSheets, DoesNotFollowAnImportInsideAStyleAndCountsIt) {
   EXPECT_EQ(f.book.opened, (Paths{"page.xhtml"}));
 }
 
-TEST(DocumentSheets, TextInsideACommentIsNotAStyle) {
+TEST(DocumentSheets, IgnoresAStyleInsideAComment) {
   Fixture f;
   f.book.Put("page.xhtml", Page("<!--[if gte mso 9]><style>p { text-indent: 1em }</style><![endif]-->"));
   EXPECT_EQ(f.Find("page.xhtml"), (Paths{}));
@@ -433,7 +433,7 @@ TEST(DocumentSheets, ReadsTheHeadAndNothingOfTheBody) {
   EXPECT_EQ(f.LeftOutInAll(), 0U);
 }
 
-TEST(DocumentSheets, GivesADocumentThatIsNotHtmlNoSheets) {
+TEST(DocumentSheets, ReturnsNoSheetsForADocumentThatIsNotHtml) {
   Fixture f;
   f.book.Put("page.svg",
              "<?xml-stylesheet href='a.css' type='text/css'?><svg xmlns='http://www.w3.org/2000/svg'>"
@@ -445,7 +445,7 @@ TEST(DocumentSheets, GivesADocumentThatIsNotHtmlNoSheets) {
   EXPECT_EQ(f.LeftOutInAll(), 0U);
 }
 
-TEST(DocumentSheets, CountsAHeadThatCannotBeReadThroughAndKeepsWhatCameBeforeIt) {
+TEST(DocumentSheets, CountsAHeadItCannotParseToTheEndAndKeepsWhatCameBeforeIt) {
   Fixture f;
   f.book.Put("broken.xhtml", "<html><head>" + LinkTo("a.css") +
                                  "<meta charset='utf-8'><style>p { text-indent: 1em }"
@@ -468,7 +468,7 @@ TEST(DocumentSheets, CountsAHeadThatCannotBeReadThroughAndKeepsWhatCameBeforeIt)
   EXPECT_EQ(f.told.leftOut.back(), "head not read through: source failed");
 }
 
-TEST(DocumentSheets, AFileThatFailsIsCountedUnlessTheBodyHadBeenToldOf) {
+TEST(DocumentSheets, CountsAFileThatFailsUnlessTheParserHasReportedTheBody) {
   const std::string page = Page(LinkTo("a.css"));
   const std::size_t body = page.find("<body>") + 6;
 
@@ -517,7 +517,7 @@ TEST(DocumentSheets, AFileThatFailsIsCountedUnlessTheBodyHadBeenToldOf) {
   EXPECT_EQ(later.LeftOutInAll(), 0U);
 }
 
-TEST(DocumentSheets, TakesADocumentItsCallerHasOpenedAndOpensOnlyItsSheets) {
+TEST(DocumentSheets, AcceptsADocumentItsCallerHasOpenedAndOpensOnlyItsSheets) {
   Fixture f;
   const std::string page = Page(LinkTo("../css/a.css") + "<style>p { text-indent: 1em }</style>");
   f.book.Put("text/page.xhtml", page);
@@ -541,7 +541,7 @@ TEST(DocumentSheets, TakesADocumentItsCallerHasOpenedAndOpensOnlyItsSheets) {
   EXPECT_EQ(byPath.rules.Rules(), f.rules.Rules());
 }
 
-TEST(DocumentSheets, ADocumentGivenMayComeFromTheReaderItsSheetsAreOpenedWith) {
+TEST(DocumentSheets, AcceptsADocumentOpenOnTheSameSourceAsItsSheets) {
   // The book has a single source for whatever is open, as a book in a ZIP file
   // has a single entry reader. The document comes from that source, and opening
   // the first sheet takes it over. DocumentSheets has read the head by then,
@@ -565,7 +565,7 @@ TEST(DocumentSheets, ADocumentGivenMayComeFromTheReaderItsSheetsAreOpenedWith) {
   EXPECT_EQ(f.rules.Rules(), 2U);
 }
 
-TEST(DocumentSheets, ADocumentGivenWithNoPathOrOneTooLongIsNoDocument) {
+TEST(DocumentSheets, ReturnsNoDocumentForAnOpenDocumentWithAnEmptyOrTooLongPath) {
   Fixture f;
   f.book.Put("page.xhtml", Page(LinkTo("a.css")));
   f.book.Put("a.css", "p { margin-left: 0 }");
@@ -585,7 +585,7 @@ TEST(DocumentSheets, ADocumentGivenWithNoPathOrOneTooLongIsNoDocument) {
   EXPECT_EQ(f.Listed().size(), 1U);
 }
 
-TEST(DocumentSheets, ADocumentGivenIsForgottenWhenAnotherIsBegun) {
+TEST(DocumentSheets, ForgetsAGivenDocumentWhenItBeginsAnother) {
   Fixture f;
   const std::string first = Page(LinkTo("a.css"));
   f.book.Put("b.xhtml", Page(LinkTo("b.css")));
@@ -609,7 +609,7 @@ TEST(DocumentSheets, ADocumentGivenIsForgottenWhenAnotherIsBegun) {
   EXPECT_EQ(f.Listed(), (Paths{"a.css"}));
 }
 
-TEST(DocumentSheets, SaysWhenTheBookHasNoSuchDocument) {
+TEST(DocumentSheets, ReportsADocumentTheBookDoesNotHave) {
   Fixture f;
   EXPECT_EQ(f.sheets.Status(), SheetsStatus::kNotStarted);
   EXPECT_FALSE(f.sheets.Step());
@@ -641,7 +641,7 @@ TEST(DocumentSheets, CountsASheetWhoseFileFailsAndKeepsWhatWasReadOfIt) {
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kSheetNotRead), 1U);
 }
 
-TEST(DocumentSheets, AStepOpensOneFileOrReadsOnePieceAndNeverBoth) {
+TEST(DocumentSheets, OpensOneFileOrReadsOnePieceAtEachStepAndNeverBoth) {
   Fixture f;
   std::string big = "@import 'b.css'; ";
   for (int i = 0; i < 400; ++i) {
@@ -672,7 +672,7 @@ TEST(DocumentSheets, AStepOpensOneFileOrReadsOnePieceAndNeverBoth) {
   EXPECT_GT(steps, 30);
 }
 
-TEST(DocumentSheets, CountsASheetThereIsNoRoomForInTheTableOrAmongTheNames) {
+TEST(DocumentSheets, CountsASheetWithNoRoomInTheTableOrAmongTheNames) {
   // Nine documents with eight sheets each: the table holds 64.
   Fixture f(8192);
   for (int document = 0; document < 9; ++document) {
@@ -708,7 +708,7 @@ TEST(DocumentSheets, CountsASheetThereIsNoRoomForInTheTableOrAmongTheNames) {
   EXPECT_EQ(small.sheets.NamesBytes(), 10U);
 }
 
-TEST(DocumentSheets, RemembersSoManyImportsInABookAndCountsTheRest) {
+TEST(DocumentSheets, RemembersAFixedNumberOfImportsInABookAndCountsTheRest) {
   Fixture f(8192);
   std::string imports;
   for (int i = 0; i < 70; ++i) {
@@ -726,7 +726,7 @@ TEST(DocumentSheets, RemembersSoManyImportsInABookAndCountsTheRest) {
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kImportTooMany), 6U);
 }
 
-TEST(DocumentSheets, ADocumentBegunPartWayThroughAnotherLeavesTheTableWhole) {
+TEST(DocumentSheets, LeavesTheTableIntactWhenItBeginsADocumentPartWayThroughAnother) {
   Fixture f;
   std::string big;
   for (int i = 0; i < 120; ++i) {
@@ -759,7 +759,7 @@ TEST(DocumentSheets, ADocumentBegunPartWayThroughAnotherLeavesTheTableWhole) {
   }
 }
 
-TEST(DocumentSheets, ABookBegunForgetsEverySheetAndEveryCount) {
+TEST(DocumentSheets, ForgetsEverySheetAndEveryCountWhenABookBegins) {
   Fixture f;
   f.book.Put("page.xhtml", Page(LinkTo("a.css") + LinkTo("gone.css") + "<style>p { text-indent: 1em }</style>"));
   f.book.Put("a.css", "p { margin-left: 0 }");
@@ -776,7 +776,7 @@ TEST(DocumentSheets, ABookBegunForgetsEverySheetAndEveryCount) {
   EXPECT_EQ(f.book.opened, (Paths{"page.xhtml", "a.css", "gone.css"}));
 }
 
-TEST(DocumentSheets, ABookBegunPartWayThroughADocumentStartsClean) {
+TEST(DocumentSheets, StartsCleanWhenABookBeginsPartWayThroughADocument) {
   Fixture f;
   std::string big;
   for (int i = 0; i < 120; ++i) {
@@ -825,7 +825,7 @@ TEST(DocumentSheets, CountsAHeadItHasNoMemoryToParse) {
   EXPECT_EQ(told.leftOut, (Paths{"head not read through: no memory"}));
 }
 
-TEST(DocumentSheets, AnEntityInTheHeadIsPassedOver) {
+TEST(DocumentSheets, SkipsAnEntityInTheHead) {
   Fixture f;
   f.book.Put("page.xhtml",
              "<!DOCTYPE html PUBLIC '-//W3C//DTD XHTML 1.1//EN' 'http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd'>"
@@ -841,7 +841,7 @@ TEST(DocumentSheets, AnEntityInTheHeadIsPassedOver) {
   EXPECT_EQ(f.rules.Rules(), 3U);
 }
 
-TEST(DocumentSheets, TakesTheTextOfAnElementInsideAStyleWithTheRest) {
+TEST(DocumentSheets, ReadsTheTextOfAnElementInsideAStyleWithTheRest) {
   Fixture f;
   f.book.Put("page.xhtml",
              Page("<style><b>p { text-indent: 1em }</b> h1 { font-weight: bold }<i/></style>" + LinkTo("a.css")));
@@ -851,7 +851,7 @@ TEST(DocumentSheets, TakesTheTextOfAnElementInsideAStyleWithTheRest) {
   EXPECT_EQ(f.rules.Rules(), 3U);
 }
 
-TEST(DocumentSheets, CountsAnImportWhoseNameThereIsNoRoomFor) {
+TEST(DocumentSheets, CountsAnImportWhoseNameDoesNotFit) {
   Fixture f(12);
   f.book.Put("page.xhtml", Page(LinkTo("a.css")));
   f.book.Put("a.css", "@import 'a-longer-name.css'; @import 'b.css'; p { margin-left: 0 }");
@@ -862,7 +862,7 @@ TEST(DocumentSheets, CountsAnImportWhoseNameThereIsNoRoomFor) {
   EXPECT_EQ(f.sheets.NamesBytes(), 10U);
 }
 
-TEST(DocumentSheets, LeavesOutEverySheetWhenTheTableWasFilledBehindItsBack) {
+TEST(DocumentSheets, LeavesOutEverySheetWhenSomethingElseHasFilledTheTable) {
   // DocumentSheets expects to be the only one adding to the table. If something
   // else has filled it, DocumentSheets leaves out and counts the sheets that a
   // document asks for, and does not open them.
@@ -927,7 +927,7 @@ std::string RandomHead(std::mt19937& random, int sheets) {
   return head;
 }
 
-TEST(DocumentSheets, AgreesWithThePlainWorkingOutOnBooksMadeAtRandom) {
+TEST(DocumentSheets, AgreesWithTheReferenceImplementationOnRandomBooks) {
   std::mt19937 random(20261124);  // NOLINT(bugprone-random-generator-seed): the same run every time.
   const auto pick = [&](int below) { return static_cast<int>(random() % static_cast<unsigned>(below)); };
   std::uint32_t leftOut = 0;

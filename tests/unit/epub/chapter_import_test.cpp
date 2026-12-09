@@ -401,7 +401,7 @@ struct ImportFixture {
             ended = true;
             break;
           default:
-            ADD_FAILURE() << "an item that importing does not write";
+            ADD_FAILURE() << "an item that the importer does not write";
             break;
         }
       }
@@ -468,7 +468,7 @@ using Strings = std::vector<std::string>;
 
 // ---- White space.
 
-TEST(ChapterImport, MakesOneSpaceOfARunOfWhiteSpace) {
+TEST(ChapterImport, CollapsesARunOfWhiteSpaceIntoOneSpace) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p>Runs  of \t white\n   space\r\n are\n\n one.</p><p>a&#13;b &#13;&#13; c&#9;d</p>")),
             ImportStatus::kOk);
@@ -486,7 +486,7 @@ TEST(ChapterImport, KeepsNoWhiteSpaceAtABlocksStartOrEnd) {
   EXPECT_EQ(f.Texts(), Strings({"One.", "Two", "Three"}));
 }
 
-TEST(ChapterImport, CombinesWhiteSpaceAcrossElementsAndSetsTheSpaceAsItsFirstWas) {
+TEST(ChapterImport, CollapsesWhiteSpaceAcrossElementsInTheStyleOfItsFirstCharacter) {
   ImportFixture f;
   // The space after "one" is bold, because the first character of its white
   // space is bold. The space after "two" is plain, though white space in
@@ -504,7 +504,7 @@ TEST(ChapterImport, WritesALineFeedForABrAndNoWhiteSpaceBesideIt) {
   EXPECT_EQ(f.blocks.at(2).characters, 1U);
 }
 
-TEST(ChapterImport, KeepsTextAsWrittenInAPreButForWhatComesBeforeItsFirstText) {
+TEST(ChapterImport, KeepsAPresTextAsWrittenExceptWhiteSpaceBeforeItsFirstText) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<pre>\n\n  first line\n    second\tline  \n\n  third\n</pre><pre>one</pre>"
                           "<pre>   <b>bold</b>  </pre><pre>  </pre><pre>\n</pre>")),
@@ -517,7 +517,7 @@ TEST(ChapterImport, KeepsTextAsWrittenInAPreButForWhatComesBeforeItsFirstText) {
   EXPECT_TRUE(Has(f.blocks.at(0).style.breaking, bn::epub::kBreakSpaceAsWritten));
 }
 
-TEST(ChapterImport, HoldsOnlySoMuchWhiteSpaceBeforeAPresFirstTextAndCountsTheRest) {
+TEST(ChapterImport, LimitsTheWhiteSpaceBeforeAPresFirstTextAndCountsTheRest) {
   ImportFixture f;
   const std::string spaces(ChapterImporter::kMostHeld + 5, ' ');
   ASSERT_EQ(f.Import(Page("<pre>" + spaces + "text</pre>")), ImportStatus::kOk);
@@ -541,7 +541,7 @@ TEST(ChapterImport, DoesNotCarryHeldWhiteSpacePastAnElementThatIsABlock) {
   EXPECT_EQ(f.Texts(), Strings({"{0/0/3/0/1000}in a block", "{0/0/3/0/1000}and another", "after it"}));
 }
 
-TEST(ChapterImport, PutsASpaceBetweenTextAsWrittenAndTextThatIsNot) {
+TEST(ChapterImport, WritesASpaceBetweenTextAsWrittenAndTextThatIsNot) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p>Before <pre class='in'>  x  </pre>  after <pre class='in'>y</pre></p>"),
                      ".in { display: inline }"),
@@ -549,7 +549,7 @@ TEST(ChapterImport, PutsASpaceBetweenTextAsWrittenAndTextThatIsNot) {
   EXPECT_EQ(f.Texts(), Strings({"Before {0/0/3/0/1000}  x  {0/0/0/0/1000} after {0/0/3/0/1000}y"}));
 }
 
-TEST(ChapterImport, GivesTheSameChapterWhateverPiecesTheDocumentComesIn) {
+TEST(ChapterImport, ImportsTheSameChapterFromPiecesOfAnySize) {
   const std::string document = Page(
       "<p>Runs  of   white <b> space </b> and <i>more</i>.</p><pre>\n   as\n  written  \n</pre>"
       "<p class='f'>&ldquo;A capital, and&nbsp;a name.</p><p><span class='d'>T</span>he end. <br/> </p>");
@@ -572,7 +572,7 @@ TEST(ChapterImport, GivesTheSameChapterWhateverPiecesTheDocumentComesIn) {
 
 // ---- Characters.
 
-TEST(ChapterImport, WritesTheCharacterAnHtmlNameStandsForAndCountsANameThatIsNone) {
+TEST(ChapterImport, WritesTheCharacterAnHtmlNameStandsForAndCountsAnUnknownName) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p>caf&eacute; &mdash; &ldquo;so&rdquo;&hellip; &euro;5 &nosuch; &Eacute;&amp;&lt;&#233;</p>"
                           "<p>&nbsp;</p><p>&nosuch;</p><p> &nbsp; </p>")),
@@ -592,7 +592,7 @@ TEST(ChapterImport, KeepsASoftHyphenAndANoBreakSpaceAsTheyAre) {
                                 "break \xE2\x80\x83 wide"}));
 }
 
-TEST(ChapterImport, ComposesALetterAndTheMarksAfterItAndChangesNoCharacterThatIsOne) {
+TEST(ChapterImport, ComposesALetterWithTheMarksAfterItAndKeepsPrecomposedCharacters) {
   ImportFixture f;
   // An e and an acute accent, written as characters and as a character
   // reference; an e with a dot below and a circumflex, in an order other than
@@ -604,7 +604,7 @@ TEST(ChapterImport, ComposesALetterAndTheMarksAfterItAndChangesNoCharacterThatIs
   EXPECT_EQ(f.blocks.at(0).characters, 24U);
 }
 
-TEST(ChapterImport, ComposesNothingAcrossAnElementAndTheSameWhateverPiecesTheTextComesIn) {
+TEST(ChapterImport, ComposesNothingAcrossAnElementAndComposesTheSameFromPiecesOfAnySize) {
   // The acute after the a is in another element. The importer puts the e's
   // marks in order: the dot below composes with the e, and the acute then
   // cannot.
@@ -624,7 +624,7 @@ TEST(ChapterImport, ComposesNothingAcrossAnElementAndTheSameWhateverPiecesTheTex
 
 // ---- How text is set.
 
-TEST(ChapterImport, WritesAStyleItemWhereTheSettingOfTextChanges) {
+TEST(ChapterImport, WritesAStyleItemWhereTheStyleOfTheTextChanges) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p>Plain <b>bold <i>both</i></b> <span class='s'>small capitals</span> <code>code</code>"
                           " x<sup>2</sup> <u>under</u><u>lined</u></p><h2>A heading</h2>"),
@@ -637,7 +637,7 @@ TEST(ChapterImport, WritesAStyleItemWhereTheSettingOfTextChanges) {
                      "{1/0/0/0/1000}A heading"}));
 }
 
-TEST(ChapterImport, KeepsNothingOfWhatABookSaysTextIsNot) {
+TEST(ChapterImport, RecordsNothingOfWhatTheBookStatesTextIsNot) {
   ImportFixture f;
   // The sheet gives every paragraph the style it would have anyway, as many
   // sheets do. It also declares that text that an element makes bold or raises
@@ -652,7 +652,7 @@ TEST(ChapterImport, KeepsNothingOfWhatABookSaysTextIsNot) {
                                 "Nor a heading"}));
 }
 
-TEST(ChapterImport, GivesARunsSizeAsSoMuchOfItsBlocks) {
+TEST(ChapterImport, RecordsARunsSizeAsAFractionOfItsBlocksSize) {
   ImportFixture f;
   ASSERT_EQ(
       f.Import(Page("<p class='big'>Twice, <span class='half'>once,</span> <span class='big'>four times</span></p>"
@@ -666,7 +666,7 @@ TEST(ChapterImport, GivesARunsSizeAsSoMuchOfItsBlocks) {
                                 "Half as big again, {0/0/0/0/667}the reader's own"}));
 }
 
-TEST(ChapterImport, NumbersLanguagesAsTextInThemIsFirstWrittenAndTheBooksOwnAsNone) {
+TEST(ChapterImport, NumbersLanguagesInTheOrderTheirTextFirstAppearsAndTheBooksOwnAsZero) {
   ImportFixture f;
   f.language = "en-GB";
   ASSERT_EQ(f.Import(Page("<p>English <span xml:lang='de'> </span><span xml:lang='fr'>fran&ccedil;ais "
@@ -703,7 +703,7 @@ TEST(ChapterImport, NamesEveryLanguageWhereTheBookHasNoneOfItsOwn) {
 
 // ---- Ids and pictures.
 
-TEST(ChapterImport, MakesAnAnchorOfEveryIdWhereItsElementOpens) {
+TEST(ChapterImport, WritesAnAnchorForEveryIdWhereItsElementOpens) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<h1 id='top'>One</h1><div id='outer'><p id='p'>Some <a id='a'/>text <b id='b'>here</b>"
                           "<a name='named'>.</a><a id='both' name='not'/><a id=''/><i name='no'/><A name='capital'/>"
@@ -732,7 +732,7 @@ TEST(ChapterImport, LeavesOutAnIdTooLongToKeepAndCountsIt) {
   EXPECT_EQ(f.chapter.leftOut, 1U);
 }
 
-TEST(ChapterImport, WritesAPictureWithTheTextThatStandsForItAndAsNoneOfTheBooksWithNoPicturesGiven) {
+TEST(ChapterImport, WritesAPictureWithItsAlternativeTextAndAsUnknownWithoutBookPictures) {
   ImportFixture f;
   const std::string longAlt = "ab" + [] {
     std::string text;
@@ -760,7 +760,7 @@ TEST(ChapterImport, WritesAPictureWithTheTextThatStandsForItAndAsNoneOfTheBooksW
   EXPECT_EQ(f.importer.PicturesAlone(), 1U);
 }
 
-TEST(ChapterImport, FindsEachPictureAmongTheBooksByTheFileItsAddressIsTo) {
+TEST(ChapterImport, FindsEachOfTheBooksPicturesByThePathItsAddressResolvesTo) {
   ImportFixture f;
   FakePictures pictures;
   pictures.numbers = {{"text/a.png", 3}, {"pictures/b.jpg", 7}, {"text/c d.svg", 0}, {"e.gif", 65534}};
@@ -789,7 +789,7 @@ TEST(ChapterImport, FindsEachPictureAmongTheBooksByTheFileItsAddressIsTo) {
   EXPECT_EQ(f.importer.PicturesUnknown(), 9U);
 }
 
-TEST(ChapterImport, GivesAPictureTheSizeTheBooksStylesSayOrElseItsAttributesDo) {
+TEST(ChapterImport, ReadsAPicturesSizeFromTheBooksStylesOrElseFromItsAttributes) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p>x<img width='300' height='200.5'/><img width='50%' height=' 12px '/>"
                           "<img width='12PX' height='.25'/><img width='auto' height='1e3'/><img width='x' height=''/>"
@@ -823,7 +823,7 @@ TEST(ChapterImport, GivesAPictureTheSizeTheBooksStylesSayOrElseItsAttributesDo) 
                                                   {px(4800), px(6400)}}));
 }
 
-TEST(ChapterImport, MakesAParagraphOfNothingButOnePictureAPictureStandingByItself) {
+TEST(ChapterImport, TurnsAParagraphWithOnlyOnePictureIntoAPictureThatStandsAlone) {
   ImportFixture f;
   FakePictures pictures;
   pictures.numbers = {{"text/a.png", 5}};
@@ -865,7 +865,7 @@ TEST(ChapterImport, MakesAParagraphOfNothingButOnePictureAPictureStandingByItsel
   EXPECT_EQ(f.importer.PicturesUnknown(), 15U);
 }
 
-TEST(ChapterImport, ReadsEachPicturesSizeFromItsFileOnceTheDocumentIsDone) {
+TEST(ChapterImport, ReadsEachPicturesSizeFromItsFileAfterTheDocumentEnds) {
   ImportFixture f;
   FakePictures pictures;
   pictures.numbers = {{"text/a.png", 3},  {"text/b.png", 7},  {"text/c.png", 9}, {"text/d.png", 11},
@@ -918,7 +918,7 @@ TEST(ChapterImport, ReadsEachPicturesSizeFromItsFileOnceTheDocumentIsDone) {
   EXPECT_EQ(unused.begun, 0);
 }
 
-TEST(ChapterImport, ReadsThePicturesSizesOfAChapterCutShort) {
+TEST(ChapterImport, ReadsPictureSizesForAChapterThatIsCutShort) {
   ImportFixture f;
   FakePictures pictures;
   pictures.numbers = {{"text/a.png", 2}};
@@ -932,7 +932,7 @@ TEST(ChapterImport, ReadsThePicturesSizesOfAChapterCutShort) {
   EXPECT_TRUE(f.directory[0].sized && f.directory[0].width == 8 && f.directory[0].height == 9);
 }
 
-TEST(ChapterImport, TakesAPictureThatIsAFloatedCapitalAsBeforeAndNotAsAPictureByItself) {
+TEST(ChapterImport, TreatsAFloatedPictureAsADropCapAndNotAsAPictureThatStandsAlone) {
   ImportFixture f;
   FakePictures pictures;
   pictures.numbers = {{"text/a.png", 2}};
@@ -989,7 +989,7 @@ TEST(ChapterImport, WritesALinkAroundItsTextWithTheChapterAndThePlaceItLeadsTo) 
   EXPECT_EQ(chapters.asked, Strings({"text/notes.xhtml", "other.xhtml", "text/notes.xhtml"}));
 }
 
-TEST(ChapterImport, TakesAReferenceThatNamesNoFileToBeToItsOwnDocument) {
+TEST(ChapterImport, ResolvesAReferenceThatNamesNoFileToItsOwnDocument) {
   ImportFixture f;
   const FakeChapters chapters = BookOfChapters();
   f.chapters = &chapters;
@@ -999,7 +999,7 @@ TEST(ChapterImport, TakesAReferenceThatNamesNoFileToBeToItsOwnDocument) {
   EXPECT_EQ(f.Texts(), Strings({"<i0#top:up> <i0#top:up> <i0:start> <i0:start>"}));
 }
 
-TEST(ChapterImport, TakesALinkToItsOwnDocumentOutOfTheBookWhereNoReferenceComesToThatDocumentsPath) {
+TEST(ChapterImport, WritesALinkToItsOwnDocumentAsOutOfTheBookWhenNoReferenceCanResolveToItsPath) {
   // The ZIP file names the document with a '/' in front, and no reference
   // resolves to such a path. So the importer cannot know its chapter, and does
   // not ask the book's chapters about that path.
@@ -1022,7 +1022,7 @@ TEST(ChapterImport, LeavesWhiteSpaceAtALinksEdgesOutsideIt) {
   EXPECT_EQ(f.Texts(), Strings({"See <i0#top:the top> now, <i0#x:{1/0/0/0/1000}bold>{0/0/0/0/1000}."}));
 }
 
-TEST(ChapterImport, WritesALinkToAnywhereThatIsNoChapterOfTheBookAsOneOutOfIt) {
+TEST(ChapterImport, WritesALinkThatLeadsToNoChapterOfTheBookAsALinkOutOfTheBook) {
   const std::string page = Page(
       "<p><a href='https://example.com/a#b'>web</a> <a href='mailto:x@example.com'>mail</a>"
       " <a href='../images/a.png'>picture</a> <a href='gone.xhtml#n'>gone</a> <a href='notes.xhtml#n'>note</a></p>");
@@ -1038,7 +1038,7 @@ TEST(ChapterImport, WritesALinkToAnywhereThatIsNoChapterOfTheBookAsOneOutOfIt) {
   EXPECT_EQ(none.Texts(), Strings({"<o0:web> <o0:mail> <o0:picture> <o0:gone> <o0:note>"}));
 }
 
-TEST(ChapterImport, CallsALinkANotesReferenceByItsTypeItsRoleItsRaisedTextOrTheChapterSetAside) {
+TEST(ChapterImport, MarksALinkAsANoteReferenceByItsTypeRoleRaisedTextOrNonLinearChapter) {
   ImportFixture f;
   const FakeChapters chapters = BookOfChapters(true);
   f.chapters = &chapters;
@@ -1078,7 +1078,7 @@ TEST(ChapterImport, WritesNoLinkInsideAnother) {
   EXPECT_EQ(f.Texts(), Strings({"<i0#a:one {2/0/0/0/1000}two{0/0/0/0/1000} three four> five"}));
 }
 
-TEST(ChapterImport, WritesNothingOfALinkWithNothingShownInIt) {
+TEST(ChapterImport, WritesNoLinkWithNothingShownInIt) {
   ImportFixture f;
   const FakeChapters chapters = BookOfChapters();
   f.chapters = &chapters;
@@ -1090,7 +1090,7 @@ TEST(ChapterImport, WritesNothingOfALinkWithNothingShownInIt) {
   EXPECT_EQ(f.importer.LinksWritten(), 0U);
 }
 
-TEST(ChapterImport, KeepsAPictureThatIsAllOfALinkStandingByItselfOrInItsLine) {
+TEST(ChapterImport, KeepsAPictureThatIsAllOfALinkStandingAloneOrInline) {
   ImportFixture f;
   FakePictures pictures;
   pictures.numbers = {{"text/a.png", 2}};
@@ -1108,7 +1108,7 @@ TEST(ChapterImport, KeepsAPictureThatIsAllOfALinkStandingByItselfOrInItsLine) {
   EXPECT_EQ(f.importer.PicturesAlone(), 2U);
 }
 
-TEST(ChapterImport, DropsACapitalThatIsALinkOrIsInOne) {
+TEST(ChapterImport, MarksADropCapThatIsALinkOrIsInOne) {
   ImportFixture f;
   const FakeChapters chapters = BookOfChapters();
   f.chapters = &chapters;
@@ -1130,7 +1130,7 @@ TEST(ChapterImport, DropsACapitalThatIsALinkOrIsInOne) {
   EXPECT_EQ(f.Dropped(3), 0U);
 }
 
-TEST(ChapterImport, LeadsALinkWhosePlacesNameIsTooLongToKeepToItsChaptersStartAndCountsTheNameLeftOut) {
+TEST(ChapterImport, LeadsALinkToTheChaptersStartWhenItsPlaceNameIsTooLongAndCountsTheNameAsLeftOut) {
   ImportFixture f;
   const FakeChapters chapters = BookOfChapters();
   f.chapters = &chapters;
@@ -1144,7 +1144,7 @@ TEST(ChapterImport, LeadsALinkWhosePlacesNameIsTooLongToKeepToItsChaptersStartAn
 
 // ---- Blocks.
 
-TEST(ChapterImport, SaysOfEachBlockInACellWhereTheCellIsInItsTable) {
+TEST(ChapterImport, RecordsForEachBlockInACellWhereTheCellIsInItsTable) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p>Before</p><table><tr><th rowspan='2'>Head</th><td colspan='2'>Wide<p>More</p></td></tr>"
                           "<tr><td><table><tr><td>Inner</td></tr></table></td></tr></table>"),
@@ -1169,7 +1169,7 @@ TEST(ChapterImport, SaysOfEachBlockInACellWhereTheCellIsInItsTable) {
   EXPECT_EQ(cell(4), (std::vector<int>{1, 0, 0, 1, 1, 0, 2}));
 }
 
-TEST(ChapterImport, SaysOfEachBlockInACellHowFarBackItsRowAndItsTableBegin) {
+TEST(ChapterImport, RecordsForEachBlockInACellHowFarBackItsRowAndTableBegin) {
   ImportFixture f;
   // A row of three blocks, then a row with a table inside a cell, then another
   // table of two rows straight after, then a paragraph.
@@ -1198,7 +1198,7 @@ TEST(ChapterImport, SaysOfEachBlockInACellHowFarBackItsRowAndItsTableBegin) {
   EXPECT_FALSE(Has(f.blocks[1].style.fromBook, bn::epub::kBlockTableStart));
 }
 
-TEST(ChapterImport, GivesEachBlockItsKindAndItsRecord) {
+TEST(ChapterImport, WritesEachBlocksKindAndRecord) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<h2>Heading</h2><p class='c'>Centred</p><ol start='4'><li>Four</li><li><p>Five</p></li></ol>"
                           "<blockquote><p>Quoted</p></blockquote><hr/><table><tr><td>Cell</td></tr></table>"
@@ -1277,7 +1277,7 @@ TEST(ChapterImport, GivesEachBlockItsKindAndItsRecord) {
   EXPECT_TRUE(book(11, bn::epub::kBlockBreaking));
 }
 
-TEST(ChapterImport, SaysOfARuleWhetherTheBookShowsItAsALine) {
+TEST(ChapterImport, RecordsWhetherTheBookShowsARuleAsALine) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<hr/><hr class='space'/><hr class='break'/><p class='break'>Text</p>"),
                      "hr.space { border: none } .break { border: none; border-top: 1px solid; width: 25%; "
@@ -1304,7 +1304,7 @@ TEST(ChapterImport, SaysOfARuleWhetherTheBookShowsItAsALine) {
   EXPECT_FALSE(Has(f.blocks[3].style.breaking, bn::epub::kBreakRuleLine));
 }
 
-TEST(ChapterImport, GivesNothingSaidOfAlignmentAsTheSideLinesStartFromWhereTheBookSaidSo) {
+TEST(ChapterImport, RecordsTextAlignInitialAsStartOnlyWhereTheBookStatesIt) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p>Nothing said</p><p class='i'>Said to be nothing</p><p class='s'>Start</p>"),
                      ".i { text-align: initial } .s { text-align: start }"),
@@ -1315,7 +1315,7 @@ TEST(ChapterImport, GivesNothingSaidOfAlignmentAsTheSideLinesStartFromWhereTheBo
   EXPECT_EQ(f.blocks.at(2).style.align, 4);
 }
 
-TEST(ChapterImport, WritesWhatTheBookSaidEvenWhereItSaidNothingNew) {
+TEST(ChapterImport, RecordsWhatTheBookStatesEvenWhereItChangesNothing) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p>Lines as the reader has them</p><p class='n'>Lines the book calls normal</p>"
                           "<h2>Kept with what follows</h2><h2 class='loose'>Let go by the book</h2><p>Text</p>"
@@ -1355,7 +1355,7 @@ TEST(ChapterImport, WritesWhatTheBookSaidEvenWhereItSaidNothingNew) {
   EXPECT_FALSE(Has(f.blocks[4].style.has, bn::epub::kBlockBreaking));
 }
 
-TEST(ChapterImport, SaysWhereABlockBeganByTheTagBeforeIt) {
+TEST(ChapterImport, RecordsWhereABlockBeganByTheTagBeforeIt) {
   ImportFixture f;
   const std::string document = Page(
       "<div>Straight in. <p>In  a paragraph</p> After it.<hr/><br/></div><p><i>x</i></p>"
@@ -1379,7 +1379,7 @@ const std::string_view kCapitals =
     ".f::first-letter { float: left; font-size: 3em; font-weight: bold }"
     ".r::first-letter { font-size: 2em } .d { float: left; font-size: 3em }";
 
-TEST(ChapterImport, SetsABlocksFirstLetterAsItsRuleSaysAndSaysItIsDroppedIfTheRuleFloatsIt) {
+TEST(ChapterImport, StylesABlocksFirstLetterAsItsRuleStatesAndMarksADropCapIfTheRuleFloatsIt) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p class='f'>The first.</p><p class='r'>Raised.</p><p>No rule.</p>"
                           "<div class='f'><p>Inside.</p><p>Second inside.</p></div>"),
@@ -1396,7 +1396,7 @@ TEST(ChapterImport, SetsABlocksFirstLetterAsItsRuleSaysAndSaysItIsDroppedIfTheRu
   EXPECT_EQ(f.importer.Dropped(), 2U);
 }
 
-TEST(ChapterImport, TakesOneOrTwoMarksBeforeAFirstLetterWithItAndADigitAsALetter) {
+TEST(ChapterImport, IncludesOneOrTwoMarksBeforeAFirstLetterAndTreatsADigitAsALetter) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p class='f'>&ldquo;Quoted.</p><p class='f'>&ldquo;&lsquo;Twice.</p>"
                           "<p class='f'>&ldquo;&lsquo;'Three.</p><p class='f'>1900.</p><p class='f'>&hellip;no.</p>"
@@ -1420,7 +1420,7 @@ TEST(ChapterImport, TakesOneOrTwoMarksBeforeAFirstLetterWithItAndADigitAsALetter
   }
 }
 
-TEST(ChapterImport, GivesAFirstLetterNoStyleWhereSomethingElseComesFirst) {
+TEST(ChapterImport, StylesNoFirstLetterWhereSomethingElseComesFirst) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p class='f'><img alt='p'/><a id='after'/>Picture.</p><p class='f'><br/>Line.</p>"
                           "<pre class='f'>  Held white space.</pre>"),
@@ -1433,7 +1433,7 @@ TEST(ChapterImport, GivesAFirstLetterNoStyleWhereSomethingElseComesFirst) {
   EXPECT_EQ(f.anchors, Strings({"after 0 1"}));
 }
 
-TEST(ChapterImport, TakesEveryKindOfQuotationMarkBeforeAFirstLetter) {
+TEST(ChapterImport, IncludesEveryKindOfQuotationMarkBeforeAFirstLetter) {
   ImportFixture f;
   const std::vector<std::string> marks = {"&quot;",  "'",       "&#161;",  "&#171;",  "&#187;",  "&#191;",  "&#8216;",
                                           "&#8217;", "&#8218;", "&#8220;", "&#8221;", "&#8222;", "&#8249;", "&#8250;"};
@@ -1451,7 +1451,7 @@ TEST(ChapterImport, TakesEveryKindOfQuotationMarkBeforeAFirstLetter) {
   }
 }
 
-TEST(ChapterImport, TakesALetterOfTheLatinGreekOrCyrillicAlphabetsAndNoOther) {
+TEST(ChapterImport, RecognizesALetterOnlyInTheLatinGreekOrCyrillicAlphabets) {
   ImportFixture f;
   // The first and the last of each range of letters, and the characters just
   // outside each range or the signs among them.
@@ -1473,7 +1473,7 @@ TEST(ChapterImport, TakesALetterOfTheLatinGreekOrCyrillicAlphabetsAndNoOther) {
   }
 }
 
-TEST(ChapterImport, LooksAtFloatedTextBeforeAFirstLettersRuleWhereABlockHasBoth) {
+TEST(ChapterImport, PrefersFloatedTextToAFirstLetterRuleWhereABlockHasBoth) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p class='f'><span class='d'>T</span>wo ways at once.</p>"
                           "<p class='f'><span class='d'>No</span> capital.</p>"),
@@ -1487,7 +1487,7 @@ TEST(ChapterImport, LooksAtFloatedTextBeforeAFirstLettersRuleWhereABlockHasBoth)
   EXPECT_EQ(f.Dropped(1), 0U);
 }
 
-TEST(ChapterImport, SaysABlockBeginsWithADroppedCapitalWhenItsFloatedTextIsOneLetter) {
+TEST(ChapterImport, MarksADropCapWhenABlocksFloatedTextIsOneLetter) {
   ImportFixture f;
   ASSERT_EQ(
       f.Import(
@@ -1515,7 +1515,7 @@ TEST(ChapterImport, SaysABlockBeginsWithADroppedCapitalWhenItsFloatedTextIsOneLe
   EXPECT_EQ(f.importer.Dropped(), 4U);
 }
 
-TEST(ChapterImport, TakesAFloatedPictureAsACapitalIfItIsAllThatIsFloated) {
+TEST(ChapterImport, TreatsAFloatedPictureAsADropCapIfItIsAllThatIsFloated) {
   ImportFixture f;
   const std::string longAlt(ChapterImporter::kMostFirst + 1, 'a');
   ASSERT_EQ(
@@ -1540,7 +1540,7 @@ TEST(ChapterImport, TakesAFloatedPictureAsACapitalIfItIsAllThatIsFloated) {
   }
 }
 
-TEST(ChapterImport, PutsAnIdAtTheStartOfABlockWhoseFirstCharactersMayYetBeACapital) {
+TEST(ChapterImport, PlacesAnIdAtTheStartOfABlockWhoseFirstCharactersMayYetBeADropCap) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p class='f' id='p'>&ldquo;<a id='a'/>A<a id='b'/> capital.</p>"
                           "<p><span class='d' id='s'>D<a id='c'/></span><a id='d'/>ropped.</p>"
@@ -1555,7 +1555,7 @@ TEST(ChapterImport, PutsAnIdAtTheStartOfABlockWhoseFirstCharactersMayYetBeACapit
 
 // ---- What is left out, and what goes wrong.
 
-TEST(ChapterImport, WritesNothingOfWhatIsNotShown) {
+TEST(ChapterImport, WritesNothingThatIsNotShown) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p>Before <span class='gone'> hidden <br/><img alt='x'/></span> after.</p>"
                           "<p class='gone'>Nothing</p><p hidden=''>Nor this</p><script>var x;</script>"
@@ -1629,7 +1629,7 @@ TEST(ChapterImport, ImportsOneChapterAfterAnotherWithTheBooksSheetsReadOnce) {
   EXPECT_EQ(read.state, ChapterState::kNotImported);
 }
 
-TEST(ChapterImport, CutsShortADocumentThatIsNotXmlFromSomewhereOn) {
+TEST(ChapterImport, CutsShortADocumentThatStopsBeingXmlPartWay) {
   ImportFixture f;
   const std::string document = Page("<p id='a'>The first.</p><p>The second, <b>and  <<< no more");
   ASSERT_EQ(f.Import(document), ImportStatus::kOk);
@@ -1651,7 +1651,7 @@ TEST(ChapterImport, CutsShortADocumentThatCannotBeReadToItsEnd) {
   EXPECT_EQ(f.Texts(), Strings({"The first.", "The second."}));
 }
 
-TEST(ChapterImport, RefusesADocumentOfWhichNothingWasRead) {
+TEST(ChapterImport, RefusesADocumentThatFailsBeforeItsFirstBlock) {
   {
     ImportFixture f;
     ASSERT_EQ(f.Import("This is not XML. <"), ImportStatus::kOk);
@@ -1685,7 +1685,7 @@ TEST(ChapterImport, RefusesADocumentOfWhichNothingWasRead) {
   }
 }
 
-TEST(ChapterImport, SaysThatTheParserHadTooLittleMemoryForADocument) {
+TEST(ChapterImport, RecordsThatTheParserHadTooLittleMemoryForADocument) {
   ImportFixture f;
   // An element's name longer than the parser has room for.
   ASSERT_EQ(f.Import(Page("<p>Before.</p><" + std::string(40000, 'x') + "/><p>After.</p>")), ImportStatus::kOk);
@@ -1816,7 +1816,7 @@ void FailAtEveryWrite(const std::string& document, std::uint32_t blocks) {
   }
 }
 
-TEST(ChapterImport, SaysThatStorageFailed) {
+TEST(ChapterImport, ReportsAStorageFailure) {
   // A chapter of many pages of blocks.
   std::string paragraphs;
   for (int i = 0; i < 400; ++i) {
@@ -1848,7 +1848,7 @@ TEST(ChapterImport, RefusesADocumentThatOpensOnceAndNotAgain) {
   EXPECT_EQ(document.opens, 2);
 }
 
-TEST(ChapterImport, SaysItWasMisusedWhenGivenAPlaceThatIsNoSegments) {
+TEST(ChapterImport, ReportsMisuseForAnOffsetWhereNoSegmentCanBegin) {
   ImportFixture f;
   f.book.Put(kChapter, Page("<p>Text</p>"));
   f.book.Put("text/book.css", "");
@@ -1864,7 +1864,7 @@ TEST(ChapterImport, SaysItWasMisusedWhenGivenAPlaceThatIsNoSegments) {
   EXPECT_EQ(f.storage.written.size(), written);
 }
 
-TEST(ChapterImport, RefusesToBeginWithMemoryOfTheWrongSize) {
+TEST(ChapterImport, RejectsMemoryOfTheWrongSizeAtBegin) {
   ImportFixture f;
   alignas(4) std::array<std::uint8_t, ChapterImporter::kWorkBytes - 4> small{};
   ChapterImporter importer(f.rules, small);
@@ -1886,7 +1886,7 @@ TEST(ChapterImport, DoesNothingAtAStepBeforeItHasBegun) {
   EXPECT_EQ(f.book.opens, 0U);
 }
 
-TEST(ChapterImport, WritesNoMoreAtAStepThanItSaysWhateverTheDocument) {
+TEST(ChapterImport, WritesNoMorePerStepThanItsStatedBoundForAnyDocument) {
   // Blocks as close together as a document can have them, each with as
   // long a record as the book's sheet can give it.
   std::string body = "<div class='all'>";
@@ -1930,7 +1930,7 @@ std::vector<std::pair<bn::core::SpanId, std::uint32_t>> ImportRecords(bn::test::
   return out;
 }
 
-TEST(ChapterImport, RecordsEachStepByWhatItDidAndTheWholeChapterInTheTrace) {
+TEST(ChapterImport, TracesEachStepByWhatItDidAndTheWholeChapter) {
   bn::test::TraceFixture<1024> trace;
   ImportFixture f;
   // Paragraphs enough for several pieces of the document.
@@ -1957,7 +1957,7 @@ TEST(ChapterImport, RecordsEachStepByWhatItDidAndTheWholeChapterInTheTrace) {
     while (at < order.size() && order[at] != id) {
       ++at;
     }
-    ASSERT_LT(at, order.size()) << "step " << i << " is out of its order";
+    ASSERT_LT(at, order.size()) << "step " << i << " is out of order";
     ++steps[id];
     if (id == bn::epub::kSpanImportPiece) {
       blocks += number;
@@ -1978,7 +1978,7 @@ TEST(ChapterImport, RecordsEachStepByWhatItDidAndTheWholeChapterInTheTrace) {
   EXPECT_EQ(refused.back(), std::make_pair(bn::epub::kSpanImportChapter, std::uint32_t{0}));
 }
 
-TEST(ChapterImport, WritesNoMoreAtAStepThanItSaysAfterADeclarationLongerThanAPiece) {
+TEST(ChapterImport, WritesNoMorePerStepThanItsStatedBoundAfterADeclarationLongerThanAPiece) {
   // A doctype whose file name runs on for kilobytes, which the parser holds
   // whole until the doctype ends, followed by blocks as close together as a
   // document can have them. The parser reports no more of them to a step than
@@ -2072,7 +2072,7 @@ std::string Joined(const Strings& texts, std::string_view between) {
   return joined;
 }
 
-TEST(ChapterImport, CarriesALongParagraphOnAfterASentencesEndNearTheMost) {
+TEST(ChapterImport, CutsALongParagraphAfterASentenceEndNearTheLimit) {
   // Sentences of 24 bytes. Once a block is within kCarryNear of the most, the
   // importer cuts the paragraph after the first full stop and leaves out the
   // space after it, so each block after the first begins with the next
@@ -2101,7 +2101,7 @@ TEST(ChapterImport, CarriesALongParagraphOnAfterASentencesEndNearTheMost) {
   EXPECT_FALSE(Has(f.blocks.back().style.breaking, bn::epub::kBreakCarriesOn));
 }
 
-TEST(ChapterImport, CarriesALongParagraphOnAtASpaceWhereNoSentenceEnds) {
+TEST(ChapterImport, CutsALongParagraphAtASpaceWhereNoSentenceEnds) {
   // With no full stop, the importer cuts at the first space once a block is
   // within kCarrySoon of the most, and leaves out the space. It cuts text as
   // written after a space, which it keeps, and each block of that text begins
@@ -2133,7 +2133,7 @@ TEST(ChapterImport, CarriesALongParagraphOnAtASpaceWhereNoSentenceEnds) {
   EXPECT_EQ(Joined(written, ""), text);
 }
 
-TEST(ChapterImport, CarriesChineseOnAfterAFullStopAndWhatClosesAfterIt) {
+TEST(ChapterImport, CutsChineseTextAfterAFullStopAndAnyClosingMarks) {
   // With no space at all, the importer cuts after a Chinese full stop and any
   // quotation mark that closes after it, and leaves nothing out between the
   // blocks.
@@ -2157,7 +2157,7 @@ TEST(ChapterImport, CarriesChineseOnAfterAFullStopAndWhatClosesAfterIt) {
   EXPECT_EQ(Joined(texts, ""), text);
 }
 
-TEST(ChapterImport, CarriesTextWithNoPlaceToBeCutOnBetweenTwoCharacters) {
+TEST(ChapterImport, CutsTextWithNoOtherPlaceToCutBetweenTwoCharacters) {
   // A block leaves room for one character: a line end.
   for (const std::string& text : {std::string(20000, 'x'), Repeated("\xE6\xBC\xA2", 20000)}) {
     ImportFixture f;
@@ -2169,7 +2169,7 @@ TEST(ChapterImport, CarriesTextWithNoPlaceToBeCutOnBetweenTwoCharacters) {
   }
 }
 
-TEST(ChapterImport, CarriesAParagraphOfLinesOnAfterALineEnd) {
+TEST(ChapterImport, CutsAParagraphOfLinesAfterALineEnd) {
   // A line end after the text where the importer cuts a block ends the block's
   // last line. In text as written, a line feed does the same.
   const std::string lines = Repeated("A line of verse that goes on<br/>", 40000);
@@ -2207,7 +2207,7 @@ TEST(ChapterImport, CarriesAParagraphOfLinesOnAfterALineEnd) {
   EXPECT_EQ(h.blocks[1].items, "\\ny");
 }
 
-TEST(ChapterImport, CarriesAParagraphOnInTheStyleItsTextIsIn) {
+TEST(ChapterImport, ContinuesAParagraphInTheStyleOfItsText) {
   const std::string text = Repeated("The words go on and on. ", 20000);
   ImportFixture f;
   const std::string page = Page("<p>Plain. <i>" + text + "</i></p>");
@@ -2222,7 +2222,7 @@ TEST(ChapterImport, CarriesAParagraphOnInTheStyleItsTextIsIn) {
   }
 }
 
-TEST(ChapterImport, CarriesAParagraphOnNeitherInsideALinkNorAfterAnId) {
+TEST(ChapterImport, CutsAParagraphNeitherInsideALinkNorAfterAnId) {
   // The first two full stops that the importer may cut a block after are inside
   // a link, and the next one has an id after it, so the importer cuts the
   // paragraph after the full stop that follows. The text before them ends a few
@@ -2258,7 +2258,7 @@ TEST(ChapterImport, CarriesAParagraphOnNeitherInsideALinkNorAfterAnId) {
   EXPECT_EQ(g.importer.LinksWritten(), 1U);
 }
 
-TEST(ChapterImport, CarriesAParagraphOnWithItsRecordButForWhatOnlyItsFirstBlockHas) {
+TEST(ChapterImport, ContinuesAParagraphWithItsRecordExceptWhatOnlyItsFirstBlockHas) {
   const std::string text = Repeated("The words go on and on. ", 20000);
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<ol><li class='f'>" + text + "</li></ol><p>After.</p>"),
@@ -2286,7 +2286,7 @@ TEST(ChapterImport, CarriesAParagraphOnWithItsRecordButForWhatOnlyItsFirstBlockH
   }
 }
 
-TEST(ChapterImport, CarriesAParagraphInACellOnInItsCellAndRow) {
+TEST(ChapterImport, ContinuesAParagraphInACellInTheSameCellAndRow) {
   const std::string text = Repeated("The words go on and on. ", 20000);
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<table><tr><td>" + text + "</td><td>Beside.</td></tr><tr><td>Below.</td></tr></table>")),
@@ -2305,7 +2305,7 @@ TEST(ChapterImport, CarriesAParagraphInACellOnInItsCellAndRow) {
   }
 }
 
-TEST(ChapterImport, CarriesAParagraphOnBeforeAPictureThatWouldTakeItsLastCharacter) {
+TEST(ChapterImport, CutsAParagraphBeforeAPictureThatWouldTakeTheBlocksLastCharacter) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p>" + std::string(kMost - 1, 'x') + "<img src='a.png' alt='a'/>y</p>")), ImportStatus::kOk);
   ASSERT_EQ(f.blocks.size(), 2U);
@@ -2314,7 +2314,7 @@ TEST(ChapterImport, CarriesAParagraphOnBeforeAPictureThatWouldTakeItsLastCharact
   EXPECT_EQ(f.blocks[1].items, "[a]y");
 }
 
-TEST(ChapterImport, CutsAPieceOfTextLongerThanTheWriterTakesWhereACharacterEnds) {
+TEST(ChapterImport, CutsAPieceOfTextLongerThanTheWriterAcceptsWhereACharacterEnds) {
   // The parser passes text in pieces of a kilobyte or less, except for text
   // that it had to hold back behind something long, here a comment. The word
   // after the comment comes in one piece of several kilobytes, more than the
@@ -2331,7 +2331,7 @@ TEST(ChapterImport, CutsAPieceOfTextLongerThanTheWriterTakesWhereACharacterEnds)
   EXPECT_EQ(f.chapter.characterRows.at(0), 0x09);
 }
 
-TEST(ChapterImport, BeginsAfreshAfterAnImportThatFailedWithABlockInHand) {
+TEST(ChapterImport, BeginsAfreshAfterAnImportThatFailedWithABlockOpen) {
   // One paragraph, longer than a page: storage fails while it is open.
   std::string text;
   while (text.size() < 20000) {
@@ -2376,7 +2376,7 @@ TEST(ChapterImport, NamesItsStatusesAndReasons) {
   EXPECT_STREQ(bn::epub::ImportReasonName(ImportReason::kNoMemory), "no memory");
 }
 
-TEST(ChapterImport, SaysWhatBecomesOfADocumentThatIsNotImportedAtAll) {
+TEST(ChapterImport, FillsTheRecordOfADocumentThatIsNotImportedAtAll) {
   BundleFile file;
   BundleChapter chapter;
   chapter.blocks = 7;
@@ -2399,7 +2399,7 @@ TEST(ChapterImport, SaysWhatBecomesOfADocumentThatIsNotImportedAtAll) {
 
 // ---- HTML's names for characters.
 
-TEST(HtmlEntities, KnowsTheNamesHtmlGivesCharacters) {
+TEST(HtmlEntities, KnowsTheCharacterNamesHtmlDefines) {
   EXPECT_EQ(HtmlEntity("nbsp"), 0xA0U);
   EXPECT_EQ(HtmlEntity("eacute"), 0xE9U);
   EXPECT_EQ(HtmlEntity("Eacute"), 0xC9U);

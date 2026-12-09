@@ -4490,6 +4490,83 @@ TEST(BookViewer, ShowsANoteForAChapterThatCannotBeImportedAndTriesAgainWhenItNex
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 0U);
 }
 
+// Opens a book whose first chapter is imported, and pages on into the second,
+// once for each read of storage that this makes. Each time, the card fails
+// `count` reads in a row, beginning with that read. The book's files are
+// spread out, so that importing the chapter reads the card. Calls `check` with
+// the fixture and which read failed first, and returns how many times a read
+// failed.
+template <typename Check>
+int FailEachReadOfImportingAChapter(int count, Check check) {
+  int failed = 0;
+  for (int after = 0; after < 1000; ++after) {
+    Fixture fixture;
+    fixture.storage.Put("/pages/book.epub", bn::test::Epub(bn::test::SpreadOut(bn::test::BookOfChapters(3, 5))));
+    fixture.EpubBook("book", "/pages/book.epub", 3, 5, {0});
+    fixture.Start();
+    fixture.Settle();
+    EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+    fixture.storage.failReadAfter = after;
+    fixture.storage.failReadCount = count;
+    fixture.Go(Button::kDown);
+    fixture.storage.failReadAfter = -1;
+    fixture.storage.failReadCount = 1;
+    if (fixture.storage.readsFailed == 0) {
+      break;  // Paging on makes no more reads than `after`.
+    }
+    ++failed;
+    // Whichever read failed, the bundle records nothing false about the chapter.
+    const ChapterState state = fixture.StateOf("book", 1);
+    EXPECT_TRUE(state == ChapterState::kNotImported || state == ChapterState::kWhole)
+        << "read " << after << ": " << bn::epub::ChapterStateName(state);
+    check(fixture, after);
+  }
+  return failed;
+}
+
+TEST(BookViewer, ImportsAChapterAgainWhenTheCardFailsOneReadOfItsEpub) {
+  int again = 0;
+  FailEachReadOfImportingAChapter(1, [&](Fixture& fixture, int after) {
+    if (!fixture.Said("book: chapter 2: the card failed a read, and the importer began the chapter again")) {
+      return;  // The read that failed was not of the chapter's import.
+    }
+    ++again;
+    EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << "read " << after << "\n" << fixture.AllLines();
+    EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone) << "read " << after;
+    EXPECT_EQ(fixture.viewer->Lines().size(), 5U) << "read " << after;
+    EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole) << "read " << after;
+    EXPECT_FALSE(fixture.Said("could not")) << "read " << after << "\n" << fixture.AllLines();
+  });
+  EXPECT_GE(again, 1);
+}
+
+TEST(BookViewer, ShowsANoteAndRecordsNothingAboutAChapterWhenTheCardFailsTwoReadsOfItsEpub) {
+  int notes = 0;
+  FailEachReadOfImportingAChapter(2, [&](Fixture& fixture, int after) {
+    if (fixture.viewer->PageNote() != BookViewer::Note::kNotImported ||
+        fixture.viewer->WhyNotImported() != BookViewer::NotImported::kCardFailed) {
+      return;  // The reads that failed were not of the chapter's import.
+    }
+    ++notes;
+    EXPECT_EQ(fixture.viewer->Chapter(), 1U) << "read " << after;
+    EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 3 cannot be opened");
+    EXPECT_EQ(fixture.viewer->NoteText(),
+              "The device could not read the book's EPUB file from the memory card. Open and close the menu to try "
+              "again.");
+    EXPECT_TRUE(fixture.Said("book: chapter 2 could not be imported (the card failed to read the book: failed)"))
+        << "read " << after << "\n"
+        << fixture.AllLines();
+    EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kNotImported) << "read " << after;
+
+    // Opening and closing the menu tries again, as the note says.
+    EXPECT_TRUE(fixture.Choose({}));
+    EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << "read " << after << "\n" << fixture.AllLines();
+    EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone) << "read " << after;
+    EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole) << "read " << after;
+  });
+  EXPECT_GE(notes, 1);
+}
+
 // Returns the index of the first logged line that begins with `begins`, or
 // the number of lines if no line does.
 std::size_t SaidAt(const Fixture& fixture, const std::string& begins) {

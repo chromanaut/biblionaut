@@ -44,6 +44,7 @@ StorageStatus BlockFile::Open(Storage& storage, std::string_view path, OpenMode 
   bufferLength_ = 0;
   storageEnd_ = 0;
   lastStatus_ = StorageStatus::kOk;
+  failedReads_ = 0;
   return StorageStatus::kOk;
 }
 
@@ -184,6 +185,7 @@ bool BlockFile::Load(std::uint32_t offset, std::span<std::uint8_t> dst, std::siz
   sdReads.Add();
   if (status != StorageStatus::kOk) {
     storageEnd_ = offset;
+    ++failedReads_;
     return Fail(status);
   }
   sdReadBytes.Add(static_cast<std::uint32_t>(read));

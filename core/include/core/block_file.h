@@ -81,6 +81,12 @@ class BlockFile final : public ByteSource {
   // has failed since the file was opened.
   StorageStatus LastStatus() const noexcept { return lastStatus_; }
 
+  // How many reads storage has failed since the file was opened. A read that
+  // ends early because the file is shorter than the caller expected is not
+  // counted, so a change in this count means that the card failed, and not
+  // that the file is damaged.
+  std::uint32_t FailedReads() const noexcept { return failedReads_; }
+
  private:
   // Makes one read of storage and counts it.
   bool Load(std::uint32_t offset, std::span<std::uint8_t> dst, std::size_t& read) noexcept;
@@ -99,6 +105,7 @@ class BlockFile final : public ByteSource {
   // Where the last read or write of storage ended.
   std::uint32_t storageEnd_ = 0;
   StorageStatus lastStatus_ = StorageStatus::kOk;
+  std::uint32_t failedReads_ = 0;
 };
 
 }  // namespace bn::core

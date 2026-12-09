@@ -191,6 +191,7 @@ The place is the same whatever size of pieces the parser reads the document in, 
 
 If a document fails partway through, the chapter is **cut short**: the importer keeps what came before the failure, and ends the open block there.
 If the importer cannot open the document or find its sheets, or the document fails before the importer has written any block, the chapter is **refused**, and has no segment.
+The chapter importer cannot tell a damaged file from a read that the card failed, so the [book importer](book-importer.md) watches for failed reads, begins such a chapter again, and commits nothing for a chapter that had a failed read both times.
 Exactly how much of the text before the failure the importer keeps depends on the parser, which reads a document a piece at a time: with pieces of another size, it can be a few characters more or fewer.
 A device always reads pieces of 1,024 bytes, so a book always produces the same chapter.
 The chapter's record holds the reason as a number:

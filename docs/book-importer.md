@@ -22,6 +22,14 @@ A step is one call into one of those readers: a step of the code that computes t
 The caller may pause between any two steps, and may abandon all the work between any two steps (`Close()`).
 The bundle then keeps every chapter committed before, and a chapter whose commit was abandoned is either committed or not, as when the power fails.
 
+The chapter importer treats a document that it cannot read as damaged: it records the chapter as refused or cut short, and it imports a chapter without a style sheet or a picture's size that it could not read.
+That record is wrong when the cause was a read that the card failed, and the bundle would keep it for as long as the bundle exists.
+So the importer watches the reads of the EPUB and of the bundle while it imports a chapter (`core::BlockFile::FailedReads()`, [Storage](storage.md)).
+When storage fails one, the importer begins the chapter again, once, because a card can fail one read and succeed at the next.
+It first makes the sheet finder forget the book's sheets, because the finder keeps a sheet that the card failed to read as read or as missing.
+If storage fails another read, the importer fails with `the card failed to read the book` and commits nothing, so the chapter stays not imported and a later import can succeed.
+A file that is damaged in the EPUB fails no read of storage, and its chapter is still refused or cut short.
+
 A chapter is the same wherever its segment lies in the bundle, so the order in which the caller imports the chapters changes nothing except where each segment lies.
 Importing a chapter again commits it again, and leaves its old segment unused.
 A caller may add to a bundle whether it was built a moment ago or long before, by this importer or another, but the bundle must belong to the book that is open.
@@ -56,5 +64,8 @@ A call made out of order, such as a request for a chapter while no bundle is ope
 Its tests build a bundle and import every chapter, in order and last first.
 They import one chapter twice, and two chapters one at a time with a separate importer for each.
 They also abandon a chapter after each of its steps in turn, and then import it again.
+They import a chapter that has a style sheet and two pictures once for each read of storage that the import makes, from a book whose files lie in separate blocks of the card, with that read failing.
+The chapter must have the record and the segment of an import that no read failed, and the importer must report that it began the chapter again.
+With two reads failing in a row, the importer must fail, the bundle must record the chapter as not imported, and a later import must give the same record and segment.
 They check that the importer does not open an EPUB of another length, or one of the same length whose files are in another order, to add to a bundle of the book, and that it does open the book itself.
 Each chapter must have the record and the segment that it has when the tests import the chapters in order, except for where its segment lies.

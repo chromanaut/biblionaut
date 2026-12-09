@@ -768,11 +768,14 @@ class BookViewer final : public Screen, private MenuSource {
   std::string noteText_;            // and this text.
   GlyphPanel::Press press_;         // The press that requested it, if any,
   Asked flight_ = Asked::kNothing;  // and what that press requested.
-  bool hasShown_ = false;           // The page on the panel is of a chapter:
-  std::size_t shownBook_ = 0;       // of this book,
-  std::size_t shownChapter_ = 0;    // this chapter,
-  layout::ChapterPage shownPage_;   // where in it,
-  Note shownNote_ = Note::kNone;    // and whether it is a note.
+  // The viewer has opened a book and has shown no page or note of it since.
+  // Whatever the panel shows, it is not a page that the viewer can return to.
+  bool bookPending_ = false;
+  bool hasShown_ = false;          // The page on the panel is of a chapter:
+  std::size_t shownBook_ = 0;      // of this book,
+  std::size_t shownChapter_ = 0;   // this chapter,
+  layout::ChapterPage shownPage_;  // where in it,
+  Note shownNote_ = Note::kNone;   // and whether it is a note.
   layout::ChapterPage page_;
   std::size_t shown_ = 0;
 

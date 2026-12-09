@@ -225,6 +225,16 @@ If the drawing code abandons a picture that is being written ahead (`Display::Ab
 The plane it was writing into then holds unknown contents, and the panel writes the picture again in full if it is shown.
 The simulated panel keeps its planes the way its device's controller does, so the tests catch a mistake here.
 
+A controller can stop answering: its BUSY line never reports the end of a refresh, or it rejects a write.
+`PlanePanel` waits 31 seconds for a refresh or a switch-off, a second longer than either driver waits for a refresh (`hw::kLongestBusyUs`), and then treats the operation as failed (`Display::Failed()`).
+A panel that has failed has stopped its controller (`PlaneController::Stop()`): the driver pulses the controller's reset line, which reaches a controller that accepts no command, and ends the refresh.
+Otherwise the drive voltages would stay on for as long as the device has power, because nothing else switches them off.
+The X3's controller disables every function on a reset and releases its outputs, as its datasheet states.
+The X4's datasheet does not say what a reset does to the drive voltages, and the driver takes them to be off after one, as it does when it starts the panel.
+Measured on an X4: a reset a second into a full refresh ends the refresh, the BUSY line falls within a millisecond of the pulse, and the panel then starts and refreshes as it does at any other time.
+Nothing has measured the X4's drive voltages after a reset, and nothing has stopped an X3's controller in the middle of a refresh.
+The panel then shows nothing more until the code that drives it starts it again (`Display::Start()`), and it shows the first picture after that with a half or full refresh, because the panel may be left showing part of a picture.
+
 A firmware built with `-DBN_PLANE_CHECK=ON` checks this on a device (on the desktop, set `BN_PLANE_CHECK`).
 Whenever the panel is at rest after something has changed its planes, the check reads both planes back and compares them with what `hw::PlanePanel` believes they hold, and logs the result to the trace:
 

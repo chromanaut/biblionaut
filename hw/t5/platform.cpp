@@ -61,6 +61,7 @@ class AbsentPanel final : public PlaneController {
   bool Busy() noexcept override { return false; }
   [[nodiscard]] bool PowerOff() noexcept override { return true; }
   [[nodiscard]] bool Sleep() noexcept override { return true; }
+  void Stop() noexcept override {}
 };
 
 class AbsentLevels final : public LevelController {

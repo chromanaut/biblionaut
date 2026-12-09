@@ -245,7 +245,7 @@ constexpr std::array<std::uint8_t, 3> kGraySourceVoltages = {0x41, 0xA8, 0x32}; 
 constexpr std::uint8_t kGrayVcom = 0x30;
 
 // If the panel has not reported back after this long, it never will.
-constexpr std::int64_t kMaxBusyUs = 30'000'000;
+constexpr std::int64_t kMaxBusyUs = std::int64_t{hw::kLongestBusyUs};
 
 constexpr std::uint8_t LowByte(std::uint16_t value) noexcept { return static_cast<std::uint8_t>(value); }
 constexpr std::uint8_t HighByte(std::uint16_t value) noexcept { return static_cast<std::uint8_t>(value >> 8U); }
@@ -483,6 +483,25 @@ class X4Display final : public hw::PlaneController {
     started_ = false;
     analogOn_ = false;
     return true;
+  }
+
+  void Stop() noexcept override {
+    // Only a controller that Start() has set up: in an X3 these pins reach
+    // a controller of another kind, and a pulse would wake a controller
+    // that is asleep.
+    if (!started_) {
+      return;
+    }
+    // The same pulse as Start() sends, which returns the controller to its
+    // state at power-on and so ends a refresh. The controller's datasheet
+    // does not say what a reset does to the drive voltages; this driver
+    // takes them to be off after one, here as in Start().
+    StopExpecting();
+    gpio_set_level(kPinReset, 0);
+    esp_rom_delay_us(2000);
+    gpio_set_level(kPinReset, 1);
+    started_ = false;
+    analogOn_ = false;
   }
 
  private:

@@ -754,6 +754,14 @@ std::uint32_t PlanePanel::Sum(std::size_t position, std::uint8_t value) noexcept
 }
 
 void PlanePanel::Fail() noexcept {
+  // The controller may be in the middle of a refresh that never ends, or at
+  // rest with its drive voltages on. Nothing else would ever switch them
+  // off, so the panel stops the controller.
+  controller_.Stop();
+  started_ = false;
+  powered_ = false;
+  memory_ = {kUnknown, kUnknown};
+  shown_ = kUnknown;
   phase_ = Phase::kFailed;
   showing_ = nullptr;
   prepared_ = nullptr;

@@ -640,7 +640,7 @@ TEST_F(PlanePanelTest, RejectsAPictureWhileBusy) {
   EXPECT_FALSE(panel.Show(stripes, core::RefreshMode::kFull, 0));
 }
 
-TEST_F(PlanePanelTest, FailsWhenTheControllerNeverFinishes) {
+TEST_F(PlanePanelTest, FailsWhenTheControllerNeverFinishesAndStopsIt) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
@@ -650,6 +650,62 @@ TEST_F(PlanePanelTest, FailsWhenTheControllerNeverFinishes) {
   }
   EXPECT_TRUE(panel.Failed());
   EXPECT_FALSE(panel.Holding());
+  // The refresh switched the drive voltages on, and the controller never
+  // reported its end: only a reset switches them off.
+  EXPECT_EQ(fake.Count(Op::kRefresh), 1U);
+  EXPECT_EQ(fake.Count(Op::kStop), 1U);
+  EXPECT_EQ(fake.calls.back().op, Op::kStop);
+  EXPECT_FALSE(fake.powered);
+  // The panel takes nothing more, and asks nothing more of the controller.
+  EXPECT_FALSE(panel.Show(squares, core::RefreshMode::kFull, 0));
+  EXPECT_FALSE(panel.Sleep());
+  panel.Tick(clock.now + 1'000'000);
+  EXPECT_EQ(fake.calls.back().op, Op::kStop);
+
+  // Started again, it shows a picture by a refresh that assumes nothing of
+  // what the panel shows.
+  ASSERT_TRUE(panel.Start());
+  EXPECT_FALSE(panel.Failed());
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, WaitsForARefreshAsLongAsAControllerMayTake) {
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
+  StepWhile([this] { return fake.Count(Op::kRefresh) == 0; });
+  ASSERT_EQ(fake.Count(Op::kRefresh), 1U);
+  // The controller stays busy for as long as a driver waits for it.
+  fake.busy = true;
+  for (int round = 0; round < 10; ++round) {
+    clock.now += hw::kLongestBusyUs / 10;
+    panel.Tick(clock.now);
+  }
+  EXPECT_FALSE(panel.Failed());
+  EXPECT_EQ(fake.Count(Op::kStop), 0U);
+  RunOut();
+  EXPECT_FALSE(panel.Failed());
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, StopsAControllerThatRejectsAWriteWhileItsVoltagesAreOn) {
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  // The voltages stay on after this picture, for the next.
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 2'000'000));
+  StepWhile([this] { return panel.Busy(); });
+  ASSERT_TRUE(fake.powered);
+  fake.failWrites = true;
+  if (panel.Show(stripes, core::RefreshMode::kFast, 0)) {
+    StepWhile([this] { return !panel.Failed(); });
+  }
+  EXPECT_TRUE(panel.Failed());
+  EXPECT_EQ(fake.Count(Op::kStop), 1U);
+  EXPECT_FALSE(fake.powered);
 }
 
 TEST_F(PlanePanelTest, ForgetsWhatThePlanesHoldWhenItSleeps) {

@@ -394,6 +394,17 @@ bool SimDisplay::Sleep() noexcept {
   return true;
 }
 
+void SimDisplay::Stop() noexcept {
+  if (!started_) {
+    return;
+  }
+  // A reset stops a refresh in progress, as in Start(), and leaves the
+  // voltages off.
+  busy_ = false;
+  started_ = false;
+  powered_ = false;
+}
+
 void SimDisplay::SavePicture() {
   if (outputPrefix_.empty()) {
     return;

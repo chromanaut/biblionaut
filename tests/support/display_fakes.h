@@ -25,7 +25,7 @@ namespace bn::test {
 // it, and `shownLevels` holds the levels that the panel shows.
 class FakeDisplay final : public hw::PlaneController {
  public:
-  enum class Op : std::uint8_t { kStart, kWrite, kRefresh, kPowerOff, kSleep, kGrayRefresh };
+  enum class Op : std::uint8_t { kStart, kWrite, kRefresh, kPowerOff, kSleep, kGrayRefresh, kStop };
 
   struct Call {
     Op op;
@@ -206,6 +206,17 @@ class FakeDisplay final : public hw::PlaneController {
     started = false;
     powered = false;
     return true;
+  }
+
+  void Stop() noexcept override {
+    if (!started) {
+      return;
+    }
+    calls.push_back({.op = Op::kStop});
+    // A reset ends whatever the controller was doing, with the voltages off.
+    busy = false;
+    started = false;
+    powered = false;
   }
 
   // The level shown at a pixel of the panel.

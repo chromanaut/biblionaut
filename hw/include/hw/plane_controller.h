@@ -108,6 +108,12 @@ struct DisplayWindow {
 
 // One panel. Each hardware port implements it. Not for use from two tasks
 // at once.
+// The longest that a controller works on one thing, which is a refresh. A
+// driver stops waiting for the end of a refresh that has taken longer, and
+// the code that drives the panel treats the refresh as failed
+// (PlanePanel::kGiveUpUs).
+inline constexpr std::uint64_t kLongestBusyUs = 30'000'000;
+
 class PlaneController {
  public:
   virtual core::DisplaySize Size() const noexcept = 0;
@@ -198,6 +204,15 @@ class PlaneController {
   // drive voltages are still on, this switches them off first and waits,
   // which takes a fraction of a second. Returns false if the panel is busy.
   [[nodiscard]] virtual bool Sleep() noexcept = 0;
+
+  // Stops whatever the controller is doing and switches its drive voltages
+  // off, by resetting it. A controller that stays busy accepts no command,
+  // so only its reset line reaches it. Returns within a few milliseconds,
+  // whatever state the controller is in. Afterwards the controller is not
+  // started: the panel may show part of a picture, neither plane holds
+  // anything known, and Start() must come before anything else. Does
+  // nothing to a controller that is not started.
+  virtual void Stop() noexcept = 0;
 
  protected:
   ~PlaneController() = default;  // Never destroyed through the interface.

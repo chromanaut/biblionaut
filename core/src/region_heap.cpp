@@ -47,6 +47,15 @@ bool MayBeHeader([[maybe_unused]] const std::uint8_t* at) noexcept {
 constexpr std::uint32_t SizeOf(std::uint32_t field) noexcept { return field & ~kInUse; }
 constexpr bool IsInUse(std::uint32_t field) noexcept { return (field & kInUse) != 0; }
 
+// Whether a walk along the pieces may take `size` as the size of a piece with
+// `left` bytes of the region from its start. An overwritten record fails
+// this: a size of zero would keep the walk at the piece forever, a size that
+// is not a whole number of units would lead it to a header that ends past the
+// region, and a larger one would lead it out of the region.
+constexpr bool IsPieceSize(std::uint32_t size, std::uint32_t left) noexcept {
+  return size >= kSmallestPiece && size % RegionHeap::kAlignment == 0 && size <= left;
+}
+
 }  // namespace
 
 RegionHeap::RegionHeap(std::span<std::uint8_t> memory) noexcept {
@@ -132,8 +141,14 @@ void* RegionHeap::Allocate(std::size_t size) noexcept {
   const std::size_t rounded = std::max<std::size_t>(kAlignment, (size + kAlignment - 1) / kAlignment * kAlignment);
   const auto needed = static_cast<std::uint32_t>(rounded + kOverhead);
   for (std::uint32_t offset = 0; offset < capacity_;) {
+    if (!MayBeHeader(base_ + offset)) {
+      break;  // The region is no longer a valid heap; IsConsistent() reports this.
+    }
     const Header header = Read(offset);
     const std::uint32_t pieceSize = SizeOf(header.size);
+    if (!IsPieceSize(pieceSize, capacity_ - offset)) {
+      break;  // An overwritten record.
+    }
     if (!IsInUse(header.size) && pieceSize >= needed) {
       Take(offset, needed);
       NoteUsed(used_ + SizeOf(Read(offset).size));
@@ -179,7 +194,7 @@ std::uint32_t RegionHeap::OffsetOf(const void* piece) const noexcept {
       return kNowhere;  // The region is no longer a valid heap; IsConsistent() reports this.
     }
     const std::uint32_t size = SizeOf(Read(at).size);
-    if (size < kSmallestPiece || size > capacity_ - at) {
+    if (!IsPieceSize(size, capacity_ - at)) {
       return kNowhere;
     }
     at += size;
@@ -293,8 +308,8 @@ std::size_t RegionHeap::LargestFree() const noexcept {
     }
     const Header header = Read(offset);
     const std::uint32_t size = SizeOf(header.size);
-    if (size < kSmallestPiece || size > capacity_ - offset) {
-      break;
+    if (!IsPieceSize(size, capacity_ - offset)) {
+      break;  // An overwritten record.
     }
     if (!IsInUse(header.size)) {
       largest = std::max(largest, size);
@@ -319,7 +334,7 @@ bool RegionHeap::IsConsistent() const noexcept {
     }
     const Header header = Read(offset);
     const std::uint32_t size = SizeOf(header.size);
-    if (size < kSmallestPiece || size % kAlignment != 0 || size > capacity_ - offset || header.previous != previous) {
+    if (!IsPieceSize(size, capacity_ - offset) || header.previous != previous) {
       return false;
     }
     if (IsInUse(header.size)) {

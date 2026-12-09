@@ -180,7 +180,7 @@ TEST(FrameClock, DrivesEveryRowOnceWithItsOwnCodesForTheRowsTime) {
   EXPECT_EQ(frame.rows.asked, (std::vector<std::uint16_t>{0, 1, 2, 3, 4}));
 }
 
-TEST(FrameClock, DrivesTheOutputsBeforeTheFirstRowWithNothing) {
+TEST(FrameClock, DrivesNothingAtTheOutputsBeforeTheFirstRow) {
   Frame frame(10);
   EXPECT_EQ(frame.Clock(4, {.rowUs = 20, .gapUs = 2, .rowsBeforeFirst = 3}), 0U);
   EXPECT_TRUE(frame.model.faults.empty()) << frame.model.faults.front();
@@ -205,7 +205,7 @@ TEST(FrameClock, DrivesNothingPastTheLastRow) {
   EXPECT_EQ(last.codes, frame.idle);
 }
 
-TEST(FrameClock, NeverLatchesWhileARowIsShiftingOrDrivenNorChangesARowBeingShifted) {
+TEST(FrameClock, NeverLatchesWhileARowIsShiftingOrDrivenOrChangesARowWhileItShifts) {
   for (std::uint16_t before = 0; before < 3; ++before) {
     for (std::uint16_t rows = 0; rows < 6; ++rows) {
       Frame frame(12);
@@ -215,7 +215,7 @@ TEST(FrameClock, NeverLatchesWhileARowIsShiftingOrDrivenNorChangesARowBeingShift
   }
 }
 
-TEST(FrameClock, CountsTheRowsDrivenLongerBecauseTheOneAfterNextTookLongerToMake) {
+TEST(FrameClock, CountsRowsDrivenTooLongBecauseTheRowTwoAfterItWasSlowToMake) {
   // Each row is driven while the row two after it is made: with rows that
   // take 15 us to make and 10 us to drive, every row but the last two is
   // driven too long.
@@ -234,7 +234,7 @@ TEST(FrameClock, CountsTheRowsDrivenLongerBecauseTheOneAfterNextTookLongerToMake
   EXPECT_EQ(ClockFrame(quick.model, enough, 5, quick.first, quick.second, quick.idle, timing), 0U);
 }
 
-TEST(FrameClock, BeginsSendingTheNextRowAsSoonAsARowIsDrivenHoweverLongMakingTakes) {
+TEST(FrameClock, BeginsSendingTheNextRowAsSoonAsARowIsDrivenHoweverLongRowsTakeToMake) {
   // Rows that take most of a row's time to make: ClockFrame still begins
   // sending each row at the rise of the row before, so the port's signal that
   // the row has shifted in comes at the same point of every row.
@@ -249,7 +249,7 @@ TEST(FrameClock, BeginsSendingTheNextRowAsSoonAsARowIsDrivenHoweverLongMakingTak
   }
 }
 
-TEST(FrameClock, AFrameTakesItsRowsTimesWithAGapAndAShiftAround) {
+TEST(FrameClock, ClocksAFrameInItsRowsTimesAndGapsPlusAFewShifts) {
   Frame frame(600);
   const FrameTiming timing{.rowUs = 10, .gapUs = 1, .rowsBeforeFirst = 0};
   EXPECT_EQ(frame.Clock(540, timing), 0U);

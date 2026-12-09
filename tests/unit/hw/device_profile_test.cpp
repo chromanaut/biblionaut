@@ -31,7 +31,7 @@ TEST(DeviceProfile, FindsEachDeviceByItsName) {
   EXPECT_EQ(FindDevice("x9"), nullptr);
 }
 
-TEST(DeviceProfile, PutsEachDevicesButtonsWithinItsEdgesAndApart) {
+TEST(DeviceProfile, PlacesEachDevicesButtonsWithinItsEdgesAndApart) {
   for (const DeviceProfile& device : Devices()) {
     EXPECT_GT(device.panel.width, 0) << device.name;
     EXPECT_GT(device.panel.height, 0) << device.name;
@@ -121,7 +121,7 @@ TEST(DeviceProfile, DescribesTheT5AsItWasMeasured) {
   EXPECT_GE(t5.fontPages * bn::hw::kFontPageBytes, 14680064u);
 }
 
-TEST(DeviceProfile, GivesATouchPanelAndAPanelOfLevelsToTheT5Alone) {
+TEST(DeviceProfile, DescribesOnlyTheT5WithATouchPanelAndALevelPanel) {
   for (const DeviceProfile& device : Devices()) {
     EXPECT_EQ(device.touch, &device == &T5()) << device.name;
     EXPECT_EQ(device.kind == bn::hw::PanelKind::kLevels, &device == &T5()) << device.name;

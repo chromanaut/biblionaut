@@ -42,7 +42,7 @@ using bn::test::StreamItem;
 
 struct AppFixture {
   AppFixture() = default;
-  // A device whose heap gives an ordinary request that much PSRAM.
+  // A device whose heap allocates that much PSRAM for an ordinary request.
   explicit AppFixture(std::size_t psram) : heapPsramBytes(psram) {}
 
   std::size_t heapPsramBytes = 0;  // None, as on an X4.
@@ -163,7 +163,7 @@ TEST(App, StartAnnouncesTheStreamWithItsVersion) {
   ASSERT_FALSE(hello[0].payload.empty());
   EXPECT_EQ(hello[0].payload[0], bn::core::kStreamProtocolVersion);
   EXPECT_EQ(hello[0].Text(), bn::reader::Version());
-  // And with why the device started, as its hardware has it.
+  // The hello also carries why the device started, as its hardware reports it.
   ASSERT_GE(hello[0].payload.size(), 2u);
   EXPECT_EQ(hello[0].payload[1], std::to_underlying(bn::core::StartCause::kWatchdog));
 }
@@ -188,12 +188,14 @@ TEST(App, SendsASavedCrashReportAfterTheHello) {
   fixture.crash.hasReport = true;
   fixture.app.Start();
 
-  // The first pieces go out with the start, right behind the hello.
+  // The application sends the first pieces when it starts, right after the
+  // hello.
   const std::vector<StreamItem> atStart = fixture.Items();
   ASSERT_GE(atStart.size(), 2u);
   EXPECT_EQ(atStart[0].type, FrameType::kHello);
   EXPECT_EQ(atStart[1].type, FrameType::kCrash);
-  // A full report is too much for one go; the ticks that follow finish it.
+  // A full report is too much to send at once, so the ticks that follow send
+  // the rest.
   EXPECT_LT(fixture.CrashBytes().size(), bn::core::EncodedCrashReportSize(fixture.crash.report));
 
   fixture.RunFor(500'000);
@@ -202,7 +204,7 @@ TEST(App, SendsASavedCrashReportAfterTheHello) {
   EXPECT_EQ(bn::core::CrashText(decoded.reason), "Load access fault");
   EXPECT_EQ(decoded.bootsSince, 3u);
 
-  // It is sent once per run.
+  // The application sends it once per run.
   const std::size_t frames = fixture.ItemsOfType(FrameType::kCrash).size();
   fixture.RunFor(2'000'000);
   EXPECT_EQ(fixture.ItemsOfType(FrameType::kCrash).size(), frames);
@@ -246,15 +248,15 @@ TEST(App, ReportsAPanelThatCannotBeSetUpAndCarriesOn) {
 }
 
 TEST(App, PausesBeforeATurnOnlyWhenNoWorkIsWaiting) {
-  // With no screen but the test pattern there is never work waiting.
+  // With no screen other than the test pattern, no work is ever waiting.
   AppFixture plain;
   plain.display.present = true;
   plain.app.Start();
   EXPECT_EQ(plain.app.PauseUs(), bn::reader::App::kTurnPauseUs);
 
-  // The drawing viewer, with drawings to draw: no pause while it draws,
-  // but for one at least every kLongestRunUs; and a pause each turn once
-  // they are drawn and shown.
+  // The drawing viewer, with drawings to draw: no pause while it draws, except
+  // for one at least every kLongestRunUs, and a pause each turn once it has
+  // drawn and shown them.
   AppFixture fixture;
   fixture.display.present = true;
   std::string body;
@@ -275,14 +277,15 @@ TEST(App, PausesBeforeATurnOnlyWhenNoWorkIsWaiting) {
     pauses.push_back(pause);
     sinceAPause = pause == 0 ? sinceAPause + 1000 : 0;
     longestRun = std::max(longestRun, sinceAPause);
-    // Each turn takes a millisecond, and the panel is done at once.
+    // Each turn takes a millisecond, and the panel finishes at once.
     fixture.clock.now += pause + 1000;
     fixture.display.busy = false;
     fixture.app.Tick();
   }
   EXPECT_GT(std::count(pauses.begin(), pauses.end(), 0U), 10);
   EXPECT_LE(longestRun, bn::reader::App::kLongestRunUs);
-  // At rest at the end: both shown, the tour over.
+  // At the end the application is at rest: the viewer has shown both drawings,
+  // and the tour is over.
   EXPECT_FALSE(fixture.app.WorkWaiting());
   EXPECT_TRUE(std::all_of(pauses.end() - 50, pauses.end(),
                           [](std::uint64_t pause) { return pause == bn::reader::App::kTurnPauseUs; }));
@@ -307,8 +310,8 @@ TEST(App, ShowsTextInAFontsImageInPlaceOfTheTestPattern) {
   fixture.app.ViewText();
   ASSERT_NE(fixture.app.TextsViewer(), nullptr);
   fixture.app.Start();
-  // No pause while the page is set and written; then the panel's refresh,
-  // which is over at once here, and the gray pass after it.
+  // No pause while the viewer lays out and writes the page; then the panel's
+  // refresh, which ends at once here, and the gray pass after it.
   EXPECT_TRUE(fixture.app.WorkWaiting());
   EXPECT_EQ(fixture.app.PauseUs(), 0U);
   for (int turn = 0; turn < 200; ++turn) {
@@ -334,12 +337,12 @@ TEST(App, ShowsTheTestPatternAndLetsTheButtonsStepThroughIt) {
   fixture.app.Start();
   EXPECT_TRUE(fixture.input.started);
   EXPECT_EQ(fixture.app.Viewer().Picture(), 1);
-  fixture.RunFor(100'000);  // The first picture written, and its refresh started.
+  fixture.RunFor(100'000);  // Writes the first picture and starts its refresh.
   EXPECT_EQ(fixture.display.Count(bn::test::FakeDisplay::Op::kRefresh), 1u);
   fixture.display.busy = false;
   fixture.RunFor(100'000);
 
-  // A press, and its release, which changes nothing.
+  // A press, and then its release, which changes nothing.
   fixture.input.Press(bn::core::Button::kDown, fixture.clock.now);
   fixture.input.Release(bn::core::Button::kDown, fixture.clock.now + 80'000);
   fixture.RunFor(100'000);
@@ -363,8 +366,8 @@ TEST(App, ShowsTheTestPatternAndLetsTheButtonsStepThroughIt) {
     passes += id == std::to_underlying(bn::hw::kSpanPicturePass) ? 1 : 0;
   }
   EXPECT_EQ(presses, 1);
-  // The first picture, the second written ahead of the press, and the third
-  // after it.
+  // The first picture, the second, which the viewer writes ahead of the press,
+  // and the third, which it writes after the press.
   EXPECT_EQ(passes, 3);
 }
 
@@ -444,7 +447,7 @@ TEST(App, LooksForACardAgainWhenPowerIsPressed) {
   fixture.RunFor(200'000);
   EXPECT_EQ(fixture.app.StorageChecker()->CurrentState(), bn::reader::StorageCheck::State::kIdle) << "no card to check";
 
-  // Still none: the check says so.
+  // Still no card: the check reports that.
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(200'000);
   EXPECT_EQ(fixture.app.StorageChecker()->CurrentState(), bn::reader::StorageCheck::State::kFailed);
@@ -475,7 +478,7 @@ TEST(App, CanHaveTheBooksOnTheCardReadAtStartAndAtEachPressOfPower) {
   EXPECT_NE(fixture.Metrics().find("book_check=1["), std::string::npos) << fixture.Metrics();
   EXPECT_EQ(fixture.storage.changes, 0) << "it writes nothing";
 
-  // What it found goes out as text.
+  // The check sends what it found as text.
   const auto passedLines = [&fixture] {
     int count = 0;
     for (const StreamItem& item : fixture.ItemsOfType(FrameType::kText)) {
@@ -511,7 +514,7 @@ TEST(App, LooksForACardAgainBeforeReadingTheBooksWhenPowerIsPressed) {
   fixture.RunFor(200'000);
   EXPECT_EQ(fixture.app.BookChecker()->CurrentState(), BookState::kIdle) << "no card to read from";
 
-  // Still none: the check says so.
+  // Still no card: the check reports that.
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(200'000);
   EXPECT_EQ(fixture.app.BookChecker()->CurrentState(), BookState::kFailed);
@@ -538,7 +541,8 @@ TEST(App, CanHaveTheLayoutCodeTimedAtStartAndAtEachPressOfPower) {
   EXPECT_EQ(fixture.app.LayoutChecker()->CurrentState(), LayoutState::kPassed);
   EXPECT_TRUE(fixture.app.Idle());
   EXPECT_EQ(fixture.app.LayoutChecker()->PassFigures(0).paragraphs, 2U);
-  // With no table on the card, the check is given American English's.
+  // With no table on the card, the application gives the check American
+  // English's table.
   EXPECT_TRUE(fixture.app.LayoutChecker()->HyphenatingBuiltIn());
   EXPECT_EQ(fixture.app.LayoutChecker()->Passes(), 3U);
   EXPECT_NE(fixture.Metrics().find("layout_check=1["), std::string::npos) << fixture.Metrics();
@@ -563,7 +567,7 @@ TEST(App, CanHaveTheLayoutCodeTimedAtStartAndAtEachPressOfPower) {
 TEST(App, CanHaveTheBundlesOnTheCardSetInPagesAtStartAndAtEachPressOfPower) {
   using PagesState = bn::reader::PagesCheck::State;
   AppFixture fixture;
-  // The card is written before the application looks for it.
+  // The test writes the card before the application looks for it.
   ASSERT_EQ(fixture.storage.Start(), bn::core::StorageStatus::kOk);
   bn::test::PutBundle(fixture.storage, std::string(bn::reader::PagesCheck::kFolder) + "/a.bundle",
                       {bn::test::MadeUpChapter(1, 12)});
@@ -578,7 +582,7 @@ TEST(App, CanHaveTheBundlesOnTheCardSetInPagesAtStartAndAtEachPressOfPower) {
   EXPECT_TRUE(fixture.app.Idle());
   EXPECT_EQ(fixture.app.PagesChecker()->Bundles(), 1U);
   EXPECT_EQ(fixture.app.PagesChecker()->Totals().blocks, 12U);
-  // The check is given American English's table.
+  // The application gives the check American English's table.
   EXPECT_TRUE(fixture.app.PagesChecker()->Hyphenating());
   EXPECT_NE(fixture.Metrics().find("pages_check=1["), std::string::npos) << fixture.Metrics();
   EXPECT_EQ(fixture.storage.changes, changesBefore) << "it writes nothing";
@@ -626,7 +630,7 @@ TEST(App, CanHaveTheBooksOnTheCardImportedAtStartAndAtEachPressOfPower) {
   };
   EXPECT_EQ(passedLines(), 1);
 
-  // Power runs it again, and makes the same bundle.
+  // Power runs it again, and the check makes the same bundle.
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(5'100'000);
   EXPECT_EQ(fixture.app.ImportChecker()->CurrentState(), ImportState::kPassed);
@@ -681,7 +685,8 @@ TEST(App, PutsTheDeviceToSleepWhenPowerIsPressed) {
 
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(50'000);
-  // The voltages are on after the first picture: they go off first.
+  // The panel's voltages are on after the first picture, so the application
+  // turns them off first.
   EXPECT_EQ(fixture.display.Count(Op::kPowerOff), 1u);
   EXPECT_EQ(fixture.power.sleeps, 0);
   EXPECT_FALSE(fixture.app.Asleep());
@@ -694,8 +699,8 @@ TEST(App, PutsTheDeviceToSleepWhenPowerIsPressed) {
   EXPECT_EQ(fixture.power.sleeps, 1);
   EXPECT_TRUE(fixture.app.Asleep());
   EXPECT_TRUE(fixture.app.Idle());
-  // The trace went out before it slept, the time from the press to sleep
-  // among it.
+  // The application sent the trace before it slept, and the trace includes the
+  // time from the press to sleep.
   int traced = 0;
   for (const auto& [id, arg] : fixture.TraceRecords()) {
     traced += id == std::to_underlying(bn::reader::kSpanPressToSleep) ? 1 : 0;
@@ -928,13 +933,13 @@ TEST(App, IsIdleOnlyWhenNothingIsInHand) {
   EXPECT_TRUE(fixture.app.Idle()) << "not started";
   fixture.app.Start();
   EXPECT_FALSE(fixture.app.Idle()) << "the panel is busy with the first picture";
-  fixture.RunFor(100'000);  // The first picture written, and its refresh started.
+  fixture.RunFor(100'000);  // Writes the first picture and starts its refresh.
   EXPECT_FALSE(fixture.app.Idle());
   fixture.display.busy = false;
   fixture.RunFor(200'000);
   EXPECT_TRUE(fixture.app.Idle());
 
-  // A press is work until its refresh is over.
+  // A press counts as work until its refresh ends.
   fixture.input.Press(bn::core::Button::kDown, fixture.clock.now);
   fixture.app.Tick();
   EXPECT_FALSE(fixture.app.Idle());
@@ -947,13 +952,13 @@ TEST(App, IsIdleOnlyWhenNothingIsInHand) {
   checking.app.CheckStorage();
   checking.app.Start();
   EXPECT_FALSE(checking.app.Idle());
-  checking.RunFor(5'000'000, 10'000);  // A piece of the check a turn.
+  checking.RunFor(5'000'000, 10'000);  // One piece of the check per turn.
   ASSERT_NE(checking.app.StorageChecker(), nullptr);
   ASSERT_EQ(checking.app.StorageChecker()->CurrentState(), bn::reader::StorageCheck::State::kPassed);
   EXPECT_TRUE(checking.app.Idle());
 
-  // With a viewer in place of the test pattern it is never idle: a viewer
-  // does not say when the panel is at rest.
+  // With a viewer in place of the test pattern, the application is never idle:
+  // a viewer does not report when the panel is at rest.
   AppFixture viewing;
   viewing.display.present = true;
   viewing.app.ViewDrawings(bn::reader::DrawingViewer::kFolder);
@@ -962,7 +967,8 @@ TEST(App, IsIdleOnlyWhenNothingIsInHand) {
   viewing.RunFor(2'000'000);
   EXPECT_FALSE(viewing.app.Idle());
 
-  // Asleep, nothing more is ever done, whatever had the panel.
+  // Once the device is asleep, the application never does anything more,
+  // whichever screen had the panel.
   AppFixture slept;  // The panel cannot be set up.
   slept.power.canSleep = true;
   slept.app.ViewDrawings(bn::reader::DrawingViewer::kFolder);
@@ -974,8 +980,9 @@ TEST(App, IsIdleOnlyWhenNothingIsInHand) {
   ASSERT_TRUE(slept.app.Asleep());
   EXPECT_TRUE(slept.app.Idle());
 
-  // A crash report that cannot go out, because nothing is listening on
-  // the serial line, does not: on its battery a device would never rest.
+  // A crash report that the application cannot send, because nothing is
+  // listening on the serial line, does not keep it from being idle: if it did,
+  // a device on its battery would never rest.
   AppFixture crashed;
   crashed.crash.report = bn::test::SampleCrashReport();
   crashed.crash.hasReport = true;
@@ -983,7 +990,7 @@ TEST(App, IsIdleOnlyWhenNothingIsInHand) {
   crashed.app.Start();
   crashed.RunFor(200'000);
   EXPECT_TRUE(crashed.app.Idle());
-  // It still goes once something listens.
+  // The application still sends it once something listens.
   crashed.sink.full = false;
   crashed.RunFor(2'000'000);
   EXPECT_EQ(crashed.CrashBytes().size(), bn::core::EncodedCrashReportSize(crashed.crash.report));
@@ -998,7 +1005,7 @@ TEST(App, CanKeepARecordOfTheBatteryAndTellsItOfEveryButtonEvent) {
   fixture.app.Start();
   EXPECT_EQ(fixture.power.modesAsked, std::vector<bn::core::PowerMode>{bn::core::PowerMode::kLightSleep});
   EXPECT_EQ(fixture.app.PowerChecker()->FileNumber(), 1U);
-  // The check holds the device awake at first, and then lets it be.
+  // The check keeps the device awake at first, and then releases it.
   EXPECT_FALSE(fixture.app.Idle());
   fixture.RunFor(1'100'000);
   EXPECT_TRUE(fixture.app.Idle());
@@ -1009,8 +1016,9 @@ TEST(App, CanKeepARecordOfTheBatteryAndTellsItOfEveryButtonEvent) {
   const std::string text(file.begin(), file.end());
   EXPECT_NE(text.find(" press left, with the loop "), std::string::npos) << text;
 
-  // A press of Power does not start the record again, and does not put
-  // the device to sleep where it could be: the button is the checks'.
+  // A press of Power does not start the record again, and does not put the
+  // device to sleep even though it could sleep: the button belongs to the
+  // checks.
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.app.Tick();
   EXPECT_EQ(fixture.app.PowerChecker()->FileNumber(), 1U);
@@ -1019,7 +1027,7 @@ TEST(App, CanKeepARecordOfTheBatteryAndTellsItOfEveryButtonEvent) {
   EXPECT_EQ(fixture.power.sleeps, 0);
   EXPECT_FALSE(fixture.app.Asleep());
 
-  // With no card it runs all the same, and says what it finds on the stream.
+  // With no card the check still runs, and reports what it finds on the stream.
   AppFixture noCard;
   noCard.storage.present = false;
   noCard.app.CheckPower({});
@@ -1029,7 +1037,7 @@ TEST(App, CanKeepARecordOfTheBatteryAndTellsItOfEveryButtonEvent) {
   EXPECT_EQ(noCard.app.PowerChecker()->FileNumber(), 0U);
   EXPECT_EQ(noCard.power.starts, 1);
 
-  // Without being told to, the application keeps no record.
+  // Unless asked to, the application keeps no record.
   AppFixture plain;
   plain.app.Start();
   plain.RunFor(1'000'000);
@@ -1039,8 +1047,8 @@ TEST(App, CanKeepARecordOfTheBatteryAndTellsItOfEveryButtonEvent) {
 }
 
 TEST(App, KeepsEachCheckInAPlaceOfItsOwn) {
-  // Asked for all at once, as no build asks, each is begun: none has taken
-  // the place of another among the application's checks.
+  // Asked for all of them at once, which no build does, the application begins
+  // each one: none has taken the place of another among its checks.
   AppFixture fixture;
   fixture.app.CheckStorage();
   fixture.app.CheckBooks();

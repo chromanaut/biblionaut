@@ -201,11 +201,15 @@ A drop cap, which a block's record marks as dropped ([The chapter pager](chapter
 So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for letters larger than text"), at whatever size it needs.
 `Dropped()` returns its measurements and where its glyphs go, and `MeasureDropped()`, which the pager calls, returns the same answer to the pager.
 
-- **How many lines it stands beside** depends on its size relative to its block's size (`DroppedLines()`, which the made-up rules use as well).
-  Under 1.8 times, it is an enlarged first letter and is not dropped; up to four times, it stands beside two lines; above that, beside three.
+- **How many lines tall it is** depends on its size relative to its block's size (`DroppedLines()`, which the made-up rules use as well).
+  Under 1.8 times, it is an enlarged first letter and is not dropped; up to four times, it is two lines tall; above that, three.
   A book chose that size for its own face and its own line spacing, which the reader's choices replace, so the setting reads the size as a count of lines and not as a size.
-- **How large it is**: its capitals are as tall as (the number of lines it stands beside, less one) times the block's line height, plus the height of the text's capitals, which are those of the regular outline face in the role the reader chose, at the block's step.
-  So its top is level with the tops of the first line's capitals, and it stands on the baseline of the last line beside it, whatever the size and the spacing of the lines.
+- **How large it is**: its capitals are as tall as (that number of lines, less one) times the block's line height, plus the height of the text's capitals, which are those of the regular outline face in the role the reader chose, at the block's step.
+  So its top is level with the tops of the first line's capitals, and it stands on the baseline of the last of those lines, whatever the size and the spacing of the lines.
+- **How many lines it stands beside**: the lines that its size calls for, and more where it has a tail, as a Q or a J has.
+  Its ink may reach below its baseline as far as the next line's text leaves room: the line height less the ascent of the text's face, which is where `Baseline()` puts that text, and at least that face's descent, which the text's own descenders reach.
+  Where the ink reaches further, one more line stands beside the capital for each line that the ink reaches into.
+  So the pager lays out no text over the tail, and the capital itself stays the size and in the place that its size calls for.
 - **Its face** is the outline face in its run's role nearest its style, found as a run's face is: an italic capital is in the italic, and a capital that the book sets in the other family class is in the other role.
 - **How wide it is**: its ink begins at the block's start side, as a book's floated first letter does.
   It has at most three characters, such as an opening quotation mark and a letter, and each begins a whole number of pixels after the one before it, by the previous character's advance.
@@ -247,7 +251,7 @@ The tests check each behavior described above:
 - the widths, heights, spaces and pictures of blocks
 - each margin, an indent, a hanging indent, the margins of nested blocks, the spaces and a line's height limited to their limits, or not limited, in a block read from either side, and a line height of zero taken as normal
 
-For a drop cap, they add outlines of boxes to the image, and check the number of lines that its size calls for, its height against the lines and the text's capitals, its ink and the space after it, the pen position of each character, its face, each reason for it not to be dropped, and that the measure's numbers stay as they were.
+For a drop cap, they add outlines of boxes to the image, and check the number of lines that its size calls for, the lines that a tail of each depth adds, its height against the lines and the text's capitals, its ink and the space after it, the pen position of each character, its face, each reason for it not to be dropped, and that the measure's numbers stay as they were.
 
 `e2e.PagesInFaces` (`tests/e2e/pages_in_faces.py`) has `bn-pages --fonts` lay out chapters that the test makes up, in an image that `bn-font` builds from three real fonts, and compares the output with an independent calculation in Python of the face each run is in, each block's measurements, and the pages ([A chapter in pages](pages.md)).
 

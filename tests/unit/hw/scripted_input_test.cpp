@@ -63,7 +63,7 @@ TEST(ScriptedInput, PlaysPressesAtTheirTimesCountedFromStart) {
   EXPECT_TRUE(Drain(input).empty());
 }
 
-TEST(ScriptedInput, ALongPressAlsoGivesAHold) {
+TEST(ScriptedInput, ALongPressAlsoProducesAHold) {
   bn::test::FakeClock clock;
   ScriptedInput input(clock, "100:power:1500,200:up:599");
   ASSERT_TRUE(input.Start());
@@ -102,7 +102,7 @@ TEST(ScriptedInput, KnowsEveryButtonByName) {
                                           Button::kDown, Button::kPower}));
 }
 
-TEST(ScriptedInput, SkipsEntriesItCannotReadAndSaysWhich) {
+TEST(ScriptedInput, SkipsEntriesItCannotParseAndReportsWhich) {
   bn::test::FakeClock clock;
   ScriptedInput input(clock, "abc:down,100:sideways,,200:up:x,300,400:left,:right,500:down:");
   EXPECT_EQ(input.Problems(), (std::vector<std::string>{"abc:down", "100:sideways", "200:up:x", "300", ":right"}));
@@ -125,7 +125,7 @@ TEST(ScriptedInput, AnEmptyScriptPressesNothing) {
   EXPECT_TRUE(input.Problems().empty());
 }
 
-TEST(ScriptedInput, PlaysATouchAsTheButtonItStandsForWhereTheDeviceHasATouchPanel) {
+TEST(ScriptedInput, PlaysATouchAsTheButtonItStandsForOnADeviceWithATouchPanel) {
   bn::test::FakeClock clock;
   ScriptedInput input(clock, "100:touch/800/500,200:touch/100/500:700,1000:touch/500/950,1100:touch/500/20", true);
   EXPECT_TRUE(input.Problems().empty());
@@ -146,7 +146,7 @@ TEST(ScriptedInput, PlaysATouchAsTheButtonItStandsForWhereTheDeviceHasATouchPane
                                                                   {Button::kConfirm, InputEventKind::kRelease}}));
 }
 
-TEST(ScriptedInput, ReadsNoTouchWhereTheDeviceHasNoTouchPanelOrOneOffThePage) {
+TEST(ScriptedInput, ReadsNoTouchOnADeviceWithoutATouchPanelOrOffThePage) {
   bn::test::FakeClock clock;
   const ScriptedInput without(clock, "100:touch/800/500");
   EXPECT_EQ(without.Problems(), (std::vector<std::string>{"100:touch/800/500"}));

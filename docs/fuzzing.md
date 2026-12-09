@@ -370,7 +370,8 @@ For each target, the list below names the code that reads its input, and then wh
   A number without a face has none.
   A picture is no taller than the page.
   A block has a drop cap only where the rules allow one, with at most three characters, each of which has an outline in the face that its style resolves to.
-  The drop cap stands beside as many lines as its size requires, on the last of them, and the lines beside it are narrower than the block's other lines by its ink and a third of the block's step, but no narrower than a tenth of the page.
+  The drop cap stands on the last of the lines that its size requires, beside those lines and one more for each line that its tail reaches into (one of the image's outlines is a capital with a tail).
+  The lines beside it are narrower than the block's other lines by its ink and a third of the block's step, but no narrower than a tenth of the page.
   Asking about a drop cap changes none of the measure's numbers.
   In an image that the target reads one face at a time, a number's face is one that the image holds (`FontImage::Hold()`), or none.
 

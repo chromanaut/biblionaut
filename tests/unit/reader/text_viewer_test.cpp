@@ -34,8 +34,8 @@ using bn::test::ImageGlyph;
 using Op = FakeDisplay::Op;
 using State = TextViewer::State;
 
-// A clock that moves on a little every time it is read, so that whatever
-// is timed takes some time.
+// A clock that advances a little each time code reads it, so that everything
+// timed takes some time.
 class SteppingClock final : public bn::core::Clock {
  public:
   std::uint64_t NowUs() noexcept override {
@@ -48,9 +48,9 @@ class SteppingClock final : public bn::core::Clock {
 
 constexpr int kMargin = TextViewer::kMargin;
 
-// A glyph `width` by `height` standing on the baseline, its rows of ink
-// going round the levels from `first`, so that a letter has every level in
-// it and no two letters next to each other are alike.
+// A glyph `width` by `height` that stands on the baseline, whose rows of ink
+// cycle through the levels starting from `first`, so that a letter has every
+// level in it and no two adjacent letters are alike.
 ImageGlyph Striped(std::uint16_t advance, std::uint8_t width, std::uint8_t height, std::uint8_t first) {
   ImageGlyph glyph;
   glyph.advance = advance;
@@ -65,9 +65,9 @@ ImageGlyph Striped(std::uint16_t advance, std::uint8_t width, std::uint8_t heigh
   return glyph;
 }
 
-// A face of `role` and `style` at `size`: the letters a to z, each two
-// fifths of the size wide and half of it high, moving the pen half the
-// size; a space of a quarter of it; a hyphen; and a line of the size and a
+// A face of `role` and `style` at `size`: the letters a to z, each two fifths
+// of the size wide and half of it high, each moving the pen half the size; a
+// space of a quarter of the size; a hyphen; and a line height of the size and a
 // fifth. The italic's letters are a pixel wider.
 ImageFace TestFace(std::uint8_t role, std::uint8_t style, std::uint16_t size) {
   ImageFace face = bn::test::EmptyFace(role, style, size);
@@ -96,9 +96,9 @@ ImageFace TestFace(std::uint8_t role, std::uint8_t style, std::uint16_t size) {
   return face;
 }
 
-// Serif and sans at 20 and 30, the serif with an italic; and three letters
-// of one level of ink each: x full, y two thirds, z a third; and w, which
-// is hung four pixels back over the letter before it.
+// Serif and sans at 20 and 30, the serif with an italic; and three letters of
+// one level of ink each: x full, y two thirds, z a third; and w, which hangs
+// four pixels back over the letter before it.
 std::vector<ImageFace> TestFaces() {
   std::vector<ImageFace> faces;
   for (const std::uint16_t size : {std::uint16_t{20}, std::uint16_t{30}}) {
@@ -112,7 +112,8 @@ std::vector<ImageFace> TestFaces() {
       face.glyphs['w'] = bn::test::Block(static_cast<std::uint16_t>(size * 2), width, height, 2);
       face.glyphs['w'].left = -4;
       if (role == 1) {
-        // The sans is a pixel taller, to be told from the serif.
+        // The sans is a pixel taller, so that a test can tell it from the
+        // serif.
         for (auto& [code, glyph] : face.glyphs) {
           if (glyph.height > 2) {
             glyph = bn::test::Block(glyph.advance, glyph.width, static_cast<std::uint8_t>(glyph.height + 1), 3);
@@ -137,8 +138,8 @@ struct Fixture {
   void Text(const std::string& text) { storage.Put("/layout/paragraphs.txt", {text.begin(), text.end()}); }
   void Start() {
     ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
-    // The image as a device has it: all of it mappable at once, unless the
-    // test has said how many pages of kPageBytes there are.
+    // The image as a device has it: all of it mappable at once, unless the test
+    // has set how many pages of kPageBytes there are.
     map = pages == 0 ? std::make_unique<bn::core::MemoryByteMap>(image)
                      : std::make_unique<bn::core::MemoryByteMap>(image, kPageBytes, pages);
     viewer = std::make_unique<TextViewer>(planes, clock, storage, stream, *map, "en");
@@ -147,9 +148,9 @@ struct Fixture {
     }
     viewer->Start();
   }
-  // Turns of the loop until nothing more is asked of the panel and there is
-  // no work waiting; the panel finishes what it is given at once. Returns
-  // the turns it took.
+  // Runs turns of the loop until the viewer asks nothing more of the panel and
+  // no work is waiting; the panel finishes each request at once. Returns the
+  // turns it took.
   int Settle(int most = 200000) {
     int quiet = 0;
     for (int turn = 0; turn < most; ++turn) {
@@ -225,8 +226,8 @@ struct Fixture {
     return {};
   }
 
-  // The level the panel shows at a pixel of the page, by this file's own
-  // account of how a page lies on a panel that is turned.
+  // The level the panel shows at a pixel of the page, worked out from this
+  // file's own account of how a page lies on a turned panel.
   int ShownAt(int x, int y) const {
     const int width = display.size.width;
     const int height = display.size.height;
@@ -259,9 +260,10 @@ struct Fixture {
     return quarter ? display.size.width : display.size.height;
   }
 
-  // The ink of a page that is one line of `text` in the face `face`, the
-  // last of its paragraph, worked out here: the pen from the margin, each
-  // letter's picture where its glyph says, the darker where two meet.
+  // The ink of a page that is one line of `text` in the face `face`, the last
+  // line of its paragraph, worked out here: the pen starts at the margin, each
+  // letter's picture goes where its glyph places it, and the darker ink wins
+  // where two pictures meet.
   std::vector<std::uint8_t> InkOfOneLine(const std::string& text, const ImageFace& face) const {
     std::vector<std::uint8_t> ink(static_cast<std::size_t>(PageWidth()) * static_cast<std::size_t>(PageHeight()), 0);
     int pen = kMargin;
@@ -277,13 +279,14 @@ struct Fixture {
           at = std::max(at, glyph.ink[(static_cast<std::size_t>(y) * glyph.width) + static_cast<std::size_t>(x)]);
         }
       }
-      // The pen moves a whole number of pixels: the advance, a half going up.
+      // The pen moves a whole number of pixels: the advance, with a half
+      // rounded up.
       pen += (glyph.advance + 2) / 4;
     }
     return ink;
   }
-  // How many pixels of the page the panel shows otherwise than `ink` says:
-  // paper the lightest level, full ink the darkest, as `levelOf` has it.
+  // How many pixels of the page the panel shows differently from `ink`, with
+  // paper the lightest level and full ink the darkest, as `levelOf` maps them.
   template <typename LevelOf>
   int WrongPixels(const std::vector<std::uint8_t>& ink, LevelOf levelOf) const {
     int wrong = 0;
@@ -348,7 +351,7 @@ TEST(TextViewer, ShowsAPageInBlackAndWhiteAndThenBringsOutItsGrays) {
   EXPECT_EQ(fixture.viewer->Lines(), 1U);
   EXPECT_EQ(fixture.viewer->Size(), 30);  // The middle of the image's sizes.
 
-  // Every pixel of the panel at the level of its ink.
+  // Every pixel of the panel is at the level of its ink.
   const std::vector<std::uint8_t> ink = fixture.InkOfOneLine("abxyz", fixture.described[3]);
   EXPECT_EQ(fixture.WrongPixels(ink, FourLevels), 0);
   // And there is ink of every level in it.
@@ -368,7 +371,7 @@ TEST(TextViewer, ShowsThePageTheSameWhicheverWayThePanelIsTurned) {
     fixture.display.turn = turn;
     // Not a multiple of the band's rows high, nor of eight pixels wide.
     fixture.display.Resize({.width = 171, .height = 139});
-    // A w is hung back over the letter before it: the darker ink shows.
+    // A w hangs back over the letter before it, where the darker ink shows.
     fixture.Text("abwxw\n");
     fixture.Start();
     fixture.Settle();
@@ -442,8 +445,8 @@ TEST(TextViewer, SpreadsEveryLineOfAParagraphButTheLastToTheFullWidth) {
       // the line ends on the margin to the pixel.
       EXPECT_EQ(right, 400 - kMargin - 3) << line;
     } else {
-      // The last is set as it comes: no letter is further from the one
-      // before it than a letter's step and a space's, 15 and 8.
+      // The viewer does not spread the last line: no letter is further from the
+      // one before it than a letter's step and a space's, 15 and 8.
       std::vector<int> across;
       for (const TextViewer::Placed& placed : glyphs) {
         across.push_back(placed.x);
@@ -470,7 +473,7 @@ TEST(TextViewer, BreaksAWordWhereItMayBeBrokenAndShowsAHyphen) {
     hyphens += placed.width == 5 && placed.height == 2 ? 1 : 0;
   }
   EXPECT_GT(hyphens, 0U);
-  // Every letter is on the page, and the hyphens besides.
+  // Every letter is on the page, and the hyphens as well.
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 66U + hyphens);  // Six words of eleven letters.
 }
 
@@ -530,13 +533,14 @@ TEST(TextViewer, GoesOnToTheNextPageAndBackOverThoseShown) {
            });
   };
 
-  // Back from the first page is nowhere.
+  // There is no page before the first.
   fixture.Press(Button::kLeft);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
 
-  // On through the text to its end, by fast refreshes but for every
-  // fifteenth page, by a half one: every letter shown once.
+  // On through the text to its end, with fast refreshes except for every
+  // fifteenth page, which has a half refresh: the viewer shows every letter
+  // once.
   std::size_t letters = first.size();
   std::size_t pages = 1;
   std::vector<TextViewer::Placed> second;
@@ -559,7 +563,7 @@ TEST(TextViewer, GoesOnToTheNextPageAndBackOverThoseShown) {
   EXPECT_EQ(letters, 60U * 4U);
   EXPECT_NE(fixture.LastLine().find("; the end of the text"), std::string::npos) << fixture.LastLine();
 
-  // Past the end is nowhere.
+  // There is no page past the end.
   fixture.Press(Button::kRight);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Shown(), pages);
@@ -606,8 +610,8 @@ TEST(TextViewer, ChangesTheSizeAndTheFaceFromThePageShown) {
   }
   ASSERT_NE(letter, 0U);
 
-  // Confirm: the other size, the text set again from where the page began,
-  // which keeps its number.
+  // Confirm: the other size, with the text laid out again from where the page
+  // began; the page keeps its number.
   fixture.Press(Button::kConfirm);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Size(), 20);
@@ -624,7 +628,7 @@ TEST(TextViewer, ChangesTheSizeAndTheFaceFromThePageShown) {
   EXPECT_EQ(fixture.viewer->Glyphs()[0].picture, pictureOf(1, letter));
   EXPECT_EQ(fixture.viewer->Glyphs()[0].height, 11);
   EXPECT_EQ(fixture.LastLine().rfind("text: page 2, sans 20 px, ", 0), 0U) << fixture.LastLine();
-  // Round to the first size again, and the serif.
+  // Around to the first size again, and back to the serif.
   fixture.Press(Button::kConfirm);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Size(), 30);
@@ -696,7 +700,7 @@ TEST(TextViewer, GoesBackAfterAChangeToWherePagesBeganBeforeIt) {
   ASSERT_EQ(began, (std::vector<int>{0, 12, 24, 36}));
 
   // Confirm, for 20 px: the page shown keeps its number, and begins with the
-  // line that holds the word it began with, which there begins a word
+  // line that holds the word it began with; at 20 px that line begins a word
   // earlier.
   fixture.Press(Button::kConfirm);
   fixture.Settle();
@@ -705,8 +709,8 @@ TEST(TextViewer, GoesBackAfterAChangeToWherePagesBeganBeforeIt) {
   EXPECT_EQ(fixture.LastLine().rfind("text: page 4, serif 20 px, ", 0), 0U) << fixture.LastLine();
   EXPECT_EQ(words(0).front(), 35);
 
-  // Up: the page that began with word 24, set at 20 px from the line that
-  // holds it.
+  // Up: the page that began with word 24, laid out at 20 px from the line that
+  // holds that word.
   fixture.Press(Button::kUp);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Page(), 2U);
@@ -789,13 +793,14 @@ TEST(TextViewer, GivesUpAPagesGraysForWhatIsAskedMeanwhile) {
   Fixture fixture;
   fixture.Text(ManyWords(60));
   fixture.Start();
-  // Until the first refresh is asked for, and then over.
+  // Run until the viewer asks for the first refresh, and then let the refresh
+  // finish.
   for (int turn = 0; turn < 10000 && fixture.display.Count(Op::kRefresh) == 0; ++turn) {
     fixture.viewer->Tick();
   }
   ASSERT_EQ(fixture.display.Count(Op::kRefresh), 1U);
   fixture.display.busy = false;
-  // A turn whose time is up as soon as the gray marks are begun.
+  // A turn whose time runs out as soon as the viewer begins the gray marks.
   const std::uint64_t step = fixture.clock.step;
   fixture.clock.step = TextViewer::kSliceUs;
   fixture.viewer->Tick();
@@ -804,8 +809,8 @@ TEST(TextViewer, GivesUpAPagesGraysForWhatIsAskedMeanwhile) {
   fixture.Press(Button::kRight);
   fixture.Settle();
 
-  // The voltages switched off in place of the first page's gray pass; the
-  // second page shown, with its own.
+  // The viewer switches the voltages off in place of the first page's gray
+  // pass, and shows the second page with its own gray pass.
   EXPECT_EQ(fixture.PanelOps(),
             (std::vector<Op>{Op::kStart, Op::kRefresh, Op::kPowerOff, Op::kRefresh, Op::kGrayRefresh}));
   EXPECT_EQ(fixture.viewer->Page(), 1U);
@@ -816,8 +821,8 @@ TEST(TextViewer, GivesUpAPagesGraysForWhatIsAskedMeanwhile) {
   EXPECT_NE(lines[0].find("; no grays: something else was asked for"), std::string::npos) << lines[0];
   EXPECT_EQ(lines[1].find("no grays"), std::string::npos) << lines[1];
 
-  // What cannot be done is not waited for: a press at the first page for
-  // the one before it leaves the grays to come.
+  // The viewer does not wait for what it cannot do: a press on the first page
+  // for the page before it leaves the grays to come.
   Fixture other;
   other.Text(ManyWords(60));
   other.Start();
@@ -840,7 +845,7 @@ TEST(TextViewer, GivesUpAPageBeingWrittenForTheOneAskedFor) {
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->Shown(), 1U);
   fixture.Press(Button::kRight);
-  // Until the second page's first bands are written.
+  // Run until the viewer has written the second page's first bands.
   const std::size_t writes = fixture.display.Count(Op::kWrite);
   for (int turn = 0; turn < 10000 && fixture.display.Count(Op::kWrite) < writes + 4; ++turn) {
     fixture.viewer->Tick();
@@ -862,14 +867,14 @@ TEST(TextViewer, SleepsOnceThePageUnderWayIsShown) {
   fixture.Start();
   fixture.viewer->Tick();
   fixture.viewer->Sleep();
-  fixture.Press(Button::kRight);  // Not taken: it is going to sleep.
+  fixture.Press(Button::kRight);  // Ignored: the viewer is going to sleep.
   EXPECT_FALSE(fixture.viewer->Resting());
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
   EXPECT_TRUE(fixture.viewer->Resting());
   EXPECT_FALSE(fixture.viewer->WorkWaiting());
-  // The page was shown, without waiting for its grays, and then the panel
-  // put to sleep.
+  // The viewer showed the page without waiting for its grays, and then put the
+  // panel to sleep.
   EXPECT_EQ(fixture.PanelOps(), (std::vector<Op>{Op::kStart, Op::kRefresh, Op::kPowerOff, Op::kSleep}));
   EXPECT_EQ(fixture.viewer->Page(), 0U);
 }
@@ -919,7 +924,7 @@ TEST(TextViewer, FailsWithAFontsImageItCannotUse) {
   EXPECT_EQ(mono.viewer->CurrentState(), State::kFailed);
   EXPECT_EQ(mono.LastLine(), "text: the fonts image has no serif or sans in regular.");
 
-  // One with a sans alone is read in the sans.
+  // With a sans alone, the viewer shows the text in the sans.
   Fixture sans({TestFace(1, 0, 20)});
   sans.Text("ab\n");
   sans.Start();
@@ -967,10 +972,9 @@ TEST(TextViewer, FailsWhenThePanelDoes) {
 TEST(TextViewer, DrawsTheSameTwoLettersTheSameDistanceApartWhereverTheyAre) {
   Fixture fixture;
   fixture.display.Resize({.width = 400, .height = 600});
-  // At 30 an a's advance is 15 and a half pixels and a b's 15 and a
-  // quarter. A pen that kept the parts of a pixel, put to the nearest pixel
-  // for each letter, would draw a b 16 pixels after an a in one place and
-  // 15 in another.
+  // At 30 an a's advance is 15 and a half pixels and a b's 15 and a quarter. A
+  // pen that kept fractions of a pixel, rounded to the nearest pixel for each
+  // letter, would draw a b 16 pixels after an a in one place and 15 in another.
   fixture.Text("abababababababab\n");
   fixture.Start();
   fixture.Settle();
@@ -1024,9 +1028,9 @@ TEST(TextViewer, KernsNothingAcrossAChangeOfStyleOrWhatIsNotDrawn) {
 TEST(TextViewer, KernsNothingAcrossAChangeOfStyleThoughOneFaceDrawsBoth) {
   Fixture fixture;
   fixture.display.Resize({.width = 400, .height = 600});
-  // The sans has no italic, so what is in italic is drawn in its regular
+  // The sans has no italic, so the viewer draws italic text in the regular
   // face: a u and a v with a change of style between them are one face's
-  // glyphs, and were measured apart all the same.
+  // glyphs, and the viewer still measured them separately.
   fixture.Text("u*v* uv\n");
   fixture.Start();
   fixture.Settle();
@@ -1085,11 +1089,11 @@ TEST(TextViewer, DrawsTheSamePairTheSameDistanceApartOnEveryLineAndEndsEachLineO
   EXPECT_EQ(further, 40);
 }
 
-// The faces, with the serif at 30 joining letters: two f's and an i as a
-// glyph 40 pixels on and 37 wide, an f and an i as one 26 on and 23 wide,
-// and two f's as one 25 on and 22 wide, each as tall as a letter and with
-// full ink. A letter there is 15 on and 12 wide, so each of these is three
-// pixels short of its step, as a letter is.
+// The faces, with the serif at 30 joining letters: two f's and an i as a glyph
+// that advances 40 pixels and is 37 wide, an f and an i as one that advances 26
+// and is 23 wide, and two f's as one that advances 25 and is 22 wide, each as
+// tall as a letter and with full ink. A letter there advances 15 and is 12
+// wide, so each of these is three pixels short of its step, as a letter is.
 std::vector<ImageFace> FacesThatJoin() {
   std::vector<ImageFace> faces = TestFaces();
   ImageFace& serif = faces[3];
@@ -1109,11 +1113,11 @@ TEST(TextViewer, DrawsTheLettersItsFaceJoinsAsOneGlyph) {
   fixture.Start();
   fixture.Settle();
   const auto glyphs = fixture.viewer->Glyphs();
-  // An o, the glyph for two f's and an i, a c and an e; the glyph for an f
-  // and an i; an o and the glyph for two f's; and then an f and an i with a
-  // change of style between them, and with a soft hyphen, which are not
-  // joined; and with two asterisks between them, which change nothing, and
-  // they are.
+  // An o, the glyph for two f's and an i, a c and an e; the glyph for an f and
+  // an i; an o and the glyph for two f's; then an f and an i with a change of
+  // style between them, and an f and an i with a soft hyphen between them,
+  // neither pair joined; and an f and an i with two asterisks between them,
+  // which change nothing, so that pair is joined.
   std::vector<int> widths;
   std::vector<int> gaps;
   widths.reserve(glyphs.size());
@@ -1162,10 +1166,10 @@ TEST(TextViewer, EndsEveryLineOfJoinedAndBrokenWordsOnTheMargin) {
   fixture.display.Resize({.width = 168, .height = 4000});
   // Words with f's in them, two of them too long for a line of 120 pixels,
   // which the hyphenator breaks between two f's and elsewhere. Every letter
-  // here, every ligature and the hyphen has a picture three pixels short of
-  // its step: so a line of more than one word that is drawn as wide as it
-  // was counted, joined and broken as the measure took it to be, ends three
-  // pixels short of the margin.
+  // here, every ligature and the hyphen has a picture three pixels short of its
+  // step. So a line of more than one word ends three pixels short of the margin
+  // when the viewer draws it as wide as the measure counted it, joined and
+  // broken as the measure took it to be.
   std::string text;
   for (int times = 0; times < 12; ++times) {
     text += "office suffix differs coffee offer stiff effect in ";
@@ -1277,10 +1281,9 @@ TEST(TextViewer, KernsTheLastLetterOfABrokenWordWithItsHyphen) {
 TEST(TextViewer, SharesWhatIsLeftOverOfALineOutEvenlyAmongThePlacesBetweenItsWords) {
   Fixture fixture;
   fixture.display.Resize({.width = 400, .height = 600});
-  // Words of one letter, 15 pixels, with spaces of 8: fifteen to a line
-  // come to 337 pixels of the 352 there are, and fourteen to 314; either
-  // way what is over does not go into the places between them a whole
-  // number of times.
+  // Words of one letter, 15 pixels, with spaces of 8: fifteen to a line take
+  // 337 pixels of the 352 available, and fourteen take 314; either way, the
+  // pixels left over do not divide evenly among the places between the words.
   std::string text;
   for (int word = 0; word < 70; ++word) {
     text += "x ";
@@ -1354,7 +1357,7 @@ TEST(TextViewer, PutsALineOnEveryPageHoweverTallALineIs) {
   EXPECT_EQ(fixture.viewer->Lines(), 1U);
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
   EXPECT_FALSE(fixture.viewer->AtEnd());
-  // And so the text is got through, a line to a page.
+  // And so the viewer gets through the text, a line per page.
   for (std::size_t page = 2; page <= 3; ++page) {
     fixture.Press(Button::kRight);
     fixture.Settle();
@@ -1411,7 +1414,7 @@ TEST(TextViewer, LeavesOutTheGlyphsOfAPageThatHasMoreThanItKeeps) {
   EXPECT_EQ(fixture.viewer->Lines(), 38U);
 }
 
-// The whole pages of Fixture::kPageBytes that `length` bytes of the image
+// How many whole pages of Fixture::kPageBytes the `length` bytes of the image
 // from `at` touch.
 std::size_t PagesOf(std::size_t at, std::size_t length) {
   return ((at % Fixture::kPageBytes) + length + Fixture::kPageBytes - 1) / Fixture::kPageBytes;
@@ -1432,9 +1435,9 @@ TEST(TextViewer, HoldsOnlyTheFacesOfTheSizeAndTheFaceTextIsSetIn) {
   fixture.Start();
   fixture.Settle();
 
-  // At 30 in the serif: its regular and its italic, and no fallback, which
-  // the image has none of at that size. Beside them only the table of
-  // faces is mapped.
+  // At 30 in the serif: its regular and its italic, and no fallback, since the
+  // image has none at that size. Besides those, only the table of faces is
+  // mapped.
   ASSERT_EQ(fixture.viewer->Size(), 30);
   EXPECT_EQ(fixture.map->Stretches(), 3U);
   EXPECT_EQ(fixture.map->MappedBytes(), 16 + (7 * 48) + stretch(3) + stretch(5));
@@ -1445,7 +1448,8 @@ TEST(TextViewer, HoldsOnlyTheFacesOfTheSizeAndTheFaceTextIsSetIn) {
   EXPECT_EQ(lines[0].find("no room"), std::string::npos) << lines[0];
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 6U);
 
-  // Confirm, for 20: those are given up, and the three of that size held.
+  // Confirm, for 20: the viewer releases those, and holds the three faces of
+  // that size.
   fixture.Press(Button::kConfirm);
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->Size(), 20);
@@ -1456,8 +1460,8 @@ TEST(TextViewer, HoldsOnlyTheFacesOfTheSizeAndTheFaceTextIsSetIn) {
   EXPECT_EQ(lines[1].rfind("text: serif 20 px: 3 faces held, ", 0), 0U) << lines[1];
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 6U);
 
-  // Back, for the sans, which has no italic: its regular is both, and is
-  // held once, with the fallback.
+  // Back, for the sans, which has no italic: its regular serves as both, and
+  // the viewer holds it once, with the fallback.
   fixture.Press(Button::kBack);
   fixture.Settle();
   EXPECT_EQ(fixture.map->Stretches(), 3U);
@@ -1475,8 +1479,8 @@ TEST(TextViewer, SaysWhenThereIsNoRoomForAFaceAndDrawsNothingInIt) {
   Fixture fixture;
   std::vector<bn::test::ImageFacePlaces> places;
   static_cast<void>(bn::test::FontImageBytes(fixture.described, &places));
-  // Pages for the table of faces and for the serif's regular at 30, which
-  // is held first, and none for its italic.
+  // Pages for the table of faces and for the serif's regular at 30, which the
+  // viewer holds first, and none for its italic.
   const std::size_t regular = PagesOf(places[3].ranges, places[3].pictures + places[3].pictureBytes - places[3].ranges);
   fixture.pages = PagesOf(0, 16 + (6 * 48)) + regular;
   fixture.Text("ab *cd* ef\n");
@@ -1496,7 +1500,8 @@ TEST(TextViewer, SaysWhenThereIsNoRoomForAFaceAndDrawsNothingInIt) {
   }
   EXPECT_EQ(widths, (std::set<std::uint8_t>{12}));
 
-  // With the italic's pages as well, both are held, and all six drawn.
+  // With the italic's pages as well, the viewer holds both faces and draws all
+  // six letters.
   Fixture roomy;
   roomy.pages =
       fixture.pages + PagesOf(places[5].ranges, places[5].pictures + places[5].pictureBytes - places[5].ranges);
@@ -1514,9 +1519,9 @@ TEST(TextViewer, GoesThroughEachFaceAtEachSizeByItselfOnATour) {
   fixture.Text(ManyWords(200));
   fixture.Start();
   fixture.Settle();
-  // From the smallest size: two pages in the serif and two in the sans;
-  // then the next size, in the face it was left in, and then the other.
-  // Each change sets the page shown again, which keeps its number.
+  // From the smallest size: two pages in the serif and two in the sans; then
+  // the next size, in the face the tour was left in, and then the other face.
+  // Each change lays out the page shown again, and the page keeps its number.
   const std::vector<std::string> pages = fixture.PagesSaid();
   EXPECT_EQ(pages,
             (std::vector<std::string>{"text: page 1, serif 20", "text: page 2, serif 20", "text: page 2, sans 20",

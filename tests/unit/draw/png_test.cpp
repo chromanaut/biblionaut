@@ -238,11 +238,11 @@ TEST(Png, ReadsTheHeaderAloneWithNoMemory) {
   EXPECT_EQ(reader.RowsGiven(), 0U);
 }
 
-TEST(Png, GivesEveryKindOfPictureAsTheGrayItLooks) {
+TEST(Png, DecodesEveryKindOfPictureToTheGrayItLooks) {
   std::mt19937 random = Repeatable(1);
   for (const Kind kind : kEveryKind) {
     for (const std::uint32_t width : {1U, 2U, 3U, 7U, 8U, 9U, 31U, 64U}) {
-      SCOPED_TRACE(testing::Message() << "colour " << int{kind.colour} << " depth " << int{kind.depth} << " width "
+      SCOPED_TRACE(testing::Message() << "color " << int{kind.colour} << " depth " << int{kind.depth} << " width "
                                       << width);
       const PngPicture picture = RandomPicture(random, width, 9, kind.depth, kind.colour);
       PngExtras extras;
@@ -260,7 +260,7 @@ TEST(Png, GivesEveryKindOfPictureAsTheGrayItLooks) {
   }
 }
 
-TEST(Png, UndoesEachFilterOnItsOwn) {
+TEST(Png, ReversesEachFilterOnItsOwn) {
   std::mt19937 random = Repeatable(2);
   for (const Kind kind : kEveryKind) {
     for (std::uint8_t filter = 0; filter <= 4; ++filter) {
@@ -274,7 +274,7 @@ TEST(Png, UndoesEachFilterOnItsOwn) {
       const Reading reading = ReadPng(bn::test::PngFor(picture, filters, before));
       ASSERT_EQ(reading.status, PngStatus::kOk);
       EXPECT_EQ(reading.pixels, bn::test::PlainGray(picture, extras))
-          << "colour " << int{kind.colour} << " depth " << int{kind.depth} << " filter " << int{filter};
+          << "color " << int{kind.colour} << " depth " << int{kind.depth} << " filter " << int{filter};
     }
   }
 }
@@ -291,7 +291,7 @@ TEST(Png, StretchesFewBitsOfGraySoTheLargestIsWhite) {
   EXPECT_EQ(reading.pixels, (Bytes{0, 85, 170, 255}));
 }
 
-TEST(Png, TakesSixteenBitSamplesByTheirHighByte) {
+TEST(Png, UsesTheHighByteOfSixteenBitSamples) {
   PngPicture picture;
   picture.width = 2;
   picture.height = 1;
@@ -302,7 +302,7 @@ TEST(Png, TakesSixteenBitSamplesByTheirHighByte) {
   EXPECT_EQ(ReadPng(bn::test::PngFor(picture, none)).pixels, (Bytes{0x12, 0xAB}));
 }
 
-TEST(Png, PutsWhatIsNotSolidOverWhite) {
+TEST(Png, CompositesWhatIsNotOpaqueOverWhite) {
   PngPicture picture;
   picture.width = 3;
   picture.height = 1;
@@ -315,7 +315,7 @@ TEST(Png, PutsWhatIsNotSolidOverWhite) {
   EXPECT_TRUE(reading.transparent);
 }
 
-TEST(Png, TakesAGrayOrAColourThatStandsForNone) {
+TEST(Png, UsesAGrayOrColorThatMarksTransparentPixels) {
   std::mt19937 random = Repeatable(3);
   for (const Kind kind : kEveryKind) {
     if (kind.colour != 0 && kind.colour != 2) {
@@ -353,7 +353,7 @@ TEST(Png, ComparesAKeyOfSixteenBitsWhole) {
   EXPECT_EQ(reading.pixels, (Bytes{0x40, 255}));
 }
 
-TEST(Png, GivesAPalettesEntriesTheirAlphas) {
+TEST(Png, AppliesAlphasToAPalettesEntries) {
   std::mt19937 random = Repeatable(4);
   for (const std::uint8_t depth : {std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{4}, std::uint8_t{8}}) {
     const PngPicture picture = RandomPicture(random, 20, 6, depth, 3);
@@ -373,7 +373,7 @@ TEST(Png, GivesAPalettesEntriesTheirAlphas) {
   }
 }
 
-TEST(Png, DrawsAnIndexPastThePalettesEndBlack) {
+TEST(Png, DecodesAnIndexPastThePalettesEndAsBlack) {
   PngPicture picture;
   picture.width = 3;
   picture.height = 1;
@@ -386,7 +386,7 @@ TEST(Png, DrawsAnIndexPastThePalettesEndBlack) {
   EXPECT_EQ(reading.pixels, (Bytes{255, 10, 0}));
 }
 
-TEST(Png, PassesOverTransparencyItCannotUse) {
+TEST(Png, SkipsTransparencyItCannotUse) {
   std::mt19937 random = Repeatable(5);
   PngPicture picture = RandomPicture(random, 5, 2, 8, 0);
   picture.rows[0] = 7;
@@ -419,7 +419,7 @@ TEST(Png, PassesOverTransparencyItCannotUse) {
   EXPECT_EQ(reading.passedOver, 1U);
 }
 
-TEST(Png, PassesOverAPaletteThatAPictureOfAnotherKindHas) {
+TEST(Png, SkipsAPaletteInAPictureOfAnotherKind) {
   std::mt19937 random = Repeatable(6);
   for (const std::uint8_t colour : {std::uint8_t{0}, std::uint8_t{2}, std::uint8_t{4}, std::uint8_t{6}}) {
     const PngPicture picture = RandomPicture(random, 6, 3, 8, colour);
@@ -433,7 +433,7 @@ TEST(Png, PassesOverAPaletteThatAPictureOfAnotherKindHas) {
   }
 }
 
-TEST(Png, GivesTheSameRowsHoweverTheFileIsCutUp) {
+TEST(Png, ProducesTheSameRowsHoweverTheFileIsSplit) {
   std::mt19937 random = Repeatable(7);
   const PngPicture picture = RandomPicture(random, 50, 40, 8, 6);
   const Bytes filtered = bn::test::FilterPngRows(picture, kEveryFilter);
@@ -452,7 +452,7 @@ TEST(Png, GivesTheSameRowsHoweverTheFileIsCutUp) {
   }
 }
 
-TEST(Png, RefusesMoreEmptyDataChunksInARowThanAnEncoderWouldWrite) {
+TEST(Png, RejectsMoreEmptyDataChunksInARowThanAnEncoderWouldWrite) {
   std::mt19937 random = Repeatable(8);
   const PngPicture picture = RandomPicture(random, 20, 20, 8, 0);
   const std::array<std::uint8_t, 1> none = {0};
@@ -466,7 +466,7 @@ TEST(Png, RefusesMoreEmptyDataChunksInARowThanAnEncoderWouldWrite) {
   EXPECT_EQ(ReadPng(first.Bytes()).status, PngStatus::kOk);
 }
 
-TEST(Png, HoldsAStepToItsBoundWhenTheDataIsInChunksOfOneByte) {
+TEST(Png, KeepsAStepWithinItsBoundForDataInOneByteChunks) {
   // The most input that a step can be made to read: data one byte to a chunk,
   // with the most empty chunks between, and a picture whose rows are long
   // enough for a step to ask the inflater for all it may.
@@ -486,7 +486,7 @@ TEST(Png, HoldsAStepToItsBoundWhenTheDataIsInChunksOfOneByte) {
   EXPECT_GT(reading.mostTakenInAStep, PngReader::kRowBytesPerStep * 36);
 }
 
-TEST(Png, ReadsALongChunkThatIsPassedOverAPieceAtATime) {
+TEST(Png, SkipsALongChunkAPieceAtATime) {
   std::mt19937 random = Repeatable(10);
   const PngPicture picture = RandomPicture(random, 8, 8, 8, 0);
   const Bytes text(100000, 'x');
@@ -497,7 +497,7 @@ TEST(Png, ReadsALongChunkThatIsPassedOverAPieceAtATime) {
   EXPECT_EQ(reading.passedOver, 1U);
 }
 
-TEST(Png, RefusesInterlacedRowsAndReadsTheirHeader) {
+TEST(Png, RejectsInterlacedRowsButReadsTheirHeader) {
   const Bytes file = PngFile().Header(10, 10, 8, 0, 1).Data(bn::test::ZlibStream(Bytes(200, 0))).End().Bytes();
   const Reading reading = ReadPng(file, 4096, 4096);
   EXPECT_EQ(reading.status, PngStatus::kInterlaced);
@@ -511,7 +511,7 @@ TEST(Png, RefusesInterlacedRowsAndReadsTheirHeader) {
   EXPECT_TRUE(reader.Header().interlaced);
 }
 
-TEST(Png, RefusesWhatIsNotAPng) {
+TEST(Png, RejectsWhatIsNotAPng) {
   EXPECT_EQ(ReadPng(Bytes{}, 4096, 1).status, PngStatus::kNotPng);
   EXPECT_EQ(ReadPng(Bytes{0x89, 'P', 'N', 'G'}, 4096, 1).status, PngStatus::kNotPng);
   // Any byte of the signature changed, including the line ends, which a copy
@@ -523,7 +523,7 @@ TEST(Png, RefusesWhatIsNotAPng) {
   }
 }
 
-TEST(Png, RefusesAHeaderPngDoesNotAllow) {
+TEST(Png, RejectsAHeaderPngDoesNotAllow) {
   const auto status = [](const Bytes& header) {
     return ReadPng(PngFile().Add("IHDR", header).End().Bytes(), 4096, 1).status;
   };
@@ -549,7 +549,7 @@ TEST(Png, RefusesAHeaderPngDoesNotAllow) {
   EXPECT_EQ(status(PngHeaderBytes(0x7FFFFFFF, 1, 1, 0)), PngStatus::kNoRoom);
 }
 
-TEST(Png, RefusesAChunkThePictureNeedsWithAWrongChecksum) {
+TEST(Png, RejectsAChunkThePictureNeedsWithAWrongChecksum) {
   std::mt19937 random = Repeatable(11);
   const PngPicture picture = RandomPicture(random, 30, 30, 8, 3);
   PngExtras extras;
@@ -571,7 +571,7 @@ TEST(Png, RefusesAChunkThePictureNeedsWithAWrongChecksum) {
   EXPECT_LT(reading.rows, 30U);
 }
 
-TEST(Png, PassesOverAChunkItCanDoWithoutThatHasAWrongChecksum) {
+TEST(Png, SkipsAChunkItDoesNotNeedThatHasAWrongChecksum) {
   std::mt19937 random = Repeatable(12);
   const PngPicture picture = RandomPicture(random, 30, 3, 8, 0);
   const std::array<std::uint8_t, 1> none = {0};
@@ -586,7 +586,7 @@ TEST(Png, PassesOverAChunkItCanDoWithoutThatHasAWrongChecksum) {
   EXPECT_FALSE(reading.transparent);
 }
 
-TEST(Png, RefusesChunksThatAreNotAsPngAllows) {
+TEST(Png, RejectsChunksPngDoesNotAllow) {
   const Bytes stream = bn::test::ZlibStream(Bytes(2, 0));
   const auto status = [&](PngFile& file) { return ReadPng(file.Data(stream).End().Bytes(), 4096, 4096).status; };
   PngFile twoHeaders;
@@ -631,7 +631,7 @@ TEST(Png, RefusesChunksThatAreNotAsPngAllows) {
   EXPECT_LT(reading.rows, 20U);
 }
 
-TEST(Png, TakesItsDataOnlyFromChunksOfDataOneAfterAnother) {
+TEST(Png, ReadsDataOnlyFromConsecutiveDataChunks) {
   // The data split by another chunk, which PNG does not allow: the data ends
   // where the other chunk begins, and `PngReader` takes none of that chunk for
   // data.
@@ -650,7 +650,7 @@ TEST(Png, TakesItsDataOnlyFromChunksOfDataOneAfterAnother) {
   EXPECT_TRUE(std::equal(reading.pixels.begin(), reading.pixels.end(), expected.begin()));
 }
 
-TEST(Png, SaysWhereThePictureEndsTooSoon) {
+TEST(Png, ReportsAPictureThatEndsTooSoon) {
   std::mt19937 random = Repeatable(13);
   const PngPicture picture = RandomPicture(random, 40, 40, 8, 2);
   const std::array<std::uint8_t, 1> none = {0};
@@ -677,7 +677,7 @@ TEST(Png, SaysWhereThePictureEndsTooSoon) {
   EXPECT_EQ(ReadPng(noEnd).status, PngStatus::kOk);
 }
 
-TEST(Png, RefusesDataThatIsNotPngs) {
+TEST(Png, RejectsDataPngDoesNotAllow) {
   std::mt19937 random = Repeatable(14);
   const PngPicture picture = RandomPicture(random, 10, 10, 8, 0);
   const std::array<std::uint8_t, 1> none = {0};
@@ -705,7 +705,7 @@ TEST(Png, RefusesDataThatIsNotPngs) {
   EXPECT_EQ(reading.rows, 4U);
 }
 
-TEST(Png, SaysWhenItHasNoRoomForThePicture) {
+TEST(Png, ReportsWhenItHasNoRoomForThePicture) {
   std::mt19937 random = Repeatable(15);
   const PngPicture picture = RandomPicture(random, 100, 2, 16, 6);
   const std::array<std::uint8_t, 1> none = {0};
@@ -735,7 +735,7 @@ TEST(Png, SaysWhenItHasNoRoomForThePicture) {
   EXPECT_EQ(reader.Read(source, &sink), PngStatus::kNoRoom);
 }
 
-TEST(Png, SaysWhenItsSourceFails) {
+TEST(Png, ReportsWhenItsSourceFails) {
   std::mt19937 random = Repeatable(16);
   const PngPicture picture = RandomPicture(random, 30, 30, 8, 0);
   const std::array<std::uint8_t, 1> none = {0};

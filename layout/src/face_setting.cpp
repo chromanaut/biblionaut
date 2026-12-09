@@ -550,6 +550,7 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::RunStyle&
   // pixels after the one before, by the previous glyph's advance.
   std::int64_t pen = 0;
   std::int64_t right = 0;
+  std::int64_t deepest = 0;  // How far its ink reaches below its baseline.
   for (std::size_t i = 0; i < glyphs; ++i) {
     draw::LetterMeasures measures;
     if (draw::LetterPainter::Measure(letter.glyph[i], face.Units(), size, measures) != draw::LetterStatus::kOk) {
@@ -561,6 +562,7 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::RunStyle&
     letter.pen[i] = static_cast<std::int16_t>(std::clamp<std::int64_t>(pen, INT16_MIN, INT16_MAX));
     if (measures.width != 0) {
       right = std::max(right, pen + measures.left + measures.width);
+      deepest = std::max(deepest, std::int64_t{measures.height} - measures.top);
     }
     pen += (std::int64_t{measures.advance} + 2) / 4;
   }
@@ -570,7 +572,20 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::RunStyle&
   if (right <= 0 || sides.rest < (std::int64_t{choices_.pageWidth} / 10) + width) {
     return false;
   }
-  letter.lines = lines;
+  // The capital stands on the baseline of the last of the lines that its
+  // size calls for. The next line's text begins below that baseline by the
+  // line height less the text face's ascent, which is where Baseline() puts
+  // it. The room is never less than the face's descent, which the text's
+  // own descenders reach. The ink of a capital with a tail, such as a Q or
+  // a J, reaches further. One more line then stands beside the capital for
+  // each line that the ink reaches into, so that no text is laid out over
+  // the tail.
+  const draw::Face ofText = image_.Nearest(choices_.kind, 0, step);
+  const std::int64_t room =
+      ofText.Valid() ? std::max<std::int64_t>({std::int64_t{lineHeight} - ofText.Ascent(), ofText.Descent(), 0})
+                     : std::int64_t{lineHeight};
+  const std::int64_t more = deepest > room ? (deepest - room + lineHeight - 1) / lineHeight : 0;
+  letter.lines = static_cast<std::uint8_t>(std::min<std::int64_t>(lines + more, UINT8_MAX));
   letter.width = static_cast<std::uint16_t>(width);
   letter.ink = static_cast<std::uint16_t>(right);
   letter.face = face;

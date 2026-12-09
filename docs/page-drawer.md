@@ -24,7 +24,8 @@ For each page, the viewer passes it the chapter's reader with the chapter open, 
 - **The drawer draws a drop cap beside its lines**, as the face setting lays it out ([The face setting](face-setting.md#drop-caps)).
   The drawer finds its characters in the block's text the same way the pager found them.
   It fills the capital's picture from its outline, a strip of 16 rows per step ([Fonts](fonts.md), "Outlines, for letters larger than text"), and places it with the page's glyphs.
-  The capital's top is level with the cap height of the first line, and it stands on the baseline of the last line beside it.
+  The capital's top is level with the cap height of the first line, and it stands on the baseline of the last line that its size calls for.
+  A capital with a tail, such as a Q, has one more line beside it, and the tail hangs beside that line.
   The lines beside it begin as far in as the capital is wide or, in a block read from right to left, end that far short of the right edge.
   The first line begins with the first word after the capital.
   A capital that is a whole word, such as "I" or "A", has a space after it, which the setter leaves out of the line ([The paragraph setter](paragraph-setter.md)).

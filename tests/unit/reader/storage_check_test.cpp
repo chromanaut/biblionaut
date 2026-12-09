@@ -39,10 +39,10 @@ struct CheckFixture {
     }
   }
 
-  // Turns until the file has been written, read back from end to end and
-  // read from all over, and is about to be opened to be changed: the
-  // directory and the file made, 64 blocks written, the sync, the file
-  // opened again, 64 blocks read, 16 pieces read.
+  // Turns until the check has written the file, read it back from end to end
+  // and from all over, and is about to open it to change it: it makes the
+  // directory and the file, writes 64 blocks, syncs, opens the file again,
+  // reads 64 blocks, and reads 16 pieces.
   void RunUntilChanging() {
     for (int turn = 0; turn < 2 + 64 + 1 + 1 + 64 + 16; ++turn) {
       check.Tick();
@@ -106,7 +106,7 @@ TEST(StorageCheck, PassesOnStorageThatWorksAndLeavesNothingBehind) {
 TEST(StorageCheck, DoesOnePieceEachTurn) {
   CheckFixture fixture;
   fixture.check.Begin();
-  fixture.RunUntilWriting();  // The directory, and the file created.
+  fixture.RunUntilWriting();  // Creates the directory and the file.
   ASSERT_TRUE(fixture.storage.Has("/biblionaut-check/data.bin"));
   EXPECT_EQ(fixture.storage.writes, 0);
   for (int block = 1; block <= 64; ++block) {
@@ -131,10 +131,10 @@ TEST(StorageCheck, ChangesTheFileWhereItIsAndAddsToIt) {
   const FakeStorage::Bytes written = fixture.storage.Contents("/biblionaut-check/data.bin");
   ASSERT_EQ(written.size(), 64u * 4096u);
 
-  fixture.check.Tick();  // Opened to be changed, and one block written over.
+  fixture.check.Tick();  // Opens the file to change it, and writes over one block.
   EXPECT_EQ(fixture.storage.OpenCount(), 1);
   EXPECT_EQ(fixture.storage.writes, 65);
-  fixture.check.Tick();  // One block added, and synced.
+  fixture.check.Tick();  // Adds one block, and syncs.
   EXPECT_EQ(fixture.storage.writes, 66);
   EXPECT_EQ(fixture.storage.syncs, 2);
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
@@ -171,7 +171,7 @@ TEST(StorageCheck, HasAsManyFilesOpenAtOnceAsStorageAllows) {
     EXPECT_EQ(fixture.storage.OpenCount(), open) << "one more a turn";
   }
   const int opensBefore = fixture.storage.opens;
-  fixture.check.Tick();  // The last place taken, one more asked for, and all closed.
+  fixture.check.Tick();  // Takes the last place, asks for one more, and closes them all.
   EXPECT_EQ(fixture.storage.opens, opensBefore + 1) << "the one too many was not opened";
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
   EXPECT_EQ(fixture.check.CurrentState(), State::kRunning);
@@ -184,7 +184,7 @@ TEST(StorageCheck, CanBeRunAgainButNotWhileItIsRunning) {
   fixture.check.Tick();
   fixture.check.Tick();
   ASSERT_EQ(fixture.storage.writes, 2);
-  fixture.check.Begin();  // Nothing: it carries on.
+  fixture.check.Begin();  // Does nothing: the check carries on.
   fixture.check.Tick();
   EXPECT_EQ(fixture.storage.writes, 3);
   const int first = 5 + fixture.RunToTheEnd();
@@ -319,7 +319,7 @@ TEST(StorageCheck, FailsOnStorageThatDoesNotKeepToTheRulesForOpenFiles) {
 }
 
 TEST(StorageCheck, FailsIfChangingTheFileDidNotLeaveWhatItShould) {
-  // The file is gone when it comes to be changed.
+  // The file is gone when the check is about to change it.
   {
     CheckFixture fixture;
     fixture.check.Begin();
@@ -376,7 +376,7 @@ TEST(StorageCheck, FailsIfWhatComesBackIsNotWhatWasWritten) {
     EXPECT_EQ(fixture.check.FailedStatus(), StorageStatus::kOk) << "storage answered; the bytes were wrong";
     EXPECT_EQ(fixture.Recorded(bn::reader::kInstantStorageCheckFailed), (std::vector<std::uint32_t>{600}));
   }
-  // Wrong only once the whole file has been read: the scattered reads go
+  // Wrong only after the check has read the whole file: the scattered reads go
   // back over it.
   {
     CheckFixture fixture;
@@ -391,7 +391,7 @@ TEST(StorageCheck, FailsIfWhatComesBackIsNotWhatWasWritten) {
     EXPECT_EQ(fixture.check.CurrentState(), State::kFailed);
     EXPECT_EQ(fixture.check.FailedStep(), Step::kReadScattered);
   }
-  // A file shorter than was written.
+  // A file shorter than the check wrote.
   {
     CheckFixture fixture;
     fixture.check.Begin();

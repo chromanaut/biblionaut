@@ -87,7 +87,7 @@ bool Overlap(const Rect& a, const Rect& b) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
-TEST(DeviceLayout, PutsTheX4sFourFrontButtonsInARowUnderThePanel) {
+TEST(DeviceLayout, PlacesTheX4sFourFrontButtonsInARowBelowThePanel) {
   const DeviceLayout layout(bn::hw::X4(), ViewTurn::kAsRead);
   const Rect panel = layout.Panel();
   const Button order[] = {Button::kBack, Button::kConfirm, Button::kLeft, Button::kRight};
@@ -102,7 +102,7 @@ TEST(DeviceLayout, PutsTheX4sFourFrontButtonsInARowUnderThePanel) {
   }
 }
 
-TEST(DeviceLayout, PutsTheX4sPowerUpAndDownDownTheRightEdge) {
+TEST(DeviceLayout, PlacesTheX4sPowerUpAndDownButtonsAlongTheRightEdge) {
   const DeviceLayout layout(bn::hw::X4(), ViewTurn::kAsRead);
   const Rect panel = layout.Panel();
   const Rect& power = PlaceOf(layout, Button::kPower);
@@ -134,7 +134,7 @@ TEST(DeviceLayout, DrawsTheX4WithItsPanelAndButtonsWhereTheyHaveBeenSeen) {
   }
 }
 
-TEST(DeviceLayout, TurnsTheX4AQuarterTurnAnticlockwiseToThePanelsOwnWay) {
+TEST(DeviceLayout, TurnsTheX4AQuarterTurnCounterclockwiseToThePanelsOwnOrientation) {
   const DeviceLayout read(bn::hw::X4(), ViewTurn::kAsRead);
   const DeviceLayout turned(bn::hw::X4(), ViewTurn::kAsPanel);
   EXPECT_EQ(turned.Size().width, read.Size().height);
@@ -163,7 +163,7 @@ TEST(DeviceLayout, TurnsTheX4AQuarterTurnAnticlockwiseToThePanelsOwnWay) {
   EXPECT_LT(up.x + up.width, down.x);
 }
 
-TEST(DeviceLayout, PutsButtonsOnWhicheverEdgesTheDeviceHasThem) {
+TEST(DeviceLayout, PlacesButtonsOnWhicheverEdgesTheDeviceHasThem) {
   const DeviceLayout layout(MadeUp(ReadingTurn::kNone), ViewTurn::kAsRead);
   const Rect panel = layout.Panel();
   const Rect& top = PlaceOf(layout, Button::kUp);
@@ -184,7 +184,7 @@ TEST(DeviceLayout, PutsButtonsOnWhicheverEdgesTheDeviceHasThem) {
   EXPECT_EQ(left.height, 100);
 }
 
-TEST(DeviceLayout, PutsAButtonAtEverySpotItIsWiredTo) {
+TEST(DeviceLayout, PlacesAButtonAtEverySpotItIsWiredTo) {
   const DeviceLayout layout(BothSides(ReadingTurn::kNone), ViewTurn::kAsRead);
   ASSERT_EQ(layout.Places().size(), kBothSidesButtons.size());
   const Rect panel = layout.Panel();
@@ -226,7 +226,7 @@ std::pair<double, double> CentreTurnedAnticlockwise(std::pair<double, double> ce
   return {centre.second, width - centre.first};
 }
 
-TEST(DeviceLayout, TurnsToThePanelsOwnWayByUndoingTheTurnForReading) {
+TEST(DeviceLayout, TurnsToThePanelsOwnOrientationByUndoingTheReadingTurn) {
   std::vector<DeviceProfile> devices;
   for (const ReadingTurn turn : kTurns) {
     devices.push_back(MadeUp(turn));
@@ -275,7 +275,7 @@ TEST(DeviceLayout, HasRoomForThePanelAsItIsShown) {
   }
 }
 
-TEST(DeviceLayout, KeepsEveryButtonInsideApartAndRoomyEnoughForItsLabel) {
+TEST(DeviceLayout, KeepsEveryButtonInsideSeparateAndLargeEnoughForItsLabel) {
   for (const DeviceProfile& device : EveryDevice()) {
     for (const ViewTurn turn : {ViewTurn::kAsRead, ViewTurn::kAsPanel}) {
       const DeviceLayout layout(device, turn);
@@ -338,7 +338,7 @@ PagePlace Placed(const std::optional<PagePlace>& place, const char* what) {
   return *place;
 }
 
-TEST(DeviceLayout, PlacesAPointOnThePanelOnThePageAsRead) {
+TEST(DeviceLayout, MapsAPointOnThePanelToThePageAsRead) {
   const DeviceLayout layout(bn::hw::T5(), ViewTurn::kAsRead);
   const Rect panel = layout.Panel();
   // When the T5 is held for reading, its page is 540 across and 960 down.
@@ -353,7 +353,7 @@ TEST(DeviceLayout, PlacesAPointOnThePanelOnThePageAsRead) {
   EXPECT_EQ(layout.PlaceAt(static_cast<float>(left.x) + 1.0F, static_cast<float>(left.y) + 1.0F), std::nullopt);
 }
 
-TEST(DeviceLayout, PlacesAPointOnThePanelTurnedToItsOwnWayOnThePageAsRead) {
+TEST(DeviceLayout, MapsAPointOnThePanelInItsOwnOrientationToThePageAsRead) {
   // A panel turned a quarter-turn clockwise to be read has its own first pixel
   // at the top right of the page, and its last at the bottom left.
   for (const DeviceProfile* device : {&bn::hw::X4(), &bn::hw::T5()}) {
@@ -376,7 +376,7 @@ TEST(DeviceLayout, PlacesAPointOnThePanelTurnedToItsOwnWayOnThePageAsRead) {
   }
 }
 
-TEST(DeviceLayout, PlacesAPointTheSameOnThePageWhicheverWayTheLayoutIsTurned) {
+TEST(DeviceLayout, MapsAPointToTheSamePlaceOnThePageWhicheverWayTheLayoutIsTurned) {
   for (const DeviceProfile& device : EveryDevice()) {
     const DeviceLayout read(device, ViewTurn::kAsRead);
     const DeviceLayout turned(device, ViewTurn::kAsPanel);

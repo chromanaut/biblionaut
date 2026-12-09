@@ -79,7 +79,7 @@ PictureCacheStatus ReadBack(PictureCache& cache, const PictureKey& key, Bytes& r
   return status;
 }
 
-TEST(PictureCache, GivesBackThePictureItWasGiven) {
+TEST(PictureCache, ReturnsThePictureItStored) {
   for (const std::uint16_t levels : {std::uint16_t{2}, std::uint16_t{4}, std::uint16_t{16}, std::uint16_t{256}}) {
     FakeStorage storage;
     ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
@@ -117,7 +117,7 @@ TEST(PictureCache, PacksEachPixelInAsFewBitsAsItsLevelsNeed) {
   EXPECT_EQ(PictureCache::RowBytesFor(key), 13U);
 }
 
-TEST(PictureCache, SaysWhenNothingIsKept) {
+TEST(PictureCache, ReportsAMissingPicture) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -127,7 +127,7 @@ TEST(PictureCache, SaysWhenNothingIsKept) {
   EXPECT_EQ(storage.OpenCount(), 0);
 }
 
-TEST(PictureCache, APictureOfAnythingElseIsNotGivenBack) {
+TEST(PictureCache, ReturnsNoPictureForAKeyThatDiffersInAnyPart) {
   // A change to each part of the key: another file, the same file changed,
   // another size, other levels, turned differently. Where the changed key goes
   // into the same file, the cache finds another picture there; where it does
@@ -156,7 +156,7 @@ TEST(PictureCache, APictureOfAnythingElseIsNotGivenBack) {
   EXPECT_EQ(ReadBack(cache, Key(), read), PictureCacheStatus::kOk);
 }
 
-TEST(PictureCache, KeepsUpToItsSlotsAndOneTakesTheLastOnesPlace) {
+TEST(PictureCache, StoresAtMostItsSlotsAndANewPictureReplacesAnOldOne) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -229,7 +229,7 @@ bool There(PictureCache& cache, const PictureKey& key) {
   return ReadBack(cache, key, read) == PictureCacheStatus::kOk;
 }
 
-TEST(PictureCache, PicturesWithOneHomeAreAllKeptWhileThereArePlaces) {
+TEST(PictureCache, KeepsEveryPictureWithOneHomeWhilePlacesRemain) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -253,7 +253,7 @@ TEST(PictureCache, PicturesWithOneHomeAreAllKeptWhileThereArePlaces) {
   }
 }
 
-TEST(PictureCache, APictureTakesThePlaceOfWhatWasKeptLongestAgo) {
+TEST(PictureCache, ReplacesThePictureItStoredLongestAgo) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -284,7 +284,7 @@ TEST(PictureCache, APictureTakesThePlaceOfWhatWasKeptLongestAgo) {
   EXPECT_TRUE(There(later, keys[4]));
 }
 
-TEST(PictureCache, AFileThatHoldsNothingWholeIsTakenFirst) {
+TEST(PictureCache, ReusesAFileWithNoCompletePictureFirst) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -313,7 +313,7 @@ TEST(PictureCache, AFileThatHoldsNothingWholeIsTakenFirst) {
   EXPECT_EQ(ReadBack(cache, halfKept, read), PictureCacheStatus::kOther);
 }
 
-TEST(PictureCache, APictureNotFinishedIsFoundDamaged) {
+TEST(PictureCache, ReportsAnUnfinishedPictureAsDamaged) {
   // Abandoned after some rows, as after a button press or a power loss: the
   // file has no header.
   FakeStorage storage;
@@ -329,7 +329,7 @@ TEST(PictureCache, APictureNotFinishedIsFoundDamaged) {
   EXPECT_EQ(ReadBack(cache, Key(), read), PictureCacheStatus::kDamaged);
 }
 
-TEST(PictureCache, AFileThatIsNotWhatWasWrittenIsFoundDamaged) {
+TEST(PictureCache, ReportsAFileThatDiffersFromWhatItWroteAsDamaged) {
   const Bytes rows = RowsFor(Key());
   struct Harm {
     const char* what;
@@ -366,7 +366,7 @@ TEST(PictureCache, AFileThatIsNotWhatWasWrittenIsFoundDamaged) {
   }
 }
 
-TEST(PictureCache, RefusesWhatCannotBe) {
+TEST(PictureCache, RejectsInvalidCalls) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -400,7 +400,7 @@ TEST(PictureCache, RefusesWhatCannotBe) {
   EXPECT_EQ(storage.OpenCount(), 0);
 }
 
-TEST(PictureCache, SaysWhenStorageFails) {
+TEST(PictureCache, ReportsWhenStorageFails) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -416,7 +416,7 @@ TEST(PictureCache, SaysWhenStorageFails) {
   EXPECT_EQ(storage.OpenCount(), 0);
 }
 
-TEST(PictureCache, AFileOfAnyOtherLengthIsFoundDamagedBeforeARowIsRead) {
+TEST(PictureCache, ReportsAFileOfAnyOtherLengthAsDamagedBeforeReadingARow) {
   // The header is whole and describes the picture, so the cache knows the
   // file's length before the caller asks for any rows.
   const Bytes rows = RowsFor(Key());
@@ -436,7 +436,7 @@ TEST(PictureCache, AFileOfAnyOtherLengthIsFoundDamagedBeforeARowIsRead) {
   }
 }
 
-TEST(PictureCache, AFileThatGrowsShorterWhileItIsReadIsFoundDamagedAtOnce) {
+TEST(PictureCache, ReportsAFileThatShrinksDuringAReadAsDamagedAtOnce) {
   // Storage that returns fewer bytes than the file was found to hold: the cache
   // reports it at that read, and returns none of the memory's earlier contents
   // as rows.
@@ -457,7 +457,7 @@ TEST(PictureCache, AFileThatGrowsShorterWhileItIsReadIsFoundDamagedAtOnce) {
   EXPECT_EQ(storage.OpenCount(), 0);
 }
 
-TEST(PictureCache, AFileCutShortInTheHeadersSectorHoldsNothingWhole) {
+TEST(PictureCache, TreatsAFileCutShortInTheHeadersSectorAsHoldingNoCompletePicture) {
   // All of the header's fields are there, and its checksum is right, but the
   // header's sector is incomplete, which no file that the cache finished can
   // be. The cache writes over this file first, like any other file that holds
@@ -499,7 +499,7 @@ TEST(PictureCache, AFileCutShortInTheHeadersSectorHoldsNothingWhole) {
   EXPECT_EQ(ReadBack(cache, cut, read), PictureCacheStatus::kOther);
 }
 
-TEST(PictureCache, LeavesNothingInTheRestOfTheHeadersSector) {
+TEST(PictureCache, FillsTheRestOfTheHeadersSectorWithZeros) {
   // The cache writes the header from the memory that it gathered the rows in,
   // and the part of the header's sector that the header does not use is zeros:
   // a file has the same bytes whatever that memory held before.
@@ -528,7 +528,7 @@ TEST(PictureCache, LeavesNothingInTheRestOfTheHeadersSector) {
   }
 }
 
-TEST(PictureCache, ReadsAndWritesWholeSectorsEachBegunWhereASectorBegins) {
+TEST(PictureCache, ReadsAndWritesWholeSectorsStartingAtSectorBoundaries) {
   // A write that begins or ends partway through a sector costs a card a read of
   // that sector and a write of all of it. So whatever pieces the rows arrive
   // in, the cache writes them to storage as many whole sectors at a time as it
@@ -606,7 +606,7 @@ TEST(PictureCache, ReadsAndWritesWholeSectorsEachBegunWhereASectorBegins) {
   }
 }
 
-TEST(PictureCache, RefusesEverythingUntilItHasASectorToGatherIn) {
+TEST(PictureCache, RejectsEveryCallUntilItHasASectorToGatherIn) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   PictureCache cache(storage, kFolder);
@@ -632,7 +632,7 @@ TEST(PictureCache, RefusesEverythingUntilItHasASectorToGatherIn) {
   EXPECT_EQ(cache.ReadRows(into), PictureCacheStatus::kMisused);
 }
 
-TEST(PictureCache, SaysWhenARowCannotBeWrittenHoweverLateItFindsOut) {
+TEST(PictureCache, ReportsAFailedRowWriteHoweverLateItFindsOut) {
   // The cache does not write rows as it receives them, so it finds out that a
   // card has failed, or is full, only when the memory is full or the picture is
   // finished.

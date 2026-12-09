@@ -86,7 +86,7 @@ TEST(LetterPainter, FillsABoxThatLiesOnWholePixelsWithFullInk) {
   EXPECT_EQ(drawn.Sum(), 300);
 }
 
-TEST(LetterPainter, PlacesThePictureFromThePenAndTheBaseline) {
+TEST(LetterPainter, PlacesThePictureRelativeToThePenAndTheBaseline) {
   // The box runs from one pixel right of the pen to four, and from two pixels
   // below the baseline to three above it: at eight pixels to an em of 1,024
   // units, a pixel is 128 units.
@@ -105,7 +105,7 @@ TEST(LetterPainter, PlacesThePictureFromThePenAndTheBaseline) {
   EXPECT_EQ(left.measures.height, 2);
 }
 
-TEST(LetterPainter, GivesAPixelAsMuchInkAsTheOutlineCoversOfItToTheNearestThird) {
+TEST(LetterPainter, SetsEachPixelsInkToItsCoverageToTheNearestThird) {
   // Two pixels and a quarter wide, and one and three quarters high: the third
   // column is a quarter covered, and the top row three quarters.
   const Drawn drawn = Draw(OutlineOf({BoxContour(0, 0, 225, 175)}), 1000, Pixels(10));
@@ -115,7 +115,7 @@ TEST(LetterPainter, GivesAPixelAsMuchInkAsTheOutlineCoversOfItToTheNearestThird)
   EXPECT_EQ(drawn.ink, (std::vector<int>{2, 2, 1, 3, 3, 1}));
 }
 
-TEST(LetterPainter, GoesByTheSizeToAPartOfAPixel) {
+TEST(LetterPainter, FollowsTheSizeToAFractionOfAPixel) {
   // 500 units at 20.5 pixels to the em are ten pixels and a quarter.
   const Drawn drawn = Draw(OutlineOf({BoxContour(0, 0, 500, 500)}), 1000, Pixels(20) + (kFixedOne / 2), 16, 500);
   ASSERT_EQ(drawn.status, LetterStatus::kOk);
@@ -169,7 +169,7 @@ TEST(LetterPainter, FillsCurvesAsCurvesAndLeavesAHoleEmpty) {
   EXPECT_EQ(ring.At(3, 20), 3);
 }
 
-TEST(LetterPainter, ComesOutTheSameHoweverManyRowsAreFilledAtOnce) {
+TEST(LetterPainter, DrawsTheSameHoweverManyRowsItFillsAtOnce) {
   const std::vector<std::uint8_t> outline = Ring(480, 300);
   const Fixed size = Pixels(97) + 1234;
   const Drawn whole = Draw(outline, 1000, size, 16);
@@ -219,7 +219,7 @@ TEST(LetterPainter, ClearsThePictureItDrawsIntoAndNoMoreOfIt) {
   EXPECT_GT(painter.PixelsVisited(), 0U);
 }
 
-TEST(LetterPainter, RefusesWhatCannotBe) {
+TEST(LetterPainter, RejectsWhatItCannotDraw) {
   const std::vector<std::uint8_t> box = OutlineOf({BoxContour(0, 0, 500, 500)});
   // No units to the em, and sizes that are not valid.
   EXPECT_EQ(Draw(box, 0, Pixels(20)).status, LetterStatus::kBadSize);
@@ -274,7 +274,7 @@ TEST(LetterPainter, RefusesWhatCannotBe) {
   EXPECT_EQ(measures.width, 10);
 }
 
-TEST(LetterPainter, SaysHowHighAFacesCapitalsAreAndTheSizeThatMakesThemSoHigh) {
+TEST(LetterPainter, ReportsAFacesCapitalHeightAndTheSizeThatProducesIt) {
   bn::test::ImageOutlines outlines;
   outlines.units = 1000;
   outlines.capHeight = 700;

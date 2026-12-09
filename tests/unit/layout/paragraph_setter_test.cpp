@@ -33,7 +33,7 @@ using bn::layout::TextLine;
 using bn::layout::TextLineSink;
 using bn::test::TestMeasure;
 
-// ---- A paragraph, as the tests write one down, and what came of it ----
+// ---- A paragraph as the tests describe it, and its layout ----
 
 // Some text in one style.
 struct Run {
@@ -48,19 +48,19 @@ constexpr std::string_view kZeroWidthSpace = "\xE2\x80\x8B";
 constexpr std::string_view kWordJoiner = "\xE2\x81\xA0";
 constexpr std::string_view kNoBreakNothing = "\xEF\xBB\xBF";
 
-// How a paragraph is to be set.
+// How to lay out a paragraph.
 struct Setting {
   std::uint16_t width = 200;
-  // GCC wants every member that a list of named ones leaves out to have a
-  // value here, and clang-tidy calls this one redundant.
+  // GCC requires every member that a designated initializer leaves out to have
+  // a default value here, and clang-tidy reports this one as redundant.
   std::vector<std::uint16_t> first = {};  // NOLINT(readability-redundant-member-init)
   std::uint32_t penalty = 0;
   std::size_t nodes = LineBreaker::kUsualNodes;
   std::size_t records = ParagraphSetter::kUsualRecords;
-  // How many bytes of a run are offered in one call: 0 for all there are.
+  // How many bytes of a run each call offers: 0 for all of them.
   std::size_t atATime = 0;
   Hyphenator* hyphenator = nullptr;
-  // The paragraph goes on after this text (ParagraphSetter::Finish()).
+  // The paragraph continues after this text (ParagraphSetter::Finish()).
   bool goesOn = false;
 };
 
@@ -71,13 +71,13 @@ class Kept final : public TextLineSink {
   std::vector<TextLine> lines;
 };
 
-// What came of setting a paragraph.
+// The result of laying out a paragraph.
 struct Set {
   ParagraphStatus begun = ParagraphStatus::kNotStarted;
   std::string text;  // All its runs, end to end.
   std::vector<TextLine> lines;
-  // The text of each line, without the marks that are on no line, and with a
-  // hyphen after it where one is to be shown.
+  // The text of each line, without the marks that no line shows, and with a
+  // hyphen after it where one is shown.
   std::vector<std::string> shown;
   std::uint32_t lastResortCuts = 0;
   std::uint32_t linesCutShort = 0;
@@ -85,13 +85,14 @@ struct Set {
   std::uint32_t settledEarly = 0;
   std::uint32_t mostWork = 0;
   std::uint32_t breakerMostWork = 0;
-  // Of all the calls made: how many there were, and the most one of them
-  // gave the breaker, asked the hyphenator and had measured.
+  // Of all the calls: how many there were, and the most items that one call
+  // gave the breaker, words it asked the hyphenator about, and bytes it had
+  // measured.
   std::size_t calls = 0;
   std::uint32_t mostItemsInACall = 0;
   std::uint32_t mostAskedInACall = 0;
   std::size_t mostMeasuredInACall = 0;
-  // A call was needed that the text does not account for.
+  // The setter needed more calls than the text accounts for.
   bool tooManyCalls = false;
 };
 
@@ -104,7 +105,7 @@ std::string WithoutMarks(std::string text) {
   return text;
 }
 
-// Keeps count of what one call after another does.
+// Counts what each call does.
 class Watch {
  public:
   Watch(const ParagraphSetter& setter, const TestMeasure& measure, Set& set) noexcept
@@ -244,9 +245,9 @@ TEST(ParagraphSetter, SaysWhichOfTheTextIsOnEachLine) {
 }
 
 TEST(ParagraphSetter, SetsTheLastLineOfAParagraphThatGoesOnAsItSetsAnyOther) {
-  // Ended here, the paragraph's last line may be short; where it goes on
-  // after this text, its last line here is no last line, and costs as the
-  // others do: the two are evened out.
+  // Where the paragraph ends here, its last line may be short. Where it
+  // continues after this text, its last line here is not a last line, and costs
+  // what the other lines do, so the setter evens out the two lines.
   TestMeasure measure = Tens();
   EXPECT_EQ(SetText("aaaaaa bbb c", measure, {.width = 100}).shown, (Shown{"aaaaaa bbb", "c"}));
   const Set set = SetText("aaaaaa bbb c", measure, {.width = 100, .goesOn = true});
@@ -254,7 +255,7 @@ TEST(ParagraphSetter, SetsTheLastLineOfAParagraphThatGoesOnAsItSetsAnyOther) {
   ASSERT_EQ(set.lines.size(), 2U);
   EXPECT_FALSE(set.lines[1].last);
   EXPECT_EQ(set.lines[1].spaces, 1U);
-  // A line the text asked to end is a last line still.
+  // A line that the text asked to end is still a last line.
   EXPECT_TRUE(SetText("aaaaaa bbb c\n", measure, {.width = 100, .goesOn = true}).lines.back().last);
 }
 
@@ -416,8 +417,8 @@ TEST(ParagraphSetter, BreaksAWordWhereTheHyphenatorSaysAndShowsAHyphen) {
 }
 
 TEST(ParagraphSetter, GivesALineThatEndsInsideAWordTheHyphenThatPlaceHas) {
-  // A hyphen that is 10 wide and one more for each byte of the stretch
-  // measured that comes before it: 13 after "aaa".
+  // A hyphen 10 wide, plus one for each byte of the measured stretch before it:
+  // 13 after "aaa".
   TestMeasure measure = Tens();
   measure.hyphenWiderByPlace = 1;
   BetweenAAndB language;
@@ -434,16 +435,16 @@ TEST(ParagraphSetter, GivesALineThatEndsInsideAWordTheHyphenThatPlaceHas) {
   ASSERT_EQ(longer.lines.size(), 2U);
   EXPECT_EQ(longer.lines[0].width, 106U);
 
-  // The place is counted in the stretch that was measured. A word in two
-  // styles is measured as two stretches, and its break is two bytes into
+  // The measure counts the place within the stretch that it measured. A word in
+  // two styles is measured as two stretches, and its break is two bytes into
   // the second: 12.
   const Set styled = SetRuns({{"xx a", 0}, {"aabbb", 1}}, measure, {.width = 73, .hyphenator = language.Get()});
   EXPECT_EQ(styled.shown, (Shown{"xx aaa-", "bbb"}));
   ASSERT_EQ(styled.lines.size(), 2U);
   EXPECT_EQ(styled.lines[0].width, 72U);
 
-  // And at a soft hyphen, what is before it was measured by itself: 13
-  // after "aaa" again.
+  // At a soft hyphen, the text before it is measured by itself: 13 after "aaa"
+  // again.
   const Set soft = SetText(
       "xx aaa\xC2\xAD"
       "bbb",
@@ -452,8 +453,8 @@ TEST(ParagraphSetter, GivesALineThatEndsInsideAWordTheHyphenThatPlaceHas) {
   ASSERT_EQ(soft.lines.size(), 2U);
   EXPECT_EQ(soft.lines[0].width, 73U);
 
-  // Each place has its own: 11 after the "a" of a word with two soft
-  // hyphens, and 15 after its "bbbbb", where the line ends.
+  // Each place has its own hyphen width: 11 after the "a" of a word with two
+  // soft hyphens, and 15 after its "bbbbb", where the line ends.
   const Set two = SetText(
       "a\xC2\xAD"
       "bbbbb\xC2\xAD"
@@ -514,8 +515,8 @@ TEST(ParagraphSetter, GivesASoftHyphenNoWidthWhereNoLineEndsAtIt) {
 }
 
 TEST(ParagraphSetter, BreaksAWordWithASoftHyphenOnlyWhereItHasOne) {
-  // The hyphenator would break it between the a and the b: the book says
-  // after the first a, and the book is taken at its word.
+  // The hyphenator would break it between the a and the b, but the book's soft
+  // hyphen is after the first a, and the setter follows the book.
   TestMeasure measure = Tens();
   BetweenAAndB language;
   const Set set = SetText(
@@ -557,12 +558,12 @@ TEST(ParagraphSetter, EndsALineAfterADash) {
 TEST(ParagraphSetter, EndsNoLineAfterAHyphenThatIsNotToBeParted) {
   TestMeasure measure = Tens();
 
-  // One the word begins with.
+  // A hyphen that begins the word.
   EXPECT_EQ(SetText("xxxx -bbb", measure, {.width = 60}).shown, (Shown{"xxxx", "-bbb"}));
-  // A minus before a figure, where one before a letter would do.
+  // A minus before a figure, where a hyphen before a letter would end the line.
   EXPECT_EQ(SetText("xxx a-1", measure, {.width = 60}).shown, (Shown{"xxx", "a-1"}));
   EXPECT_EQ(SetText("xxx a-b", measure, {.width = 60}).shown, (Shown{"xxx a-", "b"}));
-  // The hyphen that is made not to break (U+2011).
+  // The non-breaking hyphen (U+2011).
   EXPECT_EQ(SetText("xx aaa\xE2\x80\x91"
                     "bbb",
                     measure, {.width = 70})
@@ -570,16 +571,16 @@ TEST(ParagraphSetter, EndsNoLineAfterAHyphenThatIsNotToBeParted) {
             (Shown{"xx",
                    "aaa\xE2\x80\x91"
                    "bbb"}));
-  // One the word ends with: the space after it is where the line ends.
+  // A hyphen that ends the word: the line ends at the space after it.
   EXPECT_EQ(SetText("aaa- bbb", measure, {.width = 40}).shown, (Shown{"aaa-", "bbb"}));
 }
 
 TEST(ParagraphSetter, EndsNoLineAfterADashThatClosingPunctuationFollows) {
   TestMeasure measure = Tens();
 
-  // A question mark after a dash, the quotation mark that closes speech
-  // broken off, and the rest of what no line is to begin with stay on the
-  // line with the dash: the line ends at the space.
+  // A question mark after a dash, the quotation mark that closes interrupted
+  // speech, and the other marks that no line may begin with stay on the line
+  // with the dash: the line ends at the space.
   for (const std::string_view dash : {"\xE2\x80\x94", "\xE2\x80\x93", "\xE2\x80\x90", "-"}) {
     for (const std::string_view mark :
          {".", ",", ";", ":", "!", "?", ")", "]", "}", ">", "\"", "'", "\xE2\x80\x99", "\xE2\x80\x9D", "\xC2\xBB"}) {
@@ -590,11 +591,11 @@ TEST(ParagraphSetter, EndsNoLineAfterADashThatClosingPunctuationFollows) {
           << "after " << dash << " before " << mark << ", a byte at a time";
     }
   }
-  // The mark in another style than the dash.
+  // The mark in a different style from the dash.
   const Runs runs = {{.text = "xx aaa\xE2\x80\x94", .style = 0}, {.text = "\xE2\x80\x9D", .style = 1}};
   EXPECT_EQ(SetRuns(runs, measure, {.width = 70}).shown, (Shown{"xx", "aaa\xE2\x80\x94\xE2\x80\x9D"}));
   EXPECT_EQ(SetRuns(runs, measure, {.width = 70, .atATime = 1}).shown, (Shown{"xx", "aaa\xE2\x80\x94\xE2\x80\x9D"}));
-  // A quotation mark that opens is no such mark: a line may end before it.
+  // An opening quotation mark is not such a mark: a line may end before it.
   EXPECT_EQ(SetText("xx aaa\xE2\x80\x94\xE2\x80\x9C"
                     "bbb",
                     measure, {.width = 70})
@@ -613,8 +614,8 @@ TEST(ParagraphSetter, EndsNoLineAfterADashThatAJoinerFollows) {
                     measure, {.width = 90})
                 .shown,
             (Shown{"xx aaa\xE2\x80\x94", "bbb"}));
-  // With a word joiner after the dash, or U+FEFF, none does: the line ends
-  // at the space.
+  // With a word joiner or U+FEFF after the dash, no line ends there: the line
+  // ends at the space.
   for (const std::string_view joiner : {"\xE2\x81\xA0", "\xEF\xBB\xBF"}) {
     const std::string word = "aaa\xE2\x80\x94" + std::string(joiner) + "bbb";
     Set set = SetText("xx " + word, measure, {.width = 90});
@@ -627,7 +628,7 @@ TEST(ParagraphSetter, EndsNoLineAfterADashThatAJoinerFollows) {
     EXPECT_EQ(SetText("xx aaa-" + std::string(joiner) + "bbb", measure, {.width = 90}).shown,
               (Shown{"xx", "aaa-" + std::string(joiner) + "bbb"}));
   }
-  // A joiner that is the last thing in its word is one all the same.
+  // A joiner at the end of its word still counts as a joiner.
   EXPECT_EQ(SetText("xx aaa\xE2\x80\x94\xE2\x81\xA0", measure, {.width = 60}).shown,
             (Shown{"xx", "aaa\xE2\x80\x94\xE2\x81\xA0"}));
   // Two years with a dash between them and a joiner on either side of it.
@@ -635,7 +636,7 @@ TEST(ParagraphSetter, EndsNoLineAfterADashThatAJoinerFollows) {
       "1914\xE2\x81\xA0\xE2\x80\x93\xE2\x81\xA0"
       "1918";
   EXPECT_EQ(SetText("xx " + years, measure, {.width = 120}).shown, (Shown{"xx", years}));
-  // Two dashes with a joiner between them are not parted, and a line may
+  // No line ends between two dashes with a joiner between them, and a line may
   // end after the second.
   const std::string dashes = "aa\xE2\x80\x94\xE2\x81\xA0\xE2\x80\x94";
   EXPECT_EQ(SetText("xx " + dashes + "bb", measure, {.width = 70}).shown, (Shown{"xx", dashes + "bb"}));
@@ -660,16 +661,17 @@ TEST(ParagraphSetter, EndsNoLineAfterADashThoughTheJoinerAfterItIsInAnotherStyle
 TEST(ParagraphSetter, AJoinerKeepsALineFromEndingNowhereElse) {
   TestMeasure measure = Tens();
 
-  // One before a dash: the line ends after the dash as it would.
+  // A joiner before a dash: the line ends after the dash as it would without
+  // one.
   EXPECT_EQ(SetText("xx aaa\xE2\x81\xA0\xE2\x80\x94"
                     "bbb",
                     measure, {.width = 90})
                 .shown,
             (Shown{"xx aaa\xE2\x81\xA0\xE2\x80\x94", "bbb"}));
-  // One between a dash and a space: the line ends at the space.
+  // A joiner between a dash and a space: the line ends at the space.
   EXPECT_EQ(SetText("aaa\xE2\x80\x94\xE2\x81\xA0 bbb", measure, {.width = 50}).shown,
             (Shown{"aaa\xE2\x80\x94\xE2\x81\xA0", "bbb"}));
-  // One after a space.
+  // A joiner after a space.
   EXPECT_EQ(SetText("aaaa \xE2\x81\xA0"
                     "bbb",
                     measure, {.width = 50})
@@ -677,8 +679,8 @@ TEST(ParagraphSetter, AJoinerKeepsALineFromEndingNowhereElse) {
             (Shown{"aaaa",
                    "\xE2\x81\xA0"
                    "bbb"}));
-  // A character that shares two of a joiner's three bytes is none: U+2061,
-  // U+2020, U+20A0, U+FEFE, U+FF3F and U+EEFF.
+  // A character that shares two of a joiner's three bytes is not a joiner:
+  // U+2061, U+2020, U+20A0, U+FEFE, U+FF3F and U+EEFF.
   for (const std::string_view other :
        {"\xE2\x81\xA1", "\xE2\x80\xA0", "\xE2\x82\xA0", "\xEF\xBB\xBE", "\xEF\xBC\xBF", "\xEE\xBB\xBF"}) {
     EXPECT_EQ(SetText("xx aaa\xE2\x80\x94" + std::string(other) + "bbb", measure, {.width = 90}).shown,
@@ -763,8 +765,8 @@ TEST(ParagraphSetter, HyphenatesAWordBesideAnAddressAsItWould) {
 }
 
 TEST(ParagraphSetter, BreaksAnAddressAtTheHyphensPrice) {
-  // Without the break the first line has 50 left on it, which costs 2,500;
-  // with it, 20, which costs 400 and the price.
+  // Without the break, the first line has 50 left on it, which costs 2,500.
+  // With it, the line has 20 left, which costs 400 plus the price.
   TestMeasure measure = Tens();
 
   const Set cheaper = SetText("xx ab.cdef", measure, {.width = 70, .penalty = 2000});
@@ -779,14 +781,15 @@ TEST(ParagraphSetter, BreaksAnAddressBeforeAHyphenAndNeverAfterOne) {
   TestMeasure measure = Tens();
 
   EXPECT_EQ(SetText("ab.cd/efg-hij", measure, {.width = 100}).shown, (Shown{"ab.cd/efg", "-hij"}));
-  // In a word that is no address, after the hyphen and not before the slash.
+  // In a word that is not an address, after the hyphen and not before the
+  // slash.
   EXPECT_EQ(SetText("abcd/efg-hij", measure, {.width = 100}).shown, (Shown{"abcd/efg-", "hij"}));
 }
 
 TEST(ParagraphSetter, BreaksAnAddressAfterADoubleSlashAndAColonButNotInsideTheirPair) {
   TestMeasure measure = Tens();
 
-  // Between "http:" and "//" would fill the first line.
+  // A break between "http:" and "//" would fill the first line.
   EXPECT_EQ(SetText("ab http://ex", measure, {.width = 80}).shown, (Shown{"ab", "http://", "ex"}));
   EXPECT_EQ(SetText("ab mailto:abc@de.fg", measure, {.width = 100}).shown, (Shown{"ab mailto:", "abc@de.fg"}));
 }
@@ -799,8 +802,8 @@ TEST(ParagraphSetter, BreaksAnEMailAddressBeforeItsAtSign) {
 }
 
 TEST(ParagraphSetter, BreaksAQueryBeforeAndAfterItsEqualsSignsAndAmpersands) {
-  // Before the dot, the slash and the question mark, and before and after
-  // each equals sign and ampersand: the bytes before each place.
+  // Before the dot, the slash and the question mark, and before and after each
+  // equals sign and ampersand: the number of bytes before each place.
   const std::string query = "ab.cd/ef?gh=ij&kl=mn";
   const std::vector<std::uint32_t> places = {2, 5, 8, 11, 12, 14, 15, 17, 18};
   std::vector<std::uint32_t> found;
@@ -821,8 +824,8 @@ TEST(ParagraphSetter, BreaksAQueryBeforeAndAfterItsEqualsSignsAndAmpersands) {
 }
 
 TEST(ParagraphSetter, EndsNoLineAtEitherEndOfAnAddress) {
-  // Before the slash would fill the first line, but what follows it ends a
-  // sentence or closes a bracket or a quotation.
+  // A break before the slash would fill the first line, but what follows the
+  // slash ends a sentence or closes a bracket or a quotation.
   TestMeasure measure = Tens();
   for (const std::string_view closing :
        {")", ".", ",", ";", ":", "!", "?", "'", "\"", "\xE2\x80\x9D", "\xE2\x80\x99"}) {
@@ -830,15 +833,15 @@ TEST(ParagraphSetter, EndsNoLineAtEitherEndOfAnAddress) {
     EXPECT_EQ(SetText(text, measure, {.width = 140}).shown, (Shown{"www.abcdef", ".gh/" + std::string(closing) + "."}))
         << closing;
   }
-  // Before the hyphen would leave only the bracket on the first line, which
-  // has no room for more than three characters.
+  // A break before the hyphen would leave only the bracket on the first line,
+  // which has no room for more than three characters.
   const Set opened = SetText("(-ab.cd", measure, {.width = 30});
   ASSERT_FALSE(opened.shown.empty());
   EXPECT_NE(opened.shown[0], "(");
 }
 
-// Whether the setter takes `word` for an address: set by itself on lines
-// a character narrower than it, it is broken where an address is, and not
+// Whether the setter treats `word` as an address: laid out by itself on lines a
+// character narrower than it, it is broken where an address is broken, and not
 // cut as a last resort.
 bool SetAsAnAddress(const std::string& word) {
   TestMeasure measure = Tens();
@@ -875,8 +878,8 @@ TEST(ParagraphSetter, TakesTheAddressesOfTheWebAndOfEMail) {
     EXPECT_TRUE(SetAsAnAddress(std::string(address))) << address;
     EXPECT_TRUE(bn::test::IsAddress(address)) << address;
   }
-  // Abbreviations and the like, a word missing the space after a full stop,
-  // and what is nearly an address.
+  // Abbreviations and the like, a word missing the space after a period, and
+  // text that is nearly an address.
   for (const std::string_view other : {
            "e.g.",
            "U.S.ab",
@@ -927,9 +930,10 @@ TEST(ParagraphSetter, BreaksAnAddressAtASoftHyphenTheBookPutInIt) {
 }
 
 TEST(ParagraphSetter, TakesTheRestOfAnAddressTooLongForAWordAsAnAddress) {
-  // The run is taken in parts of 252 bytes, each of which begins with the
-  // slash of a "/abcdefgh"; the hyphenator is asked about none of them, and
-  // a line ends before every slash, where a part begins as well.
+  // The setter takes the run in parts of 252 bytes, each of which begins with
+  // the slash of a "/abcdefgh". The setter asks the hyphenator about none of
+  // them, and a line ends before every slash, which is also where a part
+  // begins.
   TestMeasure measure = Tens();
   BetweenAAndB language;
   std::string address = "http://example.org";
@@ -962,7 +966,7 @@ TEST(ParagraphSetter, TakesTheRestOfAnAddressTooLongForAWordAsAnAddress) {
   }
   EXPECT_EQ(after.shown.back(), "end");
 
-  // A run as long that is no address is cut where a line is full.
+  // A run as long that is not an address is cut where a line is full.
   std::string run = "http:example.org";
   while (run.size() < 3 * ParagraphSetter::kMaxWordBytes) {
     run += "/abcdefgh";
@@ -987,8 +991,9 @@ TEST(ParagraphSetter, MeasuresEachPartOfAWordInItsOwnStyle) {
 }
 
 TEST(ParagraphSetter, TakesAWordThatChangesStyleForOneWord) {
-  // The hyphenator is asked about the whole of it, and breaks it where the
-  // style changes; the hyphen is in the style of what it follows.
+  // The setter asks the hyphenator about the whole word, and the hyphenator
+  // breaks it where the style changes. The hyphen is in the style of the text
+  // before it.
   TestMeasure measure = Tens();
   measure.widerByStyle = 5;
   BetweenAAndB language;
@@ -1010,8 +1015,8 @@ TEST(ParagraphSetter, EndsNoLineWhereOnlyTheStyleChanges) {
 }
 
 TEST(ParagraphSetter, TakesAWordInMoreStylesThanItHoldsAtOnceInParts) {
-  // No line ends where one part gives way to the next, and the hyphenator
-  // is asked about none of it.
+  // No line ends where one part meets the next, and the setter asks the
+  // hyphenator about none of the word.
   TestMeasure measure = Tens();
   measure.widerByStyle = 1;
   BetweenAAndB language;
@@ -1029,11 +1034,10 @@ TEST(ParagraphSetter, TakesAWordInMoreStylesThanItHoldsAtOnceInParts) {
 }
 
 TEST(ParagraphSetter, KeepsACharacterInTheStyleItsFirstByteCameIn) {
-  // An e with an accent whose second byte comes in a run of style 3, in
-  // which everything is 15 wider; then a soft hyphen and two letters in
-  // style 0. The hyphen shown after the e is in the e's style, which is
-  // the style of its first byte: 10 wide and not 25, so the line of 30 holds
-  // it.
+  // An e with an accent, whose second byte comes in a run of style 3, in which
+  // everything is 15 wider, and then a soft hyphen and two letters in style 0.
+  // The hyphen shown after the e is in the e's style, which is the style of its
+  // first byte: 10 wide and not 25, so the line of 30 holds it.
   TestMeasure measure = Tens();
   measure.widerByStyle = 5;
   const Runs runs = {{.text = "x\xC3", .style = 0},
@@ -1056,11 +1060,11 @@ TEST(ParagraphSetter, KeepsACharacterInTheStyleItsFirstByteCameIn) {
 }
 
 TEST(ParagraphSetter, GivesAByteThatGoesOnWithNothingTheStyleItComesIn) {
-  // After a space, a byte that would go on with a character begins a word
-  // with no character before it to go on with: it is in the style it was
-  // given in, 0, and not that of the word before, in which everything is 15
-  // wider. So the hyphen shown after it is 10 wide, and the line of 85 holds
-  // two letters and a space of 25 each, and it.
+  // After a space, a continuation byte begins a word, with no character before
+  // it to continue. It is in the style it arrived in, 0, and not in the style
+  // of the word before, in which everything is 15 wider. So the hyphen shown
+  // after it is 10 wide, and the line of 85 holds two letters and a space of 25
+  // each, and the hyphen.
   TestMeasure measure = Tens();
   measure.widerByStyle = 5;
   const Runs runs = {{.text = "ab ", .style = 3}, {.text = "\xA9" + std::string(kSoftHyphen) + "yy", .style = 0}};
@@ -1072,10 +1076,11 @@ TEST(ParagraphSetter, GivesAByteThatGoesOnWithNothingTheStyleItComesIn) {
 }
 
 TEST(ParagraphSetter, CutsAWordInTooManyStylesOnlyWhereACharacterBegins) {
-  // Seven styles of "ab", and then a soft hyphen whose first byte comes in
-  // an eighth style and whose second in a ninth, where a word can hold no
-  // more. The soft hyphen is all in the eighth, and the word is cut after
-  // it, where the next "ab" brings the ninth: it is not cut in two, to be
+  // Seven styles of "ab", and then a soft hyphen whose first byte comes in an
+  // eighth style and whose second byte comes in a ninth, which is more styles
+  // than a word can hold. The whole soft hyphen is in the eighth style, and the
+  // setter cuts the word after it, where the next "ab" brings the ninth. The
+  // setter does not cut the soft hyphen in two, which would have a part of it
   // measured as a character.
   TestMeasure measure = Tens();
   measure.widerByStyle = 1;
@@ -1098,11 +1103,11 @@ TEST(ParagraphSetter, CutsAWordInTooManyStylesOnlyWhereACharacterBegins) {
 }
 
 TEST(ParagraphSetter, KeepsABytesStyleAcrossACutOfARunTooLongForAWord) {
-  // 252 letters, and then four bytes that each go on with a character and
-  // begin none, given in style 1: the fourth is past what a word holds, and
-  // begins the next part of the run. It is in the letters' style still, as
-  // the three before it are, and so is the hyphen shown after it at the
-  // soft hyphen: 10 wide and not 15, which the line has just room for.
+  // 252 letters, and then four continuation bytes that begin no character,
+  // given in style 1. The fourth is past what a word holds, and begins the next
+  // part of the run. It is still in the letters' style, as the three before it
+  // are, and so is the hyphen shown after it at the soft hyphen: 10 wide and
+  // not 15, which the line has just enough room for.
   TestMeasure measure = Tens();
   measure.widerByStyle = 5;
   const Runs runs = {{.text = std::string(ParagraphSetter::kMaxWordBytes, 'x'), .style = 0},
@@ -1117,8 +1122,8 @@ TEST(ParagraphSetter, KeepsABytesStyleAcrossACutOfARunTooLongForAWord) {
 }
 
 TEST(ParagraphSetter, EndsALineWithoutAHyphenWhereThereIsNoRoomForOne) {
-  // "aaa-" is wider than the line, and "aaa" is not: sooner than have the
-  // line too wide, the word is broken there with no hyphen shown.
+  // "aaa-" is wider than the line, and "aaa" is not. Rather than make the line
+  // too wide, the setter breaks the word there and shows no hyphen.
   TestMeasure measure = Tens();
   BetweenAAndB language;
   const Set set = SetText("aaabbb", measure, {.width = 30, .hyphenator = language.Get()});
@@ -1146,8 +1151,8 @@ TEST(ParagraphSetter, CutsAWordThatIsWiderThanALine) {
 }
 
 TEST(ParagraphSetter, FillsTheLineBeforeAWordThatHasToBeCut) {
-  // The word is not kept for a line of its own: it begins where there is
-  // room for some of it.
+  // The setter does not move the word to a line of its own: it begins where
+  // there is room for some of it.
   TestMeasure measure = Tens();
   const Set set = SetText("xx aaaaaaaaaaaa", measure, {.width = 50});
 
@@ -1155,7 +1160,7 @@ TEST(ParagraphSetter, FillsTheLineBeforeAWordThatHasToBeCut) {
 }
 
 TEST(ParagraphSetter, CutsNoWordThatALineCanHold) {
-  // The only cut there could be is a last resort, and it is not one.
+  // The only possible cut is a last resort, and the setter does not make it.
   TestMeasure measure = Tens();
   const Set set = SetText("xx aaaaa", measure, {.width = 50});
 
@@ -1175,8 +1180,8 @@ TEST(ParagraphSetter, CutsAStretchByTheNarrowestOfTheLines) {
 }
 
 TEST(ParagraphSetter, CutsWhereAWordOfTwoStylesIsTooWideTogether) {
-  // Each half fits a line and the two do not; nothing but the change of
-  // style comes between them.
+  // Each half fits on a line and the two together do not, and only the change
+  // of style separates them.
   TestMeasure measure = Tens();
   const Set set = SetRuns({{.text = "aaaa", .style = 0}, {.text = "bbbb", .style = 1}}, measure, {.width = 60});
 
@@ -1196,7 +1201,7 @@ TEST(ParagraphSetter, LetsALineBeTooWideOnlyForOneCharacterThatIs) {
 }
 
 TEST(ParagraphSetter, DoesNotPartAMarkFromTheLetterItIsSetOver) {
-  // Each e has an acute accent after it as a character of its own.
+  // Each e is followed by a combining acute accent, a character of its own.
   TestMeasure measure = Tens();
   const Set set = SetText(
       "e\xCC\x81"
@@ -1225,8 +1230,8 @@ TEST(ParagraphSetter, CutsARunOfBytesTooLongToTakeAsOneWord) {
 }
 
 TEST(ParagraphSetter, CutsALongRunOfBytesBetweenCharacters) {
-  // Each character is two bytes, and the run is cut at 252 bytes or just
-  // after: never inside one.
+  // Each character is two bytes, and the setter cuts the run at 252 bytes or
+  // just after, never inside a character.
   TestMeasure measure = Tens();
   std::string word;
   for (int i = 0; i < 400; ++i) {
@@ -1388,8 +1393,8 @@ const std::string& OneOf(const std::vector<std::string>& choices, UpTo& upTo) {
   return choices[upTo(static_cast<std::uint32_t>(choices.size() - 1))];
 }
 
-// An address on the web or for e-mail, made up by `upTo`, with what a
-// sentence may put round it; or a word that is nearly one.
+// A web or e-mail address that `upTo` makes up, with the punctuation that a
+// sentence may put around it, or a word that is nearly an address.
 template <typename UpTo>
 std::string MadeUpAddress(UpTo& upTo) {
   const std::vector<std::string> openings = {"", "", "", "(", "\xE2\x80\x9C", "<", "'"};
@@ -1434,9 +1439,8 @@ std::string MadeUpAddress(UpTo& upTo) {
   return address;
 }
 
-// Text of the kinds of thing a paragraph can hold, made from `seed`; with
-// `addresses`, an address or something like one for about one word in
-// eight.
+// Text of the kinds that a paragraph can hold, generated from `seed`. With
+// `addresses`, about one word in eight is an address or something like one.
 std::string MadeUpText(std::uint32_t seed, std::size_t words, bool longWords, bool addresses = false) {
   std::mt19937 random(seed);
   const auto upTo = [&random](std::uint32_t most) { return static_cast<std::uint32_t>(random() % (most + 1)); };
@@ -1476,8 +1480,8 @@ std::string MadeUpText(std::uint32_t seed, std::size_t words, bool longWords, bo
 
 bool IsBetweenWords(char ch) { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n'; }
 
-// What is true of the lines of any paragraph, whatever its text: each
-// failure is said, and the count of them returned.
+// Checks what is true of the lines of any paragraph, whatever its text. Reports
+// each failure, and returns how many there were.
 int CheckLines(const Set& set, TestMeasure& measure, const Setting& setup, const std::string& what) {
   int failures = 0;
   const auto fail = [&](const std::string& why, std::size_t line) {
@@ -1511,8 +1515,8 @@ int CheckLines(const Set& set, TestMeasure& measure, const Setting& setup, const
     if (on.find('\n') != std::string_view::npos) {
       fail("has a line feed on it", i);
     }
-    // Its width, added up from its text: runs of spaces are one space each
-    // wide, and the marks are nothing.
+    // Its width, added up from its text: each space in a run of spaces is one
+    // space wide, and the marks have no width.
     const std::string shown = WithoutMarks(std::string(on));
     std::uint32_t width = 0;
     std::uint32_t spaces = 0;
@@ -1538,8 +1542,8 @@ int CheckLines(const Set& set, TestMeasure& measure, const Setting& setup, const
     if (line.overfull != (line.width > allowed)) {
       fail("is wrong about being too wide", i);
     }
-    // One character can be wider than a line; nothing else that has any
-    // width is on the line with it.
+    // One character can be wider than a line, and then nothing else that has
+    // any width is on the line with it.
     if (line.overfull && (characters != 1 || spaces != 0)) {
       fail("is too wide with more on it than one character", i);
     }
@@ -1586,9 +1590,9 @@ TEST(ParagraphSetter, PutsAllOfAnyTextOnLinesThatAddUp) {
 
 // ---- A second way of making a paragraph's items ----
 //
-// The whole paragraph at once, with all the memory it wants: every word
-// found, cut and measured before the breaker is given anything, and a
-// breaker with nodes enough to hold the whole of it.
+// The whole paragraph at once, with all the memory it needs: the test finds,
+// cuts and measures every word before it gives the breaker anything, and the
+// breaker has enough nodes to hold the whole paragraph.
 
 struct PlainItem {
   enum class Kind : std::uint8_t { kBox, kSpace, kHyphen, kFree, kAddress, kLineEnd };
@@ -1640,8 +1644,8 @@ std::vector<PlainItem> PlainItemsOf(const std::string& text, TestMeasure& measur
     }
     const std::string word = text.substr(at, end - at);
     const bool address = bn::test::IsAddress(word);
-    // Where it may be broken with a hyphen shown: where it has soft hyphens,
-    // or else where the hyphenator says, if it is no address.
+    // Where it may be broken with a hyphen shown: at its soft hyphens if it has
+    // any, or else where the hyphenator finds places, if it is not an address.
     std::vector<std::size_t> hyphens;
     if (word.find(kSoftHyphen) == std::string::npos && hyphenator != nullptr && !address) {
       std::vector<std::uint8_t> places(Hyphenator::kMaxLetters);
@@ -1686,7 +1690,7 @@ std::vector<PlainItem> PlainItemsOf(const std::string& text, TestMeasure& measur
         const bool figure = dash == 1 && i < word.size() && word[i] >= '0' && word[i] <= '9';
         const bool joined = word.compare(i, kWordJoiner.size(), kWordJoiner) == 0 ||
                             word.compare(i, kNoBreakNothing.size(), kNoBreakNothing) == 0;
-        // Punctuation that no line is to begin with.
+        // Punctuation that no line may begin with.
         bool closing = false;
         for (const std::string_view mark : {".", ",", ";", ":", "!", "?", ")", "]", "}", ">", "\"", "'", "\xE2\x80\x99",
                                             "\xE2\x80\x9D", "\xC2\xBB"}) {
@@ -1716,7 +1720,7 @@ class KeptItems final : public LineSink {
   std::vector<Line> lines;
 };
 
-// The lines of a paragraph's text by that second way.
+// The lines of a paragraph's text, laid out the second way.
 std::vector<TextLine> PlainLinesOf(const std::string& text, TestMeasure& measure, const Setting& setup) {
   const std::vector<PlainItem> items = PlainItemsOf(text, measure, setup.hyphenator);
   std::vector<LineBreaker::Node> nodes(16384);
@@ -1777,8 +1781,8 @@ std::vector<TextLine> PlainLinesOf(const std::string& text, TestMeasure& measure
   return lines;
 }
 
-// Holds the lines the setter gave for `text` to the lines of the second
-// way.
+// Checks the lines that the setter delivered for `text` against the lines of
+// the second way.
 void ExpectTheSecondWaysLines(const Set& set, const std::string& text, const Setting& setup, const std::string& what) {
   TestMeasure plain;
   const std::vector<TextLine> expected = PlainLinesOf(text, plain, setup);
@@ -1825,8 +1829,8 @@ TEST(ParagraphSetter, SetsAParagraphAsASecondWayOfMakingItsItemsDoes) {
 }
 
 TEST(ParagraphSetter, SetsAddressesAsASecondWayOfMakingItsItemsDoes) {
-  // Paragraphs mostly of addresses and words like them, on lines that hold
-  // one or two, so that many lines end inside one.
+  // Paragraphs mostly of addresses and words like them, on lines that hold one
+  // or two of them, so that many lines end inside an address.
   BetweenAAndB language;
   int compared = 0;
   int insideAddresses = 0;  // Lines that end inside an address.
@@ -1901,9 +1905,9 @@ TEST(ParagraphSetter, DoesNoMoreInOneCallThanItSaysItWill) {
 }
 
 TEST(ParagraphSetter, IsHeldToThatByTextMadeToBeAwkward) {
-  // One run of bytes with no space in it, every character wider than the
-  // line; soft hyphens end to end; a word in a new style at every letter;
-  // and line feeds by the hundred, with the fewest records there may be.
+  // Texts laid out with the fewest records allowed: one run of bytes with no
+  // space in it, with every character wider than the line, soft hyphens end to
+  // end, a word in a new style at every letter, and hundreds of line feeds.
   BetweenAAndB language;
   std::string marks;
   for (int i = 0; i < 500; ++i) {
@@ -1931,7 +1935,7 @@ TEST(ParagraphSetter, IsHeldToThatByTextMadeToBeAwkward) {
     }
   }
 
-  // And the styles: twelve to a word, in a word that is long besides.
+  // And the styles: twelve to a word, in a word that is also long.
   Runs runs;
   for (std::uint16_t i = 0; i < 400; ++i) {
     runs.push_back({.text = "ab", .style = static_cast<std::uint16_t>(i % 13)});

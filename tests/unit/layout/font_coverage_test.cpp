@@ -24,8 +24,8 @@ using bn::test::EmptyFace;
 using bn::test::FontImageBytes;
 using bn::test::ImageFace;
 
-// An image of two faces: the serif's regular has a, b and e acute, the
-// sans's regular c and a Chinese character.
+// An image of two faces: the serif's regular face has a, b and e acute, and the
+// sans's regular face has c and a Chinese character.
 std::vector<std::uint8_t> TwoFaces() {
   ImageFace serif = EmptyFace(0, 0);
   ImageFace sans = EmptyFace(1, 0);
@@ -52,9 +52,9 @@ std::set<std::uint32_t> Listed(const CharacterSet& set) {
 
 struct CoverageFixture {
   CoverageFixture() {
-    // What a page draws, of which d and U+4E00 no face has; a line's end,
-    // a control character of Latin-1 and a soft hyphen, which are never
-    // drawn; and a row with nothing in it, its one character taken out.
+    // Characters that a page draws, of which no face has d or U+4E00. Also a
+    // line's end, a Latin-1 control character and a soft hyphen, which are
+    // never drawn, and an empty row, whose one character the fixture removes.
     for (const std::uint32_t character :
          {std::uint32_t{'a'}, std::uint32_t{'c'}, std::uint32_t{'d'}, std::uint32_t{0x00E9}, std::uint32_t{0x4E00},
           std::uint32_t{'\n'}, std::uint32_t{0x0085}, std::uint32_t{0x00AD}, std::uint32_t{0x2000}}) {
@@ -81,9 +81,10 @@ TEST(FontCoverage, CountsWhatNoFaceHasOfTheCharactersAPageDraws) {
   EXPECT_EQ(f.coverage.Lacking(), 2U);
   EXPECT_FALSE(f.coverage.FacesUnread());
   EXPECT_EQ(Listed(f.set), (std::set<std::uint32_t>{'d', 0x4E00}));
-  // A row at a step: the set's three rows (Latin-1, U+4E00 and the empty
-  // one) sifted, and looked at in each of the two faces; and a step to go
-  // on to each face.
+  // Each step works on one row, apart from a step that moves on to a face. The
+  // steps remove the characters that do not count from the set's three rows
+  // (Latin-1, U+4E00 and the empty one), look at each row in each of the two
+  // faces, and move on to each face.
   EXPECT_EQ(steps, (3U * 3U) + 2U);
   EXPECT_FALSE(f.coverage.Step()) << "it is over";
 }
@@ -106,7 +107,7 @@ TEST(FontCoverage, HoldsOneFaceAtATimeOfAnImageReadThroughAMap) {
 TEST(FontCoverage, SaysWhereAFaceCouldNotBeRead) {
   CoverageFixture f;
   const std::vector<std::uint8_t> image = TwoFaces();
-  // Room for the image's head and records, and for no face's glyphs.
+  // Room for the image's header and records, but not for any face's glyphs.
   bn::test::CopyingByteMap map(image, 200);
   bn::draw::FontImage fonts;
   ASSERT_EQ(fonts.Open(map), bn::draw::FontStatus::kOk);

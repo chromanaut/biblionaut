@@ -89,12 +89,12 @@ struct TestBlock {
   SegmentBlockKind kind = SegmentBlockKind::kParagraph;
   BlockStyle style;
   std::vector<Piece> pieces;
-  // Its end says the block after carries it on (epub::kEndCarriedOn).
+  // Its end says that the next block continues it (epub::kEndCarriedOn).
   bool carriedOn = false;
 };
 
 using Chapter = std::vector<TestBlock>;
-// The size of each picture whose size the chapter's directory has.
+// The size of each picture that the chapter's directory gives a size for.
 using Sizes = std::map<std::uint16_t, std::pair<std::uint16_t, std::uint16_t>>;
 
 Piece Words(std::string text) {
@@ -111,8 +111,8 @@ Piece InStyle(std::uint16_t bits, std::uint8_t language = 0) {
   return piece;
 }
 
-// A style item that says how large the text under it is, of its block's
-// in thousandths: what a capital that is dropped stands under.
+// A style item that gives the size of the text under it, in thousandths of its
+// block's size: the style item that a drop cap stands under.
 Piece Sized(std::uint16_t size, std::uint16_t bits = 0) {
   Piece piece;
   piece.what = Piece::What::kStyle;
@@ -136,8 +136,8 @@ TestBlock Paragraph(std::string text, const BlockStyle& style = {}) {
   return block;
 }
 
-// A style with some of what a block may say, each in whole pixels as the
-// tests' own rules read them (below).
+// A style with some of the values that a block may specify, each in whole
+// pixels, as the tests' own rules read them (below).
 struct Says {
   std::int16_t lineHeight = 0;
   std::int16_t indent = 0;
@@ -169,14 +169,13 @@ BlockStyle StyleThat(const Says& says) {
   return style;
 }
 
-// ---- What a block comes to, by the tests' own rules ----
+// ---- A block's measurements, by the tests' own rules ----
 
-// A block's lengths are taken as whole pixels and nothing else of them is
-// looked at; a run's style is its two lowest bits; and a run in a
-// language of the chapter's has its words broken by `hyphenator`. A
-// capital stands beside as many lines as its run's size is times the
-// block's, where that is two or more, and is `droppedWidth` wide and 20
-// more for each of its bytes.
+// The rules read only the pixels of a block's lengths, and a run's style is its
+// two lowest bits. `hyphenator` breaks the words of a run in one of the
+// chapter's languages. A drop cap stands beside as many lines as its run's size
+// divided by the block's, where that is two or more, and is `droppedWidth` wide
+// plus 20 for each of its bytes.
 class Rules final : public BlockSetting {
  public:
   static std::uint16_t Pixels(const StyleLength& length) {
@@ -244,8 +243,8 @@ class Rules final : public BlockSetting {
   std::uint16_t narrowestColumn = 100;
   std::uint16_t characterWidth = 0;  // None: a table's columns are even.
   bool badWidths = false;
-  // Each capital asked of, the style item it was said to stand under, and
-  // how many runs had been asked of by then.
+  // Each capital that the pager asked about, the style item that it was said to
+  // stand under, and how many runs the pager had asked about by then.
   std::vector<std::string> capitals;
   std::vector<RunStyle> capitalRuns;
   std::vector<int> capitalsAfterRuns;
@@ -253,16 +252,18 @@ class Rules final : public BlockSetting {
   int blocksAsked = 0;
   int runsAsked = 0;
   int picturesAsked = 0;
-  // Where every block of a chapter has this many characters: how many
-  // blocks were asked of that said they had some other number before them.
+  // Where every block of a chapter has this many characters, how many blocks
+  // the pager asked about that reported some other number of characters before
+  // them.
   std::uint32_t charactersABlock = 0;
   int blocksMisplaced = 0;
-  // Runs asked of whose block was not the last whose record was asked of.
+  // The runs that the pager asked about whose block was not the last block
+  // whose record it asked about.
   std::uint32_t lastBlockAsked = 0xFFFFFFFFU;
   int runsOutOfTurn = 0;
 };
 
-// What gathers lines.
+// Collects lines.
 class Gathered final : public TextLineSink, public ChapterLineSink {
  public:
   void OnLine(const TextLine& line) noexcept override { text.push_back(line); }
@@ -273,10 +274,10 @@ class Gathered final : public TextLineSink, public ChapterLineSink {
 
 bool Asks(const BlockStyle& style, std::uint16_t bit) { return (style.breaking & bit) != 0; }
 
-// The capital a block begins with, looked for over the block whole: the
-// first characters of its text, as many as its record says, of what comes
-// before a picture and before a style item that has text before it; and
-// the last style item that has none before it.
+// The capital that a block begins with, found by looking at the whole block:
+// the first characters of its text, as many as its record says, taken from the
+// text before any picture and before any style item that has text before it;
+// and the last style item that has no text before it.
 struct Capital {
   std::string bytes;
   RunStyle run;
@@ -310,17 +311,17 @@ Capital CapitalOf(const TestBlock& block) {
   return capital;
 }
 
-// Where a block of a row of a table set side by side is set: where its
-// cell's columns begin, and how wide they are.
+// Where a block of a table's row laid out side by side goes: where its cell's
+// columns begin, and how wide they are.
 struct CellPlace {
   std::uint16_t left = 0;
   std::uint16_t room = 0;
 };
 using Cells = std::map<std::uint32_t, CellPlace>;
 
-// Every line of a chapter, worked out a block at a time with the setter
-// given each block's text whole, and none of the pager; a block in `cells`
-// as wide as its cell, with no capital dropped.
+// Every line of a chapter, worked out a block at a time by passing the setter
+// each block's whole text, without the pager. A block in `cells` is as wide as
+// its cell, and has no drop cap.
 std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, const Cells& cells = {}) {
   std::vector<ChapterLine> all;
   std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
@@ -345,8 +346,8 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
           static_cast<std::uint16_t>(indent < cell->second.room ? cell->second.room - indent : cell->second.room);
     }
 
-    // The capital, if the block has one and the rules drop it: the lines
-    // beside it are narrower, and its bytes are not the setter's.
+    // The capital, if the block has one and the rules drop it: the lines beside
+    // it are narrower, and the setter does not receive its bytes.
     const Capital capital = cell == cells.end() ? CapitalOf(block) : Capital{};
     DroppedMeasures dropped;
     if (!capital.bytes.empty()) {
@@ -402,16 +403,16 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
         somethingSeen = true;
       }
     }
-    // A block carried on in the next ends no paragraph: its last line is
-    // set as any other is.
+    // A block that the next block continues ends no paragraph: the setter lays
+    // out its last line as it lays out any other.
     while (!setter.Finish(block.carriedOn)) {
     }
     if (gathered.text.empty()) {
       gathered.text.push_back(TextLine{.last = !block.carriedOn});
     }
-    // A block that carries on the one before is of its paragraph: no space
-    // between them, and its first line kept with the line before as a
-    // paragraph's lines are with each other.
+    // A block that continues the one before belongs to its paragraph: there is
+    // no space between them, and its first line is kept with the line before as
+    // a paragraph's lines are kept with each other.
     const bool carries = Asks(block.style, bn::epub::kBreakCarriesOn);
     for (std::size_t i = 0; i < gathered.text.size(); ++i) {
       const TextLine& line = gathered.text[i];
@@ -436,10 +437,10 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
         flags |=
             number == 0 || Asks(block.style, bn::epub::kBreakPageBefore) ? std::uint32_t{bn::layout::kLineStarts} : 0U;
       } else {
-        // The block's second line and its last are kept with the line
-        // before, so that no page ends after its first line nor begins with
-        // its last: of its paragraph, where it carries on the block before
-        // or is carried on in the next.
+        // The block's second line and its last line are kept with the line
+        // before, so that no page ends after its first line or begins with its
+        // last. Where the block continues the block before, or the next block
+        // continues it, this applies to the paragraph's lines instead.
         flags |= Asks(block.style, bn::epub::kBreakKeepTogether) || i < beside || (i == 1 && !carries) ||
                          (last && !block.carriedOn)
                      ? std::uint32_t{bn::layout::kLineKept}
@@ -448,8 +449,9 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
       if (i < beside) {
         made.beside = static_cast<std::uint8_t>(beside - i);
         if (i + 1 == gathered.text.size()) {
-          // The block's last line, with fewer lines than the capital
-          // stands beside: as high as those it lacks as well.
+          // The block's last line, in a block with fewer lines than the capital
+          // stands beside: it is also as high as the lines that the block
+          // lacks.
           made.height =
               static_cast<std::uint16_t>(std::min<std::size_t>(std::size_t{made.height} * (beside - i), 65535));
         }
@@ -474,8 +476,8 @@ using Lines = std::vector<ChapterLine>;
 bool Starts(const ChapterLine& line) { return line.Is(bn::layout::kLineStarts); }
 bool MayBegin(const ChapterLine& line) { return Starts(line) || !line.Is(bn::layout::kLineKept); }
 
-// How high the lines from `first` up to, and not including, `end` stand on
-// a page that begins with `first`.
+// Returns the height of the lines from `first` up to, and not including, `end`,
+// on a page that begins with `first`.
 std::uint32_t HeightOf(const Lines& lines, std::size_t first, std::size_t end) {
   std::uint32_t height = lines[first].height;
   if (Starts(lines[first])) {
@@ -517,7 +519,7 @@ std::size_t UpByHand(const Lines& lines, std::size_t end, std::uint16_t pageHeig
   return highest;
 }
 
-// Where the page that is to show the line `asked` begins.
+// Where the page that shows the line `asked` begins.
 std::size_t HoldingByHand(const Lines& lines, std::size_t asked, std::uint16_t pageHeight) {
   for (std::size_t place = asked;; --place) {
     if (place != asked && HeightOf(lines, place, asked + 1) > pageHeight) {
@@ -529,8 +531,8 @@ std::size_t HoldingByHand(const Lines& lines, std::size_t asked, std::uint16_t p
   }
 }
 
-// How many of the lines are above a place: in a block before it, or in
-// its block and beginning before it.
+// How many of the lines are above a place: those in a block before it, and
+// those in its block that begin before it.
 std::size_t LinesAbove(const Lines& lines, ChapterPlace place) {
   std::size_t above = 0;
   while (above < lines.size() &&
@@ -540,8 +542,8 @@ std::size_t LinesAbove(const Lines& lines, ChapterPlace place) {
   return above;
 }
 
-// The line that holds a place: the last of its block that begins at or
-// before it, and the block's first if none does.
+// The line that holds a place: the last line of its block that begins at or
+// before the place, or the block's first line if none does.
 std::size_t LineHolding(const Lines& lines, ChapterPlace place) {
   std::size_t holding = lines.size();
   for (std::size_t i = 0; i < lines.size(); ++i) {
@@ -556,7 +558,7 @@ ChapterPlace PlaceOf(const Lines& lines, std::size_t index, std::uint32_t blocks
   return index < lines.size() ? lines[index].Place() : ChapterPlace{.block = blocks, .into = 0};
 }
 
-// ---- Numbers that are the same every run ----
+// ---- Numbers that are the same on every run ----
 
 class Dice {
  public:
@@ -588,8 +590,8 @@ std::string WordsFrom(std::uint32_t seed, std::size_t bytes) {
   return SomeWords(dice, bytes);
 }
 
-// A chapter of so many blocks, with everything a page is chosen by: each
-// number drawn in a statement of its own.
+// A chapter of `blocks` blocks, with everything that the choice of a page
+// depends on. Each number is drawn in a statement of its own.
 Chapter MadeUpChapter(std::uint32_t seed, std::size_t blocks) {
   Dice dice(seed);
   Chapter chapter;
@@ -631,8 +633,9 @@ Chapter MadeUpChapter(std::uint32_t seed, std::size_t blocks) {
       block.pieces.push_back(Words("   "));
     } else {
       block.kind = pick == 3 ? SegmentBlockKind::kHeading : SegmentBlockKind::kParagraph;
-      // No more than a block may have: what SomeWords() goes past what it
-      // is asked for, a picture in each run and a capital are left room for.
+      // No more than a block may have, with room left for the bytes by which
+      // SomeWords() exceeds what it is asked for, a picture in each run, and a
+      // capital.
       std::size_t room = bn::epub::kSegmentMostBlockCharacters - 64;
       const std::uint32_t runs = 1 + dice.Below(4);
       for (std::uint32_t run = 0; run < runs; ++run) {
@@ -643,8 +646,8 @@ Chapter MadeUpChapter(std::uint32_t seed, std::size_t blocks) {
         const std::size_t bytes = size == 0  ? 3000 + dice.Below(4000)
                                   : size < 3 ? 400 + dice.Below(900)
                                              : dice.Below(160);
-        // Cut at a space where it would take the block past the most, the
-        // numbers drawn being the same either way.
+        // Cut the words at a space where they would take the block past the
+        // most. The numbers drawn are the same either way.
         std::string words = SomeWords(dice, bytes);
         if (words.size() > room) {
           const std::size_t space = room == 0 ? std::string::npos : words.rfind(' ', room - 1);
@@ -656,10 +659,10 @@ Chapter MadeUpChapter(std::uint32_t seed, std::size_t blocks) {
           block.pieces.push_back(Picture(static_cast<std::uint16_t>(dice.Below(12))));
         }
       }
-      // One block in four says it begins with a capital that is dropped,
-      // of one to three characters; and most of those begin with one, under
-      // a style item of some size, beside none to nine lines. Nothing is
-      // drawn for it, so that the chapters are otherwise what they were.
+      // One block in four says that it begins with a drop cap of one to three
+      // characters, and most of those begin with one, under a style item of
+      // some size, beside none to nine lines. The capitals draw no numbers from
+      // the dice, so the rest of each chapter is the same as without them.
       if ((seed + i) % 4 == 0) {
         static const std::array<std::string_view, 5> kCapitals = {"T", "\xE2\x80\x9CI", "\xC3\x89", "A ",
                                                                   "\xC2\xAB\xC2\xBFQ"};
@@ -683,8 +686,8 @@ Chapter MadeUpChapter(std::uint32_t seed, std::size_t blocks) {
   return chapter;
 }
 
-// The style of a block that carries on another of `style`, as the importer
-// writes one: the paragraph's, but for what only its first block has.
+// The style of a block that continues another block of `style`, as the importer
+// writes it: the paragraph's style, except for what only its first block has.
 BlockStyle CarryingOn(BlockStyle style) {
   style.has =
       static_cast<std::uint16_t>((std::uint32_t{style.has} | bn::epub::kBlockIndent | bn::epub::kBlockBreaking) &
@@ -697,11 +700,11 @@ BlockStyle CarryingOn(BlockStyle style) {
   return style;
 }
 
-// A chapter made up as MadeUpChapter() makes one, with some of its
-// paragraphs cut in two or three where a space is, as the importer cuts a
-// paragraph too long for a block: each part after the first carries on the
-// one before, and begins in the style the text it carries on was in. Each
-// number is drawn in a statement of its own.
+// A chapter made up as MadeUpChapter() makes one, with some of its paragraphs
+// cut in two or three at a space, as the importer cuts a paragraph too long for
+// a block. Each part after the first continues the one before, and begins in
+// the style of the text that it continues. Each number is drawn in a statement
+// of its own.
 Chapter WithParagraphsCarriedOn(const Chapter& made, std::uint32_t seed) {
   Dice dice((seed * 29U) + 3U);
   Chapter chapter;
@@ -713,7 +716,8 @@ Chapter WithParagraphsCarriedOn(const Chapter& made, std::uint32_t seed) {
     TestBlock rest = block;
     const std::uint32_t cuts = 1 + dice.Below(2);
     for (std::uint32_t cut = 0; cut < cuts; ++cut) {
-      // The spaces it may be cut at: with text of the block before them.
+      // The spaces where the block may be cut, each with text of the block
+      // before it.
       std::vector<std::pair<std::size_t, std::size_t>> spaces;
       for (std::size_t p = 0; p < rest.pieces.size(); ++p) {
         const std::string& text = rest.pieces[p].text;
@@ -753,13 +757,13 @@ Chapter WithParagraphsCarriedOn(const Chapter& made, std::uint32_t seed) {
 
 // ---- Where cells' rows and tables begin ----
 
-// Marks each block in a cell with how far back its row and its table begin,
-// as the importer does: a row is the blocks one after another of the same
-// row of the same outermost table, a block in a table inside a cell going
-// with the row it comes in (the one before it, or, at a table's start, the
-// one after); a table is its rows one after another; a block in no cell
-// ends both. A block after its table's first row says as well how far that
-// row's cells of the outermost table reach, spans counted.
+// Marks each block in a cell with how far back its row and its table begin, as
+// the importer does. A row is the consecutive blocks of the same row of the
+// same outermost table. A block in a table inside a cell belongs to the row
+// that it appears in (the row before it, or, at a table's start, the row after
+// it). A table is its consecutive rows, and a block in no cell ends both. A
+// block after its table's first row also records how far that row's cells of
+// the outermost table reach, counting spans.
 void MarkStarts(Chapter& chapter) {
   bool open = false;
   bool keyed = false;
@@ -836,9 +840,9 @@ struct PagerFixture {
     ASSERT_EQ(bundle.Open(file), BundleStatus::kOk);
   }
 
-  // Writes the chapter into a new bundle, its cells marked with where
-  // their rows and tables begin unless `markStarts` says not, opens it to
-  // be read, and makes the pager.
+  // Writes the chapter into a new bundle, marking its cells with where their
+  // rows and tables begin unless `markStarts` is false. Opens the chapter for
+  // reading, and makes the pager.
   void Write(const Chapter& written, const Sizes& pictureSizes = {}) {
     chapter = written;
     if (markStarts) {
@@ -857,8 +861,8 @@ struct PagerFixture {
       for (const Piece& piece : block.pieces) {
         switch (piece.what) {
           case Piece::What::kText:
-            // A piece at a time, cut where a character ends and wherever
-            // else that falls, as a document's text comes.
+            // A piece at a time, each cut where a character ends, wherever that
+            // falls, as a document's text arrives.
             for (std::size_t at = 0; at < piece.text.size();) {
               std::size_t end = std::min(piece.text.size(), at + 700);
               while (end < piece.text.size() && (static_cast<std::uint8_t>(piece.text[end]) & 0xC0U) == 0x80U) {
@@ -887,7 +891,7 @@ struct PagerFixture {
     Finish();
   }
 
-  // Ends the chapter the writer was given, commits it and opens it.
+  // Ends the chapter that the writer received, commits it and opens it.
   void Finish() {
     ASSERT_EQ(writer.BeginEndBlocks(), SegmentStatus::kOk);
     while (writer.Step()) {
@@ -911,8 +915,8 @@ struct PagerFixture {
   Lines ByHand() const { return LinesByHand(chapter, sizes, rules); }
   std::uint32_t Blocks() const { return static_cast<std::uint32_t>(chapter.size()); }
 
-  // Does the work that was begun to its end, each step held to what a
-  // step may do.
+  // Runs the work that was begun to its end, and checks that each step stays
+  // within what a step may do.
   PagerStatus Run() {
     std::size_t steps = 0;
     for (bool more = true; more; ++steps) {
@@ -988,7 +992,7 @@ struct PagerFixture {
   std::uint32_t mostLines = 0;
 };
 
-// What is the same of two lines, a line on a page having a top besides.
+// Checks what two lines must have in common; a line on a page also has a top.
 void ExpectSameLine(const ChapterLine& got, const ChapterLine& want, const std::string& what) {
   EXPECT_EQ(got.block, want.block) << what;
   EXPECT_EQ(got.begin, want.begin) << what;
@@ -1005,8 +1009,8 @@ std::string Named(const char* what, ChapterPlace place) {
   return std::string(what) + " " + std::to_string(place.block) + "+" + std::to_string(place.into);
 }
 
-// The page is the lines `first` up to `end` of the chapter's, each where
-// adding the heights up puts it.
+// Checks that the page is the chapter's lines from `first` up to `end`, each
+// where adding up the heights puts it.
 void ExpectPage(const PagerFixture::Got& got, const Lines& all, std::size_t first, std::size_t end, bool filledDown,
                 std::uint32_t blocks, const std::string& what, const ChapterPlace* next = nullptr) {
   ASSERT_EQ(got.status, PagerStatus::kOk) << what;
@@ -1030,8 +1034,9 @@ void ExpectPage(const PagerFixture::Got& got, const Lines& all, std::size_t firs
   }
 }
 
-// The page above a place, as adding up has it: filled down from its first
-// line if that line starts a page, and up to the place otherwise.
+// Checks the page above a place against adding up the heights: filled down from
+// its first line if that line starts a page, and filled up to the place
+// otherwise.
 void ExpectPageAbove(const PagerFixture::Got& got, const Lines& all, ChapterPlace before, std::uint16_t pageHeight,
                      std::uint32_t blocks) {
   const std::string what = Named("the page above", before);
@@ -1051,8 +1056,8 @@ void ExpectPageAbove(const PagerFixture::Got& got, const Lines& all, ChapterPlac
 
 // ---- Rows of tables, worked out over the whole chapter ----
 
-// How deep in tables a block is: 0 in none, 1 in a cell of a table in no
-// cell, 2 deeper.
+// How deeply a block is nested in tables: 0 in none, 1 in a cell of a table
+// that is in no cell, and 2 deeper.
 int DepthOf(const TestBlock& block) {
   if ((block.style.has & bn::epub::kBlockTable) == 0 || block.style.tableDepth == 0) {
     return 0;
@@ -1072,8 +1077,8 @@ struct HandRow {
   bool deeper = false;      // A block of it is in a table inside a cell.
 };
 
-// The rows of a chapter: the blocks one after another that say their row
-// begins at the same block.
+// The rows of a chapter: the consecutive blocks that say their row begins at
+// the same block.
 std::vector<HandRow> RowsByHand(const Chapter& chapter) {
   std::vector<HandRow> rows;
   for (std::uint32_t i = 0; i < chapter.size(); ++i) {
@@ -1090,8 +1095,8 @@ std::vector<HandRow> RowsByHand(const Chapter& chapter) {
   return rows;
 }
 
-// How many columns a table has: as far as the cells of the outermost table
-// in its first row reach, spans counted.
+// How many columns a table has: how far the cells of the outermost table in its
+// first row reach, counting spans.
 int ColumnsByHand(const Chapter& chapter, std::uint32_t first) {
   int columns = 0;
   for (std::uint32_t i = first; i < chapter.size(); ++i) {
@@ -1107,17 +1112,17 @@ int ColumnsByHand(const Chapter& chapter, std::uint32_t first) {
   return columns;
 }
 
-// What a chapter's pages are made of, worked out over the whole of it: its
-// lines as pages are chosen, a row set side by side being one line as high
-// as its highest cell; and the records each of those is on a page, a row's
-// with their tops down the row.
+// What a chapter's pages are made of, worked out over the whole chapter: its
+// lines as the page chooser sees them, where a row laid out side by side is one
+// line as high as its highest cell; and the records that each of those lines is
+// on a page, where a row's records have their tops measured down the row.
 struct ByHand {
   Lines units;
   std::vector<Lines> records;
-  std::vector<std::uint32_t> lastBlocks;  // The last block each is of.
-  Lines all;                              // Every line, as a block's lines are given.
+  std::vector<std::uint32_t> lastBlocks;  // The last block of each.
+  Lines all;                              // Every line, as the pager passes a block's lines.
 
-  // The line, as pages are chosen, that holds a place.
+  // The line, as the page chooser sees lines, that holds a place.
   std::size_t Holding(ChapterPlace place) const {
     for (std::size_t i = 0; i < units.size(); ++i) {
       if (units[i].block < place.block && lastBlocks[i] >= place.block) {
@@ -1131,8 +1136,8 @@ struct ByHand {
 ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std::uint16_t pageHeight,
                    std::size_t recordCount) {
   const std::vector<HandRow> rows = RowsByHand(chapter);
-  // Rows that can be set side by side as far as their blocks' records say,
-  // and where each of their blocks is set.
+  // Rows that can be laid out side by side as far as their blocks' records say,
+  // and where each of their blocks goes.
   std::vector<bool> side(rows.size(), false);
   Cells cells;
   for (std::size_t r = 0; r < rows.size(); ++r) {
@@ -1174,9 +1179,9 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
       cells[b] = {.left = static_cast<std::uint16_t>(left), .room = static_cast<std::uint16_t>(room)};
     }
   }
-  // Each row's cells, one under another in each, and how high the highest
-  // stands: a row higher than the page, or of more lines than a page has
-  // records for, is set in order.
+  // Each row's cells, with each cell's blocks one under another, and how high
+  // the highest cell stands. A row higher than the page, or with more lines
+  // than a page has records for, is laid out in order.
   const auto rowOf = [&rows](std::uint32_t block) {
     for (std::size_t r = 0; r < rows.size(); ++r) {
       if (block >= rows[r].first && block <= rows[r].last) {
@@ -1191,7 +1196,7 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
   };
   const auto lay = [&chapter](const Lines& all, const HandRow& row) {
     Laid laid;
-    // A cell further over than the table's columns is in its last.
+    // A cell further over than the table's columns is in its last column.
     const int columns = std::max(ColumnsByHand(chapter, row.table), 1);
     std::uint32_t cell = 0;
     int column = -1;
@@ -1268,8 +1273,9 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
   return made;
 }
 
-// The page is the lines `first` up to `end` of those pages are chosen by,
-// as their records, each where adding the heights up puts it.
+// Checks that the page is the lines from `first` up to `end` of those that the
+// page chooser sees, as their records, each where adding up the heights puts
+// it.
 void ExpectRowPage(const PagerFixture::Got& got, const ByHand& hand, std::size_t first, std::size_t end,
                    bool filledDown, std::uint32_t blocks, const std::string& what, const ChapterPlace* next = nullptr) {
   ASSERT_EQ(got.status, PagerStatus::kOk) << what;
@@ -1320,7 +1326,7 @@ TEST(ChapterPager, GivesEachBlocksLinesAsTheSetterSetsTheBlocksText) {
     }
   }
   EXPECT_EQ(at, all.size());
-  // Some of everything was there to be set.
+  // The chapter had some of everything to lay out.
   const auto any = [&all](std::uint8_t flag) {
     return std::any_of(all.begin(), all.end(), [flag](const ChapterLine& line) { return line.Is(flag); });
   };
@@ -1364,8 +1370,8 @@ TEST(ChapterPager, PutsTheSpaceAfterABlockAboveTheNextAndTheBlocksOwnSpaceWithIt
   ASSERT_GT(long4.size(), 2U);
   EXPECT_EQ(long4[0].gap, 6);
   EXPECT_EQ(long4[1].gap, 0);
-  // The chapter's first line starts a page, and brings its space with it;
-  // the others' are between them and the line before.
+  // The chapter's first line starts a page and brings its space with it. The
+  // other lines' spaces are between them and the line before.
   const PagerFixture::Got page = f.Down({0, 0});
   ASSERT_GE(page.lines.size(), 4U);
   EXPECT_EQ(page.lines[0].top, 50U);
@@ -1390,7 +1396,7 @@ TEST(ChapterPager, MarksWhatIsKeptWithTheLineBeforeAndWhatStartsAPage) {
   const int kept = bn::layout::kLineKept;
   const int starts = bn::layout::kLineStarts;
   EXPECT_EQ(flagsOf(0), std::vector<int>({starts}));
-  // The line under the heading; the paragraph's second line, and its last.
+  // The line under the heading, the paragraph's second line, and its last line.
   const std::vector<int> under = flagsOf(1);
   ASSERT_GT(under.size(), 3U);
   EXPECT_EQ(under[0], kept);
@@ -1427,8 +1433,10 @@ TEST(ChapterPager, KeepsAParagraphsFirstTwoLinesTogetherAndItsLastTwo) {
     }
     return kept;
   };
-  // The second line and the last are kept with the one before: one line,
-  // nothing; two, both; three, the whole; four and five, two at each end.
+  // The second line and the last line are kept with the one before. So a
+  // paragraph of one line keeps nothing, one of two keeps both lines, one of
+  // three keeps the whole paragraph, and ones of four and five keep two lines
+  // at each end.
   EXPECT_EQ(marks(0), (std::vector<bool>{false}));
   EXPECT_EQ(marks(1), (std::vector<bool>{false, true}));
   EXPECT_EQ(marks(2), (std::vector<bool>{false, true, true}));
@@ -1459,18 +1467,19 @@ TEST(ChapterPager, KeepsAParagraphsFirstTwoLinesTogetherAndItsLastTwo) {
   const Lines five = f.LinesOf(4);
   EXPECT_EQ(page.page.next, five[3].Place());
 
-  // Filled up, the same: the page above the paragraph of five's fourth line
-  // does not begin with that paragraph's second line.
+  // The same holds when filling up: the page above the paragraph of five's
+  // fourth line does not begin with that paragraph's second line.
   page = f.Up(five[3].Place());
   EXPECT_EQ(page.page.first, (ChapterPlace{4, 0}));
   EXPECT_EQ(page.page.lines, 3U);
-  // And a chapter entered at a paragraph's last line is shown from the
-  // line before it, and at its second line from its first.
+  // And a chapter opened at a paragraph's last line is shown from the line
+  // before it, and one opened at its second line is shown from its first.
   EXPECT_EQ(f.About(five[4].Place()).page.first, five[3].Place());
   EXPECT_EQ(f.About(five[1].Place()).page.first, five[0].Place());
   EXPECT_EQ(f.About(five[2].Place()).page.first, five[2].Place());
 
-  // On a page of one line the rule cannot be kept: each line has a page.
+  // On a page of one line, the pager cannot keep to the rule: each line has a
+  // page.
   f.pageHeight = 20;
   page = f.Down({4, 0});
   EXPECT_EQ(page.page.lines, 1U);
@@ -1502,14 +1511,14 @@ TEST(ChapterPager, MakesTheLinesOfABlockThatIsAPictureAsHighAsThePicture) {
   f.Write({sized, declared, unknown, afterText, paragraph, styled, leading}, {{3, {640, 333}}});
   EXPECT_EQ(f.LinesOf(0)[0].height, 333);  // As the chapter says the file is,
   EXPECT_EQ(f.LinesOf(1)[0].height, 55);   // or as the document declares it,
-  EXPECT_EQ(f.LinesOf(2)[0].height, 100);  // or as the setting has one of which nothing is known.
+  EXPECT_EQ(f.LinesOf(2)[0].height, 100);  // or as the setting gives one whose size is unknown.
   EXPECT_EQ(f.rules.picturesAsked, 3);
   // Only where the picture comes before any text, and only in a block
   // that is a picture.
   EXPECT_EQ(f.LinesOf(3)[0].height, 20);
   EXPECT_EQ(f.LinesOf(4)[0].height, 20);
   EXPECT_EQ(f.rules.picturesAsked, 3);
-  // A style item before it is no text.
+  // A style item before it is not text.
   EXPECT_EQ(f.LinesOf(5)[0].height, 333);
   // And a picture that a paragraph begins with is a picture among words.
   EXPECT_EQ(f.LinesOf(6)[0].height, 20);
@@ -1550,15 +1559,15 @@ TEST(ChapterPager, AsksTheSettingWhatEachRunOfABlockComesTo) {
   f.rules.runsAsked = 0;
   const Lines lines = f.LinesOf(0);
   ASSERT_EQ(lines.size(), 1U);
-  // In the made-up face everything is 4 wider in each style after the
-  // first: so the line is wider than it would be all in one style, by what
-  // setting the same runs by hand comes to.
+  // In the made-up face, everything is 4 wider in each style after the first.
+  // So the line is wider than it would be in one style, by as much as laying
+  // out the same runs by hand gives.
   const Lines want = f.ByHand();
   EXPECT_EQ(lines[0].width, want[0].width);
   EXPECT_GT(lines[0].width, (6U * 36U) + (2U * 18U));
   // Once where the block's text begins, and once for each style item.
   EXPECT_EQ(f.rules.runsAsked, 3);
-  // A block begins in the style that says nothing, whatever the last was in.
+  // A block begins in the default style, whatever style the last block was in.
   EXPECT_EQ(f.LinesOf(1)[0].width, 72U);
 }
 
@@ -1576,9 +1585,9 @@ TEST(ChapterPager, AsksOfABlocksRecordBeforeAnyOfItsRunsAndOfNoOtherBlocksUntilI
   }
   f.Write(chapter);
   f.rules.runsAsked = 0;
-  // Every way of coming to a page, from places in the middle of blocks: so
-  // that the block before is read for what it gives, blocks are set from
-  // part of the way down, and a page is filled up as well as down.
+  // Every way of reaching a page, from places in the middle of blocks, so that
+  // the pager reads the block before for what it gives, lays out blocks from
+  // part of the way down, and fills a page up as well as down.
   for (std::uint32_t block = 0; block < chapter.size(); ++block) {
     for (const std::uint32_t into : {0U, 40U, 200U}) {
       const ChapterPlace place{.block = block, .into = into};
@@ -1596,9 +1605,9 @@ TEST(ChapterPager, AsksOfABlocksRecordBeforeAnyOfItsRunsAndOfNoOtherBlocksUntilI
 TEST(ChapterPager, BreaksAWordWithTheHyphenatorTheSettingGivesForItsRun) {
   bn::layout::Hyphenator hyphenator;
   ASSERT_EQ(hyphenator.Open(bn::hyphenation::BuiltIn().front().table), bn::layout::HyphenStatus::kOk);
-  // Lines that hold one long word and part of the next, in a block whose
-  // second half is in a language of the chapter's: only that half's words
-  // go to the hyphenator the setting has for it.
+  // Lines that hold one long word and part of the next, in a block whose second
+  // half is in one of the chapter's languages. Only that half's words go to the
+  // hyphenator that the setting gives for it.
   const std::string words = "immeasurably considerable representation ";
   TestBlock block = Paragraph(words + words);
   block.pieces.push_back(InStyle(0, 1));
@@ -1619,15 +1628,15 @@ TEST(ChapterPager, BreaksAWordWithTheHyphenatorTheSettingGivesForItsRun) {
   }
   EXPECT_EQ(hyphensBefore, 0);
   EXPECT_GT(hyphensAfter, 0);
-  // At the price the setting puts on a hyphen, which is here more than any
-  // gap costs, no word is broken though the hyphenator is asked.
+  // At the penalty that the setting puts on a hyphen, which here is more than
+  // any gap costs, the setter breaks no word, though it asks the hyphenator.
   f.rules.hyphenPenalty = 90'000'000;
   const Lines dear = f.LinesOf(0);
   EXPECT_EQ(f.setter.WordsAsked(), 6U);
   EXPECT_TRUE(
       std::none_of(dear.begin(), dear.end(), [](const ChapterLine& line) { return line.Is(bn::layout::kLineHyphen); }));
   f.rules.hyphenPenalty = 0;
-  // And with no hyphenator for it, none.
+  // And with no hyphenator for the run, the setter breaks no word.
   f.rules.hyphenator = nullptr;
   const Lines plain = f.LinesOf(0);
   EXPECT_EQ(f.setter.WordsAsked(), 0U);
@@ -1657,7 +1666,7 @@ struct PagesCase {
   std::size_t blocks;
   std::uint16_t pageHeight;
   int width;
-  // Some of its paragraphs cut into blocks that carry them on.
+  // Some of its paragraphs cut into blocks that continue them.
   bool carried = false;
 };
 
@@ -1675,8 +1684,8 @@ TEST_P(ChapterPagerPages, AreTheOnesAddingTheLinesHeightsUpChooses) {
   const std::uint32_t blocks = f.Blocks();
   Dice dice(given.seed * 7);
 
-  // Down from the chapter's first line, a page after another: every line
-  // is on one page.
+  // Down from the chapter's first line, one page after another: every line is
+  // on one page.
   std::vector<std::size_t> firsts;
   for (std::size_t first = 0; first < all.size();) {
     const std::size_t end = DownByHand(all, first, given.pageHeight);
@@ -1689,7 +1698,7 @@ TEST_P(ChapterPagerPages, AreTheOnesAddingTheLinesHeightsUpChooses) {
     first = end;
   }
   ASSERT_GT(firsts.size(), 4U);
-  // And none begins at the chapter's end.
+  // And no page begins at the chapter's end.
   const PagerFixture::Got atEnd = f.Down(f.pager.End());
   EXPECT_EQ(atEnd.status, PagerStatus::kOk);
   EXPECT_FALSE(atEnd.page.found);
@@ -1716,8 +1725,8 @@ TEST_P(ChapterPagerPages, AreTheOnesAddingTheLinesHeightsUpChooses) {
     }
   }
 
-  // The page a place is entered at: a line's first character, one in the
-  // middle of it, and one past its block's end.
+  // The page that the chapter opens at for a place: a line's first character, a
+  // character in the middle of the line, and a place past its block's end.
   for (int i = 0; i < 120; ++i) {
     const ChapterLine& line = all[dice.Below(static_cast<std::uint32_t>(all.size()))];
     const std::uint32_t further = dice.Below(3) == 0 ? 0 : dice.Below(line.end - line.begin + 1);
@@ -1752,8 +1761,8 @@ INSTANTIATE_TEST_SUITE_P(
 
 // ---- Rows of tables ----
 
-// A block in a cell: of a table, its row and column, how many columns it
-// spans, and how deep in tables it is.
+// Puts a block in a cell: of a table, with its row and column, how many columns
+// it spans, and how deeply it is nested in tables.
 void InCell(TestBlock& block, std::uint16_t table, std::uint16_t row, std::uint16_t column, std::uint8_t columnSpan = 1,
             std::uint8_t depth = 1) {
   block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockTable);
@@ -1772,11 +1781,10 @@ TestBlock Cell(std::string text, std::uint16_t row, std::uint16_t column, std::u
   return block;
 }
 
-// A chapter made up as MadeUpChapter() makes one, with some runs of its
-// blocks made the cells of tables: rows of up to four columns, a cell
-// spanning two now and then, of two blocks now and then, and a block in a
-// table inside a cell now and then. Each number is drawn in a statement of
-// its own.
+// A chapter made up as MadeUpChapter() makes one, with some runs of its blocks
+// turned into the cells of tables: rows of up to four columns, with sometimes a
+// cell that spans two columns, a cell of two blocks, or a block in a table
+// inside a cell. Each number is drawn in a statement of its own.
 Chapter WithTables(Chapter chapter, std::uint32_t seed) {
   Dice dice((seed * 13U) + 5U);
   std::uint16_t table = 0;
@@ -1808,8 +1816,8 @@ class ChapterPagerTables : public testing::TestWithParam<PagesCase> {};
 
 TEST_P(ChapterPagerTables, AreTheOnesAddingTheLinesAndTheRowsHeightsUpChooses) {
   const PagesCase& given = GetParam();
-  // Records enough that no page is cut short for want of them: a page of
-  // rows has a record for every line of every cell.
+  // Enough records that no page is cut short for lack of them: a page of rows
+  // has a record for every line of every cell.
   PagerFixture f(512);
   f.rules.width = given.width;
   f.pageHeight = given.pageHeight;
@@ -1819,14 +1827,14 @@ TEST_P(ChapterPagerTables, AreTheOnesAddingTheLinesAndTheRowsHeightsUpChooses) {
   const Lines& units = hand.units;
   const std::uint32_t blocks = f.Blocks();
   Dice dice(given.seed * 7);
-  // Some rows of each kind, or the chapter is not what it is for.
+  // Some rows of each kind, or the chapter does not test what it is for.
   std::size_t sideBySide = 0;
   for (const Lines& records : hand.records) {
     sideBySide += records.size() > 1 || records.front().room != 0 ? 1 : 0;
   }
   ASSERT_GT(sideBySide, 3U);
 
-  // Every block's lines, as the pager gives them a block at a time.
+  // Every block's lines, as the pager passes them a block at a time.
   for (std::uint32_t block = 0; block < blocks; ++block) {
     const Lines got = f.LinesOf(block);
     std::vector<ChapterLine> want;
@@ -1879,8 +1887,8 @@ TEST_P(ChapterPagerTables, AreTheOnesAddingTheLinesAndTheRowsHeightsUpChooses) {
       ExpectRowPage(got, hand, first, DownByHand(units, first, given.pageHeight), true, blocks, what);
       return;
     }
-    // A row that holds the place is on the page whole, and the page ends
-    // after it.
+    // A row that holds the place is whole on the page, and the page ends after
+    // it.
     const bool row = hand.records[end - 1].front().room != 0;
     const bool inRow = row && before.block <= hand.lastBlocks[end - 1] && before != units[end - 1].Place();
     const ChapterPlace after = PlaceOf(units, end, blocks);
@@ -1901,7 +1909,7 @@ TEST_P(ChapterPagerTables, AreTheOnesAddingTheLinesAndTheRowsHeightsUpChooses) {
     }
   }
 
-  // The page a place is entered at, and the page down from it.
+  // The page that the chapter opens at for a place, and the page down from it.
   for (int i = 0; i < 120; ++i) {
     const ChapterLine& line = hand.all[dice.Below(static_cast<std::uint32_t>(hand.all.size()))];
     const std::uint32_t further = dice.Below(3) == 0 ? 0 : dice.Below(line.end - line.begin + 1);
@@ -1971,15 +1979,16 @@ TEST(ChapterPager, SharesATablesColumnsByWhatTheirCellsComeTo) {
   f.rules.width = 1220;  // 1210 for the columns, and a gap of 10.
   f.rules.columnGap = 10;
   f.rules.characterWidth = 10;
-  // Three tables of two columns; a word is taken as half as wide again as
-  // its characters. In the first, the second column's longest block is far
-  // more than there is room for: each column has its least, its longest
-  // word (12 characters, 180) or the narrowest a column may be (100), and
-  // the second the rest, 930 more. In the second, both fit at their most,
-  // the first 100 (its longest block of 2 characters being narrower than
-  // the narrowest) and the second 210: the 900 over goes in proportion to
-  // those, 290 and 609. In the third, a word of 150 characters is wider
-  // than the page, and the columns are even, 605.
+  // Three tables of two columns, where the pager counts a word as one and a
+  // half times as wide as its characters. In the first, the second column's
+  // longest block is far wider than there is room for. Each column receives its
+  // least width, its longest word (12 characters, 180) or the narrowest a
+  // column may be (100), and the second column receives the rest, 930 more. In
+  // the second table, both columns fit at their widest: the first at 100 (its
+  // longest block, of 2 characters, is narrower than the narrowest column) and
+  // the second at 210. The 900 left over goes in proportion to those, giving
+  // 290 and 609. In the third, a word of 150 characters is wider than the page,
+  // and the columns are even, 605.
   std::string speech;
   for (int i = 0; i < 40; ++i) {
     speech += "words ";
@@ -2038,7 +2047,7 @@ TEST(ChapterPager, BreaksAPageBetweenRowsAndNeverInsideOne) {
   PagerFixture f;
   f.pageHeight = 100;
   const std::string text = WordsFrom(3, 50);
-  // Rows whose cells are of one line and of several.
+  // Rows whose cells have one line or several.
   Chapter chapter;
   for (std::uint16_t row = 0; row < 6; ++row) {
     chapter.push_back(Cell("short", row, 0));
@@ -2071,8 +2080,8 @@ TEST(ChapterPager, SetsARowInOrderWhereATableIsInsideACell) {
   f.Write({Cell("one", 0, 0), inner, Cell("two", 0, 1), Cell("three", 1, 0), Cell("four", 1, 1)});
   const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
   ASSERT_EQ(got.lines.size(), 5U);
-  // The first row a block below another, as wide as any block; the second
-  // side by side.
+  // The first row has one block below another, each as wide as any block; the
+  // second row is side by side.
   for (std::size_t i = 0; i < 3; ++i) {
     EXPECT_EQ(got.lines[i].room, 0) << i;
     EXPECT_EQ(got.lines[i].top, 20U * i) << i;
@@ -2087,8 +2096,8 @@ TEST(ChapterPager, SetsARowInOrderWhereATableInsideACellComesBeforeItsFirstCell)
   TestBlock inner = Paragraph("inner");
   InCell(inner, 1, 0, 0, 1, 2);
   f.Write({Paragraph("Above."), inner, Cell("one", 0, 0), Cell("two", 0, 1)});
-  // Come to by its second cell first: the row is from the block inside the
-  // inner table, and is set in order.
+  // Reached first through its second cell: the row begins at the block inside
+  // the inner table, and the pager lays it out in order.
   const PagerFixture::Got got = f.Down({.block = 3, .into = 0});
   ASSERT_EQ(got.status, PagerStatus::kOk);
   EXPECT_EQ(got.page.first, (ChapterPlace{.block = 3, .into = 0}));
@@ -2099,9 +2108,9 @@ TEST(ChapterPager, SetsARowInOrderWhereATableInsideACellComesBeforeItsFirstCell)
 }
 
 TEST(ChapterPager, FillsAPageUpThroughRowsOfMoreRecordsThanThereAreFromTheFirstThereIsRoomFor) {
-  // Eight records, and ten rows of two cells each, eight of which a page
-  // holds: the page above the chapter's end holds the last four rows
-  // whole, the rows above them giving way, and ends at the chapter's end.
+  // Eight records, and ten rows of two cells each, of which a page holds eight.
+  // The page above the chapter's end holds the last four rows whole, gives up
+  // the rows above them, and ends at the chapter's end.
   PagerFixture f(8);
   f.pageHeight = 160;
   Chapter chapter;
@@ -2126,9 +2135,9 @@ TEST(ChapterPager, FillsAPageUpThroughRowsOfMoreRecordsThanThereAreFromTheFirstT
 }
 
 TEST(ChapterPager, FillsAPageUpWithLinesBelowRowsThatTookTheRecordsGivingWayAtItsTop) {
-  // A paragraph, six rows of two cells, and two paragraphs, eight of
-  // which a page holds, and eight records: the page above the chapter's
-  // end is the last three rows and the two paragraphs.
+  // A paragraph, six rows of two cells, and two paragraphs, of which a page
+  // holds eight, and eight records. The page above the chapter's end is the
+  // last three rows and the two paragraphs.
   PagerFixture f(8);
   f.pageHeight = 160;
   Chapter chapter = {Paragraph("Above.")};
@@ -2242,7 +2251,7 @@ TEST(ChapterPager, TakesATablesColumnsFromItsFirstRow) {
   PagerFixture f;
   f.rules.width = 1220;
   f.rules.columnGap = 20;
-  // Two columns of 600; the second row's third cell is in the last.
+  // Two columns of 600; the second row's third cell is in the last column.
   f.Write({Cell("a", 0, 0), Cell("b", 0, 1), Cell("c", 1, 0), Cell("d", 1, 1), Cell("e", 1, 2)});
   const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
   ASSERT_EQ(got.lines.size(), 5U);
@@ -2275,9 +2284,9 @@ TEST(ChapterPager, TakesABlocksMarginsInsideItsCellSoThatColumnsLineUp) {
 }
 
 TEST(ChapterPager, EntersAPageInATableWithoutGoingBackToItsFirstRow) {
-  // A paragraph, then twenty rows of two cells: a page entered in any row
-  // after the first, with all that was remembered forgotten, reads no block
-  // through on the way, and sets each row side by side.
+  // A paragraph, then twenty rows of two cells. For a page opened in any row
+  // after the first, with everything remembered forgotten, the pager reads no
+  // block through on the way, and lays out each row side by side.
   PagerFixture f;
   f.pageHeight = 100;
   Chapter chapter = {Paragraph("Above.")};
@@ -2297,11 +2306,11 @@ TEST(ChapterPager, EntersAPageInATableWithoutGoingBackToItsFirstRow) {
 }
 
 TEST(ChapterPager, BeginsARowSetInOrderAgainFromWhereItWasWithoutTheIndex) {
-  // A table's first row of two cells, then a row of a short cell and one of
-  // sixty blocks, higher than the page: come to by a block far into it, the
-  // second row is set side by side, found too high, and begun again in
-  // order from that block, which is gone to as it was the first time,
-  // though more heads than places are kept have been read since.
+  // A table's first row of two cells, then a row of a short cell and a cell of
+  // sixty blocks, higher than the page. Reached through a block far into it,
+  // the second row is laid out side by side, found too high, and laid out again
+  // in order from that block. The pager goes to that block as it did the first
+  // time, though it has read more heads since than it keeps places for.
   PagerFixture f;
   f.pageHeight = 200;
   Chapter chapter = {Paragraph("Above."), Cell("a", 0, 0), Cell("b", 0, 1), Cell("short", 1, 0)};
@@ -2319,10 +2328,10 @@ TEST(ChapterPager, BeginsARowSetInOrderAgainFromWhereItWasWithoutTheIndex) {
 }
 
 TEST(ChapterPager, FindsRowsWithoutReadingBlocksThroughOrHeadsBack) {
-  // Twenty rows of two cells, walked down and up: the two blocks of the
-  // table's first row are read through for its columns, before that row is
-  // set, once (going up, the row is no longer remembered, and how many
-  // columns it reaches is), and nothing else is.
+  // Twenty rows of two cells, walked down and up. The pager reads the two
+  // blocks of the table's first row through once, for its columns, before it
+  // lays out that row, and reads nothing else through. (Going up, the pager no
+  // longer remembers the row, but remembers how many columns it reaches.)
   PagerFixture f;
   f.pageHeight = 100;
   Chapter chapter = {Paragraph("Above.")};
@@ -2390,10 +2399,11 @@ TEST(ChapterPager, ComesToARowFromAnyOfItsBlocksAndGoesUpPastIt) {
   ASSERT_EQ(got.status, PagerStatus::kOk);
   EXPECT_EQ(got.page.next, (ChapterPlace{.block = 6, .into = 0}));
   EXPECT_EQ(got.lines.back().block, 5U);
-  // The row is 40 high, "b" and "c" being one cell: "One." is not on it.
+  // The row is 40 high, because "b" and "c" are one cell, so "One." is not on
+  // the page.
   EXPECT_EQ(got.page.first, (ChapterPlace{.block = 1, .into = 0}));
-  // Up from a place inside the row: the row is on the page whole, and the
-  // page ends after it.
+  // Up from a place inside the row: the row is whole on the page, and the page
+  // ends after it.
   got = f.Up({.block = 3, .into = 0});
   ASSERT_EQ(got.status, PagerStatus::kOk);
   EXPECT_EQ(got.page.next, (ChapterPlace{.block = 6, .into = 0}));
@@ -2401,7 +2411,7 @@ TEST(ChapterPager, ComesToARowFromAnyOfItsBlocksAndGoesUpPastIt) {
   got = f.Up({.block = 2, .into = 0});
   ASSERT_EQ(got.status, PagerStatus::kOk);
   EXPECT_EQ(got.lines.back().block, 1U);
-  // Entered at the row's last block: the row's page.
+  // Opened at the row's last block: the row's page.
   got = f.About({.block = 5, .into = 0});
   ASSERT_EQ(got.status, PagerStatus::kOk);
   EXPECT_EQ(got.page.first, (ChapterPlace{.block = 2, .into = 0}));
@@ -2415,16 +2425,17 @@ TEST(ChapterPager, BeginsAPageWithTheLineThatHoldsAPlace) {
   const Lines lines = f.LinesOf(1);
   ASSERT_GT(lines.size(), 4U);
   ASSERT_GT(lines[0].begin, 0U);  // The spaces it begins with are on no line.
-  // A character in the middle of a line, and the space after its last.
+  // A character in the middle of a line, and the space after its last
+  // character.
   EXPECT_EQ(f.Down({1, lines[2].begin + 3}).page.first, lines[2].Place());
   EXPECT_EQ(f.Down({1, lines[3].begin - 1}).page.first, lines[2].Place());
   EXPECT_EQ(f.Down({1, lines[3].begin}).page.first, lines[3].Place());
-  // Before the block's first line begins, it is the first; and past the
-  // block's end, the last.
+  // Before the block's first line begins, the page begins with the first line;
+  // past the block's end, with the last.
   EXPECT_EQ(f.Down({1, 0}).page.first, lines[0].Place());
   EXPECT_EQ(f.Down({1, 1'000'000}).page.first, lines.back().Place());
-  // Entered there, the page shows the last line with the one before it,
-  // which it is kept with.
+  // Opened there, the page shows the last line with the line before it, which
+  // it is kept with.
   EXPECT_EQ(f.About({1, 1'000'000}).page.first, lines[lines.size() - 2].Place());
   // The page above a place ends with the last line that begins before it:
   // on a page two lines high, the two above.
@@ -2472,8 +2483,8 @@ TEST(ChapterPager, SaysThereIsNoPageAboveAChaptersFirstLineAndGivesItsLastPageFr
     EXPECT_EQ(last.page.first, (ChapterPlace{.block = 2, .into = 0}));
     EXPECT_EQ(last.page.next, end);
   }
-  // Going up comes to the chapter's first line, which starts a page: that
-  // page, filled down.
+  // Going up reaches the chapter's first line, which starts a page, so the
+  // result is that page, filled down.
   const PagerFixture::Got first = f.Up({2, 0});
   ASSERT_TRUE(first.page.found);
   EXPECT_TRUE(first.page.filledDown);
@@ -2519,7 +2530,7 @@ TEST(ChapterPager, EndsAPageWhereItsRecordsRunOutAndGoesOnFromThere) {
   EXPECT_EQ(full.page.next, all[8].Place());
   f.pageHeight = 400;
 
-  // Filled up, a page begins with the first line there is a record for.
+  // Filled up, a page begins with the first line that has a record.
   const ChapterPlace before = all[30].Place();
   const PagerFixture::Got up = f.Up(before);
   ASSERT_EQ(up.status, PagerStatus::kOk);
@@ -2546,7 +2557,7 @@ TEST(ChapterPager, FillsAPageUpWithNoMoreEntriesThanTheChooserWillWorkWith) {
   EXPECT_EQ(up.page.next, all[25].Place());
 }
 
-// ---- How it reads ----
+// ---- How the pager reads ----
 
 TEST(ChapterPager, RemembersWhatABlockGivesTheOneAfterIt) {
   PagerFixture f;
@@ -2556,25 +2567,25 @@ TEST(ChapterPager, RemembersWhatABlockGivesTheOneAfterIt) {
     chapter.push_back(Paragraph("A line of a few words.", StyleThat({.after = 5})));
   }
   f.Write(chapter);
-  // Going down, each block's head is read once, for the block itself.
+  // Going down, the pager reads each block's head once, for the block itself.
   const PagerFixture::Got page = f.Down({10, 0});
   ASSERT_EQ(page.page.lines, 30U);     // 20 high, with 5 above each but the first.
   EXPECT_EQ(f.pager.HeadsRead(), 1U);  // Block 9's, for what it gives block 10.
-  // Block 9 was looked for in the index, and block 10's place taken at the
-  // same look.
+  // The pager looked up block 9 in the index, and found block 10's place in the
+  // same lookup.
   EXPECT_EQ(f.pager.BlocksFound(), 1U);
   EXPECT_EQ(f.pager.BlocksKnown(), 1U);
   EXPECT_EQ(f.pager.BlocksSet(), 31U);  // The 30, and the one that did not fit.
-  // The next page begins where that one stopped, and nothing is read again
-  // for what the block before gives; nor is the index looked in for a
-  // block whose head has been read.
+  // The next page begins where that one stopped. The pager reads nothing again
+  // for what the block before gives, and does not look in the index for a block
+  // whose head it has read.
   (void)f.Down(page.page.next);
   EXPECT_EQ(f.pager.HeadsRead(), 1U);
   EXPECT_EQ(f.pager.BlocksFound(), 1U);
   EXPECT_EQ(f.pager.BlocksKnown(), 2U);
-  // That page went on to the chapter's end, and the last four blocks are
-  // remembered: a page from the last but one reads no head for it. Told to
-  // forget, it reads the head of the block before.
+  // That page continued to the chapter's end, and the pager remembers the last
+  // four blocks: a page from the last but one reads no head for it. After
+  // Forget(), the pager reads the head of the block before.
   (void)f.Down({58, 0});
   EXPECT_EQ(f.pager.HeadsRead(), 1U);
   f.pager.Forget();
@@ -2595,10 +2606,10 @@ TEST(ChapterPager, GoesToABlockWhosePlaceItKeptWithoutLookingInTheIndex) {
   }
   f.Write(chapter);
   f.rules.charactersABlock = 22;
-  // A page filled up from the chapter's end: thirty blocks of a line each,
-  // every one of them gone to twice and the block before it once. The
-  // index is looked in for the first, and that look gives the places of
-  // the sixty-two before it.
+  // A page filled up from the chapter's end: thirty blocks of a line each. The
+  // pager goes to each of them twice, and to the block before them once. It
+  // looks in the index for the first, and that lookup gives the places of the
+  // sixty-two blocks before it.
   const std::size_t readsBefore = f.storage.reads.size();
   const PagerFixture::Got last = f.Up(f.pager.End());
   ASSERT_EQ(last.page.lines, 30U);
@@ -2609,8 +2620,8 @@ TEST(ChapterPager, GoesToABlockWhosePlaceItKeptWithoutLookingInTheIndex) {
   // reads a few of them, where it read the index for every block.
   EXPECT_LE(f.storage.reads.size() - readsBefore, 12U);
 
-  // The page above it: no look more, the first having given the places of
-  // its blocks too.
+  // The page above it needs no further lookup, because the first lookup also
+  // gave the places of its blocks.
   const std::size_t readsBetween = f.storage.reads.size();
   const PagerFixture::Got above = f.Up(last.page.first);
   ASSERT_EQ(above.page.lines, 30U);
@@ -2618,9 +2629,9 @@ TEST(ChapterPager, GoesToABlockWhosePlaceItKeptWithoutLookingInTheIndex) {
   EXPECT_EQ(f.pager.BlocksFound(), 1U);
   EXPECT_LE(f.storage.reads.size() - readsBetween, 12U);
 
-  // Going down, a block whose head was read is gone to again by its
-  // place: the page after the first begins part of the way down no block
-  // here, but at one whose place the reading on gave.
+  // Going down, the pager returns to a block whose head it has read by that
+  // block's place. Here the page after the first begins not partway into a
+  // block, but at a block whose place the pager found by reading on.
   f.pager.Forget();
   const std::uint32_t foundBefore = f.pager.BlocksFound();
   const PagerFixture::Got first = f.Down({0, 0});
@@ -2629,12 +2640,12 @@ TEST(ChapterPager, GoesToABlockWhosePlaceItKeptWithoutLookingInTheIndex) {
   (void)f.Down(first.page.next);
   EXPECT_EQ(f.pager.BlocksFound(), foundBefore + 1);
 
-  // Told to forget, it looks in the index again.
+  // After Forget(), the pager looks in the index again.
   f.pager.Forget();
   (void)f.Down(first.page.next);
   EXPECT_EQ(f.pager.BlocksFound(), foundBefore + 2);
 
-  // And the pages are the same however a block was gone to.
+  // And the pages are the same however the pager reached a block.
   f.pager.Forget();
   const PagerFixture::Got again = f.Up(f.pager.End());
   EXPECT_EQ(again.page.first, last.page.first);
@@ -2643,8 +2654,8 @@ TEST(ChapterPager, GoesToABlockWhosePlaceItKeptWithoutLookingInTheIndex) {
     ExpectSameLine(again.lines[i], last.lines[i], "line " + std::to_string(i));
     EXPECT_EQ(again.lines[i].top, last.lines[i].top);
   }
-  // A block gone to by a place that was kept is read as the block it is,
-  // with the chapter's characters before it counted as they are.
+  // A block that the pager reaches by a place that it kept is read as the block
+  // it is, with the right count of the chapter's characters before it.
   EXPECT_EQ(f.rules.blocksMisplaced, 0);
   EXPECT_GT(f.rules.blocksAsked, 300);
 }
@@ -2663,7 +2674,7 @@ TEST(ChapterPager, SetsNoBlockBelowThePageItFillsUp) {
   // Going up: blocks 9 and 8, and 7, which did not fit. Then 8 and 9 again
   // for the page's lines, and not block 10, which the page ends above.
   EXPECT_EQ(f.pager.BlocksSet(), 5U);
-  // Each of them the 22 characters of its one line.
+  // Each of them is the 22 characters of its one line.
   EXPECT_EQ(f.pager.CharactersSet(), 5U * 22U);
 }
 
@@ -2674,16 +2685,16 @@ TEST(ChapterPager, SetsOnlyAsMuchOfABlockAsAPageNeeds) {
   const std::uint64_t before = f.face.BytesMeasured();
   const PagerFixture::Got page = f.Down({0, 0});
   ASSERT_EQ(page.page.lines, 5U);
-  // Five lines of some thirty characters, and what the breaker held
-  // beyond them: nothing like the block's 8,000.
+  // Five lines of about thirty characters, and what the breaker held beyond
+  // them: far less than the block's 8,000.
   EXPECT_LT(f.face.BytesMeasured() - before, 4000U);
   EXPECT_LT(f.pager.CharactersSet(), 4000U);
   EXPECT_GE(f.pager.CharactersSet(), page.page.next.into);
 }
 
-// A paragraph cut as the importer cuts one too long for a block: at the
-// last space before the most a block may have, the space left out, each
-// block after the first carrying on the one before.
+// A paragraph cut as the importer cuts one too long for a block: at the last
+// space before the most a block may have, leaving the space out. Each block
+// after the first continues the one before.
 Chapter ParagraphCarriedOn(const std::string& text, const BlockStyle& style = {}) {
   Chapter chapter;
   for (std::size_t at = 0; at < text.size();) {
@@ -2702,9 +2713,9 @@ Chapter ParagraphCarriedOn(const std::string& text, const BlockStyle& style = {}
 
 TEST(ChapterPager, SetsAParagraphCarriedOnInBlocksAsOneParagraph) {
   PagerFixture f;
-  // A paragraph of three blocks: indented, with space before it and after,
-  // and kept with what follows. The second block says it has space before
-  // it as well, as no block the importer writes does.
+  // A paragraph of three blocks: indented, with space before it and after, and
+  // kept with what follows. The second block says that it also has space before
+  // it, which no block that the importer writes does.
   const BlockStyle style =
       StyleThat({.indent = 60, .before = 12, .after = 30, .breaking = bn::epub::kBreakKeepWithNext});
   BlockStyle spaced = CarryingOn(style);
@@ -2731,23 +2742,23 @@ TEST(ChapterPager, SetsAParagraphCarriedOnInBlocksAsOneParagraph) {
   const Lines third = f.LinesOf(2);
   ASSERT_GT(first.size(), 3U);
   ASSERT_GT(second.size(), 3U);
-  // The first block's last line ends no paragraph: it is set as the others
-  // are, about as wide, and a page may end after it.
+  // The first block's last line ends no paragraph: the setter lays it out as it
+  // lays out the others, about as wide, and a page may end after it.
   EXPECT_FALSE(first.back().Is(bn::layout::kLineLast));
   EXPECT_FALSE(first.back().Is(bn::layout::kLineKept));
   EXPECT_GT(first.back().width * 4, 1200U * 3);
-  // The second's first line has no space above it, though the block before
-  // has space after it and it has space before; it is kept with the line
-  // before only as the paragraph's other lines are, though the block before
-  // asks to be kept with the next; and so is its second line.
+  // The second block's first line has no space above it, though the block
+  // before has space after it and the second block has space before. It is kept
+  // with the line before only as the paragraph's other lines are, though the
+  // block before asks to be kept with the next, and so is its second line.
   EXPECT_TRUE(second.front().Is(bn::layout::kLineFirst));
   EXPECT_EQ(second.front().gap, 0U);
   EXPECT_FALSE(second.front().Is(bn::layout::kLineKept));
   EXPECT_FALSE(second[1].Is(bn::layout::kLineKept));
   EXPECT_FALSE(second.back().Is(bn::layout::kLineLast));
   EXPECT_FALSE(second.back().Is(bn::layout::kLineKept));
-  // The third is the paragraph's last line alone, which is kept with the
-  // line before it, in the block before.
+  // The third block holds only the paragraph's last line, which is kept with
+  // the line before it, in the block before.
   ASSERT_EQ(third.size(), 1U);
   EXPECT_EQ(third[0].gap, 0U);
   EXPECT_TRUE(third[0].Is(bn::layout::kLineLast));
@@ -2757,10 +2768,10 @@ TEST(ChapterPager, SetsAParagraphCarriedOnInBlocksAsOneParagraph) {
 }
 
 TEST(ChapterPager, SetsNoMoreForAPageOfAParagraphOfAnyLengthThanItsBlocksBound) {
-  // A paragraph of 120,000 characters, in blocks of no more than a block
-  // may have, entered at many places: what a page sets that it does not
-  // show is no more than ChapterPager says, however far into the paragraph
-  // the page is.
+  // A paragraph of 120,000 characters, in blocks of no more than a block may
+  // have, opened at many places. What the pager lays out for a page and does
+  // not show is no more than ChapterPager states, however far into the
+  // paragraph the page is.
   PagerFixture f;
   f.Write(ParagraphCarriedOn(WordsFrom(41, 120000)));
   ASSERT_GT(f.Blocks(), 14U);
@@ -2769,8 +2780,9 @@ TEST(ChapterPager, SetsNoMoreForAPageOfAParagraphOfAnyLengthThanItsBlocksBound) 
   for (std::uint32_t block = 0; block < f.Blocks(); ++block) {
     before[block + 1] = before[block] + f.chapter[block].pieces.front().text.size();
   }
-  // From the first character of a page's first line to the last of its
-  // last, the paragraph's characters between them among them.
+  // The characters from the first character of a page's first line to the last
+  // character of its last line, counting the paragraph's characters between
+  // them.
   const auto shown = [&before](const PagerFixture::Got& got) -> std::uint64_t {
     if (got.lines.empty()) {
       return 0;
@@ -2807,9 +2819,9 @@ TEST(ChapterPager, SetsNoMoreForAPageOfAParagraphOfAnyLengthThanItsBlocksBound) 
       return;
     }
   }
-  // Deep in the paragraph a page sets about as much as one at its start:
-  // a block's worth or two more than it shows, and nothing like the
-  // paragraph.
+  // Deep in the paragraph, the pager lays out about as much for a page as for
+  // one at its start: a block's worth or two more than the page shows, and far
+  // less than the paragraph.
   EXPECT_GT(most[0], bn::epub::kSegmentMostBlockCharacters / 2);
   EXPECT_LT(most[2], 120000U / 4);
 }
@@ -2843,8 +2855,8 @@ TEST(ChapterPager, ComesToABlockPastTheIndexByReadingOnFromTheLastTheIndexHas) {
   ASSERT_EQ(down.status, PagerStatus::kOk);
   EXPECT_EQ(begins(down), std::vector<std::uint32_t>({65550, 65551, 65552, 65553, 65554}));
   EXPECT_EQ(down.lines[2].end, 5U);  // "65552"
-  // Block 65549 was read through for its head and then on into 65550; the
-  // 14 before it only passed.
+  // The pager read through block 65549 for its head and then on into 65550, and
+  // only passed the 14 blocks before it.
   EXPECT_EQ(f.pager.BlocksPassed(), 15U);
   EXPECT_EQ(f.pager.BlocksFound(), 1U);
   const PagerFixture::Got up = f.Up(f.pager.End());
@@ -2863,7 +2875,7 @@ TEST(ChapterPager, LeavesTheReaderToBeUsedBetweenOnePageAndTheNext) {
   const Lines all = f.ByHand();
   const std::size_t second = DownByHand(all, 0, f.pageHeight);
   ExpectPage(f.Down({0, 0}), all, 0, second, true, f.Blocks(), "the first page");
-  // Something else reads a block half way, and looks a place up.
+  // Other code reads a block halfway, and looks up a place.
   ASSERT_EQ(f.reader.FindBlock(17), SegmentStatus::kOk);
   ASSERT_EQ(f.reader.Seek(f.reader.Place()), SegmentStatus::kOk);
   SegmentBlock head;
@@ -2872,8 +2884,8 @@ TEST(ChapterPager, LeavesTheReaderToBeUsedBetweenOnePageAndTheNext) {
   const std::size_t third = DownByHand(all, second, f.pageHeight);
   ExpectPage(f.Down(all[second].Place()), all, second, third, true, f.Blocks(), "the second page");
 
-  // And where the pager had read a block to its end, and would have found
-  // the reader standing at the next had nothing else used it.
+  // And where the pager had read a block to its end, and would have found the
+  // segment reader at the next block if nothing else had used it.
   (void)f.LinesOf(5);
   ASSERT_EQ(f.reader.FindBlock(17), SegmentStatus::kOk);
   ASSERT_EQ(f.reader.Seek(f.reader.Place()), SegmentStatus::kOk);
@@ -2885,10 +2897,10 @@ TEST(ChapterPager, LeavesTheReaderToBeUsedBetweenOnePageAndTheNext) {
   }
 }
 
-// ---- A capital that is dropped ----
+// ---- A drop cap ----
 
-// A paragraph whose record says that so many of its first characters are a
-// capital that is dropped.
+// A paragraph whose record says that its first `characters` characters are a
+// drop cap.
 TestBlock Dropping(unsigned characters, std::vector<Piece> pieces, Says says = {}) {
   TestBlock block;
   says.breaking = static_cast<std::uint16_t>(says.breaking | (characters << bn::epub::kBreakDroppedShift));
@@ -2903,17 +2915,17 @@ TEST(ChapterPager, SetsTheLinesBesideADroppedCapitalNarrowerAndKeepsThemWithIt) 
   f.Write({Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words(rest)}), Paragraph("After.")});
   const Lines lines = f.LinesOf(0);
   ASSERT_GT(lines.size(), 5U);
-  // The setting was asked of it once: after the run that says nothing and
-  // the style item it stands under, and before the run after it.
+  // The pager asked the setting about it once: after the default run and the
+  // style item that it stands under, and before the run after it.
   ASSERT_EQ(f.rules.capitals.size(), 1U);
   EXPECT_EQ(f.rules.capitals[0], "T");
   EXPECT_EQ(f.rules.capitalRuns[0].size, 3000);
   EXPECT_EQ(f.rules.capitalsAfterRuns[0], 2);
   EXPECT_EQ(f.rules.capitalsOutOfTurn, 0);
   EXPECT_EQ(f.pager.CapitalsDropped(), 1U);
-  // Three lines stand beside it, 120 narrower than the block's others,
-  // each kept with the one above; and the block's first line begins with
-  // the capital's own character.
+  // Three lines stand beside it, 120 narrower than the block's other lines,
+  // each kept with the one above, and the block's first line begins with the
+  // capital's own character.
   EXPECT_EQ(lines[0].begin, 0U);
   EXPECT_GT(lines[0].end, 1U);
   bool wider = false;
@@ -2930,8 +2942,8 @@ TEST(ChapterPager, SetsTheLinesBesideADroppedCapitalNarrowerAndKeepsThemWithIt) 
     wider = wider || lines[i].width > 1080U;
   }
   EXPECT_TRUE(wider) << "no line below the capital is wider than those beside it may be";
-  // The rest of the text is on them as the setter sets it alone, in lines
-  // that wide.
+  // The rest of the text is on them as the setter lays it out by itself, in
+  // lines of that width.
   const Lines all = f.ByHand();
   for (std::size_t i = 0; i < lines.size(); ++i) {
     ExpectSameLine(lines[i], all[i], "line " + std::to_string(i));
@@ -2944,9 +2956,8 @@ TEST(ChapterPager, SetsTheLinesBesideADroppedCapitalNarrowerAndKeepsThemWithIt) 
 TEST(ChapterPager, SetsTheFirstLineBesideADroppedCapitalWithoutItsIndent) {
   PagerFixture f;
   const std::string rest = "he " + WordsFrom(7, 900);
-  // A first line indented by 200, which the lines beside the capital do
-  // not keep: each is as wide as the block's lines after them less the
-  // capital, 1,080.
+  // A first line indented by 200, which the lines beside the capital do not
+  // keep: each is as wide as the block's later lines minus the capital, 1,080.
   f.Write({Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words(rest)}, {.indent = 200})});
   const Lines lines = f.LinesOf(0);
   ASSERT_GT(lines.size(), 5U);
@@ -3017,9 +3028,9 @@ TEST(ChapterPager, SetsACapitalInItsLineWhereItIsNotDropped) {
   TestBlock narrow;
   narrow.style = StyleThat({.left = 950});
   narrow.pieces = large;
-  // The setting says the first stands beside no line; the third is as wide
-  // as its block's lines, which are 300. Each is set as the block after
-  // it, which says nothing of a capital.
+  // The setting says that the first capital stands beside no line, and the
+  // third is as wide as its block's lines, which are 300. The pager lays out
+  // each block as it lays out the block after it, which has no capital.
   f.Write({Dropping(1, pieces), plain, Dropping(1, large, {.left = 950}), narrow});
   for (const std::uint32_t block : {0U, 2U}) {
     const Lines with = f.LinesOf(block);
@@ -3036,7 +3047,7 @@ TEST(ChapterPager, SetsACapitalInItsLineWhereItIsNotDropped) {
       EXPECT_EQ(with[i].Is(bn::layout::kLineKept), without[i].Is(bn::layout::kLineKept)) << what;
       EXPECT_EQ(int{with[i].beside}, 0) << what;
     }
-    // The first line has the capital on it, wide as its own style has it.
+    // The first line has the capital on it, as wide as its own style makes it.
     EXPECT_EQ(with[0].begin, 0U);
   }
   EXPECT_EQ(f.rules.capitals, (std::vector<std::string>{"T", "T"}));
@@ -3055,7 +3066,7 @@ TEST(ChapterPager, TakesABlocksFirstCharactersAsItsCapitalWhateverItemsTheyComeI
   f.Write({
       // A quotation mark and a letter, of four bytes.
       Dropping(2, {Sized(3000), Words("\xE2\x80\x9CT"), InStyle(0), Words("he one.")}),
-      // Three were said, and the style changes after two.
+      // The record says three, and the style changes after two.
       Dropping(3, {Sized(2000, 2), Words("\xC2\xABT"), InStyle(0), Words("he two.")}),
       // No style item of its own: the first character of the text.
       Dropping(1, {Words("Then three.")}),
@@ -3073,7 +3084,7 @@ TEST(ChapterPager, TakesABlocksFirstCharactersAsItsCapitalWhateverItemsTheyComeI
       Dropping(1, {InStyle(1), Sized(2500), Words("\xC3\x89ight.")}),
       // The block ends before there are three.
       Dropping(3, {Words("N")}),
-      // A byte that says another goes on with it, and none does.
+      // A byte that says a continuation byte follows it, where none does.
       Dropping(1, {Words("\xC3"
                          "bc.")}),
   });
@@ -3091,8 +3102,8 @@ TEST(ChapterPager, TakesABlocksFirstCharactersAsItsCapitalWhateverItemsTheyComeI
   EXPECT_EQ(f.rules.capitalRuns[1].bits, 2);
   EXPECT_EQ(f.rules.capitalsOutOfTurn, 0);
   EXPECT_EQ(f.rules.runsOutOfTurn, 0);
-  // What was dropped, and what was left in its line, come to the lines the
-  // chapter has by hand.
+  // The capitals that were dropped, and those left in their lines, give the
+  // lines that the chapter has by hand.
   const Lines all = f.ByHand();
   std::size_t at = 0;
   for (std::uint32_t block = 0; block < f.Blocks(); ++block) {
@@ -3130,8 +3141,8 @@ TEST(ChapterPager, KeepsTheLinesBesideACapitalOnOnePage) {
   // And with room above for only two of them, it begins below them all.
   const PagerFixture::Got below = f.Up(five[7].Place());
   EXPECT_EQ(below.page.first, five[3].Place());
-  // A chapter entered in the capital's third line is shown the page that
-  // begins with its first.
+  // A chapter opened at the capital's third line shows the page that begins
+  // with its first.
   const PagerFixture::Got about = f.About({4, five[2].begin + 1});
   EXPECT_EQ(about.page.first, (ChapterPlace{4, 0}));
 }
@@ -3147,9 +3158,9 @@ TEST(ChapterPager, CountsALineTheTextEndsAmongThoseBesideACapital) {
   f.Write({Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words("he\n" + even)})});
   const Lines lines = f.LinesOf(0);
   ASSERT_GT(lines.size(), 5U);
-  // The first line is the capital and the two letters after it, ended
-  // where the text asks; the two after it are still beside the capital,
-  // and narrower; and the fourth is not.
+  // The first line is the capital and the two letters after it, ending where
+  // the text asks. The two lines after it are still beside the capital, and
+  // narrower, and the fourth is not.
   EXPECT_EQ(lines[0].begin, 0U);
   EXPECT_EQ(lines[0].end, 3U);
   EXPECT_EQ(lines[0].width, 72U);
@@ -3165,9 +3176,9 @@ TEST(ChapterPager, CountsALineTheTextEndsAmongThoseBesideACapital) {
 
 TEST(ChapterPager, EndsInAStatusWhereTheSetterWillNotSetABlockThatHasACapital) {
   PagerFixture f;
-  // The setting of such a block is begun once its capital is known:
-  // where its text gives all of it, at a style item, at a picture, and at
-  // the block's end.
+  // The pager begins laying out such a block once it knows the capital: where
+  // the block's text gives all of it, at a style item, at a picture, and at the
+  // block's end.
   f.Write({Dropping(1, {Sized(3000), Words("The first.")}),
            Dropping(2, {Sized(3000), Words("T"), InStyle(0), Words("he second.")}),
            Dropping(2, {Sized(3000), Words("T"), Picture(3), Words("he third.")}),
@@ -3189,9 +3200,9 @@ TEST(ChapterPager, EndsInAStatusWhereTheSetterWillNotSetABlockThatHasACapital) {
 TEST(ChapterPager, GivesNoLineOfABlockThatCouldNotBeReadToTheNext) {
   PagerFixture f;
   // A capital beside eight lines of a word with nowhere to end a line, in
-  // pieces of sixty bytes with a style item after each. Such a word fills
-  // the breaker's nodes, so its lines are given out a few at a time, and
-  // one of those beside the capital is being kept back when an item
+  // pieces of sixty bytes with a style item after each. Such a word fills the
+  // breaker's nodes, so the breaker emits its lines a few at a time, and the
+  // pager is holding back one of the lines beside the capital when an item
   // further on cannot be read.
   std::vector<Piece> pieces = {Sized(8000), Words("T"), InStyle(0)};
   for (std::uint16_t i = 0; i < 10; ++i) {
@@ -3223,8 +3234,7 @@ TEST(ChapterPager, GivesNoLineOfABlockThatCouldNotBeReadToTheNext) {
     const PagerStatus begun = f.pager.BeginLines(0, gathered, f.pageHeight);
     const PagerStatus status = begun == PagerStatus::kOk ? f.Run() : begun;
     failed += status != PagerStatus::kOk ? 1 : 0;
-    // The chapter as it was again: the block after has its own line and
-    // no other.
+    // With the chapter restored, the block after has its own line and no other.
     bytes = sound;
     open();
     const Lines after = f.LinesOf(1);
@@ -3259,8 +3269,8 @@ TEST(ChapterPager, EndsInAStatusWhereverStorageFails) {
   f.Write(MadeUpChapter(41, 24));
   const Lines all = f.ByHand();
   const ChapterPlace middle = all[all.size() / 2].Place();
-  // How many reads each piece of work makes; then the same with storage
-  // failing from each of them on.
+  // How many reads each piece of work makes, and then the same work with
+  // storage failing from each of those reads on.
   const auto work = [&f, middle](int which) {
     f.pager.Forget();
     return which == 0 ? f.Down(middle) : which == 1 ? f.Up(middle) : f.About(middle);
@@ -3330,8 +3340,8 @@ TEST(ChapterPager, EndsInAStatusWhateverAChaptersBytesAre) {
       EXPECT_EQ(got.status, PagerStatus::kReadFailed);
       EXPECT_NE(f.pager.ReaderStatus(), SegmentStatus::kOk);
     }
-    // A page may not read the block the bit is in, or not to its end. With
-    // every block read whole, a bit changed in a block is found.
+    // A page may not read the block that the bit is in, or may not read it to
+    // its end. Reading every block whole finds a bit changed in any block.
     bool failed = got.status != PagerStatus::kOk;
     for (std::uint32_t each = 0; each < 12; ++each) {
       Gathered gathered;
@@ -3350,7 +3360,7 @@ TEST(ChapterPager, RefusesWhatCannotBe) {
   f.pageHeight = 100;
   f.Write({Paragraph(WordsFrom(2, 2000)), Paragraph("Two.")});
   Gathered sink;
-  // A page of no height, and a block the chapter has not.
+  // A page of no height, and a block that the chapter does not have.
   EXPECT_EQ(f.pager.BeginDown({0, 0}, 0), PagerStatus::kBadHeight);
   EXPECT_EQ(f.pager.BeginUp({1, 0}, 0), PagerStatus::kBadHeight);
   EXPECT_EQ(f.pager.BeginAbout({0, 0}, 0), PagerStatus::kBadHeight);
@@ -3360,8 +3370,8 @@ TEST(ChapterPager, RefusesWhatCannotBe) {
   EXPECT_FALSE(f.pager.Step());
   EXPECT_EQ(f.pager.Status(), PagerStatus::kNoSuchBlock);
 
-  // Another piece of work while one is under way: refused, and the one
-  // under way goes on as it was.
+  // Another piece of work while one is under way: the pager rejects it, and the
+  // piece under way continues unchanged.
   ASSERT_EQ(f.pager.BeginDown({0, 0}, 100), PagerStatus::kOk);
   ASSERT_TRUE(f.pager.Step());
   ASSERT_TRUE(f.pager.Step());
@@ -3370,13 +3380,14 @@ TEST(ChapterPager, RefusesWhatCannotBe) {
   EXPECT_EQ(f.Run(), PagerStatus::kOk);
   EXPECT_EQ(f.pager.Page().lines, 5U);
   EXPECT_TRUE(sink.lines.empty());
-  // With none under way, giving up changes nothing.
+  // With no work under way, GiveUp() changes nothing.
   f.pager.GiveUp();
   EXPECT_EQ(f.pager.Status(), PagerStatus::kOk);
   EXPECT_EQ(f.pager.Page().lines, 5U);
 
-  // One given up part of the way ends so, and another may be begun, which
-  // comes out as it does with nothing given up before it.
+  // Work given up partway ends with kGivenUp. The caller may then begin
+  // another piece of work, which gives the same result as with nothing given up
+  // before it.
   ASSERT_EQ(f.pager.BeginDown({1, 0}, 100), PagerStatus::kOk);
   ASSERT_TRUE(f.pager.Step());
   ASSERT_TRUE(f.pager.Step());
@@ -3386,7 +3397,7 @@ TEST(ChapterPager, RefusesWhatCannotBe) {
   EXPECT_EQ(f.pager.Status(), PagerStatus::kGivenUp);
   EXPECT_EQ(f.Down({0, 0}).page.lines, 5U);
 
-  // Lines no setter will set.
+  // Lines that no setter will lay out.
   f.rules.badWidths = true;
   ASSERT_EQ(f.pager.BeginDown({0, 0}, 100), PagerStatus::kOk);
   EXPECT_EQ(f.Run(), PagerStatus::kSetFailed);
@@ -3394,7 +3405,7 @@ TEST(ChapterPager, RefusesWhatCannotBe) {
   f.rules.badWidths = false;
   EXPECT_EQ(f.Down({0, 0}).page.lines, 5U);
 
-  // A reader with no chapter open.
+  // A segment reader with no chapter open.
   f.reader.Close();
   EXPECT_EQ(f.pager.BeginDown({0, 0}, 100), PagerStatus::kMisused);
   EXPECT_EQ(f.pager.BeginLines(0, sink, f.pageHeight), PagerStatus::kMisused);
@@ -3410,7 +3421,7 @@ TEST(ChapterPager, RefusesTooFewRecordsAndTooFewEntries) {
   EXPECT_EQ(few.pager.BeginLines(0, sink, few.pageHeight), PagerStatus::kNoMemory);
   EXPECT_FALSE(few.pager.Step());
 
-  // Entries are only wanted to fill a page up.
+  // The pager needs entries only to fill a page up.
   PagerFixture fewEntries(ChapterPager::kMinLines, PageFromBottom::kMinEntries - 1);
   fewEntries.Write({Paragraph("One."), Paragraph("Two.")});
   EXPECT_EQ(fewEntries.pager.BeginUp({1, 0}, 100), PagerStatus::kNoMemory);
@@ -3481,7 +3492,7 @@ TEST(CapitalGatherer, TakesAsManyCharactersAsTheRecordSaysWithTheBytesThatGoOnWi
   EXPECT_EQ(text, "om");
   EXPECT_FALSE(gatherer.Gathering());
   EXPECT_EQ(gatherer.Capital(), "\xE2\x80\x9CT");
-  // Begun again, it has nothing of the block before.
+  // After Begin() again, it holds nothing of the block before.
   gatherer.Begin(HeadDropping(1));
   EXPECT_TRUE(gatherer.Capital().empty());
 }
@@ -3523,12 +3534,13 @@ TEST(DroppedLines, AreNoneUnderTwiceTheTextTwoUpToFourTimesItAndThreeOverThat) {
   EXPECT_EQ(bn::layout::DroppedLines(65535), 3);
 }
 
-// Limits of these tests' own, none of them the reader's defaults.
+// Limits for these tests alone, none of them the reader's defaults.
 constexpr bn::layout::SpacingLimits kLimits{
     .mostMargin = 200, .mostIndent = 50, .mostSpace = 300, .leastLineHeight = 900, .mostLineHeight = 1500};
 
 TEST(BlockSpacing, HoldsEachMarginToItsShareOfThePageAndNoLessThanNothing) {
-  // A fifth of 400 is 80, and of 433, 86.6: a whole unit less.
+  // A fifth of 400 is 80, and a fifth of 433 is 86.6, which rounds down to a
+  // whole unit.
   bn::layout::BlockSides held = bn::layout::HeldSides(100, -20, 0, false, 400, kLimits);
   EXPECT_EQ(held.left, 80);
   EXPECT_EQ(held.right, 0);
@@ -3569,8 +3581,8 @@ TEST(BlockSpacing, SplitsTheRoomACenteredBlockLeavesBetweenItsMargins) {
   margins = bn::layout::CenteredMargins(20, 60, 500, 400);
   EXPECT_EQ(margins.left, 20);
   EXPECT_EQ(margins.right, 60);
-  // HeldSides() then holds the margins to their limit, a fifth of the page
-  // here, so the block is never narrower than three fifths of it.
+  // HeldSides() then caps the margins at their limit, here a fifth of the page,
+  // so the block is never narrower than three fifths of the page.
   margins = bn::layout::CenteredMargins(0, 0, 100, 400);
   const bn::layout::BlockSides held = bn::layout::HeldSides(margins.left, margins.right, 0, false, 400, kLimits);
   EXPECT_EQ(held.left, 80);
@@ -3578,15 +3590,16 @@ TEST(BlockSpacing, SplitsTheRoomACenteredBlockLeavesBetweenItsMargins) {
 }
 
 TEST(BlockSpacing, HoldsTheIndentByItselfAndTakesItFromTheMarginAsHeld) {
-  // Left to right: an indent of up to a twentieth, 20, from the margin as
-  // held, whatever that is; and one that hangs out back to the page's edge.
+  // Left to right: an indent of up to a twentieth, 20, measured from the margin
+  // as limited, whatever that is; and a hanging indent back to the page's edge.
   EXPECT_EQ(bn::layout::HeldSides(20, 10, 15, false, 400, kLimits).firstLeft, 35);
   EXPECT_EQ(bn::layout::HeldSides(20, 10, 50, false, 400, kLimits).firstLeft, 40);
   EXPECT_EQ(bn::layout::HeldSides(500, 10, 50, false, 400, kLimits).firstLeft, 100);
   EXPECT_EQ(bn::layout::HeldSides(100, 10, -15, false, 400, kLimits).firstLeft, 65);
   EXPECT_EQ(bn::layout::HeldSides(100, 10, -50, false, 400, kLimits).firstLeft, 60);
   EXPECT_EQ(bn::layout::HeldSides(10, 10, -50, false, 400, kLimits).firstLeft, 0);
-  // Right to left: at the right, the left as the rest.
+  // Right to left: the indent is at the right, and the left side is as for the
+  // other lines.
   const bn::layout::BlockSides held = bn::layout::HeldSides(20, 10, 15, true, 400, kLimits);
   EXPECT_EQ(held.firstLeft, 20);
   EXPECT_EQ(held.firstRight, 25);
@@ -3603,8 +3616,9 @@ TEST(BlockSpacing, WithNoLimitsKeepsALineATenthOfThePageWideAtTheLeast) {
   EXPECT_EQ(held.right, 100);
   EXPECT_EQ(held.firstLeft, 230);
   EXPECT_EQ(held.firstRight, 100);
-  // Margins that would leave less than a tenth, 40: the left is kept as far
-  // as that allows, and so is the first line's side lines start from.
+  // Margins that would leave less than a tenth, 40: HeldSides() keeps the left
+  // margin as far as that allows, and also the first line's margin on the side
+  // where lines start.
   held = bn::layout::HeldSides(300, 300, 0, false, 400, kNoSpacingLimits);
   EXPECT_EQ(held.left, 300);
   EXPECT_EQ(held.right, 60);
@@ -3615,7 +3629,7 @@ TEST(BlockSpacing, WithNoLimitsKeepsALineATenthOfThePageWideAtTheLeast) {
   EXPECT_EQ(held.firstLeft, 260);
   held = bn::layout::HeldSides(100, 100, 400, true, 400, kNoSpacingLimits);
   EXPECT_EQ(held.firstRight, 260);
-  // A margin less than nothing is nothing all the same.
+  // A negative margin is still zero.
   EXPECT_EQ(bn::layout::HeldSides(-50, 0, 0, false, 400, kNoSpacingLimits).left, 0);
 }
 
@@ -3630,17 +3644,18 @@ TEST(BlockSpacing, HoldsSpaceToItsShareOfThePagesHeightOrToNothingButItsRange) {
 }
 
 TEST(BlockSpacing, HoldsALineHeightToItsSharesOfTheTextsSize) {
-  // Of a size of 30, to the nearest unit: 27 and 45.
+  // For a size of 30, to the nearest unit: 27 and 45.
   const auto ofThirty = [](std::int64_t thousandths) { return ((30 * thousandths) + 500) / 1000; };
   EXPECT_EQ(bn::layout::HeldLineHeight(36, kLimits, ofThirty), 36);
   EXPECT_EQ(bn::layout::HeldLineHeight(20, kLimits, ofThirty), 27);
   EXPECT_EQ(bn::layout::HeldLineHeight(90, kLimits, ofThirty), 45);
   EXPECT_EQ(bn::layout::HeldLineHeight(-5, kLimits, ofThirty), 27);
-  // A least further apart than the most is the least.
+  // Where the lower limit is greater than the upper limit, the lower limit
+  // applies.
   bn::layout::SpacingLimits crossed = kLimits;
   crossed.leastLineHeight = 2000;
   EXPECT_EQ(bn::layout::HeldLineHeight(36, crossed, ofThirty), 60);
-  // With none, as the book says.
+  // With no limits, the line height is as the book gives it.
   EXPECT_EQ(bn::layout::HeldLineHeight(1, bn::layout::kNoSpacingLimits, ofThirty), 1);
   EXPECT_EQ(bn::layout::HeldLineHeight(9000, bn::layout::kNoSpacingLimits, ofThirty), 9000);
 }

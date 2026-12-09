@@ -6,10 +6,10 @@
 
 #include "font/stems.h"
 
-// Outlines made here, at 30 pixels to the em, in 64ths of a pixel: a stem's
-// straight edge has to be a sixth of the em long at the least (320), and the
-// stem no wider than that. Each moves the pen 32 pixels, past all of it,
-// unless a test says otherwise.
+// The tests make outlines here at 30 pixels to the em, in 64ths of a pixel. A
+// stem's straight edge must be at least a sixth of the em long (320), and the
+// stem no wider than that. Each outline moves the pen 32 pixels, past all of
+// its points, unless a test says otherwise.
 
 namespace {
 
@@ -34,8 +34,8 @@ struct Outline {
     ends.push_back(static_cast<std::uint16_t>(points.size() - 1));
   }
 
-  // A rectangle, going round it clockwise as TrueType does (y up), or the
-  // other way, as PostScript does.
+  // Adds a rectangle, traced clockwise as TrueType traces a contour (y up), or
+  // counterclockwise, as PostScript does.
   void Rectangle(std::int32_t left, std::int32_t bottom, std::int32_t right, std::int32_t top, bool clockwise = true) {
     if (clockwise) {
       Add({P(left, bottom), P(left, top), P(right, top), P(right, bottom)});
@@ -59,7 +59,7 @@ struct Outline {
 TEST(FontStems, MovesAStemSoThatItsLeftEdgeIsOnAPixelsAndKeepsItsWidth) {
   for (const bool clockwise : {true, false}) {
     Outline outline;
-    // 1.30 pixels in, 2.45 wide.
+    // 1.30 pixels in, and 2.45 pixels wide.
     outline.Rectangle(83, 0, 240, 1024, clockwise);
     const StemsLinedUp lined = outline.LineUp();
     EXPECT_EQ(lined.stems, 1U);
@@ -89,12 +89,13 @@ TEST(FontStems, LeavesAStemOnAPixelsEdgeWhereItIs) {
 
 TEST(FontStems, MovesTheStemsAfterTheFirstByTheirDistanceFromItAndWhatIsBetweenInProportion) {
   Outline outline;
-  // 3.06 pixels in, moved 4 64ths left; and 8.45 pixels after it, put 8
-  // after it, 33 left. (The other way, 60 and 31 right, moves a stem further.)
+  // The first stem is 3.06 pixels in, and moves 4 64ths left. The second is
+  // 8.45 pixels after it, and moves to 8 pixels after it, 33 64ths left.
+  // (Moving them right instead, 60 and 31, would move a stem further.)
   outline.Rectangle(196, 0, 353, 1024);
   outline.Rectangle(737, 0, 894, 1024);
-  // Too short to be a stem, between them: from 147 to 207 of the 384
-  // between the first's right edge and the second's left.
+  // Between them, a rectangle too short to be a stem: it spans 147 to 207 of
+  // the 384 64ths from the first stem's right edge to the second's left edge.
   outline.Rectangle(500, 1100, 560, 1200);
   const StemsLinedUp lined = outline.LineUp();
   EXPECT_EQ(lined.stems, 2U);
@@ -107,9 +108,10 @@ TEST(FontStems, MovesTheStemsAfterTheFirstByTheirDistanceFromItAndWhatIsBetweenI
 
 TEST(FontStems, KeepsTheRoomBetweenTwoStemsWithinHalfAPixelOfTheFonts) {
   Outline outline;
-  // 30 64ths past an edge, and 4.06 pixels after it. Each to its own
-  // nearest edge, 30 left and 30 right, they would be 5 pixels apart; put
-  // 4 apart, the first 30 left and the second 34.
+  // The first stem is 30 64ths past a pixel edge, and the second is 4.06 pixels
+  // after it. Moved each to its own nearest edge, 30 left and 30 right, they
+  // would be 5 pixels apart. LineUpStems puts them 4 apart instead: the first
+  // 30 left and the second 34.
   outline.Rectangle(30, 0, 100, 1024);
   outline.Rectangle(290, 0, 360, 1024);
   const StemsLinedUp lined = outline.LineUp();
@@ -122,7 +124,7 @@ TEST(FontStems, KeepsTheRoomBetweenTwoStemsWithinHalfAPixelOfTheFonts) {
 TEST(FontStems, MovesWhatIsBeyondTheOutermostStemsWithThem) {
   Outline outline;
   outline.Rectangle(196, 0, 353, 1024);
-  // A foot to the left, and one to the right.
+  // A foot on the left, and one on the right.
   outline.Rectangle(100, 0, 180, 60);
   outline.Rectangle(400, 0, 500, 60);
   EXPECT_EQ(outline.LineUp().stems, 1U);
@@ -130,10 +132,10 @@ TEST(FontStems, MovesWhatIsBeyondTheOutermostStemsWithThem) {
 }
 
 TEST(FontStems, FindsTheOtherSideOfAStemWhereItIsACurve) {
-  // A straight right edge, as a d's stem has, and on the left a curve, the
-  // side of the bowl, nearest the stem at the middle, 20 64ths in from its
-  // ends there: where the stem is narrowest, from 326 to 470, and its left
-  // edge goes to the pixel's at 320, everything moving with it.
+  // A straight right edge, as a d's stem has, and on the left a curve, the side
+  // of the bowl. The curve comes nearest the stem at the middle, 20 64ths in
+  // from its ends. The stem is narrowest there, from 326 to 470, and its left
+  // edge moves to the pixel edge at 320, and everything else with it.
   Outline outline;
   outline.Add({P(306, 0), P(346, 512, PointKind::kQuadratic), P(306, 1024), P(470, 1024), P(470, 0)});
   const StemsLinedUp lined = outline.LineUp();
@@ -142,9 +144,9 @@ TEST(FontStems, FindsTheOtherSideOfAStemWhereItIsACurve) {
 }
 
 TEST(FontStems, FindsTheStemBesideAnArmJoinedToItsMiddle) {
-  // An arm out to the right halfway up, as an E's middle arm is: across the
-  // middle the ink runs on past a sixth of the em, and a quarter of the way
-  // up or down it is the stem's.
+  // An arm that reaches out to the right halfway up, as an E's middle arm does.
+  // Across the middle, the ink extends past a sixth of the em, and a quarter of
+  // the way up or down, the ink is the stem's alone.
   Outline outline;
   outline.Add({P(100, 0), P(100, 1024), P(250, 1024), P(250, 560), P(900, 560), P(900, 480), P(250, 480), P(250, 0)});
   EXPECT_EQ(outline.LineUp().stems, 1U);
@@ -152,24 +154,25 @@ TEST(FontStems, FindsTheStemBesideAnArmJoinedToItsMiddle) {
 }
 
 TEST(FontStems, MovesAGlyphThatWouldReachPastItsAdvanceAPixelBack) {
-  // A stem moved 28 64ths right to line it up, with a foot reaching to 9.84
-  // pixels, which the pen moves 10 for: 10.28 would be in the next letter's
-  // room, so everything goes 36 left instead, the stem still lined up.
+  // Lining up the stem would move it 28 64ths right, and a foot reaches to 9.84
+  // pixels in a glyph whose advance is 10 pixels. At 10.28 pixels the foot
+  // would reach into the next letter's space, so the whole glyph moves 36 left
+  // instead, and the stem is still lined up.
   Outline outline;
   outline.Rectangle(100, 0, 250, 1024);
   outline.Rectangle(300, 0, 630, 60);
   const StemsLinedUp lined = outline.LineUp(640);
   EXPECT_EQ(lined.stems, 1U);
   EXPECT_TRUE(lined.moved);
-  // Both sides moved as the stem did, which the pen's step takes in.
+  // Both sides moved as the stem did, and the pen's step includes that move.
   EXPECT_EQ(lined.left, -36);
   EXPECT_EQ(lined.right, -36);
   EXPECT_EQ(outline.Xs(), (std::vector<std::int32_t>{64, 64, 214, 214, 264, 264, 594, 594}));
 }
 
 TEST(FontStems, LeavesAGlyphThatWouldReachPastItsAdvanceEitherWayAsItWas) {
-  // As above, with a foot to the left too, from 10 64ths after the pen,
-  // which a pixel back would take before it.
+  // As above, with a foot on the left as well, starting 10 64ths after the pen,
+  // which a move of a pixel back would put before the pen.
   Outline outline;
   outline.Rectangle(100, 0, 250, 1024);
   outline.Rectangle(300, 0, 630, 60);
@@ -180,7 +183,7 @@ TEST(FontStems, LeavesAGlyphThatWouldReachPastItsAdvanceEitherWayAsItWas) {
   EXPECT_EQ(lined.left, 0);
   EXPECT_EQ(lined.right, 0);
   EXPECT_EQ(outline.Xs(), (std::vector<std::int32_t>{100, 100, 250, 250, 300, 300, 630, 630, 10, 10, 80, 80}));
-  // With room to the right it is lined up where it is.
+  // With room on the right, LineUpStems lines up the stem where the glyph is.
   EXPECT_EQ(outline.LineUp(704).stems, 1U);
   EXPECT_EQ(outline.Xs(), (std::vector<std::int32_t>{128, 128, 278, 278, 328, 328, 658, 658, 38, 38, 108, 108}));
 }
@@ -202,7 +205,7 @@ TEST(FontStems, LeavesAnOutlineWithNoStemAsItIs) {
     EXPECT_EQ(outline.Xs(), slanting);
   }
   {
-    // A round letter: a ring of quadratic control points alone.
+    // A round letter: a ring of quadratic control points only.
     Outline outline;
     outline.Add({P(100, 100, PointKind::kQuadratic), P(100, 900, PointKind::kQuadratic),
                  P(900, 900, PointKind::kQuadratic), P(900, 100, PointKind::kQuadratic)});

@@ -31,8 +31,8 @@ using bn::layout::RunMeasures;
 using bn::layout::kNoSpacingLimits;
 using bn::layout::SpacingLimits;
 
-// What a block comes to, its spacing held to `limits`: by default to none,
-// for tests of anything else.
+// Returns a block's measurements, with its spacing limited by `limits`: by
+// default by none, for tests of anything else.
 BlockMeasures MeasuresOf(const BlockStyle& style, const PageGeometry& geometry = {},
                          const SpacingLimits& limits = kNoSpacingLimits) {
   MadeUpSetting setting(geometry, limits);
@@ -93,14 +93,14 @@ TEST(MadeUpSetting, TakesALineHeightAsAMultipleOfTheSizeOrAsALength) {
   length.lineHeight = {.em = 0, .px = 240, .percent = 0};
   EXPECT_EQ(MeasuresOf(length).lineHeight, 30);
 
-  // A length less than nothing is still a line a pixel high.
+  // A negative length still gives a line one pixel high.
   length.lineHeight = {.em = -640, .px = 0, .percent = 0};
   EXPECT_EQ(MeasuresOf(length).lineHeight, 1);
 }
 
 TEST(MadeUpSetting, TakesALineHeightOfNothingAsNormal) {
-  // As the importer writes `line-height: normal`: a line and a quarter of
-  // the text's size, as where the block says nothing.
+  // This is how the importer writes `line-height: normal`: one and a quarter
+  // times the text's size, as where the block specifies nothing.
   BlockStyle normal;
   normal.has = bn::epub::kBlockLineHeight;
   EXPECT_EQ(MeasuresOf(normal).lineHeight, 20);
@@ -108,9 +108,9 @@ TEST(MadeUpSetting, TakesALineHeightOfNothingAsNormal) {
   EXPECT_EQ(MeasuresOf(normal).lineHeight, 30);
 }
 
-// Limits of these tests' own, none of them the reader's defaults: on the
-// page of 1,760 by 760, margins of 352 at the most, indents of 88, spaces of
-// 228; and lines of text of 16 pixels between 14 and 24 apart.
+// Limits for these tests alone, none of them the reader's defaults. On the page
+// of 1,760 by 760, they allow margins of at most 352, indents of 88 and spaces
+// of 228, and they keep lines of text of 16 pixels between 14 and 24 apart.
 constexpr SpacingLimits kLimits{
     .mostMargin = 200, .mostIndent = 50, .mostSpace = 300, .leastLineHeight = 900, .mostLineHeight = 1500};
 
@@ -122,8 +122,8 @@ TEST(MadeUpSetting, HoldsALineHeightToItsLimitsOfTheTextsSize) {
     style.lineMultiple = multiple;
     EXPECT_EQ(MeasuresOf(style, {}, kLimits).lineHeight, high) << multiple;
   }
-  // A length the same way, of less than nothing and of the page's width;
-  // and one of nothing, which is normal, is not held.
+  // The setting limits a length the same way, whether it is negative or as long
+  // as the page is wide. A length of zero, which means normal, is not limited.
   style.lineMultiple = 0;
   style.lineHeight = {.em = -640, .px = 0, .percent = 0};
   EXPECT_EQ(MeasuresOf(style, {}, kLimits).lineHeight, 14);
@@ -131,7 +131,8 @@ TEST(MadeUpSetting, HoldsALineHeightToItsLimitsOfTheTextsSize) {
   EXPECT_EQ(MeasuresOf(style, {}, kLimits).lineHeight, 24);
   style.lineHeight = {};
   EXPECT_EQ(MeasuresOf(style, {}, kLimits).lineHeight, 20);
-  // Of text of 24 pixels, 21 and 36; an em is still the reader's 16.
+  // For text of 24 pixels, the limits are 21 and 36; an em is still the
+  // reader's 16.
   style.size = 1500;
   style.lineHeight = {.em = 64, .px = 0, .percent = 0};
   EXPECT_EQ(MeasuresOf(style, {}, kLimits).lineHeight, 21);
@@ -142,7 +143,8 @@ TEST(MadeUpSetting, HoldsALineHeightToItsLimitsOfTheTextsSize) {
 }
 
 TEST(MadeUpSetting, HoldsEachMarginToItsLimitOfThePage) {
-  // A fifth of 1,760 is 352, whichever side and however the margin is said.
+  // A fifth of 1,760 is 352, on either side and however the margin is
+  // specified.
   BlockStyle style;
   style.marginLeft = {.em = 0, .px = 0, .percent = 30 * 64};
   style.marginRight = {.em = 64 * 10, .px = 0, .percent = 0};
@@ -150,26 +152,27 @@ TEST(MadeUpSetting, HoldsEachMarginToItsLimitOfThePage) {
   EXPECT_EQ(measures.restWidth, 1760 - 352 - 352);
   EXPECT_EQ(measures.firstWidth, 1760 - 352 - 352);
   EXPECT_EQ(measures.left, 352);
-  // One that comes to 352 is as it is, and so is one less.
+  // A margin that comes to 352 is unchanged, and so is a smaller one.
   style.marginLeft = {.em = 0, .px = 2 * 352, .percent = 0};
   style.marginRight = {.em = 0, .px = 2 * 100, .percent = 0};
   measures = MeasuresOf(style, {}, kLimits);
   EXPECT_EQ(measures.restWidth, 1760 - 352 - 100);
   EXPECT_EQ(measures.left, 352);
-  // One less than nothing is nothing: it takes no width from the other.
+  // A negative margin counts as zero: it takes no width from the other margin.
   style.marginLeft = {.em = -640, .px = 0, .percent = 0};
   measures = MeasuresOf(style, {}, kLimits);
   EXPECT_EQ(measures.restWidth, 1760 - 100);
   EXPECT_EQ(measures.left, 0);
-  // On another page, of its width: a fifth of 1,000 is 200.
+  // On another page, the limit is a fifth of that page's width: a fifth of
+  // 1,000 is 200.
   style.marginLeft = {.em = 0, .px = 0, .percent = 30 * 64};
   EXPECT_EQ(MeasuresOf(style, {.width = 1000, .height = 760}, kLimits).left, 200);
 }
 
 TEST(MadeUpSetting, HoldsTheMarginsOfBlocksOneInsideAnotherTogether) {
-  // A quotation 40 pixels in from each side, as a browser has one, is 160
-  // quarters in; two, one inside the other, 320; and three would be 480,
-  // and are held to 352.
+  // A quotation 40 pixels in from each side, as a browser indents one, is 160
+  // quarters in. Two, one inside the other, are 320 in. Three would be 480 in,
+  // and the setting limits them to 352.
   BlockStyle style;
   for (const auto& [deep, in] : {std::pair{1, 160}, std::pair{2, 320}, std::pair{3, 352}}) {
     style.marginLeft = {.em = 0, .px = static_cast<std::int16_t>(deep * 320), .percent = 0};
@@ -191,8 +194,8 @@ TEST(MadeUpSetting, SetsACenteredBlockAtItsWidthInTheMiddleOfThePage) {
   EXPECT_EQ(measures.left, 220);
   EXPECT_EQ(measures.restWidth, 1320);
   EXPECT_EQ(measures.firstWidth, 1320);
-  // At 50%, it would be 440 in from each side. The limit of a fifth of the
-  // page holds each margin to 352.
+  // At 50%, it would be 440 in from each side. The limit of a fifth of the page
+  // caps each margin at 352.
   style.width = {.em = 0, .px = 0, .percent = 50 * 64};
   EXPECT_EQ(MeasuresOf(style).restWidth, 880);
   measures = MeasuresOf(style, {}, kLimits);
@@ -201,7 +204,7 @@ TEST(MadeUpSetting, SetsACenteredBlockAtItsWidthInTheMiddleOfThePage) {
 }
 
 TEST(MadeUpSetting, HoldsTheFirstLinesIndentByItselfOnTopOfTheMargin) {
-  // An indent within 88 is as it is, and one past it is 88.
+  // An indent of at most 88 is unchanged, and a larger one becomes 88.
   BlockStyle style;
   style.marginLeft = {.em = 0, .px = 320, .percent = 0};
   style.indent = {.em = 64, .px = 0, .percent = 0};
@@ -210,21 +213,22 @@ TEST(MadeUpSetting, HoldsTheFirstLinesIndentByItselfOnTopOfTheMargin) {
   EXPECT_EQ(measures.firstWidth, 1760 - 160 - 64);
   style.indent = {.em = 64 * 3, .px = 0, .percent = 0};
   EXPECT_EQ(MeasuresOf(style, {}, kLimits).firstWidth, 1760 - 160 - 88);
-  // In a block whose margin is held, it is kept on top of the margin.
+  // In a block whose margin is limited, the indent still applies on top of the
+  // margin.
   style.marginLeft = {.em = 0, .px = 0, .percent = 30 * 64};
   style.indent = {.em = 64, .px = 0, .percent = 0};
   measures = MeasuresOf(style, {}, kLimits);
   EXPECT_EQ(measures.restWidth, 1760 - 352);
   EXPECT_EQ(measures.firstWidth, 1760 - 352 - 64);
-  // An indent with no margin is held the same way.
+  // An indent with no margin is limited the same way.
   style.marginLeft = {};
   style.indent = {.em = 0, .px = 0, .percent = 50 * 64};
   EXPECT_EQ(MeasuresOf(style, {}, kLimits).firstWidth, 1760 - 88);
 }
 
 TEST(MadeUpSetting, HoldsAHangingIndentByItselfAndToTheEdgeOfThePage) {
-  // A first line that hangs out begins as far back as its indent says, 88
-  // at the most, and no further back than the page's edge.
+  // A hanging first line begins as far back as its indent specifies, 88 at
+  // most, and no further back than the page's edge.
   BlockStyle style;
   style.marginLeft = {.em = 128, .px = 0, .percent = 0};
   style.indent = {.em = -64, .px = 0, .percent = 0};
@@ -235,7 +239,7 @@ TEST(MadeUpSetting, HoldsAHangingIndentByItselfAndToTheEdgeOfThePage) {
   EXPECT_EQ(MeasuresOf(style, {}, kLimits).firstWidth, 1760 - 128 + 88);
   style.marginLeft = {.em = 64, .px = 0, .percent = 0};
   EXPECT_EQ(MeasuresOf(style, {}, kLimits).firstWidth, 1760);
-  // From a margin that is held, back from where it is held.
+  // From a limited margin, the first line hangs back from the limited margin.
   style.marginLeft = {.em = 0, .px = 0, .percent = 30 * 64};
   style.indent = {.em = -64, .px = 0, .percent = 0};
   measures = MeasuresOf(style, {}, kLimits);
@@ -251,7 +255,7 @@ TEST(MadeUpSetting, InABlockReadFromRightToLeftHoldsTheIndentAtTheRight) {
   BlockMeasures measures = MeasuresOf(style, {}, kLimits);
   EXPECT_EQ(measures.firstWidth, 1760 - 160 - 64);
   EXPECT_EQ(measures.left, 160);
-  // On top of the right margin as held.
+  // On top of the right margin as limited.
   style.marginRight = {.em = 0, .px = 0, .percent = 30 * 64};
   measures = MeasuresOf(style, {}, kLimits);
   EXPECT_EQ(measures.restWidth, 1760 - 160 - 352);
@@ -259,9 +263,9 @@ TEST(MadeUpSetting, InABlockReadFromRightToLeftHoldsTheIndentAtTheRight) {
 }
 
 TEST(MadeUpSetting, HoldsTheSpaceAboveAndBelowABlockToItsLimitOfThePage) {
-  // Of 760, 228: ten of the reader's ems, 160 pixels, are as they are, and
-  // so are 30% of the page's width, 132; twenty ems, and the page's width,
-  // are 228.
+  // The limit is 228 of 760. Ten of the reader's ems, 160 pixels, are
+  // unchanged, and so is 30% of the page's width, 132. Twenty ems, and the
+  // page's width, become 228.
   BlockStyle style;
   style.spaceBefore = {.em = 64 * 10, .px = 0, .percent = 0};
   style.spaceAfter = {.em = 0, .px = 0, .percent = 30 * 64};
@@ -273,7 +277,7 @@ TEST(MadeUpSetting, HoldsTheSpaceAboveAndBelowABlockToItsLimitOfThePage) {
   measures = MeasuresOf(style, {}, kLimits);
   EXPECT_EQ(measures.spaceBefore, 228);
   EXPECT_EQ(measures.spaceAfter, 228);
-  // On a page 400 high, 120.
+  // On a page 400 high, the limit is 120.
   measures = MeasuresOf(style, {.width = 1760, .height = 400}, kLimits);
   EXPECT_EQ(measures.spaceBefore, 120);
   EXPECT_EQ(measures.spaceAfter, 120);
@@ -350,7 +354,7 @@ TEST(MadeUpSetting, HoldsWhateverABlockSaysToWhatAPageCanShow) {
   }
 }
 
-// A hyphenator whose table is of `language`.
+// A hyphenator whose table names `language`.
 struct OneLanguage {
   explicit OneLanguage(std::string_view language) : table(bn::test::PlainHyphenTable({"1a"}, 1, 1, {}, language)) {
     EXPECT_EQ(hyphenator.Open(table), bn::layout::HyphenStatus::kOk);
@@ -435,11 +439,11 @@ DroppedMeasures DroppedOf(std::uint16_t size, std::string_view capital, const Bl
 }
 
 TEST(MadeUpSetting, ReadsACapitalsSizeAsTwoLinesOrThreeOrNone) {
-  // Under 1.8 times its block's text, it is not dropped.
+  // Under 1.8 times the size of its block's text, a capital is not a drop cap.
   EXPECT_EQ(DroppedOf(1000, "T").lines, 0);
   EXPECT_EQ(DroppedOf(1799, "T").lines, 0);
   EXPECT_EQ(DroppedOf(1799, "T").width, 0);
-  // Up to four times, beside two lines; over that, beside three.
+  // Up to four times, it stands beside two lines; over that, beside three.
   EXPECT_EQ(DroppedOf(1800, "T").lines, 2);
   EXPECT_EQ(DroppedOf(4000, "T").lines, 2);
   EXPECT_EQ(DroppedOf(4001, "T").lines, 3);
@@ -447,29 +451,29 @@ TEST(MadeUpSetting, ReadsACapitalsSizeAsTwoLinesOrThreeOrNone) {
 }
 
 TEST(MadeUpSetting, MakesTheLinesBesideACapitalNarrowerByItsCharactersOnceForEachLine) {
-  // A capital is 44 in the made-up face: twice that and 16, and three
-  // times that and 16.
+  // A capital is 44 wide in the made-up face. The lines are narrower by twice
+  // that plus 16, or by three times that plus 16.
   EXPECT_EQ(DroppedOf(3000, "T").width, 44 + 44 + 16);
   EXPECT_EQ(DroppedOf(5000, "T").width, 44 + 44 + 44 + 16);
-  // A wide one is 54; and each style after the first is 4 wider.
+  // A wide capital is 54, and each style after the first is 4 wider.
   EXPECT_EQ(DroppedOf(3000, "W").width, 54 + 54 + 16);
   EXPECT_EQ(DroppedOf(3000, "T", {}, bn::epub::kTextBold | bn::epub::kTextItalic).width, 56 + 56 + 16);
   // A quotation mark of three bytes is 40, and the letter after it 44.
   EXPECT_EQ(DroppedOf(3000, "\xE2\x80\x9CT").width, (2 * (40 + 44)) + 16);
-  // A capital of nothing is the space alone.
+  // An empty capital leaves only the space.
   EXPECT_EQ(DroppedOf(3000, "").width, 16);
 }
 
 TEST(MadeUpSetting, DoesNotDropACapitalThatWouldLeaveALineNarrowerThanATenthOfThePage) {
-  // A block 280 wide: a capital 104 wide leaves 176, a tenth of the page;
-  // and in a block 279 wide, less than that.
+  // In a block 280 wide, a capital 104 wide leaves 176, a tenth of the page. In
+  // a block 279 wide, it leaves less than that.
   BlockStyle style;
   style.marginLeft = {.em = 0, .px = 2 * (1760 - 280), .percent = 0};
   EXPECT_EQ(DroppedOf(3000, "T", style).lines, 2);
   style.marginLeft.px = 2 * (1760 - 276);
   EXPECT_EQ(DroppedOf(3000, "T", style).lines, 0);
   EXPECT_EQ(DroppedOf(3000, "T", style).width, 0);
-  // The first line's indent does not count: the first line loses it.
+  // The first line's indent does not count, because the first line loses it.
   style.marginLeft.px = 2 * (1760 - 400);
   EXPECT_EQ(DroppedOf(3000, "T", style).lines, 2);
   style.indent = {.em = 0, .px = 2 * 124, .percent = 0};
@@ -480,17 +484,17 @@ TEST(MadeUpSetting, MakesAPictureFitThePageOrTakesItAsItIsDeclared) {
   MadeUpSetting setting({});  // A page 440 pixels wide and 760 high.
   const SegmentBlock block;
   const StyleLength none;
-  // Narrower than the page: as high as it is.
+  // A picture narrower than the page keeps its height.
   const SegmentPicture small{.number = 1, .width = 300, .height = 200, .sized = true};
   EXPECT_EQ(setting.PictureHeight(block, none, none, &small), 200);
-  // Wider: made to fit, and its height with it.
+  // A wider one is scaled to fit, and its height with it.
   const SegmentPicture wide{.number = 1, .width = 880, .height = 440, .sized = true};
   EXPECT_EQ(setting.PictureHeight(block, none, none, &wide), 220);
   // Never higher than the page.
   const SegmentPicture tall{.number = 1, .width = 100, .height = 5000, .sized = true};
   EXPECT_EQ(setting.PictureHeight(block, none, none, &tall), 760);
-  // Of a size that could not be read, or of which the chapter says
-  // nothing: as it is declared, or 100 pixels.
+  // A picture whose size could not be read, or whose size the chapter does not
+  // give: its declared height, or 100 pixels.
   const SegmentPicture unsized{.number = 1, .width = 0, .height = 0, .sized = false};
   const StyleLength declared{.em = 0, .px = 2400, .percent = 0};
   EXPECT_EQ(setting.PictureHeight(block, none, declared, &unsized), 300);

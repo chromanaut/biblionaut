@@ -50,7 +50,7 @@ std::uint32_t BitAtATime(std::span<const std::uint8_t> data, std::uint32_t crc =
   return ~crc;
 }
 
-TEST(Crc32, IsTheSameWhereverTheBytesBeginAndHoweverManyThereAre) {
+TEST(Crc32, MatchesTheBitwiseDefinitionAtAnyOffsetAndLength) {
   // Checks every length from zero to the end of the buffer, starting at each of
   // eight offsets in turn, both from a fresh start and continuing a checksum
   // already begun. However Crc32 reads the bytes, one at a time or several
@@ -72,7 +72,7 @@ TEST(Crc32, IsTheSameWhereverTheBytesBeginAndHoweverManyThereAre) {
   }
 }
 
-TEST(Crc32, OfALongStretchIsWhatItIsInPiecesOfAnySize) {
+TEST(Crc32, OfALongBufferIsTheSameInPiecesOfAnySize) {
   // NOLINTNEXTLINE(bugprone-random-generator-seed): the same input every run, so that a failure can be found again.
   std::mt19937 random(1989);
   std::vector<std::uint8_t> bytes(100003);

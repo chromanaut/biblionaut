@@ -81,7 +81,7 @@ TEST(BlockFile, OpensAFileAndKnowsItsSize) {
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
 
-TEST(BlockFile, SaysWhyAFileCouldNotBeOpened) {
+TEST(BlockFile, ReportsWhyAFileCouldNotBeOpened) {
   FileFixture fixture;
   EXPECT_EQ(fixture.file.Open(fixture.storage, "/nothing", OpenMode::kRead), StorageStatus::kNotFound);
   EXPECT_FALSE(fixture.file.IsOpen());
@@ -116,11 +116,11 @@ TEST(BlockFile, ServesSmallReadsFromOneBlockAtATime) {
   EXPECT_EQ(fixture.storage.reads[1].size, 4096u);
 }
 
-TEST(BlockFile, AsksForBlocksAtMultiplesOfTheBlockSize) {
+TEST(BlockFile, RequestsBlocksAtMultiplesOfTheBlockSize) {
   FileFixture fixture;
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
   ASSERT_TRUE(fixture.file.Seek(5'000));
-  EXPECT_TRUE(fixture.storage.reads.empty()) << "moving reads nothing";
+  EXPECT_TRUE(fixture.storage.reads.empty()) << "seeking reads nothing";
   fixture.ExpectRead(10, 5'000);
   ASSERT_EQ(fixture.storage.reads.size(), 1u);
   EXPECT_EQ(fixture.storage.reads[0].offset, 4096u);
@@ -143,7 +143,7 @@ TEST(BlockFile, AsksForBlocksAtMultiplesOfTheBlockSize) {
   EXPECT_EQ(fixture.file.LastStatus(), StorageStatus::kOk);
 }
 
-TEST(BlockFile, MovingAboutInsideTheBufferCostsNothing) {
+TEST(BlockFile, SeeksInsideTheBufferWithoutReadingStorage) {
   FileFixture fixture;
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
   fixture.ExpectRead(10, 0);
@@ -155,12 +155,12 @@ TEST(BlockFile, MovingAboutInsideTheBufferCostsNothing) {
   fixture.ExpectRead(6, 4'090);
   EXPECT_EQ(fixture.storage.reads.size(), 1u);
 
-  EXPECT_TRUE(fixture.file.Seek(10'000)) << "the end is a place";
+  EXPECT_TRUE(fixture.file.Seek(10'000)) << "seeking to the end succeeds";
   EXPECT_FALSE(fixture.file.Seek(10'001));
   EXPECT_EQ(fixture.file.Position(), 10'000u);
 }
 
-TEST(BlockFile, LongReadsGoStraightToTheCallerInWholeBlocks) {
+TEST(BlockFile, ReadsWholeBlocksOfALongReadStraightToTheCaller) {
   FileFixture fixture;
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
   fixture.ExpectRead(10'000, 0);
@@ -217,7 +217,7 @@ TEST(BlockFile, CountsReadsOfTheCardTheirBytesAndTheJumpsBetweenThem) {
   ASSERT_EQ(other.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
   std::array<std::uint8_t, 4> few{};
   ASSERT_EQ(other.Read(few), 4);
-  EXPECT_EQ(CounterNow("sd_seeks"), seeks + 2) << "the start of a file is where it begins";
+  EXPECT_EQ(CounterNow("sd_seeks"), seeks + 2) << "a read at the start of a newly opened file is not a seek";
 }
 
 TEST(BlockFile, ReadsExactlyOrNotAtAll) {
@@ -235,7 +235,7 @@ TEST(BlockFile, ReadsExactlyOrNotAtAll) {
   ASSERT_TRUE(fixture.file.Seek(0));
   ASSERT_TRUE(fixture.file.ReadExactly(ten));
   EXPECT_EQ(ten, Numbered(10, 0));
-  EXPECT_TRUE(fixture.file.ReadExactly({})) << "nothing is always there";
+  EXPECT_TRUE(fixture.file.ReadExactly({})) << "an empty read always succeeds";
 }
 
 TEST(BlockFile, ReportsAReadThatFailed) {
@@ -247,7 +247,7 @@ TEST(BlockFile, ReportsAReadThatFailed) {
   EXPECT_EQ(fixture.file.LastStatus(), StorageStatus::kFailed);
   EXPECT_FALSE(fixture.file.ReadExactly(some));
   Bytes many(8'192);
-  EXPECT_EQ(fixture.file.Read(many), bn::core::ByteSource::kError) << "straight to the caller, too";
+  EXPECT_EQ(fixture.file.Read(many), bn::core::ByteSource::kError) << "a read straight to the caller fails too";
 
   // A failed read can be tried again.
   fixture.storage.failReads = false;
@@ -279,7 +279,7 @@ TEST(BlockFile, CountsTheReadsThatStorageFailedAndNoOthers) {
   EXPECT_EQ(fixture.file.FailedReads(), 0U);
 }
 
-TEST(BlockFile, AFileThatHasShrunkSinceItWasOpenedReadsShort) {
+TEST(BlockFile, ReadsShortFromAFileThatHasShrunkSinceItWasOpened) {
   FileFixture fixture;
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
   fixture.storage.entries.at("/book").data.resize(6'000);
@@ -300,10 +300,10 @@ TEST(BlockFile, WritesAtThePositionAndReadsBack) {
 
   ASSERT_TRUE(fixture.file.Write(Numbered(100)));
   ASSERT_TRUE(fixture.file.Write(Numbered(5'000, 100)));
-  EXPECT_TRUE(fixture.file.Write({})) << "nothing to write is no trouble";
+  EXPECT_TRUE(fixture.file.Write({})) << "an empty write succeeds";
   EXPECT_EQ(fixture.file.Size(), 5'100u);
   EXPECT_EQ(fixture.file.Position(), 5'100u);
-  EXPECT_EQ(fixture.storage.writes, 2) << "one write of storage for each, however long";
+  EXPECT_EQ(fixture.storage.writes, 2) << "one write to storage for each call, however long";
   EXPECT_EQ(CounterNow("sd_writes"), writes + 2);
   EXPECT_EQ(CounterNow("sd_write_bytes"), bytes + 5'100);
   EXPECT_EQ(CounterNow("sd_seeks"), seeks);
@@ -324,7 +324,7 @@ TEST(BlockFile, WritesAtThePositionAndReadsBack) {
   EXPECT_EQ(got, expected);
 }
 
-TEST(BlockFile, AWriteIsSeenByTheNextReadWhateverTheBufferHeld) {
+TEST(BlockFile, ReadsBackAWriteEvenWhenTheBufferHeldTheOldBytes) {
   FileFixture fixture;
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/new", OpenMode::kCreate), StorageStatus::kOk);
   ASSERT_TRUE(fixture.file.Write(Numbered(8'192)));
@@ -341,7 +341,7 @@ TEST(BlockFile, AWriteIsSeenByTheNextReadWhateverTheBufferHeld) {
   EXPECT_EQ(got, expected);
 }
 
-TEST(BlockFile, AFileOpenedForReadingCannotBeWritten) {
+TEST(BlockFile, RejectsWritesToAFileOpenedForReading) {
   FileFixture fixture;
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
   EXPECT_FALSE(fixture.file.Write(Numbered(10)));
@@ -370,7 +370,7 @@ TEST(BlockFile, ReportsAWriteOrASyncThatFailed) {
   EXPECT_EQ(fixture.file.LastStatus(), StorageStatus::kFailed);
 }
 
-TEST(BlockFile, ClosesWhenItIsDoneWith) {
+TEST(BlockFile, ClosesItsFileWhenDestroyedOrReopened) {
   FileFixture fixture;
   {
     std::array<std::uint8_t, 64> buffer{};
@@ -403,7 +403,7 @@ TEST(BlockFile, DoesNothingWhileClosed) {
   EXPECT_EQ(fixture.storage.closes, 0);
 }
 
-TEST(BlockFile, OnlyAFewFilesCanBeOpenAtOnce) {
+TEST(BlockFile, OpensOnlyAsManyFilesAsTheStorageAllows) {
   FileFixture fixture;
   ASSERT_EQ(bn::core::Storage::kMaxOpen, 8u);
   std::array<std::array<std::uint8_t, 16>, bn::core::Storage::kMaxOpen + 1> buffers{};
@@ -420,7 +420,7 @@ TEST(BlockFile, OnlyAFewFilesCanBeOpenAtOnce) {
   EXPECT_EQ(files.back()->Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
 }
 
-TEST(BlockFile, AFileThatIsThereCanBeOpenedToBeChangedAndKeepsWhatItHolds) {
+TEST(BlockFile, OpensAnExistingFileForUpdateAndKeepsItsContents) {
   FileFixture fixture;
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kUpdate), StorageStatus::kOk);
   EXPECT_EQ(fixture.file.Size(), 10'000u);
@@ -444,15 +444,15 @@ TEST(BlockFile, AFileThatIsThereCanBeOpenedToBeChangedAndKeepsWhatItHolds) {
   EXPECT_EQ(got, expected);
 }
 
-TEST(BlockFile, OpeningAFileToChangeItDoesNotMakeOne) {
+TEST(BlockFile, DoesNotCreateAMissingFileOpenedForUpdate) {
   FileFixture fixture;
   EXPECT_EQ(fixture.file.Open(fixture.storage, "/none", OpenMode::kUpdate), StorageStatus::kNotFound);
   EXPECT_FALSE(fixture.file.IsOpen());
   EXPECT_FALSE(fixture.storage.Has("/none"));
-  EXPECT_EQ(fixture.storage.changes, 0) << "and it is not a moment at which the power can spoil anything";
+  EXPECT_EQ(fixture.storage.changes, 0) << "and it makes no change that a power loss could interrupt";
 }
 
-TEST(BlockFile, WhatIsWrittenToAFileBeingChangedIsOnlySafeOnceSynced) {
+TEST(BlockFile, KeepsOnlySyncedWritesToAFileOpenedForUpdateAcrossAPowerLoss) {
   FileFixture fixture;
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kUpdate), StorageStatus::kOk);
   ASSERT_TRUE(fixture.file.Seek(10'000));
@@ -462,10 +462,10 @@ TEST(BlockFile, WhatIsWrittenToAFileBeingChangedIsOnlySafeOnceSynced) {
   fixture.storage.PowerOff();
   fixture.storage.PowerOn();
   ASSERT_EQ(fixture.storage.Start(), StorageStatus::kOk);
-  EXPECT_EQ(fixture.storage.Contents("/book"), Numbered(10'100)) << "what was there, and what was synced";
+  EXPECT_EQ(fixture.storage.Contents("/book"), Numbered(10'100)) << "the original contents and the synced write only";
 }
 
-TEST(BlockFile, AFileHasOneWriterOrAnyNumberOfReaders) {
+TEST(BlockFile, AllowsOneWriterOrAnyNumberOfReadersOfAFile) {
   FileFixture fixture;
   std::array<std::uint8_t, 16> otherBuffer{};
   BlockFile other(otherBuffer);

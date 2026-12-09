@@ -66,7 +66,7 @@ TEST(SameLanguage, ReadsAThreeLetterCodeAsItsTwoLetterOne) {
   EXPECT_FALSE(SameLanguage("eng", "de"));
   EXPECT_FALSE(SameLanguage("ger", "fre"));
   EXPECT_FALSE(SameLanguage("eng", ""));
-  // A code with no two-letter one is itself.
+  // A code that has no two-letter form stands for itself.
   EXPECT_TRUE(SameLanguage("grc", "GRC"));
   EXPECT_FALSE(SameLanguage("grc", "el"));
 }
@@ -99,7 +99,7 @@ TEST(LanguageCodes, AreInOrderOnceEachInSmallLettersAndTwoLettersEach) {
       EXPECT_LT(codes[i - 1].three, codes[i].three) << i;
     }
   }
-  // Some of them, as the list has them.
+  // A few of the codes, as the list gives them.
   const auto two = [&](std::string_view three) {
     const auto found = std::ranges::find(codes, three, &LanguageCode::three);
     return found == codes.end() ? std::string_view() : found->two;
@@ -114,7 +114,7 @@ TEST(LanguageCodes, AreInOrderOnceEachInSmallLettersAndTwoLettersEach) {
   EXPECT_EQ(two("enm"), "") << "Middle English has no two-letter code";
 }
 
-// Hyphenators, each of a table that says it is of a language.
+// Hyphenators, each open on a table that names its language.
 struct Tables {
   explicit Tables(const std::vector<std::string_view>& languages) {
     for (const std::string_view language : languages) {
@@ -176,19 +176,19 @@ TEST(ChapterHyphenators, TakesABookThatNamesNoLanguageToBeInTheDefaultOne) {
   EXPECT_EQ(ChapterHyphenators(tables.hyphenators, "ger", "", chapter).For(0), tables.At(1));
   EXPECT_EQ(ChapterHyphenators(tables.hyphenators, "fr", "", chapter).For(0), nullptr);
   EXPECT_EQ(ChapterHyphenators(tables.hyphenators, "", "", chapter).For(0), nullptr);
-  // A book that names a language of no primary subtag is in no language.
+  // A book whose language tag has no primary subtag is in no language.
   EXPECT_EQ(ChapterHyphenators(tables.hyphenators, "en", "-", chapter).For(0), nullptr);
 }
 
 TEST(ChapterHyphenators, GivesALanguageTheFirstHyphenatorWithATableOfItOpen) {
   Tables tables({"de-AT", "de-DE", "en"});
-  // One that has no table open is passed over.
+  // ChapterHyphenators skips a hyphenator that has no table open.
   tables.hyphenators.insert(tables.hyphenators.begin(), Hyphenator());
   const std::array<std::string_view, 1> chapter = {"DE"};
   const ChapterHyphenators chosen(tables.hyphenators, "en", "en", chapter);
   EXPECT_EQ(chosen.For(0), tables.At(3));
   EXPECT_EQ(chosen.For(1), tables.At(1));
-  // A table that names no language is of none.
+  // A table that names no language is used for no language.
   Tables unnamed({""});
   EXPECT_EQ(ChapterHyphenators(unnamed.hyphenators, "", "", chapter).For(0), nullptr);
 }
@@ -243,7 +243,7 @@ TEST(ChapterHyphenators, ReadsTheLanguagesOfAnOpenSegment) {
   EXPECT_EQ(chosen.For(4), tables.At(0));
   EXPECT_EQ(chosen.For(5), nullptr);
 
-  // A segment that is not open names no language of its own.
+  // A segment that is not open names no languages.
   reader.Close();
   const ChapterHyphenators closed(tables.hyphenators, "en", "en", reader);
   EXPECT_EQ(closed.For(0), tables.At(0));

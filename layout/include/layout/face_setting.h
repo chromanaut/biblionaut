@@ -175,15 +175,20 @@
 // is taller than the face's ascent and descent together, which may be negative.
 //
 // A drop cap, which a block's record marks as dropped (Dropped(), and so
-// MeasureDropped()), stands beside as many of the block's first lines as its
-// size calls for (DroppedLines()). It is drawn from the image's outlines
+// MeasureDropped()), is as tall as the number of the block's first lines that
+// its size calls for (DroppedLines()). It is drawn from the image's outlines
 // (draw/letter.h), in the outline face of its run's role nearest to its style.
 // Its size is the one at which its capitals are as tall as the block's line
-// height times one less than the number of lines it stands beside, plus the
-// height of the text's capitals: the capitals of the regular outline face of
-// the reader's role, at the block's step. So its top is level with the tops of
-// the first line's capitals, and it stands on the baseline of the last line
-// beside it. Its ink begins at the block's start side, as a book's floated
+// height times one less than that number of lines, plus the height of the
+// text's capitals: the capitals of the regular outline face of the reader's
+// role, at the block's step. So its top is level with the tops of the first
+// line's capitals, and it stands on the baseline of the last of those lines.
+// It stands beside those lines, and beside more where it has a tail, as a Q
+// or a J has. Its ink may reach below its baseline as far as the next line's
+// text leaves room: the line height less the ascent of the text's face, and
+// at least that face's descent. Where the ink reaches further, one more line
+// stands beside the capital for each line that the ink reaches into, so that
+// no text is laid out over the tail. Its ink begins at the block's start side, as a book's floated
 // first letter does, and each of its characters begins a whole number of pixels
 // after the one before it, by the previous character's advance. The lines
 // beside it, including the first, are as wide as the block's lines after its
@@ -358,7 +363,8 @@ inline constexpr std::size_t kMostDroppedGlyphs = 3;
 // A drop cap, as it is drawn.
 struct DroppedLetter {
   // How many of the block's first lines it stands beside; 0 if it is not
-  // dropped.
+  // dropped. These are the lines that its size calls for, and one more for
+  // each line that a tail below its baseline reaches into.
   std::uint8_t lines = 0;
   // How much narrower those lines are, in pixels: its ink plus the gap between
   // it and them; and how far its ink extends from its left edge.
@@ -373,7 +379,8 @@ struct DroppedLetter {
   std::array<draw::OutlineGlyph, kMostDroppedGlyphs> glyph{};
   std::array<std::int16_t, kMostDroppedGlyphs> pen{};
   // How far below the baseline of the block's first line its own baseline is,
-  // in pixels.
+  // in pixels: on the last of the lines that its size calls for, which is not
+  // the last line beside it where it has a tail.
   std::int32_t below = 0;
 };
 

@@ -32,7 +32,7 @@ struct Picture {
   std::vector<std::uint8_t> bits;
 };
 
-TEST(TestPattern, ComesOutTheSameWhateverSizeOfBandItIsRenderedIn) {
+TEST(TestPattern, RendersTheSameInBandsOfAnySize) {
   const Picture whole(kWidth, kHeight, 2);
   const TestPattern pattern(kWidth, kHeight, 2);
   ASSERT_EQ(pattern.RowBytes(), 100u);
@@ -86,7 +86,7 @@ TEST(TestPattern, HasAnUnbrokenDiagonalFromTheFirstPixelToTheLast) {
   EXPECT_FALSE(picture.Black(400 - 12, 240));
 }
 
-TEST(TestPattern, HasMarksThatTellTheCornersApart) {
+TEST(TestPattern, HasMarksThatDistinguishTheCorners) {
   const Picture picture(kWidth, kHeight, 1);
   // The F: stem, top bar, middle bar, and the gaps that make it an F.
   EXPECT_TRUE(picture.Black(40, 180));
@@ -190,7 +190,7 @@ TEST(TestPattern, ShowsItsStepAndChangesNothingElse) {
   EXPECT_FALSE(none.Black(84, 324));
 }
 
-TEST(TestPattern, KeepsToAnySizeOfPicture) {
+TEST(TestPattern, StaysWithinAPictureOfAnySize) {
   // A width that is not a whole number of bytes: the spare bits stay white.
   const Picture small(37, 20, 1);
   ASSERT_EQ(small.rowBytes, 5u);

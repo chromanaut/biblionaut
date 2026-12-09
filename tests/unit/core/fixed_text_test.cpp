@@ -8,7 +8,7 @@ namespace {
 
 using bn::core::FixedText;
 
-TEST(FixedText, HoldsWhatFits) {
+TEST(FixedText, StoresTextThatFits) {
   FixedText<16> text;
   EXPECT_TRUE(text.Empty());
   EXPECT_EQ(text.View(), "");
@@ -29,7 +29,7 @@ TEST(FixedText, HoldsWhatFits) {
   EXPECT_FALSE(text.Truncated());
 }
 
-TEST(FixedText, CutsWhatDoesNotFitAndThenTakesNoMore) {
+TEST(FixedText, TruncatesWhatDoesNotFitAndThenAcceptsNoMore) {
   FixedText<8> text;
   text.Append("abcdef");
   text.Append("ghijkl");
@@ -55,7 +55,7 @@ TEST(FixedText, CutsWhatDoesNotFitAndThenTakesNoMore) {
   EXPECT_TRUE(text.Truncated());
 }
 
-TEST(FixedText, NeverCutsInsideACharacter) {
+TEST(FixedText, NeverTruncatesInsideACharacter) {
   // Characters of two, three and four bytes, with every amount of room
   // from none to all of it.
   const std::string characters[] = {"\xC3\xA9", "\xE2\x80\x94", "\xF0\x9F\x98\x80"};
@@ -79,7 +79,7 @@ TEST(FixedText, NeverCutsInsideACharacter) {
   }
 }
 
-TEST(FixedText, MakesRunsOfSpaceOneSpace) {
+TEST(FixedText, CollapsesRunsOfSpaceToOneSpace) {
   FixedText<64> text;
   text.AppendCollapsed("  \n\t The   Book\r\n of \t\t Sand  ");
   EXPECT_EQ(text.View(), "The Book of Sand ");
@@ -106,7 +106,7 @@ TEST(FixedText, MakesRunsOfSpaceOneSpace) {
   EXPECT_TRUE(blank.Empty());
 }
 
-TEST(FixedText, CutsCollapsedTextAtACharacterToo) {
+TEST(FixedText, TruncatesCollapsedTextAtACharacterToo) {
   // The text has room for "one two caf" and one byte more, which is half of the
   // next character, so FixedText leaves that character off whole.
   FixedText<12> text;

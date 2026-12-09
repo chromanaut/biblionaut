@@ -59,7 +59,7 @@ TEST(Gauge, ZeroIsAValue) {
   EXPECT_EQ(depth.Max(), 0u);
 }
 
-TEST(MetricRegistry, CountsWhatRegistered) {
+TEST(MetricRegistry, CountsRegisteredMetrics) {
   MetricRegistry registry;
   EXPECT_EQ(registry.CounterCount(), 0u);
   EXPECT_EQ(registry.GaugeCount(), 0u);
@@ -87,7 +87,7 @@ TEST(MetricRegistry, FormatsCountersThenGaugesInRegistrationOrder) {
   EXPECT_EQ(Line(registry, buffer), "sd_reads=12 sd_bytes=48000 heap_free=91000[76000..130000] stack_low=-");
 }
 
-TEST(MetricRegistry, AnEmptyRegistryFormatsAsAnEmptyLine) {
+TEST(MetricRegistry, FormatsAnEmptyRegistryAsAnEmptyLine) {
   const MetricRegistry registry;
   std::array<char, 8> buffer{'x', 'x', 'x'};
   EXPECT_EQ(registry.FormatLine(buffer), 0u);
@@ -168,13 +168,13 @@ TEST(MetricRegistry, ReportsNothingWrittenWhenTheNextMetricCannotFit) {
   EXPECT_EQ(formatted.count, 0u);
 }
 
-TEST(MetricRegistry, AnEmptyBufferIsLeftAlone) {
+TEST(MetricRegistry, WritesNothingToAnEmptyBuffer) {
   MetricRegistry registry;
   const Counter counter("c", registry);
   EXPECT_EQ(registry.FormatLine({}), 0u);
 }
 
-TEST(DefaultMetrics, HoldsMetricsDeclaredAtNamespaceScope) {
+TEST(DefaultMetrics, ContainsMetricsDeclaredAtNamespaceScope) {
   defaultRegistryProbe.Add(3);
   EXPECT_GE(bn::core::DefaultMetrics().CounterCount(), 1u);
 

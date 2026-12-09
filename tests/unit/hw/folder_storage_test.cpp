@@ -69,7 +69,7 @@ struct FolderFixture {
   std::unique_ptr<FolderStorage> storage;
 };
 
-TEST(FolderStorage, IsAbsentUntilItsFolderIsThere) {
+TEST(FolderStorage, ReportsAbsentUntilItsFolderExists) {
   const FolderFixture fixture;
   const std::filesystem::path later = fixture.folder / "card";
   FolderStorage storage(later.string());
@@ -141,7 +141,7 @@ TEST(FolderStorage, CreatesWritesReadsAndSizesAFile) {
   fixture.storage->Close(emptied);
 }
 
-TEST(FolderStorage, OpensAFileThatIsThereToChangeItAndKeepsWhatItHolds) {
+TEST(FolderStorage, OpensAnExistingFileForUpdateAndKeepsItsContents) {
   FolderFixture fixture;
   fixture.Put("a.bin", "Jello world");
   const FileHandle file = fixture.MustOpen("/a.bin", OpenMode::kUpdate);
@@ -173,7 +173,7 @@ TEST(FolderStorage, OpensAFileThatIsThereToChangeItAndKeepsWhatItHolds) {
   EXPECT_EQ(fixture.storage->Open("/d", OpenMode::kUpdate, none), StorageStatus::kNotFound);
 }
 
-TEST(FolderStorage, AFileHasOneWriterOrAnyNumberOfReaders) {
+TEST(FolderStorage, AllowsOneWriterOrAnyNumberOfReadersOfAFile) {
   FolderFixture fixture;
   fixture.Put("a", "x");
   FileHandle other = kNoFile;
@@ -201,7 +201,7 @@ TEST(FolderStorage, AFileHasOneWriterOrAnyNumberOfReaders) {
   fixture.storage->Close(fixture.MustOpen("/a", OpenMode::kRead));
 }
 
-TEST(FolderStorage, WillNotLeaveGapsOrUseAFileThatIsNotOpen) {
+TEST(FolderStorage, RejectsWritesThatLeaveGapsAndHandlesThatAreNotOpen) {
   FolderFixture fixture;
   const FileHandle file = fixture.MustOpen("/a", OpenMode::kCreate);
   ASSERT_EQ(fixture.storage->WriteAt(file, 0, BytesOf("abc")), StorageStatus::kOk);
@@ -223,7 +223,7 @@ TEST(FolderStorage, WillNotLeaveGapsOrUseAFileThatIsNotOpen) {
   }
 }
 
-TEST(FolderStorage, OpensOnlyFilesThatAreThere) {
+TEST(FolderStorage, OpensOnlyFilesThatExist) {
   FolderFixture fixture;
   FileHandle file = 5;
   EXPECT_EQ(fixture.storage->Open("/nothing", OpenMode::kRead, file), StorageStatus::kNotFound);
@@ -240,7 +240,7 @@ TEST(FolderStorage, OpensOnlyFilesThatAreThere) {
       << "a file is not a directory";
 }
 
-TEST(FolderStorage, OnlyAFewFilesCanBeOpenAtOnce) {
+TEST(FolderStorage, AllowsOnlyAFewFilesOpenAtOnce) {
   FolderFixture fixture;
   fixture.Put("a", "x");
   std::array<FileHandle, FolderStorage::kMaxOpenFiles> files{};
@@ -251,7 +251,7 @@ TEST(FolderStorage, OnlyAFewFilesCanBeOpenAtOnce) {
   EXPECT_EQ(fixture.storage->Open("/a", OpenMode::kRead, extra), StorageStatus::kTooManyOpen);
   fixture.storage->Close(files[1]);
   EXPECT_EQ(fixture.storage->Open("/a", OpenMode::kRead, extra), StorageStatus::kOk);
-  EXPECT_EQ(extra, files[1]) << "the freed place is used again";
+  EXPECT_EQ(extra, files[1]) << "the storage reuses the freed slot";
 
   // A file in use is not emptied under its reader.
   EXPECT_EQ(fixture.storage->Open("/a", OpenMode::kCreate, extra), StorageStatus::kTooManyOpen);
@@ -260,7 +260,7 @@ TEST(FolderStorage, OnlyAFewFilesCanBeOpenAtOnce) {
   EXPECT_EQ(fixture.OnDisk("a"), "x");
 }
 
-TEST(FolderStorage, SaysWhatIsAtAPath) {
+TEST(FolderStorage, ReportsWhatIsAtAPath) {
   FolderFixture fixture;
   fixture.Put("book.epub", std::string(1234, 'x'));
   ASSERT_EQ(fixture.storage->MakeDirectory("/dir"), StorageStatus::kOk);
@@ -275,7 +275,7 @@ TEST(FolderStorage, SaysWhatIsAtAPath) {
   EXPECT_EQ(fixture.storage->Stat("/book.epub/inside", info), StorageStatus::kNotFound);
 }
 
-TEST(FolderStorage, SaysWhenAFileWasLastWritten) {
+TEST(FolderStorage, ReportsWhenAFileWasLastWritten) {
   // The time is in seconds, as the folder's own times give it, both from Stat()
   // and from a listing, and it is later once the file is written again.
   FolderFixture fixture;
@@ -350,7 +350,7 @@ TEST(FolderStorage, ListsWhatIsInADirectory) {
   }
 }
 
-TEST(FolderStorage, ListsOnlyDirectoriesThatAreThere) {
+TEST(FolderStorage, ListsOnlyDirectoriesThatExist) {
   FolderFixture fixture;
   fixture.Put("a", "x");
   DirectoryHandle directory = 7;
@@ -377,7 +377,7 @@ TEST(FolderStorage, ListsOnlyDirectoriesThatAreThere) {
   EXPECT_EQ(absent.OpenDirectory("/", directory), StorageStatus::kAbsent);
 }
 
-TEST(FolderStorage, LeavesOutOfAListingWhatACardCouldNotHoldOrTheCallerHasNoRoomFor) {
+TEST(FolderStorage, ListsOnlyNamesACardCanHoldAndTheCallerHasRoomFor) {
   FolderFixture fixture;
   fixture.Put("good", "x");
 #ifndef _WIN32
@@ -413,7 +413,7 @@ TEST(FolderStorage, LeavesOutOfAListingWhatACardCouldNotHoldOrTheCallerHasNoRoom
   EXPECT_EQ(Listed(*fixture.storage, "/", 30).size(), everything.size());
 }
 
-TEST(FolderStorage, OnlyAFewDirectoriesCanBeListedAtOnceAndTheyCountAsOpenFiles) {
+TEST(FolderStorage, AllowsOnlyAFewListingsAtOnceAndCountsThemAsOpenFiles) {
   FolderFixture fixture;
   fixture.Put("a", "x");
   ASSERT_EQ(fixture.storage->MakeDirectory("/d"), StorageStatus::kOk);
@@ -443,7 +443,7 @@ TEST(FolderStorage, OnlyAFewDirectoriesCanBeListedAtOnceAndTheyCountAsOpenFiles)
   EXPECT_EQ(fixture.storage->OpenDirectory("/", extra), StorageStatus::kTooManyOpen);
   fixture.storage->Close(files[0]);
   EXPECT_EQ(fixture.storage->OpenDirectory("/", extra), StorageStatus::kOk);
-  EXPECT_EQ(extra, listings[0]) << "the freed place is used again";
+  EXPECT_EQ(extra, listings[0]) << "the storage reuses the freed slot";
   for (std::size_t i = 1; i < files.size(); ++i) {
     fixture.storage->Close(files[i]);
   }
@@ -462,7 +462,7 @@ TEST(FolderStorage, RemovesFilesAndEmptyDirectories) {
   ASSERT_EQ(fixture.storage->MakeDirectory("/dir/inner"), StorageStatus::kOk);
 
   EXPECT_EQ(fixture.storage->Remove("/nothing"), StorageStatus::kNotFound);
-  EXPECT_EQ(fixture.storage->Remove("/dir"), StorageStatus::kFailed) << "it has something in it";
+  EXPECT_EQ(fixture.storage->Remove("/dir"), StorageStatus::kFailed) << "the directory is not empty";
   EXPECT_EQ(fixture.storage->Remove("/"), StorageStatus::kFailed);
   EXPECT_EQ(fixture.storage->Remove("/dir/inner"), StorageStatus::kOk);
   EXPECT_EQ(fixture.storage->Remove("/dir"), StorageStatus::kOk);
@@ -477,7 +477,7 @@ TEST(FolderStorage, RemovesFilesAndEmptyDirectories) {
   EXPECT_EQ(fixture.storage->Remove("/a"), StorageStatus::kNotFound);
 }
 
-TEST(FolderStorage, RenamesButWillNotReplace) {
+TEST(FolderStorage, RenamesButNeverReplaces) {
   FolderFixture fixture;
   fixture.Put("a", "first");
   fixture.Put("b", "second");
@@ -518,7 +518,7 @@ TEST(FolderStorage, MakesDirectoriesOneLevelAtATime) {
   EXPECT_EQ(fixture.storage->MakeDirectory("/file"), StorageStatus::kExists);
 }
 
-TEST(FolderStorage, RefusesPathsACardCouldNotHoldAndStaysInItsFolder) {
+TEST(FolderStorage, RejectsPathsACardCouldNotHoldAndStaysInItsFolder) {
   FolderFixture fixture;
   // Something next to the folder that must never be reached.
   const std::filesystem::path outside =
@@ -550,7 +550,7 @@ TEST(FolderStorage, RefusesPathsACardCouldNotHoldAndStaysInItsFolder) {
   std::filesystem::remove(outside);
 }
 
-TEST(FolderStorage, CarriesABlockFileFromEndToEnd) {
+TEST(FolderStorage, WritesAndReadsABlockFileEndToEnd) {
   FolderFixture fixture;
   Bytes contents(10'000);
   for (std::size_t i = 0; i < contents.size(); ++i) {
@@ -578,7 +578,7 @@ TEST(FolderStorage, CarriesABlockFileFromEndToEnd) {
   EXPECT_EQ(tail, Bytes(contents.end() - 4, contents.end()));
 }
 
-TEST(FolderStorage, CarriesAFileReplacementFromEndToEnd) {
+TEST(FolderStorage, CommitsAndRecoversAFileReplacementEndToEnd) {
   FolderFixture fixture;
   ASSERT_EQ(fixture.storage->MakeDirectory("/state"), StorageStatus::kOk);
   std::array<std::uint8_t, 512> buffer{};

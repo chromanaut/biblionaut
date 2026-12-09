@@ -32,8 +32,8 @@ using State = LayoutCheck::State;
 
 Bytes BytesOf(const std::string& text) { return {text.begin(), text.end()}; }
 
-// A clock that moves on a little every time it is read, so that whatever
-// is timed takes some time.
+// A clock that advances a little each time code reads it, so that everything
+// timed takes some time.
 class SteppingClock final : public bn::core::Clock {
  public:
   std::uint64_t NowUs() noexcept override {
@@ -51,8 +51,8 @@ struct Run {
   std::uint16_t style = 0;
 };
 
-// The paragraphs of a file: what is between its empty lines, a carriage
-// return at the end of a line left off.
+// The paragraphs of a file: the text between its empty lines, with any carriage
+// return at the end of a line removed.
 std::vector<std::string> ParagraphsOf(const std::string& contents) {
   std::vector<std::string> paragraphs;
   std::string paragraph;
@@ -112,8 +112,8 @@ class Sink final : public bn::layout::TextLineSink {
   std::uint64_t hyphens = 0;
 };
 
-// The file set the way the check sets it, the whole of each run given at
-// once.
+// Lays out the file as the check does, giving the setter the whole of each run
+// at once.
 Expected SetPlainly(const std::string& contents, Hyphenator* hyphenator) {
   std::vector<LineBreaker::Node> nodes(LayoutCheck::kNodes);
   std::vector<ParagraphSetter::Record> records(LayoutCheck::kRecords);
@@ -155,10 +155,10 @@ void ExpectSetAs(const LayoutCheck::Pass& pass, const Expected& expected, const 
   EXPECT_EQ(pass.bytesMeasured, expected.bytesMeasured) << what;
 }
 
-// ---- Text for it to set ----
+// ---- Text for it to lay out ----
 
-// Paragraphs of made-up words, some long, with a word now and then in the
-// second style and a line ended now and then.
+// Paragraphs of made-up words, some long, with a word in the second style now
+// and then, and a line end now and then.
 std::string MadeUpText(unsigned seed, int paragraphs) {
   static const std::array<std::string, 12> kWords = {"the",     "harbour", "lamp",         "abababababab",
                                                      "evening", "was",     "ababbaababab", "lit",
@@ -189,7 +189,7 @@ struct CheckFixture {
 
   void PutText(const std::string& text) { storage.Put(std::string(LayoutCheck::kTextPath), BytesOf(text)); }
   void PutTable(const Bytes& table) { storage.Put(std::string(LayoutCheck::kTablePath), table); }
-  // Makes the check afresh, given `table` as its built-in one.
+  // Makes the check again, with `table` as its built-in table.
   void GiveBuiltIn(const Bytes& table) {
     builtIn = table;
     check = std::make_unique<LayoutCheck>(storage, clock, stream, builtIn);
@@ -303,7 +303,7 @@ TEST(LayoutCheck, SetsTheTextOnTheCardThreeWaysAndSaysWhatItCameTo) {
   ExpectSetAs(second, plain, "not hyphenated");
   ExpectSetAs(third, hyphenated, "every call timed");
 
-  // Time went on each part, and was counted apart.
+  // Each part took time, and the check counted each part's time separately.
   for (const LayoutCheck::Pass* pass : {&first, &second, &third}) {
     EXPECT_GT(pass->setUs, 0U);
     EXPECT_GT(pass->cardUs, 0U);
@@ -320,7 +320,7 @@ TEST(LayoutCheck, SetsTheTextOnTheCardThreeWaysAndSaysWhatItCameTo) {
   EXPECT_EQ(first.longestCallUs, 0U) << "only the last setting times every call";
   EXPECT_GT(third.longestCallUs, 0U);
 
-  // And it said so.
+  // And the check logged that.
   const std::string checksum = [&] {
     std::array<char, 9> hex{};
     std::snprintf(hex.data(), hex.size(), "%08x", static_cast<unsigned>(hyphenated.checksum));
@@ -337,10 +337,10 @@ TEST(LayoutCheck, SetsTheTextOnTheCardThreeWaysAndSaysWhatItCameTo) {
 }
 
 TEST(LayoutCheck, ReadsTheFileAsBnLinesDoes) {
-  // Each of these is set as bn-lines sets it: line ends of two bytes or
-  // one, a carriage return that is not at a line's end, a line of nothing
-  // but one, asterisks that change the style across a line end or are all
-  // a line has, empty lines in a row, and no line end at the very end.
+  // The check lays out each of these as bn-lines does: line ends of two bytes
+  // or one, a carriage return that is not at a line's end, a line that holds
+  // nothing but one, asterisks that change the style across a line end or that
+  // are all a line has, empty lines in a row, and no line end at the very end.
   const std::vector<std::string> files = {
       "one paragraph\r\nand a line ended in it\r\n\r\nand another\r\n",
       "a carriage\rreturn inside a line\n\r\nafter a line of one\r",
@@ -364,8 +364,8 @@ TEST(LayoutCheck, ReadsTheFileAsBnLinesDoes) {
 }
 
 TEST(LayoutCheck, SetsParagraphsThatGoOnPastAStepAndABlock) {
-  // Paragraphs longer than the 4 KB that is read at a time, with their
-  // carriage returns and asterisks falling at every place a block or a
+  // Paragraphs longer than the 4 KB that the check reads at a time, with
+  // carriage returns and asterisks that fall at every place where a block or a
   // step can end.
   std::string text;
   for (int paragraph = 0; paragraph < 12; ++paragraph) {
@@ -433,8 +433,8 @@ TEST(LayoutCheck, GoesWithoutHyphenationWhenTheTableIsNotOneOrIsTooLarge) {
             "hyphenation.");
 }
 
-// A table in which a word may be broken between a b and an a, which sets
-// the same text in other lines.
+// A table in which a word may be broken between a b and an a, with which the
+// same text breaks into different lines.
 Bytes BetweenBAndA() { return bn::test::PlainHyphenTable({"b1a"}, 1, 1); }
 
 TEST(LayoutCheck, TakesTheTableItWasGivenWhenTheCardHasNone) {
@@ -530,7 +530,7 @@ TEST(LayoutCheck, FailsWithNoTextToSet) {
   EXPECT_EQ(fixture.check->Passes(), 0U);
   EXPECT_EQ(fixture.LineWith("FAILED"),
             "layout check: FAILED. no text at /layout/paragraphs.txt (not found): make it with tools/layout-text.py.");
-  // What does not need the text was done all the same.
+  // The check still did the parts that do not need the text.
   EXPECT_NE(fixture.LineWith("layout check: breaker, 1024 nodes: "), "");
   EXPECT_NE(fixture.LineWith("layout check: setter, awkward text: "), "");
   EXPECT_NE(fixture.LineWith("layout check: the longest step: "), "");
@@ -541,7 +541,7 @@ TEST(LayoutCheck, FailsWhenTheTextCannotBeRead) {
   CheckFixture fixture;
   fixture.PutText(MadeUpText(3, 30));
   fixture.check->Begin();
-  // Up to where the text is first read, and then the card goes wrong.
+  // Run until the check first reads the text, and then make the card fail.
   while (fixture.check->CurrentState() == State::kRunning && fixture.LineWith("layout check: text: ").empty()) {
     fixture.check->Tick();
   }
@@ -618,8 +618,8 @@ TEST(LayoutCheck, StopsATurnOnceItHasWorkedASlice) {
   }
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   EXPECT_GT(turns, 10);
-  // A turn goes past its slice by no more than the step it was in, and the
-  // clock's reading either side of that.
+  // A turn runs past its slice by no more than the step it was in, plus the
+  // clock's reads on either side of that step.
   EXPECT_LE(longestTurnUs, LayoutCheck::kSliceUs + fixture.check->LongestStepUs() + (3 * fixture.clock.step));
 }
 

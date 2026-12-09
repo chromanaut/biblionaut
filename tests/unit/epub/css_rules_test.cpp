@@ -240,16 +240,16 @@ TEST(CssCascade, LetsTheSelectorWithHigherSpecificityWin) {
             "div\n p {text-indent: 1px; width: 2px; height: 2px}\n");
   // One of a higher kind wins over any number of a lower kind: a class over
   // eight element names, and an id over as many classes as a selector can have,
-  // with `:link`, which counts as a class, written as often as there is room
-  // for it.
+  // with `:link`, which counts as a class each time it is written, written as
+  // often as there is room for it. It tests for an `href` once.
   std::string links;
   for (int i = 0; i < 190; ++i) {
     links += ":link";
   }
   EXPECT_EQ(Styles(".a { float: left } a a a a a a a p { float: right } #x { width: 1px } "
-                   "p.a.a.a.a.a.a.a.a.a.a.a.a[b][b][b][b][b][b][b][b]" +
+                   "p.a.a.a.a.a.a.a.a.a.a.a.a[b][b][b][b][b][b][b]" +
                        links + " { width: 2px; height: 2px }",
-                   "<a><a><a><a><a><a><a><p class='a' id='x' b=''/></a></a></a></a></a></a></a>"),
+                   "<a><a><a><a><a><a><a><p class='a' id='x' b='' href=''/></a></a></a></a></a></a></a>"),
             "a\n a\n  a\n   a\n    a\n     a\n      a\n       p {float: left; width: 1px; height: 2px}\n");
 }
 
@@ -418,6 +418,13 @@ TEST(CssCascade, AppliesEachAttributeTestOfASelector) {
   // More than one attribute test: all of them must match.
   EXPECT_EQ(which("[a^=x][a$=z]"), ".....xx..");
   EXPECT_EQ(which("[a][b]"), ".........");
+}
+
+TEST(CssCascade, AppliesALinkRuleOnlyToAnElementWithAnHref) {
+  // A link, the target of a link, which has no `href`, and a link to the
+  // document itself, with or without the element's name.
+  EXPECT_EQ(Styles("a:link { float: left } :link { width: 1px }", "<p><a href='#n1'/><a id='n1'/><a href=''/></p>"),
+            "p\n a {float: left; width: 1px}\n a\n a {float: left; width: 1px}\n");
 }
 
 TEST(CssCascade, MatchesAnAttributesNameWithItsPrefixAsADocumentWritesIt) {

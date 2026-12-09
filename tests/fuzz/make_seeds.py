@@ -1812,8 +1812,8 @@ def css_rules_seeds() -> None:
     # that a selector can have.
     seed("one-of-a-higher-kind-over-many-of-a-lower", 0,
          b".a { float: left } a a a a a a a p { float: right } #x { width: 1px } "
-         b"p.a.a.a.a.a.a.a.a.a.a.a.a[b][b][b][b][b][b][b][b]:link:link:link { width: 2px; height: 2px }",
-         b"<a\n" * 7 + b"<p|class|a|id|x|b|\n")
+         b"p.a.a.a.a.a.a.a.a.a.a.a.a[b][b][b][b][b][b][b]:link:link:link { width: 2px; height: 2px }",
+         b"<a\n" * 7 + b"<p|class|a|id|x|b||href|\n")
     # A table of 40 bytes, and what does not fit in it: a name, a list of
     # families, a rule's declarations, and the later selectors of a rule.
     small = b"<p|class|first\n<q\n>\n>\n"

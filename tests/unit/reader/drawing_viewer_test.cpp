@@ -346,14 +346,23 @@ TEST(DrawingViewer, OnATourSkipsFilesItCannotShowAndContinues) {
   EXPECT_EQ(lines[10], "drawings: the tour is over, 4 shown");
 }
 
-TEST(DrawingViewer, StepsWithDownAndUpWrappingAroundAndRedrawsWithConfirmAndBack) {
+TEST(DrawingViewer, StepsWithEachDirectionButtonWrappingAroundAndRedrawsWithConfirmAndBack) {
   Fixture fixture;
   for (const char* name : {"1.svg", "2.svg", "3.svg"}) {
     fixture.Put(name, Svg(40, 24, ""));
   }
   fixture.Start();
   fixture.Settle();
+  // Up and Left each go to the previous drawing, wrapping from the first to the
+  // last; Down and Right each go to the next, wrapping from the last to the
+  // first.
   fixture.Press(bn::core::Button::kUp);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Current(), 2U);
+  fixture.Press(bn::core::Button::kDown);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Current(), 0U);
+  fixture.Press(bn::core::Button::kLeft);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Current(), 2U);
   fixture.Press(bn::core::Button::kRight);
@@ -364,9 +373,10 @@ TEST(DrawingViewer, StepsWithDownAndUpWrappingAroundAndRedrawsWithConfirmAndBack
   fixture.Press(bn::core::Button::kConfirm);
   fixture.Settle();
   using bn::core::RefreshMode;
-  EXPECT_EQ(fixture.Refreshes(), (std::vector<RefreshMode>{RefreshMode::kFull, RefreshMode::kHalf, RefreshMode::kHalf,
-                                                           RefreshMode::kFull, RefreshMode::kHalf}));
-  EXPECT_EQ(fixture.viewer->Shown(), 5U);
+  EXPECT_EQ(fixture.Refreshes(),
+            (std::vector<RefreshMode>{RefreshMode::kFull, RefreshMode::kHalf, RefreshMode::kHalf, RefreshMode::kHalf,
+                                      RefreshMode::kHalf, RefreshMode::kFull, RefreshMode::kHalf}));
+  EXPECT_EQ(fixture.viewer->Shown(), 7U);
 }
 
 TEST(DrawingViewer, AbandonsADrawingInProgressForTheOneAPressRequests) {

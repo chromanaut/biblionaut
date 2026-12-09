@@ -455,14 +455,17 @@ def main() -> int:
         for path in made:
             expected = reference(path)
             result = info(tool, path)
-            expect(result.returncode == 0, f"{path.name}: bn-epub ended with {result.returncode}: {result.stderr!r}")
+            expect(result.returncode == 0,
+                   f"{path.name}: bn-epub exited with {result.returncode} and printed {result.stderr!r}")
             lines = result.stdout.decode("utf-8").splitlines()
             expect(len(lines) >= 2 and lines[-2].startswith("memory: ") and lines[-1].startswith("cost: "),
-                   f"{path.name}: the last two lines are {lines[-2:]!r}")
+                   f"{path.name}: the last two lines are {lines[-2:]!r}, not the memory and cost lines")
             got = lines[:-2]
             for number, (mine, theirs) in enumerate(zip(got, expected)):
-                expect(mine == theirs, f"{path.name}: line {number + 1} is {mine!r}, a reading by Python has {theirs!r}")
-            expect(len(got) == len(expected), f"{path.name}: {len(got)} lines, a reading by Python has {len(expected)}")
+                expect(mine == theirs,
+                       f"{path.name}: line {number + 1} is {mine!r}, and Python's reading has {theirs!r}")
+            expect(len(got) == len(expected),
+                   f"{path.name}: bn-epub printed {len(got)} lines, and Python's reading has {len(expected)}")
             documents += int(next(line for line in got if line.startswith("spine: ")).split()[1])
 
             # Its tables of contents: the one it is read by, and each kind by name.
@@ -473,16 +476,19 @@ def main() -> int:
                 what = f"{path.name}: bn-epub toc {option or ''}".rstrip()
                 if isinstance(expected_toc, str):
                     expect(result.returncode == 1 and expected_toc.encode() in result.stderr and result.stdout == b"",
-                           f"{what} should have said {expected_toc!r}: {result.returncode}, {result.stderr!r}")
+                           f"{what} should report {expected_toc!r}, and exited with {result.returncode} "
+                           f"and printed {result.stderr!r}")
                     continue
-                expect(result.returncode == 0, f"{what} ended with {result.returncode}: {result.stderr!r}")
+                expect(result.returncode == 0, f"{what} exited with {result.returncode} and printed {result.stderr!r}")
                 lines = result.stdout.decode("utf-8").split("\n")
-                expect(lines[-2].startswith("cost: ") and lines[-1] == "", f"{what}: the last line is {lines[-2:]!r}")
+                expect(lines[-2].startswith("cost: ") and lines[-1] == "",
+                       f"{what}: the last line is {lines[-2:]!r}, not the cost line")
                 got_toc = lines[:-2]
                 for number, (mine, theirs) in enumerate(zip(got_toc, expected_toc)):
-                    expect(mine == theirs, f"{what}: line {number + 1} is {mine!r}, a reading by Python has {theirs!r}")
+                    expect(mine == theirs,
+                           f"{what}: line {number + 1} is {mine!r}, and Python's reading has {theirs!r}")
                 expect(len(got_toc) == len(expected_toc),
-                       f"{what}: {len(got_toc)} lines, a reading by Python has {len(expected_toc)}")
+                       f"{what}: bn-epub printed {len(got_toc)} lines, and Python's reading has {len(expected_toc)}")
                 tables_read += 1
                 entries += len(expected_toc) - 3
 
@@ -492,8 +498,9 @@ def main() -> int:
         # pass for the rest), with no call to the ZIP reader's own search,
         # and in 16 bytes for each file and 28 for each document.
         lines = info(tool, work / "many-chapters.epub").stdout.decode("utf-8").splitlines()
-        expect("manifest: 604" in lines and "spine: 600" in lines, f"many-chapters.epub: {lines[:12]!r}")
-        expect(lines[-2] == f"memory: {604 * 16 + 600 * 24}", f"many-chapters.epub: {lines[-2]!r}")
+        expect("manifest: 604" in lines and "spine: 600" in lines,
+               f"many-chapters.epub: wrong manifest or spine count in {lines[:12]!r}")
+        expect(lines[-2] == f"memory: {604 * 16 + 600 * 24}", f"many-chapters.epub: wrong memory line {lines[-2]!r}")
         cost = dict(item.split("=") for item in lines[-1].split()[1:] if "=" in item)
         expect(cost["zip_finds"] == "0" and int(cost["zip_records"]) <= 3 * 607,
                f"many-chapters.epub: the cost was {lines[-1]!r}")
@@ -501,10 +508,12 @@ def main() -> int:
         # With less memory than that, bn-epub rejects the book, and with
         # exactly that much it does not.
         result = info(tool, work / "many-chapters.epub", "--memory", str(604 * 16 + 600 * 24))
-        expect(result.returncode == 0, f"many-chapters.epub in exactly enough memory: {result.stderr!r}")
+        expect(result.returncode == 0,
+               f"bn-epub rejects many-chapters.epub in exactly enough memory: {result.stderr!r}")
         result = info(tool, work / "many-chapters.epub", "--memory", str(604 * 16 + 600 * 24 - 4))
         expect(result.returncode == 1 and b"no memory" in result.stderr and result.stdout == b"",
-               f"many-chapters.epub in too little memory: {result.stderr!r} {result.stdout[:80]!r}")
+               f"bn-epub does not reject many-chapters.epub in too little memory: "
+               f"{result.stderr!r} {result.stdout[:80]!r}")
 
         # bn-epub rejects a book whose package needs more memory than an X4
         # provides (24,576 bytes) where BN_DEVICE names an X4 or an X3, and
@@ -518,10 +527,11 @@ def main() -> int:
             what = f"more-than-an-x4.epub with BN_DEVICE={device} {' '.join(options)}".rstrip()
             if read:
                 expect(result.returncode == 0 and f"memory: {704 * 16 + 700 * 24}" in result.stdout.decode("utf-8"),
-                       f"{what}: {result.returncode}, {result.stderr!r}")
+                       f"{what}: bn-epub exited with {result.returncode} and printed {result.stderr!r}")
             else:
                 expect(result.returncode == 1 and b"no memory" in result.stderr,
-                       f"{what}: {result.returncode}, {result.stderr!r}")
+                       f"{what}: bn-epub does not report no memory: it exited with {result.returncode} "
+                       f"and printed {result.stderr!r}")
 
         # bn-epub rejects what is not a book, and reports why.
         with zipfile.ZipFile(work / "no-container.epub", "w") as archive:
@@ -537,7 +547,7 @@ def main() -> int:
                           ("no-such-file.epub", b"cannot read")):
             result = info(tool, work / name)
             expect(result.returncode == 1 and why in result.stderr and result.stdout == b"",
-                   f"{name}: bn-epub ended with {result.returncode}: {result.stderr!r}")
+                   f"{name}: bn-epub exited with {result.returncode} and printed {result.stderr!r}")
         # Twelve tables read: each novel's table by default and by its kind,
         # where the EPUB 3 novels have two kinds, which differ; and the two
         # of the book whose names are not marked as UTF-8. In the other
@@ -554,7 +564,7 @@ def main() -> int:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     print(f"{len(made)} books, {documents} documents, {tables_read} tables of contents with {entries} entries: bn-epub "
-          f"agrees with a reading by Python about all of them; 5 that are not books refused")
+          f"agrees with Python's reading of all of them, and rejects 5 that are not books")
     return 0
 
 

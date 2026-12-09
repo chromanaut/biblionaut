@@ -42,7 +42,7 @@ TEST(DriveCodes, AByteOfOneDriveIsThatCodeFourTimes) {
   EXPECT_EQ(DriveRowBytes(961), 241U);
 }
 
-TEST(DriveCodes, MapsEachPixelThroughTheTableByWhatItShowsAndShouldShow) {
+TEST(DriveCodes, MapsEachPixelThroughTheTableByWhatItShowsAndShouldShowWithTheFirstPixelLowest) {
   const DriveTable table{Drive::kNone, Drive::kWhite, Drive::kBlack, Drive::kWhite};
   // Every pair of `from` and `to` values, in every position a pixel can occupy
   // in a byte of the picture and in a byte of the codes.
@@ -87,7 +87,7 @@ TEST(DriveCodes, TheFirstPixelCanBeInTheHighestBitsInstead) {
   EXPECT_EQ(codes[1], 0x80);
 }
 
-TEST(DriveCodes, WritesEveryPixelsDriveInItsPlaceInEitherOrder) {
+TEST(DriveCodes, WritesEveryPixelsDriveInItsPlaceWithTheFirstPixelHighest) {
   const DriveTable table{Drive::kNone, Drive::kWhite, Drive::kBlack, Drive::kWhite};
   std::vector<bool> from;
   std::vector<bool> to;
@@ -106,7 +106,7 @@ TEST(DriveCodes, WritesEveryPixelsDriveInItsPlaceInEitherOrder) {
   }
 }
 
-TEST(DriveCodes, DrivesNoPixelPastTheRowsEndInEitherOrder) {
+TEST(DriveCodes, DrivesNoPixelPastTheRowsEndWithTheFirstPixelHighest) {
   std::vector<std::uint8_t> codes(DriveRowBytes(6), 0xFF);
   const std::array<std::uint8_t, 1> black{0x00};
   ASSERT_TRUE(DriveRows(bn::hw::kDriveAllWhite, PixelOrder::kFirstHighest).Make(black, black, 6, codes));
@@ -114,7 +114,7 @@ TEST(DriveCodes, DrivesNoPixelPastTheRowsEndInEitherOrder) {
   EXPECT_EQ(codes[1], 0xA0);
 }
 
-TEST(DriveCodes, DrivesNoPixelPastTheRowsEnd) {
+TEST(DriveCodes, DrivesNoPixelPastTheRowsEndWithTheFirstPixelLowest) {
   // Six pixels: the last byte of codes holds two pixels and two places past the
   // row's end.
   std::vector<std::uint8_t> codes(DriveRowBytes(6), 0xFF);

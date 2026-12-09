@@ -561,7 +561,7 @@ def pgm_rows(path: Path, width: int) -> list[bytes]:
     parts = data.split(b"\n", 3)
     expect(parts[0] == b"P5" and parts[2] == b"255", f"{path}: not a PGM file as bn-png writes one")
     columns, count = (int(number) for number in parts[1].split())
-    expect(columns == width or count == 0, f"{path}: {columns} wide, where the picture is {width}")
+    expect(columns == width or count == 0, f"{path}: {columns} columns wide, expected {width}")
     return [parts[3][y * columns:(y + 1) * columns] for y in range(count)]
 
 
@@ -576,10 +576,10 @@ def check_one(tool: str, work: Path, name: str, data: bytes, *, pieces: str | No
     result = run(*command)
     said = result.stdout.decode("utf-8", "replace").strip()
     expect(result.returncode == (0 if said.startswith("ok ") else 1),
-           f"{name}: ended with {result.returncode} after {said!r}: {result.stderr[-200:]!r}")
+           f"{name}: bn-png exited with {result.returncode} after printing {said!r}: {result.stderr[-200:]!r}")
     if expected.exact:
-        expect(said == expected.line(), f"{name}: bn-png says {said!r}; the second reading {expected.line()!r}; "
-                                        f"and on its errors {result.stderr[-200:]!r}")
+        expect(said == expected.line(), f"{name}: bn-png prints {said!r}; the Python decoder reports "
+                                        f"{expected.line()!r}; bn-png's standard error: {result.stderr[-200:]!r}")
     else:
         # bn-png may have read further, or not as far: the rows must agree
         # as far as both go, and bn-png may report the picture whole only if
@@ -588,11 +588,13 @@ def check_one(tool: str, work: Path, name: str, data: bytes, *, pieces: str | No
         given = pgm_rows(out, width) if out.exists() and expected.header else []
         common = min(len(given), len(expected.rows))
         expect(given[:common] == expected.rows[:common],
-               f"{name}: rows differ from the second reading's: {said!r} against {expected.line()!r}")
+               f"{name}: rows differ from the Python decoder's: bn-png prints {said!r}, the decoder "
+               f"{expected.line()!r}")
         expect(not said.startswith("ok ") or (expected.header is not None and len(given) == expected.header[1]),
-               f"{name}: called whole with too few rows: {said!r}")
+               f"{name}: bn-png reports the picture whole with too few rows: {said!r}")
     if expected.exact and expected.header and out.exists():
-        expect(pgm_rows(out, expected.header[0]) == expected.rows, f"{name}: --out wrote other rows")
+        expect(pgm_rows(out, expected.header[0]) == expected.rows,
+               f"{name}: the rows that --out wrote differ from the Python decoder's")
     return expected
 
 
@@ -603,11 +605,12 @@ def check_header(tool: str, work: Path, name: str, data: bytes) -> None:
     result = run(tool, "header", str(path))
     said = result.stdout.decode("utf-8", "replace").strip()
     if expected.header is None:
-        expect(said.startswith(f"{expected.status} - "), f"{name}: header says {said!r}; expected {expected.status}")
+        expect(said.startswith(f"{expected.status} - "),
+               f"{name}: bn-png header prints {said!r}; expected {expected.status}")
         return
     width, height, kind, depth = expected.header
     wanted = f"ok {width} {height} {kind} {depth} {1 if expected.interlaced else 0} {expected.header_bytes}"
-    expect(said == wanted, f"{name}: header says {said!r}, where {wanted!r}")
+    expect(said == wanted, f"{name}: bn-png header prints {said!r}, expected {wanted!r}")
 
 
 def plain_line(old: list[float], size: int) -> list[float]:
@@ -665,12 +668,12 @@ def check_scaled(tool: str, work: Path, name: str, data: bytes, width: int | Non
     said = result.stdout.decode("utf-8", "replace").strip()
     fields = said.split()
     expect(result.returncode == 0 and fields[0] == "ok" and fields[-3:] == ["scaled", str(width), str(height)] and
-           fields[6] == str(height), f"{name}: scaled to {width}x{height}, bn-png says {said!r}: {result.stderr!r}")
+           fields[6] == str(height), f"{name}: scaled to {width}x{height}, bn-png prints {said!r}: {result.stderr!r}")
     given = pgm_rows(out, width)
     plain = plain_scale(expected.rows, width, height)
     furthest = max(abs(given[y][x] - plain[y][x]) for y in range(height) for x in range(width))
-    expect(furthest <= 1.0, f"{name}: scaled to {width}x{height}, a pixel is {furthest:.3f} grays from the "
-                            "working-out in real numbers")
+    expect(furthest <= 1.0, f"{name}: scaled to {width}x{height}, a pixel differs by {furthest:.3f} gray levels "
+                            "from the computation in real numbers")
 
 
 def check_book(tool: str, work: Path, pictures: list[bytes]) -> int:
@@ -685,7 +688,7 @@ def check_book(tool: str, work: Path, pictures: list[bytes]) -> int:
             names.append(name)
     result = run(tool, "book", str(book))
     lines = result.stdout.decode("utf-8", "replace").splitlines()
-    expect(len(lines) == len(pictures) + 1, f"book: {len(lines)} lines for {len(pictures)} pictures")
+    expect(len(lines) == len(pictures) + 1, f"book: bn-png printed {len(lines)} lines for {len(pictures)} pictures")
     failed = 0
     most = 0
     for line, name, data in zip(lines, names, pictures):
@@ -693,10 +696,11 @@ def check_book(tool: str, work: Path, pictures: list[bytes]) -> int:
         failed += expected.status != "ok"
         most = max(most, expected.room)
         if expected.exact:
-            expect(line == f"{expected.line()} {name}", f"book: {line!r}; the second reading {expected.line()!r}")
+            expect(line == f"{expected.line()} {name}",
+                   f"book: bn-png prints {line!r}; the Python decoder reports {expected.line()!r}")
     expect(lines[-1].startswith(f"png_files={len(pictures)} png_failed={failed} ") and
            lines[-1].endswith(f" png_most_room={most}"), f"book: the last line is {lines[-1]!r}")
-    expect(result.returncode == (1 if failed else 0), f"book: ended with {result.returncode}")
+    expect(result.returncode == (1 if failed else 0), f"book: bn-png exited with {result.returncode}")
     return len(pictures)
 
 
@@ -715,7 +719,7 @@ def main() -> int:
             rng = random.Random(seed)
             data = made_up(rng)
             reading = check_one(tool, work, f"made{seed}", data, pieces=rng.choice((None, None, "1", "7")))
-            expect(reading.status == "ok", f"made{seed}: the second reading says {reading.status}")
+            expect(reading.status == "ok", f"made{seed}: the Python decoder reports {reading.status}")
             counts[reading.header[2]] = counts.get(reading.header[2], 0) + 1
             if seed % 4 == 0:
                 check_header(tool, work, f"made{seed}", data)
@@ -740,7 +744,7 @@ def main() -> int:
         result = run(tool, "read", str(work / "made0.png"), "--rows", str(expected.room - 1))
         width, height, kind, depth = expected.header
         wanted = f"no-room 00000000 {width} {height} {kind} {depth} 0 {expected.room} 0 0"
-        expect(result.stdout.decode().strip() == wanted, f"rows: {result.stdout!r}, where {wanted!r}")
+        expect(result.stdout.decode().strip() == wanted, f"rows: bn-png prints {result.stdout!r}, expected {wanted!r}")
         books = check_book(tool, work, good[:30] + [spoiled(random.Random(7), good[3]), b"not a picture"])
         # Scaled: smaller, larger, both at once, and one side requested.
         scaled = 0
@@ -756,9 +760,9 @@ def main() -> int:
         print(f"FAIL: {failure}", file=sys.stderr)
         return 1
     print(f"png_tool: {len(good)} pictures ({', '.join(f'{n} {k}' for k, n in sorted(counts.items()))}) read as the "
-          f"second reading reads them; {spoilt} spoiled ones refused as it says, {not_exact} of them where only the "
-          f"rows could be compared; {books} pictures in a book; {scaled + 2} scaled within a gray of the working-out "
-          "in real numbers.")
+          f"Python decoder reads them; {spoilt} damaged ones rejected with the decoder's status, {not_exact} of them "
+          f"where only the rows could be compared; {books} pictures in a book; {scaled + 2} scaled to within a gray "
+          "level of the computation in real numbers.")
     return 0
 
 

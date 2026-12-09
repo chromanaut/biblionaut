@@ -196,7 +196,7 @@ def write_book(path: Path, paragraphs: list[Paragraph]) -> None:
 
 def run(*command: str) -> None:
     result = subprocess.run(command, capture_output=True, check=False)
-    expect(result.returncode == 0, f"{command[1:3]} ended with {result.returncode}: {result.stderr[-300:]!r}")
+    expect(result.returncode == 0, f"{command[1:3]} exited with {result.returncode}: {result.stderr[-300:]!r}")
 
 
 # ---- What the rules promise ----
@@ -244,17 +244,17 @@ def check_paragraph(number: int, paragraph: Paragraph, blocks: list[dict], first
         mine.decode()  # Whole characters, or this raises.
         # A block leaves room for a line end after its text: only a line end occupies its last character.
         expect(block["characters"] <= (MOST if mine.endswith(b"\n") else MOST - 1),
-               f"{here}: {block['characters']} characters")
-        expect(text[at:at + len(mine)] == mine, f"{here}: its text is not the paragraph's from {at}: "
-               f"{mine[:40]!r}, where the paragraph has {text[at:at + 40]!r}")
+               f"{here}: the block holds {block['characters']} characters, more than it may")
+        expect(text[at:at + len(mine)] == mine, f"{here}: the block's text differs from the paragraph's from "
+               f"byte {at}: {mine[:40]!r}, where the paragraph has {text[at:at + 40]!r}")
         starts.append(at)
         at += len(mine)
         if index + 1 < len(blocks):
             # The space that a cut at a space drops, except where white space is as written.
             if not paragraph.written and text[at:at + 1] == b" ":
                 at += 1
-                expect(not mine.endswith(b" "), f"{here}: it ends with a space")
-    expect(at == len(text), f"{what}: its blocks hold {at} bytes of its {len(text)}")
+                expect(not mine.endswith(b" "), f"{here}: the block ends with a space")
+    expect(at == len(text), f"{what}: the paragraph's blocks hold {at} of its {len(text)} bytes")
 
     def excluded(place: int) -> bool:
         return any(start < place < end for start, end in paragraph.links) or place in paragraph.ids.values()
@@ -264,16 +264,16 @@ def check_paragraph(number: int, paragraph: Paragraph, blocks: list[dict], first
         start, held = starts[index], blocks[index]["characters"]
         allowed = places(text, paragraph.written, start, excluded)
         if allowed:
-            expect(held == allowed[0][0], f"{here}: it holds {held} characters, and the first place the rules "
-                   f"allow is after {allowed[0][0]}, at {allowed[0][1]}")
+            expect(held == allowed[0][0], f"{here}: the block holds {held} characters, and the first place the "
+                   f"rules allow is after {allowed[0][0]}, of the kind {allowed[0][1]}")
             counts[allowed[0][1]] = counts.get(allowed[0][1], 0) + 1
         else:
             # Between two characters: the next character would not have fitted, because a block keeps its last
             # character for a line end.
             following = text[start + held:].decode("utf-8")[:1]
             room = MOST if following == "\n" else MOST - 1
-            expect(held + len(following.encode()) > room, f"{here}: cut between characters at {held}, where the "
-                   f"next would have fitted and no place was")
+            expect(held + len(following.encode()) > room, f"{here}: the importer cuts between characters at {held}, "
+                   f"where the next character would have fitted and the rules allow no place")
             counts["between characters"] = counts.get("between characters", 0) + 1
 
     # Ids where their elements are, and none at a block's end.
@@ -303,8 +303,8 @@ def check_paragraph(number: int, paragraph: Paragraph, blocks: list[dict], first
         inner = [cut for cut in cuts if link_start < cut < link_end]
         wanted.append(text[link_start:inner[0] if inner else link_end])
         counts["links cut"] = counts.get("links cut", 0) + (1 if inner else 0)
-    expect(links == wanted, f"{what}: its links are {[link[:30] for link in links]}, and the rules have "
-           f"{[link[:30] for link in wanted]}")
+    expect(links == wanted, f"{what}: the paragraph's links are {[link[:30] for link in links]}, and the rules "
+           f"expect {[link[:30] for link in wanted]}")
 
 
 def check_records(number: int, paragraph: Paragraph, blocks: list[dict]) -> None:
@@ -313,19 +313,23 @@ def check_records(number: int, paragraph: Paragraph, blocks: list[dict]) -> None
     for index, block in enumerate(blocks):
         style = block["style"]
         breaking = style["breaking"][0][0] if "breaking" in style else 0
-        expect(bool(breaking & CARRIES_ON) == (index > 0), f"{what}, block {index}: whether it carries on another")
-        expect(block["carried_on"] == (index + 1 < len(blocks)), f"{what}, block {index}: whether its end says the "
-               f"next carries it on")
+        expect(bool(breaking & CARRIES_ON) == (index > 0), f"{what}, block {index}: the importer marks wrongly "
+               "whether the block continues another")
+        expect(block["carried_on"] == (index + 1 < len(blocks)), f"{what}, block {index}: the block's end records "
+               f"wrongly whether the next block continues it")
         if index == 0:
             continue
-        expect(block["kind"] == blocks[0]["kind"], f"{what}, block {index}: of the kind {block['kind']}")
+        expect(block["kind"] == blocks[0]["kind"], f"{what}, block {index}: the block is of another kind, "
+               f"{block['kind']}")
         expect("before" not in style and "marker" not in style and not breaking & (PAGE_BEFORE | DROPPED),
-               f"{what}, block {index}: something only a paragraph's first block has: {style}")
-        expect(style.get("indent") == ((0, 0, 0), False), f"{what}, block {index}: an indent of {style.get('indent')}")
+               f"{what}, block {index}: the block has a style that only a paragraph's first block has: {style}")
+        expect(style.get("indent") == ((0, 0, 0), False), f"{what}, block {index}: the block has an indent of "
+               f"{style.get('indent')}")
         if paragraph.cell:
-            expect(style["table"] == first["table"], f"{what}, block {index}: in another cell, {style['table']}")
+            expect(style["table"] == first["table"], f"{what}, block {index}: the block is in another cell, "
+                   f"{style['table']}")
             expect(style["starts"][0][:2] == (first["starts"][0][0] + index, first["starts"][0][1] + index),
-                   f"{what}, block {index}: its row and table begin {style['starts']} back")
+                   f"{what}, block {index}: the block's row and table begin {style['starts']} back")
 
 
 def main() -> int:
@@ -361,14 +365,14 @@ def main() -> int:
             check_paragraph(number, paragraph, blocks[at:end], at, chapter["ids"], counts)
             counts["blocks carried on"] = counts.get("blocks carried on", 0) + end - at - 1
             at = end
-        expect(at == len(blocks), f"the chapter has {len(blocks) - at} blocks more than the paragraphs")
+        expect(at == len(blocks), f"the chapter has {len(blocks) - at} more blocks than the paragraphs need")
         for kind in ("sentence", "space", "line end", "between characters", "ids", "links cut"):
-            expect(counts.get(kind, 0) > 0, f"no cut, or nothing, of the kind {kind!r}: {counts}")
+            expect(counts.get(kind, 0) > 0, f"the chapter has no case of the kind {kind!r}: {counts}")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     shutil.rmtree(work, ignore_errors=True)
-    print(f"bn-bundle import cuts {len(expected)} paragraphs as the rules have it: "
+    print(f"bn-bundle import cuts {len(expected)} paragraphs as the rules require: "
           + ", ".join(f"{count} {kind}" for kind, count in sorted(counts.items())))
     return 0
 

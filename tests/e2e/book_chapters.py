@@ -100,11 +100,11 @@ def main() -> int:
                    {"whole.xhtml": WHOLE, "broken.xhtml": BROKEN, "nothing.xhtml": NOTHING, "plate.bin": b"not read"})
 
         code, said = check(bundle, pages)
-        expect(code == 0, "check-books.py ended with " + str(code) + ":\n" + "\n".join(said))
+        expect(code == 0, "check-books.py exited with " + str(code) + ":\n" + "\n".join(said))
         got = [line for line in said if line.startswith("The documents of their spines, imported") or
                line.startswith("bn-pages walked ")]
-        expect(got == EXPECTED, "of the book's chapters check-books.py said:\n" + "\n".join(got) +
-               "\nand it should say:\n" + "\n".join(EXPECTED))
+        expect(got == EXPECTED, "for the book's chapters, check-books.py printed:\n" + "\n".join(got) +
+               "\nand should print:\n" + "\n".join(EXPECTED))
 
         # The script must notice a stand-in that reports something wrong, for each of the two tools.
         wrong = [
@@ -138,14 +138,14 @@ def main() -> int:
         for what, bundle_tool, pages_tool, wanted in wrong:
             code, said = check(bundle_tool, pages_tool)
             found = [line for line in said if line.startswith("DIFFERENT") and wanted in line]
-            expect(code == 1 and found, f"with {what}, check-books.py ended with {code} and said nothing of it "
+            expect(code == 1 and found, f"with {what}, check-books.py exited with {code} and did not report it "
                    f"({wanted!r}):\n" + "\n".join(said))
     except epub_tool.Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     shutil.rmtree(work, ignore_errors=True)
-    print(f"check-books.py says how the 5 documents of a spine ended as chapters, and notices each of {len(wrong)} "
-          "wrong things a tool says of them.")
+    print(f"check-books.py reports how the 5 documents of a spine were imported as chapters, and detects each of "
+          f"{len(wrong)} wrong results that a tool reports for them.")
     return 0
 
 

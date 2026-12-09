@@ -49,7 +49,7 @@ if(NOT windowed_result EQUAL 0)
 endif()
 string(FIND "${windowed_output}" "Click the buttons" found)
 if(found EQUAL -1)
-  message(FATAL_ERROR "the desktop application did not say how to press the buttons, so did not open its window. "
+  message(FATAL_ERROR "the desktop application did not print how to press the buttons, so did not open its window. "
                       "It printed:\n${windowed_output}${windowed_errors}")
 endif()
 
@@ -61,7 +61,7 @@ foreach(run headless windowed)
     endif()
   endforeach()
   if(EXISTS "${WORK_DIR}/window_${run}-006.png")
-    message(FATAL_ERROR "the ${run} run refreshed the panel more often than it was asked to")
+    message(FATAL_ERROR "the ${run} run refreshed the panel more often than the test requested")
   endif()
 endforeach()
 foreach(number ${pictures})

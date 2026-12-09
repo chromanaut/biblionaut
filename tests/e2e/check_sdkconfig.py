@@ -174,7 +174,7 @@ def main() -> int:
     if failures:
         print("\n\n".join(failures), file=sys.stderr)
         return 1
-    print("check-sdkconfig.py: 10 cases as promised")
+    print("check-sdkconfig.py: 10 cases passed")
     return 0
 
 

@@ -808,17 +808,19 @@ def compare(tool: str, work: Path, sheets: list[bytes], document: bytes, what: s
     (work / "document.xhtml").write_bytes(document)
     result = subprocess.run([tool, "cascade", "--styles", str(work / "document.xhtml")] + names, capture_output=True,
                             check=False)
-    expect(result.returncode == 0, f"{what}: bn-css ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0, f"{what}: bn-css exited with {result.returncode}: {result.stderr!r}")
     got = result.stdout.split(b"\n")
-    expect(got[-1] == b"", f"{what}: the last line is not ended")
+    expect(got[-1] == b"", f"{what}: bn-css does not end its last line with a newline")
     got.pop()
     expected, elements, left_out, languages = styles_lines(sheets, document, known)
     for number, (mine, theirs) in enumerate(zip(got, expected)):
         if mine != theirs:
-            raise Failure(f"{what}: line {number + 1} is {mine!r}, the second working-out has {theirs!r}; "
+            raise Failure(f"{what}: bn-css prints line {number + 1} as {mine!r}, "
+                          f"the second computation has {theirs!r}; "
                           f"the element is {[line for line in got[:number + 1] if line.startswith(b'<')][-1:]!r}, "
-                          f"and before that came {got[max(0, number - 6):number]!r}")
-    expect(len(got) == len(expected), f"{what}: {len(got)} lines, the second working-out has {len(expected)}")
+                          f"and the lines before it are {got[max(0, number - 6):number]!r}")
+    expect(len(got) == len(expected),
+           f"{what}: bn-css prints {len(got)} lines, the second computation has {len(expected)}")
 
     # The summary line: the same checksum, and the same things left out.
     result = subprocess.run([tool, "cascade", "--styles", "--sum", str(work / "document.xhtml")] + names,
@@ -826,12 +828,12 @@ def compare(tool: str, work: Path, sheets: list[bytes], document: bytes, what: s
     said = result.stdout.decode().split()
     expect(result.returncode == 0 and said[:4] == ["styles", f"{css_cascade_tool.checksum(expected):08x}",
                                                    f"elements={elements}", f"lines={len(expected)}"],
-           f"{what}: --sum says {result.stdout!r}; the second working-out has "
+           f"{what}: bn-css --sum prints {result.stdout!r}; the second computation has "
            f"{css_cascade_tool.checksum(expected):08x}, {elements} elements, {len(expected)} lines")
     figures = {key: int(value) for key, value in (item.split("=") for item in said[4:])}
     theirs = dict(left_out, languages=languages)
     expect({key: figures.get(key) for key in theirs} == theirs,
-           f"{what}: --sum says {figures} was left out; the second working-out has {theirs}")
+           f"{what}: bn-css --sum reports {figures} left out; the second computation has {theirs}")
     return len(got), left_out
 
 
@@ -849,19 +851,20 @@ def main() -> int:
         lines, left_out = compare(tool, work, [SHEET], DOCUMENT, "the document written for it", known)
         expected, elements, _, languages = styles_lines([SHEET], DOCUMENT, known)
         text = b"\n".join(expected).decode("latin-1")
-        expect(elements > 140 and lines > 900, f"only {elements} elements and {lines} lines: not much of a test")
+        expect(elements > 140 and lines > 900, f"only {elements} elements and {lines} lines: too few to test much")
         # The test's own implementation does not simply agree with everything: the computed styles of a few elements
         # are known.
         expect("< h1\nC display: block\nC size: 2750 book\nC text: bold\nC language: en-GB\n"
                "C align: center book\nC line-height: x1400 book\nC margin-top: 5.5em book\nC margin-right: 0 book\n"
                "C margin-bottom: 2.75em book\nC margin-left: 0 book\nC break-before\nC keep-with-next: no book\n" in text,
-               "the first heading does not come to what it should")
+               "the first heading does not have the expected styles")
         expect("< small\nC size: 2292 book\nC text: bold\n" in text and
                "< dd\nC display: block\nC size: 1100 book\nC language: en-GB\nC line-height: x1400 book\n"
-               "C margin-left: 40px\n>" in text, "what an element gives, and what it takes, are not what they should be")
+               "C margin-left: 40px\n>" in text, "the small or the dd does not have the expected styles")
         expect(left_out == {"styles_too_deep": 0, "page_margins": 11, "inherits_of_own": 12, "languages_left_out": 1,
                             "breaks_avoided_before": 1, "not_shown": 2} and languages == 3,
-               f"what was left out of the document written for it is {left_out}, with {languages} languages")
+               f"the second computation leaves out {left_out} of the document written for it, "
+               f"with {languages} languages")
         lines += compare(tool, work, [], DOCUMENT, "the document with no sheet", known)[0]
 
         # Randomly generated style sheets and documents; and some nested deeper than the tool keeps, with more
@@ -877,15 +880,15 @@ def main() -> int:
             rounds += 1
             for key, value in left.items():
                 seen[key] += value
-        expect(all(seen.values()), f"the documents made at random left out {seen}: something never came up")
+        expect(all(seen.values()), f"the random documents leave out {seen}: some kind never occurs")
 
         # The tool rejects what it cannot read.
         expect(subprocess.run([tool, "cascade", "--styles", str(work / "no-such-file.xhtml")], capture_output=True,
-                              check=False).returncode == 1, "a missing file should be refused")
+                              check=False).returncode == 1, "a missing file should be rejected")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
-    print(f"bn-css cascade --styles agrees with the second working-out: {lines} lines, of a document written for "
+    print(f"bn-css cascade --styles agrees with the second computation: {lines} lines, of a document written for "
           f"it and {rounds} made at random")
     return 0
 

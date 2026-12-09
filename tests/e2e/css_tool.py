@@ -244,16 +244,16 @@ MOST_FAMILY_WORDS = 16
 def known_families(tool: str) -> list[tuple[str, str, bool]]:
     """The known face names, each with its kind of face and whether it matches only as a whole word."""
     result = subprocess.run([tool, "family", "--names"], capture_output=True, check=False)
-    expect(result.returncode == 0, f"bn-css family --names ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0, f"bn-css family --names exited with {result.returncode}: {result.stderr!r}")
     known = []
     for line in result.stdout.decode("latin-1").splitlines():
         parts = line.split(" ")
         expect(len(parts) in (2, 3) and parts[0] in ("serif", "sans", "mono", "script", "other", "nothing") and
                (len(parts) == 2 or parts[2] == "word") and parts[1].isascii() and parts[1].isalpha() and
-               parts[1].islower(), f"bn-css family --names: a line is {line!r}")
+               parts[1].islower(), f"bn-css family --names prints an unexpected line {line!r}")
         known.append((parts[1], parts[0], len(parts) == 3))
     expect(len(known) > 100 and [name for name, _, _ in known] == sorted({name for name, _, _ in known}),
-           f"bn-css family --names: {len(known)} names, or not each once and in order")
+           f"bn-css family --names prints {len(known)} names, or repeats a name, or prints them out of order")
     return known
 
 
@@ -1325,17 +1325,18 @@ def compare(tool: str, path: Path, data: bytes, what: str) -> int:
     """Runs bn-css over `data` written to `path`; returns how many lines agreed."""
     path.write_bytes(data)
     result = subprocess.run([tool, "rules", str(path)], capture_output=True, check=False)
-    expect(result.returncode == 0, f"{what}: bn-css ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0, f"{what}: bn-css exited with {result.returncode}: {result.stderr!r}")
     got = result.stdout.split(b"\n")
-    expect(got[-1] == b"", f"{what}: the last line is not ended")
+    expect(got[-1] == b"", f"{what}: bn-css does not end its last line with a newline")
     got.pop()
     expected = read_css(data)
     for number, (mine, theirs) in enumerate(zip(got, expected)):
-        expect(mine == theirs, f"{what}: line {number + 1} is {mine!r}, the second reading has {theirs!r}")
+        expect(mine == theirs,
+               f"{what}: bn-css prints line {number + 1} as {mine!r}, the second reading has {theirs!r}")
     if len(got) != len(expected):
         longer = got if len(got) > len(expected) else expected
-        raise Failure(f"{what}: {len(got)} lines, the second reading has {len(expected)}: "
-                      f"{longer[min(len(got), len(expected))]!r} is the first of the rest")
+        raise Failure(f"{what}: bn-css prints {len(got)} lines, the second reading has {len(expected)}; "
+                      f"the first line that only one of them has is {longer[min(len(got), len(expected))]!r}")
     return len(got)
 
 
@@ -1407,7 +1408,7 @@ def main() -> int:
         lines = 0
         for name, data in made.items():
             lines += compare(tool, work / name, data, name)
-        expect(lines > 2000, f"only {lines} lines came of the sheets: the test is not testing much")
+        expect(lines > 2000, f"bn-css prints only {lines} lines for the sheets, too few to test much")
 
         # The same sheets, damaged: whatever is done to a sheet, the two
         # readings agree on what is left.
@@ -1422,7 +1423,7 @@ def main() -> int:
         style = b"margin-left: 2em; font-weight: 700 !important; color: red; font-family: \"a;b\"; width: calc(1px; x"
         result = subprocess.run([tool, "style", style.decode()], capture_output=True, check=False)
         expect(result.returncode == 0 and result.stdout.split(b"\n")[:-1] == read_style(style),
-               f"a style attribute: bn-css says {result.stdout!r}, the second reading {read_style(style)!r}")
+               f"a style attribute: bn-css prints {result.stdout!r}, the second reading {read_style(style)!r}")
 
         # The kind of face that a font-family value resolves to: the tool's classification beside this test's
         # own, on values whose kind the unit tests check, and on values generated at random from the known names.
@@ -1432,7 +1433,7 @@ def main() -> int:
                             ("\"No Such Face\", sans-serif", "sans"), ("Monotype Corsiva", "script"),
                             ("Monotype Sorts", "other"), ("AGaramondPro-Italic-0855", "serif"), ("Aerial", "other")):
             expect(class_of_families(value, known)[0] == kind,
-                   f"the second working-out has {value!r} as {class_of_families(value, known)[0]}, not {kind}")
+                   f"the second computation classes {value!r} as {class_of_families(value, known)[0]}, not {kind}")
         rng = random.Random(1125)
         family_rounds = 0
         kinds_seen: dict[bytes, int] = {}
@@ -1446,11 +1447,11 @@ def main() -> int:
             expected = family_lines(value.decode("latin-1"), known)
             got = result.stdout.split(b"\n")[:-1]
             expect(result.returncode == 0 and got == expected,
-                   f"family {value!r}: bn-css says {got!r}, the second working-out {expected!r}")
+                   f"family {value!r}: bn-css prints {got!r}, the second computation {expected!r}")
             kinds_seen[got[-1]] = kinds_seen.get(got[-1], 0) + 1
             family_rounds += 1
         expect(len(kinds_seen) == 5 and min(kinds_seen.values()) >= 20,
-               f"the values made at random came to {kinds_seen}: not every kind of face, or too few of one")
+               f"the random values resolve to {kinds_seen}: a kind of face is missing, or has too few values")
 
         # In an EPUB: each sheet read out of the ZIP file, inflated and parsed in one pass.
         book = work / "book.epub"
@@ -1461,7 +1462,7 @@ def main() -> int:
             archive.writestr("OEBPS/Capitals.CSS", b"P { MARGIN: 0 }", zipfile.ZIP_DEFLATED)
             archive.writestr("OEBPS/chapter.xhtml", "<html><body><p style='margin: 0'>Not a sheet.</p></body></html>")
         result = subprocess.run([tool, "book", str(book), "--dropped"], capture_output=True, check=False)
-        expect(result.returncode == 0, f"book.epub: bn-css ended with {result.returncode}: {result.stderr!r}")
+        expect(result.returncode == 0, f"book.epub: bn-css exited with {result.returncode}: {result.stderr!r}")
         said = {}
         totals = b""
         table: dict[str, int] = {}
@@ -1485,7 +1486,7 @@ def main() -> int:
                 how, crc, rules, declarations, passed, name = line.split(None, 5)
                 said[name.decode()] = (how, int(crc, 16), int(rules), int(declarations), int(passed))
         expect(set(said) == {"OEBPS/css/" + name for name in made} | {"OEBPS/Capitals.CSS"},
-               f"book.epub: the sheets read were {sorted(said)}")
+               f"book.epub: bn-css reads the sheets {sorted(said)}")
         all_rules = all_declarations = all_dropped = 0
         expected_dropped: dict[bytes, int] = {}
         faces: list[str] = []
@@ -1499,8 +1500,8 @@ def main() -> int:
                     expected_dropped[line[2:]] = expected_dropped.get(line[2:], 0) + 1
             entry = "OEBPS/Capitals.CSS" if name.startswith("..") else "OEBPS/css/" + name
             expect(said[entry] == ("ok".encode(), checksum(expected), rules, declarations, passed),
-                   f"book.epub: {entry}: bn-css says {said[entry]}; the second reading has checksum "
-                   f"{checksum(expected):08x}, {rules} rules, {declarations} declarations, {passed} passed over")
+                   f"book.epub: {entry}: bn-css reports {said[entry]}; the second reading has checksum "
+                   f"{checksum(expected):08x}, {rules} rules, {declarations} declarations, {passed} dropped")
             all_rules += rules
             all_declarations += declarations
             all_dropped += passed
@@ -1508,8 +1509,9 @@ def main() -> int:
                totals.endswith(f" css_rules={all_rules} css_declarations={all_declarations} "
                                f"css_dropped={all_dropped}".encode()),
                f"book.epub: the totals are {totals!r}")
-        expect(dropped == expected_dropped, "book.epub: what was passed over, by kind and text, is not what the second "
-                                            f"reading passed over: {sorted(set(dropped.items()) ^ set(expected_dropped.items()))[:6]}")
+        expect(dropped == expected_dropped,
+               "book.epub: what bn-css drops, by kind and text, differs from what the second reading drops: "
+               f"{sorted(set(dropped.items()) ^ set(expected_dropped.items()))[:6]}")
         # Its font-family values: how many, how each was classed, and what kind of face each resolved to.
         faces_expected = {key: 0 for key in ("css_families", "css_families_keyword", "css_families_name",
                                               "css_families_unclassed", "css_families_serif", "css_families_sans",
@@ -1524,11 +1526,11 @@ def main() -> int:
                 names = families(written).translate(ESCAPES).encode("latin-1")
                 unclassed_expected[names] = unclassed_expected.get(names, 0) + 1
         expect(faces_said == faces_expected and unclassed == unclassed_expected,
-               f"book.epub: of its font-family values bn-css says {faces_said}, not classed {unclassed}; the second "
-               f"working-out has {faces_expected}, {unclassed_expected}")
+               f"book.epub: of its font-family values bn-css reports {faces_said}, unclassed {unclassed}; the second "
+               f"computation has {faces_expected}, {unclassed_expected}")
         expect(faces_expected["css_families"] >= 12 and faces_expected["css_families_unclassed"] >= 2 and
                all(faces_expected["css_families_" + kind] for kind in ("serif", "sans", "mono", "script", "other")),
-               f"book.epub: its sheets have too few kinds of font-family to say much: {faces_expected}")
+               f"book.epub: its sheets have too few kinds of font-family to test much: {faces_expected}")
         # The table of all their rules keeps each rule that has a selector and sets something.
         kept_rules = kept_selectors = 0
         for name, data in list(made.items()) + [("../Capitals.CSS", b"P { MARGIN: 0 }")]:
@@ -1541,13 +1543,14 @@ def main() -> int:
         expect(table.get("css_table_rules") == kept_rules and table.get("css_table_selectors") == kept_selectors and
                table.get("css_table_left_out") == 0 and table.get("css_table_sheets_left_out") == 0 and
                0 < table.get("css_table_names", 0) < kept_selectors * 3 and table.get("css_table_bytes", 0) > kept_rules * 8,
-               f"book.epub: the table has {table}; the second reading keeps {kept_rules} rules and {kept_selectors} "
-               "selectors")
+               f"book.epub: bn-css reports the table {table}; the second reading keeps {kept_rules} rules and "
+               f"{kept_selectors} selectors")
 
         # bn-css reports a failure for what it cannot read.
         expect(subprocess.run([tool, "rules", str(work / "no-such-file.css")], capture_output=True,
-                              check=False).returncode == 1, "a missing file should be refused")
-        expect(subprocess.run([tool], capture_output=True, check=False).returncode == 2, "no arguments should be refused")
+                              check=False).returncode == 1, "a missing file should be rejected")
+        expect(subprocess.run([tool], capture_output=True, check=False).returncode == 2,
+               "no arguments should be rejected")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1

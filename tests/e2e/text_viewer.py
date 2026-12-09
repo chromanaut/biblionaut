@@ -114,7 +114,7 @@ def read_png(path: Path) -> tuple[int, list[list[int]]]:
         body = data[at + 8:at + 8 + length]
         if kind == b"IHDR":
             width, height, depth = struct.unpack(">IIB", body[:9])
-            expect(depth in (1, 2), f"{path} is not one or two bits a pixel")
+            expect(depth in (1, 2), f"{path} is not one or two bits per pixel")
         elif kind == b"IDAT":
             idat += body
         at += 12 + length
@@ -125,7 +125,7 @@ def read_png(path: Path) -> tuple[int, list[list[int]]]:
     rows = []
     for y in range(height):
         line = raw[y * (row_bytes + 1):(y + 1) * (row_bytes + 1)]
-        expect(line[0] == 0, f"{path}: a row with a filter")
+        expect(line[0] == 0, f"{path}: a row has a filter")
         rows.append([(line[1 + x * depth // 8] >> (8 - depth - x * depth % 8)) & top for x in range(width)])
     return depth, rows
 
@@ -140,7 +140,7 @@ def glyph_ink(bn_font: str, image: Path, characters: str) -> dict[tuple[str, int
     """For each face of the image, by role and size, what `bn-font info` reports for each character."""
     asked = [f"U+{ord(character):04X}" for character in sorted(set(characters))]
     done = run([bn_font, "info", image, "--glyphs", *asked])
-    expect(done.returncode == 0, f"bn-font info ended with {done.returncode}: {done.stderr!r}")
+    expect(done.returncode == 0, f"bn-font info exited with {done.returncode}: {done.stderr!r}")
     faces: dict[tuple[str, int], dict[str, dict]] = {}
     face = None
     for line in done.stdout.decode("utf-8").splitlines():
@@ -183,19 +183,19 @@ def check_joined(app: str, bn_font: str, bn_trace: str, noto: Path, work: Path) 
     preset.write_text(f"sizes 30\nsans regular {noto / 'NotoSans-Regular.ttf'}\ncharacters U+0020-U+007E\n")
     image = work / "noto.bnfn"
     done = run([bn_font, "build", preset, "--out", image])
-    expect(done.returncode == 0, f"bn-font build of Noto Sans ended with {done.returncode}: {done.stderr!r}")
+    expect(done.returncode == 0, f"bn-font build of Noto Sans exited with {done.returncode}: {done.stderr!r}")
     done = run([bn_font, "info", image, "--ligatures", "U+0066", "U+0069", "U+006A", "U+006C"])
-    expect(done.returncode == 0, f"bn-font info --ligatures ended with {done.returncode}: {done.stderr!r}")
+    expect(done.returncode == 0, f"bn-font info --ligatures exited with {done.returncode}: {done.stderr!r}")
     ligatures = []
     for line in done.stdout.decode("utf-8").splitlines():
         match = LIGATURE.match(line)
         if match:
             ligatures.append("".join(chr(int(code[2:], 16)) for code in match.group(1).split()))
-    expect("fi" in ligatures and "ff" in ligatures, f"the ligatures of the image of Noto Sans: {ligatures}")
+    expect("fi" in ligatures and "ff" in ligatures, f"the Noto Sans image lacks the fi or ff ligature: {ligatures}")
     words = JOINED_TEXT.split()
     letters = sum(len(word) for word in words)
     wanted = sum(glyphs_joined(word, ligatures) for word in words)
-    expect(wanted < letters - 8, f"{wanted} glyphs for {letters} letters: the words here were to be joined")
+    expect(wanted < letters - 8, f"{wanted} glyphs for {letters} letters: the test's words should use more ligatures")
     lines: list[str] = []
     for seconds in (5, 10, 20):
         environment = {**os.environ, "BN_STORAGE": str(card), "BN_TEXT": str(image),
@@ -203,19 +203,19 @@ def check_joined(app: str, bn_font: str, bn_trace: str, noto: Path, work: Path) 
         environment.pop("BN_DISPLAY_OUT", None)
         environment.pop("BN_INPUT", None)
         done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
-        expect(done.returncode == 0, f"the application ended with {done.returncode}: {done.stderr!r}")
+        expect(done.returncode == 0, f"the desktop application exited with {done.returncode}: {done.stderr!r}")
         lines = [line for line in log_lines(bn_trace, work / "joined.bin") if line.startswith("text: page ")]
         if lines:
             break
-    expect(len(lines) == 1, f"the page of joined letters: {lines}")
+    expect(len(lines) == 1, f"the viewer should log one page of joined letters: {lines}")
     match = LINE.match(lines[0])
-    expect(match is not None and match.group(6) is not None, f"a line of the viewer's: {lines[0]!r}")
+    expect(match is not None and match.group(6) is not None, f"the viewer logged an unexpected line: {lines[0]!r}")
     expect((match.group(2), int(match.group(3)), int(match.group(4))) == ("sans", 30, len(JOINED_TEXT.split("\n\n"))),
-           f"the page of joined letters: {lines[0]!r}")
+           f"the page of joined letters has the wrong face, size or line count: {lines[0]!r}")
     placed = int(match.group(5))
     expect(placed == wanted,
-           f"the viewer placed {placed} glyphs for words of {letters} letters that the image's ligatures "
-           f"({', '.join(ligatures)}) make {wanted} of")
+           f"the viewer placed {placed} glyphs for words of {letters} letters, which the image's ligatures "
+           f"({', '.join(ligatures)}) make into {wanted}")
     return letters, placed
 
 
@@ -247,7 +247,7 @@ def main() -> int:
                           "characters U+0020-U+007E\n")
         image = work / "courier.bnfn"
         done = run([bn_font, "build", preset, "--out", image])
-        expect(done.returncode == 0, f"bn-font build ended with {done.returncode}: {done.stderr!r}")
+        expect(done.returncode == 0, f"bn-font build exited with {done.returncode}: {done.stderr!r}")
         glyphs = glyph_ink(bn_font, image, TEXT.replace("\n", " ") + "-")
         serif, bold = glyphs[("serif", SIZES[1])], glyphs[("sans", SIZES[1])]
         # The letters of the text: the part of it that is drawn.
@@ -256,8 +256,8 @@ def main() -> int:
             expect(character in serif, f"the font has no glyph for {character!r}")
             glyph = serif[character]
             expect(glyph["left"] >= 0 and (glyph["left"] + glyph["width"]) * 4 <= glyph["advance"],
-                   f"the picture of {character!r} is wider than the pen moves for it: the text here was written "
-                   f"without such letters")
+                   f"the glyph of {character!r} is wider than its advance: the test's text must not use "
+                   f"such letters")
 
         # The first page; Right for the second, which is the last; Left for
         # the first again; Confirm for the other size; Back for the other
@@ -274,7 +274,7 @@ def main() -> int:
                            "BN_DISPLAY_OUT": str(work / "panel"), "BN_SERIAL_OUT": str(work / "serial.bin"),
                            "BN_INPUT": presses}
             done = run([app, "--run-ms", str(seconds * 1000 * shown)], env=environment)
-            expect(done.returncode == 0, f"the application ended with {done.returncode}: {done.stderr!r}")
+            expect(done.returncode == 0, f"the desktop application exited with {done.returncode}: {done.stderr!r}")
             every = log_lines(bn_trace, work / "serial.bin")
             lines = [line for line in every if line.startswith("text: page ")]
             # A press that came before a page's grays leaves it without them.
@@ -287,12 +287,12 @@ def main() -> int:
         said = []
         for line in lines:
             match = LINE.match(line)
-            expect(match is not None, f"a line of the viewer's: {line!r}")
+            expect(match is not None, f"the viewer logged an unexpected line: {line!r}")
             said.append({"page": int(match.group(1)), "face": match.group(2), "size": int(match.group(3)),
                          "lines": int(match.group(4)), "glyphs": int(match.group(5)), "end": bool(match.group(6))})
         expect([(page["page"], page["face"], page["size"], page["end"]) for page in said] ==
                [(1, "serif", 30, False), (2, "serif", 30, True), (1, "serif", 30, False), (1, "serif", 22, False),
-                (1, "sans", 22, False)], f"the pages shown: {lines}")
+                (1, "sans", 22, False)], f"the viewer showed the wrong pages: {lines}")
 
         # The viewer reads the image as a device does, a face at a time: at
         # the start, and at each change of size or face, it logs which faces
@@ -303,12 +303,13 @@ def main() -> int:
         faces = []
         for line in held:
             match = HELD.match(line)
-            expect(match is not None, f"a line of the viewer's: {line!r}")
+            expect(match is not None, f"the viewer logged an unexpected line: {line!r}")
             faces.append((match.group(1), int(match.group(2)), int(match.group(3))))
             in_image, mapped = int(match.group(4)), int(match.group(5))
             expect(mapped % PAGE_KB == 0 and PAGE_KB + in_image <= mapped <= 3 * PAGE_KB + in_image,
                    f"{mapped} KB mapped for a face of {in_image} KB and the table of faces: {line!r}")
-        expect(faces == [("serif", 30, 1), ("serif", 22, 1), ("sans", 22, 1)], f"the faces held: {held}")
+        expect(faces == [("serif", 30, 1), ("serif", 22, 1), ("sans", 22, 1)],
+               f"the viewer held the wrong faces: {held}")
 
         # Each page's two pictures.
         pages = []
@@ -345,14 +346,14 @@ def main() -> int:
         expect(total == wanted + hyphens * serif["-"]["ink"],
                f"the two pages have ink of {total}, and the text's letters {wanted} with {hyphens} hyphens of "
                f"{serif['-']['ink']} each")
-        expect(hyphens > 0, "no word was broken, in two pages of a face this wide")
+        expect(hyphens > 0, "the viewer hyphenated no word in two pages of a face this wide")
         # Lines enough to fill the first page, and no more than fit.
         fit = (PAGE_HEIGHT - 2 * MARGIN) // 34
         expect(fit - 3 <= said[0]["lines"] <= fit, f"the first page has {said[0]['lines']} lines, and {fit} fit")
 
         # Back to the first page: the same picture.
         expect(pages[2] == pages[0], "the first page shown again is not as it was")
-        expect(pages[1] != pages[0], "the second page is the first")
+        expect(pages[1] != pages[0], "the second page is the same as the first")
         # The other size, and then the other face, from where the first page
         # begins: the same letters, since both faces are monospace, and more
         # ink in the bold.
@@ -361,7 +362,7 @@ def main() -> int:
                f"the bold's page has {said[4]['glyphs']} glyphs and the regular's {said[3]['glyphs']}")
         smaller, bolder = (sum(sum(row) for row in page) for page in pages[3:5])
         expect(bolder > smaller * 1.05, f"the bold's page has ink of {bolder}, and the regular's {smaller}")
-        expect(bold["a"]["ink"] > serif["a"]["ink"], "the bold has no more ink in an a")
+        expect(bold["a"]["ink"] > serif["a"]["ink"], "the bold's a has no more ink than the regular's")
 
         # A tour: the application pages through the text by itself, at the
         # smaller size in the serif and then the sans, and at the larger
@@ -374,16 +375,18 @@ def main() -> int:
                            "BN_TEXT_TOUR": "1", "BN_DISPLAY_SPEED": "20", "BN_SERIAL_OUT": str(work / "tour.bin")}
             environment.pop("BN_DISPLAY_OUT", None)
             done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
-            expect(done.returncode == 0, f"the application on a tour ended with {done.returncode}: {done.stderr!r}")
+            expect(done.returncode == 0,
+                   f"the desktop application, on a tour, exited with {done.returncode}: {done.stderr!r}")
             every = log_lines(bn_trace, work / "tour.bin")
             if every and every[-1] == "text: the tour is done.":
                 break
-        expect(bool(every) and every[-1] == "text: the tour is done.", f"the tour did not end: {every}")
+        expect(bool(every) and every[-1] == "text: the tour is done.", f"the tour did not finish: {every}")
         for line in every:
             match = LINE.match(line)
             if match is not None and (not legs or legs[-1] != (match.group(2), int(match.group(3)))):
                 legs.append((match.group(2), int(match.group(3))))
-        expect(legs == [("serif", 22), ("sans", 22), ("sans", 30), ("serif", 30)], f"the tour's faces and sizes: {every}")
+        expect(legs == [("serif", 22), ("sans", 22), ("sans", 30), ("serif", 30)],
+               f"the tour showed the wrong faces and sizes: {every}")
         toured = len([line for line in every if line.startswith("text: page ")])
         expect(4 <= toured <= 8, f"the tour showed {toured} pages, and two at the most in each of four: {every}")
 
@@ -391,14 +394,14 @@ def main() -> int:
         environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_TEXT": str(work / "no-such-image.bnfn")}
         done = run([app, "--run-ms", "100"], env=environment)
         expect(done.returncode == 2 and b"BN_TEXT: cannot read" in done.stderr,
-               f"an image that is not there: {done.returncode}, {done.stderr!r}")
+               f"a missing fonts image: {done.returncode}, {done.stderr!r}")
 
         joined_letters, joined_glyphs = check_joined(app, bn_font, bn_trace, noto, work)
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     print(f"{shown} pages shown, each in black and white and then in grays: {len(letters)} letters and {hyphens} hyphens "
-          f"on two pages, their ink {total} as bn-font has it for each glyph; and in a font that joins letters, "
+          f"on two pages, their ink {total} as bn-font reports it for each glyph; and in a font that joins letters, "
           f"{joined_letters} letters as {joined_glyphs} glyphs")
     return 0
 

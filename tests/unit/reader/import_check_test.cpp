@@ -495,7 +495,7 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndLogsTheFigures) {
   EXPECT_EQ(fixture.Recorded(bn::reader::kSpanImportCheckBook), std::vector<std::uint32_t>({1}));
 }
 
-TEST(ImportCheck, OpensEachOfTheBooksPicturesWhereTheBundleRecordsIt) {
+TEST(BundlePictures, OpensEachPictureByTheNumberTheBundleRecords) {
   // The book's pictures: a drawing, a PNG, and one that the manifest lists and
   // the ZIP file lacks.
   CheckFixture fixture;

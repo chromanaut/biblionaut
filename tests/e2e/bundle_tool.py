@@ -87,7 +87,7 @@ def printable(text: bytes) -> str:
 
 def read_bundle(data: bytes) -> dict:
     """What a new bundle's bytes hold. Raises Failure where they are not laid out as a new bundle's are."""
-    expect(len(data) >= PAGE and data[:4] == b"BNBK", "the file does not begin as a bundle does")
+    expect(len(data) >= PAGE and data[:4] == b"BNBK", "the file does not begin as a bundle's header does")
     version, text_rules, importer = struct.unpack_from("<HHH", data, 4)
     expect(version == FORMAT, f"the format's version is {version}")
     expect(struct.unpack_from("<I", data, 4092)[0] == zlib.crc32(data[:4092]), "the header page fails its checksum")
@@ -95,7 +95,7 @@ def read_bundle(data: bytes) -> dict:
     documents, pictures, contents, amiss = struct.unpack_from("<HHHH", data, 28)
     slot_at, slot_bytes, data_begin = struct.unpack_from("<III", data, 36)
     made_by = data[96:128].split(b"\0", 1)[0]
-    expect(not any(data[128:4092]), "the header page has something after what it says")
+    expect(not any(data[128:4092]), "the header page has nonzero bytes after its fields")
 
     tables = []
     at = PAGE
@@ -106,19 +106,19 @@ def read_bundle(data: bytes) -> dict:
         tables.append(data[offset:offset + length])
         at += length
     expect(slot_at == at + (-at % PAGE), f"the slots are at {slot_at}, and the tables end at {at}")
-    expect(not any(data[at:slot_at]), "there is something between the tables and the slots")
+    expect(not any(data[at:slot_at]), "nonzero bytes lie between the tables and the slots")
     used = 24 + 88 * documents
     expect(slot_bytes == used + (-used % PAGE), f"a slot is {slot_bytes} bytes for {documents} documents")
     expect(data_begin == slot_at + 2 * slot_bytes == len(data), "the file does not end where its slots do")
     for slot, sequence in ((0, 2), (1, 1)):
         begin = slot_at + slot * slot_bytes
-        expect(data[begin:begin + 4] == b"BNSL", f"slot {slot} does not begin as one does")
+        expect(data[begin:begin + 4] == b"BNSL", f"slot {slot} does not begin as a slot does")
         expect(struct.unpack_from("<IIIHH", data, begin + 4) == (sequence, used, data_begin, documents, 88),
-               f"slot {slot} begins {struct.unpack_from('<IIIHH', data, begin + 4)}")
+               f"slot {slot}'s head is {struct.unpack_from('<IIIHH', data, begin + 4)}")
         expect(not any(data[begin + 20:begin + used - 4]), f"slot {slot} has a chapter that is imported")
         expect(struct.unpack_from("<I", data, begin + used - 4)[0] == zlib.crc32(data[begin:begin + used - 4]),
                f"slot {slot} fails its checksum")
-        expect(not any(data[begin + used:begin + slot_bytes]), f"slot {slot} has something after what it uses")
+        expect(not any(data[begin + used:begin + slot_bytes]), f"slot {slot} has nonzero bytes after the part it uses")
 
     strings = []
     at = 0
@@ -140,7 +140,7 @@ def read_bundle(data: bytes) -> dict:
                         tables[3][at + 6 + fragment:at + 6 + fragment + label]))
         at += 6 + fragment + label
     expect(len(entries) == contents and at == len(tables[3]),
-           f"the contents are {len(entries)} entries in {len(tables[3])} bytes, and the header says {contents}")
+           f"the contents are {len(entries)} entries in {len(tables[3])} bytes, and the header states {contents}")
     return {"text_rules": text_rules, "importer": importer, "made_by": made_by, "epub_bytes": epub_bytes,
             "epub_written": epub_written, "epub_directory": epub_directory, "package": package, "amiss": amiss,
             "strings": strings, "spine": files(tables[1], documents, "the spine"),
@@ -400,21 +400,25 @@ def main() -> int:
 
         # The bundle of the book of pictures holds what the book was written to hold.
         bundle = read_bundle((work / "pictures.bundle").read_bytes())
-        expect(bundle["strings"] == [b"Pictures", b"", b"en", b"urn:uuid:0aa1"], f"its strings: {bundle['strings']!r}")
+        expect(bundle["strings"] == [b"Pictures", b"", b"en", b"urn:uuid:0aa1"], "the picture book's strings: "
+               f"{bundle['strings']!r}")
         pictures = bundle["pictures"]
-        expect(len(pictures) == 406, f"it has {len(pictures)} pictures")
+        expect(len(pictures) == 406, f"the picture book's bundle has {len(pictures)} pictures")
         expect([file[7:] for file in pictures[:6]] == [(4, PRESENT), (5, PRESENT), (0, 0), (0, 0), (7, PRESENT | COVER),
-                                                      (4, PRESENT)], f"its first pictures: {pictures[:6]}")
-        expect(sum(1 for file in pictures[6:] if file[8] & PRESENT) == 400 - 44, "its other pictures")
+                                                      (4, PRESENT)],
+               f"the picture book's first pictures: {pictures[:6]}")
+        expect(sum(1 for file in pictures[6:] if file[8] & PRESENT) == 400 - 44, "the wrong number of the picture "
+               "book's other pictures are present")
         expect([file[7:] for file in bundle["spine"]] == [(1, IN_RUN | PRESENT), (7, PRESENT)],
-               f"its spine: {bundle['spine']}")
+               f"the picture book's spine: {bundle['spine']}")
         expect(bundle["contents"] == [(0, 0, b"a place", b"One"), (1, 0, b"", b"A part of it"), (0, None, b"", b"Elsewhere")],
-               f"its contents: {bundle['contents']}")
+               f"the picture book's contents: {bundle['contents']}")
         said = subprocess.run([tool, "make", str(work / "pictures.epub"), str(work / "again.bundle"), "--written",
                                str(WRITTEN)], capture_output=True, check=False).stdout.decode()
-        expect("pictures=406 pictures_present=360 contents=3 passes=3 amiss=0" in said, f"what making it said: {said!r}")
+        expect("pictures=406 pictures_present=360 contents=3 passes=3 amiss=0" in said, "bn-bundle make prints a "
+               f"different summary: {said!r}")
         expect((work / "again.bundle").read_bytes() == (work / "pictures.bundle").read_bytes(),
-               "the same book made a different bundle the second time")
+               "bn-bundle make makes a different bundle from the same book the second time")
 
         # A book whose table of contents is not a table: the header records that.
         bundle = read_bundle((work / "old-style.bundle").read_bytes())
@@ -423,22 +427,25 @@ def main() -> int:
         # Without --written, the time is the file's modification time.
         os.utime(books[0], (1_700_000_000, 1_700_000_123))
         ran = subprocess.run([tool, "make", str(books[0]), str(work / "timed.bundle")], capture_output=True, check=False)
-        expect(ran.returncode == 0, f"make without --written ended with {ran.returncode}")
-        expect(read_bundle((work / "timed.bundle").read_bytes())["epub_written"] == 1_700_000_123, "the file's own time")
+        expect(ran.returncode == 0, f"bn-bundle make without --written exited with {ran.returncode}")
+        expect(read_bundle((work / "timed.bundle").read_bytes())["epub_written"] == 1_700_000_123, "the bundle does "
+               "not record the file's modification time")
 
         # A file that is not a book, and files that are not bundles.
         (work / "not-a-book.epub").write_bytes(b"not a ZIP file at all")
         ran = subprocess.run([tool, "make", str(work / "not-a-book.epub"), str(work / "none.bundle")],
                              capture_output=True, check=False)
-        expect(ran.returncode == 1 and b"error: " in ran.stderr, f"a file that is no book: {ran.returncode} {ran.stderr!r}")
+        expect(ran.returncode == 1 and b"error: " in ran.stderr, f"a file that is not a book: {ran.returncode} "
+               f"{ran.stderr!r}")
         ran = subprocess.run([tool, "info", str(books[0])], capture_output=True, check=False)
-        expect(ran.returncode == 1 and b"not a bundle" in ran.stderr, f"info of an EPUB: {ran.returncode} {ran.stderr!r}")
+        expect(ran.returncode == 1 and b"not a bundle" in ran.stderr, f"bn-bundle info of an EPUB: {ran.returncode} "
+               f"{ran.stderr!r}")
         spoiled = bytearray((work / "pictures.bundle").read_bytes())
         spoiled[4096 + 40] ^= 0x01  # In the spine's table.
         (work / "spoiled.bundle").write_bytes(spoiled)
         ran = subprocess.run([tool, "info", str(work / "spoiled.bundle")], capture_output=True, check=False)
         expect(ran.returncode == 1 and ran.stdout.endswith(b"tables: ok damaged ok ok\n"),
-               f"info of a bundle with a table spoiled: {ran.returncode} {ran.stdout[-60:]!r}")
+               f"bn-bundle info of a bundle with a damaged table: {ran.returncode} {ran.stdout[-60:]!r}")
         ran = subprocess.run([tool, "make", str(books[0])], capture_output=True, check=False)
         expect(ran.returncode == 2 and b"usage: " in ran.stderr, f"too few arguments: {ran.returncode}")
 
@@ -454,15 +461,16 @@ def main() -> int:
             ran = subprocess.run([tool, "make", str(work / "more-than-an-x4.epub"), str(bundle)], capture_output=True,
                                  check=False, env=environment)
             if made:
-                expect(ran.returncode == 0 and bundle.exists(), f"made with BN_DEVICE={device}: {ran.stderr!r}")
+                expect(ran.returncode == 0 and bundle.exists(), f"bn-bundle make with BN_DEVICE={device}: "
+                       f"{ran.stderr!r}")
             else:
                 expect(ran.returncode == 1 and b"no memory" in ran.stderr and not bundle.exists(),
-                       f"made with BN_DEVICE={device}: {ran.returncode} {ran.stderr!r}")
+                       f"bn-bundle make with BN_DEVICE={device}: {ran.returncode} {ran.stderr!r}")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     shutil.rmtree(work, ignore_errors=True)
-    print(f"bn-bundle and Python agree about {len(books)} books: {records} records of their spines, their pictures "
+    print(f"bn-bundle and Python agree on {len(books)} books: {records} records of their spines, their pictures "
           "and their contents.")
     return 0
 

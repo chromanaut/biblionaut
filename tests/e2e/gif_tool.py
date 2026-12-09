@@ -459,11 +459,12 @@ def check_one(tool: str, work: Path, name: str, data: bytes, *, pieces: str | No
     result = run(*command)
     said = result.stdout.decode("utf-8", "replace").strip()
     expect(result.returncode == (0 if said.startswith("ok ") else 1),
-           f"{name}: ended with {result.returncode} after {said!r}: {result.stderr[-200:]!r}")
-    expect(said == expected.line(), f"{name}: bn-gif says {said!r}; the second reading {expected.line()!r}; "
-                                    f"and on its errors {result.stderr[-200:]!r}")
+           f"{name}: bn-gif exited with {result.returncode} after printing {said!r}: {result.stderr[-200:]!r}")
+    expect(said == expected.line(), f"{name}: bn-gif prints {said!r}; the Python decoder reports {expected.line()!r}; "
+                                    f"bn-gif's standard error: {result.stderr[-200:]!r}")
     if expected.header:
-        expect(png_tool.pgm_rows(out, expected.header[0]) == expected.rows, f"{name}: --out wrote other rows")
+        expect(png_tool.pgm_rows(out, expected.header[0]) == expected.rows,
+               f"{name}: the rows that --out wrote differ from the Python decoder's")
     return expected
 
 
@@ -478,7 +479,7 @@ def check_header(tool: str, work: Path, name: str, data: bytes) -> None:
     else:
         width, height, version, colours = expected.header
         wanted = f"ok {width} {height} {version} {colours} {expected.header_bytes}"
-    expect(said == wanted, f"{name}: header says {said!r}, where {wanted!r}")
+    expect(said == wanted, f"{name}: bn-gif header prints {said!r}, expected {wanted!r}")
 
 
 def check_scaled(tool: str, work: Path, name: str, data: bytes, width: int, height: int) -> None:
@@ -490,12 +491,12 @@ def check_scaled(tool: str, work: Path, name: str, data: bytes, width: int, heig
     said = result.stdout.decode("utf-8", "replace").strip()
     fields = said.split()
     expect(result.returncode == 0 and fields[0] == "ok" and fields[-3:] == ["scaled", str(width), str(height)] and
-           fields[6] == str(height), f"{name}: scaled to {width}x{height}, bn-gif says {said!r}: {result.stderr!r}")
+           fields[6] == str(height), f"{name}: scaled to {width}x{height}, bn-gif prints {said!r}: {result.stderr!r}")
     given = png_tool.pgm_rows(out, width)
     plain = png_tool.plain_scale(expected.rows, width, height)
     furthest = max(abs(given[y][x] - plain[y][x]) for y in range(height) for x in range(width))
-    expect(furthest <= 1.0, f"{name}: scaled to {width}x{height}, a pixel is {furthest:.3f} grays from the "
-                            "working-out in real numbers")
+    expect(furthest <= 1.0, f"{name}: scaled to {width}x{height}, a pixel differs by {furthest:.3f} gray levels "
+                            "from the computation in real numbers")
 
 
 def check_book(tool: str, work: Path, pictures: list[bytes]) -> int:
@@ -510,17 +511,18 @@ def check_book(tool: str, work: Path, pictures: list[bytes]) -> int:
             names.append(name)
     result = run(tool, "book", str(book))
     lines = result.stdout.decode("utf-8", "replace").splitlines()
-    expect(len(lines) == len(pictures) + 1, f"book: {len(lines)} lines for {len(pictures)} pictures")
+    expect(len(lines) == len(pictures) + 1, f"book: bn-gif printed {len(lines)} lines for {len(pictures)} pictures")
     failed = 0
     most = 0
     for line, name, data in zip(lines, names, pictures):
         expected = read_gif(data)
         failed += expected.status != "ok"
         most = max(most, expected.room)
-        expect(line == f"{expected.line()} {name}", f"book: {line!r}; the second reading {expected.line()!r}")
+        expect(line == f"{expected.line()} {name}",
+               f"book: bn-gif prints {line!r}; the Python decoder reports {expected.line()!r}")
     expect(lines[-1].startswith(f"gif_files={len(pictures)} gif_failed={failed} ") and
            lines[-1].endswith(f" gif_most_room={most}"), f"book: the last line is {lines[-1]!r}")
-    expect(result.returncode == (1 if failed else 0), f"book: ended with {result.returncode}")
+    expect(result.returncode == (1 if failed else 0), f"book: bn-gif exited with {result.returncode}")
     return len(pictures)
 
 
@@ -539,7 +541,7 @@ def main() -> int:
             rng = random.Random(seed)
             data = made_up(rng)
             reading = check_one(tool, work, f"made{seed}", data, pieces=rng.choice((None, None, "1", "7")))
-            expect(reading.status in ("ok", "truncated"), f"made{seed}: the second reading says {reading.status}")
+            expect(reading.status in ("ok", "truncated"), f"made{seed}: the Python decoder reports {reading.status}")
             transparent += b"\x21\xf9\x04\x01" in data or b"\x21\xf9\x04\x03" in data
             if seed % 4 == 0:
                 check_header(tool, work, f"made{seed}", data)
@@ -556,7 +558,7 @@ def main() -> int:
         expected = read_gif(good[0])
         result = run(tool, "read", str(work / "made0.gif"), "--rows", str(expected.room - 1))
         wanted = read_gif(good[0], room=expected.room - 1).line()
-        expect(result.stdout.decode().strip() == wanted, f"rows: {result.stdout!r}, where {wanted!r}")
+        expect(result.stdout.decode().strip() == wanted, f"rows: bn-gif prints {result.stdout!r}, expected {wanted!r}")
         books = check_book(tool, work, good[:30] + [spoiled(random.Random(7), good[3]), b"not a picture"])
         # Scaled: smaller, larger, and both at once.
         scaled = 0
@@ -570,9 +572,10 @@ def main() -> int:
     except Failure as failure:
         print(f"FAIL: {failure}", file=sys.stderr)
         return 1
-    print(f"gif_tool: {len(good)} pictures ({transparent} with a colour for none) read as the second reading reads "
-          f"them; 500 spoiled ones ended as it says ({', '.join(f'{n} {s}' for s, n in sorted(endings.items()))}); "
-          f"{books} pictures in a book; {scaled} scaled within a gray of the working-out in real numbers.")
+    print(f"gif_tool: {len(good)} pictures ({transparent} with a transparent color) read as the Python decoder reads "
+          f"them; 500 damaged ones ended with the decoder's status "
+          f"({', '.join(f'{n} {s}' for s, n in sorted(endings.items()))}); "
+          f"{books} pictures in a book; {scaled} scaled to within a gray level of the computation in real numbers.")
     return 0
 
 

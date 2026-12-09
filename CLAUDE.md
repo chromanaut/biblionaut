@@ -358,7 +358,7 @@ A preset that names fonts from someone's own computer stays out of the repositor
 - **Name tests as sentences about behavior** (`TEST(Package, FindsTheCoverTheWayTheBookNamesIt)`).
   End-to-end tests compare a tool with an implementation that shares none of its code (Python's `zipfile`, its expat, ElementTree) on books the test generates, and `e2e.Corpus` does the same on the real books in `corpus/`.
 - **Everything that reads bytes chosen by whoever made a book has a fuzz target** in `tests/fuzz/`, and every new reader comes with one: the target, its seed inputs (`tests/fuzz/make_seeds.py` generates them from text written for the purpose), and a row in `tools/fuzz.py`.
-  A target checks what the reader's header promises, not only that it does not crash, and checks that each call stays within its stated bound.
+  A target checks what the header of the code it tests promises, not only that it does not crash, and checks that each call stays within its stated bound.
   Shrink an input that finds a fault (`tools/fuzz.py --shrink`) and, once the fault is fixed, keep it as `tests/fuzz/inputs/<target>/found-<what it found>`.
   A target that does a lot of work per input (lays out text, walks pages, computes something a second way) counts its work and stops at a cap, so its slowest input takes about 20 ms in the fuzzing build.
   `tools/fuzz.py` runs in the background at the machine's lowest priority, where an input that takes a tenth of libFuzzer's 10-second limit at normal priority can reach the limit.

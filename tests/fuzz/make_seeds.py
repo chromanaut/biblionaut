@@ -2974,6 +2974,9 @@ def gif_seeds() -> None:
     seed("codes-that-cannot-come", gif_screen(8, 8, 4, 71) + gif_image(0, 0, 8, 8) + b"\x02\x02\x9c\xff\x00",
          as_is=True)
     seed("a-wide-screen", gif_screen(65535, 65535) + gif_image(0, 0, 1, 1) + b"\x02" + gif_blocks(b"\x00"))
+    # Three of the image's rows lie on the screen, and the GIF reader decodes all 2,000 pixels of each.
+    seed("an-image-far-wider-than-its-screen", gif_screen(3, 5, 4, 72) + gif_image(1, 2, 2000, 9) + b"\x02" +
+         gif_blocks(gif_indices(2000 * 3, 4, 73)) + b"\x3b")
     seed("not-a-gif", b"\x89PNG\r\n\x1a\n" + bytes(20), as_is=True)
     seed("nothing", b"", as_is=True)
 
@@ -3236,6 +3239,12 @@ def picture_maker_gifs() -> list[tuple[str, bytes]]:
     # Cut short in its data, which, in blocks of one byte, yields some rows first.
     whole = dict(gifs)["blocks-of-a-byte"]
     gifs.append(("cut-short", whole[: len(whole) // 2]))
+    # Images far wider than their screens. The GIF reader decodes every pixel of the rows that lie on the screen:
+    # 262,140 of the first image, and 19,660,500 of the second, which is more than the maker's limit.
+    gifs.append(("an-image-far-wider-than-its-screen", gif_screen(2, 4, 4, 113) + gif_image(0, 0, 65535, 4) +
+                 image(bytes(65535 * 4), 2)))
+    gifs.append(("an-image-of-more-pixels-than-the-limit", gif_screen(2, 300, 4, 114) + gif_image(0, 0, 65535, 300) +
+                 image(b"\x00", 2)))
     return gifs
 
 

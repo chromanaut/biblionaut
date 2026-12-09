@@ -28,7 +28,9 @@
 //   - the rows arrive in order, each as wide as the picture being made and
 //     no more of them than it is high, and each pixel is the gray of one of
 //     the levels;
-//   - a finished picture has every row, and its status is ok.
+//   - a finished picture has every row, and its status is ok;
+//   - a GIF whose first image has more pixels for the GIF reader to decode
+//     than PictureMaker::kMostPixels produces no row.
 
 #include <algorithm>
 #include <cstddef>
@@ -38,8 +40,10 @@
 #include <span>
 #include <vector>
 
+#include "core/byte_source.h"
 #include "core/picture_size.h"
 #include "draw/dither.h"
+#include "draw/gif.h"
 #include "draw/picture_maker.h"
 #include "draw/png.h"
 #include "draw/row_sink.h"
@@ -63,6 +67,11 @@ constexpr std::size_t kMostSteps = 200000;
 // returns every row of it, white around the image, without reading any
 // input.
 constexpr std::size_t kMostPixels = 4000000;
+// A GIF's image can also be far wider than its screen, and the GIF reader
+// decodes all of each of its rows, which costs far more for a pixel than a
+// white row does. For an image of more pixels to decode than this, the target
+// takes no more steps than the GIF reader needs to decode this many.
+constexpr std::size_t kMostImagePixels = 500000;
 
 std::uint32_t Side(std::uint32_t number) { return number == 0 ? 0 : 1 + (number % kWidest); }
 
@@ -85,6 +94,26 @@ class Rows final : public bn::draw::RowSink {
   std::uint32_t sinceStep = 0;
   std::set<std::uint8_t> grays;
 };
+
+// The pixels that the GIF reader decodes for the first image of `file`. A
+// reader of the target's own reads the file as far as the image's descriptor,
+// which takes few steps: each step before the descriptor reads some of the
+// file.
+std::uint64_t GifImagePixels(std::span<const std::uint8_t> file) {
+  class NoRows final : public bn::draw::RowSink {
+   public:
+    void Row(std::uint32_t /*y*/, std::span<const std::uint8_t> /*gray*/) noexcept override {}
+  };
+  static std::vector<std::uint8_t> tables(bn::draw::GifReader::kTableBytes);
+  static std::vector<std::uint8_t> row(65535);
+  bn::draw::GifReader reader(tables, row);
+  bn::core::MemoryByteSource source(file);
+  NoRows sink;
+  reader.Begin(source, &sink);
+  while (!reader.ImageKnown() && reader.Step()) {
+  }
+  return reader.ImagePixels();
+}
 
 }  // namespace
 
@@ -151,8 +180,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 "a picture was begun of a size or levels that cannot be made");
   more = true;
   steps = 0;
+  const std::uint64_t imagePixels = gif ? GifImagePixels(file) : 0;
   const std::size_t pixelsPerStep = std::max<std::size_t>(maker->ReadWidth(), width);
-  const std::size_t mostSteps = std::min(kMostSteps, kMostPixels / pixelsPerStep);
+  std::size_t mostSteps = std::min(kMostSteps, kMostPixels / pixelsPerStep);
+  if (imagePixels > kMostImagePixels) {
+    mostSteps = std::min(mostSteps, kMostImagePixels / bn::draw::GifReader::kPixelsPerStep);
+  }
   while (more && steps < mostSteps) {
     const std::size_t before = source.Taken();
     rows.sinceStep = 0;
@@ -162,6 +195,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(rows.sinceStep <= 1, "a step gave more than one row");
   }
   BN_FUZZ_CHECK(rows.count == maker->RowsMade(), "the rows given are not as many as it says");
+  // A GIF whose image has too many pixels to decode: the maker finds that out
+  // from the image's descriptor, before any row.
+  BN_FUZZ_CHECK(maker->Status() != PictureMakeStatus::kTooLarge || rows.count == 0, "a picture too large gave rows");
+  BN_FUZZ_CHECK(imagePixels <= PictureMaker::kMostPixels || rows.count == 0,
+                "a GIF gave rows whose image has more pixels to decode than the most");
   BN_FUZZ_CHECK(rows.grays.size() <= levels, "a pixel is not the gray of one of the levels");
   if (!more) {
     BN_FUZZ_CHECK(!maker->Finished() || (rows.count == height && maker->Status() == PictureMakeStatus::kOk),

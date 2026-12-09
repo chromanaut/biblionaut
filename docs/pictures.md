@@ -213,6 +213,8 @@ It keeps the row being decoded and the LZW tables that decompress the picture's 
 - **Supported pictures**: the first image of a file of either version, `GIF87a` or `GIF89a`, with its own local color table or the file's global one.
   The reader handles every LZW minimum code size GIF has, 2 to 8, so codes start at 3 to 9 bits and grow to 12.
   An image that does not fill the logical screen lies where its image descriptor places it, and the reader clips any part of it that extends past the screen.
+  The reader decodes no row of the image below the screen's last row, but it decodes every pixel of the rows above that, including the pixels past the screen's right edge, because the data gives a row's pixels in order.
+  `ImagePixels()` returns how many pixels that is, once the reader has read the image descriptor (`ImageKnown()`).
 - **Output**: one byte per pixel, from black (0) to white (255), as from the PNG reader: a color becomes the gray it looks (`draw/gray.h`).
   The color that the image's Graphic Control Extension (the last one before the image) marks as transparent decodes as white, and so does the part of the screen that the image does not cover.
   An index past the end of the color table, or any index when there is no table, decodes as black.
@@ -276,6 +278,7 @@ The unit tests build pictures with their own LZW encoder, at every code size (`t
 They place clear codes where encoders put them and in other places, and also let the table fill and go on coding without a clear code.
 They compare the reader's output with the gray that each pixel of the screen should have, computed one pixel at a time.
 The pictures cover each kind of color table, a transparent color, extensions to skip, and an image anywhere on the screen or extending past it.
+For images inside the screen, past its right edge, past its bottom and wholly outside it, the tests check the number of pixels that the reader reports it decodes.
 Further tests corrupt files in each way the reader checks for, and hold every step to its bound, including data in one-byte sub-blocks.
 An end-to-end test (`tests/e2e/gif_tool.py`) compares `bn-gif` with an independent Python decoder whose table stores each code's whole string.
 It checks 300 random pictures from the test's own encoder, on which every line and row must match, and 500 corrupted ones.
@@ -390,6 +393,8 @@ Make(source, width, height, levels, sink); while (Step()) {}
   It rejects a picture whose rows, as decoded, need more than the room the caller provides (`kNoRoom`); `RowRoom()` reports how much they need.
   It rejects a size of zero, or one wider than its memory (`kBadSize`).
   It rejects a picture of more than 16,777,216 pixels, 4096 by 4096, according to its header (`kTooLarge`, `PictureMaker::kMostPixels`).
+  It rejects a GIF with the same status if the reader would decode more pixels than that for the image, which an image descriptor can ask for on a screen of any size (`GifReader::ImagePixels()`).
+  `Make()` accepts such a GIF, and its steps end with `kTooLarge` as soon as the reader has read the image descriptor, before any row.
   Unlike a PNG's header, a GIF's header does not record whether its rows are interlaced.
   So `Make()` accepts an interlaced GIF, and its steps end with `kInterlaced` as soon as the image's own descriptor states that the GIF is interlaced, before any row.
   When the decoder stops on a file, the maker returns `kUnreadable`, and `ReaderStatusName()` reports why, in the decoder's words: "truncated", "not png", "unsupported".
@@ -408,6 +413,9 @@ Make(source, width, height, levels, sink); while (Step()) {}
   Without a limit, such a picture would take minutes on the X4, and its page would not appear until then.
   By comparison, a cover of a few megapixels takes a second or two, and a photograph of 4 megapixels, the slowest the drawing viewer has been timed on, takes 13 s.
   So the maker rejects a picture of more than `kMostPixels` as soon as it has read the header.
+  A GIF's image can also be far wider than its screen, up to 65,535 pixels, and the reader decodes all of each row to reach the next.
+  A file of 15 KB with a screen of 2 by 300 pixels can hold an image of 19.7 million pixels.
+  So the maker applies the same limit to the pixels that the GIF reader decodes for the image, as soon as the reader has read the image descriptor.
   That limit is several times as many pixels as any picture in a book is likely to have.
   The slowest picture at that limit, a 16-bit PNG with transparency, takes about as long on the X4 as that photograph (estimated from desktop timings and the photograph's).
   The maker applies the limit to a JPEG's full size, not the size it would be decoded at, because it decodes every block of the picture.
@@ -421,6 +429,7 @@ The unit tests check:
 - a GIF's first image on white, of either version, and a GIF made at three sizes that comes out as a PNG of the same grays does;
 - each rejection and the status it reports, including an interlaced GIF's;
 - that a GIF, a PNG and a JPEG of one pixel more than the limit are rejected once their headers are read, and ones at the limit are not;
+- that a GIF with a small screen is rejected, before any row, when its image has one row more on the screen than the limit allows, and that an image wider than its screen within the limit is made as the part that lies on the screen;
 - that a truncated PNG and a truncated GIF are not finished;
 - one row per step and the decoder's bound, for a GIF in one-byte sub-blocks;
 - and that none of the sink's time is counted in the maker's.

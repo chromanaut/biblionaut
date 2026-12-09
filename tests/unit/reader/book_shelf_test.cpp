@@ -87,7 +87,7 @@ struct Fixture {
   std::unique_ptr<BookShelf> shelf = std::make_unique<BookShelf>(storage, clock, stream);
 };
 
-TEST(BookShelf, ListsTheBooksInTheOrderOfTheirNamesAndPassesOverHiddenFilesAndTheEpubsBesideThem) {
+TEST(BookShelf, ListsTheBooksInNameOrderAndSkipsHiddenFilesAndTheEpubsBesideThem) {
   Fixture fixture;
   fixture.storage.Put("/pages/b.bundle", {1});
   fixture.storage.Put("/pages/a.bundle", {1});
@@ -101,7 +101,7 @@ TEST(BookShelf, ListsTheBooksInTheOrderOfTheirNamesAndPassesOverHiddenFilesAndTh
   EXPECT_EQ(fixture.shelf->Names(), (std::vector<std::string>{"a.bundle", "b.bundle"}));
 }
 
-TEST(BookShelf, ListsAnEpubWithNoBundleBesideItAsTheBundleItIsToHave) {
+TEST(BookShelf, ListsAnEpubWithNoBundleBesideItAsTheBundleItWillHave) {
   Fixture fixture;
   fixture.storage.Put("/pages/a.bundle", {1});
   fixture.storage.Put("/pages/a.epub", {1});
@@ -129,7 +129,7 @@ TEST(BookShelf, ListsAnEpubWithNoBundleBesideItAsTheBundleItIsToHave) {
   EXPECT_FALSE(fixture.shelf->Opened());
 }
 
-TEST(BookShelf, ListsNoMoreBooksThanItKeepsOfBundlesAndEpubsTogether) {
+TEST(BookShelf, ListsNoMoreThanItsLimitOfBooksCountingBundlesAndEpubsTogether) {
   Fixture fixture;
   for (std::size_t i = 0; i < BookShelf::kMostBooks; ++i) {
     const std::string name = std::to_string(100 + i);
@@ -142,7 +142,7 @@ TEST(BookShelf, ListsNoMoreBooksThanItKeepsOfBundlesAndEpubsTogether) {
   EXPECT_EQ(fixture.shelf->Names()[1], "100x.bundle");
 }
 
-TEST(BookShelf, OpensABookAndReadsItsChaptersAndItsLanguage) {
+TEST(BookShelf, OpensABookAndReadsItsChapterCountAndLanguage) {
   Fixture fixture;
   fixture.Book("/pages/a.bundle", "fr");
   fixture.Book("/pages/b.bundle");
@@ -160,7 +160,7 @@ TEST(BookShelf, OpensABookAndReadsItsChaptersAndItsLanguage) {
   EXPECT_EQ(fixture.shelf->Language(), "");
 }
 
-TEST(BookShelf, OpensNoBookOfAFileThatIsNoBundleAndSaysItIsToBeMadeAgain) {
+TEST(BookShelf, OpensNoBookFromAFileThatIsNotABundleAndReportsItMustBeRebuilt) {
   Fixture fixture;
   fixture.storage.Put("/pages/a.bundle", std::vector<std::uint8_t>(8192, 0x5A));
   fixture.Book("/pages/b.bundle");
@@ -181,7 +181,7 @@ TEST(BookShelf, OpensNoBookOfAFileThatIsNoBundleAndSaysItIsToBeMadeAgain) {
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
 
-TEST(BookShelf, OpensABundleOfTheEpubBesideItAndSaysOneOfAnotherIsToBeMadeAgain) {
+TEST(BookShelf, OpensABundleBuiltFromTheEpubBesideItAndReportsOneFromAnotherMustBeRebuilt) {
   Fixture fixture;
   fixture.EpubBook("/pages/a.epub", "/pages/a.bundle");
   fixture.shelf->List();
@@ -212,7 +212,7 @@ TEST(BookShelf, OpensABundleOfTheEpubBesideItAndSaysOneOfAnotherIsToBeMadeAgain)
   EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kNo);
 }
 
-TEST(BookShelf, LooksAtTheEpubBesideABundleOnceEachTimeTheBookIsChosen) {
+TEST(BookShelf, ChecksTheEpubBesideABundleOnceEachTimeTheBookIsChosen) {
   Fixture fixture;
   fixture.EpubBook("/pages/a.epub", "/pages/a.bundle");
   fixture.shelf->List();
@@ -230,7 +230,7 @@ TEST(BookShelf, LooksAtTheEpubBesideABundleOnceEachTimeTheBookIsChosen) {
   EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kOtherEpub);
 }
 
-TEST(BookShelf, SavesThePlaceKeptOnceAndReadsItBackAtTheNextStart) {
+TEST(BookShelf, SavesAKeptPlaceOnceAndReadsItBackAtTheNextStart) {
   Fixture fixture;
   fixture.Book("/pages/a.bundle");
   fixture.shelf->List();
@@ -262,7 +262,7 @@ TEST(BookShelf, SavesThePlaceKeptOnceAndReadsItBackAtTheNextStart) {
   EXPECT_EQ(fixture.shelf->PlacesSaved(), 0U);
 }
 
-TEST(BookShelf, DoesNotOpenABookAtAPlaceThatIsNotOneOfIt) {
+TEST(BookShelf, DoesNotOpenABookAtAPlaceThatTheBookDoesNotHave) {
   Fixture fixture;
   fixture.Book("/pages/a.bundle");
   fixture.shelf->List();
@@ -297,7 +297,7 @@ TEST(BookShelf, ReadsAPlaceAgainWhenTheCardFailsToReadItOnce) {
   EXPECT_EQ(fixture.shelf->Left().block, 3U);
 }
 
-TEST(BookShelf, SavesNoPlaceForTheFirstPageKeptAfterTheCardFailedToReadThePlaceSaved) {
+TEST(BookShelf, SavesNoPlaceForTheFirstPageKeptAfterTheCardFailsToReadTheSavedPlace) {
   Fixture fixture;
   fixture.Book("/pages/a.bundle");
   fixture.shelf->List();

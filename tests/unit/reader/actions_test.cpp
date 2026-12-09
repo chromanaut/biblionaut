@@ -16,7 +16,7 @@ using bn::reader::ActionOf;
 
 InputEvent Event(Button button, InputEventKind kind) { return {.timeUs = 0, .button = button, .kind = kind}; }
 
-TEST(Actions, GiveEachOfTheX4sButtonsItsActionWhenItIsPressed) {
+TEST(Actions, MapThePressOfEachX4ButtonToItsAction) {
   EXPECT_EQ(ActionOf(Event(Button::kDown, InputEventKind::kPress)), Action::kNext);
   EXPECT_EQ(ActionOf(Event(Button::kUp, InputEventKind::kPress)), Action::kPrevious);
   EXPECT_EQ(ActionOf(Event(Button::kRight, InputEventKind::kPress)), Action::kNextChapter);
@@ -27,7 +27,7 @@ TEST(Actions, GiveEachOfTheX4sButtonsItsActionWhenItIsPressed) {
   EXPECT_EQ(ActionOf(Event(Button::kPower, InputEventKind::kPress)), Action::kNone);
 }
 
-TEST(Actions, AskNothingOfAButtonLetGoOrHeld) {
+TEST(Actions, MapAReleasedOrHeldButtonToNoAction) {
   for (const InputEventKind kind : {InputEventKind::kRelease, InputEventKind::kHold}) {
     for (const Button button : {Button::kDown, Button::kUp, Button::kConfirm, Button::kBack}) {
       EXPECT_EQ(ActionOf(Event(button, kind)), Action::kNone);

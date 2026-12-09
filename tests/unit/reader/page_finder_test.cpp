@@ -90,7 +90,7 @@ struct Fixture {
         return found;
       }
     }
-    ADD_FAILURE() << "the finder never came to an end";
+    ADD_FAILURE() << "the search never finished";
     return found;
   }
 
@@ -150,7 +150,7 @@ void ExpectSameLines(const std::vector<ChapterLine>& got, const std::vector<Chap
   }
 }
 
-TEST(PageFinder, PassesOverAChapterWithNothingInIt) {
+TEST(PageFinder, SkipsAChapterWithNothingInIt) {
   Fixture fixture;
   fixture.Open({Empty(), Paragraphs(3)});
 
@@ -161,7 +161,7 @@ TEST(PageFinder, PassesOverAChapterWithNothingInIt) {
   EXPECT_EQ(fixture.finder.Lines().size(), 3U);
 }
 
-TEST(PageFinder, SaysAChapterIsNotImportedAndFindsItsPageOnceItIs) {
+TEST(PageFinder, ReportsAChapterThatIsNotImportedAndFindsItsPageOnceItIs) {
   Fixture fixture;
   fixture.Open({Paragraphs(3), NotImported(), Paragraphs(3)});
 
@@ -201,7 +201,7 @@ TEST(PageFinder, FindsThePageWhereABookWasLeftOnceItsChapterIsImported) {
   EXPECT_EQ(fixture.finder.Page().first, (ChapterPlace{.block = 7, .into = 0}));
 }
 
-TEST(PageFinder, SaysWhenThereIsNoChapterFurtherTheWayItWasGoing) {
+TEST(PageFinder, ReportsWhenThereIsNoFurtherChapterInTheDirectionOfTheSearch) {
   Fixture fixture;
   fixture.Open({Paragraphs(3), Empty()});
 
@@ -214,7 +214,7 @@ TEST(PageFinder, SaysWhenThereIsNoChapterFurtherTheWayItWasGoing) {
   EXPECT_EQ(fixture.finder.Wanted().direction, -1);
 }
 
-TEST(PageFinder, SaysWhenThePageOfAGoalThatGoesNowhereCannotBeSet) {
+TEST(PageFinder, ReportsWhenItCannotLayOutThePageOfAGoalWithNoDirection) {
   Fixture fixture;
   fixture.Open({Empty(), Paragraphs(3)});
 
@@ -222,7 +222,7 @@ TEST(PageFinder, SaysWhenThePageOfAGoalThatGoesNowhereCannotBeSet) {
   EXPECT_EQ(fixture.Look(), Found::kNotAgain);
 }
 
-TEST(PageFinder, FindsAChapterThatWasRefusedAsItsNote) {
+TEST(PageFinder, ReturnsARefusedChapterAsItsNote) {
   Fixture fixture;
   fixture.Open({Paragraphs(3), Refused(), Paragraphs(3)});
 
@@ -237,7 +237,7 @@ TEST(PageFinder, FindsAChapterThatWasRefusedAsItsNote) {
   EXPECT_EQ(fixture.Look(), Found::kRefused);
 }
 
-TEST(PageFinder, FindsTheNoteAfterTheLastPageOfAChapterCutShort) {
+TEST(PageFinder, FindsTheNoteAfterTheLastPageOfAChapterThatWasCutShort) {
   Fixture fixture;
   BookChapter cut = Paragraphs(3);
   cut.state = bn::epub::ChapterState::kCutShort;
@@ -259,7 +259,7 @@ TEST(PageFinder, FindsTheNoteAfterTheLastPageOfAChapterCutShort) {
   EXPECT_EQ(fixture.Look(), Found::kCutShort);
 }
 
-TEST(PageFinder, TakesAPageSetAheadThatIsThePageSetWhenAskedFor) {
+TEST(PageFinder, TakesAPageLaidOutAheadThatMatchesTheOneLaidOutOnRequest) {
   Fixture fixture;
   fixture.Open({Paragraphs(12)});
   fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
@@ -293,7 +293,7 @@ TEST(PageFinder, TakesAPageSetAheadThatIsThePageSetWhenAskedFor) {
   ExpectSameLines(ahead, Copy(fixture.finder.Lines()));
 }
 
-TEST(PageFinder, GivesUpWhatWasSetAheadWhenHowPagesAreSetChanges) {
+TEST(PageFinder, DiscardsWhatItLaidOutAheadWhenHowPagesAreLaidOutChanges) {
   Fixture fixture;
   fixture.Open({Paragraphs(12)});
   fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});

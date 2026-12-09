@@ -29,18 +29,18 @@ TEST(BookEpub, LooksBesideTheBundleThenInBooksThenAtTheTop) {
   EXPECT_EQ(AllPaths("/pages/a"), (std::vector<std::string>{"/pages/a.epub", "/books/a.epub", "/a.epub"}));
 }
 
-TEST(BookEpub, TakesEachDashInTurnForWhereAFoldersNameEnded) {
+TEST(BookEpub, TreatsEachDashInTurnAsTheEndOfAFoldersName) {
   EXPECT_EQ(AllPaths("/pages/core-a-b.bundle"),
             (std::vector<std::string>{"/pages/core-a-b.epub", "/books/core-a-b.epub", "/books/core/a-b.epub",
                                       "/books/core-a/b.epub", "/core-a-b.epub", "/core/a-b.epub", "/core-a/b.epub"}));
 }
 
-TEST(BookEpub, GivesEachPathOnce) {
+TEST(BookEpub, ReturnsEachPathOnce) {
   // A bundle in /books is beside the EPUB that is also in /books.
   EXPECT_EQ(AllPaths("/books/a.bundle"), (std::vector<std::string>{"/books/a.epub", "/a.epub"}));
 }
 
-TEST(BookEpub, HasNoneForABundleWithNoName) {
+TEST(BookEpub, ReturnsNoPathForABundleWithNoName) {
   EXPECT_TRUE(AllPaths("/pages/.bundle").empty());
   EXPECT_TRUE(AllPaths("").empty());
 }

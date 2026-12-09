@@ -267,7 +267,7 @@ TEST(LayoutCheck, DoesNothingUntilItIsBegun) {
   EXPECT_TRUE(fixture.Lines().empty());
 }
 
-TEST(LayoutCheck, SetsTheTextOnTheCardThreeWaysAndSaysWhatItCameTo) {
+TEST(LayoutCheck, LaysOutTheTextOnTheCardThreeTimesAndLogsTheResults) {
   CheckFixture fixture;
   const std::string text = MadeUpText(1, 40);
   const Bytes table = BetweenAAndB();
@@ -276,7 +276,7 @@ TEST(LayoutCheck, SetsTheTextOnTheCardThreeWaysAndSaysWhatItCameTo) {
 
   fixture.check->Begin();
   EXPECT_EQ(fixture.check->CurrentState(), State::kRunning);
-  EXPECT_EQ(fixture.storage.opens, 0) << "nothing happens until a turn";
+  EXPECT_EQ(fixture.storage.opens, 0) << "the check opens nothing until its first turn";
   fixture.RunToTheEnd();
 
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
@@ -287,7 +287,7 @@ TEST(LayoutCheck, SetsTheTextOnTheCardThreeWaysAndSaysWhatItCameTo) {
   ASSERT_EQ(hyphenator.Open(table), bn::layout::HyphenStatus::kOk);
   const Expected hyphenated = SetPlainly(text, &hyphenator);
   const Expected plain = SetPlainly(text, nullptr);
-  EXPECT_GT(hyphenated.hyphens, 10U) << "the text is one that is hyphenated";
+  EXPECT_GT(hyphenated.hyphens, 10U) << "the text has lines that end in a hyphen";
   EXPECT_NE(hyphenated.checksum, plain.checksum);
 
   const LayoutCheck::Pass& first = fixture.check->PassFigures(0);
@@ -316,8 +316,8 @@ TEST(LayoutCheck, SetsTheTextOnTheCardThreeWaysAndSaysWhatItCameTo) {
     EXPECT_LE(pass->mostNodes, LayoutCheck::kNodes);
   }
   EXPECT_GT(first.mostHyphenatorWork, 0U);
-  EXPECT_EQ(second.mostHyphenatorWork, 0U) << "nothing is left over from the hyphenated setting";
-  EXPECT_EQ(first.longestCallUs, 0U) << "only the last setting times every call";
+  EXPECT_EQ(second.mostHyphenatorWork, 0U) << "no hyphenator work carries over from the hyphenated pass";
+  EXPECT_EQ(first.longestCallUs, 0U) << "only the last pass times every call";
   EXPECT_GT(third.longestCallUs, 0U);
 
   // And the check logged that.
@@ -363,7 +363,7 @@ TEST(LayoutCheck, ReadsTheFileAsBnLinesDoes) {
   }
 }
 
-TEST(LayoutCheck, SetsParagraphsThatGoOnPastAStepAndABlock) {
+TEST(LayoutCheck, LaysOutParagraphsThatContinuePastAStepAndABlock) {
   // Paragraphs longer than the 4 KB that the check reads at a time, with
   // carriage returns and asterisks that fall at every place where a block or a
   // step can end.
@@ -409,10 +409,10 @@ TEST(LayoutCheck, SetsTheTextWithoutHyphenationWhenThereIsNoTable) {
   EXPECT_EQ(fixture.LineWith("layout check: no table"),
             "layout check: no table at /layout/hyphenation.bnhy (not found): the text is set without hyphenation.");
   EXPECT_NE(fixture.LineWith("layout check: not hyphenated, every call timed: "), "");
-  EXPECT_EQ(fixture.LineWith("hyphenator, "), "") << "with no table, no words are hyphenated";
+  EXPECT_EQ(fixture.LineWith("hyphenator, "), "") << "with no table, the check hyphenates no words";
 }
 
-TEST(LayoutCheck, GoesWithoutHyphenationWhenTheTableIsNotOneOrIsTooLarge) {
+TEST(LayoutCheck, SkipsHyphenationWhenTheCardsTableIsBadOrTooLarge) {
   for (const Bytes& table : {BytesOf("not a table at all"), Bytes(LayoutCheck::kTableBytes + 1, 0)}) {
     CheckFixture fixture;
     fixture.PutText("Some text.\n");
@@ -437,7 +437,7 @@ TEST(LayoutCheck, GoesWithoutHyphenationWhenTheTableIsNotOneOrIsTooLarge) {
 // same text breaks into different lines.
 Bytes BetweenBAndA() { return bn::test::PlainHyphenTable({"b1a"}, 1, 1); }
 
-TEST(LayoutCheck, TakesTheTableItWasGivenWhenTheCardHasNone) {
+TEST(LayoutCheck, UsesTheBuiltInTableWhenTheCardHasNone) {
   CheckFixture fixture;
   fixture.GiveBuiltIn(BetweenAAndB());
   const std::string text = MadeUpText(3, 40);
@@ -460,7 +460,7 @@ TEST(LayoutCheck, TakesTheTableItWasGivenWhenTheCardHasNone) {
   EXPECT_NE(fixture.LineWith("layout check: hyphenator, 8 long words: "), "");
 }
 
-TEST(LayoutCheck, PrefersTheCardsTableToTheOneItWasGiven) {
+TEST(LayoutCheck, PrefersTheCardsTableToTheBuiltInOne) {
   CheckFixture fixture;
   fixture.GiveBuiltIn(BetweenBAndA());
   const std::string text = MadeUpText(3, 40);
@@ -478,12 +478,13 @@ TEST(LayoutCheck, PrefersTheCardsTableToTheOneItWasGiven) {
   Hyphenator given;
   const Bytes other = BetweenBAndA();
   ASSERT_EQ(given.Open(other), bn::layout::HyphenStatus::kOk);
-  ASSERT_NE(SetPlainly(text, &cards).checksum, SetPlainly(text, &given).checksum) << "the two tables set it apart";
+  ASSERT_NE(SetPlainly(text, &cards).checksum, SetPlainly(text, &given).checksum)
+      << "the two tables lay out the text differently";
   ExpectSetAs(fixture.check->PassFigures(0), SetPlainly(text, &cards), "hyphenated");
   EXPECT_NE(fixture.LineWith("layout check: table: "), "");
 }
 
-TEST(LayoutCheck, TakesTheTableItWasGivenWhenTheCardsCannotBeUsed) {
+TEST(LayoutCheck, UsesTheBuiltInTableWhenTheCardsCannotBeUsed) {
   for (const Bytes& table : {BytesOf("not a table at all"), Bytes(LayoutCheck::kTableBytes + 1, 0)}) {
     CheckFixture fixture;
     fixture.GiveBuiltIn(BetweenAAndB());
@@ -506,7 +507,7 @@ TEST(LayoutCheck, TakesTheTableItWasGivenWhenTheCardsCannotBeUsed) {
                 std::to_string(BetweenAAndB().size()) + " bytes; no break before 1 letter or after 1 letter.");
 }
 
-TEST(LayoutCheck, GoesWithoutHyphenationWhenTheTableItWasGivenIsNotOne) {
+TEST(LayoutCheck, SkipsHyphenationWhenTheBuiltInTableIsBad) {
   CheckFixture fixture;
   fixture.GiveBuiltIn(BytesOf("not a table either"));
   fixture.PutText("Some text.\n");
@@ -623,7 +624,7 @@ TEST(LayoutCheck, StopsATurnOnceItHasWorkedASlice) {
   EXPECT_LE(longestTurnUs, LayoutCheck::kSliceUs + fixture.check->LongestStepUs() + (3 * fixture.clock.step));
 }
 
-TEST(LayoutCheck, ComesToTheSameAgainAndCannotBeBegunWhileItRuns) {
+TEST(LayoutCheck, ProducesTheSameResultsAgainAndIgnoresBeginWhileRunning) {
   CheckFixture fixture;
   fixture.PutText(MadeUpText(5, 15));
   fixture.PutTable(BetweenAAndB());
@@ -645,7 +646,7 @@ TEST(LayoutCheck, ComesToTheSameAgainAndCannotBeBegunWhileItRuns) {
   EXPECT_EQ(fixture.check->PassFigures(1).checksum, second);
 }
 
-TEST(LayoutCheck, SaysEachThingInALineThatIsWhole) {
+TEST(LayoutCheck, LogsEachFindingInOneCompleteLine) {
   CheckFixture fixture;
   fixture.PutText(MadeUpText(6, 10));
   fixture.PutTable(BetweenAAndB());

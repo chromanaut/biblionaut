@@ -111,7 +111,7 @@ std::vector<std::uint8_t> RowOf(Kind kind, std::size_t width, unsigned top, std:
 
 constexpr std::size_t kWidths[] = {0, 1, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 33, 64, 100, 479, 480, 800};
 
-TEST(GrayRows, PacksARowInBlackAndWhiteAsLookingAtEachPixelWould) {
+TEST(GrayRows, PacksARowInBlackAndWhiteTheSameAsPixelByPixel) {
   // NOLINTNEXTLINE(bugprone-random-generator-seed): the same rows every run, so that a failure can be found again.
   std::mt19937 random(20261127);
   for (const Kind kind : kKinds) {
@@ -149,7 +149,7 @@ TEST(GrayRows, FindsOnePixelThatIsNotWhiteWhereverItIs) {
   }
 }
 
-TEST(GrayRows, ClearsWhatIsAfterTheRowInBlackAndWhite) {
+TEST(GrayRows, ClearsTheBitsAfterARowPackedInBlackAndWhite) {
   const std::vector<std::uint8_t> row(19, 255);
   std::vector<std::uint8_t> bits(6, 0xFF);
   EXPECT_FALSE(PackWhite(row, bits));
@@ -165,13 +165,13 @@ TEST(GrayRows, PacksOnlyWhatThereIsRoomFor) {
   std::vector<std::uint8_t> row(40, 255);
   row[20] = 85;
   std::vector<std::uint8_t> bits(2, 0);
-  EXPECT_FALSE(PackWhite(row, bits)) << "the gray is after what there was room for";
+  EXPECT_FALSE(PackWhite(row, bits)) << "the gray lies beyond the bytes given";
   EXPECT_EQ(bits, (std::vector<std::uint8_t>{0xFF, 0xFF}));
   std::vector<std::uint8_t> kept(3, 0);
   PackLevels(row, 2, 3, kept);
   EXPECT_EQ(kept, (std::vector<std::uint8_t>{0xFF, 0xFF, 0xFF}));
   PackLevels(row, 0, 3, kept);
-  EXPECT_EQ(kept, (std::vector<std::uint8_t>{0xFF, 0xFF, 0xFF})) << "nothing can be kept at no bits a pixel";
+  EXPECT_EQ(kept, (std::vector<std::uint8_t>{0xFF, 0xFF, 0xFF})) << "nothing is stored at zero bits per pixel";
 }
 
 struct Depth {
@@ -182,7 +182,7 @@ struct Depth {
 // it and levels that do not.
 constexpr Depth kDepths[] = {{1, 1}, {2, 3}, {2, 2}, {4, 15}, {4, 4}, {4, 7}, {8, 255}, {8, 16}};
 
-TEST(GrayRows, PacksARowsLevelsAsLookingAtEachPixelWould) {
+TEST(GrayRows, PacksTheLevelsOfARowTheSameAsPixelByPixel) {
   // NOLINTNEXTLINE(bugprone-random-generator-seed): the same rows every run, so that a failure can be found again.
   std::mt19937 random(11272026);
   for (const Depth depth : kDepths) {
@@ -201,14 +201,14 @@ TEST(GrayRows, PacksARowsLevelsAsLookingAtEachPixelWould) {
   }
 }
 
-TEST(GrayRows, ClearsWhatIsAfterTheRowsLevels) {
+TEST(GrayRows, ClearsTheBitsAfterARowPackedInLevels) {
   const std::vector<std::uint8_t> row(5, 255);
   std::vector<std::uint8_t> kept(4, 0xFF);
   PackLevels(row, 2, 3, kept);
   EXPECT_EQ(kept, (std::vector<std::uint8_t>{0xFF, 0xC0, 0x00, 0x00}));
 }
 
-TEST(GrayRows, SaysWhatAByteOfWhiteIsAsItIsKept) {
+TEST(GrayRows, ReturnsAByteOfWhiteAsTheCacheStoresIt) {
   EXPECT_EQ(KeptWhite(1, 1), 0xFF);
   EXPECT_EQ(KeptWhite(2, 3), 0xFF);
   EXPECT_EQ(KeptWhite(2, 2), 0xAA);
@@ -219,7 +219,7 @@ TEST(GrayRows, SaysWhatAByteOfWhiteIsAsItIsKept) {
   EXPECT_EQ(KeptWhite(0, 3), 0x00);
 }
 
-TEST(GrayRows, UnpacksAKeptRowInBlackAndWhiteAsLookingAtEachPixelWould) {
+TEST(GrayRows, UnpacksAStoredRowToBlackAndWhiteTheSameAsPixelByPixel) {
   // NOLINTNEXTLINE(bugprone-random-generator-seed): the same rows every run, so that a failure can be found again.
   std::mt19937 random(27112026);
   for (const Depth depth : kDepths) {
@@ -250,7 +250,7 @@ TEST(GrayRows, UnpacksAKeptRowInBlackAndWhiteAsLookingAtEachPixelWould) {
   }
 }
 
-TEST(GrayRows, UnpacksLevelsABookCouldNotHaveMadeAsTheyAre) {
+TEST(GrayRows, UnpacksLevelsAboveWhiteTheSameAsPixelByPixel) {
   // Levels above the top one, which no packed row has: each counts as a gray,
   // as it does when code looks at each pixel in turn.
   // NOLINTNEXTLINE(bugprone-random-generator-seed): the same rows every run, so that a failure can be found again.

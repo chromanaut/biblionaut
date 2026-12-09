@@ -65,7 +65,7 @@ class FakeSource final : public bn::reader::MenuSource {
   MenuAfter after = MenuAfter::kClose;
 };
 
-TEST(Menu, OpensAtItsTopListsFirstItem) {
+TEST(Menu, OpensAtTheFirstItemOfItsTopList) {
   FakeSource source;
   Menu menu(source);
   EXPECT_FALSE(menu.IsOpen());
@@ -76,7 +76,7 @@ TEST(Menu, OpensAtItsTopListsFirstItem) {
   EXPECT_EQ(menu.Mark(), 0U);
 }
 
-TEST(Menu, MovesTheMarkRoundTheListEitherWay) {
+TEST(Menu, MovesTheMarkAroundTheListInEitherDirection) {
   FakeSource source;
   Menu menu(source);
   menu.Open(FakeSource::kTop);
@@ -89,7 +89,7 @@ TEST(Menu, MovesTheMarkRoundTheListEitherWay) {
   EXPECT_EQ(menu.Mark(), 0U);  // And around to the first.
 }
 
-TEST(Menu, OpensAListInsideAListAtTheOptionInForce) {
+TEST(Menu, OpensANestedListWithTheMarkOnTheOptionInForce) {
   FakeSource source;
   Menu menu(source);
   menu.Open(FakeSource::kTop);
@@ -104,7 +104,7 @@ TEST(Menu, OpensAListInsideAListAtTheOptionInForce) {
   EXPECT_EQ(menu.Mark(), 2U);  // 30, the size in force.
 }
 
-TEST(Menu, ChoosesAnOptionAndGoesUpAListAsTheScreenSays) {
+TEST(Menu, ChoosesAnOptionAndGoesUpAListAsTheScreenDecides) {
   FakeSource source;
   Menu menu(source);
   menu.Open(FakeSource::kTop);
@@ -123,7 +123,7 @@ TEST(Menu, ChoosesAnOptionAndGoesUpAListAsTheScreenSays) {
   EXPECT_EQ(menu.Mark(), 1U);
 }
 
-TEST(Menu, ChoosesAnActionAndStaysOrClosesAsTheScreenSays) {
+TEST(Menu, ChoosesAnActionAndStaysOrClosesAsTheScreenDecides) {
   FakeSource source;
   Menu menu(source);
   menu.Open(FakeSource::kTop);
@@ -166,7 +166,7 @@ TEST(Menu, ClosesFromAnyListAtTheMenuAction) {
   EXPECT_TRUE(source.chosen.empty());
 }
 
-TEST(Menu, DoesNothingInAListWithNothingInIt) {
+TEST(Menu, DoesNothingInAnEmptyList) {
   FakeSource source;
   Menu menu(source);
   menu.Open(FakeSource::kTop);
@@ -177,7 +177,7 @@ TEST(Menu, DoesNothingInAListWithNothingInIt) {
   EXPECT_EQ(menu.Act(Action::kBack), Result::kLeft);
 }
 
-TEST(Menu, OpensNoListDeeperThanItsMost) {
+TEST(Menu, OpensNoListDeeperThanItsDepthLimit) {
   FakeSource source;
   Menu menu(source);
   menu.Open(FakeSource::kTop);
@@ -190,7 +190,7 @@ TEST(Menu, OpensNoListDeeperThanItsMost) {
   EXPECT_EQ(menu.Depth(), Menu::kMostDepth);
 }
 
-TEST(Menu, HoldsItsMarkWithinAListThatHasGrownShorter) {
+TEST(Menu, KeepsTheMarkWithinAListThatHasGrownShorter) {
   FakeSource source;
   Menu menu(source);
   menu.Open(FakeSource::kTop);
@@ -201,7 +201,7 @@ TEST(Menu, HoldsItsMarkWithinAListThatHasGrownShorter) {
   EXPECT_EQ(menu.Mark(), 1U);
 }
 
-TEST(Menu, ShowsTheWindowOfItsListThatHoldsTheMark) {
+TEST(Menu, ReturnsTheStartOfTheWindowThatContainsTheMark) {
   FakeSource source;
   Menu menu(source);
   menu.Open(FakeSource::kTop);

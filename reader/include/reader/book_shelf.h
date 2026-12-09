@@ -24,15 +24,16 @@ namespace bn::reader {
 // book that is open, and where each book was left.
 //
 // The books are the files in the folder, in the order of their names,
-// kMostBooks at most. The shelf skips a name that begins with a dot, such
-// as the `._` files a Mac writes beside each file it copies to a card. An
-// EPUB (a name that ends in .epub, in any case) is the same book as a
-// bundle with its name beside it, the bundle's name with or without
-// .bundle, and the shelf does not list the EPUB separately. The shelf lists
-// an EPUB with no bundle beside it as the bundle it is to have: its name
-// with .bundle in place of .epub. The shelf opens a book a step at a time
-// (OpenStep()); once the book is open, the shelf reads its chapter count
-// and its own language from its bundle.
+// kMostBooks at most: of more, the shelf lists the first in that order,
+// whatever order the card lists its files in. The shelf skips a name that
+// begins with a dot, such as the `._` files a Mac writes beside each file
+// it copies to a card. An EPUB (a name that ends in .epub, in any case) is
+// the same book as a bundle with its name beside it, the bundle's name with
+// or without .bundle, and the shelf does not list the EPUB separately. The
+// shelf lists an EPUB with no bundle beside it as the bundle it is to have:
+// its name with .bundle in place of .epub. The shelf opens a book a step at
+// a time (OpenStep()); once the book is open, the shelf reads its chapter
+// count and its own language from its bundle.
 //
 // A book whose bundle cannot be used must be rebuilt from its EPUB
 // (ToBeMade()), which the viewer does with the book importer. That applies

@@ -122,7 +122,8 @@ class BookImporter {
     kCardNotRead,       // A chapter, because the card failed to read the EPUB or the bundle: nothing is committed.
   };
 
-  // What failed, in the import check's words: "its package cannot be read".
+  // What failed, in the import check's words: "the importer cannot read the
+  // book's package".
   static const char* FailureName(Failure failure) noexcept;
 
   // `storage` has the card; `budget` is the device's.

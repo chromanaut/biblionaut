@@ -36,8 +36,8 @@ A caller may add to a bundle whether it was built a moment ago or long before, b
 `OpenBookOf()` opens an EPUB only if a bundle records that it was built from that EPUB.
 The EPUB must have the length the bundle records, and its ZIP directory must have the checksum the bundle records; the importer computes that checksum first, a step at a time.
 It does not compare when the EPUB was last written, since a bundle built on a computer records the computer's time.
-For any other EPUB it fails with `it is not the EPUB its bundle was made of` and the reason: `not as long as its bundle says`, or `its directory is not the one its bundle says`.
-An EPUB of the right length that is not a ZIP file the importer can read fails with `it is not a ZIP file that can be read`.
+For any other EPUB it fails with `the EPUB is not the one its bundle was made from` and the reason: `its length is not the one its bundle records`, or `its directory's checksum is not the one its bundle records`.
+An EPUB of the right length that is not a ZIP file the importer can read fails with `the importer cannot read the EPUB as a ZIP file`.
 `reader/book_epub.h` lists, from a bundle's name, the places on a card where the bundle's EPUB may be, and the code that finds the [pictures of a book's pages](page-pictures.md) looks for the EPUB in the same places.
 
 The importer provides the parser, the package reader and the table of a book's rules with the memory that the device's budget sets ([Import memory budgets](memory-budgets.md)).
@@ -58,7 +58,7 @@ With PSRAM, the parser's, the package reader's and the table of rules' memory to
 The reader of the pictures' sizes needs 20 KB more, which the importer also allocates separately; without it, the importer reads no sizes.
 If the importer cannot allocate any other piece, `HasMemory()` returns false, and the caller must not use the importer.
 
-The importer reports what failed in the import check's words, with the status of the reader that failed: `its package cannot be read: no container`.
+The importer reports what failed in the import check's words, with the status of the reader that failed: `the importer cannot read the book's package: no container`.
 A call made out of order, such as a request for a chapter while no bundle is open for adding, fails and changes nothing.
 
 Its tests build a bundle and import every chapter, in order and last first.

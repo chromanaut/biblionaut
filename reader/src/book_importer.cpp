@@ -23,29 +23,29 @@ const char* BookImporter::FailureName(Failure failure) noexcept {
     case Failure::kNone:
       return "nothing failed";
     case Failure::kOutOfTurn:
-      return "it was asked something out of turn";
+      return "the caller asked the importer for something out of turn";
     case Failure::kBookNotOpened:
-      return "it cannot be opened";
+      return "the importer cannot open the EPUB";
     case Failure::kNotZip:
-      return "it is not a ZIP file that can be read";
+      return "the importer cannot read the EPUB as a ZIP file";
     case Failure::kPackage:
-      return "its package cannot be read";
+      return "the importer cannot read the book's package";
     case Failure::kBundleNotCreated:
-      return "its bundle's file cannot be made";
+      return "the importer cannot create its bundle's file";
     case Failure::kBundleNotMade:
-      return "its bundle cannot be made";
+      return "the importer cannot build its bundle";
     case Failure::kNotAddedTo:
-      return "its bundle cannot be opened to be added to";
+      return "the importer cannot open its bundle to add chapters";
     case Failure::kSpine:
-      return "a document's record cannot be read";
+      return "the importer cannot read a document's record";
     case Failure::kNotImported:
-      return "a chapter could not be imported";
+      return "the importer could not import a chapter";
     case Failure::kNotCommitted:
-      return "a chapter could not be committed";
+      return "the importer could not commit a chapter";
     case Failure::kNotRead:
-      return "its bundle cannot be opened to be read";
+      return "the importer cannot open its bundle to read it";
     case Failure::kNotTheBook:
-      return "it is not the EPUB its bundle was made of";
+      return "the EPUB is not the one its bundle was made from";
     case Failure::kCardNotRead:
       return "the card failed to read the book";
   }
@@ -130,7 +130,7 @@ bool BookImporter::OpenBookOf(std::string_view path, const epub::BundleBook& boo
     return false;
   }
   if (directoryFile_.Size() != book.epubBytes) {
-    Fail(Failure::kNotTheBook, "not as long as its bundle says");
+    Fail(Failure::kNotTheBook, "its length is not the one its bundle records");
     return false;
   }
   // Computes the checksum in the page where the bundle builder gathers
@@ -150,7 +150,7 @@ bool BookImporter::SumDirectory() noexcept {
     return false;
   }
   if (sum_.Checksum() != directoryChecksum_) {
-    Fail(Failure::kNotTheBook, "its directory is not the one its bundle says");
+    Fail(Failure::kNotTheBook, "its directory's checksum is not the one its bundle records");
     return false;
   }
   return BeginPackage();

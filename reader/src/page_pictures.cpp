@@ -224,10 +224,10 @@ void PagePictures::MakeStep() noexcept {
           picture.fileKind = core::PictureKind::kGif;
           break;
         case epub::MediaType::kSvg:
-          Done("a drawing, which is not drawn in a page yet");
+          Done("a drawing, which the viewer does not draw in a page yet");
           return;
         default:
-          Done("not a picture that is read");
+          Done("not a kind of picture that the viewer reads");
           return;
       }
       picture.entry = file.entry;
@@ -268,7 +268,7 @@ void PagePictures::MakeStep() noexcept {
         return;
       }
       if (!OpenEntry()) {
-        Done("its entry in the EPUB cannot be read");
+        Done("the viewer cannot open its entry in the EPUB");
         return;
       }
       maker_->BeginHeader(*entry_, picture.fileKind);
@@ -286,11 +286,11 @@ void PagePictures::MakeStep() noexcept {
       }
       picture.kind = maker_->KindName();
       if (!OpenEntry()) {
-        Done("its entry in the EPUB cannot be read");
+        Done("the viewer cannot open its entry in the EPUB");
         return;
       }
       if (cache_.BeginWrite(picture.key) != draw::PictureCacheStatus::kOk) {
-        Done("the cache would not keep it");
+        Done("the cache failed to store it");
         return;
       }
       if (!maker_->Make(*entry_, picture.width, picture.height, levels_, keptSink_)) {
@@ -322,7 +322,7 @@ void PagePictures::MakeStep() noexcept {
       const bool kept = keptWell_ && cache_.FinishWrite() == draw::PictureCacheStatus::kOk;
       picture.keepingUs += clock_.NowUs() - finishing;
       cache_.Close();
-      Done(kept ? nullptr : "the cache would not keep it");
+      Done(kept ? nullptr : "the cache failed to store it");
       return;
     }
   }
@@ -361,7 +361,7 @@ void PagePictures::LookStep() noexcept {
   }
   if (!NextEpubPath(bundlePath_, nameAt_, epubPath_)) {
     epub_ = Epub::kAbsent;
-    epubNote_ = "its EPUB was not found";
+    epubNote_ = "the viewer did not find its EPUB";
     return;
   }
   core::FileInfo info;
@@ -393,7 +393,7 @@ bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint
     reading_ = kNone;
     if (cache_.BeginRead(picture.key) != draw::PictureCacheStatus::kOk) {
       picture.state = State::kNotShown;
-      picture.note = "the cache did not have it when it was shown";
+      picture.note = "the cache did not hold it when the panel showed the page";
       return false;
     }
     reading_ = index;
@@ -405,7 +405,7 @@ bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint
       cache_.Close();
       reading_ = kNone;
       picture.state = State::kNotShown;
-      picture.note = "what the cache kept of it is damaged";
+      picture.note = "the cache's copy of it is damaged";
       return false;
     }
     ++nextRow_;

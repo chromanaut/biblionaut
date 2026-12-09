@@ -217,7 +217,7 @@ A tour asks for its next page once nothing more is left to do ahead, as a person
 Once the viewer has laid out, drawn and written the page after ahead, or where there is no page after to lay out, the finder lays out the page before the one shown in the same turns ([The page finder](page-finder.md#laying-out-the-previous-page-ahead)).
 It lays out the page that Up would request: the page as it was shown, where the history has it, and otherwise the page filled up to the top of the page shown.
 Up then uses that page, as Down uses the page after, and the viewer only draws it and writes its planes.
-The page's log line says how long laying it out took before the press (`set ahead in`), as it does for the page after.
+The page's log line reports how long laying it out took before the press (`laid out ahead in`), as it does for the page after.
 The finder lays out the page before only in the chapter of the page shown, so Up from a chapter's first page lays out the last page of the chapter before after the press.
 When the finder begins a page while more than eight faces are held, it releases them all, and the viewer drew the page after in some of them.
 So the viewer lays out the page before ahead only while no more than eight faces are held, and otherwise lays it out after the press.
@@ -225,7 +225,7 @@ With drawing ahead off (`DrawAhead(false)`), the viewer does not lay out the pag
 
 **Every press counts.**
 The viewer handles presses in the order they arrive, and keeps up to 16 presses waiting while it cannot handle them yet.
-It drops a press that arrives while 16 wait, and logs `book: a press is dropped: 16 presses already wait`.
+It drops a press that arrives while 16 wait, and logs `book: the viewer drops a press: 16 presses already wait`.
 A requested page is pending until the panel shows it: while the viewer lays it out and draws it, and while the panel writes it.
 While a page is pending, the viewer handles a press as soon as it can:
 
@@ -270,7 +270,7 @@ For each note shown, the viewer logs a line that states the chapter, the note, t
 For each chapter it imports, the viewer logs that the chapter is not imported, which EPUB it imports the chapter from, and how long importing took and the result (`book: chapter 2 imported in`, the milliseconds, `whole` and its blocks), or why it could not import the chapter.
 It logs that the importer began a chapter again after the card failed a read (`book: chapter 2: the card failed a read, and the importer began the chapter again`).
 It also logs whether it freed all the memory it could for the import, and whether a press or sleep canceled the import.
-For each book whose bundle it makes, the viewer logs why (`book: book.bundle: no bundle yet: making it from its EPUB`), which EPUB it makes the bundle from, and how long making it took and from how many documents (`its bundle made in`, the milliseconds, `of 3 documents, none imported yet`), or why it could not make the bundle, and that it removed a bundle it had begun.
+For each book whose bundle it makes, the viewer logs why (`book: book.bundle: no bundle yet: the viewer makes a bundle from its EPUB`), which EPUB it makes the bundle from, and how long making it took and from how many documents (`its bundle made in`, the milliseconds, `of 3 documents, none imported yet`), or why it could not make the bundle, and that it removed a bundle it had begun.
 
 For each page shown, the viewer logs two lines, since the two together would be more than a line of log text holds (192 bytes):
 
@@ -294,9 +294,9 @@ This run is from the desktop, with two books from `corpus/` on a card with no sa
 It shows the first book's first page and the next, the first page of the next chapter and the one after that, that page again in the next size, and the second book:
 
 ```
-book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
-book: its EPUB, for its pictures: /pages/1-pg11-images-3.epub
-book: picture 1 of 1, 464x640: made from a JPEG, 4:2:0, read at 800x1104 in 10 ms: reading 4 ms, scaling 1 ms, dithering 3 ms, keeping 0 ms
+book: 1-pg11-images-3.bundle: 15 chapters, its body serif; laid out in the serif at 30 px
+book: the viewer reads its pictures from /pages/1-pg11-images-3.epub
+book: picture 1 of 1, 464x640: made from a JPEG, 4:2:0, read at 800x1104 in 10 ms: reading 4 ms, scaling 1 ms, dithering 3 ms, caching 0 ms
 book: 1 picture on the page, ready in 10 ms
 book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
 book: the panel: planes 1 ms, full refresh 3588 ms, gray planes 3 ms, gray pass 214 ms, old plane 1 ms
@@ -308,13 +308,13 @@ book: from the press, 11 ms to the refresh and 1588 ms to the page
 ...
 book: 8 faces held, 2055 KB of the image; 2624 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
 book: its place is saved, chapter 3 at 0+0, in 1 ms
-book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms (set ahead in 0 ms), drawn 0 ms (drawn ahead in 0 ms)
+book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms (laid out ahead in 0 ms), drawn 0 ms (drawn ahead in 0 ms)
 book: the panel: planes 0 ms (written ahead in 1 ms), fast refresh 422 ms, gray planes 0 ms, gray pass 218 ms, old plane 0 ms
 book: from the press, 6 ms to the refresh and 428 ms to the page
 book: its place is saved, chapter 3 at 2+0, in 1 ms
 book: menu: Menu, 3 items, the mark on 1
 ...
-book: read in the serif at 34 px
+book: laid out in the serif at 34 px
 ...
 ```
 
@@ -324,7 +324,7 @@ The faces logged after the third page already include the face the fourth is lai
 The next run, with nothing pressed, opens the first book where it was left, in the first size, with the page beginning at the line that holds the place:
 
 ```
-book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
+book: 1-pg11-images-3.bundle: 15 chapters, its body serif; laid out in the serif at 30 px
 book: where it was left: chapter 3 at 2+0
 book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
 book: the panel: planes 0 ms, full refresh 3592 ms, gray planes 1 ms, gray pass 221 ms, old plane 1 ms
@@ -352,20 +352,20 @@ This run is on an X4, with the image of the `noto` preset in its partition, and 
 The log below runs as far as the first page that the viewer showed with a fast refresh, and the viewer logged the rest of the pages in lines of the same form:
 
 ```
-book: core-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
+book: core-pg11-images-3.bundle: 15 chapters, its body serif; laid out in the serif at 30 px
 book: picture 1 of 1, 464x640: from the cache
 book: 1 picture on the page, ready in 12 ms
 book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 19 ms, paged 2 ms, drawn 0 ms
 book: the panel: planes 280 ms, half refresh 1565 ms, gray planes 296 ms, gray pass 202 ms, old plane 246 ms
-book: from the tour's asking, 331 ms to the refresh and 1896 ms to the page
+book: from the tour's request, 331 ms to the refresh and 1896 ms to the page
 ...
 book: chapter 2 at 0+0, 14 lines, 264 glyphs: opened 8 ms, paged 18 ms, drawn 12 ms
 book: the panel: planes 68 ms, half refresh 1565 ms, gray planes 77 ms, gray pass 202 ms, old plane 52 ms
-book: from the tour's asking, 109 ms to the refresh and 1674 ms to the page
+book: from the tour's request, 109 ms to the refresh and 1674 ms to the page
 ...
-book: chapter 2 at 1+256, 16 lines, 273 glyphs: opened 0 ms, paged 0 ms (set ahead in 22 ms), drawn 0 ms (drawn ahead in 13 ms)
+book: chapter 2 at 1+256, 16 lines, 273 glyphs: opened 0 ms, paged 0 ms (laid out ahead in 22 ms), drawn 0 ms (drawn ahead in 13 ms)
 book: the panel: planes 0 ms (written ahead in 38 ms), fast refresh 503 ms, gray planes 75 ms, gray pass 202 ms, old plane 51 ms
-book: from the tour's asking, 0 ms to the refresh and 503 ms to the page
+book: from the tour's request, 0 ms to the refresh and 503 ms to the page
 ...
 ```
 
@@ -403,14 +403,14 @@ This run shows drop caps on the same X4, in a book written for the purpose whose
 Its EPUB is `capitals.epub`, beside the others on the card, and the viewer made the bundle `capitals.bundle` from it:
 
 ```
-book: capitals.bundle: 1 chapter, its body undetermined; read in the serif at 30 px
+book: capitals.bundle: 1 chapter, its body undetermined; laid out in the serif at 30 px
 ...
-book: a capital dropped beside 3 lines, 92 pixels across at 144 to the em: filled in 9723 us
+book: a drop cap beside 3 lines, 92 pixels across at 144 to the em: filled in 9723 us
 book: chapter 1 at 0+0, 18 lines, 434 glyphs: opened 49 ms, paged 22 ms, drawn 21 ms
 book: the panel: planes 81 ms, half refresh 1565 ms, gray planes 91 ms, gray pass 202 ms, old plane 66 ms
 ...
-book: a capital dropped beside 2 lines, 91 pixels across at 87 to the em: filled in 6083 us
-book: chapter 1 at 0+539, 18 lines, 416 glyphs: opened 0 ms, paged 0 ms (set ahead in 40 ms), drawn 0 ms (drawn ahead in 18 ms)
+book: a drop cap beside 2 lines, 91 pixels across at 87 to the em: filled in 6083 us
+book: chapter 1 at 0+539, 18 lines, 416 glyphs: opened 0 ms, paged 0 ms (laid out ahead in 40 ms), drawn 0 ms (drawn ahead in 18 ms)
 book: the panel: planes 0 ms (written ahead in 46 ms), fast refresh 503 ms, gray planes 89 ms, gray pass 202 ms, old plane 63 ms
 ...
 ```

@@ -319,7 +319,7 @@ class SdlWindow final : public PanelWindow {
 const char* PanelWindow::KeysHelp() noexcept {
   return "Click the buttons, or use the keys: the arrows for Left, Right, Up and Down; Page Up and\n"
          "Page Down for Up and Down too; Return for Confirm; Escape or Backspace for Back; P for Power.\n"
-         "R turns the device. Power puts it to sleep, and wakes it again.\n"
+         "R rotates the device. Power puts it to sleep, and wakes it again.\n"
          "On a device with a touch panel, clicking the page touches it.\n";
 }
 

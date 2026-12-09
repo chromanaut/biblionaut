@@ -1014,7 +1014,7 @@ TEST(App, CanRecordTheBatteryAndPassesEveryButtonEventToThePowerCheck) {
   fixture.app.Tick();
   const bn::test::FakeStorage::Bytes& file = fixture.storage.Contents("/biblionaut-power/0001.log");
   const std::string text(file.begin(), file.end());
-  EXPECT_NE(text.find(" press left, with the loop "), std::string::npos) << text;
+  EXPECT_NE(text.find(" press left, received by the loop "), std::string::npos) << text;
 
   // A press of Power does not start the record again, and does not put the
   // device to sleep even though it could sleep: the button belongs to the

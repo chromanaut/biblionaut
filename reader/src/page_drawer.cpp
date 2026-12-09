@@ -72,11 +72,11 @@ void PageDrawer::Begin(epub::SegmentReader& reader, std::size_t chapter, std::sp
 
 bool PageDrawer::Failed(SegmentStatus status) noexcept {
   LogLine line;
-  line.Text("book: chapter ")
+  line.Text("book: the drawer could not read chapter ")
       .Number(chapter_ + 1)
-      .Text(" could not be read again (")
+      .Text(" again (")
       .Text(epub::SegmentStatusName(status))
-      .Text("); the page is shown as far as it was");
+      .Text("); it draws the page as far as it read it");
   stream_.SendText(line.View());
   failed_ = true;
   return true;
@@ -326,7 +326,7 @@ void PageDrawer::FillStep() noexcept {
   const std::uint64_t began = clock_.NowUs();
   if (letterGlyph_ >= letter_.glyphs) {
     LogLine line;
-    line.Text("book: a capital dropped beside ")
+    line.Text("book: a drop cap beside ")
         .Number(letter_.lines)
         .Text(" lines, ")
         .Number(letter_.ink)

@@ -165,7 +165,7 @@ class T5Input final : public core::Input {
                        .swap = kTouchSwap,
                        .flipAcross = kTouchFlipAcross,
                        .flipDown = kTouchFlipDown};
-        esp_rom_printf("T5: touch panel at 0x%02X, x to %u and y to %u\n", static_cast<unsigned>(address),
+        esp_rom_printf("T5: touch panel at 0x%02X, x up to %u and y up to %u\n", static_cast<unsigned>(address),
                        static_cast<unsigned>(touchFrame_.xMax), static_cast<unsigned>(touchFrame_.yMax));
         return;
       }

@@ -16,7 +16,8 @@ class FileSerial final : public core::ByteSink {
     if (path != nullptr && *path != '\0') {
       file_ = std::fopen(path, "wb");
       if (file_ == nullptr) {
-        std::fprintf(stderr, "warning: cannot open BN_SERIAL_OUT file '%s'; serial output is discarded\n", path);
+        std::fprintf(stderr,
+                     "warning: cannot open BN_SERIAL_OUT file '%s', so the desktop discards the serial output\n", path);
       }
     }
   }

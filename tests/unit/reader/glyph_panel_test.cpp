@@ -580,7 +580,7 @@ TEST(GlyphPanel, TurnsWithAFastRefreshAfterAPageWhoseGraysItSkipped) {
   fixture.ShowAt(5, fixture.gray, Change::kAnew);
   ASSERT_EQ(fixture.Finish(true), Turn::kShown);
   EXPECT_FALSE(panel.GrayShown());
-  EXPECT_STREQ(panel.GrayNote(), "something else was asked for");
+  EXPECT_STREQ(panel.GrayNote(), "something else was requested");
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 0);  // Left black.
   fixture.ShowAt(30, fixture.gray, Change::kTurn);
   ASSERT_EQ(fixture.Finish(true), Turn::kShown);

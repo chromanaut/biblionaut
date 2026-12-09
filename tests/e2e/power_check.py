@@ -30,8 +30,8 @@ from pathlib import Path
 INTERVAL = re.compile(r"t=(\d+) usb=([01]) mv=(\d+) lo=(\d+) hi=(\d+) asleep_ms=(\d+) awake_ms=(\d+) sleeps=(\d+) "
                       r"turns=(\d+) turn_gap_us=(\d+) reads=(\d+) read_gap_us=(\d+) unsettled=(\d+) events=(\d+) "
                       r"refreshes=(\d+)$")
-EVENT = re.compile(r"t=(\d+) (press|release|hold) (back|confirm|left|right|up|down|power), with the loop (\d+) us "
-                   r"after it was first read$")
+EVENT = re.compile(r"t=(\d+) (press|release|hold) (back|confirm|left|right|up|down|power), received by the loop "
+                   r"(\d+) us after the reading that first showed it$")
 REFRESH = re.compile(r"t=(\d+) refresh (\d+) took (\d+) us$")
 GAUGE = re.compile(r"t=(\d+) gauge ma=(-?\d+) lo=(-?\d+) hi=(-?\d+) readings=(\d+) mah=(\d+)$")
 
@@ -172,7 +172,8 @@ def main() -> int:
         third = file_lines(folder / "0003.log")
         low = [line for line in third if INTERVAL.match(line)]
         expect(len(low) == 3 and all(INTERVAL.match(line)[3] == "3350" for line in low), f"three low lines:\n{third}")
-        expect(re.match(r"t=\d+ the battery has read too low 3 lines running: switching off$", third[-1]) is not None,
+        expect(re.match(r"t=\d+ the battery has read too low on 3 lines in a row: the check switches the device off$",
+                        third[-1]) is not None,
                f"its last line: {third[-1]!r}")
 
         # The check refuses settings that it cannot parse, before it does anything.

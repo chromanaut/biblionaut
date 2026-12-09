@@ -150,7 +150,7 @@ const char* NotImportedName(BookViewer::NotImported why) noexcept {
     case BookViewer::NotImported::kFailed:
       break;
   }
-  return "importing it failed";
+  return "the import failed";
 }
 
 // The ways to justify lines, in the order the menu lists them, and the menu's
@@ -192,7 +192,7 @@ void BookViewer::Start() noexcept {
   const draw::FontStatus status = fonts_.Open(fontMap_);
   if (status != draw::FontStatus::kOk) {
     LogLine line;
-    line.Text("book: the fonts image is no good (").Text(draw::FontStatusName(status)).Text(").");
+    line.Text("book: the fonts image is not valid (").Text(draw::FontStatusName(status)).Text(").");
     stream_.SendText(line.View());
     Fail();
     return;
@@ -202,11 +202,11 @@ void BookViewer::Start() noexcept {
   hyphenatorCount_ = hyphenators_ ? tables.size() : 0;
   for (std::size_t i = 0; i < hyphenatorCount_; ++i) {
     if (hyphenators_[i].Open(tables[i].table) != layout::HyphenStatus::kOk) {
-      stream_.SendText("book: a built-in hyphenation table would not open.");
+      stream_.SendText("book: the viewer cannot open a built-in hyphenation table.");
     }
   }
   if (!panel_.Start()) {
-    stream_.SendText("book: the panel would not start, or there is no memory for a page");
+    stream_.SendText("book: the panel did not start, or the viewer cannot allocate the memory for a page");
     Fail();
     return;
   }
@@ -222,7 +222,7 @@ void BookViewer::Start() noexcept {
     panel_.UsePictureRows(pictures_.get());
   }
   if (!finder || !drawer || !letters_ || !pictures_) {
-    stream_.SendText("book: no memory to set it in");
+    stream_.SendText("book: the viewer cannot allocate the memory to set the text");
     Fail();
     return;
   }
@@ -236,7 +236,7 @@ void BookViewer::Start() noexcept {
   if (!Choose()) {
     choices_.kind = draw::FaceRole::kSans;
     if (!Choose()) {
-      stream_.SendText("book: the fonts image has no serif or sans in regular.");
+      stream_.SendText("book: the fonts image has no regular serif or sans face.");
       Fail();
       return;
     }
@@ -245,7 +245,7 @@ void BookViewer::Start() noexcept {
   shelf_.List();
   if (shelf_.Names().empty()) {
     LogLine line;
-    line.Text("book: none in ").Text(kFolder);
+    line.Text("book: ").Text(kFolder).Text(" holds no book");
     stream_.SendText(line.View());
     if (tour_) {
       tourDone_ = true;
@@ -291,7 +291,7 @@ void BookViewer::BookOpened() noexcept {
     } else if (!madeBook_) {
       BeginMaking();
     } else {
-      NotOpenedNote(NotOpened::kNotPrepared, "the bundle made of it cannot be used");
+      NotOpenedNote(NotOpened::kNotPrepared, "the viewer cannot open the bundle it made");
     }
     return;
   }
@@ -310,7 +310,7 @@ void BookViewer::BookOpened() noexcept {
       .Count(shelf_.Chapters(), " chapter", " chapters")
       .Text(", its body ")
       .Text(layout::BodyClassName(choices_.body))
-      .Text("; read in the ")
+      .Text("; laid out in the ")
       .Text(KindName(choices_.kind))
       .Text(" at ")
       .Number(setting_.Size())
@@ -346,7 +346,7 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   }
   if (waitingCount_ == kMostWaiting) {
     LogLine line;
-    line.Text("book: a press is dropped: ").Number(kMostWaiting).Text(" presses already wait");
+    line.Text("book: the viewer drops a press: ").Number(kMostWaiting).Text(" presses already wait");
     stream_.SendText(line.View());
     return;
   }
@@ -926,8 +926,8 @@ void BookViewer::Tick() noexcept {
   // waits for the page.
   if (phase_ == Phase::kImporting && !importGivenUp_) {
     if (sleepAsked_) {
-      stream_.SendText(making_ ? "book: the bundle being made is given up for sleep"
-                               : "book: the chapter being imported is given up for sleep");
+      stream_.SendText(making_ ? "book: sleep cancels the bundle being made"
+                               : "book: sleep cancels the chapter's import");
       legs_ = 0;
       GiveUpImport();
       return;
@@ -1197,7 +1197,7 @@ void BookViewer::Looked(PageFinder::Found found) noexcept {
       return;
     case PageFinder::Found::kNotAgain:
       // The finder cannot lay out again the page that was shown.
-      NotOpenedNote(NotOpened::kPageNotSet, "the page could not be set");
+      NotOpenedNote(NotOpened::kPageNotSet, "the finder could not lay out the page again");
       return;
     case PageFinder::Found::kCardFailed:
       CardFailed();
@@ -1210,7 +1210,7 @@ void BookViewer::CardFailed() noexcept {
     // A card can fail one read and succeed at the next, so the viewer
     // searches for the same page once more.
     cardRetried_ = true;
-    stream_.SendText("book: the card could not be read: trying once more");
+    stream_.SendText("book: the viewer could not read the card: it searches for the page once more");
     finder_.Again();
     phase_ = Phase::kSeeking;
     return;
@@ -1218,20 +1218,20 @@ void BookViewer::CardFailed() noexcept {
   cardRetried_ = false;
   if (!FromShown()) {
     // The panel shows no page of the book that the viewer could keep.
-    NotOpenedNote(NotOpened::kUnreadable, "the card could not be read");
+    NotOpenedNote(NotOpened::kUnreadable, "the viewer could not read the card");
     return;
   }
   if (finder_.Wanted().direction == 0 || importNoteDrawn_) {
     // The viewer was laying out again the page that was shown, and the panel
     // shows the menu or a note in its place. Drawing that page needs the card.
-    NotOpenedNote(NotOpened::kPageNotRead, "the card could not be read");
+    NotOpenedNote(NotOpened::kPageNotRead, "the viewer could not read the card");
     return;
   }
   // The page on the panel stays, and so does the place where the book was
   // left. The viewer shows no page of another chapter in its place: the next
   // press searches again.
   BackToShown();
-  stream_.SendText("book: the card could not be read: the page shown stays");
+  stream_.SendText("book: the viewer could not read the card: it keeps the page shown");
   if (tour_ && !tourDone_) {
     TourOn();
   }
@@ -1345,7 +1345,7 @@ void BookViewer::BeginImport() noexcept {
   import_ = Import::kLooking;
   phase_ = Phase::kImporting;
   LogLine line;
-  line.Text("book: chapter ").Number(importChapter_ + 1).Text(" is not imported: importing it");
+  line.Text("book: chapter ").Number(importChapter_ + 1).Text(" has not been imported: the viewer imports it");
   stream_.SendText(line.View());
   if (!TakeImporterBeside()) {
     MakeRoom();
@@ -1371,15 +1371,15 @@ void BookViewer::BeginMaking() noexcept {
       line.Text("no bundle yet");
       break;
     case BookShelf::Remake::kUnusable:
-      line.Text("its bundle cannot be used (").Text(epub::BundleStatusName(shelf_.Unusable())).Text(")");
+      line.Text("the viewer cannot use its bundle (").Text(epub::BundleStatusName(shelf_.Unusable())).Text(")");
       break;
     case BookShelf::Remake::kOtherEpub:
-      line.Text("the EPUB beside its bundle is not the one it was made of");
+      line.Text("the EPUB beside its bundle is not the one the bundle was made from");
       break;
     case BookShelf::Remake::kNo:
       break;
   }
-  line.Text(": making it from its EPUB");
+  line.Text(": the viewer makes a bundle from its EPUB");
   stream_.SendText(line.View());
 }
 
@@ -1404,7 +1404,7 @@ void BookViewer::FindStep() noexcept {
   }
   epubModified_ = info.modified;
   LogLine line;
-  line.Text("book: ").Text(shelf_.Name()).Text(": made from ").Text(epubPath_);
+  line.Text("book: ").Text(shelf_.Name()).Text(": the viewer makes its bundle from ").Text(epubPath_);
   stream_.SendText(line.View());
   if (!TakeImporterBeside()) {
     MakeRoom();
@@ -1522,7 +1522,7 @@ void BookViewer::ImportStep() noexcept {
         return;
       }
       LogLine line;
-      line.Text("book: chapter ").Number(importChapter_ + 1).Text(" is imported from ").Text(epubPath_);
+      line.Text("book: chapter ").Number(importChapter_ + 1).Text(": the viewer imports it from ").Text(epubPath_);
       stream_.SendText(line.View());
       // The finder and the shelf close the bundle while the importer adds to
       // it.
@@ -1651,9 +1651,9 @@ void BookViewer::ImportFailed(NotImported why) noexcept {
   whyNot_ = why;
   LogLine line;
   if (making_) {
-    line.Text("book: ").Text(shelf_.Name()).Text(": its bundle could not be made (");
+    line.Text("book: ").Text(shelf_.Name()).Text(": the viewer could not make its bundle (");
   } else {
-    line.Text("book: chapter ").Number(importChapter_ + 1).Text(" could not be imported (");
+    line.Text("book: chapter ").Number(importChapter_ + 1).Text(": the viewer could not import it (");
   }
   line.Text(NotImportedName(why));
   if (why == NotImported::kFailed && importer_) {
@@ -1676,14 +1676,15 @@ void BookViewer::FinishImport() noexcept {
     LogLine line;
     line.Text("book: ")
         .Text(shelf_.Name())
-        .Text(": the bundle begun is taken away (")
+        .Text(": the viewer removes the unfinished bundle (")
         .Text(core::StorageStatusName(removed))
         .Text(")");
     stream_.SendText(line.View());
   }
   if (memoryOut_ && !TakeMemoryBack()) {
-    stream_.SendText(making_ ? "book: no memory to set it in once its bundle was made"
-                             : "book: no memory to set it in once the chapter was imported");
+    stream_.SendText(making_
+                         ? "book: the viewer cannot allocate the memory to set the text after making the bundle"
+                         : "book: the viewer cannot allocate the memory to set the text after importing the chapter");
     Fail();
     return;
   }
@@ -1804,7 +1805,7 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
     line.Text("book: ")
         .Text(shelf_.Name())
         .Text(atOnce ? ": the viewer shows the note before it frees its memory to make the bundle"
-                     : ": its bundle is taking a while to make: a note says it is");
+                     : ": making its bundle is taking a while: the viewer shows the note that it is being made");
   } else {
     importTitle_ =
         "Preparing chapter " + std::to_string(importChapter_ + 1) + " of " + std::to_string(importOf_.documents);
@@ -1812,7 +1813,7 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
     line.Text("book: chapter ")
         .Number(importChapter_ + 1)
         .Text(atOnce ? ": the viewer shows the note before it frees its memory to import the chapter"
-                     : " is taking a while to import: a note says it is being imported");
+                     : ": importing it is taking a while: the viewer shows the note that it is being imported");
   }
   pictures_->Clear();
   menuDrawer_.DrawNote(importTitle_, text, panel_, {letters_.get(), kLetterBytes}, margin_);
@@ -1878,7 +1879,7 @@ void BookViewer::SayPictures() noexcept {
   if (pictures_->EpubFound() && !epubSaid_) {
     epubSaid_ = true;
     LogLine line;
-    line.Text("book: its EPUB, for its pictures: ").Text(pictures_->EpubPath());
+    line.Text("book: the viewer reads its pictures from ").Text(pictures_->EpubPath());
     stream_.SendText(line.View());
   }
   const std::uint32_t total = shelf_.Bundle().Book().pictures;
@@ -1917,13 +1918,13 @@ void BookViewer::SayPictures() noexcept {
               .Number(times.scaling / 1000)
               .Text(" ms, dithering ")
               .Number(times.dithering / 1000)
-              .Text(" ms, keeping ")
+              .Text(" ms, caching ")
               .Number(pictures_->KeepingUs(i) / 1000)
               .Text(" ms");
         }
         break;
       case PagePictures::State::kWaiting:
-        line.Text("not shown, the page was given up");
+        line.Text("not shown, the viewer abandoned the page");
         break;
       case PagePictures::State::kNotShown:
         line.Text("not shown, ").Text(pictures_->Note(i) != nullptr ? pictures_->Note(i) : "?");
@@ -2000,7 +2001,7 @@ void BookViewer::Finished() noexcept {
       line.Text(" (as it was shown)");
     }
     if (finder_.CameAhead()) {
-      line.Text(" (set ahead in ").Number(finder_.CameAheadUs() / 1000).Text(" ms)");
+      line.Text(" (laid out ahead in ").Number(finder_.CameAheadUs() / 1000).Text(" ms)");
     }
     line.Text(", drawn ").Number(drawnUs_ / 1000).Text(" ms");
     if (cameDrawnAhead_) {
@@ -2058,7 +2059,7 @@ void BookViewer::Finished() noexcept {
   }
   if (press_.atUs != 0) {
     LogLine pressed;
-    pressed.Text(press_.asked ? "book: from the tour's asking, " : "book: from the press, ")
+    pressed.Text(press_.asked ? "book: from the tour's request, " : "book: from the press, ")
         .Number(panel_.PressToRefreshUs() / 1000)
         .Text(" ms to the refresh and ")
         .Number(panel_.PressToShownUs() / 1000)
@@ -2362,7 +2363,7 @@ bool BookViewer::ChooseSetting() noexcept {
   ForgetShown();
   menuChanged_ = true;
   LogLine line;
-  line.Text("book: read in the ").Text(KindName(choices_.kind)).Text(" at ").Number(setting_.Size()).Text(" px");
+  line.Text("book: laid out in the ").Text(KindName(choices_.kind)).Text(" at ").Number(setting_.Size()).Text(" px");
   stream_.SendText(line.View());
   return true;
 }

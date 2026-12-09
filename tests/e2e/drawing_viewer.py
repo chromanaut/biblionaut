@@ -332,9 +332,9 @@ def main() -> int:
             expect(line.startswith(f"{kind} {names.index(name) + 1} of {len(names)}: {name}, {came}, "),
                    f"line {number + 1}: {line!r}")
         cached = log_lines(bn_trace, work / "serial.bin", "cache")
-        expect(len(cached) == len(shown) and all(" cache: kept, " in line for line in cached[:-1]) and
+        expect(len(cached) == len(shown) and all(" cache: stored, " in line for line in cached[:-1]) and
                " cache: read " in cached[-1], f"what the cache did: {cached}")
-        expect("left out: text," in lines[2], f"the text was not said to be left out: {lines[2]!r}")
+        expect("left out, or not drawn as written: text," in lines[2], f"the text was not said to be left out: {lines[2]!r}")
         expect(", 90x200 gray shown 360x800: reading " in lines[3], f"the picture's line: {lines[3]!r}")
         expect(", 960x576 gray read at 1/2 shown 480x288: reading " in lines[4], f"the baseline JPEG's line: {lines[4]!r}")
         expect(", 240x384 progressive 4:2:0 read at 1/8 shown 480x768: reading " in lines[5],

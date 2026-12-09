@@ -41,7 +41,7 @@ void TextViewer::Start() noexcept {
   const draw::FontStatus status = fonts_.Open(fontMap_);
   if (status != draw::FontStatus::kOk) {
     LogLine line;
-    line.Text("text: the fonts image is no good (").Text(draw::FontStatusName(status)).Text(").");
+    line.Text("text: the fonts image is not valid (").Text(draw::FontStatusName(status)).Text(").");
     stream_.SendText(line.View());
     Fail();
     return;
@@ -56,7 +56,7 @@ void TextViewer::Start() noexcept {
   }
   std::sort(sizes_.begin(), sizes_.end());
   if (sizes_.empty()) {
-    stream_.SendText("text: the fonts image has no serif or sans in regular.");
+    stream_.SendText("text: the fonts image has no regular serif or sans face.");
     Fail();
     return;
   }
@@ -68,25 +68,25 @@ void TextViewer::Start() noexcept {
   }
   // Plain text is in the default language.
   if (hyphenator_.Open(BuiltInTableOf(defaultLanguage_)) != layout::HyphenStatus::kOk) {
-    stream_.SendText("text: no built-in hyphenation table of the default language opens.");
+    stream_.SendText("text: the viewer cannot open a built-in hyphenation table for the default language.");
   }
 
   if (!panel_.Start()) {
-    stream_.SendText("text: the panel would not start, or there is no memory for a page");
+    stream_.SendText("text: the panel did not start, or the viewer cannot allocate the memory for a page");
     Fail();
     return;
   }
   nodes_.reset(new (std::nothrow) layout::LineBreaker::Node[layout::LineBreaker::kUsualNodes]);
   records_.reset(new (std::nothrow) layout::ParagraphSetter::Record[layout::ParagraphSetter::kUsualRecords]);
   if (!nodes_ || !records_) {
-    stream_.SendText("text: no memory to set it in");
+    stream_.SendText("text: the viewer cannot allocate the memory to set the text");
     Fail();
     return;
   }
   setter_.reset(new (std::nothrow) layout::ParagraphSetter({nodes_.get(), layout::LineBreaker::kUsualNodes},
                                                            {records_.get(), layout::ParagraphSetter::kUsualRecords}));
   if (!setter_) {
-    stream_.SendText("text: no memory to set it in");
+    stream_.SendText("text: the viewer cannot allocate the memory to set the text");
     Fail();
     return;
   }
@@ -95,7 +95,11 @@ void TextViewer::Start() noexcept {
   const core::StorageStatus opened = file_.Open(storage_, kTextPath, core::OpenMode::kRead);
   if (opened != core::StorageStatus::kOk) {
     LogLine line;
-    line.Text("text: no text at ").Text(kTextPath).Text(" (").Text(core::StorageStatusName(opened)).Text(").");
+    line.Text("text: the viewer cannot open ")
+        .Text(kTextPath)
+        .Text(" (")
+        .Text(core::StorageStatusName(opened))
+        .Text(").");
     stream_.SendText(line.View());
   }
   state_ = State::kReady;

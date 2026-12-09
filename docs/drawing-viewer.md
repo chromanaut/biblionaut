@@ -75,7 +75,7 @@ Most of a page is white, and much of the rest is black, so each conversion handl
 A line reports what the cache did:
 
 ```
-drawing 2 cache: kept, 45 KB in 1 ms
+drawing 2 cache: stored, 45 KB in 1 ms
 drawing 2 of 3: lewis-carroll-illustration-7.svg, from the cache, 3 ms
 drawing 2 cache: read 45 KB in 0 ms
 ```

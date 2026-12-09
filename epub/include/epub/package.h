@@ -144,8 +144,24 @@ class Package final : private XmlHandler {
   static constexpr std::uint32_t kComparesPerStep = 16384;
 
   // `memory` must stay alive, and nothing else may use it, for as long as
-  // the Package lives.
+  // the Package uses it: until UseMemory() or Relocate() gives it other
+  // memory, or the Package is destroyed.
   explicit Package(std::span<std::uint8_t> memory) noexcept;
+  // Uses `memory` in place of the memory it had, and drops whatever it read:
+  // the old memory is free for another use from then on.
+  void UseMemory(std::span<std::uint8_t> memory) noexcept;
+  // How many bytes the spine and the manifest that Package read take up in
+  // its memory: what Relocate() needs.
+  std::size_t KeptBytes() const noexcept;
+  // Once the reading is over, copies the spine and the manifest that Package
+  // read into `memory`, which must not overlap its memory, and uses `memory`
+  // from then on, so that the caller can free or reuse the old memory. The
+  // reader then has no room for more, and reads nothing more until
+  // UseMemory() gives it memory. `memory` needs KeptBytes() bytes, at an
+  // address aligned for SpineItem; at an unaligned address, it needs up to
+  // three bytes more. Returns false and changes nothing while the reading is
+  // in progress, or if `memory` is too small.
+  [[nodiscard]] bool Relocate(std::span<std::uint8_t> memory) noexcept;
 
   Package(const Package&) = delete;
   Package& operator=(const Package&) = delete;
@@ -308,6 +324,10 @@ class Package final : private XmlHandler {
   void OutOfMemory() noexcept;
 
   void Clear() noexcept;
+  // The part of `memory` that holds records: where it begins, aligned for
+  // either kind of record, and how many bytes it has. None if `memory` is
+  // too small to hold any.
+  static std::span<std::uint8_t> UsablePart(std::span<std::uint8_t> memory) noexcept;
   // Ends the reading with `status`, and returns it.
   PackageStatus End(PackageStatus status) noexcept;
   // Moves on to another stage, and records the part of the reading that has

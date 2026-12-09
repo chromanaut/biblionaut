@@ -45,18 +45,31 @@ It does all its reading and writing of the card through the storage that the cal
 
 The importer occupies 39 KB on the device.
 Most of that is the pages through which it reads and writes a book's files and its bundle, and the memory in which it gathers a book's style sheets.
-Without PSRAM, it allocates 134 KB more from the heap in separate pieces, none larger than 32 KB:
+Without PSRAM, it allocates 109 KB more from the heap in separate pieces, none larger than 32 KB:
 
 - the inflater's window (32 KB);
-- the parser's memory, the package reader's and the table of rules' (24 KB each);
+- the parser's memory (24 KB);
+- the memory that the package reader and the table of rules share (24 KB, below);
 - the chapter importer's working memory (25 KB);
 - the memory that holds a chapter's characters (4 KB, [Segments](segment.md)).
 
 Once the chapters are imported, the importer lends that last piece, as it lends a spare page, to any code that reads a bundle back through it.
 For example, the import check gathers a book's characters in it.
-With PSRAM, the parser's, the package reader's and the table of rules' memory total 256 KB, and the importer allocates them from PSRAM.
+
+The package reader and the table of rules never work at the same time.
+The package reader fills its memory while the importer opens the book, and the table of rules holds a chapter's rules only while the importer imports a chapter.
+So the two share one piece, as large as the larger of their two budgets ([Import memory budgets](memory-budgets.md)).
+Once the package reader has read the package, the importer copies what it read into a piece of exactly that size (`Package::Relocate()`), and the shared piece is free for the table of rules.
+That copy is small: 640 bytes at the median of the books in `corpus/`, and 6 KB at the most, against the package reader's budget of 24 KB.
+The importer allocates all its other pieces when it is constructed, and the copy last, so that a small allocation never splits a free block before the large pieces have their places.
+It frees the copy when it closes the book.
+On an X4 whose book viewer had freed its own memory for the import, the heap had at least 88,696 bytes free while the importer made a small book's bundle and imported three of its chapters (measured on the device).
+Before each import and after the last, the heap had the same free total and the same largest free block, so the importer's pieces leave no gaps behind them.
+
+With PSRAM, the parser's memory and the shared piece total 192 KB, and the importer allocates them from PSRAM.
 The code that reads the pictures' sizes (`draw::PictureSizes`) needs 20 KB more, which the importer also allocates separately; without it, the importer reads no sizes.
 If the importer cannot allocate any other piece, `HasMemory()` returns false, and the caller must not use the importer.
+If it cannot allocate the package's copy, opening the book fails: `its package cannot be read: no memory to keep it`.
 
 The importer reports what failed in the import check's words, with the status of the piece of code that failed: `the importer cannot read the book's package: no container`.
 A call made out of order, such as a request for a chapter while no bundle is open for adding, fails and changes nothing.
@@ -69,3 +82,4 @@ The chapter must have the record and the segment of an import that no read faile
 With two reads failing in a row, the importer must fail, the bundle must record the chapter as not imported, and a later import must produce the same record and segment.
 They check that the importer does not open an EPUB of another length, or one of the same length whose files are in another order, to add to a bundle of the book, and that it does open the book itself.
 Each chapter must have the record and the segment that it has when the tests import the chapters in order, except for where its segment lies.
+They check that the book's package keeps its spine and its pictures while every chapter's rules fill the memory that the two share, and that the importer forgets the book when it closes it.

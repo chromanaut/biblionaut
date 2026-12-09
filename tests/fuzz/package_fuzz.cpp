@@ -34,14 +34,20 @@
 //     can be found again, as the same file, by the name of its entry;
 //   - the title, author and language consist of whole characters, with no
 //     line end, tab or two spaces in a row;
+//   - once the package moves its records into memory of exactly the size
+//     it reports (KeptBytes(), Relocate()), it answers as before, and the
+//     memory it left can be overwritten; given other memory (UseMemory()),
+//     it answers for no book;
 //   - the second reading reports what the first reported.
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "epub/package.h"
@@ -186,6 +192,54 @@ void CheckWhatWasRead(Reading& reading, bool made) {
                 "a path was found at a place past the last document");
 }
 
+// What a package answers about the book it has read, as numbers, so that
+// the answers can be compared once its records move to other memory.
+std::vector<std::uint64_t> Answers(Reading& reading) {
+  const Package& package = reading.package;
+  std::vector<std::uint64_t> answers = {package.Spine().size(), package.Pictures(), package.ManifestItems()};
+  std::array<char, bn::epub::kMaxBookPath> name{};
+  const auto byName = [&](const bn::epub::ZipEntry& entry) {
+    std::size_t length = 0;
+    if (bn::epub::ReadZipEntryName(reading.book.entries, entry, name, length) == ZipStatus::kOk &&
+        length <= name.size()) {
+      const std::string_view path(name.data(), length);
+      const Package::Picture picture = package.PictureOf(path);
+      answers.insert(answers.end(), {package.SpineIndexOf(path), picture.index, std::uint64_t{picture.isCover}});
+    }
+  };
+  for (const SpineItem& item : package.Spine()) {
+    answers.insert(answers.end(), {item.headerOffset, item.size, std::uint64_t{item.present},
+                                   std::uint64_t{item.linear}, std::uint64_t{std::to_underlying(item.type)}});
+    if (item.present) {
+      byName(item.Entry());
+    }
+  }
+  for (const bn::epub::ZipEntry* entry : {package.Cover(), package.Nav(), package.Ncx()}) {
+    answers.push_back(entry == nullptr ? ~std::uint64_t{0} : entry->headerOffset);
+    if (entry != nullptr) {
+      byName(*entry);
+    }
+  }
+  return answers;
+}
+
+// Moves the records of the book that the package read into memory of
+// exactly their size, checks that it answers as it did, and gives it its
+// memory back for the next reading.
+void CheckMove(Reading& reading) {
+  Package& package = reading.package;
+  const std::vector<std::uint64_t> before = Answers(reading);
+  BN_FUZZ_CHECK(package.KeptBytes() <= reading.packageMemory.size(), "a package keeps more than its memory holds");
+  // The allocator aligns a vector's bytes for any record.
+  std::vector<std::uint8_t> kept(package.KeptBytes(), 0xEE);
+  BN_FUZZ_CHECK(package.Relocate(kept), "a package that is not reading would not move into memory of its size");
+  std::fill(reading.packageMemory.begin(), reading.packageMemory.end(), std::uint8_t{0x55});
+  BN_FUZZ_CHECK(Answers(reading) == before, "a package answered otherwise once its records had moved");
+  package.UseMemory(reading.packageMemory);
+  BN_FUZZ_CHECK(package.Spine().empty() && package.Pictures() == 0 && package.Cover() == nullptr,
+                "a package given other memory still answered for the book it had read");
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -218,6 +272,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(first.documents == 0 || first.status != PackageStatus::kNoContainer,
                   "a book with no container has documents");
   }
+
+  CheckMove(reading);
 
   // Reads the book again with the same objects, which have all been used once.
   const Said second = ReadPackage(reading, file.size());

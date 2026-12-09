@@ -66,8 +66,8 @@ BookImporter::BookImporter(core::Storage& storage, const epub::MemoryBudget& bud
       budget_(budget),
       window_(Take<core::Inflater::kWindowBytes>()),
       xmlMemory_(TakeBytes(xmlWords_, budget.xmlBytes)),
-      packageMemory_(TakeBytes(packageWords_, budget.packageBytes)),
-      rulesMemory_(TakeBytes(rulesWords_, budget.rulesBytes)),
+      sharedMemory_(TakeBytes(sharedWords_, std::max(budget.packageBytes, budget.rulesBytes))),
+      rulesMemory_(sharedMemory_.first(std::min(budget.rulesBytes, sharedMemory_.size()))),
       work_(Take<epub::ChapterImporter::kWorkBytes>()),
       characters_(Take<epub::kCharacterSetBytes>()),
       directoryFile_(directoryBuffer_),
@@ -75,7 +75,7 @@ BookImporter::BookImporter(core::Storage& storage, const epub::MemoryBudget& bud
       entryReader_(BytesOf(window_)),
       files_(archive_, entriesFile_, entryReader_),
       xml_(xmlMemory_),
-      package_(packageMemory_),
+      package_(sharedMemory_),
       chapters_(package_),
       pictures_(package_, bundle_, files_),
       sizer_(new (std::nothrow) draw::PictureSizes()),
@@ -164,9 +164,26 @@ bool BookImporter::ReadPackage() noexcept {
     Fail(Failure::kPackage, epub::PackageStatusName(package_.Status()));
     return false;
   }
+  if (!KeepPackage()) {
+    Fail(Failure::kPackage, "no memory to keep it");
+    return false;
+  }
   bookOpen_ = true;
   state_ = State::kBookOpen;
   return false;
+}
+
+bool BookImporter::KeepPackage() noexcept {
+  // At least one word, so that a package with nothing in it has memory too.
+  const std::span<std::uint8_t> kept = TakeBytes(packageWords_, std::max<std::size_t>(package_.KeptBytes(), 1));
+  if (kept.empty() || !package_.Relocate(kept)) {
+    packageWords_.reset();
+    return false;
+  }
+  // The package wrote over the table of rules, which the importer clears
+  // again whenever it opens a bundle (DocumentSheets::BeginBook()), before
+  // any chapter uses it.
+  return true;
 }
 
 // ---- Building its bundle ----
@@ -407,6 +424,10 @@ void BookImporter::Close() noexcept {
   archive_.Close();
   directoryFile_.Close();
   entriesFile_.Close();
+  // The package reader reads the next book into the shared piece again, and
+  // its copy of this book is freed.
+  package_.UseMemory(sharedMemory_);
+  packageWords_.reset();
   bookOpen_ = false;
   state_ = State::kNothing;
 }

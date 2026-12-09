@@ -151,14 +151,16 @@ One step of the check is one of these:
 
 The check occupies 43 KB on the device, of which its importer occupies 39 KB.
 Most of that is the pages through which the importer reads and writes a book's files and its bundle, and the memory in which it gathers a book's style sheets.
-Without PSRAM, the check's importer allocates 134 KB more from the heap in separate pieces, none larger than 32 KB:
+Without PSRAM, the check's importer allocates 109 KB more from the heap in separate pieces, none larger than 32 KB:
 
 - the inflater's window (32 KB);
-- the parser's memory, the package reader's and the table of rules' (24 KB each);
+- the parser's memory (24 KB);
+- the memory that the package reader and the table of rules share (24 KB);
 - the importer's working memory (25 KB);
 - the memory that holds a chapter's characters (4 KB).
 
-With PSRAM, the parser's, the package reader's and the table of rules' memory total 256 KB, and the importer allocates them from PSRAM.
+It also allocates a small copy of each book's package, once it has read it, so that the table of rules can use the memory that the package reader filled ([Importing a book](book-importer.md)).
+With PSRAM, the parser's memory and the shared piece total 192 KB, and the importer allocates them from PSRAM.
 So the device's heap never has to supply a block larger than the check's own 43 KB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
 If the importer cannot allocate a piece, the check does not run, and the device reports that there is not enough memory for it.
 The code that reads the pictures' sizes (`draw::PictureSizes`) needs 20 KB more, which the importer also allocates separately.

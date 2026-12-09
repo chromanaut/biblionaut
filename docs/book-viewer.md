@@ -432,7 +432,7 @@ The pages are the ones the desktop shows for the same bundle.
   - under 2 KB for a page's pictures and a row of one.
 
   It also allocates about 0.5 KB for the hyphenator of each built-in table.
-  The viewer allocates the importer that imports a chapter or makes a book's bundle only for that job, and frees it afterward: 173 KB on a device without PSRAM, plus 20 KB for the code that reads pictures' sizes ([Importing a book](book-importer.md)).
+  The viewer allocates the importer that imports a chapter or makes a book's bundle only for that job, and frees it afterward: 148 KB on a device without PSRAM, plus a small copy of the book's package and 20 KB for the code that reads pictures' sizes ([Importing a book](book-importer.md)).
   On a device without PSRAM, such as the X4 and the X3, the importer's memory does not fit beside the viewer's, and the application reports that to the viewer by calling `GiveUpMemoryToImport()`.
   Before each import, the viewer shows the note that it is preparing the chapter or the book, and waits until the panel has started that note's refresh.
   It then frees all the memory it holds except its own object: the finder's 24 KB, the painter's 12 KB, the memory for a page's pictures, the glyph list and the band, and the 16 KB for a page's own pictures.

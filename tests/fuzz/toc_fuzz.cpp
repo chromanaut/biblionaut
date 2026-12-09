@@ -206,8 +206,19 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a table of contents the book does not have was read");
     return 0;
   }
-  BN_FUZZ_CHECK(reading.toc.Kind() == (kind != TocKind::kNcx && hasNav ? TocKind::kNav : TocKind::kNcx),
-                "the table that was read is not the one that was asked for");
+  const TocKind read = reading.toc.Kind();
+  const bool either = kind == TocKind::kBest && hasNav && hasNcx;
+  if (either) {
+    // The nav, unless it gave no entry: then the NCX. A nav that the handler
+    // stopped, or that the parser had no memory for, is not followed by the
+    // NCX.
+    BN_FUZZ_CHECK(read == TocKind::kNav || read == TocKind::kNcx, "the table that was read is of no kind");
+    BN_FUZZ_CHECK(read == TocKind::kNcx || first.entries > 0 || first.stopped || status == TocStatus::kNoMemory,
+                  "a nav that gave no entry was not followed by the book's NCX");
+  } else {
+    BN_FUZZ_CHECK(read == (kind != TocKind::kNcx && hasNav ? TocKind::kNav : TocKind::kNcx),
+                  "the table that was read is not the one that was asked for");
+  }
   BN_FUZZ_CHECK(status == TocStatus::kOk || status == TocStatus::kNotToc || status == TocStatus::kNoMemory ||
                     status == TocStatus::kStopped,
                 "the reading of a table of contents in a sound ZIP file ended with a status it cannot give");
@@ -225,6 +236,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   } else {
     BN_FUZZ_CHECK(again == status && second.entries == first.entries && second.digest == first.digest,
                   "a second reading of the same table did not give what the first gave");
+  }
+  if (either && read == TocKind::kNcx) {
+    // The NCX was read in the nav's place, so the nav alone gives no entry.
+    Listener navAlone(reading.package.Spine().size(), 0);
+    (void)ReadToc(reading, navAlone, TocKind::kNav, file.size());
+    BN_FUZZ_CHECK(navAlone.entries == 0, "the NCX was read in place of a nav that has entries");
   }
   return 0;
 }

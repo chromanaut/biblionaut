@@ -564,6 +564,11 @@ def toc_seeds() -> None:
     long_label = ("A label that goes on, and on, with café and 中文 in it; " * 8).encode()
     seed("nav-with-a-long-label", 0, 0, 0, NAV.replace(b"One", long_label, 1))
     seed("not-a-table-of-contents", 0, 0, 0, XHTML)
+    # The best of the two is asked for, and the nav gives no entry: the
+    # reader reads the NCX in its place.
+    seed("both-and-the-nav-is-no-table-of-contents", 2, 0, 0, XHTML, NCX)
+    seed("both-and-the-nav-stops-being-xml-at-once", 2, 0, 0, b"<html><body><nav>&nbsp; never closed", NCX,
+         deflated=True)
 
 
 # ---- region_heap: byte 0 (the block), then requests of three bytes ----

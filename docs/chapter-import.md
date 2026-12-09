@@ -223,7 +223,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 3, and the second is 10; `epub/chapter_import.h` lists the change that raised each.
+The first is 3, and the second is 11; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).

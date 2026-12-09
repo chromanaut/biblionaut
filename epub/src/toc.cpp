@@ -72,8 +72,12 @@ TocStatus TocReader::End(TocStatus status) noexcept {
 TocStatus TocReader::Begin(const Package& package, core::BlockFile& entries, ZipEntryReader& reader, XmlParser& xml,
                            TocHandler& handler, TocKind kind) noexcept {
   package_ = &package;
+  entriesFile_ = &entries;
+  reader_ = &reader;
   xml_ = &xml;
   handler_ = &handler;
+  ncxNext_ = false;
+  beginNcx_ = false;
   kind_ = TocKind::kBest;
   cutShort_ = false;
   stopped_ = false;
@@ -94,6 +98,9 @@ TocStatus TocReader::Begin(const Package& package, core::BlockFile& entries, Zip
   if (kind != TocKind::kNcx && package.Nav() != nullptr) {
     entry = package.Nav();
     kind_ = TocKind::kNav;
+    // Asked for the best of the two, TocReader reads the NCX after a nav
+    // that gives it no entry.
+    ncxNext_ = kind == TocKind::kBest && package.Ncx() != nullptr;
   } else if (kind != TocKind::kNav && package.Ncx() != nullptr) {
     entry = package.Ncx();
     kind_ = TocKind::kNcx;
@@ -130,10 +137,26 @@ bool TocReader::Step() noexcept {
   if (!running_) {
     return false;
   }
+  if (beginNcx_) {
+    // The step after the nav's last: it opens the NCX and parses nothing.
+    // However the reading of the NCX begins and ends is how this reading
+    // ends.
+    return Begin(*package_, *entriesFile_, *reader_, *xml_, *handler_, TocKind::kNcx) == TocStatus::kOk;
+  }
   if (xml_->Step()) {
     return true;
   }
-  switch (xml_->Status()) {
+  const XmlStatus ended = xml_->Status();
+  if (ncxNext_ && entries_ == 0 && !stopped_ && ended != XmlStatus::kStopped && ended != XmlStatus::kNoMemory &&
+      ended != XmlStatus::kSourceFailed) {
+    // The nav has no table of contents, has one with no entry, or stopped
+    // being XML before its first entry. The handler has received nothing,
+    // so TocReader reads the book's NCX in its place, beginning in the next
+    // step, so that no step both parses and opens a file.
+    beginNcx_ = true;
+    return true;
+  }
+  switch (ended) {
     case XmlStatus::kOk:
       (void)End(foundTable_ ? TocStatus::kOk : TocStatus::kNotToc);
       break;

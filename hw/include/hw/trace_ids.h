@@ -104,7 +104,11 @@
   /* A refresh of a panel driven frame by frame: how many of its rows were */ \
   /* driven longer than their time because their next row was not yet      */ \
   /* made.                                                                 */ \
-  X(34, kInstantPanelLateRows, "panel_late_rows", "rows")
+  X(34, kInstantPanelLateRows, "panel_late_rows", "rows")                     \
+  /* A card that was in use no longer answered when storage was started    */ \
+  /* again, with the driver's error code. The firmware then looks for a    */ \
+  /* card afresh.                                                          */ \
+  X(35, kInstantSdCardLost, "sd_card_lost", "code")
 
 namespace bn::hw {
 

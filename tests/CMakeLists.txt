@@ -276,8 +276,11 @@ target_link_libraries(reader_tests PRIVATE ZLIB::ZLIB)
 bn_add_unit_test(tools_tests
   SOURCES
     unit/tools/hyphen_tool_test.cpp
+    unit/tools/one_file_test.cpp
     unit/tools/trace_tool_test.cpp
-  LIBS bn_hyphen_tool bn_trace_tool)
+  LIBS bn_hyphen_tool bn_trace_tool bn_host_files)
+# The tests include the tools' shared headers as "support/<file>.h".
+target_include_directories(tools_tests PRIVATE ${PROJECT_SOURCE_DIR}/tools)
 # In a build that has the font builder (BN_FONT_TOOL), the tests try it on a
 # real font: Courier Prime, which the build downloads for the tests and
 # nothing else. They also try a fallback that draws from two files, Courier

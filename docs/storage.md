@@ -89,10 +89,25 @@ If the firmware first sends it the command to stop the transfer (CMD12, after so
 So when the first attempt to start a card fails within half a second, the firmware sends that command and starts the card once more (`hw/sd_card_restarted`: 1 if the card then answered, and 0 if not, as for an empty slot).
 The firmware does not retry a start that took longer to fail, so that a start that fails slowly is not repeated past the watchdog's five seconds.
 
+A card that someone takes out and puts back has lost its power, and with it everything the firmware told it at the start, so it answers nothing until the firmware starts it again.
+The driver uses no line that reports whether a card is in the slot, so the firmware learns that a card has gone only when it asks.
+Code asks by starting storage again (`Storage::Start()`), which it may do at any time.
+When storage is already started, `Start()` asks the card for its status (CMD13), twice if the first answer is bad.
+If the card answers, `Start()` changes nothing.
+If it does not, the firmware gives up the card and its file system and looks for a card afresh (`hw/sd_card_lost` in the trace, with the driver's error code).
+A file or a directory listing that was open then fails every later call, because what FatFS holds for it describes a card that has gone, or that has changed since.
+Its owner closes it as usual, which frees its place among the eight.
+Only the checks start storage again, at each press of Power.
+
+Whenever ESP-IDF's driver removes its device from the bus, it leaves the card's select line an input that nothing pulls either way.
+So when the firmware fails to start a card, or gives one up, it drives the line high itself.
+Otherwise a card that is in the slot but not in use, such as one formatted as exFAT, would be selected or not as the line happens to float, while on an X4 or an X3 the panel's data passes on the wires that the card shares.
+
 ## The storage check
 
 A firmware built with `-DBN_STORAGE_CHECK=ON` exercises the card (on the desktop, set `BN_STORAGE_CHECK`).
-It runs at start, and again at each press of the Power button, which also looks for a card again if the firmware found none before.
+It runs at start, and again at each press of the Power button.
+Each press first starts storage again, which finds a card that someone has put in, or taken out and put back, since the last run.
 The check:
 
 - writes a 256 KB file in 4 KB blocks, reads it back and checks every byte, and reads short pieces from all over it;

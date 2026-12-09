@@ -134,15 +134,16 @@ class App {
   const PatternViewer& Viewer() const noexcept { return viewer_; }
 
   // Tests storage (reader/storage_check.h): once at start, and again
-  // whenever the Power button is pressed. A press also looks for a card
-  // again if none was found before. Call before Start().
+  // whenever the Power button is pressed. A press first starts storage
+  // again, which finds a card that someone has put in, or taken out and put
+  // back, since the last look. Call before Start().
   void CheckStorage() noexcept;
   // The check, if CheckStorage() was called; null otherwise.
   const StorageCheck* StorageChecker() const noexcept { return storageCheck_; }
 
   // Reads every book on the card from end to end (reader/book_check.h):
   // once at start, and again whenever the Power button is pressed. A press
-  // also looks for a card again if none was found before. Call before
+  // first starts storage again, as for CheckStorage(). Call before
   // Start(). Do not combine it with CheckStorage(): the two checks would
   // interfere with each other on the card. With `brief`, the check opens
   // each book and reads none of them through.

@@ -29,18 +29,29 @@ class OneFile final : public core::Storage {
     }
   }
 
+  // Opens the file. Once it has succeeded, a second call changes nothing, as
+  // core::Storage asks of a card that still answers. The file stays open
+  // only when Start() succeeds.
   [[nodiscard]] core::StorageStatus Start() noexcept override {
-    descriptor_ = hw::host::Open(path_, hw::host::OpenFor::kReading);
-    if (descriptor_ < 0) {
+    if (descriptor_ >= 0) {
+      return core::StorageStatus::kOk;
+    }
+    const int descriptor = hw::host::Open(path_, hw::host::OpenFor::kReading);
+    if (descriptor < 0) {
       return core::StorageStatus::kNotFound;
     }
     hw::host::Entry info;
-    if (hw::host::Describe(descriptor_, info) != 0 || !info.isFile) {
-      return core::StorageStatus::kNotFound;
+    core::StorageStatus status = core::StorageStatus::kOk;
+    if (hw::host::Describe(descriptor, info) != 0 || !info.isFile) {
+      status = core::StorageStatus::kNotFound;
+    } else if (info.size > UINT32_MAX) {
+      status = core::StorageStatus::kTooBig;
     }
-    if (info.size > UINT32_MAX) {
-      return core::StorageStatus::kTooBig;
+    if (status != core::StorageStatus::kOk) {
+      hw::host::Close(descriptor);
+      return status;
     }
+    descriptor_ = descriptor;
     size_ = static_cast<std::uint32_t>(info.size);
     modified_ = static_cast<std::uint32_t>(info.modified);
     return core::StorageStatus::kOk;

@@ -76,16 +76,24 @@ bool IsStorageName(std::string_view name) noexcept;
 
 // One place files are kept. Implemented by each hardware port.
 //
-// Calls may come from more than one task at once, except that any one open
-// file is used by one task at a time.
+// Calls may come from more than one task at once, with two exceptions: any
+// one open file is used by one task at a time, and no other call may be in
+// progress during Start().
 class Storage {
  public:
   // The longest path accepted, in bytes.
   static constexpr std::size_t kMaxPath = 255;
 
   // Prepares the storage: on a device, finds the card and its file system.
-  // Call before anything else, and call again to retry after it has
-  // returned kAbsent. May take several hundred milliseconds.
+  // Call before anything else. May take several hundred milliseconds.
+  //
+  // Call it again to look for the card again: after it has failed, or when
+  // calls fail that should not, as they all do once someone takes the card
+  // out. If the storage is started and its card still answers, Start()
+  // changes nothing and returns kOk. Otherwise it looks for a card afresh.
+  // A file or a listing that was open before then belongs to a card that
+  // has gone, or has changed since: every call on it fails (kFailed), and
+  // its owner still closes it, which frees its place among the kMaxOpen.
   [[nodiscard]] virtual StorageStatus Start() noexcept = 0;
 
   // How many files can be open at once, counting each directory that is

@@ -307,11 +307,11 @@ GLYPH_BYTES = 12
 LINES = r"underline at (-?\d+), (\d+) thick, strike-out at (-?\d+), (\d+) thick"
 BUILD_LINE = re.compile(r"^(\S+) +(\S+) +(\d+) px: +(\d+) glyphs \((\d+) lacking\), pictures +(\d+) bytes; "
                         r"ascent (-?\d+), descent (-?\d+), line (\d+), x-height (\d+); " + LINES +
-                        r"; no kerning; no ligatures; stems lined up in (\d+) glyphs$")
+                        r"; no kerning; no ligatures; stems aligned in (\d+) glyphs$")
 INFO_LINE = re.compile(r"^(\S+) +(\S+) +(\d+) px: +(\d+) glyphs; ascent (-?\d+), descent (-?\d+), line (\d+), "
                        r"x-height (\d+); " + LINES + r"; kerning 0 by 0; ligatures 0$")
 GLYPH_LINE = re.compile(r"^  U\+([0-9A-F]{4,6}): (?:no glyph|glyph (\d+), advance (\d+), (\d+) by (\d+) at (-?\d+), "
-                        r"(-?\d+), ink (\d+), kerns as 0 and 0, sides moved (-?\d+) and (-?\d+))$")
+                        r"(-?\d+), ink (\d+), kerning classes 0 and 0, sides moved (-?\d+) and (-?\d+))$")
 STYLES = ("regular", "bold", "italic", "bold-italic")
 SIZES_LINE = re.compile(r"^  (.+?) +(\d+) bytes +(\d+)%$")
 
@@ -338,18 +338,18 @@ def runs_of(pixels: list[int]) -> int:
 
 def sizes_of(faces: list[ImageFace]) -> dict[str, int]:
     """How many bytes the pictures of `faces` would occupy in each encoding `bn-font sizes` names, computed here."""
-    ways = {name: 0 for name in ("as they are", "run-length, a glyph", "DEFLATE, a glyph", "the best, a glyph",
+    ways = {name: 0 for name in ("uncompressed", "run-length, per glyph", "DEFLATE, per glyph", "smallest, per glyph",
                                  "DEFLATE, groups of 16", "DEFLATE, groups of 64", "DEFLATE, groups of 256",
-                                 "DEFLATE, a face")}
+                                 "DEFLATE, per face")}
     for face in faces:
         for glyph in face.glyphs:
             as_it_is, runs, alone = len(glyph["packed"]), runs_of(glyph["pixels"]), deflated(glyph["packed"])
-            ways["as they are"] += as_it_is
-            ways["run-length, a glyph"] += runs
-            ways["DEFLATE, a glyph"] += alone
-            ways["the best, a glyph"] += min(as_it_is, runs, alone)
+            ways["uncompressed"] += as_it_is
+            ways["run-length, per glyph"] += runs
+            ways["DEFLATE, per glyph"] += alone
+            ways["smallest, per glyph"] += min(as_it_is, runs, alone)
         for group in (16, 64, 256, len(face.glyphs)):
-            name = f"DEFLATE, groups of {group}" if group in (16, 64, 256) else "DEFLATE, a face"
+            name = f"DEFLATE, groups of {group}" if group in (16, 64, 256) else "DEFLATE, per face"
             for first in range(0, len(face.glyphs), group):
                 ways[name] += deflated(b"".join(glyph["packed"] for glyph in face.glyphs[first:first + group]))
     return ways
@@ -504,20 +504,20 @@ def main() -> int:
                 said_of = SIZES_LINE.match(line)
                 expect(said_of is not None and said_of.group(1) == name, f"sizes, {heading}: {line!r} is not {name}")
                 there, share = int(said_of.group(2)), int(said_of.group(3))
-                if "DEFLATE" in name or "best" in name:
+                if "DEFLATE" in name or "smallest" in name:
                     expect(abs(there - here) * 50 <= here, f"sizes, {heading}, {name}: {there} bytes, and {here} here")
                 else:
                     expect(there == here, f"sizes, {heading}, {name}: {there} bytes, and {here} here")
-                expect(abs(share - 100 * there / wanted["as they are"]) <= 0.5, f"sizes, {heading}: {line!r}")
+                expect(abs(share - 100 * there / wanted["uncompressed"]) <= 0.5, f"sizes, {heading}: {line!r}")
             at += 9
-        counted = re.match(r"^the best, a glyph: (\d+) as they are, (\d+) run-length, (\d+) DEFLATE$", sized[at])
+        counted = re.match(r"^smallest, per glyph: (\d+) uncompressed, (\d+) run-length, (\d+) DEFLATE$", sized[at])
         expect(counted is not None and sum(int(n) for n in counted.groups()) == sum(face.glyph_count for face in faces),
                f"sizes' last line: {sized[at]!r}")
         expect(len(sized) == at + 1, f"sizes said {len(sized)} lines")
         # Letters drawn in grays do compress, and compress better together.
         whole = sizes_of(faces)
-        expect(whole["DEFLATE, a face"] < whole["DEFLATE, groups of 16"] < whole["the best, a glyph"] <
-               whole["as they are"], f"the ways are not in the order they should be: {whole}")
+        expect(whole["DEFLATE, per face"] < whole["DEFLATE, groups of 16"] < whole["smallest, per glyph"] <
+               whole["uncompressed"], f"the ways are not in the order they should be: {whole}")
         for name, path in (("an image cut short", work / "cut.bnfn"),):
             path.write_bytes(image[:-1])
             result = run(tool, "sizes", str(path))

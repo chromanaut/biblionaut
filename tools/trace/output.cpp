@@ -299,7 +299,8 @@ std::string FormatEvent(const Event& event) {
         line += std::string(", started by ") + core::StartCauseName(event.cause);
       }
       if (event.arg < kOldestProtocol || event.arg > kSupportedProtocol) {
-        line += "; this tool reads protocol " + std::to_string(kSupportedProtocol) + ", so its frames are skipped";
+        line += "; this tool reads protocols " + std::to_string(kOldestProtocol) + " to " +
+                std::to_string(kSupportedProtocol) + ", so it skips this boot's frames";
       }
       return line + " ===";
     }

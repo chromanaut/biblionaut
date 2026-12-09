@@ -7,10 +7,10 @@ std::string ChooseDevice(const std::vector<std::string>& candidates, std::string
     return candidates.front();
   }
   if (candidates.empty()) {
-    error = "no USB serial device found; plug the device in, or name a capture file or port";
+    error = "there is no USB serial device; plug the device in, or name a capture file or a port";
     return {};
   }
-  error = "more than one USB serial device found; name the one to read:";
+  error = "there is more than one USB serial device; name the one to read:";
   for (const std::string& candidate : candidates) {
     error += "\n  " + candidate;
   }

@@ -27,15 +27,15 @@ void PrintUsage(const char* program) {
                "writes a timeline to open at ui.perfetto.dev or chrome://tracing.\n"
                "\n"
                "INPUT is a capture file, '-' for standard input, or a serial device such\n"
-               "as /dev/cu.usbmodem101. With no INPUT, the USB serial device is found\n"
-               "automatically. A serial device is restarted first, so the capture begins\n"
-               "with its boot, and is then read until Ctrl-C.\n"
+               "as /dev/cu.usbmodem101. With no INPUT, bn-trace finds the USB serial\n"
+               "device itself. It restarts a serial device first, so that the capture\n"
+               "begins with the device's boot, and then reads the device until Ctrl-C.\n"
                "\n"
                "  -o, --out FILE    write the timeline (trace-event JSON) to FILE\n"
-               "  -s, --save FILE   also save the bytes read, unchanged, to FILE\n"
+               "  -s, --save FILE   also write the bytes it reads, unchanged, to FILE\n"
                "  -q, --quiet       do not print the events\n"
                "      --seconds N   stop after N seconds\n"
-               "      --no-reset    do not restart the device before reading a serial device\n",
+               "      --no-reset    do not restart a serial device before reading it\n",
                program);
 }
 
@@ -125,7 +125,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "Restarted the device.\n");
         bootFilter = bn::trace_tool::BootFilter();
       } else {
-        std::fprintf(stderr, "Could not restart the device; reading from where it is.\n");
+        std::fprintf(stderr, "Could not restart the device, so the capture starts wherever the device is now.\n");
       }
     }
     std::fprintf(stderr, "Reading %s; press Ctrl-C to stop.\n", options.input.c_str());
@@ -162,7 +162,7 @@ int main(int argc, char** argv) {
       break;
     }
     if (bootFilter.Waiting() && elapsed >= kBootWaitSeconds) {
-      std::fprintf(stderr, "The device did not show a boot after the restart; showing what it sends.\n");
+      std::fprintf(stderr, "The device sent no boot messages after the restart; showing everything it sends.\n");
       show(bootFilter.GiveUp());
     }
     std::size_t count = 0;
@@ -195,26 +195,25 @@ int main(int argc, char** argv) {
   }
 
   if (bootFilter.Skipped() > 0) {
-    std::fprintf(stderr, "Left out %zu events the device had buffered from before it was restarted.\n",
-                 bootFilter.Skipped());
+    std::fprintf(stderr, "Skipped %zu events that the device had buffered before the restart.\n", bootFilter.Skipped());
   }
   const bn::trace_tool::DecoderStats& stats = decoder.Stats();
   std::fprintf(stderr, "%zu bytes read. Frames: %zu. Trace records: %zu. Plain-text lines: %zu. Boots: %d.\n",
                stats.bytes, stats.frames, stats.records, stats.rawTextLines, stats.boots - bootFilter.SkippedBoots());
   if (stats.droppedRecords > 0) {
-    std::fprintf(stderr, "warning: %zu trace records were lost on the device (its buffer filled)\n",
+    std::fprintf(stderr, "warning: the device lost %zu trace records because its buffer was full\n",
                  stats.droppedRecords);
   }
   if (stats.damagedCrashReports > 0) {
-    std::fprintf(stderr, "warning: %zu crash reports arrived incomplete or damaged and are not shown\n",
+    std::fprintf(stderr, "warning: skipped %zu crash reports that arrived incomplete or damaged\n",
                  stats.damagedCrashReports);
   }
   if (stats.unsupportedFrames > 0) {
-    std::fprintf(stderr, "warning: %zu frames were skipped (unknown type or stream protocol)\n",
+    std::fprintf(stderr, "warning: skipped %zu frames of an unknown type or stream protocol\n",
                  stats.unsupportedFrames);
   }
   if (!options.out.empty()) {
-    std::fprintf(stderr, "Timeline written to %s\n", options.out.c_str());
+    std::fprintf(stderr, "Wrote the timeline to %s\n", options.out.c_str());
   }
   return 0;
 }

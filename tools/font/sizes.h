@@ -16,7 +16,7 @@
 //
 // The encodings, for the pictures of one face:
 //
-//   as they are     two bits per pixel, each glyph's rows end to end and
+//   uncompressed    two bits per pixel, each glyph's rows end to end and
 //                   padded to a byte: what the image stores.
 //   run-length      each glyph by itself, as runs of pixels of one level:
 //                   a byte per run, with its level in the highest two bits
@@ -24,7 +24,7 @@
 //                   the other six (RunLength()).
 //   DEFLATE         each glyph by itself, its bytes compressed by zlib at
 //                   its highest level, with nothing around the stream.
-//   the best        each glyph by itself in whichever of the three is
+//   smallest        each glyph by itself in whichever of the three is
 //                   smallest for it. (The choice has to be stored too: two
 //                   bits per glyph, which a glyph's record has spare.)
 //   in groups       the glyphs in the order the face stores them, a fixed
@@ -57,7 +57,7 @@ struct PictureSizes {
   std::size_t groupsOf256 = 0;
   std::size_t wholeFaces = 0;
   // Of the glyphs encoded one at a time, how many were smallest in each
-  // encoding: as they are (counting a glyph with no pixels), as runs, and
+  // encoding: uncompressed (counting a glyph with no pixels), as runs, and
   // by DEFLATE.
   std::size_t bestAsTheyAre = 0;
   std::size_t bestRunLength = 0;

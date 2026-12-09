@@ -191,6 +191,17 @@ bool StopTransfer(spi_host_device_t host, gpio_num_t select) noexcept {
   return true;
 }
 
+// Drives the card's select line high, which is "not selected". Whenever
+// ESP-IDF's driver removes its device from the bus, it leaves the line an
+// input that nothing pulls either way. A card that is in the slot but not
+// in use, such as one with no file system that this code reads, would then
+// be selected or not as the line happens to float, while on an X4 or an X3
+// the panel's data passes on the wires that the card shares.
+void Deselect(gpio_num_t select) noexcept {
+  gpio_set_level(select, 1);
+  gpio_set_direction(select, GPIO_MODE_OUTPUT);
+}
+
 // The size of a cluster of a mounted file system, in bytes.
 std::uint32_t ClusterBytes(const FATFS& fileSystem) noexcept {
 #if FF_MAX_SS == FF_MIN_SS
@@ -240,7 +251,20 @@ class SdCardStorage final : public core::Storage {
  public:
   [[nodiscard]] StorageStatus Start() noexcept override {
     if (started_) {
-      return StorageStatus::kOk;
+      // Asks the card for its status. A card that someone has taken out and
+      // put back has lost its power, and with it what Mount() told it: it
+      // is waiting for the first command of a start, and answers nothing
+      // to this one. Nor does an empty slot. One more try, so that a
+      // single bad answer does not cost every open file.
+      esp_err_t answer = sdmmc_get_status(&card_);
+      if (answer != ESP_OK) {
+        answer = sdmmc_get_status(&card_);
+      }
+      if (answer == ESP_OK) {
+        return StorageStatus::kOk;
+      }
+      BN_TRACE_INSTANT(kInstantSdCardLost, static_cast<std::uint32_t>(answer));
+      Unmount();
     }
     const std::uint32_t began = BN_TRACE_NOW();
     const StorageStatus status = Mount();
@@ -274,6 +298,7 @@ class SdCardStorage final : public core::Storage {
       Release(*place);
       return FromFatFs(result);
     }
+    place->mount = mount_;
     place->writable = mode != core::OpenMode::kRead;
     // Only a file opened for reading gets a map, because FatFS cannot extend
     // a file that has one.
@@ -285,10 +310,19 @@ class SdCardStorage final : public core::Storage {
   }
 
   void Close(core::FileHandle file) noexcept override {
-    if (OpenFile* found = Find(file); found != nullptr) {
-      f_close(&found->file);
-      Release(*found);
+    if (file < 0 || static_cast<std::size_t>(file) >= open_.size()) {
+      return;
     }
+    OpenFile& place = open_[static_cast<std::size_t>(file)];
+    if (!place.inUse) {
+      return;
+    }
+    // A file of a card that is gone has nothing to close, but its place
+    // is still its owner's to give back.
+    if (Find(file) != nullptr) {
+      f_close(&place.file);
+    }
+    Release(place);
   }
 
   [[nodiscard]] StorageStatus Size(core::FileHandle file, std::uint32_t& size) noexcept override {
@@ -438,6 +472,7 @@ class SdCardStorage final : public core::Storage {
       ReleaseDirectory(*place);
       return FromFatFs(result);  // Possibly because the path is a file.
     }
+    place->mount = mount_;
     directory = static_cast<core::DirectoryHandle>(place - listed_.data());
     return StorageStatus::kOk;
   }
@@ -474,10 +509,18 @@ class SdCardStorage final : public core::Storage {
   }
 
   void CloseDirectory(core::DirectoryHandle directory) noexcept override {
-    if (ListedDirectory* found = FindDirectory(directory); found != nullptr) {
-      f_closedir(&found->directory);
-      ReleaseDirectory(*found);
+    if (directory < 0 || static_cast<std::size_t>(directory) >= listed_.size()) {
+      return;
     }
+    ListedDirectory& place = listed_[static_cast<std::size_t>(directory)];
+    if (!place.inUse) {
+      return;
+    }
+    // As for a file: see Close().
+    if (FindDirectory(directory) != nullptr) {
+      f_closedir(&place.directory);
+    }
+    ReleaseDirectory(place);
   }
 
  private:
@@ -490,7 +533,8 @@ class SdCardStorage final : public core::Storage {
     FIL file;
     bool inUse = false;
     bool writable = false;
-    Map* map = nullptr;  // The file's map, if it has one.
+    std::uint32_t mount = 0;  // Which mount of the card it was opened in: see mount_.
+    Map* map = nullptr;       // The file's map, if it has one.
   };
 
   // Has FatFS build its map of a file just opened for reading: where each
@@ -549,6 +593,7 @@ class SdCardStorage final : public core::Storage {
   struct ListedDirectory {
     FF_DIR directory;
     bool inUse = false;
+    std::uint32_t mount = 0;  // As for a file.
   };
 
   // Starts the card, as a device on its board's bus. On failure, no device
@@ -592,14 +637,24 @@ class SdCardStorage final : public core::Storage {
     if (lock_ == nullptr) {
       lock_ = xSemaphoreCreateMutexStatic(&lockStorage_);
     }
-
-    // The card, as a device on its board's bus.
     if (!hostReady_) {
       if (sdspi_host_init() != ESP_OK) {
         return StorageStatus::kFailed;
       }
       hostReady_ = true;
     }
+    const StorageStatus status = MountOn(bus);
+    if (status != StorageStatus::kOk) {
+      // Every failure has removed the driver's device from the bus.
+      Deselect(bus.select);
+    }
+    return status;
+  }
+
+  // Mount(), once the bus is ready. On failure, no device is left on the
+  // bus.
+  StorageStatus MountOn(const CardBus& bus) noexcept {
+    // The card, as a device on its board's bus.
     sdspi_dev_handle_t device = 0;
     bool busRefused = false;
     const std::int64_t began = esp_timer_get_time();
@@ -634,7 +689,22 @@ class SdCardStorage final : public core::Storage {
     }
     BN_TRACE_INSTANT(kInstantSdFileSystem, fileSystem_.fs_type);
     sdClusterBytes.Set(ClusterBytes(fileSystem_));
+    device_ = device;
+    select_ = bus.select;
+    ++mount_;
     return StorageStatus::kOk;
+  }
+
+  // Gives up a card that Mount() set up and that no longer answers: its
+  // file system, and the driver's device on the bus. The files and the
+  // directories that were open keep their places until their owners
+  // close them, and every other call on one of them fails (Find()).
+  void Unmount() noexcept {
+    f_mount(nullptr, "0:", 0);
+    ff_diskio_unregister(0);
+    sdspi_host_remove_device(device_);
+    Deselect(select_);
+    started_ = false;
   }
 
   StorageStatus Check(std::string_view path) const noexcept {
@@ -709,14 +779,17 @@ class SdCardStorage final : public core::Storage {
     xSemaphoreGive(lock_);
   }
 
-  // Returns the open file that `file` names, or null. A file belongs to one
-  // task at a time, so the lookup takes no lock.
+  // Returns the open file that `file` names, or null. Null too for a file
+  // that was opened before Start() last looked for the card afresh: what
+  // FatFS keeps for it describes a card that has gone, or has changed
+  // since. A file belongs to one task at a time, so the lookup takes no
+  // lock.
   OpenFile* Find(core::FileHandle file) noexcept {
     if (!started_ || file < 0 || static_cast<std::size_t>(file) >= open_.size()) {
       return nullptr;
     }
     OpenFile& found = open_[static_cast<std::size_t>(file)];
-    return found.inUse ? &found : nullptr;
+    return found.inUse && found.mount == mount_ ? &found : nullptr;
   }
 
   // The same, for a directory being listed.
@@ -725,11 +798,18 @@ class SdCardStorage final : public core::Storage {
       return nullptr;
     }
     ListedDirectory& found = listed_[static_cast<std::size_t>(directory)];
-    return found.inUse ? &found : nullptr;
+    return found.inUse && found.mount == mount_ ? &found : nullptr;
   }
 
   bool started_ = false;
   bool hostReady_ = false;
+  // How many times Mount() has succeeded. Each open file and directory
+  // records the count at its opening.
+  std::uint32_t mount_ = 0;
+  // The driver's device on the bus and the card's select line, while
+  // started_.
+  sdspi_dev_handle_t device_ = 0;
+  gpio_num_t select_ = GPIO_NUM_NC;
   sdmmc_card_t card_ = {};
   FATFS fileSystem_ = {};
   SemaphoreHandle_t lock_ = nullptr;  // Guards which slots in open_, listed_ and maps_ are taken.

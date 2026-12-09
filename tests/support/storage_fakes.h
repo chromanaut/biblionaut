@@ -131,6 +131,18 @@ class FakeStorage final : public core::Storage {
     changesUntilPowerOff = -1;
   }
 
+  // Someone takes the card out: the card loses its power, as in PowerOff(),
+  // and then there is no card (kAbsent).
+  void TakeOut() {
+    PowerOff();
+    PowerOn();
+    present = false;
+    started = false;
+  }
+  // Someone puts the card back. As with a real card, nothing works until
+  // Start() has found it again.
+  void PutBack() { present = true; }
+
   // ---- The interface ----
 
   [[nodiscard]] core::StorageStatus Start() noexcept override {

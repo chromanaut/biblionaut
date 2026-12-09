@@ -351,11 +351,11 @@ void App::OnPower(std::uint64_t pressedAtUs) noexcept {
   const bool hasChecks =
       std::any_of(checks_.begin(), checks_.end(), [](const DeviceCheck* check) { return check != nullptr; });
   if (hasChecks) {
-    // The checks own the button. A card may have been inserted since the
-    // last look.
-    if (!storageReady_) {
-      StartStorage();
-    }
+    // The checks own the button. A card may have been put in since the
+    // last look, or taken out and put back. Starting storage again finds
+    // the card in either case, and changes nothing if the card that was
+    // there still answers.
+    StartStorage();
     BeginChecks();
     return;
   }

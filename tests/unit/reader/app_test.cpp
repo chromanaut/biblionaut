@@ -461,6 +461,30 @@ TEST(App, LooksForACardAgainWhenPowerIsPressed) {
   EXPECT_NE(fixture.Metrics().find("storage_ok=1["), std::string::npos) << fixture.Metrics();
 }
 
+TEST(App, FindsACardAgainThatWasTakenOutAndPutBack) {
+  AppFixture fixture;
+  fixture.app.CheckStorage();
+  fixture.app.Start();
+  fixture.RunFor(15'000'000);
+  ASSERT_EQ(fixture.app.StorageChecker()->CurrentState(), bn::reader::StorageCheck::State::kPassed);
+
+  // The card comes out: the check reports that there is none.
+  fixture.storage.TakeOut();
+  fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
+  fixture.RunFor(200'000);
+  EXPECT_EQ(fixture.app.StorageChecker()->CurrentState(), bn::reader::StorageCheck::State::kFailed);
+  EXPECT_EQ(fixture.app.StorageChecker()->FailedStatus(), bn::core::StorageStatus::kAbsent);
+  fixture.RunFor(5'100'000);
+  EXPECT_NE(fixture.Metrics().find("storage_ok=0["), std::string::npos) << fixture.Metrics();
+
+  // It goes back in.
+  fixture.storage.PutBack();
+  fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
+  fixture.RunFor(15'000'000);
+  EXPECT_EQ(fixture.app.StorageChecker()->CurrentState(), bn::reader::StorageCheck::State::kPassed);
+  EXPECT_NE(fixture.Metrics().find("storage_ok=1["), std::string::npos) << fixture.Metrics();
+}
+
 TEST(App, CanReadTheBooksOnTheCardAtStartAndAtEachPressOfPower) {
   using BookState = bn::reader::BookCheck::State;
   AppFixture fixture;

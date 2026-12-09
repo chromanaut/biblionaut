@@ -254,17 +254,7 @@ TEST_F(LevelPanelTest, MakesAFastRefreshAHalfOneUntilItKnowsWhatThePanelShows) {
   RunOut();
   EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
 
-  // A refresh that is not sent leaves the panel's contents unknown again.
-  fake.send = false;
-  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
-  RunOut();
-  EXPECT_FALSE(panel.LastShow().grays);
-  fake.send = true;
-  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
-  RunOut();
-  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
-  EXPECT_EQ(fake.refreshes, (std::vector<core::RefreshMode>{core::RefreshMode::kHalf, core::RefreshMode::kFast,
-                                                            core::RefreshMode::kFast, core::RefreshMode::kHalf}));
+  EXPECT_EQ(fake.refreshes, (std::vector<core::RefreshMode>{core::RefreshMode::kHalf, core::RefreshMode::kFast}));
 
   // And after Sleep() and Start().
   ASSERT_TRUE(panel.Sleep());
@@ -412,6 +402,38 @@ TEST_F(LevelPanelTest, RejectsAPictureWhileBusyOrNotStartedOrWithAnUnsupportedLe
   EXPECT_FALSE(panel.Sleep());
   RunOut();
   EXPECT_TRUE(panel.Sleep());
+}
+
+TEST_F(LevelPanelTest, FailsWhenARefreshWasNotSentAndDoesNotCallThePictureShown) {
+  ASSERT_TRUE(panel.Start());
+  Picture bands(4, Bands);
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
+  RunOut();
+  ASSERT_EQ(bands.shown, 1);
+
+  // The controller could not send this one: the panel still shows the bands.
+  fake.send = false;
+  Picture squares(2, Squares);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(squares.refreshes, 1);
+  EXPECT_EQ(squares.shown, 0) << "the picture is not on the panel";
+  EXPECT_TRUE(panel.Failed());
+  EXPECT_FALSE(panel.Holding());
+  EXPECT_EQ(panel.LastShow().shownAtUs, 0U);
+  EXPECT_FALSE(panel.LastShow().grays);
+  EXPECT_FALSE(panel.Show(squares, core::RefreshMode::kFast, 0)) << "nothing more until Start()";
+
+  // Started again, the panel does not know what it shows, and so makes a
+  // half refresh of a fast one.
+  fake.send = true;
+  ASSERT_TRUE(panel.Start());
+  EXPECT_FALSE(panel.Failed());
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(squares.shown, 1);
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
+  EXPECT_NE(panel.LastShow().shownAtUs, 0U);
 }
 
 TEST_F(LevelPanelTest, FailsWhenTheControllerRejectsARefreshOrNeverFinishesOne) {

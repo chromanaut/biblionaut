@@ -125,7 +125,8 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   On a device without PSRAM, the viewer first frees the memory it lays out and draws pages in, and keeps the panel's, so that it too shows the note only once the import has lasted a second (below).
   Where the importer does not fit even so, the viewer shows the note at once with a fast refresh, as for a page turn, and then frees the rest of its memory to import the chapter.
   The viewer then shows the chapter's page with a half refresh, which clears what the fast refresh left.
-  If the viewer cannot import a chapter, because its EPUB is not on the card, the memory is not free, or the import fails, it shows a note that states this and the reason ("Chapter 2 of 3 cannot be opened"), and, where the EPUB is not on the card, asks the reader to copy it back.
+  If the viewer cannot import a chapter, because its EPUB is not on the card, the memory is not free, the card is full, or the import fails, it shows a note that states this and the reason ("Chapter 2 of 3 cannot be opened").
+  Where the EPUB is not on the card, the note asks the reader to copy it back, and where the card is full, to delete files from it.
   The reader can page to this note and past it as to the others; the viewer records nothing about the chapter, and tries again when the reader next reaches it.
   When the card fails a read of the book during a chapter's import, the book importer begins the chapter again, once ([Importing a book](book-importer.md)).
   If the card fails another read, the bundle records nothing about the chapter, and the note states that the device could not read the book's EPUB file from the memory card, and that opening and closing the menu tries again.
@@ -182,7 +183,7 @@ The bundle records that the book viewer made it, and that the EPUB was last writ
 The viewer handles memory and sleep, and shows the note once the work has lasted a second ("Preparing" and the book's title, or "Preparing the book" before the importer has read the book's package whole), as it does for a chapter (above).
 Any other request waits, as it does while any book's first page is pending, since there is no page of the book to go back to.
 If the importer begins a bundle and does not finish it, because sleep canceled it or it failed partway, the viewer removes the bundle, so that it is not mistaken for a finished one.
-A book whose bundle cannot be made shows a note with no page of the book, "This book cannot be opened", that states the reason: there is not enough memory, the import failed, or, for an unusable bundle whose EPUB is not on the card, the device needs the EPUB and the reader should copy it back to the card.
+A book whose bundle cannot be made shows a note with no page of the book, "This book cannot be opened", that states the reason: there is not enough memory, the card is full, the import failed, or, for an unusable bundle whose EPUB is not on the card, the device needs the EPUB and the reader should copy it back to the card.
 In that last case the viewer leaves the bundle unchanged.
 The notes call importing "preparing": a reader should not have to know what importing a book is.
 On this note, the buttons that move through a book do nothing, and closing the menu on it tries again.

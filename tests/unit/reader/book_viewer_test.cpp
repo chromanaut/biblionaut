@@ -4816,6 +4816,43 @@ TEST(BookViewer, RebuildsTheBundleWhereTheEpubBesideItIsADifferentOne) {
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 4U);
 }
 
+TEST(BookViewer, TellsTheReaderToMakeRoomWhenTheCardIsFull) {
+  // A book with its first chapter imported, on a card with no room for more.
+  Fixture fixture;
+  fixture.EpubBook("book", "/pages/book.epub", 3, 5, {0});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->HasPage());
+  fixture.storage.failWrites = bn::core::StorageStatus::kNoSpace;
+  fixture.Go(Button::kRight);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kCardFull);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 3 cannot be opened");
+  EXPECT_EQ(fixture.viewer->NoteText(),
+            "The memory card is full. To open this chapter, delete files that you no longer need from the card.");
+  EXPECT_TRUE(fixture.Said("book: chapter 2: the viewer could not import it (the card is full: "))
+      << fixture.AllLines();
+
+  // With room again, closing the menu imports the chapter.
+  fixture.storage.failWrites = bn::core::StorageStatus::kOk;
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kBack);
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+
+  // A book that has no bundle yet, on a full card.
+  Fixture full;
+  full.storage.Put("/pages/new.epub", bn::test::Epub(bn::test::BookOfChapters(2, 5)));
+  full.storage.failWrites = bn::core::StorageStatus::kNoSpace;
+  full.Start();
+  full.Settle();
+  EXPECT_EQ(full.viewer->PageNote(), BookViewer::Note::kBookNotImported);
+  EXPECT_EQ(full.viewer->WhyNotImported(), BookViewer::NotImported::kCardFull);
+  EXPECT_EQ(full.viewer->NoteTitle(), "This book cannot be opened");
+  EXPECT_EQ(full.viewer->NoteText(),
+            "The memory card is full. To open this book, delete files that you no longer need from the card.");
+}
+
 TEST(BookViewer, ShowsANoteForABookThatCannotBeImportedAndTriesAgainWhenTheMenuCloses) {
   Fixture fixture;
   fixture.storage.Put("/pages/a-book.epub", std::vector<std::uint8_t>(5000, 0x41));

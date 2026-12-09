@@ -157,6 +157,9 @@ class FakeStorage final : public core::Storage {
     if (const core::StorageStatus status = Check(path, create); status != core::StorageStatus::kOk) {
       return status;
     }
+    if (create && failCreates != core::StorageStatus::kOk) {
+      return failCreates;
+    }
     const std::string name(path);
     const auto found = entries.find(name);
     if (found != entries.end() && found->second.isDirectory) {
@@ -449,7 +452,8 @@ class FakeStorage final : public core::Storage {
   int failReadAfter = -1;
   int failReadCount = 1;
   int readsFailed = 0;
-  core::StorageStatus failWrites = core::StorageStatus::kOk;  // What writes report, if not kOk.
+  core::StorageStatus failWrites = core::StorageStatus::kOk;   // What writes report, if not kOk.
+  core::StorageStatus failCreates = core::StorageStatus::kOk;  // What creating a file reports, if not kOk.
   bool failSyncs = false;
   bool failSize = false;
   bool failRemoves = false;

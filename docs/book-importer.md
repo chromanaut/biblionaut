@@ -30,6 +30,13 @@ It first makes the sheet finder forget the book's sheets, because the finder kee
 If storage fails another read, the importer fails with `the card failed to read the book` and commits nothing, so the chapter stays not imported and a later import can succeed.
 A file that is damaged in the EPUB fails no read of storage, and its chapter is still refused or cut short.
 
+When the card has no room to create the bundle or to write to it, the importer fails as it does for any other storage failure, and `CardFull()` returns true.
+The bundle builder and the bundle report every storage failure as `store failed`, so the importer reads the bundle file's last status (`core::BlockFile::LastStatus()`) to tell a full card from another failure.
+The [book viewer](book-viewer.md) uses `CardFull()` to ask the reader to delete files from the card.
+On the device, FatFS usually creates a file even when the card is full, and the storage reports `no space` for the first write to it.
+When the folder must grow to hold the new file, however, FatFS refuses to create the file with an error that it also returns for other refusals, such as opening a read-only file for writing.
+The storage then reports `failed`, so `CardFull()` returns false, and the viewer shows its general note.
+
 A chapter is the same wherever its segment lies in the bundle, so the order in which the caller imports the chapters changes nothing except where each segment lies.
 Importing a chapter again commits it again, and leaves its old segment unused.
 A caller may add to a bundle whether it was built a moment ago or long before, by this importer or another, but the bundle must belong to the book that is open.

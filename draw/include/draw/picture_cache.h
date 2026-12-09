@@ -111,8 +111,9 @@ class PictureCache {
     return ((std::size_t{key.width} * BitsFor(key.levels)) + 7) / 8;
   }
 
-  // Stores the pictures in `folder` on `storage`, and creates the folder
-  // when it first writes a picture. `folder` must outlive the cache.
+  // Stores the pictures in `folder` on `storage`, and creates the folder,
+  // and any of its parents that are missing, when it first writes a picture.
+  // `folder` must outlive the cache.
   PictureCache(core::Storage& storage, std::string_view folder) noexcept;
   // Sets the memory in which the cache gathers rows on their way to and from
   // storage: the cache uses as many whole sectors of `buffer` as it holds.

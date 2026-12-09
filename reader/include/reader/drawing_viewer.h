@@ -26,6 +26,7 @@
 #include "draw/scale.h"
 #include "draw/spool.h"
 #include "draw/svg_render.h"
+#include "reader/card_paths.h"
 #include "reader/screen.h"
 
 namespace bn::reader {
@@ -154,16 +155,16 @@ class DrawingViewer final : public Screen {
   // as a broken line.
   static constexpr draw::Fixed kThinnestStroke = 4096;
   // Where the viewer records a drawing that it shows, once it has read the
-  // drawing, to draw it a band at a time (draw/spool.h): a hidden file at the
-  // top of the card, which the viewer rebuilds for each drawing. And how many
+  // drawing, to draw it a band at a time (draw/spool.h): a file in Biblionaut's
+  // hidden folder on the card, which the viewer rebuilds for each drawing. And how many
   // chunks the recording may hold: 2 MB, which is twice what the largest
   // drawing in the public books records, and 4 KB to record which band each
   // chunk belongs to.
-  static constexpr std::string_view kSpoolPath = "/.drawing-spool";
+  static constexpr std::string_view kSpoolPath = kDrawingSpoolPath;
   static constexpr std::size_t kSpoolChunks = 4096;
-  // Where the viewer stores what it shows, to show it again: a hidden folder at
-  // the top of the card.
-  static constexpr std::string_view kCacheFolder = "/.picture-cache";
+  // Where the viewer stores what it shows, to show it again: a folder in
+  // Biblionaut's hidden folder on the card.
+  static constexpr std::string_view kCacheFolder = kPictureCacheFolder;
   // The most drawings the viewer shows from the folder, and the longest name.
   static constexpr std::size_t kMostDrawings = 256;
   static constexpr std::size_t kLongestName = 255;
@@ -429,6 +430,8 @@ class DrawingViewer final : public Screen {
   class CardSpool final : public draw::SpoolStore {
    public:
     CardSpool(core::Storage& storage, core::Clock& clock) noexcept : storage_(storage), clock_(clock) {}
+    // Creates the file at `path`, empty, and the folder that holds it if that
+    // is missing.
     [[nodiscard]] bool Open(std::string_view path) noexcept;
     void Close() noexcept;
     // Gathers what is appended in `buffer`, and writes it when the buffer is

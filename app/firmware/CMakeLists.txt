@@ -127,7 +127,7 @@ set(BN_IMPORT_CHECK_FOLDER "" CACHE STRING "With BN_IMPORT_CHECK: the folder of 
 #   tools/idf -DBN_DRAWING_VIEWER=ON build flash    (back to normal: -DBN_DRAWING_VIEWER=OFF)
 #
 # Down and Up move from one file to the next. It writes one file to the
-# card, a hidden one at the card's top level (/.drawing-spool), which holds
+# card, in Biblionaut's hidden folder (/.biblionaut/drawing-spool), which holds
 # what the current drawing draws. It cannot be combined with
 # BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK or
 # BN_IMPORT_CHECK. With BN_DRAWING_TOUR as well, it shows every file twice

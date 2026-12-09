@@ -295,7 +295,7 @@ The image is in as many levels of gray as the device's panel shows, which is fou
 The book viewer's default is `ragged`.
 
 The tool makes a book's pictures from its EPUB, which it finds beside the bundle as the viewer finds it on a card ([Page pictures](page-pictures.md)).
-It makes them at the size they are shown and in the panel's levels, and caches them in `.picture-cache` in the bundle's folder, where the viewer keeps them on the card.
+It makes them at the size they are shown and in the panel's levels, and caches them in `.biblionaut/picture-cache` in the bundle's folder, where the viewer keeps them on the card.
 Where the tool cannot obtain a picture, it leaves the picture out of the page, as a device does, and reports why.
 
 After the page, the tool prints a line for the image: its file, its size, the device, the margin and the levels, how many glyphs were placed, how many of the pictures on the page were shown, and a checksum of the image.

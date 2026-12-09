@@ -27,6 +27,7 @@
 #include "reader/actions.h"
 #include "reader/book_importer.h"
 #include "reader/book_shelf.h"
+#include "reader/card_paths.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
@@ -251,7 +252,7 @@ class BookViewer final : public Screen, private MenuSource {
   static constexpr std::string_view kPlaces = BookShelf::kPlaces;
   // Where the viewer keeps the pictures that it has made for the books' pages:
   // the same cache as the drawing viewer's.
-  static constexpr std::string_view kPictureCache = "/.picture-cache";
+  static constexpr std::string_view kPictureCache = kPictureCacheFolder;
 
   enum class State : std::uint8_t {
     kNotStarted,

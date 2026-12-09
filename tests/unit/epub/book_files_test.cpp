@@ -285,4 +285,106 @@ TEST(ZipBookFiles, OpensADocumentAndItsSheetsByTheirPaths) {
   EXPECT_EQ(sheets.LeftOut(bn::epub::SheetLeftOut::kLinkNotInBook), 1U);
 }
 
+// A ZIP file of 3,000 pictures between a sheet and the document that links it,
+// so that a search for either from the other's place examines most of the
+// directory.
+bn::test::ZipBuilder BookOfManyFiles() {
+  bn::test::ZipBuilder zip;
+  zip.Add("OEBPS/css/book.css", BytesOf("p { text-indent: 1em }"), {.deflate = true});
+  for (int i = 0; i < 3'000; ++i) {
+    zip.Add("OEBPS/images/picture-" + std::to_string(10'000 + i) + ".png", BytesOf("x"));
+  }
+  zip.Add("OEBPS/text/one.xhtml",
+          BytesOf("<html><head><link rel='stylesheet' href='../css/book.css'/><link rel='stylesheet' "
+                  "href='../css/gone.css'/></head><body/></html>"),
+          {.deflate = true});
+  return zip;
+}
+
+TEST(ZipBookFiles, FindsAFileAmongThousandsInStepsOfBoundedWork) {
+  BookFixture book(BookOfManyFiles().Finish());
+  // Opens the file at `path` a step at a time, and checks every step against
+  // its bound: three reads of storage for the directory, and two for the
+  // entry. Returns the steps it took.
+  const auto open = [&](std::string_view path, bn::core::ByteSource*& source) {
+    book.files.BeginOpen(path);
+    EXPECT_EQ(book.files.Status(), ZipStatus::kMore);
+    int steps = 0;
+    bool more = true;
+    while (more && steps < 10'000) {
+      const std::size_t before = book.storage.reads.size();
+      more = book.files.StepOpen(source);
+      ++steps;
+      EXPECT_LE(book.storage.reads.size() - before, 5U) << path << " step " << steps;
+      EXPECT_EQ(book.files.Status() == ZipStatus::kMore, more);
+      EXPECT_TRUE(!more || source == nullptr);
+    }
+    EXPECT_FALSE(more) << path;
+    return steps;
+  };
+
+  bn::core::ByteSource* source = nullptr;
+  // The last file, from the start of the directory: 3,001 records away.
+  EXPECT_GE(open("OEBPS/text/one.xhtml", source), 3'000 / 16);
+  ASSERT_NE(source, nullptr);
+  EXPECT_EQ(book.files.Status(), ZipStatus::kOk);
+  EXPECT_EQ(BookFixture::ReadFrom(source).substr(0, 12), "<html><head>");
+  // The first file is the next record: the search wraps around to it.
+  EXPECT_LE(open("OEBPS/css/book.css", source), 2);
+  EXPECT_EQ(BookFixture::ReadFrom(source), "p { text-indent: 1em }");
+  // A file that the book does not have takes the whole directory.
+  EXPECT_GE(open("OEBPS/css/gone.css", source), 3'000 / 16);
+  EXPECT_EQ(source, nullptr);
+  EXPECT_EQ(book.files.Status(), ZipStatus::kNotFound);
+
+  // With no opening in progress, a step does nothing.
+  const std::size_t reads = book.storage.reads.size();
+  EXPECT_FALSE(book.files.StepOpen(source));
+  EXPECT_EQ(source, nullptr);
+  EXPECT_EQ(book.storage.reads.size(), reads);
+
+  // BeginOpen() drops an opening that is still in progress. The file found
+  // last is the furthest away for the next search.
+  book.files.BeginOpen("OEBPS/css/gone.css");
+  ASSERT_TRUE(book.files.StepOpen(source));
+  EXPECT_GE(open("OEBPS/css/book.css", source), 3'000 / 16);
+  EXPECT_EQ(BookFixture::ReadFrom(source), "p { text-indent: 1em }");
+  // Open() does the same in one call.
+  EXPECT_EQ(book.Read("OEBPS/css/book.css"), "p { text-indent: 1em }");
+  EXPECT_EQ(book.Read("OEBPS/css/gone.css"), "(none)");
+}
+
+TEST(ZipBookFiles, KeepsEachStepOfFindingADocumentsSheetsWithinTheBound) {
+  BookFixture book(BookOfManyFiles().Finish());
+  Bytes parserMemory(262144);
+  bn::epub::XmlParser parser(parserMemory);
+  bn::epub::CssReader reader;
+  Bytes tableMemory(4096);
+  bn::epub::CssRules rules(tableMemory);
+  std::vector<char> names(bn::epub::DocumentSheets::kNamesBytes);
+  Bytes style(bn::epub::DocumentSheets::kStyleBytes);
+  bn::epub::DocumentSheets sheets(book.files, parser, reader, rules, names, style);
+  sheets.BeginBook();
+  // The document, then a sheet that lies before it in the directory, then a
+  // sheet that the book does not have: three searches of most of the
+  // directory, of which no step reads more than five blocks from storage.
+  sheets.Begin("OEBPS/text/one.xhtml");
+  int steps = 0;
+  bool more = true;
+  while (more && steps < 10'000) {
+    const std::size_t reads = book.storage.reads.size();
+    more = sheets.Step();
+    ++steps;
+    ASSERT_LE(book.storage.reads.size() - reads, 5U) << "step " << steps;
+  }
+  ASSERT_FALSE(more);
+  EXPECT_GE(steps, 2 * 3'000 / 16);
+  ASSERT_EQ(sheets.Status(), bn::epub::SheetsStatus::kOk);
+  const std::span<const std::uint8_t> list = sheets.Sheets();
+  ASSERT_EQ(list.size(), 1U);
+  EXPECT_EQ(sheets.PathOf(list[0]), "OEBPS/css/book.css");
+  EXPECT_EQ(rules.Rules(), 1U);
+  EXPECT_EQ(sheets.LeftOut(bn::epub::SheetLeftOut::kLinkNotInBook), 1U);
+}
+
 }  // namespace

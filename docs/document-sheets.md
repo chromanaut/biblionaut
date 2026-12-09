@@ -20,7 +20,9 @@ A document receives the rules it asks for and no others, in the order CSS specif
 - **Each sheet is read once per book.**
   `DocumentSheets` identifies a book's sheets by their paths, and for a second document that links a sheet already read, it opens no file except the document itself.
   It reaches the files through `epub/book_files.h`, which provides access to a book's files by their paths, one open at a time.
-  `ZipBookFiles` implements it for a ZIP file, and a test implements it in memory.
+  Opening a file takes steps (`BeginOpen()`, then `StepOpen()` until it returns false), because a book decides how many files it has, and finding one among tens of thousands takes a long time.
+  `ZipBookFiles` implements the interface for a ZIP file, and a test implements it in memory.
+  A step of `ZipBookFiles` is one step of the search of the ZIP file's directory ([ZIP files](zip.md)), and the step that finds the entry opens it: at most five reads of storage.
 - **The caller can pass the document in already open.**
   `Begin()` accepts either a path, or a path and a document that the caller has already opened, and reads nothing until the first step.
   When the caller passes only a path, `DocumentSheets` finds the document in the book by that path.
@@ -29,7 +31,9 @@ A document receives the rules it asks for and no others, in the order CSS specif
   `DocumentSheets` still resolves the document's links from the path's folder.
   `DocumentSheets` reads the open document only as far as the end of its head, and never after it has opened a sheet, so the caller can pass a document open on the same reader that the book's files are opened with.
 - **The work is done in steps.**
-  A step opens one file of the book, or has the XML parser read 1 KB of the document, or has the CSS reader read 1 KB of a sheet, or makes one move in computing the list, and never two of these.
+  A step does one step of opening a file of the book, or has the XML parser read 1 KB of the document, or has the CSS reader read 1 KB of a sheet, or makes one move in computing the list, and never two of these.
+  Finding a sheet that lies far from the document in the ZIP file's directory, or one that the book does not have, takes a number of steps that grows with the directory.
+  Each of those steps still reads at most five blocks from storage.
   The tests and the fuzz target check every step against that bound.
 
 A link's `media` attribute, and a `<style>` element's, follow the rule for `@media` blocks ([Style sheets](css.md)).
@@ -180,6 +184,8 @@ document d3517ed8 elements=8 lines=22 sheets=3 own_style=1 sheets_left_out=2 tab
 **How it is tested.**
 The unit tests pass it books held in memory (`tests/support/book_fakes.h`), which count every file opened and every byte read.
 With them, a test verifies that `DocumentSheets` read a sheet once, read none of a body of 200 KB, and did no more work in any step than a step may.
+A book in memory can take several steps to open a file, and a test abandons a search in such a book after each possible number of steps, including every step of finding the document and each sheet.
+A test with a ZIP file of 3,000 entries checks that no step of finding a document and its sheets makes more than five reads of storage.
 The tests compare `DocumentSheets` with a simple reference implementation of the same thing (`tests/support/sheets_reference.h`), which reads a whole head into lists, calls itself for each import, and reads a sheet again every time it reaches it.
 For documents picked at random from each of 300 randomly generated books, the two must return the same list, leave out the same things, and find the same number of rules in the document's own `<style>` elements.
 The test passes every other document in already open.

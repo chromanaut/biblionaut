@@ -655,11 +655,11 @@ TEST(DocumentSheets, OpensOneFileOrReadsOnePieceAtEachStepAndNeverBoth) {
   int steps = 0;
   bool more = true;
   while (more) {
-    const std::size_t opens = f.book.opens;
+    const std::size_t opens = f.book.openSteps;
     const std::uint64_t bytes = f.book.bytesRead;
     more = f.sheets.Step();
     ++steps;
-    const std::size_t opened = f.book.opens - opens;
+    const std::size_t opened = f.book.openSteps - opens;
     const std::uint64_t read = f.book.bytesRead - bytes;
     ASSERT_LE(opened, 1U) << "step " << steps;
     ASSERT_LE(read, DocumentSheets::kMostBytesPerStep) << "step " << steps;
@@ -670,6 +670,82 @@ TEST(DocumentSheets, OpensOneFileOrReadsOnePieceAtEachStepAndNeverBoth) {
   EXPECT_EQ(f.Listed(), (Paths{"b.css", "a.css", "<style>"}));
   // Many steps: the files are 30 KB between them.
   EXPECT_GT(steps, 30);
+}
+
+TEST(DocumentSheets, OpensAFileInAsManyStepsAsTheBookTakesAndDoesNothingElseInThem) {
+  // A book in which finding any file takes seven steps, as finding a file
+  // among thousands does.
+  Fixture f;
+  std::string big;
+  for (int i = 0; i < 120; ++i) {
+    big += "p.c" + std::to_string(i) + " { text-indent: " + std::to_string(i) + "px }\n";
+  }
+  f.book.Put("page.xhtml", Page(LinkTo("a.css") + LinkTo("gone.css") + "<style>" + big + "</style>"));
+  f.book.Put("a.css", "@import 'b.css';\n" + big);
+  f.book.Put("b.css", "p { margin-left: 0 }");
+  f.book.Put("other.xhtml", Page(""));
+  Fixture whole;
+  whole.book = f.book;
+  const Paths expected = whole.Find("page.xhtml");
+  ASSERT_EQ(expected, (Paths{"b.css", "a.css", "<style>"}));
+  f.book.stepsToOpen = 7;
+
+  f.sheets.Begin("page.xhtml");
+  int steps = 0;
+  bool more = true;
+  while (more) {
+    const std::size_t openSteps = f.book.openSteps;
+    const std::uint64_t bytes = f.book.bytesRead;
+    more = f.sheets.Step();
+    ++steps;
+    const std::size_t opening = f.book.openSteps - openSteps;
+    const std::uint64_t read = f.book.bytesRead - bytes;
+    ASSERT_LE(opening, 1U) << "step " << steps;
+    ASSERT_LE(read, DocumentSheets::kMostBytesPerStep) << "step " << steps;
+    ASSERT_TRUE(opening == 0 || read == 0) << "step " << steps;
+    ASSERT_LT(steps, 1000);
+  }
+  // The document, the two sheets, and the sheet that the book does not have.
+  EXPECT_EQ(f.book.opened, (Paths{"page.xhtml", "a.css", "b.css", "gone.css"}));
+  EXPECT_EQ(f.book.openSteps, 28U);
+  EXPECT_EQ(f.Listed(), expected);
+  EXPECT_EQ(f.rules.Rules(), whole.rules.Rules());
+  EXPECT_EQ(f.rules.Bytes(), whole.rules.Bytes());
+  EXPECT_EQ(f.told.leftOut, whole.told.leftOut);
+  EXPECT_EQ(f.told.read, whole.told.read);
+  // A document that the book does not have, found missing after seven steps.
+  EXPECT_EQ(f.sheets.Find("nowhere.xhtml"), SheetsStatus::kNoDocument);
+  EXPECT_EQ(f.book.openSteps, 35U);
+
+  // Abandoned after each possible number of steps, which includes every step
+  // of finding the document and each sheet. The next document finds the table
+  // without the sheet that DocumentSheets had begun, and finding the first
+  // document again gives the same result as an uninterrupted search.
+  for (int stop = 0; stop < 90; ++stop) {
+    f.sheets.BeginBook();
+    f.sheets.Begin("page.xhtml");
+    for (int step = 0; step < stop; ++step) {
+      static_cast<void>(f.sheets.Step());
+    }
+    ASSERT_EQ(f.Find("other.xhtml"), (Paths{})) << stop;
+    ASSERT_EQ(f.rules.Sheets(), f.sheets.SheetsRead()) << stop;
+    ASSERT_EQ(f.Find("page.xhtml"), expected) << stop;
+    ASSERT_EQ(f.rules.Rules(), whole.rules.Rules()) << stop;
+    ASSERT_EQ(f.rules.Bytes(), whole.rules.Bytes()) << stop;
+  }
+  // And a book that begins part way through.
+  for (int stop = 0; stop < 90; ++stop) {
+    f.sheets.Begin("page.xhtml");
+    for (int step = 0; step < stop; ++step) {
+      static_cast<void>(f.sheets.Step());
+    }
+    f.sheets.BeginBook();
+    ASSERT_EQ(f.rules.Sheets(), 0U) << stop;
+    ASSERT_EQ(f.rules.Rules(), 0U) << stop;
+    ASSERT_EQ(f.Find("page.xhtml"), expected) << stop;
+    ASSERT_EQ(f.rules.Rules(), whole.rules.Rules()) << stop;
+    ASSERT_EQ(f.rules.Bytes(), whole.rules.Bytes()) << stop;
+  }
 }
 
 TEST(DocumentSheets, CountsASheetWithNoRoomInTheTableOrAmongTheNames) {

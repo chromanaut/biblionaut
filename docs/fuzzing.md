@@ -27,6 +27,7 @@ For each target, the list below names the code that reads its input, and then wh
   It walks the directory from end to end, looks up and reads the first few entries, and then opens those entries the way the code opens a book's files: by their places and by their names.
 
   Each call reads no more from storage than it is allowed: 19 reads to open a file, 2 for an entry of the directory, and, for a call on an entry, the inflater's bound converted to blocks.
+  A search in steps ends as a whole search does, in no more steps than the directory has entries, plus one; a step of it makes at most 3 reads, and a step of opening a book's file by its name at most 5.
   An entry that the reader reports as sound produced as many bytes as the directory records for it, with the directory's checksum.
   A file that the target opens by its place has the path that its own header records, truncated to the room available, and it opens if and only if that path was read in full and the entry can be opened.
 
@@ -107,9 +108,10 @@ For each target, the list below names the code that reads its input, and then wh
   One file may fail part way through.
   The target finds the sheets of each document, and hands every other document over already open.
   It may abandon the first document part way through and start it again, and at the end it finds the first document's sheets again.
+  The book takes from one to four steps to open a file, as the input chooses.
 
   Every document ends with a list of sheets.
-  A step opens at most one file or reads at most `kMostBytesPerStep` bytes of the book, and never does both.
+  A step does at most one step of opening a file or reads at most `kMostBytesPerStep` bytes of the book, and never does both.
   A list has no sheet twice.
   Every sheet in a list is in the table, and every sheet except the document's own is a file of the book.
   The table holds the sheets that were read and no others.
@@ -127,7 +129,7 @@ For each target, the list below names the code that reads its input, and then wh
   The target imports the document into a bundle, commits it, and reads it back.
 
   The import ends.
-  A step opens at most one file or reads at most `kMostBytesPerStep` bytes of the book, never both, and writes at most `kMostPagesPerStep` pages.
+  A step does at most one step of opening a file or reads at most `kMostBytesPerStep` bytes of the book, never both, and writes at most `kMostPagesPerStep` pages.
   Once the import has ended, a step does nothing.
   Unless storage failed, the import ends successfully, with a chapter that is whole, cut short or refused.
   A chapter is whole only if the importer read the document to its end.

@@ -410,6 +410,13 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_docs.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_docs)
 
+  # tools/check-banned.py, which rejects constructs that the portable parts
+  # must not use, on sources the test writes.
+  add_test(
+    NAME e2e.CheckBanned
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_banned.py
+      ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_banned)
+
   # tools/check-deps.py, which reports which pinned dependency has a newer
   # release. The test passes it the newest versions instead of letting it
   # query GitHub.

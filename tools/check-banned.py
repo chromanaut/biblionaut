@@ -6,17 +6,28 @@ The portable parts (core, epub, draw, layout) run on a device with about
 the general heap, and they reach files only through the interfaces in core.
 The compiler cannot enforce that, so this script does:
 
-  - std::string, std::vector, std::function, std::shared_ptr: each allocates
-    from the general heap, at sizes that are decided at run time.
-  - iostreams: heap, locales and static initializers; large in flash.
+  - std::string, std::vector, std::function, std::shared_ptr, the node
+    containers (std::map, std::set, std::list, std::deque and the rest),
+    std::any, std::regex, std::make_unique, std::to_string and std::format:
+    each allocates from the general heap, at sizes that are decided at run
+    time.
+  - new, delete, std::nothrow, malloc and free: the general heap itself.
+    Placement new into memory the caller provides is fine, and the script
+    does not flag it. core/src/runtime defines the operators and may call
+    the C library's allocator.
+  - iostreams and std::print: heap, locales and static initializers; large
+    in flash.
   - C stdio streams (fopen, printf, FILE* and friends): file access belongs
     to the storage interface, and the device C library's buffered stream
     output has a bug that corrupts the heap. Formatting into a caller's
     buffer (snprintf) is fine, and the script does not flag it.
-  - .value() of std::optional or std::expected: when there is no value it
-    throws, which without exceptions is an abort, and it leaves no symbol
-    for tools/check-firmware-symbols.sh to find. Check for the value, then
-    read it with * or ->.
+  - .value() of std::optional or std::expected, std::visit, and std::get in
+    a file that names std::variant: each throws when the object holds
+    something else, which without exceptions is an abort, and may leave no
+    symbol for tools/check-firmware-symbols.sh to find. Check first, then
+    read with * or ->, or with std::get_if.
+  - using namespace std: it lets code name any of the above without the
+    std:: that this script looks for.
 
 The script ignores comments and string literals, so code may still mention
 these names. It does not check the reader application, the hardware layer,
@@ -28,45 +39,108 @@ Usage: tools/check-banned.py [ROOT]    (ROOT defaults to the repository)
 from __future__ import annotations
 
 import re
+import string
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 PARTS = ("core", "epub", "draw", "layout")
 SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".inl"}
+# The folder that defines operator new and operator delete for every build.
+RUNTIME = "core/src/runtime/"
 
 HEAP = "allocates from the general heap; use an arena or a fixed-capacity container"
+ALLOCATOR = "is the general heap; use an arena, or memory that the caller provides"
 STREAMS = "iostreams are not available to the portable parts"
 STDIO = "C stdio streams are not available to the portable parts; use the storage interface"
 VALUE = ".value() aborts when there is no value; check for the value, then read it with * or ->"
+VARIANT = "aborts when the variant holds something else; check with std::get_if or std::holds_alternative"
+USING = "using namespace std hides the names this check looks for; write std:: before each"
 
-RULES: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"#\s*include\s*<string>"), f"<string>: std::string {HEAP}"),
-    (re.compile(r"\bstd::(?:basic_|w|u8|u16|u32)?string\b(?!_view)"), f"std::string {HEAP}"),
-    (re.compile(r"#\s*include\s*<vector>"), f"<vector>: std::vector {HEAP}"),
-    (re.compile(r"\bstd::vector\b"), f"std::vector {HEAP}"),
-    (re.compile(r"\bstd::function\b"), f"std::function {HEAP}"),
-    (re.compile(r"\bstd::(?:shared_ptr|make_shared|allocate_shared|weak_ptr)\b"), f"std::shared_ptr {HEAP}"),
-    (re.compile(r"#\s*include\s*<(?:iostream|fstream|sstream|istream|ostream|iomanip)>"), STREAMS),
-    (re.compile(r"\bFILE\s*\*"), STDIO),
-    (
+CONTAINERS = (
+    r"(?:unordered_)?(?:multi)?(?:map|set)|flat_(?:multi)?(?:map|set)|list|forward_list|deque|queue|priority_queue|"
+    r"stack"
+)
+
+
+@dataclass(frozen=True)
+class Rule:
+    pattern: re.Pattern[str]
+    message: str
+    # Whether the folder that defines the allocation operators may use it.
+    runtime: bool = False
+    # If set, the rule applies only to a file whose code matches this.
+    needs: re.Pattern[str] | None = None
+
+
+RULES: list[Rule] = [
+    Rule(re.compile(r"#\s*include\s*<string>"), f"<string>: std::string {HEAP}"),
+    Rule(re.compile(r"\bstd::(?:pmr::)?(?:basic_|w|u8|u16|u32)?string\b(?!_view)"), f"std::string {HEAP}"),
+    Rule(re.compile(r"#\s*include\s*<vector>"), f"<vector>: std::vector {HEAP}"),
+    Rule(re.compile(r"\bstd::(?:pmr::)?vector\b"), f"std::vector {HEAP}"),
+    Rule(re.compile(r"\bstd::(?:move_only_|copyable_)?function\b"), f"std::function {HEAP}"),
+    Rule(re.compile(r"\bstd::(?:shared_ptr|make_shared|allocate_shared|weak_ptr)\b"), f"std::shared_ptr {HEAP}"),
+    Rule(re.compile(r"\bstd::make_unique(?:_for_overwrite)?\b"), f"std::make_unique {HEAP}"),
+    Rule(
+        re.compile(
+            r"#\s*include\s*<(?:(?:unordered_|flat_)?(?:map|set)|list|forward_list|deque|queue|stack|any|regex)>"
+        ),
+        f"the header's types: each {HEAP}",
+    ),
+    Rule(re.compile(rf"\bstd::(?:pmr::)?(?:{CONTAINERS})\b"), f"the container {HEAP}"),
+    Rule(re.compile(r"\bstd::(?:any|(?:basic_|w)?regex)\b"), f"the type {HEAP}"),
+    Rule(
+        re.compile(r"\bstd::(?:to_w?string|sto(?:i|l|ul|ll|ull|f|d|ld)|v?format)\b"),
+        f"the function makes a std::string, which {HEAP}",
+    ),
+    Rule(re.compile(r"(?<![\w<])(?<!operator )new\b(?!\s*[(\[])"), f"new {ALLOCATOR}", runtime=True),
+    Rule(re.compile(r"\bstd::nothrow\b"), f"new (std::nothrow) {ALLOCATOR}", runtime=True),
+    Rule(re.compile(r"(?<!operator )(?<!= )(?<!=)\bdelete\b"), f"delete {ALLOCATOR}", runtime=True),
+    Rule(
+        re.compile(
+            r"(?<![\w.>])(?:malloc|calloc|realloc|free|aligned_alloc|posix_memalign|strdup|strndup|"
+            r"_aligned_malloc|_aligned_free)\s*\("
+        ),
+        f"the C library's allocator {ALLOCATOR}",
+        runtime=True,
+    ),
+    Rule(re.compile(r"#\s*include\s*<(?:iostream|fstream|sstream|istream|ostream|iomanip|print|syncstream)>"), STREAMS),
+    Rule(re.compile(r"\bstd::(?:print|println|cout|cerr|clog|[io]?stringstream|[io]?fstream)\b"), STREAMS),
+    Rule(re.compile(r"\bFILE\s*\*"), STDIO),
+    Rule(
         re.compile(
             r"\b(?:fopen|freopen|fdopen|fclose|fread|fwrite|fgetc|fgets|fputc|fputs|getc|putc|getchar|putchar|"
             r"puts|printf|fprintf|vprintf|vfprintf|scanf|fscanf|fflush|fseek|ftell|rewind)\s*\("
         ),
         STDIO,
     ),
-    (re.compile(r"(?:\.|->)value\(\)"), VALUE),
+    Rule(re.compile(r"(?:\.|->)\s*value\s*\(\s*\)"), VALUE),
+    Rule(re.compile(r"\bstd::visit\b"), f"std::visit {VARIANT}"),
+    Rule(re.compile(r"\bstd::get\s*<"), f"std::get {VARIANT}", needs=re.compile(r"\bstd::variant\b")),
+    Rule(re.compile(r"\busing\s+namespace\s+std\s*;"), USING),
 ]
+
+NAME = frozenset(string.ascii_letters + string.digits + "_")
+DIGITS = frozenset(string.digits)
+# Where a raw string begins: its prefix, the quote, the delimiter and the parenthesis.
+RAW = re.compile(r'(?:u8|u|U|L)?R"([^ ()\\\t\v\f\n]{0,16})\(')
 
 
 def strip_comments_and_literals(text: str) -> str:
-    """Blanks out comments and string/char literals, keeping line structure."""
+    """Blanks out comments and string/char literals, keeping line structure.
+
+    An apostrophe inside a number separates its digits and begins no
+    character literal, so the function takes each number whole. A raw
+    string ends at its own delimiter, whatever quotes and lines it holds.
+    """
     out: list[str] = []
     i = 0
     n = len(text)
     while i < n:
         ch = text[i]
         nxt = text[i + 1] if i + 1 < n else ""
+        begins_name = i == 0 or text[i - 1] not in NAME
+        raw = RAW.match(text, i) if begins_name and ch in "uULR" else None
         if ch == "/" and nxt == "/":
             end = text.find("\n", i)
             i = n if end < 0 else end
@@ -74,6 +148,28 @@ def strip_comments_and_literals(text: str) -> str:
             end = text.find("*/", i + 2)
             end = n if end < 0 else end + 2
             out.append("\n" * text.count("\n", i, end))
+            i = end
+        elif raw:
+            closing = ")" + raw.group(1) + '"'
+            end = text.find(closing, raw.end())
+            end = n if end < 0 else end + len(closing)
+            out.append('""' + "\n" * text.count("\n", i, end))
+            i = end
+        elif ch in DIGITS and begins_name:
+            # A number: digits, letters and points, an apostrophe between two
+            # of them, and a sign after an exponent's letter.
+            end = i + 1
+            while end < n:
+                at = text[end]
+                if at in NAME or at == ".":
+                    end += 1
+                elif at == "'" and end + 1 < n and text[end + 1] in NAME:
+                    end += 2
+                elif at in "+-" and text[end - 1] in "eEpP":
+                    end += 1
+                else:
+                    break
+            out.append(text[i:end].replace("'", ""))
             i = end
         elif ch in "\"'":
             quote = ch
@@ -92,11 +188,17 @@ def strip_comments_and_literals(text: str) -> str:
 
 def check_file(path: Path, root: Path) -> list[str]:
     findings = []
+    name = path.relative_to(root).as_posix()
     code = strip_comments_and_literals(path.read_text(encoding="utf-8", errors="replace"))
+    rules = [
+        rule
+        for rule in RULES
+        if not (rule.runtime and name.startswith(RUNTIME)) and (rule.needs is None or rule.needs.search(code))
+    ]
     for number, line in enumerate(code.splitlines(), start=1):
-        for pattern, message in RULES:
-            if pattern.search(line):
-                findings.append(f"{path.relative_to(root)}:{number}: {message}")
+        for rule in rules:
+            if rule.pattern.search(line):
+                findings.append(f"{name}:{number}: {rule.message}")
     return findings
 
 
@@ -105,10 +207,14 @@ def main() -> int:
     findings: list[str] = []
     checked = 0
     for part in PARTS:
-        for path in sorted((root / part).rglob("*")):
-            if path.is_file() and path.suffix in SUFFIXES:
-                checked += 1
-                findings.extend(check_file(path, root))
+        sources = [path for path in sorted((root / part).rglob("*")) if path.is_file() and path.suffix in SUFFIXES]
+        if not sources:
+            # A wrong ROOT, or a part that has moved: nothing was checked, so the check cannot pass.
+            print(f"error: no source files in {root / part}", file=sys.stderr)
+            return 2
+        for path in sources:
+            checked += 1
+            findings.extend(check_file(path, root))
     for finding in findings:
         print(finding)
     if findings:

@@ -24,7 +24,7 @@ To run the checks locally:
 | The desktop application with its window, and its end-to-end test (CI runs it on macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | The tests that start threads, with ThreadSanitizer ([Two tasks at once](#two-tasks-at-once)) | `cmake --preset threads && cmake --build --preset threads && ctest --preset threads` |
 | Formatting | `tools/check-format.sh` (`--fix` rewrites files) |
-| Constructs the portable parts may not use (`std::string`, `std::vector`, `std::function`, `std::shared_ptr`, iostreams, C stdio streams, `.value()`) | `tools/check-banned.py` |
+| Constructs the portable parts may not use ([Banned constructs](#banned-constructs)) | `tools/check-banned.py` |
 | Every Markdown file has one sentence per line and no table row over 300 characters, so that changes to different sentences of a paragraph merge without conflict | `tools/check-docs.py` (`--fix` rewrites files) |
 | clang-tidy (rules in `.clang-tidy`) on everything the host build compiles | `tools/check-tidy.sh` |
 | clang-tidy on what the firmware build compiles: the device code, and the portable parts as built for the device | `tools/check-firmware-tidy.py` (after a firmware build) |
@@ -45,6 +45,39 @@ The firmware job is a matrix of these three builds, so an entry added to the mat
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`.
 On macOS, install it with `brew install llvm@<version>`; on Ubuntu 24.04, including in WSL, `tools/setup-ubuntu.sh` installs it.
 Whoever maintains the project's own Mac, where CI's lint job runs, installs it there by hand, and must install a new version there before `tools/llvm-version` changes ([CI's Macs](#cis-macs)).
+
+## Banned constructs
+
+`tools/check-banned.py` reads every source file of the portable parts (`core`, `epub`, `draw`, `layout`) as text and rejects what those parts must not use ([Architecture](architecture.md)):
+
+- the standard types and functions that allocate from the general heap: `std::string`, `std::vector`, `std::function`, `std::shared_ptr`, `std::make_unique`, `std::map`, `std::set`, `std::list`, `std::deque` and the other node containers, `std::any`, `std::regex`, `std::to_string`, `std::stoi` and `std::format`;
+- the general heap itself: `new`, `new (std::nothrow)`, `delete`, `malloc`, `free` and the rest of the C library's allocator;
+- iostreams, `std::print`, and C stdio streams such as `printf` and `FILE*`;
+- `.value()`, `std::visit`, and `std::get` in a file that names `std::variant`, each of which aborts where it would throw;
+- `using namespace std`, which lets code name any of these without the `std::` that the check looks for.
+
+Placement new into memory that the caller provides passes, and so does `snprintf` into a caller's buffer.
+`core/src/runtime`, which defines `operator new` and `operator delete` for every build, may call the C library's allocator, and nothing else on the list.
+The check ignores comments and string literals, so both may name anything.
+
+The check matches text, not types.
+It does not see a banned type behind an alias or a `using std::...` declaration from another file, or a banned call that a macro makes.
+The firmware's symbols check, which reads what the compiler produced, finds a call into exception support whatever the source looks like.
+
+The check prints one line when it passes, and otherwise one line for each construct, with its file and line, and exits with 1.
+It exits with 2 when a part has no source files, which means it was given the wrong folder.
+The findings below are from a file that the check's own test writes (`e2e.CheckBanned`).
+
+```
+$ tools/check-banned.py
+183 files checked, no banned constructs.
+```
+
+```
+epub/src/banned.cpp:7: std::string allocates from the general heap; use an arena or a fixed-capacity container
+...
+epub/src/banned.cpp:42: using namespace std hides the names this check looks for; write std:: before each
+```
 
 ## The Linux check
 

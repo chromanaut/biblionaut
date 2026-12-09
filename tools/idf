@@ -37,7 +37,7 @@ args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --board)
-      [ $# -ge 2 ] || { echo "error: --board needs a name, as --board t5" >&2; exit 1; }
+      [ $# -ge 2 ] || { echo "error: --board requires a name, such as --board t5" >&2; exit 1; }
       board="$2"
       shift 2
       ;;
@@ -46,7 +46,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --device)
-      [ $# -ge 2 ] || { echo "error: --device needs a name, as --device x4" >&2; exit 1; }
+      [ $# -ge 2 ] || { echo "error: --device requires a name, such as --device x4" >&2; exit 1; }
       device="$2"
       shift 2
       ;;
@@ -124,7 +124,7 @@ for arg in ${args[@]+"${args[@]}"}; do
 done
 if [ -n "${ESPPORT:-}" ]; then
   if [ $port_given -eq 1 ] && [ "$port" != "$ESPPORT" ]; then
-    echo "error: -p says $port and ESPPORT says $ESPPORT: give one" >&2
+    echo "error: -p names $port and ESPPORT names $ESPPORT: use only one" >&2
     exit 1
   fi
   port_given=1
@@ -141,7 +141,7 @@ if [ -n "$device" ]; then
 elif [ $reaches_device -eq 1 ] && [ $port_given -eq 0 ]; then
   attached="$("$root/tools/device-port" --count)"
   if [ "$attached" -gt 1 ]; then
-    echo "error: $attached devices are attached; say which with --device NAME (or -p PORT):" >&2
+    echo "error: $attached devices are attached; select one with --device NAME (or -p PORT):" >&2
     "$root/tools/device-port" --list | sed 's/^/  /' >&2
     exit 1
   fi

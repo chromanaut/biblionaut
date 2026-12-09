@@ -281,11 +281,11 @@ def main() -> int:
     parser.add_argument("targets", nargs="*", metavar="TARGET", help="the targets to run (default: all)")
     parser.add_argument("--time", type=int, default=60, metavar="SECONDS", help="how long each run lasts (default 60)")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2), metavar="N",
-                        help="how many runs go on at once (default: all but two of the processors, "
-                             "and no more than the turn it is given has)")
-    parser.add_argument("--list", action="store_true", help="print the names of the targets and stop")
+                        help="how many runs to make at once (default: all but two of the processors, "
+                             "and no more than the queue's turn has)")
+    parser.add_argument("--list", action="store_true", help="print the names of the targets and exit")
     parser.add_argument("--shrink", metavar="FILE", type=Path,
-                        help="cut down an input that makes the one TARGET named fail, to FILE.small")
+                        help="reduce FILE, an input that makes the one named TARGET fail, to a smaller input in FILE.small")
     # Options that this script passes to itself, from one turn of the machine
     # to the next.
     parser.add_argument("--only-build", action="store_true", help=argparse.SUPPRESS)
@@ -297,9 +297,9 @@ def main() -> int:
         return 0
     unknown = [target for target in arguments.targets if target not in TARGETS]
     if unknown:
-        sys.exit(f"error: no such target: {', '.join(unknown)}. There are: {', '.join(TARGETS)}.")
+        sys.exit(f"error: no such target: {', '.join(unknown)}. The targets are: {', '.join(TARGETS)}.")
     if arguments.shrink and len(arguments.targets) != 1:
-        sys.exit("error: --shrink wants the one target the input is for.")
+        sys.exit("error: --shrink requires exactly one TARGET, the one that the input is for.")
     targets = arguments.targets or list(TARGETS)
     runs = [(preset, target) for target in targets for preset in BUILDS]
     # Run no more at once than this script's turn has processors.
@@ -362,10 +362,10 @@ def main() -> int:
         for path in result["found"]:
             replay = program("host", result["target"]).relative_to(ROOT)
             print(f"\n{path.relative_to(ROOT)}")
-            print(f"  to see it fail:   {replay} {path.relative_to(ROOT)}")
-            print(f"  to cut it down:   tools/fuzz.py --shrink {path.relative_to(ROOT)} {result['target']}")
+            print(f"  to reproduce it:  {replay} {path.relative_to(ROOT)}")
+            print(f"  to reduce it:     tools/fuzz.py --shrink {path.relative_to(ROOT)} {result['target']}")
     if not failed:
-        print(f"\nNothing found. The inputs kept are in {(WORK / 'corpus').relative_to(ROOT)}/.")
+        print(f"\nNothing found. The inputs that the engine kept are in {(WORK / 'corpus').relative_to(ROOT)}/.")
     return 1 if failed else 0
 
 

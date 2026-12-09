@@ -203,7 +203,7 @@ While more than one device is attached, `tools/idf` rejects any command that rea
 
 ```
 $ tools/idf flash
-error: 2 devices are attached; say which with --device NAME (or -p PORT):
+error: 2 devices are attached; select one with --device NAME (or -p PORT):
   x4 02:00:00:00:00:04 /dev/cu.usbmodem101
   x3 02:00:00:00:00:03 /dev/cu.usbmodem1101
 ```

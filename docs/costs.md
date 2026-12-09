@@ -79,7 +79,7 @@ It prints at most 60 of those lines, and then how many more differ.
 For a baseline in which someone changed one count by hand:
 
 ```
-The costs are not the baseline's (tests/corpus-costs.txt): - is the baseline, + what the checks report now.
+The costs differ from the baseline (tests/corpus-costs.txt): - marks a line of the baseline, + a line that the checks report now.
 -gutenberg/pg11-images-3.epub: pages: up: 1950 blocks set, 926 heads read, 23 found by the index, 1939 by a place kept, 2 read through.
 +gutenberg/pg11-images-3.epub: pages: up: 1954 blocks set, 926 heads read, 23 found by the index, 1939 by a place kept, 2 read through.
 If the change is meant to move them, rewrite the baseline in the same change: tools/check-costs.py --rewrite
@@ -103,13 +103,13 @@ It creates the card and the captures in a temporary folder, or in the folder tha
 When every line matches the baseline, it reports that and exits with 0:
 
 ```
-28 books, 1570 lines, every one the baseline's
+28 books, 1570 lines, every line matches the baseline
 ```
 
 `--few` puts eight of the books on the card, each chosen for something the others have less of (the script lists them), and compares their lines with their lines in the baseline:
 
 ```
-8 books (--few), 279 lines, every one the baseline's
+8 books (--few), 279 lines, every line matches the baseline
 ```
 
 The optimized build goes through every book in about 12 seconds on a Mac.

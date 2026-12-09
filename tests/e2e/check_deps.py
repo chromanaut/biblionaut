@@ -45,12 +45,12 @@ def main() -> int:
 
     old = [arg for name in names for arg in ("--newest", f"{name}=0.1")]
     checked = run(tool, *old)
-    if checked.returncode != 0 or checked.stdout.count("the newest") != len(names):
+    if checked.returncode != 0 or checked.stdout.count("up to date") != len(names):
         failures.append(f"nothing newer did not pass: {checked.returncode} {checked.stdout}{checked.stderr}")
 
     newer = [arg for name in names for arg in ("--newest", f"{name}={'999.0' if name == 'expat' else '0.1'}")]
     checked = run(tool, *newer)
-    if checked.returncode != 1 or "999.0 is out: move to it in third_party/expat/CMakeLists.txt" not in checked.stdout or checked.stdout.count("is out") != 1:
+    if checked.returncode != 1 or "999.0 is available: update the pin in third_party/expat/CMakeLists.txt" not in checked.stdout or checked.stdout.count("is available") != 1:
         failures.append(f"one newer was not the one failed and named: {checked.returncode} {checked.stdout}{checked.stderr}")
 
     if not module.numbers("2.10.0") > module.numbers("2.9.9"):

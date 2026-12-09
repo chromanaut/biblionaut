@@ -98,6 +98,6 @@ exec docker run --rm \
     cmake --preset host -B /build >/dev/null && cmake --build /build && tests /build "$@" \
     && cmake --preset host-release -B /build-release >/dev/null && cmake --build /build-release && tests /build-release "$@" \
     && if [ "$BN_TESTS" = 0 ]; then
-      echo "linux-check: both builds made, and no tests run in them (--tests runs them)." >&2
+      echo "linux-check: both builds succeeded; the script ran no tests in them (--tests runs them)." >&2
     fi' \
   linux-check "$@"

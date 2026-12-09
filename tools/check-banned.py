@@ -37,7 +37,7 @@ SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".inl"}
 HEAP = "allocates from the general heap; use an arena or a fixed-capacity container"
 STREAMS = "iostreams are not available to the portable parts"
 STDIO = "C stdio streams are not available to the portable parts; use the storage interface"
-VALUE = ".value() ends in an abort where there is no value; test for it, then take it with * or ->"
+VALUE = ".value() aborts when there is no value; check for the value, then read it with * or ->"
 
 RULES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"#\s*include\s*<string>"), f"<string>: std::string {HEAP}"),

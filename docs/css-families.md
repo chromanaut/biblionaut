@@ -103,9 +103,9 @@ For `corpus/`:
 
 ```
 Family classes: 61 font-family values in the sheets of 20 books:
-  classed by a keyword 22 (36.1%), by a known name 38 (62.3%), by nothing 1 (1.6%) in 1 books
-  they come to: serif 37, sans 6, mono 17, script 0, other 1
-  the values nothing classed, the 1 in most books of 1:
+  classified by a keyword 22 (36.1%), by a known name 38 (62.3%), by nothing 1 (1.6%) in 1 books
+  their classes: serif 37, sans 6, mono 17, script 0, other 1
+  the values that nothing classified, the 1 of 1 in the most books:
            1  in    1 books  time new romans
 ```
 

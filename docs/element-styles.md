@@ -159,7 +159,7 @@ styles 102c8947 elements=8 lines=62 table_bytes=307 nodes=2 level_bytes=2 left_o
 Over `corpus/`:
 
 ```
-Computed element styles, in the 141 documents the stack of styles was tried on: 15299 elements, of which 80393 things are said:
+Computed element styles, in the 141 documents that the script compared: 15299 elements, with 80393 lines of computed values:
   languages a document's elements name between them: 1 at the median, 2 for nine in ten, 3 at the most
   left out:    140  in   14 books  page margin or padding
   left out:     72  in    1 books  mathematics or ruby annotation

@@ -152,7 +152,7 @@ def fails_for_a_name_not_in_the_list(tools: Path, work: Path) -> None:
     x5 = bench.run(tools / "device-port", "x5")
     check(x5.returncode == 1 and "x3, x4" in x5.stderr, f"an unknown name fails and the known ones are said: {x5.stderr!r}")
     missing = bench.run(tools / "device-port", "x4", env={"BN_DEVICES": str(bench.folder / "no-such-list")})
-    check(missing.returncode == 1 and "has no devices" in missing.stderr,
+    check(missing.returncode == 1 and "lists no devices" in missing.stderr,
           f"without a list no name is known: {missing.stderr!r}")
 
 
@@ -187,7 +187,7 @@ def idf_refuses_a_name_not_in_the_list(tools: Path, work: Path) -> None:
     bench = Bench(work, "idf-unknown")
     bench.attach(device("00100000", ESPRESSIF, X4, "/dev/cu.usbmodem101"))
     result = bench.run(tools / "idf", "--device", "x5", "flash")
-    check(result.returncode == 1 and "no device called 'x5'" in result.stderr, f"tools/idf --device x5: {result.stderr!r}")
+    check(result.returncode == 1 and "no device named 'x5'" in result.stderr, f"tools/idf --device x5: {result.stderr!r}")
     absent = bench.run(tools / "idf", "--device", "x3", "flash")
     check(absent.returncode == 1 and "not attached" in absent.stderr, f"tools/idf --device x3, not attached: {absent.stderr!r}")
 
@@ -211,7 +211,7 @@ def idf_gives_the_port_to_every_target_as_espport(tools: Path, work: Path) -> No
     agrees = bench.run(tools / "idf", "-p", "/dev/cu.usbmodem101", "flash", env={**show, "ESPPORT": "/dev/cu.usbmodem101"})
     check(agrees.returncode == 0, f"a -p and an ESPPORT that agree are taken: {agrees.stderr!r}")
     disagrees = bench.run(tools / "idf", "-p", "/dev/cu.usbmodem101", "flash", env={**show, "ESPPORT": "/dev/cu.usbmodem1101"})
-    check(disagrees.returncode == 1 and "give one" in disagrees.stderr,
+    check(disagrees.returncode == 1 and "use only one" in disagrees.stderr,
           f"a -p and an ESPPORT that disagree are refused: {disagrees.stderr!r}")
     build = bench.run(tools / "idf", "build", env=show)
     check(build.returncode == 0 and build.stdout.splitlines()[:1] == ["ESPPORT="],
@@ -240,7 +240,7 @@ def idf_builds_another_board_in_a_directory_of_its_own(tools: Path, work: Path) 
           and "build-t5" not in elsewhere.stdout,
           f"a build directory given with -B is taken, its settings kept in it: {elsewhere.stdout!r}")
     missing = bench.run(tools / "idf", "--board", env=show)
-    check(missing.returncode == 1 and "--board needs a name" in missing.stderr,
+    check(missing.returncode == 1 and "--board requires a name" in missing.stderr,
           f"--board without a name is refused: {missing.stderr!r}")
 
 

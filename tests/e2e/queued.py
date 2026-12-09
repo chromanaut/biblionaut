@@ -278,8 +278,8 @@ def takes_turns_in_order(queued: Path, work: Path) -> None:
         )
         told = second.read_text()
         check("queued: waiting for a turn (heavy). Running now: " in told and " A " in told, f"one that waits says what for ({told!r})")
-        check("queued: its turn came after " in told, "and when its turn comes")
-        check("1 waiting before this" in third.read_text(), "and how many are before it")
+        check("queued: the command waited " in told, "and when its turn comes")
+        check("Commands ahead of this one: 1." in third.read_text(), "and how many are before it")
 
         after = subprocess.run(bench.command("--list"), env=bench.environment, capture_output=True, text=True).stdout
         check(after == "heavy: nothing running.\n", f"with all of them over, --list says so ({after!r})")
@@ -552,7 +552,7 @@ def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work:
 
         # Where no time counts as short, the short command waits its turn.
         strict = bench.start_heard("S", env={**bench.environment, "BN_QUEUE_BRIEF": "0"})
-        wait_for(lambda: "1 waiting before this" in strict.read_text(), "the short one to wait, where nothing counts as short")
+        wait_for(lambda: "Commands ahead of this one: 1." in strict.read_text(), "the short one to wait, where nothing counts as short")
         check(bench.begun_times("S") == 2, "it has not begun")
         bench.started[-1].send_signal(signal.SIGKILL)
         bench.started[-1].wait()
@@ -561,7 +561,7 @@ def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work:
         # the queue has seen be short only once.
         for count, (name, more) in enumerate((("S", {"cwd": bench.folder}), ("U", {}))):
             other = bench.start_heard(name, *(["--cores", "1"] if name == "U" else []), **more)
-            wait_for(lambda: f"{1 + count} waiting before this" in other.read_text(), f"{name} to wait, not known to be short")
+            wait_for(lambda: f"Commands ahead of this one: {1 + count}." in other.read_text(), f"{name} to wait, not known to be short")
         check(bench.begun_times("S") == 2 and bench.begun_times("U") == 1, "neither has begun")
         for process in bench.started[-2:]:
             process.send_signal(signal.SIGKILL)
@@ -588,7 +588,7 @@ def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work:
         # A command that the queue has not seen be short waits, whether or
         # not a processor is free.
         unknown = bench.start_heard("N", "--cores", "1")
-        wait_for(lambda: "1 waiting before this" in unknown.read_text(), "one it has not seen before to wait behind")
+        wait_for(lambda: "Commands ahead of this one: 1." in unknown.read_text(), "one it has not seen before to wait behind")
         check(not bench.begun("N"), "it has not begun, though a processor is free")
 
         # The long job ends. Only a short command is running now, so no other
@@ -597,7 +597,7 @@ def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work:
         wait_for(lambda: bench.ended("L"), "the long one to end")
         (bench.folder / "go-S").unlink()
         late = bench.start_heard("S")
-        wait_for(lambda: "2 waiting before this" in late.read_text(), "a short one that comes now to wait")
+        wait_for(lambda: "Commands ahead of this one: 2." in late.read_text(), "a short one that comes now to wait")
         check(bench.begun_times("S") == 3, "it has not begun, though three processors are free")
         check(not bench.begun("W"), "nor has the one that wants the whole machine, with a short one still running")
         bench.let_end("T")
@@ -624,7 +624,7 @@ def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work:
         again = bench.start_heard("X")
         wait_for(lambda: "Running now: " in again.read_text(), "another that wants the whole machine to wait")
         once_long = bench.start_heard("S")
-        wait_for(lambda: "1 waiting before this" in once_long.read_text(), "the one that was long to wait its turn")
+        wait_for(lambda: "Commands ahead of this one: 1." in once_long.read_text(), "the one that was long to wait its turn")
         check(bench.begun_times("S") == 4, "it has not begun")
         bench.let_end("M")
         wait_for(lambda: bench.begun("X"), "what it waited behind to begin")
@@ -677,7 +677,7 @@ def a_turn_is_over_while_it_is_written_down(queued: Path, work: Path) -> None:
         wait_for(lambda: "Running now: " in waiter.read_text(), "one that wants a processor to wait for it")
         held.send_signal(signal.SIGSTOP)
         short = bench.start_heard("S")
-        wait_for(lambda: "Running now: " in short.read_text() and "1 waiting before this" in short.read_text(), "the short one to wait behind it")
+        wait_for(lambda: "Running now: " in short.read_text() and "Commands ahead of this one: 1." in short.read_text(), "the short one to wait behind it")
 
         # A process that waits for the turn to end records it. With the log
         # replaced by a pipe that nothing reads, that process waits to write
@@ -688,7 +688,7 @@ def a_turn_is_over_while_it_is_written_down(queued: Path, work: Path) -> None:
         os.mkfifo(log)
         bench.let_end("L")
         wait_for(lambda: bench.ended("L"), "the first to end")
-        nothing = "queued: waiting for a turn (heavy). 1 waiting before this."
+        nothing = "queued: waiting for a turn (heavy). Commands ahead of this one: 1."
         wait_for(lambda: short.read_text().splitlines()[-1:] == [nothing], "the short one to see that nothing is running")
         check(bench.begun_times("S") == 2, "it has not begun")
         rows = bench.listed()
@@ -812,7 +812,7 @@ def a_command_is_held_to_the_limit_it_gives(queued: Path, work: Path) -> None:
             check(False, "a command that does not end is ended at its limit, with what it started")
             return
         check(stuck.returncode in (-signal.SIGTERM, -signal.SIGKILL), f"it was ended by the queue ({stuck.returncode})")
-        check("the 1 s it was given" in said_of_it, f"which says so where the command's errors go ({said_of_it!r})")
+        check("its limit of 1 s" in said_of_it, f"which says so where the command's errors go ({said_of_it!r})")
         wait_for(lambda: len(bench.turns()) == 6, "its turn to be over, as it is when everything it started has gone")
         check(not bench.ended("K1") and not bench.ended("K2"), "what it started did not end by itself")
         after = subprocess.run(bench.command("true"), env=bench.environment, capture_output=True, timeout=60)
@@ -1122,7 +1122,7 @@ def runs_without_a_folder(queued: Path, work: Path) -> None:
         timeout=60,
     )
     check(result.returncode == 0 and result.stdout == "ran\n", "the command runs all the same")
-    check("Running without waiting for a turn." in result.stderr, f"and says that it did not wait ({result.stderr!r})")
+    check("The command runs without waiting for a turn." in result.stderr, f"and says that it did not wait ({result.stderr!r})")
 
 
 def main() -> int:

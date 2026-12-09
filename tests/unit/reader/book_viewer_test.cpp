@@ -3681,6 +3681,41 @@ TEST(BookViewer, OpensTheNextChapterWhenTheOneItWasLeftInNowHasNothing) {
   EXPECT_EQ(fixture.Where(), "chapter 3 at 0+0");
 }
 
+TEST(BookViewer, OpensABookAtItsStartWhenNothingFromWhereItWasLeftHasAnythingToShow) {
+  Fixture fixture;
+  fixture.Book("book", {Short(5), Short(30), Short(5)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kRight);
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_EQ(fixture.LeftAt("book"), "chapter 2 at 9+0");
+  fixture.viewer.reset();
+  // The book made again, with nothing in the chapter where it was left or in
+  // the chapter after it.
+  fixture.Book("book", {Short(5), {.imported = true, .blocks = {}}, {.imported = true, .blocks = {}}});
+  fixture.StartAgain();
+  EXPECT_TRUE(fixture.viewer->HasPage());
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_TRUE(fixture.Said("book: nothing to show from where it was left: the viewer opens it at its start"))
+      << fixture.AllLines();
+  // The place saved next is the page shown.
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 0+0");
+
+  // A book with nothing in any chapter still has its note, and the viewer
+  // looks once only.
+  fixture.viewer.reset();
+  fixture.Book("book",
+               {{.imported = true, .blocks = {}}, {.imported = true, .blocks = {}}, {.imported = true, .blocks = {}}});
+  bn::epub::PlaceFile file(fixture.storage);
+  ASSERT_EQ(file.Write("/pages/.places/book", SavedPlace{.chapter = 1, .block = 9, .source = 1000}),
+            bn::epub::PlaceStatus::kOk);
+  fixture.StartAgain();
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kNothingToShow);
+}
+
 TEST(BookViewer, NeitherReadsNorSavesAPlaceOnATour) {
   Fixture fixture;
   fixture.Book("a", {Short(30), Short(30)});

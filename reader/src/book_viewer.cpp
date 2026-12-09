@@ -318,6 +318,7 @@ void BookViewer::BookOpened() noexcept {
   stream_.SendText(line.View());
   if (!tour_ && shelf_.ReadPlace()) {
     finder_.GoWhereLeft(shelf_.Left());
+    fromWhereLeft_ = true;
     phase_ = Phase::kSeeking;
     return;
   }
@@ -1164,6 +1165,7 @@ void BookViewer::Sleep() noexcept {
 
 void BookViewer::Go(const Goal& goal) noexcept {
   finder_.Go(goal);
+  fromWhereLeft_ = false;
   cardRetried_ = false;
   phase_ = Phase::kSeeking;
 }
@@ -1239,6 +1241,15 @@ void BookViewer::CardFailed() noexcept {
 }
 
 void BookViewer::Stay() noexcept {
+  if (!hasPage_ && fromWhereLeft_) {
+    // The search began where the book was left, and goes forward only. The
+    // chapter it was left in and every chapter after it may have nothing to
+    // show now, in a book that has been made again, while the chapters
+    // before them do. So the viewer opens the book at its start.
+    stream_.SendText("book: nothing to show from where it was left: the viewer opens it at its start");
+    Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+    return;
+  }
   if (!hasPage_) {
     NotOpenedNote(NotOpened::kNothingToShow, "no chapter of it has anything to show");
     return;

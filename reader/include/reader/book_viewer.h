@@ -837,6 +837,9 @@ class BookViewer final : public Screen, private MenuSource {
   bool importGivenUp_ = false;
   bool importFailed_ = false;
   bool cardRetried_ = false;  // The search under way is the second attempt after the card failed.
+  // The search under way began where the book was left, and no other search
+  // has begun since.
+  bool fromWhereLeft_ = false;
   NotImported whyNot_ = NotImported::kNoEpub;
   NotOpened whyNotOpened_ = NotOpened::kUnreadable;
   std::string notOpenedWhy_;  // What the log states about it.

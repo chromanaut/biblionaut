@@ -9,6 +9,7 @@
 #include <initializer_list>
 #include <numbers>
 #include <random>
+#include <utility>
 #include <vector>
 
 #include "draw/fill.h"
@@ -189,6 +190,29 @@ TEST(Stroker, RoundCornersAndEndsCoverEverythingWithinHalfTheWidth) {
   const Apart apart = Compare(picture, Expected([&points](Real p) { return NearOutline(p, points, 3.5, false); }));
   EXPECT_LT(apart.worst, 0.1);
   EXPECT_LT(apart.mean, 0.003);
+}
+
+TEST(Stroker, ARoundJoinWhereTheOutlineGoesStraightBackIsHalfACircleWhateverTheEnds) {
+  // From 10 to 50 and back to 30, 8 wide: the turn at 50 is the join.
+  const std::vector<Real> points = {{10, 30}, {50, 30}, {30, 30}};
+  const auto inBand = [](Real p, double from) { return p.x >= from && p.x <= 50 && p.y >= 26 && p.y <= 34; };
+  const auto inCircle = [](Real p, double x) { return std::hypot(p.x - x, p.y - 30) <= 4; };
+  for (const StrokeCap cap : {StrokeCap::kButt, StrokeCap::kSquare, StrokeCap::kRound}) {
+    Picture picture;
+    Draw(picture, Style(8, StrokeJoin::kRound, cap), {{.points = points}});
+    const Apart apart = Compare(picture, Expected([&](Real p) {
+                                  return inBand(p, cap == StrokeCap::kSquare ? 6 : 10) || inCircle(p, 50) ||
+                                         (cap == StrokeCap::kRound && inCircle(p, 10));
+                                }));
+    EXPECT_LT(apart.worst, 0.1) << std::to_underlying(cap);
+  }
+  // A miter there is beyond any limit, and a bevel has nothing to fill.
+  for (const StrokeJoin join : {StrokeJoin::kMiter, StrokeJoin::kBevel}) {
+    Picture picture;
+    Draw(picture, Style(8, join, StrokeCap::kButt), {{.points = points}});
+    const Apart apart = Compare(picture, Expected([&](Real p) { return inBand(p, 10); }));
+    EXPECT_LT(apart.worst, 0.02) << std::to_underlying(join);
+  }
 }
 
 TEST(Stroker, AWideStrokeAlongACurveIsAsDarkAsItShouldBeOnBothEdges) {

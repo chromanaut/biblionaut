@@ -2664,7 +2664,16 @@ std::size_t SvgRenderer::TakePathData(std::string_view piece, bool ofInput) noex
     heldSize_ = 0;
     return piece.size();
   }
-  // The renderer strokes the data if by then the shape has a stroke and no
+  // The renderer applies the style sheet's rules to the shape now, by its
+  // name and by the classes that the tag has specified so far, and again when
+  // the tag ends. So it strokes a shape to which a rule gives a stroke and no
+  // fill. Every search of the kept records ends its call, so this is the only
+  // search that this call makes.
+  if (rules_ > 0) {
+    Style();
+    ++report_.looked;
+  }
+  // The renderer strokes the data if by now the shape has a stroke and no
   // fill, and fills it otherwise. A fill that refers to a paint counts as a
   // fill, since the renderer looks up what it refers to only when the tag ends.
   streaming_ = true;

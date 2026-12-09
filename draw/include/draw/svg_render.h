@@ -168,15 +168,18 @@ struct SvgSize {
 // Attributes may come in any order, with limits for path data longer than
 // kHeldPathData. The renderer holds data that short until the tag ends, and
 // goes through it once for the fill and again for the stroke. It draws longer
-// data as it arrives, with what the tag has specified by then, and so:
+// data as it arrives, with what the tag has specified by then and with what
+// the style sheet's rules set for the element's name and for the classes that
+// the tag has specified by then, and so:
 //
 // - If a transform follows the data in the same tag, the renderer leaves the
 //   shape out and reports it.
 // - The renderer either fills or strokes the data. It strokes the data if by
 //   then the shape has a stroke and no fill. If the shape's stroke then
-//   changes, by its own tag or by a rule of the style sheet, the renderer
-//   leaves the stroke out. Otherwise it fills the data, and leaves out any
-//   stroke that the shape turns out to have. It reports either case.
+//   changes, by its own tag or by a rule for a class that the tag specifies
+//   after the data, the renderer leaves the stroke out. Otherwise it fills
+//   the data, and leaves out any stroke that the shape turns out to have. It
+//   reports either case.
 //
 // The renderer must keep what a file defines in one place and uses in another
 // until it is used, and that is the only memory here whose size the file
@@ -215,8 +218,10 @@ struct SvgSize {
 // than the memory provided has room for. It searches once to find what a
 // gradient's `href` refers to, twice to style an element and find the gradient
 // it is filled with, and, for a `use`, which it styles and fills as any
-// element, a third time to find the element the `use` refers to. It parses a
-// piece of a style sheet's text in the call that the piece arrives in.
+// element, a third time to find the element the `use` refers to. It searches
+// once, and does nothing else that searches in that call, to style a shape
+// when it begins to draw path data too long to hold. It parses a piece of a
+// style sheet's text in the call that the piece arrives in.
 //
 // The renderer does not trust the file. Whatever its bytes, rendering ends in a
 // status and a report. Used by one task. The object is 8,136 bytes on the

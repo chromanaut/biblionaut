@@ -86,9 +86,10 @@
 // sink. So, whatever the file, one call consumes at most MostInputPerStep()
 // bytes from its source: MCUs whose blocks have, for each of their 64
 // coefficients, the longest code and the most extra bits possible, with every
-// byte 0xFF and so followed by a 0, and a restart marker after each MCU; plus
-// what the JPEG reader reads ahead into its buffer, kInputBytes. Pictures as
-// encoders write them consume a few hundred bytes per call.
+// byte 0xFF and so followed by a 0, with kMostFillBytes fill bytes between
+// the two, and a restart marker after each MCU; plus what the JPEG reader
+// reads ahead into its buffer, kInputBytes. Pictures as encoders write them
+// consume a few hundred bytes per call.
 //
 // Used by one task.
 
@@ -156,7 +157,8 @@ class JpegReader final {
   static constexpr std::size_t kMostBlocksPerMcu = 10;
   // How many bytes the JPEG reader reads from the source at a time.
   static constexpr std::size_t kInputBytes = 512;
-  // The most fill bytes (0xFF) before a marker in a scan's coded data.
+  // The most fill bytes (0xFF) before a marker in a scan's coded data, or
+  // between a data byte 0xFF and the 0 that follows it.
   static constexpr std::size_t kMostFillBytes = 16;
 
   // The best reduction at which to decode a picture that is shown at a size:
@@ -182,10 +184,10 @@ class JpegReader final {
   // file.
   static constexpr std::size_t MostInputPerStep() noexcept {
     // A block: the longest code and most extra bits for its average (16 and
-    // 11) and for each of its 63 other coefficients (16 and 10), with every
-    // byte doubled.
+    // 11) and for each of its 63 other coefficients (16 and 10). Every byte
+    // can be a 0xFF, which the file follows with fill bytes and a 0.
     constexpr std::size_t kBlockBits = (16 + 11) + (63 * (16 + 10));
-    constexpr std::size_t kBlockBytes = 2 * ((kBlockBits + 7) / 8);
+    constexpr std::size_t kBlockBytes = (kMostFillBytes + 2) * ((kBlockBits + 7) / 8);
     // An MCU, and the restart marker after it with its fill bytes.
     constexpr std::size_t kMcu = (kMostBlocksPerMcu * kBlockBytes) + kMostFillBytes + 2;
     constexpr std::size_t kRows = kMcusPerStep * kMcu;

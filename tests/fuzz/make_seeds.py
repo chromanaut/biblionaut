@@ -3170,6 +3170,10 @@ def jpeg_seeds() -> None:
     # Corrupted.
     data_at = next(place[0] + 2 + place[2] for place in places if place[1] == 0xDA)
     seed("cut-short-in-its-data", sound[:data_at + (len(sound) - data_at) // 2])
+    # As many fill bytes as the JPEG reader allows between each data byte 0xFF and the 0 after it.
+    filled = sound[:data_at] + sound[data_at:].replace(b"\xff\x00", b"\xff" * 17 + b"\x00")
+    assert len(filled) > len(sound) and jpeg_tool.read_jpeg(filled).status == "ok"
+    seed("with-fill-bytes-inside-its-data", filled)
     seed("cut-short-in-its-header", sound[:at + 6])
     restarted = picture(40, 24, 0xC0, (2, 2), restart=2)
     first = restarted.index(b"\xff\xd0")

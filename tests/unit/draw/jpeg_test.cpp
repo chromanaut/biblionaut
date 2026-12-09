@@ -98,6 +98,7 @@ struct Reading {
   std::uint32_t scans = 0;
   std::uint32_t junk = 0;
   std::size_t taken = 0;
+  std::size_t mostTakenInAStep = 0;
 };
 
 // Reads `file` a step at a time from a source that returns `piece` bytes from
@@ -118,6 +119,7 @@ Reading ReadJpeg(std::span<const std::uint8_t> file, JpegReduction reduction = J
   source.FailAt(failAt);
   Rows sink;
   reader.Begin(source, &sink, reduction);
+  std::size_t mostTakenInAStep = 0;
   for (;;) {
     if (reader.HeaderKnown()) {
       sink.width = reader.Width();
@@ -126,6 +128,7 @@ Reading ReadJpeg(std::span<const std::uint8_t> file, JpegReduction reduction = J
     const std::uint32_t given = sink.count;
     const bool more = reader.Step();
     EXPECT_LE(source.Taken() - taken, JpegReader::MostInputPerStep());
+    mostTakenInAStep = std::max(mostTakenInAStep, source.Taken() - taken);
     EXPECT_LE(sink.count - given, 1U);
     if (!more) {
       break;
@@ -144,6 +147,7 @@ Reading ReadJpeg(std::span<const std::uint8_t> file, JpegReduction reduction = J
   reading.scans = reader.ScansPassedOver();
   reading.junk = reader.JunkBytes();
   reading.taken = source.Taken();
+  reading.mostTakenInAStep = mostTakenInAStep;
   EXPECT_EQ(sink.count, reading.rows);
   // Once it has stopped, it stays stopped.
   EXPECT_FALSE(reader.Step());
@@ -547,6 +551,42 @@ TEST(Jpeg, FollowsRestartMarkers) {
   options.frame = 0xC2;
   options.restartInterval = 2;
   ExpectPicture(ReadJpeg(JpegFile(picture, options)), picture, JpegReduction::kEighth, 0, "progressive restarts");
+}
+
+TEST(Jpeg, KeepsAStepWithinItsBoundWhenFillBytesFollowEveryDataByte) {
+  // The picture whose data costs a step the most input: one row of eight
+  // units of ten blocks each, with every coefficient at the largest size, so
+  // that each has a long code and ten more bits, and most bytes are 0xFF.
+  JpegPicture picture;
+  picture.width = 256;
+  picture.height = 16;
+  picture.components = Colour(4, 2);
+  picture.Make();
+  for (auto& blocks : picture.blocks) {
+    for (auto& block : blocks) {
+      block.fill(1023);
+    }
+  }
+  const Reading plain = ReadJpeg(JpegFile(picture));
+  ASSERT_EQ(plain.status, JpegStatus::kOk);
+  // The most a step reads from a file with no fill bytes inside its data.
+  constexpr std::size_t kMostWithoutFill = 34096;
+  EXPECT_LE(plain.mostTakenInAStep, kMostWithoutFill);
+
+  // The same data with as many fill bytes as the reader allows between each
+  // 0xFF and the 0 after it. A step reads several times as much, within its
+  // bound, and the picture is the same.
+  JpegOptions options;
+  options.fillInData = JpegReader::kMostFillBytes;
+  const Reading filled = ReadJpeg(JpegFile(picture, options));
+  EXPECT_EQ(filled.status, JpegStatus::kOk);
+  EXPECT_EQ(filled.pixels, plain.pixels);
+  EXPECT_GT(filled.mostTakenInAStep, kMostWithoutFill);
+  EXPECT_LE(filled.mostTakenInAStep, JpegReader::MostInputPerStep());
+
+  // One fill byte more is no data byte: the reader takes it for a marker.
+  options.fillInData = JpegReader::kMostFillBytes + 1;
+  EXPECT_NE(ReadJpeg(JpegFile(picture, options)).status, JpegStatus::kOk);
 }
 
 TEST(Jpeg, RejectsARestartMarkerOutOfSequenceOrMissing) {

@@ -137,6 +137,8 @@ It keeps one MCU row of the picture: the rows of pixels that it decodes together
 - **Invalid input**: whatever bytes `JpegReader` receives, reading ends in a status: `kNotJpeg`, `kBadMarker`, `kBadHeader`, `kBadTable`, `kBadScan`, `kUnsupported`, `kBadData`, `kTruncated`, `kNoRoom` or `kSourceFailed`.
   The JPEG reader skips and counts bytes between segments that are not a marker, as other decoders do.
   Inside a scan, a Huffman code that no table defines, a coefficient past the end of a block, or a restart marker other than the expected one is invalid data.
+  Inside a scan, the JPEG reader also accepts up to 16 fill bytes (0xFF) before a marker, and between a data byte 0xFF and the 0 that follows it, as libjpeg accepts any number of them.
+  More than 16 fill bytes end the coded data, as a marker that JPEG does not define would, and data that runs into that marker is invalid.
   Coded data that runs into the end of the file, or into the picture's end marker, is truncated.
   In either case, the JPEG reader has already passed on the pixel rows of the MCU rows completed before the error.
 - **Memory**: room for one MCU row, supplied by the caller (`JpegReader::RowBytesFor()`), and the object itself.
@@ -148,8 +150,9 @@ It keeps one MCU row of the picture: the rows of pixels that it decodes together
   Or it skips up to 1 KB of what lies between segments (while looking for a marker), of a segment that it does not use, or of a scan that it does not decode.
   Or it decodes up to eight of a scan's MCUs and turns the Y blocks among them back into pixels (by the inverse DCT at full size, and by a reduced transform or the block's average when reading smaller).
   Or it passes on one row.
-  So, whatever the file, one call consumes at most 34,096 bytes (`JpegReader::MostInputPerStep()`).
-  That is eight MCUs of ten blocks each, in which every coefficient has the longest Huffman code and the most extra bits possible, and every byte is 0xFF and so followed by a stuffed 0, a restart marker with its fill bytes after each MCU, and the bytes that the JPEG reader reads ahead.
+  So, whatever the file, one call consumes at most 301,616 bytes (`JpegReader::MostInputPerStep()`).
+  That is eight MCUs of ten blocks each, in which every coefficient has the longest Huffman code and the most extra bits possible, and every byte is 0xFF and so followed by a stuffed 0, with 16 fill bytes between the two, a restart marker with its fill bytes after each MCU, and the bytes that the JPEG reader reads ahead.
+  A file with no fill bytes inside its data consumes at most 34,096.
 
 `bn-jpeg` (`tools/jpeg`) runs `JpegReader` on a file, or on every JPEG in an EPUB:
 

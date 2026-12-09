@@ -73,19 +73,28 @@ namespace bn::reader {
 // kCardNotRead and commits nothing, so the chapter stays not imported.
 //
 // The importer passes the parser, the package reader and the table of a
-// book's rules the memory that its budget sets (epub/memory_budget.h). It
-// does all its reading and writing of the card through the storage that
-// the caller passes.
+// book's rules the memory that its budget sets (epub/memory_budget.h). The
+// package reader and the table of rules share one piece, as large as the
+// larger of their two budgets, because the importer never uses both at
+// once: the package reader fills the piece while the importer opens the
+// book, and the importer then copies what it read into a piece of exactly
+// that size (epub::Package::Relocate()), before any chapter uses the table
+// of rules. Books need little of the package reader's budget for what they
+// keep: 640 bytes at the median of the books in corpus/, and 6 KB at the
+// most. The importer does all its reading and writing of the card through
+// the storage that the caller passes.
 //
-// One task uses it. Without PSRAM it uses 173 KB, and more with a larger
-// budget. It occupies 39 KB itself, most of it the pages through which it
-// reads and writes a book's files and its bundle. It allocates 134 KB more
-// from the heap separately, in pieces none larger than 32 KB, so that the
-// heap need provide no block larger than that: the inflater's window, the
-// parser's memory, the package reader's, the table of rules, the chapter
-// importer's working memory and the memory that holds a chapter's
-// characters. The code that reads pictures' sizes needs 20 KB more, which
-// the importer also allocates separately.
+// One task uses it. Without PSRAM it uses about 148 KB, and more with a
+// larger budget. It occupies 39 KB itself, most of it the pages through
+// which it reads and writes a book's files and its bundle. It allocates
+// 109 KB more from the heap separately, in pieces none larger than 32 KB,
+// so that the heap need provide no block larger than that: the inflater's
+// window, the parser's memory, the piece that the package reader and the
+// table of rules share, the chapter importer's working memory and the
+// memory that holds a chapter's characters. It allocates all of them when
+// it is constructed, and the package's copy, which is small, last of all.
+// The code that reads pictures' sizes needs 20 KB more, which the importer
+// also allocates separately.
 class BookImporter {
  public:
   // What it is doing, or has open.
@@ -136,7 +145,7 @@ class BookImporter {
   // Whether it allocated the memory it needs from the heap besides itself.
   // Without that memory, the caller must not use the importer.
   bool HasMemory() const noexcept {
-    return window_ && !xmlMemory_.empty() && !packageMemory_.empty() && !rulesMemory_.empty() && work_ && characters_;
+    return window_ && !xmlMemory_.empty() && !sharedMemory_.empty() && work_ && characters_;
   }
   const epub::MemoryBudget& Budget() const noexcept { return budget_; }
 
@@ -234,6 +243,10 @@ class BookImporter {
   // One step of each piece of work.
   bool SumDirectory() noexcept;
   bool ReadPackage() noexcept;
+  // Copies the package that was read into a piece of its own, so that the
+  // table of rules can use the piece the two share. False if there is not
+  // the memory.
+  bool KeepPackage() noexcept;
   bool MakeBundle() noexcept;
   bool OpenBundle() noexcept;
   bool Import() noexcept;
@@ -289,10 +302,13 @@ class BookImporter {
   std::unique_ptr<Piece<core::Inflater::kWindowBytes>> window_;
   std::unique_ptr<std::uint64_t[]> xmlWords_;
   std::span<std::uint8_t> xmlMemory_;
-  std::unique_ptr<std::uint64_t[]> packageWords_;
-  std::span<std::uint8_t> packageMemory_;
-  std::unique_ptr<std::uint64_t[]> rulesWords_;
+  // The piece that the package reader and the table of rules share, the
+  // part of it that the table of rules uses, and the package's copy once it
+  // has been read.
+  std::unique_ptr<std::uint64_t[]> sharedWords_;
+  std::span<std::uint8_t> sharedMemory_;
   std::span<std::uint8_t> rulesMemory_;
+  std::unique_ptr<std::uint64_t[]> packageWords_;
   std::array<char, epub::DocumentSheets::kNamesBytes> names_{};
   std::array<std::uint8_t, epub::DocumentSheets::kStyleBytes> style_{};
   std::unique_ptr<Piece<epub::ChapterImporter::kWorkBytes>> work_;

@@ -49,6 +49,7 @@ For each target, the list below names the code that reads its input, and then wh
   No step reads more than five blocks from storage.
   The package reports nothing about the book until the reading has finished.
   A book that was read has documents, and each document can be found again by its entry's name.
+  Once the package moves its records into memory of exactly the size it reports, it answers as before, even after the target overwrites the memory it left.
   The second reading reports what the first reported.
 
 - `toc` feeds its input to `epub::TocReader` one step at a time, twice, with a handler that may request no more entries.

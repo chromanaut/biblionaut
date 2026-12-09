@@ -14,6 +14,8 @@ A book that is too big for one budget may still import whole under the other.
 - **With PSRAM** provides each reader with several times as much.
   Every region is larger than 16 KB, and the heap of an ESP32 with PSRAM serves any request larger than 16 KB from PSRAM on its own (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL` in `app/firmware/sdkconfig.defaults.esp32s3`).
   So the heap allocates all three regions in PSRAM, and they use none of the chip's internal memory.
+- **The importer gives the package reader and the table of rules one piece**, as large as the larger of their two budgets, because it never uses both at once ([Importing a book](book-importer.md)).
+  So without PSRAM the two take 24 KB together, and with PSRAM 128 KB.
 - **The budgets leave out** the chapter importer's working memory, which belongs to the importer (`ChapterImporter::kWorkBytes`), and which no book makes larger.
   The book check also sets its own sizes.
 

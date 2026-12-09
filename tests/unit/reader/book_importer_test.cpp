@@ -233,6 +233,39 @@ TEST(BookImporter, ImportsEachBookWithItsOwnStyleSheets) {
   EXPECT_EQ(read.segments[0], inOrder.segments[0]);
 }
 
+// The documents of the spine of the book that the importer has open, as
+// the package read them.
+std::vector<std::array<std::uint32_t, 4>> SpineOf(const BookImporter& importer) {
+  std::vector<std::array<std::uint32_t, 4>> spine;
+  for (const bn::epub::SpineItem& item : importer.Package().Spine()) {
+    spine.push_back({item.headerOffset, item.size, item.crc32, std::uint32_t{item.linear}});
+  }
+  return spine;
+}
+
+TEST(BookImporter, KeepsTheBooksPackageWhileTheTableOfRulesFillsTheMemoryTheyShare) {
+  Card card;
+  BookImporter importer(card.storage, kBudgetWithoutPsram);
+  MakeBundle(importer);
+  const auto spine = SpineOf(importer);
+  ASSERT_EQ(spine.size(), kChapters);
+  const std::uint32_t pictures = importer.Package().Pictures();
+  ASSERT_GT(pictures, 0U);
+  // The package keeps a copy of exactly what it read, far smaller than the
+  // memory it read it in.
+  EXPECT_LT(importer.Package().KeptBytes(), kBudgetWithoutPsram.packageBytes / 8);
+  ASSERT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  for (std::size_t chapter = 0; chapter < kChapters; ++chapter) {
+    ImportChapter(importer, chapter);
+  }
+  EXPECT_EQ(SpineOf(importer), spine);
+  EXPECT_EQ(importer.Package().Pictures(), pictures);
+  // And closed, it forgets the book.
+  importer.Close();
+  EXPECT_TRUE(importer.Package().Spine().empty());
+}
+
 TEST(BookImporter, ImportsAChapterAgain) {
   const Read inOrder = InOrder();
   ASSERT_EQ(inOrder.records.size(), kChapters);

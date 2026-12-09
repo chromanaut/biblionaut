@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <new>
+#include <type_traits>
 #include <utility>
 
 #include "core/metrics.h"
@@ -318,21 +320,58 @@ void Package::OutOfMemory() noexcept {
 
 // ---- The package ----
 
-Package::Package(std::span<std::uint8_t> memory) noexcept {
+Package::Package(std::span<std::uint8_t> memory) noexcept { UseMemory(memory); }
+
+std::span<std::uint8_t> Package::UsablePart(std::span<std::uint8_t> memory) noexcept {
   // Align both ends to a boundary that suits either kind of record.
   constexpr std::size_t kAlignment = std::max(alignof(SpineItem), alignof(Item));
   const auto address = reinterpret_cast<std::uintptr_t>(memory.data());  // NOLINT(*-reinterpret-cast): to align it.
   const std::size_t skipped = static_cast<std::size_t>((kAlignment - (address % kAlignment)) % kAlignment);
   if (memory.data() == nullptr || memory.size() <= skipped) {
-    return;
+    return {};
   }
   const std::size_t usable = (memory.size() - skipped) / kAlignment * kAlignment;
-  std::uint8_t* start = memory.data() + skipped;
+  return {memory.data() + skipped, usable};
+}
+
+void Package::UseMemory(std::span<std::uint8_t> memory) noexcept {
+  Clear();
+  stage_ = Stage::kIdle;
+  status_ = PackageStatus::kNoContainer;
+  const std::span<std::uint8_t> usable = UsablePart(memory);
   // The block is raw bytes; AddItem() and AddSpine() construct the records
   // in it as they add them.
-  spine_ = reinterpret_cast<SpineItem*>(start);         // NOLINT(*-reinterpret-cast)
-  itemsEnd_ = reinterpret_cast<Item*>(start + usable);  // NOLINT(*-reinterpret-cast)
-  capacityBytes_ = usable;
+  spine_ = reinterpret_cast<SpineItem*>(usable.data());                // NOLINT(*-reinterpret-cast)
+  itemsEnd_ = reinterpret_cast<Item*>(usable.data() + usable.size());  // NOLINT(*-reinterpret-cast)
+  capacityBytes_ = usable.size();
+}
+
+std::size_t Package::KeptBytes() const noexcept {
+  return (spineCount_ * sizeof(SpineItem)) + (std::size_t{itemCount_} * sizeof(Item));
+}
+
+bool Package::Relocate(std::span<std::uint8_t> memory) noexcept {
+  static_assert(std::is_trivially_copyable_v<SpineItem> && std::is_trivially_copyable_v<Item>);
+  const std::span<std::uint8_t> usable = UsablePart(memory);
+  const std::size_t spineBytes = spineCount_ * sizeof(SpineItem);
+  const std::size_t itemBytes = std::size_t{itemCount_} * sizeof(Item);
+  if (Reading() || usable.size() < spineBytes + itemBytes) {
+    return false;
+  }
+  // The spine at the front of the new block and the manifest at its back,
+  // as in the old one.
+  std::uint8_t* const front = usable.data();
+  std::uint8_t* const back = usable.data() + usable.size();
+  if (spineBytes != 0) {
+    std::memcpy(front, spine_, spineBytes);
+  }
+  if (itemBytes != 0) {
+    std::memcpy(back - itemBytes, itemsEnd_ - itemCount_, itemBytes);
+  }
+  spine_ = reinterpret_cast<SpineItem*>(front);  // NOLINT(*-reinterpret-cast)
+  itemsEnd_ = reinterpret_cast<Item*>(back);     // NOLINT(*-reinterpret-cast)
+  capacityBytes_ = usable.size();
+  return true;
 }
 
 void Package::Clear() noexcept {

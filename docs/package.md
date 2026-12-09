@@ -50,6 +50,9 @@ How it works:
   `Package` allocates nothing from the general heap.
   `Package` rejects a book that needs more than the block (`kNoMemory`).
   The caller also provides the parser's memory (`XmlParser`).
+  Once the reading is over, the caller can move the records into a smaller block (`Relocate()`), which needs `KeptBytes()` bytes: 16 for each file and 24 for each document, with up to three more where the block does not begin on a four-byte boundary.
+  The old block is then free for another use, and `UseMemory()` gives `Package` a block to read the next book in.
+  The [book importer](book-importer.md) reads the package in memory that its table of rules uses later, and moves the package out before any chapter's rules go there.
 - **Speed**: on an X4, opening a book and reading its package takes 26 to 301 ms a book, with a median of 43 ms (measured on the device).
   The card accounts for nearly half of the time, at about 5 ms a read, and parsing the package file for most of the rest.
   Matching the spine to the manifest takes a few milliseconds at most.
@@ -113,4 +116,5 @@ Without it, `bn-epub` uses the package memory of the device that `BN_DEVICE` nam
 For a file that it cannot read as a book, it prints the reason and exits with 1.
 
 The unit tests state what `Package` should return for books written for them, in either version of EPUB and with their files in any order in the ZIP file, and for a package file with any one of its bits flipped or cut to any length.
+They also check that the records that `Package` moves into a smaller block, at any alignment, answer every question as before, that it refuses to move while it reads or into too little memory, and that it reads the next book in the memory that `UseMemory()` gives it.
 An end-to-end test (`tests/e2e/epub_tool.py`) builds books and compares `bn-epub` with a reading of them by Python's own XML parser and ZIP reader, written separately for the test: the title, author, cover, tables of contents and every document of the spine must agree.

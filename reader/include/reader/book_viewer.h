@@ -110,13 +110,19 @@ namespace bn::reader {
 // On a device with PSRAM, the importer's memory fits beside the viewer's.
 // The viewer shows a note that it is preparing the chapter once the import
 // has taken kImportNoteAfterUs, and the note stays until the page appears.
-// On a device without PSRAM, the application calls GiveUpMemoryToImport().
-// The viewer then shows the note at once, and waits until the panel has
-// started the note's refresh. It frees all the memory it holds except its
-// own object: the memory it lays out and draws pages in (the finder's, the
-// painter's and the pictures'), the panel's list and bands, and the letters
-// for a page's own pictures. It imports the chapter, and then allocates all
-// of that memory again.
+// On a device without PSRAM, the application calls GiveUpMemoryToImport(),
+// and the importer does not fit beside all of the viewer's memory. The
+// viewer then frees the memory it lays out and draws pages in (the
+// finder's, the painter's and the pictures'), which no note needs, and
+// allocates the importer beside the rest: the panel's list and bands, and
+// the letters for a page's own pictures. Since it can still draw, it shows
+// the note only once the import has taken kImportNoteAfterUs, as on a
+// device with PSRAM. Where the importer does not fit even so, or the panel
+// is still busy with the page shown, whose pictures are in the memory it
+// would free, the viewer shows the note at once, waits until the panel has
+// started the note's refresh, and frees all the memory it holds except its
+// own object. Either way, it allocates the memory it freed again after the
+// import.
 //
 // For a chapter that the viewer cannot import, because the EPUB is missing,
 // there is not enough free memory, or importing it failed, the viewer shows a
@@ -360,11 +366,12 @@ class BookViewer final : public Screen, private MenuSource {
   void Justify(layout::Justification justification) noexcept { choices_.justification = justification; }
   layout::Justification Justification() const noexcept { return choices_.justification; }
   bool TourDone() const noexcept { return tourDone_; }
-  // Makes the viewer free all the memory it can for every chapter or book
-  // that it imports, after it shows its note. The application calls it on a
-  // device without PSRAM, where the importer does not fit beside the viewer;
-  // tests call it on a computer. Without it, the viewer allocates the
-  // importer beside its own memory, and frees its memory only if that
+  // Makes the viewer free its pages' memory for every chapter or book that
+  // it imports, and all the memory it can where the importer does not fit
+  // even so, after it shows its note. The application calls it on a device
+  // without PSRAM, where the importer does not fit beside all the viewer's
+  // memory; tests call it on a computer. Without it, the viewer allocates
+  // the importer beside its own memory, and frees its memory only if that
   // allocation fails. Call it before Start().
   void GiveUpMemoryToImport() noexcept { giveUpMemory_ = true; }
   // Whether the viewer draws and writes the page after the one shown ahead: it
@@ -405,6 +412,7 @@ class BookViewer final : public Screen, private MenuSource {
   std::size_t ChaptersImported() const noexcept { return imported_; }
   std::size_t BooksMade() const noexcept { return booksMade_; }
   std::size_t MemoryGivenUp() const noexcept { return memoryGivenUp_; }
+  std::size_t PagesGivenUp() const noexcept { return pagesGivenUp_; }
   const std::string& ImportTitle() const noexcept { return importTitle_; }
   NotImported WhyNotImported() const noexcept { return whyNot_; }
   // Why the last book that the viewer could not open failed to open.
@@ -619,14 +627,17 @@ class BookViewer final : public Screen, private MenuSource {
   void AfterMaking() noexcept;
   void ShowBookNotImported() noexcept;
   // TakeImporterBeside() allocates the importer beside the viewer's memory,
-  // where the viewer may try that, and returns whether it succeeded.
-  // MakeRoom() shows the note at once and moves to Import::kRoom. In that
-  // state, RoomStep() waits until the panel has the note, then frees the
+  // or, without PSRAM, beside the panel's memory once GivePagesUp() has
+  // freed the pages' memory, and returns whether it succeeded. MakeRoom()
+  // shows the note at once and moves to Import::kRoom. In that state,
+  // RoomStep() waits until the panel has the note, then frees all the
   // viewer's memory (GiveUpMemory()) and allocates the importer.
-  // TakeMemoryBack() allocates the viewer's memory again afterward.
+  // TakeMemoryBack() allocates whatever memory the viewer freed again
+  // afterward.
   bool TakeImporterBeside() noexcept;
   void MakeRoom() noexcept;
   void RoomStep() noexcept;
+  void GivePagesUp() noexcept;
   void GiveUpMemory() noexcept;
   bool TakeMemoryBack() noexcept;
   void ImportStep() noexcept;
@@ -835,6 +846,7 @@ class BookViewer final : public Screen, private MenuSource {
   bool giveUpMemory_ = false;
   std::size_t imported_ = 0;
   std::size_t memoryGivenUp_ = 0;
+  std::size_t pagesGivenUp_ = 0;
   // Making a book's bundle: whether the viewer is making a bundle, and not
   // importing a chapter; when the EPUB it is made from was last written;
   // whether the importer has written any of it, which the viewer removes if it

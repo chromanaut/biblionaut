@@ -1420,10 +1420,16 @@ void BookViewer::FindStep() noexcept {
 }
 
 bool BookViewer::TakeImporterBeside() noexcept {
-  // On a device without the room, the allocation would fail every time,
-  // so the viewer does not try it.
+  // On a device without PSRAM, the importer does not fit beside all of the
+  // viewer's memory, but it can fit beside the panel's memory and the
+  // letters, which the viewer keeps so that it can still draw the note. The
+  // pictures of the page shown are in the memory that the viewer frees, so
+  // it does not free it while the panel may still read them.
   if (giveUpMemory_) {
-    return false;
+    if (panel_.Busy(clock_.NowUs())) {
+      return false;
+    }
+    GivePagesUp();
   }
   importer_.reset(new (std::nothrow) BookImporter(storage_, budget_));
   if (importer_ && importer_->HasMemory()) {
@@ -1464,6 +1470,16 @@ void BookViewer::RoomStep() noexcept {
   import_ = Import::kReading;
 }
 
+void BookViewer::GivePagesUp() noexcept {
+  finder_.Stop();
+  drawer_.Stop();
+  pictures_->GiveBackMemory();
+  memoryOut_ = true;
+  ++pagesGivenUp_;
+  stream_.SendText(making_ ? "book: the viewer frees its pages' memory to make the book's bundle"
+                           : "book: the viewer frees its pages' memory to import the chapter");
+}
+
 void BookViewer::GiveUpMemory() noexcept {
   finder_.Stop();
   drawer_.Stop();
@@ -1480,10 +1496,12 @@ void BookViewer::GiveUpMemory() noexcept {
 bool BookViewer::TakeMemoryBack() noexcept {
   memoryOut_ = false;
   // The letters and the list first, from the memory that the importer used, as
-  // at Start().
-  letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
-  if (letters_) {
-    panel_.UseOwnPictures({letters_.get(), kLetterBytes});
+  // at Start(), where the viewer freed them.
+  if (!letters_) {
+    letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
+    if (letters_) {
+      panel_.UseOwnPictures({letters_.get(), kLetterBytes});
+    }
   }
   const bool panel = panel_.TakeMemoryBack();
   const bool finder = finder_.Start({hyphenators_.get(), hyphenatorCount_});

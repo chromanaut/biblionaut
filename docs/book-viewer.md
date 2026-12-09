@@ -122,7 +122,8 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   The viewer closes the bundle while the importer adds the chapter to it, and opens it again afterward.
   A note shows the reader that the chapter is being prepared ("Preparing chapter 2 of 3") until its page appears.
   On a device with PSRAM, the importer's memory fits beside the viewer's, and the viewer shows the note only once the import has lasted a second.
-  On a device without PSRAM, the viewer shows the note at once with a fast refresh, as for a page turn, and then frees its memory to import the chapter (below).
+  On a device without PSRAM, the viewer first frees the memory it lays out and draws pages in, and keeps the panel's, so that it too shows the note only once the import has lasted a second (below).
+  Where the importer does not fit even so, the viewer shows the note at once with a fast refresh, as for a page turn, and then frees the rest of its memory to import the chapter.
   The viewer then shows the chapter's page with a half refresh, which clears what the fast refresh left.
   If the viewer cannot import a chapter, because its EPUB is not on the card, the memory is not free, or the import fails, it shows a note that states this and the reason ("Chapter 2 of 3 cannot be opened"), and, where the EPUB is not on the card, asks the reader to copy it back.
   The reader can page to this note and past it as to the others; the viewer records nothing about the chapter, and tries again when the reader next reaches it.
@@ -433,10 +434,16 @@ The pages are the ones the desktop shows for the same bundle.
 
   It also allocates about 0.5 KB for the hyphenator of each built-in table.
   The viewer allocates the importer that imports a chapter or makes a book's bundle only for that job, and frees it afterward: 148 KB on a device without PSRAM, plus a small copy of the book's package and 20 KB for the code that reads pictures' sizes ([Importing a book](book-importer.md)).
-  On a device without PSRAM, such as the X4 and the X3, the importer's memory does not fit beside the viewer's, and the application reports that to the viewer by calling `GiveUpMemoryToImport()`.
-  Before each import, the viewer shows the note that it is preparing the chapter or the book, and waits until the panel has started that note's refresh.
-  It then frees all the memory it holds except its own object: the finder's 24 KB, the painter's 12 KB, the memory for a page's pictures, the glyph list and the band, and the 16 KB for a page's own pictures.
-  After the import, the viewer allocates that memory again, and lays out and draws the page as usual.
+  On a device without PSRAM, such as the X4 and the X3, the importer's memory does not fit beside all of the viewer's, and the application reports that to the viewer by calling `GiveUpMemoryToImport()`.
+  Before each import, the viewer then frees the memory it lays out and draws pages in: the finder's 24 KB, the painter's 12 KB and the memory for a page's pictures.
+  It keeps the glyph list and the band, and the 16 KB for a page's own pictures, so that it can still draw a note, and it allocates the importer beside them.
+  The panel may still need the page shown, whose pictures are in the memory that the viewer frees, so the viewer does this only while the panel is at rest.
+  If the panel is busy, or the importer does not fit even so, the viewer shows the note that it is preparing the chapter or the book at once, and waits until the panel has started that note's refresh.
+  It then frees all the memory it holds except its own object, and allocates the importer again.
+  After the import, the viewer allocates the memory it freed again, and lays out and draws the page as usual.
+  On an X4, the importer fitted beside the panel's memory for each chapter of a small test book, and for its bundle, with at least 31,824 bytes of the heap free at the importer's peak (measured on the device).
+  The heap had the same free total and the same largest free block before each import.
+  The refresh of each imported chapter's first page began 284 to 459 ms after the tour requested the page, and the viewer showed no note, since each import took under 0.2 s (measured on the device).
   On other devices, the viewer allocates the importer beside its own memory, and frees its memory first only if that allocation fails.
   If the viewer still cannot allocate the importer, it shows a note that there is not enough memory.
   The shelf briefly allocates about 8 KB more each time a book is chosen, to check the EPUB beside its bundle.
@@ -485,7 +492,8 @@ They check that:
 - a chapter whose EPUB is not on the card shows a note, the reader can page past it, and the viewer tries the import again when the reader returns to the chapter;
 - with the card failing each read of paging on into a chapter that is not imported, in turn, the bundle never records the chapter as refused or cut short, and the viewer shows the chapter where the importer began it again;
 - with the card failing two reads in a row, a failure during the chapter's import shows the note that the device could not read the EPUB, the bundle records the chapter as not imported, and opening and closing the menu imports and shows the chapter;
-- the viewer frees all the memory it can for each chapter after the panel has refreshed the chapter's note, allocates the memory again afterward, and lays out and draws pages as usual;
+- told to give up its memory to import, as the application tells it on a device without PSRAM, the viewer frees its pages' memory for each chapter and keeps the panel's, shows no note for a quick import and the note once a slow one has lasted a second, allocates the memory again afterward, and lays out and draws pages as usual;
+- where the importer does not fit beside the panel's memory, the viewer shows the note at once, then frees all the memory it can, and shows the note that there is not enough memory where the importer does not fit even then;
 - the viewer shows the note that it is preparing a chapter once the import has lasted a second;
 - a press in the other direction cancels a chapter's import, and the viewer draws the current page again; sleep also cancels the import.
 
@@ -555,7 +563,7 @@ The tests of books that have no bundle the viewer can use check that:
 - a file that is not a bundle and has no EPUB of its name shows a note that it is not a book, and the viewer leaves the file on the card;
 - the viewer shows the note that it is preparing a book once making the bundle has lasted a second;
 - sleep cancels making a bundle, and the viewer leaves no part of the bundle on the card;
-- the viewer frees all the memory it can to make a bundle, after it has shown the book's note.
+- told to give up its memory to import, the viewer frees its pages' memory to make a bundle, and shows no note where making it takes less than a second.
 
 The tests of where a book was left check that:
 

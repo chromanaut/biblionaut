@@ -75,6 +75,8 @@ class RegionHeap {
 
   // Allocates `size` bytes, or returns nullptr if they do not fit anywhere.
   // A request for 0 bytes still returns a piece, of the smallest size.
+  // Where something has overwritten a piece's record, it searches no
+  // further than that piece, and returns nullptr if nothing before it fits.
   [[nodiscard]] void* Allocate(std::size_t size) noexcept;
 
   // Frees a piece. Does nothing for nullptr, or for anything that is not a

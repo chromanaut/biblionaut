@@ -442,18 +442,43 @@ void WriteHeader(std::span<std::uint8_t> memory, std::size_t offset, std::size_t
   std::memcpy(memory.data() + offset, header.data(), sizeof(header));
 }
 
+TEST(RegionHeap, StopsLookingForRoomAtAnOverwrittenRecord) {
+  // Allocate() and LargestFree() walk the records of the pieces from the
+  // first. A record whose size is zero would keep the walk where it is
+  // forever; one that is too small to be a piece, or larger than what is left
+  // of the heap, would lead it astray; and one that is not a whole number of
+  // units could lead it to a record that ends past the heap, as 4,092 does in
+  // a heap of 4,096. The walk ends there, and the request fails.
+  for (const std::uint32_t wrong : {0U, 4U, 12U, 0x7FFF'FFF8U, 0xFFFF'FFF8U, static_cast<std::uint32_t>(Cost(100) + 8),
+                                    static_cast<std::uint32_t>(Cost(100) + 4), 4092U}) {
+    HeapFixture fixture;
+    ASSERT_NE(fixture.heap.Allocate(100), nullptr);
+    ASSERT_NE(fixture.heap.Allocate(40), nullptr);
+    const std::uint32_t failures = fixture.heap.FailureCount();
+    // The first piece's record of its own size, with the mark that it is in use.
+    const std::uint32_t written = wrong | 1U;
+    std::memcpy(fixture.memory.data(), &written, sizeof(written));
+
+    EXPECT_EQ(fixture.heap.Allocate(40), nullptr) << wrong;
+    EXPECT_EQ(fixture.heap.FailureCount(), failures + 1) << wrong;
+    EXPECT_EQ(fixture.heap.LargestFree(), 0u) << wrong;
+    EXPECT_FALSE(fixture.heap.IsConsistent()) << wrong;
+  }
+}
+
 TEST(RegionHeap, RejectsAPieceItCannotReachPastAnOverwrittenRecord) {
   // The heap reaches a piece by walking the records of the pieces before it.
   // When one of those records has been overwritten, the walk ends early, leads
   // nowhere, or passes the piece, and the heap does not accept the pointer as a
   // piece.
-  const std::array<std::uint32_t, 6> wrongSizes = {
+  const std::array<std::uint32_t, 7> wrongSizes = {
       0U,
       4U,
       12U,
-      0x7FFF'FFF8U,                                       // Too small to be a piece, or larger than the heap.
-      static_cast<std::uint32_t>(Cost(100) + 8),          // Ends inside the second piece.
-      static_cast<std::uint32_t>(Cost(100) + Cost(40))};  // Ends where the third begins.
+      0x7FFF'FFF8U,                                      // Too small to be a piece, or larger than the heap.
+      static_cast<std::uint32_t>(Cost(100) + 8),         // Ends inside the second piece.
+      static_cast<std::uint32_t>(Cost(100) + Cost(40)),  // Ends where the third begins.
+      static_cast<std::uint32_t>(Cost(100) + 4)};        // Not a whole number of units.
   for (const std::uint32_t wrong : wrongSizes) {
     HeapFixture fixture;
     ASSERT_NE(fixture.heap.Allocate(100), nullptr);

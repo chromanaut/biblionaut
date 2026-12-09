@@ -646,7 +646,7 @@ TEST(App, SetsTheImportChecksBudgetFromTheMemoryTheDeviceHas) {
     fixture.app.Start();
     fixture.RunFor(5'100'000);
     for (const StreamItem& item : fixture.ItemsOfType(FrameType::kText)) {
-      if (item.Text().starts_with("import check: every EPUB")) {
+      if (item.Text().starts_with("import check: builds a bundle in ")) {
         return item.Text();
       }
     }

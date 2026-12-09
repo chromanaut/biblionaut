@@ -252,7 +252,7 @@ end
 block rule 0 260
 end
 id after
-# 3 blocks, 37 characters, 0 left out, 1 index pages, 1 anchor pages, 3 ids, 0 items of no kind known
+# 3 blocks, 37 characters, 0 left out, 1 index pages, 1 anchor pages, 3 ids, 0 items of an unknown kind
 # text by class: 28 0 4 0 0 0
 # rows of characters: 00
 # characters: 16 in 1 row: U+0020 U+002C U+002E U+0049 U+004F U+0061 U+0064-U+0065 U+0068 U+006D-U+006F U+0072-U+0074 U+0077

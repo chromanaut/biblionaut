@@ -81,7 +81,7 @@ bool AddBookCharacters(epub::Bundle& bundle, core::BlockFile& file, epub::Charac
   for (std::size_t i = 0; i < bundle.Book().documents; ++i) {
     epub::BundleChapter chapter;
     if (bundle.ReadChapter(i, chapter) != epub::BundleStatus::kOk) {
-      error = "a chapter's record could not be read";
+      error = "cannot read a chapter's record";
       return false;
     }
     if (chapter.state != epub::ChapterState::kWhole && chapter.state != epub::ChapterState::kCutShort) {
@@ -214,7 +214,7 @@ int Characters(std::span<char* const> arguments) {
                 found.lacking == 0 ? "" : CharacterRuns(set).c_str());
   }
   if (!drawn.Whole()) {
-    std::fprintf(stderr, "error: more rows of characters than %zu\n", epub::kCharacterSetRows);
+    std::fprintf(stderr, "error: the characters need more than %zu rows\n", epub::kCharacterSetRows);
     return 1;
   }
   std::printf("characters %s\n", CharacterRuns(drawn).c_str());

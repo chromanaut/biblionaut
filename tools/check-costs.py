@@ -152,7 +152,7 @@ def card(text: str) -> str:
 # nothing.
 IMPORT_LINES = [
     (re.compile(r"bundle: .*"), r"\g<0>"),
-    (re.compile(r"opened in \d+ ms, reading \d+ ms in (\d+ reads? of \d+ KB); the package took \d+ bytes\."),
+    (re.compile(r"opened in \d+ ms, reading \d+ ms in (\d+ reads? of \d+ KB); the package reader used \d+ bytes\."),
      r"opened: \1."),
     (re.compile(r"made in \d+ ms, (reading .*syncs?); (\d+ of its pictures in the book, found in \d+ pass(es)?\.)"),
      lambda match: f"made: {card(match.group(1))}; {match.group(2)}"),
@@ -161,7 +161,7 @@ IMPORT_LINES = [
     (re.compile(r"chapters: .*"), r"\g<0>"),
     (re.compile(r"\d+ blocks? begins? with a drop cap; .*"), r"\g<0>"),
     (re.compile(r"imported in \d+ ms, (reading .*syncs?)\."), lambda match: f"imported: {card(match.group(1))}."),
-    (re.compile(r"the longest chapter, \d+, took \d+ ms; the longest step of the importer \d+ us\."), None),
+    (re.compile(r"the slowest chapter, \d+, took \d+ ms; the longest step of the importer \d+ us\."), None),
     (re.compile(r"memory: the parser \d+ bytes at the most, (the table of rules .*)"), r"memory: \1"),
     (re.compile(r"read back: \d+ bytes; .*"), r"\g<0>"),
     (re.compile(r"read back in \d+ ms, reading \d+ ms in (\d+ reads? of \d+ KB)\."), r"read back: \1."),
@@ -208,9 +208,9 @@ def import_lines(lines: list[str]) -> tuple[list[str], dict[str, list[str]], dic
     bundles: dict[str, str] = {}
     places: dict[str, str] = {}
     for line in lines:
-        if line.startswith("import check: every EPUB under "):
-            match = re.fullmatch(r"import check: every EPUB under /books made a bundle in /pages, every chapter "
-                                 r"imported; (the parser has .*)", line)
+        if line.startswith("import check: builds a bundle in "):
+            match = re.fullmatch(r"import check: builds a bundle in /pages of every EPUB under /books and imports "
+                                 r"every chapter; (the parser has .*)", line)
             if not match:
                 raise Failure(f"what the import check was given: {line!r}")
             run.append(f"import: {match.group(1)}")

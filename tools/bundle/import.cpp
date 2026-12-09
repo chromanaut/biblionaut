@@ -153,7 +153,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   // is a length in two bytes followed by its bytes.
   std::vector<std::uint8_t> strings(bundle.Table(epub::BundleTable::kStrings).bytes);
   if (bundle.ReadTable(epub::BundleTable::kStrings, 0, strings) != BundleStatus::kOk) {
-    std::fprintf(stderr, "error: %s: a table could not be read\n", bundlePath.c_str());
+    std::fprintf(stderr, "error: %s: cannot read a table\n", bundlePath.c_str());
     return 1;
   }
   std::string language;

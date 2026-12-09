@@ -61,7 +61,7 @@ TEST(Divider, MatchesDivisionForEveryDivisorUpTo70000) {
   }
 }
 
-TEST(Divider, MatchesDivisionForEveryNumberBySomeDivisors) {
+TEST(Divider, MatchesDivisionBySomeDivisorsForEveryNumberBelow2To22AndSomeAbove) {
   // Trying every 32-bit number would take too long, so the test tries every
   // number up to 2^22 and then steps through the rest by a prime.
   for (const std::uint32_t divisor : {3U, 7U, 641U, 4800U, 65535U, 131070U, 16776960U, 2147483649U}) {

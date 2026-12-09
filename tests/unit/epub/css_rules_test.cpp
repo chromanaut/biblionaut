@@ -918,7 +918,8 @@ TEST(CssCascade, AgreesWithTheReferenceImplementationOnRandomSheetsAndDocuments)
       for (std::size_t selectors = 1 + below(3); selectors > 0; --selectors) {
         text += part();
         for (std::size_t more = below(4); more > 0; --more) {
-          text += one({" ", " > ", " + ", " ", " + "}) + part();
+          text += one({" ", " > ", " + ", " ", " + "});
+          text += part();
         }
         if (below(12) == 0) {
           text += "::first-letter";
@@ -928,8 +929,8 @@ TEST(CssCascade, AgreesWithTheReferenceImplementationOnRandomSheetsAndDocuments)
       text += " {";
       for (std::size_t declarations = 1 + below(4); declarations > 0; --declarations) {
         text += one({"float: left", "float: right", "width: 1px", "width: 2em", "margin: 0 1px", "text-indent: 0",
-                     "font-family: A, b", "font-family: serif", "height: 50%", "height: 70000px"}) +
-                (below(7) == 0 ? " !important; " : "; ");
+                     "font-family: A, b", "font-family: serif", "height: 50%", "height: 70000px"});
+        text += below(7) == 0 ? " !important; " : "; ";
       }
       text += "}\n";
     }
@@ -977,7 +978,12 @@ TEST(CssCascade, AgreesWithTheReferenceImplementationOnRandomSheetsAndDocuments)
       sheets.push_back(book.Sheet(sheetText()));
     }
     ASSERT_TRUE(book.Whole());
-    std::shuffle(sheets.begin(), sheets.end(), rng);
+    // Shuffles the sheets through `below`, so that every standard library puts
+    // them in the same order (std::shuffle's order is the library's own).
+    for (std::size_t i = sheets.size(); i > 1; --i) {
+      const std::size_t j = below(i);
+      std::swap(sheets[i - 1], sheets[j]);
+    }
     if (below(4) == 0) {
       sheets.pop_back();
     }

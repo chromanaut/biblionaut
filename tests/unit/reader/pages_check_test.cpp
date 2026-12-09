@@ -509,9 +509,10 @@ TEST(PagesCheck, LogsWhichFileIsNotABundleAndContinuesWithTheNext) {
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
 
-TEST(PagesCheck, FailsWheneverTheCardStopsResponding) {
+TEST(PagesCheck, EndsWithItsFilesClosedWhereverTheCardStopsResponding) {
   // Count how many turns a whole run takes; then make the card fail after each
-  // of several numbers of turns.
+  // of several numbers of turns. A run whose card fails after the check has
+  // read all it needs passes, so the test requires only that many runs fail.
   int whole = 0;
   {
     CheckFixture fixture;

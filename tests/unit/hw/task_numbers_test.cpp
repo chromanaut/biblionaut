@@ -45,7 +45,7 @@ TEST(TaskNumbers, NumbersTasksInTheOrderOfTheirFirstRequest) {
 // each. The threads run through many tables in turn, so that many searches
 // overlap additions. Under ThreadSanitizer (the threads preset), a read of an
 // entry that nothing orders after its write fails the test as well.
-TEST(TaskNumbers, AssignsEachOfManyThreadsOneNumberWhenTheyRequestAtOnce) {
+TEST(TaskNumbers, GivesEveryNumberToOneThreadWhenMoreThreadsThanItHoldsRequestAtOnce) {
   constexpr std::size_t kSize = 12;
   constexpr std::size_t kThreads = 16;
   constexpr std::size_t kTables = 500;

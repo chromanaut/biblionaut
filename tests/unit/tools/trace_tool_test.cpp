@@ -878,7 +878,7 @@ TEST(FormatEvent, PlacesCrashTraceCorrectlyWhenTheClockWrappedBeforeTheCrash) {
   EXPECT_NE(text.find("[  4292.967296] task 0  reader/heartbeat uptime_s=4292"), std::string::npos) << text;
 }
 
-TEST(IsCodeAddress, KnowsWhereAnEsp32C3RunsCodeFrom) {
+TEST(IsCodeAddress, KnowsWhereAnEsp32C3AndAnEsp32S3RunCodeFromButNotAnUnknownChip) {
   using bn::core::CrashArch;
   using bn::trace_tool::IsCodeAddress;
   EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32C3, 0x42000020));   // Flash.

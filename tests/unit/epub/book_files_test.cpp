@@ -172,10 +172,14 @@ TEST(ZipBookFiles, OpensAFileFromItsPlaceWithoutReadingTheDirectory) {
   // entries' buffer, so that opening it again has to read it again.
   EXPECT_EQ(book.Read("OEBPS/text/a-chapter-with-quite-a-long-name-0.xhtml"), "<html/>");
   EXPECT_EQ(book.archive.Find("no such file", none), ZipStatus::kNotFound);
+  // With the directory's file closed, any read of the directory fails, and
+  // opening the entry from its place still succeeds.
+  book.directory.Close();
   const std::size_t between = book.storage.reads.size();
   std::array<char, bn::epub::kMaxBookPath> path{};
   std::size_t length = 0;
   EXPECT_EQ(BookFixture::ReadFrom(book.files.OpenAt(entry, path, length)), "<html/>");
+  EXPECT_EQ(book.files.Status(), ZipStatus::kOk);
   const std::size_t byPlace = book.storage.reads.size() - between;
   EXPECT_EQ(std::string_view(path.data(), length), last);
   EXPECT_LE(byPlace, 2U);

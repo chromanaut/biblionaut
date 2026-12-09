@@ -1029,6 +1029,22 @@ TEST(Fill, DrawsARampInAnyDirectionWithItsOwnOpacityAtEachPoint) {
   }
   // With the fill at half opacity as well, white is halfway from 100.
   EXPECT_NEAR(DrawnWithRamp(4, 12, Box(0, 0, 4, 12), ramp, 12, 128, 100).At(2, 10), 100 + ((255 - 100) / 2.0), 1);
+
+  // The same ramp, slanting down and to the left: from the top right pixel to
+  // the pixel seven rows below the top left one. Each pixel is as far along as
+  // the pixel below and to the right of it.
+  GrayRamp slant = ramp;
+  slant.across = -GrayRamp::kOne / 10;
+  slant.down = GrayRamp::kOne / 10;
+  slant.at = 3 * (GrayRamp::kOne / 10);
+  const Picture slanted = DrawnWithRamp(4, 12, Box(0, 0, 4, 12), slant, 12, 255, 100);
+  EXPECT_NEAR(slanted.At(3, 0), 50, 1);
+  EXPECT_EQ(slanted.At(0, 7), 255);
+  for (std::size_t y = 0; y + 1 < 12; ++y) {
+    for (std::size_t x = 0; x + 1 < 4; ++x) {
+      EXPECT_EQ(slanted.At(x, y), slanted.At(x + 1, y + 1)) << x << "," << y;
+    }
+  }
 }
 
 TEST(Fill, DrawsARampTheSameInAnyStrips) {

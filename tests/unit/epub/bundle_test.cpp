@@ -1130,9 +1130,10 @@ TEST(BundleMaker, RequiresItsTablesInOrderAndARecordForEveryFile) {
   EXPECT_EQ(maker.Begin(fixture.file), BundleStatus::kMisused);
 }
 
-TEST(BundleMaker, LeavesNoBundleUntilItsLastStep) {
-  // Stopped after any number of steps, with the file closed in whatever state
-  // it is in, the maker leaves no bundle. It writes the header page last.
+TEST(BundleMaker, LeavesNoBundleUntilItWritesTheHeaderPage) {
+  // Stopped after any number of steps before the step that writes the header
+  // page, with the file closed in whatever state it is in, the maker leaves no
+  // bundle. It writes the header page after everything else, and then syncs.
   for (int steps = 0;; ++steps) {
     BundleFixture fixture;
     BundleMaker maker(fixture.page);

@@ -62,7 +62,6 @@ class DeviceLayout {
   // Where the panel's picture goes, which is PanelView::Size() for the same
   // turn.
   Rect Panel() const noexcept { return panel_; }
-  // Every button the device has, once each.
   // Every place where a button is, in the profile's order. A button at
   // several spots appears once for each spot.
   std::span<const ButtonPlace> Places() const noexcept { return std::span(places_).first(count_); }

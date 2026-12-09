@@ -116,7 +116,7 @@ TEST(DeviceLayout, PlacesTheX4sPowerUpAndDownButtonsAlongTheRightEdge) {
   EXPECT_LT(up.y + up.height, down.y);
 }
 
-TEST(DeviceLayout, DrawsTheX4WithItsPanelAndButtonsWhereTheyHaveBeenSeen) {
+TEST(DeviceLayout, LaysOutTheX4AtExactSizesAndPositions) {
   const DeviceLayout layout(bn::hw::X4(), ViewTurn::kAsRead);
   EXPECT_EQ(layout.Size().width, 576);
   EXPECT_EQ(layout.Size().height, 896);
@@ -264,7 +264,7 @@ TEST(DeviceLayout, TurnsToThePanelsOwnOrientationByUndoingTheReadingTurn) {
   }
 }
 
-TEST(DeviceLayout, HasRoomForThePanelAsItIsShown) {
+TEST(DeviceLayout, GivesThePanelThePanelViewsSize) {
   for (const DeviceProfile& device : EveryDevice()) {
     for (const ViewTurn turn : {ViewTurn::kAsRead, ViewTurn::kAsPanel}) {
       const DeviceLayout layout(device, turn);

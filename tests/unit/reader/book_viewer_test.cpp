@@ -4582,7 +4582,9 @@ std::size_t SaidAt(const Fixture& fixture, const std::string& begins) {
       lines.begin());
 }
 
-TEST(BookViewer, FreesAllItsMemoryToImportWhereTheImporterDoesNotFitBesideItAfterShowingItsNote) {
+TEST(BookViewer, FreesAllItsMemoryToImportAfterShowingItsNoteWhenToldToGiveItUp) {
+  // The test calls GiveUpMemoryToImport(), as the application does on a device
+  // where the importer does not fit beside the viewer.
   Fixture fixture;
   fixture.giveUpMemory = true;
   fixture.EpubBook("book", "/pages/book.epub", 2, 12);
@@ -4904,7 +4906,9 @@ TEST(BookViewer, ShowsThePageShownAgainWhenAPressTheOtherWayAbandonsThePageAfter
   EXPECT_TRUE(fixture.display.shownLevels == shown);
 }
 
-TEST(BookViewer, FreesAllItsMemoryToMakeABundleWhereTheImporterDoesNotFitBesideItAfterShowingItsNote) {
+TEST(BookViewer, FreesAllItsMemoryToMakeABundleAfterShowingItsNoteWhenToldToGiveItUp) {
+  // The test calls GiveUpMemoryToImport(), as the application does on a device
+  // where the importer does not fit beside the viewer.
   Fixture fixture;
   fixture.giveUpMemory = true;
   fixture.storage.Put("/pages/book.epub", bn::test::Epub(bn::test::BookOfChapters(2, 12)));

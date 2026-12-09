@@ -1424,7 +1424,8 @@ TEST(Zip, SurvivesFilesThatWereNeverZipFiles) {
   // A number below `limit`.
   const auto below = [&random](std::size_t limit) { return static_cast<std::uint32_t>(random() % limit); };
   for (int trial = 0; trial < 3'000; ++trial) {
-    Bytes zip = Noise(60 + below(600), below(1U << 30U));
+    const std::uint32_t size = 60 + below(600);
+    Bytes zip = Noise(size, below(1U << 30U));
     const std::size_t end = zip.size() - 22;
     const std::uint32_t entries = below(6);
     const std::uint32_t directory = below(end);

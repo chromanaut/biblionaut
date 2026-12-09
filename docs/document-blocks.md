@@ -55,7 +55,7 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   - which table of the document the cell is in, counted from 0 in the order the tables open;
   - its row, counted from 0 in the order the table's `tr` elements open, whatever row group each is in;
   - its column, which is the first column of its row that no cell of a row above holds by its `rowspan`, as HTML lays out a table;
-  - its `rowspan` and `colspan`, each 1 for any value that is not a whole number of at least 1, and capped at 255;
+  - its `rowspan` and `colspan`, each 1 for any value that is not a whole number of at least 1 written in at most nine digits, and capped at 255;
   - whether it is a `th`;
   - how deeply its table is nested in tables, 1 for a table that is in no other.
 

@@ -93,27 +93,36 @@ TEST(Dither, LeavesPixelsThatAreAlreadyLevelsUnchanged) {
 }
 
 TEST(Dither, CarriesTheErrorFromOneCallToTheNext) {
-  // Rows passed one at a time come out the same as rows passed in strips of any
-  // size: the ditherer keeps the error it carries down from one call to the
-  // next.
+  // The ditherer keeps the error it carries down from one row to the next, so
+  // a row passed in a buffer of its own comes out as it does in the whole
+  // picture.
   std::mt19937 random = Repeatable(9);
   std::vector<std::uint8_t> picture(1200);  // 40 by 30.
   for (std::uint8_t& pixel : picture) {
     pixel = static_cast<std::uint8_t>(random() % 256);
   }
   const std::vector<std::uint8_t> whole = Dithered(picture, 40, 2);
-  // A ditherer that begins again forgets the carried error: the next row comes
-  // out as the first row of a picture does.
   std::vector<std::int16_t> errors(Ditherer::ErrorsFor(40));
   Ditherer ditherer;
   ASSERT_TRUE(ditherer.Begin(40, 2, errors));
   std::vector<std::uint8_t> again = picture;
   ASSERT_TRUE(ditherer.Row(std::span(again).first(40)));
+  std::vector<std::uint8_t> next(picture.begin() + 40, picture.begin() + 80);
+  ASSERT_TRUE(ditherer.Row(next));
+  EXPECT_TRUE(std::equal(next.begin(), next.end(), whole.begin() + 40));
+  // A ditherer that begins again forgets the carried error: the next row comes
+  // out as the first row of a picture does.
   ASSERT_TRUE(ditherer.Begin(40, 2, errors));
   std::vector<std::uint8_t> fresh = picture;
   ASSERT_TRUE(ditherer.Row(std::span(fresh).first(40)));
   EXPECT_TRUE(std::equal(again.begin(), again.begin() + 40, fresh.begin()));
   EXPECT_TRUE(std::equal(whole.begin(), whole.begin() + 40, fresh.begin()));
+  // So the second row, passed first, comes out differently from the second row
+  // of the whole picture: the carried error changes it.
+  ASSERT_TRUE(ditherer.Begin(40, 2, errors));
+  std::vector<std::uint8_t> alone(picture.begin() + 40, picture.begin() + 80);
+  ASSERT_TRUE(ditherer.Row(alone));
+  EXPECT_FALSE(std::equal(alone.begin(), alone.end(), whole.begin() + 40));
 }
 
 // Returns a picture dithered to `levels` levels the plain way, a pixel at a

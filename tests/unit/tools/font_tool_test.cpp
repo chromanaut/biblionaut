@@ -1054,6 +1054,24 @@ TEST(FontBuild, DrawsNoSmallCapitalsOrOldstyleFiguresOfAFontWithoutThemNorOfAMon
     EXPECT_EQ(face.smallCapitals, 0U);
     EXPECT_EQ(face.oldstyleFigures, 0U);
   }
+
+  // Noto Sans has both. As the sans it draws them, and as the monospace face
+  // it draws neither.
+  const std::string noto = std::string(BN_TEST_NOTO_DIR) + "/NotoSans-Regular.ttf";
+  const Built mono = BuildImage(ReadPreset("sizes 16\ncharacters U+0020-U+007E\nsans regular " + noto +
+                                               "\nmono regular " + noto + "\nsmall-capitals\noldstyle-figures\n",
+                                           "/"));
+  ASSERT_TRUE(mono.ok) << mono.error;
+  ASSERT_EQ(mono.faces.size(), 2U);
+  for (const bn::font_tool::BuiltFace& face : mono.faces) {
+    if (face.role == FaceRole::kMono) {
+      EXPECT_EQ(face.smallCapitals, 0U);
+      EXPECT_EQ(face.oldstyleFigures, 0U);
+    } else {
+      EXPECT_GT(face.smallCapitals, 0U);
+      EXPECT_GT(face.oldstyleFigures, 0U);
+    }
+  }
 }
 
 TEST(FontPreset, ExpandsTheCapitalsKeywordToTheLatinGreekAndCyrillicCapitalsWithTheirMarksAndTheDigits) {

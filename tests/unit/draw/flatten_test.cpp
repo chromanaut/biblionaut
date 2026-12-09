@@ -397,7 +397,7 @@ TEST(Flatten, DrawsFewerLinesForALooserTolerance) {
   }
 }
 
-TEST(Flatten, NeverCutsACurveIntoMoreThanAThousandLines) {
+TEST(Flatten, NeverCutsACurveIntoMoreThanItsLimitOfLinesAndReachesItForACurveThatBendsOneWay) {
   // From one end of a position's range to the other and back.
   Kept kept;
   PathFlattener flattener(kept, Matrix());
@@ -696,19 +696,34 @@ TEST(Flatten, NeverOverflowsOrExceedsItsBoundOnAnyInput) {
         case 0:
           flattener.LineTo({.x = any(), .y = any()});
           break;
-        case 1:
-          flattener.QuadTo({.x = any(), .y = any()}, {.x = any(), .y = any()});
+        case 1: {
+          // Each point in its own statement: a call's arguments may be
+          // evaluated in any order, and each draws from `random`.
+          const Point control{.x = any(), .y = any()};
+          const Point to{.x = any(), .y = any()};
+          flattener.QuadTo(control, to);
           most = PathFlattener::kMostLinesPerCurve;
           break;
-        case 2:
-          flattener.CubicTo({.x = any(), .y = any()}, {.x = any(), .y = any()}, {.x = any(), .y = any()});
+        }
+        case 2: {
+          const Point first{.x = any(), .y = any()};
+          const Point second{.x = any(), .y = any()};
+          const Point to{.x = any(), .y = any()};
+          flattener.CubicTo(first, second, to);
           most = PathFlattener::kMostLinesPerCurve;
           break;
-        default:
-          flattener.ArcTo(std::max(any(), -kFixedMax), std::max(any(), -kFixedMax), static_cast<Angle>(random()),
-                          random() % 2 == 0, random() % 2 == 0, {.x = any(), .y = any()});
+        }
+        default: {
+          const std::int32_t rx = std::max(any(), -kFixedMax);
+          const std::int32_t ry = std::max(any(), -kFixedMax);
+          const auto rotation = static_cast<Angle>(random());
+          const bool large = random() % 2 == 0;
+          const bool sweep = random() % 2 == 0;
+          const Point to{.x = any(), .y = any()};
+          flattener.ArcTo(rx, ry, rotation, large, sweep, to);
           most = PathFlattener::kMostLinesPerArc;
           break;
+        }
       }
       // Whatever the numbers, one command makes no more lines than the bound
       // for its kind.
@@ -738,7 +753,7 @@ TEST(Flatten, CanDrawAnArcInAsManyLinesAsItsBoundAndNoMore) {
   flattener.ArcTo(AsLength(300000), AsLength(300000), 0, true, true, AsPoint({-300000, 1}));
   EXPECT_FALSE(flattener.Clamped());
   EXPECT_LE(flattener.Lines(), PathFlattener::kMostLinesPerArc);
-  EXPECT_GT(flattener.Lines(), PathFlattener::kMostLinesPerArc / 2);
+  EXPECT_EQ(flattener.Lines(), PathFlattener::kMostLinesPerArc);
   EXPECT_EQ(PathFlattener::kMostLinesPerArc, 32768u);
 }
 

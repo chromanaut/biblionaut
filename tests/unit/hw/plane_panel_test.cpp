@@ -54,6 +54,7 @@ class Picture final : public core::PanelPicture {
   bool StripReady(std::size_t index) const noexcept override { return index < ready; }
   std::span<const std::uint8_t> Strip(std::size_t index) noexcept override {
     ++asked;
+    order.push_back(index);
     if (index == failAt) {
       return {};
     }
@@ -73,9 +74,10 @@ class Picture final : public core::PanelPicture {
   void RefreshStarted() noexcept override { ++refreshes; }
   void OnThePanel() noexcept override { ++shown; }
 
-  int asked = 0;      // Strips requested.
-  int refreshes = 0;  // Refreshes started.
-  int shown = 0;      // Times it was on the panel.
+  int asked = 0;                   // Strips requested.
+  std::vector<std::size_t> order;  // The index of each strip requested, in order.
+  int refreshes = 0;               // Refreshes started.
+  int shown = 0;                   // Times it was on the panel.
   std::size_t failAt = std::numeric_limits<std::size_t>::max();
   std::size_t ready = std::numeric_limits<std::size_t>::max();  // Strips below this are ready.
 
@@ -386,8 +388,16 @@ TEST_F(PlanePanelTest, RequestsTheStripsInOrderOnceEachPass) {
   RunOut();
 
   // Once for black and white, once for the grays, and once more when the panel
-  // writes the picture again afterward.
+  // writes the picture again afterward, each time from the first strip to the
+  // last.
   EXPECT_EQ(static_cast<std::size_t>(bands.asked), 3 * bands.StripCount());
+  std::vector<std::size_t> expected;
+  for (int pass = 0; pass < 3; ++pass) {
+    for (std::size_t index = 0; index < bands.StripCount(); ++index) {
+      expected.push_back(index);
+    }
+  }
+  EXPECT_EQ(bands.order, expected);
 }
 
 TEST_F(PlanePanelTest, GivesThePictureUpWhenAStripCannotBeMade) {

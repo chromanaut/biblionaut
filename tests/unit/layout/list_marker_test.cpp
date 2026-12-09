@@ -59,7 +59,7 @@ TEST(ListMarker, WritesLettersFromAToZAndThenTwoAndThreeLetters) {
   EXPECT_EQ(Text(StyleMarker::kUpperAlpha, 0), "0.");
 }
 
-TEST(ListMarker, WritesRomanNumeralsFrom1To3999AndDigitsBeyond) {
+TEST(ListMarker, WritesRomanNumeralsFrom1To3999AndOtherNumbersInDigits) {
   const std::array<std::pair<std::uint32_t, const char*>, 14> cases = {{{1, "i."},
                                                                         {3, "iii."},
                                                                         {4, "iv."},

@@ -318,7 +318,7 @@ TEST(StorageCheck, FailsOnStorageThatBreaksTheRulesForOpenFiles) {
   }
 }
 
-TEST(StorageCheck, FailsIfChangingTheFileLeavesTheWrongContents) {
+TEST(StorageCheck, FailsIfTheFileIsGoneBeforeItIsChangedOrWrongAfterward) {
   // The file is gone when the check is about to change it.
   {
     CheckFixture fixture;

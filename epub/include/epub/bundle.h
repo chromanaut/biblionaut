@@ -238,8 +238,10 @@ struct BundleTotals {
 //
 // The file is a new, empty file that the caller has opened
 // (OpenMode::kCreate), and nothing else uses it until the bundle is
-// created. Until then, and if creation is cut short at any point, the file
-// is not a bundle: opening it reports that, and the bundle is rebuilt.
+// created. The maker writes the header page after everything else, and then
+// syncs. Until it writes the header page, and if creation is cut short before
+// then, the file is not a bundle: opening it reports that, and the bundle is
+// rebuilt.
 //
 // Its memory is a page that the caller provides, which holds the part of a
 // table that the caller has passed and BundleMaker has not yet written. A

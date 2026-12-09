@@ -103,6 +103,9 @@ class FakePictures final : public bn::epub::BookPictures {
   // Returns null for a picture that has no file.
   [[nodiscard]] bn::core::ByteSource* OpenPicture(std::uint16_t number, bn::core::PictureKind& kind) noexcept override {
     opened.push_back(number);
+    if (book != nullptr) {
+      bookReadAt.push_back(book->bytesRead);
+    }
     const auto found = files.find(number);
     if (found == files.end()) {
       return nullptr;
@@ -117,6 +120,10 @@ class FakePictures final : public bn::epub::BookPictures {
   std::map<std::uint16_t, std::pair<std::string, bn::core::PictureKind>> files;
   mutable std::vector<std::string> asked;
   std::vector<std::uint16_t> opened;
+  // If a test sets `book`, each opening records how many bytes of the book's
+  // files had been read by then.
+  const FakeBook* book = nullptr;
+  std::vector<std::uint64_t> bookReadAt;
   std::optional<bn::core::MemoryByteSource> source;
 };
 
@@ -877,6 +884,7 @@ TEST(ChapterImport, ReadsEachPicturesSizeFromItsFileAfterTheDocumentEnds) {
   FakeSizer sizer;
   f.pictures = &pictures;
   f.sizer = &sizer;
+  pictures.book = &f.book;
   ASSERT_EQ(f.Import(Page("<p>x<img src='a.png'/><img src='b.png'/><img src='c.png'/><img src='d.png'/>"
                           "<img src='e.svg'/><img src='a.png'/><img src='missing.png'/><img src='g.png'/>"
                           "<img src='f.png'/></p>")),
@@ -887,6 +895,9 @@ TEST(ChapterImport, ReadsEachPicturesSizeFromItsFileAfterTheDocumentEnds) {
   // 65,535.
   EXPECT_EQ(pictures.opened, (std::vector<std::uint16_t>{3, 7, 9, 11, 12, 14, 15}));
   EXPECT_EQ(sizer.begun, 6);
+  // The importer reads nothing more from the book's files once it opens the
+  // first picture, so it has finished the document by then.
+  EXPECT_EQ(pictures.bookReadAt, std::vector<std::uint64_t>(7, f.book.bytesRead));
   ASSERT_EQ(f.directory.size(), 7U);
   std::vector<std::string> sizes;
   sizes.reserve(f.directory.size());
@@ -1885,7 +1896,7 @@ TEST(ChapterImport, DoesNothingAtAStepBeforeItHasBegun) {
   EXPECT_EQ(f.book.opens, 0U);
 }
 
-TEST(ChapterImport, WritesNoMorePerStepThanItsStatedBoundForAnyDocument) {
+TEST(ChapterImport, WritesNoMorePerStepThanItsStatedBoundForTheDensestBlocks) {
   // Blocks as close together as a document can have them, each with as
   // long a record as the book's sheet can produce.
   std::string body = "<div class='all'>";
@@ -2221,7 +2232,7 @@ TEST(ChapterImport, ContinuesAParagraphInTheStyleOfItsText) {
   }
 }
 
-TEST(ChapterImport, CutsAParagraphNeitherInsideALinkNorAfterAnId) {
+TEST(ChapterImport, AvoidsCuttingAParagraphInsideALinkOrAfterAnId) {
   // The first two full stops that the importer may cut a block after are inside
   // a link, and the next one has an id after it, so the importer cuts the
   // paragraph after the full stop that follows. The text before them ends a few

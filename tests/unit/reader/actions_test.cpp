@@ -36,7 +36,11 @@ TEST(Actions, MapAReleasedOrHeldButtonToNoAction) {
 }
 
 TEST(Actions, AreEachNamed) {
+  EXPECT_EQ(std::string(bn::reader::ActionName(Action::kNone)), "none");
   EXPECT_EQ(std::string(bn::reader::ActionName(Action::kNext)), "next");
+  EXPECT_EQ(std::string(bn::reader::ActionName(Action::kPrevious)), "previous");
+  EXPECT_EQ(std::string(bn::reader::ActionName(Action::kNextChapter)), "next chapter");
+  EXPECT_EQ(std::string(bn::reader::ActionName(Action::kPreviousChapter)), "previous chapter");
   EXPECT_EQ(std::string(bn::reader::ActionName(Action::kMenu)), "menu");
   EXPECT_EQ(std::string(bn::reader::ActionName(Action::kSelect)), "select");
   EXPECT_EQ(std::string(bn::reader::ActionName(Action::kBack)), "back");

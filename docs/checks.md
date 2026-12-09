@@ -112,7 +112,7 @@ When its turn has lasted that long, the queue ends the command and everything it
 It first asks them to stop (SIGTERM), and five seconds later forces them to (SIGKILL), and it reports this on the command's standard error:
 
 ```
-queued: sh -c 'sleep 30 & sleep 30; wait' has run for the 2 s it was given, and is being ended.
+queued: sh -c 'sleep 30 & sleep 30; wait' has run for its limit of 2 s; the queue is ending it.
 ```
 
 A limit of half a minute or less, the time that makes a command short, counts as having been short, so such a command goes ahead in the same way from its first turn.
@@ -292,7 +292,7 @@ $ tools/check-firmware-size.py build/fw-book-viewer
 The firmware built with -DBN_BOOK_VIEWER=ON is over its limit for image in app/firmware/size-limits:
   image  545071 bytes, over its limit of 524288 (line 24) by 20783
   dram    73509 bytes, of 75776
-If the change needs more, raise the limit there, in the same pull request, so that the growth is seen in review. A limit is the size rounded up to a whole step and a step more (32768 bytes for image), on a line of its own:
+If the change needs more, raise the limit there, in the same pull request, so that reviewers see the growth. A limit is the size rounded up to a whole step, plus one more step (32768 bytes for image), on a line of its own:
   image 589824 -DBN_BOOK_VIEWER=ON
 ```
 
@@ -349,13 +349,13 @@ The script prints a line for each dependency, and fails if any is behind.
 This is the output of one run:
 
 ```
-expat       2.10.0      2.11.0 is out: move to it in third_party/expat/CMakeLists.txt
-FreeType    2.15.0      the newest
-SDL         3.4.18      3.4.22 is out: move to it in third_party/sdl/CMakeLists.txt
-zlib        1.3.2       1.4 is out: move to it in third_party/zlib/CMakeLists.txt
-GoogleTest  1.17.0      1.18.0 is out: move to it in tests/CMakeLists.txt
-ESP-IDF     6.1.1       the newest
-check-deps: 4 behind; the version and its hash are moved together, with THIRD_PARTY.md's entry
+expat       2.10.0      2.11.0 is available: update the pin in third_party/expat/CMakeLists.txt
+FreeType    2.15.0      up to date
+SDL         3.4.18      3.4.22 is available: update the pin in third_party/sdl/CMakeLists.txt
+zlib        1.3.2       1.4 is available: update the pin in third_party/zlib/CMakeLists.txt
+GoogleTest  1.17.0      1.18.0 is available: update the pin in tests/CMakeLists.txt
+ESP-IDF     6.1.1       up to date
+check-deps: 4 dependencies have a newer release; update each pin's version and hash together, and its dependency's entry in THIRD_PARTY.md
 ```
 
 `.github/workflows/deps.yml` runs it every day on GitHub's own runners, in seconds, and on demand with `gh workflow run deps.yml`.

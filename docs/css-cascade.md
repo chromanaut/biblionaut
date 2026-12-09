@@ -113,7 +113,7 @@ A table of all a book's rules, in the 28 books with style sheets:
   nodes: 7 at the median, 42 for nine in ten, 51 at the most
   books whose table is over 8 KB, 12 KB, 16 KB, 20 KB and 24 KB: 0, 0, 0, 0, 0
   rules left out of a table of 64 KB: 0
-  bytes kept for each open element, in the documents the cascade was tried on: 2 at the median, 10 for nine in ten, 14 at the most
+  bytes stored for each open element, in the documents that the script compared: 2 at the median, 10 for nine in ten, 14 at the most
   the most work for one element: 42 at the median, 119 for nine in ten, 150 at the most
 ```
 

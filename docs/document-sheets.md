@@ -201,14 +201,14 @@ The checksum is computed three separate ways: by the unit tests from lines writt
 Over `corpus/`:
 
 ```
-What documents ask for: 859 documents are given 1676 sheets, 0 of them with rules of their own:
+What documents ask for: 859 documents receive 1676 sheets, and 0 of the documents have rules of their own:
   sheets a book's documents ask for between them: 3 at the median, 4 for nine in ten, 4 at the most
-  the most sheets one document is given: 3 at the median, 4 for nine in ten, 4 at the most
+  the most sheets that one document receives: 3 at the median, 4 for nine in ten, 4 at the most
   bytes for the names of a book's sheets: 38 at the median, 50 for nine in ten, 50 at the most
   nothing was left out
 
-Through the spines, in reading order: 840 documents. Reads of the file to find their sheets:
-  each document opened from where the package says it is: 938 in all; for a book, 16 at the median, 102 for nine in ten, 154 at the most
+The spines, in reading order: 840 documents, and the reads of the file needed to find their sheets:
+  each document opened from the place that the package records: 938 in all; for a book, 16 at the median, 102 for nine in ten, 154 at the most
   each document found in the ZIP file by its name: 1080 in all; for a book, 17 at the median, 115 for nine in ten, 185 at the most
 ```
 

@@ -29,7 +29,7 @@ llvm="$(tr -d '[:space:]' < "$root/tools/llvm-version")"
 # shellcheck source=/dev/null
 . /etc/os-release
 if [ "${ID:-}" != ubuntu ] || [ "${VERSION_ID:-}" != 24.04 ]; then
-  echo "warning: this is ${PRETTY_NAME:-not Ubuntu}, and the packages named here are Ubuntu 24.04's." >&2
+  echo "warning: this system is ${PRETTY_NAME:-not Ubuntu}, and this script installs Ubuntu 24.04's packages." >&2
 fi
 codename="${VERSION_CODENAME:-noble}"
 
@@ -60,12 +60,12 @@ user="$(id -un)"
 dialout=""
 if ! id -nG "$user" | tr ' ' '\n' | grep -qxF dialout; then
   sudo usermod -aG dialout "$user"
-  dialout="Added to the group dialout, for a device's serial port: from the next login (in WSL, after wsl --shutdown)."
+  dialout="Added $user to the group dialout, which has access to a device's serial port. The change takes effect at the next login (in WSL, after wsl --shutdown)."
 fi
 
 cat <<EOF
 
-Installed. CC and CXX are set in terminals opened from now on (or after: source ~/.bashrc).${dialout:+
+Installed. Terminals opened from now on set CC and CXX (in this one, run: source ~/.bashrc).${dialout:+
 $dialout}
 The host build, and its tests:  cmake --preset host && cmake --build --preset host && ctest --preset host
 The firmware, once:             tools/setup-idf.sh   (a few gigabytes, into .esp/)

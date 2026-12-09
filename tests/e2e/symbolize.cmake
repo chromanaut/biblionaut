@@ -142,7 +142,7 @@ ${report_end}
               | ELF file SHA256: ${id_second}
 === crash report: 3 restarts ago ended in a crash ===
   firmware   0.1.0+lost  (ELF 000000000)
-      [bn-symbolize] no ELF file for firmware 000000000 in ${shown}/archive; its addresses are left as they are
+      [bn-symbolize] no ELF file for firmware 000000000 in ${shown}/archive; its addresses stay unchanged
              sp+0x004  0x4200c3d4
 ${report_end}
               | Saved PC:0x4200c3d4
@@ -178,7 +178,7 @@ set(expected
       0x4200a1b2: Crash() at crash.cpp:7 [the first build]
               | ELF file SHA256: ${id_second}
       [bn-symbolize] using ${shown}/archive/0.1.0+second-${hash_second}.elf
-      [bn-symbolize] warning: addresses above, outside crash reports, were looked up in ${shown}/first.elf, which is not this firmware
+      [bn-symbolize] warning: the lookups above, outside crash reports, used ${shown}/first.elf, which is not this firmware
               | Saved PC:0x4200a1b2
       0x4200a1b2: Crash() at crash.cpp:7 [the second build]
 ")

@@ -343,13 +343,13 @@ def main(arguments: list[str]) -> int:
         if fix:
             path.write_text(written, encoding="utf-8")
     for path in wrong:
-        print(f"{shown(path)}: {'rewritten' if fix else 'not written a sentence to a line'}")
+        print(f"{shown(path)}: {'rewritten' if fix else 'does not have one sentence per line'}")
     for path, number, length in long:
         print(f"{shown(path)}:{number}: a row of a table of {length} characters, more than {MOST_IN_A_ROW}")
     if wrong and not fix:
         print("tools/check-docs.py --fix rewrites them.", file=sys.stderr)
     if long:
-        print("A table holds short entries: what is more goes after it, a sentence to a line, or the table becomes a list.", file=sys.stderr)
+        print("Keep table entries short: put a longer explanation after the table, one sentence per line, or turn the table into a list.", file=sys.stderr)
     return 1 if long or (wrong and not fix) else 0
 
 

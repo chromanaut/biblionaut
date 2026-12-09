@@ -182,14 +182,14 @@ class Symbolizer:
         if self.elf_is_fixed:
             if build_id not in self.warned_ids:
                 self.warned_ids.add(build_id)
-                self.note(f"warning: {display_path(current.path)} is not firmware {build_id}; its answers may be wrong")
+                self.note(f"warning: {display_path(current.path)} is not firmware {build_id}; the functions and lines it reports may be wrong")
             return current
         archived = find_in_archive(build_id, self.archive)
         if archived is not None:
             self.note(f"using {display_path(archived)}")
             return Elf(archived, confirmed=True)
         self.note(
-            f"no ELF file for firmware {build_id} in {display_path(self.archive)}; its addresses are left as they are"
+            f"no ELF file for firmware {build_id} in {display_path(self.archive)}; its addresses stay unchanged"
         )
         return Elf(None, confirmed=True)
 
@@ -199,7 +199,7 @@ class Symbolizer:
         self.running = self.elf_for(build_id, before)
         if self.running is not before and before.used_unconfirmed:
             self.note(
-                f"warning: addresses above, outside crash reports, were looked up in {display_path(before.path)}, "
+                f"warning: the lookups above, outside crash reports, used {display_path(before.path)}, "
                 "which is not this firmware"
             )
 
@@ -316,7 +316,7 @@ def main() -> int:
         default=DEFAULT_ELF,
         help="the ELF file of the running firmware until it names itself (default: the last local build)",
     )
-    parser.add_argument("--archive-dir", type=Path, default=DEFAULT_ARCHIVE, help="where archived ELF files are kept")
+    parser.add_argument("--archive-dir", type=Path, default=DEFAULT_ARCHIVE, help="the folder that holds the archived ELF files")
     parser.add_argument("--addr2line", help="the addr2line program to use (default: the one ESP-IDF installed)")
     parser.add_argument("--archive", type=Path, metavar="ELF", help="add ELF to the archive and exit (used by the build)")
     parser.add_argument("--label", default="firmware", help="with --archive: the firmware's version, for the file name")
@@ -332,7 +332,7 @@ def main() -> int:
 
     addr2line = find_addr2line(arguments.addr2line)
     if addr2line is None:
-        print("error: riscv32-esp-elf-addr2line not found. Run tools/setup-idf.sh, or pass --addr2line.", file=sys.stderr)
+        print("error: cannot find riscv32-esp-elf-addr2line. Run tools/setup-idf.sh, or pass --addr2line.", file=sys.stderr)
         return 1
 
     assumed = arguments.assume_elf if arguments.assume_elf.is_file() else None

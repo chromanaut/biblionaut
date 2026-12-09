@@ -147,7 +147,7 @@ def library_include_dirs(compiler: str, arguments: list[str], cache: dict) -> li
                 if "/lib/gcc/" not in path and path not in dirs:
                     dirs.append(path)
         if not dirs:
-            sys.exit(f"error: could not ask {compiler} where its library headers are:\n{result.stderr}")
+            sys.exit(f"error: {compiler} did not report where its library headers are:\n{result.stderr}")
         cache[key] = dirs
     return cache[key]
 
@@ -199,9 +199,9 @@ def is_device_source(path: Path) -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Runs clang-tidy on the code that only the firmware build compiles.")
+    parser = argparse.ArgumentParser(description="Runs clang-tidy on the project's code as the firmware build compiles it.")
     parser.add_argument("build", nargs="?", type=Path, default=DEFAULT_BUILD, help="the firmware build directory")
-    parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1, help="files to check at once")
+    parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1, help="the number of files to check in parallel")
     options = parser.parse_args()
     # One heavy check runs at a time on a machine: this script waits for its
     # turn (tools/queued explains how), and starts again from the top when it
@@ -225,7 +225,7 @@ def main() -> int:
             continue
         neighbours = [entry for path, entry in sorted(entries.items()) if path.parent == source.parent]
         if not neighbours:
-            sys.exit(f"error: nothing in {database} is compiled from {source.parent}, to take {source.name}'s options from")
+            sys.exit(f"error: {database} compiles no file in {source.parent}, so the script has no options to check {source.name} with")
         translated.append(translate(neighbours[0], build, cache, definitions, source))
     device_count = sum(1 for entry in translated if is_device_source(Path(entry["file"])))
     if device_count == 0:

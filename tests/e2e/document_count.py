@@ -149,8 +149,8 @@ def main() -> int:
         # book_chapters.py and import_tool.py check.
         said = "".join(line for line in said.splitlines(keepends=True)
                        if not line.startswith(("The documents of their spines, imported", "Their pictures: ",
-                                               "The sizes of the pictures", "Their tables' cells: ")) and
-                       " of the chapters walked, " not in line)
+                                               "The sizes of the pictures", "Their tables' cells: ",
+                                               "bn-pages walked ")))
         expect(said.split("\n", 1)[1] == EXPECTED,
                f"what check-books.py said of the two books:\n{said}\nand what it should say after its first line:\n"
                f"{EXPECTED}")

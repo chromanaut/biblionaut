@@ -160,7 +160,7 @@ Every line must agree, on sheets the test generates, on 600 of them damaged at r
 Over `corpus/` its report begins:
 
 ```
-Style sheets: 1406 rules read, with 3947 declarations; 877 things skipped, in 28 books:
+Style sheets: 1406 rules read, with 3947 declarations; 877 items skipped, in 28 books:
        518  in   28 books  property
        134  in   15 books  pseudo-class
         78  in   26 books  at-rule
@@ -169,7 +169,7 @@ Style sheets: 1406 rules read, with 3947 declarations; 877 things skipped, in 28
         19  in    9 books  media block
         17  in   17 books  value
          2  in    1 books  sibling selector
-  property, the 30 skipped most often of 32:
+  property, the 30 of 32 skipped most often:
           75  in   15 books  all
           57  in   19 books  color
           39  in   19 books  background-color

@@ -162,18 +162,18 @@ blocks b58446c6 elements=8 lines=35 table_bytes=307 nodes=2 level_bytes=2 left_o
 Over `corpus/`:
 
 ```
-The blocks of the 141 documents they were looked for in: 6895 blocks:
-  5368 paragraphs, 243 headings, 332 items of lists, 905 cells of tables, 47 rules
-       332  in   12 books  the first block of an item, with its marker
+The blocks of the 141 documents that the script compared: 6895 blocks:
+  5368 paragraphs, 243 headings, 332 list items, 905 table cells, 47 rules
+       332  in   12 books  the first block of a list item, with its marker
       2876  in   17 books  a line ended by br
         40  in   15 books  a picture
-         1  in    1 books  a first letter with a style of its own
+         1  in    1 books  a first letter with its own style
          1  in    1 books  of those, floated: a drop cap
          0  in    0 books  a block that begins in floated text
-        12  in    1 books  a block in something floated
+        12  in    1 books  a block inside a floated element
         53  in    4 books  a block centered by its margins
-       930  in   11 books  a block in a table's cell, which says where the cell is
-         0  in    0 books  a table deeper than are followed, or a rowspan past them
+       930  in   11 books  a block in a table cell, which records where the cell is
+         0  in    0 books  a table nested deeper than the tracked depth, or a rowspan beyond the tracked columns
   the most work for one call: 18 at the median, 64 for nine in ten, 64 at the most
 ```
 

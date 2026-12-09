@@ -36,22 +36,22 @@ namespace bn::reader {
 // together. The panel keeps its drive voltages on for two seconds after a
 // refresh, for the next press. Once a picture is showing, the viewer has the
 // panel write the one after it ahead (core::Display::Prepare()), so that Down
-// has only to start the refresh. Nothing here waits: Tick() gives the panel a
-// slice of time and returns.
+// has only to start the refresh. Nothing here waits: Tick() runs the panel for
+// a slice of time and returns.
 class PatternViewer {
  public:
   enum class State : std::uint8_t {
     kNotStarted,
     kReady,
-    kFailed,  // The panel failed to start, refused something, or never finished what it was doing.
-    kAsleep,  // Asked to sleep, and the panel is asleep (Sleep()).
+    kFailed,  // The panel failed to start, rejected something, or never finished what it was doing.
+    kAsleep,  // The application called Sleep(), and the panel is asleep.
   };
 
   PatternViewer(core::Display& display, core::Clock& clock) noexcept : display_(display), clock_(clock) {}
 
   // Sets the panel up and shows the first picture.
   void Start() noexcept;
-  // Takes a button event. Only presses matter.
+  // Handles a button event. Only presses matter.
   void OnInput(const core::InputEvent& event) noexcept;
   // Moves on when the panel and the clock allow. Call often.
   void Tick() noexcept;
@@ -68,7 +68,7 @@ class PatternViewer {
 
   // Whether Tick() has nothing to do: the panel is not busy, no press is
   // waiting, and the next picture has been written ahead where the panel can
-  // take it. The panel may still be waiting for the clock to switch its
+  // accept it. The panel may still be waiting for the clock to switch its
   // voltages off; a Tick() every few tens of milliseconds is enough for that.
   bool Idle() const noexcept;
 
@@ -96,7 +96,7 @@ class PatternViewer {
     std::uint8_t number = 0;  // 1 to 4.
   };
 
-  // What the buttons have asked for that has not been done yet.
+  // What the buttons have requested that the viewer has not done yet.
   struct Request {
     bool waiting = false;
     int steps = 0;        // Pictures forward, minus pictures back.
@@ -107,7 +107,7 @@ class PatternViewer {
   };
 
   void Act(const Request& request) noexcept;
-  // The refresh of the picture asked for has been started.
+  // The refresh of the requested picture has started.
   void RefreshStarted() noexcept;
   void Fail() noexcept;
 
@@ -122,11 +122,11 @@ class PatternViewer {
   std::uint8_t picture_ = 0;  // On the panel, or on its way there.
   bool sleepAsked_ = false;
   Request request_;
-  // The press that asked for the picture on its way, until its refresh has
+  // The press that requested the picture on its way, until its refresh has
   // started.
   std::uint64_t pressedAtUs_ = 0;
   core::Button pressed_ = core::Button::kBack;
-  // The picture on its way was asked for at this time, and has not been
+  // The picture on its way was requested at this time, and has not been
   // found on the panel yet.
   bool showing_ = false;
   std::uint64_t showAskedUs_ = 0;

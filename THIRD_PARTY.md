@@ -96,7 +96,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 
 [Courier Prime](https://quoteunquoteapps.com/courierprime) 3.018, at commit `7fd585a2` of [quoteunquoteapps/CourierPrime](https://github.com/quoteunquoteapps/CourierPrime): the regular and the bold.
 
-- **Used for**: The monospace face of the presets (`tools/font/presets/mono-courier-prime.preset`), unless the build asks for the monospace face of a preset's own family.
+- **Used for**: The monospace face of the presets (`tools/font/presets/mono-courier-prime.preset`), unless the build requests the monospace face of a preset's own family.
   In the host tests, it is the real font that the tests run the font builder on (`tests/unit/tools/font_tool_test.cpp`, `tests/e2e/font_tool.py`, `tests/e2e/text_viewer.py`).
 - **License**: SIL Open Font License 1.1, read from `OFL.txt` at that commit and from the font files themselves.
   Copyright 2015 The Courier Prime Project Authors.
@@ -110,7 +110,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 
 [Noto Serif, Noto Sans](https://notofonts.github.io) 2.015 and Noto Sans Mono 2.014, at commit `d14cc173` of [notofonts/notofonts.github.io](https://github.com/notofonts/notofonts.github.io): the unhinted TrueType files, four styles of the serif and the sans and two of the monospace; and from the same commit the regular of Noto Sans Math 3.000, Noto Sans Symbols 2.003 and Noto Sans Symbols 2 2.008.
 
-- **Used for**: The preset that a fonts image is made from unless another is asked for (`tools/font/presets/noto.preset`, `mono-noto.preset`).
+- **Used for**: The preset that a fonts image is made from unless another is requested (`tools/font/presets/noto.preset`, `mono-noto.preset`).
   Noto Sans is the fallback face of the other presets, and Noto Sans Math, Noto Sans Symbols and Noto Sans Symbols 2 are the fallback for symbols in every preset (`symbols.preset`).
   In the host tests, Noto Serif Italic and Noto Sans Regular are the real fonts on which the tests check how the font builder reads kerning, ligatures and small capitals (`tests/e2e/font_kerning.py`, `font_ligatures.py`, `font_small_capitals.py`).
   The unit tests also use Noto Sans Regular, with Courier Prime, to test a fallback drawn from two files (`tests/unit/tools/font_tool_test.cpp`).
@@ -229,7 +229,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 
 [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader).
 
-- **Used for**: How to tell an X3 from an X4: that the X3 has a fuel gauge, a clock and a motion sensor on I2C (GPIO 20 and 0), their addresses, which register of each to read and what it has to hold for the chip to count, and that two probes must each find two of them.
+- **Used for**: How to distinguish an X3 from an X4: that the X3 has a fuel gauge, a clock and a motion sensor on I2C (GPIO 20 and 0), their addresses, which register of each to read and what it has to hold for the chip to count, and that two probes must each find two of them.
 - **License**: MIT.
   Copyright (c) 2025 Dave Allie.
 - **How it is obtained**: Nothing is downloaded or copied.
@@ -312,7 +312,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 
 Granlund and Montgomery's division by multiplication (Torbjörn Granlund and Peter L. Montgomery, *Division by Invariant Integers using Multiplication*, PLDI 1994, figure 4.1).
 
-- **Used for**: How `draw/divide.h` divides every pixel of a row by the same number: it computes a multiplier and two shifts once, and they give the same quotient as division.
+- **Used for**: How `draw/divide.h` divides every pixel of a row by the same number: it computes a multiplier and two shifts once, and they produce the same quotient as division.
 - **License**: A published method.
   No code was taken.
 - **How it is obtained**: Nothing is downloaded or copied.
@@ -328,7 +328,7 @@ The JPEG standard (ITU-T Recommendation T.81, *Digital compression and coding of
 - **License**: A published standard.
   No code was taken.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The reader and the tests' encoders are our own code, and the Annex K tables are written into them from the standard.
+  The JPEG reader and the tests' encoders are our own code, and the Annex K tables are written into them from the standard.
 - **Shipped in firmware**: Yes (as that method).
 
 ### The HTML Standard

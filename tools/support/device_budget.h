@@ -18,8 +18,8 @@ namespace bn::tools {
 constexpr std::size_t HeapPsramOfDevice(std::string_view device) noexcept { return device == "t5" ? 8388608 : 0; }
 
 // Returns the budget (epub/memory_budget.h) of the device that the
-// BN_DEVICE environment variable names, so that a tool refuses what that
-// device refuses. Returns none where the variable names no device; a tool
+// BN_DEVICE environment variable names, so that a tool rejects what that
+// device rejects. Returns none where the variable names no device; a tool
 // then provides each of its readers with as much memory as any book needs.
 inline std::optional<epub::MemoryBudget> DeviceBudget() noexcept {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): read once, before any other thread exists.

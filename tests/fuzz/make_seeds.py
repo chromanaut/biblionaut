@@ -183,7 +183,7 @@ def inflate_seeds() -> None:
     # pattern of 15 bits and 13 extra bits, 28 in all. That is more than the
     # inflater holds in its bit buffer once it has read the pattern, so it
     # has to refill the buffer in the middle of a distance. No compressor
-    # gives the furthest distances the longest patterns, so this script
+    # assigns the longest patterns to the furthest distances, so this script
     # writes the block's codes itself: two letters, the end, and repeats of
     # 3 and of 258; and distances of about 2,000 in one bit, the two
     # furthest in 15, and thirteen more that nothing uses, to fill the
@@ -1226,7 +1226,7 @@ def document_sheets_seeds() -> None:
         "cut.xhtml": "<html><head><style>p { margin: 0 }</style><style>h1 { margin: 0 } h2 { margin: 0 }",
         "only.xhtml": "<html><head><style>p { margin: 0 } h1 { margin: 0 }",
     })
-    # The target first asks for a document of this name, expecting none.
+    # The target first looks up a document of this name, expecting none.
     seed("a-file-with-the-name-of-the-document-that-is-not-there", {
         "no such document": sheets_page(sheets_link("a.css") + sheets_link("gone.css")),
         "page.xhtml": sheets_page(sheets_link("a.css")),
@@ -2078,7 +2078,7 @@ def svg_seeds() -> None:
     # With no memory to keep them in, and with room for none of them, for the first, and for all but the last.
     for room, name in ((1, "no"), (2, "24-bytes-of"), (3, "96-bytes-of"), (4, "300-bytes-of"), (5, "1024-bytes-of")):
         seed(f"things-defined-and-used-with-{name}-room", DEFINED, piece=3 + room % 3, rows=room, room=room)
-    # With 24 bytes: the first definition takes 22 of them, which leaves fewer than the eight that record where it is.
+    # With 24 bytes: the first definition occupies 22 of them, which leaves fewer than the eight that record its place.
     seed("room-for-something-and-not-for-where-it-is",
          drawing(b"<defs><path id='first-one'/><rect id='b' width='4' height='4'/></defs><use href='#first-one'/><use href='#b'/>"),
          piece=2, rows=2, room=2)
@@ -2380,7 +2380,7 @@ def paragraph_seeds() -> None:
     # Web and e-mail addresses, which show no hyphen and may end a line
     # where the Chicago Manual of Style allows, with punctuation around
     # them; words that are nearly addresses; and an address longer than the
-    # longest word that the setter takes whole.
+    # longest word that the setter accepts whole.
     addresses = (
         "Write to keeper@harbour.test, or mailto:the_keeper@harbour.test, or see "
         "http://www.harbour-lights.test/lamps/lighter.html?lamp=lit&quay=dark#evening "
@@ -2391,7 +2391,7 @@ def paragraph_seeds() -> None:
     seed("addresses-on-narrow-lines", 3, addresses, at_a_time=2)
     seed("an-address-too-long-for-a-word", 4, b"see http://lamp.test/" + b"harbour/" * 50 + b"evening and on")
 
-    # Runs of bytes with no space in them: one longer than the setter takes
+    # Runs of bytes with no space in them: one longer than the setter accepts
     # as a word, one of multibyte characters, and one with combining marks
     # over letters.
     seed("a-word-too-long", 4, b"see " + b"harbour" * 100 + b" and on")
@@ -2627,7 +2627,7 @@ def face_setting_seeds() -> None:
     write("face_setting", "more-faces-than-numbers", head() + block() + many + many + block(1200) + many)
     write("face_setting", "more-faces-than-numbers-before-any-block", head(sans=True) + many + many)
     # Text raised, lowered, and both, in two sizes, in a block, in a larger one and in one whose step is not a
-    # whole number of thirds or fifths; and at the smallest step, where raised text takes the face of the text
+    # whole number of thirds or fifths; and at the smallest step, where raised text uses the face of the text
     # around it.
     moved = b"".join(run(bits, 0, size) for size in (800, 1000) for bits in (32, 64, 96, 33, 66))
     write("face_setting", "raised-and-lowered",
@@ -3614,8 +3614,8 @@ def segment_seeds() -> None:
 
 # ---- chapter_pager: byte 0 (a segment that the target writes, or the
 # input's bytes, and how much memory the pager has), the page's height and
-# width, two bytes from which the target computes the places it asks about;
-# then things to pass to the writer, or a segment ----
+# width, two bytes from which the target computes the places whose pages it
+# requests; then things to pass to the writer, or a segment ----
 
 def chapter_pager_seeds() -> None:
     clear("chapter_pager")
@@ -4183,7 +4183,7 @@ def font_seeds() -> None:
     struct.pack_into("<H", spoiled, 6, 1025)
     seed("more-faces-than-may-be", bytes(spoiled))
 
-    # Kerning: a face that kerns, asked for letters that it kerns; two faces
+    # Kerning: a face that kerns, queried for letters that it kerns; two faces
     # that kern the same letters differently, and one beside them that does
     # not kern. Four classes of first glyphs and five of second glyphs, so
     # that a row's length differs from the number of rows.
@@ -4233,7 +4233,7 @@ def font_seeds() -> None:
     two = bytearray(font_image(kerned + [{"role": 1, "style": 0, "size": 20, "glyphs": letters, "kerning": pairs}]))
     two[16 + 48 + 36:16 + 48 + 40] = two[16 + 36:16 + 40]
     seed("kerning-before-its-face", bytes(two), asked=(0x61, 0x62, 0x64, 0x63))
-    # Ligatures: a face that joins letters, asked for the letters it joins.
+    # Ligatures: a face that joins letters, queried for the letters it joins.
     # A ligature of three letters comes before one of its first two, as a
     # font orders them; one is drawn with a character's glyph and the
     # others with glyphs that no character has; and the last is made of the

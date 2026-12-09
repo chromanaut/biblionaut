@@ -14,10 +14,10 @@ It also assigns each run of a block's text one of the measure's style numbers, a
 - **The hyphenator of a run's language breaks the run's words**, and no hyphenator ever breaks a heading's words.
   The code that opens a chapter (the book viewer, the pages check or `bn-pages`) works out which hyphenator, if any, serves each of the chapter's languages and the book's language, and passes that to the setting (`HyphenateIn()`).
   The setting assigns no hyphenator to a run in a language that no hyphenator serves ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
-  A setting has no hyphenator for any language until that code tells it about a chapter, and the setting keeps what the code told it when the reader chooses again.
+  A setting has no hyphenator for any language until that code passes it a chapter's hyphenators, and the setting keeps them when the reader makes new choices.
 - **Sizes come from the image.**
   The steps that text is laid out at are the sizes at which the image has a regular face in the role the reader chose (serif or sans): the 16 smallest, if there are more.
-  The reader's size is the step nearest to the size the reader asked for.
+  The reader's size is the step nearest to the size the reader chose.
   A run's target size is the reader's size, multiplied by the proportion of it that the block's record specifies as the block's size, multiplied by the proportion of the block's size that the run's style specifies as the run's size.
   The setting chooses for the run's text the step nearest to that target size, and the smaller of two equally near steps.
   So a footnote whose target size is below the lowest step is laid out at the lowest step, and a heading whose target size is above the top step is laid out at the top step.
@@ -53,10 +53,10 @@ It also assigns each run of a block's text one of the measure's style numbers, a
   A run whose face the setting cannot hold is laid out in the block's own face, and the setting counts it (`RunsNotHeld()`).
   If the setting cannot hold the block's own face either, the run is laid out in whichever face was used last.
   With no face at all, the run's text occupies no room and is not drawn.
-  The setting never releases a face: the code that owns the image, such as the book viewer's page finder, releases faces between one page and the next and tells the setting (`Forget()`).
+  The setting never releases a face: the code that owns the image, such as the book viewer's page finder, releases faces between one page and the next and reports that to the setting (`Forget()`).
 - **Lengths are whole pixels.**
   An em is the reader's size.
-  A pixel, as a book writes one, is a sixteenth of the reader's size: a book that asks for 16 pixels asks for the size the text is read in, whatever that is on the panel.
+  A pixel, as a book writes one, is a sixteenth of the reader's size: a book that specifies 16 pixels specifies the size the text is read in, whatever that size is on the panel.
   A percentage is a percentage of the width of the page's text.
   The setting adds the three and rounds the sum to the nearest pixel.
 - **A block's lines** are as wide as the page's text minus the block's margins, and the first line is also narrower by its indent; the setting limits the margins and the indent as described below.
@@ -83,7 +83,7 @@ It also assigns each run of a block's text one of the measure's style numbers, a
   Lines are aligned left, aligned right, centered or justified as the block's record specifies.
   Where the record specifies the start side, or nothing, lines are aligned left, or right in a block read from right to left.
 - **The reader chooses how lines are justified** (`ReadingChoices::justification`), with three options.
-  "As the book says" keeps the book's alignment.
+  "As in the book" keeps the book's alignment.
   "Ragged" aligns to the start side a block that the book justifies.
   "Justified" justifies a block that is aligned to the start side, whether the book specifies that side or specifies nothing.
   Under all three options, a block that the book centers, or aligns to its end side (the right, or the left in a block read from right to left), keeps that alignment, and the reader's choice never justifies a heading, because a two-line heading justified to both sides shows wide gaps.
@@ -94,10 +94,10 @@ It also assigns each run of a block's text one of the measure's style numbers, a
   At a step of 30, that is 11 pixels up or 7 down.
   Text that is both raised and lowered, such as lowered text inside raised text, moves by the sum of the two.
   Blink, Chromium's engine, moves `vertical-align: super` and `sub` by these amounts of the size of the text that contains the run.
-  Here they are amounts of the block's step, because a run's record does not say what text contains the run.
+  Here they are amounts of the block's step, because a run's record does not record which text contains the run.
   The run is laid out at the step nearest its own size.
   Its number stands for its face, how far it is raised or lowered (`FaceMeasure::SetRise()`), whether it is in small capitals (`FaceMeasure::SetSmallCapitals()`) and whether it has old-style figures (`FaceMeasure::SetOldstyleFigures()`).
-  So raised text, and text in small capitals or with old-style figures, has a number of its own even where it uses the same face as the text beside it, and is never kerned against that text or joined with it.
+  So raised text, and text in small capitals or with old-style figures, has its own number even where it uses the same face as the text beside it, and is never kerned against that text or joined with it.
   Raised and lowered text leaves the height and spacing of lines as they would be without it.
   The line placer reports to its caller how far up each glyph stands ([The line placer](line-placer.md)).
 
@@ -110,18 +110,18 @@ The setting assigns a heading's runs no hyphenator: a line of a heading ends onl
 A book's style sheets are written for screens wider and taller than a reader's page.
 With text of 30 pixels, a quotation that a browser indents by 40 pixels on each side is indented by 75 panel pixels on each side of the X4's 432, and quotations or lists nested inside one another leave only a few words on a line.
 A chapter that begins 10 ems down the page begins 300 pixels down at that size, two fifths of the X4's page.
-And a book that spaces lines three times their text size apart, or closer together than their letters are high, chose that spacing for a face of its own choosing.
+And a book that spaces lines three times their text size apart, or closer together than their letters are high, chose that spacing for a face that the book itself chose.
 So the setting limits a block's record to what a small page can accommodate, by limits that the reader chooses (`ReadingChoices::spacing`, a `layout::SpacingLimits` in `layout/chapter_pager.h`).
 Every setting, including the made-up rules ([A chapter in pages](pages.md)), limits a book's spacing with the same arithmetic in that header (`CenteredMargins()`, `HeldSides()`, `HeldSpace()`, `HeldLineHeight()`), and each setting receives its limits when its caller creates it or passes it the reader's choices.
 
 - **Each margin** is between zero and its limit, which is a fraction of the page's text width.
   A block's margins are the sums of the margins of every block that contains it, so the limit applies to nested blocks together: a list nested three deep is indented no further than one list whose margin is at the limit.
   A negative margin becomes zero, and takes no width from the other side.
-- **The first line's indent** has a limit of its own, in either direction, and is measured from the margin as limited, on the start side (the right, in a block read from right to left).
+- **The first line's indent** has its own limit, in either direction, and is measured from the margin as limited, on the start side (the right, in a block read from right to left).
   So a paragraph in a quotation whose margin is at its limit keeps its indent, and a hanging indent reaches back at most to the edge of the page's text.
 - **The space above a block, and the space after it**, are each limited to a fraction of the page's text height.
 - **A line** is no closer to the next line than its lower limit and no further from it than its upper limit, both multiples of the step at which the block's text is laid out; where the lower limit is greater than the upper limit, the lower limit applies.
-  A record that gives a line height of zero means `line-height: normal`, which is how the importer writes it, and its lines are as far apart as the reader's face spaces them, as when the record specifies nothing; neither case is limited.
+  A record that specifies a line height of zero means `line-height: normal`, which is how the importer writes it, and its lines are as far apart as the reader's face spaces them, as when the record specifies nothing; neither case is limited.
   A picture's line is as high as the picture, as described above, and is not limited.
 - **Whatever the limits**, no line is narrower than a tenth of the page's text: the setting keeps the left margin, and the first line's margin on its start side, as far as that allows.
 
@@ -141,7 +141,7 @@ The setting uses a width that a book specifies for text only to center a block, 
 
 ## A list's marker
 
-The record of the first block of a list item holds the item's number and the marker that stands before the item, which the importer takes from the book's `list-style-type` or an `ol`'s `type`.
+The record of the first block of a list item holds the item's number and the marker that stands before the item, which the importer reads from the book's `list-style-type` or an `ol`'s `type`.
 `Marker()` returns what the marker is and where it goes, and the book viewer draws it ([The book viewer](book-viewer.md)).
 `bn-pages lines` prints its text ([A chapter in pages](pages.md)).
 
@@ -159,7 +159,7 @@ The record of the first block of a list item holds the item's number and the mar
   A marker wider than the room the block leaves to its left extends past the page's text into the room that the panel has beside it (`ReadingChoices::pageMargin`), and no further.
   Where that room is too small, the setting moves all of the lines of the item's first block in by the shortfall, from the left, or from the right in a block read from right to left, but not so far that they are narrower than a tenth of the page's text.
   So on a panel with a narrow margin, the item's text moves in and its marker begins at the panel's edge.
-  The setting works this out when the pager asks for the block's record (`MeasureBlock()`).
+  The setting works this out when the pager requests the block's record (`MeasureBlock()`).
   It measures the marker in the block's own face, and assigns that face its number at that point, one step before the run whose style specifies nothing would.
   The block's line positions (`PlaceOf()`), its drop cap and its marker then reflect the move.
   A page that does not specify the room beside it, such as a page that `bn-pages --fonts` lays out, has room for any marker, and an item's lines stay where the book puts them.
@@ -174,7 +174,7 @@ The record of the first block of a list item holds the item's number and the mar
 
 ## A rule's line
 
-A rule's record says whether the book shows the rule as a line or as space ([A document's blocks](document-blocks.md)), and either way the pager lays out the rule as an empty line of its own.
+A rule's record states whether the book shows the rule as a line or as space ([A document's blocks](document-blocks.md)), and either way the pager lays out the rule as its own empty line.
 `Rule()` returns where the line goes, and the book viewer draws it ([The book viewer](book-viewer.md)).
 
 - **It is drawn as a scene break is**: across the middle of the rule's line, between the block's sides, with no first-line indent.
@@ -185,7 +185,7 @@ A rule's record says whether the book shows the rule as a line or as space ([A d
 
 ## Lines under and through text
 
-A run's style says whether the book underlines the run's text and whether it strikes the text through ([Segments](segment.md)).
+A run's style records whether the book underlines the run's text and whether it strikes the text through ([Segments](segment.md)).
 `Lines()` returns, for a run's number, where those lines go, and the book viewer draws them ([The book viewer](book-viewer.md)).
 
 - **They are the face's own**: where the fonts image records where the face's font draws an underline and a strike-through ([Fonts](fonts.md)), the image records the top of each, in pixels from the baseline, and its thickness.
@@ -229,7 +229,7 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
   Accepting the reader's choices looks at each face once for each step that it keeps.
   Measuring a drop cap reads the outline of each of its characters once: at most three characters, of at most 1,024 points each.
 - **The setting relies on the pager's order.**
-  The pager asks for a block's record before it asks about any of the block's runs, asks about the run whose style specifies nothing first, and asks about no other block until it has laid out the block (it may ask for the previous block's record first, for the space after that block).
+  The pager requests a block's record before it queries any of the block's runs, queries the run whose style specifies nothing first, and queries no other block until it has laid out the block (it may request the previous block's record first, for the space after that block).
   So a block's runs receive the same numbers each time a caller reads the block from its start, as the pager does to lay the block out and the page drawer does to draw it.
 - **A book can do nothing to it** except put text in the wrong face, where a block has more than eight faces.
   In the 28 books of `corpus/`, laid out in the default image at 30 pixels, no block has more than eight: `bn-pages walk` counts no run laid out in its block's own face for lack of a number, in 53,669 blocks.
@@ -237,13 +237,13 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
 ## Tests
 
 Its unit tests pass it fonts images written for them, with a serif in four styles at three sizes, a sans in two styles, and a monospace face at two of the sizes.
-Each face draws a letter at a width of its own, so the measured width of text shows which face the setting assigned a run.
+Each face draws a letter at its own width, so the measured width of text shows which face the setting assigned a run.
 The tests check each behavior described above:
 
 - the steps, and choosing the nearest one
 - an item whose marker would reach past the room beside the page, moved in by the shortfall, from the left and from the right, and not so far that its lines are narrower than a tenth of the page
 - each row of the table of family classes, and the body class from a book's counts
-- the nearest style, and a role that the image does not have at a step giving way to the reader's role
+- the nearest style, and the role the reader chose in place of a role that the image does not have at a step
 - a number kept from block to block, the least recently used number given up, and a ninth face in a block
 - an image read one face at a time, with room for one face, for none, and for a face without its fallback
 - lengths at their largest and below zero
@@ -251,11 +251,11 @@ The tests check each behavior described above:
 - the widths, heights, spaces and pictures of blocks
 - each margin, an indent, a hanging indent, the margins of nested blocks, the spaces and a line's height limited to their limits, or not limited, in a block read from either side, and a line height of zero taken as normal
 
-For a drop cap, they add outlines of boxes to the image, and check the number of lines that its size calls for, the lines that a tail of each depth adds, its height against the lines and the text's capitals, its ink and the space after it, the pen position of each character, its face, each reason for it not to be dropped, and that the measure's numbers stay as they were.
+For a drop cap, they add outlines of boxes to the image, and check the number of lines that its size calls for, the lines that a tail of each depth adds, its height against the lines and the text's capitals, its ink and the space after it, the pen position of each character, its face, each reason for it not to be dropped, and that the measure's numbers stay unchanged.
 
 `e2e.PagesInFaces` (`tests/e2e/pages_in_faces.py`) has `bn-pages --fonts` lay out chapters that the test makes up, in an image that `bn-font` builds from three real fonts, and compares the output with an independent calculation in Python of the face each run is in, each block's measurements, and the pages ([A chapter in pages](pages.md)).
 
-Its fuzz target (`fuzz_face_setting`, [Fuzzing](fuzzing.md)) asks about records and styles with arbitrary contents, in the pager's order, in four images.
+Its fuzz target (`fuzz_face_setting`, [Fuzzing](fuzzing.md)) queries the setting with records and styles of arbitrary contents, in the pager's order, in four images.
 It passes the setting a chapter's languages and the languages of two hyphenators as tags of arbitrary bytes.
-It asks on a page with room beside it for any marker, for none, or for 8 or 24 pixels, and checks every answer against a plain calculation of the rules.
-It also has the setting measure capitals made of arbitrary bytes, in an image with outlines for a few of them, and checks the lines, ink and glyphs that `Dropped()` reports for each drop cap against the rules, and that `MeasureDropped()` tells the pager the same.
+It uses a page with room beside it for any marker, for none, or for 8 or 24 pixels, and checks every answer against a plain calculation of the rules.
+It also has the setting measure capitals made of arbitrary bytes, in an image with outlines for a few of them, and checks the lines, ink and glyphs that `Dropped()` reports for each drop cap against the rules, and that `MeasureDropped()` returns the same to the pager.

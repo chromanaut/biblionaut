@@ -120,7 +120,7 @@ int List(OpenZip& zip) {
       break;
     }
     if (status != ZipStatus::kOk && status != ZipStatus::kUnsupported) {
-      std::fprintf(stderr, "error: the directory: %s\n", bn::epub::ZipStatusName(status));
+      std::fprintf(stderr, "error: cannot read the ZIP directory: %s\n", bn::epub::ZipStatusName(status));
       return 1;
     }
     const std::string name = Printable(std::string_view(zip.name.data(), entry.nameLength));
@@ -152,7 +152,7 @@ int Check(OpenZip& zip) {
       break;
     }
     if (status != ZipStatus::kOk && status != ZipStatus::kUnsupported) {
-      std::printf("FAILED  the directory: %s\n", bn::epub::ZipStatusName(status));
+      std::printf("FAILED  cannot read the ZIP directory: %s\n", bn::epub::ZipStatusName(status));
       ++failed;
       break;
     }

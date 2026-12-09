@@ -110,7 +110,7 @@ bool Tokens(std::string_view text, bool byLine, std::vector<Token>& tokens, std:
     std::uint32_t character = 0;
     std::size_t bytes = 0;
     if (!CharacterAt(text, at, character, bytes)) {
-      error = OnLine(line, "not UTF-8");
+      error = OnLine(line, "the text is not valid UTF-8");
       return false;
     }
     at += bytes;
@@ -153,7 +153,7 @@ bool ReadPattern(const Token& token, Pattern& pattern, std::string& error) {
     const std::uint32_t character = token.characters[i];
     if (character >= '0' && character <= '9') {
       if (numbered) {
-        error = OnLine(token.line, "two numbers at one place in a pattern");
+        error = OnLine(token.line, "a pattern has two numbers at one place");
         return false;
       }
       pattern.numbers.back() = static_cast<std::uint8_t>(character - '0');
@@ -164,7 +164,7 @@ bool ReadPattern(const Token& token, Pattern& pattern, std::string& error) {
       const bool first = pattern.letters.empty() && !numbered;
       const bool last = i + 1 == token.characters.size();
       if (!first && !last) {
-        error = OnLine(token.line, "a `.` that is not at an end of its pattern");
+        error = OnLine(token.line, "a pattern has a `.` that is not at either end");
         return false;
       }
       pattern.letters.push_back(0);
@@ -175,7 +175,7 @@ bool ReadPattern(const Token& token, Pattern& pattern, std::string& error) {
     numbered = false;
   }
   if (std::none_of(pattern.letters.begin(), pattern.letters.end(), [](std::uint32_t letter) { return letter != 0; })) {
-    error = OnLine(token.line, "a pattern with no letters");
+    error = OnLine(token.line, "a pattern has no letters");
     return false;
   }
   return true;
@@ -191,25 +191,25 @@ bool ReadException(const Token& token, Pattern& pattern, std::string& error) {
   for (const std::uint32_t character : token.characters) {
     if (character == '-') {
       if (pattern.letters.size() < 2 || pattern.numbers.back() == kMayBreak) {
-        error = OnLine(token.line, "a `-` with no letter before it");
+        error = OnLine(token.line, "an exception has a `-` with no letter before it");
         return false;
       }
       pattern.numbers.back() = kMayBreak;
       continue;
     }
     if (character == '.' || (character >= '0' && character <= '9')) {
-      error = OnLine(token.line, "an exception is a word, with `-` where it may be broken");
+      error = OnLine(token.line, "an exception must be a word with a `-` at each place where it may be broken");
       return false;
     }
     pattern.letters.push_back(character);
     pattern.numbers.push_back(kNeverBreak);
   }
   if (pattern.letters.size() < 2) {
-    error = OnLine(token.line, "an exception with no letters");
+    error = OnLine(token.line, "an exception has no letters");
     return false;
   }
   if (pattern.numbers.back() == kMayBreak) {
-    error = OnLine(token.line, "a `-` with no letter after it");
+    error = OnLine(token.line, "an exception has a `-` with no letter after it");
     return false;
   }
   // The places beside the word's ends are not between two letters.
@@ -249,7 +249,7 @@ class Packer {
       }
     }
     // A pattern that appears twice gets, at each place, the larger of the
-    // numbers that its two occurrences give.
+    // numbers that its two occurrences specify.
     std::array<std::uint8_t, 256> byBack{};
     for (const auto& [back, number] : nodes_[node].value) {
       byBack[back] = number;
@@ -300,7 +300,7 @@ class Packer {
       }
     }
     if (total > kMostEdges) {
-      packed_.error = "too many patterns: they need " + std::to_string(total) + " edges, and a table holds " +
+      packed_.error = "too many patterns: they need " + std::to_string(total) + " edges, and a table holds at most " +
                       std::to_string(kMostEdges);
       return false;
     }
@@ -364,7 +364,7 @@ class Packer {
         values_.push_back(number);
       }
       if (values_.size() > kMostValueBytes && packed_.error.empty()) {
-        packed_.error = "too many patterns: their numbers take more than " + std::to_string(kMostValueBytes) + " bytes";
+        packed_.error = "too many patterns: their numbers need more than " + std::to_string(kMostValueBytes) + " bytes";
       }
     }
     return found->second;
@@ -389,7 +389,7 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
             const PackOptions& options) {
   Packed packed;
   if (options.leftMin == 0 || options.rightMin == 0) {
-    packed.error = "a break needs a letter before it and a letter after it at the least";
+    packed.error = "a break needs at least one letter before it and one after it";
     return packed;
   }
 
@@ -425,7 +425,7 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
   packed.exceptions = all.size() - packed.patterns;
 
   // The language's letters: every letter that a pattern uses, and every one
-  // that the list of letters gives. The letters are numbered in the order of
+  // that the list of letters names. The letters are numbered in the order of
   // their code points.
   tokens.clear();
   if (!Tokens(letters, true, tokens, packed.error)) {
@@ -444,8 +444,8 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
     symbolOf[token.characters[0]] = 0;
   }
   if (symbolOf.size() > kMostLetters) {
-    packed.error =
-        "too many letters: " + std::to_string(symbolOf.size()) + ", and a table holds " + std::to_string(kMostLetters);
+    packed.error = "too many letters: " + std::to_string(symbolOf.size()) + ", and a table holds at most " +
+                   std::to_string(kMostLetters);
     return packed;
   }
   Symbol next = 1;
@@ -461,7 +461,7 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
   const auto alsoStandsFor = [&](std::uint32_t character, std::uint32_t letter, std::size_t line) {
     const auto [found, added] = listed.try_emplace(character, symbolOf[letter]);
     if (!added && found->second != symbolOf[letter]) {
-      packed.error = "letters, " + OnLine(line, "a character that stands for two letters");
+      packed.error = "letters, " + OnLine(line, "a character counts as two letters");
       return false;
     }
     return true;
@@ -481,8 +481,8 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
     }
   }
   if (listed.size() > layout::Hyphenator::kMaxListed) {
-    packed.error = "too many characters stand for letters: " + std::to_string(listed.size()) + ", and a table holds " +
-                   std::to_string(layout::Hyphenator::kMaxListed);
+    packed.error = "too many characters count as letters: " + std::to_string(listed.size()) +
+                   ", and a table holds at most " + std::to_string(layout::Hyphenator::kMaxListed);
     return packed;
   }
   packed.listed = listed.size();
@@ -491,8 +491,9 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
   Packer packer(packed);
   for (const Pattern& pattern : all) {
     if (pattern.letters.size() > layout::Hyphenator::kMaxDeepest) {
-      packed.error = "a pattern of " + std::to_string(pattern.letters.size()) +
-                     " letters, and the longest a table takes is " + std::to_string(layout::Hyphenator::kMaxDeepest);
+      packed.error = "a pattern has " + std::to_string(pattern.letters.size()) +
+                     " letters, and a table holds patterns of at most " +
+                     std::to_string(layout::Hyphenator::kMaxDeepest) + " letters";
       return packed;
     }
     std::vector<Symbol> symbols;
@@ -512,8 +513,8 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
 
   // The table itself.
   if (options.language.size() > layout::Hyphenator::kMaxLanguageBytes) {
-    packed.error = "a language's tag of " + std::to_string(options.language.size()) + " bytes, and a table holds " +
-                   std::to_string(layout::Hyphenator::kMaxLanguageBytes);
+    packed.error = "the language's tag is " + std::to_string(options.language.size()) +
+                   " bytes long, and a table holds at most " + std::to_string(layout::Hyphenator::kMaxLanguageBytes);
     return packed;
   }
   std::vector<std::uint8_t>& table = packed.table;

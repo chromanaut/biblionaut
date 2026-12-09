@@ -43,7 +43,7 @@ using bn::epub::XmlParser;
 using bn::epub::XmlStatus;
 using bn::epub::ZipStatus;
 
-// Far more than a device would give the parser, so that the memory a
+// Far more than a device would provide the parser, so that the memory a
 // document uses is the memory it needs, not a limit it reached. --memory
 // sets a smaller amount.
 constexpr std::size_t kDefaultMemoryBytes = 1024UL * 1024UL;
@@ -277,7 +277,8 @@ int Book(const std::string& path, std::size_t memoryBytes) {
       break;
     }
     if (next != ZipStatus::kOk && next != ZipStatus::kUnsupported) {
-      std::fprintf(stderr, "error: %s: the directory: %s\n", path.c_str(), bn::epub::ZipStatusName(next));
+      std::fprintf(stderr, "error: %s: cannot read the ZIP directory: %s\n", path.c_str(),
+                   bn::epub::ZipStatusName(next));
       return 1;
     }
     const std::string_view entryName(name.data(), entry.nameLength);

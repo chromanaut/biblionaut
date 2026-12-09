@@ -295,7 +295,7 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
     expect(len(said[0]) == 1 and re.fullmatch(
         rf"book: picture 1 of 1, {PICTURE_WIDTH}x{PICTURE_HEIGHT}: made from a PNG, gray, read at "
         rf"{PICTURE_WIDTH}x{PICTURE_HEIGHT} in \d+ ms: reading \d+ ms, scaling \d+ ms, dithering \d+ ms, "
-        r"keeping \d+ ms", said[0][0]) is not None, f"the picture made said {said[0]}")
+        r"caching \d+ ms", said[0][0]) is not None, f"the picture made said {said[0]}")
     expect(said[1] == [f"book: picture 1 of 1, {PICTURE_WIDTH}x{PICTURE_HEIGHT}: from the cache"],
            f"the picture shown again said {said[1]}")
     # The viewer makes the bundle and imports its chapter the first time, and not again.
@@ -426,8 +426,8 @@ def main() -> int:
         # grays from the log, it would accept no run but the slowest.
         expect(all(page["grays"] for page in said), f"a page was said to be shown without its grays: {lines}")
         # Every document of the book is imported, and no style sheet names a
-        # family for its text: the viewer takes its body as serif.
-        expect(any(line.startswith("book: book.bundle: ") and f"{documents} chapters, its body serif; read in the "
+        # family for its text: the viewer treats its body as serif.
+        expect(any(line.startswith("book: book.bundle: ") and f"{documents} chapters, its body serif; laid out in the "
                    f"serif at {SIZES[1]} px" in line for line in lines), f"what was said of the book: {lines[:2]}")
 
         # Each page that the viewer logged, compared with the tool's.
@@ -531,7 +531,7 @@ def main() -> int:
         expect(shown_menus[:3] == ["book: menu: Menu, 3 items, the mark on 1", "book: menu: Font, 2 items, the mark on 1",
                                    f"book: menu: Size, {len(SIZES)} items, the mark on 2"],
                f"the menu's lists were shown as {shown_menus}")
-        expect(any(f"read in the serif at {SIZES[0]} px" in line for line in menu_lines),
+        expect(any(f"laid out in the serif at {SIZES[0]} px" in line for line in menu_lines),
                f"the size was not said: {menu_lines}")
         expect(menu_lines.count("book: the menu is closed") == 2, f"the menu was not closed twice: {menu_lines}")
         expect(any(line == f"book: where it was left: chapter 1 at {small['from']}" for line in menu_lines),
@@ -603,7 +603,7 @@ def main() -> int:
         environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_MARGIN": "wide"}
         environment.pop("BN_TEXT", None)
         done = run([app, "--run-ms", "100"], env=environment)
-        expect(done.returncode == 2 and b"BN_BOOK_MARGIN: wide is no number of pixels" in done.stderr,
+        expect(done.returncode == 2 and b"BN_BOOK_MARGIN: wide is not a number of pixels" in done.stderr,
                f"a margin that is no number: {done.returncode} {done.stderr!r}")
 
         check_picture(app, bn_bundle, bn_trace, image, work, False)

@@ -51,7 +51,7 @@ std::uint32_t WordAt(std::uint32_t offset) noexcept {
 std::uint64_t NowUs() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 
 // Lets the idle task run. The watchdog watches it, and the check runs before
-// anything else in the firmware gives it a turn.
+// anything else in the firmware lets it run.
 void LetIdleRun() noexcept { vTaskDelay(1); }
 
 // The sum of the reads, stored so that the compiler cannot remove them.
@@ -77,7 +77,7 @@ void SayFlash() noexcept {
   std::uint32_t configured = 0;
   const esp_err_t physicalStatus = esp_flash_get_physical_size(esp_flash_default_chip, &physical);
   const esp_err_t configuredStatus = esp_flash_get_size(esp_flash_default_chip, &configured);
-  Line("flash: the chip says %u KB (%s); the build takes it to be %u KB (%s).", static_cast<unsigned>(physical / 1024),
+  Line("flash: the chip reports %u KB (%s); the build assumes %u KB (%s).", static_cast<unsigned>(physical / 1024),
        esp_err_to_name(physicalStatus), static_cast<unsigned>(configured / 1024), esp_err_to_name(configuredStatus));
 }
 
@@ -108,7 +108,8 @@ void SayMapping(const esp_partition_t& partition) noexcept {
   Line("pages of address space free for data: %u (%u KB).", freePages,
        static_cast<unsigned>(freePages * (kPage / 1024)));
   const esp_err_t whole = TryMapping(partition, 0, partition.size);
-  Line("the whole partition at once, %u KB: %s.", static_cast<unsigned>(partition.size / 1024), esp_err_to_name(whole));
+  Line("mapping the whole partition at once, %u KB: %s.", static_cast<unsigned>(partition.size / 1024),
+       esp_err_to_name(whole));
   // The most pages that can be mapped at once, found by binary search.
   std::size_t fits = 0;
   std::size_t fails = partition.size / kPage + 1;
@@ -120,7 +121,7 @@ void SayMapping(const esp_partition_t& partition) noexcept {
       fails = pages;
     }
   }
-  Line("the most mapped at once: %u pages (%u KB).", static_cast<unsigned>(fits),
+  Line("the most that maps at once: %u pages (%u KB).", static_cast<unsigned>(fits),
        static_cast<unsigned>(fits * (kPage / 1024)));
 }
 
@@ -145,7 +146,7 @@ void TimeMapping(const esp_partition_t& partition, std::size_t size) noexcept {
     mapUs += mappedAt - before;
   }
   const int done = kMapTimes - failed;
-  Line("a window of %u KB: mapped in %u us and unmapped in %u us, on average of %d (%d failed).",
+  Line("a window of %u KB: mapped in %u us and unmapped in %u us, on average over %d (%d failed).",
        static_cast<unsigned>(size / 1024), static_cast<unsigned>(done > 0 ? mapUs / done : 0),
        static_cast<unsigned>(done > 0 ? unmapUs / done : 0), done, failed);
 }
@@ -195,12 +196,12 @@ bool ReadEverything(const esp_partition_t& partition) noexcept {
        static_cast<unsigned>(readUs > 0 ? partition.size * 1000000ULL / 1024 / readUs : 0),
        static_cast<unsigned>(kWindow / 1024));
   if (!mappedAll) {
-    Say("some windows would not map.");
+    Say("some windows failed to map.");
   }
   if (wrong == 0) {
-    Line("every word is what it should be (%u words).", static_cast<unsigned>(partition.size / 4));
+    Line("every word holds its expected value (%u words).", static_cast<unsigned>(partition.size / 4));
   } else {
-    Line("%u words are not what they should be, the first at 0x%06x.", static_cast<unsigned>(wrong),
+    Line("%u words hold the wrong value, the first at 0x%06x.", static_cast<unsigned>(wrong),
          static_cast<unsigned>(firstWrong));
   }
   return mappedAll && wrong == 0;
@@ -213,7 +214,7 @@ void TimeSmallReads(const esp_partition_t& partition, std::size_t span, const ch
   const void* mapped = nullptr;
   esp_partition_mmap_handle_t handle = 0;
   if (esp_partition_mmap(&partition, 0, size, ESP_PARTITION_MMAP_DATA, &mapped, &handle) != ESP_OK) {
-    Line("%s: the window would not map.", what);
+    Line("%s: the window failed to map.", what);
     return;
   }
   const auto* bytes = static_cast<const std::uint8_t*>(mapped);
@@ -234,19 +235,19 @@ void TimeSmallReads(const esp_partition_t& partition, std::size_t span, const ch
   const std::uint64_t took = NowUs() - before;
   readSum = readSum + sum;
   esp_partition_munmap(handle);
-  Line("%s: %d reads of %u bytes in %u us (%u ns a read).", what, kSmallReads, static_cast<unsigned>(kSmallRead),
+  Line("%s: %d reads of %u bytes in %u us (%u ns per read).", what, kSmallReads, static_cast<unsigned>(kSmallRead),
        static_cast<unsigned>(took), static_cast<unsigned>(took * 1000 / kSmallReads));
 }
 
 }  // namespace
 
 void RunPartitionCheck() noexcept {
-  esp_rom_printf("Partition check build: the partition table and the fonts partition are checked at start.\n");
+  esp_rom_printf("Partition check build: the check examines the partition table and the fonts partition at start.\n");
   SayFlash();
   SayPartitions();
   const esp_partition_t* fonts = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, kLabel);
   if (fonts == nullptr) {
-    Say("FAILED. there is no data partition called fonts.");
+    Say("FAILED. There is no data partition named fonts.");
     return;
   }
   SayMapping(*fonts);

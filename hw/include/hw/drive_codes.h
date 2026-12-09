@@ -63,7 +63,7 @@ constexpr std::uint8_t DriveByte(Drive drive) noexcept {
 
 // Makes rows of codes for one drive table. It holds a lookup table of 256
 // bytes, computed once, so that four pixels of what a row shows and the same
-// four of what it should show give a byte of codes in a single lookup. The
+// four of what it should show produce a byte of codes in a single lookup. The
 // pixel order is the panel's and has no default, because two drivers of the
 // same panel read it in different ways.
 class DriveRows {

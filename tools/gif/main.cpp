@@ -12,13 +12,13 @@
 // VERSION and COLORS are the header's fields ("-" for each if the header
 // was not read): the screen's size, "87a" or "89a", and the number of
 // entries in the global color table. ROWS is how many rows GifReader
-// produced. ROOM is how much memory the rows need (what GifReader would
-// have to be given). PASSED is how many extensions before the image
+// produced. ROOM is how much memory the rows need (what a caller would have
+// to provide GifReader). PASSED is how many extensions before the image
 // GifReader skipped. For an EPUB each line ends with the entry's name, and
-// a last line gives the totals.
+// a last line states the totals.
 //
 // Given a new size, `read` also passes the rows through the scaler, as the
-// firmware does to show a picture at the size that layout gives it. CRC and
+// firmware does to show a picture at the size that layout assigns it. CRC and
 // ROWS then describe the new picture, and the line ends with
 //
 //   scaled NEWWIDTH NEWHEIGHT
@@ -399,7 +399,8 @@ int Book(const std::string& path, std::size_t rowLimit) {
       break;
     }
     if (next != ZipStatus::kOk && next != ZipStatus::kUnsupported) {
-      std::fprintf(stderr, "error: %s: the directory: %s\n", path.c_str(), bn::epub::ZipStatusName(next));
+      std::fprintf(stderr, "error: %s: cannot read the ZIP directory: %s\n", path.c_str(),
+                   bn::epub::ZipStatusName(next));
       return 1;
     }
     const std::string_view entryName(name.data(), std::min<std::size_t>(entry.nameLength, name.size()));

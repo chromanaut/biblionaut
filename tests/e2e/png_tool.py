@@ -57,7 +57,7 @@ from pathlib import Path
 SIGNATURE = b"\x89PNG\r\n\x1a\x0a"
 LONGEST_CHUNK = 0x7FFFFFFF
 MOST_EMPTY_IN_A_ROW = 2
-# The most memory that bn-png gives PngReader for rows: a picture that needs
+# The most memory that bn-png provides PngReader for rows: a picture that needs
 # more ends with no-room.
 MOST_ROOM = 268435456
 SAMPLES = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
@@ -96,7 +96,7 @@ class Reading:
     # Whether the point where decoding stops is certain. When it is not,
     # PngReader may stop at the same place or later, with more rows.
     exact: bool = True
-    header_bytes: int = 0  # How much of the file the header took.
+    header_bytes: int = 0  # How much of the file the header occupies.
 
     def crc(self) -> int:
         crc = 0
@@ -392,7 +392,7 @@ def decompress(stream: bytes, failure: str | None, picture: Picture, reading: Re
             out += inflater.decompress(piece, wanted - len(out))
     except zlib.error:
         # Python's zlib loses what the last piece produced before the fault,
-        # but PngReader gives those rows, so the result is inexact.
+        # but PngReader returns those rows, so the result is inexact.
         zlib_failed = True
         reading.exact = False
     above = bytes(picture.stride)
@@ -730,7 +730,7 @@ def main() -> int:
                 check_header(tool, work, f"spoiled{seed}", data)
             spoilt += reading.status != "ok"
             not_exact += not reading.exact
-        # Interlaced: bn-png reads the header and refuses the rows.
+        # Interlaced: bn-png reads the header and rejects the rows.
         interlaced = (SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 0, 0, 0, 1)) +
                       data_chunks(zlib.compress(bytes(20)), 100, 0) + chunk(b"IEND", b""))
         check_one(tool, work, "interlaced", interlaced)
@@ -742,7 +742,7 @@ def main() -> int:
         wanted = f"no-room 00000000 {width} {height} {kind} {depth} 0 {expected.room} 0 0"
         expect(result.stdout.decode().strip() == wanted, f"rows: {result.stdout!r}, where {wanted!r}")
         books = check_book(tool, work, good[:30] + [spoiled(random.Random(7), good[3]), b"not a picture"])
-        # Scaled: smaller, larger, both at once, and one side asked for.
+        # Scaled: smaller, larger, both at once, and one side requested.
         scaled = 0
         for seed in range(0, 400, 5):
             rng = random.Random(20000 + seed)

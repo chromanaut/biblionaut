@@ -254,7 +254,7 @@ TEST_F(LinePlacerTest, PlacesAHyphenKernedWithTheLastGlyphOfALineThatEndsInsideA
   // After an o the hyphen is a pixel nearer.
   EXPECT_EQ(Place("bo", true), 25);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 10, 19}));
-  // And no hyphen where the line does not ask for one.
+  // And no hyphen where the line ends without one.
   EXPECT_EQ(Place("bo", false), 20);
   EXPECT_EQ(teller_.told.size(), 2U);
 }

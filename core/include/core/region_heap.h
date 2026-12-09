@@ -28,7 +28,7 @@ namespace bn::core {
 // handles that as it would with the real malloc.
 //
 // A piece costs kOverhead bytes beyond its own size rounded up to
-// kAlignment. Allocation walks the pieces and takes the first fit: fast for
+// kAlignment. Allocation walks the pieces and uses the first fit: fast for
 // the tens or hundreds of pieces a parser keeps, and not meant for many
 // more. A freed piece merges at once with any free space next to it.
 //
@@ -42,13 +42,13 @@ namespace bn::core {
 // mistake cannot make the heap allocate memory it does not have.
 //
 // The counters let the caller check the chosen size: HighWater() reports
-// how close the heap's user came to the limit, and FailureCount() whether a
-// request was ever refused.
+// how close the heap's user came to the limit, and FailureCount() whether
+// the heap ever rejected a request.
 //
 // In a build with AddressSanitizer, the heap poisons everything in the
 // region that it has not allocated, and follows each piece with eight
 // poisoned bytes, so AddressSanitizer catches a library that runs past the
-// end of what it asked for, as it would on the general heap.
+// end of what it requested, as it would on the general heap.
 //
 // Not thread safe: a region heap belongs to one task.
 class RegionHeap {
@@ -57,7 +57,7 @@ class RegionHeap {
   // made of integers of up to 64 bits and pointers.
   static constexpr std::size_t kAlignment = 8;
 
-  // What a piece takes from the region beyond its size rounded up.
+  // The bytes a piece uses in the region beyond its size rounded up.
 #if defined(BN_REGION_HEAP_GUARDS)
   static constexpr std::size_t kOverhead = 16;
 #else
@@ -65,7 +65,7 @@ class RegionHeap {
 #endif
 
   // `memory` must stay alive, and nothing else may use it, for as long as
-  // the heap exists. With less than a few dozen bytes, the heap refuses
+  // the heap exists. With less than a few dozen bytes, the heap rejects
   // every request.
   explicit RegionHeap(std::span<std::uint8_t> memory) noexcept;
 
@@ -78,9 +78,9 @@ class RegionHeap {
   [[nodiscard]] void* Allocate(std::size_t size) noexcept;
 
   // Frees a piece. Does nothing for nullptr, or for anything that is not a
-  // piece in use (MisuseCount() counts those). One mistake cannot be told
-  // apart from correct use: once a freed piece's place has been allocated
-  // again, the old pointer names a piece in use.
+  // piece in use (MisuseCount() counts those). The heap cannot distinguish
+  // one mistake from correct use: once a freed piece's place has been
+  // allocated again, the old pointer names a piece in use.
   void Free(void* piece) noexcept;
 
   // Resizes a piece to `size` bytes, keeping its contents up to the shorter
@@ -103,7 +103,7 @@ class RegionHeap {
   // The largest size Allocate() would accept now.
   std::size_t LargestFree() const noexcept;
   std::uint32_t LivePieces() const noexcept { return livePieces_; }
-  // Requests refused for lack of room.
+  // Requests rejected for lack of room.
   std::uint32_t FailureCount() const noexcept { return failureCount_; }
   // Calls to Free() or Resize() with something that was not a piece in use.
   std::uint32_t MisuseCount() const noexcept { return misuseCount_; }

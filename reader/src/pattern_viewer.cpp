@@ -101,7 +101,7 @@ void PatternViewer::OnInput(const core::InputEvent& event) noexcept {
       --request_.steps;
       break;
     case core::Button::kConfirm:
-      // A full refresh already asked for does everything a half one would.
+      // A pending full refresh does everything a half one would.
       if (!request_.redraw) {
         request_.redrawMode = core::RefreshMode::kHalf;
       }
@@ -152,7 +152,7 @@ void PatternViewer::Tick() noexcept {
     return;
   }
   // Nothing is waiting: have the panel write ahead the picture that Down would
-  // ask for, while it holds this one, and again once it has finished with it,
+  // request, while it holds this one, and again once it has finished with it,
   // since switching the voltages off may have changed the planes.
   const bool holding = display_.Holding();
   bool& prepared = holding ? preparedHolding_ : preparedAtRest_;

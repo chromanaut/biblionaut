@@ -54,15 +54,15 @@ from epub_tool import Failure, expect, kind, local, tidy  # noqa: E402
 PAGE = 4096
 # The version of the format this reads.
 FORMAT = 6
-# A file's kind, as a bundle stores it: the number that the package reader gives it.
+# A file's kind, as a bundle stores it: the number that the package reader assigns it.
 KIND_NUMBERS = {"other": 0, "xhtml": 1, "css": 2, "ncx": 3, "jpeg": 4, "png": 5, "gif": 6, "svg": 7, "font": 8}
 KIND_NAMES = {number: name for name, number in KIND_NUMBERS.items()}
 PICTURES = ("jpeg", "png", "gif", "svg")
 IN_RUN, PRESENT, COVER = 1, 2, 4
 CONTENTS_NOT_WHOLE, PACKAGE_CUT_SHORT = 1, 2
 NO_CHAPTER = 0xFFFF
-# The time at which the tool is told the EPUB was written, so that the
-# tool makes the same bundle whenever it runs.
+# The time that the test passes to the tool as the time the EPUB was
+# written, so that the tool makes the same bundle whenever it runs.
 WRITTEN = 1_795_000_000
 
 
@@ -442,9 +442,9 @@ def main() -> int:
         ran = subprocess.run([tool, "make", str(books[0])], capture_output=True, check=False)
         expect(ran.returncode == 2 and b"usage: " in ran.stderr, f"too few arguments: {ran.returncode}")
 
-        # The tool refuses to make a bundle of a book whose package needs
-        # more memory than an X4 provides where BN_DEVICE names an X4, and
-        # makes it where BN_DEVICE names a T5 or is not set.
+        # The tool rejects a book whose package needs more memory than an X4
+        # provides where BN_DEVICE names an X4, and makes its bundle where
+        # BN_DEVICE names a T5 or is not set.
         package, files = epub_tool.novel(700, "3.0")
         epub_tool.write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
         without = {name: value for name, value in os.environ.items() if name != "BN_DEVICE"}

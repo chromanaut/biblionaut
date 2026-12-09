@@ -313,7 +313,7 @@ def cheapest(parts: list, widths: list[int], rest: int, penalty: int) -> int | N
         for key in too_far_back:
             del best[key]
         if last:
-            best = {}  # No line reaches across a line end that the text asks for.
+            best = {}  # No line reaches across a line end that the text requires.
         for lines, cost in found.items():
             best[(end + 1, lines)] = cost
         if not best:
@@ -599,7 +599,7 @@ def check_refusals(tool: Path, work: Path) -> None:
     older = work / "first-version.bnhy"
     older.write_bytes(b"BNHY\x01" + bytes(11))
     refused = run([tool, file, "--table", older])
-    expect(refused.returncode == 1 and b"another version" in refused.stderr,
+    expect(refused.returncode == 1 and b"unsupported version" in refused.stderr,
            "a table of another version was not refused as one")
     no_width = run([tool, file, "--width", 0])
     expect(no_width.returncode == 1 and b"bad widths" in no_width.stderr, "a width of nothing was not refused")

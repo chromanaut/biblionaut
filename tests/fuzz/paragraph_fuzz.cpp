@@ -25,9 +25,9 @@
 //
 //   - the setter finishes the paragraph in a number of calls that depends
 //     only on the paragraph's length, and no call does more than
-//     MostWorkFor() allows, passes the line breaker more than one item, asks
-//     the hyphenator about more than one word, or has the measure go over
-//     more than a word's worth of bytes; nor does the breaker do more in a
+//     MostWorkFor() allows, passes the line breaker more than one item,
+//     queries the hyphenator about more than one word, or has the measure
+//     read more than a word's worth of bytes; nor does the breaker do more in a
 //     call than LineBreaker::MostWorkFor() allows;
 //   - the lines come in order, each a stretch of the text after the one
 //     before, and the text that is on no line is spaces, line feeds, soft
@@ -457,7 +457,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::string text;
   std::vector<std::uint16_t> styles;
   bool wholeCharacters = true;
-  std::string sinceLineEnd;        // The text since the last line end asked for.
+  std::string sinceLineEnd;        // The text since the last line end requested.
   bool inWord = false;             // The previous byte was part of a word, and no line end was requested after it.
   std::vector<std::size_t> asked;  // Where a line end was requested: before the byte of the text with that index.
   for (const std::uint8_t byte : input.Rest()) {

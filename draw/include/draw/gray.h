@@ -16,9 +16,9 @@ constexpr std::uint8_t GrayOf(std::uint8_t red, std::uint8_t green, std::uint8_t
   return static_cast<std::uint8_t>(((77U * red) + (150U * green) + (29U * blue) + 128U) >> 8U);
 }
 
-// `gray` at the opacity that `alpha` gives (255: fully opaque; 0: fully
-// transparent), composited over white paper: how a pixel that the page
-// shows through looks. Rounded to the nearest value, with halves rounded up.
+// `gray` at opacity `alpha` (255: fully opaque; 0: fully transparent),
+// composited over white paper: how a pixel looks where the page shows
+// through. Rounded to the nearest value, with halves rounded up.
 constexpr std::uint8_t OverWhite(std::uint8_t gray, std::uint8_t alpha) noexcept {
   // (gray * alpha + 255 * (255 - alpha)) / 255, rounded. Dividing by 255
   // this way is exact for every value that the two can produce.

@@ -121,8 +121,8 @@ class FakePictures final : public bn::epub::BookPictures {
 };
 
 // The chapters of a made-up book, by their paths: each one's number, and
-// whether the spine marks it as not linear. It records each path it is asked
-// for.
+// whether the spine marks it as not linear. It records each path that the
+// importer looks up.
 class FakeChapters final : public bn::epub::BookChapters {
  public:
   [[nodiscard]] std::uint16_t ChapterNumber(std::string_view path, bool& linear) const noexcept override {
@@ -230,8 +230,8 @@ struct GotBlock {
 };
 
 struct ImportFixture {
-  // Gives the parser this much memory: a device's 24 KB, unless a test has a
-  // document that needs more.
+  // Provides the parser with this much memory: a device's 24 KB, unless a test
+  // has a document that needs more.
   explicit ImportFixture(std::size_t parserBytes = 24576) : xmlMemory(parserBytes) {
     EXPECT_EQ(storage.Start(), StorageStatus::kOk);
     MakeBundle(4);
@@ -639,7 +639,7 @@ TEST(ChapterImport, WritesAStyleItemWhereTheStyleOfTheTextChanges) {
 
 TEST(ChapterImport, RecordsNothingOfWhatTheBookStatesTextIsNot) {
   ImportFixture f;
-  // The sheet gives every paragraph the style it would have anyway, as many
+  // The sheet assigns every paragraph the style it would have anyway, as many
   // sheets do. It also declares that text that an element makes bold or raises
   // is neither.
   ASSERT_EQ(f.Import(Page("<p>Plain <b class='n'>not bold</b> <b>bold</b> <span class='b'>the book's</span>"
@@ -1002,7 +1002,7 @@ TEST(ChapterImport, ResolvesAReferenceThatNamesNoFileToItsOwnDocument) {
 TEST(ChapterImport, WritesALinkToItsOwnDocumentAsOutOfTheBookWhenNoReferenceCanResolveToItsPath) {
   // The ZIP file names the document with a '/' in front, and no reference
   // resolves to such a path. So the importer cannot know its chapter, and does
-  // not ask the book's chapters about that path.
+  // not look that path up in the book's chapters.
   ImportFixture f;
   FakeChapters chapters = BookOfChapters();
   chapters.numbers["/odd.xhtml"] = 3;
@@ -1250,7 +1250,7 @@ TEST(ChapterImport, WritesEachBlocksKindAndRecord) {
   EXPECT_EQ(f.blocks[5].kind, SegmentBlockKind::kRule);
   EXPECT_EQ(f.blocks[5].items, "");
   EXPECT_EQ(f.blocks[5].characters, 1U);
-  // A rule has a line, as HTML gives it one, and the line is not the book's.
+  // A rule has a line by HTML's default, and the line is not the book's.
   EXPECT_EQ(f.blocks[5].style.breaking, bn::epub::kBreakRuleLine);
   EXPECT_FALSE(book(5, bn::epub::kBlockBreaking));
   EXPECT_EQ(f.blocks[6].kind, SegmentBlockKind::kTableCell);
@@ -1290,7 +1290,7 @@ TEST(ChapterImport, RecordsWhetherTheBookShowsARuleAsALine) {
   for (std::size_t block = 0; block < 3; ++block) {
     EXPECT_EQ(f.blocks[block].kind, SegmentBlockKind::kRule) << block;
   }
-  // The line that HTML gives every rule.
+  // The line that every rule has by HTML's default.
   EXPECT_EQ(f.blocks[0].style.breaking, bn::epub::kBreakRuleLine);
   EXPECT_FALSE(book(0, bn::epub::kBlockBreaking));
   // A space, where the book removes the line.
@@ -1573,8 +1573,7 @@ TEST(ChapterImport, LeavesOutWhatIsWrittenInsideARule) {
   ASSERT_EQ(f.Import(Page(
                 "<p>Before</p><hr>Inside <b id='in'>a rule</b><br/><img alt='x'/> <pre>  y</pre></hr><p>After</p>")),
             ImportStatus::kOk);
-  // The `pre` is a block of its own, though the document writes it inside the
-  // rule.
+  // The `pre` is a separate block, though the document puts it inside the rule.
   EXPECT_EQ(f.Texts(), Strings({"Before", "", "{0/0/3/0/1000}  y", "After"}));
   EXPECT_EQ(f.blocks.at(1).kind, SegmentBlockKind::kRule);
   EXPECT_EQ(f.blocks.at(1).characters, 1U);
@@ -1888,7 +1887,7 @@ TEST(ChapterImport, DoesNothingAtAStepBeforeItHasBegun) {
 
 TEST(ChapterImport, WritesNoMorePerStepThanItsStatedBoundForAnyDocument) {
   // Blocks as close together as a document can have them, each with as
-  // long a record as the book's sheet can give it.
+  // long a record as the book's sheet can produce.
   std::string body = "<div class='all'>";
   for (int i = 0; i < 3000; ++i) {
     body += "<hr/>a";
@@ -1944,7 +1943,7 @@ TEST(ChapterImport, TracesEachStepByWhatItDidAndTheWholeChapter) {
   // A span for each step, and the chapter's after the last.
   ASSERT_EQ(records.size(), f.steps + 1);
   EXPECT_EQ(records.back(), std::make_pair(bn::epub::kSpanImportChapter, std::uint32_t{40}));
-  // The steps come in the order that an import goes through them, and the steps
+  // The steps come in the order in which an import runs them, and the steps
   // that read the document wrote every block between them.
   const std::array<bn::core::SpanId, 6> order = {bn::epub::kSpanImportSheets, bn::epub::kSpanImportOpen,
                                                  bn::epub::kSpanImportPiece,  bn::epub::kSpanImportEndBlocks,
@@ -2196,7 +2195,7 @@ TEST(ChapterImport, CutsAParagraphOfLinesAfterALineEnd) {
     EXPECT_TRUE(written[i].ends_with("goes on\\n")) << "block " << i;
   }
 
-  // Where a block is full except for the one character that a line end takes,
+  // Where a block is full except for the one character that a line end uses,
   // the line end is its last character, and the text after it begins the next
   // block.
   ImportFixture h;
@@ -2352,8 +2351,8 @@ TEST(ChapterImport, BeginsAfreshAfterAnImportThatFailedWithABlockOpen) {
   }
   ASSERT_EQ(f.importer.Status(), ImportStatus::kStoreFailed);
 
-  // The same importer, storage that works again, and a document with no blocks
-  // of its own, in which anything left over from the failed import would show.
+  // The same importer, storage that works again, and a document that has no
+  // blocks, in which anything left over from the failed import would show.
   f.storage.failWrites = StorageStatus::kOk;
   ASSERT_EQ(f.Import(Page(" <div id='x'> </div> ")), ImportStatus::kOk);
   EXPECT_EQ(f.chapter.state, ChapterState::kWhole);

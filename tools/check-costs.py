@@ -6,15 +6,15 @@ in for the card and holds the books of corpus/. First the import check
 (reader/import_check.h) builds each book's bundle and imports every chapter
 into it. Then the pages check (reader/pages_check.h) lays out the chapters
 of those bundles in pages, in each way that a reader can reach a page. The
-checks are the device's own code, run as the device runs it, so what they
-count is what a device counts. Of what they report about each book, this
-script keeps what is exact and the same in every build (reads and writes
-of the card, steps, blocks set, heads read, characters set and the like,
-the pages and their checksums). It leaves out times, and the memory
-figures that depend on the size of a pointer or on a sanitizer. The script
-compares the lines it keeps with the baseline, tests/corpus-costs.txt: a
-line that differs is a cost that moved, and the run reports which lines
-differ and exits with 1.
+checks are the device's own code, and the application runs it as the
+device runs it, so what the checks count is what a device counts. Of the
+figures that the checks report about each book, this script keeps those
+that are exact and the same in every build (reads and writes of the card,
+steps, blocks set, heads read, characters set and the like, the pages and
+their checksums). It leaves out times, and the memory figures that depend
+on the size of a pointer or on a sanitizer. The script compares the lines
+it keeps with the baseline, tests/corpus-costs.txt: a line that differs is
+a cost that moved, and the run reports which lines differ and exits with 1.
 
 With --rewrite, it writes the baseline instead, from what the checks report.
 
@@ -35,11 +35,11 @@ usage: tools/check-costs.py [--rewrite | --few] [--tools BUILD] [--app APP] [--t
 BUILD is the build folder that holds the desktop application and bn-trace
 (default: build/host-release if it has them, or else build/host). --app and
 --trace name each of the two separately. DIR is the folder in which the
-script makes the card and the captures; the script empties it first
+script creates the card and the captures; the script empties it first
 (default: a temporary folder).
 
-It exits with 0 if every line matches the baseline, 1 if any line differs
-or a check failed, and 2 if it could not start.
+Exits with 0 if every line matches the baseline, 1 if any line differs or
+a check failed, and 2 if the script cannot start.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ FEW = (
     "idpf-epub3-samples/svg-in-spine.epub",  # No chapter of text: its pages are drawings.
     "standard-ebooks/william-shakespeare_hamlet.epub",  # A play: many short blocks.
 )
-# How long a check may take, in seconds, before the script gives up the run.
+# How long a check may take, in seconds, before the script abandons the run.
 LIMIT = 900
 # The most differing lines that the script shows when the run fails.
 MOST_SHOWN = 60
@@ -122,11 +122,11 @@ def run_check(app: Path, trace: Path, card: Path, capture: Path, variable: str, 
             application.terminate()
         errors = application.communicate()[1]
     if not said_its_last:
-        raise Failure(f"{variable}: the check had not said its last after {time.monotonic() - began:.0f} s; the "
-                      f"application ended with {application.returncode}: {errors[-400:]!r}")
+        raise Failure(f"{variable}: the check had not logged its last line after {time.monotonic() - began:.0f} s; "
+                      f"the application exited with {application.returncode}: {errors[-400:]!r}")
     decoded = subprocess.run([str(trace), str(capture)], capture_output=True, check=False)
     if decoded.returncode != 0:
-        raise Failure(f"bn-trace ended with {decoded.returncode}: {decoded.stderr[-400:]!r}")
+        raise Failure(f"bn-trace exited with {decoded.returncode}: {decoded.stderr[-400:]!r}")
     lines = []
     for line in decoded.stdout.decode("utf-8", "replace").splitlines():
         match = re.match(r"\[\s*[\d.]+\] log  (.*)$", line)
@@ -152,7 +152,7 @@ def card(text: str) -> str:
 # nothing.
 IMPORT_LINES = [
     (re.compile(r"bundle: .*"), r"\g<0>"),
-    (re.compile(r"opened in \d+ ms, reading \d+ ms in (\d+ reads? of \d+ KB); the package took \d+ bytes\."),
+    (re.compile(r"opened in \d+ ms, reading \d+ ms in (\d+ reads? of \d+ KB); the package reader used \d+ bytes\."),
      r"opened: \1."),
     (re.compile(r"made in \d+ ms, (reading .*syncs?); (\d+ of its pictures in the book, found in \d+ pass(es)?\.)"),
      lambda match: f"made: {card(match.group(1))}; {match.group(2)}"),
@@ -161,7 +161,7 @@ IMPORT_LINES = [
     (re.compile(r"chapters: .*"), r"\g<0>"),
     (re.compile(r"\d+ blocks? begins? with a drop cap; .*"), r"\g<0>"),
     (re.compile(r"imported in \d+ ms, (reading .*syncs?)\."), lambda match: f"imported: {card(match.group(1))}."),
-    (re.compile(r"the longest chapter, \d+, took \d+ ms; the longest step of the importer \d+ us\."), None),
+    (re.compile(r"the slowest chapter, \d+, took \d+ ms; the longest step of the importer \d+ us\."), None),
     (re.compile(r"memory: the parser \d+ bytes at the most, (the table of rules .*)"), r"memory: \1"),
     (re.compile(r"read back: \d+ bytes; .*"), r"\g<0>"),
     (re.compile(r"read back in \d+ ms, reading \d+ ms in (\d+ reads? of \d+ KB)\."), r"read back: \1."),
@@ -197,7 +197,7 @@ def kept(said: str, kinds: list) -> str | None:
             if keep is None:
                 return None
             return keep(match) if callable(keep) else match.expand(keep)
-    raise Failure(f"a line this does not know what to keep of: {said!r}")
+    raise Failure(f"a line in a form that the script does not recognize: {said!r}")
 
 
 def import_lines(lines: list[str]) -> tuple[list[str], dict[str, list[str]], dict[str, str]]:
@@ -208,11 +208,12 @@ def import_lines(lines: list[str]) -> tuple[list[str], dict[str, list[str]], dic
     bundles: dict[str, str] = {}
     places: dict[str, str] = {}
     for line in lines:
-        if line.startswith("import check: every EPUB under "):
-            match = re.fullmatch(r"import check: every EPUB under /books made a bundle in /pages, every chapter "
-                                 r"imported; (the parser has .*)", line)
+        if line.startswith("import check: builds a bundle in "):
+            match = re.fullmatch(r"import check: builds a bundle in /pages of every EPUB under /books and imports "
+                                 r"every chapter; (the parser has .*)", line)
             if not match:
-                raise Failure(f"what the import check was given: {line!r}")
+                raise Failure(f"the import check's description of its run is not in the form that the script expects: "
+                              f"{line!r}")
             run.append(f"import: {match.group(1)}")
             continue
         if "FAILED" in line:
@@ -250,7 +251,7 @@ def pages_lines(lines: list[str], bundles: dict[str, str]) -> tuple[list[str], d
         match = re.fullmatch(r"pages check: bundle (\d+) is /pages/(.+)\.", line)
         if match:
             if match.group(2) not in bundles:
-                raise Failure(f"the pages check went through a bundle the import check did not make: {line}")
+                raise Failure(f"the pages check read a bundle that the import check did not create: {line}")
             names[match.group(1)] = bundles[match.group(2)]
             books[names[match.group(1)]] = []
             continue
@@ -313,7 +314,7 @@ def costs(app: Path, trace: Path, work: Path, books: list[str]) -> list[str]:
     pages_run, pages_by_book = pages_lines(set_in_pages, bundles)
 
     if sorted(by_book) != books:
-        raise Failure(f"the import check went through {sorted(by_book)}, and the card has {books}")
+        raise Failure(f"the import check read {sorted(by_book)}, and the card holds {books}")
     return laid_out(run + pages_run, [(place, [f"{place}: {line}" for line in by_book[place] +
                                                pages_by_book.get(place, [])]) for place in books])
 
@@ -332,11 +333,12 @@ def main() -> int:
     app = tool(options.app, options.tools, "app/desktop", "biblionaut-desktop")
     trace = tool(options.trace, options.tools, "tools/trace", "bn-trace")
     if options.rewrite and options.few:
-        print("check-costs: the baseline is rewritten from every book: --rewrite without --few", file=sys.stderr)
+        print("check-costs: --rewrite rewrites the baseline from every book, so it cannot be combined with --few",
+              file=sys.stderr)
         return 2
     if app is None or trace is None:
-        print("check-costs: the desktop application and bn-trace are not both built: cmake --build --preset "
-              "host-release", file=sys.stderr)
+        print("check-costs: the desktop application or bn-trace is not built; build them with cmake --build "
+              "--preset host-release", file=sys.stderr)
         return 2
 
     books = sorted(FEW) if options.few else corpus_books()
@@ -358,18 +360,18 @@ def main() -> int:
     expected = baseline_lines(books if options.few else None)
     if expected == got:
         print(f"{len(books)} books{' (--few)' if options.few else ''}, {sum(1 for line in got if line)} lines, every "
-              "one the baseline's")
+              "line matches the baseline")
         return 0
     # Each line names its book, so the script shows the differing lines
     # without their positions in the file.
     differences = [line for line in difflib.unified_diff(expected, got, n=0, lineterm="")
                    if not line.startswith(("---", "+++", "@@"))]
-    print(f"The costs are not the baseline's ({BASELINE.relative_to(REPOSITORY).as_posix()}): - is the baseline, "
-          "+ what the checks report now.")
+    print(f"The costs differ from the baseline ({BASELINE.relative_to(REPOSITORY).as_posix()}): - marks a line of "
+          "the baseline, + a line that the checks report now.")
     for line in differences[:MOST_SHOWN]:
         print(line)
     if len(differences) > MOST_SHOWN:
-        print(f"... and {len(differences) - MOST_SHOWN} lines more")
+        print(f"... and {len(differences) - MOST_SHOWN} more lines")
     print(f"If the change is meant to move them, rewrite the baseline in the same change: {REWRITE}")
     return 1
 

@@ -3,10 +3,10 @@
 // prints a line for each of its style sheets and a count of what the CSS
 // reader skipped. For a document and the sheets it is given, it prints
 // what the rules resolve to for each of the document's elements. For an
-// EPUB's documents, it prints the sheets that each one asks for, found as
-// the firmware finds them, and what was left out in finding them. It takes
+// EPUB's documents, it prints the sheets that each one requests, found as
+// the firmware finds them, and what was left out in finding them. It visits
 // the documents either by their names in the ZIP file, or from the book's
-// spine in reading order, as someone reading the book goes through it.
+// spine in reading order, as someone reads the book.
 //
 // It writes what it finds one item to a line, in a form designed for
 // comparison with another CSS parser's reading of the same sheet:
@@ -39,7 +39,7 @@
 //   F property: value    a property set for its first letter
 //   >                    the element closes
 //
-// And the sheets a document asks for:
+// And the sheets a document requests:
 //
 //   D name               a document of the book
 //   S path               a sheet it is given, in the order their rules
@@ -90,12 +90,12 @@ using bn::epub::ZipStatus;
 // The most bytes of a skipped item's text that the tool writes out.
 constexpr std::size_t kMostDroppedText = 80;
 
-// The memory that `cascade` gives a document's parser, far more than a
-// document needs, and the memory it gives the cascade for the open
+// The memory that `cascade` provides a document's parser, far more than a
+// document needs, and the memory it provides the cascade for the open
 // elements.
 constexpr std::size_t kParserBytes = 1024UL * 1024UL;
 constexpr std::size_t kCascadeBytes = 4096;
-// The memory that `sheets --spine` gives the package reader: more than any
+// The memory that `sheets --spine` provides the package reader: more than any
 // book needs.
 constexpr std::size_t kPackageBytes = 256UL * 1024UL;
 
@@ -485,7 +485,7 @@ std::string BitsText(std::uint16_t bits) {
 
 const char* Book(bool fromBook) { return fromBook ? " book" : ""; }
 
-// Walks a document alongside its parser, asks the cascade about each
+// Walks a document alongside its parser, queries the cascade for each
 // element, and writes down the cascade's answer or, with a style stack,
 // what the element resolves to.
 class Styler final : public bn::epub::XmlHandler {
@@ -685,7 +685,7 @@ std::string StyleText(const bn::epub::TextStyle& text, const bn::epub::StyleStac
   return out.empty() ? "plain" : out;
 }
 
-// Walks a document alongside its parser, asks the cascade about each
+// Walks a document alongside its parser, queries the cascade for each
 // element, and writes down the blocks that the document becomes.
 class Blocker final : public bn::epub::XmlHandler {
  public:
@@ -981,7 +981,7 @@ int Book(const std::string& path, bool printDropped) {
 
   Writer writer(false);
   // Every sheet's rules also go into one table, as large as a table can
-  // be, to measure what keeping them takes.
+  // be, to measure the memory that keeping them requires.
   std::vector<std::uint8_t> tableMemory(bn::epub::CssRules::kMaxBytes);
   bn::epub::CssRules table(tableMemory);
   Both both(writer, table);
@@ -1001,7 +1001,8 @@ int Book(const std::string& path, bool printDropped) {
       break;
     }
     if (next != ZipStatus::kOk && next != ZipStatus::kUnsupported) {
-      std::fprintf(stderr, "error: %s: the directory: %s\n", path.c_str(), bn::epub::ZipStatusName(next));
+      std::fprintf(stderr, "error: %s: cannot read the ZIP directory: %s\n", path.c_str(),
+                   bn::epub::ZipStatusName(next));
       return 1;
     }
     const std::string_view entryName(name.data(), std::min<std::size_t>(entry.nameLength, name.size()));
@@ -1309,10 +1310,10 @@ void PrintLines(const std::vector<std::string>& lines) {
   }
 }
 
-// Which documents `sheets` goes through, and how it reaches each one.
+// Which documents `sheets` visits, and how it reaches each one.
 enum class Through : std::uint8_t {
   kNames,        // Every file with a document's name, in the ZIP file's order, each found by its name.
-  kSpine,        // The spine in reading order, each opened from where the package says it is.
+  kSpine,        // The spine in reading order, each opened from where the package states it is.
   kSpineByName,  // The spine in reading order, each found by its name.
 };
 
@@ -1410,7 +1411,7 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
     }
   }
   // Without the current document's own rules, the table holds what the
-  // book's sheets take.
+  // book's sheets occupy.
   finder.sheets.Begin({});
   std::printf(
       "sheets_documents=%u sheets_unopened=%u sheets_given=%llu sheets_read=%zu sheets_names_bytes=%zu "

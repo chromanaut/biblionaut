@@ -55,7 +55,7 @@ For the Chinese novel in `corpus/`, whose characters are nearly all three bytes 
 ## Its limits
 
 - It composes; it does not position anything.
-  A page draws a mark that composes with nothing, such as a mark after a base character that has no precomposed form with it, as a glyph of its own after the base character, wherever the font places it.
+  A page draws a mark that composes with nothing, such as a mark after a base character that has no precomposed form with it, as a separate glyph after the base character, wherever the font places it.
 - In scripts that need shaping, such as Devanagari, Arabic and Hebrew, the composer puts the marks in canonical order and composes only the pairs that Unicode composes, such as Arabic alef with madda above (U+0622) and Devanagari nnna (U+0929).
   It does no shaping.
 - A character newer than the tables' version of Unicode has no combining class and composes with nothing.

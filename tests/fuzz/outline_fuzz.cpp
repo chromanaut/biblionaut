@@ -18,7 +18,7 @@
 //     arc; and it does not pass an outline whose points cannot be counted
 //     to its end;
 //   - every point passed is inside the box that measuring the outline
-//     gives, which reaches no further than OutlineReader::kMostUnit, and
+//     produces, which reaches no further than OutlineReader::kMostUnit, and
 //     measuring counts no more points than an outline may have;
 //   - measuring a letter reports that the bytes are not an outline exactly
 //     when their points cannot be counted, and otherwise reports a size that
@@ -29,7 +29,7 @@
 //     the outline cannot be passed to its end; the painter draws the picture
 //     inside the bytes provided for it, leaves the bytes after them
 //     unchanged, and draws the same picture with memory for as few rows at
-//     once as the input gives as with memory for sixteen;
+//     once as the input specifies as with memory for sixteen;
 //   - and the painter begins or rejects the letter the same way with too
 //     little memory for the picture or for a row as it would with enough,
 //     except that it reports that there is too little.

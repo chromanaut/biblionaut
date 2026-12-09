@@ -93,7 +93,7 @@ TEST(MadeUpSetting, ReadsALineHeightAsAMultipleOfTheSizeOrAsALength) {
   length.lineHeight = {.em = 0, .px = 240, .percent = 0};
   EXPECT_EQ(MeasuresOf(length).lineHeight, 30);
 
-  // A negative length still gives a line one pixel high.
+  // A negative length still produces a line one pixel high.
   length.lineHeight = {.em = -640, .px = 0, .percent = 0};
   EXPECT_EQ(MeasuresOf(length).lineHeight, 1);
 }
@@ -152,7 +152,7 @@ TEST(MadeUpSetting, LimitsEachMarginToAFractionOfThePagesWidth) {
   EXPECT_EQ(measures.restWidth, 1760 - 352 - 352);
   EXPECT_EQ(measures.firstWidth, 1760 - 352 - 352);
   EXPECT_EQ(measures.left, 352);
-  // A margin that comes to 352 is unchanged, and so is a smaller one.
+  // A margin that totals 352 is unchanged, and so is a smaller one.
   style.marginLeft = {.em = 0, .px = 2 * 352, .percent = 0};
   style.marginRight = {.em = 0, .px = 2 * 100, .percent = 0};
   measures = MeasuresOf(style, {}, kLimits);
@@ -494,7 +494,7 @@ TEST(MadeUpSetting, FitsAPictureToThePageOrUsesItsDeclaredHeight) {
   const SegmentPicture tall{.number = 1, .width = 100, .height = 5000, .sized = true};
   EXPECT_EQ(setting.PictureHeight(block, none, none, &tall), 760);
   // A picture whose size could not be read, or whose size the chapter does not
-  // give: its declared height, or 100 pixels.
+  // record: its declared height, or 100 pixels.
   const SegmentPicture unsized{.number = 1, .width = 0, .height = 0, .sized = false};
   const StyleLength declared{.em = 0, .px = 2400, .percent = 0};
   EXPECT_EQ(setting.PictureHeight(block, none, declared, &unsized), 300);

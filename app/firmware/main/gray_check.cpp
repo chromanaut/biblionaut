@@ -78,7 +78,7 @@ bool Square(std::size_t y, std::size_t x) noexcept { return ((y / 80) + (x / 80)
 draw::Ditherer ditherer;
 bool dithering = false;
 
-// Writes the levels of the picture's row `y` into `row`. Callers ask for
+// Writes the levels of the picture's row `y` into `row`. Callers request
 // rows in order from the top, so that the ramps can be dithered row by row.
 void LevelsOf(std::size_t y) noexcept {
   if (y < fourRampRow) {
@@ -133,14 +133,14 @@ bool Written(bool ok, const char* what, std::int64_t began) noexcept {
     esp_rom_printf("gray check: %s written in %u ms\n", what,
                    static_cast<unsigned>((esp_timer_get_time() - began) / 1000));
   } else {
-    esp_rom_printf("gray check: %s: the panel would not take it\n", what);
+    esp_rom_printf("gray check: %s: the panel rejected the write\n", what);
   }
   return ok;
 }
 
 bool Refreshed(hw::PlaneController& display, bool started, const char* what) noexcept {
   if (!started) {
-    esp_rom_printf("gray check: %s: the panel would not start it\n", what);
+    esp_rom_printf("gray check: %s: the panel did not start it\n", what);
     return false;
   }
   const std::int64_t took = WaitForPanel(display);
@@ -156,7 +156,7 @@ bool ShowInGrays(hw::PlaneController& display, hw::AfterRefresh afterHalf, const
       !Refreshed(display, display.StartRefresh(core::RefreshMode::kHalf, afterHalf), "the half refresh")) {
     return false;
   }
-  Hold("in black and white, every gray black", 5);
+  Hold("in black and white, with every gray shown as black", 5);
   began = esp_timer_get_time();
   if (!Written(WritePlane(display, hw::DisplayPlane::kNew, DarkGray, false) &&
                    WritePlane(display, hw::DisplayPlane::kOld, EitherGray, false),
@@ -164,7 +164,7 @@ bool ShowInGrays(hw::PlaneController& display, hw::AfterRefresh afterHalf, const
       !Refreshed(display, display.StartGrayRefresh(hw::AfterRefresh::kPowerOff), "the gray pass")) {
     return false;
   }
-  Hold("LOOK NOW: four patches, black to white; the four-level ramp smoother than the two-level one", 30);
+  Hold("LOOK NOW: four patches, black to white; the four-level ramp should look smoother than the two-level one", 30);
   return true;
 }
 
@@ -178,8 +178,9 @@ void RunGrayCheck() noexcept {
   }
   const core::DisplaySize size = display.Size();
   if (size.width > kMostWidth || size.width < kLevels || size.height < 3) {
-    esp_rom_printf("gray check: made for a panel at most %u wide, not %u by %u\n", static_cast<unsigned>(kMostWidth),
-                   static_cast<unsigned>(size.width), static_cast<unsigned>(size.height));
+    esp_rom_printf("gray check: the check supports panels at most %u pixels wide, not %u by %u\n",
+                   static_cast<unsigned>(kMostWidth), static_cast<unsigned>(size.width),
+                   static_cast<unsigned>(size.height));
     return;
   }
   width = size.width;
@@ -188,7 +189,7 @@ void RunGrayCheck() noexcept {
   twoRampRow = (height * 2) / 3;
   if (!Refreshed(display, display.StartRefresh(core::RefreshMode::kFull, hw::AfterRefresh::kPowerOff),
                  "a full refresh to white") ||
-      !ShowInGrays(display, hw::AfterRefresh::kPowerOff, "the drive voltages off between the refreshes")) {
+      !ShowInGrays(display, hw::AfterRefresh::kPowerOff, "with the drive voltages off between the refreshes")) {
     return;
   }
   std::int64_t began = esp_timer_get_time();
@@ -197,11 +198,12 @@ void RunGrayCheck() noexcept {
                  "the half refresh")) {
     return;
   }
-  Hold("LOOK NOW: large squares; any trace of the patches or the ramps is grays not cleared", 15);
-  if (!ShowInGrays(display, hw::AfterRefresh::kStayPowered, "the drive voltages kept up from one to the other")) {
+  Hold("LOOK NOW: large squares; any trace of the patches or the ramps is grays that the refresh did not clear", 15);
+  if (!ShowInGrays(display, hw::AfterRefresh::kStayPowered,
+                   "with the drive voltages on from one refresh to the next")) {
     return;
   }
-  // The application begins with a full refresh of its own.
+  // The application begins with its own full refresh.
   esp_rom_printf("gray check: done\n");
 }
 

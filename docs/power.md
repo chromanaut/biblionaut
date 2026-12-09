@@ -16,7 +16,7 @@ Three of these are easy to confuse:
 ## The battery, and switching off
 
 On an X4 (`hw/x4/power.cpp`) the battery's voltage reaches an analog pin, halved, and the firmware reads it with the same converter the buttons use.
-Both go through one owner of the converter (`hw/xteink/adc.h`).
+The firmware reads both through one owner of the converter (`hw/xteink/adc.h`).
 A voltage is the mean of 64 readings, corrected with the chip's own calibration where the chip has one.
 One pin reports whether USB power is present.
 The firmware reads that pin with the chip's internal pull-up switched off.
@@ -44,7 +44,7 @@ For that, use the charge that the gauge counts, over a long run.
 The T5's charger, TI's BQ25896, reports whether USB power is present, and the firmware queries it at most four times a second.
 Switching off uses the charger's ship mode, which disconnects the battery.
 The board then has no power until USB power arrives or, according to LilyGo, someone presses the power key, which starts the firmware from nothing.
-When USB power is present the firmware leaves the device on, because the charger would power the board from USB whatever it was told, and would only stop charging.
+When USB power is present the firmware leaves the device on, because the charger would power the board from USB whatever command it received, and would only stop charging.
 The firmware also leaves the device on if the charger does not accept the command.
 If the charger does not accept the command, the firmware does not fall back on the chip's deepest sleep: ESP-IDF keeps the code that enters it in internal RAM, and on the T5 that code would occupy about 2.5 KB.
 The T5 accepts no mode but awake, and the firmware does not put it to sleep, because the firmware cannot read its power key.
@@ -61,9 +61,9 @@ A firmware in its ordinary build never sleeps and never lowers its clock: ESP-ID
 Even so, it does two things that serve a firmware that can sleep:
 
 - **The hardware layer makes the loop's pause.**
-  When the application asks for a pause before its next turn (`App::PauseUs()`, [Diagnostics](diagnostics.md)), the loop waits in `hw::WaitForTurn()`.
+  When the application requests a pause before its next turn (`App::PauseUs()`, [Diagnostics](diagnostics.md)), the loop waits in `hw::WaitForTurn()`.
   That wait ends early when the hardware layer has something for the loop: a button event, or the panel coming to rest.
-  The loop tells the hardware layer whether the application has work in progress (`App::Idle()`: the panel is busy, or a check is working).
+  The loop reports to the hardware layer whether the application has work in progress (`App::Idle()`: the panel is busy, or a check is working).
   If it does, the hardware layer keeps the chip awake and at full speed, and the wait is 10 ms.
   If not, the wait is 10 ms in an ordinary firmware and 30 ms in one that can sleep, which is the shortest wait that always lets the chip sleep.
   When the firmware runs a viewer instead of the test pattern, the application never reports that it is idle.
@@ -107,19 +107,19 @@ On the desktop, run it with `BN_POWER_CHECK=light`, with `BN_STORAGE` naming the
 ```
 power check: version 0.1.0-dev+0a59cd9, build light, started by power on, a line every 1 s, off under 3400 mV
 t=0 refresh 1 took 193275 us
-t=0 press down, with the loop 8027 us after it was first read
+t=0 press down, received by the loop 8027 us after the reading that first showed it
 t=0 refresh 2 took 24157 us
-t=0 release down, with the loop 11130 us after it was first read
+t=0 release down, received by the loop 11130 us after the reading that first showed it
 t=1 usb=0 mv=3987 lo=3987 hi=3987 asleep_ms=0 awake_ms=1010 sleeps=0 turns=81 turn_gap_us=18336 reads=0 read_gap_us=0 unsettled=0 events=2 refreshes=2
 t=1 gauge ma=-38 lo=-38 hi=-38 readings=1 mah=1000
-t=1 press back, with the loop 4872 us after it was first read
+t=1 press back, received by the loop 4872 us after the reading that first showed it
 t=1 refresh 3 took 209593 us
 t=2 usb=0 mv=3987 lo=3987 hi=3987 asleep_ms=0 awake_ms=1001 sleeps=0 turns=80 turn_gap_us=23435 reads=0 read_gap_us=0 unsettled=0 events=1 refreshes=1
 t=2 gauge ma=-38 lo=-38 hi=-38 readings=1 mah=1000
 ```
 
 The first line names the firmware and the kind of check, and why the device started.
-That way you can tell a start in the night caused by a watchdog, or by the supply falling too low, from a start by the device's owner.
+That way you can distinguish a start in the night caused by a watchdog, or by the supply falling too low, from a start by the device's owner.
 
 The lines that begin with a time and `usb=` come at the set interval.
 Each one records:

@@ -20,8 +20,8 @@
   Expat reports an empty-element tag such as `<br/>` as a start and an end together, so a step that pauses at its start reports one tag more than the limit.
   The importer sets a limit of 16 tags ([Importing a chapter](chapter-import.md)).
   No other caller sets one.
-- **Memory**: the caller provides the parser with a block of memory when it creates the parser, and expat allocates everything it needs from that block, through a small heap of the project's own that lives inside the block (`core/region_heap.h`).
-  Nothing is allocated from the general heap.
+- **Memory**: the caller provides the parser with a block of memory when it creates the parser, and expat allocates everything it needs from that block, through a small heap, written for this project, that lives inside the block (`core/region_heap.h`).
+  Neither the parser nor expat allocates anything from the general heap.
   That heap checks every piece that expat frees or resizes by walking its own records to that piece.
   So if the library makes a mistake with a pointer (frees one twice, frees one kept from an earlier document, or frees one that points into the middle of a piece), the heap rejects the pointer and counts the rejection, and the mistake cannot make the heap hand out memory outside the block.
   A check walks past 17 pieces on average.

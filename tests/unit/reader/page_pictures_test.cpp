@@ -143,8 +143,8 @@ TEST(PagePictures, MakesAPictureFromTheEpubBesideItsBundleAndSuppliesItsRowsAsIn
         EXPECT_EQ(rows[y][x], 3 - LevelAt(x, y)) << x << "," << y;
       }
     }
-    // Reading the rows again from the first row, as the panel does when it asks
-    // for its grays, returns the same rows.
+    // Reading the rows again from the first row, as the panel does when it
+    // requests them for its grays, returns the same rows.
     EXPECT_EQ(fixture.Rows(0, 12, 6), rows);
   }
 }
@@ -216,7 +216,7 @@ TEST(PagePictures, SkipsAFileWithTheEpubsNameThatIsNotTheBundlesEpubAndReportsAM
   ASSERT_EQ(fixture.pictures.Add(0, 4, 4), 0U);
   fixture.Make();
   EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
-  EXPECT_STREQ(fixture.pictures.Note(0), "its EPUB was not found");
+  EXPECT_STREQ(fixture.pictures.Note(0), "the viewer did not find its EPUB");
   EXPECT_FALSE(fixture.pictures.EpubFound());
   EXPECT_FALSE(HasRow(fixture.pictures, 0, 4));
 }
@@ -279,9 +279,9 @@ TEST(PagePictures, ReportsWhyAPictureIsNotShown) {
   }
   fixture.Make();
   const std::vector<std::string> said = {"not gif",
-                                         "a drawing, which is not drawn in a page yet",
+                                         "a drawing, which the viewer does not draw in a page yet",
                                          "not png",
-                                         "not a picture that is read",
+                                         "not a kind of picture that the viewer reads",
                                          "its file is not in the book",
                                          "interlaced",
                                          "its file is not in the book"};
@@ -320,7 +320,7 @@ TEST(PagePictures, RemakesAPictureWhoseMakingWasAbandoned) {
   for (int step = 0; step < 40; ++step) {
     ASSERT_TRUE(fixture.pictures.Step());
   }
-  // Part of the way through, the viewer asks for another page.
+  // Part of the way through, the viewer requests another page.
   fixture.pictures.Clear();
   EXPECT_EQ(fixture.pictures.Count(), 0U);
   ASSERT_EQ(fixture.pictures.Add(0, 40, 40), 0U);

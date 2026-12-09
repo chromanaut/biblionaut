@@ -4,13 +4,13 @@
 //
 // The input:
 //
-//   byte 0   bit 0:        whether the input gives the language as a table
+//   byte 0   bit 0:        whether the input supplies the language as a table
 //                          (0) or as patterns (1)
 //            bits 1 to 3:  how many hyphenation points the target leaves
-//                          room for when it asks about a word a second time
+//                          room for when it queries a word a second time
 //
-//   then, for a table: the table itself. The target takes the first 16
-//   bytes as its header, and after them as many bytes as that header says
+//   then, for a table: the table itself. The target treats the first 16
+//   bytes as its header, and after them as many bytes as that header states
 //   the language's tag and the table's three pieces occupy, or all the
 //   remaining bytes if there are fewer.
 //
@@ -29,7 +29,7 @@
 // What must hold for any input:
 //
 //   - the hyphenator either opens a table or rejects it;
-//   - a rejected table gives no word a hyphenation point and has no
+//   - a rejected table yields no hyphenation point for any word and has no
 //     language;
 //   - a table that opens is a header, its language's tag and its three
 //     pieces and nothing more, of the version that this code reads, and its
@@ -48,7 +48,7 @@
 //   - a word of more than kMaxLetters characters has no hyphenation points;
 //   - with room for fewer points, the hyphenator returns the first ones;
 //   - the same table at another address in memory, opened by a hyphenator
-//     that had another table open before, gives the same points;
+//     that had another table open before, yields the same points;
 //   - with a table, the points are the ones that the target finds by reading
 //     the table one edge at a time, each stretch of the word's letters by
 //     itself;
@@ -80,12 +80,12 @@ constexpr std::size_t kListedBytes = 4;
 constexpr std::size_t kEdgeBytes = 5;
 
 constexpr std::uint8_t kLineEnd = '\n';
-// The most words of one input that the target asks about. A table can make
+// The most words of one input that the target queries. A table can make
 // one word cost a million steps, and the target must finish an input in a
 // small fraction of a second.
 constexpr std::size_t kMostWords = 16;
-// How many hyphenation points the target leaves room for when it asks about
-// a word a second time.
+// How many hyphenation points the target leaves room for when it queries a
+// word a second time.
 constexpr std::array<std::size_t, 8> kRoom = {0, 1, 2, 3, 5, 8, 20, 62};
 // For patterns: the most bytes that the target reads, which keeps the table
 // built from them within what its two-byte counts can hold; and the most
@@ -203,7 +203,7 @@ struct Language {
   std::span<const std::uint8_t> listed;  // The table's letter list, once the table opens.
 };
 
-// Asks where `word` may be broken, and checks the answer against everything
+// Finds where `word` may be broken, and checks the answer against everything
 // that does not depend on the patterns. Returns the hyphenation points.
 std::vector<std::uint8_t> PlacesOf(Language& language, std::string_view word, std::size_t room) {
   Hyphenator& hyphenator = language.hyphenator;
@@ -256,9 +256,9 @@ std::vector<std::uint8_t> PlacesOf(Language& language, std::string_view word, st
   return places;
 }
 
-// A language that the input gives as a table, in the table's own bytes.
+// A language that the input supplies as a table, in the table's own bytes.
 void ReadTable(bn::fuzz::Input& input, std::size_t room) {
-  // How long the table's header says the table is.
+  // How long the table's header states the table is.
   bn::fuzz::Input ahead = input;
   const std::span<const std::uint8_t> header = ahead.Take(kHeaderBytes);
   std::size_t stated = kHeaderBytes;
@@ -362,7 +362,7 @@ std::vector<std::string> PatternsIn(std::span<const std::uint8_t> line) {
   return patterns;
 }
 
-// A language that the input gives as patterns, which by themselves determine
+// A language that the input supplies as patterns, which by themselves determine
 // where a word may be broken.
 void ReadPatterns(bn::fuzz::Input& input, std::size_t room) {
   const unsigned fewest = input.Byte();
@@ -378,7 +378,7 @@ void ReadPatterns(bn::fuzz::Input& input, std::size_t room) {
   language.listed = LetterListOf(language.table);
 
   for (std::size_t words = 0; words < kMostWords && !rest.empty(); ++words) {
-    // The word as the target asks about it, and in lowercase.
+    // The word as the target queries it, and in lowercase.
     std::string written;
     std::string small;
     for (const std::uint8_t byte : TakeLine(rest)) {

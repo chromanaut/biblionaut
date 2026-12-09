@@ -467,7 +467,7 @@ void ChapterPager::TakeHead() noexcept {
   if (inRow_ && block_ == row_.first && measures_.characterWidth != 0 && reader_.Tables() != 0 &&
       ColumnsOf(rowTable_) == nullptr) {
     // The pager first reads the measures of the table's columns, a step at a
-    // time, and then takes the held head again.
+    // time, and then resumes with the held head.
     if (const SegmentStatus status = reader_.BeginReadColumns(rowTable_); status != SegmentStatus::kOk) {
       FailRead(status);
       return;
@@ -504,7 +504,7 @@ bool ChapterPager::BeginSetter() noexcept {
   // The lines beside a drop cap are as wide as the block's later lines less
   // the capital. The first of them, the block's first line, has no indent,
   // since the capital stands where the line would begin. Without a drop
-  // cap, the first line has its own width where the record gives it one.
+  // cap, the first line has its own width where the record sets one.
   std::size_t first = 0;
   if (beside_ != 0) {
     for (std::size_t i = 0; i < beside_; ++i) {
@@ -558,7 +558,7 @@ SideMargins CenteredMargins(std::int64_t left, std::int64_t right, std::int64_t 
 BlockSides HeldSides(std::int64_t left, std::int64_t right, std::int64_t indent, bool fromRight, std::int64_t pageWidth,
                      const SpacingLimits& limits) noexcept {
   const std::int64_t page = std::max<std::int64_t>(pageWidth, 0);
-  const std::int64_t room = page - (page / 10);  // What the margins may take of the page at the most.
+  const std::int64_t room = page - (page / 10);  // The most of the page that the margins may occupy.
   const std::int64_t mostMargin = std::min(ShareOf(limits.mostMargin, page, page), room);
   const std::int64_t mostIndent = ShareOf(limits.mostIndent, page, page);
   BlockSides sides;
@@ -594,10 +594,10 @@ void CapitalGatherer::Take(std::string_view& text) noexcept {
     if (goesOn_ != 0 && (byte & 0xC0U) == 0x80U) {
       --goesOn_;
     } else if (wanted_ == 0) {
-      gathering_ = false;  // The last character had fewer bytes than its first byte said.
+      gathering_ = false;  // The last character had fewer bytes than its first byte indicated.
       return;
     } else {
-      // A character begins: it has as many more bytes as its first byte says.
+      // A character begins; its first byte shows how many more bytes it has.
       --wanted_;
       goesOn_ = byte >= 0xF0U ? 3 : byte >= 0xE0U ? 2 : byte >= 0xC0U ? 1 : 0;
     }
@@ -834,8 +834,8 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
   const bool carriesOn = Has(breaking, epub::kBreakCarriesOn);
   if (blockLines_ == 0) {
     // The block's first line: the space above the block is above it, it is
-    // kept with the line before if the block before asks for that, and it
-    // starts a page if the block asks for that or the chapter begins with
+    // kept with the line before if the block before requests that, and it
+    // starts a page if the block requests that or the chapter begins with
     // it. For a block that continues the one before, the line before belongs
     // to the same paragraph: there is no space between the two lines, and
     // the first line is kept with the line before as the paragraph's lines
@@ -996,7 +996,7 @@ void ChapterPager::BlockOver(bool whole) noexcept {
       return;
     case Job::kUpFill:
       // The page ends in the current block, or with it: where that is the
-      // block of the place asked for, where the place is the first
+      // block of the requested place, where the place is the first
       // character of the next block, and where the chapter ends.
       if (!whole || block_ >= asked_.block || block_ + 1 >= reader_.Blocks() ||
           (block_ + 1 == asked_.block && asked_.into == 0)) {
@@ -1176,7 +1176,7 @@ bool ChapterPager::StartsOf(const SegmentBlock& head, std::uint32_t block, std::
                             std::uint32_t& table) noexcept {
   // A cell's row and table begin no further back than the chapter does, and
   // the table begins no later than the row. Neither begins so far back that
-  // the record cannot say how far.
+  // the record cannot record how far.
   const epub::BlockStyle& style = head.style;
   if (PlaceInTable(head) == InTable::kNo || !Has(style.has, epub::kBlockTableStart) || style.rowStart == 65535 ||
       style.tableStart == 65535 || style.rowStart > style.tableStart || style.tableStart > block) {
@@ -1666,7 +1666,7 @@ void ChapterPager::RowOver() noexcept {
         FitUp();
       }
       if (asked_.block >= row_.first && asked_.block <= row_.last && (asked_.block != row_.first || asked_.into != 0)) {
-        // The row holds the place asked for, and is all on this page.
+        // The row holds the requested place, and is all on this page.
         pastAsked_ = true;
         afterRow_ = {.block = row_.last + 1, .into = 0};
       }

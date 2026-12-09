@@ -217,10 +217,9 @@ void SendStylesLeftOut(core::TraceStream& stream, const BookCheck::Figures& figu
   }
 }
 
-// Adds one of the names a book gives itself, as the check shows it: in
-// quotation marks, and cut to `Room` bytes at a character, followed by
-// "...", if it is longer. If the book has no such name, adds that it has
-// none.
+// Adds one of the names that a book records for itself, as the check shows it:
+// in quotation marks, and cut to `Room` bytes at a character, followed by
+// "...", if it is longer. If the book has no such name, adds that it has none.
 template <std::size_t Room>
 void AddName(LogLine& line, std::string_view what, std::string_view name) noexcept {
   if (name.empty()) {
@@ -965,7 +964,7 @@ void BookCheck::ReadToc() noexcept {
   }
 
   // The reading has ended, successfully or not. The book stays open for
-  // the next step: the sheets its documents ask for, if this check finds
+  // the next step: the sheets its documents request, if this check finds
   // them.
   MoveTo(styles_ != nullptr ? Step::kReadStyles : Step::kReadPlaces);
   book_.tocLongestUs = book_.tocUs;
@@ -1009,7 +1008,7 @@ void BookCheck::ReadToc() noexcept {
 }
 
 void BookCheck::ReadStyles() noexcept {
-  // Finds the sheets that each document of the spine asks for, a piece at
+  // Finds the sheets that each document of the spine requests, a piece at
   // a time, with the book still open. A piece either opens the next
   // document at the position the package records for it, reading the
   // document's name there, or does one step of finding its sheets.
@@ -1065,7 +1064,7 @@ void BookCheck::ReadStyles() noexcept {
     return;
   }
 
-  // The check has gone through every document. This removes the last
+  // The check has read every document. This removes the last
   // document's own rules from the table, which then holds what the book's
   // sheets occupy.
   styles.sheets.Begin({});

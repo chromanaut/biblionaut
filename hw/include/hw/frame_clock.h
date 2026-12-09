@@ -57,8 +57,8 @@ class PanelLines {
 };
 
 // The source of a frame's rows: Row() writes the codes for row `row` into
-// `codes` (as many bytes as a row takes). ClockFrame() asks for rows 0 and 1
-// before the frame begins, and for each later row while the row two before
+// `codes` (as many bytes as a row needs). ClockFrame() requests rows 0 and 1
+// before the frame begins, and each later row while the row two before
 // it is driven, once the row between them has begun to be sent. So sending a
 // row always begins as the row before it begins to be driven, however long
 // Row() takes, and the port reports that the row is shifted in at the same

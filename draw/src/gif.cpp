@@ -38,7 +38,7 @@ constexpr std::uint32_t LoadLe16(std::span<const std::uint8_t, 2> in) noexcept {
 }
 
 // The number of entries in a color table, from the three bits that a
-// descriptor gives.
+// descriptor holds.
 constexpr std::uint16_t TableEntries(std::uint8_t packed) noexcept {
   return static_cast<std::uint16_t>(2U << (packed & 7U));
 }
@@ -271,8 +271,8 @@ std::uint64_t GifReader::ImagePixels() const noexcept {
   if (!imageKnown_ || top_ >= header_.height) {
     return 0;
   }
-  // The reader stops at the screen's last row, so it decodes no row of the
-  // image below that.
+  // The GIF reader stops at the screen's last row, so it decodes no row of
+  // the image below that.
   return std::uint64_t{width_} * std::min<std::uint32_t>(height_, header_.height - top_);
 }
 

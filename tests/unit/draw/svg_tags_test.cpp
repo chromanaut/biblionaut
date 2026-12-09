@@ -223,7 +223,7 @@ TEST(SvgTags, ReturnsCdataSectionsAsWritten) {
 TEST(SvgTags, TruncatesANameThatIsTooLong) {
   const std::string name(SvgTagReader::kLongestName, 'n');
   EXPECT_EQ(Said("<" + name + " " + name + "='1'></" + name + ">"), "<" + name + " " + name + "=\"1\"></" + name + ">");
-  // One byte more, or a hundred more, gives the same result.
+  // One byte more, or a hundred more, yields the same result.
   EXPECT_EQ(Said("<" + name + "X " + name + "YZ='1'></" + name + std::string(100, 'W') + ">"),
             "<" + name + " " + name + "=\"1\"></" + name + ">");
 }
@@ -441,7 +441,7 @@ TEST(SvgTags, EndsInAStatusForAnyBytes) {
     // than twice the bytes: no input can make it loop.
     ASSERT_LE(reading.calls, (2 * document.size()) + 2) << i;
     ASSERT_LE(reading.errorOffset, document.size()) << i;
-    // Cut into different pieces, the document gives the same result.
+    // Cut into different pieces, the document yields the same result.
     const Reading whole = Read(document);
     ASSERT_EQ(reading.said, whole.said) << i;
     ASSERT_EQ(reading.status, whole.status) << i;

@@ -338,7 +338,7 @@ void LineBreaker::AddPlace(const Place& place, std::size_t room) noexcept {
   }
 
   // Create no more nodes than there is room for, leaving out the most
-  // expensive. That is needed only when the breaker goes through the places
+  // expensive. That is needed only when the breaker walks the places
   // again from a later start, where a place can be reached with a count of
   // lines that could not reach it before.
   std::size_t found = 0;
@@ -549,7 +549,7 @@ void LineBreaker::SettleTo(std::size_t root) noexcept {
   barrier_ = 0;
   lastPlace_ = 0;
 
-  // The breaker goes through every place after it again, in order. It had
+  // The breaker walks every place after it again, in order. It had
   // found the cheapest way to each place among all the ways from the old
   // first node, and now the way must pass through the new first node. A
   // place's new nodes overwrite nodes that the loop has already read, and

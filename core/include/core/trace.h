@@ -62,8 +62,8 @@ enum class TraceKind : std::uint8_t {
 };
 
 // One trace record. Times are the low 32 bits of the clock's microseconds;
-// they wrap about every 71 minutes, which the reader undoes using record
-// order.
+// they wrap about every 71 minutes, and the decoder (bn-trace) undoes the
+// wrap using record order.
 struct TraceRecord {
   std::uint32_t startUs;
   std::uint32_t durationUs;  // 0 for instants.
@@ -87,11 +87,11 @@ class TraceSync {
   ~TraceSync() = default;  // Never destroyed through the interface.
 };
 
-// The ring buffer and its two sides: tasks record into it, and one reader
-// takes records out. The caller owns the storage, so the caller chooses its
-// size. Every access to the ring holds the TraceSync's lock. The tests record
-// from several threads at once while another thread drains the ring, under
-// ThreadSanitizer (docs/checks.md).
+// The ring buffer and its two sides: tasks record into it, and one consumer
+// removes records (Drain()). The caller owns the storage, so the caller chooses
+// its size. Every access to the ring holds the TraceSync's lock. The tests
+// record from several threads at once while another thread drains the ring,
+// under ThreadSanitizer (docs/checks.md).
 class Tracer {
  public:
   Tracer(std::span<TraceRecord> storage, Clock& clock, TraceSync& sync) noexcept;
@@ -125,7 +125,7 @@ class Tracer {
   std::size_t Capacity() const noexcept { return storage_.size(); }
   // Records ever written.
   std::uint32_t WrittenCount() noexcept;
-  // Records overwritten before a reader took them.
+  // Records overwritten before the consumer drained them.
   std::uint32_t DroppedCount() noexcept;
 
  private:

@@ -109,7 +109,7 @@ TEST(HyphenPack, WritesTheLanguageItIsGivenIntoTheTable) {
   const Packed tooLong =
       Pack("hy3ph", {}, {}, PackOptions{.leftMin = 2, .rightMin = 3, .language = std::string(33, 'x')});
   EXPECT_FALSE(tooLong.ok);
-  EXPECT_EQ(tooLong.error, "a language's tag of 33 bytes, and a table holds 32");
+  EXPECT_EQ(tooLong.error, "the language's tag is 33 bytes long, and a table holds at most 32");
 }
 
 TEST(HyphenPack, WritesTheFewestLettersOnEachSideIntoTheTable) {
@@ -283,15 +283,16 @@ TEST(HyphenPack, ReportsWhatIsWrongWithPatternsItCannotPack) {
     EXPECT_TRUE(packed.table.empty());
     return packed.error;
   };
-  EXPECT_EQ(errorOf("1a\na12b\n"), "patterns, line 2: two numbers at one place in a pattern");
-  EXPECT_EQ(errorOf("1a\n\n\na.b\n"), "patterns, line 4: a `.` that is not at an end of its pattern");
-  EXPECT_EQ(errorOf("1a 2 1b"), "patterns, line 1: a pattern with no letters");
-  EXPECT_EQ(errorOf(".\n"), "patterns, line 1: a pattern with no letters");
-  EXPECT_EQ(errorOf("1a\n1\xFF\n"), "patterns, line 2: not UTF-8");
-  EXPECT_EQ(errorOf("1a", "ab-\n"), "exceptions, line 1: a `-` with no letter after it");
-  EXPECT_EQ(errorOf("1a", "ta-ble\n-ab\n"), "exceptions, line 2: a `-` with no letter before it");
-  EXPECT_EQ(errorOf("1a", "a1b"), "exceptions, line 1: an exception is a word, with `-` where it may be broken");
-  EXPECT_EQ(errorOf("1a 1b", {}, "aA\nbA\n"), "letters, line 2: a character that stands for two letters");
+  EXPECT_EQ(errorOf("1a\na12b\n"), "patterns, line 2: a pattern has two numbers at one place");
+  EXPECT_EQ(errorOf("1a\n\n\na.b\n"), "patterns, line 4: a pattern has a `.` that is not at either end");
+  EXPECT_EQ(errorOf("1a 2 1b"), "patterns, line 1: a pattern has no letters");
+  EXPECT_EQ(errorOf(".\n"), "patterns, line 1: a pattern has no letters");
+  EXPECT_EQ(errorOf("1a\n1\xFF\n"), "patterns, line 2: the text is not valid UTF-8");
+  EXPECT_EQ(errorOf("1a", "ab-\n"), "exceptions, line 1: an exception has a `-` with no letter after it");
+  EXPECT_EQ(errorOf("1a", "ta-ble\n-ab\n"), "exceptions, line 2: an exception has a `-` with no letter before it");
+  EXPECT_EQ(errorOf("1a", "a1b"),
+            "exceptions, line 1: an exception must be a word with a `-` at each place where it may be broken");
+  EXPECT_EQ(errorOf("1a 1b", {}, "aA\nbA\n"), "letters, line 2: a character counts as two letters");
 
   // More letters than a table can name: 255 of them.
   std::string many;
@@ -302,13 +303,14 @@ TEST(HyphenPack, ReportsWhatIsWrongWithPatternsItCannotPack) {
     many += static_cast<char>(0x80U | (codePoint & 0x3FU));
     many += '\n';
   }
-  EXPECT_EQ(errorOf(many), "too many letters: 255, and a table holds 254");
+  EXPECT_EQ(errorOf(many), "too many letters: 255, and a table holds at most 254");
   // A pattern longer than any word that the hyphenator looks at.
-  EXPECT_EQ(errorOf(std::string(66, 'a')), "a pattern of 66 letters, and the longest a table takes is 65");
+  EXPECT_EQ(errorOf(std::string(66, 'a')),
+            "a pattern has 66 letters, and a table holds patterns of at most 65 letters");
 
   const Packed noLeft = Pack("1a", {}, {}, PackOptions{.leftMin = 0, .rightMin = 1, .language = "x-test"});
   EXPECT_FALSE(noLeft.ok);
-  EXPECT_EQ(noLeft.error, "a break needs a letter before it and a letter after it at the least");
+  EXPECT_EQ(noLeft.error, "a break needs at least one letter before it and one after it");
 }
 
 }  // namespace

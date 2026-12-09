@@ -9,9 +9,9 @@
 
 // A menu: nested lists of what a screen offers, navigated with the actions
 // (reader/actions.h). It is the same for every screen and knows nothing
-// about drawing. The menu asks the screen it is for (MenuSource) for a
-// list's contents whenever it needs them, so the screen can build a list
-// when the menu asks for it (the sizes a fonts image has, the books on the
+// about drawing. The menu requests a list's contents from its screen
+// (MenuSource) whenever it needs them, so the screen can build a list
+// when the menu requests it (the sizes a fonts image has, the books on the
 // card, the links of the page shown). The screen draws what List(), Mark()
 // and FirstShown() return.
 //

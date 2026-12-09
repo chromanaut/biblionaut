@@ -8,14 +8,15 @@ a panel that it was not written for, so every tool that reaches a device
 asks for the device by name:
 
     tools/device-port x4        the port the X4 is attached to; if the X4 is
-                                not attached, fails and lists what is
-    tools/device-port --list    what is attached, one line per device: its
-                                name (or "?" for a device not in the list),
-                                its MAC and its port
+                                not attached, fails and lists the attached
+                                devices
+    tools/device-port --list    the attached devices, one line per device:
+                                its name (or "?" for a device that is not in
+                                the list), its MAC address and its port
     tools/device-port --count   how many devices are attached
 
-The names come from a list of the devices of whoever builds, which stays
-outside the repository because it names that person's own hardware:
+The names come from a list of the developer's own devices, which stays
+outside the repository because it names that developer's hardware:
 ~/.config/biblionaut/devices, or the file that $BN_DEVICES names. Each line
 holds a name and then the MAC address that the chip's USB serial unit
 reports as its serial number (esptool's `chip-id` reports it too):
@@ -59,7 +60,7 @@ def Named():
                 if not words:
                     continue
                 if len(words) != 2 or not MAC.fullmatch(words[1]):
-                    sys.exit(f"device-port: {path}, line {number}: expected a name and a MAC, as 'x4 02:00:00:00:00:04'")
+                    sys.exit(f"device-port: {path}, line {number}: expected a name and a MAC address, such as 'x4 02:00:00:00:00:04'")
                 name, mac = words[0], words[1].lower()
                 by_mac[mac] = name
                 by_name[name] = mac
@@ -139,8 +140,8 @@ def main(arguments):
         print(len(attached))
         return 0
     if what not in by_name:
-        known = ", ".join(sorted(by_name)) or f"none: {ListFile()} has no devices"
-        print(f"device-port: no device called '{what}' (known: {known})", file=sys.stderr)
+        known = ", ".join(sorted(by_name)) or f"none: {ListFile()} lists no devices"
+        print(f"device-port: no device named '{what}' (known: {known})", file=sys.stderr)
         return 1
     ports = [port for mac, port in attached if mac == by_name[what]]
     if len(ports) != 1:

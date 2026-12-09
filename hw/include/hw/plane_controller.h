@@ -144,7 +144,7 @@ class PlaneController {
                                        std::span<const std::uint8_t> rows) noexcept = 0;
 
   // Writes a window of a plane, leaving the rest as it was. `data` is its
-  // rows in order, each window.bytes bytes, packed as WriteRows() takes
+  // rows in order, each window.bytes bytes, packed as WriteRows() accepts
   // them. A window one byte wide and the panel's height is eight columns of
   // pixels. This is how a picture is written into a panel turned a quarter,
   // eight of the picture's rows at a time. Returns false, writing nothing, if
@@ -153,7 +153,7 @@ class PlaneController {
   [[nodiscard]] virtual bool WriteWindow(DisplayPlane plane, DisplayWindow window,
                                          std::span<const std::uint8_t> data) noexcept = 0;
 
-  // Copies whole rows out of a plane, in the form WriteRows() takes them:
+  // Copies whole rows out of a plane, in the form WriteRows() accepts them:
   // what the panel itself holds. This is for checking that the planes are
   // what the code driving the panel believes them to be. It is slow, and not
   // part of showing a picture. Returns false if the panel is busy, or cannot
@@ -182,7 +182,7 @@ class PlaneController {
     return false;
   }
 
-  // True while the panel is working on something and will take nothing new.
+  // True while the panel is working on something and will accept nothing new.
   virtual bool Busy() noexcept = 0;
 
   // Switches the panel's drive voltages off, if a refresh left them on, and

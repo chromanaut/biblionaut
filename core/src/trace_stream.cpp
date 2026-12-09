@@ -85,7 +85,7 @@ std::size_t TraceStream::SendCrashPiece(const CrashReport& report, std::size_t o
 
 void TraceStream::EncodePendingTraceFrame(std::size_t count) noexcept {
   FrameWriter writer(FrameType::kTrace, pending_);
-  // Lets the reader see that records went missing before this frame.
+  // Lets the decoder see that records went missing before this frame.
   writer.PutU32(tracer_.DroppedCount());
   for (const TraceRecord& record : std::span(batch_).first(count)) {
     writer.PutU32(record.startUs);

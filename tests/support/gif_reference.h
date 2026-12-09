@@ -29,8 +29,8 @@ struct GifReference {
   // in the rows that lie on the screen, counted a row at a time.
   bool imageKnown = false;
   std::uint64_t imagePixels = 0;
-  // The rows exceeded what the caller asked it to compute, so it stopped. The
-  // rows it has are correct, and how the decoding would end is unknown.
+  // The rows exceeded what the caller requested it to compute, so it stopped.
+  // The rows it has are correct, and how the decoding would end is unknown.
   bool leftOff = false;
 };
 

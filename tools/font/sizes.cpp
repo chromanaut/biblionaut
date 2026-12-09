@@ -12,7 +12,7 @@ namespace {
 constexpr std::uint32_t kLongestRun = 64;
 constexpr std::array<std::size_t, 3> kGroups = {16, 64, 256};
 
-// The image's length, as its header gives it: four bytes starting at offset
+// The image's length, as its header states it: four bytes starting at offset
 // 8, low byte first (draw/font.h).
 std::size_t LengthSaid(std::span<const std::uint8_t> image) {
   std::size_t length = 0;

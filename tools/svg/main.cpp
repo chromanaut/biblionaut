@@ -120,8 +120,8 @@ void PrintUsage(const char* program) {
                program, program, program);
 }
 
-// A position as the tool prints it: to four decimal places, which tells any
-// two apart.
+// A position as the tool prints it: to four decimal places, which
+// distinguishes any two.
 std::string Text(Fixed value) {
   std::array<char, 32> text{};
   std::snprintf(text.data(), text.size(), "%.4f", static_cast<double>(value) / bn::draw::kFixedOne);
@@ -386,7 +386,7 @@ int Draw(const Options& options) {
   const Fixed tolerance = options.toleranceGiven ? options.tolerance : SvgRenderer::kDefaultTolerance;
   const auto pixels = [](std::size_t count) { return static_cast<Fixed>(count * bn::draw::kFixedOne); };
   // Feeds the file to the renderer a piece at a time: all of it, or only up
-  // to the tag that gives the drawing's size.
+  // to the tag that states the drawing's size.
   const auto read = [&data, piece](SvgRenderer& renderer, bool onlyTheSize) {
     for (std::size_t at = 0; at < data.size(); at += piece) {
       std::string_view bytes(data.data() + at, std::min(piece, data.size() - at));
@@ -408,7 +408,7 @@ int Draw(const Options& options) {
     return 1;
   };
 
-  // First read the drawing's size, which its first tag gives, and from that
+  // First read the drawing's size, which its first tag states, and from that
   // work out the picture's size.
   SvgRenderer renderer;
   std::vector<std::uint8_t> definitions(options.definitions);

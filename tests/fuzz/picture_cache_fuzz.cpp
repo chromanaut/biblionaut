@@ -6,7 +6,7 @@
 //   byte 0   bit 0: the target corrects the header's own checksum, and
 //                   looks up the picture that the header describes, so
 //                   that the cache reads the rows; otherwise the target
-//                   looks up one fixed picture, whatever the header says
+//                   looks up one fixed picture, whatever the header states
 //            bit 1: the target corrects the rows' checksum as well
 //            bits 2 to 4: how many rows the target reads in each call,
 //                   minus one

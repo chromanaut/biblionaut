@@ -80,7 +80,7 @@ MOST_FILL = 16
 MOST_COEFFICIENT = 16383
 MOST_AVERAGE = 32767
 INPUT_BYTES = 512
-# The most memory bn-jpeg gives the JPEG reader for rows: a picture that
+# The most memory bn-jpeg provides the JPEG reader for rows: a picture that
 # needs more fails with no-room.
 MOST_ROOM = 268435456
 KINDS = {(1, 1): "4:4:4", (2, 1): "4:2:2", (2, 2): "4:2:0", (1, 2): "4:4:0", (4, 1): "4:1:1"}
@@ -853,7 +853,7 @@ def block_of(plan: Plan, cache: list[dict], index: int, bx: int, by: int) -> lis
     pixels = [[plane[min(height - 1, by * 8 + y)][min(width - 1, bx * 8 + x)] - 128 for x in range(8)]
               for y in range(8)]
     if all(value == pixels[0][0] for row in pixels for value in row):
-        # A single gray: only its average, which is what the transform would give.
+        # A single gray: only its average, which is what the transform would produce.
         natural = [8.0 * pixels[0][0]] + [0.0] * 63
     else:
         # Across each row, then down each column.

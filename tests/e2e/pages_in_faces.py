@@ -214,9 +214,10 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
         start = held((right if from_right else left) + indent, 0, room - (left if from_right else right))
         block["rest"] = (page - left - right) * 4
         block["first"] = (page - start - (left if from_right else right)) * 4
-        # Where the block says nothing, or says zero, which is `line-height: normal`, lines are as far apart as the
-        # baselines of the regular face of the role the reader chose, at the step. Otherwise they are as far apart
-        # as the block says, held to their limits in terms of the step, with the least winning where the two cross.
+        # Where the block specifies no line height, or zero, which is `line-height: normal`, lines are as far apart
+        # as the baselines of the regular face of the role that the reader chose, at the step. Otherwise they are as
+        # far apart as the block specifies, held to their limits in terms of the step, with the least winning where
+        # the two cross.
         step = step_for(size, block["size"], 1000)
         of_step = lambda thousandths: (step * thousandths + 500) // 1000  # noqa: E731
         line = faces[(reader, "regular", step)]["line"]
@@ -595,7 +596,7 @@ def main() -> int:
                 if chapter is None:
                     continue
                 described = work / f"{name}-{number}.txt"
-                # Its cells, if any, say where their rows and tables begin, as the importer would write them.
+                # Its cells, if any, record where their rows and tables begin, as the importer would write them.
                 described.write_bytes(segment_tool.to_text(segment_tool.with_starts(chapter)))
                 wrote = run(bundle_tool, "write-chapter", bundle, number, described)
                 expect(wrote.returncode == 0, f"write-chapter {number} ended with {wrote.returncode}: "
@@ -650,7 +651,7 @@ def main() -> int:
         expect(wrote.returncode == 0, f"write-chapter ended with {wrote.returncode}: {wrote.stderr.decode()!r}")
         drawn = check_image(tool, plain, image, work)
 
-        # A size equally near two steps takes the smaller; and the tool
+        # A size equally near two steps rounds to the smaller, and the tool
         # reports a file that is not an image.
         for asked, step in ((30, 26), (31, 34), (1, 20), (500, 34)):
             ran = run(tool, "walk", work / "serif.bundle", 3, "--fonts", image, "--size", asked)

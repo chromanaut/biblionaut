@@ -225,7 +225,7 @@ def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool
             shown.add(number)
             things.append(("picture", number, 0, length(rng), length(rng), words(rng, rng.randrange(100))))
         elif kind != 5:
-            room = MOST_BLOCK - 256  # Leaves room for the pictures, and for what words() adds past the size asked for.
+            room = MOST_BLOCK - 256  # Leaves room for the pictures, and for what words() adds past the size requested.
             for _ in range(1 + rng.randrange(4)):
                 if rng.random() < 0.5:
                     things.append(("style", rng.randrange(128), rng.randrange(128), rng.randrange(6),
@@ -455,7 +455,7 @@ def cut_text(text: bytes, rng: random.Random) -> list[bytes]:
         end = min(len(text), at + rng.choice([1, 7, 200, 1020, MOST_ITEM, MOST_ITEM]))
         while end > at and end < len(text) and (text[end] & 0xC0) == 0x80:
             end -= 1
-        if end == at:  # Less than a character was asked for: take the whole character.
+        if end == at:  # Less than a character was requested: take the whole character.
             end = at + 1
             while end < len(text) and (text[end] & 0xC0) == 0x80:
                 end += 1
@@ -571,7 +571,7 @@ def write_segment(chapter: dict, seed: int) -> tuple[bytes, dict]:
     return bytes(out) + directory, said
 
 
-# ---- A bundle's slots, at the offsets the format gives ----
+# ---- A bundle's slots, at the offsets that the format specifies ----
 
 def slots_of(data: bytes) -> dict:
     """Returns where a bundle's slots are, which slot is in force, and that slot's bytes."""

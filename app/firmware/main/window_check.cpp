@@ -23,7 +23,7 @@ namespace {
 
 // How many rows the check reads back, or writes as whole rows, at a time.
 constexpr std::size_t kBandRows = 80;
-// The most bytes a row of a supported panel takes: the X4's 100.
+// The most bytes a row of a supported panel occupies: the X4's 100.
 constexpr std::size_t kMostRowBytes = 100;
 
 using Windows = std::array<hw::DisplayWindow, 8>;
@@ -184,12 +184,12 @@ void Check(hw::PlaneController& display, hw::DisplayPlane plane, const char* how
     // As on the X3, whose controller's memory is not read back: the check
     // cannot verify what was written, only that the panel accepted it, and
     // how long that took.
-    esp_rom_printf("window check: %s plane, %s: written in %u us; the plane could not be read back\n", PlaneName(plane),
-                   how, static_cast<unsigned>(writeUs));
+    esp_rom_printf("window check: %s plane, %s: written in %u us; the check cannot read the plane back\n",
+                   PlaneName(plane), how, static_cast<unsigned>(writeUs));
     return;
   }
   if (wrong == 0) {
-    esp_rom_printf("window check: %s plane, %s: right, written in %u us\n", PlaneName(plane), how,
+    esp_rom_printf("window check: %s plane, %s: correct, written in %u us\n", PlaneName(plane), how,
                    static_cast<unsigned>(writeUs));
   } else {
     esp_rom_printf(
@@ -209,7 +209,7 @@ void Try(hw::PlaneController& display, hw::DisplayPlane plane, const char* how, 
   const bool written = fill(display, plane, seed);
   const std::int64_t took = esp_timer_get_time() - began;
   if (!written) {
-    esp_rom_printf("window check: %s plane, %s: the panel would not take it\n", PlaneName(plane), how);
+    esp_rom_printf("window check: %s plane, %s: the panel rejected the write\n", PlaneName(plane), how);
     return;
   }
   Check(display, plane, how, seed, false, 0, took);
@@ -224,10 +224,10 @@ void RunWindowCheck() noexcept {
     return;
   }
   const core::DisplaySize size = display.Size();
-  esp_rom_printf("window check: a panel of %u by %u, %u bytes a row\n", static_cast<unsigned>(size.width),
+  esp_rom_printf("window check: a panel of %u by %u, %u bytes per row\n", static_cast<unsigned>(size.width),
                  static_cast<unsigned>(size.height), static_cast<unsigned>(size.RowBytes()));
   if (size.RowBytes() > kMostRowBytes) {
-    esp_rom_printf("window check: made for rows of at most %u bytes\n", static_cast<unsigned>(kMostRowBytes));
+    esp_rom_printf("window check: the check supports rows of at most %u bytes\n", static_cast<unsigned>(kMostRowBytes));
     return;
   }
   const Windows oddWindows = OddWindows(size);
@@ -237,7 +237,7 @@ void RunWindowCheck() noexcept {
     // one write left behind cannot pass for what the next one wrote.
     for (int round = 0; round < 2; ++round) {
       Try(display, plane, "whole rows", FillByRows, seed++);
-      Try(display, plane, "columns of a byte", FillByColumns, seed++);
+      Try(display, plane, "columns one byte wide", FillByColumns, seed++);
       Try(display, plane, "eight rows at a time", FillByEights, seed++);
     }
     // The odd windows, over a plane filled by whole rows.
@@ -245,7 +245,7 @@ void RunWindowCheck() noexcept {
     const std::uint32_t base = seed++;
     const std::uint32_t over = seed++;
     if (!FillByRows(display, plane, base)) {
-      esp_rom_printf("window check: %s plane: the panel would not take whole rows\n", PlaneName(plane));
+      esp_rom_printf("window check: %s plane: the panel rejected the write in whole rows\n", PlaneName(plane));
       continue;
     }
     const std::int64_t began = esp_timer_get_time();
@@ -255,12 +255,12 @@ void RunWindowCheck() noexcept {
     }
     const std::int64_t took = esp_timer_get_time() - began;
     if (!written) {
-      esp_rom_printf("window check: %s plane, odd windows: the panel would not take them\n", PlaneName(plane));
+      esp_rom_printf("window check: %s plane, odd windows: the panel rejected them\n", PlaneName(plane));
       continue;
     }
     Check(display, plane, "odd windows over whole rows", base, true, over, took);
   }
-  // Windows that WriteWindow() must refuse.
+  // Windows that WriteWindow() must reject.
   const std::array<std::uint8_t, 2> two{};
   const bool refused =
       !display.WriteWindow(
@@ -270,8 +270,8 @@ void RunWindowCheck() noexcept {
       !display.WriteWindow(hw::DisplayPlane::kNew, {.firstRow = size.height, .rows = 1, .firstByte = 0, .bytes = 1},
                            std::span(two).first(1)) &&
       !display.WriteWindow(hw::DisplayPlane::kNew, {.firstRow = 0, .rows = 1, .firstByte = 0, .bytes = 1}, two);
-  esp_rom_printf("window check: windows outside the panel, or not filled exactly, %s\n",
-                 refused ? "refused" : "NOT REFUSED");
+  esp_rom_printf("window check: windows outside the panel, or with the wrong number of bytes, %s\n",
+                 refused ? "rejected" : "NOT REJECTED");
   esp_rom_printf("window check: done\n");
 }
 

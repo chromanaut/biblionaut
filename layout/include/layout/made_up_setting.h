@@ -9,7 +9,7 @@
 #include "layout/chapter_pager.h"
 
 // The measurements of a block's record on a page, by rules made up for the
-// purpose: the answers that a ChapterPager asks for (BlockSetting) where there
+// purpose: the answers that a ChapterPager requests (BlockSetting) where there
 // is no fonts image to lay out text in (layout/face_setting.h has the answers
 // for one). They go with the made-up face (layout/made_up_face.h), which
 // measures text in quarters of a pixel.
@@ -37,7 +37,7 @@
 //     as high as its declared height where its size is not known; and 100
 //     pixels where neither is known.
 //   - The space above a block and the space after it are the lengths that the
-//     block gives, never negative, and held to their limit (HeldSpace()).
+//     block records, never negative, and held to their limit (HeldSpace()).
 //   - A run's style number for the made-up face is 1 if the run is bold, 2 if
 //     it is italic and 3 if both. The hyphenator of its language breaks its
 //     words (layout/chapter_hyphenators.h, HyphenateIn()), except in a heading,
@@ -49,9 +49,9 @@
 //     as the average width of the letters `etaoinshrdlu` in the made-up face,
 //     which the pager uses to work out a table's columns.
 //   - A drop cap, which a block's record marks as dropped, is read by its size,
-//     which its style item gives as a proportion of the block's size: under 1.8
-//     times, it is not dropped; up to four times, it stands beside two of the
-//     block's lines; and above that, beside three. Those lines are narrower
+//     which its style item states as a proportion of the block's size: under
+//     1.8 times, it is not dropped; up to four times, it stands beside two of
+//     the block's lines; and above that, beside three. Those lines are narrower
 //     than the block's lines after its first by the width of its characters in
 //     the made-up face in its style, once for each line it stands beside, plus
 //     16 for the gap between it and them; the first line's indent is not kept.
@@ -81,7 +81,7 @@ class MadeUpSetting final : public BlockSetting {
 
   // Sets which hyphenator breaks the words of each language of the current
   // chapter; until this is called, no language has one. The code that owns a
-  // pager over this setting tells the pager that the setting has changed
+  // pager over this setting reports the change to the pager
   // (ChapterPager::Forget()).
   void HyphenateIn(const ChapterHyphenators& hyphenators) noexcept { hyphenators_ = hyphenators; }
 

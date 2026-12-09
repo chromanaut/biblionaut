@@ -93,9 +93,9 @@
 //     style           bit 0: bold; bit 1: italic
 //     size      (2)   the size it was rasterized at, in pixels per em
 //     ascent    (2)   pixels from the baseline up to the top of the tallest
-//                     letters, as the font gives it
+//                     letters, as the font states it
 //     descent   (2)   pixels from the baseline down to the bottom of the
-//                     lowest letters, as the font gives it
+//                     lowest letters, as the font states it
 //     line      (2)   pixels from one baseline to the next
 //     x-height  (2)   pixels from the baseline to the top of an x
 //     ranges    (4)   how many ranges of code points the face has,
@@ -163,9 +163,9 @@
 //     units     (2)   how many of the font's units make an em: every measure
 //                     of the face is in these units
 //     ascent    (2)   units from the baseline up to the top of the tallest
-//                     letters, as the font gives it
+//                     letters, as the font states it
 //     descent   (2)   units from the baseline down to the bottom of the
-//                     lowest letters, as the font gives it
+//                     lowest letters, as the font states it
 //     capitals  (2)   units from the baseline to the top of a capital
 //     x-height  (2)   units from the baseline to the top of an x
 //     ranges    (4)   how many ranges of code points it has,
@@ -219,7 +219,7 @@ inline constexpr std::uint8_t kItalic = 2;
 // The character at which a face may have its small capital of a, followed by
 // those of b to z in order, up to U+F77A: where the Adobe Glyph List puts small
 // capitals A to Z (`Asmall` to `Zsmall`). `bn-font` draws a face's own small
-// capitals there when a preset asks for them (tools/font/small_capitals.h), and
+// capitals there when a preset requests them (tools/font/small_capitals.h), and
 // the measure draws them in place of lowercase letters in text styled in small
 // capitals (layout/face_measure.h).
 inline constexpr std::uint32_t kFirstSmallCapital = 0xF761;
@@ -227,7 +227,7 @@ inline constexpr std::uint32_t kFirstSmallCapital = 0xF761;
 // The character at which a face may have its old-style figure 0, followed by
 // those of 1 to 9 in order, up to U+F739: where the Adobe Glyph List puts them
 // (`zerooldstyle` to `nineoldstyle`). `bn-font` draws a face's own old-style
-// figures there when a preset asks for them (tools/font/small_capitals.h), and
+// figures there when a preset requests them (tools/font/small_capitals.h), and
 // the measure draws them in place of figures in text styled with old-style
 // figures (layout/face_measure.h).
 inline constexpr std::uint32_t kFirstOldstyleFigure = 0xF730;
@@ -397,11 +397,11 @@ class Face {
   std::size_t Ligature(std::span<const Glyph> glyphs, Glyph& ligature) const noexcept;
   // How many ligatures it has.
   std::uint8_t Ligatures() const noexcept;
-  // A mask of the glyphs that begin a ligature, for a caller that goes through
+  // A mask of the glyphs that begin a ligature, for a caller that iterates over
   // many glyphs and does not want to search the list for each: bit n is set if
   // a glyph whose number is n more than a multiple of 64 begins one. So a glyph
   // whose bit is clear begins no ligature, and a glyph whose bit is set may
-  // begin one. It goes through the list once. It returns 0 for a face that is
+  // begin one. It reads the list once. It returns 0 for a face that is
   // not held.
   std::uint64_t LigatureFirsts() const noexcept;
 

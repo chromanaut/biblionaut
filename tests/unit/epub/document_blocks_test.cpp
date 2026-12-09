@@ -336,7 +336,7 @@ std::string Blocks(std::string_view only, std::string_view sheet, std::string_vi
 TEST(DocumentBlocks, MakesABlockFromItsContentNotFromAnElement) {
   // Text directly inside a division is a block, and so are the text before a
   // block inside it and the text after. An element that holds only blocks makes
-  // no block of its own, and an empty element makes none.
+  // no block itself, and an empty element makes none.
   EXPECT_EQ(Blocks("none", "",
                    "<html><body><div>one</div><div><p>two</p><p>three</p></div><div>four<p>five</p>six</div>"
                    "<div></div><p> </p><div><p/><p>seven</p></div></body></html>"),
@@ -503,7 +503,7 @@ TEST(DocumentBlocks, TreatsACellInsideACellOfItsTableAsPartOfThatCellAndAnInline
             "table-cell: cell 0 0 0 1x1 d1 |.\n"
             "paragraph: cell 0 0 0 1x1 d1 |.\n"
             "table-cell: cell 0 0 1 1x1 d1 |.\n"
-            // A cell that is part of a line opens no cell of its own.
+            // A cell that is part of a line opens no cell.
             "paragraph: |.\n"
             "table-cell: |.\n");
 }
@@ -564,7 +564,7 @@ TEST(DocumentBlocks, RecordsALineForARuleWhoseBorderShowsAlongItsTopOrBottom) {
                    "hr.under { border: none; border-bottom: 1px solid } p { border-top: 1px solid }",
                    "<body><hr/><hr class='none'/><hr class='top'/><hr class='zero'/><hr class='under'/><HR/>"
                    "<p>one</p></body>"),
-            // HTML gives an `hr` a line, which the book may remove.
+            // By HTML's default, an `hr` has a line, which the book may remove.
             "rule: line yes |.\n"
             "rule: line no* |.\n"
             "rule: line yes* |.\n"
@@ -617,7 +617,7 @@ TEST(DocumentBlocks, NumbersEachItemNextInItsListUnlessItsValueSetsAnother) {
       "list-item: marker decimal 2 |.\n"
       "list-item: marker decimal 3 |.\n"
       "list-item: marker decimal 4 |.\n"
-      // An item in no list is the first, unless its value gives another number.
+      // An item in no list is the first, unless its value specifies another number.
       "list-item: marker disc 1 |.\n"
       "list-item: marker disc 4 |.\n"
       // An element that the book makes a list item is one.
@@ -908,7 +908,7 @@ TEST(DocumentBlocks, TreatsAPictureAsTextThatIsMoreThanWhiteSpace) {
             "paragraph: | #.\n"
             "paragraph: | #.\n"
             "paragraph: | # #.\n"
-            // A picture that the book makes a block is a block of its own.
+            // A picture that the book makes a block is a separate block.
             "paragraph: | #.\n");
 }
 
@@ -926,7 +926,7 @@ TEST(DocumentBlocks, StillEndsBlocksAndAppliesTheTopMarginOfAnElementDeeperThanI
             "paragraph: above 2em* |");
   // With room for two, DocumentBlocks does not keep the second `div` and what
   // is inside it. They still end blocks, and an element that opens still has
-  // its top margin, but DocumentBlocks knows nothing of them when they close,
+  // its top margin, but DocumentBlocks has no record of them when they close,
   // and treats a block inside them as one directly inside the first `div`.
   EXPECT_EQ(Walk("above left", sheet, document, 2).lines,
             "paragraph: left 1em*; above 2em* |.\n"
@@ -1122,7 +1122,7 @@ TEST(DocumentBlocks, DoesNoMoreWorkThanMostWorkForReturns) {
   blocks.Picture();
   EXPECT_EQ(blocks.Work(), 2U);
   // In a table, the work counts a row group's columns, the columns that a cell
-  // passes over and those it holds, and one for each span; and where a block
+  // skips and those it holds, and one for each span; and where a block
   // begins, each open table.
   blocks.Begin();
   open("table", {});

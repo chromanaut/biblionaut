@@ -16,7 +16,7 @@
 namespace bn::tools {
 
 // One file on the computer that stands in for a whole card: whatever path a
-// caller asks for, OneFile opens this file. It is for reading only.
+// caller requests, OneFile opens this file. It is for reading only.
 class OneFile final : public core::Storage {
  public:
   explicit OneFile(std::string path) : path_(std::move(path)) {}
@@ -124,7 +124,7 @@ class OneFile final : public core::Storage {
 };
 
 // One file on the computer that a tool creates or changes: whatever path a
-// caller asks for, OneNewFile opens this file. When a caller opens it to
+// caller requests, OneNewFile opens this file. When a caller opens it to
 // create it, the file starts new and empty; when a caller opens it to change
 // it, the file keeps its contents. The caller can then write the file and
 // read it back.

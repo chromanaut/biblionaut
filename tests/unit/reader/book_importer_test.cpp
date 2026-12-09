@@ -55,7 +55,7 @@ struct Card {
 // each file that it opens.
 std::vector<bn::test::BookFile> BookSpreadOut() { return bn::test::SpreadOut(BookOfEveryKind(40)); }
 
-// Steps until there is no more; returns how many steps that took.
+// Runs steps until there is no more work; returns how many it ran.
 std::size_t StepThrough(BookImporter& importer) {
   std::size_t steps = 0;
   while (importer.Step()) {
@@ -447,12 +447,12 @@ TEST(BookImporter, ReportsWhatFailedAndWhy) {
   EXPECT_FALSE(importer.OpenBook("/books/gone.epub"));
   EXPECT_EQ(importer.CurrentState(), State::kFailed);
   EXPECT_EQ(importer.Failed(), Failure::kBookNotOpened);
-  EXPECT_STREQ(BookImporter::FailureName(importer.Failed()), "it cannot be opened");
+  EXPECT_STREQ(BookImporter::FailureName(importer.Failed()), "the importer cannot open the EPUB");
   EXPECT_STREQ(importer.FailedStatus(), "not found");
 
   EXPECT_FALSE(importer.OpenBook("/books/none.epub"));
   EXPECT_EQ(importer.Failed(), Failure::kNotZip);
-  EXPECT_STREQ(BookImporter::FailureName(importer.Failed()), "it is not a ZIP file that can be read");
+  EXPECT_STREQ(BookImporter::FailureName(importer.Failed()), "the importer cannot read the EPUB as a ZIP file");
 
   // The importer rejects a request made out of turn.
   importer.Close();
@@ -498,8 +498,8 @@ TEST(BookImporter, OpensAnEpubToAddToABundleOnlyIfTheBundleWasBuiltFromIt) {
   card.storage.Put("/books/shorter.epub", Epub(BookOfEveryKind(3)));
   EXPECT_FALSE(importer.OpenBookOf("/books/shorter.epub", of));
   EXPECT_EQ(importer.Failed(), Failure::kNotTheBook);
-  EXPECT_STREQ(BookImporter::FailureName(importer.Failed()), "it is not the EPUB its bundle was made of");
-  EXPECT_STREQ(importer.FailedStatus(), "not as long as its bundle says");
+  EXPECT_STREQ(BookImporter::FailureName(importer.Failed()), "the EPUB is not the one its bundle was made from");
+  EXPECT_STREQ(importer.FailedStatus(), "its length is not the one its bundle records");
 
   // The same files in another order: the same length, and the importer rejects
   // the EPUB once it has computed the checksum of its directory.
@@ -512,7 +512,7 @@ TEST(BookImporter, OpensAnEpubToAddToABundleOnlyIfTheBundleWasBuiltFromIt) {
   StepThrough(importer);
   EXPECT_EQ(importer.CurrentState(), State::kFailed);
   EXPECT_EQ(importer.Failed(), Failure::kNotTheBook);
-  EXPECT_STREQ(importer.FailedStatus(), "its directory is not the one its bundle says");
+  EXPECT_STREQ(importer.FailedStatus(), "its directory's checksum is not the one its bundle records");
 
   // The book itself: the importer opens it and adds to its bundle.
   ASSERT_TRUE(importer.OpenBookOf(kBook, of));

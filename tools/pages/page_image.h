@@ -97,7 +97,7 @@ std::vector<std::uint8_t> PagePng(const DrawnPage& drawn);
 // among the face's glyphs instead, and a picture that the drawer made itself
 // gets `own`. A picture that two of the image's glyphs share is named as the
 // first of them, and where a face draws several characters as one glyph,
-// the name gives the lowest of them.
+// the name is that of the lowest of them.
 std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<const reader::GlyphPanel::Placed> glyphs);
 
 }  // namespace bn::tools

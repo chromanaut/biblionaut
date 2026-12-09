@@ -47,7 +47,7 @@ using core::StorageStatus;
 // file and each directory being listed, and has room for that many.
 constexpr std::size_t kMaxOpenFiles = core::Storage::kMaxOpen;
 
-// FatFS's map of a file (see MakeMap() below) takes two numbers for each
+// FatFS's map of a file (see MakeMap() below) needs two numbers for each
 // contiguous run of the file on the card, plus two more. This is room for a
 // file in 63 fragments, and occupies half a kilobyte.
 constexpr std::size_t kMapItems = 128;
@@ -58,7 +58,7 @@ constexpr std::size_t kMapItems = 128;
 constexpr std::size_t kMaxMapped = 4;
 
 // A file gets a map if its chain is longer than this many clusters, which is
-// what one sector of a FAT32 card's table holds. A shorter chain takes one
+// what one sector of a FAT32 card's table holds. A shorter chain needs one
 // read of the table however it is followed, and a map of it would cost that
 // read at every opening for no gain.
 constexpr std::uint32_t kMapFromClusters = 128;
@@ -260,8 +260,8 @@ class SdCardStorage final : public core::Storage {
       return StorageStatus::kTooManyOpen;
     }
     // FatFS itself limits a file to one writer or any number of readers: it
-    // refuses to open a file that is open for writing, and to open for
-    // writing a file that is already open.
+    // fails to open a file that is open for writing, and to open for writing
+    // a file that is already open.
     BYTE access = FA_READ;
     if (mode == core::OpenMode::kCreate) {
       access = static_cast<BYTE>(FA_READ | FA_WRITE | FA_CREATE_ALWAYS);
@@ -568,8 +568,8 @@ class SdCardStorage final : public core::Storage {
     // firmware drives an X4's panel on the same wires at 40. A card may be
     // clocked faster only after it has switched to its high speed, and the
     // card this was tested with (16 GB, in an X4) offers no high speed on
-    // these wires: asked which speeds it supports, it names only the
-    // default one, and it refuses the command to switch. So this code
+    // these wires: it reports only the default speed when queried for the
+    // speeds it supports, and it rejects the command to switch. So this code
     // requests no switch. A card that did switch would be untested at
     // 40 MHz here.
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();

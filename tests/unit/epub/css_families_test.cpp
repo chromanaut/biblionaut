@@ -9,7 +9,7 @@
 #include "core/byte_source.h"
 #include "epub/css.h"
 
-// The kind of face a font-family value asks for (epub/css.h).
+// The kind of face a font-family value requests (epub/css.h).
 
 namespace {
 
@@ -115,7 +115,7 @@ TEST(CssFamilyClass, MatchesAWordForAClassAnywhereInAName) {
 }
 
 TEST(CssFamilyClass, ChoosesTheLongestNameItFinds) {
-  // A family with members of several kinds is told apart by the longer name.
+  // A family with members of several kinds is distinguished by the longer name.
   EXPECT_EQ(One("Ubuntu"), "sans name");
   EXPECT_EQ(One("\"Ubuntu Mono\""), "mono name");
   EXPECT_EQ(One("Roboto"), "sans name");
@@ -207,21 +207,21 @@ TEST(CssFamilyClass, ReadsANameOnlyUpToFixedLimits) {
   const std::string beyond = std::string(bn::epub::kCssMostFamilyLetters - 7, 'x') + "garamond";
   EXPECT_EQ(One(within), "serif name");
   EXPECT_EQ(One(beyond), "-");
-  // More words than are told apart: a short name among the later ones is not
-  // found, and a name that counts anywhere is.
+  // More words than CssClassOfFamily distinguishes: a short name among the
+  // later ones is not found, and a name that counts anywhere is.
   std::string words;
   for (int i = 0; i < 20; ++i) {
     words += "q ";
   }
   EXPECT_EQ(One("\"" + words + "arial\""), "-");
   EXPECT_EQ(One("\"" + words + "garamond\""), "serif name");
-  // Only so many words are told apart: the sixteenth is one of them, and the
-  // seventeenth is not.
+  // CssClassOfFamily distinguishes only so many words: the sixteenth is one of
+  // them, and the seventeenth is not.
   const std::string fifteen = "a b c d e f g h i j k l m n o ";
   EXPECT_EQ(One("\"" + fifteen + "arial\""), "sans name");
   EXPECT_EQ(One("\"" + fifteen + "p arial\""), "-");
-  // CssNextFamily takes a name off a list up to kCssMostFamilyName bytes, and
-  // finds the next name after it.
+  // CssNextFamily removes a name from a list and keeps up to kCssMostFamilyName
+  // bytes of it, and finds the next name after it.
   std::string spaced;
   while (spaced.size() < bn::epub::kCssMostFamilyName) {
     spaced += "1 ";

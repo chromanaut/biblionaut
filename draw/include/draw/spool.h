@@ -12,7 +12,7 @@ namespace bn::draw {
 
 // Where the writer stores a recording: it appends bytes at the end, and reads
 // them back from anywhere. The caller supplies it: a file on a card, or memory.
-// Each method returns whether it did everything asked of it.
+// Each method returns whether it did everything that the call requested.
 class SpoolStore {
  public:
   [[nodiscard]] virtual bool Append(std::span<const std::uint8_t> bytes) noexcept = 0;

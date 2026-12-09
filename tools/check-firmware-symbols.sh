@@ -24,7 +24,7 @@ build="${1:-$root/app/firmware/build}"
 # The nm for the build's processor, which the build's CMake cache names.
 nm="$(sed -n 's/^CMAKE_NM:FILEPATH=//p' "$build/CMakeCache.txt" 2>/dev/null | head -n 1)"
 if [ -z "$nm" ] || [ ! -x "$nm" ]; then
-  echo "error: $build names no nm that is there. Run tools/setup-idf.sh, then tools/idf build." >&2
+  echo "error: $build/CMakeCache.txt names no nm program that exists. Run tools/setup-idf.sh, then tools/idf build." >&2
   exit 1
 fi
 
@@ -54,4 +54,4 @@ if [ -n "$found" ]; then
   exit 1
 fi
 
-echo "No calls into exception support in the portable parts (libraries checked: ${#libraries[@]})."
+echo "The portable parts make no calls into exception support (libraries checked: ${#libraries[@]})."

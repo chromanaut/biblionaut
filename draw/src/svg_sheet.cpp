@@ -182,7 +182,7 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
       return false;
 
     case State::kTelling:
-      // The sheet reader takes no bytes until it has reported every selector.
+      // The sheet reader consumes nothing until it has reported every selector.
       return false;
 
     case State::kProperty:

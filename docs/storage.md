@@ -15,7 +15,7 @@ Code reaches files through three pieces of `core`:
   It keeps its own position and buffer, requests whole blocks from storage at multiples of the block size, and counts its requests (`sd_reads`, `sd_read_bytes`, `sd_seeks`, `sd_writes`, `sd_write_bytes`, `sd_syncs`).
   It is also a `ByteSource`, so a parser can read a file without knowing that it is one.
   It counts the reads that storage has failed since the file was opened (`FailedReads()`), and does not count a read that ends early because the file is shorter than the caller expected.
-  So a caller can tell a card that failed a read from a file that is damaged.
+  So a caller can distinguish a card that failed a read from a file that is damaged.
 - `core/file_replacement.h` writes a file so that nobody ever finds it half written, even if the power fails part way through.
   An SD card cannot replace one file with another in a single operation, so a replacement needs several, and `RecoverReplacement()` completes or undoes any replacement that was interrupted.
 
@@ -27,7 +27,7 @@ A larger card ships with exFAT and must be formatted as FAT32 first.
 When the firmware starts the card, before it mounts the card's file system, it logs to the console which card it is.
 It reads this from the card's identification register, as the SD specification lays it out: the manufacturer's number and its OEM's two letters, the product's name and revision, the card's serial number, the year and month of manufacture, and its size.
 `bn-trace` keeps that line with the other console lines, so a capture records which card a run used.
-This matters because only the serial number tells two cards of one model apart, and a card's response time depends as much on the card as on the device.
+This matters because only the serial number distinguishes two cards of one model, and a card's response time depends as much on the card as on the device.
 
 The driver transfers whole sectors directly between the card and the caller's memory only if that memory starts at an address that is a multiple of four.
 Otherwise it allocates a buffer as large as those sectors from the heap, copies through it, and frees it.
@@ -49,14 +49,14 @@ Following a shorter chain takes one read of the table however it is done, so the
 A table has room for a file in 63 fragments, and occupies half a kilobyte.
 There are four tables for the eight files that can be open.
 Four are enough, because a map is for a large file that is read from positions all over it, which is a book, and the other files open beside a book are small or are being written.
-FatFS cannot extend a file that has a map, so the firmware gives no map to a file that is opened for writing.
+FatFS cannot extend a file that has a map, so the firmware provides no map for a file that is opened for writing.
 A file in more than 63 fragments, and a file opened while all four tables are in use, gets no map and is only slower.
 The metrics report how many files received a map (`sd_maps`), how many had too many fragments for one (`sd_maps_refused`), how many found no table free (`sd_maps_none_free`), the largest number of items that any file's map needed (`sd_map_items`, two for each fragment and two more), and the card's cluster size (`sd_cluster_bytes`).
 
 The driver clocks the card at 20 MHz, its own default (`sd_clock_khz` in the metrics reports the clock it set), although the firmware clocks an X4's panel on the same wires at 40 MHz.
 A card may be clocked faster only after the host switches it to high speed, and the X4's 16 GB card offers no high speed over these wires.
-When asked which speeds it supports, it lists only the default speed, and when told to switch, it rejects the command.
-So the firmware does not ask any card to switch.
+When the host queries which speeds it supports, the card lists only the default speed, and when the host commands it to switch, it rejects the command.
+So the firmware does not command any card to switch.
 
 On the desktop the card is a folder (`hw/desktop/folder_storage.h`), the one that the `BN_STORAGE` environment variable names.
 Without that variable there is no card.
@@ -85,7 +85,7 @@ hw/sd_mount_error code=13           no file system FatFS knows: exFAT, most like
 A card keeps its power when the processor resets, whether from a crash, the watchdog or flashing.
 A reset in the middle of a transfer can leave the card waiting in that transfer.
 The card then ignores the command that starts card initialization (CMD0), and the firmware never finds it again until it loses power, which on a device means removing it.
-If the firmware first tells it to stop the transfer (CMD12, after some clock cycles with the card selected), it responds as a card should.
+If the firmware first sends it the command to stop the transfer (CMD12, after some clock cycles with the card selected), it responds as a card should.
 So when the first attempt to start a card fails within half a second, the firmware sends that command and starts the card once more (`hw/sd_card_restarted`: 1 if the card then answered, and 0 if not, as for an empty slot).
 The firmware does not retry a start that took longer to fail, so that a start that fails slowly is not repeated past the watchdog's five seconds.
 

@@ -29,7 +29,7 @@ constexpr LevelTable TableOf(Rule rule) noexcept {
   return table;
 }
 
-// How many frames of 50 us take a pixel from white to black, and how many
+// How many frames of 50 us move a pixel from white to black, and how many
 // from black toward white make each gray.
 constexpr std::uint16_t kToBlackFrames = 4;
 constexpr std::uint16_t kDarkGrayFrames = 2;
@@ -106,7 +106,7 @@ bool LevelRows::Make(std::span<const std::uint8_t> from, std::span<const std::ui
   if (from.size() < bytes || to.size() < bytes || out.size() < DriveRowBytes(columns)) {
     return false;
   }
-  // Each byte of each image holds four pixels and gives one byte of codes. A
+  // Each byte of each image holds four pixels and produces one byte of codes. A
   // row is made while the row before is driven, so this loop must be fast.
   for (std::size_t at = 0; at < bytes; ++at) {
     const unsigned old = from[at];

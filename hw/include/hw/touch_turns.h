@@ -18,14 +18,14 @@
 
 namespace bn::hw {
 
-// The bytes that a report takes: the status (register 0x814E) and the first
+// The bytes that a report occupies: the status (register 0x814E) and the first
 // point after it (0x814F to 0x8156: track, x, y and size, each two bytes
 // except the track, low byte first, and a reserved byte).
 inline constexpr std::uint16_t kTouchReportRegister = 0x814E;
 inline constexpr std::size_t kTouchReportBytes = 9;
 
 struct TouchReport {
-  bool fresh = false;       // Status bit 7: a report to take, which is then cleared.
+  bool fresh = false;       // Status bit 7: a report to read, which is then cleared.
   std::uint8_t points = 0;  // Status bits 3 to 0: fingers on the panel.
   bool key = false;         // Status bit 4: the panel's own key, below it, touched.
   std::uint16_t x = 0;      // The first point's, when there is one.
@@ -74,7 +74,7 @@ bool OnConfirmBand(PagePlace place) noexcept;
 // The light that a touch at `across` on the band requests, in thousandths of
 // its full current: none at the left edge, all of it at the right, and on a
 // curve between (the square of `across`), so that the dim end, where the eye
-// distinguishes more levels, takes more of the band.
+// distinguishes more levels, occupies more of the band.
 std::uint16_t LightAcross(std::uint16_t across) noexcept;
 
 // A finger on the page, tracked from one report to the next. Where it lands

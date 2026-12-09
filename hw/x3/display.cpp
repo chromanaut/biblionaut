@@ -31,7 +31,7 @@
 // between them after a gray pass, driven by a UC8253 controller over SPI.
 //
 // The controller keeps two images of the screen in its own memory, the old
-// and the new. This driver writes rows of pixels into either, tells the
+// and the new. This driver writes rows of pixels into either, commands the
 // controller to refresh the panel from them, and watches its BUSY line,
 // which is low while the controller works, to know when it has finished.
 // The driver holds no copy of the screen itself.
@@ -71,7 +71,7 @@
 //    and the set-up sends it only after whole planes, as the SDK does.
 //    Each write still waits, for a bounded time, for BUSY to be high
 //    before it returns, so that no work a write began causes the
-//    controller to refuse the next write.
+//    controller to reject the next write.
 //
 // The command numbers and their meanings are the controller's own. The
 // values sent while setting up the panel, and the tables, come from the
@@ -238,7 +238,7 @@ class X3Display final : public hw::PlaneController {
                                   .bytes = static_cast<std::uint16_t>(rowBytes)},
                                  rows);
     spi_device_release_bus(device_);
-    // No work that a write began may cause the controller to refuse the
+    // No work that a write began may cause the controller to reject the
     // next write (see the top of this file).
     return sent && AwaitBusyHigh(kMaxSettleUs);
   }

@@ -83,11 +83,11 @@ const char* JustificationName(Justification justification) noexcept {
     case Justification::kRagged:
       return "ragged";
     case Justification::kAsTheBook:
-      return "as the book says";
+      return "as in the book";
     case Justification::kJustified:
       return "justified";
   }
-  return "as the book says";
+  return "as in the book";
 }
 
 const char* BodyClassName(BodyClass body) noexcept {

@@ -30,7 +30,7 @@ namespace bn::reader {
 // Imports a book on the device: builds the bundle of an EPUB (epub/bundle.h,
 // epub/book_bundle.h), and imports the documents of its spine into it as
 // chapters (epub/chapter_import.h), one at a time and in whatever order the
-// caller asks for them. The import check imports with it
+// caller requests them. The import check imports with it
 // (reader/import_check.h), and so would a reading application that imports
 // its own books.
 //
@@ -72,7 +72,7 @@ namespace bn::reader {
 // succeed at the next. If storage fails another read, the importer fails with
 // kCardNotRead and commits nothing, so the chapter stays not imported.
 //
-// The importer gives the parser, the package reader and the table of a
+// The importer passes the parser, the package reader and the table of a
 // book's rules the memory that its budget sets (epub/memory_budget.h). It
 // does all its reading and writing of the card through the storage that
 // the caller passes.
@@ -107,7 +107,7 @@ class BookImporter {
   // What failed.
   enum class Failure : std::uint8_t {
     kNone,
-    kOutOfTurn,         // The caller asked for something out of turn.
+    kOutOfTurn,         // The caller requested something out of turn.
     kBookNotOpened,     // The EPUB's file.
     kNotZip,            // The EPUB is not a ZIP file that can be read.
     kPackage,           // Its package.
@@ -122,7 +122,8 @@ class BookImporter {
     kCardNotRead,       // A chapter, because the card failed to read the EPUB or the bundle: nothing is committed.
   };
 
-  // What failed, in the import check's words: "its package cannot be read".
+  // What failed, in the import check's words: "the importer cannot read the
+  // book's package".
   static const char* FailureName(Failure failure) noexcept;
 
   // `storage` has the card; `budget` is the device's.

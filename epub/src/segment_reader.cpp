@@ -761,7 +761,7 @@ void SegmentReader::StepFind() noexcept {
   if (job_ == Job::kFindSource) {
     if (high_ - low_ > 1) {
       // The pages are in the document's order, so this page's first block
-      // tells which side of the page the place is on.
+      // shows which side of the page the place is on.
       if (Get32(page_, segment_format::kIndexAtSource) <= target_) {
         low_ = number_;
       } else {

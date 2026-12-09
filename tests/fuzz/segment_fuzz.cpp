@@ -12,7 +12,7 @@
 //                   one byte of it and reads it again
 //            bits 2 to 4: how many languages the chapter names, in units
 //                   of three
-//            bit 5: the target gives the writer no memory to keep the
+//            bit 5: the target provides the writer no memory to keep the
 //                   characters that the text uses, so it keeps none
 //   2 bytes  which byte the target changes, and which of its bits
 //   the rest calls to the writer, each a byte that names the call (its low
@@ -75,7 +75,7 @@
 //   - every query after that ends in a status, in no more steps than the
 //     format allows (two to find a block or a count of characters, twenty
 //     for a place in the source, two for each anchor page and two more for
-//     an id), and no call asks the file for more than a page of data;
+//     an id), and no call requests more than a page of data from the file;
 //   - walking from block to block ends, in no more calls than the segment
 //     has records. A block read to its end has no more characters than a
 //     block may have. An item's text is no longer than an item may be, a
@@ -138,7 +138,7 @@ using Bytes = std::vector<std::uint8_t>;
 
 const char* const kPath = "/s";
 // The most that the target passes the writer for one chapter: an input of
-// a few bytes can ask for a great deal.
+// a few bytes can request a great deal.
 constexpr std::size_t kMostBlocks = 3000;
 constexpr std::uint32_t kMostCharacters = 300000;
 
@@ -212,9 +212,9 @@ struct Card {
     BN_FUZZ_CHECK(file.Open(storage, kPath, mode) == StorageStatus::kOk, "the segment's file does not open");
   }
 
-  // Checks how much was requested from storage since `mark`: a call may ask
-  // the file for a page of data, which is two of the file's blocks where
-  // the page spans two.
+  // Checks how much was requested from storage since `mark`: a call may
+  // request a page of data from the file, which is two of the file's blocks
+  // where the page spans two.
   void HoldReads(std::size_t mark) const {
     std::size_t bytes = 0;
     for (std::size_t i = mark; i < storage.reads.size(); ++i) {
@@ -580,8 +580,8 @@ BundleChapter WriteChapter(bn::fuzz::Input& input, unsigned languages, Card& car
   card.Open(OpenMode::kCreate);
   BN_FUZZ_CHECK(writer.Begin(card.file, 0) == SegmentStatus::kOk, "a segment could not be begun");
   for (unsigned i = 0; i < languages; ++i) {
-    // The writer leaves out languages beyond the chapter's room, and gives a
-    // language passed twice the same number.
+    // The writer leaves out languages beyond the chapter's room, and assigns
+    // a language passed twice the same number.
     const std::string tag = "l" + std::to_string(i % 17U);
     const std::uint8_t number = writer.Language(tag);
     const bool kept = i % 17U < bn::epub::kSegmentLanguages;
@@ -809,8 +809,8 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
                       "the index page in hand gave a block somewhere else than looking for it does");
       }
     }
-    // No block of that page is in hand once anything else has been read,
-    // here the head of the block that was found.
+    // SegmentReader holds no block of that page once it has read anything
+    // else, here the head of the block that was found.
     if (reader.Seek(reader.Place()) == SegmentStatus::kOk) {
       SegmentBlock head;
       SegmentStatus read = SegmentStatus::kMore;
@@ -925,8 +925,8 @@ void WrittenAndRead(bn::fuzz::Input& input, unsigned choices) {
   }
 }
 
-// Puts right the checksums a directory carries of its pages, and says
-// what the directory's own is: by where the format has them.
+// Corrects the checksums that a directory holds of its pages, at the
+// offsets that the format specifies.
 void Mend(Bytes& segment, std::size_t directory, bool pages) {
   if (!pages || segment.size() < directory + 24) {
     return;
@@ -948,7 +948,7 @@ void Mend(Bytes& segment, std::size_t directory, bool pages) {
     }
   }
   // A table's columns page: as many columns as the byte before its length
-  // says.
+  // states.
   at += pictures * 8;
   for (std::size_t table = 0; table < tables && at + 12 <= segment.size(); ++table, at += 12) {
     const std::size_t where = Get32(segment, at + 4);
@@ -1039,7 +1039,7 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
   }
   // Each table's columns, by the table's position among the directory's
   // tables and by its first block, and a table looked up by a number that
-  // the input gives. SegmentReader kept the tables' entries when it opened
+  // the input specifies. SegmentReader kept the tables' entries when it opened
   // the segment, so beginning reads nothing, and the page takes one step.
   const auto readColumns = [&card, &reader](std::uint32_t table) {
     const std::size_t mark = card.storage.reads.size();

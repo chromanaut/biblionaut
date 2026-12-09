@@ -15,9 +15,9 @@
 //   the rest        the old picture's pixels, repeated as far as it needs
 //                   them
 //
-// The sizes stand for what a picture's header gives and what layout asks
-// for, and the pixels for what the picture holds. What must hold, whatever
-// they are:
+// The sizes stand for what a picture's header states and what layout
+// requests, and the pixels for what the picture holds. What must hold,
+// whatever they are:
 //
 //   - the scaler rejects a side of zero or past kMaxSide, and passes on
 //     nothing;

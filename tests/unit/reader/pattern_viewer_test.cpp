@@ -36,20 +36,20 @@ std::vector<std::uint8_t> Picture(const FakeDisplay& display, int picture) {
 }
 
 // The viewer, on a panel (bn::hw::PlanePanel) over a controller that
-// finishes whatever it is asked to as soon as the test lets it (`display`).
+// finishes each request as soon as the test lets it (`display`).
 struct ViewerFixture {
   ViewerFixture() { display.present = true; }
 
   void Press(Button button) { viewer.OnInput({.timeUs = clock.now, .button = button, .kind = InputEventKind::kPress}); }
 
-  // Lets whatever the panel is doing finish and gives the viewer a turn.
+  // Lets the panel finish its current work, then runs a turn of the viewer.
   void FinishBusy() {
     display.busy = false;
     viewer.Tick();
   }
 
-  // Gives the viewer turns, with the panel finishing whatever it starts at
-  // once, until the viewer asks nothing more of the panel.
+  // Runs turns of the viewer, with the panel finishing at once whatever it
+  // starts, until the viewer requests nothing more of the panel.
   void Settle() {
     for (int turn = 0; turn < 32; ++turn) {
       const std::size_t before = display.calls.size();
@@ -76,7 +76,7 @@ struct ViewerFixture {
     Settle();
   }
 
-  // The calls made since the last time a test asked for them.
+  // The calls made since the last time a test requested them.
   std::vector<FakeDisplay::Call> NewCalls() {
     std::vector<FakeDisplay::Call> calls(display.calls.begin() + static_cast<std::ptrdiff_t>(seen),
                                          display.calls.end());
@@ -433,7 +433,7 @@ TEST(PatternViewer, ReportsWhenItIsIdleAndHowLongARefreshTook) {
   EXPECT_FALSE(fixture.viewer.Idle());
   EXPECT_EQ(fixture.viewer.Refreshes(), 0u);
 
-  // The panel finishes 1.2 s after the viewer asked for the picture. The viewer
+  // The panel finishes 1.2 s after the viewer requested the picture. The viewer
   // then still has the next picture to write ahead.
   fixture.clock.now += 1'200'000;
   fixture.FinishBusy();
@@ -498,13 +498,13 @@ TEST(PatternViewer, GivesUpOnAPanelThatNeverFinishes) {
 }
 
 TEST(PatternViewer, FailsIfThePanelRejectsAWrite) {
-  // The picture asked for.
+  // A picture that a press requests.
   ViewerFixture fixture;
   fixture.StartAndSettle();
   fixture.display.failWrites = true;
   fixture.Press(Button::kUp);
-  fixture.viewer.Tick();  // Asked for.
-  fixture.viewer.Tick();  // Written, and refused.
+  fixture.viewer.Tick();  // Requested.
+  fixture.viewer.Tick();  // Written, and rejected.
   EXPECT_EQ(fixture.viewer.CurrentState(), PatternViewer::State::kFailed);
   EXPECT_FALSE(fixture.Shows(4)) << "the picture never reached the panel";
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), 1u);

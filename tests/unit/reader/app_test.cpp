@@ -55,7 +55,7 @@ struct AppFixture {
   bn::hw::PlanePanel panel{display, clock};
   bn::test::FakeInput input;
   bn::test::FakeStorage storage;  // A card with nothing on it.
-  bn::core::MemoryByteMap fonts;  // No fonts image unless a test gives one.
+  bn::core::MemoryByteMap fonts;  // No fonts image unless a test provides one.
   bn::test::FakePower power;      // Cannot sleep unless a test says otherwise.
   bn::reader::App app{bn::reader::Services{.clock = clock,
                                            .traceSync = sync,
@@ -541,7 +541,7 @@ TEST(App, CanTimeTheLayoutCodeAtStartAndAtEachPressOfPower) {
   EXPECT_EQ(fixture.app.LayoutChecker()->CurrentState(), LayoutState::kPassed);
   EXPECT_TRUE(fixture.app.Idle());
   EXPECT_EQ(fixture.app.LayoutChecker()->PassFigures(0).paragraphs, 2U);
-  // With no table on the card, the application gives the check American
+  // With no table on the card, the application passes the check American
   // English's table.
   EXPECT_TRUE(fixture.app.LayoutChecker()->HyphenatingBuiltIn());
   EXPECT_EQ(fixture.app.LayoutChecker()->Passes(), 3U);
@@ -582,7 +582,7 @@ TEST(App, CanLayOutTheBundlesOnTheCardInPagesAtStartAndAtEachPressOfPower) {
   EXPECT_TRUE(fixture.app.Idle());
   EXPECT_EQ(fixture.app.PagesChecker()->Bundles(), 1U);
   EXPECT_EQ(fixture.app.PagesChecker()->Totals().blocks, 12U);
-  // The application gives the check American English's table.
+  // The application passes the check American English's table.
   EXPECT_TRUE(fixture.app.PagesChecker()->Hyphenating());
   EXPECT_NE(fixture.Metrics().find("pages_check=1["), std::string::npos) << fixture.Metrics();
   EXPECT_EQ(fixture.storage.changes, changesBefore) << "the check writes nothing";
@@ -646,7 +646,7 @@ TEST(App, SetsTheImportChecksBudgetFromTheMemoryTheDeviceHas) {
     fixture.app.Start();
     fixture.RunFor(5'100'000);
     for (const StreamItem& item : fixture.ItemsOfType(FrameType::kText)) {
-      if (item.Text().starts_with("import check: every EPUB")) {
+      if (item.Text().starts_with("import check: builds a bundle in ")) {
         return item.Text();
       }
     }
@@ -1014,7 +1014,7 @@ TEST(App, CanRecordTheBatteryAndPassesEveryButtonEventToThePowerCheck) {
   fixture.app.Tick();
   const bn::test::FakeStorage::Bytes& file = fixture.storage.Contents("/biblionaut-power/0001.log");
   const std::string text(file.begin(), file.end());
-  EXPECT_NE(text.find(" press left, with the loop "), std::string::npos) << text;
+  EXPECT_NE(text.find(" press left, received by the loop "), std::string::npos) << text;
 
   // A press of Power does not start the record again, and does not put the
   // device to sleep even though it could sleep: the button belongs to the
@@ -1047,8 +1047,8 @@ TEST(App, CanRecordTheBatteryAndPassesEveryButtonEventToThePowerCheck) {
 }
 
 TEST(App, KeepsEachCheckInASlotOfItsOwn) {
-  // Asked for all of them at once, which no build does, the application begins
-  // each one: none has taken the place of another among its checks.
+  // With all of them requested at once, which no build does, the application
+  // begins each one: none has taken the place of another among its checks.
   AppFixture fixture;
   fixture.app.CheckStorage();
   fixture.app.CheckBooks();

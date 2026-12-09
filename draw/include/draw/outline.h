@@ -41,8 +41,8 @@
 // point of each later contour is relative to the last point of the contour
 // before it. An empty outline has nothing to draw.
 //
-// The bytes are not trusted. OutlineReader rejects an outline that ends before
-// its counts say it should, has a number of more than three bytes or a point of
+// The bytes are not trusted. OutlineReader rejects an outline that is shorter
+// than its counts require, has a number of more than three bytes or a point of
 // none of the three kinds, has more than kMostPoints points, or has cubic
 // control points other than in pairs followed by an on-curve point (or the
 // contour's end). It clamps each coordinate of a point that lies further than
@@ -77,7 +77,7 @@ class OutlineReader {
   [[nodiscard]] static bool Tell(std::span<const std::uint8_t> outline, PathSink& sink) noexcept;
 
   // Computes the bounding box of the outline's points, and how many points it
-  // has. False if the bytes end before their counts say they should, or hold
+  // has. False if the bytes are shorter than their counts require, or hold
   // more points than an outline may have. It does not check whether the curves
   // are stored validly: Tell() checks that.
   [[nodiscard]] static bool Measure(std::span<const std::uint8_t> outline, OutlineBox& box,

@@ -89,7 +89,7 @@ class PlanePanel final : public core::Display {
   // metrics hold the counts (plane_checks, planes_unexpected). The panel
   // tracks what each plane holds as a sum over its bytes and their
   // positions, and sums a plane read back the same way; a plane written in
-  // any order gives the same sum. The panel compares a plane that does not
+  // any order produces the same sum. The panel compares a plane that does not
   // hold what it should, or whose contents are not known, with what else it
   // could hold, and the trace records which one it matched
   // (hw/new_plane_found, hw/old_plane_found): what the other plane should
@@ -142,7 +142,7 @@ class PlanePanel final : public core::Display {
     Pass pass = Pass::kRefresh;
     bool toNew = false;
     bool toOld = false;
-    std::size_t next = 0;  // The strip asked for next.
+    std::size_t next = 0;  // The strip to request next.
     std::uint64_t startedUs = 0;
     std::uint32_t traceStartUs = 0;
   };
@@ -171,7 +171,7 @@ class PlanePanel final : public core::Display {
   // Leaves the grays out, perhaps after writing some of their marks, and
   // switches the voltages off.
   void LeaveGraysOut(std::uint64_t now) noexcept;
-  // Called when a strip could not be produced or did not fit: gives up the
+  // Called when a strip could not be produced or did not fit: abandons the
   // pass, and with it the picture, its grays, or whatever the pass was
   // writing the picture for.
   void GiveUpPass(std::uint64_t now) noexcept;

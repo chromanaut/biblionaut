@@ -79,7 +79,7 @@ class PanelView {
   ReadingTurn reading_;
   ViewTurn turn_;
   std::vector<std::uint32_t> pixels_;
-  // What the picture was last painted from, so that Update() can tell
+  // What the picture was last painted from, so that Update() can determine
   // whether anything has changed since. `painted_` is false until the first
   // painting.
   bool painted_ = false;

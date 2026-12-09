@@ -95,7 +95,7 @@ void PageFinder::GiveUpWork() noexcept {
 // ---- Finding a page ----
 
 void PageFinder::Go(const Goal& goal) noexcept {
-  // The search gives the pager other work.
+  // The search assigns the pager other work.
   GiveUpWork();
   goal_ = goal;
   findLeft_ = false;
@@ -132,9 +132,9 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
       if (const epub::BundleStatus status = bundle_->ReadChapter(goal_.chapter, record_);
           status != epub::BundleStatus::kOk) {
         LogLine line;
-        line.Text("book: the record of chapter ")
+        line.Text("book: the finder could not read the record of chapter ")
             .Number(goal_.chapter + 1)
-            .Text(" could not be read (")
+            .Text(" (")
             .Text(epub::BundleStatusName(status))
             .Text(")");
         stream_.SendText(line.View());
@@ -158,9 +158,9 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
       chapterOpen_ = false;
       if (const SegmentStatus status = reader_.BeginOpen(*file_, record_); status != SegmentStatus::kOk) {
         LogLine line;
-        line.Text("book: chapter ")
+        line.Text("book: the finder could not open chapter ")
             .Number(goal_.chapter + 1)
-            .Text(" could not be opened (")
+            .Text(" (")
             .Text(epub::SegmentStatusName(status))
             .Text(")");
         stream_.SendText(line.View());
@@ -176,9 +176,9 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
       }
       if (reader_.Status() != SegmentStatus::kOk || reader_.Blocks() == 0) {
         LogLine line;
-        line.Text("book: chapter ")
+        line.Text("book: the finder could not open chapter ")
             .Number(goal_.chapter + 1)
-            .Text(" could not be opened (")
+            .Text(" (")
             .Text(epub::SegmentStatusName(reader_.Status()))
             .Text(")");
         stream_.SendText(line.View());
@@ -268,7 +268,7 @@ PageFinder::Found PageFinder::BeginPaging() noexcept {
   KeepFewFaces();
   lineCount_ = 0;
   // The end of a chapter that was cut short is its note, when the goal enters
-  // the chapter at its end, or asks for the page down from its last line or
+  // the chapter at its end, or requests the page down from its last line or
   // about its end.
   if (openRecord_.state == ChapterState::kCutShort &&
       (goal_.entry == Entry::kEnd ||
@@ -296,9 +296,9 @@ PageFinder::Found PageFinder::BeginPaging() noexcept {
   }
   if (begun != PagerStatus::kOk) {
     LogLine line;
-    line.Text("book: chapter ")
+    line.Text("book: the finder could not lay out chapter ")
         .Number(goal_.chapter + 1)
-        .Text(" could not be set (")
+        .Text(" (")
         .Text(layout::PagerStatusName(begun))
         .Text(")");
     stream_.SendText(line.View());
@@ -319,9 +319,9 @@ PageFinder::Found PageFinder::PagingDone() noexcept {
   const PagerStatus status = pager_->Status();
   if (status != PagerStatus::kOk) {
     LogLine line;
-    line.Text("book: chapter ")
+    line.Text("book: the finder could not lay out chapter ")
         .Number(goal_.chapter + 1)
-        .Text(" could not be set (")
+        .Text(" (")
         .Text(status == PagerStatus::kReadFailed  ? epub::SegmentStatusName(pager_->ReaderStatus())
               : status == PagerStatus::kSetFailed ? layout::ParagraphStatusName(pager_->SetterStatus())
                                                   : layout::PagerStatusName(status))
@@ -348,7 +348,7 @@ PageFinder::Found PageFinder::PagingDone() noexcept {
 }
 
 void PageFinder::KeepFewFaces() noexcept {
-  // The face setting holds every face that a page asks for and releases none.
+  // The face setting holds every face that a page requests and releases none.
   // The page before has been shown, or the finder will lay it out again.
   if (fonts_.Held() > kKeptFaces) {
     fonts_.ReleaseFaces();
@@ -392,7 +392,7 @@ void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, std::uint64_t
   } while (more && clock_.NowUs() < until);
   aheadUs_ += clock_.NowUs() - began;
   if (!more) {
-    // When the viewer asks for a page that the finder could not lay out ahead,
+    // When the viewer requests a page that the finder could not lay out ahead,
     // the finder lays it out again and reports the result then.
     ahead_ = pager_->Status() == PagerStatus::kOk ? Ahead::kSet : Ahead::kDone;
   }
@@ -476,9 +476,9 @@ void PageFinder::BeforeStep(const Goal& goal, std::uint64_t until) noexcept {
   const std::uint64_t began = clock_.NowUs();
   if (before_ == Before::kNone) {
     // As BeginPaging() does, so that the finder lays out the page as it would
-    // after the press. The viewer asks only while no more than kKeptFaces faces
-    // are held, so that the finder releases no face in which the viewer drew
-    // the page after ahead.
+    // after the press. The viewer requests it only while no more than
+    // kKeptFaces faces are held, so that the finder releases no face in which
+    // the viewer drew the page after ahead.
     KeepFewFaces();
     pager_->GiveUp();
     const PagerStatus begun = goal.entry == Entry::kDown ? pager_->BeginDown(goal.place, choices_.pageHeight)
@@ -497,7 +497,7 @@ void PageFinder::BeforeStep(const Goal& goal, std::uint64_t until) noexcept {
   } while (more && clock_.NowUs() < until);
   beforeUs_ += clock_.NowUs() - began;
   if (!more) {
-    // When the viewer asks for a page that the finder could not lay out ahead,
+    // When the viewer requests a page that the finder could not lay out ahead,
     // the finder lays it out again and reports the result then.
     before_ = pager_->Status() == PagerStatus::kOk ? Before::kSet : Before::kDone;
   }

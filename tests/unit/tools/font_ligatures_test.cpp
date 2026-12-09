@@ -125,8 +125,8 @@ TEST(FontLigatures, ReadsALigatureOnlyIfEveryGlyphItIsMadeOfWasRequested) {
       {10, {{.rest = {99}, .glyph = 50}, {.rest = {11, 99}, .glyph = 51}, {.rest = {11}, .glyph = 98}}},
       {97, {{.rest = {10}, .glyph = 52}}},
   })})});
-  // The glyph that stands for a ligature may be one that was not asked
-  // about: a font has glyphs for ligatures that no character has.
+  // The glyph that stands for a ligature may be one that was not requested:
+  // a font has glyphs for ligatures that no character has.
   EXPECT_EQ(ReadLigatures(gsub, kGlyphs).ligatures, (Found{{{10, 11}, 98}}));
   // Given more glyphs, it reads more ligatures.
   const std::vector<std::uint16_t> more = {10, 11, 97, 99};
@@ -296,7 +296,7 @@ TEST(FontLigatures, ReadsOnlyLigaturesOfTwoGlyphsOrMore) {
   ASSERT_EQ(table[first + 3], 1);
   table[first + 3] = 0;
   EXPECT_EQ(ReadLigatures(JoinedBy({Joining({table})}), kGlyphs).ligatures, (Found{{{10, 11}, 51}}));
-  // A list that covers more glyphs than it has sets for gives no ligatures for
+  // A list that covers more glyphs than it has sets for yields no ligatures for
   // the others.
   Bytes fewer = Ligatures({{10, {{.rest = {11}, .glyph = 51}}}, {12, {{.rest = {13}, .glyph = 52}}}});
   ASSERT_EQ(fewer[5], 2);

@@ -22,7 +22,7 @@ using Step = bn::reader::StorageCheck::Step;
 struct CheckFixture {
   CheckFixture() { EXPECT_EQ(storage.Start(), StorageStatus::kOk); }
 
-  // Turns until the check is no longer running. Returns how many it took.
+  // Runs turns until the check is no longer running. Returns how many it ran.
   int RunToTheEnd() {
     int turns = 0;
     while (check.CurrentState() == State::kRunning && turns < 1'000) {
@@ -171,7 +171,7 @@ TEST(StorageCheck, HasAsManyFilesOpenAtOnceAsStorageAllows) {
     EXPECT_EQ(fixture.storage.OpenCount(), open) << "one more a turn";
   }
   const int opensBefore = fixture.storage.opens;
-  fixture.check.Tick();  // Takes the last place, asks for one more, and closes them all.
+  fixture.check.Tick();  // Opens the last file it may, requests one more, and closes them all.
   EXPECT_EQ(fixture.storage.opens, opensBefore + 1) << "the one too many was not opened";
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
   EXPECT_EQ(fixture.check.CurrentState(), State::kRunning);
@@ -290,7 +290,7 @@ TEST(StorageCheck, FailsOnStorageThatBreaksTheRulesForOpenFiles) {
     EXPECT_EQ(fixture.storage.entries.size(), 1u) << "it still cleans up";
     EXPECT_EQ(fixture.Recorded(bn::reader::kInstantStorageCheckFailed), (std::vector<std::uint32_t>{1200}));
   }
-  // One more file can be open than the interface says.
+  // One more file can be open than the interface states.
   {
     CheckFixture fixture;
     fixture.storage.moreOpen = 1;

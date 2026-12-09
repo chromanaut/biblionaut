@@ -1,4 +1,4 @@
-// The fuzz target for finding the sheets a document asks for
+// The fuzz target for finding the sheets a document requests
 // (epub/document_sheets.h).
 //
 // The input:
@@ -10,7 +10,10 @@
 //   byte 1   bits 0 to 2: which of the files fails part way, 7 for none
 //            bits 3 to 7: after how many bytes it fails, in units of eight
 //   byte 2   how many steps the target takes into the first document
-//            before it abandons the search and begins again; 0 for never
+//            before it abandons the search and begins again; 0 for never.
+//            Its low two bits, plus one, are also how many steps the book
+//            takes to open a file, so that the target abandons some
+//            searches part way through an opening
 //   the rest up to eight files of a book, separated by zero bytes. A file
 //            is its path, a line end, and its contents. The documents are
 //            the files whose paths end in ".xhtml".
@@ -26,14 +29,14 @@
 //     that the book's size bounds, except for a document whose path is
 //     longer than a book's path may be (kMaxBookPath), which names no
 //     document;
-//   - a step opens at most one file, reads at most kMostBytesPerStep bytes
-//     of the book, and never does both;
+//   - a step does at most one step of opening a file, reads at most
+//     kMostBytesPerStep bytes of the book, and never does both;
 //   - a list holds no sheet twice, every sheet in it is in the rule table,
 //     and each sheet except the document's own has the path of a file of
 //     the book;
 //   - the rule table holds the book's sheets that DocumentSheets read, plus
 //     one more while a document's own rules are in it, and no others. The
-//     sheets' names take no more memory than the target provided for them;
+//     sheets' names occupy no more memory than the target provided for them;
 //   - what DocumentSheets reports as left out, kind by kind, matches its
 //     counts;
 //   - as long as DocumentSheets has left nothing out for lack of room, the
@@ -118,14 +121,14 @@ Counts CountsOf(const DocumentSheets& sheets) {
 // does only what a step may do.
 void Run(DocumentSheets& sheets, FakeBook& book, std::size_t most) {
   for (std::size_t steps = 0; steps < most; ++steps) {
-    const std::size_t opens = book.opens;
+    const std::size_t opens = book.openSteps;
     const std::uint64_t bytes = book.bytesRead;
     const bool more = sheets.Step();
-    const std::size_t opened = book.opens - opens;
+    const std::size_t opened = book.openSteps - opens;
     const std::uint64_t read = book.bytesRead - bytes;
-    BN_FUZZ_CHECK(opened <= 1, "a step opened more than one file");
+    BN_FUZZ_CHECK(opened <= 1, "a step did more than one step of opening a file");
     BN_FUZZ_CHECK(read <= DocumentSheets::kMostBytesPerStep, "a step read more of the book than a step may");
-    BN_FUZZ_CHECK(opened == 0 || read == 0, "a step opened a file and read from one");
+    BN_FUZZ_CHECK(opened == 0 || read == 0, "a step did a step of opening a file and read from one");
     if (!more) {
       return;
     }
@@ -188,6 +191,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     book.FailAfter(paths[failing & 7U], std::size_t{failing >> 3U} * 8);
   }
   book.pieceBytes = kPieceBytes[(choices >> 6U) & 3U];
+  book.stepsToOpen = 1 + (givenUpAfter & 3U);
 
   // Far more than a head of this size needs, and little enough to clear
   // for every input.
@@ -209,7 +213,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // A document that the book does not have gets no list, and DocumentSheets
   // counts nothing for it. (If the input made a file of that name, it is a
   // document like any other.) Then the target begins the book again, which
-  // forgets that document and whatever it asked for, so what follows starts
+  // forgets that document and whatever it requested, so what follows starts
   // the book afresh.
   BN_FUZZ_CHECK(sheets.Find("no such document") == bn::epub::SheetsStatus::kNoDocument || book.Has("no such document"),
                 "a document that is not there was found");

@@ -16,10 +16,10 @@
 #include "draw/gray.h"
 #include "png_builder.h"
 
-// These tests give `PngReader` PNG files of every kind of picture, which the
+// These tests pass `PngReader` PNG files of every kind of picture, which the
 // test makes with zlib. They compare the rows that `PngReader` returns with the
 // gray that each pixel should have, which png_builder.h computes from the
-// picture's samples one pixel at a time. Then they give it files damaged in
+// picture's samples one pixel at a time. Then they pass it files damaged in
 // each way that `PngReader` checks for.
 
 namespace {
@@ -469,7 +469,7 @@ TEST(Png, RejectsMoreEmptyDataChunksInARowThanAnEncoderWouldWrite) {
 TEST(Png, KeepsAStepWithinItsBoundForDataInOneByteChunks) {
   // The most input that a step can be made to read: data one byte to a chunk,
   // with the most empty chunks between, and a picture whose rows are long
-  // enough for a step to ask the inflater for all it may.
+  // enough for a step to request all it may from the inflater.
   std::mt19937 random = Repeatable(9);
   const PngPicture picture = RandomPicture(random, 3000, 3, 8, 2);
   const std::array<std::uint8_t, 1> none = {0};
@@ -480,7 +480,7 @@ TEST(Png, KeepsAStepWithinItsBoundForDataInOneByteChunks) {
   const Reading reading = ReadPng(file.Bytes(), 4096);
   ASSERT_EQ(reading.status, PngStatus::kOk);
   EXPECT_EQ(reading.pixels, bn::test::PlainGray(picture, PngExtras{}));
-  // Within the bound, and not far within it: a step asks for 1 KB, and each
+  // Within the bound, and not far within it: a step requests 1 KB, and each
   // byte of stored data costs 37 bytes of the file here.
   EXPECT_LE(reading.mostTakenInAStep, PngReader::MostInputPerStep());
   EXPECT_GT(reading.mostTakenInAStep, PngReader::kRowBytesPerStep * 36);
@@ -504,7 +504,7 @@ TEST(Png, RejectsInterlacedRowsButReadsTheirHeader) {
   EXPECT_TRUE(reading.headerKnown);
   EXPECT_TRUE(reading.header.interlaced);
   EXPECT_EQ(reading.rows, 0U);
-  // When the caller asks for no rows, the header is all there is to read.
+  // When the caller requests no rows, the header is all there is to read.
   PngReader reader({}, {});
   bn::core::MemoryByteSource source(file);
   EXPECT_EQ(reader.Read(source, nullptr), PngStatus::kOk);
@@ -633,7 +633,7 @@ TEST(Png, RejectsChunksPngDoesNotAllow) {
 
 TEST(Png, ReadsDataOnlyFromConsecutiveDataChunks) {
   // The data split by another chunk, which PNG does not allow: the data ends
-  // where the other chunk begins, and `PngReader` takes none of that chunk for
+  // where the other chunk begins, and `PngReader` reads none of that chunk as
   // data.
   std::mt19937 random = Repeatable(20);
   const PngPicture picture = RandomPicture(random, 60, 30, 8, 0);

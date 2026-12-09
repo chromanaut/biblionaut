@@ -199,7 +199,7 @@ TEST(TestPattern, StaysWithinAPictureOfAnySize) {
     EXPECT_EQ(small.bits[(static_cast<std::size_t>(y) * 5) + 4] & 0x07U, 0x07U) << y;
   }
 
-  // Rows asked for past the bottom come out white.
+  // Rows requested past the bottom come out white.
   const TestPattern pattern(37, 20, 1);
   constexpr std::size_t kTenRows = 50;  // Rows 15 to 24, of which the picture has 15 to 19.
   constexpr std::ptrdiff_t kFiveRows = 25;

@@ -20,7 +20,7 @@ namespace bn::hw {
 // is the card, and "/books/a" is the file books/a inside it.
 //
 // It behaves as a card does where that is cheap to do, so that what works
-// here works on a device. It refuses the same paths, it allows only as many
+// here works on a device. It rejects the same paths, it allows only as many
 // open files and directory listings at once, a file has one writer or any
 // number of readers, it cannot remove or rename an open file, and a rename
 // does not replace a file. Where it cannot behave the same, it is more
@@ -63,7 +63,7 @@ class FolderStorage final : public core::Storage {
   struct OpenFile {
     int descriptor = -1;  // -1: this slot is free.
     bool writable = false;
-    std::string path;  // The path as it was opened, so that Remove() and Rename() can refuse it.
+    std::string path;  // The path as it was opened, so that Remove() and Rename() can reject it.
   };
 
   // Checks that storage is started and that `path` is acceptable, and returns

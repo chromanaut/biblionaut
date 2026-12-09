@@ -111,8 +111,8 @@ double DistanceToSegment(Real p, Real a, Real b) {
   return std::hypot(p.x - (a.x + (t * dx)), p.y - (a.y + (t * dy)));
 }
 
-// Returns how much of each pixel a test says should be covered, by trying
-// sixteen by sixteen points in the pixel.
+// Returns how much of each pixel should be covered, as `inside` determines it
+// at sixteen by sixteen points in the pixel.
 template <typename Inside>
 std::vector<double> Expected(Inside inside) {
   constexpr int kTries = 16;

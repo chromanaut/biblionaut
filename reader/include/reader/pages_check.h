@@ -58,7 +58,7 @@ class LogLine;
 // with a record and an entry for every line a page could hold, so that no
 // page is cut short for lack of them. It hyphenates a run's words with the
 // table for the run's language among those the check was given (the
-// application gives it the built-in ones), and does not hyphenate them at
+// application passes it the built-in ones), and does not hyphenate them at
 // all where it has no table for that language
 // (layout/chapter_hyphenators.h). It reads the book's own language when it
 // opens the bundle, and uses the application's default language where the book
@@ -93,7 +93,7 @@ class PagesCheck final : public DeviceCheck {
     kFailed,
   };
 
-  // The ways the check goes through a chapter, in order.
+  // The ways the check walks a chapter, in order.
   enum class Way : std::uint8_t { kDown, kUp, kEntered, kDownTimed };
   static constexpr std::size_t kWays = 4;
 
@@ -116,7 +116,7 @@ class PagesCheck final : public DeviceCheck {
   static constexpr std::array<std::uint32_t, 7> kWithinUs = {10'000,  25'000,  50'000,   100'000,
                                                              250'000, 500'000, 1'000'000};
 
-  // The figures for going through chapters one way.
+  // The figures for walking chapters one way.
   struct WayFigures {
     std::uint64_t pages = 0;
     std::uint64_t lines = 0;
@@ -204,11 +204,11 @@ class PagesCheck final : public DeviceCheck {
   State CurrentState() const noexcept { return state_; }
 
   // For the last run, or for the run under way so far: how many bundles
-  // the check found, and how many of them it could not go through;
+  // the check found, and how many of them it could not walk;
   std::uint32_t Bundles() const noexcept { return bundles_; }
   std::uint32_t BundlesFailed() const noexcept { return bundlesFailed_; }
-  // the figures for the bundle it went through last, or the current one;
-  // and for all the bundles it went through to their end, together (but
+  // the figures for the bundle it walked last, or the current one; and for
+  // all the bundles it walked to their end, together (but
   // not their checksums).
   const BundleFigures& LastBundle() const noexcept { return bundle_; }
   const BundleFigures& Totals() const noexcept { return totals_; }
@@ -273,7 +273,7 @@ class PagesCheck final : public DeviceCheck {
   // Puts line `index` of the current bundle's figures into `line`. Returns
   // false if there is no such line.
   bool BundleLine(std::size_t index, LogLine& line) const noexcept;
-  // When the check cannot go through the current bundle: logs that, and
+  // When the check cannot walk the current bundle: logs that, and
   // moves on to the next.
   void FailBundle(std::string_view why, std::string_view status) noexcept;
   // When the run cannot continue at all.

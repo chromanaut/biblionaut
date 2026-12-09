@@ -15,10 +15,10 @@ namespace bn::hw {
 //
 // The desktop also has no battery, and saves nothing by idling in one way
 // rather than another. This class stands in for a battery, so that code that
-// asks about power can run and be tested here. The battery reads 4,000 mV,
+// queries the power can run and be tested here. The battery reads 4,000 mV,
 // or the value of the environment variable BN_BATTERY_MV, and the device is
 // on external power unless BN_ON_BATTERY is set. It has no gauge unless
-// BN_BATTERY_MA gives the current the gauge measures, in milliamps, negative
+// BN_BATTERY_MA sets the current the gauge measures, in milliamps, negative
 // for a battery that is discharging. The gauge then counts 1,000 mAh
 // remaining. Start() reads all of these variables.
 class SimPower final : public core::Power {

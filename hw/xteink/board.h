@@ -23,7 +23,7 @@ const char* BoardName(Board board) noexcept;
 // later call. It looks twice, 2 ms apart, for the X3's fuel gauge, clock and
 // motion sensor, and each chip must return a plausible value, not just
 // answer. The board is an X3 if two or more chips do so both times, and an
-// X4 otherwise: a look that cannot tell counts as an X4, which has nothing
+// X4 otherwise: a look that cannot decide counts as an X4, which has nothing
 // on those wires. On an X4, the pins it probes carry the line that reports
 // USB attached and the battery's voltage, every read fails, and detection
 // took 22 ms. Call it first from one task, before other tasks can call it.

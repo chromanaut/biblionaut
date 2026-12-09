@@ -3,7 +3,7 @@
 The importer turns each document of a book's spine into a chapter of the book's bundle once, and from then on everything that reads the chapter reads it from the bundle ([The bundle](bundle.md)).
 `epub/chapter_import.h` holds the importer.
 A `ChapterImporter` reads the document twice from the start.
-The first pass reads only the document's head, to find the style sheets the document asks for ([A document's style sheets](document-sheets.md)).
+The first pass reads only the document's head, to find the style sheets the document references ([A document's style sheets](document-sheets.md)).
 The second pass reads the whole document with a cascade over those sheets ([The rules table and the cascade](css-cascade.md)) and a `DocumentBlocks`, which reports where each block of text begins and ends and what record it has ([A document's blocks](document-blocks.md)).
 The importer passes what they report, together with the text, to a `SegmentWriter` ([Segments](segment.md)).
 The result is the chapter's record, which the caller commits to the bundle.
@@ -55,7 +55,7 @@ The importer continues a longer paragraph in another block, and that block in an
   Its indent is zero, not the book's indent, and it has no space above it, no page break before it, no marker and no drop cap.
   It has the paragraph's kind, including a heading's kind or a list item's kind.
   In a table cell, it belongs to the same cell, and its row and its table begin as far back as those of the cell's other blocks do.
-  It begins in the style of its own text.
+  It begins in the style of the text it holds.
   As for any other block, its place in the document is where the last tag before its first text began.
 - **Where the importer cuts a paragraph.**
   It cuts as near the limit as the text allows, at the place where someone reading the book is least likely to notice the cut:
@@ -65,7 +65,7 @@ The importer continues a longer paragraph in another block, and that block in an
 
   So the importer cuts only a paragraph longer than 7,680 characters, a few sentences short of the limit, and leaves all but the longest paragraphs whole.
   The importer may also cut a paragraph that does not exceed the limit, because when it writes the text at a possible cut, it does not yet know what comes after.
-  A sentence ends at a full stop, a question mark, an exclamation mark or an ellipsis, followed by any closing quotation marks and brackets, and then a space.
+  A sentence ends at a period, a question mark, an exclamation mark or an ellipsis, followed by any closing quotation marks and brackets, and then a space.
   A sentence also ends at a Chinese or Japanese full stop, question mark or exclamation mark, followed by any closing marks; such a stop needs no space after it.
   When the importer cuts at a space, it drops the space, because the line breaks there in any case.
   Where there is no space, it drops nothing, and the next block continues with the next character.
@@ -169,7 +169,7 @@ The importer writes a link's text between a link start and a link end ([Segments
 A book marks a drop cap in one of two ways, and `DocumentBlocks` reports which blocks may have one.
 The importer examines a block's first characters, and holds them back until it knows whether they are one:
 
-- **A first letter with a style of its own** (`p::first-letter`).
+- **A first letter that a sheet styles separately** (`p::first-letter`).
   The importer writes the block's first letter as a run in that style, together with the one or two quotation marks before the letter if they have the same style as the letter.
   If the rule floats the letter, the block records how many characters that is.
 - **Floated text at the start of a block** (`<span class="dropcap">`).
@@ -191,7 +191,7 @@ The place is the same whatever size of pieces the parser reads the document in, 
 
 If a document fails partway through, the chapter is **cut short**: the importer keeps what came before the failure, and ends the open block there.
 If the importer cannot open the document or find its sheets, or the document fails before the importer has written any block, the chapter is **refused**, and has no segment.
-The chapter importer cannot tell a damaged file from a read that the card failed, so the [book importer](book-importer.md) watches for failed reads, begins such a chapter again, and commits nothing for a chapter that had a failed read both times.
+The chapter importer cannot distinguish a damaged file from a read that the card failed, so the [book importer](book-importer.md) watches for failed reads, begins such a chapter again, and commits nothing for a chapter that had a failed read both times.
 Exactly how much of the text before the failure the importer keeps depends on the parser, which reads a document a piece at a time: with pieces of another size, it can be a few characters more or fewer.
 A device always reads pieces of 1,024 bytes, so a book always produces the same chapter.
 The chapter's record holds the reason as a number:
@@ -375,7 +375,7 @@ text
 picture 2 1 0 0 0 0 0 0 a lamp
 text ,\x0Aand on.
 end
-# 5 blocks, 74 characters, 0 left out, 1 index pages, 1 anchor pages, 1 ids, 0 items of no kind known
+# 5 blocks, 74 characters, 0 left out, 1 index pages, 1 anchor pages, 1 ids, 0 items of an unknown kind
 # text by class: 0 69 0 0 0 0
 # rows of characters: 00
 # characters: 25 in 1 row: U+000A U+0020 U+002C U+002E U+0031 U+0041 U+0046 U+0049 U+004F U+0061-U+0069 U+006E-U+006F U+0072-U+0074 U+0077 U+00E9
@@ -386,16 +386,16 @@ The French is the chapter's first language, and the book's own English has no nu
 The block's last character is a link to the heading's id in the same chapter, 0.
 The link is a note reference because its text is raised (32), as a `sup` styles it; the text is also smaller (833 thousandths).
 The link starts before the style item of its text.
-The harbour stands alone in its `div`: it is a block of the picture kind, with picture 1 (the book's second) not inline (`0`), declared as 600 by 400 pixels (4,800 and 3,200 eighths of a pixel).
+`images/harbour.png` stands alone in its `div`: it is a block of the picture kind, with picture 1 (the book's second) not inline (`0`), declared as 600 by 400 pixels (4,800 and 3,200 eighths of a pixel).
 Its file records 1,200 by 800, which the `size` lines before the blocks show, as they show the lamp's size.
-The last block's first letter is three times the size of the text, as its rule says, and the block records a drop cap of one character (256 is one, in the two bits above the low byte).
+The last block's first letter is three times the size of the text, as its rule specifies, and the block records a drop cap of one character (256 is one, in the two bits above the low byte).
 The lamp is inline (`1`), after a space.
 The block's `br` is a line feed, with no space after it.
 Every run uses a serif face, which the book's sheet names for the whole body.
 
 ## Tests
 
-- `tests/unit/epub/chapter_import_test.cpp` imports documents written for each rule above into a bundle on storage the test owns, and reads each chapter back with the segment's reader.
+- `tests/unit/epub/chapter_import_test.cpp` imports documents written for each rule above into a bundle on storage the test owns, and reads each chapter back with `SegmentReader`.
   It covers white space of every kind, `pre` text, character names, text styles, languages, ids, pictures, each field of a block's record, where a block began, and every way a block does or does not begin with a drop cap.
   For pictures, it covers which of the book's pictures each one is, for every kind of address, their declared sizes, and each way a picture block stands alone or does not.
   It also covers the sizes that the importer reads after it finishes the document, with no file, an unreadable file, a picture too large, a chapter cut short, and no sizer.
@@ -415,9 +415,9 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   It composes each run of text between two tags as the sample code of UAX #15 does, with Python's own Unicode data.
   Its documents have letters with marks written after them, in and out of canonical order, and on both sides of a tag.
   `bn-bundle chapter` must print the same result, line for line, and `bn-bundle import` must report the same counts.
-  The test does this for a document written to bring up every rule, the document the blocks test was written for, 60 randomly generated documents and their sheets, documents cut short partway, and the documents that are refused.
+  The test does this for a document written to bring up every rule, the document the blocks test was written for, 60 randomly generated documents and their sheets, documents cut short partway, and documents whose chapters the importer refuses.
   The book's manifest lists pictures of each kind, some of them twice, one that the book does not have, and a file that is not a picture.
-  The test works out each picture's number from the manifest on its own, and each size from the picture's file: a PNG's and a JPEG's with the second readings in [Pictures](pictures.md), and a GIF's and a drawing's with its own parsing.
+  The test works out each picture's number from the manifest on its own, and each size from the picture's file: a PNG's and a JPEG's with the second readings in [Pictures](pictures.md), and a GIF's and a drawing's by parsing the file itself.
 - `e2e.CarryTool` (`tests/e2e/carry_tool.py`) has `bn-bundle` import a chapter of paragraphs longer than a block may be, of every kind the rules cover, and reads the bundle with the format reader in `tests/e2e/segment_tool.py`.
   The paragraphs are prose with and without sentence ends, Chinese with and without full stops, `pre` text with and without line ends, lines ended by `br`, a link and an id where a paragraph would be cut, a link longer than the room near the limit, and a paragraph in a cell.
   Working from the document's own text, and using none of the importer's code, the test checks each paragraph against what the rules promise:
@@ -427,7 +427,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   - each cut is at the first place the rules allow, or between two characters where there is none;
   - an id is where its element is, and at no block's end;
   - a link is whole in one block, except where nothing but cutting inside it would do.
-- The fuzz target `chapter_import` imports whatever document and sheets it is given, with storage and the book failing where the input says, and reads the chapter back ([Fuzzing](fuzzing.md)).
+- The fuzz target `chapter_import` imports whatever document and sheets it is given, with storage and the book failing where the input specifies, and reads the chapter back ([Fuzzing](fuzzing.md)).
   It checks that a block that continues another follows a block whose end records that the next block continues it, and has none of what only a paragraph's first block has.
 - `tools/check-books.py` imports every document of the spine of each real book it is given, and compares how each import ended (whole, cut short, refused, no document) with what Python's reading of the book predicts ([Real books](real-books.md)).
   It also reads each chapter's pictures from its segment a second way.

@@ -32,7 +32,7 @@ Tracer::Tracer(std::span<TraceRecord> storage, Clock& clock, TraceSync& sync) no
     : storage_(storage), clock_(clock), sync_(sync) {}
 
 void Tracer::RecordSpan(SpanId id, std::uint32_t startUs, std::uint32_t arg) noexcept {
-  // Unsigned subtraction gives the right duration even if the 32-bit time
+  // Unsigned subtraction produces the right duration even if the 32-bit time
   // wrapped during the span.
   const std::uint32_t durationUs = Now() - startUs;
   Write(TraceRecord{.startUs = startUs,

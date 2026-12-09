@@ -80,8 +80,8 @@ class SteppingClock final : public bn::core::Clock {
   std::uint64_t step = 10;
 };
 
-// The margin that most tests give the viewer, which the places they look for
-// assume. The application passes the viewer a margin of its own.
+// The margin that most tests pass to the viewer, which the places that they
+// look for assume. The application passes the viewer a margin that it chooses.
 constexpr int kMargin = 24;
 // How far the spacing limits, at the defaults that the person reading can
 // change, let a book's spacing reach on the page of 192 by 352 that most of
@@ -196,7 +196,7 @@ BookChapter Short(std::size_t count) {
 }
 
 // A chapter whose second page ends early. Nine paragraphs of one line fill a
-// page. Four more follow, then a block of six lines that asks to be kept
+// page. Four more follow, then a block of six lines that requests to be kept
 // together, for which the four leave no room, and then twenty more paragraphs
 // of one line each.
 BookChapter EndsEarly() {
@@ -311,7 +311,7 @@ struct Fixture {
     }
     return record.state;
   }
-  // Advances the clock by `us`, then runs the loop until nothing more is asked.
+  // Advances the clock by `us`, then runs the loop until it settles (Settle()).
   void Wait(std::uint64_t us) {
     clock.now += us;
     Settle();
@@ -347,15 +347,16 @@ struct Fixture {
       viewer->GiveUpMemoryToImport();
     }
     // The viewer draws the page after ahead into the list only where a test
-    // asks for it. The other tests read the list as it holds the page shown.
+    // requests it. The other tests read the list as it holds the page shown.
     viewer->DrawAhead(drawAhead);
     if (justification) {
       viewer->Justify(*justification);
     }
     viewer->Start();
   }
-  // Runs turns of the loop until the viewer asks nothing more of the panel and
-  // has no work waiting. The panel finishes whatever it is given at once.
+  // Runs turns of the loop until the viewer requests nothing more of the panel
+  // and has no work waiting. The panel finishes at once whatever the viewer
+  // passes it.
   int Settle(int most = 200000) {
     int quiet = 0;
     for (int turn = 0; turn < most; ++turn) {
@@ -575,7 +576,7 @@ TEST(BookViewer, ShowsTheFirstPageOfTheFirstBookInTheFacesOfTheImage) {
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), 1U);
   EXPECT_EQ(fixture.display.Count(Op::kGrayRefresh), 0U);
   EXPECT_FALSE(fixture.viewer->GrayShown());
-  EXPECT_TRUE(fixture.Said("book: a-first: 1 chapter, its body serif; read in the serif at 30 px"));
+  EXPECT_TRUE(fixture.Said("book: a-first: 1 chapter, its body serif; laid out in the serif at 30 px"));
   EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0"}));
   // The ink is on the panel where the glyphs were placed: full ink at the
   // first letter's corner, and paper beside the margin.
@@ -584,7 +585,7 @@ TEST(BookViewer, ShowsTheFirstPageOfTheFirstBookInTheFacesOfTheImage) {
 }
 
 TEST(BookViewer, InsetsItsPagesFromThePanelsEdgesByItsMargin) {
-  // "xxxx xxxx xxxx" is 196 pixels wide. It takes two lines in the 192 that a
+  // "xxxx xxxx xxxx" is 196 pixels wide. It needs two lines in the 192 that a
   // margin of 24 leaves of the panel's 240, and one line in the 224 that a
   // margin of 8 leaves or in the 240 of no margin. A page has as many lines of
   // 36 as fit in the panel's 400 less the margin above and below.
@@ -739,7 +740,7 @@ TEST(BookViewer, JustifiesLinesAsChosenInTheMenuAndOpensTheBookChosenThere) {
   EXPECT_EQ(fixture.viewer->Book(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), spread);
-  EXPECT_TRUE(fixture.Said("book: lines justified: as the book says"));
+  EXPECT_TRUE(fixture.Said("book: lines justified: as in the book"));
   ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
   EXPECT_TRUE(fixture.Said("book: lines justified: justified"));
@@ -966,10 +967,10 @@ TEST(BookViewer, PlacesAnItemsMarkerASpaceBeforeItsFirstLineOnItsBaseline) {
 
 TEST(BookViewer, MovesAnItemInWhereItsMarkerWouldOtherwisePassThePanelsEdge) {
   // "12.", three marks of 10, and a space of 8, before an item that the book
-  // gives no margin: 38 pixels to the left of its lines, more than either
+  // assigns no margin: 38 pixels to the left of its lines, more than either
   // margin has. The face setting moves the item's lines in so that the marker
   // begins at the panel's edge, whatever the margin. The lines then begin 38
-  // pixels in and are 194 or 178 wide, and the item takes two of them. The next
+  // pixels in and are 194 or 178 wide, and the item fills two of them. The next
   // paragraph begins at the margin.
   BlockStyle item;
   item.has = bn::epub::kBlockMarker;
@@ -1130,7 +1131,7 @@ TEST(BookViewer, DrawsALineWiderThanAPictureMayBeInPiecesSideBySide) {
   fixture.Start();
   fixture.Settle();
   const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
-  // A picture is at most 255 wide, so the line takes three. The last one ends
+  // A picture is at most 255 wide, so the line needs three. The last one ends
   // where the line ends and overlaps the one before. All three are in one row.
   ASSERT_EQ(own.size(), 3U);
   EXPECT_EQ(own[0].x, kMargin);
@@ -1610,7 +1611,7 @@ TEST(BookViewer, BreaksANotesWordsIntoLinesBetweenTheMargins) {
       tops.push_back(glyph.y);
     }
   }
-  // The title takes more than one line, and the text more lines below it, each
+  // The title fills more than one line, and the text more lines below it, each
   // line below the one before. The viewer cuts nothing at the margin except a
   // word too long for a line.
   EXPECT_GE(tops.size(), 5U);
@@ -1638,7 +1639,7 @@ TEST(BookViewer, ShowsTheFirstPageOfAnotherBookByAHalfRefresh) {
   }
   EXPECT_EQ(modes[modes.size() - 2], RefreshMode::kHalf);
   EXPECT_EQ(modes.back(), RefreshMode::kFast);
-  // A press asked for each page after the first, the press that chose the book
+  // A press requested each page after the first, the press that chose the book
   // among them.
   EXPECT_EQ(fixture.LinesThatBegin("book: from the press").size(), 3U) << fixture.AllLines();
 }
@@ -1647,7 +1648,7 @@ TEST(BookViewer, LogsEachPageInLinesShorterThanTheLogLineLimit) {
   Fixture fixture;
   fixture.Book("book", {Short(30)});
   // Each reading of the clock advances it by a slice, so every time that a page
-  // took runs to several figures.
+  // took has several digits.
   fixture.clock.step = 30000;
   fixture.Start();
   fixture.Settle();
@@ -1657,7 +1658,7 @@ TEST(BookViewer, LogsEachPageInLinesShorterThanTheLogLineLimit) {
   ASSERT_EQ(pages.size(), 2U) << fixture.AllLines();
   ASSERT_EQ(panel.size(), 2U) << fixture.AllLines();
   // The viewer laid out the second page ahead, and its log line reports it.
-  EXPECT_NE(pages[1].find(" (set ahead in "), std::string::npos) << pages[1];
+  EXPECT_NE(pages[1].find(" (laid out ahead in "), std::string::npos) << pages[1];
   for (const std::string& line : fixture.Lines()) {
     EXPECT_LT(line.size(), bn::core::kMaxTextLength) << line;
   }
@@ -1667,7 +1668,7 @@ TEST(BookViewer, LogsEachPageInLinesShorterThanTheLogLineLimit) {
     EXPECT_EQ(line.find("planes"), std::string::npos) << line;
   }
   for (const std::string& line : panel) {
-    EXPECT_TRUE(line.ends_with(" ms") || line.ends_with("asked for")) << line;
+    EXPECT_TRUE(line.ends_with(" ms") || line.ends_with("requested")) << line;
     EXPECT_NE(line.find(" refresh "), std::string::npos) << line;
   }
 }
@@ -1677,14 +1678,14 @@ TEST(BookViewer, LogsHowLongAfterThePressItsPageReachedThePanel) {
   fixture.Book("book", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  // No press asked for the first page.
+  // No press requested the first page.
   EXPECT_TRUE(fixture.LinesThatBegin("book: from the press").empty());
   fixture.Go(Button::kDown);
   const std::vector<std::string> said = fixture.LinesThatBegin("book: from the press");
   ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
   EXPECT_NE(said[0].find(" ms to the refresh and "), std::string::npos) << said[0];
   EXPECT_NE(said[0].find(" ms to the page"), std::string::npos) << said[0];
-  // No press asks for the pages of a tour either.
+  // No press requests the pages of a tour either.
   Fixture touring;
   touring.tour = true;
   touring.Book("book", {Short(30)});
@@ -1702,9 +1703,10 @@ TEST(BookViewer, TimesEachPageOfATourFromWhenTheTourRequestedIt) {
   touring.Start();
   touring.Settle();
   ASSERT_TRUE(touring.viewer->TourDone()) << touring.AllLines();
-  // The tour asked for every page except the very first, which nothing asked
-  // for: the pages forward, the pages back, and the second book's first page.
-  const std::vector<std::string> said = touring.LinesThatBegin("book: from the tour's asking, ");
+  // The tour requested every page except the very first, which nothing
+  // requested: the pages forward, the pages back, and the second book's first
+  // page.
+  const std::vector<std::string> said = touring.LinesThatBegin("book: from the tour's request, ");
   EXPECT_EQ(said.size(), touring.viewer->Shown() - 1) << touring.AllLines();
   for (const std::string& line : said) {
     EXPECT_NE(line.find(" ms to the refresh and "), std::string::npos) << line;
@@ -1756,7 +1758,7 @@ TEST(BookViewer, ChangesTheSizeAndTypefaceFromThePageShown) {
   ASSERT_FALSE(fixture.viewer->Glyphs().empty());
   EXPECT_EQ(fixture.viewer->Glyphs()[0].width, WidthIn(kRegular, 20));
   EXPECT_EQ(fixture.viewer->Glyphs()[0].height, HeightIn(kSerif, 20));
-  EXPECT_TRUE(fixture.Said("book: read in the serif at 20 px"));
+  EXPECT_TRUE(fixture.Said("book: laid out in the serif at 20 px"));
 
   // The other kind, at the same size.
   ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Sans"}));
@@ -1764,7 +1766,7 @@ TEST(BookViewer, ChangesTheSizeAndTypefaceFromThePageShown) {
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+80");
   EXPECT_EQ(fixture.viewer->Glyphs()[0].height, HeightIn(kSans, 20));
-  EXPECT_TRUE(fixture.Said("book: read in the sans at 20 px"));
+  EXPECT_TRUE(fixture.Said("book: laid out in the sans at 20 px"));
 
   ASSERT_TRUE(fixture.Choose({"Font", "Size", "30 px"}));
   EXPECT_EQ(fixture.viewer->Size(), 30);
@@ -1842,7 +1844,7 @@ TEST(BookViewer, ReportsWhenTheCardHasNoBooks) {
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
-  EXPECT_TRUE(fixture.Said("book: none in /pages"));
+  EXPECT_TRUE(fixture.Said("book: /pages holds no book"));
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoBooks);
   EXPECT_EQ(fixture.viewer->NoteTitle(), "No books");
   EXPECT_EQ(fixture.viewer->NoteText(), "Copy EPUB files to the pages folder on the memory card.");
@@ -1945,8 +1947,8 @@ TEST(BookViewer, LaysOutThePageAfterTheOneShownAheadAsItWouldAfterThePress) {
   ahead.Start();
   ahead.Settle();
   // Each page laid out after its press: Down, and Down again while the panel
-  // writes the page that the first Down asked for. The second press makes the
-  // viewer give that page up before it is shown and before the viewer lays out
+  // writes the page that the first Down requested. The second press makes the
+  // viewer abandon that page before it is shown and before the viewer lays out
   // anything after it ahead.
   Fixture after;
   after.Book("book", book);
@@ -1972,9 +1974,10 @@ TEST(BookViewer, LaysOutThePageAfterTheOneShownAheadAsItWouldAfterThePress) {
   // the second for none.
   EXPECT_EQ(ahead.LinesThatBegin("book: chapter ").size(), 7U);
   for (const std::string& line : ahead.LinesThatBegin("book: chapter ")) {
-    EXPECT_EQ(line.find(" (set ahead in ") != std::string::npos, line.find(" at 0+0,") == std::string::npos) << line;
+    EXPECT_EQ(line.find(" (laid out ahead in ") != std::string::npos, line.find(" at 0+0,") == std::string::npos)
+        << line;
   }
-  EXPECT_FALSE(after.Said(" (set ahead in ")) << after.AllLines();
+  EXPECT_FALSE(after.Said(" (laid out ahead in ")) << after.AllLines();
 }
 
 TEST(BookViewer, DiscardsThePageAfterPartlyLaidOutAheadForAPressOtherThanDown) {
@@ -2001,7 +2004,7 @@ TEST(BookViewer, DiscardsThePageAfterPartlyLaidOutAheadForAPressOtherThanDown) {
     fixture.Press(button);
     fixture.clock.step = 10;
     fixture.Settle();
-    EXPECT_FALSE(fixture.Said("could not be set")) << fixture.AllLines();
+    EXPECT_FALSE(fixture.Said("could not lay out")) << fixture.AllLines();
     // Left from the first chapter has none before it to go to.
     EXPECT_EQ(fixture.Where(), button == Button::kUp      ? "chapter 1 at 9+0"
                                : button == Button::kRight ? "chapter 2 at 0+0"
@@ -2009,7 +2012,7 @@ TEST(BookViewer, DiscardsThePageAfterPartlyLaidOutAheadForAPressOtherThanDown) {
         << fixture.AllLines();
     // And the viewer lays out pages as usual after it.
     fixture.Go(Button::kDown);
-    EXPECT_FALSE(fixture.Said("could not be set")) << fixture.AllLines();
+    EXPECT_FALSE(fixture.Said("could not lay out")) << fixture.AllLines();
   }
 }
 
@@ -2034,7 +2037,7 @@ TEST(BookViewer, LaysOutPagesAsUsualAfterAbandoningOneForAPressTheOtherWay) {
     EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0") << ticks;
     fixture.Go(Button::kRight);
     EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << ticks;
-    EXPECT_FALSE(fixture.Said("could not be set")) << ticks << "\n" << fixture.AllLines();
+    EXPECT_FALSE(fixture.Said("could not lay out")) << ticks << "\n" << fixture.AllLines();
   }
 }
 
@@ -2062,7 +2065,7 @@ TEST(BookViewer, KeepsThePageShownWhenThePressAfterGoesTheOtherWay) {
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), 1U);
-  // The viewer shows the page after when Down asks for it again.
+  // The viewer shows the page after when Down requests it again.
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
   EXPECT_EQ(fixture.viewer->Shown(), 2U);
@@ -2177,7 +2180,7 @@ TEST(BookViewer, KeepsSixteenPressesWaitingAndSkipsFifteenPagesBeforeShowingOne)
   fixture.Start();
   fixture.Settle();
   // Down, and 18 more while the panel refreshes that page. The first of them
-  // asks for a page, 16 wait, and the viewer drops the last.
+  // requests a page, 16 wait, and the viewer drops the last.
   fixture.Press(Button::kDown);
   fixture.TickUntilRefreshing();
   for (int press = 0; press < 18; ++press) {
@@ -2185,10 +2188,10 @@ TEST(BookViewer, KeepsSixteenPressesWaitingAndSkipsFifteenPagesBeforeShowingOne)
   }
   fixture.TickWhileBusy();
   fixture.Settle();
-  EXPECT_EQ(fixture.LinesThatBegin("book: a press is dropped"),
-            (std::vector<std::string>{"book: a press is dropped: 16 presses already wait"}));
+  EXPECT_EQ(fixture.LinesThatBegin("book: the viewer drops a press"),
+            (std::vector<std::string>{"book: the viewer drops a press: 16 presses already wait"}));
   // The viewer went past 15 pages to the 16th, which it showed before it
-  // took the last press.
+  // handled the last press.
   EXPECT_EQ(fixture.Where(), "chapter 1 at 162+0");
   EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 1 at 153+0",
                                                            "chapter 1 at 162+0"}));
@@ -2357,7 +2360,7 @@ TEST(BookViewer, DrawsABlockPictureInItsLineAtItsSizeAndAlignedAsTheBlockSpecifi
   // Nothing else beside them.
   EXPECT_TRUE(WhiteBetween(fixture, 0, 100, 60, 90));
   EXPECT_TRUE(WhiteBetween(fixture, 140, 240, 60, 90));
-  EXPECT_TRUE(fixture.Said("book: its EPUB, for its pictures: /pages/book.epub")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: the viewer reads its pictures from /pages/book.epub")) << fixture.AllLines();
   // The viewer logs each once: it makes the first and finds the others made.
   const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
   ASSERT_EQ(said.size(), 3U) << fixture.AllLines();
@@ -2365,8 +2368,8 @@ TEST(BookViewer, DrawsABlockPictureInItsLineAtItsSizeAndAlignedAsTheBlockSpecifi
   EXPECT_EQ(said[1], "book: picture 1 of 1, 40x30: from the cache");
   EXPECT_EQ(said[2], "book: picture 1 of 1, 40x30: from the cache");
   EXPECT_TRUE(fixture.Said("book: 3 pictures on the page, ready in ")) << fixture.AllLines();
-  // The viewer does not take the EPUB beside the bundle for a book: the menu's
-  // only book is this one, which the menu opens again.
+  // The viewer does not treat the EPUB beside the bundle as another book: the
+  // menu's only book is this one, which the menu opens again.
   EXPECT_EQ(fixture.viewer->Books().size(), 1U);
   ASSERT_TRUE(fixture.Choose({"Books", "book.bundle"}));
   EXPECT_EQ(fixture.LinesThatBegin("book: book.epub").size(), 0U) << fixture.AllLines();
@@ -2429,7 +2432,7 @@ TEST(BookViewer, ShowsThePageWithoutAPictureWhoseEpubItCannotFind) {
   fixture.Settle();
   const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
   ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
-  EXPECT_EQ(said[0], "book: picture 1 of 1, 40x30: not shown, its EPUB was not found");
+  EXPECT_EQ(said[0], "book: picture 1 of 1, 40x30: not shown, the viewer did not find its EPUB");
   EXPECT_TRUE(WhiteBetween(fixture, 24, 64, 24, 54));
   // The viewer shows the text after it, under where the picture would be.
   ASSERT_EQ(fixture.PagesSaid().size(), 1U);
@@ -2442,13 +2445,13 @@ TEST(BookViewer, AbandonsMakingAPagesPicturesForAPressAndMakesThemWhenThePageRet
   const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {BookPictureBlock(0, 40, 30)}}, Short(1)};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, chapters));
   fixture.Start();
-  // Down before the first page has been shown: the viewer gives that page up
+  // Down before the first page has been shown: the viewer abandons that page
   // for the next one.
   fixture.Press(Button::kDown);
   fixture.Settle();
   EXPECT_EQ(fixture.PagesSaid(), std::vector<std::string>{"chapter 2 at 0+0"}) << fixture.AllLines();
   EXPECT_TRUE(fixture.LinesThatBegin("book: picture ").empty()) << fixture.AllLines();
-  // The viewer kept nothing of the picture and makes it once Up shows its page.
+  // The viewer kept none of the picture and makes it once Up shows its page.
   fixture.Go(Button::kUp);
   const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
   ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
@@ -2614,7 +2617,7 @@ TEST(BookViewer, LaysOutThePageAfterAheadInTurnsShorterThanASlice) {
   EXPECT_EQ(fixture.viewer->Shown(), 8U);
   const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter ");
   ASSERT_FALSE(pages.empty());
-  EXPECT_NE(pages.back().find(" (set ahead in "), std::string::npos) << pages.back();
+  EXPECT_NE(pages.back().find(" (laid out ahead in "), std::string::npos) << pages.back();
 }
 
 TEST(BookViewer, SleepsOnceThePendingPageIsShown) {
@@ -2636,7 +2639,7 @@ TEST(BookViewer, FailsOnAFontsImageItCannotUseAndWhenThePanelFails) {
   bad.image.assign(64, 0);
   bad.Start();
   EXPECT_EQ(bad.viewer->CurrentState(), State::kFailed);
-  EXPECT_TRUE(bad.Said("book: the fonts image is no good"));
+  EXPECT_TRUE(bad.Said("book: the fonts image is not valid"));
   EXPECT_TRUE(bad.viewer->Resting());
 
   // An image with nothing to read in.
@@ -2645,7 +2648,7 @@ TEST(BookViewer, FailsOnAFontsImageItCannotUseAndWhenThePanelFails) {
   mono.image = bn::test::FontImageBytes({TestFace(kMono, kRegular, 30)});
   mono.Start();
   EXPECT_EQ(mono.viewer->CurrentState(), State::kFailed);
-  EXPECT_TRUE(mono.Said("book: the fonts image has no serif or sans in regular."));
+  EXPECT_TRUE(mono.Said("book: the fonts image has no regular serif or sans face."));
 
   Fixture absent;
   absent.Book("book", {Short(1)});
@@ -2653,7 +2656,7 @@ TEST(BookViewer, FailsOnAFontsImageItCannotUseAndWhenThePanelFails) {
   absent.Start();
   EXPECT_EQ(absent.viewer->CurrentState(), State::kFailed);
 
-  // A panel that takes no rows.
+  // A panel that accepts no rows.
   Fixture deaf;
   deaf.Book("book", {Short(1)});
   deaf.Start();
@@ -2680,7 +2683,7 @@ TEST(BookViewer, LaysOutTextInTheSansWhereTheImageHasNoSerif) {
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
   EXPECT_EQ(fixture.viewer->Size(), 20);
   // Nothing changed, so the viewer does not log again how the book is read.
-  EXPECT_EQ(fixture.LinesThatBegin("book: read in the ").size(), 0U) << fixture.AllLines();
+  EXPECT_EQ(fixture.LinesThatBegin("book: laid out in the ").size(), 0U) << fixture.AllLines();
 }
 
 // A chapter long enough that the viewer has read none of the chapter after it
@@ -2706,8 +2709,8 @@ TEST(BookViewer, KeepsThePageShownWhenTheCardFailsToReadAnother) {
   fixture.storage.failReads = true;
   fixture.Go(Button::kRight);
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
-  EXPECT_TRUE(fixture.Said("could not be")) << fixture.AllLines();
-  EXPECT_TRUE(fixture.Said("book: the card could not be read: the page shown stays")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("could not")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: the viewer could not read the card: it keeps the page shown")) << fixture.AllLines();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   // The viewer cannot lay out the page far down the first chapter either, and
@@ -2729,7 +2732,8 @@ TEST(BookViewer, ShowsTheRequestedChapterWhenTheCardFailsOneReadOnTheWay) {
   fixture.storage.failReadAfter = 0;
   fixture.Go(Button::kRight);
   ASSERT_EQ(fixture.storage.failReadAfter, -1);
-  EXPECT_TRUE(fixture.Said("book: the card could not be read: trying once more")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: the viewer could not read the card: it searches for the page once more"))
+      << fixture.AllLines();
   // The second chapter, not the third: the viewer skips no chapter because
   // the card failed to read it.
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
@@ -2753,7 +2757,7 @@ TEST(BookViewer, KeepsThePageAndItsPlaceWhenTheCardFailsTwiceOnTheWayToAnother) 
   fixture.storage.failReadCount = 2;
   fixture.Go(Button::kRight);
   ASSERT_EQ(fixture.storage.failReadAfter, -1);
-  EXPECT_TRUE(fixture.Said("book: the card could not be read: the page shown stays")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: the viewer could not read the card: it keeps the page shown")) << fixture.AllLines();
   EXPECT_EQ(fixture.Where(), where);
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
   EXPECT_EQ(fixture.viewer->Shown(), shown);
@@ -2780,7 +2784,8 @@ TEST(BookViewer, ShowsANoteWhenTheCardFailsWhileThePageIsLaidOutAgainAfterTheMen
   fixture.storage.failReads = true;
   ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
   EXPECT_FALSE(fixture.viewer->MenuOpen());
-  EXPECT_TRUE(fixture.Said("book: the card could not be read: trying once more")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: the viewer could not read the card: it searches for the page once more"))
+      << fixture.AllLines();
   EXPECT_FALSE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened);
   EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kPageNotRead);
@@ -2859,7 +2864,7 @@ TEST(BookViewer, SavesNoPlaceOverOneThatTheCardFailedToRead) {
   FailEachReadOfOpeningABook(2, [&fromStart](Fixture& fixture, int after) {
     fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
     EXPECT_EQ(fixture.LeftAt("book"), "chapter 2 at 0+0") << "after " << after << " reads\n" << fixture.AllLines();
-    if (!fixture.Said("book: where it was left could not be read")) {
+    if (!fixture.Said("book: the shelf could not read where it was left")) {
       return;
     }
     // The viewer opened the book at its start, and saved no place for that
@@ -2886,7 +2891,7 @@ TEST(BookViewer, GoesThroughSomePagesOfEachBookByItselfOnATour) {
   EXPECT_EQ(fixture.LinesThatBegin("book: the tour is done.").size(), 1U);
   // Six pages forward and two back in the first book, as they were shown. In
   // the second book, which has one page, only that page, because the other
-  // pages that the tour asked for there do not exist.
+  // pages that the tour requested there do not exist.
   EXPECT_EQ(fixture.PagesSaid(),
             (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 1 at 18+0", "chapter 1 at 27+0",
                                       "chapter 2 at 0+0", "chapter 2 at 9+0", "chapter 2 at 0+0", "chapter 1 at 27+0",
@@ -3010,7 +3015,7 @@ TEST(BookViewer, IgnoresAReleasedOrHeldButtonAndBackOnAPage) {
   fixture.Book("b", {Short(1)});
   fixture.Start();
   fixture.Settle();
-  // A button held down before the viewer took the buttons is released.
+  // The person releases a button that was held down before the viewer started.
   fixture.Send(Button::kConfirm, InputEventKind::kRelease);
   fixture.Send(Button::kDown, InputEventKind::kHold);
   fixture.Settle();
@@ -3089,7 +3094,7 @@ TEST(BookViewer, FindsThePageAboveAfterASizeChangeWithNothingKeptFromThePrevious
 
 TEST(BookViewer, BeginsThePageAfterASizeChangeAboveItsPlaceWhereThatLineIsKeptWithTheLinesBefore) {
   Fixture fixture;
-  // A block that asks to be kept together, of 56 words. At 30 it is twelve
+  // A block that requests to be kept together, of 56 words. At 30 it is twelve
   // lines of five words, more than a page holds, so the second page begins
   // part of the way down it. At 20 it is eight lines of seven words, which
   // a page holds: the page about that place is the whole block.
@@ -3224,8 +3229,7 @@ TEST(BookViewer, DrawsADropCapBesideItsLinesAndBeginsThemAfterIt) {
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)).front(), kMargin + w.width);
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)).front(), kMargin + w.width);
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(2)).front(), kMargin);
-  EXPECT_TRUE(
-      fixture.Said("book: a capital dropped beside 2 lines, " + std::to_string(w.measures.width) + " pixels across"));
+  EXPECT_TRUE(fixture.Said("book: a drop cap beside 2 lines, " + std::to_string(w.measures.width) + " pixels across"));
   // And on the panel: full ink in the middle of it.
   EXPECT_EQ(fixture.display.LevelAt(static_cast<std::size_t>(letter->x + (letter->width / 2)),
                                     static_cast<std::size_t>(letter->y + (letter->height / 2))),
@@ -3266,7 +3270,7 @@ TEST(BookViewer, BeginsOneMoreLineAfterADropCapWhoseTailReachesIntoIt) {
           << placed.x << ", " << placed.y;
     }
   }
-  EXPECT_TRUE(fixture.Said("book: a capital dropped beside 3 lines, "));
+  EXPECT_TRUE(fixture.Said("book: a drop cap beside 3 lines, "));
 }
 
 TEST(BookViewer, BeginsTheFirstLineBesideADropCapWithoutItsIndent) {
@@ -3342,7 +3346,7 @@ TEST(BookViewer, DrawsADropCapAfterItFreesItsPageMemoryForAnImportAndAllocatesIt
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_NE(OwnPicture(*fixture.viewer), nullptr);
-  EXPECT_EQ(fixture.LinesThatBegin("book: a capital dropped").size(), 2U) << fixture.AllLines();
+  EXPECT_EQ(fixture.LinesThatBegin("book: a drop cap").size(), 2U) << fixture.AllLines();
 }
 
 TEST(BookViewer, DrawsADropCapAtTheRightOfABlockReadFromRightToLeft) {
@@ -3395,7 +3399,7 @@ TEST(BookViewer, LogsWhenThereIsNoRoomLeftForTheLettersOfADropCap) {
   fixture.image = bn::test::WithOutlines(bn::test::FontImageBytes(TestFaces()), {serif});
   // A page of 752 by 1152, and paragraphs whose lines are 60 pixels apart, each
   // beginning with a capital of three W. Beside three such lines the capital is
-  // over 140 pixels high, so one paragraph's capital takes nearly all the room
+  // over 140 pixels high, so one paragraph's capital uses nearly all the room
   // for a page's letters, and the next has none left.
   fixture.display.Resize({.width = 800, .height = 1200});
   ASSERT_LE(60 * 1000, 30 * kSpacing.mostLineHeight);
@@ -3434,7 +3438,7 @@ TEST(BookViewer, LaysOutInItsLineACapitalTheFaceSettingCannotMakeADropCap) {
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(OwnPicture(*fixture.viewer), nullptr);
-  EXPECT_FALSE(fixture.Said("book: a capital dropped"));
+  EXPECT_FALSE(fixture.Said("book: a drop cap"));
   // No face has the W, so it is the fallback's mark for a character that a face
   // lacks, and the words follow it on the same line.
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
@@ -3588,7 +3592,7 @@ TEST(BookViewer, OpensABookFromItsStartWhenTheSavedPlaceBelongsToAnotherEpub) {
   fixture.Book("book", {Short(30)}, 700, about);
   fixture.StartAgain();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
-  EXPECT_TRUE(fixture.Said("book: the place saved is not one in this bundle's EPUB; from its start"))
+  EXPECT_TRUE(fixture.Said("book: the saved place is not in this bundle's EPUB; the viewer opens it from its start"))
       << fixture.AllLines();
 
   // A file that holds no place: the book opens from its start, and the viewer
@@ -3607,7 +3611,7 @@ TEST(BookViewer, OpensABookFromItsStartWhenTheSavedPlaceBelongsToAnotherEpub) {
   ASSERT_EQ(file.Write("/pages/.places/book", place), bn::epub::PlaceStatus::kOk);
   fixture.StartAgain();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
-  EXPECT_TRUE(fixture.Said("book: the place saved is not one in this bundle's EPUB; from its start"));
+  EXPECT_TRUE(fixture.Said("book: the saved place is not in this bundle's EPUB; the viewer opens it from its start"));
 }
 
 TEST(BookViewer, FindsTheSavedPlaceByItsPositionInTheSourceUnderOtherTextRules) {
@@ -3636,8 +3640,8 @@ TEST(BookViewer, FindsTheSavedPlaceByItsPositionInTheSourceUnderOtherTextRules) 
   fixture.StartAgain();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 10+0");
   EXPECT_TRUE(
-      fixture.Said("book: where it was left: chapter 1 at 9+0, imported under other text rules, found again "
-                   "by where in the source it began (1000)"))
+      fixture.Said("book: where it was left: chapter 1 at 9+0, imported under other text rules, so the finder finds "
+                   "it by where it began in the source (1000)"))
       << fixture.AllLines();
   // And the viewer saves the place again as it is under these rules.
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
@@ -3648,8 +3652,8 @@ TEST(BookViewer, FindsTheSavedPlaceByItsPositionInTheSourceUnderOtherTextRules) 
   EXPECT_EQ(place.block, 10U);
   EXPECT_EQ(place.source, 1000U);
 
-  // Under the same rules, the viewer takes the block as it is, wherever the
-  // place says it began in the source.
+  // Under the same rules, the viewer uses the block as it is, wherever the
+  // place states that it began in the source.
   fixture.viewer.reset();
   place.source = 5;
   place.block = 20;
@@ -3701,7 +3705,7 @@ TEST(BookViewer, KeepsWorkingWhenItCannotSaveAPlace) {
   fixture.Go(Button::kDown);
   fixture.storage.failWrites = bn::core::StorageStatus::kNoSpace;
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
-  EXPECT_TRUE(fixture.Said("book: its place could not be saved (store failed, ")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: the shelf could not save its place (store failed, ")) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
   EXPECT_EQ(fixture.viewer->PlacesSaved(), 0U);
   fixture.storage.failWrites = bn::core::StorageStatus::kOk;
@@ -4003,7 +4007,7 @@ TEST(BookViewer, ShowsThePageAfterForADownPressedAtAnyStageOfDrawingItAhead) {
       depths.insert("made");
     } else if (pages[1].find(" (drawn ahead in ") != std::string::npos) {
       depths.insert("drawn");
-    } else if (pages[1].find(" (set ahead in ") != std::string::npos) {
+    } else if (pages[1].find(" (laid out ahead in ") != std::string::npos) {
       depths.insert("set");
     }
   }
@@ -4017,7 +4021,7 @@ TEST(BookViewer, LogsThePicturesOfAPageDrawnAheadWhenItUsesThePageAndNotWhenItDi
   fixture.Start();
   fixture.Settle();
   // The viewer draws the page after ahead, picture included, and logs nothing
-  // about it. It logs nothing either when it gives that page up for the chapter
+  // about it. It logs nothing either when it abandons that page for the chapter
   // after, and on the way back.
   EXPECT_TRUE(fixture.LinesThatBegin("book: picture ").empty()) << fixture.AllLines();
   fixture.Go(Button::kRight);
@@ -4025,7 +4029,7 @@ TEST(BookViewer, LogsThePicturesOfAPageDrawnAheadWhenItUsesThePageAndNotWhenItDi
   fixture.Go(Button::kLeft);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_TRUE(fixture.LinesThatBegin("book: picture ").empty()) << fixture.AllLines();
-  // Once the viewer takes the page, it logs the picture before the page's own
+  // Once the viewer uses the page, it logs the picture before the page's own
   // line, as it logs a page's pictures made after the press.
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
@@ -4119,7 +4123,7 @@ TEST(BookViewer, StopsWritingThePageAfterAheadAtOnceWhenAPressRequestsAnotherPag
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_TRUE(fixture.display.shownLevels == plain.display.shownLevels);
   // The panel may write one band more of it in the turn in which the viewer
-  // takes the press.
+  // handles the press.
   EXPECT_GE(writtenBefore(fixture, from), wanted);
   EXPECT_LE(writtenBefore(fixture, from), wanted + 1);
 }
@@ -4139,19 +4143,19 @@ TEST(BookViewer, LaysOutThePageBeforeAheadSoThatUpOnlyDrawsAndWritesIt) {
   ASSERT_EQ(fixture.Where(), "chapter 2 at 13+0");
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 9+0");
-  EXPECT_NE(fixture.LinesThatBegin("book: chapter 2 at 9+0").back().find(" (as it was shown) (set ahead in "),
+  EXPECT_NE(fixture.LinesThatBegin("book: chapter 2 at 9+0").back().find(" (as it was shown) (laid out ahead in "),
             std::string::npos)
       << fixture.AllLines();
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
-  EXPECT_NE(fixture.LinesThatBegin("book: chapter 2 at 0+0").back().find(" (as it was shown) (set ahead in "),
+  EXPECT_NE(fixture.LinesThatBegin("book: chapter 2 at 0+0").back().find(" (as it was shown) (laid out ahead in "),
             std::string::npos)
       << fixture.AllLines();
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   const std::string before = fixture.LinesThatBegin("book: chapter 1 at 0+0").back();
   EXPECT_NE(before.find(" (as it was shown)"), std::string::npos) << before;
-  EXPECT_EQ(before.find(" (set ahead in "), std::string::npos) << before;
+  EXPECT_EQ(before.find(" (laid out ahead in "), std::string::npos) << before;
   // With the pages shown forgotten, as after a change of justification, the
   // viewer fills up the page up, and lays it out ahead too.
   fixture.Go(Button::kDown);
@@ -4162,7 +4166,7 @@ TEST(BookViewer, LaysOutThePageBeforeAheadSoThatUpOnlyDrawsAndWritesIt) {
   ASSERT_EQ(fixture.Where(), "chapter 2 at 9+0");
   fixture.Go(Button::kUp);
   const std::string filled = fixture.LinesThatBegin("book: chapter 2 at ").back();
-  EXPECT_NE(filled.find(" (set ahead in "), std::string::npos) << filled;
+  EXPECT_NE(filled.find(" (laid out ahead in "), std::string::npos) << filled;
   EXPECT_EQ(filled.find(" (as it was shown)"), std::string::npos) << filled;
   for (const std::string& line : fixture.Lines()) {
     EXPECT_LT(line.size(), bn::core::kMaxTextLength) << line;
@@ -4288,7 +4292,7 @@ TEST(BookViewer, ShowsThePageBeforeForAnUpPressedAtAnyStageOfLayingItOutAhead) {
     EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << turns;
     EXPECT_TRUE(fixture.display.shownLevels == wanted) << "Up after " << turns << " turns";
     const std::string up = fixture.LinesThatBegin("book: chapter 1 at 0+0").back();
-    depths.insert(up.find(" (set ahead in ") != std::string::npos ? "set" : "not set");
+    depths.insert(up.find(" (laid out ahead in ") != std::string::npos ? "set" : "not set");
   }
   EXPECT_EQ(depths, (std::set<std::string>{"not set", "set"}));
 }
@@ -4388,13 +4392,13 @@ TEST(BookViewer, ImportsAChapterWhenItReachesIt) {
   fixture.Start();
   fixture.Settle();
   // The viewer imports the first chapter as it opens the book, and does not
-  // list the EPUB beside the bundle as a book of its own.
+  // list the EPUB beside the bundle as a separate book.
   ASSERT_EQ(fixture.viewer->Books(), (std::vector<std::string>{"book"}));
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->Lines().size(), 5U);
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U);
-  EXPECT_TRUE(fixture.Said("book: chapter 1 is not imported: importing it"));
-  EXPECT_TRUE(fixture.Said("book: chapter 1 is imported from /pages/book.epub"));
+  EXPECT_TRUE(fixture.Said("book: chapter 1 has not been imported: the viewer imports it"));
+  EXPECT_TRUE(fixture.Said("book: chapter 1: the viewer imports it from /pages/book.epub"));
   EXPECT_TRUE(fixture.Said("book: chapter 1 imported in "));
   EXPECT_EQ(fixture.viewer->MemoryGivenUp(), 0U);
   EXPECT_EQ(fixture.StateOf("book", 0), ChapterState::kWhole);
@@ -4453,7 +4457,7 @@ TEST(BookViewer, ImportsFromTheEpubTheBundleWasMadeOfWhereverTheImportCheckWould
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
-  EXPECT_TRUE(fixture.Said("book: chapter 1 is imported from /books/core/a.epub")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: chapter 1: the viewer imports it from /books/core/a.epub")) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U);
 }
 
@@ -4473,7 +4477,7 @@ TEST(BookViewer, ShowsANoteForAChapterThatCannotBeImportedAndTriesAgainWhenItNex
   EXPECT_EQ(fixture.viewer->NoteText(),
             "To open this chapter, the device needs the book's EPUB file, which is not on the memory card. Copy it "
             "back to the card to keep reading.");
-  EXPECT_TRUE(fixture.Said("book: chapter 2 could not be imported (its EPUB is not on the card)"));
+  EXPECT_TRUE(fixture.Said("book: chapter 2: the viewer could not import it (its EPUB is not on the card)"));
   EXPECT_TRUE(fixture.Said("book: chapter 2: the note that it is not imported (its EPUB is not on the card)"));
   // Past it, as past any note, and back to it, where the viewer tries the
   // import again.
@@ -4482,7 +4486,7 @@ TEST(BookViewer, ShowsANoteForAChapterThatCannotBeImportedAndTriesAgainWhenItNex
   EXPECT_EQ(fixture.viewer->Chapter(), 2U);
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.viewer->Chapter(), 1U);
-  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 2 is not imported").size(), 2U);
+  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 2 has not been imported").size(), 2U);
   // Back before it, to the chapter that is imported.
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
@@ -4553,12 +4557,13 @@ TEST(BookViewer, ShowsANoteAndRecordsNothingAboutAChapterWhenTheCardFailsTwoRead
     EXPECT_EQ(fixture.viewer->NoteText(),
               "The device could not read the book's EPUB file from the memory card. Open and close the menu to try "
               "again.");
-    EXPECT_TRUE(fixture.Said("book: chapter 2 could not be imported (the card failed to read the book: failed)"))
+    EXPECT_TRUE(
+        fixture.Said("book: chapter 2: the viewer could not import it (the card failed to read the book: failed)"))
         << "read " << after << "\n"
         << fixture.AllLines();
     EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kNotImported) << "read " << after;
 
-    // Opening and closing the menu tries again, as the note says.
+    // Opening and closing the menu tries again, as the note states.
     EXPECT_TRUE(fixture.Choose({}));
     EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << "read " << after << "\n" << fixture.AllLines();
     EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone) << "read " << after;
@@ -4626,7 +4631,8 @@ TEST(BookViewer, ReportsThatAChapterIsBeingImportedOnceTheImportHasTakenASecond)
   fixture.Go(Button::kRight);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
   EXPECT_EQ(fixture.viewer->ImportTitle(), "Preparing chapter 2 of 2");
-  EXPECT_TRUE(fixture.Said("book: chapter 2 is taking a while to import: a note says it is being imported"));
+  EXPECT_TRUE(fixture.Said(
+      "book: chapter 2: importing it is taking a while: the viewer shows the note that it is being imported"));
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
   EXPECT_EQ(fixture.viewer->Lines().size(), 5U);
 }
@@ -4641,7 +4647,7 @@ TEST(BookViewer, CancelsAChapterImportForAPressTheOtherWay) {
   const std::size_t shown = fixture.viewer->Shown();
   fixture.clock.step = 100'000;
   fixture.Press(Button::kDown);
-  // Gives the viewer turns until it has drawn the note that the chapter is
+  // Runs turns of the viewer until it has drawn the note that the chapter is
   // being imported.
   for (int turn = 0; turn < 1000 && fixture.viewer->ImportTitle().empty(); ++turn) {
     fixture.viewer->Tick();
@@ -4676,8 +4682,8 @@ TEST(BookViewer, MakesTheBundleOfAnEpubThatHasNoneAsItOpensTheBook) {
   EXPECT_EQ(fixture.viewer->Lines().size(), 5U);
   EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U);
-  EXPECT_TRUE(fixture.Said("book: book.bundle: no bundle yet: making it from its EPUB"));
-  EXPECT_TRUE(fixture.Said("book: book.bundle: made from /pages/book.epub"));
+  EXPECT_TRUE(fixture.Said("book: book.bundle: no bundle yet: the viewer makes a bundle from its EPUB"));
+  EXPECT_TRUE(fixture.Said("book: book.bundle: the viewer makes its bundle from /pages/book.epub"));
   EXPECT_TRUE(fixture.Said("book: book.bundle: its bundle made in ")) << fixture.AllLines();
   EXPECT_TRUE(fixture.Said(" ms, of 3 documents, none imported yet"));
   EXPECT_EQ(fixture.StateOf("book.bundle", 0), ChapterState::kWhole);
@@ -4722,7 +4728,8 @@ TEST(BookViewer, RebuildsABundleOfAnotherVersionFromItsEpubAndOpensItWhereItWasL
   EXPECT_EQ(fixture.Where(), "chapter 3 at 5+0") << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U);
-  EXPECT_TRUE(fixture.Said("book: book: its bundle cannot be used (another version): making it from its EPUB"));
+  EXPECT_TRUE(fixture.Said(
+      "book: book: the viewer cannot use its bundle (unsupported version): the viewer makes a bundle from its EPUB"));
   EXPECT_TRUE(fixture.Said("book: where it was left: chapter 3 at 5+0"));
   EXPECT_EQ(fixture.StateOf("book", 0), ChapterState::kNotImported);
   EXPECT_EQ(fixture.StateOf("book", 2), ChapterState::kWhole);
@@ -4737,7 +4744,8 @@ TEST(BookViewer, RebuildsTheBundleWhereTheEpubBesideItIsADifferentOne) {
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
   EXPECT_TRUE(
-      fixture.Said("book: book: the EPUB beside its bundle is not the one it was made of: making it from its EPUB"))
+      fixture.Said("book: book: the EPUB beside its bundle is not the one the bundle was made from: the viewer makes a "
+                   "bundle from its EPUB"))
       << fixture.AllLines();
   for (int chapter = 0; chapter < 3; ++chapter) {
     fixture.Go(Button::kRight);
@@ -4758,9 +4766,9 @@ TEST(BookViewer, ShowsANoteForABookThatCannotBeImportedAndTriesAgainWhenTheMenuC
   EXPECT_EQ(fixture.viewer->NoteTitle(), "This book cannot be opened");
   EXPECT_EQ(fixture.viewer->NoteText(), "Something went wrong while preparing it from its EPUB file.");
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
-  EXPECT_TRUE(fixture.Said("book: a-book.bundle: its bundle could not be made (importing it failed: "))
+  EXPECT_TRUE(fixture.Said("book: a-book.bundle: the viewer could not make its bundle (the import failed: "))
       << fixture.AllLines();
-  EXPECT_TRUE(fixture.Said("book: a-book.bundle: the note that it could not be imported (importing it failed)"));
+  EXPECT_TRUE(fixture.Said("book: a-book.bundle: the note that it could not be imported (the import failed)"));
   EXPECT_FALSE(fixture.storage.Has("/pages/a-book.bundle"));
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   // The buttons that move through a book do nothing.
@@ -4795,7 +4803,7 @@ TEST(BookViewer, ShowsANoteForABundleOfAnotherVersionWhoseEpubIsNotOnTheCardAndR
   EXPECT_EQ(fixture.viewer->NoteText(),
             "To open this book, the device needs to prepare it again from its EPUB file, which is not on the memory "
             "card. Copy it back to the card to read this book.");
-  EXPECT_TRUE(fixture.Said("book: book: its bundle could not be made (its EPUB is not on the card)"))
+  EXPECT_TRUE(fixture.Said("book: book: the viewer could not make its bundle (its EPUB is not on the card)"))
       << fixture.AllLines();
   // The viewer leaves the bundle as it was.
   EXPECT_TRUE(fixture.storage.Has("/pages/book"));
@@ -4806,7 +4814,7 @@ TEST(BookViewer, ShowsANoteForABundleOfAnotherVersionWhoseEpubIsNotOnTheCardAndR
   fixture.Go(Button::kConfirm);
   fixture.Go(Button::kBack);
   EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
-  EXPECT_TRUE(fixture.Said("book: book: made from /books/book.epub"));
+  EXPECT_TRUE(fixture.Said("book: book: the viewer makes its bundle from /books/book.epub"));
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
 }
@@ -4820,7 +4828,8 @@ TEST(BookViewer, TreatsAFileThatIsNotABundleWithNoEpubOfItsNameAsNotABook) {
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened);
   EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kNotABook);
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
-  EXPECT_TRUE(fixture.Said("book: a: its bundle cannot be used (not a bundle): making it from its EPUB"));
+  EXPECT_TRUE(fixture.Said(
+      "book: a: the viewer cannot use its bundle (not a bundle): the viewer makes a bundle from its EPUB"));
   EXPECT_TRUE(fixture.Said("book: a: nothing to show (not a bundle)")) << fixture.AllLines();
   EXPECT_TRUE(fixture.storage.Has("/pages/a"));
 }
@@ -4838,7 +4847,8 @@ TEST(BookViewer, ReportsThatABookIsBeingImportedOnceMakingItsBundleHasTakenASeco
   const std::string title = fixture.viewer->ImportTitle();
   // The book's title, once the importer has read its package.
   EXPECT_TRUE(title == "Preparing the book" || title == "Preparing Chapters") << title;
-  EXPECT_TRUE(fixture.Said("book: book.bundle: its bundle is taking a while to make: a note says it is"));
+  EXPECT_TRUE(fixture.Said(
+      "book: book.bundle: making its bundle is taking a while: the viewer shows the note that it is being made"));
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
@@ -4859,8 +4869,8 @@ TEST(BookViewer, CancelsMakingABundleToSleepAndLeavesNoneHalfMade) {
   fixture.viewer->Sleep();
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
-  EXPECT_TRUE(fixture.Said("book: the bundle being made is given up for sleep")) << fixture.AllLines();
-  EXPECT_TRUE(fixture.Said("book: book.bundle: the bundle begun is taken away (ok)"));
+  EXPECT_TRUE(fixture.Said("book: sleep cancels the bundle being made")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: book.bundle: the viewer removes the unfinished bundle (ok)"));
   EXPECT_FALSE(fixture.storage.Has("/pages/book.bundle"));
   EXPECT_EQ(fixture.viewer->BooksMade(), 0U);
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
@@ -4933,7 +4943,7 @@ TEST(BookViewer, CancelsAChapterImportToSleep) {
   fixture.viewer->Sleep();
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
-  EXPECT_TRUE(fixture.Said("book: the chapter being imported is given up for sleep"));
+  EXPECT_TRUE(fixture.Said("book: sleep cancels the chapter's import"));
   EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kNotImported);
   EXPECT_EQ(fixture.storage.OpenCount(), 1);  // The bundle, read.
 }

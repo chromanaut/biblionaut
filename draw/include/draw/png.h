@@ -12,7 +12,7 @@
 // Reads a PNG picture, as the W3C's specification of PNG defines it.
 //
 // The PNG reader reads a picture from a ByteSource a piece at a time and never
-// holds the whole picture in memory. It reads the header first, which gives the
+// holds the whole picture in memory. It reads the header first, which holds the
 // picture's size and kind, and then, if the caller wants them, the rows, top
 // first, passing each row to a RowSink as soon as the row is complete. It keeps
 // only the row being decoded and the row above it, which PNG's filters refer
@@ -44,7 +44,7 @@
 //     so the PNG reader cannot read it a row at a time.
 //   - Chunks that describe color (`gAMA`, `cHRM`, `sRGB`, `iCCP`, `sBIT`): the
 //     PNG reader turns the picture into gray, for paper.
-//   - The background color that a picture asks for (`bKGD`): the picture is
+//   - The background color that a picture specifies (`bKGD`): the picture is
 //     laid on the page.
 //   - Animation. The PNG reader reads an animated picture as its first picture,
 //     which its `IDAT` chunks hold.
@@ -72,9 +72,9 @@
 // returns. It reads PNG's signature. Or it reads the start of a chunk. Or it
 // reads up to kChunkBytes of a chunk and, if that reaches the chunk's end, the
 // chunk's CRC. Or it reads the two bytes that begin the compressed data. Or it
-// asks the inflater once for up to kRowBytesPerStep bytes of a row; if that
-// completes the row, the PNG reader reverses the row's filter, converts the row
-// to gray and passes it to the sink. The inflater's own bound
+// makes one request to the inflater for up to kRowBytesPerStep bytes of a row;
+// if that completes the row, the PNG reader reverses the row's filter, converts
+// the row to gray and passes it to the sink. The inflater's own bound
 // (core::Inflater::MostInputFor()) limits the compressed bytes that such a call
 // consumes. Chunk boundaries lie between those bytes: a picture's data may be
 // split into chunks of any length, down to one byte, and the PNG reader skips a
@@ -145,7 +145,7 @@ class PngReader final {
   static constexpr std::size_t kWindowBytes = core::Inflater::kWindowBytes;
   // The most bytes of a chunk that one Step() reads.
   static constexpr std::size_t kChunkBytes = 1024;
-  // The most bytes of a row that one Step() asks the inflater for.
+  // The most bytes of a row that one Step() requests from the inflater.
   static constexpr std::size_t kRowBytesPerStep = 1024;
   // The most consecutive empty `IDAT` chunks that the PNG reader skips between
   // two chunks that hold data. No encoder writes an empty one: none of the
@@ -178,7 +178,7 @@ class PngReader final {
   // `window` and `rows` are where the PNG reader decompresses a picture's data
   // and keeps its rows. The caller supplies both, and they must last as long as
   // the PNG reader is in use. Either may be empty, or too small, if the PNG
-  // reader will read only headers: if the caller asks for a picture's rows and
+  // reader will read only headers: if the caller requests a picture's rows and
   // they do not fit, the PNG reader rejects the picture with kNoRoom once it
   // has read the header.
   PngReader(std::span<std::uint8_t> window, std::span<std::uint8_t> rows) noexcept;
@@ -189,7 +189,7 @@ class PngReader final {
   ~PngReader() = default;
 
   // Prepares to read a picture from `source`, which must last until the
-  // reading finishes. With a sink, Step() goes on through the picture's rows
+  // reading finishes. With a sink, Step() continues through the picture's rows
   // and passes each row to the sink. Without one, Step() stops once it has
   // read and checked the header, and Header() then returns the header's
   // fields. Begin() reads nothing.

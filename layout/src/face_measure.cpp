@@ -204,7 +204,7 @@ std::uint32_t FaceMeasure::PenAfter(const Pen& pen, std::uint16_t style, const d
 
 std::uint32_t FaceMeasure::BeforeCut(Pen whole, GlyphRun rest, std::string_view text, std::size_t cut,
                                      std::uint16_t style) const noexcept {
-  // Goes through the glyphs of the text from the cut onward and those of the
+  // Walks the glyphs of the text from the cut onward and those of the
   // whole after the ligature, advancing whichever is behind, until both have a
   // glyph that begins at the same byte: from there on they are the same glyphs.
   GlyphRun apart(*this, Part(text, cut, text.size()), style);

@@ -16,7 +16,7 @@ namespace bn::hw {
 // length of each sleep. ESP-IDF requires that on this chip, where an input
 // left on can restart the chip as it wakes. A pin that drives something
 // outside the chip cannot be released like that: a select line would float,
-// and the device it selects would take whatever is on the wires as meant for
+// and the device it selects would treat whatever is on the wires as meant for
 // it. In a firmware that cannot sleep, this function changes nothing.
 void KeepPinThroughSleep(gpio_num_t pin) noexcept;
 

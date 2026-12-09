@@ -13,7 +13,7 @@
 // does. A hyphenation table is for one language, which it names
 // (Hyphenator::Language()), and it would break the words of another language
 // in places where that language does not break them. So ChapterHyphenators
-// gives a run the table of the run's own language, and no table where none
+// assigns a run the table of the run's own language, and no table where none
 // is for that language.
 //
 // A language is named by a tag, as BCP 47 writes one: `de`, `de-AT`,
@@ -30,9 +30,9 @@
 // A run of a chapter's text is in one of the chapter's languages, given by
 // its number from 1, or in the book's own language, 0
 // (epub::RunStyle::language). Where the book names no language, text in the
-// book's own language counts as being in the reader's default language,
-// which the person reading the book chooses. A number for which the chapter
-// has no language is in no language.
+// book's own language counts as being in the application's default
+// language. A number for which the chapter has no language is in no
+// language.
 //
 // ChapterHyphenators decides once for a chapter which hyphenator each number
 // has, from the chapter's tags, the book's tag and the hyphenators' tags, and
@@ -69,10 +69,10 @@ class ChapterHyphenators {
   // No hyphenator for any language.
   ChapterHyphenators() noexcept = default;
   // For a chapter whose languages' tags are `chapter`, the first being
-  // language 1, in a book whose own language is `book`, read by a reader
-  // whose default language is `fallback`: gives each language the first of
-  // `hyphenators` that has a table of that language open. It ignores tags
-  // past the first epub::kSegmentLanguages. The hyphenators must outlive
+  // language 1, in a book whose own language is `book`, where the
+  // application's default language is `fallback`: assigns each language the
+  // first of `hyphenators` that has a table of that language open. It ignores
+  // tags past the first epub::kSegmentLanguages. The hyphenators must outlive
   // this object.
   ChapterHyphenators(std::span<Hyphenator> hyphenators, std::string_view fallback, std::string_view book,
                      std::span<const std::string_view> chapter) noexcept;

@@ -129,7 +129,7 @@ TEST(BookPath, ReturnsTheFragmentThatAReferenceNames) {
   EXPECT_EQ(fragment("../text/ch%201.xhtml?x=1#sec-2.1"), "sec-2.1");
   // The fragment is everything after the first '#', whatever that is.
   EXPECT_EQ(fragment("a.xhtml#one#two?three"), "one#two?three");
-  // ReferenceFragment() decodes escaped bytes, and leaves as it is any text
+  // ReferenceFragment() decodes escaped bytes, and leaves unchanged any text
   // that only looks escaped.
   EXPECT_EQ(fragment("a.xhtml#caf%C3%A9%20au%2flait"), "caf\xC3\xA9 au/lait");
   EXPECT_EQ(fragment("a.xhtml#100%"), "100%");

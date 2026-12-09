@@ -41,7 +41,7 @@ using Bytes = FakeStorage::Bytes;
 
 const char* const kPath = "/book.bundle";
 
-// Read numbers from a file's bytes at the offsets that the format gives them,
+// Read numbers from a file's bytes at the offsets that the format assigns them,
 // without any of the code under test.
 std::uint32_t U16(const Bytes& bytes, std::size_t at) { return bytes.at(at) | (std::uint32_t{bytes.at(at + 1)} << 8U); }
 std::uint32_t U32(const Bytes& bytes, std::size_t at) { return U16(bytes, at) | (U16(bytes, at + 2) << 16U); }
@@ -769,7 +769,7 @@ TEST(Bundle, DetectsAChangeToAnyByteOfItsHeaderOrOfTheSlotInForce) {
     bytes[at] ^= 0x40U;
   }
   // After one commit, the slot in force is the second: with any byte that it
-  // uses changed, the bundle takes the first slot, which has no chapter.
+  // uses changed, the bundle uses the first slot, which has no chapter.
   for (std::size_t at = 0; at < used; ++at) {
     bytes[slots + 8192 + at] ^= 0x40U;
     ASSERT_EQ(fixture.Open(), BundleStatus::kOk) << at;
@@ -847,7 +847,7 @@ TEST(Bundle, RejectsAHeaderThatPassesItsChecksumButHoldsInvalidValues) {
 
 TEST(Bundle, RejectsASlotThatPassesItsChecksumButHoldsInvalidValues) {
   // The same for a slot: a record with one number changed, and the slot's
-  // checksum corrected. The bundle then takes the other slot.
+  // checksum corrected. The bundle then uses the other slot.
   struct Change {
     std::size_t at;
     std::uint32_t value;
@@ -987,8 +987,8 @@ TEST(Bundle, RejectsRequestsWhileWorkIsInProgressOrWhenNotOpen) {
   EXPECT_EQ(fixture.bundle.ReadChapter(3, chapter), BundleStatus::kOk);
   EXPECT_EQ(chapter, record);
 
-  // And a caller must not ask anything of a bundle that is not open, or that
-  // was not given a whole page to work in.
+  // And a caller must not call a bundle that is not open, or that was not
+  // given a whole page to work in.
   Bundle closed(fixture.page);
   EXPECT_EQ(closed.ReadChapter(0, chapter), BundleStatus::kMisused);
   EXPECT_EQ(closed.BeginCheck(BundleTable::kSpine), BundleStatus::kMisused);
@@ -1045,9 +1045,9 @@ TEST(Bundle, EndsInAStatusWhenStorageFails) {
     ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
     EXPECT_EQ(fixture.bundle.Totals().notImported, 5u);
   }
-  // And each of the three operations that a commit asks of storage, failing at
-  // every step of the commit: a commit that fails leaves the bundle not open,
-  // and the card with every chapter committed before it.
+  // And each of the three operations that a commit performs on storage,
+  // failing at every step of the commit: a commit that fails leaves the bundle
+  // not open, and the card with every chapter committed before it.
   for (const int fault : {0, 1, 2}) {
     for (int stepsBefore = 0;; ++stepsBefore) {
       BundleFixture fixture;
@@ -1123,7 +1123,7 @@ TEST(BundleMaker, RequiresItsTablesInOrderAndARecordForEveryFile) {
   EXPECT_EQ(maker.Finish(BookOf(1, 2)), BundleStatus::kMisused) << "and one picture's where it has two";
   EXPECT_FALSE(maker.Step());
 
-  // The maker refuses to make a bundle in a file that is not empty.
+  // The maker does not make a bundle in a file that is not empty.
   fixture.file.Close();
   fixture.storage.Put(kPath, Pattern(10, 1));
   ASSERT_EQ(fixture.file.Open(fixture.storage, kPath, OpenMode::kUpdate), StorageStatus::kOk);
@@ -1131,8 +1131,8 @@ TEST(BundleMaker, RequiresItsTablesInOrderAndARecordForEveryFile) {
 }
 
 TEST(BundleMaker, LeavesNoBundleUntilItsLastStep) {
-  // Stopped after any number of steps, with the file closed as it is, the maker
-  // leaves no bundle. It writes the header page last.
+  // Stopped after any number of steps, with the file closed in whatever state
+  // it is in, the maker leaves no bundle. It writes the header page last.
   for (int steps = 0;; ++steps) {
     BundleFixture fixture;
     BundleMaker maker(fixture.page);
@@ -1165,7 +1165,7 @@ TEST(BundleMaker, LeavesNoBundleUntilItsLastStep) {
 
 // ---- The power going ----
 
-// What the test asked of a bundle up to the moment the power failed, and so
+// What the test requested of a bundle up to the moment the power failed, and so
 // what it must find afterwards.
 struct Told {
   bool made = false;                               // The making returned ok.

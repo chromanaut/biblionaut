@@ -41,7 +41,7 @@ From the pages check, it keeps:
 
 - the chapters the check laid out, with their blocks and characters;
 - the reads that opening the bundle and its chapters took;
-- for each of the three ways, its pages and lines with their checksum, the card's reads, what the pager did (blocks set, heads read, blocks found by the index, by a kept place and by reading through), the characters set and shown, the bytes measured, and the pager's steps with the calls of the reader and of the setter in them.
+- for each of the three ways, its pages and lines with their checksum, the card's reads, what the pager did (blocks set, heads read, blocks found by the index, by a kept place and by reading through), the characters set and shown, the bytes measured, and the pager's steps with the calls of the segment reader and of the setter in them.
 
 ## The baseline
 
@@ -79,7 +79,7 @@ It prints at most 60 of those lines, and then how many more differ.
 For a baseline in which someone changed one count by hand:
 
 ```
-The costs are not the baseline's (tests/corpus-costs.txt): - is the baseline, + what the checks report now.
+The costs differ from the baseline (tests/corpus-costs.txt): - marks a line of the baseline, + a line that the checks report now.
 -gutenberg/pg11-images-3.epub: pages: up: 1950 blocks set, 926 heads read, 23 found by the index, 1939 by a place kept, 2 read through.
 +gutenberg/pg11-images-3.epub: pages: up: 1954 blocks set, 926 heads read, 23 found by the index, 1939 by a place kept, 2 read through.
 If the change is meant to move them, rewrite the baseline in the same change: tools/check-costs.py --rewrite
@@ -103,16 +103,16 @@ It creates the card and the captures in a temporary folder, or in the folder tha
 When every line matches the baseline, it reports that and exits with 0:
 
 ```
-28 books, 1570 lines, every one the baseline's
+28 books, 1570 lines, every line matches the baseline
 ```
 
 `--few` puts eight of the books on the card, each chosen for something the others have less of (the script lists them), and compares their lines with their lines in the baseline:
 
 ```
-8 books (--few), 279 lines, every one the baseline's
+8 books (--few), 279 lines, every line matches the baseline
 ```
 
-The optimized build goes through every book in about 12 seconds on a Mac.
+The optimized build checks every book in about 12 seconds on a Mac.
 The debug build with sanitizers imports a book more than ten times slower and lays out pages more than fifteen times slower: a run over all the books would take about four minutes.
 So CTest runs the script with `--few` in that build, where it takes about 9 seconds, and in any other build that is not optimized.
 The optimized build on each of CI's three systems holds every book to the baseline.
@@ -126,4 +126,4 @@ The script writes the baseline from every book, and `--rewrite` rejects `--few`.
 - **What only a device decides**: times, the memory left on its heap, and anything that depends on the size of a pointer.
 - **Drawing**: drawing a page, reading, scaling and keeping the pictures, and what the panel does.
 - **Books outside `corpus/`.**
-  The checks themselves go through any other folder of books, in the desktop application or on a device, and report the same kinds of figures for each book.
+  The checks themselves read any other folder of books, in the desktop application or on a device, and report the same kinds of figures for each book.

@@ -148,9 +148,9 @@ struct Fixture {
     }
     viewer->Start();
   }
-  // Runs turns of the loop until the viewer asks nothing more of the panel and
-  // no work is waiting; the panel finishes each request at once. Returns the
-  // turns it took.
+  // Runs turns of the loop until the viewer requests nothing more of the panel
+  // and no work is waiting; the panel finishes each request at once. Returns
+  // the turns it took.
   int Settle(int most = 200000) {
     int quiet = 0;
     for (int turn = 0; turn < most; ++turn) {
@@ -638,10 +638,10 @@ TEST(TextViewer, ChangesTheSizeAndTheFaceFromThePageShown) {
   EXPECT_EQ(fixture.viewer->Glyphs()[0].picture, begins);
 }
 
-// One paragraph of `words` words, each spelled differently: word i is
-// four letters, two that say where i is among twenty and two that say how
-// many twenties come before it. So "baba" is word 1, and "abab" word 20.
-// A word of four letters is never broken.
+// One paragraph of `words` words, each spelled differently: word i is four
+// letters, two that encode where i is among twenty and two that encode how many
+// twenties come before it. So "baba" is word 1, and "abab" word 20. A word of
+// four letters is never broken.
 std::string OneParagraph(int words) {
   std::string text;
   for (int word = 0; word < words; ++word) {
@@ -759,7 +759,7 @@ TEST(TextViewer, AfterAChangeGoesBackToWherePagesBeganBeforeTheChange) {
 
 TEST(TextViewer, WorksASliceAtATimeHoweverLongAParagraphIs) {
   Fixture fixture;
-  // One paragraph of 12,000 words, and a clock that gives a turn of the
+  // One paragraph of 12,000 words, and a clock that allows a turn of the
   // loop a few steps of work.
   std::string text;
   for (int word = 0; word < 12000; ++word) {
@@ -793,7 +793,7 @@ TEST(TextViewer, SkipsTheGraysOfAPageWhenAnotherIsRequestedMeanwhile) {
   Fixture fixture;
   fixture.Text(ManyWords(60));
   fixture.Start();
-  // Run until the viewer asks for the first refresh, and then let the refresh
+  // Run until the viewer requests the first refresh, and then let the refresh
   // finish.
   for (int turn = 0; turn < 10000 && fixture.display.Count(Op::kRefresh) == 0; ++turn) {
     fixture.viewer->Tick();
@@ -818,7 +818,7 @@ TEST(TextViewer, SkipsTheGraysOfAPageWhenAnotherIsRequestedMeanwhile) {
   EXPECT_TRUE(fixture.viewer->GrayShown());
   const std::vector<std::string> lines = fixture.LinesThatBegin("text: page ");
   ASSERT_EQ(lines.size(), 2U);
-  EXPECT_NE(lines[0].find("; no grays: something else was asked for"), std::string::npos) << lines[0];
+  EXPECT_NE(lines[0].find("; no grays: something else was requested"), std::string::npos) << lines[0];
   EXPECT_EQ(lines[1].find("no grays"), std::string::npos) << lines[1];
 
   // The viewer does not wait for what it cannot do: a press on the first page
@@ -891,7 +891,7 @@ TEST(TextViewer, ShowsAnEmptyPageWhenTheCardHasNoText) {
                           [](std::uint8_t level) { return level == 3; }));
   const std::vector<std::string> lines = fixture.Lines();
   ASSERT_EQ(lines.size(), 3U);
-  EXPECT_EQ(lines[0], "text: no text at /layout/paragraphs.txt (not found).");
+  EXPECT_EQ(lines[0], "text: the viewer cannot open /layout/paragraphs.txt (not found).");
   EXPECT_EQ(lines[1].rfind("text: serif 30 px: 2 faces held, ", 0), 0U) << lines[1];
   EXPECT_EQ(lines[2].rfind("text: page 1, serif 30 px, 0 lines, 0 glyphs: ", 0), 0U) << lines[2];
 
@@ -912,7 +912,7 @@ TEST(TextViewer, FailsWithAFontsImageItCannotUse) {
   fixture.Start();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kFailed);
   EXPECT_TRUE(fixture.viewer->Resting());
-  EXPECT_EQ(fixture.LastLine(), "text: the fonts image is no good (bad image).");
+  EXPECT_EQ(fixture.LastLine(), "text: the fonts image is not valid (bad image).");
   EXPECT_TRUE(fixture.display.calls.empty());
   fixture.viewer->Tick();
   fixture.Press(Button::kRight);
@@ -922,7 +922,7 @@ TEST(TextViewer, FailsWithAFontsImageItCannotUse) {
   Fixture mono({bn::test::EmptyFace(2, 0, 20)});
   mono.Start();
   EXPECT_EQ(mono.viewer->CurrentState(), State::kFailed);
-  EXPECT_EQ(mono.LastLine(), "text: the fonts image has no serif or sans in regular.");
+  EXPECT_EQ(mono.LastLine(), "text: the fonts image has no regular serif or sans face.");
 
   // With a sans alone, the viewer shows the text in the sans.
   Fixture sans({TestFace(1, 0, 20)});
@@ -947,7 +947,7 @@ TEST(TextViewer, FailsWhenThePanelFails) {
   absent.Start();
   EXPECT_EQ(absent.viewer->CurrentState(), State::kFailed);
 
-  // A panel that takes no rows.
+  // A panel that accepts no rows.
   Fixture deaf;
   deaf.Text("xx\n");
   deaf.Start();
@@ -1169,7 +1169,7 @@ TEST(TextViewer, EndsEveryLineOfJoinedAndBrokenWordsOnTheMargin) {
   // here, every ligature and the hyphen has a picture three pixels short of its
   // step. So a line of more than one word ends three pixels short of the margin
   // when the viewer draws it as wide as the measure counted it, joined and
-  // broken as the measure took it to be.
+  // broken as the measure treated it.
   std::string text;
   for (int times = 0; times < 12; ++times) {
     text += "office suffix differs coffee offer stiff effect in ";
@@ -1530,8 +1530,8 @@ TEST(TextViewer, GoesThroughEachFaceAtEachSizeByItselfOnATour) {
   EXPECT_TRUE(fixture.viewer->TourDone());
   EXPECT_EQ(fixture.LastLine(), "text: the tour is done.");
   EXPECT_EQ(fixture.viewer->Shown(), 8U);
-  // No page lost its grays to the one after it: what the tour asks for, it
-  // asks when a page has been shown, grays and all. (The sans has none.)
+  // No page lost its grays to the one after it: the tour makes each request
+  // only once a page has been shown, grays and all. (The sans has none.)
   for (const std::string& line : fixture.LinesThatBegin("text: page ")) {
     EXPECT_EQ(line.find("no grays"), std::string::npos) << line;
     if (line.find(" serif ") != std::string::npos) {

@@ -28,7 +28,7 @@ namespace bn::epub {
 // each with its line end, and the count is the number of lines. The digest
 // keeps none of the lines, so a document of any size costs no memory.
 //
-// Two parsers that give the same count and checksum for the same documents
+// Two parsers that produce the same count and checksum for the same documents
 // found the same things in them, in the same order.
 class XmlEventDigest final : public XmlHandler {
  public:

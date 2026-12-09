@@ -35,33 +35,35 @@ void PrintUsage(const char* program) {
                "\n"
                "Hyphenation patterns, as the firmware uses them.\n"
                "\n"
-               "  pack  makes a table from a language's patterns as they are written for TeX,\n"
-               "        one pattern after another with spaces or line ends between: hy3ph,\n"
-               "        .un1, 4m1p. Anything from a %% to the end of its line is passed over.\n"
+               "  pack  builds a table from a language's patterns as they are written for TeX,\n"
+               "        separated by spaces or line breaks: hy3ph, .un1, 4m1p. It ignores\n"
+               "        everything from a %% to the end of its line.\n"
                "\n"
-               "  --out TABLE         where the table is written\n"
-               "  --language TAG      the language the patterns are of, as BCP 47 writes it:\n"
-               "                      de-1996. Only text in it is hyphenated with the table\n"
-               "  --exceptions FILE   words written out with a - wherever they may be broken,\n"
-               "                      which no pattern is then let change: ta-ble\n"
+               "  --out TABLE         the file to write the table to\n"
+               "  --language TAG      the patterns' language, as a BCP 47 tag: de-1996. The\n"
+               "                      firmware hyphenates only text in that language with\n"
+               "                      the table\n"
+               "  --exceptions FILE   words written with a - at each place where they may be\n"
+               "                      broken, whose breaks no pattern can change: ta-ble\n"
                "  --letters FILE      a line for each letter that has other forms: the letter\n"
-               "                      as the patterns write it, then the characters that are\n"
-               "                      to count as it: aA. Without it, a to z have their\n"
-               "                      capitals and no other letter has any\n"
-               "  --left N            the fewest letters before a break (default: 2)\n"
-               "  --right N           the fewest letters after one (default: 3)\n"
+               "                      as the patterns write it, followed by the characters\n"
+               "                      that count as that letter: aA. Without it, the letters\n"
+               "                      a to z have their capitals as other forms, and no other\n"
+               "                      letter has any\n"
+               "  --left N            the minimum number of letters before a break (default: 2)\n"
+               "  --right N           the minimum number of letters after a break (default: 3)\n"
                "\n"
-               "  words breaks words by a table: one word a line, from FILE or, without one,\n"
-               "        from what it is given to read. Each is printed with a - at every\n"
-               "        place it may be broken.\n"
+               "  words hyphenates words with a table, one word per line, from FILE or from\n"
+               "        standard input. It prints each word with a - at every place where it\n"
+               "        may be broken.\n"
                "\n"
-               "  --count             print no words, only how many there were and what they\n"
-               "                      took\n"
+               "  --count             print only the numbers of words and of places to break,\n"
+               "                      and the work that the hyphenator did\n"
                "\n"
-               "  info  says what a table holds.\n"
+               "  info  prints what a table holds.\n"
                "\n"
-               "Ends with 0 if all went well, 1 if the patterns cannot be made into a table,\n"
-               "the table is not one, or a file cannot be read or written.\n",
+               "Exits with 0 if all went well, 1 if pack cannot build a table from the\n"
+               "patterns, the table is not valid, or a file cannot be read or written.\n",
                program, program, program);
 }
 
@@ -140,7 +142,7 @@ int RunPack(const std::vector<std::string>& arguments) {
   }
   std::printf("patterns %zu, exceptions %zu\n", packed.patterns, packed.exceptions);
   std::printf("letters %zu, as %zu characters\n", packed.letters, packed.listed);
-  std::printf("states %zu, edges %zu (%zu before like branches were kept once), widest %zu\n", packed.states,
+  std::printf("states %zu, edges %zu (%zu if identical branches were stored separately), widest %zu\n", packed.states,
               packed.edges, packed.edgesUnshared, packed.widest);
   std::printf("longest pattern %zu, values %zu bytes\n", packed.deepest, packed.valueBytes);
   std::printf("table %zu bytes\n", packed.table.size());

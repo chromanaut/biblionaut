@@ -123,7 +123,7 @@ void RegionHeap::Take(std::uint32_t offset, std::uint32_t needed) noexcept {
 }
 
 void* RegionHeap::Allocate(std::size_t size) noexcept {
-  // The piece: a header, the bytes asked for rounded up, and in a guarded
+  // The piece: a header, the bytes requested rounded up, and in a guarded
   // build the poisoned bytes after them.
   if (size > capacity_) {
     ++failureCount_;
@@ -154,7 +154,7 @@ std::uint32_t RegionHeap::OffsetOf(const void* piece) const noexcept {
   // How far into the region the piece's header would be. The pointer may
   // point anywhere at all, so the code compares addresses as integers. For
   // a pointer before the first piece, the unsigned subtraction wraps around
-  // and gives a distance longer than the region, so a single comparison
+  // and produces a distance longer than the region, so a single comparison
   // rejects pointers both before and after the region.
   const auto address = reinterpret_cast<std::uintptr_t>(piece);               // NOLINT(*-reinterpret-cast)
   const auto first = reinterpret_cast<std::uintptr_t>(base_) + kHeaderBytes;  // NOLINT(*-reinterpret-cast)

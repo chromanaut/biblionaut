@@ -4,7 +4,7 @@
 
 #include "core/input.h"
 
-// What the person reading asks of a screen, on whatever device: the next
+// What the person reading requests from a screen, on whatever device: the next
 // thing and the one before it, the next chapter and the one before it, the
 // menu, select and back. A screen written in terms of actions works on any
 // device whose buttons, or whose keys and touch, are mapped to them.

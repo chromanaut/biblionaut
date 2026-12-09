@@ -244,7 +244,7 @@ TEST(PictureCache, KeepsEveryPictureWithOneHomeWhilePlacesRemain) {
     EXPECT_EQ(ReadBack(cache, keys[at], read), PictureCacheStatus::kOk) << at;
     EXPECT_EQ(read, RowsFor(keys[at], static_cast<std::uint8_t>(at))) << at;
   }
-  // Stored again, a picture takes its own place, not another picture's.
+  // A picture stored again goes into its own place, not another picture's.
   Keep(cache, keys[0], RowsFor(keys[0], 99));
   for (std::size_t at = 0; at < keys.size(); ++at) {
     Bytes read;
@@ -303,7 +303,7 @@ TEST(PictureCache, ReusesAFileWithNoCompletePictureFirst) {
   cache.Close();
   Bytes read;
   EXPECT_EQ(ReadBack(cache, halfKept, read), PictureCacheStatus::kDamaged);
-  // The next picture takes its place, not the place of the picture stored
+  // The next picture goes into its place, not the place of the picture stored
   // longest ago.
   Keep(cache, keys[PictureCache::kPlaces], RowsFor(keys[PictureCache::kPlaces]));
   for (std::size_t at = 0; at + 1 < PictureCache::kPlaces; ++at) {
@@ -418,7 +418,7 @@ TEST(PictureCache, ReportsWhenStorageFails) {
 
 TEST(PictureCache, ReportsAFileOfAnyOtherLengthAsDamagedBeforeReadingARow) {
   // The header is whole and describes the picture, so the cache knows the
-  // file's length before the caller asks for any rows.
+  // file's length before the caller requests any rows.
   const Bytes rows = RowsFor(Key());
   for (const std::ptrdiff_t change : {std::ptrdiff_t{-1}, std::ptrdiff_t{1}, std::ptrdiff_t{-6}, std::ptrdiff_t{700}}) {
     FakeStorage storage;
@@ -489,7 +489,7 @@ TEST(PictureCache, TreatsAFileCutShortInTheHeadersSectorAsHoldingNoCompletePictu
   ASSERT_EQ(found, 1U);
   Bytes read;
   EXPECT_EQ(ReadBack(cache, cut, read), PictureCacheStatus::kDamaged);
-  // The next picture takes its place, not the place of the picture stored
+  // The next picture goes into its place, not the place of the picture stored
   // longest ago.
   Keep(cache, keys[PictureCache::kPlaces], RowsFor(keys[PictureCache::kPlaces]));
   for (std::size_t at = 0; at + 1 < PictureCache::kPlaces; ++at) {
@@ -533,13 +533,13 @@ TEST(PictureCache, ReadsAndWritesWholeSectorsStartingAtSectorBoundaries) {
   // that sector and a write of all of it. So whatever pieces the rows arrive
   // in, the cache writes them to storage as many whole sectors at a time as it
   // has memory for, beginning each write where a sector begins, and only the
-  // last of the rows may end partway through a sector. The test gives a page of
-  // the panel in four levels a band at a time, a row at a time and all at once,
-  // to caches with a sector of memory, with eight, with a size that is not a
-  // whole number of sectors, and with more than the picture. It also gives a
-  // picture whose rows are 13 bytes, which, given a row at a time, end at every
-  // position in a sector, including one byte short of the sector's end and one
-  // byte short of the memory's end.
+  // last of the rows may end partway through a sector. The test passes a page
+  // of the panel in four levels a band at a time, a row at a time and all at
+  // once, to caches with a sector of memory, with eight, with a size that is
+  // not a whole number of sectors, and with more than the picture. It also
+  // passes a picture whose rows are 13 bytes, which, passed a row at a time,
+  // end at every position in a sector, including one byte short of the
+  // sector's end and one byte short of the memory's end.
   struct Page {
     std::uint16_t width;
     std::uint16_t height;

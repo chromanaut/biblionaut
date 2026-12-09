@@ -214,8 +214,8 @@ double AngleFrom(double ux, double uy, double vx, double vy) {
   return std::atan2((ux * vy) - (uy * vx), (ux * vx) + (uy * vy));
 }
 
-// The calculation that the SVG specification gives for converting an arc's two
-// endpoints, two radii and two flags into the ellipse it lies on.
+// The SVG specification's calculation for converting an arc's two endpoints,
+// two radii and two flags into the ellipse it lies on.
 TrueArc Solve(Real from, double radiusX, double radiusY, double degrees, bool largeArc, bool sweep, Real to) {
   TrueArc arc;
   arc.turn = degrees / 180.0 * std::numbers::pi;
@@ -359,7 +359,7 @@ TEST(Flatten, KeepsAQuadraticWithinTheToleranceOfTheCurve) {
 }
 
 TEST(Flatten, FlattensACurveAtItsTransformedSizeNotItsOriginalOne) {
-  // The same curve drawn small and scaled up a hundred times takes more lines
+  // The same curve drawn small and scaled up a hundred times needs more lines
   // than it does at its own size, and stays as close.
   const Real p0 = {0, 0};
   const Real p1 = {1, 3};
@@ -456,7 +456,7 @@ TEST(Flatten, DrawsTheOneOfFourArcsThatItsFlagsChoose) {
       EXPECT_LT(ArcError(arc, RealMatrix()), kTolerance + 0.02) << largeArc << sweep;
       // The four differ by far more than the tolerance, so an arc near the
       // right one is on it. How far around the arc went also shows in how many
-      // lines it took.
+      // lines it needed.
       std::uint32_t lines = 0;
       (void)ArcError(arc, RealMatrix(), &lines);
       if (largeArc) {
@@ -641,7 +641,7 @@ TEST(Flatten, NeverDrawsAShallowArcMoreThanTheToleranceFromTheTrueArc) {
                                         << arc.degrees << " sweep " << arc.sweep << " lines " << lines;
     (lines == 1 ? straight : curved) += 1;
   }
-  // The flattener took both ways, or the test tried only one of them.
+  // The flattener took both paths; otherwise the test tried only one of them.
   EXPECT_GT(straight, 80u);
   EXPECT_GT(curved, 80u);
 }

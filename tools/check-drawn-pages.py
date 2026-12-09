@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Compares a handful of pages of the books of corpus/, drawn as a device draws them, with the baseline.
+"""Draws a handful of pages of the books of corpus/ as a device draws them, and compares them with the baseline.
 
 bn-pages --image draws each page with the book viewer's own code, in a
-fonts image built from the fonts that the build downloads for its tests.
-The script compares what bn-pages reports with what tests/drawn-pages/
-keeps of the page: the page's lines, the line that describes the image,
-with a checksum of its pixels, and every glyph placed on the page, with its
-position, its face and its character. A line that differs means that the
-page is drawn differently. The run then reports which page differs and
-how, keeps that page's image and what bn-pages reported about it in a
-separate folder, and exits with 1.
+fonts image that the script builds from the fonts that the build downloads
+for its tests. The script compares what bn-pages reports with what
+tests/drawn-pages/ stores for the page: the page's lines, the line that
+describes the image, with a checksum of its pixels, and every glyph that
+bn-pages places on the page, with its position, its face and its
+character. A line that differs means that bn-pages draws the page
+differently. The run then reports which page differs and how, saves that
+page's image and what bn-pages printed about it in a separate folder, and
+exits with 1.
 
 With --rewrite, it writes the baseline instead, from what bn-pages reports.
 
@@ -21,13 +22,13 @@ BUILD is the build folder that holds the tools, the fonts and the
 hyphenation table (default: build/host-release if it has bn-pages, or else
 build/host). The other options name each of these separately: the three
 tools; the folders where the build downloads Noto and Courier Prime for
-its tests; and American English's table, which bn-hyphen generates. DIR is
-the folder in which the script makes the bundles, the fonts image and the
-pages; the script empties it first (default: a temporary folder, which the
-script keeps if a page differs).
+its tests; and the American English hyphenation table, which bn-hyphen
+generates. DIR is the folder in which the script creates the bundles, the
+fonts image and the pages; the script empties it first (default: a
+temporary folder, which the script keeps if a page differs).
 
-It exits with 0 if every page matches the baseline, 1 if any page differs
-or a tool failed, and 2 if it could not start.
+Exits with 0 if every page matches the baseline, 1 if any page differs or
+a tool failed, and 2 if the script cannot start.
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ REWRITE = "tools/check-drawn-pages.py --rewrite"
 # The folder in the work folder where the script keeps the pages that
 # differ.
 DIFFERING = "differing"
-# How long a tool may take, in seconds, before the script gives up the run.
+# How long a tool may take, in seconds, before the script abandons the run.
 LIMIT = 300
 # The most differing lines that the script shows for a page.
 MOST_SHOWN = 30
@@ -119,7 +120,7 @@ def run(work: Path, *arguments: object) -> list[str]:
     done = subprocess.run([str(argument) for argument in arguments], cwd=work, capture_output=True, timeout=LIMIT,
                           check=False)
     if done.returncode != 0:
-        raise Failure(f"{Path(str(arguments[0])).name} {' '.join(str(a) for a in arguments[1:])} ended with "
+        raise Failure(f"{Path(str(arguments[0])).name} {' '.join(str(a) for a in arguments[1:])} exited with "
                       f"{done.returncode}: {done.stderr.decode('utf-8', 'replace')[-400:]!r}")
     return done.stdout.decode("utf-8", "replace").splitlines()
 
@@ -200,20 +201,21 @@ def compare(drawn: dict[str, list[str]], work: Path) -> int:
         shutil.copyfile(work / f"{name}.png", kept / f"{name}.png")
         (kept / f"{name}.txt").write_text("\n".join(got) + "\n", encoding="utf-8", newline="\n")
         lines = differences(expected, got)
-        print(f"{name}: the page is not the baseline's ({baseline}/{name}.txt): - is the baseline, + what bn-pages "
-              "draws now.")
+        print(f"{name}: the page differs from the baseline ({baseline}/{name}.txt): - marks a line of the baseline, "
+              "+ a line that bn-pages prints now.")
         for line in lines[:MOST_SHOWN]:
             print(line)
         if len(lines) > MOST_SHOWN:
-            print(f"... and {len(lines) - MOST_SHOWN} lines more")
-        print(f"Kept in {kept}: {name}.png, the page as it is drawn now, and {name}.txt, what bn-pages said.")
+            print(f"... and {len(lines) - MOST_SHOWN} more lines")
+        print(f"Saved in {kept}: {name}.png, the page as bn-pages draws it now, and {name}.txt, what bn-pages "
+              "printed.")
     stray = sorted(set(baseline_files()) - set(drawn))
     for name in stray:
-        print(f"{baseline}/{name}.txt is no page this draws")
+        print(f"{baseline}/{name}.txt is not a page that the script draws")
     if differing or stray:
-        print(f"If the change is meant to draw them so, rewrite the baseline in the same change: {REWRITE}")
+        print(f"If the change is meant to draw them this way, rewrite the baseline in the same change: {REWRITE}")
         return 1
-    print(f"{len(drawn)} pages, every one the baseline's")
+    print(f"{len(drawn)} pages, every page matches the baseline")
     return 0
 
 
@@ -247,7 +249,7 @@ def main() -> int:
     }
     missing = [what for what, path in tools.items() if path is None]
     if missing:
-        print(f"check-drawn-pages: not found in {builds[0]}: {', '.join(missing)}; build it with its tests, "
+        print(f"check-drawn-pages: {builds[0]} does not have {', '.join(missing)}; build it with its tests: "
               "cmake --build --preset host-release", file=sys.stderr)
         return 2
 

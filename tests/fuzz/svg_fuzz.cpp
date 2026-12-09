@@ -22,7 +22,7 @@
 // The target reads the file three times: once with nothing to draw into,
 // once drawing the whole picture from the whole file passed at once, and
 // once drawing in strips from the file cut into pieces, as the two bytes
-// give. What must hold, whatever the bytes are:
+// specify. What must hold, whatever the bytes are:
 //
 //   - a call consumes no more than it was passed, and there are no more
 //     calls than three times the bytes the renderer read, of the file and of
@@ -126,7 +126,7 @@ class Room {
   std::size_t Size() const noexcept { return bytes_.size(); }
   // Fills it with bytes that a pass might mistake for something kept,
   // different bytes each time, so that a pass that read any of them would
-  // give a different result from the others.
+  // produce a different result from the others.
   void Litter() noexcept {
     constexpr std::string_view kLitter = "<>/'\"= #&;]au";
     std::fill(bytes_.begin(), bytes_.end(), static_cast<std::uint8_t>(kLitter[passes_ % kLitter.size()]));
@@ -315,9 +315,9 @@ Drawing Draw(std::string_view file, PictureSize page, unsigned turn, std::size_t
   Work work;
   for (std::size_t top = 0; top < size.height; top += stripRows) {
     const std::size_t rows = std::min(stripRows, size.height - top);
-    // The strip and its cells each have an allocation of their own, of
-    // exactly their size, with guard bytes on either side of the strip that
-    // must be unchanged afterward.
+    // The strip and its cells each have their own allocation, of exactly
+    // their size, with guard bytes on either side of the strip that must be
+    // unchanged afterward.
     std::vector<std::uint8_t> strip((size.width * rows) + (2 * kGuardBytes), kGuard);
     const std::span<std::uint8_t> gray = std::span(strip).subspan(kGuardBytes, size.width * rows);
     std::fill(gray.begin(), gray.end(), std::uint8_t{255});
@@ -370,7 +370,7 @@ class MemorySpool final : public bn::draw::SpoolStore {
 
 // Draws the file once into a SpoolWriter, and then each band of
 // `stripRows` rows from that recording: what the writer replays into a band
-// must be what drawing into it directly gives, and each step of the replay
+// must be what drawing into it directly produces, and each step of the replay
 // reads at most one chunk and fills at most once.
 std::vector<std::uint8_t> Spooled(std::string_view file, PictureSize page, unsigned turn, std::size_t stripRows,
                                   Fixed tolerance, std::size_t roomSize, Fixed thinnest) {

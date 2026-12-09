@@ -11,9 +11,9 @@
 
 #include "hw/platform.h"
 
-// The way this code tells an X3 from an X4, which chips it looks for and what
-// each must answer to count, follows CrossPoint (see THIRD_PARTY.md), which
-// tells them apart the same way. The code is our own.
+// The way this code distinguishes an X3 from an X4, which chips it looks for
+// and what each must answer to count, follows CrossPoint (see THIRD_PARTY.md),
+// which distinguishes them the same way. The code is our own.
 
 namespace bn::hw {
 

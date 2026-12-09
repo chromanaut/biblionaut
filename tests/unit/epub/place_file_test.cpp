@@ -32,7 +32,7 @@ using Bytes = FakeStorage::Bytes;
 
 const char* const kPath = "/places/book";
 
-// Read numbers from a file's bytes at the offsets that the format gives them,
+// Read numbers from a file's bytes at the offsets that the format assigns them,
 // without any of the code under test; and zlib's CRC-32.
 std::uint32_t U16(const Bytes& bytes, std::size_t at) { return bytes.at(at) | (std::uint32_t{bytes.at(at + 1)} << 8U); }
 std::uint32_t U32(const Bytes& bytes, std::size_t at) { return U16(bytes, at) | (U16(bytes, at + 2) << 16U); }
@@ -319,7 +319,7 @@ TEST(SavedPlace, IsUsedUnchangedUnderItsOwnTextRules) {
   EXPECT_EQ(bn::epub::PlaceUnderItsRules(Place(0, 3, 40, 0), 0), (PlaceInChapter{}));
 }
 
-// A chapter whose blocks began at the source positions that the test gives, in
+// A chapter whose blocks began at the source positions that the test passes, in
 // a bundle written for it, and the place that a search for a source finds.
 struct SourceFixture {
   explicit SourceFixture(const std::vector<std::uint32_t>& sources) {

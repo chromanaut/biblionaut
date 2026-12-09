@@ -86,7 +86,7 @@ struct Set {
   std::uint32_t mostWork = 0;
   std::uint32_t breakerMostWork = 0;
   // Of all the calls: how many there were, and the most items that one call
-  // gave the breaker, words it asked the hyphenator about, and bytes it had
+  // passed to the breaker, words it passed to the hyphenator, and bytes it had
   // measured.
   std::size_t calls = 0;
   std::uint32_t mostItemsInACall = 0;
@@ -255,7 +255,7 @@ TEST(ParagraphSetter, SetsTheLastLineOfAParagraphThatContinuesAsItSetsAnyOther) 
   ASSERT_EQ(set.lines.size(), 2U);
   EXPECT_FALSE(set.lines[1].last);
   EXPECT_EQ(set.lines[1].spaces, 1U);
-  // A line that the text asked to end is still a last line.
+  // A line that ends at a forced line end is still a last line.
   EXPECT_TRUE(SetText("aaaaaa bbb c\n", measure, {.width = 100, .goesOn = true}).lines.back().last);
 }
 
@@ -323,7 +323,7 @@ TEST(ParagraphSetter, EmitsNoLinesForAParagraphWithNoWords) {
   EXPECT_TRUE(SetText("   \t ", measure).lines.empty());
 }
 
-// ---- Line ends the text asks for ----
+// ---- Forced line ends ----
 
 TEST(ParagraphSetter, EndsALineAtALineFeed) {
   TestMeasure measure = Tens();
@@ -930,9 +930,9 @@ TEST(ParagraphSetter, BreaksAnAddressAtASoftHyphenTheBookPutInIt) {
 }
 
 TEST(ParagraphSetter, TreatsTheRestOfAnAddressTooLongForAWordAsAnAddress) {
-  // The setter takes the run in parts of 252 bytes, each of which begins with
-  // the slash of a "/abcdefgh". The setter asks the hyphenator about none of
-  // them, and a line ends before every slash, which is also where a part
+  // The setter splits the run into parts of 252 bytes, each of which begins
+  // with the slash of a "/abcdefgh". The setter passes none of them to the
+  // hyphenator, and a line ends before every slash, which is also where a part
   // begins.
   TestMeasure measure = Tens();
   BetweenAAndB language;
@@ -991,7 +991,7 @@ TEST(ParagraphSetter, MeasuresEachPartOfAWordInItsOwnStyle) {
 }
 
 TEST(ParagraphSetter, TreatsAWordThatChangesStyleAsOneWord) {
-  // The setter asks the hyphenator about the whole word, and the hyphenator
+  // The setter passes the whole word to the hyphenator, and the hyphenator
   // breaks it where the style changes. The hyphen is in the style of the text
   // before it.
   TestMeasure measure = Tens();
@@ -1015,8 +1015,8 @@ TEST(ParagraphSetter, EndsNoLineWhereOnlyTheStyleChanges) {
 }
 
 TEST(ParagraphSetter, SplitsAWordInMoreStylesThanAWordCanHoldIntoParts) {
-  // No line ends where one part meets the next, and the setter asks the
-  // hyphenator about none of the word.
+  // No line ends where one part meets the next, and the setter passes none of
+  // the word to the hyphenator.
   TestMeasure measure = Tens();
   measure.widerByStyle = 1;
   BetweenAAndB language;
@@ -1593,7 +1593,7 @@ TEST(ParagraphSetter, PlacesAllOfAnyTextOnLinesWhoseWidthsAddUp) {
 // ---- A second way of making a paragraph's items ----
 //
 // The whole paragraph at once, with all the memory it needs: the test finds,
-// cuts and measures every word before it gives the breaker anything, and the
+// cuts and measures every word before it passes the breaker anything, and the
 // breaker has enough nodes to hold the whole paragraph.
 
 struct PlainItem {

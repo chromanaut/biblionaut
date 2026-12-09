@@ -16,7 +16,7 @@
 # test of either device.
 #
 # Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch
-# directory>, and accepts -DDEVICE=<a name that BN_DEVICE takes>; without
+# directory>, and accepts -DDEVICE=<a name that BN_DEVICE accepts>; without
 # it, the test simulates the X4.
 #
 # Everything here depends on the clock, not on how often the application

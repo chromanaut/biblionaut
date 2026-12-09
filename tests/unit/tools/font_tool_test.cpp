@@ -242,7 +242,7 @@ TEST(FontPreset, ReadsSeveralPresetsAsOne) {
   EXPECT_EQ(bn::font_tool::ReadPresets(wrong).error.rfind("mono.preset: line 2: a style is ", 0), 0U);
   wrong[2].text = "serif regular Other.ttf\n";
   EXPECT_EQ(bn::font_tool::ReadPresets(wrong).error, "mono.preset: line 1: serif regular was named already, on line 1");
-  // Parts that give no sizes among them, or name no faces, are not a preset.
+  // Parts that list no sizes among them, or name no faces, are not a preset.
   EXPECT_EQ(bn::font_tool::ReadPresets(std::span(parts).subspan(1, 1)).error, "no sizes are given");
   EXPECT_EQ(bn::font_tool::ReadPresets(std::span(parts).first(1)).error, "no faces are named");
   EXPECT_EQ(bn::font_tool::ReadPresets({}).error, "no sizes are given");
@@ -605,7 +605,7 @@ TEST(FontBuild, WarnsOfEachStyleThatASerifOrSansLacks) {
   EXPECT_EQ(bold.warnings[0], "no role has a regular face");
 }
 
-// The glyph that a face gives a character, in the form that a test compares:
+// The glyph that a face assigns a character, in the form that a test compares:
 // its measures and its picture's bytes.
 struct GlyphSeen {
   std::uint16_t advance = 0;
@@ -733,7 +733,7 @@ TEST(FontBuild, DrawsWhatTheFallbacksFirstFileLacksFromTheFirstFileAfterItThatHa
     EXPECT_EQ(bothFace.Kern(other, slash), 0) << codePoint;
     EXPECT_EQ(bothFace.Kern(slash, other), 0) << codePoint;
   }
-  // A face of one file is as it was.
+  // A face of one file is unchanged.
   EXPECT_EQ(build({noto}).image, alone.image);
 }
 
@@ -782,7 +782,7 @@ Drawn GlyphOf(const std::vector<std::uint8_t>& ink, std::uint8_t width) {
   return drawn;
 }
 
-// The levels of the pixels that `runs` encode, decoded as font/sizes.h says
+// The levels of the pixels that `runs` encode, decoded as font/sizes.h states
 // they are written.
 std::vector<std::uint8_t> RunsUndone(const std::vector<std::uint8_t>& runs) {
   std::vector<std::uint8_t> ink;
@@ -1041,7 +1041,7 @@ TEST(FontPreset, ReadsWhetherAPresetRequestsOldstyleFigures) {
 
 TEST(FontBuild, DrawsNoSmallCapitalsOrOldstyleFiguresOfAFontWithoutThemNorOfAMonospaceFace) {
   // Courier Prime has neither, as a serif or as the monospace face that it is,
-  // so the image is the same as one built without asking for them.
+  // so the image is the same as one built without requesting them.
   const std::string faces =
       "sizes 16\ncharacters U+0020-U+007E\nserif regular CourierPrime-Regular.ttf\n"
       "mono regular  CourierPrime-Regular.ttf\n";
@@ -1198,7 +1198,7 @@ TEST(FontBuild, BuildsAnImageWithNoOutlinesUnlessThePresetRequestsThem) {
   EXPECT_EQ(std::vector<std::uint8_t>(after.picture.begin(), after.picture.end()),
             std::vector<std::uint8_t>(before.picture.begin(), before.picture.end()));
   // Courier Prime has the capitals of Latin and little else: of the 458
-  // asked for, most of the Greek and Cyrillic are lacking.
+  // requested, most of the Greek and Cyrillic are lacking.
   EXPECT_EQ(with.outlines[0].glyphs + with.outlines[0].lacking, 458U);
   EXPECT_GT(with.outlines[0].glyphs, 100U);
   EXPECT_GT(with.outlines[0].lacking, 100U);
@@ -1243,7 +1243,7 @@ TEST(FontBuild, DrawsEveryStemOfAnUprightFaceAlikeInEveryLetter) {
   // letters halfway up the x-height meets their stems and nothing else. Each
   // stem is drawn as the same columns of ink in every one of these letters, at
   // every size of the ladder. Drawn where their outlines put them, the stems of
-  // these letters came to two to four ways of being drawn at each size.
+  // these letters take two to four forms at each size.
   const Built built = BuildImage(NotoSansPreset("sizes 22 26 30 34 38\ncharacters U+0061-U+007A\n"));
   ASSERT_TRUE(built.ok) << built.error;
   FontImage fonts;

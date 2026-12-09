@@ -53,6 +53,7 @@ The builds, which compile the tests too, show what GCC 14 and libstdc++ reject a
 Examples are a header that one library includes by itself and the other does not, a line that GCC parses as a function declaration, and a struct initialized with some of its members named and not the rest.
 The tests find what only GCC's sanitizers or the Linux C library catch, such as a null pointer passed to `fwrite`.
 CI's Linux jobs run the tests on every pull request; locally, `tools/linux-check.sh --tests` runs them, as do arguments for `ctest` (`-R PATTERN`).
+A pattern that matches no test fails the run, as it does with a test preset.
 On a Mac with ten processors the tests take about two and a half minutes.
 That is as long as the two builds take the first time in a checkout; after that, when only what changed is rebuilt, the tests take nearly all of a run.
 The run uses the whole machine for all of that time.

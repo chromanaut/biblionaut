@@ -15,6 +15,8 @@
 #   tools/linux-check.sh --tests         # and run every test in each
 #   tools/linux-check.sh -R TestPattern  # arguments go to ctest
 #
+# A pattern that matches no test fails the run, as it does with a test preset.
+#
 # The script mounts the source tree read-only. The builds live in two Docker
 # volumes, so only the first run builds everything. The volumes are named
 # after the checkout's directory: biblionaut-linux-build and
@@ -93,7 +95,7 @@ exec docker run --rm \
       fi
     done
     tests() {
-      [ "$BN_TESTS" = 0 ] || ctest --test-dir "$1" --output-on-failure --parallel "$(nproc)" "${@:2}"
+      [ "$BN_TESTS" = 0 ] || ctest --test-dir "$1" --output-on-failure --no-tests=error --parallel "$(nproc)" "${@:2}"
     }
     cmake --preset host -B /build >/dev/null && cmake --build /build && tests /build "$@" \
     && cmake --preset host-release -B /build-release >/dev/null && cmake --build /build-release && tests /build-release "$@" \

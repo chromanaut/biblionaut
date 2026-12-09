@@ -22,9 +22,13 @@ namespace bn::hw {
 // picture in the image shown, which the next fast refresh drives from.
 //
 // A fast refresh is correct only while the image shown holds what the panel
-// shows: from the first half or full refresh after Start(), for as long as
-// every refresh is sent. Otherwise the panel makes a half refresh instead of
-// a requested fast one.
+// shows, which is from the first half or full refresh after Start(). Until
+// then the panel makes a half refresh instead of a requested fast one.
+//
+// If the controller rejects a refresh, could not send one (LevelController::
+// LastSent()), or does not finish one within kGiveUpUs, the panel has failed
+// (Failed()). It makes no further call to the picture, which is not on the
+// panel, and does nothing more until Start().
 //
 // The controller manages the drive voltages: a panel driven frame by frame
 // switches them off after every refresh. So the panel ignores how long Show()

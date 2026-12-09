@@ -172,13 +172,19 @@ void LevelPanel::Tick(std::uint64_t untilUs) noexcept {
           return;
         }
         report_.refreshUs = now - report_.refreshAtUs;
+        if (!controller_.LastSent()) {
+          // The controller could not send the refresh, or sent only part of
+          // it. The picture is not on the panel, so the panel does not tell
+          // the picture that it is: the panel has failed, as when a
+          // controller rejects a refresh at its start.
+          shownKnown_ = false;
+          Fail();
+          return;
+        }
         report_.shownAtUs = now;
-        const bool sent = controller_.LastSent();
-        // A refresh that was not sent may have been sent in part. What the
-        // panel shows is then not known, and the next refresh is at least a
-        // half refresh. A half or full refresh that was sent makes it known.
-        shownKnown_ = sent && (shownKnown_ || mode_ != core::RefreshMode::kFast);
-        report_.grays = sent && graysSeen_;
+        // A half or full refresh makes known what the panel shows.
+        shownKnown_ = shownKnown_ || mode_ != core::RefreshMode::kFast;
+        report_.grays = graysSeen_;
         phase_ = Phase::kIdle;
         if (showing_ != nullptr) {
           core::PanelPicture* shown = showing_;

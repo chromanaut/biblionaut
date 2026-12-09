@@ -38,7 +38,7 @@ std::string One(std::string_view written) {
          (how == CssFamilyHow::kKeyword ? " keyword" : " name");
 }
 
-TEST(CssFamilyClass, IsThatOfTheFirstNameThatSays) {
+TEST(CssFamilyClass, IsTheClassOfTheFirstNameThatHasOne) {
   EXPECT_EQ(Class("Georgia, serif"), "serif");
   EXPECT_EQ(Class("\"Helvetica Neue\", Arial"), "sans");
   // The first name wins, as a reading system uses the first face that it has.
@@ -49,7 +49,7 @@ TEST(CssFamilyClass, IsThatOfTheFirstNameThatSays) {
   EXPECT_EQ(Class("\"No Such Face\", 'Nor This', \"Letter Gothic\", Georgia"), "mono");
 }
 
-TEST(CssFamilyClass, IsOtherWhenNothingSays) {
+TEST(CssFamilyClass, IsOtherWhenNoNameHasAClass) {
   // The book did name something, so the result differs from no declaration at
   // all.
   EXPECT_EQ(Class("\"No Such Face\""), "other");
@@ -62,7 +62,7 @@ TEST(CssFamilyClass, IsOtherWhenNothingSays) {
   EXPECT_EQ(Class("fantasy, serif"), "other");
 }
 
-TEST(CssFamilyClass, TakesEachOfCssOwnWordsForAKind) {
+TEST(CssFamilyClass, RecognizesEachGenericFamilyKeyword) {
   EXPECT_EQ(One("serif"), "serif keyword");
   EXPECT_EQ(One("ui-serif"), "serif keyword");
   EXPECT_EQ(One("math"), "serif keyword");
@@ -80,7 +80,7 @@ TEST(CssFamilyClass, TakesEachOfCssOwnWordsForAKind) {
   EXPECT_EQ(One("normal"), "-");
 }
 
-TEST(CssFamilyClass, KnowsANameHoweverItIsWritten) {
+TEST(CssFamilyClass, RecognizesAKnownNameHoweverItIsWritten) {
   for (const char* written : {"Palatino", "\"Palatino LT Std\"", "PalatinoLTStd-Medium", "'Palatino Linotype'",
                               "PALATINO", "palatino_lt_std"}) {
     EXPECT_EQ(One(written), "serif name") << written;
@@ -100,7 +100,7 @@ TEST(CssFamilyClass, KnowsANameHoweverItIsWritten) {
   EXPECT_EQ(One("\"Standard Blackletter\""), "other name");
 }
 
-TEST(CssFamilyClass, TakesAWordForAKindOfFaceWhereverItIs) {
+TEST(CssFamilyClass, MatchesAWordForAClassAnywhereInAName) {
   EXPECT_EQ(One("\"Noto Serif\""), "serif name");
   EXPECT_EQ(One("FreeFontSerif"), "serif name");
   EXPECT_EQ(One("ZillaSlab"), "serif name");
@@ -114,7 +114,7 @@ TEST(CssFamilyClass, TakesAWordForAKindOfFaceWhereverItIs) {
   EXPECT_EQ(One("\"MS Gothic\""), "sans name");
 }
 
-TEST(CssFamilyClass, TakesTheLongestNameItFinds) {
+TEST(CssFamilyClass, ChoosesTheLongestNameItFinds) {
   // A family with members of several kinds is told apart by the longer name.
   EXPECT_EQ(One("Ubuntu"), "sans name");
   EXPECT_EQ(One("\"Ubuntu Mono\""), "mono name");
@@ -139,7 +139,7 @@ TEST(CssFamilyClass, TakesTheLongestNameItFinds) {
   EXPECT_EQ(One("\"Segoe Script\""), "script name");
 }
 
-TEST(CssFamilyClass, OfTwoNamesAsLongTakesTheLater) {
+TEST(CssFamilyClass, ChoosesTheLaterOfTwoNamesOfEqualLength) {
   EXPECT_EQ(One("\"Verdana Courier\""), "mono name");
   EXPECT_EQ(One("\"Courier Verdana\""), "sans name");
   // Decided by where each name occurs last, for a name that counts only as a
@@ -151,7 +151,7 @@ TEST(CssFamilyClass, OfTwoNamesAsLongTakesTheLater) {
   EXPECT_EQ(One("\"Courier Courier\""), "mono name");
 }
 
-TEST(CssFamilyClass, CountsAShortNameOnlyAsAWholeWord) {
+TEST(CssFamilyClass, MatchesAShortNameOnlyAsAWholeWord) {
   EXPECT_EQ(One("Arial"), "sans name");
   EXPECT_EQ(One("Arial-R"), "sans name");
   EXPECT_EQ(One("\"Arial Narrow\""), "sans name");
@@ -173,7 +173,7 @@ TEST(CssFamilyClass, CountsAShortNameOnlyAsAWholeWord) {
   EXPECT_EQ(One("\"Material Icons\""), "other name");
 }
 
-TEST(CssFamilyClass, IsNotMisledByAMakersName) {
+TEST(CssFamilyClass, IgnoresAFoundrysName) {
   EXPECT_EQ(One("\"Monotype Sorts\""), "-");
   EXPECT_EQ(One("Monotype"), "-");
   EXPECT_EQ(One("\"Monotype Corsiva\""), "script name");
@@ -189,7 +189,7 @@ TEST(CssFamilyClass, IsNotMisledByAMakersName) {
   EXPECT_EQ(One("\"Hand of Handel\""), "script name");
 }
 
-TEST(CssFamilyClass, PassesOverWhatIsNotALatinLetter) {
+TEST(CssFamilyClass, IgnoresWhatIsNotALatinLetter) {
   // Digits and punctuation separate words and count for nothing themselves.
   EXPECT_EQ(One("\"Garamond 3 LT Std\""), "serif name");
   EXPECT_EQ(One("G4a5r6a7m8o9n0d"), "serif name");
@@ -201,7 +201,7 @@ TEST(CssFamilyClass, PassesOverWhatIsNotALatinLetter) {
   EXPECT_EQ(One("G\xC3\xA5ramond"), "-");
 }
 
-TEST(CssFamilyClass, LooksAtSoMuchOfANameAndNoMore) {
+TEST(CssFamilyClass, ReadsANameOnlyUpToFixedLimits) {
   // The letters after the first kCssMostFamilyLetters are ignored.
   const std::string within = std::string(bn::epub::kCssMostFamilyLetters - 8, 'x') + "garamond";
   const std::string beyond = std::string(bn::epub::kCssMostFamilyLetters - 7, 'x') + "garamond";
@@ -230,7 +230,7 @@ TEST(CssFamilyClass, LooksAtSoMuchOfANameAndNoMore) {
   EXPECT_EQ(Class("\"1 2 3 courier\", Georgia"), "mono");
 }
 
-TEST(CssFamilyClass, SaysWhatSaidSo) {
+TEST(CssFamilyClass, ReportsWhatDecidedTheClass) {
   CssFamilyHow how = CssFamilyHow::kNothing;
   EXPECT_EQ(CssClassOfFamilies("Foo, serif", how), CssFamilyClass::kSerif);
   EXPECT_EQ(how, CssFamilyHow::kKeyword);
@@ -244,7 +244,7 @@ TEST(CssFamilyClass, SaysWhatSaidSo) {
   EXPECT_EQ(how, CssFamilyHow::kName);
 }
 
-TEST(CssFamilyClass, HasEveryKnownNameOnceInOrderAndFindsEachByItself) {
+TEST(CssFamilyClass, HasEveryKnownNameOnceInOrderAndClassifiesEachOnItsOwn) {
   const auto known = bn::epub::CssKnownFamilies();
   ASSERT_GT(known.size(), 100U);
   std::size_t wholeWords = 0;
@@ -270,7 +270,7 @@ TEST(CssFamilyClass, HasEveryKnownNameOnceInOrderAndFindsEachByItself) {
   EXPECT_GT(wholeWords, 10U);
 }
 
-TEST(CssFamilyClass, HasANameForEachKind) {
+TEST(CssFamilyClass, HasANameForEachClass) {
   EXPECT_STREQ(bn::epub::CssFamilyClassName(CssFamilyClass::kUnset), "unset");
   EXPECT_STREQ(bn::epub::CssFamilyClassName(CssFamilyClass::kSerif), "serif");
   EXPECT_STREQ(bn::epub::CssFamilyClassName(CssFamilyClass::kSans), "sans");
@@ -303,7 +303,7 @@ class Families final : public bn::epub::CssHandler {
   std::string said;
 };
 
-TEST(CssFamilyClass, IsToldWithTheNamesByTheReaderOfASheet) {
+TEST(CssFamilyClass, IsReportedWithTheNamesByCssReader) {
   const std::string sheet =
       "p { font-family: Foo, \"Courier New\", serif }\n"
       "h1 { font: bold 2em/1.2 'Gill Sans', sans-serif }\n"

@@ -221,7 +221,7 @@ TEST(TocReader, ReadsAnNcxEntryByEntry) {
   EXPECT_FALSE(f.toc.CutShort());
 }
 
-TEST(TocReader, TakesFromAnNcxOnlyThePointsOfItsMap) {
+TEST(TocReader, ReadsFromAnNcxOnlyThePointsInItsMap) {
   TocFixture f;
   // Outside the map: a title, a list of pages and a list of pictures, each
   // with its own labels and targets. Inside the map: a note about the map,
@@ -245,7 +245,7 @@ TEST(TocReader, TakesFromAnNcxOnlyThePointsOfItsMap) {
   EXPECT_EQ(f.EntriesOf({.ncx = ncx}), (Lines{"0 0 - One", "0 1 - Two", "0 2 x ", "0 - - No target", "0 2 - No src"}));
 }
 
-TEST(TocReader, ReadsATableOfContentsTheSameWhateverItReadBefore) {
+TEST(TocReader, ReadsATableOfContentsTheSameAfterAnyEarlierReading) {
   TocFixture f;
   // A point inside text that comes before the map's first point: whether
   // TocReader takes that text as a label decides the point's label, and
@@ -260,7 +260,7 @@ TEST(TocReader, ReadsATableOfContentsTheSameWhateverItReadBefore) {
   EXPECT_EQ(f.collector.lines, first);
 }
 
-TEST(TocReader, WorksOutWhatEachEntryPointsAt) {
+TEST(TocReader, ResolvesWhatEachEntryPointsAt) {
   TocFixture f;
   BookPlan plan;
   plan.spine = {"text/a.xhtml", "text/b c.xhtml", "text/a.xhtml", "top.xhtml"};
@@ -282,7 +282,7 @@ TEST(TocReader, WorksOutWhatEachEntryPointsAt) {
                    "0 - - In the manifest, not the spine", "0 - - Not in the book", "0 - - Somewhere else",
                    "0 - - Nowhere", "0 - - In the list itself", "0 3 " + longId + " An id as long as is kept",
                    "0 3 - An id longer than that"}))
-      << "a document that is in the spine twice is its first place there";
+      << "a document that is in the spine twice resolves to its first place there";
 }
 
 TEST(TocReader, ReadsANavEntryByEntry) {
@@ -305,7 +305,7 @@ TEST(TocReader, ReadsANavEntryByEntry) {
   EXPECT_EQ(f.toc.Kind(), TocKind::kNav);
 }
 
-TEST(TocReader, TakesFromANavOnlyTheLinksOfItsLists) {
+TEST(TocReader, ReadsFromANavOnlyTheLinksAndHeadingsOfItsLists) {
   TocFixture f;
   const std::string nav =
       NavDocument(TocNav("<p>See also <a href=\"a.xhtml\">the start</a>, which is in no list.</p>\n"
@@ -325,7 +325,7 @@ TEST(TocReader, TakesFromANavOnlyTheLinksOfItsLists) {
                                               "0 2 y Four or so", "0 - - Five", "0 2 - Six"}));
 }
 
-TEST(TocReader, FindsTheNavThatSaysItIsTheTableOfContents) {
+TEST(TocReader, FindsTheNavWhoseTypeHasTheWordToc) {
   TocFixture f;
   const std::string list = "<ol><li><a href=\"a.xhtml\">One</a></li></ol>";
   const std::string other = "<ol><li><a href=\"b.xhtml\">Other</a></li></ol>";
@@ -370,7 +370,7 @@ TEST(TocReader, FollowsALinkToAPlaceInTheNavItself) {
             (Lines{"0 3 toc Contents", "0 0 - One", "0 - - Nowhere", "0 - - Elsewhere", "0 - - A question"}));
 }
 
-TEST(TocReader, TakesTheSpaceThatDoesNotBreakForASpace) {
+TEST(TocReader, ReadsTheNbspEntityAsASpace) {
   TocFixture f;
   // Written the way HTML writes it, as a document that names a DTD may
   // write it. The doctype goes after the document's first line.
@@ -391,7 +391,7 @@ TEST(TocReader, TakesTheSpaceThatDoesNotBreakForASpace) {
                                                                                  "1"});
 }
 
-TEST(TocReader, CutsALabelThatIsTooLongAtACharacter) {
+TEST(TocReader, CutsALabelThatIsTooLongAtACharacterBoundary) {
   TocFixture f;
   // 254 bytes, then a three-byte character: the cut falls inside it.
   const std::string start(254, 'l');
@@ -405,7 +405,7 @@ TEST(TocReader, CutsALabelThatIsTooLongAtACharacter) {
   EXPECT_EQ(f.EntriesOf({.ncx = Ncx(Point(whole, "a.xhtml"))}), Lines{"0 0 - " + whole});
 }
 
-TEST(TocReader, ReadsTheNavOfABookThatHasBothUnlessAskedForTheNcx) {
+TEST(TocReader, ReadsTheNavOfABookWithBothUnlessTheCallerRequestsTheNcx) {
   TocFixture f;
   BookPlan both;
   both.ncx = Ncx(Point("From the NCX", "a.xhtml"));
@@ -433,7 +433,7 @@ TEST(TocReader, ReadsTheNavOfABookThatHasBothUnlessAskedForTheNcx) {
   EXPECT_EQ(f.toc.Entries(), 0u);
 }
 
-TEST(TocReader, SaysWhenAFileIsNoTableOfContents) {
+TEST(TocReader, ReportsAFileThatIsNotATableOfContents) {
   TocFixture f;
   EXPECT_EQ(f.EntriesOf({.ncx = "this is not XML"}), Lines{"(not a table of contents)"});
   EXPECT_EQ(f.EntriesOf({.ncx = "<ncx><head/><docTitle><text>No map</text></docTitle></ncx>"}),
@@ -447,7 +447,7 @@ TEST(TocReader, SaysWhenAFileIsNoTableOfContents) {
   EXPECT_FALSE(f.toc.CutShort());
 }
 
-TEST(TocReader, KeepsTheEntriesThatCameBeforeAFileWentWrong) {
+TEST(TocReader, KeepsTheEntriesThatPrecedeAnErrorInTheFile) {
   TocFixture f;
   const std::string whole = Ncx(Point("One", "a.xhtml") + Point("Two", "b.xhtml", Point("Under two", "b.xhtml#u")) +
                                 Point("Three", "c.xhtml"));
@@ -475,7 +475,7 @@ TEST(TocReader, KeepsTheEntriesThatCameBeforeAFileWentWrong) {
   EXPECT_TRUE(f.toc.CutShort());
 }
 
-TEST(TocReader, CanBeReadAPieceAtATime) {
+TEST(TocReader, ReadsATableOfContentsInSteps) {
   TocFixture f;
   // Long enough to take the parser several steps.
   std::string points;
@@ -486,10 +486,10 @@ TEST(TocReader, CanBeReadAPieceAtATime) {
   }
   ASSERT_EQ(f.Open(BookOf({.ncx = Ncx(points)})), PackageStatus::kOk);
   EXPECT_EQ(f.toc.Status(), TocStatus::kNotStarted);
-  EXPECT_FALSE(f.toc.Step()) << "nothing to do before it is begun";
+  EXPECT_FALSE(f.toc.Step()) << "nothing to do before Begin()";
 
   ASSERT_EQ(f.toc.Begin(f.package, f.entries, f.reader, f.xml, f.collector), TocStatus::kOk);
-  EXPECT_TRUE(f.collector.lines.empty()) << "beginning tells nothing";
+  EXPECT_TRUE(f.collector.lines.empty()) << "Begin() passes no entries to the handler";
   EXPECT_EQ(f.toc.Kind(), TocKind::kNcx);
   int steps = 0;
   std::size_t mostInOneStep = 0;
@@ -507,7 +507,7 @@ TEST(TocReader, CanBeReadAPieceAtATime) {
   EXPECT_EQ(f.toc.Status(), TocStatus::kOk);
   EXPECT_EQ(f.collector.lines, expected);
   EXPECT_GT(steps, 10);
-  EXPECT_LT(mostInOneStep, 20u) << "a piece is 1 KB of the file";
+  EXPECT_LT(mostInOneStep, 20u) << "a step parses 1 KB of the file";
   EXPECT_FALSE(f.toc.Step());
   EXPECT_EQ(f.collector.lines.size(), 200u);
 
@@ -516,7 +516,7 @@ TEST(TocReader, CanBeReadAPieceAtATime) {
   EXPECT_EQ(f.collector.lines, expected);
 }
 
-TEST(TocReader, StopsWhenTheHandlerHasHadEnough) {
+TEST(TocReader, StopsWhenTheHandlerRequestsNoMoreEntries) {
   TocFixture f;
   std::string points;
   for (int i = 0; i < 300; ++i) {
@@ -525,7 +525,7 @@ TEST(TocReader, StopsWhenTheHandlerHasHadEnough) {
   ASSERT_EQ(f.Open(BookOf({.ncx = Ncx(points)})), PackageStatus::kOk);
   f.collector.stopAfter = 5;
   EXPECT_EQ(f.Read(), TocStatus::kStopped);
-  EXPECT_EQ(f.collector.lines.size(), 5u) << "and is told no more";
+  EXPECT_EQ(f.collector.lines.size(), 5u) << "and the handler receives no more";
   EXPECT_EQ(f.toc.Entries(), 5u);
   EXPECT_EQ(f.collector.lines.back(), "0 0 - Chapter 2");
   EXPECT_FALSE(f.toc.Step());
@@ -622,10 +622,10 @@ TEST(TocReader, ReadsItsFileOnceAndKeepsNothingOfIt) {
   EXPECT_EQ(f.collector.lines.back(), "0 2 c1999 Chapter 1999 " + std::string(60, 'x'));
   // Each of the file's blocks once, and no more than two reads besides.
   EXPECT_LE(f.storage.reads.size() - before, (ncx.size() / 4096) + 3);
-  EXPECT_LT(sizeof(TocReader), 1100u) << "about 1 KB, whatever the table of contents";
+  EXPECT_LT(sizeof(TocReader), 1100u) << "about 1 KB, for any table of contents";
 }
 
-TEST(TocDigest, IsOfALineForEachEntry) {
+TEST(TocDigest, ChecksumsALineForEachEntry) {
   TocFixture f;
   ASSERT_EQ(f.Open(BookOf({.ncx = Ncx(Point("Beginning", "a.xhtml") +
                                       Point("Part  One", "b.xhtml", Point("Chapter 1", "b.xhtml#ch%201")) +
@@ -658,7 +658,7 @@ TEST(TocDigest, IsOfALineForEachEntry) {
   EXPECT_EQ(digest.Checksum(), bn::core::Crc32(BytesOf(lines)));
 }
 
-TEST(TocDigest, WritesNumbersOfAnyLengthAndNeverAsksForNoMore) {
+TEST(TocDigest, WritesNumbersOfAnyLengthAndAlwaysAcceptsMoreEntries) {
   bn::epub::TocDigest digest;
   // Numbers with all their digits, and one with zeros inside it.
   EXPECT_TRUE(
@@ -728,7 +728,7 @@ TEST(TocReader, SurvivesDamageAnywhereInATableOfContents) {
   }
 }
 
-TEST(TocReader, IsNotUpsetByListsNestedVeryDeep) {
+TEST(TocReader, ReadsListsNestedVeryDeeply) {
   TocFixture f;
   // Deeper than any book, and deeper than the levels that TocReader tracks
   // for a nav's spans. If anything runs out, it is the parser's memory.

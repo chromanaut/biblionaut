@@ -96,7 +96,7 @@ TEST(ZipBookFiles, OpensTheEntriesOfAZipFileByTheirPaths) {
   EXPECT_EQ(book.Read("OEBPS/text/one.xhtml"), chapter);
 }
 
-TEST(ZipBookFiles, SaysWhenTheBookHasNoSuchFile) {
+TEST(ZipBookFiles, ReportsNotFoundForAMissingFile) {
   bn::test::ZipBuilder zip;
   zip.Add("a.css", BytesOf("p { margin: 0 }"));
   BookFixture book(zip.Finish());
@@ -109,7 +109,7 @@ TEST(ZipBookFiles, SaysWhenTheBookHasNoSuchFile) {
   EXPECT_EQ(book.files.Status(), ZipStatus::kOk);
 }
 
-TEST(ZipBookFiles, ADamagedEntryEndsInTheSourcesError) {
+TEST(ZipBookFiles, EndsADamagedEntryInTheSourcesError) {
   bn::test::ZipBuilder zip;
   zip.Add("a.css", BytesOf("p { margin: 0 } h1 { margin: 0 }"));
   Bytes bytes = zip.Finish();
@@ -122,7 +122,7 @@ TEST(ZipBookFiles, ADamagedEntryEndsInTheSourcesError) {
   EXPECT_EQ(book.Read("a.css"), "p { margin: 0 } H1 { margin: 0 }(failed)");
 }
 
-TEST(ZipBookFiles, OpensAFileFromItsPlaceAndSaysWhatItIsCalled) {
+TEST(ZipBookFiles, OpensAFileFromItsPlaceAndReadsItsPath) {
   const std::string chapter = "<html><body>" + std::string(5000, 'x') + "</body></html>";
   bn::test::ZipBuilder zip;
   zip.Add("mimetype", BytesOf("application/epub+zip"));
@@ -148,7 +148,7 @@ TEST(ZipBookFiles, OpensAFileFromItsPlaceAndSaysWhatItIsCalled) {
   EXPECT_EQ(BookFixture::ReadFrom(book.files.OpenAt(one, path, length)), chapter);
 }
 
-TEST(ZipBookFiles, OpeningAFileFromItsPlaceDoesNotReadTheDirectory) {
+TEST(ZipBookFiles, OpensAFileFromItsPlaceWithoutReadingTheDirectory) {
   // A directory of several blocks, and its last entry. Finding that entry by
   // its name, with a search that starts at the first entry, reads the whole
   // directory. Opening it from its place reads none of the directory.
@@ -182,7 +182,7 @@ TEST(ZipBookFiles, OpeningAFileFromItsPlaceDoesNotReadTheDirectory) {
   EXPECT_GT(byName, byPlace + 3);
 }
 
-TEST(ZipBookFiles, SaysWhenAFileCannotBeOpenedFromItsPlaceAndWhichItWas) {
+TEST(ZipBookFiles, ReportsAFileItCannotOpenFromItsPlaceAndWhichFileItIs) {
   bn::test::ZipBuilder zip;
   zip.Add("a-name-of-twenty-two.x", BytesOf("p { margin: 0 }"));
   zip.Add("locked.xhtml", BytesOf("<html/>"), {.flags = 1});
@@ -222,7 +222,7 @@ TEST(ZipBookFiles, SaysWhenAFileCannotBeOpenedFromItsPlaceAndWhichItWas) {
   EXPECT_EQ(book.Read("a-name-of-twenty-two.x"), "p { margin: 0 }");
 }
 
-TEST(ZipBookFiles, ADocumentOpenedFromItsPlaceIsHandedOverForItsSheets) {
+TEST(ZipBookFiles, OpensTheSheetsOfADocumentItOpenedFromItsPlace) {
   bn::test::ZipBuilder zip;
   zip.Add("OEBPS/css/fonts.css", BytesOf("body { font-family: serif }"));
   zip.Add("OEBPS/text/one.xhtml",
@@ -256,7 +256,7 @@ TEST(ZipBookFiles, ADocumentOpenedFromItsPlaceIsHandedOverForItsSheets) {
   EXPECT_EQ(rules.Rules(), 2U);
 }
 
-TEST(ZipBookFiles, ADocumentsSheetsAreFoundInAZipFile) {
+TEST(ZipBookFiles, OpensADocumentAndItsSheetsByTheirPaths) {
   bn::test::ZipBuilder zip;
   zip.Add("OEBPS/css/fonts.css", BytesOf("body { font-family: serif }"));
   zip.Add("OEBPS/text/one.xhtml",

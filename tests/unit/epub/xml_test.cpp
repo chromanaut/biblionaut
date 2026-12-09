@@ -169,7 +169,7 @@ struct XmlFixture {
   XmlStatus status = XmlStatus::kNotStarted;
 };
 
-TEST(XmlParser, TellsOfElementsAttributesAndText) {
+TEST(XmlParser, ReportsElementsAttributesAndText) {
   XmlFixture f;
   const std::string events = f.Parse(R"(<?xml version="1.0" encoding="UTF-8"?>
 <package version="3.0" unique-identifier="id">
@@ -200,7 +200,7 @@ TEST(XmlParser, TellsOfElementsAttributesAndText) {
   EXPECT_EQ(f.parser.Line(), 5u);
 }
 
-TEST(XmlParser, GivesNamesAsTheyAreWrittenPrefixAndAll) {
+TEST(XmlParser, ReportsNamesAsWrittenWithTheirPrefixes) {
   XmlFixture f;
   // The document never declares the epub prefix, which strict namespace
   // processing would refuse. Books do this.
@@ -227,7 +227,7 @@ TEST(XmlParser, GivesNamesAsTheyAreWrittenPrefixAndAll) {
   EXPECT_EQ(bn::epub::XmlLocalName(""), "");
 }
 
-TEST(XmlAttributes, AreFoundByNumberAndByName) {
+TEST(XmlAttributes, LooksUpAttributesByNumberAndByName) {
   const std::array<const char*, 7> pairs = {"id", "c1", "href", "a b.xhtml", "empty", "", nullptr};
   const XmlAttributes attributes(pairs.data());
   ASSERT_EQ(attributes.Count(), 3u);
@@ -235,7 +235,7 @@ TEST(XmlAttributes, AreFoundByNumberAndByName) {
   EXPECT_EQ(attributes.Value(0), "c1");
   EXPECT_EQ(attributes.Name(2), "empty");
   EXPECT_EQ(attributes.Value(2), "");
-  EXPECT_EQ(attributes.Name(3), "") << "past the end there is nothing";
+  EXPECT_EQ(attributes.Name(3), "") << "a name past the end is empty";
   EXPECT_EQ(attributes.Value(3), "");
 
   std::string_view value = "untouched";
@@ -244,7 +244,7 @@ TEST(XmlAttributes, AreFoundByNumberAndByName) {
   EXPECT_TRUE(attributes.Find("empty", value));
   EXPECT_EQ(value, "");
   value = "untouched";
-  EXPECT_FALSE(attributes.Find("HREF", value)) << "names are matched exactly";
+  EXPECT_FALSE(attributes.Find("HREF", value)) << "Find() matches names exactly";
   EXPECT_FALSE(attributes.Find("hre", value));
   EXPECT_FALSE(attributes.Find("", value));
   EXPECT_EQ(value, "untouched");
@@ -256,7 +256,7 @@ TEST(XmlAttributes, AreFoundByNumberAndByName) {
   EXPECT_EQ(XmlAttributes(empty.data()).Count(), 0u);
 }
 
-TEST(XmlParser, GivesAttributeValuesAsXmlSaysTheyAre) {
+TEST(XmlParser, NormalizesAttributeValuesAsXmlSpecifies) {
   XmlFixture f;
   // A line end or a tab inside a value becomes a space, a reference becomes
   // what it stands for, and either kind of quote works.
@@ -270,7 +270,7 @@ TEST(XmlParser, GivesAttributeValuesAsXmlSaysTheyAre) {
   EXPECT_EQ(f.status, XmlStatus::kOk);
 }
 
-TEST(XmlParser, GivesTheBuiltInEntitiesAndNumberedCharactersAsText) {
+TEST(XmlParser, ExpandsTheBuiltInEntitiesAndCharacterReferencesInText) {
   XmlFixture f;
   EXPECT_EQ(f.Parse("<p>&lt;b&gt; &amp; &quot;q&quot; &apos;a&apos; &#160;|&#xA0;|&#8212;|&#x1F600;</p>"),
             "(p\n"
@@ -279,7 +279,7 @@ TEST(XmlParser, GivesTheBuiltInEntitiesAndNumberedCharactersAsText) {
   EXPECT_EQ(f.status, XmlStatus::kOk);
 }
 
-TEST(XmlParser, NamesAnEntityItDoesNotExpandWhenTheDocumentNamesADtd) {
+TEST(XmlParser, ReportsAnEntityItDoesNotExpandWhenTheDocumentNamesADtd) {
   XmlFixture f;
   // The way XHTML in an EPUB 2 book begins.
   const std::string doctype = R"(<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" )"
@@ -301,7 +301,7 @@ TEST(XmlParser, NamesAnEntityItDoesNotExpandWhenTheDocumentNamesADtd) {
   EXPECT_EQ(f.status, XmlStatus::kOk);
 }
 
-TEST(XmlParser, StopsAtAnEntityItDoesNotKnowWhenTheDocumentNamesNoDtd) {
+TEST(XmlParser, StopsAtAnUndefinedEntityWhenTheDocumentNamesNoDtd) {
   XmlFixture f;
   for (const char* start : {"", "<!DOCTYPE html>", "<?xml version=\"1.0\"?>\n"}) {
     const std::string events = f.Parse(std::string(start) + "<html><p>one&nbsp;two</p></html>");
@@ -332,7 +332,7 @@ TEST(XmlParser, DoesNotExpandEntitiesADocumentDeclaresForItself) {
   EXPECT_EQ(f.status, XmlStatus::kOk);
 }
 
-TEST(XmlParser, HasNothingToSayOfTheEntitiesThatBelongToDtds) {
+TEST(XmlParser, IgnoresTheParameterEntitiesOfADtd) {
   XmlFixture f;
   // Parameter entities, declared and used inside the document's own DTD.
   EXPECT_EQ(f.Parse(R"(<!DOCTYPE a PUBLIC "p" "s" [<!ENTITY % pe "<!ENTITY x 'y'>"> %pe; %other; ]><a>t</a>)"),
@@ -348,7 +348,7 @@ TEST(XmlParser, LeavesOutCommentsInstructionsAndDeclarations) {
   EXPECT_EQ(f.status, XmlStatus::kOk);
 }
 
-TEST(XmlParser, ReadsTheEncodingsItKnowsAndGivesUtf8) {
+TEST(XmlParser, DecodesTheEncodingsItSupportsToUtf8) {
   XmlFixture f;
   const std::string expected = "(a\nAt caf\xC3\xA9\n-na\xC3\xAFve \xE2\x80\x94 \xE6\x96\x87\n)a\n";
   // UTF-8, with and without the byte order mark that some editors write at
@@ -379,7 +379,7 @@ TEST(XmlParser, ReadsTheEncodingsItKnowsAndGivesUtf8) {
   EXPECT_EQ(f.status, XmlStatus::kOk);
 }
 
-TEST(XmlParser, RefusesAnEncodingItDoesNotKnow) {
+TEST(XmlParser, RejectsAnUnsupportedEncoding) {
   XmlFixture f;
   EXPECT_EQ(f.Parse("<?xml version=\"1.0\" encoding=\"windows-1252\"?><a>caf\xE9</a>"), "");
   EXPECT_EQ(f.status, XmlStatus::kUnsupportedEncoding);
@@ -387,7 +387,7 @@ TEST(XmlParser, RefusesAnEncodingItDoesNotKnow) {
   EXPECT_FALSE(f.parser.Finished());
 }
 
-TEST(XmlParser, SaysWhatIsWrongWithADocumentThatIsNotXmlAndWhere) {
+TEST(XmlParser, ReportsTheErrorAndWhereItIsInADocumentThatIsNotXml) {
   struct Case {
     const char* document;
     int code;
@@ -420,7 +420,7 @@ TEST(XmlParser, SaysWhatIsWrongWithADocumentThatIsNotXmlAndWhere) {
   EXPECT_EQ(f.parser.ByteOffset(), 10u);
 }
 
-TEST(XmlParser, TellsTheSameOfADocumentHoweverItIsCutUp) {
+TEST(XmlParser, ReportsTheSameEventsHoweverTheDocumentIsSplit) {
   const std::string doctype = R"(<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "xhtml11.dtd">)";
   const std::string document =
       "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" + doctype +
@@ -488,7 +488,7 @@ TEST(XmlParser, ReadsADocumentAPieceAtATime) {
   PiecewiseSource source(document, 100'000);
   Recorder recorder;
   ASSERT_EQ(f.parser.Begin(source, recorder), XmlStatus::kOk);
-  EXPECT_EQ(source.reads, 0) << "nothing is read until the first step";
+  EXPECT_EQ(source.reads, 0) << "the parser reads nothing until the first step";
   EXPECT_EQ(f.parser.Status(), XmlStatus::kOk);
   EXPECT_FALSE(f.parser.Finished());
 
@@ -496,7 +496,7 @@ TEST(XmlParser, ReadsADocumentAPieceAtATime) {
   std::uint32_t lastLine = 1;
   while (f.parser.Step()) {
     ++steps;
-    EXPECT_EQ(source.reads, steps) << "one read of the source a step";
+    EXPECT_EQ(source.reads, steps) << "one read of the source per step";
     EXPECT_EQ(f.parser.Status(), XmlStatus::kOk);
     EXPECT_FALSE(f.parser.Finished());
     EXPECT_GE(f.parser.Line(), lastLine);
@@ -519,7 +519,7 @@ TEST(XmlParser, ReadsADocumentAPieceAtATime) {
   EXPECT_LT(f.parser.Memory().HighWater(), 12'288u);
 }
 
-TEST(XmlParser, TellsOfNoMoreAtAStepThanItsPieceAndWhatThatFinishes) {
+TEST(XmlParser, ReportsNoMoreInAStepThanItsPieceAndWhatThatPieceCompletes) {
   // A declaration far longer than a piece, which expat has to hold whole
   // until it ends, followed by elements packed as closely as they can be.
   std::string document = "<!DOCTYPE html PUBLIC '-//W3C//DTD XHTML 1.1//EN' '";
@@ -664,7 +664,7 @@ TEST(XmlParser, ReportsTheEndOfAnEmptyElementTagWithItsStart) {
   EXPECT_EQ(one.reads, (std::vector<int>{1, 0, 0, 0, 0, 0, 1}));
 }
 
-TEST(XmlParser, ReportsTheSameErrorForADocumentThatIsNotXmlWhateverTheTagLimit) {
+TEST(XmlParser, ReportsTheSameErrorForADocumentThatIsNotXmlAtAnyTagLimit) {
   std::string document = "<a>";
   for (int i = 0; i < 300; ++i) {
     document += "<b>x</b>\n";
@@ -768,7 +768,7 @@ TEST(XmlParser, CanBeStoppedFromInsideAHandlerOrBetweenSteps) {
   EXPECT_EQ(f.status, XmlStatus::kOk);
 }
 
-TEST(XmlParser, TellsNothingMoreOnceAHandlerHasStoppedItEvenOfAnElementWithNothingInIt) {
+TEST(XmlParser, ReportsNothingMoreOnceAHandlerStopsItNotEvenTheEndOfAnEmptyElement) {
   XmlFixture f;
   f.recorder = Recorder();
   f.recorder.parser = &f.parser;
@@ -803,7 +803,7 @@ TEST(XmlParser, TellsNothingMoreOnceAHandlerHasStoppedItEvenOfAnElementWithNothi
   EXPECT_EQ(stopper.events, "(a\n(b\n)b\n");
 }
 
-TEST(XmlParser, SaysItWasStoppedWhateverElseWasWrongWhereItWasStopped) {
+TEST(XmlParser, ReportsThatItWasStoppedRatherThanAnErrorFoundAtTheSamePoint) {
   // A document that ends, unfinished, on a carriage return. The parser
   // holds that last character back until it knows that no line feed
   // follows, which it knows only at the document's end. So the parser
@@ -843,7 +843,7 @@ TEST(XmlParser, SaysItWasStoppedWhateverElseWasWrongWhereItWasStopped) {
   EXPECT_EQ(stopper.text, "one\n");
 }
 
-TEST(XmlParser, RefusesToBeUsedFromInsideOneOfItsOwnHandlers) {
+TEST(XmlParser, RejectsCallsFromInsideOneOfItsOwnHandlers) {
   // A handler that tries to start its parser on another document, and to
   // step it, while the parser is in the middle of reporting this one to it.
   struct Meddler final : bn::epub::XmlHandler {
@@ -871,7 +871,7 @@ TEST(XmlParser, RefusesToBeUsedFromInsideOneOfItsOwnHandlers) {
   meddler.parser = &f.parser;
   meddler.other = &other;
   bn::core::MemoryByteSource source(BytesOf("<a><b>one</b><c>two</c></a>"));
-  // The parser refuses each call, and reads the current document to its end
+  // The parser rejects each call, and reads the current document to its end
   // as if no call had been made.
   EXPECT_EQ(f.parser.Parse(source, meddler), XmlStatus::kOk);
   EXPECT_EQ(meddler.begun, XmlStatus::kInUse);
@@ -879,13 +879,13 @@ TEST(XmlParser, RefusesToBeUsedFromInsideOneOfItsOwnHandlers) {
   EXPECT_FALSE(meddler.stepped);
   EXPECT_EQ(meddler.events, "(a\n(b\n-one\n)b\n(c\n-two\n)c\n)a\n");
   EXPECT_TRUE(f.parser.Finished());
-  EXPECT_EQ(other.Remaining(), 8u) << "nothing was read of the other document";
+  EXPECT_EQ(other.Remaining(), 8u) << "the parser read nothing of the other document";
   EXPECT_TRUE(f.parser.Memory().IsConsistent());
   EXPECT_EQ(f.parser.Memory().MisuseCount(), 0u);
   EXPECT_STREQ(bn::epub::XmlStatusName(XmlStatus::kInUse), "in use");
 }
 
-TEST(XmlParser, LeavesOutOfAnAttributeAnEntityItDoesNotKnow) {
+TEST(XmlParser, LeavesAnUnknownEntityOutOfAnAttributeValue) {
   XmlFixture f;
   // In text, the parser reports such a reference. In the value of an
   // attribute there is nowhere to report it: the value comes without it, and
@@ -930,7 +930,7 @@ class OverclaimingSource final : public bn::core::ByteSource {
   }
 };
 
-TEST(XmlParser, DoesNotBelieveASourceThatSaysItReadMoreThanItWasAskedFor) {
+TEST(XmlParser, RejectsASourceThatClaimsToHaveReadMoreThanItWasAskedFor) {
   XmlFixture f;
   OverclaimingSource source;
   Recorder recorder;
@@ -939,7 +939,7 @@ TEST(XmlParser, DoesNotBelieveASourceThatSaysItReadMoreThanItWasAskedFor) {
   EXPECT_TRUE(f.parser.Memory().IsConsistent());
 }
 
-TEST(XmlParser, RefusesADocumentThatNeedsMoreMemoryThanItHas) {
+TEST(XmlParser, RejectsADocumentThatNeedsMoreMemoryThanItHas) {
   // Not enough memory to create a parser at all.
   XmlFixture tiny(512);
   EXPECT_EQ(tiny.Parse("<a/>"), "");
@@ -995,7 +995,7 @@ TEST(XmlParser, ReadsOneDocumentAfterAnotherInTheSameMemory) {
   EXPECT_EQ(f.parser.Memory().FailureCount(), 0u);
 }
 
-TEST(XmlParser, SaysHowMuchMemoryEachDocumentUsed) {
+TEST(XmlParser, ReportsHowMuchMemoryEachDocumentUsed) {
   XmlFixture f;
   f.Parse("<a>small</a>");
   const std::size_t small = f.parser.Memory().HighWaterSinceReset();
@@ -1009,7 +1009,7 @@ TEST(XmlParser, SaysHowMuchMemoryEachDocumentUsed) {
   EXPECT_EQ(f.parser.Memory().HighWater(), large);
 }
 
-TEST(XmlParser, KeepsUpWithManyAttributesLongNamesAndDeepNesting) {
+TEST(XmlParser, HandlesManyAttributesLongNamesAndDeepNesting) {
   // More of each than the parser allocates room for at the start, so that
   // it has to allocate more as it goes.
   std::string document = "<root";
@@ -1043,7 +1043,7 @@ TEST(XmlParser, KeepsUpWithManyAttributesLongNamesAndDeepNesting) {
   EXPECT_EQ(f.parser.Memory().FailureCount(), 0u);
 }
 
-TEST(XmlParser, GivesItsMemoryBackWhenItIsDestroyed) {
+TEST(XmlParser, ReleasesItsMemoryWhenItIsDestroyed) {
   std::vector<std::uint8_t> memory(16'384);
   {
     XmlParser parser(memory);
@@ -1086,7 +1086,7 @@ TEST(XmlParser, CanBeUsedFromInsideTheHandlerOfAnother) {
   EXPECT_EQ(outer.parser.Memory().MisuseCount(), 0u);
 }
 
-TEST(XmlParser, TellsTheSameWhateverItsSalt) {
+TEST(XmlParser, ReportsTheSameEventsWithAnySalt) {
   XmlFixture f;
   const std::string document = "<a one=\"1\" two=\"2\" three=\"3\"><b/><c/><d/><e/><f/><g/></a>";
   const std::string plain = f.Parse(document);
@@ -1179,10 +1179,10 @@ TEST(XmlEventDigest, IsTheCountAndTheChecksumOfTheEventsWrittenAsLines) {
   EXPECT_EQ(running.Events(), 0u);
   EXPECT_EQ(running.Bytes(), 0u);
   running.EndDocument();
-  EXPECT_EQ(running.Bytes(), 0u) << "with no text waiting there is nothing to end";
+  EXPECT_EQ(running.Bytes(), 0u) << "with no text pending, EndDocument() has nothing to end";
 }
 
-TEST(XmlEventDigest, KnowsAnXmlFileByTheEndOfItsName) {
+TEST(XmlEventDigest, RecognizesAnXmlFileByItsNameEnding) {
   for (const char* name : {"a.xhtml", "OEBPS/text/chapter 1.XHTML", "b.html", "c.htm", "d.xml", "content.opf",
                            "toc.ncx", "TOC.NCX", ".xml", "two.dots.Html"}) {
     EXPECT_TRUE(bn::epub::HasXmlFileEnding(name)) << name;

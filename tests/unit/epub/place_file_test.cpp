@@ -90,7 +90,7 @@ void ExpectSlot(const Bytes& bytes, std::size_t slot, const SavedPlace& place, s
   EXPECT_EQ(U32(bytes, at + 508), Crc(bytes, at, at + 508));
 }
 
-TEST(PlaceFile, ReadsNothingWhereNoPlaceWasSaved) {
+TEST(PlaceFile, ReturnsNoneWhereNoPlaceWasSaved) {
   PlaceFixture fixture;
   EXPECT_EQ(fixture.Read(), std::unexpected(PlaceStatus::kNone));
 
@@ -105,7 +105,7 @@ TEST(PlaceFile, ReadsNothingWhereNoPlaceWasSaved) {
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
 
-TEST(PlaceFile, SavesTheFirstPlaceInTheFirstSlotOfAFileOfItsOwn) {
+TEST(PlaceFile, SavesTheFirstPlaceInTheFirstSlotOfANewFile) {
   PlaceFixture fixture;
   const SavedPlace place = Place(4, 17, 260, 9876);
   ASSERT_EQ(fixture.Write(place), PlaceStatus::kOk);
@@ -121,7 +121,7 @@ TEST(PlaceFile, SavesTheFirstPlaceInTheFirstSlotOfAFileOfItsOwn) {
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
 
-TEST(PlaceFile, SavesEachPlaceOverTheSlotThatIsNotTheNewerWithTheNextNumber) {
+TEST(PlaceFile, SavesEachPlaceOverTheSlotThatIsNotTheNewerWithTheNextSequenceNumber) {
   PlaceFixture fixture;
   const std::array<SavedPlace, 4> places = {Place(0, 0, 0, 0), Place(0, 3, 40, 300), Place(2, 1, 0, 100),
                                             Place(2, 9, 512, 1700)};
@@ -147,7 +147,7 @@ TEST(PlaceFile, SavesEachPlaceOverTheSlotThatIsNotTheNewerWithTheNextNumber) {
   EXPECT_EQ(fixture.OnCard().size(), 1024U);
 }
 
-TEST(PlaceFile, ReadsTheNewerSlotThatIsWhole) {
+TEST(PlaceFile, ReadsTheNewerOfTheWholeSlots) {
   PlaceFixture fixture;
   ASSERT_EQ(fixture.Write(Place(1, 1, 1, 100)), PlaceStatus::kOk);
   ASSERT_EQ(fixture.Write(Place(2, 2, 2, 200)), PlaceStatus::kOk);
@@ -183,7 +183,7 @@ TEST(PlaceFile, ReadsTheNewerSlotThatIsWhole) {
   EXPECT_EQ(fixture.Read(), Place(2, 2, 2, 200));
 }
 
-TEST(PlaceFile, CountsOnPastTheLastNumberThereIs) {
+TEST(PlaceFile, WrapsTheSequenceNumberPastItsLargestValue) {
   PlaceFixture fixture;
   Bytes last(512);
   bn::epub::StorePlaceSlot(Place(1, 1, 1, 100), 0xFFFFFFFF, std::span<std::uint8_t, 512>(last));
@@ -204,7 +204,7 @@ TEST(PlaceFile, CountsOnPastTheLastNumberThereIs) {
   EXPECT_EQ(fixture.Read(), Place(4, 4, 4, 400));
 }
 
-TEST(PlaceFile, LosesOnlyThePlaceBeingSavedWhenThePowerGoes) {
+TEST(PlaceFile, LosesOnlyThePlaceBeingSavedWhenThePowerFails) {
   struct Torn {
     std::size_t bytes;
     bool spoils;
@@ -244,7 +244,7 @@ TEST(PlaceFile, LosesOnlyThePlaceBeingSavedWhenThePowerGoes) {
   EXPECT_EQ(runs, 40);
 }
 
-TEST(PlaceFile, SaysWhenStorageFails) {
+TEST(PlaceFile, ReportsStorageFailures) {
   {
     PlaceFixture fixture;
     ASSERT_EQ(fixture.Write(Place(1, 1, 1, 100)), PlaceStatus::kOk);
@@ -275,7 +275,7 @@ TEST(PlaceFile, SaysWhenStorageFails) {
   }
 }
 
-TEST(PlaceFile, SavesItsFirstSlotAgainInAFileThatWasCutShort) {
+TEST(PlaceFile, RewritesTheFirstSlotOfAFileThatWasCutShort) {
   PlaceFixture fixture;
   fixture.storage.Put(kPath, Bytes(200, 0x5C));
   ASSERT_EQ(fixture.Write(Place(5, 6, 7, 800)), PlaceStatus::kOk);
@@ -283,7 +283,7 @@ TEST(PlaceFile, SavesItsFirstSlotAgainInAFileThatWasCutShort) {
   ExpectSlot(fixture.OnCard(), 0, Place(5, 6, 7, 800), 1);
 }
 
-TEST(SavedPlace, IsOfTheBookWhoseEpubItWasSavedFromUnderAnyTextRules) {
+TEST(SavedPlace, MatchesABundleOfTheEpubItWasSavedFromUnderAnyTextRules) {
   BundleBook book;
   book.epubBytes = 123456;
   book.epubModified = 0x5A2B1C3D;
@@ -310,7 +310,7 @@ TEST(SavedPlace, IsOfTheBookWhoseEpubItWasSavedFromUnderAnyTextRules) {
   EXPECT_TRUE(bn::epub::PlaceIsOf(place, copied));
 }
 
-TEST(SavedPlace, IsTakenAsItIsUnderItsOwnRules) {
+TEST(SavedPlace, IsUsedUnchangedUnderItsOwnTextRules) {
   EXPECT_EQ(bn::epub::PlaceUnderItsRules(Place(0, 3, 40, 0), 10), (PlaceInChapter{.block = 3, .into = 40}));
   EXPECT_EQ(bn::epub::PlaceUnderItsRules(Place(0, 9, 40, 0), 10), (PlaceInChapter{.block = 9, .into = 40}));
   // A block that the chapter does not have: the chapter's last block.

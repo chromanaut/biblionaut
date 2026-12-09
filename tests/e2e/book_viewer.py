@@ -280,7 +280,7 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
         said.append([line for line in lines if line.startswith("book: picture ")])
         made_said.append([line for line in lines if line.startswith("book: picture.bundle: its bundle made in ")
                           or line.startswith("book: chapter 1 imported in ")])
-        given_up.append([line for line in lines if line.startswith("book: the viewer frees all the memory it can")])
+        given_up.append([line for line in lines if line.startswith("book: the viewer frees ")])
         # After the gray pass: the ink of each pixel of the page.
         depth, rows = read_png(pictures[-1])
         expect(depth == 2, f"the viewer shows the page with a picture at {depth} bits per pixel")
@@ -304,8 +304,11 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
     expect(len(made_said[0]) == (2 if epub_alone else 0) and not made_said[1],
            f"the runs logged {made_said} about making the bundle and importing the chapter")
     # The desktop simulates an X4 here, which has no PSRAM, so the viewer frees
-    # its memory to make the bundle, and again to import the chapter.
-    expect(len(given_up[0]) == (2 if epub_alone else 0) and not given_up[1],
+    # its pages' memory to make the bundle, and again to import the chapter.
+    # The importer fits beside the panel's memory, so it frees nothing more.
+    pages_given_up = ["book: the viewer frees its pages' memory to make the book's bundle",
+                      "book: the viewer frees its pages' memory to import the chapter"]
+    expect(given_up[0] == (pages_given_up if epub_alone else []) and not given_up[1],
            f"the runs logged {given_up} about freeing memory to import")
     expect(bundle.is_file(), "the picture's bundle is not on the card")
 

@@ -221,7 +221,7 @@ TEST(DrawingViewer, WritesEachBandToBothPlanes) {
   }
 }
 
-TEST(DrawingViewer, FitsADrawingToThePageAsLargeAsItGoesInTheMiddle) {
+TEST(DrawingViewer, FitsADrawingToThePageAsLargeAsItFitsAndCentersIt) {
   Fixture fixture;
   fixture.Put("a.svg", Svg(10, 10, "<rect width='10' height='10'/>"));
   fixture.Start();
@@ -246,7 +246,7 @@ TEST(DrawingViewer, DrawsAHairlineAPixelWideAndSolid) {
   EXPECT_EQ(fixture.BlackCount(), 36U);
 }
 
-TEST(DrawingViewer, TurnsTheDrawingTheWayThePanelIsTurnedToBeRead) {
+TEST(DrawingViewer, RotatesADrawingAsThePanelIsRotatedForReading) {
   // The panel's picture is turned a quarter clockwise to be read: a page
   // 24 wide and 40 high, whose top is the panel's left.
   Fixture fixture;
@@ -263,7 +263,7 @@ TEST(DrawingViewer, TurnsTheDrawingTheWayThePanelIsTurnedToBeRead) {
   }
 }
 
-TEST(DrawingViewer, AGrayComesOutAsDotsAsDarkOnTheWhole) {
+TEST(DrawingViewer, DithersAGrayToDotsAsDarkOnAverage) {
   Fixture fixture;
   fixture.Put("a.svg", Svg(40, 24, "<rect width='40' height='24' fill='#808080'/>"));
   fixture.Start();
@@ -272,7 +272,7 @@ TEST(DrawingViewer, AGrayComesOutAsDotsAsDarkOnTheWhole) {
   EXPECT_NEAR(static_cast<double>(black), (40.0 * 24.0) / 2, 20.0);
 }
 
-TEST(DrawingViewer, ATourShowsEachDrawingTwiceByItselfTheSecondTimeFromTheCacheAndStops) {
+TEST(DrawingViewer, OnATourShowsEachDrawingTwiceWithNoPressTheSecondTimeFromTheCacheThenStops) {
   Fixture fixture;
   for (const char* name : {"1.svg", "2.svg", "3.svg"}) {
     fixture.Put(name, Svg(40, 24, "<circle cx='20' cy='12' r='9'/>"));
@@ -304,7 +304,7 @@ TEST(DrawingViewer, ATourShowsEachDrawingTwiceByItselfTheSecondTimeFromTheCacheA
   }
 }
 
-TEST(DrawingViewer, ATourOfOneDrawingShowsItTwice) {
+TEST(DrawingViewer, OnATourShowsASingleDrawingTwice) {
   Fixture fixture;
   fixture.Put("1.svg", Svg(40, 24, "<circle cx='20' cy='12' r='9'/>"));
   fixture.Start(true);
@@ -318,7 +318,7 @@ TEST(DrawingViewer, ATourOfOneDrawingShowsItTwice) {
   EXPECT_EQ(lines[2], "drawings: the tour is over, 2 shown");
 }
 
-TEST(DrawingViewer, ATourPassesOverWhatItCannotShowAndGoesOn) {
+TEST(DrawingViewer, OnATourSkipsFilesItCannotShowAndContinues) {
   // The viewer cannot show the first, one in the middle or the last: the line
   // for each states why, and the tour continues to the end.
   Fixture fixture;
@@ -346,7 +346,7 @@ TEST(DrawingViewer, ATourPassesOverWhatItCannotShowAndGoesOn) {
   EXPECT_EQ(lines[10], "drawings: the tour is over, 4 shown");
 }
 
-TEST(DrawingViewer, DownAndUpGoFromOneToTheNextAndRoundAndBackAndConfirmRedraw) {
+TEST(DrawingViewer, StepsWithDownAndUpWrappingAroundAndRedrawsWithConfirmAndBack) {
   Fixture fixture;
   for (const char* name : {"1.svg", "2.svg", "3.svg"}) {
     fixture.Put(name, Svg(40, 24, ""));
@@ -369,7 +369,7 @@ TEST(DrawingViewer, DownAndUpGoFromOneToTheNextAndRoundAndBackAndConfirmRedraw) 
   EXPECT_EQ(fixture.viewer->Shown(), 5U);
 }
 
-TEST(DrawingViewer, APressWhileADrawingIsBeingDrawnGivesItUpForTheOneAskedFor) {
+TEST(DrawingViewer, AbandonsADrawingInProgressForTheOneAPressRequests) {
   Fixture fixture;
   std::string many;
   for (int shape = 0; shape < 400; ++shape) {
@@ -391,7 +391,7 @@ TEST(DrawingViewer, APressWhileADrawingIsBeingDrawnGivesItUpForTheOneAskedFor) {
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
 
-TEST(DrawingViewer, ATurnDrawsForAboutItsSliceAndNoMore) {
+TEST(DrawingViewer, DrawsForAboutASliceEachTurnAndNoLonger) {
   Fixture fixture;
   std::string many;
   for (int shape = 0; shape < 2000; ++shape) {
@@ -418,7 +418,7 @@ TEST(DrawingViewer, ATurnDrawsForAboutItsSliceAndNoMore) {
   EXPECT_LE(longest, DrawingViewer::kSliceUs + 2000);
 }
 
-TEST(DrawingViewer, SaysWhatEachDrawingCameToAndWhatWasLeftOut) {
+TEST(DrawingViewer, LogsHowEachDrawingEndedAndWhatTheRendererLeftOut) {
   Fixture fixture;
   fixture.Put("words.svg",
               Svg(40, 24, "<rect width='4' height='4' stroke='#000'/><line x2='9' stroke='#000'/><text>Words</text>"));
@@ -430,7 +430,7 @@ TEST(DrawingViewer, SaysWhatEachDrawingCameToAndWhatWasLeftOut) {
   EXPECT_NE(line.find("left out: text,"), std::string::npos) << line;
 }
 
-TEST(DrawingViewer, SaysWhereEachDrawingsTimeWentOnceItIsShown) {
+TEST(DrawingViewer, LogsWhereEachDrawingsTimeWentOnceItIsShown) {
   Fixture fixture;
   fixture.Put("a.svg", Svg(40, 24, "<rect width='40' height='24'/>"));
   fixture.Start();
@@ -452,7 +452,7 @@ TEST(DrawingViewer, SaysWhereEachDrawingsTimeWentOnceItIsShown) {
   EXPECT_EQ(fixture.Lines().size(), 1U);
 }
 
-TEST(DrawingViewer, ReadsADrawingOnceForItsSizeAndOnceToKeepWhatItDraws) {
+TEST(DrawingViewer, ReadsADrawingOnceForItsSizeAndOnceToRecordWhatItDraws) {
   // A file of several kilobytes, which the viewer reads a kilobyte at a time:
   // once up to its first tag, and once whole, however many bands the panel has.
   Fixture fixture;
@@ -474,7 +474,7 @@ TEST(DrawingViewer, ReadsADrawingOnceForItsSizeAndOnceToKeepWhatItDraws) {
   EXPECT_EQ(drawingReads, 1 + ((file.size() + DrawingViewer::kReadBytes - 1) / DrawingViewer::kReadBytes));
 }
 
-TEST(DrawingViewer, WritesWhatItKeepsAFewKilobytesAtATime) {
+TEST(DrawingViewer, WritesTheRecordingToTheCardAFewKilobytesAtATime) {
   // A panel wide enough for a band of grays of several kilobytes, and a drawing
   // that records many chunks. The viewer gathers the chunks and writes them to
   // the card as many to a write as the band of grays holds (400 by 16 bytes, so
@@ -517,7 +517,7 @@ TEST(DrawingViewer, WritesWhatItKeepsAFewKilobytesAtATime) {
   EXPECT_LE(writes, (chunks / 12) + 1) << timed[1];
 }
 
-TEST(DrawingViewer, DrawsAsBeforeWhenTheCardWillNotKeepTheDrawing) {
+TEST(DrawingViewer, DrawsTheSameWhenTheCardCannotStoreTheRecording) {
   const std::string file = Svg(40, 24, "<circle cx='20' cy='12' r='9'/><rect x='2' y='2' width='9' height='20'/>");
   Fixture kept;
   kept.Put("a.svg", file);
@@ -536,7 +536,7 @@ TEST(DrawingViewer, DrawsAsBeforeWhenTheCardWillNotKeepTheDrawing) {
   EXPECT_EQ(timed[1], "drawing 1 timed: not spooled: store failed");
 }
 
-TEST(DrawingViewer, WithNoDrawingsLeavesThePanelBlankAndSaysWhy) {
+TEST(DrawingViewer, LeavesThePanelBlankWithNoDrawingsAndLogsWhy) {
   Fixture fixture;
   fixture.Start();
   fixture.Settle(100);
@@ -560,7 +560,7 @@ TEST(DrawingViewer, WithNoDrawingsLeavesThePanelBlankAndSaysWhy) {
   EXPECT_EQ(broken.BlackCount(), 40U * 24U);
 }
 
-TEST(DrawingViewer, SleepsWhenAskedOnceThePanelIsAtRest) {
+TEST(DrawingViewer, SleepsOnRequestOnceThePanelIsAtRest) {
   Fixture fixture;
   fixture.Put("a.svg", Svg(40, 24, "<rect width='4' height='4'/>"));
   fixture.Start();
@@ -633,7 +633,7 @@ std::vector<std::uint8_t> GrayGif(std::uint32_t width, std::uint32_t height, Gra
   return gif.Bytes();
 }
 
-TEST(DrawingViewer, ShowsAPictureFittedToThePageInTheMiddle) {
+TEST(DrawingViewer, ShowsAPictureFittedToThePageAndCentered) {
   // Black, twice as wide as high: shown at the page's width and a little more
   // than half its height, centered vertically.
   Fixture fixture;
@@ -649,7 +649,7 @@ TEST(DrawingViewer, ShowsAPictureFittedToThePageInTheMiddle) {
   ASSERT_EQ(fixture.Refreshes(), std::vector<bn::core::RefreshMode>{bn::core::RefreshMode::kFull});
 }
 
-TEST(DrawingViewer, TurnsAPictureTheWayThePanelIsTurnedToBeRead) {
+TEST(DrawingViewer, RotatesAPictureAsThePanelIsRotatedForReading) {
   // With the panel turned a quarter clockwise for reading, the page's top is
   // the panel's left: a picture that is black above and white below shows black
   // on the left.
@@ -666,7 +666,7 @@ TEST(DrawingViewer, TurnsAPictureTheWayThePanelIsTurnedToBeRead) {
   }
 }
 
-TEST(DrawingViewer, GivesThePanelNoBandBeforeItIsDrawn) {
+TEST(DrawingViewer, PassesThePanelNoBandBeforeDrawingIt) {
   // Two bands. The panel, given turns of its own while the viewer has not yet
   // drawn the second, takes nothing more than the first.
   Fixture fixture;
@@ -714,7 +714,7 @@ TEST(DrawingViewer, WritesAPictureEightRowsAtATimeToBothPlanes) {
   }
 }
 
-TEST(DrawingViewer, WritesAPictureOnATurnedPanelAColumnOfABytesWidthAtATime) {
+TEST(DrawingViewer, WritesAPictureToARotatedPanelOneColumnAByteWideAtATime) {
   // On a panel turned a quarter, eight of the page's rows are a column of the
   // panel one byte wide and the panel's height. The viewer writes them as they
   // come, each to both planes, every column once, and keeps none of the panel.
@@ -749,7 +749,7 @@ TEST(DrawingViewer, WritesAPictureOnATurnedPanelAColumnOfABytesWidthAtATime) {
   }
 }
 
-TEST(DrawingViewer, ReadsAPictureThroughOnce) {
+TEST(DrawingViewer, ReadsAPictureFileOnce) {
   // The viewer reads its header, and then the whole file once, on a panel for
   // which it would once have read the picture three times.
   Fixture fixture;
@@ -770,7 +770,7 @@ TEST(DrawingViewer, ReadsAPictureThroughOnce) {
   EXPECT_LT(asked, file.size() + 16384) << "of " << file.size();
 }
 
-TEST(DrawingViewer, AGrayPictureComesOutAsDotsAsDarkOnTheWhole) {
+TEST(DrawingViewer, DithersAGrayPictureToDotsAsDarkOnAverage) {
   Fixture fixture;
   fixture.storage.Put("/drawings/p.png", GrayPng(40, 24, [](auto, auto) { return 128; }));
   fixture.Start();
@@ -780,7 +780,7 @@ TEST(DrawingViewer, AGrayPictureComesOutAsDotsAsDarkOnTheWhole) {
   EXPECT_LT(black, 40U * 24U * 3 / 5);
 }
 
-TEST(DrawingViewer, SaysWhatEachPictureCameToAndWhatItTook) {
+TEST(DrawingViewer, LogsHowEachPictureEndedAndHowLongItTook) {
   Fixture fixture;
   fixture.storage.Put("/drawings/p.png", GrayPng(20, 10, [](auto, auto) { return 0; }));
   fixture.Start();
@@ -813,7 +813,7 @@ TEST(DrawingViewer, ShowsPicturesAndDrawingsTogetherInTheOrderOfTheirNames) {
   EXPECT_EQ(fixture.BlackCount(), 40U * 24U);
 }
 
-TEST(DrawingViewer, SaysWhyAPictureIsNotShownAndLeavesThePanelAlone) {
+TEST(DrawingViewer, LogsWhyItDoesNotShowAPictureAndLeavesThePanelUnchanged) {
   const auto notShown = [](const std::vector<std::uint8_t>& file) {
     Fixture fixture;
     fixture.storage.Put("/drawings/p.png", file);
@@ -859,7 +859,7 @@ TEST(DrawingViewer, ShowsAGifAsItShowsAPngOfTheSameGrays) {
   EXPECT_EQ(shown[0], shown[1]);
 }
 
-TEST(DrawingViewer, SaysWhyAGifIsNotShown) {
+TEST(DrawingViewer, LogsWhyItDoesNotShowAGif) {
   const auto notShown = [](const std::vector<std::uint8_t>& file) {
     Fixture fixture;
     fixture.storage.Put("/drawings/p.gif", file);
@@ -876,7 +876,7 @@ TEST(DrawingViewer, SaysWhyAGifIsNotShown) {
             "picture 1 of 1: p.gif, not shown: its rows need 17000 bytes");
 }
 
-TEST(DrawingViewer, ShowsAnInterlacedGifAsWhiteAndSaysWhy) {
+TEST(DrawingViewer, ShowsAWhitePageForAnInterlacedGifAndLogsWhy) {
   // Its header does not state that it is interlaced: its image's descriptor
   // does, once the viewer has begun its rows.
   Fixture fixture;
@@ -914,7 +914,7 @@ std::vector<std::uint8_t> GrayJpeg(std::uint32_t width, std::uint32_t height, Bl
   return bn::test::JpegFile(picture, options);
 }
 
-TEST(DrawingViewer, ShowsAJpegReadAsSmallAsItCanBeAndStillBeAsLargeAsItIsShown) {
+TEST(DrawingViewer, ShowsAJpegDecodedAtTheSmallestSizeThatIsAtLeastTheSizeShown) {
   // 160 by 96, black on the left half and white on the right, and shown 40 by
   // 24: the viewer reads it at a quarter, which is that size.
   Fixture fixture;
@@ -952,7 +952,7 @@ TEST(DrawingViewer, ShowsAProgressiveJpegFromItsFirstScanAtAnEighth) {
       << line;
 }
 
-TEST(DrawingViewer, SaysWhyAJpegIsNotShown) {
+TEST(DrawingViewer, LogsWhyItDoesNotShowAJpeg) {
   Fixture fixture;
   fixture.storage.Put("/drawings/p.jpg", GrayJpeg(16, 16, [](auto, auto) { return true; }, false, /*cmyk=*/true));
   fixture.Start();
@@ -962,7 +962,7 @@ TEST(DrawingViewer, SaysWhyAJpegIsNotShown) {
   EXPECT_EQ(fixture.Lines().back(), "picture 1 of 1: p.jpg, not shown: unsupported");
 }
 
-TEST(DrawingViewer, APressWhileAPictureIsBeingReadGivesItUpForTheOneAskedFor) {
+TEST(DrawingViewer, AbandonsAPictureItIsReadingForTheOneAPressRequests) {
   Fixture fixture;
   fixture.clock.step = 1000;  // So that a turn reads little.
   fixture.storage.Put("/drawings/a.png", GrayPng(400, 400, [](std::uint32_t x, std::uint32_t y) {
@@ -981,7 +981,7 @@ TEST(DrawingViewer, APressWhileAPictureIsBeingReadGivesItUpForTheOneAskedFor) {
   EXPECT_EQ(fixture.BlackCount(), 40U * 24U);
 }
 
-TEST(DrawingViewer, ATurnReadsAPictureForAboutItsSliceAndNoMore) {
+TEST(DrawingViewer, ReadsAPictureForAboutASliceEachTurnAndNoLonger) {
   Fixture fixture;
   fixture.clock.step = 500;
   fixture.storage.Put("/drawings/a.png", GrayPng(600, 600, [](std::uint32_t x, std::uint32_t y) {
@@ -1020,7 +1020,7 @@ std::vector<std::string> CacheFiles(const Fixture& fixture) {
   return files;
 }
 
-TEST(DrawingViewer, ShowsWhatItHasShownBeforeFromTheCacheJustAsItWasDrawn) {
+TEST(DrawingViewer, ShowsFromTheCacheExactlyWhatItShowedBefore) {
   // A drawing of grays with shapes that reach past its edges, and a picture of
   // grays, neither of them the page's shape, with the panel held each way: the
   // second time, from the cache, the panel shows what it showed the first time.
@@ -1060,7 +1060,7 @@ TEST(DrawingViewer, ShowsWhatItHasShownBeforeFromTheCacheJustAsItWasDrawn) {
   }
 }
 
-TEST(DrawingViewer, DrawsAgainWhatHasChangedSinceItWasKept) {
+TEST(DrawingViewer, RedrawsWhatHasChangedSinceItWasCached) {
   // The same size, different shapes: the viewer does not show what it kept.
   Fixture fixture;
   fixture.Put("a.svg", Svg(40, 24, "<rect x='0' width='20' height='24'/>"));
@@ -1082,7 +1082,7 @@ TEST(DrawingViewer, DrawsAgainWhatHasChangedSinceItWasKept) {
   EXPECT_TRUE(fixture.Black(35, 12));
 }
 
-TEST(DrawingViewer, DrawsAgainAndKeepsAgainWhatItFindsDamaged) {
+TEST(DrawingViewer, RedrawsAndCachesAgainWhatTheCacheFindsDamaged) {
   for (const bool cut : {false, true}) {
     Fixture fixture;
     fixture.Put("a.svg", Svg(40, 24, "<circle cx='20' cy='12' r='9' fill='#555'/>"));
@@ -1114,7 +1114,7 @@ TEST(DrawingViewer, DrawsAgainAndKeepsAgainWhatItFindsDamaged) {
   }
 }
 
-TEST(DrawingViewer, SaysWhenTheCardWillNotKeepWhatItShows) {
+TEST(DrawingViewer, LogsWhenTheCardCannotStoreWhatItShows) {
   Fixture fixture;
   fixture.Put("a.svg", Svg(40, 24, "<circle cx='20' cy='12' r='9'/>"));
   fixture.storage.failWrites = bn::core::StorageStatus::kNoSpace;
@@ -1127,7 +1127,7 @@ TEST(DrawingViewer, SaysWhenTheCardWillNotKeepWhatItShows) {
   EXPECT_EQ(cached[0], "drawing 1 cache: not kept: store failed");
 }
 
-TEST(DrawingViewer, WhatWasGivenUpBeforeItWasAllKeptIsDrawnAgain) {
+TEST(DrawingViewer, RedrawsADrawingItAbandonedBeforeCachingItInFull) {
   // Two drawings on a panel of ten bands: the viewer abandons the first for the
   // second once it has written one of the first's bands, and then goes back to
   // the first. It draws the first whole, and does not take it half-kept from
@@ -1234,7 +1234,7 @@ TEST(DrawingViewer, ShowsAPictureInFourLevelsThroughAGrayPassOnAPanelWithGrays) 
   EXPECT_NE(timed[0].find(" ms, gray pass "), std::string::npos) << timed[0];
 }
 
-TEST(DrawingViewer, PutsAPicturesGraysWhereItsPixelsFallInEachTurnOfThePanel) {
+TEST(DrawingViewer, PlacesEachGrayOfAPictureAtItsPixelInEachRotationOfThePanel) {
   // A square panel, so that the viewer shows a picture of its size unscaled in
   // every turn: each of the picture's four bands, black to white, is one level,
   // wherever the turn puts it.
@@ -1319,7 +1319,7 @@ TEST(DrawingViewer, HasNoGrayPassForAPictureWithNoGrays) {
   EXPECT_EQ(timed[0].find("gray"), std::string::npos) << timed[0];
 }
 
-TEST(DrawingViewer, LeavesAPictureInBlackAndWhiteWhenItCouldNotBeKept) {
+TEST(DrawingViewer, LeavesAPictureInBlackAndWhiteWhenTheCacheCannotStoreIt) {
   // Its grays come back from the cache. With nothing kept, there is no gray
   // pass: the viewer switches the voltages off and logs a line that states why.
   // The panel kept the voltages up for the grays it saw, until the viewer asked
@@ -1462,7 +1462,7 @@ TEST(DrawingViewer, HasNoGrayPassForADrawingInBlackAndWhite) {
 
 // ---- Drawings and pictures in the same memory ----
 
-TEST(DrawingViewer, ADrawingAndAPictureShownInTurnEachComeOutAsItDoesAlone) {
+TEST(DrawingViewer, ShowsDrawingsAndPicturesInTurnExactlyAsItShowsEachAlone) {
   // A picture's rows, and the sums the scaler uses for it, lie in the memory
   // for what a drawing defines, and the viewer reads a picture's file through
   // the memory that it reads a drawing's file into. So the viewer shows each
@@ -1534,7 +1534,7 @@ TEST(DrawingViewer, ADrawingAndAPictureShownInTurnEachComeOutAsItDoesAlone) {
   }
 }
 
-TEST(DrawingViewer, APictureWhoseRowsFillTheirMemoryLeavesTheSumsAfterThemAlone) {
+TEST(DrawingViewer, ShowsAPictureWhoseRowsFillTheirMemoryWithoutOverwritingTheSums) {
   // 8,000 pixels across: its two rows fill nearly all of the memory for a
   // picture's rows, and the sums the scaler uses for it lie just after them.
   Fixture fixture;
@@ -1553,7 +1553,7 @@ TEST(DrawingViewer, APictureWhoseRowsFillTheirMemoryLeavesTheSumsAfterThemAlone)
   }
 }
 
-TEST(DrawingViewer, ShowsAPictureOnAPanelTooLongForItsSumsToLieWithWhatADrawingDefines) {
+TEST(DrawingViewer, ShowsAPictureOnAPanelTooLongForTheScalersSumsToFitInTheMemoryForDefinitions) {
   // On a panel longer than 1,024 pixels, the scaler's sums have no room after a
   // picture's rows in the memory for what a drawing defines, so they are
   // allocated from the heap: the viewer shows the picture the same, and a

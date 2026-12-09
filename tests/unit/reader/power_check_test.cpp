@@ -115,7 +115,7 @@ TEST(PowerCheck, DoesNothingUntilItIsBegun) {
   EXPECT_EQ(fixture.storage.entries.count("/biblionaut-power"), 0U);
 }
 
-TEST(PowerCheck, BeginsAFileOfItsOwnAndPutsTheDeviceInTheModeItWasGiven) {
+TEST(PowerCheck, CreatesAFileOfItsOwnAndSetsTheDeviceToTheGivenMode) {
   PowerFixture fixture;
   fixture.Make({.mode = PowerMode::kLightSleep});
   fixture.check->Begin();
@@ -135,7 +135,7 @@ TEST(PowerCheck, BeginsAFileOfItsOwnAndPutsTheDeviceInTheModeItWasGiven) {
   EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").size(), 1U);
 }
 
-TEST(PowerCheck, TakesANumberNotYetUsedHoweverManyFilesThereAre) {
+TEST(PowerCheck, PicksTheFirstUnusedNumberHoweverManyFilesThereAre) {
   for (const int already : {1, 2, 3, 4, 7, 8, 37, 100}) {
     PowerFixture fixture;
     for (int number = 1; number <= already; ++number) {
@@ -209,7 +209,7 @@ TEST(PowerCheck, WritesALineAtEachIntervalWithWhatHasHappenedSinceTheLast) {
   EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").size(), 3U);
 }
 
-TEST(PowerCheck, SaysWhenTheBatteryCouldNotBeReadOrWasReadWithoutCalibration) {
+TEST(PowerCheck, RecordsWhenTheBatteryCouldNotBeReadOrWasReadWithoutCalibration) {
   PowerFixture fixture;
   fixture.Make();
   fixture.check->Begin();
@@ -277,7 +277,7 @@ TEST(PowerCheck, WritesNoGaugeLineOnADeviceWithoutAGauge) {
   EXPECT_GT(fixture.power.currentReads, 0);
 }
 
-TEST(PowerCheck, MakesEveryLineSafeBeforeGoingOnSoThatALossOfPowerLosesNone) {
+TEST(PowerCheck, SyncsEveryLineAsItWritesItSoThatAPowerLossLosesNone) {
   PowerFixture fixture;
   fixture.Make();
   fixture.check->Begin();
@@ -289,7 +289,7 @@ TEST(PowerCheck, MakesEveryLineSafeBeforeGoingOnSoThatALossOfPowerLosesNone) {
   EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").size(), 3U);
 }
 
-TEST(PowerCheck, NotesEachButtonEventAtTheNextTurnWithHowLongTheLoopTookToHaveIt) {
+TEST(PowerCheck, RecordsEachButtonEventAtTheNextTurnWithHowLongTheLoopTookToReceiveIt) {
   PowerFixture fixture;
   fixture.Make();
   fixture.check->Begin();
@@ -320,7 +320,7 @@ TEST(PowerCheck, NotesEachButtonEventAtTheNextTurnWithHowLongTheLoopTookToHaveIt
   EXPECT_NE(fixture.FileLines("/biblionaut-power/0001.log").back().find(" events=3 "), std::string::npos);
 }
 
-TEST(PowerCheck, NotesEachRefreshAndHowLongItTook) {
+TEST(PowerCheck, RecordsEachRefreshAndHowLongItTook) {
   PowerFixture fixture;
   fixture.display.present = true;
   fixture.viewer.Start();  // The first picture,
@@ -345,7 +345,7 @@ TEST(PowerCheck, NotesEachRefreshAndHowLongItTook) {
   EXPECT_TRUE(fixture.FileLines("/biblionaut-power/0001.log").back().ends_with(" events=0 refreshes=1"));
 }
 
-TEST(PowerCheck, SaysWhenUsbPowerGoesAndComes) {
+TEST(PowerCheck, RecordsWhenUsbPowerIsDisconnectedAndReconnected) {
   PowerFixture fixture;
   fixture.Make();
   fixture.check->Begin();
@@ -372,19 +372,21 @@ TEST(PowerCheck, HoldsTheDeviceAwakeOnUsbPowerAndForAWhileAfterTheStartAndNotOth
   fixture.TickAfter(19 * kSecond);
   EXPECT_TRUE(fixture.check->Working());
   fixture.TickAfter(1 * kSecond);
-  EXPECT_FALSE(fixture.check->Working()) << "on battery, once the while is over, the device is left to itself";
+  EXPECT_FALSE(fixture.check->Working())
+      << "on battery, once the time awake at start is over, the check stops holding the device awake";
   fixture.TickAfter(kMinute);
-  EXPECT_FALSE(fixture.check->Working()) << "writing a line does not hold it awake past the turn that writes it";
+  EXPECT_FALSE(fixture.check->Working())
+      << "writing a line does not hold the device awake past the turn that writes it";
 
   fixture.power.external = true;
   fixture.TickAfter(30'000);
-  EXPECT_TRUE(fixture.check->Working()) << "a computer may be at the other end";
+  EXPECT_TRUE(fixture.check->Working()) << "on USB power, a computer may be connected";
   fixture.power.external = false;
   fixture.TickAfter(30'000);
   EXPECT_FALSE(fixture.check->Working());
 }
 
-TEST(PowerCheck, SwitchesTheDeviceOffWhenTheBatteryHasReadLowThreeLinesRunning) {
+TEST(PowerCheck, SwitchesTheDeviceOffWhenTheBatteryReadsLowForThreeLinesInARow) {
   PowerFixture fixture;
   fixture.power.external = false;
   fixture.Make();
@@ -456,7 +458,7 @@ TEST(PowerCheck, LeavesADeviceOnUsbPowerOnUnlessItsBatteryReadsFarTooLow) {
   EXPECT_EQ(unread.power.switchedOff, 0);
 }
 
-TEST(PowerCheck, SendsTheEndOfTheFileBeforeOnTheStreamAndStaysAwakeUntilItHas) {
+TEST(PowerCheck, SendsTheLastLinesOfThePreviousFileOnTheStreamAndStaysAwakeUntilDone) {
   PowerFixture fixture;
   fixture.power.external = false;
   // A file of fifty lines, more than the check keeps: it starts sending at the
@@ -476,7 +478,7 @@ TEST(PowerCheck, SendsTheEndOfTheFileBeforeOnTheStreamAndStaysAwakeUntilItHas) {
     fixture.TickAfter(10'000);
     ++turns;
   }
-  EXPECT_GT(turns, 3) << "a few lines a turn";
+  EXPECT_GT(turns, 3) << "the check sends a few lines a turn";
   EXPECT_LT(turns, 30);
 
   const std::vector<std::string> said = fixture.Said();
@@ -495,7 +497,7 @@ TEST(PowerCheck, SendsTheEndOfTheFileBeforeOnTheStreamAndStaysAwakeUntilItHas) {
   EXPECT_EQ(fixture.storage.OpenCount(), 1);
 }
 
-TEST(PowerCheck, SendsAShortFileBeforeWholeAndWhatIsNotTextAsQuestionMarks) {
+TEST(PowerCheck, SendsAShortPreviousFileWholeWithNonTextBytesAsQuestionMarks) {
   PowerFixture fixture;
   bn::test::FakeStorage::Bytes before = BytesOf("power check: version x, build light\nt=60 usb=0 mv=3900\n");
   // A line that a power loss cut short, ending in bytes that a card can leave
@@ -516,7 +518,7 @@ TEST(PowerCheck, SendsAShortFileBeforeWholeAndWhatIsNotTextAsQuestionMarks) {
   EXPECT_EQ(said[1], "power check: the last lines of /biblionaut-power/0001.log:");
   EXPECT_EQ(said[2], "power: | power check: version x, build light") << "from the file's first line";
   EXPECT_EQ(said[3], "power: | t=60 usb=0 mv=3900");
-  EXPECT_EQ(said[4], "power: | t=????") << "a last line with no newline is sent all the same";
+  EXPECT_EQ(said[4], "power: | t=????") << "the check also sends a last line that has no newline";
   EXPECT_FALSE(fixture.check->Working());
 
   // An empty earlier file has nothing to send.
@@ -529,7 +531,7 @@ TEST(PowerCheck, SendsAShortFileBeforeWholeAndWhatIsNotTextAsQuestionMarks) {
   EXPECT_EQ(empty.check->FileNumber(), 2U);
 }
 
-TEST(PowerCheck, CarriesOnWithoutACardAndTakesOneUpWhenItIsBegunAgain) {
+TEST(PowerCheck, ContinuesWithoutACardAndUsesOneWhenItIsBegunAgain) {
   PowerFixture fixture;
   fixture.storage.present = false;
   fixture.storage.started = false;
@@ -555,7 +557,7 @@ TEST(PowerCheck, CarriesOnWithoutACardAndTakesOneUpWhenItIsBegunAgain) {
   ASSERT_EQ(fixture.storage.Start(), StorageStatus::kOk);
   fixture.check->Begin();
   EXPECT_EQ(fixture.check->FileNumber(), 1U);
-  EXPECT_EQ(fixture.power.starts, 1) << "the run is the same run";
+  EXPECT_EQ(fixture.power.starts, 1) << "the check continues the same run";
   fixture.TickAfter(kMinute);
   const std::vector<std::string> lines = fixture.FileLines("/biblionaut-power/0001.log");
   ASSERT_EQ(lines.size(), 2U);
@@ -563,7 +565,7 @@ TEST(PowerCheck, CarriesOnWithoutACardAndTakesOneUpWhenItIsBegunAgain) {
   EXPECT_TRUE(lines[1].starts_with("t=120 usb=1 ")) << lines[1];
 }
 
-TEST(PowerCheck, GivesUpAFileThatCannotBeWrittenAndSaysSo) {
+TEST(PowerCheck, StopsUsingAFileThatCannotBeWrittenAndLogsThat) {
   PowerFixture fixture;
   fixture.Make();
   fixture.check->Begin();
@@ -582,7 +584,7 @@ TEST(PowerCheck, GivesUpAFileThatCannotBeWrittenAndSaysSo) {
   EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").size(), 2U);
 }
 
-TEST(PowerCheck, SaysWhenTheFirmwareCannotDoTheModeOrTheDeviceSaysNothingOfItsPower) {
+TEST(PowerCheck, RecordsWhenTheFirmwareCannotUseTheModeOrTheDeviceCannotReportItsPower) {
   PowerFixture fixture;
   fixture.power.modesWork = false;
   fixture.power.present = false;

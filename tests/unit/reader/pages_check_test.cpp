@@ -257,7 +257,7 @@ TEST(PagesCheck, DoesNothingUntilItIsBegun) {
   EXPECT_EQ(fixture.storage.reads.size(), readsBefore);
 }
 
-TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndSaysWhatItCameTo) {
+TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndLogsTheResults) {
   CheckFixture fixture;
   const std::string path = "/pages/a.bundle";
   const TestChapter longOne = OneLongParagraph(4000);
@@ -373,7 +373,7 @@ TEST(PagesCheck, SetsABlockFromItsStartForEveryPageFurtherDownIt) {
   EXPECT_EQ(down.longestBlocksSet, 1U);
 }
 
-TEST(PagesCheck, BreaksWordsByTheTableItWasGiven) {
+TEST(PagesCheck, HyphenatesWithTheBuiltInTableItIsGiven) {
   CheckFixture plain;
   CheckFixture broken;
   broken.GiveBuiltIn(BetweenAAndB());
@@ -402,7 +402,7 @@ TEST(PagesCheck, BreaksWordsByTheTableItWasGiven) {
   EXPECT_EQ(bad.Figures(Way::kDown).checksum, plain.Figures(Way::kDown).checksum);
 }
 
-TEST(PagesCheck, BreaksTheWordsOfTextInTheTablesLanguageAndOfNoOther) {
+TEST(PagesCheck, HyphenatesOnlyTextInTheTablesLanguage) {
   // The checksum of the pages, going down, of a chapter of words that break
   // between an a and a b, in a book whose own language is `book`, or in the
   // chapter's language `tag` where one is given; laid out with the table, which
@@ -439,7 +439,7 @@ TEST(PagesCheck, BreaksTheWordsOfTextInTheTablesLanguageAndOfNoOther) {
   EXPECT_EQ(checksum("en", "fr-CA", true), checksum("en", "fr-CA", false));
 }
 
-TEST(PagesCheck, GoesThroughEveryBundleOfTheFolderAndPassesOverWhatIsNotOne) {
+TEST(PagesCheck, GoesThroughEveryBundleInTheFolderAndSkipsEverythingElse) {
   CheckFixture fixture;
   PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(6, 30)});
   PutBundle(fixture.storage, "/pages/b.bundle", {MadeUpChapter(7, 50), MadeUpChapter(8, 20)});
@@ -471,7 +471,7 @@ TEST(PagesCheck, GoesThroughEveryBundleOfTheFolderAndPassesOverWhatIsNotOne) {
   EXPECT_EQ(fixture.storage.ListedCount(), 0);
 }
 
-TEST(PagesCheck, FailsWithNoFolderAndWithNoBundleInIt) {
+TEST(PagesCheck, FailsWhenTheFolderIsMissingOrHasNoBundle) {
   CheckFixture none;
   none.check->Begin();
   none.RunToTheEnd();
@@ -488,7 +488,7 @@ TEST(PagesCheck, FailsWithNoFolderAndWithNoBundleInIt) {
   EXPECT_EQ(empty.storage.ListedCount(), 0);
 }
 
-TEST(PagesCheck, SaysWhichFileIsNoBundleAndGoesOnToTheNext) {
+TEST(PagesCheck, LogsWhichFileIsNotABundleAndContinuesWithTheNext) {
   CheckFixture fixture;
   fixture.storage.Put("/pages/a-is-not.bundle", Bytes(9000, 0x5A));
   PutBundle(fixture.storage, "/pages/b.bundle", {MadeUpChapter(10, 30)});
@@ -509,7 +509,7 @@ TEST(PagesCheck, SaysWhichFileIsNoBundleAndGoesOnToTheNext) {
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
 
-TEST(PagesCheck, EndsInAFailureWhereverTheCardStopsAnswering) {
+TEST(PagesCheck, FailsWheneverTheCardStopsResponding) {
   // Count how many turns a whole run takes; then make the card fail after each
   // of several numbers of turns.
   int whole = 0;
@@ -545,7 +545,7 @@ TEST(PagesCheck, EndsInAFailureWhereverTheCardStopsAnswering) {
   EXPECT_GT(failed, 10);
 }
 
-TEST(PagesCheck, StopsATurnOnceItHasWorkedASliceAndSaysNoMoreThanTheSerialLineHolds) {
+TEST(PagesCheck, StopsATurnOnceItHasWorkedASliceAndLogsNoMoreThanTheSerialLineHolds) {
   CheckFixture fixture;
   PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(13, 120), OneLongParagraph(3000)});
   fixture.check->Begin();
@@ -570,7 +570,7 @@ TEST(PagesCheck, StopsATurnOnceItHasWorkedASliceAndSaysNoMoreThanTheSerialLineHo
   EXPECT_GT(fixture.Lines().size(), 25U);
 }
 
-TEST(PagesCheck, ComesToTheSameAgainAndCannotBeBegunWhileItRuns) {
+TEST(PagesCheck, ProducesTheSameResultsAgainAndIgnoresBeginWhileRunning) {
   CheckFixture fixture;
   PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(14, 60)});
   fixture.check->Begin();
@@ -600,7 +600,7 @@ TEST(PagesCheck, ComesToTheSameAgainAndCannotBeBegunWhileItRuns) {
   EXPECT_EQ(fixture.check->Totals().chapters, 1U);
 }
 
-TEST(PagesCheck, SaysEachThingInALineThatIsWhole) {
+TEST(PagesCheck, LogsEachFindingInOneCompleteLine) {
   CheckFixture fixture;
   PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(15, 80), OneLongParagraph(2000)});
   fixture.check->Begin();

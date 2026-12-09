@@ -402,7 +402,7 @@ TEST(TextViewer, MakesTheDarkerInkBlackOnAPanelOfTwoLevels) {
   EXPECT_EQ(fixture.LastLine().find("gray"), std::string::npos) << fixture.LastLine();
 }
 
-TEST(TextViewer, GivesAPageWithNoGrayInItNoGrayPass) {
+TEST(TextViewer, HasNoGrayPassForAPageWithNoGray) {
   Fixture fixture;
   fixture.Text("xxx xx\n");
   fixture.Start();
@@ -414,7 +414,7 @@ TEST(TextViewer, GivesAPageWithNoGrayInItNoGrayPass) {
   EXPECT_EQ(fixture.LastLine().find("gray"), std::string::npos) << fixture.LastLine();
 }
 
-TEST(TextViewer, SpreadsEveryLineOfAParagraphButTheLastToTheFullWidth) {
+TEST(TextViewer, JustifiesEveryLineOfAParagraphExceptTheLast) {
   Fixture fixture;
   // Tall enough for the whole paragraph.
   fixture.display.Resize({.width = 400, .height = 600});
@@ -460,7 +460,7 @@ TEST(TextViewer, SpreadsEveryLineOfAParagraphButTheLastToTheFullWidth) {
   }
 }
 
-TEST(TextViewer, BreaksAWordWhereItMayBeBrokenAndShowsAHyphen) {
+TEST(TextViewer, BreaksAWordAtAHyphenationPointAndDrawsAHyphen) {
   Fixture fixture;
   // Room for a word and half of the next on a line.
   fixture.display.Resize({.width = 300, .height = 400});
@@ -477,7 +477,7 @@ TEST(TextViewer, BreaksAWordWhereItMayBeBrokenAndShowsAHyphen) {
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 66U + hyphens);  // Six words of eleven letters.
 }
 
-TEST(TextViewer, SetsWhatIsBetweenAsterisksInItalic) {
+TEST(TextViewer, SetsTextBetweenAsterisksInItalic) {
   Fixture fixture;
   fixture.display.Resize({.width = 400, .height = 300});
   fixture.Text("xx *xx* xx\n");
@@ -491,7 +491,7 @@ TEST(TextViewer, SetsWhatIsBetweenAsterisksInItalic) {
   EXPECT_EQ(widths, (std::vector<int>{12, 12, 13, 13, 12, 12}));
 }
 
-TEST(TextViewer, EndsALineWhereTheTextDoesAndSetsParagraphsAThirdOfALineApart) {
+TEST(TextViewer, EndsALineWhereTheTextEndsOneAndSetsParagraphsAThirdOfALineApart) {
   Fixture fixture;
   fixture.display.Resize({.width = 400, .height = 300});
   fixture.Text("\n\nxx\r\nxxx\n\n\nxxxx\n");
@@ -519,7 +519,7 @@ std::string ManyWords(int words, int letters = 4) {
   return text + "\n";
 }
 
-TEST(TextViewer, GoesOnToTheNextPageAndBackOverThoseShown) {
+TEST(TextViewer, TurnsToTheNextPageAndBackThroughThePagesShown) {
   Fixture fixture;
   fixture.Text(ManyWords(60));
   fixture.Start();
@@ -656,7 +656,7 @@ std::string OneParagraph(int words) {
 // The word that OneParagraph() spells `letters`.
 int WordNumber(const std::string& letters) { return (letters[0] - 'a') + (20 * (letters[1] - 'a')); }
 
-TEST(TextViewer, GoesBackAfterAChangeToWherePagesBeganBeforeIt) {
+TEST(TextViewer, AfterAChangeGoesBackToWherePagesBeganBeforeTheChange) {
   Fixture fixture;
   // At 30 px, a page of 4 lines of 3 words; at 20 px, 6 lines of 5.
   fixture.display.Resize({.width = 300, .height = 200});
@@ -789,7 +789,7 @@ TEST(TextViewer, WorksASliceAtATimeHoweverLongAParagraphIs) {
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 8U);
 }
 
-TEST(TextViewer, GivesUpAPagesGraysForWhatIsAskedMeanwhile) {
+TEST(TextViewer, SkipsTheGraysOfAPageWhenAnotherIsRequestedMeanwhile) {
   Fixture fixture;
   fixture.Text(ManyWords(60));
   fixture.Start();
@@ -835,7 +835,7 @@ TEST(TextViewer, GivesUpAPagesGraysForWhatIsAskedMeanwhile) {
   EXPECT_EQ(other.viewer->Page(), 0U);
 }
 
-TEST(TextViewer, GivesUpAPageBeingWrittenForTheOneAskedFor) {
+TEST(TextViewer, AbandonsAPageBeingWrittenForTheOneRequested) {
   Fixture fixture;
   fixture.display.Resize({.width = 300, .height = 400});
   fixture.Text(ManyWords(200));
@@ -940,7 +940,7 @@ TEST(TextViewer, FailsWithAFontsImageItCannotUse) {
   EXPECT_EQ(sans.viewer->Shown(), 1U);
 }
 
-TEST(TextViewer, FailsWhenThePanelDoes) {
+TEST(TextViewer, FailsWhenThePanelFails) {
   Fixture absent;
   absent.display.present = false;
   absent.Text("xx\n");
@@ -1008,7 +1008,7 @@ TEST(TextViewer, SetsTwoLettersAsFarApartAsTheirFaceKernsThem) {
   EXPECT_EQ(gaps, (std::vector<int>{13, 16, 13, 16, 13, 15 + 8, 15, 15 + 8, 16}));
 }
 
-TEST(TextViewer, KernsNothingAcrossAChangeOfStyleOrWhatIsNotDrawn) {
+TEST(TextViewer, KernsNothingAcrossAChangeOfStyleOrACharacterItDoesNotDraw) {
   Fixture fixture;
   fixture.display.Resize({.width = 400, .height = 600});
   // A u and a v with a change to italic between them, with a soft hyphen
@@ -1106,7 +1106,7 @@ std::vector<ImageFace> FacesThatJoin() {
   return faces;
 }
 
-TEST(TextViewer, DrawsTheLettersItsFaceJoinsAsOneGlyph) {
+TEST(TextViewer, DrawsTheLettersThatTheFaceJoinsAsOneGlyph) {
   Fixture fixture(FacesThatJoin());
   fixture.display.Resize({.width = 400, .height = 600});
   fixture.Text("office fi off f*i* f\xC2\xADi f**i\n");
@@ -1133,7 +1133,7 @@ TEST(TextViewer, DrawsTheLettersItsFaceJoinsAsOneGlyph) {
   EXPECT_EQ(glyphs[0].x, kMargin);
 }
 
-TEST(TextViewer, JoinsTheLettersOfEachLineOfABrokenWordByThemselves) {
+TEST(TextViewer, JoinsTheLettersOfEachLineOfABrokenWordSeparately) {
   Fixture fixture(FacesThatJoin());
   // Room for 60 pixels across. "office" is 85: an o, the glyph for two f's
   // and an i, a c and an e. It may be broken between its f's, and is: an o,
@@ -1278,7 +1278,7 @@ TEST(TextViewer, KernsTheLastLetterOfABrokenWordWithItsHyphen) {
   EXPECT_EQ(first[6].x - first[5].x, 15);
 }
 
-TEST(TextViewer, SharesWhatIsLeftOverOfALineOutEvenlyAmongThePlacesBetweenItsWords) {
+TEST(TextViewer, SpreadsTheLeftoverWidthOfALineEvenlyAmongTheGapsBetweenItsWords) {
   Fixture fixture;
   fixture.display.Resize({.width = 400, .height = 600});
   // Words of one letter, 15 pixels, with spaces of 8: fifteen to a line take
@@ -1325,7 +1325,7 @@ TEST(TextViewer, SharesWhatIsLeftOverOfALineOutEvenlyAmongThePlacesBetweenItsWor
   }
 }
 
-TEST(TextViewer, SpreadsALineOfTwoWordsByTheOnePlaceBetweenThem) {
+TEST(TextViewer, SpreadsALineOfTwoWordsAtTheOneGapBetweenThem) {
   Fixture fixture;
   // Room for 112 pixels: two words of three letters and their space are
   // 98, and three words do not fit. The page has room for two lines.
@@ -1345,7 +1345,7 @@ TEST(TextViewer, SpreadsALineOfTwoWordsByTheOnePlaceBetweenThem) {
   }
 }
 
-TEST(TextViewer, PutsALineOnEveryPageHoweverTallALineIs) {
+TEST(TextViewer, PlacesALineOnEveryPageHoweverTallALineIs) {
   // A face whose lines are taller than the page has room for.
   ImageFace tall = TestFace(0, 0, 20);
   tall.lineHeight = 100;
@@ -1368,7 +1368,7 @@ TEST(TextViewer, PutsALineOnEveryPageHoweverTallALineIs) {
   EXPECT_TRUE(fixture.viewer->AtEnd());
 }
 
-TEST(TextViewer, DrawsWhatTheFaceLacksFromTheFallbackFaceOrAsItsGlyphForNone) {
+TEST(TextViewer, DrawsACharacterTheFaceLacksFromTheFallbackFaceOrAsTheMissingGlyph) {
   std::vector<ImageFace> faces = {TestFace(0, 0, 20), bn::test::EmptyFace(3, 0, 20)};
   // The fallback has an alpha, seven by seven, and the serif's glyph for
   // what it lacks is three by nine.
@@ -1387,7 +1387,7 @@ TEST(TextViewer, DrawsWhatTheFaceLacksFromTheFallbackFaceOrAsItsGlyphForNone) {
   EXPECT_EQ(sizes, (std::vector<std::pair<int, int>>{{8, 10}, {7, 7}, {3, 9}, {3, 9}, {8, 10}}));
 }
 
-TEST(TextViewer, LeavesOutTheGlyphsOfAPageThatHasMoreThanItKeeps) {
+TEST(TextViewer, LeavesOutTheGlyphsOfAPageThatTheGlyphListHasNoRoomFor) {
   // A face four pixels high, whose letters are two wide and two apart.
   ImageFace tiny = bn::test::EmptyFace(0, 0, 6);
   tiny.ascent = 3;
@@ -1420,7 +1420,7 @@ std::size_t PagesOf(std::size_t at, std::size_t length) {
   return ((at % Fixture::kPageBytes) + length + Fixture::kPageBytes - 1) / Fixture::kPageBytes;
 }
 
-TEST(TextViewer, HoldsOnlyTheFacesOfTheSizeAndTheFaceTextIsSetIn) {
+TEST(TextViewer, HoldsOnlyTheFacesOfTheSizeAndFaceThatTheTextIsSetIn) {
   // The serif and the sans at 20 and 30, the serif with an italic, and a
   // fallback face at 20.
   std::vector<ImageFace> faces = TestFaces();
@@ -1475,7 +1475,7 @@ TEST(TextViewer, HoldsOnlyTheFacesOfTheSizeAndTheFaceTextIsSetIn) {
   EXPECT_LT(fixture.map->MostMappedBytes(), fixture.image.size());
 }
 
-TEST(TextViewer, SaysWhenThereIsNoRoomForAFaceAndDrawsNothingInIt) {
+TEST(TextViewer, LogsWhenThereIsNoRoomForAFaceAndDrawsNothingInIt) {
   Fixture fixture;
   std::vector<bn::test::ImageFacePlaces> places;
   static_cast<void>(bn::test::FontImageBytes(fixture.described, &places));

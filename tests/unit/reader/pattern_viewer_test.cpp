@@ -148,14 +148,14 @@ TEST(PatternViewer, DoesNothingUntilStartedAndFailsIfThePanelCannotBeSetUp) {
   EXPECT_EQ(fixture.display.calls.size(), 1u);
 }
 
-TEST(PatternViewer, HoldsNoBandOfThePictureUntilItIsStarted) {
+TEST(PatternViewer, ContainsNoBandOfThePictureBeforeItIsStarted) {
   // The band the pictures are drawn through is 8,000 bytes. The viewer is part
   // of the application whether or not it is what the panel shows, so the band
   // is not part of the viewer: Start() allocates it.
   EXPECT_LT(sizeof(PatternViewer), 1000u);
 }
 
-TEST(PatternViewer, StartsWithTheFirstPictureByAFullRefreshAndGetsTheSecondReady) {
+TEST(PatternViewer, ShowsTheFirstPictureWithAFullRefreshAndWritesTheSecondAhead) {
   ViewerFixture fixture;
   fixture.viewer.Start();
   EXPECT_EQ(fixture.viewer.CurrentState(), PatternViewer::State::kReady);
@@ -174,7 +174,7 @@ TEST(PatternViewer, StartsWithTheFirstPictureByAFullRefreshAndGetsTheSecondReady
   EXPECT_EQ(fixture.display.Plane(DisplayPlane::kNew), Picture(fixture.display, 2));
 }
 
-TEST(PatternViewer, DownHasOnlyToStartTheRefresh) {
+TEST(PatternViewer, StartsOnlyTheRefreshOnDown) {
   ViewerFixture fixture;
   fixture.StartAndSettle();
   fixture.Press(Button::kDown);
@@ -188,7 +188,7 @@ TEST(PatternViewer, DownHasOnlyToStartTheRefresh) {
   EXPECT_TRUE(fixture.Shows(2));
 }
 
-TEST(PatternViewer, TheFourDirectionButtonsStepForwardAndBackAndWrapRound) {
+TEST(PatternViewer, StepsForwardAndBackWithTheFourDirectionButtonsAndWrapsAround) {
   ViewerFixture fixture;
   fixture.StartAndSettle();
   const std::array<std::pair<Button, int>, 7> steps = {{
@@ -212,7 +212,7 @@ TEST(PatternViewer, TheFourDirectionButtonsStepForwardAndBackAndWrapRound) {
   EXPECT_EQ(fixture.display.refused, 0);
 }
 
-TEST(PatternViewer, APictureThatIsNotReadyIsWrittenWhenItIsAskedFor) {
+TEST(PatternViewer, WritesAPictureThatIsNotReadyWhenItIsRequested) {
   ViewerFixture fixture;
   fixture.StartAndSettle();
   fixture.Press(Button::kUp);  // Picture 4: the one prepared ahead is 2.
@@ -226,7 +226,7 @@ TEST(PatternViewer, APictureThatIsNotReadyIsWrittenWhenItIsAskedFor) {
   EXPECT_TRUE(fixture.Shows(4));
 }
 
-TEST(PatternViewer, ConfirmAndBackShowTheSamePictureAgainByHalfAndFullRefreshes) {
+TEST(PatternViewer, ShowsTheSamePictureAgainWithAHalfRefreshOnConfirmAndAFullOnBack) {
   ViewerFixture fixture;
   fixture.StartAndSettle();
   fixture.Press(Button::kConfirm);
@@ -247,7 +247,7 @@ TEST(PatternViewer, ConfirmAndBackShowTheSamePictureAgainByHalfAndFullRefreshes)
   EXPECT_TRUE(fixture.Shows(1));
 }
 
-TEST(PatternViewer, PressesMadeWhileThePanelIsBusyAreAddedUpAndActedOnTogether) {
+TEST(PatternViewer, AddsUpPressesMadeWhileThePanelIsBusyAndActsOnThemTogether) {
   ViewerFixture fixture;
   fixture.StartAndSettle();
   fixture.Press(Button::kDown);
@@ -263,7 +263,7 @@ TEST(PatternViewer, PressesMadeWhileThePanelIsBusyAreAddedUpAndActedOnTogether) 
   EXPECT_EQ(ViewerFixture::Refreshes(fixture.NewCalls()).size(), 2u);
 }
 
-TEST(PatternViewer, PressesThatCancelOutLeadToNothing) {
+TEST(PatternViewer, DoesNothingForPressesThatCancelOut) {
   ViewerFixture fixture;
   fixture.StartAndSettle();
   fixture.Press(Button::kDown);
@@ -276,7 +276,7 @@ TEST(PatternViewer, PressesThatCancelOutLeadToNothing) {
   EXPECT_EQ(ViewerFixture::Refreshes(fixture.NewCalls()).size(), 1u);
 }
 
-TEST(PatternViewer, ARedrawAskedForWithAStepShowsTheNewPictureByThatRefresh) {
+TEST(PatternViewer, ShowsTheNewPictureWithTheRefreshOfARedrawRequestedWithAStep) {
   ViewerFixture fixture;
   fixture.StartAndSettle();
   fixture.Press(Button::kDown);
@@ -292,7 +292,7 @@ TEST(PatternViewer, ARedrawAskedForWithAStepShowsTheNewPictureByThatRefresh) {
   EXPECT_EQ(refreshes[1].mode, RefreshMode::kHalf);
 }
 
-TEST(PatternViewer, OnlyPressesOfTheSixButtonsItUsesMatter) {
+TEST(PatternViewer, IgnoresEverythingButPressesOfTheSixButtonsItUses) {
   ViewerFixture fixture;
   fixture.StartAndSettle();
   fixture.Press(Button::kPower);
@@ -356,7 +356,7 @@ TEST(PatternViewer, LetsARefreshFinishBeforeGoingToSleep) {
   EXPECT_TRUE(fixture.Shows(2));
 }
 
-TEST(PatternViewer, DropsPressesOnceAskedToSleep) {
+TEST(PatternViewer, DropsPressesAfterASleepRequest) {
   ViewerFixture fixture;
   fixture.StartAndSettle();
   fixture.viewer.Sleep();
@@ -407,7 +407,7 @@ TEST(PatternViewer, ShowsTheRightPictureAroundSwitchOffsOnAPanelThatCopiesItsPla
   ExpectTheRightPictureHoweverThePressesFallAroundASwitchOff(bn::hw::PlaneKeeping::kCopying);
 }
 
-TEST(PatternViewer, APressWhileTheVoltagesGoOffIsActedOnOnceTheyAre) {
+TEST(PatternViewer, ActsOnAPressMadeWhileTheVoltagesSwitchOffOnceTheyAreOff) {
   ViewerFixture fixture;
   fixture.StartAndSettle();
   fixture.Press(Button::kDown);
@@ -423,13 +423,13 @@ TEST(PatternViewer, APressWhileTheVoltagesGoOffIsActedOnOnceTheyAre) {
   EXPECT_EQ(fixture.display.refused, 0);
 }
 
-TEST(PatternViewer, SaysWhenItHasNothingInHandAndHowLongARefreshTook) {
+TEST(PatternViewer, ReportsWhenItIsIdleAndHowLongARefreshTook) {
   ViewerFixture fixture;
-  EXPECT_TRUE(fixture.viewer.Idle()) << "not started: nothing will be done";
+  EXPECT_TRUE(fixture.viewer.Idle()) << "not started: there is nothing to do";
   fixture.viewer.Start();
   EXPECT_FALSE(fixture.viewer.Idle()) << "the viewer is preparing the first picture";
   fixture.viewer.Tick();
-  ASSERT_TRUE(fixture.display.busy) << "its refresh under way";
+  ASSERT_TRUE(fixture.display.busy) << "the first picture's refresh is under way";
   EXPECT_FALSE(fixture.viewer.Idle());
   EXPECT_EQ(fixture.viewer.Refreshes(), 0u);
 
@@ -458,7 +458,7 @@ TEST(PatternViewer, SaysWhenItHasNothingInHandAndHowLongARefreshTook) {
   // Switching the voltages off is not a refresh.
   fixture.clock.now += PatternViewer::kPowerOffAfterUs;
   fixture.viewer.Tick();
-  EXPECT_FALSE(fixture.viewer.Idle()) << "the panel is busy with that";
+  EXPECT_FALSE(fixture.viewer.Idle()) << "the panel is busy switching the voltages off";
   fixture.Settle();
   EXPECT_EQ(fixture.viewer.Refreshes(), 2u);
   EXPECT_TRUE(fixture.viewer.Idle());
@@ -497,7 +497,7 @@ TEST(PatternViewer, GivesUpOnAPanelThatNeverFinishes) {
   EXPECT_EQ(fixture.display.calls.size(), calls);
 }
 
-TEST(PatternViewer, FailsIfThePanelRefusesAWrite) {
+TEST(PatternViewer, FailsIfThePanelRejectsAWrite) {
   // The picture asked for.
   ViewerFixture fixture;
   fixture.StartAndSettle();
@@ -556,7 +556,7 @@ TEST(PatternViewer, CoversAPanelOfAnotherShapeInWholeBands) {
   EXPECT_EQ(fixture.display.refused, 0);
 }
 
-TEST(PatternViewer, TracesEachPressFromTheButtonToTheRefreshBeingStarted) {
+TEST(PatternViewer, TracesEachPressFromTheButtonToTheStartOfItsRefresh) {
   bn::test::TraceFixture<64> trace;
   FakeDisplay display;
   display.present = true;

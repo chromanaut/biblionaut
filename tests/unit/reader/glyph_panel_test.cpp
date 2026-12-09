@@ -104,7 +104,7 @@ struct Fixture {
   GlyphPanel panel{planes, clock, fonts};
 };
 
-TEST(GlyphPanel, KeepsAGlyphWithAnyOfItOnThePageAndNoneThatIsWhollyOffIt) {
+TEST(GlyphPanel, KeepsAGlyphWithAnyPartOnThePageAndNoneThatIsWhollyOffIt) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   const std::int32_t width = panel.PageWidth();
@@ -138,7 +138,7 @@ TEST(GlyphPanel, KeepsAGlyphWithAnyOfItOnThePageAndNoneThatIsWhollyOffIt) {
   EXPECT_EQ(fixture.display.LevelAt(5, 1), 3);
 }
 
-TEST(GlyphPanel, CountsTheGlyphsItHasNoRoomForAndBeginsFromNothingOnceEmptied) {
+TEST(GlyphPanel, CountsTheGlyphsItHasNoRoomForAndStartsOverWhenCleared) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   for (std::size_t i = 0; i < GlyphPanel::kMostGlyphs + 2; ++i) {
@@ -154,7 +154,7 @@ TEST(GlyphPanel, CountsTheGlyphsItHasNoRoomForAndBeginsFromNothingOnceEmptied) {
   EXPECT_EQ(panel.LeftOut(), 0U);
 }
 
-TEST(GlyphPanel, WritesNoMoreOfAPageGivenUpAndShowsItAgainFromItsList) {
+TEST(GlyphPanel, WritesNoMoreOfAnAbandonedPageAndShowsItAgainFromTheList) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   panel.Place(fixture.letter, 5, 20);
@@ -183,7 +183,7 @@ TEST(GlyphPanel, WritesNoMoreOfAPageGivenUpAndShowsItAgainFromItsList) {
   EXPECT_EQ(fixture.display.LevelAt(4, 10), 3);
 }
 
-TEST(GlyphPanel, TimesEachPageByItself) {
+TEST(GlyphPanel, TimesEachPageSeparately) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   panel.Place(fixture.letter, 5, 20);
@@ -200,7 +200,7 @@ TEST(GlyphPanel, TimesEachPageByItself) {
   EXPECT_EQ(panel.RefreshUs(), refresh);
 }
 
-TEST(GlyphPanel, DrawsAPictureItsOwnerKeepsAsAGlyphsIsDrawn) {
+TEST(GlyphPanel, DrawsAPictureFromTheOwnersBytesTheWayItDrawsAGlyph) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   // A picture 4 pixels wide and 2 high, one byte into the bytes. Its top row is
@@ -235,7 +235,7 @@ TEST(GlyphPanel, DrawsAPictureItsOwnerKeepsAsAGlyphsIsDrawn) {
   EXPECT_EQ(fixture.display.LevelAt(50, 25), 0);
 }
 
-TEST(GlyphPanel, ShowsAPageTurnedByAFastRefreshForWhichOnlyTheNewImagePlaneIsWritten) {
+TEST(GlyphPanel, ShowsATurnedPageWithAFastRefreshAfterWritingOnlyTheNewImagePlane) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
@@ -255,7 +255,7 @@ TEST(GlyphPanel, ShowsAPageTurnedByAFastRefreshForWhichOnlyTheNewImagePlaneIsWri
   EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
 }
 
-TEST(GlyphPanel, WritesAPageAheadSoThatShowingItTurnedStartsItsRefreshAtOnce) {
+TEST(GlyphPanel, WritesAPageAheadSoThatATurnToItStartsTheRefreshAtOnce) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
@@ -285,7 +285,7 @@ TEST(GlyphPanel, WritesAPageAheadSoThatShowingItTurnedStartsItsRefreshAtOnce) {
   EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
 }
 
-TEST(GlyphPanel, WritesAPageChangedAfterItWasWrittenAheadAsAnyOtherPage) {
+TEST(GlyphPanel, WritesAPageThatChangedAfterItWasWrittenAheadLikeAnyOtherPage) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
@@ -309,7 +309,7 @@ TEST(GlyphPanel, WritesAPageChangedAfterItWasWrittenAheadAsAnyOtherPage) {
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
 }
 
-TEST(GlyphPanel, WritesAPageAheadNoFurtherOnceTheListChanges) {
+TEST(GlyphPanel, StopsWritingAPageAheadOnceTheListChanges) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
@@ -338,7 +338,7 @@ TEST(GlyphPanel, WritesAPageAheadNoFurtherOnceTheListChanges) {
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
 }
 
-TEST(GlyphPanel, GivesBackItsMemoryOnceAPagesRefreshHasBegunAndTakesItBackToShowAnother) {
+TEST(GlyphPanel, FreesItsMemoryOnceAPagesRefreshHasBegunAndAllocatesItAgainToShowAnother) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
@@ -366,7 +366,7 @@ TEST(GlyphPanel, GivesBackItsMemoryOnceAPagesRefreshHasBegunAndTakesItBackToShow
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
 }
 
-TEST(GlyphPanel, ShowsAPageAskedForWhileItIsWrittenAheadOnceTheWritingIsDone) {
+TEST(GlyphPanel, ShowsAPageRequestedWhileItIsWrittenAheadOnceTheWritingIsDone) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
@@ -384,7 +384,7 @@ TEST(GlyphPanel, ShowsAPageAskedForWhileItIsWrittenAheadOnceTheWritingIsDone) {
   EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
 }
 
-TEST(GlyphPanel, WritesNothingAheadOfTheFirstPageNorWhileOneIsShownNorOfOneTheCadenceRefreshesByHalf) {
+TEST(GlyphPanel, DoesNotWriteAPageAheadIfItIsTheFirstOrDueForAHalfRefreshOrWhileAPageIsShown) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   panel.Place(fixture.letter, 5, 20);
@@ -410,7 +410,7 @@ TEST(GlyphPanel, WritesNothingAheadOfTheFirstPageNorWhileOneIsShownNorOfOneTheCa
   EXPECT_EQ(panel.Mode(), RefreshMode::kHalf);
 }
 
-TEST(GlyphPanel, ShowsAPageAnewByAHalfRefreshForWhichBothPlanesAreWritten) {
+TEST(GlyphPanel, ShowsAPageAnewWithAHalfRefreshAfterWritingBothPlanes) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
@@ -426,7 +426,7 @@ TEST(GlyphPanel, ShowsAPageAnewByAHalfRefreshForWhichBothPlanesAreWritten) {
   EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
 }
 
-TEST(GlyphPanel, ShowsTheFirstPageByAFullRefreshAndEveryFifteenthTurnedByAHalfOne) {
+TEST(GlyphPanel, ShowsTheFirstPageWithAFullRefreshAndEveryFifteenthTurnedPageWithAHalfOne) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.letter, Change::kTurn);
@@ -440,7 +440,7 @@ TEST(GlyphPanel, ShowsTheFirstPageByAFullRefreshAndEveryFifteenthTurnedByAHalfOn
   }
 }
 
-TEST(GlyphPanel, LeavesNoGrayOfThePageBeforeOnAPageTurnedByAFastRefresh) {
+TEST(GlyphPanel, LeavesNoGrayFromThePreviousPageWhenAFastRefreshTurnsThePage) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.gray, Change::kAnew);
@@ -465,7 +465,7 @@ TEST(GlyphPanel, LeavesNoGrayOfThePageBeforeOnAPageTurnedByAFastRefresh) {
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
 }
 
-TEST(GlyphPanel, WritesTheOldImagePlaneAgainOnceSwitchedOffOnAPanelThatSwapsItsPlanes) {
+TEST(GlyphPanel, WritesTheOldImagePlaneAgainAfterTheVoltagesSwitchOffOnAPanelThatSwapsItsPlanes) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   // Pages with no gray, so the drive voltages switch off at the end of each
@@ -486,7 +486,7 @@ TEST(GlyphPanel, WritesTheOldImagePlaneAgainOnceSwitchedOffOnAPanelThatSwapsItsP
   EXPECT_EQ(fixture.display.LevelAt(50, 12), 0);
 }
 
-TEST(GlyphPanel, WritesTheOldImagePlaneAgainOnAPanelThatCopiesItsPlanesOnlyAfterTheGrayPass) {
+TEST(GlyphPanel, WritesTheOldImagePlaneAgainOnlyAfterTheGrayPassOnAPanelThatCopiesItsPlanes) {
   Fixture fixture;
   fixture.display.keeping = bn::hw::PlaneKeeping::kCopying;
   GlyphPanel& panel = fixture.panel;
@@ -516,7 +516,7 @@ TEST(GlyphPanel, WritesTheOldImagePlaneAgainOnAPanelThatCopiesItsPlanesOnlyAfter
   EXPECT_EQ(fixture.display.LevelAt(50, 12), 3);
 }
 
-TEST(GlyphPanel, ShowsAPageByAHalfRefreshWhereTheOldImagePlaneWasNotWrittenAgain) {
+TEST(GlyphPanel, ShowsAPageWithAHalfRefreshWhenTheOldImagePlaneWasNotWrittenAgain) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.gray, Change::kAnew);
@@ -545,7 +545,7 @@ TEST(GlyphPanel, ShowsAPageByAHalfRefreshWhereTheOldImagePlaneWasNotWrittenAgain
   EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
 }
 
-TEST(GlyphPanel, WritesTheOldImagePlaneAgainWithNothingButThePageShown) {
+TEST(GlyphPanel, WritesOnlyThePageShownIntoTheOldImagePlaneAgain) {
   // Each way of changing the list while the panel has yet to write the page
   // into the old-image plane again.
   for (const bool emptied : {true, false}) {
@@ -574,7 +574,7 @@ TEST(GlyphPanel, WritesTheOldImagePlaneAgainWithNothingButThePageShown) {
   }
 }
 
-TEST(GlyphPanel, TurnsByAFastRefreshAfterAPageWhoseGraysWereGivenUp) {
+TEST(GlyphPanel, TurnsWithAFastRefreshAfterAPageWhoseGraysItSkipped) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.gray, Change::kAnew);
@@ -595,7 +595,7 @@ TEST(GlyphPanel, TurnsByAFastRefreshAfterAPageWhoseGraysWereGivenUp) {
   EXPECT_EQ(fixture.display.LevelAt(50, 12), 0);
 }
 
-TEST(GlyphPanel, WritesTheOldImagePlaneOnlyOnceTheVoltagesAreOff) {
+TEST(GlyphPanel, WritesTheOldImagePlaneOnlyAfterTheVoltagesAreOff) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.gray, Change::kAnew);
@@ -621,7 +621,7 @@ TEST(GlyphPanel, WritesTheOldImagePlaneOnlyOnceTheVoltagesAreOff) {
   EXPECT_EQ(fixture.display.Count(Op::kWrite), writes + 3);
 }
 
-TEST(GlyphPanel, TimesAPageFromThePressItWasAskedFor) {
+TEST(GlyphPanel, TimesAPageFromTheButtonPressThatRequestedIt) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
@@ -715,7 +715,7 @@ TEST(GlyphPanel, DrawsAPicturesRowsWhereItWasPlacedWhicheverWayThePanelIsTurned)
   }
 }
 
-TEST(GlyphPanel, AsksForAPicturesRowsInTheOrderOfThePagesEachOnceAPass) {
+TEST(GlyphPanel, RequestsAPicturesRowsInTheOrderOfThePagesRowsEachOncePerPass) {
   for (const bn::core::PanelTurn turn : {bn::core::PanelTurn::kNone, bn::core::PanelTurn::kHalf,
                                          bn::core::PanelTurn::kClockwise, bn::core::PanelTurn::kAnticlockwise}) {
     Fixture fixture(turn);
@@ -750,7 +750,7 @@ TEST(GlyphPanel, AsksForAPicturesRowsInTheOrderOfThePagesEachOnceAPass) {
   }
 }
 
-TEST(GlyphPanel, WritesAPageWithAPictureInWindowsOfThePagesRowsOnAPanelTurnedAQuarter) {
+TEST(GlyphPanel, WritesAPageWithAPictureInWindowsOfThePagesRowsOnAPanelRotatedAQuarterTurn) {
   Fixture fixture(bn::core::PanelTurn::kClockwise);
   GlyphPanel& panel = fixture.panel;
   Pictures pictures;
@@ -785,7 +785,7 @@ TEST(GlyphPanel, WritesAPageWithAPictureInWindowsOfThePagesRowsOnAPanelTurnedAQu
   }
 }
 
-TEST(GlyphPanel, WritesAPageWithAPictureTurnedToIntoTheNewImagePlaneOnlyAndShowsItByAFastRefresh) {
+TEST(GlyphPanel, WritesATurnedPageWithAPictureOnlyIntoTheNewImagePlaneAndShowsItWithAFastRefresh) {
   const bn::core::PanelTurn turn = bn::core::PanelTurn::kClockwise;
   Fixture fixture(turn);
   GlyphPanel& panel = fixture.panel;
@@ -819,7 +819,7 @@ TEST(GlyphPanel, WritesAPageWithAPictureTurnedToIntoTheNewImagePlaneOnlyAndShows
   }
 }
 
-TEST(GlyphPanel, LeavesARowOfAPictureItCannotHavePaper) {
+TEST(GlyphPanel, LeavesAsPaperAPictureRowThatIsNotAvailable) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   Pictures pictures;

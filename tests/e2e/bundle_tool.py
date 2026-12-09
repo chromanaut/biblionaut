@@ -49,7 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 import epub_tool  # noqa: E402  (found through the path set just above)
-from epub_tool import Failure, expect, kind, local, tidy  # noqa: E402
+from epub_tool import Failure, expect, kind_of_file, local, tidy  # noqa: E402
 
 PAGE = 4096
 # The version of the format this reads.
@@ -206,14 +206,14 @@ def book_says(path: Path) -> dict:
         meta = next((e for e in metadata.iter() if local(e.tag) == "meta" and e.get("name") == "cover"
                      and e.get("content")), None)
         named = by_id.get(meta.get("content")) if meta is not None else None
-        if named is not None and kind(named.get("media-type")) in PICTURES:
+        if named is not None and kind_of_file(named) in PICTURES:
             cover = named
 
     spine = []
     for reference in next(e for e in package if local(e.tag) == "spine"):
         if local(reference.tag) == "itemref" and reference.get("idref") in by_id:
             item = by_id[reference.get("idref")]
-            spine.append(record(full(item.get("href")), KIND_NUMBERS[kind(item.get("media-type"))],
+            spine.append(record(full(item.get("href")), KIND_NUMBERS[kind_of_file(item)],
                                 0 if reference.get("linear") == "no" else IN_RUN))
     # A picture has its file if it is the first of the manifest's pictures
     # with that path, and the EPUB has the file.
@@ -222,15 +222,15 @@ def book_says(path: Path) -> dict:
     numbers: dict[bytes, int] = {}  # Each picture's index by its path: the first, for one listed twice.
     picture_files: dict[int, tuple[str, str]] = {}  # The file and kind of each picture that the EPUB has.
     for item in items:
-        if kind(item.get("media-type")) not in PICTURES:
+        if kind_of_file(item) not in PICTURES:
             continue
         file = full(item.get("href"))
         numbers.setdefault(file.encode("utf-8", "surrogateescape"), len(pictures))
         if file in seen or file not in names:
             pictures.append(record(None, 0, 0))
         else:
-            picture_files[len(pictures)] = (epub_tool.entry_name(names[file]), kind(item.get("media-type")))
-            pictures.append(record(file, KIND_NUMBERS[kind(item.get("media-type"))], COVER if item is cover else 0))
+            picture_files[len(pictures)] = (epub_tool.entry_name(names[file]), kind_of_file(item))
+            pictures.append(record(file, KIND_NUMBERS[kind_of_file(item)], COVER if item is cover else 0))
         seen.add(file)
     lines = epub_tool.reference(path)
     return {"strings": [cut(first("title"), 256), cut(first("creator"), 128), cut(first("language"), 16),

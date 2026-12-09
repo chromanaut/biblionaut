@@ -28,7 +28,11 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 KINDS = {"application/xhtml+xml": "xhtml", "text/html": "xhtml", "text/css": "css", "application/x-dtbncx+xml": "ncx",
-         "image/jpeg": "jpeg", "image/jpg": "jpeg", "image/png": "png", "image/gif": "gif", "image/svg+xml": "svg"}
+         "image/jpeg": "jpeg", "image/jpg": "jpeg", "image/png": "png", "image/gif": "gif", "image/svg+xml": "svg",
+         "text/x-oeb1-document": "xhtml", "text/x-oeb1-css": "css"}
+# The kind of an item that declares no media type, by the ending of its file's name.
+ENDINGS = {".xhtml": "xhtml", ".html": "xhtml", ".htm": "xhtml", ".css": "css", ".ncx": "ncx", ".jpg": "jpeg",
+           ".jpeg": "jpeg", ".png": "png", ".gif": "gif"}
 
 
 class Failure(Exception):
@@ -44,11 +48,22 @@ def local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
-def kind(media_type: str | None) -> str:
-    name = (media_type or "").lower()
+def kind(media_type: str | None, href: str | None = None) -> str:
+    if not media_type:
+        # The file's own name as the book's files have it, after the folders
+        # it is in and without anything after a "?" or "#": a name that is
+        # only an ending has no kind.
+        name = unquote(urlsplit(href or "").path).lower().rsplit("/", 1)[-1]
+        return next((ENDINGS[ending] for ending in ENDINGS if name.endswith(ending) and len(name) > len(ending)),
+                    "other")
+    name = media_type.split(";")[0].strip(" \t\n\r").lower()
     if name in KINDS:
         return KINDS[name]
     return "font" if any(word in name for word in ("font", "opentype", "truetype")) else "other"
+
+
+def kind_of_file(item: ET.Element) -> str:
+    return kind(item.get("media-type"), item.get("href"))
 
 
 def entry_name(info: zipfile.ZipInfo) -> str:
@@ -120,17 +135,17 @@ def reference(path: Path) -> list[str]:
         meta = next((e for e in metadata.iter() if local(e.tag) == "meta" and e.get("name") == "cover"
                      and e.get("content")), None)
         named = by_id.get(meta.get("content")) if meta is not None else None
-        if named is not None and kind(named.get("media-type")) in ("jpeg", "png", "gif", "svg"):
+        if named is not None and kind_of_file(named) in ("jpeg", "png", "gif", "svg"):
             cover = named
-    lines.append(f"cover: {kind(cover.get('media-type'))} {where(cover)}" if where(cover) else "cover: -")
-    summed.append(f"cover: {kind(cover.get('media-type'))} {entry(cover)}" if where(cover) else "cover: -")
+    lines.append(f"cover: {kind_of_file(cover)} {where(cover)}" if where(cover) else "cover: -")
+    summed.append(f"cover: {kind_of_file(cover)} {entry(cover)}" if where(cover) else "cover: -")
     nav = next((e for e in items if "nav" in (e.get("properties") or "").split()), None)
     lines.append(f"nav: {where(nav) or '-'}")
     summed.append(f"nav: {entry(nav) or '-'}")
     spine = next(e for e in package if local(e.tag) == "spine")
     ncx = by_id.get(spine.get("toc")) if spine.get("toc") else None
     if ncx is None:
-        ncx = next((e for e in items if kind(e.get("media-type")) == "ncx"), None)
+        ncx = next((e for e in items if kind_of_file(e) == "ncx"), None)
     lines.append(f"ncx: {where(ncx) or '-'}")
     summed.append(f"ncx: {entry(ncx) or '-'}")
     documents = [e for e in spine if local(e.tag) == "itemref" and e.get("idref") in by_id]
@@ -138,7 +153,7 @@ def reference(path: Path) -> list[str]:
     summed.append(lines[-1])
     for document in documents:
         item = by_id[document.get("idref")]
-        start = f"{'-' if document.get('linear') == 'no' else '+'} {kind(item.get('media-type'))} "
+        start = f"{'-' if document.get('linear') == 'no' else '+'} {kind_of_file(item)} "
         lines.append(start + (where(item) or "?"))
         summed.append(start + (entry(item) or "?"))
     unknown = sum(1 for e in spine if local(e.tag) == "itemref" and e.get("idref") and e.get("idref") not in by_id)
@@ -252,10 +267,6 @@ def toc_reference(path: Path, kind: str | None) -> list[str] | str:
     # The checksum is of the entries' lines as they are (epub/toc_digest.h).
     checksum = zlib.crc32("".join(line + "\n" for line in lines).encode("utf-8"))
     return [f"toc: {kind}", *lines, f"entries: {len(lines)}", f"checksum: {checksum:08x}"]
-
-
-def kind_of_file(item: ET.Element) -> str:
-    return kind(item.get("media-type"))
 
 
 def container(package_path: str) -> str:
@@ -408,6 +419,28 @@ def books(work: Path) -> list[Path]:
                '<itemref idref="nothing"/><itemref idref="page" linear="no"/>\n</spine></package>\n')
     add("untidy.epub", "deep/er/package.opf", package,
         {"deep/er/cover.xhtml": b"c", "deep/er/one.xhtml": b"1", "deep/er/two.xhtml": b"2", "deep/er/toc.ncx": b"n"})
+
+    # Media types written in other ways, and items that declare none: the
+    # kind of such an item is the one its file's name ends in.
+    package = ('<package xmlns="http://www.idpf.org/2007/opf"><metadata><title>Types</title></metadata>\n<manifest>\n'
+               '<item id="a" href="a.xhtml" media-type="text/x-oeb1-document"/>\n'
+               '<item id="b" href="b.xhtml" media-type="application/xhtml+xml; charset=utf-8"/>\n'
+               '<item id="c" href="c.xhtml" media-type=" Application/XHTML+xml "/>\n'
+               '<item id="d" href="d%2EHTML?x=1#top"/>\n'
+               '<item id="e" href="e.xml"/>\n'
+               '<item id="f" href="f.xhtml" media-type="text/plain"/>\n'
+               '<item id="g" href="g.xhtml" media-type=""/>\n'
+               '<item id="s" href="s.css" media-type="text/x-oeb1-css"/>\n'
+               '<item id="t" href="t.ncx"/>\n'
+               '<item id="p" href="p.jpeg"/>\n'
+               '<item id="h" href="sub/.xhtml"/>\n'
+               '</manifest>\n<spine>\n'
+               '<itemref idref="a"/><itemref idref="b"/><itemref idref="c"/><itemref idref="d"/>'
+               '<itemref idref="e"/><itemref idref="f"/><itemref idref="g"/><itemref idref="s"/>'
+               '<itemref idref="p"/><itemref idref="h"/>\n</spine></package>\n')
+    add("types.epub", "package.opf", package,
+        {"a.xhtml": b"a", "b.xhtml": b"b", "c.xhtml": b"c", "d.HTML": b"d", "e.xml": b"e", "f.xhtml": b"f",
+         "g.xhtml": b"g", "s.css": b"s", "t.ncx": b"t", "p.jpeg": b"p", "sub/.xhtml": b"h"})
 
     # Names that are not ASCII, in a ZIP file that does not mark them as
     # UTF-8, as in some real books. The package and the table of contents

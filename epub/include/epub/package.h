@@ -47,8 +47,18 @@ enum class MediaType : std::uint8_t {
 };
 
 // The kind that a media type's name stands for: "application/xhtml+xml",
-// "image/jpeg" and the rest, including the misspellings that books use.
+// "image/jpeg" and the rest, including the misspellings that books use and
+// the types of the Open eBook Publication Structure ("text/x-oeb1-document").
+// Letter case, spaces around the name and parameters after it ("; charset=
+// utf-8") make no difference.
 MediaType MediaTypeOf(std::string_view name) noexcept;
+
+// The kind that the ending of a file's name stands for (".xhtml", ".html",
+// ".htm", ".css", ".ncx", ".jpg", ".jpeg", ".png", ".gif", in any letter
+// case), and kOther for any other name. The package gives this kind to a
+// manifest item that declares no media type, so that a chapter of such a
+// book is still read.
+MediaType MediaTypeOfPath(std::string_view path) noexcept;
 const char* MediaTypeName(MediaType type) noexcept;
 
 // One document of the book's text, at its place in the reading order.

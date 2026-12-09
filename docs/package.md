@@ -18,6 +18,11 @@ When the reading is over, `Package` holds:
   `Package` stores nothing more for this: `PictureOf()` computes the index when it is called, from the manifest's 16-byte records.
   Where the manifest lists a file more than once, `Package` counts the first of those entries that is a picture.
 
+A file's kind comes from the media type that the manifest declares for it (`MediaTypeOf()`).
+`Package` compares the type in any letter case, without the spaces around it and without parameters after it (`; charset=utf-8`), and knows the Open eBook types that EPUB 2 allows (`text/x-oeb1-document`, `text/x-oeb1-css`).
+An item that declares no media type has the kind that its file's name ends in (`MediaTypeOfPath()`: `.xhtml`, `.html` and `.htm` for a document), so that a chapter of such a book is still imported.
+An item that declares any other type is of kind `other`, whatever its name ends in, and the importer imports nothing for a spine item of that kind.
+
 How it works:
 
 - **`Package` stores the manifest as numbers, not as text.**

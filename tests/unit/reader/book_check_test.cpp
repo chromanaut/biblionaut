@@ -271,18 +271,18 @@ TEST(BookCheck, ReadsEveryBookAndLogsWhatItFound) {
   // A line as the check begins each book, two as it ends the book, and two for
   // all the books together.
   const std::string all = fixture.AllLines();
-  EXPECT_NE(all.find("book check: the checksum alone, 262144 bytes in "), std::string::npos) << all;
+  EXPECT_NE(all.find("book check: checksumming 262144 bytes in memory took "), std::string::npos) << all;
   EXPECT_NE(all.find("book 1: " + std::to_string(first.file.size()) + " bytes, /books/Alpha.epub\n"), std::string::npos)
       << all;
   EXPECT_NE(all.find("book 2: " + std::to_string(second.file.size()) + " bytes, /books/Beta, Volume 2.EPUB\n"),
             std::string::npos)
       << all;
-  const std::string sizes =
-      "5 entries, " + std::to_string(Book::kBytesOut) + " bytes out of " + std::to_string(first.BytesIn()) + ".";
-  EXPECT_NE(all.find("book 1: ok. " + sizes + " Directory found in 1 read, "), std::string::npos) << all;
+  const std::string sizes = "5 entries, " + std::to_string(Book::kBytesOut) + " bytes read from " +
+                            std::to_string(first.BytesIn()) + " in the file.";
+  EXPECT_NE(all.find("book 1: ok. " + sizes + " Finding the directory took 1 read, "), std::string::npos) << all;
   EXPECT_NE(fixture.LineWith("book 1: card ").find(" bytes in ("), std::string::npos) << all;
   EXPECT_NE(all.find("book check: passed. 2 books, 10 entries, " + std::to_string(2 * Book::kBytesOut) +
-                     " bytes out of " + std::to_string(first.BytesIn() + second.BytesIn()) + ".\n"),
+                     " bytes read from " + std::to_string(first.BytesIn() + second.BytesIn()) + " in the files.\n"),
             std::string::npos)
       << all;
   EXPECT_NE(all.find("book check: card "), std::string::npos) << all;
@@ -518,10 +518,10 @@ TEST(BookCheck, ReadsThePackageOfEveryBookAndLogsWhatItFound) {
   const std::string last = fixture.LineWith("book check: packages: ");
   EXPECT_TRUE(last.starts_with("book check: packages: 2 read; ")) << last;
   EXPECT_NE(last.find(" ms for " + std::to_string(first.reads + second.reads) + " reads of " +
-                      std::to_string(first.readBytes + second.readBytes) + " bytes; the longest "),
+                      std::to_string(first.readBytes + second.readBytes) + " bytes; the slowest book "),
             std::string::npos)
       << last;
-  EXPECT_TRUE(last.ends_with(" ms; the most memory " + std::to_string(second.memory) + ".")) << last;
+  EXPECT_TRUE(last.ends_with(" ms; the most memory for one book " + std::to_string(second.memory) + ".")) << last;
   EXPECT_EQ(all.find("NOT READ"), std::string::npos) << all;
 
   // Reading the package did not change the figures for the book itself.
@@ -567,8 +567,8 @@ TEST(BookCheck, CountsTheTimeOfReadingAPackageSeparately) {
                            std::to_string(slowTotals.packageReadBytes) + " bytes";
   const std::string all = slow.AllLines();
   EXPECT_NE(all.find("book 1: package: " + cost + ".\n"), std::string::npos) << all;
-  EXPECT_NE(all.find("book check: packages: 1 read; " + cost + "; the longest " +
-                     std::to_string(slowTotals.packageUs / 1000) + " ms; the most memory 152.\n"),
+  EXPECT_NE(all.find("book check: packages: 1 read; " + cost + "; the slowest book " +
+                     std::to_string(slowTotals.packageUs / 1000) + " ms; the most memory for one book 152.\n"),
             std::string::npos)
       << all;
 }
@@ -705,7 +705,7 @@ TEST(BookCheck, ReportsAPackageItCannotReadAndStillReadsTheBook) {
   EXPECT_EQ(fixture.check->Totals().packageMostMemory, 0u);
   const std::string last = fixture.LineWith("book check: packages: ");
   EXPECT_TRUE(last.starts_with("book check: packages: 0 read; ")) << last;
-  EXPECT_TRUE(last.ends_with(" ms; the most memory 0. Not read: 2.")) << last;
+  EXPECT_TRUE(last.ends_with(" ms; the most memory for one book 0. Not read: 2.")) << last;
 
   // After a book whose package the check read, one whose package it did not
   // read: no part of the first package remains to be mistaken for the second's.
@@ -767,7 +767,7 @@ TEST(BookCheck, ReadsTheTableOfContentsOfEveryBookAndLogsWhatItFound) {
   EXPECT_TRUE(
       two.starts_with("book 2: contents: nav, 4 entries, 3 levels; checksum " + Hex8(second.tocChecksum) + "; "))
       << all;
-  EXPECT_TRUE(two.ends_with(" bytes. With no document: 1.")) << two;
+  EXPECT_TRUE(two.ends_with(" bytes. Entries with no document: 1.")) << two;
   EXPECT_LT(all.find("book 1: package: title"), all.find("book 1: contents: ")) << all;
   EXPECT_LT(all.find("book 1: contents: "), all.find("book 1: ok. ")) << all;
   EXPECT_EQ(fixture.check->TocChecksum(), second.tocChecksum) << "of the book last read";
@@ -784,7 +784,7 @@ TEST(BookCheck, ReadsTheTableOfContentsOfEveryBookAndLogsWhatItFound) {
   const std::string last = fixture.LineWith("book check: contents: ");
   EXPECT_TRUE(last.starts_with("book check: contents: 2 read (1 nav), 8 entries; ")) << last;
   EXPECT_NE(last.find(" ms for " + std::to_string(first.tocReads + second.tocReads) + " reads of " +
-                      std::to_string(first.tocReadBytes + second.tocReadBytes) + " bytes; the longest "),
+                      std::to_string(first.tocReadBytes + second.tocReadBytes) + " bytes; the slowest book "),
             std::string::npos)
       << last;
   EXPECT_TRUE(last.ends_with(" ms.")) << last;
@@ -868,7 +868,7 @@ TEST(BookCheck, ReadsATableOfContentsAPieceAtATimeAndCountsItsTimeSeparately) {
             std::string::npos)
       << line;
   const std::string last = fixture.LineWith("book check: contents: ");
-  EXPECT_TRUE(last.ends_with(" bytes; the longest " + std::to_string(totals.tocUs / 1000) + " ms.")) << last;
+  EXPECT_TRUE(last.ends_with(" bytes; the slowest book " + std::to_string(totals.tocUs / 1000) + " ms.")) << last;
   EXPECT_EQ(totals.reads + totals.packageReads + totals.tocReads + totals.stylesReads + totals.placeReads,
             fixture.storage.reads.size() - opened.reads - opened.tocReads);
 }
@@ -900,7 +900,7 @@ TEST(BookCheck, AddsUpTheTablesOfContentsOfAllTheBooks) {
                                std::to_string(totals.tocUs / 1000) + " ms: card " +
                                std::to_string(totals.tocStorageUs / 1000) + " ms for " +
                                std::to_string(totals.tocReads) + " reads of " + std::to_string(totals.tocReadBytes) +
-                               " bytes; the longest " + std::to_string(totals.tocLongestUs / 1000) + " ms."))
+                               " bytes; the slowest book " + std::to_string(totals.tocLongestUs / 1000) + " ms."))
       << last;
 }
 
@@ -939,7 +939,7 @@ TEST(BookCheck, ReportsABookWithNoTableOfContentsOrOneItCannotRead) {
   EXPECT_NE(all.find("book 2: contents: none.\n"), std::string::npos) << all;
   const std::string cut = fixture.LineWith("book 3: contents: ");
   EXPECT_TRUE(cut.starts_with("book 3: contents: ncx, 2 entries, 1 level; checksum ")) << all;
-  EXPECT_TRUE(cut.ends_with(" bytes. With no document: 1. Cut short.")) << cut;
+  EXPECT_TRUE(cut.ends_with(" bytes. Entries with no document: 1. Cut short.")) << cut;
   EXPECT_EQ(all.find("book 4: contents"), std::string::npos) << all;
   EXPECT_NE(all.find("book 4: package: NOT READ: "), std::string::npos) << all;
   EXPECT_EQ(fixture.check->TocChecksum(), 0u) << "the last book has none";
@@ -952,7 +952,7 @@ TEST(BookCheck, ReportsABookWithNoTableOfContentsOrOneItCannotRead) {
   EXPECT_EQ(totals.tocEntries, 2u);
   const std::string last = fixture.LineWith("book check: contents: ");
   EXPECT_TRUE(last.starts_with("book check: contents: 1 read (0 nav), 2 entries; ")) << last;
-  EXPECT_TRUE(last.ends_with(" ms. None: 1. Not read: 1.")) << last;
+  EXPECT_TRUE(last.ends_with(" ms. No table of contents: 1. Not read: 1.")) << last;
 
   // With only a book that has no table of contents, the check still logs a line
   // that reports that.
@@ -968,7 +968,7 @@ TEST(BookCheck, ReportsABookWithNoTableOfContentsOrOneItCannotRead) {
   only.RunToTheEnd();
   EXPECT_TRUE(only.LineWith("book check: contents: ").starts_with("book check: contents: 0 read (0 nav), 0 entries; "))
       << only.AllLines();
-  EXPECT_TRUE(only.LineWith("book check: contents: ").ends_with(" ms. None: 1.")) << only.AllLines();
+  EXPECT_TRUE(only.LineWith("book check: contents: ").ends_with(" ms. No table of contents: 1.")) << only.AllLines();
 
   // With no book whose package the check could read, it logs no line about
   // tables of contents at all.
@@ -1173,9 +1173,9 @@ TEST(BookCheck, FindsTheSheetsOfEveryDocumentInTheSpineAndLogsWhatItFound) {
             "Not in the book: 1.")
       << fixture.AllLines();
   const std::string cost = fixture.LineWith("book check: styles: " + std::to_string(totals.stylesUs / 1000) + " ms: ");
-  EXPECT_TRUE(cost.ends_with(" bytes; the longest " + std::to_string(totals.stylesLongestUs / 1000) +
-                             " ms; the most a table took " + std::to_string(totals.stylesTableBytes) +
-                             " bytes, names " + std::to_string(totals.stylesNamesBytes) + "."))
+  EXPECT_TRUE(cost.ends_with(" bytes; the slowest book " + std::to_string(totals.stylesLongestUs / 1000) +
+                             " ms; the most memory for one book: table " + std::to_string(totals.stylesTableBytes) +
+                             " bytes, names " + std::to_string(totals.stylesNamesBytes) + " bytes."))
       << fixture.AllLines();
   EXPECT_FALSE(fixture.LineWith("book check: styles: left out 1: link for another medium.").empty());
   EXPECT_FALSE(fixture.LineWith("book check: styles: left out 1: link to no file of the book.").empty());
@@ -1252,7 +1252,7 @@ TEST(BookCheck, ReportsHowManyRulesDidNotFitInTheTable) {
   EXPECT_EQ(totals.stylesRules + totals.stylesRulesLeftOut, 1500U);
   EXPECT_LE(totals.stylesTableBytes, BookCheck::kTableBytes);
   EXPECT_GT(totals.stylesTableBytes, BookCheck::kTableBytes - 200);
-  const std::string room = " Rules with no room: " + std::to_string(totals.stylesRulesLeftOut) + ".";
+  const std::string room = " Rules that did not fit in the table: " + std::to_string(totals.stylesRulesLeftOut) + ".";
   EXPECT_TRUE(fixture.LineWith("book 1: styles: 1 document, 1 sheet given, 1 read, ").ends_with(room))
       << fixture.AllLines();
   EXPECT_TRUE(fixture.LineWith("book check: styles: 1 document of 1 book, ").ends_with(room)) << fixture.AllLines();
@@ -1596,8 +1596,7 @@ TEST(BookCheck, CountsADocumentThatNeedsMoreMemoryThanTheParserHas) {
   EXPECT_EQ(totals.xmlOver16K, 1u);
   EXPECT_GE(totals.xmlOver12K, 1u);
   EXPECT_GE(totals.xmlOver8K, totals.xmlOver12K);
-  EXPECT_TRUE(fixture.LineWith("book 1: XML: 2 documents, ").ends_with(". Refused for memory: 1."))
-      << fixture.AllLines();
+  EXPECT_TRUE(fixture.LineWith("book 1: XML: 2 documents, ").ends_with(". Out of memory: 1.")) << fixture.AllLines();
   // The parser parsed the good one after it as if nothing had happened.
   const std::uint32_t events = EventsOf({Xhtml(4'000)}).first;
   EXPECT_EQ(totals.xmlEvents, events + 1) << "and the one event the long tag came after";
@@ -1655,11 +1654,11 @@ TEST(BookCheck, ReportsHowLongOpeningABooksFileTookAndTheBooksPositionInItsFolde
   // reads it once before an open and once after. A book's position in its
   // folder counts everything listed before it, books or not.
   EXPECT_EQ(fixture.LineWith("book 1: opened"),
-            "book 1: opened 4 times in 200 us, the longest 50 us; number 2 in its folder.");
+            "book 1: opened 4 times in 200 us, the longest 50 us; position 2 in the listing of its folder.");
   EXPECT_EQ(fixture.LineWith("book 2: opened"),
-            "book 2: opened 4 times in 200 us, the longest 50 us; number 1 in its folder.");
+            "book 2: opened 4 times in 200 us, the longest 50 us; position 1 in the listing of its folder.");
   EXPECT_EQ(fixture.LineWith("book 3: opened"),
-            "book 3: opened 4 times in 200 us, the longest 50 us; number 4 in its folder.");
+            "book 3: opened 4 times in 200 us, the longest 50 us; position 4 in the listing of its folder.");
   const BookCheck::Figures& totals = fixture.check->Totals();
   EXPECT_EQ(totals.opens, 12U);
   EXPECT_EQ(totals.openUs, 600U);
@@ -1724,7 +1723,7 @@ TEST(BookCheck, ReadsSixteenPlacesFarApartInABookOneAStepAndLogsWhatThatTook) {
   // around the read of storage.
   const std::string line = fixture.LineWith("book 1: places: ");
   const std::uint64_t one = std::uint64_t{3} * BookCheck::kSliceUs;
-  EXPECT_EQ(line, "book 1: places: 16 far apart, 16 reads in " + std::to_string(16 * one) + " us, the longest " +
+  EXPECT_EQ(line, "book 1: places: 16 far apart, 16 reads in " + std::to_string(16 * one) + " us, the slowest place " +
                       std::to_string(one) + " us.");
 
   fixture.clock.step = 50;
@@ -1743,7 +1742,7 @@ TEST(BookCheck, ReadsSixteenPlacesFarApartInABookOneAStepAndLogsWhatThatTook) {
   EXPECT_EQ(totals.placeLongestUs, one);
   const std::string all = fixture.LineWith("book check: places: ");
   EXPECT_TRUE(all.starts_with("book check: places: " + std::to_string(totals.placeReads) + " reads in ")) << all;
-  EXPECT_TRUE(all.ends_with(" ms; the longest " + std::to_string(one) + " us.")) << all;
+  EXPECT_TRUE(all.ends_with(" ms; the slowest place " + std::to_string(one) + " us.")) << all;
 }
 
 TEST(BookCheck, OpensEveryBookAndReadsNoneThroughInABriefRun) {
@@ -1757,7 +1756,7 @@ TEST(BookCheck, OpensEveryBookAndReadsNoneThroughInABriefRun) {
   // The check still finds out the file that is not a book, and that file fails
   // the check.
   ASSERT_EQ(fixture.check->CurrentState(), State::kFailed) << fixture.AllLines();
-  EXPECT_FALSE(fixture.LineWith("book 2: FAILED. It cannot be read").empty()) << fixture.AllLines();
+  EXPECT_FALSE(fixture.LineWith("book 2: FAILED. The check cannot read it").empty()) << fixture.AllLines();
 
   // A book whose package the check reads, and one whose package it does not:
   // the check opens each once, which means it opens the file twice, goes to the
@@ -1767,7 +1766,7 @@ TEST(BookCheck, OpensEveryBookAndReadsNoneThroughInABriefRun) {
   EXPECT_FALSE(fixture.LineWith("book 1: contents: ").empty());
   EXPECT_FALSE(fixture.LineWith("book 1: places: 16 far apart, ").empty());
   EXPECT_EQ(fixture.LineWith("book 1: ok."), "book 1: ok. Not read through.");
-  EXPECT_TRUE(fixture.LineWith("book 1: opened 2 times in ").ends_with("number 1 in its folder."))
+  EXPECT_TRUE(fixture.LineWith("book 1: opened 2 times in ").ends_with("position 1 in the listing of its folder."))
       << fixture.LineWith("book 1: opened");
   EXPECT_FALSE(fixture.LineWith("book 3: package: NOT READ").empty());
   EXPECT_FALSE(fixture.LineWith("book 3: places: 16 far apart, ").empty());
@@ -1777,8 +1776,8 @@ TEST(BookCheck, OpensEveryBookAndReadsNoneThroughInABriefRun) {
   // all, and it read no entry: every read of storage was for the package, the
   // table of contents or a place.
   for (const std::string& line : fixture.Lines()) {
-    EXPECT_EQ(line.find(" bytes out of "), std::string::npos) << line;
-    EXPECT_EQ(line.find("Directory found"), std::string::npos) << line;
+    EXPECT_EQ(line.find(" bytes read from "), std::string::npos) << line;
+    EXPECT_EQ(line.find("Finding the directory"), std::string::npos) << line;
     EXPECT_EQ(line.find("xml"), std::string::npos) << line;
     EXPECT_EQ(line.find("XML"), std::string::npos) << line;
   }
@@ -1906,7 +1905,7 @@ TEST(BookCheck, LooksInFoldersOneLevelDownAndNoFurther) {
   }
   EXPECT_EQ(all.find("Deeper"), std::string::npos) << all;
   EXPECT_EQ(all.find("Hidden"), std::string::npos) << all;
-  EXPECT_NE(all.find("book check: 1 folder inside a folder not looked in: only one level down is.\n"),
+  EXPECT_NE(all.find("book check: skipped 1 folder inside a folder: the check looks only one level down.\n"),
             std::string::npos)
       << all;
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
@@ -1938,7 +1937,7 @@ TEST(BookCheck, ReportsAFolderThatCannotBeListed) {
   fixture.check->Begin();
   fixture.RunToTheEnd();
   EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
-  EXPECT_NE(fixture.AllLines().find("book check: FAILED. /books/Series cannot be listed: too many open"),
+  EXPECT_NE(fixture.AllLines().find("book check: FAILED. The check cannot list /books/Series: too many open"),
             std::string::npos)
       << fixture.AllLines();
   EXPECT_EQ(fixture.storage.ListedCount(), 0);
@@ -1990,9 +1989,9 @@ TEST(BookCheck, ReportsWhichBookItCannotReadAndGoesOnToTheNext) {
   EXPECT_EQ(fixture.check->FailedBooks(), 3u);
   EXPECT_EQ(fixture.check->Totals().entries, Book::kEntries) << "the check still read the good one";
   const std::string all = fixture.AllLines();
-  EXPECT_NE(all.find("book 1: FAILED. It cannot be read: not a zip file\n"), std::string::npos) << all;
-  EXPECT_NE(all.find("book 2: FAILED. It cannot be read: not a zip file\n"), std::string::npos) << all;
-  EXPECT_NE(all.find("book 3: FAILED. It cannot be read: "), std::string::npos) << all;
+  EXPECT_NE(all.find("book 1: FAILED. The check cannot read it: not a zip file\n"), std::string::npos) << all;
+  EXPECT_NE(all.find("book 2: FAILED. The check cannot read it: not a zip file\n"), std::string::npos) << all;
+  EXPECT_NE(all.find("book 3: FAILED. The check cannot read it: "), std::string::npos) << all;
   EXPECT_NE(all.find("book 4: ok. 5 entries"), std::string::npos) << all;
   EXPECT_NE(all.find("book check: FAILED. 3 of 4 books, 5 entries, "), std::string::npos) << all;
   // The check looked for a package only in the one book that it could open.
@@ -2063,7 +2062,7 @@ TEST(BookCheck, ReportsStorageThatFails) {
   unlistable.check->Begin();
   unlistable.RunToTheEnd();
   EXPECT_EQ(unlistable.check->CurrentState(), State::kFailed);
-  EXPECT_NE(unlistable.AllLines().find("book check: FAILED. /books cannot be listed: failed"), std::string::npos)
+  EXPECT_NE(unlistable.AllLines().find("book check: FAILED. The check cannot list /books: failed"), std::string::npos)
       << unlistable.AllLines();
 
   // A listing that stops after one thing.
@@ -2087,7 +2086,7 @@ TEST(BookCheck, ReportsStorageThatFails) {
   unreadable.check->Begin();
   unreadable.RunToTheEnd();
   EXPECT_EQ(unreadable.check->CurrentState(), State::kFailed);
-  EXPECT_NE(unreadable.AllLines().find("book 1: FAILED. It cannot be read: storage failed"), std::string::npos)
+  EXPECT_NE(unreadable.AllLines().find("book 1: FAILED. The check cannot read it: storage failed"), std::string::npos)
       << unreadable.AllLines();
 
   // No card at all.
@@ -2097,7 +2096,7 @@ TEST(BookCheck, ReportsStorageThatFails) {
   absent.check->Begin();
   absent.RunToTheEnd();
   EXPECT_EQ(absent.check->CurrentState(), State::kFailed);
-  EXPECT_NE(absent.AllLines().find("book check: FAILED. /books cannot be listed: absent"), std::string::npos)
+  EXPECT_NE(absent.AllLines().find("book check: FAILED. The check cannot list /books: absent"), std::string::npos)
       << absent.AllLines();
 }
 

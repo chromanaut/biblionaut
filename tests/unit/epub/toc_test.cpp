@@ -586,12 +586,21 @@ TEST(TocReader, ReportsATableOfContentsItCannotRead) {
   // A tag longer than the parser has memory for, after two entries:
   // TocReader has passed those on, and the reading ends at the tag.
   TocFixture longTag;
-  ASSERT_EQ(longTag.Open(BookOf({.ncx = Ncx(Point("One", "a.xhtml") + Point("Two", "b.xhtml") + "<navPoint id=\"" +
-                                            std::string(60'000, 'i') + "\"/>" + Point("Three", "c.xhtml"))})),
+  ASSERT_EQ(longTag.Open(BookOf({.ncx = Ncx(Point("One", "a.xhtml") + Point("Two", "b.xhtml") + "<" +
+                                            std::string(60'000, 'n') + "/>" + Point("Three", "c.xhtml"))})),
             PackageStatus::kOk);
   EXPECT_EQ(longTag.Read(), TocStatus::kNoMemory);
   EXPECT_EQ(longTag.collector.lines, (Lines{"0 0 - One", "0 1 - Two"}));
   EXPECT_FALSE(longTag.toc.CutShort());
+
+  // An attribute's value longer than that memory: the parser shortens it, and
+  // TocReader reads on.
+  TocFixture longValue;
+  ASSERT_EQ(longValue.Open(BookOf({.ncx = Ncx(Point("One", "a.xhtml") + "<note text=\"" + std::string(60'000, 'i') +
+                                              "\"/>" + Point("Two", "b.xhtml"))})),
+            PackageStatus::kOk);
+  EXPECT_EQ(longValue.Read(), TocStatus::kOk);
+  EXPECT_EQ(longValue.collector.lines, (Lines{"0 0 - One", "0 1 - Two"}));
 
   // A parser with too little memory to parse anything.
   TocFixture small;

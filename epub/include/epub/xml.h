@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -8,6 +10,7 @@
 
 #include "core/byte_source.h"
 #include "core/region_heap.h"
+#include "epub/xml_token_limit.h"
 
 // The parser itself is expat (third_party/expat), which stays behind this
 // header: no part of expat shows through.
@@ -22,6 +25,14 @@ struct XML_ParserStruct;
 // The parser does not trust the document. Whatever bytes the document
 // holds, parsing ends with an answer. The memory that the parser may use is
 // fixed beforehand, and the parser rejects a document that needs more.
+//
+// The parser must hold a whole tag, comment or processing instruction in its
+// memory before it reads on. It shortens one that is too long for its memory
+// (XmlParser::MostTokenBytesFor()), so that a long `alt` text or a long
+// comment does not cost the rest of its document: the handler receives the
+// start of a long attribute's value, and none of the attributes after the
+// place where a tag reached the limit. epub/xml_token_limit.h states exactly
+// what the parser removes, and what it cannot shorten.
 //
 // What the parser understands: XML 1.0 as expat reads it, in UTF-8, UTF-16,
 // ISO-8859-1 or US-ASCII, with everything output as UTF-8. It passes names
@@ -117,10 +128,11 @@ class XmlHandler {
 //
 // The parser allocates everything it needs while parsing from the memory
 // that it receives when it is created, and nothing from the general heap.
-// How much memory a document needs depends on its longest tag and on how
-// deeply its elements nest. Memory().HighWaterSinceReset() reports how much
-// the current document has used, and Memory().HighWater() the most that any
-// document has used.
+// How much memory a document needs depends on its longest tag, up to the
+// length at which the parser shortens tags, on how many different names it
+// uses, and on how deeply its elements nest. Memory().HighWaterSinceReset()
+// reports how much the current document has used, and Memory().HighWater()
+// the most that any document has used.
 //
 // Used by one task at a time, and must not be destroyed from inside one of
 // its own handlers.
@@ -130,6 +142,24 @@ class XmlParser {
   static constexpr std::size_t kChunkBytes = 1024;
   // For Begin(): no limit on tags, so each step reports its whole piece.
   static constexpr std::size_t kAllTags = SIZE_MAX;
+
+  // The length to which a parser with `memoryBytes` of memory shortens a tag,
+  // a comment or a processing instruction (XmlTokenLimiter::Begin()).
+  //
+  // Expat keeps an unfinished token in a buffer that must also have room for
+  // the next piece of the document. It doubles the buffer when the two do
+  // not fit, and holds the old buffer and the new one while it copies. It
+  // copies the values of a tag's attributes into a second block, which it
+  // doubles in the same way. So a token that fits a buffer of some size can
+  // need three times that size. The parser allows a buffer of a sixth of
+  // its memory, rounded down to a power of two as expat's sizes are, which
+  // leaves at least half of the memory for everything else: with 24,576
+  // bytes, a buffer of 4,096 bytes and tokens of 2,976. The buffer is never
+  // smaller than 2,048 bytes, the size at which expat allocates it.
+  static constexpr std::size_t MostTokenBytesFor(std::size_t memoryBytes) noexcept {
+    const std::size_t buffer = std::max<std::size_t>(std::bit_floor(memoryBytes / 6), 2048);
+    return buffer - kChunkBytes - (2 * XmlTokenLimiter::kMostBytesOver);
+  }
 
   // `memory` must stay alive, and nothing else may use it, for as long as
   // the parser lives.
@@ -183,6 +213,10 @@ class XmlParser {
   // (docs/xml.md). Expat reports an empty-element tag such as `<br/>` as a
   // start and an end together, so a step that pauses at its start reports
   // one tag more than the limit.
+  //
+  // A step passes its piece to expat without the bytes that the parser
+  // removes from a long token, so a step in the middle of one can pass
+  // nothing.
   [[nodiscard]] bool Step() noexcept;
 
   // Calls Begin(), then Step() until it returns false.
@@ -199,7 +233,8 @@ class XmlParser {
 
   // The position that the parser has reached, or, for a document that
   // failed, where it failed. Lines count from 1; the offset is in bytes from
-  // the document's start.
+  // the document's start. Neither counts the bytes that the parser removed
+  // from long tokens before that position.
   std::uint32_t Line() const noexcept;
   std::uint32_t ByteOffset() const noexcept;
   // For kNotWellFormed and kUnsupportedEncoding, expat's code for the error
@@ -208,6 +243,11 @@ class XmlParser {
 
   // The parser's memory: how much it has used, and whether it ran out.
   const core::RegionHeap& Memory() const noexcept { return heap_; }
+
+  // The length to which this parser shortens a token, and how many tokens of
+  // the current document it has shortened.
+  std::size_t MostTokenBytes() const noexcept { return mostTokenBytes_; }
+  std::uint32_t TokensShortened() const noexcept { return limiter_.Shortened(); }
 
  private:
   void End() noexcept;
@@ -223,6 +263,8 @@ class XmlParser {
   static void HandleEntity(void* self, const char* name, int isParameterEntity) noexcept;
 
   core::RegionHeap heap_;
+  std::size_t mostTokenBytes_;
+  XmlTokenLimiter limiter_;
   XML_ParserStruct* parser_ = nullptr;
   core::ByteSource* source_ = nullptr;
   XmlHandler* handler_ = nullptr;

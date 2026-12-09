@@ -157,6 +157,7 @@ bn_add_unit_test(epub_tests
     unit/epub/style_stack_test.cpp
     unit/epub/toc_test.cpp
     unit/epub/xml_test.cpp
+    unit/epub/xml_token_limit_test.cpp
     unit/epub/zip_test.cpp
   LIBS bn_epub)
 target_link_libraries(epub_tests PRIVATE ZLIB::ZLIB)

@@ -18,6 +18,7 @@
 #include "core/inflate.h"
 #include "core/metrics.h"
 #include "core/storage.h"
+#include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "epub/package_digest.h"
 #include "epub/toc.h"
@@ -39,8 +40,8 @@ using bn::epub::ZipStatus;
 // needs. Where BN_DEVICE names a device, the default is instead what that
 // device's budget gives the package reader. --memory sets the amount.
 constexpr std::size_t kDefaultMemoryBytes = 256UL * 1024UL;
-// The memory the XML parser receives: what a device would give it.
-constexpr std::size_t kXmlMemoryBytes = 16UL * 1024UL;
+// The memory the XML parser receives: what a device without PSRAM gives it.
+constexpr std::size_t kXmlMemoryBytes = bn::epub::kBudgetWithoutPsram.xmlBytes;
 
 void PrintUsage(const char* program) {
   std::fprintf(stderr,

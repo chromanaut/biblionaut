@@ -28,8 +28,26 @@
   Expat frees or resizes a piece, at a cost of one check, about once in every 12 to 25 things the parser reports.
   On the desktop, the checks cost under 1% of the parser's time.
   The parser rejects a document that needs more than the block (`kNoMemory`).
-  In practice, such a document has elements nested hundreds deep, or a single tag or comment several kilobytes long, which the parser must hold whole.
+  In practice, such a document has elements nested hundreds deep, or a name longer than the block.
   Text can be any length.
+- **Long tokens**: expat must hold a whole tag, comment or processing instruction before it reports the token.
+  It keeps an unfinished token in a buffer that must also have room for the next kilobyte of the document.
+  It doubles the buffer when the two do not fit, and holds the old buffer and the new one while it copies.
+  It copies the values of a tag's attributes into a second block, which grows in the same way.
+  So a token that fits a buffer of some size can need three times that size, and one long `alt` text could end a chapter with `kNoMemory`.
+  The parser therefore shortens a token that is too long for its memory before expat reads it (`XmlTokenLimiter`, `epub/xml_token_limit.h`).
+  It allows expat a buffer of a sixth of its memory, rounded down to a power of two (`XmlParser::MostTokenBytesFor()`).
+  With the 24,576 bytes that a device without PSRAM gives the parser, the buffer is 4,096 bytes, and holds a token of 2,976 bytes and the next kilobyte.
+  A comment or a processing instruction longer than that loses its end; the parser reports nothing of either at any length.
+  An attribute's value longer than a third of that, 992 bytes, loses its end, so that a tag with three long values still has room for its other attributes.
+  A tag that reaches the limit loses the attributes that follow, and remains an empty-element tag if it was one.
+  The parser cuts a value between two characters, and never inside a reference such as `&amp;`.
+  The handler receives the same elements and the same text as it would from the whole document.
+  `TokensShortened()` reports how many tokens of the current document the parser shortened.
+  `Line()` and `ByteOffset()` do not count the bytes that it removed.
+  The parser does not shorten an element's name or an attribute's name, the declarations of a DOCTYPE, the XML declaration, or anything in a UTF-16 document.
+  Where a DOCTYPE declares a default for an attribute, an element whose attribute the parser dropped gets the default.
+  On the desktop, finding where the tokens end takes about a tenth of the parser's time (measured over the chapters of the books in `corpus/`).
 - **Speed**: on an X4, the parser read about 960 KB a second, with every event counted and checksummed (measured on the device).
   Book by book, the rate ranged from 640 KB a second, for a book dense with markup, to 1,890 KB a second, for Chinese prose with few tags, with a median of 940 KB a second.
 - **Bad input**: the parser does not trust the document.
@@ -73,6 +91,11 @@ For each file it prints how parsing ended, a checksum of the file's events, and 
 At the end it prints the count and the combined checksum of all the files (`epub/xml_digest.h`).
 The firmware's book check reports the same two figures for a book.
 `--memory` limits the parser to that many bytes, as a device would.
+Without it, `bn-xml` gives the parser 8 MB, with which the parser shortens no token of a megabyte or less.
+When the parser shortens tokens of a document, `bn-xml` reports on standard error how many, and to what length.
 
 The unit tests check what the parser reports for documents written for them, and for one of those documents with each of its bits flipped in turn, cut short at every length, and with a byte inserted or removed at every position.
+They parse documents whose tokens are far longer than the parser's memory, and tokens of exactly the limit, with each of several amounts of memory, and check that the parser's memory refuses no allocation.
+The limiter's own tests check what it keeps of documents written for them.
+They also shorten random well-formed documents, and check that each still parses, with the same elements and text and the start of each attribute's value, and that the limiter keeps the same bytes however the document is divided into pieces.
 An end-to-end test (`tests/e2e/xml_tool.py`) compares `bn-xml` with the expat that Python ships, which is a different build and a different version, driven by different code: every event of every document must agree.

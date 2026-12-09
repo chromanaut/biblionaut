@@ -35,7 +35,7 @@ const char* TocStatusName(TocStatus status) noexcept;
 
 // Which of a book's tables of contents.
 enum class TocKind : std::uint8_t {
-  kBest = 0,  // For requests only: the nav if the book has one, and the NCX if not.
+  kBest = 0,  // For requests only: the nav if the book has one and it has entries, and the NCX if not.
   kNav,
   kNcx,
 };
@@ -82,7 +82,8 @@ class TocHandler {
 //
 // For a book with both kinds, TocReader reads the nav unless the caller
 // requests the NCX. The two often differ, and a book made as EPUB 3 is
-// meant to be read by its nav.
+// meant to be read by its nav. If the nav gives no entry, TocReader reads
+// the NCX in its place, unless the caller requested the nav (docs/toc.md).
 //
 // What counts as an entry. In an NCX: each navPoint inside the navMap, with
 // the text of its navLabel and the src of its content, nested as the
@@ -158,8 +159,15 @@ class TocReader final : private XmlHandler {
   TocStatus End(TocStatus status) noexcept;
 
   const Package* package_ = nullptr;
+  core::BlockFile* entriesFile_ = nullptr;
+  ZipEntryReader* reader_ = nullptr;
   XmlParser* xml_ = nullptr;
   TocHandler* handler_ = nullptr;
+  // The caller requested the best table, TocReader is reading the nav, and
+  // the book has an NCX to read if the nav gives no entry.
+  bool ncxNext_ = false;
+  // The nav gave no entry, and the next step begins the NCX.
+  bool beginNcx_ = false;
 
   TocStatus status_ = TocStatus::kNotStarted;
   TocKind kind_ = TocKind::kBest;

@@ -7,6 +7,9 @@ The package reader finds the file, and `TocReader` reads it.
   EPUB 3 has an XHTML page with a list of links in it (the "nav"), and EPUB 2 has an XML file made for the purpose (the "NCX").
   Many books have both, and the two often differ.
   For a book with both, `TocReader` reads the nav unless the caller requests the NCX.
+  If the nav gives no entry, because it holds no table of contents, its table has no entries, or it stops being XML before the first one, `TocReader` reads the NCX in its place, unless the caller requested the nav.
+  `Kind()` then reports the NCX, and the reading ends as the NCX's reading ends.
+  `TocReader` keeps the nav's result, and does not read the NCX, when the handler stops the reading, when the parser has no memory for the nav, or when the nav cannot be read because the ZIP file is damaged there or storage failed, since none of those shows that the nav has no entries.
 - **One entry at a time.**
   `TocReader` passes each entry to a `TocHandler` as soon as it finds the entry, and passes an entry before the entries under it.
   It passes the entry's label, its depth, the document it points into, and the place within that document.

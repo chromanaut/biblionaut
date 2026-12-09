@@ -434,6 +434,47 @@ TEST(TocReader, ReadsTheNavOfABookWithBothUnlessTheCallerRequestsTheNcx) {
   EXPECT_EQ(f.toc.Entries(), 0u);
 }
 
+TEST(TocReader, ReadsTheNcxOfABookWhoseNavGivesNoEntry) {
+  TocFixture f;
+  const std::string ncx = Ncx(Point("From the NCX", "a.xhtml"));
+  // A nav with no table of contents in it, one whose table has no entry, and
+  // one that stops being XML before its first entry.
+  for (const std::string& nav :
+       {NavDocument("<p>A page with no nav in it.</p>"), NavDocument(TocNav("<div><p>No list.</p></div>")),
+        std::string("<html><body><nav epub:type=\"toc\"><ol><li>&unknown;")}) {
+    BookPlan both;
+    both.ncx = ncx;
+    both.nav = nav;
+    EXPECT_EQ(f.EntriesOf(both), Lines{"0 0 - From the NCX"}) << nav;
+    EXPECT_EQ(f.toc.Kind(), TocKind::kNcx) << nav;
+    EXPECT_EQ(f.toc.Status(), TocStatus::kOk) << nav;
+    // A caller that requests the nav gets what the nav has.
+    f.EntriesOf(both, TocKind::kNav);
+    EXPECT_EQ(f.toc.Kind(), TocKind::kNav) << nav;
+    EXPECT_EQ(f.toc.Entries(), 0u) << nav;
+  }
+
+  // A nav that gave one entry before it stopped being XML keeps it.
+  BookPlan cut;
+  cut.ncx = ncx;
+  cut.nav =
+      "<html xmlns:epub=\"http://www.idpf.org/2007/ops\"><body><nav epub:type=\"toc\"><ol>"
+      "<li><a href=\"b.xhtml\">From the nav</a></li><li>&unknown;";
+  EXPECT_EQ(f.EntriesOf(cut), Lines{"0 1 - From the nav"});
+  EXPECT_EQ(f.toc.Kind(), TocKind::kNav);
+  EXPECT_TRUE(f.toc.CutShort());
+
+  // With no NCX to read, the nav's result stands; and where the NCX is no
+  // table of contents either, the reading ends as the NCX's does.
+  EXPECT_EQ(f.EntriesOf({.nav = NavDocument("<p>A page with no nav in it.</p>")}), Lines{"(not a table of contents)"});
+  EXPECT_EQ(f.toc.Kind(), TocKind::kNav);
+  BookPlan neither;
+  neither.ncx = "this is not XML";
+  neither.nav = NavDocument("<p>A page with no nav in it.</p>");
+  EXPECT_EQ(f.EntriesOf(neither), Lines{"(not a table of contents)"});
+  EXPECT_EQ(f.toc.Kind(), TocKind::kNcx);
+}
+
 TEST(TocReader, ReportsAFileThatIsNotATableOfContents) {
   TocFixture f;
   EXPECT_EQ(f.EntriesOf({.ncx = "this is not XML"}), Lines{"(not a table of contents)"});

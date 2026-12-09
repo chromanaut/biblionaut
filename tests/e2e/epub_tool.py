@@ -177,8 +177,20 @@ def toc_reference(path: Path, kind: str | None) -> list[str] | str:
     """What bn-epub toc should print for the book at `path`, except its last line; or why it should refuse the book.
 
     `kind` is "nav", "ncx", or None for the one that the book is read by:
-    its nav if it has one, and its NCX if not.
+    its nav if it has one, and its NCX if it has no nav or its nav has no
+    entries.
     """
+    table = toc_of_kind(path, kind)
+    if kind is None and (table == "not a table of contents" or (isinstance(table, list) and table[0] == "toc: nav"
+                                                                and table[-2] == "entries: 0")):
+        ncx = toc_of_kind(path, "ncx")
+        if ncx != "no table of contents":
+            return ncx
+    return table
+
+
+def toc_of_kind(path: Path, kind: str | None) -> list[str] | str:
+    """toc_reference() for one kind: for None, the nav if the book has one, and the NCX if not."""
     with zipfile.ZipFile(path) as archive:
         # The first entry of each name.
         names: dict[str, zipfile.ZipInfo] = {}
@@ -402,6 +414,24 @@ def books(work: Path) -> list[Path]:
     add("old-style.epub", "book.opf", package,
         {"a.html": b"a", "b.html": b"b", "pictures/c.gif": b"gif", "f.otf": b"font", "contents.ncx": b"ncx"})
 
+    # A nav that gives no entry, in a book that has an NCX as well: one with
+    # no table of contents in it, one whose table has no list, and one that
+    # is not XML. The book is read by its NCX.
+    ncx = ('<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>'
+           '<navPoint><navLabel><text>From the NCX</text></navLabel><content src="a.xhtml#here"/></navPoint>'
+           "</navMap></ncx>")
+    for name, nav in (("nav-without-a-table.epub", "<html><body><p>No nav here.</p></body></html>"),
+                      ("nav-without-entries.epub",
+                       '<html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><p>No list.</p>'
+                       "</nav></body></html>"),
+                      ("nav-not-xml.epub", "<html><body><nav>&nbsp; never closed")):
+        package = ('<package xmlns="http://www.idpf.org/2007/opf"><metadata><title>Two tables</title></metadata>\n'
+                   '<manifest>\n<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>\n'
+                   '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>\n'
+                   '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>\n</manifest>\n'
+                   '<spine toc="ncx"><itemref idref="a"/></spine></package>\n')
+        add(name, "package.opf", package, {"a.xhtml": b"a", "nav.xhtml": nav.encode(), "toc.ncx": ncx.encode()})
+
     # Faults: a file that the package lists and the book does not have,
     # documents that the spine names and the manifest does not, a file
     # elsewhere on the web, two files with one id, a cover that is a page
@@ -581,11 +611,13 @@ def main() -> int:
             result = info(tool, work / name)
             expect(result.returncode == 1 and why in result.stderr and result.stdout == b"",
                    f"{name}: bn-epub exited with {result.returncode} and printed {result.stderr!r}")
-        # Twelve tables read: each novel's table by default and by its kind,
-        # where the EPUB 3 novels have two kinds, which differ; and the two
-        # of the book whose names are not marked as UTF-8. In the other
+        # Nineteen tables read: each novel's table by default and by its kind,
+        # where the EPUB 3 novels have two kinds, which differ; the two
+        # of the book whose names are not marked as UTF-8; and, of the three
+        # books whose nav gives no entry, the NCX by default and by its kind,
+        # and the one nav that is a table with nothing in it. In the other
         # books, the files in their place are not tables of contents at all.
-        expect(tables_read == 12 and entries > 2_000,
+        expect(tables_read == 19 and entries > 2_000,
                f"{tables_read} tables of contents were read, with {entries} entries")
         both = [toc_reference(work / "novel-3.0.epub", option) for option in ("nav", "ncx")]
         expect(both[0][1] == "0\t-\t-\tPart 1" and both[1][1] == "0\t0\t-\tPart 1"

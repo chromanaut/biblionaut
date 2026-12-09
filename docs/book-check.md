@@ -102,7 +102,7 @@ The package's three lines are separate from the rest:
 The book's other figures include none of those figures.
 When a book's package cannot be read, the check logs one line with the reason (`package: NOT READ: no container.`), and that does not make the book fail either.
 
-The line for the table of contents reports the kind that the check read (the nav if the book has one, otherwise the NCX), how many entries it has, how many levels deep they go, a checksum of the entries (`epub/toc_digest.h`), and the cost of reading it.
+The line for the table of contents reports the kind that the check read (the nav if the book has one and it has entries, otherwise the NCX), how many entries it has, how many levels deep they go, a checksum of the entries (`epub/toc_digest.h`), and the cost of reading it.
 The check counts that cost separately, as it does the package's.
 It reads the table of contents a piece at a time, in the same way as it reads the entries.
 After those figures the line reports how many entries point to no document, if any do, and whether the file was cut short.

@@ -396,19 +396,24 @@ A press that came while a page was still pending waited for that page's refresh 
 The first page of another chapter or book, shown with a half refresh, was on the panel 1.65 to 2.32 seconds after the press.
 Seven presses of Down and eight of Up within 7.5 seconds ended on the page before the one where they began, so the viewer took every press.
 
-This run shows drop caps on the same X4, in a book written for the purpose whose paragraphs float their first letters at five times and at three times their text size (its bundle is `capitals.bundle`, beside the others on the card):
+This run shows drop caps on the same X4, in a book written for the purpose whose paragraphs float their first letters at five times and at three times their text size.
+Its EPUB is `capitals.epub`, beside the others on the card, and the viewer made the bundle `capitals.bundle` from it:
 
 ```
-book: capitals.bundle: 1 chapter, its body serif; read in the serif at 30 px
-book: a capital dropped beside 3 lines, 150 pixels across at 144 to the em: filled in 13001 us
-book: chapter 1 at 0+0, 16 lines, 329 glyphs: opened 18 ms, paged 12 ms, drawn 17 ms, planes 76 ms, half refresh 1571 ms, gray planes 74 ms, gray pass 204 ms, old plane 61 ms
-book: a capital dropped beside 2 lines, 62 pixels across at 87 to the em: filled in 3906 us
-book: a capital dropped beside 2 lines, 100 pixels across at 87 to the em: filled in 5870 us
-book: chapter 1 at 1+404, 18 lines, 372 glyphs: opened 0 ms, paged 23 ms, drawn 16 ms, planes 63 ms, fast refresh 503 ms, gray planes 76 ms, gray pass 202 ms, old plane 63 ms
+book: capitals.bundle: 1 chapter, its body undetermined; read in the serif at 30 px
+...
+book: a capital dropped beside 3 lines, 92 pixels across at 144 to the em: filled in 9723 us
+book: chapter 1 at 0+0, 18 lines, 434 glyphs: opened 49 ms, paged 22 ms, drawn 21 ms
+book: the panel: planes 81 ms, half refresh 1565 ms, gray planes 91 ms, gray pass 202 ms, old plane 66 ms
+...
+book: a capital dropped beside 2 lines, 91 pixels across at 87 to the em: filled in 6083 us
+book: chapter 1 at 0+539, 18 lines, 416 glyphs: opened 0 ms, paged 0 ms (set ahead in 40 ms), drawn 0 ms (drawn ahead in 18 ms)
+book: the panel: planes 0 ms (written ahead in 46 ms), fast refresh 503 ms, gray planes 89 ms, gray pass 202 ms, old plane 63 ms
+...
 ```
 
-Filling a capital beside three lines of text at 30 pixels took 13.0 ms, and filling one beside two lines took 3.9 to 5.9 ms.
-The drawer draws a page with a drop cap in 7 to 17 ms, where a similar page without one takes 1 to 4 ms.
+Filling a capital beside three lines of text at 30 pixels took 9.7 ms, and filling one beside two lines took 2.0 to 6.1 ms.
+The drawer drew a page with a drop cap in 14 to 21 ms, where a similar page without one took 11 to 12 ms.
 The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits

@@ -390,7 +390,7 @@ TEST(StreamDecoder, SkipsFramesOfAProtocolItDoesNotKnow) {
   EXPECT_EQ(events[0].kind, EventKind::kHello);
   EXPECT_EQ(events[0].arg, 9u);
   EXPECT_EQ(decoder.Stats().unsupportedFrames, 1u);
-  EXPECT_NE(bn::trace_tool::FormatEvent(events[0]).find("frames are skipped"), std::string::npos);
+  EXPECT_NE(bn::trace_tool::FormatEvent(events[0]).find("so it skips this boot's frames"), std::string::npos);
 }
 
 TEST(StreamDecoder, ReassemblesACrashReportFromItsPieces) {

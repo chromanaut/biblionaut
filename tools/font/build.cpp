@@ -339,18 +339,18 @@ bool LineUpOutline(FT_GlyphSlot slot, Picture& picture) {
 // fit a record.
 bool Draw(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, std::string& error) {
   if (FT_Load_Glyph(face, index, FT_LOAD_TARGET_LIGHT) != 0) {
-    error = "FreeType could not draw glyph " + std::to_string(index);
+    error = "FreeType could not load glyph " + std::to_string(index);
     return false;
   }
   picture.stemsLinedUp = lineUpStems && LineUpOutline(face->glyph, picture);
   if (FT_Render_Glyph(face->glyph, FT_RENDER_MODE_LIGHT) != 0) {
-    error = "FreeType could not draw glyph " + std::to_string(index);
+    error = "FreeType could not render glyph " + std::to_string(index);
     return false;
   }
   const FT_GlyphSlotRec* slot = face->glyph;
   const FT_Bitmap& bitmap = slot->bitmap;
   if (bitmap.width > 0 && bitmap.pixel_mode != FT_PIXEL_MODE_GRAY) {
-    error = "glyph " + std::to_string(index) + " is not drawn in grays (a font of pictures, not outlines?)";
+    error = "FreeType did not render glyph " + std::to_string(index) + " in grays (is it a bitmap font?)";
     return false;
   }
   // What a record's signed byte holds.
@@ -585,7 +585,7 @@ std::vector<GlyphOf> FormsOf(FT_Face face, const FaceFile& file, const std::vect
   const FontSubstitutes found = ReadSubstitutes(FontTable(face, 'G', 'S', 'U', 'B'), feature, glyphs);
   if (found.damaged) {
     warnings.push_back(file.path + ": its table of " + what +
-                       " is cut short, or points outside itself: " + "what could be read of it is what is used");
+                       " is truncated, or points outside itself: the tool uses the part it can read");
   }
   std::vector<GlyphOf> forms;
   for (std::size_t i = 0; i < letters.size(); ++i) {
@@ -809,7 +809,7 @@ Built BuildImage(const Preset& preset) {
   Built built;
   const Library library;
   if (!library.Ok()) {
-    built.error = "FreeType could not be started";
+    built.error = "the tool cannot initialize FreeType";
     return built;
   }
   const std::vector<CodePoints> characters =
@@ -875,7 +875,7 @@ Built BuildImage(const Preset& preset) {
       if (OutlinesOf(font.Get(), file, outlineCharacters, outlined)) {
         outlines.push_back(std::move(outlined));
       } else {
-        built.warnings.push_back(file.path + ": its glyphs are not outlines: the image has none for " +
+        built.warnings.push_back(file.path + ": its glyphs are not outlines, so the image has no outlines for " +
                                  std::string(RoleName(file.role)) + " " + std::string(StyleName(file.style)));
       }
     }
@@ -906,8 +906,9 @@ Built BuildImage(const Preset& preset) {
     glyphs.erase(std::unique(glyphs.begin(), glyphs.end()), glyphs.end());
     const FontLigatures ligatures = ReadLigatures(FontTable(font.Get(), 'G', 'S', 'U', 'B'), glyphs);
     if (ligatures.damaged) {
-      built.warnings.push_back(file.path + ": its table of ligatures is cut short, or points outside itself: " +
-                               "what could be read of it is what is used");
+      built.warnings.push_back(file.path +
+                               ": its table of ligatures is truncated, or points outside itself: the tool uses the "
+                               "part it can read");
     }
     std::vector<std::uint16_t> others;
     for (const std::uint16_t glyph : LigatureGlyphs(ligatures)) {
@@ -921,8 +922,9 @@ Built BuildImage(const Preset& preset) {
     kerned.erase(std::unique(kerned.begin(), kerned.end()), kerned.end());
     const FontKerning kerning = KerningOf(font.Get(), kerned);
     if (kerning.damaged) {
-      built.warnings.push_back(file.path + ": its tables of kerning are cut short, or point outside themselves: " +
-                               "what could be read of them is what is used");
+      built.warnings.push_back(file.path +
+                               ": its tables of kerning are truncated, or point outside themselves: the tool uses "
+                               "the parts it can read");
     }
     for (const std::uint16_t size : preset.sizes) {
       DrawnFace drawn;
@@ -938,13 +940,16 @@ Built BuildImage(const Preset& preset) {
       const std::string which = std::string(RoleName(file.role)) + " " + std::string(StyleName(file.style)) + " at " +
                                 std::to_string(size) + " px";
       if (!drawn.kerning.fits) {
-        built.warnings.push_back(which + ": its glyphs kern in " + std::to_string(drawn.kerning.firsts) +
-                                 " ways as the first of two and " + std::to_string(drawn.kerning.seconds) +
-                                 " as the second, and an image holds 255 of each: it is made without kerning");
+        built.warnings.push_back(which + ": its glyphs fall into " + std::to_string(drawn.kerning.firsts) +
+                                 " kerning classes as the first glyph of a pair and " +
+                                 std::to_string(drawn.kerning.seconds) +
+                                 " as the second, and an image holds at most 255 of each, so the tool builds the "
+                                 "face without kerning");
       }
       if (drawn.kerning.clipped > 0) {
         built.warnings.push_back(which + ": " + std::to_string(drawn.kerning.clipped) +
-                                 " pairs are kerned by more than an image holds, 32 pixels, and are held at that");
+                                 " pairs are kerned by more than the 32 pixels that an image holds, so the tool "
+                                 "clamps them to 32 pixels");
       }
       built.faces.push_back(drawn.built);
       faces.push_back(std::move(drawn));
@@ -964,7 +969,7 @@ DrawnLetter DrawWithFreeType(const std::string& fontPath, std::uint32_t codePoin
   DrawnLetter drawn;
   const Library library;
   if (!library.Ok()) {
-    drawn.error = "FreeType could not be started";
+    drawn.error = "the tool cannot initialize FreeType";
     return drawn;
   }
   const Font font(library.Get(), fontPath);
@@ -978,7 +983,7 @@ DrawnLetter DrawWithFreeType(const std::string& fontPath, std::uint32_t codePoin
   if (index == 0 || FT_Set_Char_Size(face, 0, static_cast<FT_F26Dot6>(std::lround(size * 64.0)), 72, 72) != 0 ||
       FT_Load_Glyph(face, index, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0 ||
       FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) != 0) {
-    drawn.error = fontPath + ": FreeType could not draw the character";
+    drawn.error = fontPath + ": FreeType could not render the character";
     return drawn;
   }
   const FT_Bitmap& bitmap = face->glyph->bitmap;

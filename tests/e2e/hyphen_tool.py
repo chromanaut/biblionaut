@@ -286,10 +286,10 @@ def main() -> int:
 
         # What is not a set of patterns.
         for name, text, complaint in [
-            ("two-numbers", "1a\na12b\n", "patterns, line 2: two numbers at one place in a pattern"),
-            ("dot-inside", "a.b\n", "patterns, line 1: a `.` that is not at an end of its pattern"),
-            ("no-letters", "1a 2\n", "patterns, line 1: a pattern with no letters"),
-            ("not-utf8", None, "patterns, line 1: not UTF-8"),
+            ("two-numbers", "1a\na12b\n", "patterns, line 2: a pattern has two numbers at one place"),
+            ("dot-inside", "a.b\n", "patterns, line 1: a pattern has a `.` that is not at either end"),
+            ("no-letters", "1a 2\n", "patterns, line 1: a pattern has no letters"),
+            ("not-utf8", None, "patterns, line 1: the text is not valid UTF-8"),
         ]:
             path = work / f"{name}.pat.txt"
             path.write_bytes(b"1a \xff\n" if text is None else text.encode("utf-8"))
@@ -323,7 +323,7 @@ def main() -> int:
         # A language's tag longer than a table holds.
         result = run(tool, "pack", str(known), "--out", str(work / "long.bnhy"), "--language", "x-" + "a" * 31)
         expect(result.returncode == 1 and result.stderr.decode("utf-8").strip() ==
-               "bn-hyphen: a language's tag of 33 bytes, and a table holds 32",
+               "bn-hyphen: the language's tag is 33 bytes long, and a table holds at most 32",
                f"a tag of 33 bytes: ended with {result.returncode} and said {result.stderr!r}")
         expect(not (work / "long.bnhy").exists(), "a table with too long a tag was written all the same")
 

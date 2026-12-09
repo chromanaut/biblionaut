@@ -75,12 +75,12 @@ Without it, `bn-font` draws Latin with its extensions, the International Phoneti
 
 ```
 $ bn-font build courier.preset --out courier.bnfn
-mono     regular     26 px:  381 glyphs (2075 lacking), pictures   20715 bytes; ascent 21, descent 9, line 29, x-height 12; underline at -2, 2 thick, strike-out at 7, 2 thick; no kerning; no ligatures; stems lined up in 173 glyphs
-mono     regular     30 px:  381 glyphs (2075 lacking), pictures   27837 bytes; ascent 24, descent 11, line 34, x-height 14; underline at -3, 2 thick, strike-out at 8, 2 thick; no kerning; no ligatures; stems lined up in 176 glyphs
-mono     regular     34 px:  381 glyphs (2075 lacking), pictures   35677 bytes; ascent 27, descent 12, line 38, x-height 16; underline at -3, 2 thick, strike-out at 9, 2 thick; no kerning; no ligatures; stems lined up in 178 glyphs
-mono     bold        26 px:  381 glyphs (2075 lacking), pictures   22278 bytes; ascent 21, descent 9, line 29, x-height 12; underline at -2, 2 thick, strike-out at 7, 2 thick; no kerning; no ligatures; stems lined up in 165 glyphs
-mono     bold        30 px:  381 glyphs (2075 lacking), pictures   29593 bytes; ascent 24, descent 11, line 34, x-height 14; underline at -2, 2 thick, strike-out at 8, 2 thick; no kerning; no ligatures; stems lined up in 166 glyphs
-mono     bold        34 px:  381 glyphs (2075 lacking), pictures   37483 bytes; ascent 27, descent 12, line 38, x-height 16; underline at -3, 2 thick, strike-out at 9, 2 thick; no kerning; no ligatures; stems lined up in 174 glyphs
+mono     regular     26 px:  381 glyphs (2075 lacking), pictures   20715 bytes; ascent 21, descent 9, line 29, x-height 12; underline at -2, 2 thick, strike-out at 7, 2 thick; no kerning; no ligatures; stems aligned in 173 glyphs
+mono     regular     30 px:  381 glyphs (2075 lacking), pictures   27837 bytes; ascent 24, descent 11, line 34, x-height 14; underline at -3, 2 thick, strike-out at 8, 2 thick; no kerning; no ligatures; stems aligned in 176 glyphs
+mono     regular     34 px:  381 glyphs (2075 lacking), pictures   35677 bytes; ascent 27, descent 12, line 38, x-height 16; underline at -3, 2 thick, strike-out at 9, 2 thick; no kerning; no ligatures; stems aligned in 178 glyphs
+mono     bold        26 px:  381 glyphs (2075 lacking), pictures   22278 bytes; ascent 21, descent 9, line 29, x-height 12; underline at -2, 2 thick, strike-out at 7, 2 thick; no kerning; no ligatures; stems aligned in 165 glyphs
+mono     bold        30 px:  381 glyphs (2075 lacking), pictures   29593 bytes; ascent 24, descent 11, line 34, x-height 14; underline at -2, 2 thick, strike-out at 8, 2 thick; no kerning; no ligatures; stems aligned in 166 glyphs
+mono     bold        34 px:  381 glyphs (2075 lacking), pictures   37483 bytes; ascent 27, descent 12, line 38, x-height 16; underline at -3, 2 thick, strike-out at 9, 2 thick; no kerning; no ligatures; stems aligned in 174 glyphs
 faces 6, pictures 173583 bytes, kerning 0 bytes, image 208897 bytes
 ```
 
@@ -121,7 +121,7 @@ That character is not kerned with anything, and is not part of any ligature: a f
 `build`'s line for such a face counts the glyphs that the later files supplied:
 
 ```
-fallback regular     30 px: 1458 glyphs (1848 lacking, 537 from the files after the first), pictures  145578 bytes; ascent 33, descent 13, line 45, x-height 17; underline at -5, 2 thick, strike-out at 10, 2 thick; kerning 2 pairs, 2 by 2; no ligatures; stems lined up in 575 glyphs
+fallback regular     30 px: 1458 glyphs (1848 lacking, 537 from the files after the first), pictures  145578 bytes; ascent 33, descent 13, line 45, x-height 17; underline at -5, 2 thick, strike-out at 10, 2 thick; kerning 2 pairs, 2 by 2; no ligatures; stems aligned in 575 glyphs
 ```
 
 Whoever builds the image chooses which fonts a preset names: the repository contains no fonts, and a preset that names fonts on the builder's own computer need not be in the repository either.
@@ -215,13 +215,13 @@ A face's own line ends with the number of kerning classes of each kind, and the 
 $ bn-font info courier.bnfn --glyphs U+0041 U+0067 U+0020 U+03B1
 image 208897 bytes, faces 6
 mono     regular     26 px:  381 glyphs; ascent 21, descent 9, line 29, x-height 12; underline at -2, 2 thick, strike-out at 7, 2 thick; kerning 0 by 0; ligatures 0
-  U+0041: glyph 34, advance 62, 16 by 15 at 0, 15, ink 249, kerns as 0 and 0, sides moved 0 and 0
-  U+0067: glyph 72, advance 62, 14 by 17 at 1, 12, ink 288, kerns as 0 and 0, sides moved 0 and 0
-  U+0020: glyph 1, advance 62, 0 by 0 at 0, 0, ink 0, kerns as 0 and 0, sides moved 0 and 0
+  U+0041: glyph 34, advance 62, 16 by 15 at 0, 15, ink 249, kerning classes 0 and 0, sides moved 0 and 0
+  U+0067: glyph 72, advance 62, 14 by 17 at 1, 12, ink 288, kerning classes 0 and 0, sides moved 0 and 0
+  U+0020: glyph 1, advance 62, 0 by 0 at 0, 0, ink 0, kerning classes 0 and 0, sides moved 0 and 0
   U+03B1: no glyph
 mono     regular     30 px:  381 glyphs; ascent 24, descent 11, line 34, x-height 14; underline at -3, 2 thick, strike-out at 8, 2 thick; kerning 0 by 0; ligatures 0
-  U+0041: glyph 34, advance 72, 18 by 18 at 0, 18, ink 340, kerns as 0 and 0, sides moved 0 and 0
-  U+0067: glyph 72, advance 72, 16 by 20 at 2, 14, ink 392, kerns as 0 and 0, sides moved 0 and 0
+  U+0041: glyph 34, advance 72, 18 by 18 at 0, 18, ink 340, kerning classes 0 and 0, sides moved 0 and 0
+  U+0067: glyph 72, advance 72, 16 by 20 at 2, 14, ink 392, kerning classes 0 and 0, sides moved 0 and 0
 ```
 
 (The output continues in the same way for the other four faces.)
@@ -284,38 +284,38 @@ It helps in choosing an encoding, and in estimating from the fonts themselves ho
 It modifies nothing, and the firmware reads none of these encodings.
 It reports, for the faces of each size and for all faces together:
 
-- **run-length, a glyph**: each glyph by itself, as runs of pixels of one level, a byte per run: the level in two bits and the length, at most 64, in six bits;
-- **DEFLATE, a glyph**: each glyph by itself, compressed by zlib at its highest compression level;
-- **the best, a glyph**: each glyph in whichever of those two encodings, or uncompressed, is smallest for it; the last line reports how many glyphs used each;
-- **DEFLATE, groups** of 16, 64 and 256 glyphs, in the order the face stores them, and **a face** as one group: compressed together, so that drawing one glyph requires decompressing its group.
+- **run-length, per glyph**: each glyph by itself, as runs of pixels of one level, a byte per run: the level in two bits and the length, at most 64, in six bits;
+- **DEFLATE, per glyph**: each glyph by itself, compressed by zlib at its highest compression level;
+- **smallest, per glyph**: each glyph in whichever of those two encodings, or uncompressed, is smallest for it; the last line reports how many glyphs used each;
+- **DEFLATE, groups** of 16, 64 and 256 glyphs, in the order the face stores them, and **DEFLATE, per face**, the whole face as one group: compressed together, so that drawing one glyph requires decompressing its group.
 
 ```
 $ bn-font sizes courier.bnfn
 image 204274 bytes: tables 30742, pictures 173532
 26 px: 2 faces, 762 glyphs
-  as they are                42936 bytes  100%
-  run-length, a glyph        59808 bytes  139%
-  DEFLATE, a glyph           40227 bytes   94%
-  the best, a glyph          39164 bytes   91%
+  uncompressed               42936 bytes  100%
+  run-length, per glyph      59808 bytes  139%
+  DEFLATE, per glyph         40227 bytes   94%
+  smallest, per glyph        39164 bytes   91%
   DEFLATE, groups of 16      24637 bytes   57%
   DEFLATE, groups of 64      22265 bytes   52%
   DEFLATE, groups of 256     19509 bytes   45%
-  DEFLATE, a face            17993 bytes   42%
+  DEFLATE, per face          17993 bytes   42%
 ```
 
 (The output continues in the same way for 30 px and 34 px.)
 
 ```
 all: 6 faces, 2286 glyphs
-  as they are               173532 bytes  100%
-  run-length, a glyph       212260 bytes  122%
-  DEFLATE, a glyph          147191 bytes   85%
-  the best, a glyph         145003 bytes   84%
+  uncompressed              173532 bytes  100%
+  run-length, per glyph     212260 bytes  122%
+  DEFLATE, per glyph        147191 bytes   85%
+  smallest, per glyph       145003 bytes   84%
   DEFLATE, groups of 16      87311 bytes   50%
   DEFLATE, groups of 64      79295 bytes   46%
   DEFLATE, groups of 256     69193 bytes   40%
-  DEFLATE, a face            63406 bytes   37%
-the best, a glyph: 699 as they are, 76 run-length, 1511 DEFLATE
+  DEFLATE, per face          63406 bytes   37%
+smallest, per glyph: 699 uncompressed, 76 run-length, 1511 DEFLATE
 ```
 
 Antialiased letters compress poorly as runs: an edge is a pixel or two of each gray level, so at a byte per run the encoding occupies more than the uncompressed bitmap.
@@ -401,15 +401,15 @@ They occupy 45 KB of a `source` image, where `bn-font` rasterizes and kerns glyp
 
 ```
 $ bn-font build ladder.preset noto.preset mono-courier-prime.preset oldstyle-figures.preset small-capitals.preset symbols.preset --fonts FOLDER --out fonts.bnfn
-serif    regular     22 px: 2063 glyphs (1279 lacking), pictures  108426 bytes; ascent 24, descent 7, line 30, x-height 12; underline at -2, 1 thick, strike-out at 7, 1 thick; 26 small capitals; 10 old-style figures; kerning 43337 pairs, 131 by 104; 5 ligatures; stems lined up in 846 glyphs
-serif    regular     26 px: 2063 glyphs (1279 lacking), pictures  145955 bytes; ascent 28, descent 8, line 35, x-height 14; underline at -3, 1 thick, strike-out at 8, 1 thick; 26 small capitals; 10 old-style figures; kerning 43368 pairs, 131 by 104; 5 ligatures; stems lined up in 954 glyphs
+serif    regular     22 px: 2063 glyphs (1279 lacking), pictures  108426 bytes; ascent 24, descent 7, line 30, x-height 12; underline at -2, 1 thick, strike-out at 7, 1 thick; 26 small capitals; 10 old-style figures; kerning 43337 pairs, 131 by 104; 5 ligatures; stems aligned in 846 glyphs
+serif    regular     26 px: 2063 glyphs (1279 lacking), pictures  145955 bytes; ascent 28, descent 8, line 35, x-height 14; underline at -3, 1 thick, strike-out at 8, 1 thick; 26 small capitals; 10 old-style figures; kerning 43368 pairs, 131 by 104; 5 ligatures; stems aligned in 954 glyphs
 ...
-mono     bold        38 px:  383 glyphs (2923 lacking), pictures   47209 bytes; ascent 30, descent 13, line 43, x-height 18; underline at -3, 2 thick, strike-out at 10, 2 thick; no kerning; no ligatures; stems lined up in 176 glyphs
-fallback regular     22 px: 1458 glyphs (1848 lacking, 537 from the files after the first), pictures   79742 bytes; ascent 24, descent 10, line 33, x-height 12; underline at -4, 2 thick, strike-out at 7, 2 thick; kerning 2 pairs, 2 by 2; no ligatures; stems lined up in 571 glyphs
+mono     bold        38 px:  383 glyphs (2923 lacking), pictures   47209 bytes; ascent 30, descent 13, line 43, x-height 18; underline at -3, 2 thick, strike-out at 10, 2 thick; no kerning; no ligatures; stems aligned in 176 glyphs
+fallback regular     22 px: 1458 glyphs (1848 lacking, 537 from the files after the first), pictures   79742 bytes; ascent 24, descent 10, line 33, x-height 12; underline at -4, 2 thick, strike-out at 7, 2 thick; kerning 2 pairs, 2 by 2; no ligatures; stems aligned in 571 glyphs
 ...
-serif    regular     outlines:  451 glyphs (7 lacking, 0 left out), 22160 points, 63889 bytes; 1000 units to the em, ascent 1069, descent 293, capitals 714, x-height 536
+serif    regular     outlines:  451 glyphs (7 lacking, 0 left out), 22160 points, 63889 bytes; 1000 units to the em, ascent 1069, descent 293, cap height 714, x-height 536
 ...
-fallback regular     outlines:   68 glyphs (390 lacking, 0 left out), 1374 points, 4475 bytes; 1000 units to the em, ascent 1069, descent 423, capitals 714, x-height 536
+fallback regular     outlines:   68 glyphs (390 lacking, 0 left out), 1374 points, 4475 bytes; 1000 units to the em, ascent 1069, descent 423, cap height 714, x-height 536
 faces of outlines 9, outlines 451548 bytes
 faces 55, pictures 9535097 bytes, kerning 631257 bytes, image 11927179 bytes
 ```
@@ -673,9 +673,9 @@ What outlines cost:
 `bn-font build` reports what went into each face of outlines, after the faces:
 
 ```
-serif    regular     outlines:  451 glyphs (7 lacking, 0 left out), 22160 points, 63889 bytes; 1000 units to the em, ascent 1069, descent 293, capitals 714, x-height 536
+serif    regular     outlines:  451 glyphs (7 lacking, 0 left out), 22160 points, 63889 bytes; 1000 units to the em, ascent 1069, descent 293, cap height 714, x-height 536
 ...
-sans     bold-italic outlines:  451 glyphs (7 lacking, 0 left out), 13991 points, 45427 bytes; 1000 units to the em, ascent 1069, descent 293, capitals 714, x-height 546
+sans     bold-italic outlines:  451 glyphs (7 lacking, 0 left out), 13991 points, 45427 bytes; 1000 units to the em, ascent 1069, descent 293, cap height 714, x-height 546
 faces of outlines 8, outlines 447073 bytes
 faces 50, pictures 8629148 bytes, kerning 494212 bytes, image 10647671 bytes
 ```
@@ -686,7 +686,7 @@ With `--outlines`, it reports what each face of outlines has for the characters 
 ```
 $ bn-font info fonts.bnfn --outlines U+0054 U+201C U+0061
 ...
-serif    regular     outlines:  451 glyphs; 1000 units to the em, ascent 1069, descent 293, capitals 714, x-height 536
+serif    regular     outlines:  451 glyphs; 1000 units to the em, ascent 1069, descent 293, cap height 714, x-height 536
   U+0054: glyph 31, advance 613, outline 78 bytes, 28 points, from 20,0 to 593,714
   U+201C: glyph 446, advance 450, outline 96 bytes, 34 points, from 56,432 to 420,715
   U+0061: no outline
@@ -698,9 +698,9 @@ serif    regular     outlines:  451 glyphs; 1000 units to the em, ascent 1069, d
 
 ```
 $ bn-font letter fonts.bnfn serif italic U+0051 141 Q.pgm --rows 4 --against NotoSerif-Italic.ttf
-U+0051 at 141 px: advance 418, picture 94 by 135, left 7, top 103, ink 11570; capitals 6443 64ths high
-filled 10 rows at a time: 716 lines, 1397 cells added to, 8422 pixels looked at
-beside FreeType's drawing of it: 12574 pixels the same, 116 a level of ink apart, 0 more
+U+0051 at 141 px: advance 418, picture 94 by 135, left 7, top 103, ink 11570; cap height 6443 64ths of a pixel
+filled 10 rows at a time: 716 lines, 1397 cell updates, 8422 pixels examined
+compared with FreeType's rendering: 12574 pixels the same, 116 one ink level apart, 0 more than one
 ```
 
 (Asked for four rows at once, it had memory for four rows of a letter 255 pixels wide, which is ten rows of this one.)

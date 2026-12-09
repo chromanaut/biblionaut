@@ -61,7 +61,7 @@ For the nine TeX patterns that match the word "hyphenation", it prints:
 ```
 patterns 9, exceptions 0
 letters 9, as 18 characters
-states 13, edges 18 (18 before like branches were kept once), widest 5
+states 13, edges 18 (18 if identical branches were stored separately), widest 5
 longest pattern 5, values 21 bytes
 table 201 bytes
 ```

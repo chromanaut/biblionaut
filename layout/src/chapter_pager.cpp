@@ -78,6 +78,7 @@ PagerStatus ChapterPager::Begin(Job job, std::uint16_t pageHeight) noexcept {
   y_ = 0;
   stop_ = false;
   inRow_ = false;
+  rowTooHigh_ = false;
   rowSeeking_ = false;
   pastAsked_ = false;
   if (lines_.size() < kMinLines) {
@@ -963,6 +964,12 @@ void ChapterPager::TakeLine(const ChapterLine& line) noexcept {
 
 void ChapterPager::BlockOver(bool whole) noexcept {
   if (inRow_ && job_ != Job::kNone) {
+    if (rowTooHigh_) {
+      // The pager stopped the block when the row grew too high: it lays out
+      // the row in order, from the block that led to it.
+      RowInOrder();
+      return;
+    }
     RowBlockOver();
     return;
   }
@@ -1276,6 +1283,7 @@ void ChapterPager::StartRow(std::uint32_t first, std::uint16_t columns, bool inH
   rowHeight_ = 0;
   rowGap_ = 0;
   rowFlags_ = 0;
+  rowTooHigh_ = false;
   cellHeight_ = 0;
   if (columns == 0) {
     // The table's first row: the pager reads its heads to find how far its
@@ -1527,6 +1535,9 @@ bool ChapterPager::MeasureCell() noexcept {
 }
 
 void ChapterPager::RowLine(ChapterLine line) noexcept {
+  if (rowTooHigh_) {
+    return;  // The row will be laid out in order, which lays out this line again.
+  }
   line.left = cellLeft_;
   line.room = cellRoom_;
   // Down its cell: the space between a block of the cell and the block
@@ -1549,7 +1560,17 @@ void ChapterPager::RowLine(ChapterLine line) noexcept {
     lines_[rowRecord_ + rowLines_] = line;
   }
   ++rowLines_;
+  if (RowTooHigh()) {
+    // The row's height and its lines only grow as the pager lays out more of
+    // it, so the row is laid out in order whatever the rest of it holds. The
+    // pager stops the block here rather than laying out the rest of the row
+    // side by side, and BlockOver() lays out the row in order.
+    rowTooHigh_ = true;
+    stop_ = true;
+  }
 }
+
+bool ChapterPager::RowTooHigh() const noexcept { return rowHeight_ > pageHeight_ || rowLines_ > lines_.size(); }
 
 void ChapterPager::RowBlockOver() noexcept {
   if (block_ + 1 < reader_.Blocks()) {
@@ -1589,9 +1610,10 @@ void ChapterPager::GoOnAfterRow() noexcept {
 }
 
 void ChapterPager::RowOver() noexcept {
-  if (rowHeight_ > pageHeight_ || rowLines_ > lines_.size()) {
+  if (RowTooHigh()) {
     // Higher than the page, or more lines than a page has records for: the
     // pager lays out the row in order, from the block that led to it.
+    // RowLine() finds this first, at the line that makes the row too high.
     RowInOrder();
     return;
   }

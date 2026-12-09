@@ -2387,6 +2387,33 @@ TEST(ChapterPager, LaysOutARowInOrderWhereItIsHigherThanThePageOrHasMoreLinesTha
   }
 }
 
+TEST(ChapterPager, StopsLayingOutARowSideBySideOnceItIsHigherThanThePage) {
+  // A table's first row of two cells, then a row of a short cell and a cell of
+  // two hundred blocks, far higher than the page. However the pager reaches a
+  // place far into that row, it stops laying the row out side by side at the
+  // line that makes it higher than the page, and lays it out in order: what it
+  // sets is a small part of the row.
+  Chapter chapter = {Paragraph("Above."), Cell("a", 0, 0), Cell("b", 0, 1), Cell("short", 1, 0)};
+  std::size_t rowCharacters = 0;
+  for (std::uint32_t i = 0; i < 200; ++i) {
+    const std::string text = WordsFrom(i, 60);
+    rowCharacters += text.size();
+    chapter.push_back(Cell(text, 1, 1));
+  }
+  chapter.push_back(Paragraph("Below."));
+  const ChapterPlace place = {.block = 104, .into = 0};
+  for (const int way : {0, 1, 2}) {
+    PagerFixture f;
+    f.pageHeight = 200;
+    f.Write(chapter);
+    const PagerFixture::Got got = way == 0 ? f.Down(place) : way == 1 ? f.Up(place) : f.About(place);
+    ASSERT_EQ(got.status, PagerStatus::kOk) << way;
+    EXPECT_EQ(got.lines.front().room, 0) << way;  // Laid out in order: no cell's width.
+    EXPECT_EQ(f.pager.RowsInOrder(), 1U) << way;
+    EXPECT_LT(f.pager.CharactersSet(), rowCharacters / 4) << way;
+  }
+}
+
 TEST(ChapterPager, ReachesARowFromAnyOfItsBlocksAndGoesUpPastIt) {
   PagerFixture f;
   f.pageHeight = 60;

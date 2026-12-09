@@ -101,7 +101,7 @@ Lookup Joining(std::vector<Bytes> subtables, bool extension = false) {
 using Found = std::vector<FontLigature>;
 const std::vector<std::uint16_t> kGlyphs = {10, 11, 12, 13, 14};
 
-TEST(FontLigatures, ReadsTheLigaturesAFontMakesInTheOrderItTriesThem) {
+TEST(FontLigatures, ReadsTheLigaturesAFontFormsInTheOrderItTriesThem) {
   // An f is 10, an i 11 and an l 12: ffi before fi before ff, in the order in
   // which a font lists them, and a ligature of two other glyphs.
   const Bytes gsub = JoinedBy({Joining({Ligatures({
@@ -120,7 +120,7 @@ TEST(FontLigatures, ReadsTheLigaturesAFontMakesInTheOrderItTriesThem) {
   EXPECT_EQ(ReadLigatures(ranges, kGlyphs).ligatures, (Found{{{10, 11}, 51}, {{11, 10}, 53}, {{13, 14}, 12}}));
 }
 
-TEST(FontLigatures, ReadsALigatureOnlyIfEveryGlyphItIsMadeOfWasAskedAbout) {
+TEST(FontLigatures, ReadsALigatureOnlyIfEveryGlyphItIsMadeOfWasRequested) {
   const Bytes gsub = JoinedBy({Joining({Ligatures({
       {10, {{.rest = {99}, .glyph = 50}, {.rest = {11, 99}, .glyph = 51}, {.rest = {11}, .glyph = 98}}},
       {97, {{.rest = {10}, .glyph = 52}}},
@@ -147,7 +147,7 @@ TEST(FontLigatures, GoesThroughALookupsSubtablesAndTheLookupsInOrder) {
   EXPECT_EQ(read.ligaturesLeftOut, 0U);
 }
 
-TEST(FontLigatures, LeavesOutOfALaterLookupWhatTheFontWouldMakeOtherwise) {
+TEST(FontLigatures, LeavesOutALaterLookupsLigatureThatAListCannotExpress) {
   // A font applies its first lookup to a line and then its second. The first
   // joins 10 with 11 as 50, and 12 with 13.
   const Bytes gsub = JoinedBy({
@@ -264,7 +264,7 @@ TEST(FontLigatures, ReadsALookupWrittenAsAnExtension) {
   EXPECT_FALSE(ReadLigatures(apart, kGlyphs).damaged);
 }
 
-TEST(FontLigatures, LeavesOutWhatIsNotALigatureSubstitutionAndCountsIt) {
+TEST(FontLigatures, LeavesOutAndCountsSubtablesThatAreNotLigatureSubstitutions) {
   // The code does not read subtables of another type, whatever they contain, or
   // a subtable of a format that does not exist.
   Bytes otherFormat = Ligatures({{10, {{.rest = {12}, .glyph = 58}}}});
@@ -283,7 +283,7 @@ TEST(FontLigatures, LeavesOutWhatIsNotALigatureSubstitutionAndCountsIt) {
   EXPECT_EQ(read.subtablesLeftOut, 4U);
 }
 
-TEST(FontLigatures, TakesAsALigatureOnlyWhatIsMadeOfTwoGlyphsOrMore) {
+TEST(FontLigatures, ReadsOnlyLigaturesOfTwoGlyphsOrMore) {
   // A ligature that states that it is made of one glyph, which is a
   // substitution of one glyph for another and not a ligature; and one that
   // states that it is made of none.
@@ -304,7 +304,7 @@ TEST(FontLigatures, TakesAsALigatureOnlyWhatIsMadeOfTwoGlyphsOrMore) {
   EXPECT_EQ(ReadLigatures(JoinedBy({Joining({fewer})}), kGlyphs).ligatures, (Found{{{10, 11}, 51}}));
 }
 
-TEST(FontLigatures, HasNoneWithoutATableOrWithoutGlyphs) {
+TEST(FontLigatures, ReadsNoLigaturesWithoutATableOrWithoutGlyphs) {
   EXPECT_TRUE(ReadLigatures({}, kGlyphs).ligatures.empty());
   EXPECT_FALSE(ReadLigatures({}, kGlyphs).damaged);
   const Bytes gsub = JoinedBy({Joining({Ligatures({{10, {{.rest = {11}, .glyph = 51}}}})})});
@@ -375,7 +375,7 @@ TEST(FontLigatures, ReadsNothingFromOutsideATableWithAnyByteChanged) {
 
 using Faces = std::vector<FaceLigature>;
 
-TEST(FaceLigatures, GivesAFontsLigaturesByTheFacesOwnNumbersForItsGlyphs) {
+TEST(FaceLigatures, ConvertsAFontsLigaturesToTheFacesOwnGlyphNumbers) {
   // The face's glyphs 1 to 5 are drawn from the font's glyphs 10, 11, 12, 51
   // and 50: three letters and two ligature glyphs. The first ligature glyph is
   // a character's glyph, and the second is no character's.
@@ -388,7 +388,7 @@ TEST(FaceLigatures, GivesAFontsLigaturesByTheFacesOwnNumbersForItsGlyphs) {
   EXPECT_EQ(LigatureGlyphs(font), (std::vector<std::uint16_t>{50, 51, 10}));
 }
 
-TEST(FaceLigatures, LeavesOutWhatAFaceCannotHoldAndCountsIt) {
+TEST(FaceLigatures, LeavesOutAndCountsLigaturesThatAFaceCannotHold) {
   const std::vector<std::uint32_t> drawnFrom = {0, 10, 11, 12, 51};
   FontLigatures font;
   font.ligatures = {
@@ -444,7 +444,7 @@ TEST(FaceLigatures, JoinsEveryGlyphOfAFaceThatIsDrawnFromAGlyphOfTheFont) {
   EXPECT_EQ(face.leftOut, 0U);
 }
 
-TEST(FaceLigatures, HoldsNoMoreThanAFaceHas) {
+TEST(FaceLigatures, KeepsNoMoreLigaturesThanAFaceHolds) {
   // 300 ligatures, each of a different glyph with the next one.
   std::vector<std::uint32_t> drawnFrom = {0};
   FontLigatures font;

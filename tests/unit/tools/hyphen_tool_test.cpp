@@ -84,7 +84,7 @@ std::string MadeUpPattern(Dice& dice, std::uint32_t letters) {
   return pattern;
 }
 
-TEST(HyphenPack, MakesATableThatBreaksWordsAsThePatternsSay) {
+TEST(HyphenPack, MakesATableThatBreaksWordsWhereThePatternsAllow) {
   const Packed packed = PackOf("hy3ph he2n hena4 hen5at\n1na n2at 1tio 2io o2n\n");
   ASSERT_TRUE(packed.ok) << packed.error;
   EXPECT_EQ(packed.patterns, 9U);
@@ -112,7 +112,7 @@ TEST(HyphenPack, WritesTheLanguageItIsGivenIntoTheTable) {
   EXPECT_EQ(tooLong.error, "a language's tag of 33 bytes, and a table holds 32");
 }
 
-TEST(HyphenPack, PutsTheFewestLettersOnEachSideIntoTheTable) {
+TEST(HyphenPack, WritesTheFewestLettersOnEachSideIntoTheTable) {
   const Packed packed = PackOf("1a 1b 1c 1d 1e", {}, {}, 1, 4);
   ASSERT_TRUE(packed.ok) << packed.error;
   Hyphenator hyphenator;
@@ -164,7 +164,7 @@ TEST(HyphenPack, AgreesWithLayingEveryPatternOverEveryPlace) {
   EXPECT_LT(edges, edgesUnshared);
 }
 
-TEST(HyphenPack, KeepsBranchesThatAreAlikeOnce) {
+TEST(HyphenPack, StoresIdenticalBranchesOnce) {
   // Twenty first letters, each followed by the same four endings.
   std::vector<std::string> patterns;
   for (char first = 'a'; first < 'a' + 20; ++first) {
@@ -185,7 +185,7 @@ TEST(HyphenPack, KeepsBranchesThatAreAlikeOnce) {
   EXPECT_EQ(BrokenByTable(packed.table, "qtxyyq"), "qtxyyq");
 }
 
-TEST(HyphenPack, LetsNoPatternChangeAWordWrittenOutWithItsBreaks) {
+TEST(HyphenPack, LetsNoPatternChangeTheBreaksOfAnException) {
   const std::string patterns = "1a 1b 1c 1d 1e";
   const Packed plain = PackOf(patterns, {}, {}, 1, 1);
   ASSERT_TRUE(plain.ok) << plain.error;
@@ -211,7 +211,7 @@ TEST(HyphenPack, LetsNoPatternChangeAWordWrittenOutWithItsBreaks) {
   EXPECT_EQ(BrokenByTable(wider.table, "abcde"), "ab-c-de");
 }
 
-TEST(HyphenPack, TakesALettersOtherFormsFromTheListOfLetters) {
+TEST(HyphenPack, ReadsALettersOtherFormsFromTheListOfLetters) {
   // The patterns contain an e with an acute accent, and its capital and the
   // plain E should count as the same letter. When a list is given, a to z do
   // not get their capitals automatically.
@@ -253,7 +253,7 @@ TEST(HyphenPack, TakesALettersOtherFormsFromTheListOfLetters) {
             "b");
 }
 
-TEST(HyphenPack, PassesOverWhatFollowsAPercentSign) {
+TEST(HyphenPack, SkipsWhatFollowsAPercentSign) {
   const Packed packed = PackOf("% Patterns for nothing in particular.\n1a % before an a\n  1b\t1c\r\n% 1d\n");
   ASSERT_TRUE(packed.ok) << packed.error;
   EXPECT_EQ(packed.patterns, 3U);
@@ -269,14 +269,14 @@ TEST(HyphenPack, MakesATableOfNoPatterns) {
   EXPECT_EQ(BrokenByTable(packed.table, "hyphenation"), "hyphenation");
 }
 
-TEST(HyphenPack, TakesTheSamePatternTwiceAsTheLargerOfItsNumbers) {
+TEST(HyphenPack, KeepsTheLargerNumberOfAPatternGivenTwice) {
   const Packed packed = PackOf("a2b a1b c1d c3d c2d", {}, {}, 1, 1);
   ASSERT_TRUE(packed.ok) << packed.error;
   EXPECT_EQ(packed.patterns, 5U);
   EXPECT_EQ(BrokenByTable(packed.table, "abcd"), "abc-d");
 }
 
-TEST(HyphenPack, SaysWhatIsWrongWithPatternsItCannotPack) {
+TEST(HyphenPack, ReportsWhatIsWrongWithPatternsItCannotPack) {
   const auto errorOf = [](std::string_view patterns, std::string_view exceptions = {}, std::string_view letters = {}) {
     const Packed packed = PackOf(patterns, exceptions, letters);
     EXPECT_FALSE(packed.ok);

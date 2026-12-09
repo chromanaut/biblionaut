@@ -154,8 +154,8 @@ Up FillUp(const Lines& lines, const Blocks& blocks, std::size_t end, std::uint16
   up.firstBlock = page.FirstBlock();
   // Whatever the page, it reports correctly which block its first line is in.
   EXPECT_TRUE(!up.found || IsInBlockGiven(blocks, firstGiven, up.firstBlock, up.first))
-      << "a page up to line " << end << " says its first line, " << up.first << ", is in the block given after "
-      << up.firstBlock;
+      << "the page that ends before line " << end << " reports that its first line, " << up.first << ", is in block "
+      << up.firstBlock << " of those passed, counting from 0";
   return up;
 }
 
@@ -199,8 +199,8 @@ Holding FindHolding(const Lines& lines, const Blocks& blocks, std::size_t asked,
   holding.height = page.Height();
   holding.firstBlock = page.FirstBlock();
   EXPECT_TRUE(!holding.found || IsInBlockGiven(blocks, firstGiven, holding.firstBlock, holding.first))
-      << "the page about line " << asked << " says its first line, " << holding.first
-      << ", is in the block given after " << holding.firstBlock;
+      << "the page that shows line " << asked << " reports that its first line, " << holding.first << ", is in block "
+      << holding.firstBlock << " of those passed, counting from 0";
   return holding;
 }
 
@@ -313,7 +313,7 @@ Blocks MadeUpBlocks(Dice& dice, std::size_t lines) {
 
 // ---- Down from the first line ----
 
-TEST(PageFromTop, TakesAsManyLinesAsFit) {
+TEST(PageFromTop, AcceptsAsManyLinesAsFit) {
   const Lines lines = Even(100, 20);
   const Down page = FillDown(lines, 0, 110);
   EXPECT_EQ(page.end, 5U);
@@ -340,7 +340,7 @@ TEST(PageFromTop, BeginsTheNextPageWhereThisOneEnds) {
   EXPECT_EQ(pages, 15U);
 }
 
-TEST(PageFromTop, HoldsWhatIsLeftWhenTheLinesRunOut) {
+TEST(PageFromTop, ContainsWhatIsLeftWhenTheLinesRunOut) {
   const Lines lines = Even(3, 20);
   const Down page = FillDown(lines, 0, 500);
   EXPECT_EQ(page.end, 3U);
@@ -417,7 +417,7 @@ TEST(PageFromTop, EndsWhereItIsFullWhenTheLinesKeptTogetherAreMoreThanAPage) {
   EXPECT_EQ(FillDown(lines, 2, 50).end, 4U);
 }
 
-TEST(PageFromTop, GivesALineTallerThanThePageAPageToItself) {
+TEST(PageFromTop, PlacesALineTallerThanThePageOnAPageOfItsOwn) {
   const Lines lines = Numbered({Plain(20), Plain(700), Plain(20)});
   const Down before = FillDown(lines, 0, 500);
   EXPECT_EQ(before.end, 1U);
@@ -429,7 +429,7 @@ TEST(PageFromTop, GivesALineTallerThanThePageAPageToItself) {
   EXPECT_TRUE(tall.tooTall);
 }
 
-TEST(PageFromTop, TakesNoMoreOnceALineIsRefused) {
+TEST(PageFromTop, AcceptsNoMoreLinesOnceItRejectsOne) {
   PageFromTop page;
   ASSERT_EQ(page.Begin(50), PageStatus::kOk);
   EXPECT_TRUE(page.Add(Plain(20)));
@@ -447,7 +447,7 @@ TEST(PageFromTop, TakesNoMoreOnceALineIsRefused) {
   EXPECT_TRUE(page.Add(Plain(5)));
 }
 
-TEST(PageFromTop, RefusesAPageOfNoHeightAndDoesNothingBeforeItIsBegun) {
+TEST(PageFromTop, RejectsAPageOfNoHeightAndDoesNothingBeforeBeginIsCalled) {
   PageFromTop page;
   EXPECT_EQ(page.Status(), PageStatus::kNotStarted);
   EXPECT_FALSE(page.Add(Plain(20)));
@@ -469,7 +469,7 @@ TEST(PageFromTop, RefusesAPageOfNoHeightAndDoesNothingBeforeItIsBegun) {
 
 // ---- Up from the last line ----
 
-TEST(PageFromBottom, TakesAsManyLinesAsFitAboveItsLastLine) {
+TEST(PageFromBottom, AcceptsAsManyLinesAsFitAboveItsLastLine) {
   const Lines lines = Even(100, 20);
   const Up page = FillUp(lines, OneBlock(), 60, 110);
   EXPECT_TRUE(page.found);
@@ -484,7 +484,7 @@ TEST(PageFromBottom, TakesAsManyLinesAsFitAboveItsLastLine) {
   EXPECT_EQ(FillUp(lines, OneBlock(), 60, 99).first, 56U);
 }
 
-TEST(PageFromBottom, TakesBlocksFromAboveUntilOneDoesNotAllFit) {
+TEST(PageFromBottom, RequestsBlocksFromAboveUntilOneDoesNotAllFit) {
   const Lines lines = Even(100, 20);
   // Blocks of four lines, and a page that ends two lines into one of them.
   // It holds seven lines: those two, the four above, and one of the next.
@@ -495,7 +495,7 @@ TEST(PageFromBottom, TakesBlocksFromAboveUntilOneDoesNotAllFit) {
   EXPECT_EQ(page.blocksGiven, 3U);
 }
 
-TEST(PageFromBottom, AsksForOneBlockMoreThanItUsesWhenTheLastOneFitsExactly) {
+TEST(PageFromBottom, RequestsOneBlockMoreThanItUsesWhenTheLastOneFitsExactly) {
   const Lines lines = Even(100, 20);
   // Eight lines fit, which is exactly two blocks. Only the block above can show
   // that none of it fits.
@@ -586,7 +586,7 @@ TEST(PageFromBottom, BeginsWhereItIsFullWhenNoLineOnItMayBeginAPage) {
   EXPECT_EQ(page.height, 40U);
 }
 
-TEST(PageFromBottom, GivesALineTallerThanThePageAPageToItself) {
+TEST(PageFromBottom, PlacesALineTallerThanThePageOnAPageOfItsOwn) {
   const Lines lines = Numbered({Starting(20), Plain(20), Plain(700), Plain(20)});
   const Up tall = FillUp(lines, OneBlock(), 3, 500);
   EXPECT_TRUE(tall.found);
@@ -602,7 +602,7 @@ TEST(PageFromBottom, GivesALineTallerThanThePageAPageToItself) {
   EXPECT_FALSE(below.tooTall);
 }
 
-TEST(PageFromBottom, PassesOverABlockWithNoLines) {
+TEST(PageFromBottom, ContinuesPastABlockWithNoLines) {
   std::array<PageFromBottom::Entry, PageFromBottom::kUsualEntries> entries{};
   PageFromBottom page(entries);
   ASSERT_EQ(page.Begin(100), PageStatus::kOk);
@@ -624,7 +624,7 @@ TEST(PageFromBottom, PassesOverABlockWithNoLines) {
   EXPECT_EQ(page.Height(), 90U);
 }
 
-TEST(PageFromBottom, SaysWhichOfTheBlocksGivenItsFirstLineIsIn) {
+TEST(PageFromBottom, ReportsWhichBlockPassedContainsItsFirstLine) {
   const Lines lines = Even(100, 20);
   // Blocks of four lines, and a page that ends two lines into one of them. With
   // room for one line, the page begins in that block, and with room for seven,
@@ -661,7 +661,7 @@ TEST(PageFromBottom, SaysWhichOfTheBlocksGivenItsFirstLineIsIn) {
   EXPECT_EQ(counted.FirstBlock(), 0U);
 }
 
-TEST(PageFromBottom, IsWhatHasBeenFoundWhenThereAreNoMoreBlocks) {
+TEST(PageFromBottom, KeepsWhatItHasFoundWhenThereAreNoMoreBlocks) {
   // The lines run out above before the page is full, as at the start of a
   // book.
   const Lines lines = Numbered({Plain(20), Plain(20), Plain(20)});
@@ -672,7 +672,7 @@ TEST(PageFromBottom, IsWhatHasBeenFoundWhenThereAreNoMoreBlocks) {
   EXPECT_EQ(page.height, 60U);
 }
 
-TEST(PageFromBottom, TakesNoMoreOnceItsFirstLineIsFound) {
+TEST(PageFromBottom, AcceptsNoMoreLinesOnceItFindsTheFirstLine) {
   std::array<PageFromBottom::Entry, PageFromBottom::kUsualEntries> entries{};
   PageFromBottom page(entries);
   ASSERT_EQ(page.Begin(50), PageStatus::kOk);
@@ -703,7 +703,7 @@ TEST(PageFromBottom, RemembersOnlyTheEndOfALongBlock) {
   EXPECT_FALSE(page.cutShort);
 }
 
-TEST(PageFromBottom, GivesAShorterPageWhenItsEntriesRunOut) {
+TEST(PageFromBottom, ChoosesAShorterPageWhenItsEntriesRunOut) {
   const Lines lines = Even(1000, 1);
   // A hundred lines would fit, and there are entries for eight.
   const Up page = FillUp(lines, OneBlock(), 1000, 100, PageFromBottom::kMinEntries);
@@ -733,7 +733,7 @@ TEST(PageFromBottom, KeepsCountThroughABlockWhoseHeightsAddUpToMoreThan32BitsHol
   EXPECT_EQ(page.height, 100U);
 }
 
-TEST(PageFromBottom, RefusesTooFewEntriesAndAPageOfNoHeight) {
+TEST(PageFromBottom, RejectsTooFewEntriesAndAPageOfNoHeight) {
   std::array<PageFromBottom::Entry, PageFromBottom::kMinEntries> entries{};
   const std::span<PageFromBottom::Entry> oneShort = std::span(entries).first(PageFromBottom::kMinEntries - 1);
   PageFromBottom tooFew(oneShort);
@@ -753,7 +753,7 @@ TEST(PageFromBottom, RefusesTooFewEntriesAndAPageOfNoHeight) {
   EXPECT_EQ(page.Begin(100), PageStatus::kOk);
 }
 
-TEST(PageFromBottom, DoesNothingBeforeItIsBegun) {
+TEST(PageFromBottom, DoesNothingBeforeBeginIsCalled) {
   std::array<PageFromBottom::Entry, PageFromBottom::kMinEntries> entries{};
   PageFromBottom page(entries);
   EXPECT_EQ(page.Status(), PageStatus::kNotStarted);
@@ -831,7 +831,7 @@ TEST(PageHolding, BeginsWithTheLineAskedForWhenTheLinesKeptAboveItAreMoreThanAPa
   EXPECT_EQ(FindHolding(lines, BlocksOf(31, 4), 20, 420).first, 0U);
 }
 
-TEST(PageHolding, SaysWhichOfTheBlocksGivenItsFirstLineIsIn) {
+TEST(PageHolding, ReportsWhichBlockPassedContainsItsFirstLine) {
   // A paragraph whose first line is kept with the heading above it: the page
   // that shows that line begins in the second block passed.
   const Lines heading = Numbered({Starting(20), Plain(20), Plain(30), Kept(20), Plain(20)});
@@ -855,7 +855,7 @@ TEST(PageHolding, SaysWhichOfTheBlocksGivenItsFirstLineIsIn) {
   EXPECT_EQ(all.firstBlock, 5U);
 }
 
-TEST(PageHolding, CountsTheGapALineThatStartsAPageBrings) {
+TEST(PageHolding, CountsTheGapAboveALineThatStartsAPage) {
   const Lines lines = Numbered({Starting(20, 70), Kept(20), Kept(20)});
   // The three lines are 60 high, and 130 with the gap above the first.
   EXPECT_EQ(FindHolding(lines, OneBlock(), 2, 120).first, 2U);
@@ -876,7 +876,7 @@ TEST(PageHolding, BeginsWithALineTallerThanThePageIfThatIsTheLineAskedFor) {
   EXPECT_EQ(kept.lines, 1U);
 }
 
-TEST(PageHolding, BeginsWithTheHighestLineGivenWhenTheLinesRunOut) {
+TEST(PageHolding, BeginsWithTheHighestLinePassedWhenTheLinesRunOut) {
   // No line here may begin a page, and nothing is above them.
   const Lines lines = Numbered({Kept(20), Kept(20), Kept(20)});
   const Holding page = FindHolding(lines, BlocksOf(3, 1), 2, 500);
@@ -886,7 +886,7 @@ TEST(PageHolding, BeginsWithTheHighestLineGivenWhenTheLinesRunOut) {
   EXPECT_EQ(page.height, 60U);
 }
 
-TEST(PageHolding, IsNotMisledByHeightsThatAddUpToMoreThan32BitsHold) {
+TEST(PageHolding, DoesNotWrapAroundOnHeightsThatAddUpToMoreThan32BitsHold) {
   // Above the line asked for, lines kept together whose heights add up to a
   // little more than 32 bits can hold, so that a count that wrapped around
   // would come to 40.
@@ -903,7 +903,7 @@ TEST(PageHolding, IsNotMisledByHeightsThatAddUpToMoreThan32BitsHold) {
   }
 }
 
-TEST(PageHolding, RefusesAPageOfNoHeightAndDoesNothingBeforeItIsBegun) {
+TEST(PageHolding, RejectsAPageOfNoHeightAndDoesNothingBeforeBeginIsCalled) {
   PageHolding page;
   EXPECT_EQ(page.Status(), PageStatus::kNotStarted);
   page.BeginBlock();
@@ -965,7 +965,7 @@ TEST(Pages, GoBackAndForwardThroughAChapterEnteredInTheMiddle) {
   EXPECT_EQ(FillDown(lines, 60, kPage).end, 90U);
 }
 
-TEST(Pages, AgreeWithAddingUpTheWholeRun) {
+TEST(Pages, AgreeWithPagesWorkedOutOverTheWholeRun) {
   Dice dice(5);
   std::uint32_t tooTall = 0;
   std::uint32_t atPageStart = 0;
@@ -1016,7 +1016,7 @@ TEST(Pages, AgreeWithAddingUpTheWholeRun) {
   EXPECT_GT(tooFarUp, 0U);
 }
 
-TEST(Pages, APageFilledUpHoldsThePageThatWasFilledDownToTheSamePlace) {
+TEST(Pages, FilledUpContainThePageFilledDownThatEndsAtTheSamePlace) {
   Dice dice(9);
   std::uint32_t pages = 0;
   for (int round = 0; round < 200; ++round) {

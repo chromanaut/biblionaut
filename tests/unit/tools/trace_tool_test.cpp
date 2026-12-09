@@ -187,7 +187,7 @@ TEST(StreamDecoder, DecodesEveryKindOfFrame) {
   EXPECT_EQ(decoder.Stats().unsupportedFrames, 0u);
 }
 
-TEST(StreamDecoder, GivesTheSameEventsHoweverTheBytesArrive) {
+TEST(StreamDecoder, ReturnsTheSameEventsHoweverTheBytesArrive) {
   Device<> device;
   device.Raw("boot line\r\n");
   device.stream.SendHello("v");
@@ -334,7 +334,7 @@ TEST(StreamDecoder, PlacesASpanByItsEndSoNestedSpansKeepTheirStarts) {
   EXPECT_EQ(events[2].durationUs, 2'000u);
 }
 
-TEST(StreamDecoder, ANewHelloStartsANewBootWithItsOwnClock) {
+TEST(StreamDecoder, StartsANewBootWithItsOwnClockAtEachHello) {
   Device<> device;
   device.stream.SendHello("first");
   device.Instant(kInstantHeartbeat, 9'000'000, 9);
@@ -393,7 +393,7 @@ TEST(StreamDecoder, SkipsFramesOfAProtocolItDoesNotKnow) {
   EXPECT_NE(bn::trace_tool::FormatEvent(events[0]).find("frames are skipped"), std::string::npos);
 }
 
-TEST(StreamDecoder, PutsACrashReportBackTogetherFromItsPieces) {
+TEST(StreamDecoder, ReassemblesACrashReportFromItsPieces) {
   Device<> device;
   device.stream.SendHello("0.1.0-test");
   const bn::core::CrashReport report = bn::test::SampleCrashReport();
@@ -445,7 +445,7 @@ TEST(StreamDecoder, DoesNotShowACrashReportWithAPieceMissing) {
   EXPECT_EQ(decoder.Stats().damagedCrashReports, 1u);
 }
 
-TEST(StreamDecoder, ARestartPartWayThroughACrashReportStartsItAgain) {
+TEST(StreamDecoder, StartsACrashReportAgainWhenTheDeviceRestartsPartWayThrough) {
   const bn::core::CrashReport report = SmallCrashReport();
   Device<> device;
   device.stream.SendHello("0.1.0-test");
@@ -553,7 +553,7 @@ TEST(BootFilter, DropsALeftoverRunThatBeginsWithItsOwnHello) {
   EXPECT_FALSE(filter.Waiting());
 }
 
-TEST(BootFilter, ShowsNothingFromAHelloOnUntilItKnowsWhichRunItWas) {
+TEST(BootFilter, HoldsBackEventsFromAHelloOnUntilItKnowsWhetherTheyAreLeftOver) {
   Device<> device;
   device.stream.SendHello("v");
   device.stream.SendText("first");
@@ -614,7 +614,7 @@ TEST(BootFilter, FindsTheRomLineStuckToTheEndOfAFrameCutShort) {
   EXPECT_EQ(filter.SkippedBoots(), 1);
 }
 
-TEST(BootFilter, PassesEverythingOnceToldToGiveUp) {
+TEST(BootFilter, PassesEverythingThroughAfterGiveUp) {
   bn::trace_tool::BootFilter filter;
   Event event;
   event.kind = EventKind::kText;
@@ -678,7 +678,7 @@ TEST(Names, DescribesKnownIdsAndNumbersUnknownOnes) {
   EXPECT_GE(bn::trace_tool::KnownSpanCount(), 12u);
 }
 
-TEST(StreamDecoder, ReadsWhyTheDeviceStartedAndACaptureFromBeforeThatWasSaid) {
+TEST(StreamDecoder, ReadsWhyTheDeviceStartedAndAHelloFromAnOlderProtocol) {
   bn::test::FakeSink sink;
   bn::test::TraceFixture<8> trace;
   bn::core::TraceStream stream(trace.tracer, sink);
@@ -837,7 +837,7 @@ TEST(FormatEvent, WritesACrashReportAsABlockOfLines) {
   EXPECT_NE(text.back(), '\n');
 }
 
-TEST(FormatEvent, SaysHowManyRestartsAgoAnOlderCrashWasAndCopesWithMissingParts) {
+TEST(FormatEvent, WritesHowManyRestartsAgoAnOlderCrashWasAndHandlesMissingParts) {
   bn::core::CrashReport report{};
   report.bootsSince = 4;
   bn::core::SetCrashText(report.reason, "abort() was called at PC 0x42001234");
@@ -896,7 +896,7 @@ TEST(IsCodeAddress, KnowsWhereAnEsp32C3RunsCodeFrom) {
   EXPECT_FALSE(IsCodeAddress(CrashArch::kUnknown, 0x42000020));
 }
 
-TEST(ReturnAddressOf, TakesTheCallSizeOutOfAnEsp32S3sWindowedReturnAddress) {
+TEST(ReturnAddressOf, RemovesTheCallSizeFromAnEsp32S3sWindowedReturnAddress) {
   using bn::core::CrashArch;
   using bn::trace_tool::ReturnAddressOf;
   EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x8200C373), 0x4200C373U);  // A CALL8's.
@@ -990,7 +990,7 @@ TEST(PerfettoWriter, MarksACrashReportOnTheRunThatDeliveredIt) {
       << json;
 }
 
-TEST(PerfettoWriter, AnEmptyTraceIsStillValid) {
+TEST(PerfettoWriter, WritesAValidTraceWithNoEvents) {
   const bn::trace_tool::PerfettoWriter writer;
   std::ostringstream out;
   writer.Write(out);
@@ -1104,7 +1104,7 @@ TEST(Input, FindsDevicesByPatternAndChoosesTheOnlyOne) {
   rmdir(base.c_str());
 }
 
-TEST(Input, KnowsWhereUsbSerialDevicesAppear) {
+TEST(Input, ListsWhereUsbSerialDevicesAppear) {
   const auto patterns = bn::trace_tool::SerialDevicePatterns();
   ASSERT_EQ(patterns.size(), 2u);
   EXPECT_EQ(patterns[0], "/dev/cu.usbmodem*");

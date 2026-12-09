@@ -67,7 +67,7 @@ struct CoverageFixture {
   FontCoverage coverage;
 };
 
-TEST(FontCoverage, CountsWhatNoFaceHasOfTheCharactersAPageDraws) {
+TEST(FontCoverage, CountsTheCharactersAPageDrawsThatNoFaceHas) {
   CoverageFixture f;
   const std::vector<std::uint8_t> image = TwoFaces();
   bn::draw::FontImage fonts;
@@ -86,7 +86,7 @@ TEST(FontCoverage, CountsWhatNoFaceHasOfTheCharactersAPageDraws) {
   // (Latin-1, U+4E00 and the empty one), look at each row in each of the two
   // faces, and move on to each face.
   EXPECT_EQ(steps, (3U * 3U) + 2U);
-  EXPECT_FALSE(f.coverage.Step()) << "it is over";
+  EXPECT_FALSE(f.coverage.Step()) << "the work is over";
 }
 
 TEST(FontCoverage, HoldsOneFaceAtATimeOfAnImageReadThroughAMap) {
@@ -99,12 +99,12 @@ TEST(FontCoverage, HoldsOneFaceAtATimeOfAnImageReadThroughAMap) {
   while (f.coverage.Step()) {
     EXPECT_LE(fonts.Held(), 1U);
   }
-  EXPECT_EQ(fonts.Held(), 0U) << "the last face is let go";
+  EXPECT_EQ(fonts.Held(), 0U) << "releases the last face";
   EXPECT_EQ(f.coverage.Lacking(), 2U);
   EXPECT_FALSE(f.coverage.FacesUnread());
 }
 
-TEST(FontCoverage, SaysWhereAFaceCouldNotBeRead) {
+TEST(FontCoverage, ReportsWhenAFaceCouldNotBeRead) {
   CoverageFixture f;
   const std::vector<std::uint8_t> image = TwoFaces();
   // Room for the image's header and records, but not for any face's glyphs.
@@ -115,10 +115,10 @@ TEST(FontCoverage, SaysWhereAFaceCouldNotBeRead) {
   while (f.coverage.Step()) {
   }
   EXPECT_TRUE(f.coverage.FacesUnread());
-  EXPECT_EQ(f.coverage.Lacking(), f.coverage.Counted()) << "nothing was found in a face";
+  EXPECT_EQ(f.coverage.Lacking(), f.coverage.Counted()) << "found no character in any face";
 }
 
-TEST(FontCoverage, LacksEveryCharacterWhereThereIsNoImage) {
+TEST(FontCoverage, CountsEveryCharacterAsLackingWithoutAnImage) {
   CoverageFixture f;
   bn::draw::FontImage fonts;  // Not open: no faces.
   f.coverage.Begin(f.set, fonts);
@@ -128,7 +128,7 @@ TEST(FontCoverage, LacksEveryCharacterWhereThereIsNoImage) {
   EXPECT_EQ(f.coverage.Lacking(), 5U);
 }
 
-TEST(FontCoverage, CountsNoControlCharacterAndNothingNeverDrawn) {
+TEST(FontCoverage, CountsNoControlCharacterOrCharacterThatIsNeverDrawn) {
   EXPECT_TRUE(FontCoverage::Counts(' '));
   EXPECT_TRUE(FontCoverage::Counts('~'));
   EXPECT_TRUE(FontCoverage::Counts(0x00A0));
@@ -142,7 +142,7 @@ TEST(FontCoverage, CountsNoControlCharacterAndNothingNeverDrawn) {
   EXPECT_FALSE(FontCoverage::Counts(0xFEFF));
 }
 
-TEST(FontCoverage, SaysABooksCharactersInTheImportChecksWords) {
+TEST(FontCoverage, SummarizesABooksCharactersAsTheImportCheckReportsThem) {
   std::array<char, bn::layout::kMostCharactersSaid> room{};
   const auto found = [](std::uint32_t count, std::size_t rows, bool fonts, std::uint32_t counted,
                         std::uint32_t lacking) {

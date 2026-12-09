@@ -71,7 +71,7 @@ TEST(FontPreset, ReadsTheSizesTheFacesAndTheCharacters) {
   EXPECT_EQ(preset.characters, (std::vector<CodePoints>{{0x20, 0x7E}, {0xA0, 0xA0}, {0x2010, 0x2015}}));
 }
 
-TEST(FontPreset, FindsAFileFromThePresetsFolderUnlessItIsNamedFromTheRoot) {
+TEST(FontPreset, ResolvesAFileAgainstThePresetsFolderUnlessItsPathIsAbsolute) {
   const std::string_view text =
       "sizes 20\n"
       "serif regular  Fonts/My Serif Regular.ttf  \n"
@@ -86,7 +86,7 @@ TEST(FontPreset, FindsAFileFromThePresetsFolderUnlessItIsNamedFromTheRoot) {
   EXPECT_EQ(ReadPreset(text, "").faces[0].path, "Fonts/My Serif Regular.ttf");
 }
 
-TEST(FontPreset, PassesOverCommentsAndEmptyLinesAndPutsTheSizesInOrder) {
+TEST(FontPreset, SkipsCommentsAndEmptyLinesAndSortsTheSizes) {
   const Preset preset = ReadPreset(
       "# A preset.\r\n"
       "\r\n"
@@ -105,7 +105,7 @@ TEST(FontPreset, PassesOverCommentsAndEmptyLinesAndPutsTheSizesInOrder) {
   EXPECT_FALSE(bn::font_tool::DefaultCharacters().empty());
 }
 
-TEST(FontPreset, TheCharactersDrawnUnlessOthersAreNamedIncludeTheOneABadByteIsDrawnAs) {
+TEST(FontPreset, IncludesTheReplacementCharacterAmongTheDefaultCharacters) {
   const auto drawn = [](std::uint32_t codePoint) {
     for (const CodePoints& range : bn::font_tool::DefaultCharacters()) {
       if (codePoint >= range.first && codePoint <= range.second) {
@@ -124,7 +124,7 @@ TEST(FontPreset, TheCharactersDrawnUnlessOthersAreNamedIncludeTheOneABadByteIsDr
   EXPECT_FALSE(drawn(0xFFFE));
 }
 
-TEST(FontPreset, SaysWhatIsWrongAndOnWhichLine) {
+TEST(FontPreset, ReportsWhatIsWrongAndOnWhichLine) {
   const std::vector<std::pair<std::string_view, std::string_view>> wrong = {
       {"", "no sizes are given"},
       {"serif regular a.ttf\n", "no sizes are given"},
@@ -155,11 +155,11 @@ TEST(FontPreset, SaysWhatIsWrongAndOnWhichLine) {
   for (const auto& [text, error] : wrong) {
     const Preset preset = ReadPreset(text, "/p");
     EXPECT_FALSE(preset.ok) << text;
-    EXPECT_EQ(preset.error.find(error), 0U) << text << "\nsaid: " << preset.error;
+    EXPECT_EQ(preset.error.find(error), 0U) << text << "\nreported: " << preset.error;
   }
 }
 
-TEST(FontPreset, NamesTheFallbackMoreThanOnceForAStyleWithItsFilesInTheOrderNamed) {
+TEST(FontPreset, AcceptsTheFallbackMoreThanOnceForAStyleAndKeepsItsFilesInTheOrderNamed) {
   const Preset preset = ReadPreset(
       "sizes 20\n"
       "fallback regular First.ttf\n"
@@ -248,7 +248,7 @@ TEST(FontPreset, ReadsSeveralPresetsAsOne) {
   EXPECT_EQ(bn::font_tool::ReadPresets({}).error, "no sizes are given");
 }
 
-TEST(FontPreset, TheRepositorysPresetsAreEachAWholePresetWithEitherMonospaceFace) {
+TEST(FontPreset, ReadsEachOfTheRepositorysPresetsAsAWholePresetWithEitherMonospaceFace) {
   const std::string folder = BN_FONT_PRESETS_DIR;
   for (const std::string family : {"noto", "plex", "source"}) {
     for (const std::string& mono : {std::string("courier-prime"), family}) {
@@ -293,7 +293,7 @@ TEST(FontPreset, TheRepositorysPresetsAreEachAWholePresetWithEitherMonospaceFace
   }
 }
 
-TEST(FontPreset, TheRepositorysPresetForSymbolsAddsTheirCharactersAndNotosFacesOfSymbolsAfterAnyFallback) {
+TEST(FontPreset, AddsTheRepositorysSymbolCharactersAndNotosSymbolFacesAfterAnyFallback) {
   const std::string folder = BN_FONT_PRESETS_DIR;
   const std::string symbols = FileText(folder + "/symbols.preset");
   for (const std::string family : {"noto", "plex", "source"}) {
@@ -364,7 +364,7 @@ std::uint32_t InkOf(const Glyph& glyph) {
   return ink;
 }
 
-TEST(FontBuild, DrawsEachFaceAtEachSizeIntoAnImageTheReaderOpens) {
+TEST(FontBuild, DrawsEachFaceAtEachSizeIntoAnImageThatFontImageOpens) {
   const Built built = BuildImage(CourierPreset("sizes 28 16\ncharacters U+0020-U+007E\n"));
   ASSERT_TRUE(built.ok) << built.error;
   EXPECT_TRUE(built.warnings.empty());
@@ -410,7 +410,7 @@ TEST(FontBuild, DrawsEachFaceAtEachSizeIntoAnImageTheReaderOpens) {
   EXPECT_FALSE(fonts.Find(FaceRole::kMono, kItalic, 28).Valid());
 }
 
-TEST(FontBuild, GivesEachFaceItsFontsUnderlineAndStrikeOutInWholePixels) {
+TEST(FontBuild, StoresTheFontsUnderlineAndStrikeOutForEachFaceInWholePixels) {
   const Built built = BuildImage(CourierPreset("sizes 6 16 28\ncharacters U+0020-U+007E\n"));
   ASSERT_TRUE(built.ok) << built.error;
   FontImage fonts;
@@ -448,7 +448,7 @@ TEST(FontBuild, GivesEachFaceItsFontsUnderlineAndStrikeOutInWholePixels) {
   }
 }
 
-TEST(FontBuild, GivesEveryGlyphOfAMonospaceFaceTheSameAdvance) {
+TEST(FontBuild, StoresTheSameAdvanceForEveryGlyphOfAMonospaceFace) {
   const Built built = BuildImage(CourierPreset("sizes 20 40\ncharacters U+0020-U+007E\n"));
   ASSERT_TRUE(built.ok) << built.error;
   FontImage fonts;
@@ -476,7 +476,7 @@ TEST(FontBuild, GivesEveryGlyphOfAMonospaceFaceTheSameAdvance) {
   }
 }
 
-TEST(FontBuild, DrawsALetterInInkWhereItStandsAndASpaceInNone) {
+TEST(FontBuild, DrawsALetterWithInkInItsPlaceAndASpaceWithNone) {
   const Built built = BuildImage(CourierPreset("sizes 30\ncharacters U+0020-U+007E\n"));
   ASSERT_TRUE(built.ok) << built.error;
   FontImage fonts;
@@ -531,7 +531,7 @@ TEST(FontBuild, DrawsALetterInInkWhereItStandsAndASpaceInNone) {
   EXPECT_GT(missing.advance, 0);
 }
 
-TEST(FontBuild, LeavesOutWhatTheFontHasNoGlyphFor) {
+TEST(FontBuild, LeavesOutCharactersTheFontHasNoGlyphFor) {
   // Characters of the private use area, where Courier Prime has no glyphs,
   // among letters that it has, with some characters named twice.
   const Built built =
@@ -573,7 +573,7 @@ TEST(FontBuild, MakesTheSameImageEveryTime) {
   EXPECT_EQ(said, first.image.size());
 }
 
-TEST(FontBuild, WarnsOfTheStylesAReadingFaceIsNotGiven) {
+TEST(FontBuild, WarnsOfEachStyleThatASerifOrSansLacks) {
   // Courier Prime standing in for a serif with a regular and a bold, and a
   // sans with an italic alone.
   const Preset preset = ReadPreset(
@@ -737,7 +737,7 @@ TEST(FontBuild, DrawsWhatTheFallbacksFirstFileLacksFromTheFirstFileAfterItThatHa
   EXPECT_EQ(build({noto}).image, alone.image);
 }
 
-TEST(FontBuild, SaysWhichFileItCannotReadAsAFont) {
+TEST(FontBuild, ReportsWhichFileItCannotReadAsAFont) {
   const Preset missing =
       ReadPreset("sizes 16\nmono regular CourierPrime-Regular.ttf\nmono bold No-Such-Font.ttf\n", BN_COURIER_PRIME_DIR);
   ASSERT_TRUE(missing.ok);
@@ -846,7 +846,7 @@ TEST(FontSizes, WritesAPictureAsRunsOfPixelsOfOneLevel) {
   }
 }
 
-TEST(FontSizes, CompressesBytesSoThatZlibGivesThemBack) {
+TEST(FontSizes, CompressesBytesSoThatZlibRestoresThem) {
   std::vector<std::uint8_t> bytes;
   bytes.reserve(5000);
   for (int i = 0; i < 5000; ++i) {
@@ -860,7 +860,7 @@ TEST(FontSizes, CompressesBytesSoThatZlibGivesThemBack) {
   EXPECT_TRUE(Inflated(bn::font_tool::Deflated({}), 0).empty());
 }
 
-TEST(FontSizes, AddsUpWhatEachWayOfKeepingThePicturesTakes) {
+TEST(FontSizes, TotalsTheBytesEachEncodingOfThePicturesTakes) {
   // Two sizes. At 20, a face of 300 glyphs, each twelve by twelve and all alike
   // except for one pixel, and a face of two glyphs; at 30, a face of 40 glyphs.
   bn::test::ImageFace many = bn::test::EmptyFace(0, 0, 20);
@@ -965,7 +965,7 @@ TEST(FontSizes, MeasuresTheImageOfARealFont) {
 
 // ---- Outlines ----
 
-TEST(FontPreset, ReadsTheOutlinesAPresetAsksFor) {
+TEST(FontPreset, ReadsTheOutlinesAPresetRequests) {
   const Preset none = ReadPreset("sizes 20\nserif regular a.ttf\n", "/p");
   ASSERT_TRUE(none.ok);
   EXPECT_TRUE(none.outlines.empty());
@@ -987,7 +987,7 @@ TEST(FontPreset, ReadsTheOutlinesAPresetAsksFor) {
   }
 }
 
-TEST(FontPreset, TheRepositorysPresetForSmallCapitalsAsksForThemAndNothingElse) {
+TEST(FontPreset, ReadsTheRepositorysPresetForSmallCapitalsAsARequestForThemAlone) {
   std::ifstream file(std::string(BN_FONT_PRESETS_DIR) + "/small-capitals.preset");
   ASSERT_TRUE(file.good());
   const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
@@ -1001,7 +1001,7 @@ TEST(FontPreset, TheRepositorysPresetForSmallCapitalsAsksForThemAndNothingElse) 
   EXPECT_TRUE(preset.outlines.empty());
 }
 
-TEST(FontPreset, ReadsWhetherItAsksForSmallCapitals) {
+TEST(FontPreset, ReadsWhetherAPresetRequestsSmallCapitals) {
   const Preset none = ReadPreset("sizes 20\nserif regular a.ttf\n", "/p");
   ASSERT_TRUE(none.ok);
   EXPECT_FALSE(none.smallCapitals);
@@ -1013,7 +1013,7 @@ TEST(FontPreset, ReadsWhetherItAsksForSmallCapitals) {
   EXPECT_EQ(wrong.error, "line 3: small-capitals is a line by itself, with nothing after it");
 }
 
-TEST(FontPreset, TheRepositorysPresetForOldstyleFiguresAsksForThemAndNothingElse) {
+TEST(FontPreset, ReadsTheRepositorysPresetForOldstyleFiguresAsARequestForThemAlone) {
   std::ifstream file(std::string(BN_FONT_PRESETS_DIR) + "/oldstyle-figures.preset");
   ASSERT_TRUE(file.good());
   const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
@@ -1026,7 +1026,7 @@ TEST(FontPreset, TheRepositorysPresetForOldstyleFiguresAsksForThemAndNothingElse
   EXPECT_TRUE(preset.outlines.empty());
 }
 
-TEST(FontPreset, ReadsWhetherItAsksForOldstyleFigures) {
+TEST(FontPreset, ReadsWhetherAPresetRequestsOldstyleFigures) {
   const Preset none = ReadPreset("sizes 20\nserif regular a.ttf\n", "/p");
   ASSERT_TRUE(none.ok);
   EXPECT_FALSE(none.oldstyleFigures);
@@ -1056,12 +1056,12 @@ TEST(FontBuild, DrawsNoSmallCapitalsOrOldstyleFiguresOfAFontWithoutThemNorOfAMon
   }
 }
 
-TEST(FontPreset, TheCapitalsKeptAsOutlinesAreThoseOfTheLatinGreekAndCyrillicAlphabetsWithTheirMarksAndTheDigits) {
+TEST(FontPreset, ExpandsTheCapitalsKeywordToTheLatinGreekAndCyrillicCapitalsWithTheirMarksAndTheDigits) {
   std::set<std::uint32_t> all;
   for (const auto& [first, last] : bn::font_tool::DefaultOutlines()) {
     ASSERT_LE(first, last);
     for (std::uint32_t codePoint = first; codePoint <= last; ++codePoint) {
-      EXPECT_TRUE(all.insert(codePoint).second) << "U+" << std::hex << codePoint << " is there twice";
+      EXPECT_TRUE(all.insert(codePoint).second) << "U+" << std::hex << codePoint << " appears twice";
     }
   }
   // 434 capitals, the 14 marks that may stand before one, and ten digits.
@@ -1092,7 +1092,7 @@ Preset SerifPreset(const std::string& rest) {
   return preset;
 }
 
-TEST(FontBuild, KeepsTheOutlinesAPresetAsksForOfEveryFaceButAMonospaceOne) {
+TEST(FontBuild, KeepsTheOutlinesAPresetRequestsForEveryFaceButAMonospaceOne) {
   const Built built = BuildImage(SerifPreset("outlines U+0041-U+0043 U+0020 U+E000\n"));
   ASSERT_TRUE(built.ok) << built.error;
   ASSERT_EQ(built.outlines.size(), 2U);
@@ -1175,7 +1175,7 @@ TEST(FontBuild, KeepsTheOutlinesAPresetAsksForOfEveryFaceButAMonospaceOne) {
   EXPECT_GT(inkOf(kBold), regular + (regular / 10));
 }
 
-TEST(FontBuild, MakesAnImageWithNoOutlinesUnlessThePresetAsks) {
+TEST(FontBuild, BuildsAnImageWithNoOutlinesUnlessThePresetRequestsThem) {
   const Built without = BuildImage(SerifPreset(""));
   ASSERT_TRUE(without.ok) << without.error;
   EXPECT_TRUE(without.outlines.empty());
@@ -1272,7 +1272,7 @@ TEST(FontBuild, DrawsEveryStemOfAnUprightFaceAlikeInEveryLetter) {
   }
 }
 
-TEST(FontBuild, SaysHowFarItMovedAGlyphsSidesButInAFontOfOneWidth) {
+TEST(FontBuild, RecordsHowFarItMovedAGlyphsSidesExceptInAFontOfOneWidth) {
   // In Noto Sans at 30 pixels, the n's stems are moved, and so its sides;
   // an o has no stems, and its sides are where its outline puts them.
   const Built noto = BuildImage(NotoSansPreset("sizes 30\ncharacters U+0061-U+007A\n"));

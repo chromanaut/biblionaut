@@ -334,7 +334,7 @@ def main() -> int:
     if failures:
         print("\n\n".join(failures), file=sys.stderr)
         return 1
-    print(f"check-firmware-size.py: {count} cases as promised")
+    print(f"check-firmware-size.py: {count} cases passed")
     return 0
 
 

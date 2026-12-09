@@ -1215,17 +1215,17 @@ def pgm_rows(path: Path, width: int) -> list[bytes]:
     parts = data.split(b"\n", 3)
     expect(parts[0] == b"P5" and parts[2] == b"255", f"{path}: not a PGM file as bn-jpeg writes one")
     columns, count = (int(number) for number in parts[1].split())
-    expect(columns == width or count == 0, f"{path}: {columns} wide, where the picture is {width}")
+    expect(columns == width or count == 0, f"{path}: {columns} columns wide, expected {width}")
     return [parts[3][y * columns:(y + 1) * columns] for y in range(count)]
 
 
 def within_a_gray(given: list[bytes], plain: list[list[float]], what: str) -> None:
-    expect(len(given) == len(plain), f"{what}: {len(given)} rows, where the second reading has {len(plain)}")
+    expect(len(given) == len(plain), f"{what}: bn-jpeg wrote {len(given)} rows; the second reading has {len(plain)}")
     for y, (row, wanted) in enumerate(zip(given, plain)):
-        expect(len(row) == len(wanted), f"{what}: row {y} is {len(row)} wide, where it should be {len(wanted)}")
+        expect(len(row) == len(wanted), f"{what}: row {y} is {len(row)} pixels wide, expected {len(wanted)}")
         for x, (pixel, value) in enumerate(zip(row, wanted)):
-            expect(abs(pixel - value) <= 1.0, f"{what}: pixel {x},{y} is {pixel}, where the transform in real "
-                                              f"numbers has {value:.3f}")
+            expect(abs(pixel - value) <= 1.0, f"{what}: pixel {x},{y} is {pixel}; the floating-point "
+                                              f"inverse transform computes {value:.3f}")
 
 
 def check_one(tool: str, work: Path, name: str, data: bytes, reduction: int, *, pieces: str | None = None) -> Reading:
@@ -1239,24 +1239,26 @@ def check_one(tool: str, work: Path, name: str, data: bytes, reduction: int, *, 
     result = run(*command)
     said = result.stdout.decode("utf-8", "replace").strip()
     expect(result.returncode == (0 if said.startswith("ok ") else 1),
-           f"{name}: ended with {result.returncode} after {said!r}: {result.stderr[-200:]!r}")
+           f"{name}: bn-jpeg exited with {result.returncode} after printing {said!r}: {result.stderr[-200:]!r}")
     exact = expected.reduction == 8 or not expected.rows
     if exact:
-        expect(said == expected.line(), f"{name} at 1/{reduction}: bn-jpeg says {said!r}; the second reading "
-                                        f"{expected.line()!r}; and on its errors {result.stderr[-200:]!r}")
+        expect(said == expected.line(), f"{name} at 1/{reduction}: bn-jpeg prints {said!r}; the second reading reports "
+                                        f"{expected.line()!r}; bn-jpeg's standard error: {result.stderr[-200:]!r}")
     else:
         fields = said.split()
         expect(len(fields) == 11 and " ".join(fields[:1] + ["--------"] + fields[2:]) == expected.line(with_crc=False),
-               f"{name} at 1/{reduction}: bn-jpeg says {said!r}; the second reading {expected.line(with_crc=False)!r}")
+               f"{name} at 1/{reduction}: bn-jpeg prints {said!r}; the second reading reports "
+               f"{expected.line(with_crc=False)!r}")
     if expected.header is not None and out.exists():
         width = (expected.header[0] + expected.reduction - 1) // expected.reduction
         given = pgm_rows(out, width)
         crc = 0
         for row in given:
             crc = zlib.crc32(row, crc)
-        expect(said.split()[1] == f"{crc:08x}", f"{name}: --out wrote rows other than the checksum is of")
+        expect(said.split()[1] == f"{crc:08x}",
+               f"{name}: the rows that --out wrote do not match the checksum bn-jpeg prints")
         if exact:
-            expect(given == expected.rows, f"{name}: --out wrote other rows")
+            expect(given == expected.rows, f"{name}: the rows that --out wrote differ from the second reading's")
         else:
             within_a_gray(given, expected.rows, f"{name} at 1/{reduction}")
     return expected
@@ -1269,13 +1271,13 @@ def check_header(tool: str, work: Path, name: str, data: bytes) -> None:
     result = run(tool, "header", str(path))
     said = result.stdout.decode("utf-8", "replace").strip()
     if expected.header is None:
-        expect(said.startswith(f"{expected.status} - - - "), f"{name}: header says {said!r}; expected "
+        expect(said.startswith(f"{expected.status} - - - "), f"{name}: bn-jpeg header prints {said!r}; expected "
                                                                f"{expected.status}")
         return
     width, height, kind = expected.header
     taken = min(len(data), (expected.header_bytes + INPUT_BYTES - 1) // INPUT_BYTES * INPUT_BYTES)
     wanted = f"{expected.status} {width} {height} {kind} {taken}"
-    expect(said == wanted, f"{name}: header says {said!r}, where {wanted!r}")
+    expect(said == wanted, f"{name}: bn-jpeg header prints {said!r}, expected {wanted!r}")
 
 
 def plain_line(old: list[float], size: int) -> list[float]:
@@ -1335,15 +1337,15 @@ def check_scaled(tool: str, work: Path, name: str, data: bytes, width: int | Non
     fields = said.split()
     expect(result.returncode == 0 and fields[0] == "ok" and fields[-3:] == ["scaled", str(width), str(height)] and
            fields[5] == str(expected.reduction) and fields[6] == str(height),
-           f"{name}: scaled to {width}x{height}, read at 1/{expected.reduction}, bn-jpeg says {said!r}: "
+           f"{name}: scaled to {width}x{height}, read at 1/{expected.reduction}, bn-jpeg prints {said!r}: "
            f"{result.stderr!r}")
     given = pgm_rows(out, width)
     plain = plain_scale(expected.rows, width, height)
     furthest = max(abs(given[y][x] - plain[y][x]) for y in range(height) for x in range(width))
     # One more rounding when the second reading's rows are not exactly the JPEG reader's.
     most = 1.0 if expected.reduction == 8 else 2.0
-    expect(furthest <= most, f"{name}: scaled to {width}x{height}, a pixel is {furthest:.3f} grays from the "
-                             "working-out in real numbers")
+    expect(furthest <= most, f"{name}: scaled to {width}x{height}, a pixel differs by {furthest:.3f} gray levels "
+                             "from the scaling in floating point")
 
 
 def check_book(tool: str, work: Path, pictures: list[bytes]) -> int:
@@ -1361,7 +1363,8 @@ def check_book(tool: str, work: Path, pictures: list[bytes]) -> int:
         command = [tool, "book", str(book)] + (["--reduce", "8"] if reduction == 8 else [])
         result = run(*command)
         lines = result.stdout.decode("utf-8", "replace").splitlines()
-        expect(len(lines) == len(pictures) + 1, f"book: {len(lines)} lines for {len(pictures)} pictures")
+        expect(len(lines) == len(pictures) + 1, f"book: bn-jpeg printed {len(lines)} lines for {len(pictures)} "
+                                                "pictures")
         failed = 0
         most = 0
         pixels = 0
@@ -1372,15 +1375,16 @@ def check_book(tool: str, work: Path, pictures: list[bytes]) -> int:
                 most = max(most, expected.room)
                 pixels += expected.header[0] * expected.header[1]
             if reduction == 8 or not expected.rows:
-                expect(line == f"{expected.line()} {name}", f"book: {line!r}; the second reading {expected.line()!r}")
+                expect(line == f"{expected.line()} {name}",
+                       f"book: bn-jpeg prints {line!r}; the second reading reports {expected.line()!r}")
             else:
                 fields = line.split(" ", 11)
                 expect(" ".join(fields[:1] + ["--------"] + fields[2:]) == f"{expected.line(with_crc=False)} {name}",
-                       f"book: {line!r}; the second reading {expected.line(with_crc=False)!r}")
+                       f"book: bn-jpeg prints {line!r}; the second reading reports {expected.line(with_crc=False)!r}")
         total = sum(len(data) for data in pictures)
         expect(lines[-1] == f"jpeg_files={len(pictures)} jpeg_failed={failed} jpeg_bytes={total} "
                             f"jpeg_pixels={pixels} jpeg_most_room={most}", f"book: the last line is {lines[-1]!r}")
-        expect(result.returncode == (1 if failed else 0), f"book: ended with {result.returncode}")
+        expect(result.returncode == (1 if failed else 0), f"book: bn-jpeg exited with {result.returncode}")
     return len(pictures)
 
 
@@ -1399,7 +1403,7 @@ def main() -> int:
             rng = random.Random(seed)
             data = made_up(rng)
             reading = check_one(tool, work, f"made{seed}", data, 8, pieces=rng.choice((None, None, "1", "7")))
-            expect(reading.status == "ok", f"made{seed}: the second reading says {reading.status}")
+            expect(reading.status == "ok", f"made{seed}: the second reading reports {reading.status}")
             counts[reading.header[2]] = counts.get(reading.header[2], 0) + 1
             if not reading.header[2].startswith("progressive"):
                 check_one(tool, work, f"made{seed}", data, rng.choice((1, 2, 4)))
@@ -1409,7 +1413,7 @@ def main() -> int:
         unread = 0
         for name, data in refused(random.Random(5)):
             reading = check_one(tool, work, name, data, 8)
-            expect(reading.status == "unsupported", f"{name}: the second reading says {reading.status}")
+            expect(reading.status == "unsupported", f"{name}: the second reading reports {reading.status}")
             check_header(tool, work, name, data)
             unread += 1
         spoilt = 0
@@ -1426,7 +1430,7 @@ def main() -> int:
         result = run(tool, "read", str(work / f"made{roomy}.jpg"), "--reduce", "8", "--rows", str(expected.room - 1))
         wanted = read_jpeg(good[roomy], 8, rows_given=expected.room - 1).line()
         expect(result.stdout.decode().strip() == wanted and wanted.startswith("no-room 00000000 "),
-               f"rows: {result.stdout!r}, where {wanted!r}")
+               f"rows: bn-jpeg prints {result.stdout!r}, expected {wanted!r}")
         books = check_book(tool, work, good[:24] + [spoiled(random.Random(7), good[3]), b"not a picture"])
         # Scaled: down, up, both at once, and with only one side requested.
         scaled = 0
@@ -1442,9 +1446,9 @@ def main() -> int:
         print(f"FAIL: {failure}", file=sys.stderr)
         return 1
     print(f"jpeg_tool: {len(good)} pictures ({', '.join(f'{n} {k}' for k, n in sorted(counts.items()))}) read as the "
-          f"second reading reads them; {unread} of kinds not read refused with their header read; {spoilt} spoiled "
-          f"ones refused as it says; {books} pictures in a book; {scaled + 2} scaled within a gray or two of the "
-          "working-out in real numbers.")
+          f"second reading reads them; {unread} of unsupported kinds rejected after reading their header; {spoilt} "
+          f"damaged ones rejected with the second reading's status; {books} pictures in a book; {scaled + 2} "
+          "scaled to within one or two gray levels of the scaling in floating point.")
     return 0
 
 

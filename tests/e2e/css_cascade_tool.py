@@ -92,7 +92,7 @@ def answers(value: str, sign: str, asked: str, any_case: bool) -> bool:
         return bool(asked) and value.endswith(asked)
     if sign == "*=":
         return bool(asked) and asked in value
-    raise Failure(f"a sign that there is not: {sign!r}")
+    raise Failure(f"an unknown attribute selector operator: {sign!r}")
 
 
 def split_words(text: str) -> list[str]:
@@ -355,16 +355,18 @@ def compare(tool: str, work: Path, sheets: list[bytes], document: bytes, what: s
         Path(names[-1]).write_bytes(sheet)
     (work / "document.xhtml").write_bytes(document)
     result = subprocess.run([tool, "cascade", str(work / "document.xhtml")] + names, capture_output=True, check=False)
-    expect(result.returncode == 0, f"{what}: bn-css ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0, f"{what}: bn-css exited with {result.returncode}: {result.stderr!r}")
     got = result.stdout.split(b"\n")
-    expect(got[-1] == b"", f"{what}: the last line is not ended")
+    expect(got[-1] == b"", f"{what}: bn-css does not end its last line with a newline")
     got.pop()
     expected, _ = cascade_lines(sheets, document, known)
     for number, (mine, theirs) in enumerate(zip(got, expected)):
         if mine != theirs:
-            raise Failure(f"{what}: line {number + 1} is {mine!r}, the second working-out has {theirs!r}; "
+            raise Failure(f"{what}: bn-css prints line {number + 1} as {mine!r}, "
+                          f"the second computation has {theirs!r}; "
                           f"the element is {[line for line in got[:number + 1] if line.startswith(b'<')][-1:]!r}")
-    expect(len(got) == len(expected), f"{what}: {len(got)} lines, the second working-out has {len(expected)}")
+    expect(len(got) == len(expected),
+           f"{what}: bn-css prints {len(got)} lines, the second computation has {len(expected)}")
     return len(got)
 
 
@@ -393,9 +395,9 @@ def main() -> int:
         text = b"\n".join(expected).decode("latin-1")
         expect("< p\nP line-height: 1.2\nP text-align: left\nP text-indent: 4em\nP margin-top: 1em\nP margin-right: 0px\n"
                "P margin-bottom: 0px\nP margin-left: 9em\nP break-inside: avoid\n>" in text,
-               "the paragraph after the heading is not given what it should be")
+               "the paragraph after the heading does not have the expected styles")
         expect("< d\nP break-inside: avoid\nP width: 50%\nP height: auto\n>" not in text and
-               text.count("P width: 50%") == 2, "`a > b c` and `a > b > c d` are not true of what they should be")
+               text.count("P width: 50%") == 2, "`a > b c` and `a > b > c d` do not match the elements they should")
 
         # Randomly generated style sheets and documents.
         rng = random.Random(20261116)
@@ -415,7 +417,7 @@ def main() -> int:
         said = result.stdout.decode().split()
         expect(result.returncode == 0 and said[:4] == ["cascade", f"{checksum(expected):08x}", f"elements={elements}",
                                                        f"lines={len(expected)}"],
-               f"--sum: bn-css says {result.stdout!r}; the second working-out has {checksum(expected):08x}, "
+               f"--sum: bn-css prints {result.stdout!r}; the second computation has {checksum(expected):08x}, "
                f"{elements} elements, {len(expected)} lines")
         figures = dict(item.split("=") for item in said[4:])
         expect(set(figures) == {"table_bytes", "nodes", "level_bytes", "left_out", "too_deep", "too_many_classes",
@@ -433,7 +435,7 @@ def main() -> int:
                                  "OEBPS/css/more.css"], capture_output=True, check=False)
         expected, _ = cascade_lines([SHEET, SECOND_SHEET], DOCUMENT, known)
         expect(result.returncode == 0 and result.stdout.split(b"\n")[:-1] == expected,
-               f"book.epub: what bn-css prints is not what the second working-out has: it ended with "
+               f"book.epub: bn-css prints other lines than the second computation; it exited with "
                f"{result.returncode}, {result.stderr!r}")
 
         # The tool rejects what it cannot read, and reports an error.
@@ -443,14 +445,14 @@ def main() -> int:
                                 ("an entry the book has not got", ["cascade", "--in", str(book), "OEBPS/none.xhtml"]),
                                 ("a document that is not XML", ["cascade", str(work / "sheet-0.css")])):
             result = subprocess.run([tool] + arguments, capture_output=True, check=False)
-            expect(result.returncode == 1 and result.stderr.startswith(b"error: "), f"{what} should be refused")
+            expect(result.returncode == 1 and result.stderr.startswith(b"error: "), f"{what} should be rejected")
         expect(subprocess.run([tool, "cascade"], capture_output=True, check=False).returncode == 2,
-               "no document should be refused")
+               "no document should be rejected")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
-    print(f"bn-css cascade agrees with the second working-out: {lines} lines of 5 pairings and {rounds} made at random, "
-          "a sum and a book")
+    print(f"bn-css cascade agrees with the second computation: {lines} lines of 5 pairings and {rounds} made at "
+          "random, a sum and a book")
     return 0
 
 

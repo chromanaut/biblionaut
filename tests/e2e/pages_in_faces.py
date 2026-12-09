@@ -91,17 +91,17 @@ def make_image(bn_font: str, noto: Path, courier: Path, work: Path) -> tuple[Pat
                       "characters U+0020-U+007E\n")
     image = work / "faces.bnfn"
     done = run(bn_font, "build", preset, "--out", image)
-    expect(done.returncode == 0, f"bn-font build ended with {done.returncode}: {done.stderr!r}")
+    expect(done.returncode == 0, f"bn-font build exited with {done.returncode}: {done.stderr!r}")
     asked = [f"U+{ord(character):04X}" for character in " " + LETTERS + MARKS]
     # The second calculation adds up a line's characters one at a time, so
     # the text must use only characters that are neither kerned nor joined.
     for what in ("--kerning", "--ligatures"):
         done = run(bn_font, "info", image, what, *asked)
-        expect(done.returncode == 0, f"bn-font info {what} ended with {done.returncode}: {done.stderr!r}")
+        expect(done.returncode == 0, f"bn-font info {what} exited with {done.returncode}: {done.stderr!r}")
         found = [line for line in done.stdout.decode().splitlines() if line.startswith("  ")]
         expect(not found, f"the image has {what[2:]} among the text's characters: {found[:3]}")
     done = run(bn_font, "info", image, "--glyphs", "U+0020-U+007E")
-    expect(done.returncode == 0, f"bn-font info --glyphs ended with {done.returncode}: {done.stderr!r}")
+    expect(done.returncode == 0, f"bn-font info --glyphs exited with {done.returncode}: {done.stderr!r}")
     faces: dict = {}
     face = None
     for line in done.stdout.decode().splitlines():
@@ -396,7 +396,7 @@ def read_png(path: Path) -> tuple[int, int, list[int]]:
     black to 3 for white, row by row. The function reads it with none of the tool's code: with zlib, undoing the
     five filters itself."""
     data = path.read_bytes()
-    expect(data[:8] == b"\x89PNG\r\n\x1a\n", f"{path.name} is no PNG")
+    expect(data[:8] == b"\x89PNG\r\n\x1a\n", f"{path.name} is not a PNG")
     at, idat, header = 8, b"", None
     while at < len(data):
         length = int.from_bytes(data[at:at + 4], "big")
@@ -448,21 +448,22 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
                   margin, "--image", out, "--glyphs")
         what = f"the page drawn for the {device} with a margin of {margin}"
         said = ran.stdout.decode().splitlines()
-        expect(ran.returncode == 0, f"{what}: {ran.returncode} {ran.stderr!r}")
+        expect(ran.returncode == 0, f"{what}: bn-pages exited with {ran.returncode} {ran.stderr!r}")
         lines = [line for line in said if re.match(r"^\d+ \d+ \d+ ", line)]
         shown = re.fullmatch(r"image .*: (\d+)x(\d+), (\w+), margin (\d+), (\d) levels: glyphs (\d+), pictures 0 of 0, "
                              r"checksum ([0-9a-f]{8})", next((line for line in said if line.startswith("image ")), ""))
-        expect(shown is not None, f"{what}: it said {said[-3:]!r}")
+        expect(shown is not None, f"{what}: bn-pages printed {said[-3:]!r}")
         boxes = [tuple(int(n) for n in line.split()[1:5]) for line in said if line.startswith("glyph ")]
         names = [line.split(maxsplit=5)[5] for line in said if line.startswith("glyph ")]
         expect(not any(line.endswith(" own") for line in said if line.startswith("glyph ")), f"{what}: own pictures")
         width, height, levels = read_png(out)
         expect((width, height) == panel and (int(shown.group(1)), int(shown.group(2))) == panel,
-               f"{what}: {width}x{height}, said {shown.group(1)}x{shown.group(2)}")
-        expect(f"{zlib.crc32(bytes(levels)):08x}" == shown.group(7), f"{what}: the checksum is not of its pixels")
+               f"{what}: the PNG is {width}x{height}, and bn-pages reports {shown.group(1)}x{shown.group(2)}")
+        expect(f"{zlib.crc32(bytes(levels)):08x}" == shown.group(7),
+               f"{what}: the checksum that bn-pages prints does not match the PNG's pixels")
         characters = sum(len(line.split("|", 1)[1].replace(" ", "")) + ("h" in line.split()[6]) for line in lines)
         expect(len(boxes) == int(shown.group(6)) == characters,
-               f"{what}: {len(boxes)} glyphs listed, {shown.group(6)} said, {characters} characters on its lines")
+               f"{what}: {len(boxes)} glyphs listed, {shown.group(6)} reported, {characters} characters on its lines")
         # A glyph may stand a pixel or two past its line, as its picture does past the pen.
         slack = 3
         inside = [margin - slack <= x and x + w <= width - margin + slack and margin - slack <= y and
@@ -489,7 +490,7 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
         # is named U+002D, because the image has no U+2010.
         named = [f"serif regular 26 U+{ord(character):04X}" for character in order]
         wrong = [(k, name, should) for k, (name, should) in enumerate(zip(names, named)) if name != should]
-        expect(len(names) == len(named) and not wrong, f"{what}: glyphs named otherwise than the text: {wrong[:3]}")
+        expect(len(names) == len(named) and not wrong, f"{what}: glyphs whose names differ from the text: {wrong[:3]}")
         looks: dict[str, set] = {}
         for k, (x, y, w, h) in enumerate(boxes):
             alone = not any(x < ox + ow and ox < x + w and y < oy + oh and oy < y + h
@@ -499,16 +500,18 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
                                                                     for v in levels[row * width + x:row * width + x + w])))
         differ = sorted(character for character, seen in looks.items() if len(seen) > 1)
         expect(len(looks) >= len(set(order)) - 2 and not differ,
-               f"{what}: {differ} look different in different places, of {len(looks)} characters seen alone")
+               f"{what}: {differ} are drawn differently in different places, of {len(looks)} characters that "
+               "stand alone")
         drawn += 1
     for wrong, said in ((["--fonts", image, "--width", 1000], b"--width and --height are not allowed"),
                         ([], b"it needs --fonts"),
                         (["--fonts", image, "--device", "none"], b"no device named none; the devices are x4, x3, t5")):
         ran = run(tool, "page", bundle, 0, "start", *wrong, "--image", work / "refused.png")
         expect(ran.returncode == 1 and said in ran.stderr and not (work / "refused.png").exists(),
-               f"--image with {wrong}: {ran.returncode} {ran.stderr!r}")
+               f"bn-pages did not reject --image with {wrong}: {ran.returncode} {ran.stderr!r}")
     ran = run(tool, "walk", bundle, 0, "--fonts", image, "--image", work / "refused.png")
-    expect(ran.returncode == 1 and b"draws one page" in ran.stderr, f"--image with walk: {ran.returncode}")
+    expect(ran.returncode == 1 and b"draws one page" in ran.stderr,
+           f"bn-pages did not reject --image with walk: {ran.returncode}")
     return drawn
 
 
@@ -523,7 +526,7 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
     described = work / "hyphens.txt"
     described.write_bytes(segment_tool.to_text(chapter))
     wrote = run(bundle_tool, "write-chapter", bundle, number, described)
-    expect(wrote.returncode == 0, f"write-chapter {number} ended with {wrote.returncode}: {wrote.stderr.decode()!r}")
+    expect(wrote.returncode == 0, f"write-chapter {number} exited with {wrote.returncode}: {wrote.stderr.decode()!r}")
     face = faces[("sans", "regular", 26)]
     geometry = ["--fonts", image, "--face", "sans", "--size", 26, "--width", 800, "--height", PAGE[1]]
     broken = 0
@@ -538,14 +541,15 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
         block = {"characters": words, "faces": [("sans", "regular", 26)] * len(words), "first": narrowest,
                  "rest": narrowest}
         for index, line in enumerate(lines):
-            expect(words[line["begin"]:line["end"]] == line["text"], f"line {index} of the long words is not its text")
+            expect(words[line["begin"]:line["end"]] == line["text"],
+                   f"line {index} of the long words does not match its text")
             width = width_in(faces)(block, line)
             if line["hyphen"]:
                 # The last letter is measured with the hyphen after it, and the hyphen by itself.
                 last = words[line["end"] - 1]
                 width += step(face, last, ord("-")) - step(face, last, None) + step(face, ord("-"), None)
-            expect(line["width"] == width, f"line {index} of the long words is {line['width']} wide, and adds up "
-                   f"to {width}")
+            expect(line["width"] == width, f"line {index} of the long words is {line['width']} wide, but its glyphs "
+                   f"add up to {width}")
             expect(line["width"] <= 800, f"line {index} of the long words is {line['width']} wide")
             broken += 1 if line["hyphen"] else 0
         expect((broken > 5) == with_table, f"{broken} lines end inside a word, {'with' if with_table else 'without'} "
@@ -558,7 +562,8 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
                    "things": [("block", 1, 0, 10, {}), ("style", 0, 0, 0, False, 1, 1000), ("text", words), ("end",)]}
         described.write_bytes(segment_tool.to_text(chapter))
         wrote = run(bundle_tool, "write-chapter", bundle, number, described)
-        expect(wrote.returncode == 0, f"write-chapter {number} ended with {wrote.returncode}: {wrote.stderr.decode()!r}")
+        expect(wrote.returncode == 0,
+               f"write-chapter {number} exited with {wrote.returncode}: {wrote.stderr.decode()!r}")
         lines = pages_tool.lines_printed(tool, bundle, number, geometry + ["--table", table])[0][1]
         some = sum(1 for line in lines if line["hyphen"])
         expect((some > 5) == wanted, f"{some} lines end inside a word of text in {tag.decode()}")
@@ -583,7 +588,7 @@ def main() -> int:
         for name, sans, whole in (("serif", False, True), ("sans", True, True), ("part", True, False)):
             bundle = work / f"{name}.bundle"
             ran = run(bundle_tool, "make", book, bundle, "--written", 1_795_000_000)
-            expect(ran.returncode == 0, f"making the bundle ended with {ran.returncode}")
+            expect(ran.returncode == 0, f"bn-bundle make exited with {ran.returncode}")
             documents = int(re.search(rb"documents=(\d+)", ran.stdout).group(1))
             expect(documents >= 6, f"the book has {documents} documents")
             chapters: dict = {0: make_chapter(21 if sans else 20, 10, sans, letters), 1: many_faces_chapter(letters),
@@ -599,7 +604,7 @@ def main() -> int:
                 # Its cells, if any, record where their rows and tables begin, as the importer would write them.
                 described.write_bytes(segment_tool.to_text(segment_tool.with_starts(chapter)))
                 wrote = run(bundle_tool, "write-chapter", bundle, number, described)
-                expect(wrote.returncode == 0, f"write-chapter {number} ended with {wrote.returncode}: "
+                expect(wrote.returncode == 0, f"write-chapter {number} exited with {wrote.returncode}: "
                        f"{wrote.stderr.decode()!r}")
             body = body_of(chapters)
             expect(body == (None if not whole else "sans" if sans else "serif"), f"the {name} book's body is {body}")
@@ -626,29 +631,29 @@ def main() -> int:
                 # the text was laid out in.
                 ran = run(tool, "walk", bundle, 1, *geometry)
                 said = ran.stdout.decode().splitlines()
-                expect(ran.returncode == 0 and len(said) == 6, f"walking the {name} book: {ran.returncode} "
+                expect(ran.returncode == 0 and len(said) == 6, f"walking the {name} book failed: {ran.returncode} "
                        f"{ran.stdout[-200:]!r} {ran.stderr!r}")
                 first = re.fullmatch(r"set in the (serif|sans) at (\d+) px, the book's body (\w+): the setting "
                                      r"assigned a number a face (\d+) times,", said[0])
                 second = re.fullmatch(r"and set (\d+) runs in their block's own face with every number in use, "
                                       r"(\d+) with no room to hold their face", said[1])
-                expect(first is not None and second is not None, f"walking the {name} book said {said[:2]!r}")
+                expect(first is not None and second is not None, f"walking the {name} book printed {said[:2]!r}")
                 expect((first.group(1), int(first.group(2)), first.group(3)) == (reader, size, body or "undetermined"),
-                       f"walking the {name} book said {said[0]!r}")
+                       f"walking the {name} book printed {said[0]!r}")
                 # With the body class known, the second chapter's first block
                 # is in nine faces, which is one more than there are numbers.
                 expect((int(second.group(1)) > 0) == (body is not None) and int(second.group(2)) == 0,
-                       f"walking the {name} book said {said[1]!r}")
+                       f"walking the {name} book printed {said[1]!r}")
                 given_up += int(second.group(1))
 
         broken = check_hyphens(tool, bundle_tool, work / "serif.bundle", 4, image, table, faces, work)
 
         plain = work / "plain.bundle"
         ran = run(bundle_tool, "make", book, plain, "--written", 1_795_000_000)
-        expect(ran.returncode == 0, f"making the bundle ended with {ran.returncode}")
+        expect(ran.returncode == 0, f"bn-bundle make exited with {ran.returncode}")
         (work / "plain-0.txt").write_bytes(segment_tool.to_text(plain_chapter(letters)))
         wrote = run(bundle_tool, "write-chapter", plain, 0, work / "plain-0.txt")
-        expect(wrote.returncode == 0, f"write-chapter ended with {wrote.returncode}: {wrote.stderr.decode()!r}")
+        expect(wrote.returncode == 0, f"write-chapter exited with {wrote.returncode}: {wrote.stderr.decode()!r}")
         drawn = check_image(tool, plain, image, work)
 
         # A size equally near two steps rounds to the smaller, and the tool
@@ -660,9 +665,9 @@ def main() -> int:
                    f"a size of {asked}: {ran.returncode} {ran.stdout[:80]!r}")
         ran = run(tool, "walk", work / "serif.bundle", 3, "--fonts", work / "faces.preset")
         expect(ran.returncode == 1 and b"bad image" in ran.stderr and not ran.stdout,
-               f"a file that is no image: {ran.returncode} {ran.stderr!r}")
+               f"a file that is not an image: {ran.returncode} {ran.stderr!r}")
         ran = run(tool, "walk", work / "serif.bundle", 3, "--fonts", work / "none.bnfn")
-        expect(ran.returncode == 1 and not ran.stdout, f"an image that is not there: {ran.returncode}")
+        expect(ran.returncode == 1 and not ran.stdout, f"a missing image: {ran.returncode}")
         for wrong in (["--face", "mono"], ["--size", 0], ["--size"], ["--fonts"]):
             ran = run(tool, "walk", work / "serif.bundle", 3, *wrong)
             expect(ran.returncode == 2 and b"usage: " in ran.stderr, f"{wrong}: {ran.returncode}")
@@ -670,8 +675,8 @@ def main() -> int:
         print(f"FAIL: {failure}", file=sys.stderr)
         return 1
     shutil.rmtree(work, ignore_errors=True)
-    print(f"bn-pages --fonts: {set_lines} lines set in an image's faces beside a second working-out, {checked} "
-          f"pages chosen as by adding heights up, {given_up} runs set in their block's own face, {broken} lines "
+    print(f"bn-pages --fonts: {set_lines} lines set in an image's faces match a second computation, {checked} "
+          f"pages match one that adds up heights, {given_up} runs set in their block's own face, {broken} lines "
           f"ended inside a word, {drawn} pages drawn as images")
     return 0
 

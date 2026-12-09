@@ -172,13 +172,13 @@ def run_application(app: str, card: Path, capture: Path, milliseconds: int, brie
     if brief:
         environment["BN_BOOK_CHECK_BRIEF"] = "1"
     result = subprocess.run([app, "--run-ms", str(milliseconds)], env=environment, capture_output=True, check=False)
-    expect(result.returncode == 0, f"the desktop application ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0, f"the desktop application exited with {result.returncode}: {result.stderr!r}")
 
 
 def log_lines(trace_tool: str, capture: Path) -> list[str]:
     """The lines of log text in a capture, as bn-trace prints them, without the time."""
     result = subprocess.run([trace_tool, str(capture)], capture_output=True, check=False)
-    expect(result.returncode == 0, f"bn-trace ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0, f"bn-trace exited with {result.returncode}: {result.stderr!r}")
     lines = []
     for line in result.stdout.decode("utf-8", "replace").splitlines():
         match = re.match(r"\[\s*[\d.]+\] log  (.*)$", line)
@@ -199,7 +199,7 @@ def zip_check(zip_tool: str, path: Path) -> dict[str, int]:
     out = result.stdout.decode()
     totals = re.search(r"(\d+) entries, (\d+) failed; (\d+) bytes read from (\d+) in the file", out)
     reads = re.search(r"sd_reads=(\d+) sd_read_bytes=(\d+)", out)
-    expect(totals is not None and reads is not None, f"bn-zip check {path.name} said {out!r}")
+    expect(totals is not None and reads is not None, f"bn-zip check {path.name} printed {out!r}")
     return {"entries": int(totals[1]), "failed": int(totals[2]), "out": int(totals[3]), "in": int(totals[4]),
             "reads": int(reads[1]), "read_bytes": int(reads[2])}
 
@@ -209,7 +209,7 @@ def xml_check(xml_tool: str, path: Path) -> dict[str, int]:
     result = subprocess.run([xml_tool, "book", str(path)], capture_output=True, check=False)
     out = result.stdout.decode("utf-8", "replace")
     totals = re.search(r"(\d+) documents, (\d+) failed; (\d+) events, checksum of all ([0-9a-f]{8}); ", out)
-    expect(totals is not None, f"bn-xml book {path.name} said {out[-300:]!r}")
+    expect(totals is not None, f"bn-xml book {path.name} printed {out[-300:]!r}")
     return {"documents": int(totals[1]), "failed": int(totals[2]), "events": int(totals[3]),
             "checksum": int(totals[4], 16)}
 
@@ -218,10 +218,10 @@ def epub_info(epub_tool: str, path: Path) -> dict:
     """What `bn-epub info` reports of a book's package, and what reading the package cost."""
     result = subprocess.run([epub_tool, "info", str(path)], capture_output=True, check=False)
     out = result.stdout.decode("utf-8", "replace")
-    expect(result.returncode == 0, f"bn-epub info {path.name} ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0, f"bn-epub info {path.name} exited with {result.returncode}: {result.stderr!r}")
     said = dict(line.split(": ", 1) for line in out.splitlines() if ": " in line)
     reads = re.search(r"sd_reads=(\d+) sd_read_bytes=(\d+)", said.get("cost", ""))
-    expect(reads is not None and "checksum" in said, f"bn-epub info {path.name} said {out[-400:]!r}")
+    expect(reads is not None and "checksum" in said, f"bn-epub info {path.name} printed {out[-400:]!r}")
     return {"title": said["title"], "author": said["author"], "language": said["language"],
             "files": int(said["manifest"]), "documents": int(said["spine"]), "cover": said["cover"].split()[0],
             "nav": said["nav"] != "-", "ncx": said["ncx"] != "-", "checksum": int(said["checksum"], 16),
@@ -233,10 +233,10 @@ def epub_toc(epub_tool: str, path: Path) -> dict:
     table cost."""
     result = subprocess.run([epub_tool, "toc", str(path)], capture_output=True, check=False)
     out = result.stdout.decode("utf-8", "replace")
-    expect(result.returncode == 0, f"bn-epub toc {path.name} ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0, f"bn-epub toc {path.name} exited with {result.returncode}: {result.stderr!r}")
     said = dict(line.split(": ", 1) for line in out.splitlines() if ": " in line and "\t" not in line)
     reads = re.search(r"sd_reads=(\d+) sd_read_bytes=(\d+)", said.get("cost", ""))
-    expect(reads is not None and "checksum" in said, f"bn-epub toc {path.name} said {out[-400:]!r}")
+    expect(reads is not None and "checksum" in said, f"bn-epub toc {path.name} printed {out[-400:]!r}")
     depths = [int(line.split("\t")[0]) for line in out.splitlines() if "\t" in line]
     return {"kind": said["toc"], "entries": int(said["entries"]), "levels": max(depths, default=-1) + 1,
             "checksum": int(said["checksum"], 16), "reads": int(reads[1]), "read_bytes": int(reads[2])}
@@ -247,11 +247,12 @@ def css_sheets(css_tool: str, path: Path) -> dict:
     them cost."""
     result = subprocess.run([css_tool, "sheets", str(path), "--spine"], capture_output=True, check=False)
     out = result.stdout.decode("utf-8", "replace")
-    expect(result.returncode == 0, f"bn-css sheets --spine {path.name} ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0,
+           f"bn-css sheets --spine {path.name} exited with {result.returncode}: {result.stderr!r}")
     said = dict(re.findall(r"\b((?:sheets|css_table)_\w+)=(\w+)", out))
     kinds = re.search(r"^left_out(.*)$", out, re.MULTILINE)
     expect("sheets_checksum" in said and "css_table_bytes" in said and kinds is not None,
-           f"bn-css sheets --spine {path.name} said {out[-500:]!r}")
+           f"bn-css sheets --spine {path.name} printed {out[-500:]!r}")
     left_out = {kind.replace("_", " "): int(count) for kind, count in re.findall(r"(\w+)=(\d+)", kinds[1])}
     return {"documents": int(said["sheets_documents"]), "given": int(said["sheets_given"]),
             "read": int(said["sheets_read"]), "own": int(said["sheets_own"]),
@@ -327,7 +328,7 @@ def reported(lines: list[str]) -> dict[str, dict]:
         elif left := re.match(r"styles: left out (\d+): (.*)\.$", rest):
             book.setdefault("styles_left_out", {})[left[2]] = int(left[1])
         else:
-            raise Failure(f"a line about book {number} that is not understood: {line!r}")
+            raise Failure(f"the book check logged a line about book {number} that the test cannot parse: {line!r}")
     return {book["path"]: book for book in books.values()}
 
 
@@ -380,14 +381,14 @@ def main() -> int:
                 break
         said = "\n".join(lines)
         expect(any(line.startswith("book check: card ") for line in lines),
-               f"the book check did not finish in 30 seconds. It said:\n{said}")
+               f"the book check did not finish in 30 seconds. It logged:\n{said}")
         expect(any(re.match(r"book check: checksumming 262144 bytes in memory took \d+ us \(\d+ KB/s\)\.$", line)
-                   for line in lines), f"no line about the checksum:\n{said}")
+                   for line in lines), f"the book check logged no line about the checksum:\n{said}")
 
         found = reported(lines)
         names = {"/books/first.epub", "/books/Second Book, the (2nd ed.).EPUB", "/books/damaged.epub",
                  "/books/not-a-book.epub", "/books/more/In a Folder.epub"}
-        expect(set(found) == names, f"the books read were {sorted(found)}:\n{said}")
+        expect(set(found) == names, f"the book check read the books {sorted(found)}:\n{said}")
 
         total = {"entries": 0, "failed": 0, "out": 0, "in": 0, "reads": 0, "read_bytes": 0}
         xml_total = {"documents": 0, "events": 0, "not": 0}
@@ -399,7 +400,7 @@ def main() -> int:
         for name in sorted(names - {"/books/not-a-book.epub"}):
             path = card / name[1:]
             book = found[name]
-            expect(book["size"] == path.stat().st_size, f"{name}: size {book['size']}")
+            expect(book["size"] == path.stat().st_size, f"{name}: the book check reports size {book['size']}")
             # Against bn-zip, which reads the file the same way.
             theirs = zip_check(zip_tool, path)
             for key in ("entries", "failed", "out", "in", "reads", "read_bytes"):
@@ -409,10 +410,13 @@ def main() -> int:
             # Against zipfile, which shares nothing with either.
             with zipfile.ZipFile(path) as archive:
                 infos = archive.infolist()
-            expect(book["entries"] == len(infos), f"{name}: {book['entries']} entries, zipfile has {len(infos)}")
-            expect(book["in"] == sum(info.compress_size for info in infos), f"{name}: bytes in the file")
+            expect(book["entries"] == len(infos),
+                   f"{name}: the book check reports {book['entries']} entries, Python's zipfile {len(infos)}")
+            expect(book["in"] == sum(info.compress_size for info in infos),
+                   f"{name}: the bytes in the file differ from zipfile's compressed sizes")
             deflated = [info for info in infos if info.compress_type == zipfile.ZIP_DEFLATED]
-            expect(book["inflated_in"] == sum(info.compress_size for info in deflated), f"{name}: inflated, in")
+            expect(book["inflated_in"] == sum(info.compress_size for info in deflated),
+                   f"{name}: the inflater's input differs from zipfile's compressed sizes")
             # Its XML against bn-xml, which parses the same documents. The
             # book has one file that is not XML, and both stop in it at
             # the same place.
@@ -420,7 +424,8 @@ def main() -> int:
             # (Everything in the book but its mimetype, its cover and its style sheet.)
             expect(book["xml_documents"] == theirs_xml["documents"] == len(infos) - 3,
                    f"{name}: {book['xml_documents']} XML documents, bn-xml has {theirs_xml['documents']}:\n{said}")
-            expect(book["xml_refused"] == 0 and book["xml_memory"] > 2_000, f"{name}: the parser's memory:\n{said}")
+            expect(book["xml_refused"] == 0 and book["xml_memory"] > 2_000,
+                   f"{name}: the parser ran out of memory, or used 2000 bytes or less:\n{said}")
             xml_total["documents"] += book["xml_documents"]
             xml_total["events"] += book["xml_events"]
             xml_total["not"] += book["xml_not"]
@@ -428,7 +433,8 @@ def main() -> int:
                 expect((book["xml_events"], book["xml_checksum"]) == (theirs_xml["events"], theirs_xml["checksum"]),
                        f"{name}: the book check found {book['xml_events']} events, checksum "
                        f"{book['xml_checksum']:08x}; bn-xml {theirs_xml['events']}, {theirs_xml['checksum']:08x}:\n{said}")
-                expect(book["xml_not"] == theirs_xml["failed"] == 1, f"{name}: one file is not XML:\n{said}")
+                expect(book["xml_not"] == theirs_xml["failed"] == 1,
+                       f"{name}: the book check and bn-xml should each find one file that is not XML:\n{said}")
             # Its package against bn-epub, which opens the book and reads
             # it the same way. (The damaged book's package is whole.)
             theirs_package = epub_info(epub_tool, path)
@@ -473,7 +479,7 @@ def main() -> int:
             # put in each chapter's head. (The damaged book's heads are intact: the damage is further in.)
             theirs_styles = css_sheets(css_tool, path)
             expect("styles_checksum" in book and "styles_table" in book,
-                   f"{name}: the sheets of its documents should have been found:\n{said}")
+                   f"{name}: the book check should have found the sheets of its documents:\n{said}")
             mine_styles = {"documents": book["styles_documents"], "given": book["styles_given"],
                            "read": book["styles_read"], "own": book["styles_own"], "checksum": book["styles_checksum"],
                            "table": book["styles_table"], "rules": book["styles_rules"], "names": book["styles_names"],
@@ -484,15 +490,15 @@ def main() -> int:
                        f"{name}: the book check has the styles' {key} = {value!r}, bn-css has "
                        f"{theirs_styles[key]!r}:\n{said}")
             expect(book["styles_amiss"] == "" and theirs_styles["unopened"] == 0 and theirs_styles["absent"] == 0,
-                   f"{name}: every document of its spine is there to be opened:\n{said}")
+                   f"{name}: every document of its spine should open:\n{said}")
             put_there = sheets_expected(chapters)
             for key, value in put_there.items():
                 expect(mine_styles[key] == value,
-                       f"{name}: the book check has the styles' {key} = {mine_styles[key]!r}, and what was put in "
-                       f"its {chapters} chapters comes to {value!r}:\n{said}")
+                       f"{name}: the book check has the styles' {key} = {mine_styles[key]!r}, and what the test wrote in "
+                       f"its {chapters} chapters totals {value!r}:\n{said}")
             # Its only sheet: three rules, and the names of that sheet and of the two sheets that are missing.
             expect(book["styles_rules"] == 3 and book["styles_table"] > 100 and book["styles_names"] > 30,
-                   f"{name}: the table of its rules:\n{said}")
+                   f"{name}: the style table should have 3 rules, over 100 bytes, and names over 30 bytes:\n{said}")
             for key in ("documents", "given", "read", "own", "reads", "read_bytes"):
                 styles_total[key] += mine_styles[key]
             for key in ("table", "names"):
@@ -509,16 +515,18 @@ def main() -> int:
             package_total["memory"] = max(package_total["memory"], book["package_memory"])
             if name != "/books/damaged.epub":
                 expect(book["ok"] and book["failed"] == 0, f"{name} should have passed:\n{said}")
-                expect(book["out"] == sum(info.file_size for info in infos), f"{name}: bytes out")
-                expect(book["inflated_out"] == sum(info.file_size for info in deflated), f"{name}: inflated, out")
+                expect(book["out"] == sum(info.file_size for info in infos),
+                       f"{name}: the bytes read out differ from zipfile's sizes")
+                expect(book["inflated_out"] == sum(info.file_size for info in deflated),
+                       f"{name}: the inflater's output differs from zipfile's sizes")
         hurt = found["/books/damaged.epub"]
         expect(not hurt["ok"] and hurt["failed"] == 1 and hurt["first_failed"] == 7,
                f"the damaged book should fail at its seventh entry and nowhere else:\n{said}")
         expect(hurt["failure"] in ("bad checksum", "damaged"), f"the damaged entry failed as {hurt['failure']!r}")
         expect(found["/books/not-a-book.epub"].get("unreadable") == "not a zip file",
-               f"the file that is no book:\n{said}")
+               f"the book check should report the file that is not a book as not a zip file:\n{said}")
         expect(not any(key.startswith("package") for key in found["/books/not-a-book.epub"]),
-               f"the file that is no book has no package to speak of:\n{said}")
+               f"the book check should report no package for the file that is not a book:\n{said}")
 
         # All of them together.
         last = (f"book check: FAILED. 2 of 5 books, 1 of {total['entries']} entries, "
@@ -533,7 +541,7 @@ def main() -> int:
                f"the XML of all the books together should be {xml_total}:\n{said}")
         expect(any(re.match(r"book check: XML memory: the most a document used \d+ bytes; documents over 8 KB: \d+, "
                             r"over 12 KB: 0, over 16 KB: 0\.$", line) for line in lines),
-               f"the line about the parser's memory:\n{said}")
+               f"the line about the parser's memory is missing or wrong:\n{said}")
         expect(any(line.startswith("book check: packages: 4 read; ") and
                    f" ms for {package_total['reads']} reads of {package_total['read_bytes']} bytes; the slowest book "
                    in line and line.endswith(f" ms; the most memory for one book {package_total['memory']}.")
@@ -551,34 +559,37 @@ def main() -> int:
                    f" ms for {styles_total['reads']} reads of {styles_total['read_bytes']} bytes; the slowest book "
                    in line and line.endswith(f" ms; the most memory for one book: table {styles_total['table']} bytes, "
                                              f"names {styles_total['names']} bytes.") for line in lines),
-               f"what finding the styles of all the books cost should be {styles_total}:\n{said}")
+               f"the cost of finding the styles of all the books should be {styles_total}:\n{said}")
         for kind, count in styles_left_out.items():
             expect(f"book check: styles: left out {count}: {kind}." in lines,
-                   f"{count} of {kind!r} were left out in all the books:\n{said}")
-        expect(len(styles_left_out) == 3, f"three kinds of thing were left out: {styles_left_out}")
+                   f"the book check should log {count} of {kind!r} left out across all the books:\n{said}")
+        expect(len(styles_left_out) == 3, f"expected three kinds of thing left out: {styles_left_out}")
         # The check opened each book that it could open four times, twice for its package and twice to read it
         # through; and no two books in one folder have the same position in its listing.
         opened = [book for book in found.values() if "opens" in book]
         expect(len(opened) == 4 and all(book["opens"] == 4 and book["open_us"] >= book["open_longest"] > 0
-                                        for book in opened), f"what opening the books took:\n{said}")
+                                        for book in opened),
+               f"the book check should open each of 4 books four times, with consistent times:\n{said}")
         places = [(book["path"].rpartition("/")[0], book["listed_at"]) for book in opened]
         expect(len(set(places)) == 4 and all(place >= 1 for _, place in places) and
-               found["/books/more/In a Folder.epub"]["listed_at"] <= 3, f"where the books come in their folders:\n{said}")
+               found["/books/more/In a Folder.epub"]["listed_at"] <= 3,
+               f"the books' positions in their folders' listings are wrong:\n{said}")
         expect(any(re.match(r"book check: files opened 16 times in \d+ ms; the longest \d+ us\.$", line)
-                   for line in lines), f"the line about opening files:\n{said}")
+                   for line in lines), f"the book check logged no line about opening files:\n{said}")
         # The check went to sixteen places in each book: one storage read for every place that is not in the block
         # of the place before, except perhaps for the first, whose block the file may already hold.
         for book in opened:
             most = blocks_gone_to(book["size"])
             expect(most - 1 <= book["place_reads"] <= most and book["place_us"] >= book["place_longest"],
-                   f"{book['path']}: going to sixteen places should take {most} reads or one fewer:\n{said}")
+                   f"{book['path']}: seeking to sixteen places should take {most} reads or one fewer:\n{said}")
         place_reads = sum(book["place_reads"] for book in opened)
         expect(any(re.match(rf"book check: places: {place_reads} reads in \d+ ms; the slowest place \d+ us\.$", line)
-                   for line in lines), f"the line about going to places, with {place_reads} reads:\n{said}")
+                   for line in lines),
+               f"the book check logged no line about seeking to places with {place_reads} reads:\n{said}")
         expect("top.epub" not in said and "too-deep" not in said,
-               f"only /books and the folders in it are read:\n{said}")
+               f"the book check should read only /books and the folders in it:\n{said}")
         expect("book check: skipped 1 folder inside a folder: the check looks only one level down." in lines,
-               f"the folder two levels down should be mentioned:\n{said}")
+               f"the book check should log the skipped folder two levels down:\n{said}")
 
         # A brief check opens the same books and reads none through: it reports the same packages and tables of
         # contents, opens each file twice rather than four times, and does not find the damage inside an entry.
@@ -590,9 +601,9 @@ def main() -> int:
                 break
         brief_said = "\n".join(brief_lines)
         expect("book check: FAILED. 1 of 5 books opened, none read through." in brief_lines,
-               f"what a brief check comes to:\n{brief_said}")
+               f"the brief check's summary line is missing:\n{brief_said}")
         briefly = reported(brief_lines)
-        expect(set(briefly) == names, f"the books a brief check opened were {sorted(briefly)}:\n{brief_said}")
+        expect(set(briefly) == names, f"the brief check opened the books {sorted(briefly)}:\n{brief_said}")
         for name in sorted(names - {"/books/not-a-book.epub"}):
             book, whole = briefly[name], found[name]
             expect(book.get("not_read_through") is True and "entries" not in book and "xml_documents" not in book,
@@ -604,9 +615,10 @@ def main() -> int:
                            "place_reads"):
                 expect(book[figure] == whole[figure],
                        f"{name}: {figure} is {book[figure]} in a brief check and {whole[figure]} in a whole one")
-        expect("unreadable" in briefly["/books/not-a-book.epub"], f"the file that is no book:\n{brief_said}")
+        expect("unreadable" in briefly["/books/not-a-book.epub"],
+               f"the brief check should report the file that is not a book as unreadable:\n{brief_said}")
         expect(not any(line.startswith(("book check: card ", "book check: XML")) for line in brief_lines),
-               f"a brief check has nothing to say of reading or of XML:\n{brief_said}")
+               f"a brief check should log nothing about reading or XML:\n{brief_said}")
 
         # With no /books, the check looks in the top directory.
         shutil.rmtree(books)
@@ -616,9 +628,12 @@ def main() -> int:
             if any(line.startswith("book check: card ") for line in lines):
                 break
         said = "\n".join(lines)
-        expect("book check: there is no /books. Looking in the top directory." in lines, f"no /books:\n{said}")
-        expect(list(reported(lines)) == ["/top.epub"], f"the top directory's book:\n{said}")
-        expect(any(line.startswith("book check: passed. 1 book, ") for line in lines), f"it should pass:\n{said}")
+        expect("book check: there is no /books. Looking in the top directory." in lines,
+               f"the book check should log that there is no /books:\n{said}")
+        expect(list(reported(lines)) == ["/top.epub"],
+               f"the book check should read only the book in the top directory:\n{said}")
+        expect(any(line.startswith("book check: passed. 1 book, ") for line in lines),
+               f"the book check should pass:\n{said}")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1

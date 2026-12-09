@@ -58,7 +58,8 @@ def run(command: list, **more) -> subprocess.CompletedProcess:
 def said(command: list) -> list[str]:
     """What a tool printed; the tool must have exited successfully."""
     result = run(command)
-    expect(result.returncode == 0, f"{' '.join(str(part) for part in command)} ended with {result.returncode}: "
+    expect(result.returncode == 0,
+           f"{' '.join(str(part) for part in command)} exited with {result.returncode} and printed "
            f"{result.stderr!r}")
     return result.stdout.decode("utf-8", "replace").splitlines()
 
@@ -98,8 +99,8 @@ def run_check(app: Path, trace_tool: Path, card: Path, capture: Path, folder: st
         if application.poll() is None:
             application.terminate()
         errors = application.communicate()[1]
-    expect(said_its_last, f"the check had not said its last after {time.monotonic() - began:.0f} s; the application "
-           f"ended with {application.returncode}: {errors!r}")
+    expect(said_its_last, f"the import check had not logged its last line after {time.monotonic() - began:.0f} s; the "
+           f"application exited with {application.returncode} and printed {errors!r}")
     return log_lines(trace_tool, capture)
 
 
@@ -129,9 +130,9 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
     made of the book, with what `bn-bundle` makes of the same book and reports about it."""
     epub = card / "books" / book
     made = card / folder.strip("/") / bundle_name(book)
-    expect(made.is_file(), f"{book}: the check made no {made}")
+    expect(made.is_file(), f"{book}: the import check did not write {made}")
     expect("its bundle is /" + folder.strip("/") + "/" + bundle_name(book) in of_book,
-           f"{book}: the check did not say where its bundle is:\n" + "\n".join(of_book))
+           f"{book}: the import check did not log where its bundle is:\n" + "\n".join(of_book))
     tool_made = work / "tool" / bundle_name(book)
     tool_made.parent.mkdir(parents=True, exist_ok=True)
     tool_made.unlink(missing_ok=True)
@@ -139,17 +140,19 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
     imported = said([bundle_tool, "import", epub, tool_made, "all"])
     figures = said([bundle_tool, "figures", tool_made])
     characters = [line for line in figures if line.startswith("characters: ")]
-    expect(len(characters) == 1, f"{book}: of the characters bn-bundle figures says {characters}")
+    expect(len(characters) == 1, f"{book}: bn-bundle figures does not print exactly one characters line: {characters}")
 
     # The bundle itself: the tool's, after the page that records what made it; and that first page records that the
     # check made it.
     expect(made.read_bytes()[PAGE_BYTES:] == tool_made.read_bytes()[PAGE_BYTES:],
-           f"{book}: the check's bundle is not the one bn-bundle makes, after its first page")
+           f"{book}: the import check's bundle differs from bn-bundle's after its first page")
     expect(said([bundle_tool, "figures", made]) == figures,
-           f"{book}: bn-bundle figures does not say the same of the check's bundle as of its own")
+           f"{book}: bn-bundle figures reports differently for the import check's bundle and for its own")
     info = said([bundle_tool, "info", made])
-    expect("made by: import check" in info, f"{book}: the check's bundle does not say the check made it")
-    expect(info[-1] == "tables: ok ok ok ok", f"{book}: of the tables of the check's bundle, bn-bundle info says "
+    expect("made by: import check" in info,
+           f"{book}: the import check's bundle does not record that the import check made it")
+    expect(info[-1] == "tables: ok ok ok ok",
+           f"{book}: bn-bundle info reports the tables of the import check's bundle as "
            f"{info[-1]!r}")
 
     # What the check reported that the tool also reports about a bundle, in the tool's words.
@@ -162,7 +165,8 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
             costs[int(match.group(2))] = (int(match.group(3)), int(match.group(4)))
         elif line.startswith(("bundle: ", "chapters: ", "read back: ", "characters: ")):
             facts.append(line)
-    expect(facts == figures, f"{book}: the check said\n  " + "\n  ".join(facts) + "\nand bn-bundle figures says\n  " +
+    expect(facts == figures,
+           f"{book}: the import check logged\n  " + "\n  ".join(facts) + "\nand bn-bundle figures prints\n  " +
            "\n  ".join(figures))
 
     # What only importing knows: each chapter's drop caps and steps, its pictures, and the memory used.
@@ -174,12 +178,12 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
         if match:
             tool_costs[int(match.group(1))] = (int(match.group(2)), int(match.group(7)))
             pictures = [had + int(match.group(at)) for at, had in zip((3, 4, 5, 6), pictures)]
-    expect(costs == tool_costs, f"{book}: the check's drop caps and steps by chapter are {costs}, and "
-           f"bn-bundle import's {tool_costs}")
+    expect(costs == tool_costs, f"{book}: the import check's drop caps and steps by chapter are {costs}, and "
+           f"bn-bundle import's are {tool_costs}")
     memory = re.fullmatch(r"memory .* parser_used=(\d+) .* rules_used=(\d+) .*", imported[-1])
-    expect(memory is not None, f"{book}: bn-bundle import's last line is {imported[-1]!r}")
+    expect(memory is not None, f"{book}: bn-bundle import printed an unexpected last line: {imported[-1]!r}")
     wanted = f"memory: the parser {memory.group(1)} bytes at the most, the table of rules {memory.group(2)} ("
-    expect(any(line.startswith(wanted) for line in of_book), f"{book}: the check did not say {wanted!r}:\n" +
+    expect(any(line.startswith(wanted) for line in of_book), f"{book}: the import check did not log {wanted!r}:\n" +
            "\n".join(of_book))
     dropped = sum(cost[0] for cost in tool_costs.values())
     steps = sum(cost[1] for cost in tool_costs.values())
@@ -187,9 +191,9 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
               f"{steps} step{'' if steps == 1 else 's'}; {pictures[0]} picture{'' if pictures[0] == 1 else 's'}, "
               f"{pictures[1]} of them none of the book's, {pictures[2]} standing by themselves; {pictures[3]} "
               f"size{'' if pictures[3] == 1 else 's'} read.")
-    expect(wanted in of_book, f"{book}: the check did not say {wanted!r}:\n" + "\n".join(of_book))
+    expect(wanted in of_book, f"{book}: the import check did not log {wanted!r}:\n" + "\n".join(of_book))
     for begun in ("opened in ", "made in ", "imported in ", "the slowest chapter, ", "read back in "):
-        expect(any(line.startswith(begun) for line in of_book), f"{book}: the check said nothing that begins "
+        expect(any(line.startswith(begun) for line in of_book), f"{book}: the import check logged no line that begins "
                f"{begun!r}:\n" + "\n".join(of_book))
 
 
@@ -236,75 +240,79 @@ def main() -> int:
         made = ["five-ways.epub", "shelf/styled.epub", "shelf/novel.epub", "torn.epub"]
 
         lines = run_check(app, trace_tool, card, work / "capture.bin")
-        expect("import check: passed." in lines, "the check did not pass:\n" + "\n".join(lines))
+        expect("import check: passed." in lines, "the import check did not pass:\n" + "\n".join(lines))
         expect(lines[0].startswith("import check: builds a bundle in /imported of every EPUB under /books and imports "
                                    "every chapter; "),
-               f"the check began with {lines[0]!r}")
+               f"the import check's first line is {lines[0]!r}")
         of_books = said_of_books(lines)
         expect(sorted(of_books) == sorted("/books/" + book for book in made),
-               f"the check imported {sorted(of_books)}")
+               f"the import check imported {sorted(of_books)}")
         for book in made:
             check_book(bundle_tool, card, "/imported", book, of_books["/books/" + book], work)
         expect(sorted(path.name for path in (card / "imported").iterdir()) == sorted(bundle_name(book) for book in made),
-               f"the check's folder holds {sorted(path.name for path in (card / 'imported').iterdir())}")
+               f"the import check's folder contains {sorted(path.name for path in (card / 'imported').iterdir())}")
         expect(any(re.fullmatch(r"import check: 4 books, \d+ documents: .*", line) for line in lines),
-               "the check did not say what four books came to:\n" + "\n".join(lines))
+               "the import check did not log the totals for four books:\n" + "\n".join(lines))
         torn = [line for line in of_books["/books/torn.epub"] if line.startswith("bundle: ")]
         expect(len(torn) == 1 and torn[0].endswith(" Amiss: 1."),
-               f"of the book whose table of contents goes wrong the check said {torn}")
+               f"for the book whose table of contents is invalid, the import check logged {torn}")
         expect(not any(" Amiss: " in line for line in of_books["/books/shelf/novel.epub"]),
-               "the check found something amiss with a book that has nothing amiss")
+               "the import check reports something amiss with a book that has nothing amiss")
         # Every way a document ends is in the first book.
         five = "\n".join(of_books["/books/five-ways.epub"])
         for wanted in ("chapter 0: whole, 3 blocks, 39 characters, ", "chapter 1: cut short (not XML), 1 block, 5 "
                        "characters, ", "chapter 2: refused (not XML);", "chapter 3: no document;", "chapter 4: refused "
                        "(no file);", "chapter 5: whole, 0 blocks, 0 characters, ", "chapters: 2 whole, 1 cut short, 2 "
                        "refused, 1 no document; 4 blocks, 44 characters, 0 left out; "):
-            expect(wanted in five, f"of the book of five ways the check did not say {wanted!r}:\n{five}")
+            expect(wanted in five, f"for the book of five ways, the import check did not log {wanted!r}:\n{five}")
         expect(re.search(r"\n[1-9]\d* blocks? begins? with a drop cap; ",
                          "\n" + "\n".join(of_books["/books/shelf/styled.epub"])) is not None,
-               "the styled book has no drop cap:\n" + "\n".join(of_books["/books/shelf/styled.epub"]))
+               "the import check reports no drop cap in the styled book:\n" +
+               "\n".join(of_books["/books/shelf/styled.epub"]))
 
         # In the folder that the test names to the check: the same bundles there, and the other folder unchanged.
         before = {path.name: path.read_bytes() for path in (card / "imported").iterdir()}
         (card / "pages").mkdir()
         (card / "pages" / "other.bundle").write_bytes(b"another's")
         lines = run_check(app, trace_tool, card, work / "capture.bin", "/pages")
-        expect("import check: passed." in lines, "the check did not pass when told a folder:\n" + "\n".join(lines))
+        expect("import check: passed." in lines,
+               "the import check did not pass when given a folder:\n" + "\n".join(lines))
         of_books = said_of_books(lines)
         for book in made:
             check_book(bundle_tool, card, "/pages", book, of_books["/books/" + book], work)
-        expect((card / "pages" / "other.bundle").read_bytes() == b"another's", "the check changed another's file")
+        expect((card / "pages" / "other.bundle").read_bytes() == b"another's",
+               "the import check changed a file that it did not write")
         expect({path.name: path.read_bytes() for path in (card / "imported").iterdir()} == before,
-               "the check changed the folder it was not told")
+               "the import check changed a folder that it was not given")
 
         # A file that is not a book fails the run; the check still imports the others, and makes no bundle of it.
         shutil.rmtree(card / "imported")
         (books / "none.epub").write_bytes(b"not a ZIP file at all " * 100)
         lines = run_check(app, trace_tool, card, work / "capture.bin")
-        expect("import check: passed." not in lines, "the check passed with a file that is no book")
+        expect("import check: passed." not in lines, "the import check passed with a file that is not a book")
         expect("import check: FAILED: 1 of 5 books failed: the check could not import it, or could not read its "
                "bundle back as written." in lines,
-               "the check did not say one book of five failed:\n" + "\n".join(lines))
+               "the import check did not log that one book of five failed:\n" + "\n".join(lines))
         expect(any(re.fullmatch(r"book \d+: FAILED\. the importer cannot read the EPUB as a ZIP file: .*\.", line)
-                   for line in lines), "the check did not say which book failed, or how:\n" + "\n".join(lines))
+                   for line in lines), "the import check did not log which book failed, or how:\n" + "\n".join(lines))
         of_books = said_of_books(lines)
         for book in made:
             check_book(bundle_tool, card, "/imported", book, of_books["/books/" + book], work)
-        expect(not (card / "imported" / "none.bundle").exists(), "a bundle was left of the file that is no book")
+        expect(not (card / "imported" / "none.bundle").exists(),
+               "the import check left a bundle of the file that is not a book")
 
         # No book anywhere.
         empty = work / "empty"
         (empty / "books").mkdir(parents=True)
         lines = run_check(app, trace_tool, empty, work / "capture.bin")
         expect("import check: FAILED. No book found: put a file ending in .epub in /books." in lines,
-               "with no book the check said:\n" + "\n".join(lines))
-        expect("import check: passed." not in lines, "the check passed with no book")
+               "with no book, the import check logged:\n" + "\n".join(lines))
+        expect("import check: passed." not in lines, "the import check passed with no book")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
-    print("the import check, in the desktop application: 4 books imported three times over, each set beside "
-          "bn-bundle; a folder it was told; a file that is no book; no book")
+    print("the import check, in the desktop application: 4 books imported three times, each compared with "
+          "bn-bundle; a folder given to it; a file that is not a book; no book")
     return 0
 
 

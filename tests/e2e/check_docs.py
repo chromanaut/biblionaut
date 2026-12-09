@@ -190,7 +190,7 @@ def main() -> int:
         print(f"FAIL: {failure}")
     if failures:
         return 1
-    print("check-docs: every case as promised")
+    print("check-docs: every case passed")
     return 0
 
 

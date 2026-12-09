@@ -62,7 +62,7 @@ def run_application(app: str, card: Path, capture: Path, milliseconds: int, **se
 def log_lines(trace_tool: str, capture: Path) -> list[str]:
     """The log lines in a capture, as bn-trace prints them, without the time."""
     result = subprocess.run([trace_tool, str(capture)], capture_output=True, check=False)
-    expect(result.returncode == 0, f"bn-trace ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0, f"bn-trace exited with {result.returncode} and printed {result.stderr!r}")
     lines = []
     for line in result.stdout.decode("utf-8", "replace").splitlines():
         match = re.match(r"\[\s*[\d.]+\] log  (.*)$", line)
@@ -73,7 +73,7 @@ def log_lines(trace_tool: str, capture: Path) -> list[str]:
 
 def file_lines(path: Path) -> list[str]:
     data = path.read_bytes()
-    expect(data.endswith(b"\n"), f"{path.name} does not end with a whole line: {data[-80:]!r}")
+    expect(data.endswith(b"\n"), f"{path.name} does not end with a newline: {data[-80:]!r}")
     return data.decode("ascii").splitlines()
 
 
@@ -99,66 +99,71 @@ def main() -> int:
             code, _, printed = run_application(app, card, capture, milliseconds, BN_POWER_CHECK="light",
                                                BN_BATTERY_MV="3987", BN_BATTERY_MA="-38", BN_ON_BATTERY="1",
                                                BN_INPUT="400:down,1500:back:700")
-            expect(code == 0, f"the desktop application ended with {code}")
+            expect(code == 0, f"the desktop application exited with {code}")
             version = re.match(r"Biblionaut (\S+) \(desktop\)", printed)[1]
             lines = file_lines(folder / "0001.log") if (folder / "0001.log").exists() else []
             if sum(1 for line in lines if INTERVAL.match(line)) >= 3:
                 break
         said = "\n".join(lines)
-        expect(sorted(path.name for path in folder.iterdir()) == ["0001.log"], f"the files made: {list(folder.iterdir())}")
+        expect(sorted(path.name for path in folder.iterdir()) == ["0001.log"],
+               f"the power check wrote the files {list(folder.iterdir())}")
         expect(lines[0] == f"power check: version {version}, build light, started by power on, a line every 1 s, "
-                           "off under 3400 mV", f"the first line:\n{said}")
+                           "off under 3400 mV", f"the power check's first line is wrong:\n{said}")
 
         intervals = [INTERVAL.match(line) for line in lines if INTERVAL.match(line)]
-        expect(len(intervals) >= 3, f"a line a second for some seconds:\n{said}")
+        expect(len(intervals) >= 3, f"the power check wrote fewer than three interval lines:\n{said}")
         times = [int(line[1]) for line in intervals]
-        expect(times == sorted(set(times)) and times[0] >= 1, f"the lines' times should go up: {times}")
+        expect(times == sorted(set(times)) and times[0] >= 1, f"the interval lines' times should increase: {times}")
         for line in intervals:
             expect(line[2] == "0" and line[3] == line[4] == line[5] == "3987",
-                   f"on battery, at the voltage it was told: {line[0]}")
+                   f"the line should report battery power at the voltage the test set: {line[0]}")
             # The desktop does not sleep and reads no buttons of its own; its loop does turn.
             expect(line[6] == "0" and line[8] == "0" and int(line[7]) > 0 and int(line[9]) > 0 and int(line[10]) > 0,
-                   f"awake throughout, and turning: {line[0]}")
+                   f"the line should report no sleep and some turns of the loop: {line[0]}")
 
         events = [EVENT.match(line) for line in lines if EVENT.match(line)]
         seen = [(event[2], event[3]) for event in events]
         expect(seen == [("press", "down"), ("release", "down"), ("press", "back"), ("hold", "back"),
-                        ("release", "back")], f"the button events, in order: {seen}\n{said}")
-        expect(sum(int(line[14]) for line in intervals) <= len(events), f"events counted line by line:\n{said}")
+                        ("release", "back")], f"the power check logged the button events {seen}\n{said}")
+        expect(sum(int(line[14]) for line in intervals) <= len(events),
+               f"the interval lines count more button events than the power check logged:\n{said}")
         refreshes = [REFRESH.match(line) for line in lines if REFRESH.match(line)]
         expect(len(refreshes) >= 2 and [int(r[2]) for r in refreshes] == list(range(1, len(refreshes) + 1)) and
-               all(int(r[3]) > 0 for r in refreshes), f"the first picture's refresh and each press's:\n{said}")
+               all(int(r[3]) > 0 for r in refreshes),
+               f"the power check did not log the refresh of the first picture and of each press:\n{said}")
         # After each interval line, what the gauge measured since the last one: the check queries it once a second, as
         # often as the lines come here.
         for at, line in enumerate(lines):
             if INTERVAL.match(line):
                 gauge = GAUGE.match(lines[at + 1]) if at + 1 < len(lines) else None
                 expect(gauge is not None and gauge[1] == INTERVAL.match(line)[1],
-                       f"the gauge's line after {line!r}:\n{said}")
+                       f"no gauge line, or the wrong one, follows {line!r}:\n{said}")
                 expect(gauge[2] == gauge[3] == gauge[4] == "-38" and int(gauge[5]) >= 1 and gauge[6] == "1000",
-                       f"the current it was told, drawn, and the charge the desktop's gauge counts: {gauge[0]}")
+                       f"the gauge line should report the current the test set, as drawn, and the charge that "
+                       f"the desktop's gauge counts: "
+                       f"{gauge[0]}")
         for line in lines[1:]:
             expect(bool(INTERVAL.match(line) or GAUGE.match(line) or EVENT.match(line) or REFRESH.match(line)),
-                   f"a line that is not understood: {line!r}")
+                   f"the power check wrote a line that this test does not recognize: {line!r}")
 
         # The stream carried the same lines, marked.
         streamed = log_lines(trace_tool, capture)
-        expect(streamed[0] == lines[0], f"the stream's first line: {streamed[:2]}")
+        expect(streamed[0] == lines[0], f"the stream's first line differs from the file's: {streamed[:2]}")
         expect([line[len("power: "):] for line in streamed if line.startswith("power: t=")] == lines[1:],
                "the stream should carry every line of the file")
 
         # The second run makes the next file, and sends the end of the first on the stream.
         code, _, _ = run_application(app, card, capture, 1_500, BN_POWER_CHECK="awake", BN_BATTERY_MV="4100")
-        expect(code == 0, f"the second run ended with {code}")
+        expect(code == 0, f"the second run exited with {code}")
         expect(sorted(path.name for path in folder.iterdir()) == ["0001.log", "0002.log"],
-               f"the files after a second run: {list(folder.iterdir())}")
-        expect(file_lines(folder / "0001.log") == lines, "the first file should be as it was")
+               f"the files after a second run are {list(folder.iterdir())}")
+        expect(file_lines(folder / "0001.log") == lines, "the second run should leave the first file unchanged")
         second = file_lines(folder / "0002.log")
         expect(second[0] == f"power check: version {version}, build awake, started by power on, a line every 1 s, "
-                            "off under 3400 mV", f"the second file's first line: {second[0]}")
+                            "off under 3400 mV", f"the second file's first line is wrong: {second[0]}")
         streamed = log_lines(trace_tool, capture)
         expect("power check: the last lines of /biblionaut-power/0001.log:" in streamed,
-               f"the stream should say whose lines follow:\n" + "\n".join(streamed))
+               f"the stream should name the file whose lines follow:\n" + "\n".join(streamed))
         kept = [line[len("power: | "):] for line in streamed if line.startswith("power: | ")]
         expect(len(kept) >= 3 and kept == lines[len(lines) - len(kept):],
                f"the stream should carry the end of the first file, whole lines only:\n{kept}\nof\n{said}")
@@ -167,22 +172,23 @@ def main() -> int:
         # ends the program, long before the time it was given.
         code, took, _ = run_application(app, card, capture, 60_000, BN_POWER_CHECK="clock", BN_BATTERY_MV="3350",
                                         BN_ON_BATTERY="1")
-        expect(code == 0, f"the run that switches itself off ended with {code}")
+        expect(code == 0, f"the run that switches itself off exited with {code}")
         expect(took < 45, f"it should have switched off after three lines, not run for {took:.0f} s")
         third = file_lines(folder / "0003.log")
         low = [line for line in third if INTERVAL.match(line)]
-        expect(len(low) == 3 and all(INTERVAL.match(line)[3] == "3350" for line in low), f"three low lines:\n{third}")
+        expect(len(low) == 3 and all(INTERVAL.match(line)[3] == "3350" for line in low),
+               f"the third file should have three interval lines at 3350 mV:\n{third}")
         expect(re.match(r"t=\d+ the battery has read too low on 3 lines in a row: the check switches the device off$",
                         third[-1]) is not None,
-               f"its last line: {third[-1]!r}")
+               f"the third file's last line should report the switch-off: {third[-1]!r}")
 
         # The check rejects settings that it cannot parse, before it does anything.
         code, _, _ = run_application(app, card, capture, 100, BN_POWER_CHECK="asleep")
-        expect(code == 2, f"a mode there is none of should be refused, not end with {code}")
+        expect(code == 2, f"the application should exit with 2 for an unknown mode, not {code}")
         code, _, _ = run_application(app, card, capture, 100, BN_POWER_CHECK="light", BN_POWER_CHECK_STOP_MV="low")
-        expect(code == 2, f"a stop voltage that is no number should be refused, not end with {code}")
+        expect(code == 2, f"the application should exit with 2 for a stop voltage that is not a number, not {code}")
         expect(sorted(path.name for path in folder.iterdir()) == ["0001.log", "0002.log", "0003.log"],
-               "a refused run should make no file")
+               "a rejected run should write no file")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1

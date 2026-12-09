@@ -91,7 +91,8 @@ def font_ligatures(font: FontFile) -> list[tuple[tuple[int, ...], int]]:
                 sub += struct.unpack_from(">I", gsub, sub + 4)[0]
             expect(sub_kind == 4 and u16(gsub, sub) == 1, "a subtable of `liga` is not a ligature substitution")
             firsts = coverage(gsub, sub + u16(gsub, sub + 2))
-            expect(len(firsts) == u16(gsub, sub + 4), "a ligature subtable has not a set for each glyph it covers")
+            expect(len(firsts) == u16(gsub, sub + 4),
+                   "a ligature subtable does not have a set for each glyph it covers")
             for place, first in enumerate(firsts):
                 ligature_set = sub + u16(gsub, sub + 6 + 2 * place)
                 for k in range(u16(gsub, ligature_set)):
@@ -122,14 +123,14 @@ def check_image(tool: str, fonts: Path, work: Path, name: str, with_characters: 
                       f"characters {written(ranges)}\n")
     image_path = work / f"{name}.bnfn"
     result = run(tool, "build", str(preset), "--out", str(image_path))
-    expect(result.returncode == 0, f"{name}: build ended with {result.returncode} and said {result.stderr!r}")
-    expect(b"ligature" not in result.stderr, f"{name}: build warned of something in the ligatures: {result.stderr!r}")
+    expect(result.returncode == 0, f"{name}: build exited with {result.returncode} and printed {result.stderr!r}")
+    expect(b"ligature" not in result.stderr, f"{name}: build printed a warning about the ligatures: {result.stderr!r}")
     said = result.stdout.decode("utf-8").splitlines()
     faces = read_image(image_path.read_bytes())
     expect(len(faces) == len(FACES) * len(SIZES), f"{name}: the image has {len(faces)} faces")
 
     result = run(tool, "info", str(image_path), "--ligatures", "U+0066", "U+0069", "U+006C", "U+0074")
-    expect(result.returncode == 0, f"{name}: info ended with {result.returncode} and said {result.stderr!r}")
+    expect(result.returncode == 0, f"{name}: info exited with {result.returncode} and printed {result.stderr!r}")
     info = result.stdout.decode("utf-8").splitlines()[1:]
 
     number = 0
@@ -145,7 +146,7 @@ def check_image(tool: str, fonts: Path, work: Path, name: str, with_characters: 
         wanted = [(letters, stands) for letters, stands in font_ligatures(font)
                   if all(letter in code_of for letter in letters)]
         spelt = {"".join(chr(code_of[letter]) for letter in letters): stands for letters, stands in wanted}
-        expect(sorted(spelt) == sorted(KNOWN), f"{file}: the reading here finds the ligatures {sorted(spelt)}")
+        expect(sorted(spelt) == sorted(KNOWN), f"{file}: this test's parser finds the ligatures {sorted(spelt)}")
         for letters, code in KNOWN.items():
             expect(spelt[letters] == font.glyphs[code],
                    f"{file}: the ligature of {letters} is not the glyph of U+{code:04X}")
@@ -154,18 +155,18 @@ def check_image(tool: str, fonts: Path, work: Path, name: str, with_characters: 
             face = faces[number]
             what = f"{name}, {role_name} {style_name} at {size}"
             expect((face.role, face.style, face.size) == (role, style, size), f"face {number} is not {what}")
-            expect(sorted(face.by_code) == codes, f"{what}: the image has not the font's characters")
+            expect(sorted(face.by_code) == codes, f"{what}: the image's characters differ from the font's")
             # Its list is the font's, in the font's order, with its own
             # glyph numbers. The glyph that represents a ligature is the
             # character's glyph if the image has the character, and a
             # separate glyph if not.
             extras = face.glyph_count - face.character_glyphs
-            expect(extras == (0 if with_characters else len(KNOWN)), f"{what}: {extras} glyphs are no character's")
+            expect(extras == (0 if with_characters else len(KNOWN)), f"{what}: {extras} glyphs belong to no character")
             expect(len(face.ligatures) == len(wanted), f"{what}: {len(face.ligatures)} ligatures, not {len(wanted)}")
             for (letters, stands), (first, second, third, glyph) in zip(wanted, face.ligatures):
                 made_of = [face.by_code[code_of[letter]]["index"] for letter in letters]
                 expect([first, second, third] == (made_of + [0])[:3] and len(made_of) in (2, 3),
-                       f"{what}: a ligature is of glyphs {first}, {second}, {third}, and the font's is of {made_of}")
+                       f"{what}: a ligature joins glyphs {first}, {second}, {third}, and the font's joins {made_of}")
                 if with_characters:
                     expect(glyph == face.by_code[code_of[stands]]["index"],
                            f"{what}: a ligature's glyph is {glyph}, not its character's")
@@ -177,7 +178,7 @@ def check_image(tool: str, fonts: Path, work: Path, name: str, with_characters: 
                 wide = quarters(font.widths[min(stands, len(font.widths) - 1)], size, font.units_per_em)
                 expect(drawn["advance"] == wide and drawn["ink"] > 0,
                        f"{what}: the glyph of a ligature moves the pen {drawn['advance']} quarters, and the font's "
-                       f"comes to {wide}")
+                       f"width is {wide}")
                 looked_at += 1
                 # And it is kerned as the font kerns the ligature's glyph.
                 after = kerning.after(stands, [font.glyphs[code] for code in codes])
@@ -189,7 +190,7 @@ def check_image(tool: str, fonts: Path, work: Path, name: str, with_characters: 
                         comes_to = max(-128, min(127, kerning_quarters(units, size, font.units_per_em)))
                         expect(face.kern(one, next_one) == comes_to,
                                f"{what}: the glyph of a ligature and U+{code:04X} are kerned by "
-                               f"{face.kern(one, next_one)}, and the font's tables come to {comes_to}")
+                               f"{face.kern(one, next_one)}, and the font's tables specify {comes_to}")
                         kerned += 1 if comes_to else 0
 
             # Words, joined by the image's list.
@@ -203,22 +204,23 @@ def check_image(tool: str, fonts: Path, work: Path, name: str, with_characters: 
             def plain(word: str) -> list[int]:
                 return [face.by_code[ord(c)]["index"] for c in word]
 
-            expect(glyphs_of("office") == plain("o") + [stands_for("ffi")] + plain("ce"), f"{what}: office")
-            expect(glyphs_of("fifl") == [stands_for("fi"), stands_for("fl")], f"{what}: fifl")
-            expect(glyphs_of("off") == plain("o") + [stands_for("ff")], f"{what}: off")
-            expect(glyphs_of("fffi") == [stands_for("ff"), stands_for("fi")], f"{what}: fffi")
-            expect(glyphs_of("if left") == plain("if left"), f"{what}: letters that are not joined")
+            expect(glyphs_of("office") == plain("o") + [stands_for("ffi")] + plain("ce"),
+                   f"{what}: office is joined wrongly")
+            expect(glyphs_of("fifl") == [stands_for("fi"), stands_for("fl")], f"{what}: fifl is joined wrongly")
+            expect(glyphs_of("off") == plain("o") + [stands_for("ff")], f"{what}: off is joined wrongly")
+            expect(glyphs_of("fffi") == [stands_for("ff"), stands_for("fi")], f"{what}: fffi is joined wrongly")
+            expect(glyphs_of("if left") == plain("if left"), f"{what}: letters that form no ligature are joined")
 
             # What build reported about it, and what info reports.
             line = BUILD_LINE.match(said[number])
-            expect(line is not None, f"{what}: build's line: {said[number]!r}")
+            expect(line is not None, f"{what}: build printed an unexpected line: {said[number]!r}")
             expect(line.group(1, 2) == (role_name, style_name) and
                    [int(n) for n in line.group(3, 4, 5)] == [size, face.glyph_count, len(wanted)] and
-                   int(line.group(6) or 0) == extras, f"{what}: build said {said[number]!r}")
+                   int(line.group(6) or 0) == extras, f"{what}: build printed {said[number]!r}")
             line = INFO_LINE.match(info[0])
             expect(line is not None and line.group(1, 2) == (role_name, style_name) and
                    [int(n) for n in line.group(3, 4, 5)] == [size, face.glyph_count, len(wanted)],
-                   f"{what}: info's line: {info[0]!r}")
+                   f"{what}: info printed an unexpected line: {info[0]!r}")
             info = info[1:]
             # Of f, i, l and t, in that order: for each pair, the pair and
             # then the sequences of three that begin with it.
@@ -240,7 +242,7 @@ def check_image(tool: str, fonts: Path, work: Path, name: str, with_characters: 
                        f"{letters} as glyph {glyph}")
                 info = info[1:]
             number += 1
-    expect(not info, f"{name}: info said more than was asked: {info[:2]!r}")
+    expect(not info, f"{name}: info printed more than was requested: {info[:2]!r}")
     return looked_at, kerned
 
 
@@ -256,16 +258,17 @@ def main() -> int:
         more, more_kerned = check_image(tool, fonts, work, "without", False)
         looked_at += more
         kerned += more_kerned
-        expect(more_kerned > 0, "no ligature's glyph is kerned with anything: nothing was tried")
+        expect(more_kerned > 0, "no ligature's glyph is kerned with any character, so the test checked no kerning")
         # What info rejects.
         image = str(work / "without.bnfn")
-        expect(run(tool, "info", image, "--ligatures").returncode == 1, "info --ligatures with no characters")
+        expect(run(tool, "info", image, "--ligatures").returncode == 1,
+               "info --ligatures with no characters does not exit with 1")
         expect(run(tool, "info", image, "--ligatures", "--glyphs", "U+0066").returncode == 1,
-               "info --ligatures with no characters before --glyphs")
+               "info --ligatures with no characters before --glyphs does not exit with 1")
     except Failure as failure:
         print(f"font_ligatures: {failure}", file=sys.stderr)
         return 1
-    print(f"font_ligatures: {looked_at} ligatures as the fonts' tables have them, kerned with a character "
+    print(f"font_ligatures: {looked_at} ligatures that match the fonts' tables, kerned with a character "
           f"{kerned} times")
     return 0
 

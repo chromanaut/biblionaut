@@ -636,17 +636,20 @@ def compare(tool: str, work: Path, sheets: list[bytes], document: bytes, what: s
     (work / "document.xhtml").write_bytes(document)
     result = subprocess.run([tool, "cascade", "--blocks", str(work / "document.xhtml")] + names, capture_output=True,
                             check=False)
-    expect(result.returncode == 0, f"{what}: bn-css ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0, f"{what}: bn-css exited with {result.returncode}: {result.stderr!r}")
     got = result.stdout.split(b"\n")
-    expect(got[-1] == b"", f"{what}: the last line is not ended")
+    expect(got[-1] == b"", f"{what}: bn-css does not end its last line with a newline")
     got.pop()
     expected, elements, counts, left_out, languages = blocks_lines(sheets, document, known)
     for number, (mine, theirs) in enumerate(zip(got, expected)):
         if mine != theirs:
-            raise Failure(f"{what}: line {number + 1} is {mine!r}, the second working-out has {theirs!r}; "
-                          f"before that came {got[max(0, number - 12):number]!r}")
-    expect(len(got) == len(expected), f"{what}: {len(got)} lines, the second working-out has {len(expected)}; "
-           f"the tool's go on {got[len(expected):][:6]!r} and the other's {expected[len(got):][:6]!r}")
+            raise Failure(f"{what}: bn-css prints line {number + 1} as {mine!r}, "
+                          f"the second computation has {theirs!r}; "
+                          f"the lines before it are {got[max(0, number - 12):number]!r}")
+    expect(len(got) == len(expected),
+           f"{what}: bn-css prints {len(got)} lines, the second computation has {len(expected)}; "
+           f"bn-css continues {got[len(expected):][:6]!r} and the second computation "
+           f"{expected[len(got):][:6]!r}")
 
     # The summary line: the same checksum, the same counts, and no call that did too much work.
     result = subprocess.run([tool, "cascade", "--blocks", "--sum", str(work / "document.xhtml")] + names,
@@ -654,12 +657,12 @@ def compare(tool: str, work: Path, sheets: list[bytes], document: bytes, what: s
     said = result.stdout.decode().split()
     expect(result.returncode == 0 and said[:4] == ["blocks", f"{css_cascade_tool.checksum(expected):08x}",
                                                    f"elements={elements}", f"lines={len(expected)}"],
-           f"{what}: --sum says {result.stdout!r}; the second working-out has "
+           f"{what}: bn-css --sum prints {result.stdout!r}; the second computation has "
            f"{css_cascade_tool.checksum(expected):08x}, {elements} elements, {len(expected)} lines")
     figures = {key: int(value) for key, value in (item.split("=") for item in said[4:])}
     theirs = dict(counts, **left_out, languages=languages, work_over=0)
     expect({key: figures.get(key) for key in theirs} == theirs,
-           f"{what}: --sum says {figures}; the second working-out has {theirs}")
+           f"{what}: bn-css --sum reports {figures}; the second computation has {theirs}")
     return len(got), counts
 
 
@@ -675,8 +678,8 @@ def main() -> int:
     try:
         known = css_tool.known_families(tool)
         lines, counts = compare(tool, work, [SHEET], DOCUMENT, "the document written for it", known)
-        expect(lines > 500, f"only {lines} lines: not much of a test")
-        expect(all(counts.values()), f"the document written for it has none of something: {counts}")
+        expect(lines > 500, f"only {lines} lines: too few to test much")
+        expect(all(counts.values()), f"the document written for it lacks some kind of block: {counts}")
         lines += compare(tool, work, [], DOCUMENT, "the document with no sheet", known)[0]
 
         rng = random.Random(20261126)
@@ -692,14 +695,14 @@ def main() -> int:
         # The random documents need not have tables nested five deep or a rowspan past column 64: the document
         # written for the test has them.
         expect(all(value for key, value in seen.items() if key != "tables_left_out"),
-               f"the documents made at random have none of something: {seen}")
+               f"the random documents lack some kind of block: {seen}")
 
         expect(subprocess.run([tool, "cascade", "--blocks", str(work / "no-such-file.xhtml")], capture_output=True,
-                              check=False).returncode == 1, "a missing file should be refused")
+                              check=False).returncode == 1, "a missing file should be rejected")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
-    print(f"bn-css cascade --blocks agrees with the second working-out: {lines} lines, of a document written for "
+    print(f"bn-css cascade --blocks agrees with the second computation: {lines} lines, of a document written for "
           f"it and {rounds} made at random")
     return 0
 

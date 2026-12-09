@@ -66,7 +66,7 @@ def main() -> int:
         print(f"FAIL: {failure}")
     if failures:
         return 1
-    print("check-deps: every case as promised")
+    print("check-deps: every case passed")
     return 0
 
 

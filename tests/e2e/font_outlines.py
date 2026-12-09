@@ -154,7 +154,7 @@ def read_number(data: bytes, at: int) -> tuple[int, int]:
         shift += 7
         if not byte & 0x80:
             return value, at
-    raise Failure("a number of more than three bytes in an outline")
+    raise Failure("an outline has a number longer than three bytes")
 
 
 def unfolded(value: int) -> int:
@@ -176,39 +176,40 @@ def read_outline(data: bytes) -> list[list[tuple[int, int, int]]]:
             up, at = read_number(data, at)
             x += unfolded(across >> 2)
             y += unfolded(up)
-            expect(across & 3 != 3, "a point of no kind")
+            expect(across & 3 != 3, "an outline has a point of kind 3, which is no kind")
             contour.append((x, y, across & 3))
         out.append(contour)
-    expect(at == len(data), f"an outline of {len(data)} bytes of which {at} are read")
+    expect(at == len(data), f"reading an outline of {len(data)} bytes consumes {at}")
     return out
 
 
 def read_outline_faces(image: bytes) -> list[dict]:
-    expect(image[:4] == b"BNFN" and image[4] == 2, "not a fonts image")
+    expect(image[:4] == b"BNFN" and image[4] == 2, "the file is not a fonts image")
     faces, length, count = struct.unpack_from("<HIH", image, 6)
-    expect(length == len(image), "the image does not say how long it is")
+    expect(length == len(image), "the image's header states a length other than the image's")
     out = []
     for number in range(count):
         record = 16 + faces * 48 + number * 36
         (role, style, units, ascent, descent, cap_height, x_height, ranges, ranges_at, glyphs, glyphs_at, outlines_at,
          outline_bytes) = struct.unpack_from("<BBHhhHHIIIIII", image, record)
         expect(ranges_at + 12 * ranges <= len(image) and glyphs_at + 8 * glyphs <= len(image) and
-               outlines_at + outline_bytes <= len(image), "a face of outlines with a table outside the image")
+               outlines_at + outline_bytes <= len(image), "an outline face has a table outside the image")
         face = {"role": role, "style": style, "units": units, "ascent": ascent, "descent": descent,
                 "cap_height": cap_height, "x_height": x_height, "glyphs": glyphs, "by_code": {}}
         last = -1
         numbered = 0
         for i in range(ranges):
             first, length, glyph = struct.unpack_from("<III", image, ranges_at + 12 * i)
-            expect(first > last and glyph == numbered and length > 0, "ranges out of order, or glyphs not in theirs")
+            expect(first > last and glyph == numbered and length > 0,
+                   "ranges are empty or out of order, or their glyphs are not consecutive")
             for code in range(first, first + length):
                 advance, size, at = struct.unpack_from("<HHI", image, glyphs_at + 8 * (glyph + code - first))
-                expect(at + size <= outline_bytes, "an outline outside its face's")
+                expect(at + size <= outline_bytes, "an outline lies outside its face's outlines")
                 face["by_code"][code] = (glyph + code - first, advance,
                                          image[outlines_at + at:outlines_at + at + size])
             last = first + length - 1
             numbered += length
-        expect(numbered == glyphs, f"{numbered} glyphs in the ranges of a face that has {glyphs}")
+        expect(numbered == glyphs, f"an outline face's ranges hold {numbered} glyphs, and the face has {glyphs}")
         out.append(face)
     return out
 
@@ -216,9 +217,9 @@ def read_outline_faces(image: bytes) -> list[dict]:
 def read_pgm(path: Path) -> tuple[int, int, bytes]:
     data = path.read_bytes()
     kind, size, most, pixels = data.split(b"\n", 3)
-    expect(kind == b"P5" and most == b"255", f"{path.name} is not a picture in grays")
+    expect(kind == b"P5" and most == b"255", f"{path.name} is not a grayscale PGM picture")
     width, height = (int(word) for word in size.split())
-    expect(len(pixels) == width * height, f"{path.name} is not as large as it says")
+    expect(len(pixels) == width * height, f"{path.name} does not hold as many pixels as its header states")
     return width, height, pixels
 
 
@@ -240,7 +241,7 @@ def main() -> int:
         preset.write_text("sizes 20\ncharacters U+0041-U+005A\n" + faces_text + "outlines capitals\n")
         image_path = work / "outlines.bnfn"
         result = run(tool, "build", str(preset), "--out", str(image_path))
-        expect(result.returncode == 0, f"build ended with {result.returncode}: {result.stderr.decode()!r}")
+        expect(result.returncode == 0, f"build exited with {result.returncode} and printed {result.stderr.decode()!r}")
         said = result.stdout.decode().splitlines()
         image = image_path.read_bytes()
         faces = read_outline_faces(image)
@@ -248,7 +249,7 @@ def main() -> int:
         # A face of outlines for each face but the monospace one, in the
         # order of role and style.
         expect([(face["role"], face["style"]) for face in faces] == [(0, 0), (0, 1), (1, 0)],
-               f"the faces of outlines are {[(face['role'], face['style']) for face in faces]}")
+               f"the outline faces are {[(face['role'], face['style']) for face in faces]}")
         wanted = capitals()
         expect(len(wanted) == 458, f"Python has {len(wanted)} capitals, marks and digits")
         checked = put_together = 0
@@ -256,61 +257,62 @@ def main() -> int:
             what = f"{names[face['role']]} {styles[face['style']]}"
             font = FontFile(files[(face["role"], face["style"])])
             outlines = Outlines(font)
-            expect(face["units"] == font.units_per_em, f"{what}: {face['units']} units to the em")
+            expect(face["units"] == font.units_per_em, f"{what}: {face['units']} units per em, not the font's")
             expect((face["ascent"], face["descent"]) == (outlines.ascent, -outlines.descent),
-                   f"{what}: ascent {face['ascent']} and descent {face['descent']}, and the font says "
+                   f"{what}: ascent {face['ascent']} and descent {face['descent']}, and the font's are "
                    f"{outlines.ascent} and {outlines.descent}")
             expect(outlines.cap_height > 0 and (face["cap_height"], face["x_height"]) ==
                    (outlines.cap_height, outlines.x_height),
-                   f"{what}: capitals {face['cap_height']} and x-height {face['x_height']}, and the font says "
+                   f"{what}: capitals {face['cap_height']} and x-height {face['x_height']}, and the font's are "
                    f"{outlines.cap_height} and {outlines.x_height}")
             has = {code for code in wanted if font.glyphs.get(code, 0) != 0}
             expect(set(face["by_code"]) == has, f"{what}: outlines for {len(face['by_code'])} characters, and the "
-                   f"font has {len(has)} of those asked for; not alike: "
+                   f"font has {len(has)} of those requested; the sets differ in "
                    f"{sorted(set(face['by_code']) ^ has)[:8]}")
             line = next((line for line in said if line.startswith(f"{names[face['role']]:<8} {styles[face['style']]:<11} "
                                                                   "outlines:")), "")
             expect(f" {len(has)} glyphs ({len(wanted) - len(has)} lacking, 0 left out), " in line and
                    f"; {face['units']} units to the em, ascent {face['ascent']}, descent {face['descent']}, cap height "
-                   f"{face['cap_height']}, x-height {face['x_height']}" in line, f"{what}: build said {line!r}")
+                   f"{face['cap_height']}, x-height {face['x_height']}" in line, f"{what}: build printed {line!r}")
             for code, (glyph, advance, outline) in sorted(face["by_code"].items()):
                 font_glyph = font.glyphs[code]
                 expect(advance == font.widths[min(font_glyph, len(font.widths) - 1)],
-                       f"{what}: U+{code:04X} moves the pen {advance}")
+                       f"{what}: U+{code:04X} moves the pen {advance}, not the font's width")
                 mine = read_outline(outline)
                 theirs = outlines.contours(font_glyph)
                 if theirs is None:
                     outlines.not_read += 1
                     continue
-                expect(mine == theirs, f"{what}: the outline of U+{code:04X} is not the font's: "
+                expect(mine == theirs, f"{what}: the outline of U+{code:04X} differs from the font's: "
                        f"{mine[:1]} and {theirs[:1]}")
                 checked += 1
                 glyph_data = outlines.glyf[outlines.offsets[font_glyph]:outlines.offsets[font_glyph + 1]]
                 put_together += 1 if glyph_data and struct.unpack_from(">h", glyph_data, 0)[0] < 0 else 0
-            expect(outlines.not_read * 10 <= len(has), f"{what}: {outlines.not_read} glyphs of {len(has)} are put "
-                   "together in a way this does not work out")
+            expect(outlines.not_read * 10 <= len(has), f"{what}: {outlines.not_read} glyphs of {len(has)} are "
+                   "composites that this test cannot read")
 
             # What bn-font reports about some of them, reading the image as
             # the firmware does.
             some = sorted(face["by_code"])[::37] + [0x61]
             result = run(tool, "info", str(image_path), "--outlines", *[f"U+{code:04X}" for code in some])
-            expect(result.returncode == 0, f"info --outlines ended with {result.returncode}")
+            expect(result.returncode == 0, f"info --outlines exited with {result.returncode}")
             text = result.stdout.decode()
             begins = text.index(f"{names[face['role']]:<8} {styles[face['style']]:<11} outlines:")
             lines = text[begins:].splitlines()
-            expect(f" {face['glyphs']} glyphs; {face['units']} units to the em, " in lines[0], f"info said {lines[0]!r}")
+            expect(f" {face['glyphs']} glyphs; {face['units']} units to the em, " in lines[0],
+                   f"info printed {lines[0]!r}")
             for code, line in zip(some, lines[1:]):
                 if code not in face["by_code"]:
-                    expect(line == f"  U+{code:04X}: no outline", f"info said {line!r}")
+                    expect(line == f"  U+{code:04X}: no outline", f"info printed {line!r}")
                     continue
                 glyph, advance, outline = face["by_code"][code]
                 points = [point for contour in read_outline(outline) for point in contour]
                 box = (f"from {min(x for x, _, _ in points)},{min(y for _, y, _ in points)} to "
                        f"{max(x for x, _, _ in points)},{max(y for _, y, _ in points)}")
                 expect(line == f"  U+{code:04X}: glyph {glyph}, advance {advance}, outline {len(outline)} bytes, "
-                       f"{len(points)} points, {box}", f"info said {line!r}")
-        expect(checked > 600 and put_together > 100, f"{checked} outlines set beside the fonts' own, {put_together} "
-               "of them put together of other glyphs")
+                       f"{len(points)} points, {box}", f"info printed {line!r}")
+        expect(checked > 600 and put_together > 100, f"{checked} outlines compared with the fonts' own, {put_together} "
+               "of them composites")
 
         # A letter, filled as the firmware fills one, compared with
         # FreeType's drawing of it.
@@ -321,25 +323,27 @@ def main() -> int:
             out = work / f"letter-{role}-{style}-{code:04X}.pgm"
             result = run(tool, "letter", str(image_path), names[role], styles[style], f"U+{code:04X}", size, str(out),
                          "--against", str(files[(role, style)]))
-            expect(result.returncode == 0, f"letter U+{code:04X} ended with {result.returncode}: "
+            expect(result.returncode == 0, f"letter U+{code:04X} exited with {result.returncode} and printed "
                    f"{result.stderr.decode()!r}")
             text = result.stdout.decode()
             found = re.search(r"advance (\d+), picture (\d+) by (\d+), left (-?\d+), top (-?\d+), ink (\d+); "
                               r"cap height (\d+) 64ths of a pixel\n.*\ncompared with FreeType's rendering: (\d+) pixels the "
                               r"same, (\d+) one ink level apart, (\d+) more than one\n", text)
-            expect(found is not None, f"letter said {text!r}")
+            expect(found is not None, f"letter printed {text!r}")
             advance, width, height, left, top, ink, cap, same, by_one, by_more = (int(group) for group in found.groups())
-            expect(by_more == 0 and by_one * 20 <= same and same > 500, f"U+{code:04X} at {size}: {same} pixels as "
-                   f"FreeType has them, {by_one} a level apart, {by_more} more")
+            expect(by_more == 0 and by_one * 20 <= same and same > 500, f"U+{code:04X} at {size}: {same} pixels match "
+                   f"FreeType's, {by_one} differ by one level, {by_more} by more")
             # The picture that it writes is the one that it reports.
             wide, high, pixels = read_pgm(out)
             expect((wide, high) == (width, height) and sum((255 - pixel) // 85 for pixel in pixels) == ink and
-                   set(pixels) <= {0, 85, 170, 255}, f"U+{code:04X}: the picture is {wide} by {high}")
+                   set(pixels) <= {0, 85, 170, 255},
+                   f"U+{code:04X}: the picture, {wide} by {high}, differs from what letter reports")
             face = next(face for face in faces if (face["role"], face["style"]) == (role, style))
             font_advance = face["by_code"][code][1]
             expect(advance == (font_advance * float(size) * 4 / face["units"] + 0.5) // 1,
                    f"U+{code:04X} at {size} moves the pen {advance} quarters")
-            expect(cap == int(face["cap_height"] * float(size) * 64 / face["units"]), f"capitals {cap} 64ths high")
+            expect(cap == int(face["cap_height"] * float(size) * 64 / face["units"]),
+                   f"letter reports capitals {cap} 64ths high, not the face's")
             if code in (0x54, 0x42, 0x57):
                 # A capital with a flat top and foot is as high as the
                 # face's capitals, to the pixel above.
@@ -350,37 +354,44 @@ def main() -> int:
             result = run(tool, "letter", str(image_path), names[role], styles[style], f"U+{code:04X}", size,
                          str(again), "--rows", "1")
             expect(result.returncode == 0 and again.read_bytes() == out.read_bytes(),
-                   f"U+{code:04X} at {size} came out otherwise a row at a time")
+                   f"U+{code:04X} at {size} differs when letter fills it a row at a time")
             letters += 1
 
         # bn-font rejects what it cannot do, and reports why.
         result = run(tool, "letter", str(image_path), "mono", "regular", "U+0041", "100", str(work / "none.pgm"))
-        expect(result.returncode == 1 and b"no outline" in result.stderr, f"a monospace letter: {result.stderr!r}")
+        expect(result.returncode == 1 and b"no outline" in result.stderr,
+               f"letter of a monospace face does not report no outline: {result.stderr!r}")
         result = run(tool, "letter", str(image_path), "serif", "regular", "U+0061", "100", str(work / "none.pgm"))
-        expect(result.returncode == 1 and b"no outline" in result.stderr, f"a small letter: {result.stderr!r}")
+        expect(result.returncode == 1 and b"no outline" in result.stderr,
+               f"letter of a lowercase letter does not report no outline: {result.stderr!r}")
         result = run(tool, "letter", str(image_path), "serif", "regular", "U+0057", "900", str(work / "none.pgm"))
-        expect(result.returncode == 1 and b"too large" in result.stderr, f"a letter too large: {result.stderr!r}")
+        expect(result.returncode == 1 and b"too large" in result.stderr,
+               f"letter of a size too large does not report it: {result.stderr!r}")
         for wrong in (["serif", "regular", "U+0041", "100"], ["serif", "slanted", "U+0041", "100", "x.pgm"],
                       ["serif", "regular", "U+0041-U+0042", "100", "x.pgm"], ["serif", "regular", "U+0041", "0", "x.pgm"],
                       ["serif", "regular", "U+0041", "ten", "x.pgm"]):
             result = run(tool, "letter", str(image_path), *wrong)
-            expect(result.returncode == 1 and b"usage: " in result.stderr, f"letter {wrong}: {result.returncode}")
+            expect(result.returncode == 1 and b"usage: " in result.stderr,
+                   f"letter {wrong} exited with {result.returncode} and no usage")
 
         # Without `outlines`, an image has no outlines, and bn-font mentions none.
         plain = work / "plain.preset"
         plain.write_text("sizes 20\ncharacters U+0041-U+005A\n" + faces_text)
         result = run(tool, "build", str(plain), "--out", str(work / "plain.bnfn"))
-        expect(result.returncode == 0 and b"outlines" not in result.stdout, "an image with no outlines asked for")
+        expect(result.returncode == 0 and b"outlines" not in result.stdout,
+               "build with no outlines requested fails or reports outlines")
         without = (work / "plain.bnfn").read_bytes()
-        expect(read_outline_faces(without) == [] and without[12:14] == bytes(2), "an image with no outlines has some")
+        expect(read_outline_faces(without) == [] and without[12:14] == bytes(2),
+               "an image built with no outlines requested has some")
         result = run(tool, "info", str(work / "plain.bnfn"))
-        expect(result.returncode == 0 and b"outlines" not in result.stdout, "info of an image with no outlines")
+        expect(result.returncode == 0 and b"outlines" not in result.stdout,
+               "info of an image with no outlines fails or reports outlines")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     shutil.rmtree(work, ignore_errors=True)
-    print(f"bn-font and Python agree about {checked} outlines of {len(faces)} faces, {put_together} of them put "
-          f"together of other glyphs; and {letters} letters filled from them are FreeType's, to a level of ink.")
+    print(f"bn-font and Python agree about {checked} outlines of {len(faces)} faces, {put_together} of them "
+          f"composites; and {letters} letters filled from them match FreeType's to within one ink level.")
     return 0
 
 

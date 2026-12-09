@@ -49,7 +49,7 @@ def run(command: list, **more) -> subprocess.CompletedProcess:
 
 def log_lines(trace_tool: Path, capture: Path) -> list[str]:
     result = run([trace_tool, capture])
-    expect(result.returncode == 0, f"bn-trace ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0, f"bn-trace exited with {result.returncode} and printed {result.stderr!r}")
     lines = []
     for line in result.stdout.decode("utf-8", "replace").splitlines():
         match = re.match(r"\[\s*[\d.]+\] log  (.*)$", line)
@@ -81,8 +81,8 @@ def run_check(app: Path, trace_tool: Path, card: Path, capture: Path) -> list[st
         if application.poll() is None:
             application.terminate()
         errors = application.communicate()[1]
-    expect(said_its_last, f"the check had not said its last after {time.monotonic() - began:.0f} s; the application "
-           f"ended with {application.returncode}: {errors!r}")
+    expect(said_its_last, f"the pages check had not logged its last line after {time.monotonic() - began:.0f} s; the "
+           f"application exited with {application.returncode} and printed {errors!r}")
     return log_lines(trace_tool, capture)
 
 
@@ -106,7 +106,7 @@ def said_of_bundles(lines: list[str]) -> dict[str, dict]:
         match = re.fullmatch(r"(down|up|entered): (\d+) pages?, (\d+) lines?, (\d+) cut short, (\d+) lines? at the "
                              r"most; checksum ([0-9a-f]{8})\.", rest)
         if match:
-            expect(match.group(4) == "0", f"a page was cut short: {line}")
+            expect(match.group(4) == "0", f"the pages check logs a page that was cut short: {line}")
             bundle[match.group(1)] = (int(match.group(2)), int(match.group(3)), match.group(6))
         match = re.fullmatch(r"down again, every step timed: (\d+) pages?, (\d+) lines?; checksum ([0-9a-f]{8}); "
                              r"\d+ ms\.", rest)
@@ -118,13 +118,13 @@ def said_of_bundles(lines: list[str]) -> dict[str, dict]:
 def figures_of(pages_tool: Path, bundle: Path, table: Path) -> dict:
     """What bn-pages figures prints for the bundle, in the check's terms."""
     result = run([pages_tool, "figures", bundle, "--table", table])
-    expect(result.returncode == 0, f"bn-pages figures ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0, f"bn-pages figures exited with {result.returncode} and printed {result.stderr!r}")
     printed = result.stdout.decode()
     match = re.fullmatch(r"chapters (\d+) of (\d+), blocks (\d+), characters (\d+)\n"
                          r"down: pages (\d+), lines (\d+), checksum ([0-9a-f]{8})\n"
                          r"up: pages (\d+), lines (\d+), checksum ([0-9a-f]{8})\n"
                          r"entered: pages (\d+), lines (\d+), checksum ([0-9a-f]{8})\n", printed)
-    expect(match is not None, f"what bn-pages figures printed:\n{printed}")
+    expect(match is not None, f"bn-pages figures printed unexpected output:\n{printed}")
     words = match.groups()
     figures: dict = {"book": tuple(int(word) for word in words[:4])}
     for number, way in enumerate(WAYS):
@@ -133,12 +133,13 @@ def figures_of(pages_tool: Path, bundle: Path, table: Path) -> dict:
 
 
 def compare(said: dict[str, dict], name: str, expected: dict, everything: str) -> None:
-    expect(name in said, f"the check said nothing of {name}:\n{everything}")
+    expect(name in said, f"the pages check logged nothing about {name}:\n{everything}")
     got = said[name]
     for what in ("book",) + WAYS:
-        expect(got.get(what) == expected[what], f"{name}, {what}: the check says {got.get(what)} and bn-pages "
+        expect(got.get(what) == expected[what], f"{name}, {what}: the pages check reports {got.get(what)} and bn-pages "
                f"{expected[what]}:\n{everything}")
-    expect(got.get("again") == expected["down"], f"{name}: the second time down the check says {got.get('again')}")
+    expect(got.get("again") == expected["down"],
+           f"{name}: on the second pass down, the pages check reports {got.get('again')}")
 
 
 def main() -> int:
@@ -161,19 +162,21 @@ def main() -> int:
         # are not imported.
         written = pages / "written.bundle"
         made = run([bundle_tool, "make", books[0], written, "--written", 1_795_000_000])
-        expect(made.returncode == 0, f"making a bundle ended with {made.returncode}: {made.stderr!r}")
+        expect(made.returncode == 0, f"bn-bundle make exited with {made.returncode} and printed {made.stderr!r}")
         for number, chapter in ((0, segment_tool.make_chapter(21, 20, [b"fr"], True)),
                                 (2, segment_tool.make_chapter(22, 260, [], False))):
             described = work / f"chapter-{number}.txt"
             described.write_bytes(segment_tool.to_text(chapter))
             wrote = run([bundle_tool, "write-chapter", written, number, described])
-            expect(wrote.returncode == 0, f"write-chapter {number} ended with {wrote.returncode}: {wrote.stderr!r}")
+            expect(wrote.returncode == 0,
+                   f"write-chapter {number} exited with {wrote.returncode} and printed {wrote.stderr!r}")
 
         # A bundle of a book, as importing makes one.
         imported = pages / "imported.bundle"
         for command in (["make", books[1], imported, "--written", 1_795_000_000], ["import", books[1], imported, "all"]):
             made = run([bundle_tool] + command)
-            expect(made.returncode == 0, f"bn-bundle {command[0]} ended with {made.returncode}: {made.stderr!r}")
+            expect(made.returncode == 0,
+                   f"bn-bundle {command[0]} exited with {made.returncode} and printed {made.stderr!r}")
 
         # What a computer leaves beside the files it copies, and a folder:
         # none of them is a bundle that the check should open.
@@ -184,12 +187,13 @@ def main() -> int:
 
         lines = run_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)
-        expect("pages check: passed." in lines, f"the check should pass:\n{everything}")
+        expect("pages check: passed." in lines, f"the pages check should pass:\n{everything}")
         expect(any(re.fullmatch(r"pages check: pages 1760 quarter pixels wide and 760 pixels high, in the made-up "
                                 r"face; words broken by the built-in table, \d+ bytes\.", line) for line in lines),
-               f"what it is set by:\n{everything}")
+               f"the pages check did not log its page size, face and hyphenation table:\n{everything}")
         said = said_of_bundles(lines)
-        expect(sorted(said) == ["imported.bundle", "written.bundle"], f"the bundles gone through: {sorted(said)}\n"
+        expect(sorted(said) == ["imported.bundle", "written.bundle"],
+               f"the pages check opened the bundles {sorted(said)}\n"
                f"{everything}")
         pages_set = 0
         documents = {}
@@ -197,15 +201,17 @@ def main() -> int:
             expected = figures_of(pages_tool, pages / name, table)
             documents[name] = expected["book"][1]
             compare(said, name, expected, everything)
-            expect(expected["down"][0] > 10, f"{name}: a bundle of more than a few pages: {expected}")
+            expect(expected["down"][0] > 10, f"{name}: the bundle should have more than a few pages: {expected}")
             pages_set += sum(expected[way][0] for way in WAYS)
         expect(said["written.bundle"]["book"][:3] == (2, documents["written.bundle"], 280),
-               f"the chapters and blocks of the bundle written here: {said['written.bundle']['book']}")
+               f"the pages check reports the wrong chapters or blocks for the bundle written here: "
+               f"{said['written.bundle']['book']}")
         expect(any(re.fullmatch(r"pages check: 2 bundles, \d+ chapters, \d+ blocks, \d+ characters\.", line)
-                   for line in lines), f"what it came to:\n{everything}")
-        expect(not any("FAILED" in line for line in lines), f"nothing failed:\n{everything}")
+                   for line in lines), f"the pages check did not log its totals:\n{everything}")
+        expect(not any("FAILED" in line for line in lines), f"the pages check logged a failure:\n{everything}")
         for line in lines:
-            expect(len(line) < 192 and line.endswith("."), f"a line that is not whole: {line!r}")
+            expect(len(line) < 192 and line.endswith("."),
+                   f"the pages check logged a line that is too long or does not end with a period: {line!r}")
 
         # A file that is not a bundle fails the run; the check still goes
         # through a bundle beside it, with the same result as before.
@@ -213,21 +219,24 @@ def main() -> int:
         written.unlink()
         lines = run_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)
-        expect("pages check: passed." not in lines, f"the check should fail:\n{everything}")
+        expect("pages check: passed." not in lines, f"the pages check should fail:\n{everything}")
         expect(any(re.fullmatch(r"pages check: bundle \d+: FAILED\. /pages/not-one\.bundle: the check cannot read it "
-                                r"as a bundle: .+\.", line) for line in lines), f"what was said of it:\n{everything}")
+                                r"as a bundle: .+\.", line) for line in lines),
+               f"the pages check did not log that it cannot read not-one.bundle:\n{everything}")
         expect(any(line.startswith("pages check: FAILED: the check could not lay out 1 of 2 bundles,")
                    for line in lines),
-               f"what it came to:\n{everything}")
+               f"the pages check did not log that it failed 1 of 2 bundles:\n{everything}")
         again = said_of_bundles(lines)
-        expect(again == {"imported.bundle": said["imported.bundle"]}, f"the bundle came to something else:\n"
+        expect(again == {"imported.bundle": said["imported.bundle"]},
+               f"the pages check reports imported.bundle differently from before:\n"
                f"{everything}")
 
         # No folder of bundles at all.
         shutil.rmtree(pages)
         lines = run_check(app, trace_tool, card, capture)
         expect(any(line.startswith("pages check: FAILED. The check cannot list /pages: ") for line in lines)
-               and "pages check: passed." not in lines, "with no folder:\n" + "\n".join(lines))
+               and "pages check: passed." not in lines,
+               "with no folder, the pages check did not report that it cannot list /pages:\n" + "\n".join(lines))
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1

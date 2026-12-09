@@ -142,7 +142,8 @@ def main() -> int:
                               "--document-report", str(work)],
                              capture_output=True, check=False)
         said = ran.stdout.decode("utf-8", "replace")
-        expect(ran.returncode == 0, f"check-books.py ended with {ran.returncode}:\n{said}{ran.stderr.decode()}")
+        expect(ran.returncode == 0,
+               f"check-books.py exited with {ran.returncode} and printed:\n{said}{ran.stderr.decode()}")
         # The first line counts what the tools read, which this test does
         # not check; nor does it check the five lines about the books'
         # chapters, their pictures and their cells, which
@@ -152,7 +153,7 @@ def main() -> int:
                                                "The sizes of the pictures", "Their tables' cells: ",
                                                "bn-pages walked ")))
         expect(said.split("\n", 1)[1] == EXPECTED,
-               f"what check-books.py said of the two books:\n{said}\nand what it should say after its first line:\n"
+               f"for the two books, check-books.py printed:\n{said}\nand should print, after its first line:\n"
                f"{EXPECTED}")
     except epub_tool.Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)

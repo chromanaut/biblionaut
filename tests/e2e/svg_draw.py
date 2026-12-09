@@ -903,7 +903,7 @@ def draw(tool: str, work: Path, file: str | bytes, *options: str):
         written_out = out.read_bytes()
         header = b"P5\n%d %d\n255\n" % (int(summary.group(3)), int(summary.group(4)))
         expect(written_out.startswith(header) and len(written_out) == len(header) + int(summary.group(3)) * int(summary.group(4)),
-               f"what bn-svg wrote is not the picture it said it drew: {result.stderr!r}")
+               f"the picture bn-svg wrote does not match the size it reports: {result.stderr!r}")
         pixels = written_out[len(header):]
     return result, summary, left_out, pixels
 
@@ -920,15 +920,18 @@ def check_drawing(tool: str, work: Path, rng: random.Random, number_of: int, she
     # bn-svg flattens curves finely, so that the comparison tests where things are placed and how they are painted.
     options = ["--width", str(width), "--height", str(height), "--tolerance", "0.02"]
     result, summary, left_out, drawn = draw(tool, work, file, *options)
-    expect(result.returncode == 0 and drawn is not None, f"{file}\nbn-svg ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0 and drawn is not None,
+           f"{file}\nbn-svg exited with {result.returncode}: {result.stderr!r}")
     for more in (["--rows", "5"], ["--pieces", "7"], ["--rows", "1", "--pieces", "1"]):
         _, _, left_again, again = draw(tool, work, file, *options, *more)
-        expect(again == drawn and left_again == left_out, f"{file}\ndrawn differently with {more}")
+        expect(again == drawn and left_again == left_out,
+               f"{file}\nbn-svg draws a different picture, or leaves out different things, with {more}")
 
     picture = picture_of(drawing, width, height)
     if picture.doubtful:
         return 0, 0, 0.0, (0, 0, 0, 0, 0, 0, 0, 0)
-    expect(left_out == picture.left_out, f"{file}\nbn-svg says it left out {sorted(left_out)}; it was given {sorted(picture.left_out)}")
+    expect(left_out == picture.left_out,
+           f"{file}\nbn-svg reports that it left out {sorted(left_out)}, expected {sorted(picture.left_out)}")
     expect(int(summary.group(8)) == picture.shapes, f"{file}\nbn-svg filled {int(summary.group(8))} shapes of {picture.shapes}")
     expect(int(summary.group(9)) == picture.strokes, f"{file}\nbn-svg stroked {int(summary.group(9))} shapes of {picture.strokes}")
     compared, unsure, worst, total = 0, 0, 0.0, 0.0
@@ -938,12 +941,13 @@ def check_drawing(tool: str, work: Path, rng: random.Random, number_of: int, she
                 unsure += 1
                 continue
             apart = abs(drawn[row * width + pixel] - picture.gray[row][pixel]) / 255
-            expect(apart <= 0.06, f"{file}\nthe pixel at {pixel},{row} is {drawn[row * width + pixel]}, and should be "
+            expect(apart <= 0.06, f"{file}\nthe pixel at {pixel},{row} is {drawn[row * width + pixel]}, expected "
                                   f"{picture.gray[row][pixel]:.1f}")
             compared += 1
             worst = max(worst, apart)
             total += apart
-    expect(total / max(compared, 1) <= 0.004, f"{file}\n{total / max(compared, 1):.4f} of the way from black to white out on average")
+    expect(total / max(compared, 1) <= 0.004,
+           f"{file}\nthe pixels differ by {total / max(compared, 1):.4f} of the way from black to white on average")
     return compared, unsure, worst, (picture.uses, picture.cut, picture.uncut, picture.turned, picture.styled, picture.graded,
                                      picture.stroked, picture.styled if drawing.get("sheet_inside") else 0)
 
@@ -974,15 +978,16 @@ def check_the_tool(tool: str, work: Path) -> None:
     # A file that is not a drawing, and files with an error partway through: bn-svg draws everything before it.
     for file, said in ((b"", b"not svg"), (b"<html><svg/></html>", b"not svg"), (b"\x89PNG\r\n", b"not svg")):
         result, _, _, _ = draw(tool, work, file)
-        expect(result.returncode == 1 and said in result.stderr, f"{file!r}: ended with {result.returncode}: {result.stderr!r}")
+        expect(result.returncode == 1 and said in result.stderr,
+               f"{file!r}: bn-svg exited with {result.returncode}: {result.stderr!r}")
     over = "<rect width='30' height='20'/>"
     result, _, _, pixels = draw(tool, work, square.replace("</svg>", over + "<<</svg>"))
     wrong_at = square.index("</svg>") + len(over) + 1  # The second `<`, which cannot follow the first.
     expect(result.returncode == 1 and f"malformed at byte {wrong_at}\n".encode() in result.stderr
-           and gray_at(pixels, 30, 5, 3) == 0 and gray_at(pixels, 30, 20, 15) == 0, f"tags that go wrong: {result.stderr!r}")
+           and gray_at(pixels, 30, 5, 3) == 0 and gray_at(pixels, 30, 20, 15) == 0, f"malformed tags: {result.stderr!r}")
     result, _, _, pixels = draw(tool, work, square.replace("</svg>", "<g><rect x='20' width='5' height='5'/>"))
     expect(result.returncode == 1 and b"truncated" in result.stderr and gray_at(pixels, 30, 5, 3) == 128
-           and gray_at(pixels, 30, 22, 2) == 0, f"a file that stops short: {result.stderr!r}")
+           and gray_at(pixels, 30, 22, 2) == 0, f"a truncated file: {result.stderr!r}")
     result, _, _, _ = draw(tool, work, "<svg width='0' height='5'/>")
     expect(result.returncode == 1 and b"no size" in result.stderr, f"a drawing of no size: {result.stderr!r}")
     result, _, _, _ = draw(tool, work, "<svg width='20000' height='5'/>")
@@ -1000,9 +1005,9 @@ def check_the_tool(tool: str, work: Path) -> None:
     expect(result.returncode == 0 and left_out == {"definitions that did not fit", "a use of an undefined element"}
            and gray_at(pixels, 30, 22, 12) == 255 and gray_at(pixels, 30, 5, 3) == 128
            and b"definitions: 30 bytes stored of 30, and 0 read again in a strip\n" in result.stderr,
-           f"too little room for what is defined: {result.stderr!r}")
+           f"too little memory for the definitions: {result.stderr!r}")
     result, _, _, pixels = draw(tool, work, defined, "--definitions", str(kept + 8), "--rows", "3", "--pieces", "5")
-    expect(result.returncode == 0 and gray_at(pixels, 30, 22, 12) == 0, f"just room enough for what is defined: {result.stderr!r}")
+    expect(result.returncode == 0 and gray_at(pixels, 30, 22, 12) == 0, f"just enough memory for the definitions: {result.stderr!r}")
 
     # bn-svg reports what it leaves out, and draws the rest.
     result, _, left_out, pixels = draw(tool, work, square.replace("</svg>", "<text>Words</text><path d='M20 0h5v5' stroke='url(#p)' fill='url(#g)'/></svg>"))
@@ -1015,12 +1020,14 @@ def check_the_tool(tool: str, work: Path) -> None:
                     ["--transform", "scale(2)"], ["--count"], ["--tolerance", "0"], ["--pieces", "0"], ["--out"],
                     ["--definitions", "x"], ["--definitions", "99999999"], ["--definitions"]):
         result = subprocess.run([tool, "draw", str(work / "drawing.svg"), *options], capture_output=True, check=False)
-        expect(result.returncode == 2 and b"usage:" in result.stderr, f"draw {options}: ended with {result.returncode}")
+        expect(result.returncode == 2 and b"usage:" in result.stderr,
+               f"bn-svg draw {options}: exited with {result.returncode}")
     result = subprocess.run([tool, "draw", str(work / "not-there.svg")], capture_output=True, check=False)
     expect(result.returncode == 1 and b"cannot read" in result.stderr, f"a missing file: {result.stderr!r}")
     result = subprocess.run([tool, "draw", str(work / "drawing.svg"), "--out", str(work / "no" / "p.pgm")],
                             capture_output=True, check=False)
-    expect(result.returncode == 1 and b"cannot write" in result.stderr, f"nowhere to write: {result.stderr!r}")
+    expect(result.returncode == 1 and b"cannot write" in result.stderr,
+           f"an output folder that does not exist: {result.stderr!r}")
 
 
 def main() -> int:
@@ -1048,8 +1055,9 @@ def main() -> int:
         expect(drawings >= 30 and uses >= 30 and cut >= 300 and uncut >= 100 and turned >= 2 and styled >= 30
                and graded >= 1000 and stroked >= 300 and from_inside >= 10,
                f"{drawings} drawings with {uses} uses, {cut} pixels cut off, {uncut} showing beyond an svg's edges, "
-               f"{turned} svg elements turned, {styled} shapes styled by a sheet, {from_inside} of them by one inside "
-               f"defs, {graded} pixels of gradients and {stroked} of strokes: too few for the test to mean much")
+               f"{turned} svg elements rotated or skewed, {styled} shapes styled by a sheet, {from_inside} of them "
+               f"by one inside defs, {graded} pixels of gradients and {stroked} of strokes: too few for the test to "
+               "mean much")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1

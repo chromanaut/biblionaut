@@ -95,7 +95,8 @@ def finds_a_device_by_name_as_macos_gives_them(tools: Path, work: Path) -> None:
     bench.attach(device("00100000", ESPRESSIF, X4.upper(), "/dev/cu.usbmodem101"),
                  device("01100000", ESPRESSIF, X3.upper(), "/dev/cu.usbmodem1101"))
     x4 = bench.run(tools / "device-port", "x4")
-    check(x4.returncode == 0 and x4.stdout.strip() == "/dev/cu.usbmodem101", f"x4 is found: {x4.stdout!r} {x4.stderr!r}")
+    check(x4.returncode == 0 and x4.stdout.strip() == "/dev/cu.usbmodem101",
+          f"x4 is found: {x4.stdout!r} {x4.stderr!r}")
     x3 = bench.run(tools / "device-port", "x3")
     check(x3.returncode == 0 and x3.stdout.strip() == "/dev/cu.usbmodem1101", f"x3 is found: {x3.stdout!r}")
 
@@ -140,17 +141,20 @@ def fails_for_a_device_not_attached_and_says_what_is(tools: Path, work: Path) ->
     bench.attach(device("00100000", ESPRESSIF, X4, "/dev/cu.usbmodem101"))
     x3 = bench.run(tools / "device-port", "x3")
     check(x3.returncode == 1 and x3.stdout == "", "a device not attached fails, and prints no port")
-    check("not attached" in x3.stderr and "/dev/cu.usbmodem101" in x3.stderr, f"and says what is: {x3.stderr!r}")
+    check("not attached" in x3.stderr and "/dev/cu.usbmodem101" in x3.stderr,
+          f"and reports what is attached: {x3.stderr!r}")
     bench.attach()
     nothing = bench.run(tools / "device-port", "x4")
-    check(nothing.returncode == 1 and "(nothing)" in nothing.stderr, f"with nothing attached it says so: {nothing.stderr!r}")
+    check(nothing.returncode == 1 and "(nothing)" in nothing.stderr,
+          f"with nothing attached it reports that: {nothing.stderr!r}")
 
 
 def fails_for_a_name_not_in_the_list(tools: Path, work: Path) -> None:
     bench = Bench(work, "unknown")
     bench.attach(device("00100000", ESPRESSIF, X4, "/dev/cu.usbmodem101"))
     x5 = bench.run(tools / "device-port", "x5")
-    check(x5.returncode == 1 and "x3, x4" in x5.stderr, f"an unknown name fails and the known ones are said: {x5.stderr!r}")
+    check(x5.returncode == 1 and "x3, x4" in x5.stderr,
+          f"an unknown name fails and the known ones are listed: {x5.stderr!r}")
     missing = bench.run(tools / "device-port", "x4", env={"BN_DEVICES": str(bench.folder / "no-such-list")})
     check(missing.returncode == 1 and "lists no devices" in missing.stderr,
           f"without a list no name is known: {missing.stderr!r}")
@@ -170,7 +174,7 @@ def idf_refuses_to_reach_a_device_with_two_attached_and_none_named(tools: Path, 
     for words in (["flash"], ["-DBN_BOOK_CHECK=ON", "build", "flash"], ["monitor"], ["erase-flash"], ["fonts-flash"]):
         result = bench.run(tools / "idf", *words)
         check(result.returncode == 1 and "2 devices are attached" in result.stderr and "x3" in result.stderr,
-              f"tools/idf {' '.join(words)} is refused: {result.stderr!r}")
+              f"tools/idf {' '.join(words)} is rejected: {result.stderr!r}")
 
 
 def idf_refuses_a_device_and_a_port_together(tools: Path, work: Path) -> None:
@@ -178,18 +182,22 @@ def idf_refuses_a_device_and_a_port_together(tools: Path, work: Path) -> None:
     bench.attach(device("00100000", ESPRESSIF, X4, "/dev/cu.usbmodem101"))
     for words in (["--device", "x4", "-p", "/dev/cu.usbmodem101", "flash"], ["--device=x4", "--port=/dev/x", "flash"]):
         result = bench.run(tools / "idf", *words)
-        check(result.returncode == 1 and "not both" in result.stderr, f"tools/idf {' '.join(words)}: {result.stderr!r}")
+        check(result.returncode == 1 and "not both" in result.stderr,
+              f"tools/idf {' '.join(words)} is rejected: {result.stderr!r}")
     with_espport = bench.run(tools / "idf", "--device", "x4", "flash", env={"ESPPORT": "/dev/x"})
-    check(with_espport.returncode == 1 and "not both" in with_espport.stderr, "a device and ESPPORT together are refused")
+    check(with_espport.returncode == 1 and "not both" in with_espport.stderr,
+          "a device and ESPPORT together are rejected")
 
 
 def idf_refuses_a_name_not_in_the_list(tools: Path, work: Path) -> None:
     bench = Bench(work, "idf-unknown")
     bench.attach(device("00100000", ESPRESSIF, X4, "/dev/cu.usbmodem101"))
     result = bench.run(tools / "idf", "--device", "x5", "flash")
-    check(result.returncode == 1 and "no device named 'x5'" in result.stderr, f"tools/idf --device x5: {result.stderr!r}")
+    check(result.returncode == 1 and "no device named 'x5'" in result.stderr,
+          f"tools/idf --device x5 is rejected: {result.stderr!r}")
     absent = bench.run(tools / "idf", "--device", "x3", "flash")
-    check(absent.returncode == 1 and "not attached" in absent.stderr, f"tools/idf --device x3, not attached: {absent.stderr!r}")
+    check(absent.returncode == 1 and "not attached" in absent.stderr,
+          f"tools/idf --device x3 is rejected as not attached: {absent.stderr!r}")
 
 
 def idf_gives_the_port_to_every_target_as_espport(tools: Path, work: Path) -> None:
@@ -206,16 +214,16 @@ def idf_gives_the_port_to_every_target_as_espport(tools: Path, work: Path) -> No
         result = bench.run(tools / "idf", *words, env=show)
         lines = result.stdout.splitlines()
         check(result.returncode == 0 and lines[:1] == [f"ESPPORT={port}"],
-              f"tools/idf {' '.join(words)} gives ESPPORT={port}: {result.stdout!r} {result.stderr!r}")
+              f"tools/idf {' '.join(words)} sets ESPPORT={port}: {result.stdout!r} {result.stderr!r}")
         check(len(lines) == 2 and port in lines[1], f"and passes the port to idf.py: {lines!r}")
     agrees = bench.run(tools / "idf", "-p", "/dev/cu.usbmodem101", "flash", env={**show, "ESPPORT": "/dev/cu.usbmodem101"})
-    check(agrees.returncode == 0, f"a -p and an ESPPORT that agree are taken: {agrees.stderr!r}")
+    check(agrees.returncode == 0, f"a -p and an ESPPORT that agree are accepted: {agrees.stderr!r}")
     disagrees = bench.run(tools / "idf", "-p", "/dev/cu.usbmodem101", "flash", env={**show, "ESPPORT": "/dev/cu.usbmodem1101"})
     check(disagrees.returncode == 1 and "use only one" in disagrees.stderr,
-          f"a -p and an ESPPORT that disagree are refused: {disagrees.stderr!r}")
+          f"a -p and an ESPPORT that disagree are rejected: {disagrees.stderr!r}")
     build = bench.run(tools / "idf", "build", env=show)
     check(build.returncode == 0 and build.stdout.splitlines()[:1] == ["ESPPORT="],
-          f"a build is given no port: {build.stdout!r}")
+          f"tools/idf passes no port to a build: {build.stdout!r}")
 
 
 def idf_builds_another_board_in_a_directory_of_its_own(tools: Path, work: Path) -> None:
@@ -230,7 +238,7 @@ def idf_builds_another_board_in_a_directory_of_its_own(tools: Path, work: Path) 
         if command:
             check(f"-B {build} -DBN_BOARD=t5 -DSDKCONFIG={build}/sdkconfig" in command[0],
                   f"and builds in {build}, with its settings there: {command[0]!r}")
-            check(command[0].endswith(words[-1]), f"and passes on the rest: {command[0]!r}")
+            check(command[0].endswith(words[-1]), f"and passes the remaining arguments to idf.py: {command[0]!r}")
     for words in (["--board", "xteink", "build"], ["build"]):
         result = bench.run(tools / "idf", *words, env=show)
         check(result.returncode == 0 and "-B" not in result.stdout and "BN_BOARD" not in result.stdout,
@@ -238,10 +246,10 @@ def idf_builds_another_board_in_a_directory_of_its_own(tools: Path, work: Path) 
     elsewhere = bench.run(tools / "idf", "--board", "t5", "-B", "/a/light", "-DBN_T5_FIRST_LIGHT=ON", "build", env=show)
     check(elsewhere.returncode == 0 and "-DBN_BOARD=t5 -DSDKCONFIG=/a/light/sdkconfig -B /a/light" in elsewhere.stdout
           and "build-t5" not in elsewhere.stdout,
-          f"a build directory given with -B is taken, its settings kept in it: {elsewhere.stdout!r}")
+          f"tools/idf uses a build directory given with -B and keeps its settings there: {elsewhere.stdout!r}")
     missing = bench.run(tools / "idf", "--board", env=show)
     check(missing.returncode == 1 and "--board requires a name" in missing.stderr,
-          f"--board without a name is refused: {missing.stderr!r}")
+          f"--board without a name is rejected: {missing.stderr!r}")
 
 
 def idf_leaves_alone_what_reaches_no_device(tools: Path, work: Path) -> None:
@@ -259,7 +267,7 @@ def idf_leaves_alone_what_reaches_no_device(tools: Path, work: Path) -> None:
         target.chmod(0o755)
     result = bench.run(copy / "idf", "-DBN_FONTS_IMAGE=/a/flash/fonts.bnfn", "build")
     check(result.returncode == 1 and "ESP-IDF is not installed" in result.stderr and "attached" not in result.stderr,
-          f"a build is not refused for the devices attached: {result.stderr!r}")
+          f"a build is not rejected because devices are attached: {result.stderr!r}")
 
 
 def main() -> int:

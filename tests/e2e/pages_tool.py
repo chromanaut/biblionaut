@@ -396,7 +396,7 @@ def unescaped(text: bytes) -> bytes:
             number = text[at + 2:at + 4]
             expect(text[at + 1:at + 2] == b"x" and len(number) == 2 and all(digit in b"0123456789ABCDEF"
                                                                          for digit in number),
-                   f"a backslash that begins no \\xNN in {text[:60]!r}")
+                   f"a backslash that does not begin a \\xNN escape in {text[:60]!r}")
             out.append(int(number, 16))
             at += 4
         else:
@@ -426,7 +426,7 @@ def line_of(printed: bytes) -> dict:
 def lines_printed(tool: str, bundle: Path, chapter: int, geometry: list) -> list[tuple[dict, list[dict]]]:
     """Every block of a chapter with its lines, as bn-pages lines prints them."""
     ran = run(tool, "lines", bundle, chapter, *geometry)
-    expect(ran.returncode == 0, f"bn-pages lines {chapter} ended with {ran.returncode}: {ran.stderr.decode()!r}")
+    expect(ran.returncode == 0, f"bn-pages lines {chapter} exited with {ran.returncode}: {ran.stderr.decode()!r}")
     blocks: list[tuple[dict, list[dict]]] = []
     for printed in ran.stdout.split(b"\n")[:-1]:
         if printed.startswith(b"block "):
@@ -442,12 +442,13 @@ def lines_printed(tool: str, bundle: Path, chapter: int, geometry: list) -> list
 
 def page_printed(ran: subprocess.CompletedProcess, what: str) -> dict | None:
     """A page as bn-pages prints one; None for "no page"."""
-    expect(ran.returncode == 0, f"{what} ended with {ran.returncode}: {ran.stderr.decode()!r}")
+    expect(ran.returncode == 0, f"{what} exited with {ran.returncode}: {ran.stderr.decode()!r}")
     printed = [line for line in ran.stdout.split(b"\n")[:-1] if not line.startswith(b"#")]
     if printed == [b"no page"]:
         return None
     words = printed[0].decode().split(" ")
-    expect(words[0] == "page" and words[1] == "chapter" and len(words) in (12, 13), f"{what} printed {printed[0]!r}")
+    expect(words[0] == "page" and words[1] == "chapter" and len(words) in (12, 13), f"{what} printed {printed[0]!r}, "
+           "which is not a page")
     return {"chapter": int(words[2]), "from": words[4], "to": words[6], "lines": int(words[8]),
             "height": int(words[10]), "way": words[11], "text": [line_of(line) for line in printed[1:]]}
 
@@ -487,16 +488,18 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
     """Checks what bn-pages prints of each block's lines against the block. Returns every line of the chapter, in
     order. `width_of`, given a block and one of its lines, returns how wide the line should be, or None for a line
     whose width is not checked; without it, the function adds up a line's characters in the made-up face."""
-    expect(len(printed) == len(blocks), f"{what}: {len(printed)} blocks printed, and the chapter has {len(blocks)}")
+    expect(len(printed) == len(blocks), f"{what}: bn-pages prints {len(printed)} blocks, and the chapter has "
+           f"{len(blocks)}")
     every: list[dict] = []
     for number, ((head, lines), block) in enumerate(zip(printed, blocks)):
         where = f"{what}, block {number}"
         expect((head["block"], head["kind"], head["level"], head["characters"], head["before"], head["lines"]) ==
                (number, block["kind"], block["level"], block["count"], block["before"], len(lines)),
-               f"{where}: said to be {head}")
+               f"{where}: bn-pages prints the block as {head}")
         expect(head["marker"] == marker_text(block["style"]),
-               f"{where}: its marker said to be {head['marker']!r}, and its record has {block['style'].get('marker')}")
-        expect(lines, f"{where}: no line")
+               f"{where}: bn-pages prints the marker {head['marker']!r}, and the block's record has "
+               f"{block['style'].get('marker')}")
+        expect(lines, f"{where}: bn-pages prints no line")
         characters = block["characters"]
         # A block laid out by rules other than the made-up ones has no entries for a capital, and no drop cap.
         beside, capital, narrower = block.get("beside", 0), block.get("capital", 0), block.get("narrower", 0)
@@ -504,20 +507,21 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
         for index, line in enumerate(lines):
             here = f"{where}, line {index}"
             expect(line["block"] == number and at <= line["begin"] <= line["end"] <= len(characters),
-                   f"{here}: it is {line['begin']} to {line['end']}, after {at}")
+                   f"{here}: the line runs from {line['begin']} to {line['end']}, and the previous line ends at {at}")
             # The first line beside a drop cap begins with the capital, which is not laid out in the line: the
             # line's width counts what comes after the capital, less the spaces left out at a block's start.
             set_from = line["begin"]
             if beside and index == 0:
-                expect(line["begin"] == 0 and line["end"] >= capital, f"{here}: it is {line['begin']} to "
+                expect(line["begin"] == 0 and line["end"] >= capital, f"{here}: the line runs from {line['begin']} to "
                        f"{line['end']}, and the block's capital is its first {capital} characters")
                 set_from = capital
                 while set_from < line["end"] and characters[set_from] in b" \t\r":
                     set_from += 1
-            expect(line["beside"] == max(beside - index, 0), f"{here}: said to be beside {line['beside']} lines of "
-                   f"a capital that stands beside {beside}")
-            expect(not characters[at:line["begin"]].strip(b" \t\r\n"), f"{here}: something was left out before it")
-            expect(line["text"] == characters[line["begin"]:line["end"]], f"{here}: its text is {line['text']!r}")
+            expect(line["beside"] == max(beside - index, 0), f"{here}: bn-pages reports {line['beside']} lines beside "
+                   f"the capital from this line down, and the capital stands beside {beside}")
+            expect(not characters[at:line["begin"]].strip(b" \t\r\n"), f"{here}: bn-pages skips text before the line")
+            expect(line["text"] == characters[line["begin"]:line["end"]], f"{here}: bn-pages prints the line's text "
+                   f"as {line['text']!r}")
             at = line["end"]
             # The line is as wide as its characters add up to, each in its
             # own style; a tab counts as a space.
@@ -528,26 +532,29 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
             if width_of is not None:
                 width = width_of(block, line)
                 width = line["width"] if width is None else width
-            expect(line["width"] == width and not line["hyphen"], f"{here}: it is {line['width']} wide, and adds up "
-                   f"to {width}")
+            expect(line["width"] == width and not line["hyphen"], f"{here}: the line is {line['width']} wide, and its "
+                   f"characters add up to {width}")
             # A line beside a drop cap may be as wide as the lines after it, less the capital: the first line
             # loses its indent.
             most = block["first"] if index == 0 and "indent" in block["style"] else block["rest"]
             most = block["rest"] - narrower if index < beside else most
             several = len(characters[set_from:line["end"]].decode(errors="replace")) > 1
-            expect(width <= most or not several, f"{here}: it is {width} wide in a block whose lines may be {most}")
+            expect(width <= most or not several, f"{here}: the line is {width} wide in a block whose lines may be at "
+                   f"most {most}")
             # The last line of a block that has fewer lines than its capital stands beside is also as high as the
             # lines that the block lacks.
             high = block["line"] * (beside - index if index == len(lines) - 1 and index < beside else 1)
-            expect(line["height"] == min(high, 65535), f"{here}: it is {line['height']} high, and the block's lines "
-                   f"are {block['line']}")
-            expect(line["gap"] == (block["gap"] if index == 0 else 0), f"{here}: the space above it is {line['gap']}")
+            expect(line["height"] == min(high, 65535), f"{here}: the line is {line['height']} high, and the block's "
+                   f"lines are {block['line']} high")
+            expect(line["gap"] == (block["gap"] if index == 0 else 0), f"{here}: the space above the line is "
+                   f"{line['gap']}")
             # A line in a row laid out side by side is in its cell, and the page chooser counts it as one line
             # with the row's first line, which alone carries what is kept and what starts a page.
-            expect(line["cell"] == block.get("cell", (0, 0)), f"{here}: in a cell at {line['cell']}, and by the "
-                   f"rows it is at {block.get('cell')}")
+            expect(line["cell"] == block.get("cell", (0, 0)), f"{here}: bn-pages places the line in a cell at "
+                   f"{line['cell']}, and the script's rows place it at {block.get('cell')}")
             in_row = "cell" in block and not (index == 0 and block["row"]["first"] == number)
-            expect(line["row"] == in_row, f"{here}: one line with the row's first, or not")
+            expect(line["row"] == in_row, f"{here}: bn-pages marks wrongly whether the line counts as one with the "
+                   "row's first")
             # A block's second line and its last line are kept with the line before, so that no page ends after
             # the block's first line or begins with its last. Where a block continues the one before or continues
             # in the next, this applies to the paragraph: its second line may be in the block before, and its
@@ -556,13 +563,15 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
                 index == len(lines) - 1
             kept = (block["kept"] or (final and carries and not carried_on) if index == 0 else
                     block["together"] or index < beside or (index == 1 and not carries) or (final and not carried_on))
-            expect(line["keep"] == (not in_row and kept), f"{here}: kept, or not")
-            expect(line["starts"] == (not in_row and index == 0 and block["starts"]), f"{here}: starts a page, or not")
+            expect(line["keep"] == (not in_row and kept), f"{here}: bn-pages marks wrongly whether the line is kept")
+            expect(line["starts"] == (not in_row and index == 0 and block["starts"]), f"{here}: bn-pages marks "
+                   "wrongly whether the line starts a page")
             # The last line of its paragraph (a block that continues in the next does not end its paragraph), or
             # a line that ends at a line end in the text.
             asked = b"\n" in characters[line["end"]:len(characters) if final else lines[index + 1]["begin"]]
-            expect(line["last"] == ((final and not carried_on) or asked), f"{here}: the last of its paragraph, or not")
-        expect(not characters[at:].strip(b" \t\r\n"), f"{where}: something was left out after its last line")
+            expect(line["last"] == ((final and not carried_on) or asked), f"{here}: bn-pages marks wrongly whether "
+                   "the line is the last of its paragraph")
+        expect(not characters[at:].strip(b" \t\r\n"), f"{where}: bn-pages skips text after the block's last line")
         every += lines
     return every
 
@@ -645,8 +654,8 @@ def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, 
             least_lines += lines
             high = max(high, lines * blocks[number_in_row]["line"])
         expect(high > height or least_lines > max(8, height + 1),
-               f"{what}: the row from block {first} is set in order, and side by side it is at least {high} high "
-               f"on a page of {height}, in at least {least_lines} lines")
+               f"{what}: bn-pages lays out the row from block {first} in order, and side by side it is at least "
+               f"{high} high on a page of {height}, in at least {least_lines} lines")
     tall_blocks = blocks_of(chapter, width, TALLEST, too_tall, limits)
     tall = check_lines(f"{what} on a page as high as there may be", tall_printed, tall_blocks)
     for first in sorted(in_order - too_tall):
@@ -654,8 +663,8 @@ def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, 
         records = [line for line in tall if row["first"] <= line["block"] <= row["last"]]
         high = row_height(records, tall_blocks, lambda line: blocks[line["block"]]["line"])
         expect(high > height or len(records) > max(8, height + 1),
-               f"{what}: the row from block {first} is set in order, and side by side it is {high} high on a page "
-               f"of {height}, in {len(records)} lines")
+               f"{what}: bn-pages lays out the row from block {first} in order, and side by side it is {high} high "
+               f"on a page of {height}, in {len(records)} lines")
     return blocks_of(chapter, width, height, in_order, limits)
 
 
@@ -714,13 +723,13 @@ def records_of(units: list[dict], first: int, end: int) -> list[dict]:
 
 
 def same_page(what: str, got: dict | None, units: list[dict], first: int, end: int, way: str, chapter: int) -> None:
-    expect(got is not None, f"{what}: no page")
+    expect(got is not None, f"{what}: bn-pages prints no page")
     records = records_of(units, first, end)
     want = (chapter, named(units, first), named(units, end), len(records), height_of(units, first, end), way)
     expect((got["chapter"], got["from"], got["to"], got["lines"], got["height"], got["way"]) == want,
-           f"{what}: the page is {got['from']} to {got['to']}, {got['lines']} lines, {got['height']} high, filled "
-           f"{got['way']}; and by adding up it is {want[1:]}")
-    expect(got["text"] == records, f"{what}: the page's lines are not the chapter's")
+           f"{what}: bn-pages prints a page from {got['from']} to {got['to']}, {got['lines']} lines, {got['height']} "
+           f"high, filled {got['way']}; the script computes {want[1:]}")
+    expect(got["text"] == records, f"{what}: the page's lines differ from the chapter's")
 
 
 def above(units: list[dict], block: int, into: int) -> int:
@@ -750,7 +759,7 @@ def check_pages(tool: str, bundle: Path, number: int, chapter: dict, units: list
 
     # Down from the first line.
     ran = run(tool, "walk", bundle, number, "--pages", *geometry)
-    expect(ran.returncode == 0, f"{what}: bn-pages walk ended with {ran.returncode}: {ran.stderr.decode()!r}")
+    expect(ran.returncode == 0, f"{what}: bn-pages walk exited with {ran.returncode}: {ran.stderr.decode()!r}")
     printed = [line.decode().split(" ") for line in ran.stdout.split(b"\n") if line.startswith(b"page ")]
     first = 0
     pages = []
@@ -758,17 +767,17 @@ def check_pages(tool: str, bundle: Path, number: int, chapter: dict, units: list
         end = down(units, first, page)
         pages.append((first, end))
         first = end
-    expect(len(printed) == len(pages), f"{what}: walk has {len(printed)} pages, and by adding up there are "
-           f"{len(pages)}")
+    expect(len(printed) == len(pages), f"{what}: bn-pages walk prints {len(printed)} pages, and the script "
+           f"computes {len(pages)}")
     for words, (first, end) in zip(printed, pages):
         count = len(records_of(units, first, end))
         expect(words[2:] == [str(number), "from", named(units, first), "lines", str(count), "height",
                              str(height_of(units, first, end))],
-               f"{what}: walk has a page {' '.join(words)}, and by adding up it is from {named(units, first)}, "
-               f"{count} lines, {height_of(units, first, end)} high")
+               f"{what}: bn-pages walk prints the page {' '.join(words)}, and the script computes one from "
+               f"{named(units, first)}, {count} lines, {height_of(units, first, end)} high")
     said = ran.stdout.decode()
     expect(f"chapters 1, pages {len(pages)}, lines {len(lines)}, blocks {len(blocks)}, " in said,
-           f"{what}: what walk said: {said[-300:]!r}")
+           f"{what}: bn-pages walk prints a different summary: {said[-300:]!r}")
     checked = len(pages)
 
     # The page that begins with a line, the page above it, and the page
@@ -783,7 +792,8 @@ def check_pages(tool: str, bundle: Path, number: int, chapter: dict, units: list
         got = page_printed(run(tool, "back", bundle, number, *at, *geometry), f"{what}: back {at}")
         end = above(units, *at)
         if end == 0:
-            expect(got is None or got["chapter"] < number, f"{what}: a page above the first line")
+            expect(got is None or got["chapter"] < number, f"{what}: bn-pages prints a page of this chapter above its "
+                   "first line")
         else:
             began = up(units, end, page)
             if units[began]["starts"]:
@@ -1002,32 +1012,39 @@ def particular_chapter() -> dict:
 def check_particular(lines: list[dict], blocks: list[dict]) -> None:
     by_block = lambda number: [line for line in lines if line["block"] == number]  # noqa: E731
     # 1,760 quarters hold ten words and nine spaces (1,602) and not eleven.
-    expect([len(line["text"].split()) for line in by_block(0)[:-1]] == [10] * 39, "words all one width, ten a line")
+    expect([len(line["text"].split()) for line in by_block(0)[:-1]] == [10] * 39, "bn-pages does not set ten words of "
+           "one width to a line")
     # Margins of 40 pixels and of an em plus a tenth of the page: 160 and
     # 240 quarters less.
     expect(blocks[1]["rest"] == 1360 and all(len(line["text"].split()) == 8 for line in by_block(1)[:-1]),
-           f"a block with margins has lines of {blocks[1]['rest']}")
+           f"a block with margins has lines {blocks[1]['rest']} wide")
     # An indent of 200 quarters leaves the first line room for nine.
     expect(len(by_block(2)[0]["text"].split()) == 9 and blocks[2]["first"] == 1560 and
-           all(len(line["text"].split()) == 10 for line in by_block(2)[1:-1]), "a first line that is indented")
+           all(len(line["text"].split()) == 10 for line in by_block(2)[1:-1]), "bn-pages lays out an indented first "
+           "line wrongly")
     expect(by_block(3)[0]["keep"] is False and by_block(4)[0]["keep"] is True, "the block after a heading is kept "
            "with it")
-    expect(all(line["keep"] for line in by_block(5)[1:]) and by_block(5)[0]["gap"] == 40, "a block kept together")
-    expect(by_block(6)[0]["gap"] == 16 + 20, "the space above a block is its own and the one before's")
-    expect(by_block(7)[0]["starts"] and by_block(7)[0]["gap"] == 100, "a block that starts a page")
-    expect([(line["begin"], line["end"], line["text"]) for line in by_block(8)] == [(0, 0, b"")], "a rule")
+    expect(all(line["keep"] for line in by_block(5)[1:]) and by_block(5)[0]["gap"] == 40, "bn-pages lays out a block "
+           "that is kept together wrongly")
+    expect(by_block(6)[0]["gap"] == 16 + 20, "the space above a block is not the sum of its own and the previous "
+           "block's")
+    expect(by_block(7)[0]["starts"] and by_block(7)[0]["gap"] == 100, "bn-pages lays out a block that starts a page "
+           "wrongly")
+    expect([(line["begin"], line["end"], line["text"]) for line in by_block(8)] == [(0, 0, b"")], "bn-pages lays out "
+           "a rule wrongly")
     # 2,000 by 1,000 on a page 440 wide is 220 high; 300 as declared; 100
     # where nothing is known; and no higher than the page.
     expect([by_block(number)[0]["height"] for number in (9, 10, 11, 12)] == [220, 300, 100, 760], "pictures' heights: "
            f"{[by_block(number)[0]['height'] for number in (9, 10, 11, 12)]}")
-    expect(by_block(9)[0]["text"] == bytes([PICTURE]), "a picture standing by itself is one character")
+    expect(by_block(9)[0]["text"] == bytes([PICTURE]), "a picture that stands by itself is not one character")
     # A picture among words is one character of its line; and the runs after
     # it are in the made-up face's second, fourth and third styles.
     expect(bytes([PICTURE]) in by_block(13)[0]["text"] and sorted(set(blocks[13]["styles"])) == [0, 1, 2, 3],
-           "a picture among words")
+           "bn-pages lays out a picture among words wrongly")
     expect([line["text"] for line in by_block(14)] == [b"one line", b"and another", b"", b"after an empty one"] and
-           all(line["last"] for line in by_block(14)), "lines the text asks to end")
-    expect([(line["begin"], line["end"]) for line in by_block(15)] == [(0, 0)], "a block of nothing but spaces")
+           all(line["last"] for line in by_block(14)), "bn-pages does not end lines where the text has line ends")
+    expect([(line["begin"], line["end"]) for line in by_block(15)] == [(0, 0)], "bn-pages lays out a block of nothing "
+           "but spaces wrongly")
     expect([by_block(number)[0]["height"] for number in (16, 17, 18)] == [30, 24, 32], "lines' heights: "
            f"{[by_block(number)[0]['height'] for number in (16, 17, 18)]}")
     expect(by_block(19)[0]["height"] == 20 and bytes([PICTURE]) in by_block(19)[0]["text"],
@@ -1035,7 +1052,7 @@ def check_particular(lines: list[dict], blocks: list[dict]) -> None:
     # An em of the reader's 16 pixels is 64 quarters: 192 less in all, and
     # 1,568 hold nine words (1,440) and not ten.
     expect(blocks[20]["rest"] == 1568 and all(len(line["text"].split()) == 9 for line in by_block(20)[:-1]),
-           f"a margin in em is of the reader's text size, whatever the block's: lines of {blocks[20]['rest']}")
+           f"a margin in em uses the reader's text size, whatever the block's: lines are {blocks[20]['rest']} wide")
     # A capital beside three lines of nine words, the first of which begins
     # with it; and lines of ten words below it.
     capital = by_block(21)
@@ -1049,8 +1066,8 @@ def check_particular(lines: list[dict], blocks: list[dict]) -> None:
     expect(len(short) == 1 and (short[0]["begin"], short[0]["height"], short[0]["beside"]) == (0, 40, 2) and
            short[0]["text"] == "\u201cAbcd abcd, said.".encode(), f"a block of one line beside a capital: {short}")
     expect(all(line["beside"] == 0 for line in by_block(23)) and len(by_block(23)[0]["text"].split()) == 10 and
-           by_block(23)[0]["width"] == 58 + 10 * 144 + 9 * 18, "a capital too small to be dropped is in its line, "
-           f"in its own style: {by_block(23)[0]}")
+           by_block(23)[0]["width"] == 58 + 10 * 144 + 9 * 18, "a capital that is too small to be dropped stays in "
+           f"its line, in its own style: {by_block(23)[0]}")
     expect([line["beside"] for line in by_block(24)[:3]] == [2, 1, 0] and
            by_block(24)[0]["width"] == 10 * 144 + 9 * 18 and blocks[24]["capital"] == 1,
            f"a capital that a change of style ends: {by_block(24)[0]}")
@@ -1077,13 +1094,13 @@ def main() -> int:
         book = epub_tool.books(work)[0]
         bundle = work / "book.bundle"
         ran = run(bundle_tool, "make", book, bundle, "--written", 1_795_000_000)
-        expect(ran.returncode == 0, f"making the bundle ended with {ran.returncode}")
+        expect(ran.returncode == 0, f"bn-bundle make exited with {ran.returncode}")
 
         def write(number: int, chapter: dict) -> None:
             described = work / f"chapter-{number}.txt"
             described.write_bytes(segment_tool.to_text(chapter))
             wrote = run(bundle_tool, "write-chapter", bundle, number, described)
-            expect(wrote.returncode == 0, f"write-chapter {number} ended with {wrote.returncode}: "
+            expect(wrote.returncode == 0, f"bn-bundle write-chapter {number} exited with {wrote.returncode}: "
                    f"{wrote.stderr.decode()!r}")
 
         # The table of contents of the book: an entry that names a place.
@@ -1131,8 +1148,8 @@ def main() -> int:
                 for unit in units:
                     expect(len(unit["records"]) == 1 and unit["records"][0]["cell"] == (0, 0) or
                            (unit["height"] <= height and len(unit["records"]) <= max(8, height + 1)),
-                           f"{what}: the row from block {unit['block']} is set side by side, {unit['height']} high "
-                           f"in {len(unit['records'])} lines on a page of {height}")
+                           f"{what}: bn-pages lays out the row from block {unit['block']} side by side, "
+                           f"{unit['height']} high in {len(unit['records'])} lines on a page of {height}")
                 rows[0] += sum(1 for unit in units if unit["records"][0]["cell"] != (0, 0))
                 rows[1] += sum(1 for unit in units if len(unit["records"]) > 1)
                 if number == 1:
@@ -1149,12 +1166,12 @@ def main() -> int:
 
         # The whole book: every chapter that was imported, and no other.
         ran = run(tool, "walk", bundle, *spacing(LIMITS))
-        expect(capitals[1] >= 6, f"only {capitals[1]} capitals are dropped in the chapters written for this")
+        expect(capitals[1] >= 6, f"only {capitals[1]} capitals are dropped in the chapters that this test writes")
         expect(ran.returncode == 0 and ran.stdout.startswith(
             b"drop caps laid out %d, of %d blocks whose records state that they begin with one\nchapters 4, pages "
             % (capitals[1], capitals[0])),
-               f"walking the book: {ran.returncode} {ran.stdout[:120]!r} {ran.stderr!r}; by the chapters, {capitals[1]} "
-               f"capitals are dropped of {capitals[0]}")
+               f"bn-pages walk of the book: {ran.returncode} {ran.stdout[:120]!r} {ran.stderr!r}; the chapters drop "
+               f"{capitals[1]} capitals of {capitals[0]}")
 
         # The whole book in three ways, as the pages check walks one.
         ran = run(tool, "figures", bundle, *spacing(LIMITS))
@@ -1163,12 +1180,12 @@ def main() -> int:
                f"bn-pages figures: {ran.returncode} {ran.stdout!r} {ran.stderr!r}")
         for name, (pages, on_them), line in zip(("down", "up", "entered"), figures, said[1:4]):
             expect(re.fullmatch(f"{name}: pages {pages}, lines {on_them}, checksum [0-9a-f]{{8}}", line) is not None,
-                   f"bn-pages figures says {line!r}, and by adding up it is {pages} pages of {on_them} lines")
+                   f"bn-pages figures prints {line!r}, and the script computes {pages} pages of {on_them} lines")
         checked += sum(pages for pages, _ in figures)
 
         # Rows laid out side by side, and some of more than one line.
-        expect(rows[0] >= 10 and rows[1] >= 4, f"only {rows[0]} rows are set side by side in the chapters written for "
-               f"this, {rows[1]} of them of more than one line")
+        expect(rows[0] >= 10 and rows[1] >= 4, f"only {rows[0]} rows are laid out side by side in the chapters that "
+               f"this test writes, {rows[1]} of them of more than one line")
 
         # The entry of the table of contents: the page entered at its id.
         what = "the chapter an entry leads to"
@@ -1198,27 +1215,30 @@ def main() -> int:
                   down(before, began, 760) if before[began]["starts"] else len(before),
                   "down" if before[began]["starts"] else "up", 1)
         expect(page_printed(run(tool, "back", bundle, 0, 0, 0), "back from the book's first line") is None,
-               "there is a page above the book's first line")
+               "bn-pages prints a page above the book's first line")
 
         # A saved place is found again after its chapter is rewritten: the
         # page is the same, line for line.
         place = ["page", bundle, 3, "source", blocks_of(chapters[3], 1760, 760)[100]["source"], 7]
         first = run(tool, *place).stdout
         write(3, chapters[3])
-        expect(first and run(tool, *place).stdout == first, "a place was not found again after its chapter was written "
-               "anew")
+        expect(first and run(tool, *place).stdout == first, "bn-pages does not find a saved place again after its "
+               "chapter is rewritten")
 
         # The tool reports what it cannot do.
         ran = run(tool, "page", bundle, 2, "start")
-        expect(ran.returncode == 1 and b"not imported" in ran.stderr, f"a chapter not imported: {ran.stderr!r}")
+        expect(ran.returncode == 1 and b"not imported" in ran.stderr, "a chapter that has not been imported: "
+               f"{ran.stderr!r}")
         ran = run(tool, "page", bundle, 0, "id", "no-such-id")
-        expect(ran.returncode == 1 and b"no such place" in ran.stderr, f"an id the chapter has not: {ran.stderr!r}")
+        expect(ran.returncode == 1 and b"no such place" in ran.stderr, "an id that the chapter does not have: "
+               f"{ran.stderr!r}")
         ran = run(tool, "page", bundle, 0, "somewhere")
-        expect(ran.returncode == 2 and b"usage: " in ran.stderr, f"a place that is none: {ran.returncode}")
+        expect(ran.returncode == 2 and b"usage: " in ran.stderr, "a place in no form that bn-pages accepts: "
+               f"{ran.returncode}")
         ran = run(tool, "walk", bundle, 0, "--height", 0)
-        expect(ran.returncode == 2, f"a page of no height: {ran.returncode}")
+        expect(ran.returncode == 2, f"a page height of zero: {ran.returncode}")
         ran = run(tool, "lines", book, 0)
-        expect(ran.returncode == 1 and b"not a bundle" in ran.stderr, f"a file that is no bundle: {ran.stderr!r}")
+        expect(ran.returncode == 1 and b"not a bundle" in ran.stderr, f"a file that is not a bundle: {ran.stderr!r}")
         spoiled = bytearray(bundle.read_bytes())
         record = segment_tool.record_of(bytes(spoiled), 0)
         spoiled[record["segment_offset"] + 2000] ^= 0x40
@@ -1230,8 +1250,8 @@ def main() -> int:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     shutil.rmtree(work, ignore_errors=True)
-    print(f"bn-pages and Python agree about {set_lines} lines of {len(chapters)} chapters, and about {checked} pages "
-          "chosen among them: down from a line, up to one, and about a place.")
+    print(f"bn-pages and Python agree on {set_lines} lines of {len(chapters)} chapters, and on {checked} pages "
+          "chosen among them: the page down from a line, the page up to one, and the page that holds a place.")
     return 0
 
 

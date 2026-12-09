@@ -431,16 +431,17 @@ def check_path(tool: str, work: Path, data: str, transform: str, matrix: tuple, 
     """Checks one well-formed path, read whole and in pieces of each of the sizes given. Returns how many commands it had."""
     what = f"{data!r} through {transform!r}"
     result = run(tool, work, data, "--transform", transform)
-    expect(result.returncode == 0, f"{what}: bn-svg ended with {result.returncode}: {result.stderr!r}")
-    expect(b"clamped it to the largest" not in result.stderr, f"{what}: a number was too large: the test is at fault")
+    expect(result.returncode == 0, f"{what}: bn-svg exited with {result.returncode}: {result.stderr!r}")
+    expect(b"clamped it to the largest" not in result.stderr, f"{what}: bn-svg clamped a number: the test is at fault")
     for size in pieces:
         cut = run(tool, work, data, "--transform", transform, "--pieces", size)
-        expect(cut.stdout == result.stdout and cut.returncode == 0, f"{what}: read differently {size} bytes at a time")
+        expect(cut.stdout == result.stdout and cut.returncode == 0,
+               f"{what}: bn-svg reports something different when it reads {size} bytes at a time")
 
     wanted = reference_commands(data)
     got = said(result.stdout)
     expect([c[0][0] for c in got] == [c[0] for c in wanted],
-           f"{what}: commands {[c[0][0] for c in got]}, should be {[c[0] for c in wanted]}")
+           f"{what}: bn-svg reports commands {[c[0][0] for c in got]}, expected {[c[0] for c in wanted]}")
 
     def in_pixels(point: Point) -> Point:
         return (matrix[0] * point[0] + matrix[2] * point[1] + matrix[4],
@@ -453,7 +454,7 @@ def check_path(tool: str, work: Path, data: str, transform: str, matrix: tuple, 
     for (command, pixels, closed), want in zip(got, wanted):
         for index, (value, should) in enumerate(zip(command[1:], want[1:])):
             near = 0.0002 if command[0] == "A" and index == 2 else NEAR
-            expect(abs(value - should) <= near, f"{what}: {command} should be {want}")
+            expect(abs(value - should) <= near, f"{what}: bn-svg reports {command}, expected {want}")
         if command[0] == "Z":
             expect(closed and not pixels, f"{what}: Z drew {pixels}")
             current, pen = start, pen_start
@@ -472,14 +473,14 @@ def check_path(tool: str, work: Path, data: str, transform: str, matrix: tuple, 
                 expect(len(pixels) >= 1, f"{what}: {command} drew nothing")
                 apart = furthest_apart([pen] + pixels, traced(curve, matrix))
                 expect(apart <= TOLERANCE + 0.03 + 0.001 * grows,
-                       f"{what}: {command} is {apart:.3f} pixels from the true curve at its worst")
+                       f"{what}: the lines for {command} are up to {apart:.3f} pixels from the true curve")
                 pen = pixels[-1]
             current = end
         # A matrix's factors are stored in 1,048,576ths, which far from (0, 0) amounts to a few hundredths of a
         # pixel.
         should_be = in_pixels(current)
         expect(math.hypot(pen[0] - should_be[0], pen[1] - should_be[1]) <= 0.03 + 0.001 * grows,
-               f"{what}: after {command} the lines are at {pen}, should be at {should_be}")
+               f"{what}: after {command}, bn-svg's lines end at {pen}, expected {should_be}")
     return len(got)
 
 
@@ -584,7 +585,7 @@ def fill(tool: str, work: Path, data: str, width: int, height: int, *options: st
     written = out.read_bytes()
     header = b"P5\n%d %d\n255\n" % (width, height)
     expect(written.startswith(header) and len(written) == len(header) + width * height,
-           f"{data!r}: what bn-svg wrote is not a picture of {width} by {height}")
+           f"{data!r}: bn-svg did not write a PGM picture of {width} by {height}")
     return result, written[len(header):]
 
 
@@ -606,11 +607,13 @@ def check_fill(tool: str, work: Path, rng: random.Random, number: int) -> tuple[
     # Curves are flattened finely, so that the comparison tests the filling.
     options = ["--transform", transform, "--rule", rule, "--tolerance", "0.02"]
     result, drawn = fill(tool, work, data, width, height, *options)
-    expect(result.returncode == 0 and drawn is not None, f"{what}: bn-svg ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0 and drawn is not None,
+           f"{what}: bn-svg exited with {result.returncode}: {result.stderr!r}")
     expect(f"{width} by {height} in 1 strip of {height} rows".encode() in result.stderr, f"{what}: {result.stderr!r}")
     for rows in ("1", "7"):
         cut, strips = fill(tool, work, data, width, height, *options, "--rows", rows)
-        expect(cut.returncode == 0 and strips == drawn, f"{what}: drawn differently in strips of {rows} rows")
+        expect(cut.returncode == 0 and strips == drawn,
+               f"{what}: bn-svg draws a different picture in strips of {rows} rows")
         expect(f"in {math.ceil(height / int(rows))} strips of {rows} rows".encode() in cut.stderr, f"{what}: {cut.stderr!r}")
 
     cover, plain = counted(outlines_of(data, matrix), width, height, rule)
@@ -622,11 +625,12 @@ def check_fill(tool: str, work: Path, rng: random.Random, number: int) -> tuple[
                 continue
             apart = abs((255 - drawn[row * width + pixel]) / 255 - cover[row][pixel])
             expect(apart <= 0.05, f"{what}: the pixel at {pixel},{row} is {255 - drawn[row * width + pixel]} parts in "
-                                  f"255 covered, and should be {cover[row][pixel] * 255:.1f}")
+                                  f"255 covered, expected {cover[row][pixel] * 255:.1f}")
             compared += 1
             worst = max(worst, apart)
             total += apart
-    expect(total / max(compared, 1) <= 0.003, f"{what}: {total / max(compared, 1):.4f} of a pixel out on average")
+    expect(total / max(compared, 1) <= 0.003,
+           f"{what}: the coverage differs by {total / max(compared, 1):.4f} of a pixel on average")
     return compared, skipped, worst
 
 
@@ -645,7 +649,8 @@ def check_filling(tool: str, work: Path) -> str:
     expect(result.returncode == 0 and drawn is not None, f"a rectangle: {result.stderr!r}")
     for (x, y), gray in {(4, 3): 0, (0, 0): 255, (7, 3): 255, (2, 3): 64, (6, 3): 128, (4, 1): 128, (4, 4): 64,
                          (2, 1): 159, (6, 4): 159}.items():
-        expect(abs(drawn[y * 10 + x] - gray) <= 1, f"a rectangle: the pixel at {x},{y} is {drawn[y * 10 + x]}, not {gray}")
+        expect(abs(drawn[y * 10 + x] - gray) <= 1,
+               f"a rectangle: the pixel at {x},{y} is {drawn[y * 10 + x]}, expected {gray}")
 
     # A gray, and a gray at half opacity over the white.
     result, drawn = fill(tool, work, "M2 2H8V6H2Z", 10, 8, "--gray", "100")
@@ -656,7 +661,7 @@ def check_filling(tool: str, work: Path) -> str:
     # bn-svg still draws what comes before an error in the data.
     result, drawn = fill(tool, work, "M2 2H8V6H2Z K", 10, 8)
     expect(result.returncode == 1 and b"at byte 12" in result.stderr and drawn is not None and drawn[3 * 10 + 5] == 0,
-           f"a mistake after a shape: ended with {result.returncode}: {result.stderr!r}")
+           f"an error after a shape: bn-svg exited with {result.returncode}: {result.stderr!r}")
 
     # What it rejects.
     (work / "path.d").write_bytes(b"M2 2H8V6H2Z")
@@ -664,12 +669,14 @@ def check_filling(tool: str, work: Path) -> str:
                     ["--size", "10x8", "--gray", "256"], ["--size", "10x8", "--rows", "0"],
                     ["--size", "10x8", "--count"], ["--size", "99999x8"]):
         result = subprocess.run([tool, "fill", str(work / "path.d"), *options], capture_output=True, check=False)
-        expect(result.returncode == 2 and b"usage:" in result.stderr, f"fill {options}: ended with {result.returncode}")
+        expect(result.returncode == 2 and b"usage:" in result.stderr,
+               f"bn-svg fill {options}: exited with {result.returncode}")
     result = subprocess.run([tool, "path", str(work / "path.d"), "--rows", "4"], capture_output=True, check=False)
-    expect(result.returncode == 2, f"path --rows: ended with {result.returncode}")
+    expect(result.returncode == 2, f"bn-svg path --rows: exited with {result.returncode}")
     result = subprocess.run([tool, "fill", str(work / "path.d"), "--size", "10x8", "--out", str(work / "no" / "p.pgm")],
                             capture_output=True, check=False)
-    expect(result.returncode == 1 and b"cannot write" in result.stderr, f"nowhere to write: {result.stderr!r}")
+    expect(result.returncode == 1 and b"cannot write" in result.stderr,
+           f"an output folder that does not exist: {result.stderr!r}")
     result = subprocess.run([tool, "fill", str(work / "not-there"), "--size", "10x8"], capture_output=True, check=False)
     expect(result.returncode == 1 and b"cannot read" in result.stderr, f"a missing file: {result.stderr!r}")
 
@@ -720,7 +727,7 @@ def main() -> int:
             got = said(result.stdout)
             want = [(line.split()[0], *(float(word) for word in line.split()[1:])) for line in meaning]
             expect(result.returncode == 0 and [command for command, _, _ in got] == want,
-                   f"{data!r}: bn-svg says {[command for command, _, _ in got]}, it means {want}")
+                   f"{data!r}: bn-svg reports {[command for command, _, _ in got]}, expected {want}")
 
         rng = random.Random(20261114)
         paths, commands = 0, 0
@@ -736,14 +743,15 @@ def main() -> int:
         fine = run(tool, work, "M0 0C100 300 400 300 500 0")
         drawn = [(0.0, 0.0)] + said(loose.stdout)[1][1]
         true = traced(curve_of(("C", 100.0, 300.0, 400.0, 300.0, 500.0, 0.0), (0.0, 0.0)), identity)
-        expect(loose.returncode == 0 and furthest_apart(drawn, true) <= 2.03, "a tolerance of 2 was not kept to")
-        expect(len(drawn) < len(said(fine.stdout)[1][1]), "a tolerance of 2 took as many lines as a quarter")
+        expect(loose.returncode == 0 and furthest_apart(drawn, true) <= 2.03, "bn-svg exceeds a tolerance of 2")
+        expect(len(drawn) < len(said(fine.stdout)[1][1]),
+               "bn-svg draws as many lines at a tolerance of 2 as at a quarter")
 
         for data, before, byte in BROKEN:
             result = run(tool, work, data)
             got = said(result.stdout)
             expect(result.returncode == 1 and len(got) == before and f"at byte {byte}," in result.stderr.decode(),
-                   f"{data!r}: bn-svg ended with {result.returncode} after {len(got)} commands: {result.stderr!r}")
+                   f"{data!r}: bn-svg exited with {result.returncode} after {len(got)} commands: {result.stderr!r}")
 
         # A radius of seventeen digits, as in two real books: bn-svg reads it, holds it at the largest value, and
         # draws the arc as the straight line that it is.
@@ -761,9 +769,9 @@ def main() -> int:
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
-    print(f"{paths} paths, {commands} commands: bn-svg agrees with a second reading of every one, "
-          f"and its lines stay within {TOLERANCE} pixels of the true curves; {len(BROKEN)} that go wrong refused "
-          f"where they do")
+    print(f"{paths} paths, {commands} commands: bn-svg agrees with the second path-data parser on every one, "
+          f"and its lines stay within {TOLERANCE} pixels of the true curves; it rejects {len(BROKEN)} invalid ones "
+          f"at the byte where each goes wrong")
     print(filling)
     return 0
 

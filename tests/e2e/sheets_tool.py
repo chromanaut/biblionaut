@@ -293,7 +293,7 @@ def said_by(tool: str, book: Path, *options: str) -> tuple[dict[bytes, list[byte
     result = subprocess.run([tool, "sheets", str(book), "--dropped", *options], capture_output=True, check=False)
     lines = result.stdout.split(b"\n")[:-1]
     if result.returncode != 0 or len(lines) < 4 or not lines[-4].startswith(b"sheets_documents="):
-        return f"ended with {result.returncode} and its last lines are {lines[-4:]!r}: {result.stderr[-120:]!r}"
+        return f"exited with {result.returncode}, and its last lines are {lines[-4:]!r}: {result.stderr[-120:]!r}"
     lists: dict[bytes, list[bytes]] = {}
     told: Counter = Counter()
     document = b""
@@ -494,20 +494,20 @@ def check_spine(tool: str, path: Path, files: dict[bytes, bytes], spine: list[by
     by_place = said_by(tool, path, "--spine")
     by_name = said_by(tool, path, "--spine", "--by-name")
     for how, said in (("opened from their places", by_place), ("found by their names", by_name)):
-        expect(not isinstance(said, str), f"{what}: bn-css sheets --spine, its documents {how}, {said}")
+        expect(not isinstance(said, str), f"{what}: bn-css sheets --spine, with the documents {how}, {said}")
         lists, left, figures = said
         expect(list(lists) == spine,
-               f"{what}: {how}, the tool went through {list(lists)}, and the spine's documents are {spine}")
+               f"{what}: {how}, bn-css lists {list(lists)}, but the spine's documents are {spine}")
         for name, listed, _ in found:
             expect(lists[name] == listed,
-                   f"{what}: {how}, {name!r} is given {lists[name]}; the second working-out has {listed}")
+                   f"{what}: {how}, for {name!r} bn-css lists {lists[name]}; the second implementation lists {listed}")
         expect(left == sum((document_left for _, _, document_left in found), Counter()),
-               f"{what}: {how}, left out, by kind: {dict(left)}")
+               f"{what}: {how}, bn-css reports these left out, by kind: {dict(left)}")
         expect(figures["sheets_checksum"] == digest_of(found),
-               f"{what}: {how}, the tool's checksum is {figures['sheets_checksum']:08x}; the second working-out's "
-               f"lines come to {digest_of(found):08x}")
+               f"{what}: {how}, bn-css reports checksum {figures['sheets_checksum']:08x}; the second implementation's "
+               f"lines have checksum {digest_of(found):08x}")
         expect(figures["sheets_documents"] == len(spine) and figures["sheets_absent"] == 1 and
-               figures["sheets_unopened"] == 0, f"{what}: {how}, its figures are {figures}")
+               figures["sheets_unopened"] == 0, f"{what}: {how}, bn-css reports the figures {figures}")
     return len(spine)
 
 
@@ -521,11 +521,12 @@ def check_book(tool: str, path: Path, files: dict[bytes, bytes], what: str) -> t
     expected_left: Counter = Counter()
     given = 0
     names = documents_of(files, path)
-    expect(list(lists) == names, f"{what}: the tool went through {list(lists)}, and the book's documents are {names}")
+    expect(list(lists) == names, f"{what}: bn-css lists {list(lists)}, but the book's documents are {names}")
     found = []
     for name in names:
         listed, document_left, own = book.sheets_of(name)
-        expect(lists[name] == listed, f"{what}: {name!r} is given {lists[name]}; the second working-out has {listed}")
+        expect(lists[name] == listed,
+               f"{what}: for {name!r} bn-css lists {lists[name]}; the second implementation lists {listed}")
         expected_left += document_left
         given += len(listed)
         found.append((name, listed, document_left))
@@ -541,19 +542,22 @@ def check_book(tool: str, path: Path, files: dict[bytes, bytes], what: str) -> t
         result = subprocess.run([tool, "document", "--sum", str(path), name.decode()], capture_output=True, check=False)
         words_said = result.stdout.decode("utf-8", "replace").split()
         expect(result.returncode == 0 and len(words_said) > 3 and words_said[0] == "document",
-               f"{what}: bn-css document {name!r} ended with {result.returncode}: {result.stderr[-200:]!r}")
+               f"{what}: bn-css document {name!r} exited with {result.returncode}: {result.stderr[-200:]!r}")
         mine = (words_said[1], words_said[2], words_said[3])
         theirs = (f"{css_cascade_tool.checksum(lines):08x}", f"elements={elements}", f"lines={len(lines)}")
-        expect(mine == theirs, f"{what}: the rules applied to {name!r} come to {mine}; the second working-out has {theirs}")
-    expect(left == expected_left, f"{what}: left out, by kind: {dict(left)}; the second working-out has {dict(expected_left)}")
-    expect(not any(left[kind] for kind in NOT_WORKED_OUT), f"{what}: the tool ran out of room: {dict(left)}")
+        expect(mine == theirs,
+               f"{what}: for {name!r} bn-css document --sum reports {mine}; the second implementation has {theirs}")
+    expect(left == expected_left,
+           f"{what}: bn-css reports these left out, by kind: {dict(left)}; the second implementation has "
+           f"{dict(expected_left)}")
+    expect(not any(left[kind] for kind in NOT_WORKED_OUT), f"{what}: bn-css ran out of room: {dict(left)}")
     expect(figures["sheets_documents"] == len(names) and figures["sheets_given"] == given and
            figures["sheets_unopened"] == 0 and figures["sheets_absent"] == 0 and
            figures["sheets_own"] == sum(1 for _, listed, _ in found if OWN_STYLE in listed),
-           f"{what}: its figures are {figures}")
+           f"{what}: bn-css reports the figures {figures}")
     expect(figures["sheets_checksum"] == digest_of(found),
-           f"{what}: the tool's checksum is {figures['sheets_checksum']:08x}; the second working-out's lines come "
-           f"to {digest_of(found):08x}")
+           f"{what}: bn-css reports checksum {figures['sheets_checksum']:08x}; the second implementation's lines have "
+           f"checksum {digest_of(found):08x}")
     return len(names), given, sum(left.values())
 
 
@@ -596,13 +600,13 @@ def main() -> int:
 
         # A book that is not there.
         missing = subprocess.run([tool, "sheets", str(work / "none.zip")], capture_output=True, check=False)
-        expect(missing.returncode == 1 and b"cannot read" in missing.stderr, f"a book that is not there: {missing}")
+        expect(missing.returncode == 1 and b"cannot read" in missing.stderr, f"a missing book: {missing}")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
-    print(f"{books} books, {documents} documents: each given the sheets the second working-out gives it, {given} in "
-          f"all, with {left} things left out, kind for kind; the rules applied come to the same; and {in_spines} "
-          f"documents of their spines, in reading order, are given the same again")
+    print(f"{books} books, {documents} documents: bn-css lists for each the sheets the second implementation lists, "
+          f"{given} in all, with {left} things left out, the same of each kind; the rules applied produce the "
+          f"same result; and {in_spines} documents of their spines, in reading order, get the same sheets again")
     return 0
 
 

@@ -134,7 +134,7 @@ def picture_size(data: bytes | None, kind: str) -> tuple[int, int] | None:
         return (width, height) if width and height else None
     if kind == "image/svg+xml":
         found = re.search(rb'<svg[^>]*\bwidth="(\d+)"[^>]*\bheight="(\d+)"', data)
-        expect(found is not None, "a drawing of the test's that does not say its size plainly")
+        expect(found is not None, "a drawing that the test wrote does not state its size plainly")
         return int(found.group(1)), int(found.group(2))
     return None
 
@@ -277,7 +277,7 @@ class Chapter:
                 self.go(part, False)
                 if part.came["display"] != "none":
                     at = blocks.closes_at[id(part)] + 1
-        expect(at == blocks.closes_at[id(element)], "the places of the two workings-out do not agree")
+        expect(at == blocks.closes_at[id(element)], "the places that the two computations reach differ")
         events.append(("tag", element.end_at))
         if link:
             events.append(("/a", id(element)))
@@ -997,14 +997,14 @@ def cut_short(document: bytes, rng: random.Random) -> tuple[bytes, bytes, int]:
     except xml.parsers.expat.ExpatError:
         pass
     else:
-        raise Failure("a document cut short was read to its end")
+        raise Failure("Python's expat reads a document that was cut short to its end")
     return wrong, document[:at] + b"</body></html>", parser.ErrorByteIndex
 
 
 def run(*command: str) -> list[str]:
     result = subprocess.run(command, capture_output=True, check=False)
-    expect(result.returncode == 0, f"{command[1:]} ended with {result.returncode}: {result.stderr[-300:]!r}")
-    expect(result.stdout.endswith(b"\n"), f"{command[1:]}: the last line is not ended")
+    expect(result.returncode == 0, f"{command[1:]} exited with {result.returncode}: {result.stderr[-300:]!r}")
+    expect(result.stdout.endswith(b"\n"), f"{command[1:]}: the last line has no line end")
     return result.stdout.decode("latin-1").split("\n")[:-1]
 
 
@@ -1012,7 +1012,8 @@ def figures_of(line: str) -> tuple[int, str, dict]:
     """Parses a line of `bn-bundle import` into the chapter's number, its state, and the other figures by name."""
     head, _, path = line.partition(" path=")
     words = head.split(" ")
-    expect(len(words) > 3 and words[0] == "chapter", f"not a line for a chapter: {line!r}")
+    expect(len(words) > 3 and words[0] == "chapter", "bn-bundle import printed a line that is not a chapter's: "
+           f"{line!r}")
     said = dict(word.split("=", 1) for word in words[3:])
     said["path"] = path
     return int(words[1]), words[2], said
@@ -1036,7 +1037,8 @@ def main() -> int:
                  b"text/blocks.css": blocks_tool.SHEET, b"pictures/in-spine.png": b"not looked at"}
         blocks_document = blocks_tool.DOCUMENT.replace(
             b"<head><title>A title</title>", b'<head><title>A title</title><link rel="stylesheet" href="blocks.css"/>')
-        expect(blocks_document != blocks_tool.DOCUMENT, "the document written for the blocks has no such head")
+        expect(blocks_document != blocks_tool.DOCUMENT, "the document written for the blocks test lacks the expected "
+               "head")
         whole = {b"text/written.xhtml": DOCUMENT, b"text/blocks.xhtml": blocks_document,
                  b"text/empty.xhtml": b"<html><head><title>Nothing</title></head><body> <div> </div> </body></html>",
                  b"text/own-style.xhtml": (b"<html><head><style>p { text-align: center } b { display: block }</style>"
@@ -1119,14 +1121,14 @@ def main() -> int:
         run(tool, "make", str(book), str(bundle), "--written", "1795000000")
         said = run(tool, "import", str(book), str(bundle), "all")
         expect(len(said) == len(spine) + 1 and said[-1].startswith("memory "),
-               f"import said {len(said)} lines for {len(spine)} chapters")
+               f"bn-bundle import printed {len(said)} lines for {len(spine)} chapters")
 
         finder = sheets_tool.Book(lambda name: name in files, lambda name: files[name])
         lines = dropped = left_out = 0
         states: dict[str, int] = {}
         for number, name in enumerate(spine):
             which, state, figures = figures_of(said[number])
-            expect(which == number, f"chapter {number}: its line is for {which}")
+            expect(which == number, f"chapter {number}: bn-bundle import printed the line for chapter {which}")
             states[state] = states.get(state, 0) + 1
             what = f"chapter {number} ({name.decode()})"
             if name == b"text/no-such-chapter.xhtml":
@@ -1138,7 +1140,7 @@ def main() -> int:
             if name in (b"text/not-xml.xhtml", b"text/wrong-at-once.xhtml"):
                 expect((state, figures["reason"]) == ("refused", "not-XML"), f"{what}: {said[number]!r}")
                 continue
-            expect(figures["path"] == name.decode(), f"{what}: its path is said to be {figures['path']!r}")
+            expect(figures["path"] == name.decode(), f"{what}: bn-bundle import reports the path {figures['path']!r}")
 
             document, where = wrong.get(name, (files[name], None))
             listed, _, own = finder.sheets_of(name)
@@ -1157,13 +1159,14 @@ def main() -> int:
             got = [line for line in run(tool, "chapter", str(bundle), str(number)) if not line.startswith("#")]
             for at, (mine, theirs) in enumerate(zip(got, expected)):
                 if mine != theirs:
-                    raise Failure(f"{what}: line {at + 1} is {mine!r}, the second working-out has {theirs!r}; "
-                                  f"before that came {got[max(0, at - 8):at]!r}")
-            expect(len(got) == len(expected), f"{what}: {len(got)} lines, the second working-out has {len(expected)}; "
-                   f"the tool's go on {got[len(expected):][:6]!r} and the other's {expected[len(got):][:6]!r}")
+                    raise Failure(f"{what}: line {at + 1} is {mine!r}, and the second computation has {theirs!r}; "
+                                  f"the lines before it are {got[max(0, at - 8):at]!r}")
+            expect(len(got) == len(expected), f"{what}: bn-bundle prints {len(got)} lines, and the second "
+                   f"computation has {len(expected)}; bn-bundle's continue with {got[len(expected):][:6]!r} and the "
+                   f"second computation's with {expected[len(got):][:6]!r}")
             theirs = {key: str(value) for key, value in chapter.figures.items()}
             expect({key: figures.get(key) for key in theirs} == theirs,
-                   f"{what}: import says {figures}; the second working-out has {theirs}")
+                   f"{what}: bn-bundle import reports {figures}, and the second computation has {theirs}")
             expect(figures["cascade_too_deep"] == "0", f"{what}: the cascade left elements out")
             lines += len(got)
             dropped += chapter.figures["dropped"]
@@ -1172,8 +1175,8 @@ def main() -> int:
                 expect(chapter.figures["dropped"] >= 24 and chapter.figures["entities_left_out"] == 3 and
                        chapter.figures["held_left_out"] == 6 and chapter.figures["languages"] >= 6 and
                        chapter.said_not >= 6,
-                       f"the document written for it has too little of something: {chapter.figures}, "
-                       f"{chapter.said_not} times text of which a sheet said what it is not")
+                       f"the document written for the test covers too few cases: {chapter.figures}, "
+                       f"{chapter.said_not} runs of text for which a sheet stated what the text is not")
                 # It shows every picture that the package numbers, and pictures that stand and are sized in each way.
                 shown = [line.split(" ") for line in got if line.startswith("picture ")]
                 declared = {" ".join(words[3:9]) for words in shown}
@@ -1181,7 +1184,7 @@ def main() -> int:
                        {words[2] for words in shown} == {"0", "1"} and len(declared) >= 9 and
                        chapter.figures["pictures_alone"] >= 7 and chapter.figures["pictures_unknown"] >= 20 and
                        chapter.figures["pictures_sized"] == len(sizes) == 4,
-                       f"the document written for it has too little of its pictures: {chapter.figures}, the "
+                       f"the document written for the test has too few pictures: {chapter.figures}, it shows the "
                        f"numbers {sorted({int(words[1]) for words in shown})} of {sorted(pictures.values())}, "
                        f"{len(declared)} sizes declared")
                 # It also has links of every kind, some to places and some not, and one to a place whose name is too
@@ -1191,12 +1194,13 @@ def main() -> int:
                        chapter.figures["links_outside"] >= 6 and chapter.places_left_out == 1 and
                        len({line.split(" ")[2] for line in linked}) >= 4 and
                        any(len(line.split(" ")) == 3 for line in linked),
-                       f"the document written for it has too little of its links: {chapter.figures}, "
-                       f"{chapter.places_left_out} places too long")
+                       f"the document written for the test has too few links: {chapter.figures}, "
+                       f"{chapter.places_left_out} places whose names are too long")
         expect(states.get("whole") == len(whole) and states.get("cut-short", 0) > len(wrong) // 2 and
                states.get("no-document") == 1 and sum(states.values()) == len(spine),
-               f"what became of the chapters: {states}")
-        expect(dropped > 20 and left_out > 20, f"too little of something: {dropped} dropped, {left_out} left out")
+               f"the chapters' states differ from the expected ones: {states}")
+        expect(dropped > 20 and left_out > 20, f"too few cases of text dropped or left out: {dropped} dropped, "
+               f"{left_out} left out")
 
         # A chapter imported by itself is the same as when it was imported among the others, and so is a second import.
         alone = work / "alone.bundle"
@@ -1212,16 +1216,16 @@ def main() -> int:
             expect(but_steps(again[0]) == but_steps(said[number]),
                    f"imported alone: {again[0]!r}; with the others: {said[number]!r}")
             expect(run(tool, "chapter", str(alone), str(number)) == run(tool, "chapter", str(bundle), str(number)),
-                   "a chapter imported alone is not the chapter it was among the others")
+                   "a chapter imported alone differs from the same chapter imported among the others")
         for bad in ("9999", "x", "-1", ""):
             expect(subprocess.run([tool, "import", str(book), str(alone), bad], capture_output=True,
-                                  check=False).returncode == 1, f"chapter {bad!r} should be refused")
+                                  check=False).returncode == 1, f"bn-bundle import accepts the chapter {bad!r}")
         expect(subprocess.run([tool, "import", str(work / "no-such.epub"), str(alone), "all"], capture_output=True,
-                              check=False).returncode == 1, "a missing book should be refused")
+                              check=False).returncode == 1, "bn-bundle import accepts a missing book")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
-    print(f"bn-bundle import agrees with the second working-out: {lines} lines of {len(whole) + len(wrong)} "
+    print(f"bn-bundle import agrees with the second computation: {lines} lines of {len(whole) + len(wrong)} "
           f"chapters, {randoms} of them made at random and {len(wrong)} cut short")
     return 0
 

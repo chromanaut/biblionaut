@@ -182,7 +182,7 @@ def read_png(path: Path) -> tuple[int, list[list[float]]]:
         body = data[at + 8:at + 8 + length]
         if kind == b"IHDR":
             width, height, depth = struct.unpack(">IIB", body[:9])
-            expect(depth in (1, 2), f"{path} is not one or two bits a pixel")
+            expect(depth in (1, 2), f"{path} has neither one nor two bits per pixel")
         elif kind == b"IDAT":
             idat += body
         at += 12 + length
@@ -192,7 +192,7 @@ def read_png(path: Path) -> tuple[int, list[list[float]]]:
     rows = []
     for y in range(height):
         line = raw[y * (row_bytes + 1):(y + 1) * (row_bytes + 1)]
-        expect(line[0] == 0, f"{path}: a row with a filter")
+        expect(line[0] == 0, f"{path}: a row has a filter other than none")
         rows.append([((line[1 + x * depth // 8] >> (8 - depth - x * depth % 8)) & top) / top for x in range(width)])
     return depth, rows
 
@@ -318,12 +318,12 @@ def main() -> int:
                            "BN_DISPLAY_OUT": str(work / "panel"), "BN_SERIAL_OUT": str(work / "serial.bin"),
                            "BN_INPUT": presses}
             done = run([app, "--run-ms", str(seconds * 1000 * len(shown))], env=environment)
-            expect(done.returncode == 0, f"the application ended with {done.returncode}: {done.stderr!r}")
+            expect(done.returncode == 0, f"the desktop application exited with {done.returncode}: {done.stderr!r}")
             lines = log_lines(bn_trace, work / "serial.bin")
             if len(list(work.glob("panel-*.png"))) >= refreshes and len(lines) >= len(shown):
                 break
         pictures = sorted(work.glob("panel-*.png"))
-        expect(len(pictures) == refreshes, f"the panel was refreshed {len(pictures)} times, not {refreshes}: {lines}")
+        expect(len(pictures) == refreshes, f"the panel refreshed {len(pictures)} times, expected {refreshes}: {lines}")
         # Each line names the drawing or picture and its result; the first,
         # shown again after going around, comes from the cache.
         for number, (line, name) in enumerate(zip(lines, shown)):
@@ -334,7 +334,8 @@ def main() -> int:
         cached = log_lines(bn_trace, work / "serial.bin", "cache")
         expect(len(cached) == len(shown) and all(" cache: stored, " in line for line in cached[:-1]) and
                " cache: read " in cached[-1], f"what the cache did: {cached}")
-        expect("left out, or not drawn as written: text," in lines[2], f"the text was not said to be left out: {lines[2]!r}")
+        expect("left out, or not drawn as written: text," in lines[2],
+               f"the viewer does not log that it left out the text: {lines[2]!r}")
         expect(", 90x200 gray shown 360x800: reading " in lines[3], f"the picture's line: {lines[3]!r}")
         expect(", 960x576 gray read at 1/2 shown 480x288: reading " in lines[4], f"the baseline JPEG's line: {lines[4]!r}")
         expect(", 240x384 progressive 4:2:0 read at 1/8 shown 480x768: reading " in lines[5],
@@ -363,9 +364,9 @@ def main() -> int:
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
-    print(f"3 drawings and 4 pictures shown and gone round, the first again from the cache, each as bn-svg draws it "
-          f"or bn-png, bn-jpeg or bn-gif reads it turned onto the panel, in four levels, every block of "
-          f"{BLOCK} by {BLOCK} pixels within {worst:.3f} of as dark as it should be")
+    print(f"3 drawings and 4 pictures shown in turn and back around to the first, read again from the cache; each "
+          f"as bn-svg draws it or bn-png, bn-jpeg or bn-gif reads it, rotated onto the panel, in four levels, with "
+          f"every block of {BLOCK} by {BLOCK} pixels within {worst:.3f} of the expected darkness")
     return 0
 
 

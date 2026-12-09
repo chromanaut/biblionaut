@@ -327,7 +327,7 @@ def cheapest(parts: list, widths: list[int], rest: int, penalty: int) -> int | N
 class Line:
     def __init__(self, printed: str):
         fields = printed.split("\t")
-        expect(len(fields) == 6, f"a line is not six fields: {printed!r}")
+        expect(len(fields) == 6, f"bn-lines printed a line without six fields: {printed!r}")
         self.begin, self.end, self.width, self.spaces = (int(field) for field in fields[:4])
         self.flags = "" if fields[4] == "-" else fields[4]
         self.text = fields[5]
@@ -399,10 +399,12 @@ def check_paragraph(what: str, written: str, lines: list[Line], language: Langua
         shown = data[line.begin : line.end].decode() + ("-" if "h" in line.flags else "")
         expect(line.text == shown, f"{what}: line {number} is printed as {line.text!r}, and its bytes are {shown!r}")
         width, spaces, characters = added_up(data, styles, line.begin, line.end, "h" in line.flags)
-        expect(line.width == width, f"{what}: line {number} is said to be {line.width} wide and adds up to {width}")
-        expect(line.spaces == spaces, f"{what}: line {number} is said to have {line.spaces} spaces, and has {spaces}")
+        expect(line.width == width,
+               f"{what}: line {number} is reported as {line.width} wide, but its characters add up to {width}")
+        expect(line.spaces == spaces,
+               f"{what}: line {number} is reported to have {line.spaces} spaces, but has {spaces}")
         allowed = widths[number] if number < len(widths) else rest
-        expect(("w" in line.flags) == (line.width > allowed), f"{what}: line {number} is wrong about being too wide")
+        expect(("w" in line.flags) == (line.width > allowed), f"{what}: line {number} has the wrong too-wide flag")
         expect("w" not in line.flags or characters <= 1,
                f"{what}: line {number} is too wide with {characters} characters on it")
 
@@ -415,7 +417,8 @@ def check_paragraph(what: str, written: str, lines: list[Line], language: Langua
             some = some.replace(nothing.encode(), b"")
         return some
 
-    expect(bare(held) == bare(wanted), f"{what}: the lines do not hold the paragraph's words, each once and in order")
+    expect(bare(held) == bare(wanted),
+           f"{what}: the lines do not contain the paragraph's words, each once and in order")
     if not fits:
         return
 
@@ -431,9 +434,9 @@ def check_paragraph(what: str, written: str, lines: list[Line], language: Langua
         expect(begin == expected_begin, f"{what}: line {number} does not begin where the line before ended")
         ended_at = parts[end] if end < len(parts) else None
         last = ended_at is None or ended_at.kind == LINE_END
-        expect(("l" in line.flags) == last, f"{what}: line {number} is wrong about being a last line")
+        expect(("l" in line.flags) == last, f"{what}: line {number} has the wrong last-line flag")
         expect(("h" in line.flags) == (ended_at is not None and ended_at.kind == HYPHEN),
-               f"{what}: line {number} is wrong about showing a hyphen")
+               f"{what}: line {number} has the wrong hyphen flag")
         allowed = widths[number] if number < len(widths) else rest
         if not last:
             cost += (allowed - line.width) ** 2
@@ -442,8 +445,8 @@ def check_paragraph(what: str, written: str, lines: list[Line], language: Langua
         expected_begin = end + 1
     expect(expected_begin == len(parts) + 1 or not parts, f"{what}: the lines stop before the paragraph does")
     least = cheapest(parts, widths, rest, penalty)
-    expect(least is not None, f"{what}: the second reading finds no way to end the lines")
-    expect(cost == least, f"{what}: the lines cost {cost}, and the cheapest way costs {least}")
+    expect(least is not None, f"{what}: the second computation finds no way to break the lines")
+    expect(cost == least, f"{what}: the lines cost {cost}, but the cheapest breaks cost {least}")
 
 
 # ---- Paragraphs made up at random ----
@@ -516,7 +519,7 @@ def check_made_up(tool: Path, hyphen_tool: Path, work: Path, seed: int) -> int:
         patterns.write_text("\n".join(language.written) + "\n", encoding="utf-8")
         packed = run([hyphen_tool, "pack", patterns, "--out", table, "--language", "x-made-up", "--left",
                       language.left, "--right", language.right])
-        expect(packed.returncode == 0, f"seed {seed}: bn-hyphen would not pack the patterns: {packed.stderr.decode()}")
+        expect(packed.returncode == 0, f"seed {seed}: bn-hyphen failed to pack the patterns: {packed.stderr.decode()}")
         options += ["--table", table]
 
     rest = rng.randint(1100, 2400)
@@ -531,7 +534,8 @@ def check_made_up(tool: Path, hyphen_tool: Path, work: Path, seed: int) -> int:
     file.write_text("\n\n".join(paragraphs) + "\n", encoding="utf-8")
 
     printed = lines_of(tool, file, options)
-    expect(len(printed) == len(paragraphs), f"seed {seed}: {len(printed)} paragraphs came of {len(paragraphs)}")
+    expect(len(printed) == len(paragraphs),
+           f"seed {seed}: bn-lines printed {len(printed)} paragraphs for {len(paragraphs)}")
     for number, (written, lines) in enumerate(zip(paragraphs, printed)):
         check_paragraph(f"seed {seed}, paragraph {number}", written, lines, language, widths, rest, penalty, True)
 
@@ -546,7 +550,7 @@ def check_made_up(tool: Path, hyphen_tool: Path, work: Path, seed: int) -> int:
     expect(f"lines with a hyphen shown {hyphens}, too wide 0\n" in said,
            f"seed {seed}: the figures do not count the hyphens: {said}")
     expect("lines settled early 0, in 0 paragraphs; lines cut short when the records ran out 0\n" in said,
-           f"seed {seed}: lines were settled early with memory to spare: {said}")
+           f"seed {seed}: bn-lines settled lines early though memory was left: {said}")
 
     # The same text on lines too narrow for some of its words, and with
     # little memory: the setter promises nothing about the cost, only that
@@ -571,44 +575,47 @@ def check_known(tool: Path, work: Path) -> None:
     printed = lines_of(tool, file, ["--width", 350])
     shown = [[line.text for line in lines] for lines in printed]
     # Filled one line at a time, each as full as it goes, the first paragraph's second line would be "cc" alone.
-    expect(shown[0] == ["aaaa", "bbb cc", "dddddddd", "ee"], f"the known paragraph came out as {shown[0]}")
+    expect(shown[0] == ["aaaa", "bbb cc", "dddddddd", "ee"], f"bn-lines set the known paragraph as {shown[0]}")
     # A soft hyphen where the line ends is shown as a hyphen, and is in
     # neither line's bytes; the one further in is in its line's.
     expect(shown[1] == ["open-air", "aaaa mmm-", "iiii wide", "last"],
-           f"the second known paragraph came out as {shown[1]}")
+           f"bn-lines set the second known paragraph as {shown[1]}")
     second = printed[1]
-    expect([line.flags for line in second] == ["", "h", "l", "l"], "the known lines are not marked as what they are")
-    expect((second[1].begin, second[1].end, second[2].begin) == (9, 17, 19), "the known lines are not where they are")
+    expect([line.flags for line in second] == ["", "h", "l", "l"], "the known lines have the wrong flags")
+    expect((second[1].begin, second[1].end, second[2].begin) == (9, 17, 19), "the known lines have the wrong offsets")
     expect(second[1].width == 144 + 18 + 162 + 22, f"the line with a hyphen shown is {second[1].width} wide")
     # "iiii", a space, and "wide" in the second style, which makes each character 4 wider.
     expect(second[2].width == 72 + 18 + (58 + 22 + 40 + 40), f"the styled line is {second[2].width} wide")
     expect(second[2].spaces == 1, "the styled line's space is not counted")
     # A line may end after a hyphen written in the text, and then shows no added hyphen.
-    expect(shown[2] == ["xxxx open-", "air"], f"the third known paragraph came out as {shown[2]}")
-    expect([line.flags for line in printed[2]] == ["", "l"], "a hyphen that is written is taken for one shown")
+    expect(shown[2] == ["xxxx open-", "air"], f"bn-lines set the third known paragraph as {shown[2]}")
+    expect([line.flags for line in printed[2]] == ["", "l"],
+           "bn-lines flags a hyphen written in the text as an added one")
 
 
 def check_refusals(tool: Path, work: Path) -> None:
     file = work / "known.txt"
     missing = run([tool, work / "no-such-file.txt"])
-    expect(missing.returncode == 1 and b"cannot read" in missing.stderr, "a missing file was not refused")
+    expect(missing.returncode == 1 and b"cannot read" in missing.stderr, "bn-lines did not reject a missing file")
     not_a_table = work / "not-a-table.bnhy"
     not_a_table.write_bytes(b"BNHY\x02 and then nothing a table has")
     refused = run([tool, file, "--table", not_a_table])
-    expect(refused.returncode == 1 and b"bad table" in refused.stderr, "what is not a table was not refused")
+    expect(refused.returncode == 1 and b"bad table" in refused.stderr,
+           "bn-lines did not reject a file that is not a table")
     older = work / "first-version.bnhy"
     older.write_bytes(b"BNHY\x01" + bytes(11))
     refused = run([tool, file, "--table", older])
     expect(refused.returncode == 1 and b"unsupported version" in refused.stderr,
-           "a table of another version was not refused as one")
+           "bn-lines did not reject a table of another version as unsupported")
     no_width = run([tool, file, "--width", 0])
-    expect(no_width.returncode == 1 and b"bad widths" in no_width.stderr, "a width of nothing was not refused")
+    expect(no_width.returncode == 1 and b"bad widths" in no_width.stderr, "bn-lines did not reject a width of 0")
     no_memory = run([tool, file, "--nodes", 8])
-    expect(no_memory.returncode == 1 and b"no memory" in no_memory.stderr, "too few nodes were not refused")
+    expect(no_memory.returncode == 1 and b"no memory" in no_memory.stderr, "bn-lines did not reject too few nodes")
     unknown = run([tool, file, "--no-such-option"])
-    expect(unknown.returncode == 1 and b"usage:" in unknown.stderr, "an option it does not have was not refused")
+    expect(unknown.returncode == 1 and b"usage:" in unknown.stderr, "bn-lines did not reject an unknown option")
     from_input = run([tool, "--width", 350], input="aaaa bbb cc dddddddd ee\n".encode())
-    expect(from_input.returncode == 0 and from_input.stdout.count(b"\n") == 5, "text it was given to read was not set")
+    expect(from_input.returncode == 0 and from_input.stdout.count(b"\n") == 5,
+           "bn-lines did not set the text from its standard input")
 
 
 def main() -> int:
@@ -625,7 +632,7 @@ def main() -> int:
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
-    print(f"bn-lines agrees with the second reading: 480 paragraphs, {lines} lines at their full width")
+    print(f"bn-lines agrees with the second computation: 480 paragraphs, {lines} lines at their full width")
     return 0
 
 

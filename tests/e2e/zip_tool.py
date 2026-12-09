@@ -84,7 +84,7 @@ def unescaped(name: bytes) -> bytes:
 def listed(tool: str, path: Path) -> list[tuple]:
     """What `bn-zip list` reports: (checksum, size, size in the file, method, flags, name) for each entry."""
     result = run(tool, "list", str(path))
-    expect(result.returncode == 0, f"{path.name}: list ended with {result.returncode}: {result.stderr!r}")
+    expect(result.returncode == 0, f"{path.name}: list exited with {result.returncode} and printed {result.stderr!r}")
     entries = []
     for line in result.stdout.splitlines():
         crc, size, compressed, method, flags, name = line.split(None, 5)
@@ -107,15 +107,17 @@ def compare(tool: str, path: Path, cat_limit: int = 40) -> int:
             expect(mine == theirs, f"{path.name}: entry {index}: listed {mine}, expected {theirs}")
 
         result = run(tool, "check", str(path))
-        expect(result.returncode == 0, f"{path.name}: check ended with {result.returncode}: {result.stdout!r}")
-        expect(f"{len(infos)} entries, 0 failed".encode() in result.stdout, f"{path.name}: check said {result.stdout!r}")
+        expect(result.returncode == 0,
+               f"{path.name}: check exited with {result.returncode} and printed {result.stdout!r}")
+        expect(f"{len(infos)} entries, 0 failed".encode() in result.stdout,
+               f"{path.name}: check printed {result.stdout!r}")
 
         # Entries read out whole: the first few, the last, and the biggest.
         chosen = list(infos[:cat_limit]) + infos[-1:] + sorted(infos, key=lambda info: info.file_size)[-2:]
         for info in chosen:
             result = run(tool, "cat", str(path), name_bytes(info).decode("utf-8", "surrogateescape"))
-            expect(result.returncode == 0, f"{path.name}: cat {info.filename!r} ended with {result.returncode}")
-            expect(result.stdout == archive.read(info), f"{path.name}: cat {info.filename!r} gave the wrong bytes")
+            expect(result.returncode == 0, f"{path.name}: cat {info.filename!r} exited with {result.returncode}")
+            expect(result.stdout == archive.read(info), f"{path.name}: cat {info.filename!r} printed the wrong bytes")
     return len(infos)
 
 
@@ -203,14 +205,16 @@ def check_unsupported(tool: str, work: Path) -> None:
     listing = {entry[5]: entry[3] for entry in listed(tool, path)}
     expect(listing[b"good.txt"] == "deflated", "good.txt should be listed as deflated")
     result = run(tool, "check", str(path))
-    expect(result.returncode == (1 if methods else 0), f"other-methods.zip: check ended with {result.returncode}")
+    expect(result.returncode == (1 if methods else 0), f"other-methods.zip: check exited with {result.returncode}")
     expect(f"{len(methods) + 2} entries, {len(methods)} failed".encode() in result.stdout,
-           f"other-methods.zip: check said {result.stdout!r}")
+           f"other-methods.zip: check printed {result.stdout!r}")
     for name, _ in methods:
-        expect(f"FAILED  unsupported: {name}.txt".encode() in result.stdout, f"{name}.txt should be refused")
+        expect(f"FAILED  unsupported: {name}.txt".encode() in result.stdout,
+               f"check should report {name}.txt as unsupported")
         result_cat = run(tool, "cat", str(path), f"{name}.txt")
         expect(result_cat.returncode == 1 and result_cat.stdout == b"", f"cat {name}.txt should fail with no output")
-    expect(run(tool, "cat", str(path), "also-good.txt").stdout == text(3_000, 17), "also-good.txt should still read")
+    expect(run(tool, "cat", str(path), "also-good.txt").stdout == text(3_000, 17),
+           "cat should still read also-good.txt")
 
 
 def check_refusals(tool: str, work: Path, book: Path) -> None:
@@ -218,18 +222,21 @@ def check_refusals(tool: str, work: Path, book: Path) -> None:
     plain = work / "plain.txt"
     plain.write_bytes(text(10_000, 18))
     result = run(tool, "list", str(plain))
-    expect(result.returncode == 1 and b"not a zip file" in result.stderr, f"plain.txt: {result.stderr!r}")
+    expect(result.returncode == 1 and b"not a zip file" in result.stderr,
+           f"list of plain.txt does not report not a zip file: {result.stderr!r}")
 
     whole = book.read_bytes()
     cut = work / "cut.zip"
     cut.write_bytes(whole[:-30])
-    expect(run(tool, "check", str(cut)).returncode == 1, "a ZIP file cut short should be refused")
+    expect(run(tool, "check", str(cut)).returncode == 1, "check should reject a ZIP file cut short")
 
-    expect(run(tool, "list", str(work / "no-such-file.zip")).returncode == 1, "a missing file should be refused")
+    expect(run(tool, "list", str(work / "no-such-file.zip")).returncode == 1, "list should reject a missing file")
 
     result = run(tool, "cat", str(book), "no/such/entry")
-    expect(result.returncode == 1 and b"not found" in result.stderr, f"a missing entry: {result.stderr!r}")
-    expect(run(tool, "cat", str(book), "MIMETYPE").returncode == 1, "names are matched exactly")
+    expect(result.returncode == 1 and b"not found" in result.stderr,
+           f"cat of a missing entry does not report not found: {result.stderr!r}")
+    expect(run(tool, "cat", str(book), "MIMETYPE").returncode == 1,
+           "cat should match names exactly and fail for MIMETYPE")
 
     # One byte changed in the middle of an entry's data: that entry fails, and only that one.
     with zipfile.ZipFile(book) as archive:
@@ -241,10 +248,11 @@ def check_refusals(tool: str, work: Path, book: Path) -> None:
     spoiled.write_bytes(damaged)
     result = run(tool, "check", str(spoiled))
     expect(result.returncode == 1, "a damaged entry should fail the check")
-    expect(f"{count} entries, 1 failed".encode() in result.stdout, f"spoiled.zip: check said {result.stdout!r}")
-    expect(b"OEBPS/long.xhtml" in result.stdout, "the damaged entry should be named")
-    expect(run(tool, "cat", str(spoiled), "OEBPS/long.xhtml").returncode == 1, "and reading it out should fail")
-    expect(run(tool, "cat", str(spoiled), "mimetype").stdout == b"application/epub+zip", "the others still read")
+    expect(f"{count} entries, 1 failed".encode() in result.stdout, f"spoiled.zip: check printed {result.stdout!r}")
+    expect(b"OEBPS/long.xhtml" in result.stdout, "check should name the damaged entry")
+    expect(run(tool, "cat", str(spoiled), "OEBPS/long.xhtml").returncode == 1, "cat of the damaged entry should fail")
+    expect(run(tool, "cat", str(spoiled), "mimetype").stdout == b"application/epub+zip",
+           "cat should still read the other entries")
 
 
 def main() -> int:

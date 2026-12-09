@@ -195,17 +195,18 @@ def main() -> int:
             path = work / name
             path.write_bytes(data)
             well_formed, expected = reference_events(data)
-            expect(well_formed, f"{name}: Python's expat does not take it for XML, so the test is wrong")
+            expect(well_formed, f"{name}: Python's expat rejects it as XML, so the test is wrong")
             result = events_of(tool, path)
-            expect(result.returncode == 0, f"{name}: bn-xml ended with {result.returncode}: {result.stderr!r}")
+            expect(result.returncode == 0,
+                   f"{name}: bn-xml exited with {result.returncode} and printed {result.stderr!r}")
             got = result.stdout.decode("utf-8").split("\n")
-            expect(got[-1] == "", f"{name}: the last line is not ended")
+            expect(got[-1] == "", f"{name}: bn-xml's output does not end with a newline")
             got.pop()
             for number, (mine, theirs) in enumerate(zip(got, expected)):
                 expect(mine == theirs, f"{name}: event {number + 1} is {mine!r}, Python's expat has {theirs!r}")
             expect(len(got) == len(expected), f"{name}: {len(got)} events, Python's expat has {len(expected)}")
             expect(f"{len(expected)} events, checksum {checksum(expected):08x}, ".encode() in result.stderr,
-                   f"{name}: the summary is {result.stderr!r}")
+                   f"{name}: bn-xml printed the summary {result.stderr!r}")
             events += len(got)
 
         # bn-xml rejects what is not XML, and still reports the events before the error.
@@ -213,30 +214,32 @@ def main() -> int:
             path = work / name
             path.write_bytes(data)
             well_formed, expected = reference_events(data)
-            expect(not well_formed, f"{name}: Python's expat takes it for XML, so the test is wrong")
+            expect(not well_formed, f"{name}: Python's expat accepts it as XML, so the test is wrong")
             result = events_of(tool, path)
             expect(result.returncode == 1 and b"not well-formed at line " in result.stderr,
-                   f"{name}: bn-xml ended with {result.returncode}: {result.stderr!r}")
+                   f"{name}: bn-xml exited with {result.returncode} and printed {result.stderr!r}")
             got = result.stdout.decode("utf-8", "replace").split("\n")[:-1]
-            expect(got == expected, f"{name}: before the mistake bn-xml told {got!r}, Python's expat {expected!r}")
+            expect(got == expected, f"{name}: before the error bn-xml reports {got!r}, and Python's expat {expected!r}")
 
         # The same parser in little memory: enough for an ordinary chapter.
         # It has no room for a tag of 9 KB, and shortens the tag: with 16 KB,
         # to 928 bytes, and each of its values to a third of that. Everything
         # else arrives as Python's expat reports it.
         result = events_of(tool, work / "chapter.xhtml", "--memory", "16384")
-        expect(result.returncode == 0 and b"shortened" not in result.stderr, f"a chapter in 16 KB: {result.stderr!r}")
+        expect(result.returncode == 0 and b"shortened" not in result.stderr,
+               f"bn-xml fails or shortens a token in a chapter in 16 KB: {result.stderr!r}")
         result = events_of(tool, work / "long-tag.xhtml", "--memory", "16384")
         expect(result.returncode == 0 and b": 1 tokens shortened to the 928 bytes" in result.stderr,
-               f"a long tag in 16 KB: {result.stderr!r}")
+               f"bn-xml does not report shortening the long tag to 928 bytes in 16 KB: {result.stderr!r}")
         expected = reference_events(good["long-tag.xhtml"])[1]
         expect(sum(1 for line in expected if len(line) > 4000) == 2, "the long tag should have two long values")
         expected = [line[:len(line.split(" ")[0]) + 1 + 309] if line.startswith("A") else line for line in expected]
         got = result.stdout.decode("utf-8", "replace").split("\n")[:-1]
-        expect(got == expected, f"a long tag in 16 KB: bn-xml told {got!r}, and the test expects {expected!r}")
+        expect(got == expected, f"a long tag in 16 KB: bn-xml reports {got!r}, expected {expected!r}")
         result = events_of(tool, work / "deep.xml", "--memory", "12288")
-        expect(result.returncode == 1 and b"no memory" in result.stderr, f"300 levels in 12 KB: {result.stderr!r}")
-        expect(events_of(tool, work / "no-such-file.xml").returncode == 1, "a missing file should be refused")
+        expect(result.returncode == 1 and b"no memory" in result.stderr,
+               f"bn-xml does not report no memory for 300 levels in 12 KB: {result.stderr!r}")
+        expect(events_of(tool, work / "no-such-file.xml").returncode == 1, "bn-xml should reject a missing file")
 
         # In an EPUB: read out of the ZIP file, inflated and parsed in one go.
         book = work / "book.epub"
@@ -250,7 +253,8 @@ def main() -> int:
             archive.writestr("OEBPS/images/cover.jpg", b"\xff\xd8 not XML and not looked at")
             archive.writestr("OEBPS/style.css", "p { margin: 0 }")
         result = subprocess.run([tool, "book", str(book)], capture_output=True, check=False)
-        expect(result.returncode == 0, f"book.epub: bn-xml ended with {result.returncode}: {result.stdout!r}")
+        expect(result.returncode == 0,
+               f"book.epub: bn-xml exited with {result.returncode} and printed {result.stdout!r}")
         lines = result.stdout.decode("utf-8").splitlines()
         said = {}
         for line in lines[:-1]:
@@ -260,19 +264,19 @@ def main() -> int:
             wanted = [info for info in archive.infolist()
                       if info.filename.lower().endswith((".xhtml", ".html", ".htm", ".xml", ".opf", ".ncx"))]
             expect(len(wanted) == len(good) + 2 and set(said) == {info.filename for info in wanted},
-                   f"book.epub: the documents parsed were {sorted(said)}")
+                   f"book.epub: bn-xml parsed the documents {sorted(said)}")
             for info in wanted:
                 _, expected = reference_events(archive.read(info))
                 expect(said[info.filename] == ("ok", checksum(expected), len(expected)),
-                       f"book.epub: {info.filename}: bn-xml says {said[info.filename]}, "
-                       f"Python's expat ok, {checksum(expected):08x}, {len(expected)}")
+                       f"book.epub: {info.filename}: bn-xml reports {said[info.filename]}, "
+                       f"and Python's expat ok, {checksum(expected):08x}, {len(expected)}")
             # And all of them run together, which is what a device's book check reports.
             everything: list[str] = []
             for info in wanted:
                 everything += reference_events(archive.read(info))[1]
         expect(lines[-1].startswith(f"{len(wanted)} documents, 0 failed; {len(everything)} events, "
                                     f"checksum of all {checksum(everything):08x}; "),
-               f"book.epub: the last line is {lines[-1]!r}")
+               f"book.epub: bn-xml printed an unexpected last line: {lines[-1]!r}")
 
         # And an EPUB with a document in it that is not XML.
         with zipfile.ZipFile(work / "bad.epub", "w", zipfile.ZIP_DEFLATED) as archive:
@@ -282,14 +286,16 @@ def main() -> int:
         result = subprocess.run([tool, "book", str(work / "bad.epub")], capture_output=True, check=False)
         lines = result.stdout.decode("utf-8").splitlines()
         expect(result.returncode == 1 and lines[-1].startswith("3 documents, 1 failed; "),
-               f"bad.epub: bn-xml ended with {result.returncode}: {result.stdout!r}")
-        expect(lines[1].startswith("not-well-formed ") and lines[1].endswith(" bad.xhtml"), f"bad.epub: {lines[1]!r}")
-        expect(lines[0].startswith("ok ") and lines[2].startswith("ok "), f"bad.epub: the others: {lines!r}")
+               f"bad.epub: bn-xml exited with {result.returncode} and printed {result.stdout!r}")
+        expect(lines[1].startswith("not-well-formed ") and lines[1].endswith(" bad.xhtml"),
+               f"bad.epub: bn-xml does not report bad.xhtml as not well-formed: {lines[1]!r}")
+        expect(lines[0].startswith("ok ") and lines[2].startswith("ok "),
+               f"bad.epub: bn-xml does not report the other documents as ok: {lines!r}")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     print(f"{len(good)} documents, {events} events: bn-xml agrees with Python's expat about all of them; "
-          f"{len(bad)} that are not XML refused")
+          f"it rejects {len(bad)} that are not XML")
     return 0
 
 

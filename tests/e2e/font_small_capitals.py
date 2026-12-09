@@ -118,7 +118,7 @@ def main() -> int:
         preset.write_text(faces_text + "small-capitals\noldstyle-figures\n")
         image_path = work / "small.bnfn"
         result = run(tool, "build", str(preset), "--out", str(image_path))
-        expect(result.returncode == 0, f"build ended with {result.returncode} and said {result.stderr!r}")
+        expect(result.returncode == 0, f"build exited with {result.returncode} and printed {result.stderr!r}")
         said = result.stdout.decode("utf-8").splitlines()
         faces = read_image(image_path.read_bytes())
         # The serif and the sans, each at both sizes, in that order, and
@@ -128,14 +128,14 @@ def main() -> int:
         checked = 0
         for number, face in enumerate(faces):
             line = BUILD_LINE.match(said[number])
-            expect(line is not None, f"face {number}: build's line: {said[number]!r}")
+            expect(line is not None, f"face {number}: build printed an unexpected line: {said[number]!r}")
             if face.role == 2:
                 for _, first, last, at, kind in KINDS:
                     count = ord(last) - ord(first) + 1
                     expect(not any(at <= code < at + count for code in face.by_code),
                            f"face {number}: a monospace face has {kind}")
                 expect(line.group(4) is None and line.group(5) is None,
-                       f"face {number}: build says it has some: {said[number]!r}")
+                       f"face {number}: build reports some: {said[number]!r}")
                 continue
             role, style, file = named[number // len(SIZES)]
             size = SIZES[number % len(SIZES)]
@@ -145,10 +145,10 @@ def main() -> int:
                 what = f"{role} {style} at {size}, {kind}"
                 count = ord(last) - ord(first) + 1
                 wanted = substitutes(font, tag, first, last)
-                expect(len(wanted) == count, f"{what}: the font has them for {len(wanted)} of {first} to {last}")
+                expect(len(wanted) == count, f"{what}: the font has substitutes for {len(wanted)} of {first} to {last}")
                 mine = {code - at + ord(first): face.by_code[code] for code in face.by_code if at <= code < at + count}
-                expect(sorted(mine) == sorted(wanted), f"{what}: the image has them for {sorted(mine)}")
-                expect(line.group(group) == str(count), f"{what}: build said {said[number]!r}")
+                expect(sorted(mine) == sorted(wanted), f"{what}: the image has substitutes for {sorted(mine)}")
+                expect(line.group(group) == str(count), f"{what}: build printed {said[number]!r}")
                 drawn_glyphs = [wanted[character] for character in sorted(wanted)]
                 capitals = [font.glyphs[code] for code in range(ord("A"), ord("Z") + 1)]
                 for character, glyph in sorted(wanted.items()):
@@ -157,10 +157,11 @@ def main() -> int:
                     # pixel, rounded to the nearest.
                     advance = (width_of(font, glyph) * size * 4 * 2 + font.units_per_em) // (2 * font.units_per_em)
                     expect(drawn["advance"] == advance,
-                           f"{what}: that of {chr(character)} moves the pen {drawn['advance']}, not {advance}")
+                           f"{what}: the substitute for {chr(character)} moves the pen {drawn['advance']}, "
+                           f"not {advance}")
                     expect(drawn["advance"] != face.by_code[character]["advance"] or
                            drawn["pixels"] != face.by_code[character]["pixels"],
-                           f"{what}: that of {chr(character)} is the character's own glyph")
+                           f"{what}: the substitute for {chr(character)} is the character's own glyph")
                     # Kerned with every other of its kind after it, and a
                     # small capital after every capital, as the font kerns
                     # them.
@@ -168,32 +169,33 @@ def main() -> int:
                     for other in sorted(wanted):
                         units = after.get(wanted[other], 0)
                         expect(face.kern(drawn, mine[other]) == quarters(units, size, font.units_per_em),
-                               f"{what}: {chr(character)} and {chr(other)} are kerned otherwise")
+                               f"{what}: {chr(character)} and {chr(other)} are kerned differently from the font")
                         checked += 1
                     if tag != b"smcp":
                         continue
                     for capital, capital_glyph in zip(range(ord("A"), ord("Z") + 1), capitals):
                         units = kerning.after(capital_glyph, [glyph]).get(glyph, 0)
                         expect(face.kern(face.by_code[capital], drawn) == quarters(units, size, font.units_per_em),
-                               f"{what}: {chr(capital)} and {chr(character)} in small capitals are kerned otherwise")
+                               f"{what}: {chr(capital)} and {chr(character)} in small capitals are kerned "
+                               "differently from the font")
                         checked += 1
 
         # What `bn-font info` finds, reading the image as the firmware does.
         for _, first, last, at, kind in KINDS:
             count = ord(last) - ord(first) + 1
             result = run(tool, "info", str(image_path), "--glyphs", f"U+{at:04X}-U+{at + count - 1:04X}")
-            expect(result.returncode == 0, f"info ended with {result.returncode}")
+            expect(result.returncode == 0, f"info exited with {result.returncode}")
             info = result.stdout.decode("utf-8").splitlines()
             found = [GLYPH_LINE.match(line) for line in info if line.startswith("  U+")]
-            expect(len(found) == count * len(faces), f"info said {len(found)} lines of glyphs of {kind}")
+            expect(len(found) == count * len(faces), f"info printed {len(found)} glyph lines for {kind}")
             has = sum(1 for match in found if match and match.group(2) is not None)
-            expect(has == count * 2 * len(SIZES), f"info found {has} {kind}")
+            expect(has == count * 2 * len(SIZES), f"info reports {has} {kind}")
 
         # Without the two lines, none.
         plain = work / "plain.preset"
         plain.write_text(faces_text)
         result = run(tool, "build", str(plain), "--out", str(work / "plain.bnfn"))
-        expect(result.returncode == 0, f"build without them ended with {result.returncode}")
+        expect(result.returncode == 0, f"build without them exited with {result.returncode}")
         expect(all(not any(FIRST <= code < FIRST + 26 or FIRST_FIGURE <= code < FIRST_FIGURE + 10
                            for code in face.by_code)
                    for face in read_image((work / "plain.bnfn").read_bytes())),

@@ -78,7 +78,7 @@ def rows_said(characters: set[int]) -> str:
 def write_bundle(bundle_tool: str, book: Path, bundle: Path, texts: list[str], work: Path) -> set[int]:
     """Makes a bundle of the book, writes a chapter of each text into it, and returns the characters of the texts."""
     ran = run(bundle_tool, "make", book, bundle, "--written", 1_795_000_000)
-    expect(ran.returncode == 0, f"making {bundle.name} ended with {ran.returncode}")
+    expect(ran.returncode == 0, f"bn-bundle make of {bundle.name} exited with {ran.returncode}")
     characters: set[int] = set()
     for number, text in enumerate(texts):
         chapter = {"state": "whole", "reason": 0, "source_bytes": 10, "languages": [], "sizes": {},
@@ -86,16 +86,18 @@ def write_bundle(bundle_tool: str, book: Path, bundle: Path, texts: list[str], w
         described = work / f"{bundle.stem}-{number}.txt"
         described.write_bytes(segment_tool.to_text(chapter))
         ran = run(bundle_tool, "write-chapter", bundle, number, described)
-        expect(ran.returncode == 0, f"write-chapter {number} ended with {ran.returncode}: {ran.stderr.decode()!r}")
+        expect(ran.returncode == 0,
+               f"write-chapter {number} exited with {ran.returncode} and printed {ran.stderr.decode()!r}")
         characters |= {ord(letter) for letter in text}
     return characters
 
 
 def figures_line(bundle_tool: str, bundle: Path, image: Path) -> str:
     ran = run(bundle_tool, "figures", bundle, "--fonts", image)
-    expect(ran.returncode == 0, f"figures of {bundle.name} ended with {ran.returncode}: {ran.stderr.decode()!r}")
+    expect(ran.returncode == 0,
+           f"figures of {bundle.name} exited with {ran.returncode} and printed {ran.stderr.decode()!r}")
     lines = [line for line in ran.stdout.decode().splitlines() if line.startswith("characters: ")]
-    expect(len(lines) == 1, f"figures of {bundle.name} says {lines!r} of its characters")
+    expect(len(lines) == 1, f"figures of {bundle.name} does not print exactly one characters line: {lines!r}")
     return lines[0]
 
 
@@ -113,7 +115,7 @@ def main() -> int:
         (work / "asked.preset").write_text(f"characters {ASKED}\n")
         image = work / "asked.bnfn"
         ran = run(font_tool_path, "build", faces, work / "asked.preset", "--out", image)
-        expect(ran.returncode == 0, f"bn-font build ended with {ran.returncode}: {ran.stderr.decode()!r}")
+        expect(ran.returncode == 0, f"bn-font build exited with {ran.returncode} and printed {ran.stderr.decode()!r}")
         fonts = [FontFile(path) for path in files.values()]
 
         def in_fonts(character: int) -> bool:
@@ -129,22 +131,24 @@ def main() -> int:
             want = (f"characters: {rows_said(characters)}; {len(drawn(characters))} drawn, {len(lacking)} of them in "
                     "no face of the fonts.")
             got = figures_line(bundle_tool, bundle, image)
-            expect(got == want, f"figures of {bundle.name} says {got!r}, and it is {want!r}")
+            expect(got == want, f"figures of {bundle.name} prints {got!r}, expected {want!r}")
             ran = run(bundle_tool, "figures", bundle)
             expect(f"characters: {rows_said(characters)}.\n" in ran.stdout.decode(),
-                   f"figures of {bundle.name} with no fonts: {ran.stdout.decode()[-200:]!r}")
+                   f"figures of {bundle.name} with no fonts prints the wrong characters line: "
+                   f"{ran.stdout.decode()[-200:]!r}")
 
         # Both bundles together, as a preset.
         both = used[0] | used[1]
         lacking = {c for c in drawn(both) if c not in asked or not in_fonts(c)}
         ran = run(bundle_tool, "characters", *bundles, "--fonts", image)
-        expect(ran.returncode == 0, f"bn-bundle characters ended with {ran.returncode}: {ran.stderr.decode()!r}")
+        expect(ran.returncode == 0,
+               f"bn-bundle characters exited with {ran.returncode} and printed {ran.stderr.decode()!r}")
         said = ran.stdout.decode().splitlines()
         want = [f"# 2 bundles, {len(FIRST) + len(SECOND)} chapters: characters {rows_said(both)}.",
                 f"# {len(drawn(both))} drawn, {len(lacking)} of them in no face of {image}: "
                 f"{segment_tool.runs_of(lacking)}",
                 f"characters {segment_tool.runs_of(drawn(both) | READERS_OWN)}"]
-        expect(said == want, f"bn-bundle characters says\n  " + "\n  ".join(said) + "\nand it is\n  " +
+        expect(said == want, f"bn-bundle characters prints\n  " + "\n  ".join(said) + "\nand should print\n  " +
                "\n  ".join(want))
 
         # An image of exactly those characters lacks only what no font file has.
@@ -152,19 +156,20 @@ def main() -> int:
         library.write_text("\n".join(said) + "\n")
         made = work / "library.bnfn"
         ran = run(font_tool_path, "build", faces, library, "--out", made)
-        expect(ran.returncode == 0, f"bn-font build of the library's preset ended with {ran.returncode}")
+        expect(ran.returncode == 0, f"bn-font build of the library's preset exited with {ran.returncode}")
         for bundle, characters in zip(bundles, used):
             lacking = {c for c in drawn(characters) if not in_fonts(c)}
             got = figures_line(bundle_tool, bundle, made)
             expect(re.search(rf"; {len(drawn(characters))} drawn, {len(lacking)} of them in no face", got) is not None,
-                   f"figures of {bundle.name} beside the library's image says {got!r}; {len(lacking)} lack")
+                   f"figures of {bundle.name} with the library's image prints {got!r}, "
+                   f"and the fonts lack {len(lacking)}")
         expect(not {c for c in drawn(used[0]) if not in_fonts(c)}, "the first bundle has characters no font has")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     shutil.rmtree(work, ignore_errors=True)
     print(f"bn-bundle and Python agree about the characters of {len(FIRST) + len(SECOND)} chapters in two bundles, "
-          "beside two images")
+          "with two fonts images")
     return 0
 
 

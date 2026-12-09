@@ -576,7 +576,7 @@ def write_segment(chapter: dict, seed: int) -> tuple[bytes, dict]:
 def slots_of(data: bytes) -> dict:
     """Returns where a bundle's slots are, which slot is in force, and that slot's bytes."""
     expect(data[:4] == b"BNBK" and struct.unpack_from("<I", data, 4092)[0] == zlib.crc32(data[:4092]),
-           "the file's first page is not a bundle's")
+           "the file's first page is not a bundle's header page")
     documents = struct.unpack_from("<H", data, 28)[0]
     slot_at, slot_bytes, data_begin = struct.unpack_from("<III", data, 36)
     used = 24 + 88 * documents
@@ -588,7 +588,7 @@ def slots_of(data: bytes) -> dict:
             sequence = struct.unpack_from("<I", whole, 4)[0]
             if best is None or sequence > best[1]:
                 best = (slot, sequence, whole)
-    expect(best is not None, "neither slot of the bundle is whole")
+    expect(best is not None, "neither slot of the bundle is intact")
     return {"documents": documents, "slot_at": slot_at, "slot_bytes": slot_bytes, "data_begin": data_begin,
             "used": used, "slot": best[0], "sequence": best[1], "bytes": best[2],
             "data_end": struct.unpack_from("<I", best[2], 12)[0]}
@@ -608,7 +608,8 @@ def commit(data: bytes, number: int, segment: bytes, said: dict) -> bytes:
     slot."""
     slots = slots_of(data)
     begin = slots["data_end"]
-    expect(begin % SECTOR == 0 and begin <= len(data), f"the segments end at {begin}")
+    expect(begin % SECTOR == 0 and begin <= len(data), f"the segments end at {begin}, off a sector boundary or past "
+           "the file's end")
     grown = bytearray(data[:begin]) + segment
     grown += bytes(-len(grown) % SECTOR)
     slot = bytearray(slots["bytes"])
@@ -629,14 +630,14 @@ def unpack_style(data: bytes) -> dict:
     if not data:
         return {}
     has, book = struct.unpack_from("<HH", data, 0)
-    expect(has != 0 and book | has == has, f"a style record's masks are {has:#x} and {book:#x}")
+    expect(has != 0 and book | has == has, f"a style record has the invalid masks {has:#x} and {book:#x}")
     style = {}
     at = 4
     for bit, (name, packing) in enumerate(FIELDS):
         if has & (1 << bit):
             style[name] = (struct.unpack_from(packing, data, at), bool(book & (1 << bit)))
             at += struct.calcsize(packing)
-    expect(at == len(data), f"a style record of {len(data)} bytes whose fields come to {at}")
+    expect(at == len(data), f"a style record is {len(data)} bytes, and its fields total {at}")
     return style
 
 
@@ -645,7 +646,7 @@ def read_segment(data: bytes, record: dict) -> dict:
     Failure where the bytes do not follow the format, or a checksum fails."""
     expect(record["state"] in (1, 2), f"the chapter's state is {record['state']}")
     segment = data[record["segment_offset"]:record["segment_offset"] + record["segment_bytes"]]
-    expect(len(segment) == record["segment_bytes"], "the segment runs out of the file")
+    expect(len(segment) == record["segment_bytes"], "the segment runs past the end of the file")
     end = record["directory_offset"]
     directory = segment[end:end + record["directory_bytes"]]
     expect(end + record["directory_bytes"] == len(segment), "the directory does not end where the segment does")
@@ -657,7 +658,7 @@ def read_segment(data: bytes, record: dict) -> dict:
     whole = not row_count & ROWS_LEFT_OUT
     row_count &= ~ROWS_LEFT_OUT
     expect(table_count <= MOST_TABLES and row_count <= MOST_ROWS,
-           "the directory's count of tables, or of rows of characters")
+           "the directory's count of tables, or of rows of characters, is too large")
     at = 24
     index: list[tuple] = []
     page_places = set()
@@ -665,13 +666,15 @@ def read_segment(data: bytes, record: dict) -> dict:
         where, first, checksum = struct.unpack_from("<III", directory, at)
         at += 12
         count = min(256, min(blocks, 65536) - 256 * number)
-        expect(count > 0, "an index page with no block")
+        expect(count > 0, "the directory lists an index page with no block")
         page = segment[where:where + 16 * count]
         expect(zlib.crc32(page) == checksum, f"index page {number} fails its checksum")
-        expect(segment[where - 4:where] == struct.pack("<BBH", INDEX_PAGE, 0, len(page)), "an index page's head")
+        expect(segment[where - 4:where] == struct.pack("<BBH", INDEX_PAGE, 0, len(page)), "an index page's head is "
+               "malformed")
         page_places.add(where)
         records = [struct.unpack_from("<IIIBBH", page, 16 * i) for i in range(count)]
-        expect(records[0][1] == first and not any(entry[5] for entry in records), "an index page's entry or spares")
+        expect(records[0][1] == first and not any(entry[5] for entry in records), "an index page's first entry or its "
+               "spare fields are wrong")
         index += records
     ids: list[tuple] = []
     for number in range(anchor_pages):
@@ -679,7 +682,8 @@ def read_segment(data: bytes, record: dict) -> dict:
         at += 12
         page = segment[where:where + size]
         expect(0 < size <= PAGE and zlib.crc32(page) == checksum, f"anchor page {number} fails its checksum")
-        expect(segment[where - 4:where] == struct.pack("<BBH", ANCHOR_PAGE, 0, size), "an anchor page's head")
+        expect(segment[where - 4:where] == struct.pack("<BBH", ANCHOR_PAGE, 0, size), "an anchor page's head is "
+               "malformed")
         page_places.add(where)
         inside = 0
         found = 0
@@ -688,13 +692,14 @@ def read_segment(data: bytes, record: dict) -> dict:
             ids.append((name, *struct.unpack_from("<HI", page, inside + 1 + page[inside])))
             inside += len(name) + 7
             found += 1
-        expect(inside == size and found == count, f"anchor page {number} has {found} ids and says {count}")
+        expect(inside == size and found == count, f"anchor page {number} has {found} ids, and the directory states "
+               f"{count}")
     sizes = {}
     shown = []
     for _ in range(pictures):
         number, width, height, sized, spare = struct.unpack_from("<HHHBB", directory, at)
         at += 8
-        expect(spare == 0 and sized in (0, 1), "a picture's entry")
+        expect(spare == 0 and sized in (0, 1), "a picture's entry in the directory is malformed")
         shown.append(number)
         if sized:
             sizes[number] = (width, height)
@@ -705,7 +710,8 @@ def read_segment(data: bytes, record: dict) -> dict:
         first, where, checksum = struct.unpack_from("<III", directory, at)
         at += 12
         kind, count, size = struct.unpack_from("<BBH", segment, where - 4)
-        expect(kind == COLUMNS_PAGE and 2 <= count <= MOST_COLUMNS and size == 4 * count, f"table {number}'s page head")
+        expect(kind == COLUMNS_PAGE and 2 <= count <= MOST_COLUMNS and size == 4 * count, f"table {number}'s page has "
+               "a malformed head")
         page = segment[where:where + size]
         expect(zlib.crc32(page) == checksum, f"table {number}'s page fails its checksum")
         expect(not tables or tables[-1]["first"] < first, "the tables are not in the chapter's order")
@@ -718,11 +724,12 @@ def read_segment(data: bytes, record: dict) -> dict:
         at += 8
         size = 34 * row_count
         expect(segment[characters_place - 4:characters_place] == struct.pack("<BBH", CHARACTERS_PAGE, row_count, size),
-               "the page of characters' head")
+               "the page of characters has a malformed head")
         page = segment[characters_place:characters_place + size]
         expect(zlib.crc32(page) == checksum, "the page of characters fails its checksum")
         numbers = [struct.unpack_from("<H", page, 34 * i)[0] for i in range(row_count)]
-        expect(numbers == sorted(set(numbers)) and numbers[-1] <= 0x10FF, f"the rows of characters: {numbers[:5]}")
+        expect(numbers == sorted(set(numbers)) and numbers[-1] <= 0x10FF, "the rows of characters are out of order "
+               f"or out of range: {numbers[:5]}")
         for i, number in enumerate(numbers):
             bits = page[34 * i + 2:34 * i + 34]
             row = {(number << 8) + n for n in range(256) if bits[n // 8] >> (n % 8) & 1}
@@ -732,7 +739,7 @@ def read_segment(data: bytes, record: dict) -> dict:
     for _ in range(languages):
         tags.append(directory[at + 1:at + 1 + directory[at]])
         at += 1 + directory[at]
-    expect(at == len(directory), "the directory is not as long as what it holds")
+    expect(at == len(directory), "the directory's length differs from the length of its entries")
 
     # The records, from the first to the directory.
     blocks_read: list[dict] = []
@@ -746,17 +753,19 @@ def read_segment(data: bytes, record: dict) -> dict:
         body = segment[at + 4:at + 4 + size]
         expect(at + 4 + size <= end, "a record runs into the directory")
         if kind in (INDEX_PAGE, ANCHOR_PAGE):
-            expect(at + 4 in page_places and byte == 0, "a page that the directory does not have")
+            expect(at + 4 in page_places and byte == 0, "the records hold a page that the directory does not list")
             pages += 1
             at += 4 + size
             continue
         if kind == COLUMNS_PAGE:
-            expect(at + 4 in table_places and block is None, "a columns page that the directory does not have")
+            expect(at + 4 in table_places and block is None, "the records hold a columns page that the directory does "
+                   "not list")
             pages += 1
             at += 4 + size
             continue
         if kind == CHARACTERS_PAGE:
-            expect(at + 4 == characters_place and block is None, "a page of characters the directory does not have")
+            expect(at + 4 == characters_place and block is None, "the records hold a page of characters that the "
+                   "directory does not list")
             pages += 1
             at += 4 + size
             continue
@@ -767,11 +776,12 @@ def read_segment(data: bytes, record: dict) -> dict:
             at += 4 + size
             continue
         if kind == END:
-            expect(size == 8 and byte in (0, CARRIED_ON), "a block's end is not 8 bytes, or says what there is not")
+            expect(size == 8 and byte in (0, CARRIED_ON), "a block's end is not 8 bytes, or has an unknown flag")
             said, checksum = struct.unpack("<II", body)
             crc = zlib.crc32(segment[at:at + 8], crc)
             expect(checksum == crc, f"block {len(blocks_read)} fails its checksum")
-            expect(said == max(block["characters"], 1), f"block {len(blocks_read)} says it is {said} characters")
+            expect(said == max(block["characters"], 1), f"block {len(blocks_read)}'s end states {said} characters, "
+                   "which its items do not hold")
             expect(said <= MOST_BLOCK, f"block {len(blocks_read)} is longer than a block may be")
             block["characters"] = said
             block["carried_on"] = byte == CARRIED_ON
@@ -781,9 +791,9 @@ def read_segment(data: bytes, record: dict) -> dict:
             at += 12
             continue
         crc = zlib.crc32(segment[at:at + 4 + size], crc)
-        expect(size <= MOST_ITEM, "an item longer than an item may be")
+        expect(size <= MOST_ITEM, "an item is longer than an item may be")
         if kind == TEXT:
-            expect(size > 0 and (body[0] & 0xC0) != 0x80, "a text item that begins inside a character")
+            expect(size > 0 and (body[0] & 0xC0) != 0x80, "a text item begins inside a character")
             body.decode()  # Whole characters, or this raises.
             if block["items"] and block["items"][-1][0] == "text":
                 block["items"][-1] = ("text", block["items"][-1][1] + body)
@@ -792,28 +802,29 @@ def read_segment(data: bytes, record: dict) -> dict:
             block["characters"] += size
         elif kind == STYLE:
             bits, book, family, language, run_size = struct.unpack("<HHBBH", body)
-            expect(family < 16 and language <= languages, "a style item")
+            expect(family < 16 and language <= languages, "a style item is malformed")
             block["items"].append(("style", bits, book, family & 7, bool(family & 8), language, run_size))
         elif kind == LINK:
             chapter, name_size = struct.unpack_from("<HB", body, 0)
-            expect(size == 3 + name_size and byte < 3, "a link")
+            expect(size == 3 + name_size and byte < 3, "a link item is malformed")
             block["items"].append(("link", byte, chapter, body[3:]))
         elif kind == ENDLINK:
-            expect(size == 0, "a link's end")
+            expect(size == 0, "a link's end item is malformed")
             block["items"].append(("endlink",))
         elif kind == PICTURE:
             number, bits, *amounts = struct.unpack_from("<HHhhhhhh", body, 0)
-            expect(size <= 16 + 255, "a picture's text")
+            expect(size <= 16 + 255, "a picture's text is too long")
             block["items"].append(("picture", number, bits, tuple(amounts[:3]), tuple(amounts[3:]), body[16:]))
             block["characters"] += 1
         else:
-            raise Failure(f"an item of the kind {kind}")
+            raise Failure(f"an item of the unknown kind {kind}")
         at += 4 + size
     expect(block is None and at == end, "the records do not end at the directory, between two blocks")
-    expect(len(blocks_read) == blocks and before == characters, "not the blocks or characters the directory says")
+    expect(len(blocks_read) == blocks and before == characters, "the blocks or characters differ from the directory's "
+           "counts")
     expect(pages == index_pages + anchor_pages + table_count + (1 if row_count else 0),
-           "pages among the records that the directory does not have")
-    expect(len(index) == min(blocks, 65536), "the index has not a record for each block")
+           "the records hold pages that the directory does not list")
+    expect(len(index) == min(blocks, 65536), "the index does not have a record for each block")
     for number, entry in enumerate(index):
         found = blocks_read[number]
         breaking = found["style"]["breaking"][0][0] & 0xFF if "breaking" in found["style"] else 0
@@ -863,7 +874,8 @@ def check_characters(tool: str, bundle: Path, number: int, facts: dict, read: di
     """Checks that a chapter's page of characters, as this script reads it, holds the characters worked out from its
     text, and that bn-bundle chapter prints them; returns the characters."""
     wanted = set().union(*facts["kept"].values())
-    expect(read["kept"] == wanted and read["whole"] == facts["whole"], f"{what}'s page of characters")
+    expect(read["kept"] == wanted and read["whole"] == facts["whole"], f"{what}'s page of characters differs from the "
+           "characters of its text")
     said = [line for line in run(tool, "chapter", bundle, number).stdout.decode().split("\n")
             if line.startswith("# characters:")]
     expect(said == [f"# characters: {len(wanted)} in {len(facts['kept'])} row{'' if len(facts['kept']) == 1 else 's'}"
@@ -879,7 +891,7 @@ def run(tool: str, *arguments) -> subprocess.CompletedProcess:
 def printed(tool: str, bundle: Path, number: int) -> bytes:
     """Returns what bn-bundle chapter prints, without the lines that describe the chapter and are not part of it."""
     ran = run(tool, "chapter", bundle, number)
-    expect(ran.returncode == 0, f"bn-bundle chapter {number} ended with {ran.returncode}: {ran.stderr.decode()!r}")
+    expect(ran.returncode == 0, f"bn-bundle chapter {number} exited with {ran.returncode}: {ran.stderr.decode()!r}")
     return b"".join(line + b"\n" for line in ran.stdout.split(b"\n")[:-1] if not line.startswith(b"#"))
 
 
@@ -903,7 +915,8 @@ def check_finds(tool: str, bundle: Path, number: int, chapter: dict, offsets: li
 
     def said(what: str, value) -> str:
         ran = run(tool, "find", bundle, number, what, value)
-        expect(ran.returncode == 0, f"find {what} {value!r} ended with {ran.returncode}: {ran.stderr.decode()!r}")
+        expect(ran.returncode == 0, f"bn-bundle find {what} {value!r} exited with {ran.returncode}: "
+               f"{ran.stderr.decode()!r}")
         return ran.stdout.decode().strip()
 
     def place(block: int, into: int) -> str:
@@ -926,12 +939,14 @@ def check_finds(tool: str, bundle: Path, number: int, chapter: dict, offsets: li
         # The last block that began at or before the place.
         last = max(index for index, other in enumerate(blocks) if other["source"] <= found["source"])
         got = said("source", found["source"])
-        expect(got == place(last, 0), f"find source {found['source']}: {got}, and block {last} is the last there")
+        expect(got == place(last, 0), f"find source {found['source']}: {got}, and block {last} is the last to begin "
+               "at or before it")
         looked += 5
-    expect(said("block", len(blocks)) == "none", "a block the chapter does not have")
-    expect(said("characters", facts["characters"]) == place(len(blocks), 0), "the place after the last character")
+    expect(said("block", len(blocks)) == "none", "bn-bundle find finds a block that the chapter does not have")
+    expect(said("characters", facts["characters"]) == place(len(blocks), 0), "bn-bundle find reports the wrong place "
+           "after the last character")
     expect(said("source", 0) == place(max([0] + [index for index, other in enumerate(blocks) if other["source"] == 0]),
-                                      0), "a place before every block")
+                                      0), "bn-bundle find reports the wrong place before every block")
     seen = set()
     for name, block, into in facts["ids"]:
         if name in seen or rng.random() < (0.9 if many else 0.98):
@@ -940,7 +955,7 @@ def check_finds(tool: str, bundle: Path, number: int, chapter: dict, offsets: li
         got = said("id", printable(name).decode())
         expect(got == place(block, into), f"find id {name[:40]!r}: {got}")
         looked += 1
-    expect(said("id", "no-such-id") == "none", "an id the chapter does not have")
+    expect(said("id", "no-such-id") == "none", "bn-bundle find finds an id that the chapter does not have")
     return looked + 4
 
 
@@ -956,9 +971,9 @@ def main() -> int:
         book = epub_tool.books(work)[0]
         bundle = work / "book.bundle"
         ran = run(tool, "make", book, bundle, "--written", 1_795_000_000)
-        expect(ran.returncode == 0, f"making the bundle ended with {ran.returncode}")
+        expect(ran.returncode == 0, f"bn-bundle make exited with {ran.returncode}")
         documents = slots_of(bundle.read_bytes())["documents"]
-        expect(documents >= 12, f"the book has {documents} documents")
+        expect(documents >= 12, f"the book has only {documents} documents")
 
         chapters = [make_chapter(1, 40, [], True),
                     with_tables(make_chapter(2, 300, [b"fr", b"grc", b"en-GB"], False), 2),
@@ -974,14 +989,15 @@ def main() -> int:
             described = work / f"chapter-{number}.txt"
             described.write_bytes(text)
             ran = run(tool, "write-chapter", bundle, 2 * number, described)
-            expect(ran.returncode == 0, f"write-chapter {number} ended with {ran.returncode}: {ran.stderr.decode()!r}")
+            expect(ran.returncode == 0, f"bn-bundle write-chapter {number} exited with {ran.returncode}: "
+                   f"{ran.stderr.decode()!r}")
             data = bundle.read_bytes()
             record = record_of(data, 2 * number)
             read = read_segment(data, record)
             same_text(to_text(read), text, f"chapter {number} as the tool wrote it")
             tables = [{"first": table["first"], "columns": table["columns"]} for table in facts["tables"]]
-            expect(read["tables"] == tables, f"chapter {number}'s tables as the tool wrote them: {read['tables'][:3]}, "
-                   f"and they are {tables[:3]}")
+            expect(read["tables"] == tables, f"chapter {number}'s tables as bn-bundle wrote them: "
+                   f"{read['tables'][:3]}, and the chapter's are {tables[:3]}")
             expect((record["blocks"], record["characters"], record["left_out"]) ==
                    (len(facts["blocks"]), facts["characters"], facts["left_out"]), f"chapter {number}'s record: {record}")
             columns = [line for line in run(tool, "chapter", bundle, 2 * number).stdout.split(b"\n")
@@ -989,13 +1005,14 @@ def main() -> int:
             expect(columns == [b"# columns of the table at block %d:" % table["first"]
                                + b"".join(b" %d/%d" % column for column in table["columns"]) for table in tables],
                    f"the columns bn-bundle prints of chapter {number}: {columns[:3]}")
-            expect(record["classes"] == facts["classes"], f"chapter {number}'s text by class: {record['classes']}, "
-                   f"and it is {facts['classes']}")
-            expect(record["rows"] == facts["rows"], f"chapter {number}'s rows of characters")
+            expect(record["classes"] == facts["classes"], f"chapter {number}'s record counts text by class as "
+                   f"{record['classes']}, and the chapter has {facts['classes']}")
+            expect(record["rows"] == facts["rows"], f"chapter {number}'s record has the wrong count of rows of "
+                   "characters")
             wanted = check_characters(tool, bundle, 2 * number, facts, read, f"chapter {number}")
             expect(ran.stdout.decode().startswith(f"blocks={len(facts['blocks'])} characters={facts['characters']} "
                                                   f"bytes={record['segment_bytes']} "),
-                   f"what write-chapter said: {ran.stdout!r}")
+                   f"bn-bundle write-chapter prints a different summary: {ran.stdout!r}")
             # The tool writes text items of at most a kilobyte, however long the text it was given.
             same_text(printed(tool, bundle, 2 * number), text, f"chapter {number}, written and printed by the tool")
             if facts["blocks"]:
@@ -1008,8 +1025,10 @@ def main() -> int:
             bundle.write_bytes(data)
             mine = read_segment(data, record_of(data, 2 * number + 1))
             same_text(to_text(mine), text, f"chapter {number} as this wrote it, read here")
-            expect(mine["kept"] == wanted, f"chapter {number}'s page of characters as this wrote it, read here")
-            expect(mine["tables"] == tables, f"chapter {number}'s tables as this wrote them")
+            expect(mine["kept"] == wanted, f"chapter {number}'s page of characters, as this script wrote and read it, "
+                   "is wrong")
+            expect(mine["tables"] == tables, f"chapter {number}'s tables, as this script wrote and read them, are "
+                   "wrong")
             same_text(printed(tool, bundle, 2 * number + 1), text, f"chapter {number} as this wrote it")
             if facts["blocks"]:
                 looked += check_finds(tool, bundle, 2 * number + 1, chapter,
@@ -1023,7 +1042,8 @@ def main() -> int:
         again = work / "again.txt"
         again.write_bytes(run(tool, "chapter", bundle, 7).stdout)
         ran = run(tool, "write-chapter", bundle, 11, again)
-        expect(ran.returncode == 0, f"writing a chapter from what was printed ended with {ran.returncode}")
+        expect(ran.returncode == 0, "bn-bundle write-chapter of a chapter that it printed exited with "
+               f"{ran.returncode}")
         same_text(printed(tool, bundle, 11), to_text(chapters[3]), "a chapter written from what was printed")
 
         # The chapters written first are unchanged after ten more chapters.
@@ -1043,31 +1063,34 @@ def main() -> int:
             (work / "spoiled.bundle").write_bytes(spoiled)
             ran = run(tool, "chapter", work / "spoiled.bundle", 3)
             expect(ran.returncode == 1 and b"damaged" in ran.stderr,
-                   f"byte {at} of a segment changed: bn-bundle chapter ended with {ran.returncode}, {ran.stderr!r}")
+                   f"byte {at} of a segment changed: bn-bundle chapter exited with {ran.returncode}, {ran.stderr!r}")
             changed += 1
 
         # The tool reports each request that it cannot carry out.
         ran = run(tool, "chapter", bundle, 10)
-        expect(ran.returncode == 1 and b"not imported" in ran.stderr, f"a chapter not imported: {ran.stderr!r}")
+        expect(ran.returncode == 1 and b"not imported" in ran.stderr, "a chapter that has not been imported: "
+               f"{ran.stderr!r}")
         ran = run(tool, "chapter", bundle, documents)
-        expect(ran.returncode == 1 and b"no chapter" in ran.stderr, f"a chapter the book has not: {ran.stderr!r}")
+        expect(ran.returncode == 1 and b"no chapter" in ran.stderr, "a chapter that the book does not have: "
+               f"{ran.stderr!r}")
         (work / "bad.txt").write_bytes(b"chapter whole 0 0\nblock paragraph 0 0\ntext fine\nsomething else\nend\n")
         ran = run(tool, "write-chapter", bundle, 10, work / "bad.txt")
         expect(ran.returncode == 1 and b"bad.txt:4: not a line of a chapter" in ran.stderr,
-               f"text that is no chapter: {ran.returncode} {ran.stderr!r}")
+               f"text that is not a chapter: {ran.returncode} {ran.stderr!r}")
         (work / "bad.txt").write_bytes(b"chapter whole 0 0\ntext outside a block\n")
         ran = run(tool, "write-chapter", bundle, 10, work / "bad.txt")
-        expect(ran.returncode == 1 and b"bad.txt:2: misused" in ran.stderr, f"text out of turn: {ran.stderr!r}")
-        expect(record_of(bundle.read_bytes(), 10)["state"] == 0, "a chapter that could not be written was committed")
+        expect(ran.returncode == 1 and b"bad.txt:2: misused" in ran.stderr, f"text outside a block: {ran.stderr!r}")
+        expect(record_of(bundle.read_bytes(), 10)["state"] == 0, "bn-bundle committed a chapter that it could not "
+               "write")
         # A block whose place in the source is not known begins where the block before it began.
         (work / "unplaced.txt").write_bytes(b"chapter whole 0 900\nblock paragraph 0 500\ntext a\nend\n"
                                             b"block paragraph 0 -\ntext b\nend\n")
         ran = run(tool, "write-chapter", bundle, 10, work / "unplaced.txt")
         expect(ran.returncode == 0, f"a block with no place in the source: {ran.returncode} {ran.stderr!r}")
         expect(printed(tool, bundle, 10).count(b"block paragraph 0 500\n") == 2,
-               f"a block with no place in the source is printed {printed(tool, bundle, 10)!r}")
+               f"bn-bundle prints a block with no place in the source as {printed(tool, bundle, 10)!r}")
         ran = run(tool, "find", bundle, 0, "nothing", 3)
-        expect(ran.returncode == 2, f"find of what is no kind of place ended with {ran.returncode}")
+        expect(ran.returncode == 2, f"bn-bundle find with an unknown kind of place exited with {ran.returncode}")
 
         # A character from each of 125 rows, five more than a page of characters has room for, written by the tool
         # and by this script.
@@ -1076,12 +1099,14 @@ def main() -> int:
                               ("text", "".join(chr((row << 8) + 0x41) for row in range(1, 126)).encode()),
                               ("end",)]}
         facts = facts_of(crowded)
-        expect(len(facts["kept"]) == MOST_ROWS and not facts["whole"], "the crowded chapter's rows, worked out")
+        expect(len(facts["kept"]) == MOST_ROWS and not facts["whole"], "the script computes the wrong rows for the "
+               "crowded chapter")
         (work / "crowded.txt").write_bytes(to_text(crowded))
         ran = run(tool, "write-chapter", bundle, 10, work / "crowded.txt")
-        expect(ran.returncode == 0, f"write-chapter of the crowded chapter ended with {ran.returncode}")
+        expect(ran.returncode == 0, f"bn-bundle write-chapter of the crowded chapter exited with {ran.returncode}")
         data = bundle.read_bytes()
-        expect(record_of(data, 10)["left_out"] == 1, "the crowded chapter's rows past the most are not left out")
+        expect(record_of(data, 10)["left_out"] == 1, "bn-bundle does not leave out the crowded chapter's rows beyond "
+               "the limit")
         check_characters(tool, bundle, 10, facts, read_segment(data, record_of(data, 10)), "the crowded chapter")
         segment, said = write_segment(crowded, 7)
         bundle.write_bytes(commit(bundle.read_bytes(), 10, segment, said))
@@ -1092,9 +1117,9 @@ def main() -> int:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     shutil.rmtree(work, ignore_errors=True)
-    print(f"bn-bundle and Python agree about {2 * len(chapters)} chapters of {blocks} blocks, written by each and read "
-          f"by the other; about {looked} places looked for in them; and that {changed} segments with a byte changed "
-          "are damaged.")
+    print(f"bn-bundle and Python agree on {2 * len(chapters)} chapters of {blocks} blocks, each written by one and "
+          f"read by the other; on {looked} places searched for in them; and that {changed} segments with a byte "
+          "changed are damaged.")
     return 0
 
 

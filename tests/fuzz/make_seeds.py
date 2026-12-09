@@ -2219,6 +2219,10 @@ def svg_seeds() -> None:
          drawing(b"<path fill='none' stroke='#000' stroke-width='3' stroke-linejoin='round' d='" + LONG_DATA + b"'/>"
                  b"<path stroke='#444' d='" + LONG_DATA + b"'/>"
                  b"<path fill='none' stroke='#000' d='" + LONG_DATA + b"' stroke-width='4'/>"), piece=5, rows=2)
+    seed("long-path-data-stroked-by-a-style-sheet",
+         drawing(b"<style>.st0{fill:none;stroke:#000;stroke-width:2}path{stroke-linejoin:round}</style>"
+                 b"<path class='st0' d='" + LONG_DATA + b"'/><path d='" + LONG_DATA + b"' class='st0'/>"
+                 b"<path class='st0' d='" + LONG_DATA + b"' style='stroke-width:3'/>"), piece=5, rows=2)
     seed("hairlines-a-pixel-wide",
          drawing(b"<g stroke='#000' fill='none' stroke-width='.05'><path d='M2 2h36l-30 18'/>"
                  b"<g transform='scale(6 .5)'><line x1='1' y1='40' x2='5' y2='44'/></g>"

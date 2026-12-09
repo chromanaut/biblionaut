@@ -2560,6 +2560,47 @@ TEST(SvgRender, StrokesLongPathDataAsItArrivesIfItHasAStrokeAndNoFill) {
   }
 }
 
+TEST(SvgRender, StylesLongPathDataFromTheSheetBeforeItDrawsTheData) {
+  std::string data = "M2 10";
+  for (int step = 0; step < 600; ++step) {
+    data += "h.06";
+  }
+  ASSERT_GT(data.size(), 4 * SvgRenderer::kHeldPathData);
+  const Drawing written =
+      DrawBody("<path fill='none' stroke='#000' stroke-width='2' stroke-linecap='square' d='" + data + "'/>");
+  ASSERT_NEAR(written.Covered(), 38 * 2, 1);
+  // A rule for a class that the tag names before its data, a rule for the
+  // element's name, and a rule that overrides attributes written after the
+  // data, as a rule overrides any attribute.
+  const std::string_view rule = "{fill:none;stroke:#000;stroke-width:2;stroke-linecap:square}</style>";
+  for (const std::string_view styled :
+       {"<style>.line RULE<path class='line' d='DATA'/>", "<style>path RULE<path d='DATA'/>",
+        "<style>.line RULE<path class='other line' d='DATA' stroke-width='5' fill='#888'/>"}) {
+    std::string body(styled);
+    body.replace(body.find("RULE"), 4, rule);
+    body.replace(body.find("DATA"), 4, data);
+    const Drawing drawing = DrawBody(body);
+    EXPECT_EQ(drawing.report.leftOut, 0u) << styled;
+    EXPECT_EQ(drawing.report.strokes, 1u) << styled;
+    EXPECT_EQ(drawing.report.shapes, 0u) << styled;
+    EXPECT_EQ(drawing.gray, written.gray) << styled;
+    // The same in any strips and pieces, with no more searches in any call
+    // than a call may make, which Draw() checks.
+    const std::string file = Svg(40, 20, body);
+    for (const std::size_t piece : {std::size_t{1}, std::size_t{7}, std::size_t{511}}) {
+      EXPECT_EQ(Draw(file, 40, 20, 3, piece).gray, written.gray) << styled << piece;
+    }
+  }
+  // A class that the tag names after its data is too late: the renderer was
+  // filling the outline, and reports the stroke that it did not draw.
+  std::string late = "<style>.line RULE<path d='DATA' class='line'/>";
+  late.replace(late.find("RULE"), 4, rule);
+  late.replace(late.find("DATA"), 4, data);
+  const Drawing drawing = DrawBody(late);
+  EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kStroke}));
+  EXPECT_EQ(drawing.Covered(), 0.0);
+}
+
 TEST(SvgRender, FillsOrStrokesLongPathDataAndReportsWhatItDoesNotDraw) {
   std::string data = "M2 2";
   for (int step = 0; step < 300; ++step) {
@@ -2575,7 +2616,7 @@ TEST(SvgRender, FillsOrStrokesLongPathDataAndReportsWhatItDoesNotDraw) {
   // has begun is not drawn.
   for (const std::string_view late :
        {"<path fill='none' stroke='#000' d='DATA' stroke-width='3'/>",
-        "<style>.wide { stroke-width: 3 }</style><path class='wide' fill='none' stroke='#000' d='DATA'/>",
+        "<style>.wide { stroke-width: 3 }</style><path fill='none' stroke='#000' d='DATA' class='wide'/>",
         "<path fill='none' d='DATA' stroke='#000'/>"}) {
     std::string body(late);
     body.replace(body.find("DATA"), 4, data);

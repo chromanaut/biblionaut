@@ -169,6 +169,7 @@ So the stroke has the width SVG specifies in the outline's own coordinate system
 - **How it works**: the stroker turns each segment of the outline into a piece as wide as the stroke.
   At each corner between two segments it adds a piece that fills the corner's outer side as `stroke-linejoin` specifies: a miter, a round join or a bevel.
   A miter extends as far as `stroke-miterlimit` allows, and the stroker draws a bevel beyond that.
+  Where the outline turns straight back on itself, a round join is half a circle, whatever the caps are, and a miter or a bevel adds nothing.
   At each open end it adds a cap as `stroke-linecap` specifies: butt, round or square.
   A subpath of zero length becomes a dot if its caps are round or square.
   Every piece has the same winding direction, so that the nonzero rule fills overlapping pieces as one shape.
@@ -265,7 +266,8 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   In books, the path data that a transform follows is short enough to fit in those 512 bytes.
   If a transform follows longer path data, the renderer leaves the shape out and reports it.
   The renderer either fills or strokes longer path data as it arrives: it strokes the data if by then the shape has a stroke and no fill, and fills it otherwise.
-  It leaves out and reports a stroke or fill that the shape turns out to have later, and a stroke that changes after the path data has begun.
+  Before it chooses, it applies the style sheet's rules for the element's name and for the classes that the tag has specified so far, so a sheet that sets `fill: none` and a stroke for a class paints a long outline whose tag names the class before its path data.
+  It leaves out and reports a stroke or fill that the shape turns out to have later, and a stroke that changes after the path data has begun: by a later attribute, or by a rule for a class that the tag names after the data.
   In books, longer path data that is stroked and not filled, which the renderer draws, is more common than longer path data that is both stroked and filled, which the renderer fills without its strokes.
 - **Placement**: the renderer fits the drawing to the size that the caller specifies, and `PlaceOn()` then maps it through a matrix into the strips' pixels.
   The matrix can move the drawing to the middle of a page, or rotate it into the rows of a panel that is mounted rotated in its device.
@@ -298,6 +300,7 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   The number of segments those commands produce is bounded (`kMostLinesPerStep`), including a stroke's dashes.
   The renderer draws a shape's stroke in the call after its fill.
   It searches the records of kept definitions at most three times: once to find what a gradient's `href` refers to, twice to style an element and find the gradient it is filled with, and a third time, for a `use`, to find the element it refers to.
+  The call that begins to draw path data too long to hold searches once, to style the shape, and then returns.
   It parses a piece of a style sheet's text in the call that the piece arrives in.
 - **Bad input**: the renderer does not trust the file.
   Whatever its bytes, rendering ends in a status (`ok`, `not svg`, `malformed`, `truncated`), and the renderer has drawn everything before an error.

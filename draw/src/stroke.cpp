@@ -289,12 +289,13 @@ void Stroker::Join(Point at, const Line& before, const Way& after, std::int64_t 
   const std::int64_t cross = ShiftDown((way.x * after.y) - (way.y * after.x), kWayBits);
   const std::int64_t dot = ShiftDown((way.x * after.x) + (way.y * after.y), kWayBits);
   if (cross == 0) {
-    // Straight on, or straight back: going straight back gets a round end if
-    // the join is round, and a miter or a bevel has nothing to fill.
+    // Straight on, or straight back. A round join where the line goes
+    // straight back is half a circle, whatever the stroke's ends are; a miter
+    // there is beyond any limit, and a bevel has nothing to fill.
     end = Square(at, way);
     start = Square(at, after);
     if (dot < 0 && style_.join == StrokeJoin::kRound) {
-      Cap(at, way);
+      RoundEnd(at, way);
     }
     return;
   }
@@ -375,11 +376,18 @@ void Stroker::Cap(Point at, const Way& way) noexcept {
       out_->LineTo(Off(at, -leftX, -leftY));
       break;
     case StrokeCap::kRound:
-      out_->MoveTo(Off(at, leftX, leftY));
-      Arc(at, {.x = leftX, .y = leftY}, kHalfTurn, kRoundSteps / 2);
-      out_->LineTo(Off(at, -leftX, -leftY));
-      break;
+      RoundEnd(at, way);
+      return;
   }
+  out_->Close();
+}
+
+void Stroker::RoundEnd(Point at, const Way& way) noexcept {
+  const std::int64_t leftX = -way.y;
+  const std::int64_t leftY = way.x;
+  out_->MoveTo(Off(at, leftX, leftY));
+  Arc(at, {.x = leftX, .y = leftY}, kHalfTurn, kRoundSteps / 2);
+  out_->LineTo(Off(at, -leftX, -leftY));
   out_->Close();
 }
 

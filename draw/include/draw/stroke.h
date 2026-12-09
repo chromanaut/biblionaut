@@ -141,6 +141,9 @@ class Stroker final : public LineSink {
   // emits the corner's piece, and sets how the two lines' pieces end and begin.
   void Join(Point at, const Line& before, const Way& after, std::int64_t afterLength, Edge& end, Edge& start) noexcept;
   void Cap(Point at, const Way& way) noexcept;
+  // Half a circle at `at`, on the side that `way` points to: a round cap, or
+  // a round join where the outline goes straight back.
+  void RoundEnd(Point at, const Way& way) noexcept;
   void Dot(Point at, const Way& way) noexcept;
   Edge Square(Point at, const Way& way) noexcept;
   void Emit(const Edge& start, const Edge& end) noexcept;

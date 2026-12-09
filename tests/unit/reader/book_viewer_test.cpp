@@ -4649,8 +4649,12 @@ TEST(BookViewer, FreesAllItsMemoryAfterShowingTheNoteWhereTheImporterDoesNotFitB
   Fixture fixture;
   fixture.giveUpMemory = true;
   // A budget that no heap can provide, so that the importer fits neither
-  // beside the panel's memory nor in all the memory the viewer can free.
-  constexpr std::size_t kNoHeapHasIt = std::size_t{1} << 42U;
+  // beside the panel's memory nor in all the memory the viewer can free. It
+  // is far more than the address space of any desktop, so the allocation
+  // fails at once on every one. A smaller size that one system reserves
+  // without backing it, as macOS does, would succeed there, and the
+  // importer would then fill it with zeros until the system stopped it.
+  constexpr std::size_t kNoHeapHasIt = std::size_t{1} << 62U;
   fixture.budget = bn::epub::MemoryBudget{.packageBytes = kNoHeapHasIt, .xmlBytes = 24576, .rulesBytes = 24576};
   fixture.EpubBook("book", "/pages/book.epub", 2, 12, {0});
   fixture.Start();

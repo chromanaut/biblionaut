@@ -520,6 +520,53 @@ TEST(BookImporter, ReportsWhatFailedAndWhy) {
   EXPECT_FALSE(card.storage.Has("/no-folder/a.bundle"));
 }
 
+TEST(BookImporter, ReportsAFullCardApartFromOtherFailures) {
+  Card card;
+  BookImporter importer(card.storage, kBudgetWithoutPsram);
+  ASSERT_TRUE(importer.HasMemory());
+
+  // The card has no room to create the bundle.
+  ASSERT_TRUE(importer.OpenBook(kBook));
+  StepThrough(importer);
+  card.storage.failCreates = StorageStatus::kNoSpace;
+  EXPECT_FALSE(importer.BeginBundle(kBundle, 0, "a test"));
+  EXPECT_EQ(importer.Failed(), Failure::kBundleNotCreated);
+  EXPECT_TRUE(importer.CardFull());
+
+  // Opening the book again clears it, and creating the bundle fails for
+  // another reason.
+  importer.Close();
+  ASSERT_TRUE(importer.OpenBook(kBook));
+  EXPECT_FALSE(importer.CardFull());
+  StepThrough(importer);
+  card.storage.failCreates = StorageStatus::kFailed;
+  EXPECT_FALSE(importer.BeginBundle(kBundle, 0, "a test"));
+  EXPECT_EQ(importer.Failed(), Failure::kBundleNotCreated);
+  EXPECT_FALSE(importer.CardFull());
+  card.storage.failCreates = StorageStatus::kOk;
+
+  // The card has no room for the bundle's first write, which the importer
+  // makes as it begins the bundle.
+  importer.Close();
+  ASSERT_TRUE(importer.OpenBook(kBook));
+  StepThrough(importer);
+  card.storage.failWrites = StorageStatus::kNoSpace;
+  EXPECT_FALSE(importer.BeginBundle(kBundle, 0, "a test"));
+  EXPECT_EQ(importer.Failed(), Failure::kBundleNotMade);
+  EXPECT_STREQ(importer.FailedStatus(), "store failed");
+  EXPECT_TRUE(importer.CardFull());
+
+  // The same write fails for another reason.
+  importer.Close();
+  ASSERT_TRUE(importer.OpenBook(kBook));
+  StepThrough(importer);
+  card.storage.failWrites = StorageStatus::kFailed;
+  EXPECT_FALSE(importer.BeginBundle(kBundle, 0, "a test"));
+  EXPECT_EQ(importer.Failed(), Failure::kBundleNotMade);
+  EXPECT_STREQ(importer.FailedStatus(), "store failed");
+  EXPECT_FALSE(importer.CardFull());
+}
+
 TEST(BookImporter, OpensAnEpubToAddToABundleOnlyIfTheBundleWasBuiltFromIt) {
   Card card;
   BookImporter importer(card.storage, kBudgetWithoutPsram);

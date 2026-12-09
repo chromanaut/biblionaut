@@ -190,6 +190,11 @@ class BookImporter {
   // container"); kNone and "" while nothing has failed.
   Failure Failed() const noexcept { return failure_; }
   const char* FailedStatus() const noexcept { return failedStatus_; }
+  // Whether what failed was creating the bundle, or a write to it, that the
+  // card had no room for. The statuses of the parts that write the bundle do
+  // not tell a full card from any other failed write, and the caller can tell
+  // the reader what to do about a full one.
+  bool CardFull() const noexcept { return cardFull_; }
 
   // For the open book: its package, once read; what the bundle builder
   // built, once it has built it; and the open bundle, for adding chapters
@@ -280,6 +285,7 @@ class BookImporter {
   bool bookOpen_ = false;
   Failure failure_ = Failure::kNone;
   const char* failedStatus_ = "";
+  bool cardFull_ = false;
 
   std::size_t chapter_ = 0;
   epub::BundleChapter record_;

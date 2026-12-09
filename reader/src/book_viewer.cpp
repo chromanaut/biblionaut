@@ -86,6 +86,9 @@ void NotImportedWords(BookViewer::NotImported why, std::size_t chapter, std::siz
           "The device could not read the book's EPUB file from the memory card. Open and close the menu to try "
           "again.";
       return;
+    case BookViewer::NotImported::kCardFull:
+      text = "The memory card is full. To open this chapter, delete files that you no longer need from the card.";
+      return;
     case BookViewer::NotImported::kFailed:
       break;
   }
@@ -103,6 +106,9 @@ void BookNotImportedWords(BookViewer::NotImported why, std::string& title, std::
       return;
     case BookViewer::NotImported::kNoMemory:
       text = "The device does not have enough free memory to prepare it right now.";
+      return;
+    case BookViewer::NotImported::kCardFull:
+      text = "The memory card is full. To open this book, delete files that you no longer need from the card.";
       return;
     case BookViewer::NotImported::kFailed:
     case BookViewer::NotImported::kCardFailed:  // Only a chapter's import ends this way.
@@ -147,6 +153,8 @@ const char* NotImportedName(BookViewer::NotImported why) noexcept {
       return "no memory for the importer";
     case BookViewer::NotImported::kCardFailed:
       return "the card failed to read the book";
+    case BookViewer::NotImported::kCardFull:
+      return "the card is full";
     case BookViewer::NotImported::kFailed:
       break;
   }
@@ -1679,6 +1687,10 @@ void BookViewer::ImportStep() noexcept {
 }
 
 void BookViewer::ImportFailed(NotImported why) noexcept {
+  if (why == NotImported::kFailed && importer_ && importer_->CardFull()) {
+    // The reader can do something about this failure, so its note says what.
+    why = NotImported::kCardFull;
+  }
   importFailed_ = true;
   whyNot_ = why;
   LogLine line;
@@ -1688,7 +1700,7 @@ void BookViewer::ImportFailed(NotImported why) noexcept {
     line.Text("book: chapter ").Number(importChapter_ + 1).Text(": the viewer could not import it (");
   }
   line.Text(NotImportedName(why));
-  if (why == NotImported::kFailed && importer_) {
+  if ((why == NotImported::kFailed || why == NotImported::kCardFull) && importer_) {
     line.Text(": ").Text(BookImporter::FailureName(importer_->Failed())).Text(", ").Text(importer_->FailedStatus());
   } else if (why == NotImported::kCardFailed && importer_) {
     line.Text(": ").Text(importer_->FailedStatus());

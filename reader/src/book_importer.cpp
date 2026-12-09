@@ -89,6 +89,9 @@ BookImporter::BookImporter(core::Storage& storage, const epub::MemoryBudget& bud
 void BookImporter::Fail(Failure failure, const char* status) noexcept {
   failure_ = failure;
   failedStatus_ = status;
+  // Every write to the bundle goes through its file, which keeps the status
+  // of the call that failed.
+  cardFull_ = bundleFile_.LastStatus() == StorageStatus::kNoSpace;
   state_ = State::kFailed;
 }
 
@@ -98,6 +101,7 @@ bool BookImporter::OpenFiles(std::string_view path) noexcept {
   Close();
   failure_ = Failure::kNone;
   failedStatus_ = "";
+  cardFull_ = false;
   StorageStatus status = directoryFile_.Open(storage_, path, core::OpenMode::kRead);
   if (status == StorageStatus::kOk) {
     status = entriesFile_.Open(storage_, path, core::OpenMode::kRead);
@@ -196,6 +200,7 @@ bool BookImporter::BeginBundle(std::string_view path, std::uint32_t epubModified
   if (const StorageStatus status = bundleFile_.Open(storage_, path, core::OpenMode::kCreate);
       status != StorageStatus::kOk) {
     Fail(Failure::kBundleNotCreated, core::StorageStatusName(status));
+    cardFull_ = status == StorageStatus::kNoSpace;
     return false;
   }
   epub::BundleBook about;

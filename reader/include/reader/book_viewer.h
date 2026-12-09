@@ -288,6 +288,7 @@ class BookViewer final : public Screen, private MenuSource {
     kNoMemory,    // There is not enough free memory.
     kFailed,      // Importing it failed.
     kCardFailed,  // The card failed to read the book twice while the importer imported the chapter.
+    kCardFull,    // The card had no room for what the importer wrote.
   };
 
   // What a bundle that the viewer makes records as its maker.

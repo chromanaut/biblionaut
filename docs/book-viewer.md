@@ -162,6 +162,8 @@ A note is not a place in the book, and the viewer saves no place on one: the sav
 A page that stays on the panel because the card failed to read another keeps its saved place too.
 
 The viewer opens a book where it was left if the saved place belongs to the book ([The book shelf](book-shelf.md)), and the finder finds the place again in its chapter ([The page finder](page-finder.md)); otherwise the viewer opens the book from its start and logs why.
+It opens a book at its saved place by searching forward from that place for a page to show.
+If the chapter where the book was left and every chapter after it have nothing to show, as can happen once the book's bundle has been made again, the viewer opens the book at its start and logs this (`book: nothing to show from where it was left: the viewer opens it at its start`).
 Each run begins in the first size and the serif, whatever size and typeface a book was left in.
 The page then begins with the line that holds the place, so for a book left in another size, the viewer saves the place again as that line's place.
 On a tour the viewer neither reads nor saves a place, so that every tour is the same.

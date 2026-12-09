@@ -173,6 +173,8 @@ struct Reading {
   std::uint32_t passed = 0;
   std::vector<std::uint8_t> gray;
   bool leftOff = false;
+  bool imageKnown = false;
+  std::uint64_t imagePixels = 0;
 };
 
 bool SameHeader(const GifHeader& a, const GifHeader& b) {
@@ -194,6 +196,7 @@ Reading ReadWith(std::span<const std::uint8_t> file, std::size_t piece, std::uin
     BN_FUZZ_CHECK(source.Taken() - before <= GifReader::MostInputPerStep(),
                   "a step took more from its source than a step may");
     BN_FUZZ_CHECK(sink.count - rowsBefore <= 1, "a step gave more than one row");
+    BN_FUZZ_CHECK(sink.count == 0 || reader.ImageKnown(), "a row was given before the image's descriptor was read");
     if (!more) {
       break;
     }
@@ -207,6 +210,8 @@ Reading ReadWith(std::span<const std::uint8_t> file, std::size_t piece, std::uin
   reading.header = reader.Header();
   reading.rows = reader.RowsGiven();
   reading.passed = reader.ExtensionsPassedOver();
+  reading.imageKnown = reader.ImageKnown();
+  reading.imagePixels = reader.ImagePixels();
   reading.gray = std::move(sink.pixels);
   BN_FUZZ_CHECK(reading.rows == sink.count, "the count of rows given is not the rows given");
   if (reading.leftOff) {
@@ -284,6 +289,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(
       std::equal(whole.gray.begin(), whole.gray.begin() + static_cast<std::ptrdiff_t>(common), plain.gray.begin()),
       "the rows are not the plain reading's");
+  // Both read the image's descriptor before they produce a row, so this holds
+  // for a reading that left off too.
+  BN_FUZZ_CHECK(whole.imageKnown == plain.imageKnown && whole.imagePixels == plain.imagePixels,
+                "the pixels to decode for the image are not the plain reading's count");
   if (whole.leftOff || plain.leftOff) {
     return 0;
   }

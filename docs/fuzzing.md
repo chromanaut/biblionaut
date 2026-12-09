@@ -456,6 +456,7 @@ For each target, the list below names the code that reads its input, and then wh
   Reading the header alone reports what the whole reading reports about it.
   With the room it needs, the reader produces the same rows whatever pieces the input comes in.
   The reader ends where and how the reference reading ends, with the same rows, and skipping the same extensions.
+  The reader outputs no row before it has read the image descriptor, and the number of pixels that it reports it decodes for the image is the number that the reference reading counts a row at a time.
 
 - `jpeg` feeds its input to `draw::JpegReader` in four ways: for the header alone with no memory, with the reduction, the room and the pieces that the input chooses, with all the room the reader needs in pieces of 4 KB, and at an eighth of the size.
 
@@ -508,8 +509,12 @@ For each target, the list below names the code that reads its input, and then wh
   The rows arrive in order, each as wide as the picture made, no more of them than the picture is high and as many as the maker reports.
   Every pixel is the gray of one of the levels.
   A finished picture has every row, and an unfinished one reports why.
+  A picture that the maker rejects as too large, which for a GIF it can do after `Make()` has accepted the picture, has produced no row.
+  Neither has a GIF whose first image has more pixels for the GIF reader to decode than `PictureMaker::kMostPixels`: the target reads the file as far as the image descriptor with a GIF reader of its own to count them.
   The target abandons a picture once its steps have covered 4,000,000 pixels, counting a step as a row of the wider of the picture read and the picture made.
   The limit is there because a GIF of a few hundred bytes can claim a screen thousands of pixels wide and tens of thousands high, and its reader produces every row of it.
+  A GIF's image can also be far wider than its screen, and decoding a pixel costs far more than producing a white one.
+  So for an image of more than 500,000 pixels to decode, the target takes no more steps than the GIF reader needs to decode that many, at 1,024 pixels a step.
 
 - `font` feeds its input to `draw::FontImage` and `draw::Face`.
   The target opens an image twice and examines its first twelve faces and its last.

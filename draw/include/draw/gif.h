@@ -169,6 +169,17 @@ class GifReader final {
   // read the image's descriptor.
   bool Transparent() const noexcept { return transparent_; }
 
+  // Whether the GIF reader has read the first image's descriptor, and how many
+  // pixels it decodes for that image: the image's width times the number of
+  // its rows that lie on the screen. The reader decodes the pixels of those
+  // rows that lie past the screen's right edge too, because the data gives a
+  // row's pixels in order. So an image up to 65,535 pixels wide can cost far
+  // more work than the screen's size suggests, and a caller that limits the
+  // work for a picture checks this count as well as the header. The reader
+  // outputs no row before it has read the descriptor.
+  bool ImageKnown() const noexcept { return imageKnown_; }
+  std::uint64_t ImagePixels() const noexcept;
+
   // How many rows the GIF reader has passed to the sink.
   std::uint32_t RowsGiven() const noexcept { return rowsGiven_; }
   // How many extensions before the first image the GIF reader skipped: every
@@ -251,8 +262,9 @@ class GifReader final {
   bool taken_ = false;
   std::uint32_t passedOver_ = 0;
 
-  // The image: where it lies on the screen, and how far the GIF reader has
-  // decoded its pixels.
+  // The image: whether the GIF reader has read its descriptor, where it lies on
+  // the screen, and how far the GIF reader has decoded its pixels.
+  bool imageKnown_ = false;
   std::uint32_t left_ = 0;
   std::uint32_t top_ = 0;
   std::uint32_t width_ = 0;

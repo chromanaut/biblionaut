@@ -26,7 +26,7 @@ enum class PictureMakeStatus : std::uint8_t {
   kInterlaced,  // A PNG or a GIF whose rows are interlaced, which the maker does not read.
   kNoRoom,      // The picture's rows, as decoded, need more than the room supplied for them.
   kBadSize,     // The requested size is zero, wider than the memory supplied, or one that the scaler rejects.
-  kTooLarge,    // More pixels than kMostPixels, according to the header.
+  kTooLarge,    // More pixels than kMostPixels, according to the header or to a GIF's image descriptor.
 };
 
 // The name of a status, for diagnostics: "ok", "not begun", "not made",
@@ -77,7 +77,11 @@ const char* PictureMakeStatusName(PictureMakeStatus status) noexcept;
 // maker rejects a picture of more than kMostPixels pixels, according to its
 // header, as soon as it has read the header (kTooLarge). That includes a
 // JPEG, whether or not the maker decodes it smaller, because the JPEG reader
-// decodes every block of it.
+// decodes every block of it. A GIF's image can be far wider than its screen,
+// and the GIF reader decodes every pixel of the image's rows, so the maker
+// also rejects a GIF once the reader has read the image's descriptor, before
+// any row, if the reader would decode more than kMostPixels pixels for the
+// image (GifReader::ImagePixels()).
 //
 // With a clock, the maker adds up the time spent in each part (Times()), and
 // counts none of the sink's own time in any of them.

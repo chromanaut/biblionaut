@@ -252,6 +252,15 @@ bool PictureMaker::Step() noexcept {
         const std::uint64_t scaling = times_.scaling;
         const bool more = ReaderStep();
         times_.reading += (Now() - started) - (times_.scaling - scaling);
+        // A GIF's image can be far wider than its screen, and the GIF reader
+        // decodes every pixel of the image's rows. The maker checks the count
+        // as soon as the reader has read the image's descriptor, which is
+        // before the reader outputs a row.
+        if (more && kind_ == core::PictureKind::kGif && gif_.ImageKnown() && gif_.ImagePixels() > kMostPixels) {
+          phase_ = Phase::kIdle;
+          status_ = PictureMakeStatus::kTooLarge;
+          return false;
+        }
         // After it passes on its last row, the reader reads on to the end of
         // the file, so that it also checks what follows the rows.
         if (!more && !scaler_.Ready()) {

@@ -739,7 +739,7 @@ TEST(BookViewer, JustifiesLinesAsChosenInTheMenuAndOpensTheBookChosenThere) {
   EXPECT_EQ(fixture.viewer->Book(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), spread);
-  EXPECT_TRUE(fixture.Said("book: lines justified: as the book says"));
+  EXPECT_TRUE(fixture.Said("book: lines justified: as in the book"));
   ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
   EXPECT_TRUE(fixture.Said("book: lines justified: justified"));
@@ -4727,7 +4727,7 @@ TEST(BookViewer, RebuildsABundleOfAnotherVersionFromItsEpubAndOpensItWhereItWasL
   EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U);
   EXPECT_TRUE(fixture.Said(
-      "book: book: the viewer cannot use its bundle (another version): the viewer makes a bundle from its EPUB"));
+      "book: book: the viewer cannot use its bundle (unsupported version): the viewer makes a bundle from its EPUB"));
   EXPECT_TRUE(fixture.Said("book: where it was left: chapter 3 at 5+0"));
   EXPECT_EQ(fixture.StateOf("book", 0), ChapterState::kNotImported);
   EXPECT_EQ(fixture.StateOf("book", 2), ChapterState::kWhole);

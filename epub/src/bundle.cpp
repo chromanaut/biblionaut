@@ -140,7 +140,7 @@ const char* BundleStatusName(BundleStatus status) noexcept {
     case BundleStatus::kNotBundle:
       return "not a bundle";
     case BundleStatus::kOtherVersion:
-      return "another version";
+      return "unsupported version";
     case BundleStatus::kDamaged:
       return "damaged";
     case BundleStatus::kStoreFailed:

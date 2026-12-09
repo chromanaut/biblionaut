@@ -157,7 +157,7 @@
 //
 // PlaceOf() returns where a block's lines are placed, for the code that draws
 // them. The reader chooses how lines are justified
-// (ReadingChoices::justification), with three options. "As the book says" keeps
+// (ReadingChoices::justification), with three options. "As in the book" keeps
 // the book's alignment. "Ragged" aligns to the start side a block that the book
 // justifies. "Justified" justifies a block that is aligned to the start side,
 // whether the book specifies that side or specifies nothing. Under all three, a
@@ -276,11 +276,11 @@ BodyClass BodyClassOf(const epub::BundleTotals& totals) noexcept;
 // or justifies them.
 enum class Justification : std::uint8_t {
   kRagged = 0,  // Aligned to the start side, including a block the book justifies.
-  kAsTheBook,   // As the book says.
+  kAsTheBook,   // As in the book.
   kJustified,   // Justified, including a block the book aligns to the start side or gives no alignment.
 };
 
-// "ragged", "as the book says" or "justified".
+// "ragged", "as in the book" or "justified".
 const char* JustificationName(Justification justification) noexcept;
 
 // Room beside a page's text for any list's marker, for a page that is not shown

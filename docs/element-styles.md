@@ -161,9 +161,9 @@ Over `corpus/`:
 ```
 Computed element styles, in the 141 documents the stack of styles was tried on: 15299 elements, of which 80393 things are said:
   languages a document's elements name between them: 1 at the median, 2 for nine in ten, 3 at the most
-  left out:    140  in   14 books  a margin or a padding of the page
-  left out:     72  in    1 books  mathematics, or a note of a ruby
-  left out:      2  in    2 books  no page to end before an element
+  left out:    140  in   14 books  page margin or padding
+  left out:     72  in    1 books  mathematics or ruby annotation
+  left out:      2  in    2 books  break-before avoid
 ```
 
 **Tests.**

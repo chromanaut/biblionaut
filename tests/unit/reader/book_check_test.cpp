@@ -1034,7 +1034,7 @@ struct StyledBook {
   // (epub/sheets_digest.h), written out by hand.
   static std::uint32_t Checksum() {
     const std::string lines =
-        "D OEBPS/text/three.xhtml\nS OEBPS/css/fonts.css\nS OEBPS/css/book.css\nX link to no file of the book 1\n"
+        "D OEBPS/text/three.xhtml\nS OEBPS/css/fonts.css\nS OEBPS/css/book.css\nX link to a file not in the book 1\n"
         "D OEBPS/text/one.xhtml\nS OEBPS/css/fonts.css\nS OEBPS/css/book.css\nS <style>\n"
         "X link for another medium 1\n"
         "D OEBPS/text/two.xhtml\nS OEBPS/css/fonts.css\nS OEBPS/css/book.css\n";
@@ -1145,7 +1145,7 @@ TEST(BookCheck, FindsTheSheetsOfEveryDocumentInTheSpineAndLogsWhatItFound) {
 
   // What was left out, a line for each kind.
   EXPECT_FALSE(fixture.LineWith("book 1: styles: left out 1: link for another medium.").empty()) << fixture.AllLines();
-  EXPECT_FALSE(fixture.LineWith("book 1: styles: left out 1: link to no file of the book.").empty());
+  EXPECT_FALSE(fixture.LineWith("book 1: styles: left out 1: link to a file not in the book.").empty());
   EXPECT_EQ(totals.stylesLeftOut[std::to_underlying(bn::epub::SheetLeftOut::kLinkMedia)], 1U);
   EXPECT_EQ(totals.stylesLeftOut[std::to_underlying(bn::epub::SheetLeftOut::kLinkNotInBook)], 1U);
 
@@ -1178,7 +1178,7 @@ TEST(BookCheck, FindsTheSheetsOfEveryDocumentInTheSpineAndLogsWhatItFound) {
                              " bytes, names " + std::to_string(totals.stylesNamesBytes) + " bytes."))
       << fixture.AllLines();
   EXPECT_FALSE(fixture.LineWith("book check: styles: left out 1: link for another medium.").empty());
-  EXPECT_FALSE(fixture.LineWith("book check: styles: left out 1: link to no file of the book.").empty());
+  EXPECT_FALSE(fixture.LineWith("book check: styles: left out 1: link to a file not in the book.").empty());
 }
 
 TEST(BookCheck, CountsWhatFindingSheetsCostsSeparatelyAndAccountsForEveryRead) {
@@ -1358,7 +1358,7 @@ TEST(BookCheck, ReportsADocumentOfTheSpineThatItCannotOpenOrThatIsNotXml) {
       << fixture.AllLines();
   // And the check counts the head that it could not read through for that
   // head's book.
-  EXPECT_FALSE(fixture.LineWith("book 2: styles: left out 1: head not read through.").empty()) << fixture.AllLines();
+  EXPECT_FALSE(fixture.LineWith("book 2: styles: left out 1: head read only in part.").empty()) << fixture.AllLines();
   EXPECT_FALSE(fixture
                    .LineWith("book check: styles: 5 documents of 2 books, 8 sheets given, 3 read, 1 with rules "
                              "of its own. Not opened: 1. Not in the book: 1.")

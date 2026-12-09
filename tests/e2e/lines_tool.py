@@ -599,7 +599,7 @@ def check_refusals(tool: Path, work: Path) -> None:
     older = work / "first-version.bnhy"
     older.write_bytes(b"BNHY\x01" + bytes(11))
     refused = run([tool, file, "--table", older])
-    expect(refused.returncode == 1 and b"another version" in refused.stderr,
+    expect(refused.returncode == 1 and b"unsupported version" in refused.stderr,
            "a table of another version was not refused as one")
     no_width = run([tool, file, "--width", 0])
     expect(no_width.returncode == 1 and b"bad widths" in no_width.stderr, "a width of nothing was not refused")

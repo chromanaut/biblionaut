@@ -122,7 +122,7 @@ After that, if there are any, it reports how many documents could not be opened,
 The second line reports how many bytes the table of the book's rules uses of the 32 KB that the check provides for it, and how many rules the table holds, after the last document's own rules have been removed from it.
 It also reports how much space the names of the book's sheets occupy, and the cost of finding the sheets.
 The check counts that cost separately, as it does the package's.
-Then the check logs one line for each kind of thing that was left out, with a count (`styles: left out 12: import of no file of the book.`).
+Then the check logs one line for each kind of thing that was left out, with a count (`styles: left out 12: import of a file not in the book.`).
 When a book's package could not be read, the book has no spine to go through, and the check logs nothing about its styles.
 Finding the sheets needs a second block of memory, of about 42 KB, which the check allocates when it is constructed, unless it is constructed for brief runs.
 If that allocation fails, the run logs it (`styles: NOT READ: no memory for them.`) and finds no sheets.

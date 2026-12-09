@@ -81,7 +81,7 @@ TEST(SheetsDigest, RepresentsEachDocumentAsLinesAndChecksumsThem) {
   // the kinds, not in the order in which DocumentSheets met them.
   EXPECT_EQ(f.digest.Checksum(), ChecksumOf("D text/one.xhtml\nS css/fonts.css\nS css/book.css\nS <style>\n"
                                             "D text/two.xhtml\nS css/fonts.css\nS css/book.css\n"
-                                            "X link for another medium 1\nX link to no file of the book 2\n"
+                                            "X link for another medium 1\nX link to a file not in the book 2\n"
                                             "D text/three.xhtml\n"));
   EXPECT_EQ(f.digest.Documents(), 3U);
   EXPECT_EQ(f.digest.Unopened(), 0U);
@@ -98,8 +98,8 @@ TEST(SheetsDigest, CountsWhatWasLeftOutForEachDocumentAndNotSinceTheBookBegan) {
   f.Find("b.xhtml");
   f.Find("c.xhtml");
   EXPECT_EQ(f.sheets.LeftOut(bn::epub::SheetLeftOut::kLinkNotInBook), 3U);
-  EXPECT_EQ(f.digest.Checksum(), ChecksumOf("D a.xhtml\nX link to no file of the book 1\n"
-                                            "D b.xhtml\nX link to no file of the book 2\n"
+  EXPECT_EQ(f.digest.Checksum(), ChecksumOf("D a.xhtml\nX link to a file not in the book 1\n"
+                                            "D b.xhtml\nX link to a file not in the book 2\n"
                                             "D c.xhtml\n"));
 }
 
@@ -147,7 +147,7 @@ TEST(SheetsDigest, ResetsToZeroForAnotherBook) {
   f.book.Put("a.css", "p { margin-left: 0 }");
   f.Find("a.xhtml");
   const std::uint32_t once = f.digest.Checksum();
-  EXPECT_EQ(once, ChecksumOf("D a.xhtml\nS a.css\nX link to no file of the book 1\n"));
+  EXPECT_EQ(once, ChecksumOf("D a.xhtml\nS a.css\nX link to a file not in the book 1\n"));
 
   // The book again: its counts start over, and so does the digest's record of
   // them.

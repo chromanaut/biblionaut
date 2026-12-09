@@ -29,7 +29,7 @@ const char* ScaleStatusName(ScaleStatus status) noexcept {
     case ScaleStatus::kNoRoom:
       return "no room";
     case ScaleStatus::kOutOfTurn:
-      return "out of turn";
+      return "unexpected row";
   }
   return "unknown";
 }

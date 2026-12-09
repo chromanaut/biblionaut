@@ -198,7 +198,7 @@ enum class StyleLeftOut : std::uint8_t {
 
 inline constexpr std::size_t kStyleLeftOutKinds = 6;
 
-// "an element too deep", "a page margin", ...
+// "element nested too deep", "page margin or padding", ...
 const char* StyleLeftOutName(StyleLeftOut kind) noexcept;
 
 // "none", "inline", "block", "list-item"; "unset", "left", ...; "none",

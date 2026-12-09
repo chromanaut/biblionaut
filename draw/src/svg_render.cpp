@@ -232,13 +232,13 @@ const char* SvgLeftOutName(SvgLeftOut what) noexcept {
     case SvgLeftOut::kImage:
       return "a picture";
     case SvgLeftOut::kUse:
-      return "use of what is not defined";
+      return "a use of an undefined element";
     case SvgLeftOut::kStyleSheet:
-      return "what a style sheet says that is not read";
+      return "ignored style sheet content";
     case SvgLeftOut::kStroke:
       return "a stroke";
     case SvgLeftOut::kPaintServer:
-      return "a paint that is not a linear gradient before it";
+      return "a paint other than an earlier linear gradient";
     case SvgLeftOut::kClip:
       return "a clip path";
     case SvgLeftOut::kMask:
@@ -256,25 +256,25 @@ const char* SvgLeftOutName(SvgLeftOut what) noexcept {
     case SvgLeftOut::kTooDeep:
       return "nesting too deep";
     case SvgLeftOut::kLateTransform:
-      return "a transform after long path data";
+      return "a transform that follows long path data";
     case SvgLeftOut::kBadValue:
-      return "an attribute that could not be read";
+      return "an invalid attribute value";
     case SvgLeftOut::kBadPath:
-      return "path data that goes wrong";
+      return "path data with an error";
     case SvgLeftOut::kHeldNumber:
       return "a number too large";
     case SvgLeftOut::kGroupOpacity:
       return "opacity on a group";
     case SvgLeftOut::kViewportClip:
-      return "the edges of an inner svg that is turned";
+      return "the edges of a rotated or skewed nested svg";
     case SvgLeftOut::kSwitch:
       return "a switch";
     case SvgLeftOut::kUnknownEntity:
       return "an unknown entity";
     case SvgLeftOut::kNoRoom:
-      return "definitions there was no room for";
+      return "definitions that did not fit";
     case SvgLeftOut::kUseLimit:
-      return "use past its limit";
+      return "a use beyond the reuse limits";
   }
   return "unknown";
 }

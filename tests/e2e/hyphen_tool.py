@@ -318,7 +318,7 @@ def main() -> int:
         older = work / "first-version.bnhy"
         older.write_bytes(bytes(first))
         result = run(tool, "words", str(older), given="hyphenation\n")
-        expect(result.returncode == 1 and result.stderr.decode("utf-8").strip().endswith(": another version"),
+        expect(result.returncode == 1 and result.stderr.decode("utf-8").strip().endswith(": unsupported version"),
                f"a table of the first version: ended with {result.returncode} and said {result.stderr!r}")
         # A language's tag longer than a table holds.
         result = run(tool, "pack", str(known), "--out", str(work / "long.bnhy"), "--language", "x-" + "a" * 31)

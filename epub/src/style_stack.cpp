@@ -545,17 +545,17 @@ struct StyleStack::Level {
 const char* StyleLeftOutName(StyleLeftOut kind) noexcept {
   switch (kind) {
     case StyleLeftOut::kTooDeep:
-      return "an element too deep";
+      return "element nested too deep";
     case StyleLeftOut::kPageMargin:
-      return "a page margin";
+      return "page margin or padding";
     case StyleLeftOut::kInheritOfOwn:
-      return "inherit for what is an element's own";
+      return "inherit on a non-inherited property";
     case StyleLeftOut::kLanguage:
-      return "a language with no room";
+      return "language tag that does not fit";
     case StyleLeftOut::kBreakAvoidBefore:
-      return "no page to end before";
+      return "break-before avoid";
     case StyleLeftOut::kNotShown:
-      return "what cannot be shown";
+      return "mathematics or ruby annotation";
   }
   return "?";
 }

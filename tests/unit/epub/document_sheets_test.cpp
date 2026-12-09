@@ -182,8 +182,8 @@ TEST(DocumentSheets, CountsALinkToNoFileOfTheBookForEachDocumentThatHasIt) {
   f.book.Put("here.css", "p { margin-left: 0 }");
   EXPECT_EQ(f.Find("one.xhtml"), (Paths{"here.css"}));
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kLinkNotInBook), 3U);
-  EXPECT_EQ(f.told.leftOut, (Paths{"link to no file of the book: https://example.org/a.css",
-                                   "link to no file of the book: ", "link to no file of the book: gone.css"}));
+  EXPECT_EQ(f.told.leftOut, (Paths{"link to a file not in the book: https://example.org/a.css",
+                                   "link to a file not in the book: ", "link to a file not in the book: gone.css"}));
   EXPECT_EQ(f.Find("two.xhtml"), (Paths{"here.css"}));
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kLinkNotInBook), 6U);
   // DocumentSheets looked for the missing file once.
@@ -206,7 +206,7 @@ TEST(DocumentSheets, FollowsTheFirstLinksOfADocumentAndCountsTheRest) {
   EXPECT_EQ(f.Find("page.xhtml"), first);
   EXPECT_EQ(DocumentSheets::kMaxLinks, 8U);
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kLinkTooMany), 3U);
-  EXPECT_EQ(f.told.leftOut.back(), "link after the most followed: s10.css");
+  EXPECT_EQ(f.told.leftOut.back(), "link over the limit: s10.css");
 }
 
 TEST(DocumentSheets, ListsEachImportedSheetBeforeTheSheetThatImportsIt) {
@@ -262,8 +262,7 @@ TEST(DocumentSheets, SkipsAnImportOfASheetOnTheChainLeadingToIt) {
   f.book.Put("self.css", "@import 'self.css'; p { margin-left: 0 }");
   EXPECT_EQ(f.Find("page.xhtml"), (Paths{"b.css", "a.css", "self.css"}));
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kImportLoop), 2U);
-  EXPECT_EQ(f.told.leftOut,
-            (Paths{"import of a sheet on the way to it: a.css", "import of a sheet on the way to it: self.css"}));
+  EXPECT_EQ(f.told.leftOut, (Paths{"circular import: a.css", "circular import: self.css"}));
 }
 
 TEST(DocumentSheets, CountsAnImportOfNoFileOfTheBookForEachDocumentThatReachesIt) {
@@ -272,8 +271,8 @@ TEST(DocumentSheets, CountsAnImportOfNoFileOfTheBookForEachDocumentThatReachesIt
   f.book.Put("two.xhtml", Page(LinkTo("a.css")));
   f.book.Put("a.css", "@import 'gone.css'; @import url(http://example.org/fonts.css); p { margin-left: 0 }");
   EXPECT_EQ(f.Find("one.xhtml"), (Paths{"a.css"}));
-  EXPECT_EQ(f.told.leftOut, (Paths{"import of no file of the book: gone.css",
-                                   "import of no file of the book: http://example.org/fonts.css"}));
+  EXPECT_EQ(f.told.leftOut, (Paths{"import of a file not in the book: gone.css",
+                                   "import of a file not in the book: http://example.org/fonts.css"}));
   EXPECT_EQ(f.Find("two.xhtml"), (Paths{"a.css"}));
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kImportNotInBook), 4U);
 }
@@ -455,7 +454,7 @@ TEST(DocumentSheets, CountsAHeadItCannotParseToTheEndAndKeepsWhatCameBeforeIt) {
   // `<meta>` is not closed, which the parser detects at `</head>`: the style
   // before that was whole, and DocumentSheets keeps it.
   EXPECT_EQ(f.Find("broken.xhtml"), (Paths{"a.css", "<style>"}));
-  EXPECT_EQ(f.told.leftOut, (Paths{"head not read through: not well-formed"}));
+  EXPECT_EQ(f.told.leftOut, (Paths{"head read only in part: not well-formed"}));
   // A `<style>` that the head ends inside does not count.
   EXPECT_EQ(f.Find("cut.xhtml"), (Paths{"a.css"}));
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kHeadNotRead), 2U);
@@ -465,7 +464,7 @@ TEST(DocumentSheets, CountsAHeadItCannotParseToTheEndAndKeepsWhatCameBeforeIt) {
   f.book.Put("b.css", "p { margin-left: 0 }");
   f.book.FailAfter("failing.xhtml", 2000);
   EXPECT_EQ(f.Find("failing.xhtml"), (Paths{"a.css"}));
-  EXPECT_EQ(f.told.leftOut.back(), "head not read through: source failed");
+  EXPECT_EQ(f.told.leftOut.back(), "head read only in part: source failed");
 }
 
 TEST(DocumentSheets, CountsAFileThatFailsUnlessTheParserHasReportedTheBody) {
@@ -502,7 +501,7 @@ TEST(DocumentSheets, CountsAFileThatFailsUnlessTheParserHasReportedTheBody) {
     }
     EXPECT_EQ(inside.Find("page.xhtml"), (Paths{"a.css"})) << byteAtATime;
     ASSERT_FALSE(inside.told.leftOut.empty()) << byteAtATime;
-    EXPECT_EQ(inside.told.leftOut.back(), "head not read through: source failed") << byteAtATime;
+    EXPECT_EQ(inside.told.leftOut.back(), "head read only in part: source failed") << byteAtATime;
     EXPECT_EQ(inside.LeftOutInAll(), 1U) << byteAtATime;
   }
 
@@ -633,7 +632,7 @@ TEST(DocumentSheets, CountsASheetWhoseFileFailsAndKeepsWhatWasReadOfIt) {
   f.book.Put("b.css", "p { margin-left: 0 }");
   f.book.FailAfter("a.css", 1500);
   EXPECT_EQ(f.Find("one.xhtml"), (Paths{"b.css", "a.css"}));
-  EXPECT_EQ(f.told.leftOut, (Paths{"sheet not read to its end: a.css"}));
+  EXPECT_EQ(f.told.leftOut, (Paths{"sheet read only in part: a.css"}));
   EXPECT_EQ(f.rules.Rules(), 2U);
   // Reported once: DocumentSheets does not read the sheet again for the next
   // document.
@@ -767,11 +766,11 @@ TEST(DocumentSheets, CountsASheetWithNoRoomInTheTableOrAmongTheNames) {
   EXPECT_EQ(f.rules.Sheets(), 64U);
   EXPECT_EQ(f.Find("d8.xhtml"), (Paths{}));
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kSheetTooMany), 8U);
-  EXPECT_EQ(f.told.leftOut.back(), "sheet with no room: s71.css");
+  EXPECT_EQ(f.told.leftOut.back(), "sheet over the limit: s71.css");
   // And a document's own rules, with the table full.
   f.book.Put("own.xhtml", Page("<style>p { text-indent: 1em }</style>"));
   EXPECT_EQ(f.Find("own.xhtml"), (Paths{}));
-  EXPECT_EQ(f.told.leftOut.back(), "sheet with no room: style");
+  EXPECT_EQ(f.told.leftOut.back(), "sheet over the limit: style");
 
   // Room for the names of two sheets and no more.
   Fixture small(10);
@@ -780,7 +779,7 @@ TEST(DocumentSheets, CountsASheetWithNoRoomInTheTableOrAmongTheNames) {
     small.book.Put(name, "p { margin-left: 0 }");
   }
   EXPECT_EQ(small.Find("page.xhtml"), (Paths{"b.css", "a.css"}));
-  EXPECT_EQ(small.told.leftOut, (Paths{"sheet with no room: c.css"}));
+  EXPECT_EQ(small.told.leftOut, (Paths{"sheet over the limit: c.css"}));
   EXPECT_EQ(small.sheets.NamesBytes(), 10U);
 }
 
@@ -898,7 +897,7 @@ TEST(DocumentSheets, CountsAHeadItHasNoMemoryToParse) {
   sheets.BeginBook();
   EXPECT_EQ(sheets.Find("page.xhtml"), SheetsStatus::kOk);
   EXPECT_TRUE(sheets.Sheets().empty());
-  EXPECT_EQ(told.leftOut, (Paths{"head not read through: no memory"}));
+  EXPECT_EQ(told.leftOut, (Paths{"head read only in part: no memory"}));
 }
 
 TEST(DocumentSheets, SkipsAnEntityInTheHead) {
@@ -934,7 +933,7 @@ TEST(DocumentSheets, CountsAnImportWhoseNameDoesNotFit) {
   f.book.Put("a-longer-name.css", "p { margin-left: 0 }");
   f.book.Put("b.css", "p { margin-left: 0 }");
   EXPECT_EQ(f.Find("page.xhtml"), (Paths{"b.css", "a.css"}));
-  EXPECT_EQ(f.told.leftOut, (Paths{"sheet with no room: a-longer-name.css"}));
+  EXPECT_EQ(f.told.leftOut, (Paths{"sheet over the limit: a-longer-name.css"}));
   EXPECT_EQ(f.sheets.NamesBytes(), 10U);
 }
 
@@ -951,7 +950,7 @@ TEST(DocumentSheets, LeavesOutEverySheetWhenSomethingElseHasFilledTheTable) {
   f.book.Put("page.xhtml", Page(LinkTo("a.css") + "<style>p { text-indent: 1em }</style>"));
   f.book.Put("a.css", "p { margin-left: 0 }");
   EXPECT_EQ(f.Find("page.xhtml"), (Paths{}));
-  EXPECT_EQ(f.told.leftOut, (Paths{"sheet with no room: a.css", "sheet with no room: style"}));
+  EXPECT_EQ(f.told.leftOut, (Paths{"sheet over the limit: a.css", "sheet over the limit: style"}));
   EXPECT_EQ(f.book.opened, (Paths{"page.xhtml"}));
 }
 

@@ -146,7 +146,8 @@ TEST(Fixed, ComputesSquareRootsRoundedDown) {
   // Numbers of every length, from one bit to sixty-four.
   std::mt19937 random = Repeatable(3);
   for (int i = 0; i < 100000; ++i) {
-    const std::uint64_t all = (std::uint64_t{random()} << 32U) | random();
+    const std::uint64_t high = random();
+    const std::uint64_t all = (high << 32U) | random();
     check(all >> (random() % 64));
   }
 }

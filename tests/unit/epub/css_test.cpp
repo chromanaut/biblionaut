@@ -1077,9 +1077,12 @@ TEST(CssReader, FinishesReadingAnySequenceOfBytes) {
         case 2:
           damaged.erase(at, below(40));
           break;
-        default:
-          damaged.insert(at, std::string(1 + below(3), marks[below(marks.size())]));
+        default: {
+          const std::size_t count = 1 + below(3);
+          const char mark = marks[below(marks.size())];
+          damaged.insert(at, std::string(count, mark));
           break;
+        }
       }
     }
     if (round % 8 == 7) {

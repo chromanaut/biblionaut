@@ -463,7 +463,8 @@ BlockStyle SomeStyle(Random& random) {
   if (random.OneIn(3)) {
     return style;
   }
-  style.has = static_cast<std::uint16_t>(random.Next() & random.Next() & bn::epub::kBlockFields);
+  const std::uint32_t some = random.Next();
+  style.has = static_cast<std::uint16_t>(some & random.Next() & bn::epub::kBlockFields);
   style.fromBook = static_cast<std::uint16_t>(random.Next() & style.has);
   const auto has = [&style](std::uint16_t field) { return (style.has & field) != 0; };
   style.align = has(bn::epub::kBlockAlign) ? static_cast<std::uint8_t>(random.Below(6)) : std::uint8_t{0};

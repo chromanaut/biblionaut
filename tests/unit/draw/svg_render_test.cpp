@@ -989,37 +989,73 @@ TEST(SvgRender, AUsedElementCanItselfContainAUse) {
   EXPECT_NEAR(drawing.Covered(), 16 + (8 * (255.0 - 0x80) / 255), 0.001);
 }
 
+// Joins `pieces` in order. C++ evaluates the elements of a braced list in
+// order, but not the operands of `+`, so text built here from several random
+// numbers is the same whichever compiler built the test.
+std::string Joined(std::initializer_list<std::string> pieces) {
+  std::string text;
+  for (const std::string& piece : pieces) {
+    text += piece;
+  }
+  return text;
+}
+
 // Returns a shape or two, written as SVG, for a randomly generated drawing.
 std::string AnyShape(std::mt19937& random) {
   const auto upTo = [&random](unsigned count) { return std::to_string(random() % count); };
   std::string paint;
   if (random() % 3 == 0) {
-    paint = " fill='#" + upTo(10) + upTo(10) + upTo(10) + "'";
+    paint = Joined({" fill='#", upTo(10), upTo(10), upTo(10), "'"});
   }
   if (random() % 5 == 0) {
     paint += " fill-rule='evenodd'";
   }
   switch (random() % 5) {
     case 0:
-      return "<rect x='" + upTo(40) + "' y='" + upTo(30) + "' width='" + upTo(20) + ".5' height='" + upTo(14) +
-             ".25' rx='" + upTo(4) + "'" + paint + "/>";
+      return Joined({"<rect x='", upTo(40), "' y='", upTo(30), "' width='", upTo(20), ".5' height='", upTo(14),
+                     ".25' rx='", upTo(4), "'", paint, "/>"});
     case 1:
-      return "<circle cx='" + upTo(50) + "' cy='" + upTo(36) + "' r='" + upTo(12) + ".5'" + paint + "/>";
+      return Joined({"<circle cx='", upTo(50), "' cy='", upTo(36), "' r='", upTo(12), ".5'", paint, "/>"});
     case 2:
-      return "<path" + paint + " d='M" + upTo(40) + " " + upTo(30) + "c" + upTo(20) + " -" + upTo(20) + " " + upTo(30) +
-             " " + upTo(20) + " " + upTo(12) + " " + upTo(16) + "l-" + upTo(20) + " " + upTo(9) + "z'/>";
+      return Joined({"<path", paint,    " d='M", upTo(40), " ", upTo(30), "c",   upTo(20),
+                     " -",    upTo(20), " ",     upTo(30), " ", upTo(20), " ",   upTo(12),
+                     " ",     upTo(16), "l-",    upTo(20), " ", upTo(9),  "z'/>"});
     case 3: {
       // Data too long to hold, which the renderer draws as it reads it.
-      std::string data = "M" + upTo(30) + " " + upTo(20);
+      std::string data = Joined({"M", upTo(30), " ", upTo(20)});
       for (int step = 0; step < 120; ++step) {
-        data += "l." + upTo(9) + (step % 2 == 0 ? " ." : "-.") + upTo(9);
+        data += Joined({"l.", upTo(9), step % 2 == 0 ? " ." : "-.", upTo(9)});
       }
       return "<path" + paint + " d='" + data + "l-9 9z'/>";
     }
     default:
-      return "<g transform='translate(" + upTo(9) + " " + upTo(9) + ")'" + paint + "><polygon points='" + upTo(30) +
-             "," + upTo(20) + " " + upTo(30) + "," + upTo(20) + " " + upTo(30) + "," + upTo(20) + "'/><ellipse cx='" +
-             upTo(40) + "' cy='" + upTo(30) + "' rx='" + upTo(9) + "' ry='" + upTo(6) + "'/></g>";
+      return Joined({"<g transform='translate(",
+                     upTo(9),
+                     " ",
+                     upTo(9),
+                     ")'",
+                     paint,
+                     "><polygon points='",
+                     upTo(30),
+                     ",",
+                     upTo(20),
+                     " ",
+                     upTo(30),
+                     ",",
+                     upTo(20),
+                     " ",
+                     upTo(30),
+                     ",",
+                     upTo(20),
+                     "'/><ellipse cx='",
+                     upTo(40),
+                     "' cy='",
+                     upTo(30),
+                     "' rx='",
+                     upTo(9),
+                     "' ry='",
+                     upTo(6),
+                     "'/></g>"});
   }
 }
 
@@ -1044,7 +1080,7 @@ TEST(SvgRender, DrawsAUsedElementAsIfItWereWrittenWhereItIsUsed) {
       const std::size_t which = random() % things.size();
       std::string says;
       if (random() % 2 == 0) {
-        says += " fill='#" + upTo(10) + upTo(10) + upTo(10) + "'";
+        says += Joined({" fill='#", upTo(10), upTo(10), upTo(10), "'"});
       }
       if (random() % 4 == 0) {
         says += " fill-opacity='." + upTo(10) + "'";
@@ -1053,8 +1089,8 @@ TEST(SvgRender, DrawsAUsedElementAsIfItWereWrittenWhereItIsUsed) {
       std::string place;
       switch (random() % 3) {
         case 0:
-          moved = " transform='translate(" + upTo(12) + " " + upTo(8) + ") rotate(" + upTo(40) + ") scale(." +
-                  std::to_string(5 + (random() % 5)) + ")'";
+          moved = Joined({" transform='translate(", upTo(12), " ", upTo(8), ") rotate(", upTo(40), ") scale(.",
+                          std::to_string(5 + (random() % 5)), ")'"});
           place = moved;
           break;
         case 1: {
@@ -1077,7 +1113,9 @@ TEST(SvgRender, DrawsAUsedElementAsIfItWereWrittenWhereItIsUsed) {
     ASSERT_EQ(byUse.report.commands, inPlace.report.commands) << round;
     ASSERT_EQ(byUse.report.leftOut, inPlace.report.leftOut) << round;
     // The result is also the same however the picture and the file are cut up.
-    const Drawing cut = Draw(Svg(60, 40, used), 60, 40, 1 + (random() % 40), 1 + (random() % 50));
+    const auto stripRows = static_cast<std::size_t>(1 + (random() % 40));
+    const auto piece = static_cast<std::size_t>(1 + (random() % 50));
+    const Drawing cut = Draw(Svg(60, 40, used), 60, 40, stripRows, piece);
     ASSERT_EQ(cut.gray, byUse.gray) << round << ": " << used;
     ASSERT_EQ(cut.report.reused, byUse.report.reused) << round;
     ASSERT_EQ(cut.report.kept, byUse.report.kept) << round;

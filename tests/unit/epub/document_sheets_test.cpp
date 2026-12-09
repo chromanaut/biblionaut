@@ -987,12 +987,16 @@ std::string RandomHead(std::mt19937& random, int sheets) {
                                           "media='(min-width: 1px)'"};
       const std::string href =
           pick(8) == 0 ? "http://example.org/x.css" : "s" + std::to_string(pick(sheets + 2)) + ".css";
-      head += std::string("<link rel='") + kRels[pick(6)] + "' href='" + href + "' " + kMore[pick(8)] + "/>";
+      const char* const rel = kRels[pick(6)];
+      const char* const more = kMore[pick(8)];
+      head += std::string("<link rel='") + rel + "' href='" + href + "' " + more + "/>";
     } else if (kind < 8) {
       static const char* const kStyles[] = {"p { text-indent: 1em }", "", "@import 's0.css'; h1 { font-weight: bold }",
                                             "p { margin: 0", "h2 { font-style: italic } p { text-indent: 0 }"};
-      head += std::string("<style") + (pick(5) == 0 ? " media='print'" : "") + ">" + kStyles[pick(5)] +
-              std::string(static_cast<std::size_t>(pick(3) == 0 ? pick(200) : 0), ' ') + "</style>";
+      const char* const media = pick(5) == 0 ? " media='print'" : "";
+      const char* const style = kStyles[pick(5)];
+      const auto spaces = static_cast<std::size_t>(pick(3) == 0 ? pick(200) : 0);
+      head += std::string("<style") + media + ">" + style + std::string(spaces, ' ') + "</style>";
     } else if (kind == 8) {
       head += "<meta name='x' content='y'/>";
     } else {
@@ -1015,9 +1019,13 @@ TEST(DocumentSheets, AgreesWithTheReferenceImplementationOnRandomBooks) {
     for (int sheet = 0; sheet < sheets; ++sheet) {
       std::string text;
       for (int imports = pick(4) == 0 ? 1 + pick(3) : 0; imports > 0; --imports) {
-        text += pick(10) == 0
-                    ? "@import 'http://example.org/y.css';"
-                    : "@import 's" + std::to_string(pick(sheets + 1)) + ".css'" + (pick(6) == 0 ? " print" : "") + ";";
+        if (pick(10) == 0) {
+          text += "@import 'http://example.org/y.css';";
+        } else {
+          const int imported = pick(sheets + 1);
+          const char* const media = pick(6) == 0 ? " print" : "";
+          text += "@import 's" + std::to_string(imported) + ".css'" + media + ";";
+        }
       }
       text += "p.s" + std::to_string(sheet) + " { text-indent: " + std::to_string(sheet) + "em }";
       f.book.Put("s" + std::to_string(sheet) + ".css", text);

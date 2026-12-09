@@ -1807,6 +1807,19 @@ TEST(BookViewer, GoesFromBookToBookAndBackToTheFirstWhereItWasLeft) {
   EXPECT_EQ(fixture.LeftAt("b"), "chapter 1 at 0+0");
 }
 
+TEST(BookViewer, AsksForAShorterNameWhenABooksFileNameIsTooLongForItsBundle) {
+  Fixture fixture;
+  fixture.storage.Put("/pages/" + std::string(243, 'n') + ".epub", bn::test::Epub(bn::test::BookOfChapters(2, 5)));
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened);
+  EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kNameTooLong);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "This book cannot be opened");
+  EXPECT_EQ(fixture.viewer->NoteText(),
+            "The name of its file on the memory card is too long. Give the file a shorter name to read this book.");
+}
+
 TEST(BookViewer, ReportsThatANonBookFileAndABookWithNothingInItCannotBeOpened) {
   Fixture fixture;
   fixture.storage.Put("/pages/a-not-a-bundle", std::vector<std::uint8_t>(10000, 0x5A));

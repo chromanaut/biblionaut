@@ -50,14 +50,17 @@ namespace bn::reader {
 // card's. Without the memory, the shelf accepts the bundle as it is.
 //
 // The shelf keeps where each book was left in a separate file, with the
-// bundle's name, in the folder's .places (epub/place_file.h). It reads the
-// place as it opens the book. A place from the same book's EPUB, in a chapter
-// that the bundle has, is where the book is to open (Left()), and the shelf
-// logs where, or why it does not use the place. The shelf keeps the place of
-// the page shown, and saves it when the viewer requests it, but only if it
-// differs from the place already saved. It logs that it saved the place and how
-// long saving took, or why it could not save it, and tries saving again for the
-// next place it keeps.
+// bundle's name, in the folder's .places (epub/place_file.h). Where the
+// bundle's name would make that file's path longer than storage accepts
+// (a name of more than 240 bytes), the file has the beginning of the name
+// and a checksum of the whole name. The shelf reads the place as it opens
+// the book. A place from the same book's EPUB, in a chapter that the bundle
+// has, is where the book is to open (Left()), and the shelf logs where, or
+// why it does not use the place. The shelf keeps the place of the page
+// shown, and saves it when the viewer requests it, but only if it differs
+// from the place already saved. It logs that it saved the place and how
+// long saving took, or why it could not save it, and tries saving again for
+// the next place it keeps.
 class BookShelf final {
  public:
   static constexpr std::string_view kFolder = "/pages";
@@ -92,6 +95,9 @@ class BookShelf final {
   const std::string& Name() const noexcept { return names_[book_]; }
   std::string BundlePath() const;
   std::string EpubBesidePath() const;
+  // Whether the open book's name makes its bundle's path longer than storage
+  // accepts, so that the bundle can be neither opened nor made.
+  bool NameTooLong() const;
 
   // Closes whatever book was open, forgets the place the shelf kept or read,
   // and begins opening book `index`. Returns nothing if the book is being
@@ -145,8 +151,8 @@ class BookShelf final {
   // frees it afterward.
   struct EpubCheck;
 
-  // The path where the shelf saves the open book's place; empty if the path
-  // would be too long.
+  // The path where the shelf saves the open book's place; empty if storage
+  // would not accept it.
   std::string PlacePath() const;
   // Records that the bundle being opened must be rebuilt, for `why`, and
   // closes its file.

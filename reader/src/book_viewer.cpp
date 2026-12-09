@@ -118,6 +118,9 @@ void NotOpenedWords(BookViewer::NotOpened why, std::string& title, std::string& 
     case BookViewer::NotOpened::kNotABook:
       text = "This file is not a book the device can read.";
       return;
+    case BookViewer::NotOpened::kNameTooLong:
+      text = "The name of its file on the memory card is too long. Give the file a shorter name to read this book.";
+      return;
     case BookViewer::NotOpened::kUnreadable:
       break;
     case BookViewer::NotOpened::kNotPrepared:
@@ -278,7 +281,9 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
       BeginMaking();
       return;
     }
-    NotOpenedNote(NotOpened::kUnreadable, why);
+    // The reader can do something about a name that is too long, so its note
+    // says what.
+    NotOpenedNote(shelf_.NameTooLong() ? NotOpened::kNameTooLong : NotOpened::kUnreadable, why);
     return;
   }
   phase_ = Phase::kOpeningBook;

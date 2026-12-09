@@ -25,6 +25,8 @@ It lists the bundles in the card's `/pages` folder and the EPUBs there that have
 - **The shelf closes the book's bundle so that something else can write to it**, and opens it again afterward, a step at a time, and leaves the place it kept or read unchanged.
   The viewer does this while it imports a chapter into the bundle.
 - **The shelf keeps where each book was left** on the card, in the `.places` folder inside `/pages`, in a file for each book with the bundle's name ([Where a book was left](place-file.md)).
+  A path on the card holds at most 255 bytes, so a bundle's name of more than 240 bytes does not fit in that folder.
+  The place file of such a book is named with the beginning of the bundle's name, cut between two characters, then a tilde and the CRC-32 of the whole name in eight hexadecimal digits.
   The name `.places` begins with a dot, so the shelf does not list it as a book.
   The shelf reads the place as it opens the book.
   If the place was saved from the same EPUB as the bundle, and names a chapter that the bundle has, the shelf opens the book there and logs where, and whether the bundle was built under different text rules from those the place was saved under.

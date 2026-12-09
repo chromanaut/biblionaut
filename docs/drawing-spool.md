@@ -45,7 +45,7 @@ A `Filler` is one kind of `Canvas`, and draws into its strip as the lines arrive
 ```
 
 ```
-spool: ok, 5 chunks of 512 bytes, 140 lines and 8 fillings kept
+spool: ok, 5 chunks of 512 bytes, 140 lines and 8 fillings recorded
 a drawing of 60 by 40, as 240 by 160 in 5 strips of 32 rows: 6 elements, 3 shapes filled, 0 stroked, 20 commands, 138 lines in all, 15488 bytes of cells
 left out, or not drawn as written: text
 ```

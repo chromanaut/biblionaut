@@ -145,7 +145,7 @@ Edges are antialiased: a pixel that the outline crosses receives the gray in pro
 ```
 
 ```
-100 by 80 in 5 strips of 16 rows: 4 commands, 49 lines and 200 cells added to in all, 3264 bytes of cells
+100 by 80 in 5 strips of 16 rows: 4 commands, 49 lines and 200 cell updates in all, 3264 bytes of cells
 ```
 
 The input is the same path as above, and the output picture is a PGM file.
@@ -351,7 +351,7 @@ In this one a style sheet fills the sky with a gradient, the hill with a gray, a
 
 ```
 a drawing of 60 by 40, as 240 by 160 in 5 strips of 32 rows: 7 elements, 2 shapes filled, 0 stroked, 10 commands, 162 lines in all, 15488 bytes of cells
-style: 3 rules of a style sheet and 1 linear gradients kept
+style: 3 style sheet rules and 1 linear gradients stored
 ```
 
 All but 57 of its 38,400 pixels are within one gray level of `rsvg-convert`'s rendering, and the worst, on the edge of the hill, is off by 7/255.
@@ -393,7 +393,7 @@ Drawn 240 pixels wide, this page's rules, a tenth of a unit wide, are 0.4 of a p
 
 ```
 a drawing of 60 by 40, as 240 by 160 in 5 strips of 32 rows: 3 elements, 1 shapes filled, 2 stroked, 17 commands, 220 lines in all, 15488 bytes of cells
-strokes: 1 of 2 drawn wider, as thin as they may be
+strokes: 1 of 2 widened to the minimum width
 ```
 
 For a file that defines elements and uses them, `bn-svg` also prints how much the renderer kept, and how much of that it read again for a strip.
@@ -418,7 +418,7 @@ This one defines a leaf and a sprig of two leaves, draws the sprig twice, and cl
 
 ```
 a drawing of 60 by 40, as 240 by 160 in 5 strips of 32 rows: 20 elements, 5 shapes filled, 0 stroked, 22 commands, 734 lines in all, 15488 bytes of cells
-definitions: 190 bytes kept of 32768, and 452 gone through again in a strip
+definitions: 190 bytes stored of 32768, and 452 read again in a strip
 ```
 
 `--definitions` sets the size of the memory for definitions.
@@ -426,7 +426,7 @@ With 100 bytes there is room for the leaf but not for the sprig, so the renderer
 
 ```
 a drawing of 60 by 40, as 240 by 160 in 5 strips of 32 rows: 10 elements, 1 shapes filled, 0 stroked, 6 commands, 260 lines in all, 15488 bytes of cells
-definitions: 92 bytes kept of 100, and 0 gone through again in a strip
+definitions: 92 bytes stored of 100, and 0 read again in a strip
 left out, or not drawn as written: use of what is not defined, definitions there was no room for
 ```
 

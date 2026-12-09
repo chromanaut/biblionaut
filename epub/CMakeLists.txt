@@ -29,6 +29,7 @@ add_library(bn_epub STATIC
   src/toc_digest.cpp
   src/xml.cpp
   src/xml_digest.cpp
+  src/xml_token_limit.cpp
   src/zip.cpp)
 target_include_directories(bn_epub PUBLIC include)
 target_link_libraries(bn_epub

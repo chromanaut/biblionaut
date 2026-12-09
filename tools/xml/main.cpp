@@ -44,9 +44,10 @@ using bn::epub::XmlStatus;
 using bn::epub::ZipStatus;
 
 // Far more than a device would provide the parser, so that the memory a
-// document uses is the memory it needs, not a limit it reached. --memory
-// sets a smaller amount.
-constexpr std::size_t kDefaultMemoryBytes = 1024UL * 1024UL;
+// document uses is the memory it needs, not a limit it reached, and so that
+// the parser shortens no token of a megabyte or less. --memory sets a
+// smaller amount.
+constexpr std::size_t kDefaultMemoryBytes = 8UL * 1024UL * 1024UL;
 
 void PrintUsage(const char* program) {
   std::fprintf(stderr,
@@ -197,6 +198,15 @@ class FileSource final : public bn::core::ByteSource {
   std::FILE* file_;
 };
 
+// Reports on stderr that the parser shortened tokens of the document it has
+// just parsed, if it did.
+void ReportShortened(const XmlParser& parser, const std::string& name) {
+  if (parser.TokensShortened() > 0) {
+    std::fprintf(stderr, "note: %s: %u tokens shortened to the %zu bytes that the parser's memory has room for\n",
+                 name.c_str(), static_cast<unsigned>(parser.TokensShortened()), parser.MostTokenBytes());
+  }
+}
+
 int Events(const std::string& path, std::size_t memoryBytes) {
   std::FILE* file = std::fopen(path.c_str(), "rb");
   if (file == nullptr) {
@@ -219,6 +229,7 @@ int Events(const std::string& path, std::size_t memoryBytes) {
   }
   std::fprintf(stderr, "%u events, checksum %08x, %zu bytes of memory used\n", static_cast<unsigned>(writer.Events()),
                static_cast<unsigned>(writer.Checksum()), parser.Memory().HighWaterSinceReset());
+  ReportShortened(parser, path);
   return 0;
 }
 
@@ -313,6 +324,7 @@ int Book(const std::string& path, std::size_t memoryBytes) {
     std::printf("%s %08x %8u %8zu %6u %s\n", how.c_str(), static_cast<unsigned>(writer.Checksum()),
                 static_cast<unsigned>(writer.Events()), used, static_cast<unsigned>(parser.Line()),
                 Printable(entryName).c_str());
+    ReportShortened(parser, Printable(entryName));
     if (status != XmlStatus::kOk || !readWell) {
       ++failed;
     }

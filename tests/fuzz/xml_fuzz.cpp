@@ -44,7 +44,24 @@
 //     A handler that tries to begin or step the parser from inside a call
 //     is rejected and changes nothing;
 //   - afterwards, the same parser reads a small well-formed document correctly.
+//
+// The target also gives the document to the limiter that the parser shortens
+// long tokens with (epub/xml_token_limit.h), by itself and with each of four
+// limits far below any parser's (64, 100, 300 and 928 bytes), so that
+// documents of a few hundred bytes reach every cut:
+//
+//   - the limiter keeps the same bytes whether it receives the document
+//     whole or in the source's pieces, and never more bytes than a piece
+//     has;
+//   - a document that it shortens no token of passes unchanged;
+//   - where the document is well-formed, what the limiter keeps of it is
+//     well-formed too, with the same tags, entities and text, and each
+//     element has the first of its attributes, each with the start of its
+//     value. The target does not check this for a document that declares
+//     attributes (ATTLIST), whose defaults take the place of attributes that
+//     the limiter dropped.
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -56,6 +73,7 @@
 
 #include "core/byte_source.h"
 #include "epub/xml.h"
+#include "epub/xml_token_limit.h"
 #include "fuzz_support.h"
 
 namespace {
@@ -79,6 +97,11 @@ constexpr unsigned kStoppedBetweenSteps = 7;
 constexpr std::array<std::uint32_t, 6> kStopAt = {0, 1, 2, 3, 10, 100};
 // The tag limits for the second parse.
 constexpr std::array<std::size_t, 4> kTagLimits = {1, 2, 3, 16};
+// The lengths that the limiter by itself shortens tokens to.
+constexpr std::array<std::size_t, 4> kTokenLimits = {64, 100, 300, 928};
+// Memory with which the parser shortens no token of an input: more than
+// three times the longest input.
+constexpr std::size_t kAmpleBytes = 1048576;
 
 std::span<const std::uint8_t> BytesOf(std::string_view text) {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters, as the bytes they are.
@@ -274,6 +297,94 @@ Reading Read(XmlParser& parser, std::span<const std::uint8_t> document, std::siz
   return reading;
 }
 
+// What the limiter keeps of `document`, given `piece` bytes at a time, and
+// how many tokens it shortened.
+std::pair<std::vector<std::uint8_t>, std::uint32_t> Shortened(std::span<const std::uint8_t> document, std::size_t most,
+                                                              std::size_t piece) {
+  bn::epub::XmlTokenLimiter limiter;
+  limiter.Begin(most);
+  std::vector<std::uint8_t> kept;
+  for (std::size_t at = 0; at < document.size(); at += piece) {
+    const std::span<const std::uint8_t> next = document.subspan(at, std::min(piece, document.size() - at));
+    std::vector<std::uint8_t> bytes(next.begin(), next.end());
+    const std::size_t count = limiter.Shorten(bytes);
+    BN_FUZZ_CHECK(count <= bytes.size(), "the limiter kept more bytes of a piece than the piece has");
+    kept.insert(kept.end(), bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(count));
+  }
+  return {std::move(kept), limiter.Shortened()};
+}
+
+// The tags and entities that a document holds, each start tag with its
+// attributes, and all of its text.
+class Shape final : public bn::epub::XmlHandler {
+ public:
+  struct Tag {
+    std::string name;  // With '(' for a start, ')' for an end and '&' for an entity in front.
+    std::vector<std::pair<std::string, std::string>> attributes;
+  };
+
+  void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override {
+    Tag tag{.name = "(" + std::string(name), .attributes = {}};
+    for (std::size_t i = 0; i < attributes.Count(); ++i) {
+      tag.attributes.emplace_back(attributes.Name(i), attributes.Value(i));
+    }
+    tags.push_back(std::move(tag));
+  }
+  void OnEndElement(std::string_view name) noexcept override {
+    tags.push_back({.name = ")" + std::string(name), .attributes = {}});
+  }
+  void OnText(std::string_view piece) noexcept override { text += piece; }
+  void OnEntity(std::string_view name) noexcept override {
+    tags.push_back({.name = "&" + std::string(name), .attributes = {}});
+  }
+
+  std::vector<Tag> tags;
+  std::string text;
+};
+
+// Checks the limiter by itself on `document` with the limit `most`, as the
+// top of this file says.
+void CheckLimiter(std::span<const std::uint8_t> document, std::size_t piece, std::size_t most) {
+  const auto [kept, shortened] = Shortened(document, most, std::max<std::size_t>(document.size(), 1));
+  const auto [inPieces, shortenedInPieces] = Shortened(document, most, piece);
+  BN_FUZZ_CHECK(inPieces == kept && shortenedInPieces == shortened,
+                "the limiter kept other bytes of a document that arrived in pieces");
+  if (shortened == 0) {
+    BN_FUZZ_CHECK(std::ranges::equal(kept, document), "the limiter changed a document it shortened no token of");
+    return;
+  }
+
+  static std::vector<std::uint8_t> memory(kAmpleBytes);
+  static XmlParser parser(memory);
+  bn::core::MemoryByteSource wholeSource(document);
+  Shape whole;
+  if (parser.Parse(wholeSource, whole) != XmlStatus::kOk) {
+    return;
+  }
+  BN_FUZZ_CHECK(parser.TokensShortened() == 0, "a parser with ample memory shortened a token");
+  static constexpr std::string_view kDeclaresAttributes = "<!ATTLIST";
+  if (!std::ranges::search(document, BytesOf(kDeclaresAttributes)).empty()) {
+    return;
+  }
+  bn::core::MemoryByteSource keptSource(kept);
+  Shape shorter;
+  BN_FUZZ_CHECK(parser.Parse(keptSource, shorter) == XmlStatus::kOk,
+                "what the limiter kept of a well-formed document is not well-formed");
+  BN_FUZZ_CHECK(shorter.text == whole.text, "the limiter changed a document's text");
+  BN_FUZZ_CHECK(shorter.tags.size() == whole.tags.size(), "the limiter changed how many tags a document has");
+  for (std::size_t i = 0; i < whole.tags.size(); ++i) {
+    const Shape::Tag& before = whole.tags[i];
+    const Shape::Tag& after = shorter.tags[i];
+    BN_FUZZ_CHECK(after.name == before.name, "the limiter changed a tag's name or kind");
+    BN_FUZZ_CHECK(after.attributes.size() <= before.attributes.size(), "the limiter gave a tag more attributes");
+    for (std::size_t a = 0; a < after.attributes.size(); ++a) {
+      BN_FUZZ_CHECK(after.attributes[a].first == before.attributes[a].first &&
+                        before.attributes[a].second.starts_with(after.attributes[a].second),
+                    "an attribute that the limiter kept is not the start of the one in the document");
+    }
+  }
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -290,6 +401,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::span<std::uint8_t> given = std::span<std::uint8_t>(memory).first(kMemoryBytes[memoryChoice]);
   XmlParser parser(given);
   const std::size_t piece = kSourcePieces[(choices >> 2U) & 7U];
+
+  for (const std::size_t most : kTokenLimits) {
+    CheckLimiter(document, piece, most);
+  }
 
   const Reading whole = Read(parser, document, piece, behaviour, XmlParser::kAllTags);
   const Reading limited = Read(parser, document, piece, behaviour, kTagLimits[document.size() % kTagLimits.size()]);

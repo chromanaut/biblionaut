@@ -396,6 +396,24 @@ def xml_seeds() -> None:
     seed("many-attributes", 0, 6, 0, b"<a " + b" ".join(b'n%d="value %d"' % (i, i) for i in range(40)) + b">text</a>")
     seed("not-xml", 0, 0, 0, b"<a><b>one</c></a>")
     seed("nothing", 0, 0, 0, b"")
+    # Tokens that the parser shortens with 16 KB of memory, and that the limiter by itself shortens further.
+    long_text = ("a long description, café — &amp; more; " * 60).encode()
+    seed("a-long-comment", 1, 0, 0, b"<a><!-- " + long_text.replace(b"--", b"- -") * 2 + b" --><b>after</b></a>")
+    seed("a-long-instruction", 1, 4, 0, b"<?xml version='1.0'?><a><?note " + long_text + b" ?><b>after</b></a>")
+    seed("long-values", 1, 6, 0,
+         b'<a><img alt="' + long_text + b"\" title='" + long_text + b"' src=\"picture.jpg\"/><b>after</b></a>")
+    seed("more-attributes-than-a-tag-has-room-for", 1, 0, 0,
+         b"<a><img " + b" ".join(b'n%d="value %d &lt; &#x2014;"' % (i, i) for i in range(120)) + b" /><b>after</b></a>")
+    # Characters of two, three and four bytes, and references, wherever a limit falls.
+    seed("a-comment-of-long-characters", 1, 0, 0, "<a><!--".encode() + "—é😀".encode() * 120 + b"--><b>after</b></a>")
+    seed("an-instruction-of-long-characters", 1, 2, 0,
+         b"<a><?note " + "😀—".encode() * 150 + b"?><b>after</b></a>")
+    seed("values-of-references-and-long-characters", 1, 4, 0,
+         b'<a><img alt="' + b"&amp;&#x2014;" * 90 + b"\" title='" + "é—&lt;😀".encode() * 90
+         + b"' src=\"picture.jpg\"/><b>after</b></a>")
+    seed("long-tokens-in-a-subset", 1, 3, 0,
+         b"<!DOCTYPE a [<!-- it's \" a ]> subset " + b"s" * 400 + b" --><!ENTITY me \"]><!-- '\"><?note " + b"n" * 400
+         + b"?>]><a b=\"it's\"><!-- " + b"c" * 400 + b" -->&me;</a>")
 
 
 # ---- package: byte 0, then (for a book that the target builds) container.xml and the package file ----

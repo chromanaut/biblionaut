@@ -220,13 +220,20 @@ def main() -> int:
             got = result.stdout.decode("utf-8", "replace").split("\n")[:-1]
             expect(got == expected, f"{name}: before the mistake bn-xml told {got!r}, Python's expat {expected!r}")
 
-        # The same parser in little memory: enough for an ordinary chapter,
-        # but not for a tag of 9 KB, which it rejects rather than reading
-        # half of it.
+        # The same parser in little memory: enough for an ordinary chapter.
+        # It has no room for a tag of 9 KB, and shortens the tag: with 16 KB,
+        # to 928 bytes, and each of its values to a third of that. Everything
+        # else arrives as Python's expat reports it.
         result = events_of(tool, work / "chapter.xhtml", "--memory", "16384")
-        expect(result.returncode == 0, f"a chapter in 16 KB: {result.stderr!r}")
+        expect(result.returncode == 0 and b"shortened" not in result.stderr, f"a chapter in 16 KB: {result.stderr!r}")
         result = events_of(tool, work / "long-tag.xhtml", "--memory", "16384")
-        expect(result.returncode == 1 and b"no memory" in result.stderr, f"a long tag in 16 KB: {result.stderr!r}")
+        expect(result.returncode == 0 and b": 1 tokens shortened to the 928 bytes" in result.stderr,
+               f"a long tag in 16 KB: {result.stderr!r}")
+        expected = reference_events(good["long-tag.xhtml"])[1]
+        expect(sum(1 for line in expected if len(line) > 4000) == 2, "the long tag should have two long values")
+        expected = [line[:len(line.split(" ")[0]) + 1 + 309] if line.startswith("A") else line for line in expected]
+        got = result.stdout.decode("utf-8", "replace").split("\n")[:-1]
+        expect(got == expected, f"a long tag in 16 KB: bn-xml told {got!r}, and the test expects {expected!r}")
         result = events_of(tool, work / "deep.xml", "--memory", "12288")
         expect(result.returncode == 1 and b"no memory" in result.stderr, f"300 levels in 12 KB: {result.stderr!r}")
         expect(events_of(tool, work / "no-such-file.xml").returncode == 1, "a missing file should be refused")

@@ -132,6 +132,8 @@ If that allocation fails, the run logs it (`styles: NOT READ: no memory for them
 `bn-zip check` reads a file in the same way, read for read.
 So the same book should produce the same entries, the same bytes and the same reads (`sd_reads` and `sd_read_bytes`, in the last line that `bn-zip check` prints) on the desktop as on the device.
 `bn-xml book` parses the same documents, and its last line reports the count and the checksum of everything it found in them, which should match the book's figures on the device.
+The check gives the parser 32,768 bytes, with which the parser shortens a tag or a comment longer than 2,976 bytes ([XML](xml.md)).
+For a book that has one, `bn-xml book` reports the device's checksum when it is given the same memory (`--memory 32768`).
 `bn-epub info` opens the book and reads its package in the same way, and prints the checksum, the memory and the reads that the package's lines should report.
 `bn-epub toc` then reads the table of contents, and prints its kind, its entries and their checksum; the reads it reports are the package's and the table's together.
 `bn-css sheets --spine` opens the book, reads its package and its table of contents, and then finds the sheets of the spine's documents in the same way.

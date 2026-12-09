@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <initializer_list>
 #include <memory>
 #include <numeric>
 #include <random>
@@ -947,9 +948,10 @@ TEST(XmlParser, RejectsADocumentThatNeedsMoreMemoryThanItHas) {
   EXPECT_GT(tiny.parser.Memory().FailureCount(), 0u);
 
   XmlFixture f(16'384);
-  // A tag longer than the memory: the parser has to hold a whole tag at once.
-  const std::string longTag = "<a><img src=\"data:" + std::string(40'000, 'A') + "\"/></a>";
-  EXPECT_EQ(f.Parse(longTag, 1024), "(a\n");
+  // A name longer than the memory: the parser has to hold a whole tag at
+  // once, and it does not shorten names.
+  const std::string longName = "<a><" + std::string(40'000, 'n') + "/></a>";
+  EXPECT_EQ(f.Parse(longName, 1024), "(a\n");
   EXPECT_EQ(f.status, XmlStatus::kNoMemory);
   EXPECT_FALSE(f.parser.Finished());
   EXPECT_LE(f.parser.Memory().HighWater(), f.parser.Memory().Capacity());
@@ -967,10 +969,11 @@ TEST(XmlParser, RejectsADocumentThatNeedsMoreMemoryThanItHas) {
   const std::string longText = "<a>" + std::string(200'000, 't') + "</a>";
   EXPECT_EQ(f.Parse(longText, 1024).size(), 200'000u + 8);
   EXPECT_EQ(f.status, XmlStatus::kOk);
-  // A long tag that does fit.
-  const std::string value(3'000, 'A');
+  // A value as long as the parser passes whole with this much memory.
+  const std::string value(f.parser.MostTokenBytes() / 3, 'A');
   EXPECT_EQ(f.Parse("<a><img src=\"" + value + "\"/></a>", 1024), "(a\n(img\nAsrc " + value + "\n)img\n)a\n");
   EXPECT_EQ(f.status, XmlStatus::kOk);
+  EXPECT_EQ(f.parser.TokensShortened(), 0u);
 }
 
 TEST(XmlParser, ReadsOneDocumentAfterAnotherInTheSameMemory) {
@@ -999,10 +1002,10 @@ TEST(XmlParser, ReportsHowMuchMemoryEachDocumentUsed) {
   XmlFixture f;
   f.Parse("<a>small</a>");
   const std::size_t small = f.parser.Memory().HighWaterSinceReset();
-  const std::string value(3'000, 'A');
-  f.Parse("<a b=\"" + value + "\"/>");
+  const std::string value(900, 'A');
+  f.Parse("<a b=\"" + value + "\" c=\"" + value + "\" d=\"" + value + "\"/>");
   const std::size_t large = f.parser.Memory().HighWaterSinceReset();
-  EXPECT_GT(large, small + 3'000);
+  EXPECT_GT(large, small + 2'700);
   // The figure is the document's own, not the highest so far.
   f.Parse("<a>small</a>");
   EXPECT_EQ(f.parser.Memory().HighWaterSinceReset(), small);
@@ -1200,6 +1203,102 @@ std::string SampleChapter() {
          "<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"en\"><head><title>T &amp; t</title></head>"
          "<body class='a b' id=\"c\"><!-- note --><p>na\xC3\xAFve&nbsp;\xE2\x80\x94 <i>x</i> &#x1F600;&me;"
          "<![CDATA[a < b]]></p><img src=\"i.jpg\" alt=\"\"/><?pi here?></body></html>\n";
+}
+
+TEST(XmlParser, ShortensATokenThatIsTooLongForItsMemory) {
+  EXPECT_EQ(XmlParser::MostTokenBytesFor(24'576), 2'976u);
+  EXPECT_EQ(XmlParser::MostTokenBytesFor(24'575), 928u);
+  EXPECT_EQ(XmlParser::MostTokenBytesFor(65'536), 7'072u);
+  EXPECT_EQ(XmlParser::MostTokenBytesFor(1'048'576), 129'952u);
+  EXPECT_EQ(XmlParser::MostTokenBytesFor(0), 928u);
+
+  // Each of these ended a document with kNoMemory before the parser
+  // shortened long tokens. What follows the long token arrives whole.
+  std::string many = "<img";
+  for (int i = 0; i < 2'000; ++i) {
+    many += " a" + std::to_string(i) + "=\"" + std::string(100, 'v') + "\"";
+  }
+  many += " src=\"last.jpg\"/>";
+  const std::string threeLong = "<a><img alt=\"" + std::string(5'000, 'A') + "\" title=\"" + std::string(5'000, 'A') +
+                                "\" aria-label=\"" + std::string(5'000, 'A') + "\" src=\"p.jpg\"/><p>after</p></a>";
+  for (const std::size_t memoryBytes : std::initializer_list<std::size_t>{16'384, 24'576, 32'768, 65'536}) {
+    XmlFixture f(memoryBytes);
+    const std::size_t most = f.parser.MostTokenBytes();
+    EXPECT_EQ(most, XmlParser::MostTokenBytesFor(memoryBytes));
+    const std::string value(most / 3, 'A');
+
+    // A long value: the handler receives its start, and the attributes after it.
+    for (const std::size_t pieceBytes : std::initializer_list<std::size_t>{1024, 7}) {
+      EXPECT_EQ(
+          f.Parse("<a><img alt=\"" + std::string(200'000, 'A') + "\" src=\"p.jpg\"/><p>after</p></a>", pieceBytes),
+          "(a\n(img\nAalt " + value + "\nAsrc p.jpg\n)img\n(p\n-after\n)p\n)a\n")
+          << memoryBytes;
+      EXPECT_EQ(f.status, XmlStatus::kOk) << memoryBytes;
+      EXPECT_EQ(f.parser.TokensShortened(), 1u) << memoryBytes;
+    }
+
+    // Three long values, as an image described at length has: all three, and
+    // the attribute after them.
+    std::string expected;
+    expected.append("(a\n(img\nAalt ").append(value).append("\nAtitle ").append(value).append("\nAaria-label ");
+    expected.append(value, 0, most - (2 * value.size()) - 33).append("\n)img\n(p\n-after\n)p\n)a\n");
+    EXPECT_EQ(f.Parse(threeLong), expected) << memoryBytes;
+    EXPECT_EQ(f.status, XmlStatus::kOk) << memoryBytes;
+
+    // More attributes than the tag has room for: the first of them.
+    const std::string events = f.Parse("<a>" + many + "<p>after</p></a>");
+    EXPECT_EQ(f.status, XmlStatus::kOk) << memoryBytes;
+    EXPECT_TRUE(events.starts_with("(a\n(img\nAa0 " + std::string(100, 'v') + "\nAa1 ")) << memoryBytes;
+    EXPECT_TRUE(events.ends_with("\n)img\n(p\n-after\n)p\n)a\n")) << memoryBytes;
+    EXPECT_EQ(events.find("last.jpg"), std::string::npos) << memoryBytes;
+    EXPECT_EQ(f.parser.TokensShortened(), 1u) << memoryBytes;
+
+    // A long comment and a long processing instruction, which the parser
+    // reports nothing of at any length.
+    EXPECT_EQ(f.Parse("<a><!--" + std::string(200'000, 'c') + "--><?note " + std::string(200'000, 'n') +
+                      "?><p>after</p></a>"),
+              "(a\n(p\n-after\n)p\n)a\n")
+        << memoryBytes;
+    EXPECT_EQ(f.status, XmlStatus::kOk) << memoryBytes;
+    EXPECT_EQ(f.parser.TokensShortened(), 2u) << memoryBytes;
+
+    // The count is of the current document.
+    EXPECT_EQ(f.Parse("<a/>"), "(a\n)a\n");
+    EXPECT_EQ(f.parser.TokensShortened(), 0u);
+    EXPECT_EQ(f.parser.Memory().FailureCount(), 0u) << memoryBytes;
+  }
+}
+
+TEST(XmlParser, ReportsATokenAtItsLimitWhole) {
+  for (const std::size_t memoryBytes : std::initializer_list<std::size_t>{16'384, 24'576, 65'536}) {
+    XmlFixture f(memoryBytes);
+    const std::size_t most = f.parser.MostTokenBytes();
+    // A tag of exactly the limit, with three values of a third of it each,
+    // less the tag's other bytes.
+    const std::string value((most / 3) - 8, 'v');
+    std::string tag;
+    tag.append("<img a=\"").append(value).append("\" b=\"").append(value).append("\" c=\"").append(value);
+    tag.append(most % 3, 'v').append("\"   />");
+    ASSERT_EQ(tag.size(), most);
+    std::string document;
+    document.append("<a>").append(tag).append(tag).append("<!--").append(most - 7, 'c').append("--></a>");
+    std::string one;
+    one.append("(img\nAa ").append(value).append("\nAb ").append(value).append("\nAc ").append(value);
+    one.append(most % 3, 'v').append("\n)img\n");
+    std::string expected;
+    expected.append("(a\n").append(one).append(one).append(")a\n");
+    for (int tagsPerStep = 0; tagsPerStep < 2; ++tagsPerStep) {
+      f.recorder = Recorder();
+      PiecewiseSource source(document, 1024);
+      ASSERT_EQ(f.parser.Begin(source, f.recorder, tagsPerStep == 0 ? XmlParser::kAllTags : 1), XmlStatus::kOk);
+      while (f.parser.Step()) {
+      }
+      EXPECT_EQ(f.parser.Status(), XmlStatus::kOk) << memoryBytes;
+      EXPECT_EQ(f.recorder.Events(), expected) << memoryBytes;
+      EXPECT_EQ(f.parser.TokensShortened(), 0u) << memoryBytes;
+      EXPECT_EQ(f.parser.Memory().FailureCount(), 0u) << memoryBytes;
+    }
+  }
 }
 
 // The parser does not trust the document: whatever is done to it, parsing

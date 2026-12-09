@@ -128,7 +128,8 @@ bool XmlAttributes::Find(std::string_view name, std::string_view& value) const n
   return false;
 }
 
-XmlParser::XmlParser(std::span<std::uint8_t> memory) noexcept : heap_(memory), salt_(kFixedSalt) {}
+XmlParser::XmlParser(std::span<std::uint8_t> memory) noexcept
+    : heap_(memory), mostTokenBytes_(MostTokenBytesFor(memory.size())), salt_(kFixedSalt) {}
 
 XmlParser::~XmlParser() { End(); }
 
@@ -163,6 +164,7 @@ XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler, std::s
   errorCode_ = 0;
   line_ = 1;
   byteOffset_ = 0;
+  limiter_.Begin(mostTokenBytes_);
   xmlDocuments.Add();
 
   const HeapScope scope(heap_);
@@ -211,7 +213,11 @@ bool XmlParser::Step() noexcept {
       return Fail(XmlStatus::kSourceFailed);
     }
     lastPiece_ = read == 0;
-    parsed = XML_ParseBuffer(parser_, static_cast<int>(read), lastPiece_ ? XML_TRUE : XML_FALSE);
+    // Expat receives the piece without the bytes that make a token too long
+    // for its memory.
+    const std::size_t kept =
+        limiter_.Shorten(std::span(static_cast<std::uint8_t*>(buffer), static_cast<std::size_t>(read)));
+    parsed = XML_ParseBuffer(parser_, static_cast<int>(kept), lastPiece_ ? XML_TRUE : XML_FALSE);
   }
   paused_ = parsed == XML_STATUS_SUSPENDED;
   xmlMemory.Set(Clamped(heap_.HighWater()));

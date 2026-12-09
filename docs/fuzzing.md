@@ -32,6 +32,9 @@ For each target, the list below names the code that reads its input, and then wh
   A file that the target opens by its place has the path that its own header records, truncated to the room available, and it opens if and only if that path was read in full and the entry can be opened.
 
 - `xml` feeds its input to `epub::XmlParser`, with more or less memory, and with a handler that may stop the parser or try to call it from inside a callback.
+  It also gives the input to the limiter that the parser shortens long tokens with (`epub::XmlTokenLimiter`), with each of four limits from 64 to 928 bytes, so that a short input reaches every cut.
+  The limiter must keep the same bytes however the input is divided into pieces, and must leave an input unchanged if it shortens no token of it.
+  Where the input is well-formed, what the limiter keeps must be well-formed too, with the same tags and text, and with the start of each attribute's value.
 
   Each step reads from its source once, requesting 1 KB.
   A step begins no more elements than that kilobyte and the one item it finishes can hold, which is 342.

@@ -1573,8 +1573,9 @@ TEST(BookCheck, CountsWhatIsNotXmlAndStillReadsItToTheEnd) {
 
 TEST(BookCheck, CountsADocumentThatNeedsMoreMemoryThanTheParserHas) {
   CheckFixture fixture;
-  // One tag longer than all the parser's memory, and a good deal after it.
-  std::string huge = "<html><img src=\"data:" + std::string(2 * BookCheck::kXmlMemoryBytes, 'A') + "\"/>";
+  // One name longer than all the parser's memory, which the parser does not
+  // shorten as it does a long value, and a good deal after it.
+  std::string huge = "<html><" + std::string(2 * BookCheck::kXmlMemoryBytes, 'n') + "/>";
   huge += std::string(10'000, 'x') + "</html>";
   ZipBuilder builder;
   builder.Add("huge.xhtml", BytesOf(huge), {.deflate = true});

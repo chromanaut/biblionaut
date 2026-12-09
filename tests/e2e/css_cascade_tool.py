@@ -436,7 +436,7 @@ def main() -> int:
                f"book.epub: what bn-css prints is not what the second working-out has: it ended with "
                f"{result.returncode}, {result.stderr!r}")
 
-        # The tool refuses what it cannot read, and reports an error.
+        # The tool rejects what it cannot read, and reports an error.
         for what, arguments in (("a missing document", ["cascade", str(work / "none.xhtml")]),
                                 ("a missing sheet", ["cascade", str(work / "document.xhtml"), str(work / "none.css")]),
                                 ("a missing book", ["cascade", "--in", str(work / "none.epub"), "a"]),

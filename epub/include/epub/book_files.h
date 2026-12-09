@@ -10,9 +10,9 @@
 
 // The files of a book, reached by their paths.
 //
-// Code that reads a book's documents and the files they name goes through
-// this interface, and never sees that a book is a ZIP file: a test can give
-// it files held in memory.
+// Code that reads a book's documents and the files they name uses this
+// interface, and never sees that a book is a ZIP file: a test can supply
+// files held in memory instead.
 
 namespace bn::epub {
 

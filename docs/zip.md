@@ -4,7 +4,7 @@ An EPUB is a ZIP file, and `epub/zip.h` reads one by way of the directory at the
 
 - `ZipArchive` finds that directory and then finds entries in it, either by name (`Find`) or one after another (`Next`).
   It is 24 bytes: it keeps no list of the entries, however many there are, and reads the directory from the file as a caller needs it.
-  Each search starts where the last one ended, so when a caller asks for entries in the file's own order, `ZipArchive` reads the directory once, not once for each entry.
+  Each search starts where the last one ended, so when a caller requests entries in the file's own order, `ZipArchive` reads the directory once, not once for each entry.
   A search for a name that is far from that place, or that the file does not have, reads up to the whole directory, and a file can have tens of thousands of entries.
   So code that works in steps searches with `FindStep`, which does the same search a piece at a time.
   One call examines at most 16 records (`kRecordsPerFindStep`), or as many as begin within 4 KB of the directory (`kDirectoryBytesPerFindStep`).
@@ -22,7 +22,7 @@ An EPUB is a ZIP file, and `epub/zip.h` reads one by way of the directory at the
 - A name is the bytes that the file holds for it, and two names are the same if their bytes are the same.
   A ZIP file has a flag that marks its names as UTF-8, and `epub/zip.h` does not read it.
   The EPUB standard requires a book's names to be UTF-8, and the ZIP files of some books leave the flag off anyway.
-  A reader that relies on the flag cannot find such a book's chapters.
+  A ZIP reader that relies on the flag cannot find such a book's chapters.
 
 `ZipArchive`, `ZipDirectorySum` and `ZipEntryReader` all read through a `BlockFile`.
 Finding entries and reading them can share one `BlockFile`, but then each switch from an entry back to the directory reads a block again.
@@ -43,7 +43,7 @@ The code does not trust the file: whatever the file holds, every call returns an
 `check` reads every entry to its end, looks each one up by name, and prints how many reads of the file that took.
 `cat` writes one entry out.
 
-The unit tests build their ZIP files with a writer of their own, so that they can corrupt any single field.
+The unit tests build their ZIP files with their own writer, so that they can corrupt any single field.
 They hold every step of a search to its bound, in a directory of 5,000 entries and in one whose records are over 1 KB each.
 A writer and a reader written by the same person could share a mistake.
 So an end-to-end test (`tests/e2e/zip_tool.py`) also compares `bn-zip`, entry by entry and byte by byte, with Python's `zipfile`, on files that `zipfile` creates and, where the `zip` command is installed, on files that `zip` creates.

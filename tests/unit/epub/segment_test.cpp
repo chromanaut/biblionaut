@@ -52,7 +52,7 @@ using Bytes = FakeStorage::Bytes;
 
 const char* const kPath = "/book.bundle";
 
-// Read numbers from a file's bytes at the offsets that the format gives them,
+// Read numbers from a file's bytes at the offsets that the format assigns them,
 // without any of the code under test.
 std::uint32_t U16(const Bytes& bytes, std::size_t at) { return bytes.at(at) | (std::uint32_t{bytes.at(at + 1)} << 8U); }
 std::uint32_t U32(const Bytes& bytes, std::size_t at) { return U16(bytes, at) | (U16(bytes, at + 2) << 16U); }
@@ -285,13 +285,13 @@ bool IsWholeCharacters(std::string_view text) {
   return length == text.size() - lead;
 }
 
-// A table is the blocks from one whose style says that it is in a cell and
-// begins its table, to the next block whose style says that it is in no cell or
-// begins another table. The test measures each of its columns over its blocks
-// that are one table deep and span one column, and counts a column past the
-// sixteenth as the last. A table whose measured columns reach past its first
-// column has a page, with as many columns as they reach, and a chapter has at
-// most sixty-four such pages.
+// A table is the blocks from one whose style records that it is in a cell and
+// begins its table, to the next block whose style records that it is in no cell
+// or begins another table. The test measures each of its columns over its
+// blocks that are one table deep and span one column, and counts a column past
+// the sixteenth as the last. A table whose measured columns reach past its
+// first column has a page, with as many columns as they reach, and a chapter
+// has at most sixty-four such pages.
 struct TableKept {
   bool open = false;
   std::uint32_t first = 0;
@@ -565,7 +565,7 @@ std::vector<Op> MakeChapter(std::uint32_t seed, std::size_t blocks, std::uint8_t
       ops.push_back(PictureOp(number, 0, width, height, altBytes == 0 ? std::string() : Words(random, altBytes)));
     } else if (kind != SegmentBlockKind::kRule) {
       // No more than a block may hold: `room` leaves space for the bytes by
-      // which Words() overshoots what it is asked for, and for a picture in
+      // which Words() overshoots the length requested, and for a picture in
       // each run.
       std::size_t room = bn::epub::kSegmentMostBlockCharacters - 16;
       const std::uint32_t runs = 1 + random.Below(5);
@@ -654,7 +654,7 @@ std::vector<Op> MakeSmallChapter(std::uint32_t seed, std::size_t blocks) {
 }
 
 // A segment as its bytes describe it, read here at the offsets that the format
-// gives, without any of the code under test.
+// specifies, without any of the code under test.
 struct Walked {
   std::vector<WantBlock> blocks;
   std::vector<std::uint32_t> blockOffsets;
@@ -670,7 +670,7 @@ struct Walked {
   std::size_t anchorPages = 0;
   std::vector<WantTable> tables;
   std::set<std::uint32_t> characters;  // As the page of characters lists them,
-  bool charactersWhole = true;         // and whether the directory says that is all.
+  bool charactersWhole = true;         // and whether the directory records that is all.
   std::vector<std::string> wrong;      // Everything that does not match the format.
 };
 
@@ -705,7 +705,7 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
     wrong("the directory's count of tables, or of rows of characters");
   }
   std::size_t at = directory + 24;
-  std::set<std::size_t> pageOffsets;  // Where the directory says pages are.
+  std::set<std::size_t> pageOffsets;  // Where the directory records pages.
   const std::size_t indexed = std::min<std::size_t>(walked.blocksSaid, 65536);
   for (std::size_t page = 0; page < walked.indexPages; ++page, at += 12) {
     const std::size_t where = U32(bytes, at);
@@ -1066,8 +1066,8 @@ std::array<std::size_t, 3> CountRecords(const Bytes& file, const BundleChapter& 
 }
 
 struct SegmentFixture {
-  // A writer that keeps the characters that the text uses, unless the test says
-  // not to.
+  // A writer that keeps the characters that the text uses, unless the test
+  // passes `keepCharacters` false.
   explicit SegmentFixture(bool keepCharacters = true)
       : writer(memory, keepCharacters ? std::span<std::uint8_t>(characters) : std::span<std::uint8_t>()) {
     EXPECT_EQ(storage.Start(), StorageStatus::kOk);
@@ -1150,7 +1150,7 @@ struct SegmentFixture {
   }
 
   // Writes a chapter's segment where the segments end, to its last byte.
-  // `sizes` gives the size of each picture that has one.
+  // `sizes` holds the size of each picture that has one.
   SegmentStatus Write(const std::vector<Op>& ops, std::uint32_t sourceBytes = 0,
                       const std::map<std::uint16_t, std::pair<std::uint16_t, std::uint16_t>>& sizes = {},
                       ChapterState state = ChapterState::kWhole) {
@@ -1207,7 +1207,7 @@ struct SegmentFixture {
 
   // Reads the next block to its end with the segment reader, and fills in
   // `block`. Returns the status that the reading ended with. Checks every call
-  // against what it may ask of the file.
+  // against what it may request from the file.
   SegmentStatus ReadWholeBlock(WantBlock& block) {
     block = WantBlock{};
     SegmentBlock head;
@@ -1267,8 +1267,8 @@ struct SegmentFixture {
   }
 
   // Runs a piece of the segment reader's work a step at a time, and checks each
-  // step against what a step may ask of the file. Returns how many steps it
-  // took, including the last, which returned that there was no more.
+  // step against what a step may request from the file. Returns how many
+  // steps it took, including the last, which returned that there was no more.
   int Steps() {
     int steps = 0;
     for (bool more = true; more; ++steps) {
@@ -1327,7 +1327,7 @@ TEST(BlockStyle, StoresOnlyItsPresentFieldsAndLoadsBackUnchanged) {
   ASSERT_TRUE(bn::epub::LoadBlockStyle({}, read));
   EXPECT_TRUE(read == BlockStyle{});
 
-  // Each field alone is as long as the format says, after the two masks.
+  // Each field alone is as long as the format specifies, after the two masks.
   const std::array<std::size_t, 16> lengths = {1, 1, 2, 8, 6, 6, 6, 6, 6, 2, 2, 5, 10, 6, 6, 5};
   Random random(7);
   for (std::size_t field = 0; field < lengths.size(); ++field) {
@@ -1380,7 +1380,7 @@ TEST(BlockStyle, StoresOnlyItsPresentFieldsAndLoadsBackUnchanged) {
   ASSERT_EQ(bn::epub::StoreBlockStyle(all, bytes), bn::epub::kBlockStyleMostBytes);
   ASSERT_TRUE(bn::epub::LoadBlockStyle(bytes, read));
   EXPECT_TRUE(read == all);
-  // The fields are in the order the format gives: the alignment first,
+  // The fields are in the order the format specifies: the alignment first,
   // then the height, and where a cell's row and table begin last.
   EXPECT_EQ(bytes[4], 5);
   EXPECT_EQ(bytes[5], 1);
@@ -1656,8 +1656,8 @@ TEST(Segment, KeepsNoCharactersWhenTheWriterHasNoMemoryForThem) {
   EXPECT_EQ(set.Rows(), 0U);
   EXPECT_FALSE(set.Whole());
 
-  // No text: the directory says that there are no characters, as a writer that
-  // keeps them would.
+  // No text: the directory records that there are no characters, as a writer
+  // that keeps them would.
   f.WriteAndCommit(1, {Begin(SegmentBlockKind::kRule, 0), Simple(Op::What::kEnd)});
   ASSERT_EQ(f.OpenChapter(1), SegmentStatus::kOk);
   EXPECT_EQ(f.reader.CharacterRows(), 0U);
@@ -2064,7 +2064,7 @@ TEST(SegmentWriter, SplitsLongTextIntoItemsBetweenCharactersAndRecordsTheRowsThe
   rows[31] = 0x80;
   EXPECT_EQ(f.writer.Chapter().characterRows, rows);
 
-  // The writer refuses more text in one call than an item may hold.
+  // The writer rejects more text in one call than an item may hold.
   ASSERT_EQ(f.writer.Begin(f.file, f.bundle.DataEnd()), SegmentStatus::kOk);
   ASSERT_EQ(f.writer.BeginBlock(SegmentBlockKind::kParagraph, 0, {}, 0), SegmentStatus::kOk);
   EXPECT_EQ(f.writer.Text(std::string(4088, 'x')), SegmentStatus::kOk);
@@ -2596,9 +2596,10 @@ TEST(SegmentReader, ReportsDamageOrReadsAsWrittenWhicheverByteOfASegmentChanges)
   ASSERT_EQ(f.reader.IndexPages(), 2U);
   ASSERT_GE(f.reader.AnchorPages(), 2U);
 
-  // Asks the segment reader everything it can be asked of the chapter. Returns
-  // true if every answer matches what the chapter held, and false if something
-  // ended in a status that is not kOk. Anything else fails the test.
+  // Queries the segment reader for everything it can report about the
+  // chapter. Returns true if every answer matches what the chapter held, and
+  // false if something ended in a status that is not kOk. Anything else fails
+  // the test.
   const std::set<std::uint32_t> characters = CharactersOf(want);
   const auto readsAsWritten = [&f, &want, &characters](const std::string& what) {
     if (f.OpenChapter(0) != SegmentStatus::kOk) {
@@ -2638,7 +2639,7 @@ TEST(SegmentReader, ReportsDamageOrReadsAsWrittenWhicheverByteOfASegmentChanges)
       return false;
     }
     // A block of each index page; and the first id and the last, whose search
-    // goes through every anchor page.
+    // reads every anchor page.
     for (const std::size_t block : {std::size_t{7}, want.blocks.size() - 1}) {
       if (f.reader.FindBlock(static_cast<std::uint32_t>(block)) != SegmentStatus::kOk) {
         return false;
@@ -2728,7 +2729,7 @@ TEST(SegmentReader, ForgetsOneChapterWhenItOpensAnother) {
   f.WriteAndCommit(0, first);
   f.WriteAndCommit(1, second);
   // A block and an id of one chapter, then the same of the other: the segment
-  // reader takes nothing of the first chapter's directory for the second's.
+  // reader uses nothing from the first chapter's directory for the second's.
   for (const int round : {0, 1, 2}) {
     const Want& want = round == 1 ? wantSecond : wantFirst;
     ASSERT_EQ(f.OpenChapter(round == 1 ? 1 : 0), SegmentStatus::kOk);
@@ -2966,7 +2967,7 @@ TEST(SegmentWriter, WritesNoBlockOfMoreCharactersThanABlockMayHaveAndRecordsWher
   EXPECT_EQ(got.characters, kMost);
   ASSERT_EQ(f.ReadWholeBlock(got), SegmentStatus::kOk);
   EXPECT_EQ(got.characters, 7U);
-  // The index holds the bit that says the second block carries on the first.
+  // The index's bit records that the second block carries on the first.
   ASSERT_EQ(f.reader.FindBlock(1), SegmentStatus::kOk);
   EXPECT_EQ(f.reader.Place().breaking, bn::epub::kBreakCarriesOn);
   // What each block's end records, read item by item.
@@ -2986,8 +2987,8 @@ TEST(SegmentWriter, WritesNoBlockOfMoreCharactersThanABlockMayHaveAndRecordsWher
     EXPECT_EQ(item.carriedOn, carriedOn);
   }
 
-  // The writer refuses text, or a picture, that would take a block past the
-  // most, and goes on refusing.
+  // The writer rejects text, or a picture, that would take a block past the
+  // most, and keeps rejecting.
   for (const bool picture : {false, true}) {
     SegmentFixture g;
     g.MakeBundle(1);
@@ -3101,7 +3102,7 @@ TEST(SegmentReader, EndsInAStatusWhenStorageFails) {
   BundleChapter record;
   ASSERT_EQ(f.bundle.ReadChapter(0, record), BundleStatus::kOk);
   f.storage.failReads = true;
-  // The file's own buffer may already hold the bytes asked for, so each request
+  // The file's own buffer may already hold the bytes requested, so each request
   // goes to a newly opened file.
   const auto fresh = [&f] {
     f.storage.failReads = false;

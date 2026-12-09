@@ -17,12 +17,12 @@
 //   the rest path data, or bytes that look like it
 //
 // The target draws the shape twice into a picture of 40 by 28: once in one
-// piece, and once cut up as the two bytes say, reading the data again for
+// piece, and once cut up as the two bytes specify, reading the data again for
 // each strip. What must hold, whatever the bytes are:
 //
 //   - a call consumes at least a byte and no more than it was passed, and
-//     passes on no more commands than it was asked for plus one; asked for
-//     none, it consumes nothing;
+//     passes on no more commands than were requested, plus one; when none
+//     are requested, it consumes nothing;
 //   - after an error the path reader passes on nothing more and consumes
 //     the rest unread, and the offset at which it reports the error is not
 //     past the data;
@@ -205,9 +205,9 @@ Drawing Draw(std::string_view data, std::size_t piece, std::uint32_t commandsACa
   std::uint64_t lines = 0;
   for (std::size_t top = 0; top < kHeight && !drawing.leftOff; top += stripRows) {
     const std::size_t rows = std::min(stripRows, kHeight - top);
-    // The strip and its cells each have an allocation of their own, of
-    // exactly their size, with guard bytes on either side of the strip that
-    // must be unchanged afterward.
+    // The strip and its cells each have their own allocation, of exactly
+    // their size, with guard bytes on either side of the strip that must be
+    // unchanged afterward.
     std::vector<std::uint8_t> strip((kWidth * rows) + (2 * kGuardBytes), kGuard);
     const std::span<std::uint8_t> gray = std::span(strip).subspan(kGuardBytes, kWidth * rows);
     std::fill(gray.begin(), gray.end(), std::uint8_t{255});

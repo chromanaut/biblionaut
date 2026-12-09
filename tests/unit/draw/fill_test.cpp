@@ -593,7 +593,7 @@ TEST(Fill, RejectsAStripItCannotDraw) {
   EXPECT_FALSE(filler.Begin(wide, wide.size(), 0, manyCells));
   EXPECT_TRUE(filler.Begin(std::span(wide).first(Filler::kMostWidth), Filler::kMostWidth, 0, manyCells));
 
-  // A filler that has refused a strip, or has never begun, draws nothing and
+  // A filler that has rejected a strip, or has never begun, draws nothing and
   // does no harm.
   Filler idle;
   EXPECT_FALSE(idle.Begin(gray, 0, 0, cells));
@@ -798,7 +798,7 @@ TEST(Fill, DrawsNothingOutsideABoxAndTheSameInsideItAsWithoutOne) {
         } else if (outside) {
           ASSERT_EQ(cut.At(x, y), kWhite) << i << " at " << x << "," << y;
         } else {
-          // An edge of the box goes through the pixel: it has some of the ink
+          // An edge of the box passes through the pixel: it has some of the ink
           // it would have had, and no more.
           ASSERT_GE(cut.At(x, y), whole.At(x, y)) << i << " at " << x << "," << y;
         }
@@ -927,8 +927,6 @@ TEST(Fill, ShowsWhatIsUnderATranslucentShapeWithinABoxAsWithoutOne) {
 
 using bn::draw::GrayRamp;
 
-// A ramp from black at its start to white at its end, going right from
-// `from` to `to`, in pixels across the picture.
 // Stops of a ramp: where each is, from 0 to 1, its gray and its opacity.
 struct Stop {
   double at = 0;
@@ -948,6 +946,8 @@ GrayRamp WithStops(std::initializer_list<Stop> stops) {
   return ramp;
 }
 
+// A ramp from black at its start to white at its end, going right from
+// `from` to `to`, in pixels across the picture.
 GrayRamp AcrossFromBlackToWhite(double from, double to, GrayRamp::Spread spread = GrayRamp::Spread::kPad) {
   GrayRamp ramp = WithStops({{.at = 0, .gray = 0}, {.at = 1, .gray = 255}});
   const double perPixel = static_cast<double>(GrayRamp::kOne) / (to - from);

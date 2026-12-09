@@ -51,7 +51,7 @@ std::uint32_t WordAt(std::uint32_t offset) noexcept {
 std::uint64_t NowUs() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 
 // Lets the idle task run. The watchdog watches it, and the check runs before
-// anything else in the firmware gives it a turn.
+// anything else in the firmware lets it run.
 void LetIdleRun() noexcept { vTaskDelay(1); }
 
 // The sum of the reads, stored so that the compiler cannot remove them.

@@ -66,8 +66,8 @@ class LogLine;
 // fonts image has, as `bn-bundle figures --fonts` reports them for the
 // same image. (The header page records when the EPUB was last written,
 // which a card and a computer do not report alike, and what built the
-// bundle.) The check gives the parser, the package reader and the table of
-// a book's rules the memory that the device's budget gives them
+// bundle.) The check passes the parser, the package reader and the table of
+// a book's rules the memory that the device's budget allots them
 // (epub/memory_budget.h), as `bn-bundle` does when BN_DEVICE names the
 // device, so that a document refused for lack of memory is refused in
 // both.
@@ -188,7 +188,7 @@ class ImportCheck final : public DeviceCheck {
 
   // `folder` is where the check builds the bundles; the check uses kFolder
   // if `folder` is empty or longer than kMostFolder. `budget` is the memory
-  // the check gives the XML parser, the package reader and the table of a
+  // the check passes to the XML parser, the package reader and the table of a
   // book's rules: the device's budget. `fonts` is the device's fonts image,
   // which may be null or empty; the check then logs a book's characters
   // without what a face lacks. The caller owns the image, which outlives

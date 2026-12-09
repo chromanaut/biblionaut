@@ -23,12 +23,12 @@
 // and the checksum of its ZIP directory), and the text rules of the bundle
 // it was saved from. It also records the chapter, which is the document's
 // index in the book's spine; the block and a number of characters into
-// it; and where in the chapter's source document whatever began the block
-// began. A bundle of the same book built under the same text rules has the
-// same blocks, so the saved block is used as it is. Under other rules, the
-// place is found again by its source position: the block that began there,
-// the same number of characters into it; or, where no block begins there
-// now, the first block after that position, from its start.
+// it; and the position in the chapter's source document of whatever began
+// the block. A bundle of the same book built under the same text rules has
+// the same blocks, so the saved block still applies unchanged. Under other
+// rules, the source position locates the place again: the block that began
+// there, the same number of characters into it; or, where no block begins
+// there now, the first block after that position, from its start.
 //
 // The file is two slots of 512 bytes, written in turn:
 //
@@ -86,8 +86,8 @@ struct SavedPlace {
   std::uint32_t epubModified = 0;
   std::uint32_t epubDirectoryChecksum = 0;
   std::uint16_t textRules = 0;
-  // The chapter; the block, and the number of characters into it; and where
-  // in the chapter's source document whatever began the block began.
+  // The chapter; the block, and the number of characters into it; and the
+  // position in the chapter's source document of whatever began the block.
   std::uint32_t chapter = 0;
   std::uint32_t block = 0;
   std::uint32_t into = 0;

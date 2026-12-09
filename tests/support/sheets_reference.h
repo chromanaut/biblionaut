@@ -19,7 +19,7 @@
 #include "epub/document_sheets.h"
 #include "epub/xml.h"
 
-// A second implementation of the style sheets that a document asks for,
+// A second implementation of the style sheets that a document requests,
 // computed in the plainest way, for comparison with what epub::DocumentSheets
 // returns.
 //
@@ -28,8 +28,8 @@
 // reaches the sheet, and keeps every name as a string. It shares with
 // DocumentSheets the XmlParser and the CssReader that report the files'
 // contents to both, the resolution of a path, and the rule for a medium. It
-// shares nothing of how the links are judged, how the list is built, or what is
-// kept from one document to the next. It reads a file in the pieces that the
+// shares none of the code that judges the links, builds the list, or keeps what
+// carries from one document to the next. It reads a file in the pieces that the
 // book returns, as DocumentSheets does. To count the rules in a document's own
 // `<style>` elements, it puts the text of each element, kept whole as a string,
 // through its own rules table.

@@ -12,7 +12,7 @@
 #include "epub/css.h"
 #include "epub/css_rules.h"
 
-// A second implementation of the style that a book's rules give an element,
+// A second implementation of the style that a book's rules assign an element,
 // computed in the plainest way, for comparison with what epub::CssRules and
 // epub::CssCascade return.
 //
@@ -20,9 +20,9 @@
 // document in a tree. For an element, it tries every selector of every rule
 // against the tree, and backtracks over every choice that a selector leaves
 // open. It then puts the declarations of the selectors that match in the order
-// that CSS gives them, and takes the last one for each property. It shares
-// nothing with the rules table except the CssReader that reports the rules to
-// both, and the limits that the table's header states.
+// that CSS specifies for them, and takes the last one for each property. It
+// shares nothing with the rules table except the CssReader that reports the
+// rules to both, and the limits that the table's header states.
 //
 // It does one thing that is not plain. While it tries one selector on one
 // element, it remembers what it found for each part of the selector at each
@@ -103,7 +103,7 @@ class CssReference final : public epub::CssHandler {
   }
 
   // Opens an element, and sets `style` and `firstLetter` to the styles that the
-  // rules give the element and its first letter.
+  // rules assign the element and its first letter.
   void Open(std::string_view name, const std::vector<std::pair<std::string, std::string>>& attributes,
             epub::CssStyle& style, epub::CssStyle& firstLetter) {
     ReferenceElement element;

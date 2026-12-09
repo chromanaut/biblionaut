@@ -78,7 +78,7 @@ bool Square(std::size_t y, std::size_t x) noexcept { return ((y / 80) + (x / 80)
 draw::Ditherer ditherer;
 bool dithering = false;
 
-// Writes the levels of the picture's row `y` into `row`. Callers ask for
+// Writes the levels of the picture's row `y` into `row`. Callers request
 // rows in order from the top, so that the ramps can be dithered row by row.
 void LevelsOf(std::size_t y) noexcept {
   if (y < fourRampRow) {
@@ -203,7 +203,7 @@ void RunGrayCheck() noexcept {
                    "with the drive voltages on from one refresh to the next")) {
     return;
   }
-  // The application begins with a full refresh of its own.
+  // The application begins with its own full refresh.
   esp_rom_printf("gray check: done\n");
 }
 

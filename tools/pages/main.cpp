@@ -228,7 +228,7 @@ struct Options {
   std::vector<std::string> words;  // The arguments after the command that are not options.
 };
 
-// Reads limits as --spacing gives them: five values separated by commas,
+// Reads limits as --spacing specifies them: five values separated by commas,
 // each a number of thousandths or "none".
 bool Limits(const std::string& word, bn::layout::SpacingLimits& limits) {
   std::array<std::uint16_t, 5> values{};
@@ -614,7 +614,7 @@ int DrawImage(const Out& out, std::size_t number, OpenChapter& chapter, const Pa
   return 0;
 }
 
-// Prints a page, and draws it if --image asks for an image of it.
+// Prints a page, and draws it if --image requests an image of it.
 int Give(const Out& out, std::size_t number, OpenChapter& chapter, const Page& page) {
   const int printed = PrintPage(number, chapter.pager, page);
   if (printed != 0 || out.options.imagePath.empty()) {
@@ -733,9 +733,9 @@ struct Walked {
   std::uint32_t checksum = 0;
 };
 
-// Goes through every page of a chapter, and tests the other ways of reaching
-// a page against those pages. Returns false, and prints what was wrong, if
-// any of them disagrees or the chapter cannot be read.
+// Walks every page of a chapter, and tests the other ways of reaching a page
+// against those pages. Returns false, and prints what was wrong, if any of them
+// disagrees or the chapter cannot be read.
 bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& walked) {
   Pager& pager = chapter.pager;
   const auto wrong = [number](const std::string& what) {
@@ -865,8 +865,8 @@ bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& wal
   return true;
 }
 
-// The results of going through chapters in each way, as the pages check
-// reports them (reader/pages_check.h): down, up and entered.
+// The results of walking chapters in each way, as the pages check reports them
+// (reader/pages_check.h): down, up and entered.
 struct Figured {
   std::size_t chapters = 0;
   std::uint64_t blocks = 0;
@@ -928,11 +928,11 @@ bool AddPage(std::size_t number, Pager& pager, const Page& page, bn::layout::Pag
   return true;
 }
 
-// Goes through a chapter in the three ways that the pages check does: down
-// from its first line, each page starting where the one before ended; up
-// from its end, each page being the one above the page before; and again
-// through the pages found going down, each as the page shown when the
-// chapter is entered at that page's first line.
+// Walks a chapter in the three ways that the pages check does: down from its
+// first line, each page starting where the one before ended; up from its end,
+// each page being the one above the page before; and again through the pages
+// found going down, each as the page shown when the chapter is entered at that
+// page's first line.
 bool Figure(std::size_t number, OpenChapter& chapter, Figured& figured) {
   Pager& pager = chapter.pager;
   const auto wrong = [number](const std::string& what) {

@@ -25,7 +25,7 @@
 //     same page. The chooser leaves it out above the first line of a page.
 //     The one exception is a line that starts a page whatever comes before
 //     it (the first line of a chapter, or one after a break that the book
-//     asks for): there the gap is the space that the book wants above that
+//     requests): there the gap is the space that the book specifies above that
 //     line, and the chooser keeps it.
 //   - A line kept with the one before it does not begin a page, and the line
 //     before it does not end one. Where the lines kept together are more
@@ -130,9 +130,9 @@ class PageFromTop final {
 // reads lines in, usually a paragraph. Where the page's last line is in the
 // middle of a block, the caller passes only the lines down to it.
 //
-// The page ends where the caller says. PageFromBottom does not fill it from
-// below: the page begins with the highest line that lets everything down to
-// its last line fit, or, where that line may not begin a page, with the
+// The page ends where the caller specifies. PageFromBottom does not fill it
+// from below: the page begins with the highest line that lets everything down
+// to its last line fit, or, where that line may not begin a page, with the
 // first line below it that may.
 //
 // PageFromBottom does not hold a long block. It remembers only the lines
@@ -240,7 +240,7 @@ class PageFromBottom final {
   std::size_t size_ = 0;  // How many there are.
   std::uint32_t blockLines_ = 0;
   std::uint32_t bottom_ = 0;  // Where the last line passed ends, counted down the block.
-  std::int32_t room_ = 0;     // How much height the lines of this block may take. Negative if there is no room.
+  std::int32_t room_ = 0;     // How much height the lines of this block may occupy. Negative if there is no room.
   PageLine last_;             // The last line passed.
 };
 
@@ -250,8 +250,8 @@ class PageFromBottom final {
 // That is the line itself, if a page may begin with it. If it is kept with
 // the line before, the page begins with the nearest line above it that a
 // page may begin with, so that lines kept together are shown together. If
-// that line is so far up that the line asked for would not be on its page,
-// the page begins with the line asked for after all.
+// that line is so far up that the requested line would not be on its page,
+// the page begins with the requested line after all.
 //
 // The caller passes lines as it does to PageFromBottom: the block that holds
 // the line, from its first line down to the line itself, then the block
@@ -281,14 +281,14 @@ class PageHolding final {
   // that line, counted as PageFromBottom counts them.
   std::uint32_t FirstTag() const noexcept { return Chosen().tag; }
   std::uint32_t FirstBlock() const noexcept { return Chosen().block; }
-  // How many lines there are from that one to the line asked for, counting
+  // How many lines there are from that one to the requested line, counting
   // both, and how far down they reach.
   std::uint32_t Lines() const noexcept { return Chosen().lines; }
   std::uint32_t Height() const noexcept { return Chosen().height; }
 
  private:
   // A line the page could begin with, and what is on the page from it down
-  // to the line asked for.
+  // to the requested line.
   struct Start {
     std::uint32_t tag = 0;
     std::uint32_t block = 0;  // Which of the blocks given it is in.
@@ -302,7 +302,7 @@ class PageHolding final {
   bool done_ = false;
   std::uint16_t pageHeight_ = 0;
   std::uint32_t blocksEnded_ = 0;
-  Start asked_;    // The line asked for, by itself.
+  Start asked_;    // The requested line, by itself.
   Start highest_;  // The highest line passed in the blocks that have ended.
   Start chosen_;
   std::uint16_t topGap_ = 0;  // The gap before the highest line.

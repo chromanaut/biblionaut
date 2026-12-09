@@ -50,7 +50,7 @@ REWRITE = "tools/check-drawn-pages.py --rewrite"
 # The folder in the work folder where the script keeps the pages that
 # differ.
 DIFFERING = "differing"
-# How long a tool may take, in seconds, before the script gives up the run.
+# How long a tool may take, in seconds, before the script abandons the run.
 LIMIT = 300
 # The most differing lines that the script shows for a page.
 MOST_SHOWN = 30

@@ -12,7 +12,7 @@
 // Reads a ZIP file, which is what an EPUB is: finds the entries in it, and
 // reads what each one holds.
 //
-// A ZIP file ends with a directory: one record for each entry, which gives
+// A ZIP file ends with a directory: one record for each entry, which holds
 // the entry's name, its sizes, its checksum and its position in the file.
 // The code here relies on that directory alone, as ZIP readers do, and
 // ignores the copy of those facts that precedes each entry's data.
@@ -41,7 +41,7 @@ enum class ZipStatus : std::uint8_t {
   kNotOpen,        // Nothing is open to perform the operation on.
   kNotZip,         // The file is not a ZIP file: it has no end record.
   kDamaged,        // The file is a ZIP file, but it contradicts itself, or an entry's data does not inflate.
-  kBadChecksum,    // An entry's bytes do not have the checksum the directory gives for them.
+  kBadChecksum,    // An entry's bytes do not have the checksum the directory records for them.
   kUnsupported,    // A ZIP file or an entry of a kind that this code does not read (listed above).
   kStorageFailed,  // Storage failed to read the file.
   kNoWindow,       // The entry is compressed, and the caller gave no window to inflate it with.
@@ -79,7 +79,7 @@ struct ZipEntry {
 // Between calls, the caller may use the BlockFile for anything, including
 // reading an entry, but then each switch from an entry back to the
 // directory reads a block of the file again. Where finding and reading
-// alternate, open the file twice and give the entries their own BlockFile.
+// alternate, open the file twice and use a separate BlockFile for the entries.
 class ZipArchive {
  public:
   // The position that Next() has reached. A new Cursor is at the first entry.
@@ -157,7 +157,7 @@ class ZipArchive {
 
   // Walks the entries in the directory's order: returns the entry at
   // `cursor` and advances the cursor, or returns kEnd. Next() copies as
-  // much of the entry's name as fits into `name` (entry.nameLength gives
+  // much of the entry's name as fits into `name` (entry.nameLength holds
   // its full length). The name has no terminator, so use the length.
   //
   // Next() reports an entry whose sizes need ZIP64 as kUnsupported, and
@@ -260,7 +260,7 @@ class ZipEntryReader final : public core::ByteSource {
   // any ByteSource may (a compressed entry returns what one call of the
   // inflater produces). Returns the number of bytes read, 0 at the end of
   // an entry that proved sound, and kError if the entry proved unsound or
-  // could not be read (Status() says which). Read() returns the bytes that
+  // could not be read (Status() reports which). Read() returns the bytes that
   // preceded a fault first, and returns the error from the next call.
   [[nodiscard]] std::ptrdiff_t Read(std::span<std::uint8_t> dst) noexcept override;
 

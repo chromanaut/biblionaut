@@ -289,7 +289,7 @@ std::size_t Hyphenator::FindIn(std::size_t first, std::size_t end, std::span<std
 void Hyphenator::Apply(std::uint16_t value, std::size_t from, std::size_t length,
                        std::span<std::uint8_t> levels) noexcept {
   // The hyphenator does not follow a table that points outside its values,
-  // or that gives a pattern more numbers than the pattern has places.
+  // or that assigns a pattern more numbers than the pattern has places.
   const std::size_t at = value - 1U;
   if (at >= values_.size()) {
     return;

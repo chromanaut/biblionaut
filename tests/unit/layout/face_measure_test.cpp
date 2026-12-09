@@ -642,7 +642,7 @@ TEST(FaceMeasure, DrawsLowercaseLettersInSmallCapitalsAsTheFacesSmallCapitalsWhe
   // written, and in small capitals 13, 13 less a pixel of kerning, and 10.
   EXPECT_EQ(WidthIn(measure, "abd", 0), 30U);
   EXPECT_EQ(WidthIn(measure, "abd", 1), 35U);
-  // GlyphRun gives the same glyphs for drawing.
+  // GlyphRun returns the same glyphs for drawing.
   GlyphRun run(measure, "Ab", 1);
   bool drawn = false;
   ASSERT_TRUE(run.Next(glyph, drawn));
@@ -830,7 +830,7 @@ TEST_F(FaceMeasureTest, GoesThroughAStretchAGlyphAtATimeWithItsLettersJoined) {
   EXPECT_EQ(Glyphs("off"), (G{{54, 1}, {78, 3}}));
   EXPECT_EQ(Glyphs("fl"), (G{{84, 2}}));
   // Two f's and an l are the glyph for two f's and then an l by itself:
-  // GlyphRun takes the first of the face's ligatures that fits, and then
+  // GlyphRun uses the first of the face's ligatures that fits, and then
   // examines what follows it afresh.
   EXPECT_EQ(Glyphs("ffl"), (G{{78, 2}, {51, 3}}));
   // Three f's and an i are two f's and then an f and an i.
@@ -999,7 +999,7 @@ TEST_F(FaceMeasureTest, StopsLookingForAMatchAfterItsGlyphLimitAndCountsTheTextA
   // first f, they are fourteen such glyphs and an f, 291 pixels, and the two
   // sequences do not match before the end. After kMostGlyphsApart glyphs, the
   // measure counts the whole of the ligature that contains the cut in the piece
-  // after the cut, and gives the piece before the cut nothing. That piece's
+  // after the cut, and assigns the piece before the cut no width. That piece's
   // hyphen width still makes the line that ends there as wide as it is drawn:
   // an f and a hyphen.
   const std::string text(30, 'f');
@@ -1022,7 +1022,7 @@ TEST_F(FaceMeasureTest, StopsLookingForAMatchAfterItsGlyphLimitAndCountsTheTextA
   // has the same glyphs as in the whole word.
   EXPECT_EQ(Pieces(text, {2}).widths, (std::vector<std::uint32_t>{20, 280}));
   // For nine f's, the two sequences match at the end after eight glyphs, which
-  // is as many as the measure goes through. Ten f's would take nine, so the
+  // is as many as the measure examines. Ten f's would take nine, so the
   // measure gives up on them.
   EXPECT_EQ(Pieces("ffffffffff", {1}).widths, (std::vector<std::uint32_t>{0, 100}));
   // The piece still counts what comes before the ligature: an o of 14 pixels

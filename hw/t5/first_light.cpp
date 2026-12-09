@@ -490,8 +490,8 @@ class FirstLight {
   }
 
   // Brings the voltages up, drives the lines, then enables the panel's
-  // drivers and sets MODE high around `frames`. Afterward it takes all of
-  // this down in the opposite order, whatever `frames` returned.
+  // drivers and sets MODE high around `frames`. Afterward it switches all of
+  // this off in the opposite order, whatever `frames` returned.
   template <typename Frames>
   bool Refresh(Frames frames, InterruptCore core) noexcept {
     if (!Up()) {
@@ -551,7 +551,7 @@ class FirstLight {
                               std::span<const std::uint8_t>(buffers_.idle, kSentBytes), kTiming);
       clockedUs_ += Now() - began;
       ++framesSent_;
-      // Gives the idle task a turn, so that the watchdog does not fire.
+      // Lets the idle task run, so that the watchdog does not fire.
       vTaskDelay(1);
     }
     return true;

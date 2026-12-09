@@ -77,7 +77,7 @@ struct SizeOfFaces {
 struct ImageSizes {
   bool ok = false;
   std::string error;               // If not: why the image could not be measured.
-  std::size_t imageBytes = 0;      // The length that the image's header gives.
+  std::size_t imageBytes = 0;      // The length that the image's header states.
   std::size_t tableBytes = 0;      // The bytes that are not pictures.
   std::vector<SizeOfFaces> sizes;  // In order of size.
   SizeOfFaces all;                 // Every face; its `size` is 0.

@@ -99,7 +99,7 @@ Every stem of a given width is then drawn the same way in every letter of a face
   For the first stem, the builder picks the boundary whose largest stem move is no larger than the other boundary's.
 - In a glyph with one stem, the stem first moves at most half a pixel; in a glyph with several, each stem first moves less than a pixel.
   If the moved bitmap would then reach further past the advance width, or further before the pen, than it did, the builder shifts the whole glyph a pixel back, so a stem moves less than two pixels in all.
-  If neither shift fits, the builder leaves the glyph as it was.
+  If neither shift fits, the builder leaves the glyph unchanged.
 - The glyph's advance width is still the outline's.
   Its record stores how far its left side and its right side moved, in 64ths of a pixel, and the measure includes these moves in the pen step (below).
   So two letters end up as far apart as the font places them, to the nearest pixel.
@@ -112,10 +112,10 @@ Every stem of a given width is then drawn the same way in every letter of a face
   The builder leaves round and slanted strokes where they are.
 
 `build` reports, for each face except italic ones, how many of its glyphs had their stems aligned.
-If a preset gives a serif or a sans a regular style but not all three of the other styles, `build` still builds it, with a warning for each missing style: the code that reads the image substitutes the nearest style that the role has.
+If a preset names a regular style for a serif or a sans but not all three of the other styles, `build` still builds it, with a warning for each missing style: the code that reads the image substitutes the nearest style that the role has.
 
 **A fallback of several files** is one face, built from its first file.
-Its metrics, its underline and strike-out, its glyph 0, its kerning and its ligatures come from that font, and so do its outlines, where the preset asks for them.
+Its metrics, its underline and strike-out, its glyph 0, its kerning and its ligatures come from that font, and so do its outlines, where the preset requests them.
 `bn-font` draws a character that the first font has no glyph for from the first of the later files that has a glyph for it, at the same size.
 That character is not kerned with anything, and is not part of any ligature: a font's kerning and ligatures refer to its glyphs by numbers that mean nothing in another font.
 `build`'s line for such a face counts the glyphs that the later files supplied:
@@ -183,9 +183,9 @@ A face's underline and strike-out are its font's own.
 `bn-font` reads the top and the thickness of the underline from the `post` table, and those of the strike-out from the `OS/2` table; OpenType defines both as the top of the line measured from the baseline, in the font's units (OpenType 1.9.1).
 `bn-font` rounds each value to the nearest pixel at the face's size, rounding halves up, the top and the thickness separately; a line with any thickness at all is at least one pixel thick.
 So at 30 pixels, Noto's underline, whose top is a tenth of an em below the baseline and which is a twentieth of an em thick, is 3 pixels below and 2 thick; and its strike-out, 0.322 of an em up, is 10 pixels up and 2 thick.
-A line that the font gives a thickness of zero, or that it has no table for, is 0 thick in the image, which then records nothing for that line.
+A line for which the font specifies a thickness of zero, or has no table, is 0 thick in the image, which then records nothing for that line.
 
-Where the preset asks for small capitals, a face's small capitals are the glyphs its font draws in place of the letters a to z that the face draws.
+Where the preset requests small capitals, a face's small capitals are the glyphs its font draws in place of the letters a to z that the face draws.
 A font records these in GSUB too, under the `smcp` feature, which `bn-font` reads (`tools/font/small_capitals.h`):
 
 - the feature's lookups for the default language system of every script that the font lists;
@@ -349,8 +349,8 @@ Each of the build's own presets, `noto`, `plex` and `source`, is six files in `t
 - `ladder.preset`, which lists the sizes;
 - the family's faces;
 - a monospace face;
-- `oldstyle-figures.preset`, which asks for old-style figures;
-- `small-capitals.preset`, which asks for small capitals;
+- `oldstyle-figures.preset`, which requests old-style figures;
+- `small-capitals.preset`, which requests small capitals;
 - and `symbols.preset`, which adds symbols (below).
 
 `bn-font build` accepts any number of presets and reads them together.
@@ -382,7 +382,7 @@ The images as built, measured against the 14 MB (14.68 million bytes) of the `fo
 
 Each image has:
 
-- the outlines of the capitals that a paragraph may begin with, for every style of its serif, its sans and its fallback (`ladder.preset` asks for them: "Outlines, for letters larger than text", below);
+- the outlines of the capitals that a paragraph may begin with, for every style of its serif, its sans and its fallback (`ladder.preset` requests them: "Outlines, for letters larger than text", below);
 - the old-style figures 0 to 9 in each face of its serif and its sans, which all three families have in every face (`oldstyle-figures.preset`);
 - the small capitals of a to z in each face of its serif and its sans that has them (`small-capitals.preset`);
 - and the characters and the fallback of `symbols.preset`.
@@ -470,19 +470,19 @@ The code that reads the image does not trust it, even though the firmware's own 
 
 - **Opening** checks the header and each face's record, and rejects an image with more than 1,024 faces.
   It rejects an image in which any face's tables extend outside the image, or that has line records for some of its faces but not all.
-  It reads only as many bytes as the image says it is long, so a partition larger than its image causes no problem.
+  It reads only as many bytes as the length that the image records, so a partition larger than its image causes no problem.
 - **Finding a glyph** is a binary search of the face's ranges of code points: at most 33 steps (`Face::kMostSteps`), whatever the tables hold, and `LastSteps()` reports how many steps it took.
   A face does not return a glyph whose bitmap would extend outside the face's bitmaps.
 - **Kerning** two glyphs reads one byte of the face's table.
   Opening the image checks that the whole table lies inside the image.
   `Face::Kern()` returns no kerning for a glyph whose record names a class that the table has no row or column for.
-- **Finding a ligature** goes through the face's list of at most 255 ligatures once.
+- **Finding a ligature** reads the face's list of at most 255 ligatures once.
   Opening the image checks that the list lies inside the image.
   `Face::Ligature()` does not form a ligature whose glyph the face cannot return.
-  So that a caller need not search the list for every glyph of a text, `Face::LigatureFirsts()` returns a bitmask of the glyphs that begin a ligature (64 bits, one for each remainder of a glyph's number divided by 64), which it computes by going through the list once.
+  So that a caller need not search the list for every glyph of a text, `Face::LigatureFirsts()` returns a bitmask of the glyphs that begin a ligature (64 bits, one for each remainder of a glyph's number divided by 64), which it computes by reading the list once.
   A glyph whose bit is not set begins no ligature.
 - **RAM**: none beyond the objects themselves: under 300 bytes for an image, most of it the list of faces it holds (below), and about 0.6 KB in the device's hardware layer for the list of what it has mapped.
-  **Flash**: about 5 KB for the reader, about 5 KB for the measure below, and under 1 KB for mapping the partition, as compiled for the device, besides the image itself.
+  **Flash**: about 5 KB for the code that reads the image, about 5 KB for the measure below, and under 1 KB for mapping the partition, as compiled for the device, besides the image itself.
 
 There are two ways to open an image.
 When code opens an image from a span of bytes, the whole image is readable and every face has its glyphs from the start.
@@ -522,7 +522,7 @@ A soft hyphen and a zero width space are two of them.
 Books use others:
 
 - a word joiner (U+2060) or U+FEFF before a dash or an ellipsis, where no line may end;
-- a variation selector (U+FE0E) after an arrow or another symbol, which asks for the symbol's plain form rather than its colored one;
+- a variation selector (U+FE0E) after an arrow or another symbol, which requests the symbol's plain form rather than its colored one;
 - a zero width non-joiner between letters that must not form a ligature;
 - and the marks that set the direction of text.
 
@@ -546,7 +546,7 @@ So two letters are as far apart as the font places them, to the nearest pixel, a
 The last glyph of a stretch has its right side's move included as well; the first glyph is drawn at the pen position, with its left side offset from where the font places it by as much as it moved.
 
 Letters that a face joins are drawn as the face's ligature.
-`layout::GlyphRun` goes through a stretch of text from its start, and at each position returns the first of the face's ligatures that is made of the two or three glyphs there; the measure counts with it, and the code that draws the text follows it too.
+`layout::GlyphRun` walks a stretch of text from its start, and at each position returns the first of the face's ligatures that is made of the two or three glyphs there; the measure counts with it, and the code that draws the text follows it too.
 A ligature moves the pen by its own step, and is kerned with the glyphs beside it as any glyph is.
 
 Two glyphs are kerned, and letters are joined into a ligature, when one follows the other in a stretch that the paragraph setter has measured as one unit, which is as much of a word as is in one style, and when one face supplied both.
@@ -580,16 +580,16 @@ The measure looks up the hyphen once per style, as it does the bitmask of glyphs
 So the caller passes the measure its faces once they are held, and again after it has released them and held them again.
 `core/utf8.h` reads UTF-8 strictly, one character at a time, and the hyphenator shares it.
 
-The reader's tests write their images by hand from the layout description (`tests/support/font_image.h`).
+The tests of the code that reads the image write their images by hand from the layout description (`tests/support/font_image.h`).
 They test:
 
-- what the reader finds and what it does not;
+- what that code finds and what it does not;
 - an image truncated at every byte, with line records and without;
-- and an image with line records and every byte changed in three ways, from which the reader must return nothing outside the image.
+- and an image with line records and every byte changed in three ways, from which that code must return nothing outside the image.
 
 The tests also open each of those images through a map that returns every range as a copy of exactly its size and frees the copy when the range is released, so that the address sanitizer detects a read outside a face's own range, or after the face was released.
 An image opened that way must behave as it does when opened whole, and every face, once held, must return the same glyphs and kern them the same way.
-Kerning has tests of its own as well: a face kerns the pairs it was given and no others, kerns no glyph of another face, and kerns nothing by a class that its table lacks.
+Kerning also has its own tests: a face kerns the pairs it was given and no others, kerns no glyph of another face, and kerns nothing by a class that its table lacks.
 The tests check the builder's reading of a font's kerning on tables written for the test one number at a time, with a separate test for each case the builder must handle, and on tables truncated at every byte and with every byte changed.
 `e2e.FontKerning` compares `bn-font` with a second reader of two real fonts that kern, Noto Serif Italic and Noto Sans Regular, which shares none of its code: it reads the fonts' tables from the description of their layout.
 Every pair of characters in every face must be kerned in the image by the amount the tables specify at the face's size, and `bn-font info --kerning` must report the same.
@@ -605,7 +605,7 @@ The builder reads `smcp` from tables written for the test, in both formats, with
 The tests also check that the builder reads old-style figures under `onum` and no other feature.
 `e2e.FontSmallCapitals` reads the same two fonts' `smcp` and `onum` a second way, and checks an image's small capitals and old-style figures against them.
 Each must be as wide as the font's glyph for it, kerned with every other glyph of its kind, and, for a small capital, kerned after every capital, as the fonts' tables specify.
-Courier Prime's face must have none, and neither must an image whose presets do not ask for them.
+Courier Prime's face must have none, and neither must an image whose presets do not request them.
 The measure's tests pass it hand-written faces that kern and form ligatures, and check what it reports for a word against figures that the test computes.
 They then make 3,000 random words from the letters those faces join and kern, break them at random, and check that every line a word could be broken into has the width that a simple, separate second layout computes for that line's text on its own.
 They also lay out, with the paragraph setter at many widths, a paragraph of words that the hyphenator breaks between two f's, and apply the same check to every line of it.
@@ -621,7 +621,7 @@ Every character must be drawn, bitmap for bitmap, as it is drawn in an image of 
 The face's metrics and glyph 0 must be its first file's, and so must its kerning.
 A glyph supplied by a later file must kern with nothing, even though its number in its own file is that of a glyph of the first file that kerns.
 No test rasterizes a glyph a second way: whoever looks at a bitmap judges whether it shows its letter.
-The reader has a fuzz target as well (`font`, see [Fuzzing](fuzzing.md)).
+The code that reads the image has a fuzz target as well (`font`, see [Fuzzing](fuzzing.md)).
 
 ## Outlines, for letters larger than text
 
@@ -629,7 +629,7 @@ A capital that stands beside the first lines of a paragraph is three or five tim
 An image has bitmaps of its glyphs at the reading sizes and no others, and an enlarged bitmap has soft edges.
 So for such letters an image may also store **outlines**: the shapes that a font draws its glyphs with, independent of size.
 The firmware fills (rasterizes) an outline when it needs a letter, at whatever size it needs: a drop cap, which the book viewer draws ([The face setting](face-setting.md) describes how large).
-Nothing else in the firmware asks for a letter this way.
+Nothing else in the firmware requests a letter this way.
 
 - **A face of outlines** is one role and style.
   It holds its font's metrics in the font's own units (units per em, ascent and descent, cap height and x-height), a table that maps code points to glyphs as a face has, and for each glyph its advance width and its outline.
@@ -653,7 +653,7 @@ Nothing else in the firmware asks for a letter this way.
   A preset's `outlines` line names the characters, in the same way a `characters` line does, or names `capitals`.
   `capitals` means the capital letters of the Latin, Greek and Cyrillic alphabets (U+0041 to U+024F and U+0370 to U+052F), the quotation marks and the Spanish opening marks that may stand before one, and the digits: 458 characters.
   Every style of the serif, the sans and the fallback has them, from its own font file; a monospace face has none.
-  The repository's presets ask for `capitals`.
+  The repository's presets request `capitals`.
   The capitals in U+1E00 to U+1FFF (the Latin of Vietnamese and other languages, and polytonic Greek), which a chapter may also mark as drop caps, would occupy as many bytes again.
   `capitals` leaves them out, and a preset that needs them may name them.
 
@@ -666,7 +666,7 @@ What outlines cost:
   For a letter 120 pixels wide filled sixteen rows at a time, that is 3.9 KB and 1.9 KB, besides a bitmap of 3.6 KB for a letter 120 pixels high.
   With less memory, the painter fills fewer rows at once, and the letter comes out the same.
   The painter occupies 92 bytes on the device.
-- **Work**: a step fills one strip, and goes through the outline once.
+- **Work**: a step fills one strip, and reads the outline once.
   A capital of Noto Serif at 141 pixels per em, the size of one beside three lines of text at 30 pixels, is 400 to 1,000 lines and 6,000 to 10,000 pixels examined, in nine strips.
   On an X4, filling a capital beside three lines of text at 30 pixels takes 12.9 ms, and one beside two lines 4 to 6 ms ([The book viewer](book-viewer.md)).
 
@@ -703,7 +703,7 @@ filled 10 rows at a time: 716 lines, 1397 cell updates, 8422 pixels examined
 compared with FreeType's rendering: 12574 pixels the same, 116 one ink level apart, 0 more than one
 ```
 
-(Asked for four rows at once, it had memory for four rows of a letter 255 pixels wide, which is ten rows of this one.)
+(With `--rows 4`, the command had memory for four rows of a letter 255 pixels wide, which is enough for ten rows of this one.)
 
 **Checked.**
 The unit tests of the outline reader and the painter write outlines one point at a time and check each behavior above: every way a contour may begin and end, each rejection, bounding boxes that lie on whole pixels and on fractions of one, a ring's ink against its area, and a letter that comes out the same whether filled one row at a time or sixteen.
@@ -713,14 +713,14 @@ It parses the image itself and reads every outline from the description of the o
 It checks that each glyph's points in the image are the font's, point for point, with the points of a composite glyph (one a font builds from other glyphs) computed in the test: 1,049 outlines of Noto Serif Italic, Noto Sans and Courier Prime Bold, 480 of them composite.
 It checks which characters have outlines against Python's own Unicode tables.
 And it checks that `bn-font letter --against`, for capitals of each face, finds no pixel more than one ink level from FreeType's.
-There are two fuzz targets ([Fuzzing](fuzzing.md)): `outline`, for the reader and the painter on any bytes, and `font`, which also opens images with faces of outlines.
+There are two fuzz targets ([Fuzzing](fuzzing.md)): `outline`, for the outline reader and the painter on any bytes, and `font`, which also opens images with faces of outlines.
 
 ## Fonts on a device
 
 The firmware's fonts occupy their own flash partition, and the firmware reads them in place through the processor's mapping of flash into its address space.
 The firmware's partition table (`app/firmware/partitions.csv`) has an app partition of nearly 2 MB and, after it, a 14 MB data partition, `fonts`.
 The firmware has no second app partition to install updates into, because it is updated over USB, and it uses under half of the app partition it has ([The firmware's size](checks.md#the-firmwares-size)).
-So the `fonts` partition occupies the rest of the flash, which every preset above needs to fit every face and character it asks for.
+So the `fonts` partition occupies the rest of the flash, which every preset above needs to fit every face and character it requests.
 Flashing a firmware writes the partition table and leaves the `fonts` partition unchanged: an image is several megabytes, and it stays in place from one firmware to the next.
 A separate build target writes the image, from a file that `bn-font` made:
 

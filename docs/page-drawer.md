@@ -3,14 +3,14 @@
 `reader::PageDrawer` (`reader/page_drawer.h`) draws a page of a book's chapter for the [book viewer](book-viewer.md).
 Its input is the lines that the [pager](chapter-pager.md) chose for the page.
 It places their glyphs, drop caps, markers, rules, lines under and through text, and pictures in the page's list of glyphs, which the viewer then shows on the panel ([The text viewer](text-viewer.md) describes how a page is kept as that list).
-For each page, the viewer passes it the chapter's reader with the chapter open, the page's lines, where to draw the page, the margin and the page's height, and the drawer draws the page a step at a time.
+For each page, the viewer passes it the segment reader with the chapter open, the page's lines, where to draw the page, the margin and the page's height, and the drawer draws the page a step at a time.
 
 ## What it does
 
 - **The drawer draws a page by reading the chapter again.**
   The pager records which lines are on a page, but not their text.
   So the drawer reads the blocks that the lines belong to again: the first by the chapter's index, and the rest in order after it.
-  It asks the face setting about each block's record and then about its runs in the same order that the pager asked, so that each run receives the face the pager laid it out in.
+  It queries the face setting for each block's record and then for its runs, in the same order as the pager, so that each run receives the face the pager laid it out in.
   It passes each line's text to the line placer ([The line placer](line-placer.md)), with the pen at the block's margin, the baseline where the line's top and the block's line height put it, and, for a justified line, the extra space it has to spread.
   The drawer aligns a line left, right or center as its block specifies.
 - **The drawer draws a row of a table laid out side by side** as the pager placed it.
@@ -52,7 +52,7 @@ For each page, the viewer passes it the chapter's reader with the chapter open, 
   That line runs from the stretch's first glyph to the end of its last glyph, and covers the stretch's kerning, its spaces and the justification spread among them.
   It does not cover the space after the last glyph, so a line under or through text ends at the stretch's last word.
   For text in two faces within one stretch, the drawer draws one line, at the height and thickness that the face of the stretch's first text specifies, raised or lowered as that text is.
-  The drawer follows what the book's style sheets ask for: Project Gutenberg's newer books underline every link, including their tables of contents and their web addresses, as a browser shows them.
+  The drawer follows what the book's style sheets specify: Project Gutenberg's newer books underline every link, including their tables of contents and their web addresses, as a browser shows them.
 - **The lines of rules and of text are strips of solid ink**, which the drawer makes in the same bytes as the capitals' and the markers' pictures.
   The drawer makes one picture of the page's thickest line, 255 pixels wide, and rebuilds it only for a thicker line.
   Every line it draws is a part of that picture, which the drawer places along the line as many times as the line needs.
@@ -78,7 +78,7 @@ Nothing in the drawer waits.
 `Begin()` clears the area where the page will be drawn.
 Each `Step()` does one piece of the drawing:
 
-- goes to a block by the chapter's index, or reads a piece of the chapter (a step of [its reader](segment.md));
+- goes to a block by the chapter's index, or reads a piece of the chapter (a step of [the segment reader](segment.md));
 - passes the line placer at most 512 bytes of a block's text (`kFeedBytes`);
 - or fills 16 rows of a capital's picture.
 

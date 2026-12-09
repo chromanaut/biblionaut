@@ -208,7 +208,7 @@ TEST(FileReplacement, RecoversCompleteContentsAndDeletesIncompleteOnes) {
   EXPECT_FALSE(storage.Has(kPath + ".tmp"));
   EXPECT_FALSE(storage.Has(kPath + ".new"));
 
-  // If storage refuses a step, RecoverReplacement() reports the failure and the
+  // If storage fails a step, RecoverReplacement() reports the failure and the
   // file stays whole.
   storage.Put(kPath + ".new", kOld);
   storage.failRemoves = true;

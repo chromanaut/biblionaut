@@ -128,7 +128,7 @@ def main() -> int:
         refreshes = [REFRESH.match(line) for line in lines if REFRESH.match(line)]
         expect(len(refreshes) >= 2 and [int(r[2]) for r in refreshes] == list(range(1, len(refreshes) + 1)) and
                all(int(r[3]) > 0 for r in refreshes), f"the first picture's refresh and each press's:\n{said}")
-        # After each interval line, what the gauge measured since the last one: the check asks it once a second, as
+        # After each interval line, what the gauge measured since the last one: the check queries it once a second, as
         # often as the lines come here.
         for at, line in enumerate(lines):
             if INTERVAL.match(line):
@@ -176,7 +176,7 @@ def main() -> int:
                         third[-1]) is not None,
                f"its last line: {third[-1]!r}")
 
-        # The check refuses settings that it cannot parse, before it does anything.
+        # The check rejects settings that it cannot parse, before it does anything.
         code, _, _ = run_application(app, card, capture, 100, BN_POWER_CHECK="asleep")
         expect(code == 2, f"a mode there is none of should be refused, not end with {code}")
         code, _, _ = run_application(app, card, capture, 100, BN_POWER_CHECK="light", BN_POWER_CHECK_STOP_MV="low")

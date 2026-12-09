@@ -14,15 +14,15 @@
 #include "epub/css_rules.h"
 #include "epub/xml.h"
 
-// Finds the style sheets that a document asks for.
+// Finds the style sheets that a document requests.
 //
-// A document of a book receives the rules it asks for and no others, in the
+// A document of a book receives the rules it requests and no others, in the
 // order CSS specifies. DocumentSheets finds them: it parses the document's
 // head, reads each sheet that the head names into the book's rule table
 // (CssRules) once for the whole book, and returns the list of sheets that
 // CssCascade::Begin() accepts for that document.
 //
-// What a document asks for, in the order of its list:
+// What a document requests, in the order of its list:
 //
 //   1. The sheets it links, in link order. Each linked sheet comes after the
 //      sheets it imports with `@import`, and each of those comes after its
@@ -236,7 +236,7 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   void Begin(std::string_view path, core::ByteSource& source) noexcept;
 
   // Does the next step. Returns true if there is more to do, false once
-  // the document has its list or could not be opened: Status() says which.
+  // the document has its list or could not be opened: Status() reports which.
   [[nodiscard]] bool Step() noexcept;
 
   // Calls Begin(), then Step() until it returns false.

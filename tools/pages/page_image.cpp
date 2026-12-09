@@ -72,7 +72,7 @@ class Discard final : public core::ByteSink {
   }
 };
 
-// A panel that keeps what it is shown. It is never busy: it takes all of a
+// A panel that keeps what it is shown. It is never busy: it accepts all of a
 // picture's strips at its first turn, and the picture is then on the panel.
 class KeepingDisplay final : public core::Display {
  public:

@@ -19,12 +19,12 @@
 // turns into U+1EC7). Text that is fully decomposed comes out as NFC has it, as
 // does every case in that form in NFC's own tests (NormalizationTest.txt).
 //
-// The caller gives the text a piece at a time, in order, and the composer
-// returns it as views: of the piece given, where nothing in it changes, and of
+// The caller passes the text a piece at a time, in order, and the composer
+// returns it as views: of the piece passed, where nothing in it changes, and of
 // the composer's own memory, where something does. The composer holds back the
-// last character of a piece and the marks after it until the caller gives more,
-// because the next piece may begin with a mark that belongs with them, or until
-// the caller flushes them (Flush()), as where an element begins or ends.
+// last character of a piece and the marks after it until the caller passes
+// more, because the next piece may begin with a mark that belongs with them, or
+// until the caller flushes them (Flush()), as where an element begins or ends.
 // Nothing is composed across a flush.
 //
 // The composer cuts a run of more than kMostMarks marks after that many, as
@@ -47,10 +47,10 @@ class MarkComposer {
   // The most marks after a letter that the composer composes with it.
   static constexpr std::size_t kMostMarks = 30;
 
-  // Clears what is held back and what was given.
+  // Clears what is held back and what was passed.
   void Reset() noexcept;
 
-  // Gives the next piece of text, which follows what was given before. The
+  // Passes the next piece of text, which follows what was passed before. The
   // composer reads it until Next() returns nothing, so it must stay valid until
   // then; the piece before need not. A piece may be cut anywhere, inside a
   // character too: a character cut in two counts as bytes that are not UTF-8.
@@ -59,11 +59,11 @@ class MarkComposer {
     at_ = 0;
   }
 
-  // Returns the next stretch of composed text, or nothing once all that was
-  // given has been returned, except what is held back. The text is in the piece
-  // given or in the composer's memory, and stays valid until the next call. It
-  // is defined in the header, so that asking once a piece is used up costs no
-  // function call.
+  // Returns the next stretch of composed text, or nothing once it has returned
+  // all the text passed to it, except what it holds back. The text is in the
+  // piece passed or in the composer's memory, and stays valid until the next
+  // call. It is defined in the header, so that a call after a piece is used up
+  // costs no function call.
   [[nodiscard]] std::string_view Next() noexcept { return at_ < text_.size() ? Onward() : std::string_view{}; }
 
   // Returns what is held back, composed, and releases it: nothing that follows

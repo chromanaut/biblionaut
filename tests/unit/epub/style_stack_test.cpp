@@ -1065,8 +1065,8 @@ TEST(StyleStack, ReportsALineAlongATopOrBottomWhoseBorderShows) {
       ".start { border-top-style: initial } .medium { border-top-width: initial } .thin { border-bottom: 0.1em solid }",
       "<d><hr/><p/><hr class='none'/><hr class='top'/><hr class='zero'/><p class='under'/><hr class='hidden'/>"
       "<hr class='same'/><hr class='start'/><hr class='medium'/><p class='thin'/><i class='top'/></d>");
-  // An `hr` has a line all around, as HTML gives it, until the book removes it;
-  // no other element has one until the book gives it one.
+  // An `hr` has a line all around by HTML's default, until the book removes it;
+  // no other element has one until the book declares one.
   EXPECT_EQ(walked.lines,
             "d\n"
             " hr: border top bottom\n"

@@ -14,7 +14,7 @@ When the reading is over, `Package` holds:
 - the spine, which lists the documents in reading order, each with the ZIP entry that holds it, its kind, and whether the book counts it as part of the main flow of the text (`linear="no"` marks one that is not);
 - the entries of the cover picture, of the EPUB 3 table of contents (the nav document) and of the EPUB 2 table of contents (the NCX), where the book has them.
   `Package` finds the tables of contents, and `TocReader` reads them ([The table of contents](toc.md));
-- how many of the manifest's files are pictures (JPEG, PNG, GIF or SVG, by the media type the manifest gives them), and which of them a path is (`PictureOf()`): `Package` identifies a picture by its index among the pictures, in the manifest's order.
+- how many of the manifest's files are pictures (JPEG, PNG, GIF or SVG, by the media type that the manifest declares for them), and which of them a path is (`PictureOf()`): `Package` identifies a picture by its index among the pictures, in the manifest's order.
   `Package` stores nothing more for this: `PictureOf()` computes the index when it is called, from the manifest's 16-byte records.
   Where the manifest lists a file more than once, `Package` counts the first of those entries that is a picture.
 
@@ -25,7 +25,7 @@ How it works:
   For every file that the package lists, `Package` stores 16 bytes: a 48-bit hash of its id, a 48-bit hash of its path (`NameHash`, in `epub/book_path.h`), its kind, a byte of flags, and the index of the first document of the spine that is that file.
   A document of the spine occupies 24 bytes: what the ZIP file's directory records about its entry, its kind, and two flags.
   So `Package` reads a book of 800 files and 400 documents in 22 KB, whatever the length of its names.
-- **It goes through the ZIP directory once.**
+- **It reads the ZIP directory once.**
   After it has read the package, it reads every entry of the ZIP file in the file's own order, hashes the entry's name in the same way, and looks the hash up among the files it wants: the documents of the spine, the cover and the tables of contents.
   It stops when it has found them all.
   Looking each file up by name instead would read the directory again for every file, because a ZIP file's order is seldom the package's.
@@ -37,17 +37,17 @@ How it works:
   - looks at 16 entries of the ZIP directory, or at as many as lie in 4 KB of it;
   - parses 1 KB of a file;
   - makes about 16,000 comparisons among the files of the manifest;
-  - or goes through the manifest a few times, which the block's size bounds.
+  - or walks the manifest a few times, which the block's size bounds.
 
   Because `BlockFile` reads files 4 KB at a time, a step makes at most five reads from storage, and usually one or none.
-  `Package` also finds `container.xml` and the package file by going through the directory in such steps, and the second search starts where the first one stopped.
+  `Package` also finds `container.xml` and the package file by walking the directory in such steps, and the second search starts where the first one stopped.
   It does not use the ZIP reader's `Find`, which keeps going until it has an answer.
   Until the last step, the book's documents, cover and tables of contents are not available: the spine is empty.
 - **Paths**: `Package` resolves a path in the package with `ResolveBookPath`, the function that resolves a link in the book.
   `ResolveBookPath` starts from the folder that holds the package file, or from the top of the book for a reference that begins with `/`, follows `..` and `.` (never above the top of the book), decodes `%20` and other percent escapes into bytes, and drops anything after a `#` or a `?`.
   A reference to something outside the book, such as an internet address, is not a file of the book, and `Package` leaves it out.
 - **Memory**: the caller provides a block, and `Package` builds its records in it, files from one end and documents from the other.
-  Nothing is allocated from the general heap.
+  `Package` allocates nothing from the general heap.
   `Package` rejects a book that needs more than the block (`kNoMemory`).
   The caller also provides the parser's memory (`XmlParser`).
 - **Speed**: on an X4, opening a book and reading its package takes 26 to 301 ms a book, with a median of 43 ms (measured on the device).

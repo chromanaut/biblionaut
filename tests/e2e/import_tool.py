@@ -124,7 +124,7 @@ def picture_size(data: bytes | None, kind: str) -> tuple[int, int] | None:
         reading = png_tool.read_png(data, rows_wanted=False)
         return reading.header[:2] if reading.header and all(reading.header[:2]) else None
     if kind == "image/jpeg":
-        # A header that can be read gives a size, whether or not the picture is one that Biblionaut draws.
+        # A header that can be read provides a size, whether or not the picture is one that Biblionaut draws.
         reading = jpeg_tool.read_jpeg(data, rows_wanted=False)
         return reading.header[:2] if reading.header and all(reading.header[:2]) else None
     if kind == "image/gif":
@@ -176,7 +176,7 @@ class Chapter:
         self.styles = self.blocks.styles
         self.own = css_tool.lower(css_cascade_tool.bytes_as_text(language.decode("utf-8")))
         self.held_left_out = self.ids_left_out = self.dropped = self.characters = 0
-        # How many times a run of text had a style for which the book said what the text is not.
+        # How many times a run of text had a style for which the book stated what the text is not.
         self.said_not = 0
 
         # Everything in the document, in its order, including what is not shown, for its ids and its tags.
@@ -421,7 +421,7 @@ class Chapter:
         language = text.language
         if language and css_tool.lower(self.styles.languages[language - 1]) == self.own:
             language = 0
-        # A bit counts as the book's only where it is set: nothing records what the book said the text is not.
+        # A bit counts as the book's only where it is set: nothing records what the book stated the text is not.
         self.said_not += 1 if set(text.from_book) - set(text.bits) else 0
         return (sum(1 << BITS.index(bit) for bit in text.bits),
                 sum(1 << BITS.index(bit) for bit in text.from_book if bit in text.bits),
@@ -486,8 +486,8 @@ class Chapter:
             out.append(("picture", thing[1], thing[3]) if what == "picture" else
                        ("text", run, thing[1].encode("utf-8"), True))
             begun = True
-        # The style of each thing before a first letter takes the style its rule gives: this first style decides
-        # whether a link is a note's reference, whatever the second.
+        # Each thing before a first letter has the style that its rule assigns. This first style decides whether a
+        # link is a note's reference, whatever the second style is.
         first_runs = [thing[1] if thing[0] == "text" else None for thing in out]
 
         # A drop cap: the first things written decide whether the block's first characters are one.
@@ -542,7 +542,7 @@ class Chapter:
                 if link is not None and not link["begun"]:
                     link["begun"] = held_link = True
                 if letter and not floated:
-                    # The first letter, with the marks before it, in the style its rule gives.
+                    # The first letter, with the marks before it, in the style that its rule assigns.
                     own, rule_floats = fact["letter"]
                     run = self.run_of(own, size)
                     for mark in marks:
@@ -1146,7 +1146,7 @@ def main() -> int:
             chapter = Chapter(sheets, document, known, b"en-GB", name, pictures, sizes, chapters)
             expected = chapter.lines
             if where is not None and not chapter.made:
-                # The importer read nothing of it before it went wrong.
+                # The importer read none of it before it failed.
                 expect((state, figures["reason"]) == ("refused", "not-XML"), f"{what}: {said[number]!r}")
                 continue
             if where is not None:

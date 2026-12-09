@@ -64,8 +64,9 @@ struct Fixture {
     const std::uint64_t now = clock.NowUs();
     return panel.Tick(now, false);
   }
-  // Gives the panel turns until it shows the page, and finishes each refresh at
-  // once. With `hurried`, each turn tells the panel something else is wanted.
+  // Runs turns of the panel until it shows the page, and finishes each refresh
+  // at once. With `hurried`, each turn tells the panel that something else is
+  // wanted.
   Turn Finish(bool hurried = false) {
     for (int turn = 0; turn < 1000; ++turn) {
       display.busy = false;
@@ -375,7 +376,7 @@ TEST(GlyphPanel, ShowsAPageRequestedWhileItIsWrittenAheadOnceTheWritingIsDone) {
   panel.Place(fixture.letter, 30, 20);
   const std::size_t ahead = fixture.display.calls.size();
   ASSERT_TRUE(panel.Prepare());
-  // The test asks for the page before the panel has written any of it, and the
+  // The test requests the page before the panel has written any of it, and the
   // panel writes it once, not twice.
   panel.Show(Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
@@ -520,7 +521,7 @@ TEST(GlyphPanel, ShowsAPageWithAHalfRefreshWhenTheOldImagePlaneWasNotWrittenAgai
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.gray, Change::kAnew);
-  // Gives the panel turns until the gray pass is over and the old-image plane
+  // Runs turns of the panel until the gray pass is over and the old-image plane
   // is still to be written.
   Turn came = Turn::kWorking;
   for (int turn = 0; turn < 1000 && fixture.display.Count(Op::kGrayRefresh) == 0; ++turn) {
@@ -639,7 +640,7 @@ TEST(GlyphPanel, TimesAPageFromTheButtonPressThatRequestedIt) {
 }
 
 // Returns pictures' rows whose ink is (x + y + index) % 4, and records each row
-// that the panel asks for.
+// that the panel requests.
 class Pictures final : public GlyphPanel::PictureRows {
  public:
   struct Asked {
@@ -729,7 +730,7 @@ TEST(GlyphPanel, RequestsAPicturesRowsInTheOrderOfThePagesRowsEachOncePerPass) {
     panel.Show(Change::kAnew);
     ASSERT_EQ(fixture.Finish(), Turn::kShown);
     // In black and white, again for the grays, and again for the old-image
-    // plane after the gray pass, the panel asks for each picture's rows in
+    // plane after the gray pass, the panel requests each picture's rows in
     // order from its first, all of the first picture's before the second's.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> expected;
     expected.reserve(51);  // Three passes of 10 rows and 7.
@@ -876,7 +877,7 @@ TEST(GlyphPanel, PlacesNoPictureItCannotDrawAndKeepsNoneWhollyOffThePage) {
   }
   EXPECT_FALSE(panel.PlacePicture(99, 0, 45, 4, 2));
   EXPECT_EQ(panel.Pictures(), GlyphPanel::kMostPictures);
-  // A picture partly off the page: the panel asks only for rows on the page.
+  // A picture partly off the page: the panel requests only rows on the page.
   panel.Clear();
   EXPECT_TRUE(panel.PlacePicture(3, -2, -3, 8, 6));
   panel.Show(Change::kAnew);

@@ -39,7 +39,7 @@ bool IsComPort(std::string_view path) {
   return std::all_of(path.begin() + 3, path.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
-// `path` in UTF-16, as Windows' calls take it; false if it is not UTF-8.
+// `path` in UTF-16, as Windows' calls accept it; false if it is not UTF-8.
 bool Wide(const std::string& path, std::wstring& wide) {
   const int size = static_cast<int>(path.size());
   const int length = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.data(), size, nullptr, 0);

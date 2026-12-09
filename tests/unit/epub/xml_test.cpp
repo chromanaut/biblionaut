@@ -203,7 +203,7 @@ TEST(XmlParser, ReportsElementsAttributesAndText) {
 TEST(XmlParser, ReportsNamesAsWrittenWithTheirPrefixes) {
   XmlFixture f;
   // The document never declares the epub prefix, which strict namespace
-  // processing would refuse. Books do this.
+  // processing would reject. Books do this.
   EXPECT_EQ(
       f.Parse(R"(<opf:package xmlns:opf="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/">)"
               R"(<dc:title xml:lang="en">T</dc:title><nav epub:type="toc"/></opf:package>)"),
@@ -963,7 +963,7 @@ TEST(XmlParser, RejectsADocumentThatNeedsMoreMemoryThanItHas) {
   EXPECT_EQ(f.status, XmlStatus::kNoMemory);
 
   // The parser does not hold text, so text of any length is fine, and after
-  // a refusal the parser is as good as new.
+  // a failure the parser is as good as new.
   const std::string longText = "<a>" + std::string(200'000, 't') + "</a>";
   EXPECT_EQ(f.Parse(longText, 1024).size(), 200'000u + 8);
   EXPECT_EQ(f.status, XmlStatus::kOk);
@@ -988,7 +988,7 @@ TEST(XmlParser, ReadsOneDocumentAfterAnotherInTheSameMemory) {
       first = f.parser.Memory().HighWater();
     }
   }
-  // Fifty documents took no more memory than one: each began with all of the
+  // Fifty documents used no more memory than one: each began with all of the
   // memory free.
   EXPECT_EQ(f.parser.Memory().HighWater(), first);
   EXPECT_GT(first, 1'000u);

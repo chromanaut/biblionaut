@@ -658,7 +658,7 @@ def check_filling(tool: str, work: Path) -> str:
     expect(result.returncode == 1 and b"at byte 12" in result.stderr and drawn is not None and drawn[3 * 10 + 5] == 0,
            f"a mistake after a shape: ended with {result.returncode}: {result.stderr!r}")
 
-    # What it refuses to do.
+    # What it rejects.
     (work / "path.d").write_bytes(b"M2 2H8V6H2Z")
     for options in ([], ["--size", "0x8"], ["--size", "10"], ["--size", "10x8", "--rule", "sideways"],
                     ["--size", "10x8", "--gray", "256"], ["--size", "10x8", "--rows", "0"],

@@ -201,7 +201,7 @@ TEST(OutlineReader, MeasuresTheBoxAroundEveryPoint) {
   EXPECT_EQ(points, 0U);
   ASSERT_TRUE(OutlineReader::Measure(OutlineOf({{}}), box, points));
   EXPECT_FALSE(box.any);
-  // Measure() also rejects an outline shorter than its counts say.
+  // Measure() also rejects an outline shorter than its counts require.
   const std::vector<std::uint8_t> sound = OutlineOf({{{20, 0, 0}, {20, 700, 0}}});
   EXPECT_FALSE(OutlineReader::Measure(std::span(sound).first(sound.size() - 1), box, points));
 }

@@ -161,7 +161,7 @@ class XmlParser {
 
   // Reads the next piece of the document and reports what is in it to the
   // handler. Returns true if there is more to do, and false once the
-  // document has ended or parsing has failed: Status() says which. Called
+  // document has ended or parsing has failed: Status() reports which. Called
   // from inside one of the parser's own handlers, it does nothing and
   // returns false.
   //

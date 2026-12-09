@@ -41,10 +41,10 @@
 //     picture after its start, and ends before its block does. A link out
 //     of the book records no destination. Any other link leads to one of
 //     the numbers that the book's chapters returned for a path that the
-//     importer asked them about, with a name no longer than
+//     importer looked up in them, with a name no longer than
 //     kSegmentMostName;
-//   - every path that the importer asks the book's chapters about is a path
-//     within the book, as the paths it asks the book's pictures about are;
+//   - every path that the importer looks up in the book's chapters or
+//     pictures is a path within the book;
 //   - text consists of whole UTF-8 characters, with no byte below a space
 //     except a tab, a line feed and a carriage return;
 //   - a style item is followed by text, and changes something from the
@@ -53,12 +53,12 @@
 //     book's that is not set;
 //   - a picture is either one that the book does not have, or one of the
 //     numbers that the book's pictures returned for a path that the
-//     importer asked them about. Its alternative text is no longer than
+//     importer looked up in them. Its alternative text is no longer than
 //     kSegmentMostName bytes. It lies in a line, except in a block that
 //     holds a picture standing alone, which holds that one picture and
 //     nothing else;
-//   - every path that the importer asks the book's pictures about is a path
-//     within the book, as ResolveBookPath() returns one: not empty, no
+//   - every path that the importer looks up in the book's pictures is a
+//     path within the book, as ResolveBookPath() returns one: not empty, no
 //     longer than kMaxBookPath, and not beginning with '/';
 //   - a block that records that its first characters are a drop cap has at
 //     least that many characters, and begins with text or with a picture;

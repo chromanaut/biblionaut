@@ -99,7 +99,7 @@ TEST(LanguageCodes, AreSortedUniqueAndLowercaseWithATwoLetterCodeEach) {
       EXPECT_LT(codes[i - 1].three, codes[i].three) << i;
     }
   }
-  // A few of the codes, as the list gives them.
+  // A few of the codes, as the list states them.
   const auto two = [&](std::string_view three) {
     const auto found = std::ranges::find(codes, three, &LanguageCode::three);
     return found == codes.end() ? std::string_view() : found->two;

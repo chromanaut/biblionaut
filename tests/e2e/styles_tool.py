@@ -568,7 +568,7 @@ class Styles:
             elif asked is not None and amount(asked):
                 sizes[which] = as_length(asked, text.size, root)
                 out.append(f"C {which}: {length_text(sizes[which])}")
-        # The lines along its top and its bottom. HTML gives an `hr` a one-pixel inset line on every side, and any
+        # The lines along its top and its bottom. HTML assigns an `hr` a one-pixel inset line on every side, and any
         # other element no line, of medium width; `initial` is the property's initial value.
         borders = {}
         for which in ("top", "bottom"):
@@ -879,7 +879,7 @@ def main() -> int:
                 seen[key] += value
         expect(all(seen.values()), f"the documents made at random left out {seen}: something never came up")
 
-        # The tool refuses what it cannot read.
+        # The tool rejects what it cannot read.
         expect(subprocess.run([tool, "cascade", "--styles", str(work / "no-such-file.xhtml")], capture_output=True,
                               check=False).returncode == 1, "a missing file should be refused")
     except Failure as failure:

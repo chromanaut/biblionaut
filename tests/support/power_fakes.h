@@ -50,7 +50,7 @@ class FakePower final : public core::Power {
   bool modesWork = true;
   bool external = true;
   core::BatteryReading battery{.ok = true, .calibrated = true, .millivolts = 4000, .least = 3990, .most = 4010};
-  core::BatteryCurrent current;  // No gauge, unless a test gives it one.
+  core::BatteryCurrent current;  // No gauge, unless a test provides one.
   core::SleepStats sleeping;
   bool canSleep = false;
   int sleeps = 0;

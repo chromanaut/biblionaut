@@ -271,8 +271,8 @@ struct BookFixture {
     }
   }
 
-  // The checksum of the ZIP file's directory, found where its end record says
-  // the directory is.
+  // The checksum of the ZIP file's directory, found where its end record
+  // states the directory is.
   std::uint32_t DirectoryChecksum() const {
     const std::size_t end = zip.size() - 22;
     const std::size_t bytes = U32(zip, end + 12);
@@ -618,13 +618,13 @@ TEST(BookBundler, RejectsWhatItCannotMakeABundleOf) {
 }
 
 TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundle) {
-  // The test counts how many steps making the bundle of a book of some size
-  // takes, then makes storage fail, for reads and for writes, before each of
-  // those steps. The table of contents is the first file of the ZIP file,
-  // blocks away from the package and from the directory, and its entries have
-  // labels that do not compress, so that the table is itself several blocks
-  // long. Reading it then takes reads of storage in steps of their own, rather
-  // than reads of a block that the file already holds.
+  // The test counts the steps that the bundler takes to make the bundle of a
+  // book of some size, then makes storage fail, for reads and for writes,
+  // before each of those steps. The table of contents is the first file of the
+  // ZIP file, blocks away from the package and from the directory, and its
+  // entries have labels that do not compress, so that the table is itself
+  // several blocks long. Reading it then needs reads of storage in separate
+  // steps, rather than reads of a block that the file already holds.
   Files book = BigBook(40, 200, 0);
   std::rotate(book.begin(), book.end() - 2, book.end() - 1);
   ASSERT_EQ(book.front().first, "OPS/toc.ncx");
@@ -674,9 +674,9 @@ TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundle) {
       f.bundleFile.Close();
       const BookBundleStatus status = f.bundler.Status();
       if (status == BookBundleStatus::kOk) {
-        // The rest of the making never asked storage for what failed: the
-        // bundle is the one made when nothing fails, not one that lacks what
-        // could not be read.
+        // The rest of the bundling never requested from storage what failed:
+        // the bundle is the one made when nothing fails, not one that lacks
+        // what could not be read.
         EXPECT_EQ(f.Open(), BundleStatus::kOk) << fault << " " << before;
         EXPECT_TRUE(f.storage.Contents("/book.bundle") == whole)
             << "storage failed and the bundler made a different bundle: " << fault << " before step " << before;
@@ -688,7 +688,7 @@ TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundle) {
       failedWriting += fault != 0 ? 1 : 0;
       if (fault != 2) {
         // (A sync that fails leaves whatever the card holds, which here is the
-        // whole bundle: the status is what says to make it again.)
+        // whole bundle: only the status shows that it must be remade.)
         EXPECT_NE(f.Open(), BundleStatus::kOk) << "the bundler failed and left a bundle: " << fault << " " << before;
       }
     }

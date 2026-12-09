@@ -58,7 +58,7 @@ TEST(BusyWatch, LetsOnlyTheHandlerOrTheTaskTakeASpellsEnd) {
   EXPECT_EQ(watch.Now(), State::kNone);
   EXPECT_FALSE(watch.TakeEnd(taken));
 
-  // Announcing another spell gives up one that is still expected.
+  // Announcing another spell abandons one that is still expected.
   watch.Expect(SpellOf(7));
   watch.Expect(SpellOf(8));
   ASSERT_TRUE(watch.TakeEnd(taken));
@@ -95,17 +95,17 @@ TEST(BusyWatch, ReportsASpellPendingUntilItsEndIsReportedOrItIsOverdue) {
 // the watch until the end has been reported, as Busy() does. The handler takes
 // every end it can, signals with the spell it took, and releases the end.
 // Exactly one of the two must take each spell's end, the handler must read each
-// spell whole, and the driver must never take a signal for one spell as
+// spell whole, and the driver must never mistake a signal for one spell for
 // another's, nor wait in vain for one. Under ThreadSanitizer (the threads
 // preset), a read or a write that nothing orders fails the test as well.
 //
 // The handler reads the spell's fields where it uses them, into arrays that
 // exist before it starts. When a handler copied the spell with one memcpy to
-// storage of its own, the copy hid from ThreadSanitizer the orderings that the
-// planted faults took away (docs/checks.md, Two tasks at once).
+// its own storage, the copy hid from ThreadSanitizer the orderings that the
+// planted faults removed (docs/checks.md, Two tasks at once).
 TEST(BusyWatch, NeverLetsATaskAndAHandlerOnTwoThreadsBothTakeASpellsEnd) {
   constexpr std::uint32_t kSpells = 5000;
-  // How long the driver waits for a signal before it takes the spell for
+  // How long the driver waits for a signal before it treats the spell as
   // lost: far more than the handler ever takes.
   constexpr auto kLostAfter = std::chrono::seconds(5);
   BusyWatch watch;

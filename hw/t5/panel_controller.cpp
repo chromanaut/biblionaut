@@ -151,7 +151,7 @@ T5PanelController::RefreshResult T5PanelController::Refresh(core::RefreshMode mo
   RefreshResult result;
   PanelPowerReport report;
   if (!power_.Up(report)) {
-    return result;  // Up() takes everything down again when it fails.
+    return result;  // Up() switches everything off again when it fails.
   }
   // Puts the bus's interrupt on the other core, so that it never holds the
   // gate clock high past a row's time (docs/t5.md).

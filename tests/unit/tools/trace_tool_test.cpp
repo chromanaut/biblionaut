@@ -524,7 +524,7 @@ TEST(BootFilter, DropsWhatCameBeforeTheRestartedDeviceAnnouncedItself) {
 TEST(BootFilter, DropsALeftoverRunThatBeginsWithItsOwnHello) {
   // A device that last started with nothing reading it (after a flash, or
   // after a crash) still has that whole run buffered, hello first. It is
-  // not the restart the tool asked for.
+  // not the restart the tool requested.
   Device<> device;
   device.stream.SendHello("old run");
   device.SendCrash(SmallCrashReport());

@@ -7,18 +7,18 @@
 //                 the length it states
 //                 bit 1: the map through which the target opens the image a
 //                 second time has room for only part of it at once: as many
-//                 eighths as bits 2 to 4 give, plus one
+//                 eighths as bits 2 to 4 specify, plus one
 //   bytes 1 to 8  four code points to look up in each face, two bytes each
 //   the rest      a fonts image, or bytes that look like one
 //
 // What must hold, whatever the bytes are:
 //
-//   - opening the same bytes twice gives the same result, and an image that
+//   - opening the same bytes twice produces the same result, and an image that
 //     Open() rejects has no faces;
 //   - a face has one of the four roles and one of the four styles, and
 //     Find() finds it by its own role, style and size;
 //   - an image has records of lines for none of its faces or for all of
-//     them; a face's lines are what its record's bytes give, as this target
+//     them; a face's lines are what its record's bytes encode, as this target
 //     decodes them independently, or all zero if the image has no records;
 //   - the nearest face to each style, of a face's role and size, has the
 //     first style that the image has among the style itself, the style's
@@ -27,19 +27,19 @@
 //   - finding a glyph takes no more steps than a binary search of the face's
 //     ranges does, and never more than Face::kMostSteps;
 //   - a glyph that a face returns has a picture of the size that its width
-//     and height give, wholly inside the image, and every pixel of the
-//     picture can be read; and it is the glyph that its number gives;
+//     and height specify, wholly inside the image, and every pixel of the
+//     picture can be read; and it is the glyph that its number identifies;
 //   - in a face whose ranges are in order and do not overlap, as the layout
 //     requires, a code point has a glyph exactly when a linear search of the
 //     ranges finds it in one, and the glyph is the one that the image's
-//     bytes give, as this target decodes them;
-//   - a glyph has the kerning classes that its record gives, and its face's
+//     bytes encode, as this target decodes them;
+//   - a glyph has the kerning classes that its record holds, and its face's
 //     number; every two glyphs found in a face are kerned by what the
-//     image's bytes give, as this target decodes them, which is 0 if either
+//     image's bytes encode, as this target decodes them, which is 0 if either
 //     glyph is of class 0 or of a class that the face's table does not have;
 //     and a glyph whose face number names another face is not kerned at all;
 //   - of every two and three glyphs found in a face, the face forms the
-//     ligature that the image's bytes give, as this target decodes them: the
+//     ligature that the image's bytes encode, as this target decodes them: the
 //     first entry in its list that matches those glyphs, and none if that
 //     entry's glyph cannot be read; the ligature's glyph lies inside the
 //     image as any other glyph does; and the face forms no ligature with a
@@ -58,14 +58,14 @@
 //     the image is destroyed;
 //   - a face of outlines has one of the four roles and one of the four
 //     styles, has a nonzero number of units to the em, reports what its
-//     record gives, and FindOutlines() finds it by its role and style. A
+//     record holds, and FindOutlines() finds it by its role and style. A
 //     glyph that it returns has a number that the face has, the advance that
-//     its record gives, and an outline of the length that its record gives,
+//     its record holds, and an outline of the length that its record states,
 //     which lies among the face's own outlines. Whatever the outline's bytes
 //     are, OutlineReader measures them and passes them to a sink without
 //     harm (draw/outline.h, whose own target checks more of it). Through a
 //     map, the face has the same numbers, no glyph until it is held, and
-//     then the glyphs that the whole image gives.
+//     then the glyphs that the whole image holds.
 //
 // The image is in memory of exactly its size, so the sanitizer detects a
 // read of a byte outside it. Each stretch that a map returns is a copy of
@@ -178,7 +178,7 @@ void CheckGlyph(const Bytes& image, const Face& face, const Glyph& glyph) {
                 "a glyph that was found is not the one its number gives");
 }
 
-// Whether the image's bytes, as this target decodes them, give a readable
+// Whether the image's bytes, as this target decodes them, encode a readable
 // glyph `index` in the face at `record`; and if they do and `glyph` is not
 // null, checks that `glyph` is that glyph.
 bool PlainGlyph(const Bytes& image, std::size_t record, std::uint64_t index, const Glyph* glyph) {
@@ -214,7 +214,7 @@ bool PlainGlyph(const Bytes& image, std::size_t record, std::uint64_t index, con
   return true;
 }
 
-// The kerning that the image's bytes, as this target decodes them, give for
+// The kerning that the image's bytes, as this target decodes them, encode for
 // glyph `second` of the face at `record` after its glyph `first`. The face
 // has both glyphs.
 int PlainKerning(const Bytes& image, std::size_t record, std::uint32_t first, std::uint32_t second) {
@@ -236,7 +236,7 @@ constexpr std::size_t kGlyphsKerned = 12;
 constexpr std::size_t kLigatureBytes = 8;
 
 // Checks that the face kerns every two of `glyphs`, which are its own, as
-// the image's bytes give, and kerns no glyph whose face number names
+// the image's bytes encode, and kerns no glyph whose face number names
 // another face.
 void CheckKerning(const Bytes& image, const Face& face, std::size_t number, const std::vector<Glyph>& glyphs) {
   const std::size_t record = kHeaderBytes + (number * kFaceBytes);
@@ -260,10 +260,10 @@ void CheckKerning(const Bytes& image, const Face& face, std::size_t number, cons
   }
 }
 
-// The ligature that the image's bytes, as this target decodes them, give
-// the face at `record` for its glyphs `first`, `second` and, if
-// `withThird`, `third`: returns how many glyphs it replaces, and stores the
-// glyph drawn in their place in `stands`. Returns 0 for none.
+// The ligature that the image's bytes, as this target decodes them, encode
+// for the glyphs `first`, `second` and, if `withThird`, `third` of the face
+// at `record`: returns how many glyphs it replaces, and stores the glyph
+// drawn in their place in `stands`. Returns 0 for none.
 std::size_t PlainLigature(const Bytes& image, std::size_t record, std::uint32_t first, std::uint32_t second,
                           bool withThird, std::uint32_t third, std::uint32_t& stands) {
   const std::size_t count = image[record + 42];
@@ -287,7 +287,7 @@ std::size_t PlainLigature(const Bytes& image, std::size_t record, std::uint32_t 
 }
 
 // Checks that, of every two and three of `glyphs`, which are its own, the
-// face forms the ligature that the image's bytes give, and forms none with
+// face forms the ligature that the image's bytes encode, and forms none with
 // a glyph whose face number names another face.
 void CheckLigatures(const Bytes& image, const Face& face, std::size_t number, const std::vector<Glyph>& glyphs) {
   const std::size_t record = kHeaderBytes + (number * kFaceBytes);
@@ -343,7 +343,7 @@ void CheckFace(const Bytes& image, const FontImage& fonts, std::size_t number, s
   static_cast<void>(face.Ascent());
   static_cast<void>(face.Descent());
 
-  // Its lines: what its record of lines gives, which follows the records of
+  // Its lines: what its record of lines holds, which follows the records of
   // the faces of outlines; or none.
   const bn::draw::FaceLines lines = fonts.Lines(face);
   if (fonts.HasLines()) {
@@ -758,7 +758,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     CheckOutlines(image, fonts, number, asked);
   }
   // Through a map: with room for all of it, or for the part that the input
-  // gives.
+  // specifies.
   std::size_t room = image.size() * 2;
   if ((choices & 2U) != 0) {
     room = (image.size() * (1 + ((choices >> 2U) & 7U))) / 8;

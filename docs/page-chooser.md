@@ -16,7 +16,7 @@ A page can be reached in three ways, and the page chooser has a class for each:
   It remembers only the lines that could still be the page's first, in entries the caller provides, 12 bytes each.
   128 entries (1.5 KB) are enough for a page of 128 lines.
 - **Into the middle** of a chapter, at some line: `PageHolding` begins the page with that line if a page may begin there, and otherwise with the nearest line above it that a page may begin with.
-  If that line is so far up that the line asked for would not be on the page, `PageHolding` begins the page with the line asked for.
+  If that line is so far up that the requested line would not be on the page, `PageHolding` begins the page with the requested line.
 
 The two classes that accept blocks, `PageFromBottom` and `PageHolding`, report which of those blocks holds the page's first line (`FirstBlock()`), as well as the tag the caller passed with that line.
 A tag is 32 bits, which holds a place in a block and nothing more.

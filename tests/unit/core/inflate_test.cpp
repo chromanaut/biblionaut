@@ -494,7 +494,7 @@ TEST(Inflater, RefillsItsBitBufferInsideA28BitDistance) {
   // inflater's bit buffer holds 25 or more bits when it begins a symbol, so
   // after the pattern there may be as few as 10 left, and the inflater must
   // refill the buffer in the middle of the distance. This block's own codes
-  // give the two farthest distances 15-bit patterns, and the block holds
+  // assign 15-bit patterns to the two farthest distances, and the block holds
   // repeats from that far back, each starting at a different bit of a byte.
   std::vector<unsigned> literals(286, 0);
   literals['a'] = 2;
@@ -655,7 +655,7 @@ TEST(Inflater, RejectsImpossibleCodes) {
 
   // "Repeat the length before" with no length before. The code-length
   // code here has symbols 16 and 0, a bit each: 16 is pattern 1 (symbols
-  // take their patterns in order).
+  // receive their patterns in order).
   StreamWriter repeatFirst = DynamicHeader(257, 1, {1, 0, 0, 1});
   repeatFirst.Pattern(1, 1).Bits(0, 2);
   EXPECT_EQ(Inflate(repeatFirst.Done()).status, Status::kBadData);
@@ -740,7 +740,7 @@ TEST(Inflater, RejectsALiteralCodeWithTooManyOrTooFewPatterns) {
     }
   };
 
-  // Three symbols of one bit: more than one bit can tell apart.
+  // Three symbols of one bit: more than one bit can distinguish.
   StreamWriter tooMany = header();
   tooMany.Pattern(2, 2).Pattern(2, 2);
   zeros(tooMany, 254);
@@ -997,7 +997,7 @@ TEST(Inflater, RejectsAStreamOfBlocksThatProduceNothing) {
 
 TEST(Inflater, AllowsAFewBlocksInARowThatProduceNothing) {
   // As many empty blocks as kMaxEmptyBlocksInARow allows, between two blocks
-  // with output and at the end of a stream. One more than that is refused,
+  // with output and at the end of a stream. One more than that is rejected,
   // after the inflater has returned the output before it.
   for (const unsigned count : {1U, Inflater::kMaxEmptyBlocksInARow, Inflater::kMaxEmptyBlocksInARow + 1}) {
     StreamWriter writer;

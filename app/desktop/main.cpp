@@ -100,8 +100,8 @@ bool NumberFrom(const char* name, std::uint64_t otherwise, std::uint64_t& value)
   return true;
 }
 
-// Reads the settings that BN_POWER_CHECK and its companion variables ask
-// for. Returns false if one of them cannot be parsed.
+// Reads the settings that BN_POWER_CHECK and its companion variables
+// specify. Returns false if one of them cannot be parsed.
 bool PowerCheckSettings(const char* mode, bn::reader::PowerCheck::Settings& settings) {
   const std::string_view name(mode);
   if (name == "awake") {
@@ -145,7 +145,7 @@ bn::reader::Services ForRun(const bn::reader::Services& services, bn::core::Inpu
                               .heapPsramBytes = services.heapPsramBytes};
 }
 
-// What the environment asks for in every run.
+// What the environment requests for every run.
 struct Checks {
   bool planes = false;
   bool storage = false;
@@ -167,7 +167,7 @@ struct Checks {
   bool book = false;
   bool bookTour = false;
   const char* justify = nullptr;        // How the book viewer justifies lines at first, or null.
-  std::optional<std::uint32_t> margin;  // The pixels it leaves around the text, if not the reader's.
+  std::optional<std::uint32_t> margin;  // The pixels it leaves around the text, if not the application's default.
   // The power check, which records what the battery is used for, and its
   // settings.
   bool power = false;

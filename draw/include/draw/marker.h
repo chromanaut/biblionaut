@@ -8,7 +8,7 @@
 // (draw/font.h): its rows from the top, two bits per pixel, 0 for paper and 3
 // for full ink.
 //
-// A shape fills the box that the caller gives it. The disc and the circle are
+// A shape fills the box that the caller passes. The disc and the circle are
 // as wide as the box's narrower side, centered in the box, and their edges are
 // antialiased: each pixel receives as much ink as the shape covers of it, to
 // the nearest third, sampled at sixteen points of the pixel, four by four. The

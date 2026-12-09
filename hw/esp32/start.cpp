@@ -40,7 +40,7 @@ core::StartCause WhyStarted() noexcept {
 
 // Counts PSRAM only in a build whose heap serves `new` from PSRAM
 // automatically. In a build that adds PSRAM to the heap only for requests
-// that ask for it explicitly, an ordinary request gets none of it.
+// that request it explicitly, an ordinary request gets none of it.
 std::size_t HeapPsramBytes() noexcept {
 #if CONFIG_SPIRAM_USE_MALLOC
   return heap_caps_get_total_size(MALLOC_CAP_SPIRAM);

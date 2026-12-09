@@ -21,8 +21,8 @@ using bn::core::StorageStatus;
 using bn::test::FakeStorage;
 using Bytes = FakeStorage::Bytes;
 
-// Bytes whose values give their position in the file, so a read from the wrong
-// place shows.
+// Bytes whose values encode their position in the file, so a read from the
+// wrong place shows.
 Bytes Numbered(std::size_t count, std::size_t from = 0) {
   Bytes bytes(count);
   for (std::size_t i = 0; i < count; ++i) {

@@ -6,8 +6,8 @@
 #include <string_view>
 
 // The text that stands before an item of a list, for a block whose record
-// says it has a marker (epub::kBlockMarker), as CSS's predefined counter
-// styles write it (CSS Counter Styles Level 3):
+// records that it has a marker (epub::kBlockMarker), as CSS's predefined
+// counter styles write it (CSS Counter Styles Level 3):
 //
 //   disc, circle, square   U+2022, U+25E6 and U+25AA, whatever the number;
 //   decimal                the number in figures;

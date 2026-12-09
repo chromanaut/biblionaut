@@ -51,8 +51,8 @@ StorageStatus FileReplacement::Commit() noexcept {
   const std::string_view tmp = WithSuffix(path, kBeingWritten, beingWritten);
   const std::string_view next = WithSuffix(path, kComplete, complete);
 
-  // Until the new contents have the name that marks them complete, giving
-  // up leaves the old file untouched.
+  // Until the new contents have the name that marks them complete,
+  // abandoning the replacement leaves the old file untouched.
   if (!file_.Sync()) {
     const StorageStatus status = file_.LastStatus();
     Abandon();

@@ -148,7 +148,7 @@ void TestPattern::RenderRows(std::uint16_t firstRow, std::span<std::uint8_t> out
     }
   }
 
-  // The marks that tell the corners apart. Everything from here on is placed
+  // The marks that distinguish the corners. Everything from here on is placed
   // clear of the diagonal.
   band.Fill({32, 96, 16, 96}, true);   // The F: its stem,
   band.Fill({32, 96, 64, 16}, true);   // top bar,

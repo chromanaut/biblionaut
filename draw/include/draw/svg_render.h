@@ -47,18 +47,18 @@ enum class SvgLeftOut : std::uint32_t {
                                 // pattern: the renderer draws its fallback, or nothing. Or a gradient's stops beyond
                                 // kMostStops, which the renderer leaves out.
   kClip = 1U << 6U,             // `clip-path`: the renderer draws what it would have clipped.
-  kMask = 1U << 7U,             // `mask`: passed over.
-  kFilter = 1U << 8U,           // `filter`: passed over.
+  kMask = 1U << 7U,             // `mask`: skipped.
+  kFilter = 1U << 8U,           // `filter`: skipped.
   kMarker = 1U << 9U,           // A marker at the corners of an outline: not drawn.
   kForeign = 1U << 10U,         // `foreignObject`: not drawn.
-  kAnimation = 1U << 11U,       // Animation, or a script: passed over.
+  kAnimation = 1U << 11U,       // Animation, or a script: skipped.
   kUnknownElement = 1U << 12U,  // An element that SVG does not define: neither it nor its contents are drawn.
   kTooDeep = 1U << 13U,         // Elements nested deeper than kDeepest: not drawn.
   kLateTransform = 1U << 14U,   // A transform written after path data too long to hold: that shape is not drawn.
   kBadValue = 1U << 15U,        // An attribute that could not be parsed, or is too long to be a valid value.
   kBadPath = 1U << 16U,         // Path data with an error: drawn up to the error.
   kHeldNumber = 1U << 17U,      // A number too large, clamped to the largest that fits.
-  kGroupOpacity = 1U << 18U,    // `opacity` on a group: applied to each shape in it separately, which gives a different
+  kGroupOpacity = 1U << 18U,    // `opacity` on a group: applied to each shape in it separately, which changes the
                                 // result where they overlap.
   kViewportClip = 1U << 19U,    // A nested `svg` rotated by other than a multiple of a quarter turn, or skewed: drawn
                                 // without clipping to its edges.
@@ -106,8 +106,8 @@ struct SvgSize {
   // and `height` if it has them, in a unit other than a percentage. A missing
   // one is computed from the other and the view box's aspect ratio, and with
   // neither, both are the view box's. A drawing that specifies nothing at all
-  // is 300 by 150, as in a browser. Both are zero if a size it gives is zero
-  // or less.
+  // is 300 by 150, as in a browser. Both are zero if a size it specifies is
+  // zero or less.
   void Natural(Fixed& naturalWidth, Fixed& naturalHeight) const noexcept;
 };
 
@@ -126,8 +126,8 @@ struct SvgSize {
 // - The renderer fits the whole drawing to the picture: its `viewBox`, placed
 //   as `preserveAspectRatio` specifies, or, with no view box, its width and
 //   height stretched to the picture's. It draws nothing outside the picture,
-//   whatever the drawing's `overflow` says, unless PlaceOn() turns the picture
-//   by other than a multiple of a quarter turn.
+//   whatever the drawing's `overflow` specifies, unless PlaceOn() turns the
+//   picture by other than a multiple of a quarter turn.
 // - `svg`, `g`, `a` and `switch` are groups: each has a `transform`, and paint
 //   that its contents inherit unless they set their own. A nested `svg` has its
 //   own position, size and view box, and the renderer clips its contents to its
@@ -167,7 +167,7 @@ struct SvgSize {
 //
 // Attributes may come in any order, with limits for path data longer than
 // kHeldPathData. The renderer holds data that short until the tag ends, and
-// goes through it once for the fill and again for the stroke. It draws longer
+// reads it once for the fill and again for the stroke. It draws longer
 // data as it arrives, with what the tag has specified by then, and so:
 //
 // - If a transform follows the data in the same tag, the renderer leaves the
@@ -190,10 +190,10 @@ struct SvgSize {
 // same however the file is divided into pieces. A `use` then reads its element
 // again from that copy, as if the element stood where the `use` does:
 // translated by the `use`'s `x` and `y` and then transformed by its
-// `transform`, and painted with the `use`'s paint wherever the element
-// specifies none of its own. The renderer draws a `symbol` only this way, and
-// as it draws an `svg`: it fits the symbol's view box to the width and height
-// that the `use` gives, which a used `svg` takes too, and clips the symbol to
+// `transform`, and painted with the `use`'s paint wherever the element does
+// not specify its own. The renderer draws a `symbol` only this way, and as it
+// draws an `svg`: it fits the symbol's view box to the width and height that
+// the `use` specifies, as it does for a used `svg`, and clips the symbol to
 // that size.
 //
 // Three limits, each reported and none a failure. A `use` can refer only to an
@@ -236,8 +236,8 @@ class SvgRenderer {
   static constexpr Fixed kDefaultTolerance = 256;
   static constexpr std::size_t kHeldPathData = 512;
   static constexpr std::uint32_t kTokensPerStep = 16;
-  // How many commands of an outline's data one call asks the path reader
-  // for. And the most commands one call can pass an outline: those, one more
+  // How many commands of an outline's data one call requests from the path
+  // reader. And the most commands one call can pass an outline: those, one more
   // (the path reader's own allowance), and two that the end of a tag can
   // complete: the last of a polygon's points and its close.
   static constexpr std::uint32_t kCommandsPerStep = 16;
@@ -293,7 +293,7 @@ class SvgRenderer {
   // `use` to draw. The memory belongs to the caller, and must last as long as
   // the renderer is used. Each pass starts it afresh. With none, or with too
   // little, the renderer does not draw what did not fit where it is used, and
-  // reports it. A drawing's `defs` take the length of their contents, up to the
+  // reports it. A drawing's `defs` use the length of their contents, up to the
   // end of the tag that closes them, plus kBytesPerDefinition for each element
   // in them that has an `id`. The renderer uses no more than kMostKept bytes of
   // the memory. The caller provides it before a pass begins. If the caller
@@ -352,7 +352,7 @@ class SvgRenderer {
 
  private:
   enum class Element : std::uint8_t {
-    kIgnored,  // Inside something passed over, or passed over itself.
+    kIgnored,  // Inside something skipped, or skipped itself.
     kSvg,
     kGroup,
     kPath,
@@ -706,7 +706,7 @@ class SvgRenderer {
   bool lateTransform_ = false;
   bool isInnerSvg_ = false;
   bool isDefs_ = false;
-  bool overflows_ = false;  // `overflow` says not to clip its contents.
+  bool overflows_ = false;  // `overflow` specifies that its contents are not clipped.
   // Its `id`, if it is in `defs`: where the `id` is written among the kept
   // bytes, how long it is, and whether it is written there exactly, with no
   // entity standing for any of it.
@@ -715,7 +715,7 @@ class SvgRenderer {
   std::uint32_t idAt_ = 0;
   std::uint32_t idLength_ = 0;
   std::uint32_t tagAt_ = 0;  // Where the element begins among the kept bytes.
-  // What a `use` refers to, and the size it gives what it draws.
+  // What a `use` refers to, and the size it specifies for what it draws.
   std::array<char, kLongestId> wanted_{};
   std::uint32_t wantedSize_ = 0;
   bool hasWanted_ = false;
@@ -727,7 +727,7 @@ class SvgRenderer {
   std::array<char, kLongestId> fillName_{};
   std::uint8_t fillNameSize_ = 0;
   // The element being read is the one a `use` referred to. If it is an `svg`,
-  // it takes its width and height from the `use`, where the `use` gives them.
+  // it takes its width and height from the `use`, where the `use` sets them.
   bool firstOfUse_ = false;
   bool useHasWidth_ = false;
   bool useHasHeight_ = false;
@@ -754,9 +754,9 @@ class SvgRenderer {
   bool inDeclarationValue_ = false;
 
   // The current outline. The renderer holds its data until its tag ends, if
-  // it is short enough, and then goes through it a few commands per call
-  // (draining). If the data is too long to hold, the renderer goes through it
-  // as it arrives (streaming), with whatever transform it has read by then.
+  // it is short enough, and then reads it a few commands per call (draining).
+  // If the data is too long to hold, the renderer reads it as it arrives
+  // (streaming), with whatever transform it has read by then.
   // The few extra bytes are for a piece of the data that cannot be given back
   // to the tag reader once the rest is full: what an entity stood for.
   std::array<char, kHeldPathData + 16> held_{};
@@ -768,9 +768,9 @@ class SvgRenderer {
   bool outlineBad_ = false;     // The outline has been abandoned, and the rest of its data is not read.
   bool closesOutline_ = false;  // A polygon: its outline is closed when its points end.
   // The filling for an outline whose tag has ended, while the renderer is
-  // still going through its data.
+  // still reading its data.
   Filling drain_;
-  // A stroke: the current outline goes through the stroker. `flattener_` has
+  // A stroke: the current outline passes through the stroker. `flattener_` has
   // no matrix and passes its lines to `stroker_`, and the stroker passes what
   // it makes to `strokeOut_`, which has the matrix. A shape's stroke waits for
   // the call after its fill (`strokeNext_`), with its filling and matrix. An

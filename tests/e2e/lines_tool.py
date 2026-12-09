@@ -313,7 +313,7 @@ def cheapest(parts: list, widths: list[int], rest: int, penalty: int) -> int | N
         for key in too_far_back:
             del best[key]
         if last:
-            best = {}  # No line reaches across a line end that the text asks for.
+            best = {}  # No line reaches across a line end that the text requires.
         for lines, cost in found.items():
             best[(end + 1, lines)] = cost
         if not best:

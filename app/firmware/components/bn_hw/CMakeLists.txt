@@ -78,7 +78,7 @@ idf_component_register(
 target_link_libraries(${COMPONENT_LIB} PUBLIC bn_core)
 
 # The trace level the portable parts are built with (BN_TRACE_LEVEL), so the
-# device code compiles the same trace points in or out. This takes only that
+# device code compiles the same trace points in or out. This copies only that
 # setting from bn_options, not its warning flags, because this code includes
 # ESP-IDF headers, which are not written to pass those warnings.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE

@@ -51,7 +51,7 @@ struct CrashReport {
   std::array<char, 40> version;  // The firmware that crashed, as in its hello.
   std::array<char, 20> buildId;  // Start of the SHA-256 of that firmware's ELF file, as hex.
 
-  std::array<std::uint32_t, kCrashMaxRegisters> registers;  // In the order `arch` gives.
+  std::array<std::uint32_t, kCrashMaxRegisters> registers;  // In the order that `arch` defines.
   std::array<std::uint8_t, kCrashMaxStackBytes> stack;      // The stack, upwards from the stack pointer.
   std::array<TraceRecord, kCrashMaxTraceRecords> trace;     // The last records before the crash, oldest first.
 };

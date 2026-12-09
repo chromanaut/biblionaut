@@ -14,7 +14,7 @@ struct Entity {
   std::uint16_t character;
 };
 
-// The names that HTML 4.01 gives characters (its Latin-1, symbol and special
+// The character names that HTML 4.01 defines (its Latin-1, symbol and special
 // sets, 252 names) and `apos`, which XHTML 1.0 adds, sorted by their bytes.
 // THIRD_PARTY.md names their source. Case matters: `Aacute` and `aacute`
 // are two names.

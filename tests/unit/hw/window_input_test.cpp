@@ -131,7 +131,7 @@ TEST(WindowInput, ReportsWhichButtonsTheApplicationHasBeenToldAreDown) {
   ASSERT_TRUE(f.input.Next(event));
   EXPECT_EQ(f.input.Told(), static_cast<ButtonSet>(ButtonBit(Button::kUp) | ButtonBit(Button::kBack)));
 
-  // A hold leaves a button down; a release takes it up.
+  // A hold leaves a button down; a release clears it.
   f.clock.now = 700'000;
   ASSERT_TRUE(f.input.Next(event));
   EXPECT_EQ(event.kind, InputEventKind::kHold);

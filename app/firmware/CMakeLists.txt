@@ -29,8 +29,8 @@ set_property(CACHE BN_CRASH_TEST PROPERTY STRINGS "" fault abort oom stack hang)
 #
 #   tools/idf -DBN_PLANE_CHECK=ON build flash    (back to normal: -DBN_PLANE_CHECK=OFF)
 #
-# Such a firmware reads both planes back whenever the panel comes to rest,
-# which takes about a second each time.
+# Such a firmware reads both planes back whenever the panel is idle after
+# something has changed them, which takes about a second each time.
 option(BN_PLANE_CHECK "Read the panel's planes back and check them whenever it comes to rest" OFF)
 
 # For checking, on a device, that the panel's controller accepts windows
@@ -130,9 +130,9 @@ set(BN_IMPORT_CHECK_FOLDER "" CACHE STRING "With BN_IMPORT_CHECK: the folder of 
 # card, a hidden one at the card's top level (/.drawing-spool), which holds
 # what the current drawing draws. It cannot be combined with
 # BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK or
-# BN_IMPORT_CHECK. With BN_DRAWING_TOUR as well, it goes through the files
-# twice on its own, the second time from the cache of what it has shown, to
-# time them with nobody at the buttons:
+# BN_IMPORT_CHECK. With BN_DRAWING_TOUR as well, it shows every file twice
+# by itself, the second time from the cache of what it has shown, to time
+# them with nobody at the buttons:
 #
 #   tools/idf -DBN_DRAWING_VIEWER=ON -DBN_DRAWING_TOUR=ON build flash
 option(BN_DRAWING_VIEWER "Show the SVG, PNG, JPEG and GIF files in /drawings on the SD card in place of the test pattern"
@@ -176,7 +176,7 @@ option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the f
 option(BN_BOOK_TOUR "With BN_BOOK_VIEWER: go through some pages of each book by itself" OFF)
 # With BN_BOOK_VIEWER: the space it leaves around a page's text, in pixels,
 # on every side, as the desktop's BN_BOOK_MARGIN sets it. When empty, the
-# viewer uses the reader's own margin (docs/book-viewer.md).
+# viewer uses the application's default margin (docs/book-viewer.md).
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_MARGIN=16 build
 set(BN_BOOK_MARGIN "" CACHE STRING "With BN_BOOK_VIEWER: the margin around the text, in pixels; empty for the reader's")
@@ -190,7 +190,7 @@ endif()
 #
 #   tools/idf -DBN_FONTS_IMAGE=/a/path/fonts.bnfn fonts-flash
 #
-# Flashing a firmware does not write the image: an image takes megabytes,
+# Flashing a firmware does not write the image: an image occupies megabytes,
 # and stays in the partition from one firmware to the next.
 set(BN_FONTS_IMAGE "" CACHE FILEPATH "The fonts image that the target fonts-flash writes to the fonts partition")
 
@@ -355,8 +355,8 @@ include(BnVersion)
 include(BnOptions)
 include(BnParts)
 
-# The device hardware layer is an ESP-IDF component; give it the name the
-# parts link.
+# The device hardware layer is an ESP-IDF component; this gives it the name
+# that the parts link against.
 add_library(bn_hw INTERFACE)
 target_link_libraries(bn_hw INTERFACE idf::bn_hw)
 
@@ -395,7 +395,7 @@ ExternalProject_Add(bn_host_tools
   INSTALL_COMMAND "")
 
 # The partition check's pattern for the fonts partition, generated at the
-# size that the table gives the partition. `flash` writes it to the
+# size that the partition table assigns it. `flash` writes it to the
 # partition along with everything else.
 if(BN_PARTITION_CHECK)
   idf_build_get_property(bn_python PYTHON)
@@ -414,7 +414,7 @@ endif()
 
 # `fonts-flash`: writes the fonts image to the fonts partition, and nothing
 # else. It flashes a copy made when the target is built, so that the build
-# refuses an image too large for the partition instead of the problem
+# rejects an image too large for the partition, instead of the problem
 # showing up on the device.
 if(BN_FONTS_IMAGE)
   if(NOT EXISTS "${BN_FONTS_IMAGE}")

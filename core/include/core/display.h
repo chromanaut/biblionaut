@@ -67,15 +67,15 @@ struct PanelRect {
   std::uint16_t columns = 0;
 };
 
-// The bits that one pixel of a picture with `levels` levels takes: 1 for 2
-// levels, 2 for 4, and 4 for 16. Returns 0 for any other number, which no
+// The bits that one pixel of a picture with `levels` levels occupies: 1 for
+// 2 levels, 2 for 4, and 4 for 16. Returns 0 for any other number, which no
 // picture has.
 constexpr std::uint32_t BitsPerPixel(std::uint32_t levels) noexcept {
   return levels == 2 ? 1 : levels == 4 ? 2 : levels == 16 ? 4 : 0;
 }
 
 // The bytes that a row of `columns` pixels of a picture with `levels`
-// levels takes.
+// levels occupies.
 constexpr std::size_t PixelRowBytes(std::uint32_t columns, std::uint32_t levels) noexcept {
   return ((static_cast<std::size_t>(columns) * BitsPerPixel(levels)) + 7) / 8;
 }
@@ -101,7 +101,7 @@ constexpr std::size_t PixelRowBytes(std::uint32_t columns, std::uint32_t levels)
 // A picture that its owner produces as it reads or draws it, over many turns
 // of the loop, has its strips ready one at a time (StripReady()), and the
 // panel waits for each. After producing a strip, the owner can give the
-// panel a turn (Display::Tick()) so that the panel takes the strip at once,
+// panel a turn (Display::Tick()) so that the panel reads the strip at once,
 // and then produce the next strip in the same memory.
 class PanelPicture {
  public:
@@ -151,8 +151,8 @@ struct ShowReport {
   // The picture was given up: its refresh had not yet started when it was
   // abandoned (Display::Abandon()), or a strip could not be produced.
   bool givenUp = false;
-  // The panel took the picture again after showing it, to be ready for a
-  // following fast refresh.
+  // The panel read the picture's strips again after showing it, to be ready
+  // for a following fast refresh.
   bool settled = false;
   std::uint64_t writeUs = 0;      // Supplying and sending the strips for the refresh.
   std::uint64_t refreshUs = 0;    // The refresh.
@@ -198,7 +198,7 @@ class Display {
   // false or another picture is shown. `restAfterUs` is how long to keep
   // the drive voltages up after the picture is shown, so that another can
   // follow sooner; 0 switches them off at once. Returns false, and does not
-  // take the picture, if the panel is not started or is busy (Busy()), or
+  // accept the picture, if the panel is not started or is busy (Busy()), or
   // the picture's Levels() is not 2, 4 or 16.
   [[nodiscard]] virtual bool Show(PanelPicture& picture, RefreshMode mode, std::uint64_t restAfterUs) noexcept = 0;
 
@@ -206,11 +206,11 @@ class Display {
   // it without showing it. A later Show() of it by a fast refresh then
   // starts the refresh at once, if nothing else is shown or prepared first,
   // and if the picture is the same object, unchanged since it was prepared.
-  // The panel takes the picture, and Tick() does the work, only when the
+  // The panel accepts the picture, and Tick() does the work, only when the
   // panel is not busy and could make a fast refresh correctly; a panel that
-  // cannot keep a picture this way takes nothing. Returns whether the panel
-  // took the picture. The panel does not hold the picture: it asks for the
-  // strips now, and again only if the picture is shown.
+  // cannot keep a picture this way accepts none. Returns whether the panel
+  // accepted the picture. The panel does not hold the picture: it asks for
+  // the strips now, and again only if the picture is shown.
   [[nodiscard]] virtual bool Prepare(PanelPicture& picture) noexcept {
     static_cast<void>(picture);
     return false;
@@ -222,7 +222,7 @@ class Display {
   // wait. Call it often.
   virtual void Tick(std::uint64_t untilUs) noexcept = 0;
 
-  // True while the panel will not take a picture (Show()): while it writes
+  // True while the panel will not accept a picture (Show()): while it writes
   // a picture for its refresh, refreshes, writes the grays, or writes the
   // picture again afterwards. While the panel only keeps the drive voltages
   // up after a picture, it is not busy, and it shows the next picture at
@@ -237,17 +237,16 @@ class Display {
   // shown, for its strips. Until then its owner keeps it unchanged.
   virtual bool Holding() const noexcept = 0;
 
-  // Releases the picture being shown: the panel asks nothing more of it and
-  // tells it nothing more, and its owner may do anything with it. If its
-  // refresh has not started, the panel does not show it
-  // (ShowReport::givenUp). If the refresh has started, the panel lets it
-  // finish and switches the drive voltages off at its end, but skips what
-  // would have followed: the grays, and writing the picture again for a
-  // following fast refresh. True if there was a picture held. The panel may
-  // still be busy, finishing the refresh or switching off. The panel shows
+  // Releases the picture being shown: the panel makes no further calls to
+  // it, and its owner may do anything with it. If its refresh has not
+  // started, the panel does not show it (ShowReport::givenUp). If the
+  // refresh has started, the panel lets it finish and switches the drive
+  // voltages off at its end, but skips what would have followed: the grays,
+  // and writing the picture again for a following fast refresh. The panel
+  // may still be busy, finishing the refresh or switching off. The panel shows
   // the next picture by a full or half refresh where a fast one would not
   // be correct. If a picture is being written ahead (Prepare()), the panel
-  // stops writing it and takes the next picture at once; if the prepared
+  // stops writing it and accepts the next picture at once; if the prepared
   // picture is shown later, the panel writes it again in full. True if
   // there was a picture held or one being written ahead.
   virtual bool Abandon() noexcept = 0;
@@ -257,7 +256,7 @@ class Display {
   // drive voltages off as soon as the picture is on the panel.
   virtual void Hurry() noexcept = 0;
 
-  // True if the panel refused an operation or never finished one. The panel
+  // True if the panel rejected an operation or never finished one. The panel
   // shows nothing more.
   virtual bool Failed() const noexcept = 0;
 

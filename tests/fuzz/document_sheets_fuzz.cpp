@@ -1,4 +1,4 @@
-// The fuzz target for finding the sheets a document asks for
+// The fuzz target for finding the sheets a document requests
 // (epub/document_sheets.h).
 //
 // The input:
@@ -36,7 +36,7 @@
 //     the book;
 //   - the rule table holds the book's sheets that DocumentSheets read, plus
 //     one more while a document's own rules are in it, and no others. The
-//     sheets' names take no more memory than the target provided for them;
+//     sheets' names occupy no more memory than the target provided for them;
 //   - what DocumentSheets reports as left out, kind by kind, matches its
 //     counts;
 //   - as long as DocumentSheets has left nothing out for lack of room, the
@@ -213,7 +213,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // A document that the book does not have gets no list, and DocumentSheets
   // counts nothing for it. (If the input made a file of that name, it is a
   // document like any other.) Then the target begins the book again, which
-  // forgets that document and whatever it asked for, so what follows starts
+  // forgets that document and whatever it requested, so what follows starts
   // the book afresh.
   BN_FUZZ_CHECK(sheets.Find("no such document") == bn::epub::SheetsStatus::kNoDocument || book.Has("no such document"),
                 "a document that is not there was found");

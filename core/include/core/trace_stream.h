@@ -26,7 +26,7 @@ namespace bn::core {
 // change it: a reader skips types it does not know.
 //   1  first version
 //   2  text and metrics frames start with the time they were sent
-//   3  the hello says why the device started, after the version byte
+//   3  the hello records why the device started, after the version byte
 inline constexpr std::uint8_t kStreamProtocolVersion = 3;
 
 // Trace records carried by one frame.

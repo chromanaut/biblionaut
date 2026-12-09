@@ -407,7 +407,7 @@ TEST(Spool, RecordsAContinuingLineInAsFewBytesAsItsStepsNeed) {
 }
 
 TEST(Spool, RecordsTheMoveToALineThatStartsElsewhereInAsFewBytesAsItNeeds) {
-  // Outlines of one short line each, which takes two bytes, and the line that
+  // Outlines of one short line each, which uses two bytes, and the line that
   // closes it, two more: so the band's last line ended where the outline began.
   // Each outline begins at the given distance from the one before, in 256ths of
   // a pixel, and the move to it should occupy the given number of bytes: four

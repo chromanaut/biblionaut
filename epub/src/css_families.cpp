@@ -7,7 +7,7 @@
 
 #include "epub/css.h"
 
-// The family class that a font-family value asks for (see css.h). The
+// The family class that a font-family value requests (see css.h). The
 // known names are the faces that books name most often, in the many ways
 // that books write them, and the faces that a computer or a reading device
 // is likely to have. Each has the class of its face. A name that is not
@@ -45,7 +45,7 @@ constexpr CssFamilyClass kSans = CssFamilyClass::kSans;
 constexpr CssFamilyClass kMono = CssFamilyClass::kMono;
 constexpr CssFamilyClass kScript = CssFamilyClass::kScript;
 constexpr CssFamilyClass kOther = CssFamilyClass::kOther;
-// A foundry's name, or a word like one: it says nothing about the face,
+// A foundry's name, or a word like one: it does not describe the face,
 // and is listed so that a known name inside it does not match ("mono" in
 // "Monotype").
 constexpr CssFamilyClass kNothing = CssFamilyClass::kUnset;
@@ -300,7 +300,7 @@ constexpr bool InOrderAndOfLetters() noexcept {
         return false;
       }
     }
-    // No word that says nothing about a face contains a name that matches
+    // No word that does not describe a face contains a name that matches
     // only as a whole word, so such a word never hides a whole-word match.
     for (const CssKnownFamily& nothing : kKnown) {
       if (kKnown[i].wholeWord && nothing.familyClass == CssFamilyClass::kUnset && nothing.name.contains(name)) {
@@ -385,7 +385,7 @@ CssFamilyClass CssClassOfFamily(std::string_view name, CssFamilyHow& how) noexce
   }
   const std::string_view all(letters.data(), count);
 
-  // Where the words that say nothing about a face are: for each letter
+  // Where the words that do not describe a face are: for each letter
   // inside one of them, the end of the one that reaches furthest from that
   // letter. A name found from `at` to `end` is hidden if that end is `end`
   // or beyond. Such a word always hides itself, so it never wins.

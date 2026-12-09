@@ -43,7 +43,7 @@ using bn::epub::XmlParser;
 using bn::epub::XmlStatus;
 using bn::epub::ZipStatus;
 
-// Far more than a device would give the parser, so that the memory a
+// Far more than a device would provide the parser, so that the memory a
 // document uses is the memory it needs, not a limit it reached. --memory
 // sets a smaller amount.
 constexpr std::size_t kDefaultMemoryBytes = 1024UL * 1024UL;

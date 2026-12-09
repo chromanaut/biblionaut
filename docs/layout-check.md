@@ -11,7 +11,7 @@ The text is a file of paragraphs at `/layout/paragraphs.txt`, which `tools/layou
 The script reads each book's documents in spine order and treats the text of each block element (`p`, `div`, a heading, a list item, a table cell) as a paragraph.
 It writes the paragraphs in the form `bn-lines` reads: a `br` becomes a line end inside a paragraph, and `i`, `em`, `b`, `strong` and `cite` become the second style.
 Its reading of a book's text is a plain one, not the importer's.
-Unless the card holds a table, the check hyphenates the text with the table that the application passes to it: the built-in table for the reader's default language, the language that the application assumes for plain text.
+Unless the card holds a table, the check hyphenates the text with the table that the application passes to it: the built-in table for the application's default language, the language that the application assumes for plain text.
 If the card holds a table at `/layout/hyphenation.bnhy`, in the form that `bn-hyphen pack --language` writes ([Hyphenation](hyphenation.md)), the check uses that table instead, whatever language the table names.
 Put a table there to time another language's table, or another version of a built-in one.
 

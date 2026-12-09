@@ -8,7 +8,7 @@
 #include "zip_builder.h"
 
 // Books that a test describes: EPUB files with a package, a table of contents,
-// a style sheet and documents. They are for tests of code that takes in a whole
+// a style sheet and documents. They are for tests of code that reads a whole
 // book and does not depend on how any one part of it is read.
 
 namespace bn::test {

@@ -65,7 +65,7 @@ CONFIG_FATFS_VOLUME_COUNT=1
 CONFIG_FATFS_LFN_STACK=y
 CONFIG_FATFS_API_ENCODING_UTF_8=y
 #   As many files open at once as the storage layer allows. This also makes
-#   FatFS refuse to remove or rename an open file.
+#   FatFS reject the removal or renaming of an open file.
 CONFIG_FATFS_FS_LOCK=8
 #   One sector buffer for the card, not an extra one for each open file. The
 #   firmware reads and writes files a block at a time, which bypasses the
@@ -80,8 +80,8 @@ CONFIG_FATFS_USE_DYN_BUFFERS=n
 CONFIG_WL_SECTOR_SIZE_512=y
 # FatFS is built with support for a map of where a file's fragments are on
 # the card, so that seeking within the file needs no reads from the card.
-# It keeps a map only for a file it is given a table for, and the card's
-# driver gives one for a large file opened for reading
+# FatFS keeps a map only for a file that it is given a table for, and the
+# card's driver provides one for a large file opened for reading
 # (hw/esp32/sd_storage.cpp).
 CONFIG_FATFS_USE_FASTSEEK=y
 

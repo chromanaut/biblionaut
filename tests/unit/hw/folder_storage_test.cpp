@@ -276,8 +276,8 @@ TEST(FolderStorage, ReportsWhatIsAtAPath) {
 }
 
 TEST(FolderStorage, ReportsWhenAFileWasLastWritten) {
-  // The time is in seconds, as the folder's own times give it, both from Stat()
-  // and from a listing, and it is later once the file is written again.
+  // The time is in seconds, as the folder's own times record it, both from
+  // Stat() and from a listing, and it is later once the file is written again.
   FolderFixture fixture;
   fixture.Put("a.svg", "<svg/>");
   const auto at = std::filesystem::file_time_type::clock::now() - std::chrono::hours(48);

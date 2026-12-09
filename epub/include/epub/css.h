@@ -93,7 +93,7 @@ enum class CssProperty : std::uint8_t {
   kBorderTopWidth,
   kBorderBottomWidth,
   // How figures are drawn: oldstyle-nums, or normal for any other value
-  // that CSS allows, because such a value does not ask for old-style
+  // that CSS allows, because such a value does not request old-style
   // figures. `font` and `font-variant` set it to normal, because CSS makes
   // it part of each.
   kFontVariantNumeric,
@@ -189,7 +189,7 @@ enum class CssUnit : std::uint8_t {
 // "", "px", "em", "rem" or "%".
 const char* CssUnitName(CssUnit unit) noexcept;
 
-// The class of face that a font-family value asks for, its family class:
+// The class of face that a font-family value requests, its family class:
 // see CssClassOfFamilies().
 enum class CssFamilyClass : std::uint8_t {
   kUnset = 0,  // No family was named. No value resolves to this.
@@ -398,7 +398,7 @@ class CssReader {
 
   // Reads the next piece of the sheet. Returns true if there is more to
   // do, and false once the sheet has ended or the source has failed:
-  // Status() tells the two apart.
+  // Status() distinguishes the two.
   [[nodiscard]] bool Step() noexcept;
 
   // Begin(), and Step() until there is no more.
@@ -513,7 +513,7 @@ enum class CssFamilyHow : std::uint8_t {
 // between them. A few short known names, which could be part of some other
 // word, match only as a whole word. Where more than one matches, the
 // longest wins, and of two of equal length, the later one. A few known
-// words say nothing about a face, such as a foundry's name. Such a word
+// words do not describe a face, such as a foundry's name. Such a word
 // never wins, and neither does a known name inside it ("mono" in "Monotype
 // Corsiva", which is a script because of "corsiva"). The function skips
 // letters outside the Latin alphabet, and a name's letters after its first
@@ -525,7 +525,7 @@ CssFamilyClass CssClassOfFamily(std::string_view name, CssFamilyHow& how) noexce
 // face in the list that it has. `"Courier New", serif` is kMono. If no name
 // has a class, returns kOther, because the book did name something, so the
 // result is never kUnset. Sets `how` to what decided it. The function
-// takes each name from the list as CssNextFamily() returns it, up to
+// reads each name from the list as CssNextFamily() returns it, up to
 // kCssMostFamilyName bytes.
 //
 // The work is proportional to the length of the value times the number of
@@ -536,10 +536,10 @@ CssFamilyClass CssClassOfFamilies(std::string_view families) noexcept;
 // One known name, for printing the list of known names.
 struct CssKnownFamily {
   std::string_view name;  // In lowercase, with nothing between the letters.
-  // kUnset for a word that says nothing about a face (a foundry's name)
+  // kUnset for a word that does not describe a face (a foundry's name)
   // and hides the known names inside it.
   CssFamilyClass familyClass;
-  bool wholeWord;  // It matches only as a whole word of a name. Never true for a word that says nothing.
+  bool wholeWord;  // It matches only as a whole word of a name. Never true for a word that describes no face.
 };
 
 // The known names, in alphabetical order.

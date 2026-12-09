@@ -4,7 +4,7 @@ Reading a drawing's file again for each strip costs the whole file each time: on
 Instead, a caller can read a drawing once, record it, and draw each strip from the recording.
 With a recording, which the caller writes 8 KB at a time while it reads the file 8 KB at a time, the same drawing takes 14 s from the button press to the refresh.
 
-The X4's card reads faster the more each read asks for.
+The X4's card reads faster the more bytes each read requests.
 Reading 2 MB sequentially, it reaches 0.73 MB/s at 512 bytes per read, 0.89 MB/s at a kilobyte, 1.38 MB/s at 4 KB, 1.52 MB/s at 8 KB and 1.64 MB/s at 32 KB.
 Reads of 512 bytes scattered over the file reached the same rate as sequential reads of 512 bytes: the number of reads sets the time.
 While the caller records a drawing, its reads of the file alternate with its writes of the recording, and reach less than these rates.

@@ -29,7 +29,7 @@ core::Gauge layoutLongestCallUs{"layout_longest_call_us"};
 // The node counts the check times the breaker with.
 constexpr std::array<std::size_t, 3> kBreakerNodes = {64, 256, LayoutCheck::kMostNodes};
 // How many items of the breaker's most expensive paragraph the check
-// gives the breaker in one step.
+// passes the breaker in one step.
 constexpr std::size_t kItemsPerStep = 256;
 
 // The texts built to be awkward for the setter, each laid out at two
@@ -710,10 +710,10 @@ std::size_t LayoutCheck::TimedAdd(std::string_view text) noexcept {
     ++Current().calls;
     taken = setter_.AddText(text, style_);
   }
-  // The hyphenator keeps the work of the last word it was asked about until
-  // it is asked again, so the check reads that work only when the setter
-  // asked. (The check times the awkward text into its own Dearest, and that
-  // work does not belong to a pass.)
+  // The hyphenator keeps the work of the last word that it was queried about
+  // until the next query, so the check reads that work only when the setter
+  // queried it. (The check times the awkward text into its own Dearest, and
+  // that work does not belong to a pass.)
   if (timing_ == nullptr && setter_.WordsAsked() != askedBefore) {
     Current().mostHyphenatorWork = std::max(Current().mostHyphenatorWork, hyphenator_.LastWork());
   }

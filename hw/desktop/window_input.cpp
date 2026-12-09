@@ -36,7 +36,7 @@ bool WindowInput::Next(core::InputEvent& event) noexcept {
   if (!started_) {
     return false;
   }
-  // Takes a reading now, in case a button has been down long enough to be held.
+  // Reads the buttons now, in case one has been down long enough to be held.
   Read(clock_.NowUs());
   if (!scripted_) {
     core::InputEvent fromScript{};

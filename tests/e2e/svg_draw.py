@@ -597,7 +597,7 @@ class Picture:
         self.graded = 0  # and pixels in which a gradient was drawn,
         self.stroked = 0  # and pixels wholly inside a stroke.
         self.sheet: list = []
-        # Whether bn-svg's arithmetic could legitimately give this drawing different results from these.
+        # Whether bn-svg's arithmetic could legitimately produce different results for this drawing from these.
         self.doubtful = False
 
     def draw(self, element: dict, matrix: tuple, handed: dict, box: tuple | None = None,
@@ -637,8 +637,8 @@ class Picture:
         state["opacity"] = handed["opacity"] * paint.get("opacity", 1.0)
 
         if element["name"] == "use":
-            # Draws the element it refers to as if that element stood here: the matrix takes the use's transform and
-            # then the move to the use's x and y, and the element takes the use's paint wherever it sets none itself.
+            # Draws the element it refers to as if that element stood here: the matrix applies the use's transform
+            # and then the move to the use's x and y, and the element uses the use's paint wherever it sets none.
             if "transform" in element:
                 matrix = multiplied(matrix, element["transform"][1])
             if "at" in element:
@@ -728,7 +728,7 @@ class Picture:
                 elif cover[row][pixel] > 0:
                     if share < 1.0 and cover[row][pixel] < 0.999:
                         # An edge of the shape and an edge it is clipped to, in one pixel: how much of the
-                        # pixel the shape covers does not tell how much of the shape lies on the inner side of
+                        # pixel the shape covers does not determine how much of the shape lies on the inner side of
                         # the clip.
                         self.sure[row][pixel] = False
                     elif shade is not None:

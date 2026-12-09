@@ -140,7 +140,7 @@ bool ReadFile(const std::string& path, std::string& contents) {
 
 std::string FolderOf(const std::string& path) {
 #ifdef _WIN32
-  const std::size_t slash = path.find_last_of("/\\");  // Windows takes either.
+  const std::size_t slash = path.find_last_of("/\\");  // Windows accepts either.
 #else
   const std::size_t slash = path.rfind('/');
 #endif

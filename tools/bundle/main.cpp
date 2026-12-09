@@ -541,7 +541,7 @@ int Figures(const std::string& path, const std::string& fontsPath) {
     return 1;
   }
   if (notKept > 0) {
-    return 0;  // Its characters were not kept, and the import check reports nothing of them either.
+    return 0;  // Its characters were not kept, and the import check reports nothing about them either.
   }
   std::array<char, bn::layout::kMostCharactersSaid> said{};
   const std::string_view line =

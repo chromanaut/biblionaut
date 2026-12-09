@@ -208,7 +208,7 @@ def main() -> int:
                    f"{name}: the summary is {result.stderr!r}")
             events += len(got)
 
-        # bn-xml refuses what is not XML, and still reports the events before the error.
+        # bn-xml rejects what is not XML, and still reports the events before the error.
         for name, data in bad.items():
             path = work / name
             path.write_bytes(data)
@@ -221,7 +221,7 @@ def main() -> int:
             expect(got == expected, f"{name}: before the mistake bn-xml told {got!r}, Python's expat {expected!r}")
 
         # The same parser in little memory: enough for an ordinary chapter,
-        # but not for a tag of 9 KB, which it refuses rather than reading
+        # but not for a tag of 9 KB, which it rejects rather than reading
         # half of it.
         result = events_of(tool, work / "chapter.xhtml", "--memory", "16384")
         expect(result.returncode == 0, f"a chapter in 16 KB: {result.stderr!r}")

@@ -44,7 +44,7 @@
 // text.
 //
 // Letters that a face joins are drawn as one glyph, a ligature: an f and an i
-// as the face's fi. GlyphRun goes through a stretch of text from its start, and
+// as the face's fi. GlyphRun walks a stretch of text from its start, and
 // at each position replaces the two or three glyphs there with the first of the
 // face's ligatures that is made of them. A ligature is made of one face's
 // glyphs, so a glyph that the fallback face supplied is never joined with a
@@ -111,7 +111,7 @@
 //
 // Widths are in quarters of a pixel, as the setter counts, and each is a whole
 // number of pixels: a space is rounded as a letter is. So what is drawn lines
-// up exactly with what was measured, when the drawing code goes through each
+// up exactly with what was measured, when the drawing code walks each
 // stretch of a line with a GlyphRun and moves the pen by the same steps: after
 // each glyph but the last of a stretch, the step it has before the next (the
 // three-argument PenStep()); after the last, its own step; and where a hyphen
@@ -121,7 +121,7 @@
 // or its hyphen-minus if it has none.
 //
 // The measure finds a style's hyphen, and which of its glyphs begin a ligature,
-// the first time it measures text in the style or a GlyphRun goes through such
+// the first time it measures text in the style or a GlyphRun walks such
 // text, and keeps them until the caller sets the style's face or its fallback.
 // So the caller sets faces once they are held, and sets them again after they
 // have been released and held again.
@@ -134,7 +134,7 @@ class FaceMeasure final : public TextMeasure {
  public:
   // The most styles: as many as one word may be in.
   static constexpr std::size_t kMostStyles = ParagraphSetter::kMaxStyles;
-  // The most glyphs that the measure goes through after a cut inside a
+  // The most glyphs that the measure examines after a cut inside a
   // ligature, in the text from the cut onward and in the whole stretch
   // together, to find where the two match again.
   static constexpr std::size_t kMostGlyphsApart = 8;
@@ -238,8 +238,8 @@ class FaceMeasure final : public TextMeasure {
   // The total width of the pieces of `text` before byte `cut`, where the cut
   // falls between the letters of a ligature: the amount by which the whole text
   // is wider than the text from the cut onward. `whole` is the pen through the
-  // whole text's glyphs up to that ligature, and `rest` goes through the glyphs
-  // after it.
+  // whole text's glyphs up to that ligature, and `rest` walks the glyphs after
+  // it.
   std::uint32_t BeforeCut(Pen whole, GlyphRun rest, std::string_view text, std::size_t cut,
                           std::uint16_t style) const noexcept;
 
@@ -271,7 +271,7 @@ class FaceMeasure final : public TextMeasure {
   std::uint64_t bytesMeasured_ = 0;
 };
 
-// Goes through a stretch of text in one style one glyph at a time, as the
+// Walks a stretch of text in one style one glyph at a time, as the
 // measure measures the text and as it is to be drawn: a ligature where the face
 // joins the two or three characters at that position, and otherwise the
 // character's own glyph.

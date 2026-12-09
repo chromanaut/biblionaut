@@ -99,7 +99,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   std::vector<std::uint8_t> xmlMemory(budget.xmlBytes);
   epub::XmlParser xml(xmlMemory);
 
-  // The book's package, which tells which of the book's pictures a file is.
+  // The book's package, which maps a file to one of the book's pictures.
   // The tool reads it with a separate parser, so that the memory that the
   // import's parser reports as used is the import's alone.
   std::vector<std::uint8_t> packageMemory(budget.packageBytes);

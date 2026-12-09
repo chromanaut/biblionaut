@@ -67,9 +67,9 @@ void CrashOnPurpose() noexcept {
   }
 }
 
-// Returns true if this start is the restart after a crash. It asks the chip,
-// not the saved crash report, so that the test cannot crash in a loop even
-// if saving the report is what is broken.
+// Returns true if this start is the restart after a crash. It reads the chip's
+// reset reason, not the saved crash report, so that the test cannot crash in a
+// loop even if saving the report is what is broken.
 bool StartedByACrash() noexcept {
   switch (esp_reset_reason()) {
     case ESP_RST_PANIC:

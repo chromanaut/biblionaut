@@ -27,12 +27,12 @@ class SvgNumber {
   // Starts on a new number.
   void Reset() noexcept { *this = SvgNumber(); }
 
-  // Takes `c` if it continues the number. Returns false if it does not: the
+  // Accepts `c` if it continues the number. Returns false if it does not: the
   // number has then ended, and `c` belongs to whatever follows.
   [[nodiscard]] bool Take(char c) noexcept;
 
-  // Whether the characters taken so far form a number. "1", "1." and ".5" do;
-  // "-", "." and "1e" do not.
+  // Whether the characters accepted so far form a number. "1", "1." and ".5"
+  // do; "-", "." and "1e" do not.
   bool Valid() const noexcept;
 
   // The number. A number too large to hold comes out as the largest value

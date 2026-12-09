@@ -1023,7 +1023,7 @@ TEST(FontImage, ReturnsNothingFromOutsideAnImageWithAnyByteChanged) {
 // ---- Where a face's font draws its lines ----
 
 TEST(FontImage, ReportsWhereEachFacesFontDrawsItsLines) {
-  // The second face's font gives no strike-out.
+  // The second face's font defines no strike-out.
   const std::vector<std::uint8_t> image = bn::test::WithLines(
       FontImageBytes({SmallFace(), SmallFace(1, kBold, 26)}),
       {ImageLines{.underline = -3, .underlineThickness = 2, .strikeout = 8, .strikeoutThickness = 2},
@@ -1151,9 +1151,9 @@ bool SameGlyph(const Glyph& one, const Glyph& other) {
 // Checks whether `image` opened through a map opens with the same status as
 // `image` opened whole. Where it opens, checks that every face has the same
 // numbers and has no glyphs until it is held. Once held, the face must return,
-// for every code point and glyph asked, what the whole image's face returns,
-// with the picture where the image has it, and must kern every two of those
-// glyphs alike.
+// for every code point and glyph that the check looks up, what the whole
+// image's face returns, with the picture where the image has it, and must kern
+// every two of those glyphs alike.
 // Each stretch that the map maps is a copy of exactly its size, so the
 // sanitizer catches a byte read outside it; and nothing may be left mapped at
 // the end.
@@ -1725,8 +1725,8 @@ TEST(FontImage, OpenedThroughAMapRejectsWhatItRejectsWhole) {
   std::vector<std::uint8_t> longer = good;
   longer.resize(good.size() + 300, 0xFF);
   EXPECT_TRUE(SameThroughAMap(longer));
-  // And with every byte changed three ways: the mapped image must be refused if
-  // the whole one is, and otherwise every face must return what it returns
+  // And with every byte changed three ways: the mapped image must be rejected
+  // if the whole one is, and otherwise every face must return what it returns
   // whole, reading from nowhere but its own stretch.
   for (std::size_t at = 0; at < good.size(); ++at) {
     for (const std::uint8_t change : {std::uint8_t{0x01}, std::uint8_t{0x80}, std::uint8_t{0xFF}}) {

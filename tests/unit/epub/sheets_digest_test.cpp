@@ -58,8 +58,8 @@ struct Fixture {
 };
 
 // A book of three documents: the first with two sheets, one of them
-// imported, and rules of its own; the second with things left out; the
-// third with nothing.
+// imported, and its own rules; the second with things left out; the third
+// with nothing.
 void PutBook(FakeBook& book) {
   book.Put("text/one.xhtml", Page(LinkTo("../css/book.css") + "<style>p { margin-left: 0 }</style>"));
   book.Put("text/two.xhtml", Page(LinkTo("../css/book.css") + LinkTo("gone.css") +

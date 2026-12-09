@@ -22,7 +22,7 @@ enum class PictureMakeStatus : std::uint8_t {
   kOk = 0,      // No error so far, or the picture is finished.
   kNotBegun,    // Nothing has been begun, or the caller called Make() before the header was known.
   kNotMade,     // A kind of file that the maker does not read: not a PNG, a JPEG or a GIF.
-  kUnreadable,  // The reader for the file's kind stopped: ReaderStatusName() reports why.
+  kUnreadable,  // The PNG, JPEG or GIF reader stopped: ReaderStatusName() reports why.
   kInterlaced,  // A PNG or a GIF whose rows are interlaced, which the maker does not read.
   kNoRoom,      // The picture's rows, as decoded, need more than the room supplied for them.
   kBadSize,     // The requested size is zero, wider than the memory supplied, or one that the scaler rejects.
@@ -62,14 +62,14 @@ const char* PictureMakeStatusName(PictureMakeStatus status) noexcept;
 // keep it off the stack.
 //
 // Work per call. Each call of Step() does one of the following things and
-// returns. It does one step of the reader for the picture's kind, which
+// returns. It does one step of the picture's reader (PNG, JPEG or GIF), which
 // outputs at most one row and consumes at most MostInputPerStep() from its
 // source. Or it makes one row of the picture at its new size, dithers it and
 // outputs it, which is work in proportion to the row's width. The scaler
-// accepts each row that the reader outputs as it comes, with one pass over
-// the row and one over the new width. The number of steps depends on the
-// picture: about one for each of its rows and each new row, plus the steps
-// that read what lies between.
+// accepts each row that the picture's reader outputs as it comes, with one pass
+// over the row and one over the new width. The number of steps depends on the
+// picture: about one for each of its rows and each new row, plus the steps that
+// read what lies between.
 //
 // The total work grows with the picture's number of pixels, and a few bytes
 // of a file can produce very many: a GIF's screen is white where its image
@@ -79,9 +79,9 @@ const char* PictureMakeStatusName(PictureMakeStatus status) noexcept;
 // JPEG, whether or not the maker decodes it smaller, because the JPEG reader
 // decodes every block of it. A GIF's image can be far wider than its screen,
 // and the GIF reader decodes every pixel of the image's rows, so the maker
-// also rejects a GIF once the reader has read the image's descriptor, before
-// any row, if the reader would decode more than kMostPixels pixels for the
-// image (GifReader::ImagePixels()).
+// also rejects a GIF once the GIF reader has read the image's descriptor,
+// before any row, if the GIF reader would decode more than kMostPixels pixels
+// for the image (GifReader::ImagePixels()).
 //
 // With a clock, the maker adds up the time spent in each part (Times()), and
 // counts none of the sink's own time in any of them.
@@ -93,7 +93,7 @@ class PictureMaker {
   // picture that the maker will make.
   struct Memory {
     std::span<std::uint8_t> window;  // PngReader::kWindowBytes: PNG's inflater, or GIF's tables.
-    std::span<std::uint8_t> rows;    // The reader's rows: the most room a picture's rows may need as decoded.
+    std::span<std::uint8_t> rows;    // The picture reader's rows: the most room a picture's rows may need as decoded.
     std::span<std::uint32_t> sums;   // Scaler::SumsFor(widest).
     std::span<std::uint8_t> scaled;  // `widest` bytes: the scaler's row.
     std::span<std::uint8_t> row;     // `widest` bytes: a row being dithered.
@@ -149,8 +149,8 @@ class PictureMaker {
   [[nodiscard]] bool Step() noexcept;
 
   PictureMakeStatus Status() const noexcept { return status_; }
-  // The status of the reader for the picture's kind: "ok" while the reader
-  // has no error.
+  // The status of the picture's reader (PNG, JPEG or GIF): "ok" while that
+  // reader has no error.
   const char* ReaderStatusName() const noexcept;
   // Whether the maker has made and output every row, and has read the file
   // to its end.

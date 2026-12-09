@@ -247,22 +247,22 @@ bool PictureMaker::Step() noexcept {
         static_cast<void>(scaler_.Step());
         times_.scaling += (Now() - started) - sinkUs_ - (times_.dithering - dithering);
       } else {
-        // A step of the picture's reader. Taken counts the time that the
-        // scaler spends on a row that the reader passes to it.
+        // A step of the picture's reader. The reading time leaves out the time
+        // that the scaler spends on the rows that the step passes to it.
         const std::uint64_t scaling = times_.scaling;
         const bool more = ReaderStep();
         times_.reading += (Now() - started) - (times_.scaling - scaling);
         // A GIF's image can be far wider than its screen, and the GIF reader
         // decodes every pixel of the image's rows. The maker checks the count
-        // as soon as the reader has read the image's descriptor, which is
-        // before the reader outputs a row.
+        // as soon as the GIF reader has read the image's descriptor, which is
+        // before the GIF reader outputs a row.
         if (more && kind_ == core::PictureKind::kGif && gif_.ImageKnown() && gif_.ImagePixels() > kMostPixels) {
           phase_ = Phase::kIdle;
           status_ = PictureMakeStatus::kTooLarge;
           return false;
         }
-        // After it passes on its last row, the reader reads on to the end of
-        // the file, so that it also checks what follows the rows.
+        // After it passes on its last row, the picture's reader continues to
+        // the end of the file, so that it also checks what follows the rows.
         if (!more && !scaler_.Ready()) {
           phase_ = Phase::kIdle;
           if (!ReaderOk()) {

@@ -7,7 +7,7 @@
 //              picture needs, a byte less, 64 bytes, or a lot
 //            bit 5: the target uses the file as it is, checksums included;
 //              otherwise it first corrects each whole chunk's checksum
-//            bit 6: the data is uncompressed: the target takes what the
+//            bit 6: the data is uncompressed: the target treats what the
 //              IDAT chunks hold as the rows, filter bytes included, and
 //              compresses it before the PNG reader sees it (only when the
 //              target corrects the checksums)
@@ -39,7 +39,7 @@
 //     RowBytesFor() the header, and reports a picture as interlaced only
 //     when it is;
 //   - once it has stopped, it stays stopped;
-//   - reading the header alone gives the same header as the whole reading;
+//   - reading the header alone produces the same header as the whole reading;
 //   - with the room it needs, it ends as it ends in pieces of 4 KB, with the
 //     same rows;
 //   - the rows match the reference decoder's as far as both go, and where

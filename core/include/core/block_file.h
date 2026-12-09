@@ -13,14 +13,14 @@ namespace bn::core {
 // One open file, with a current position, a known size and its own buffer.
 //
 // An SD card is slow to start a read and fast to continue one, so it works
-// best when asked for whole blocks, at offsets that are multiples of the
-// block size, as rarely as possible. BlockFile reads one buffer's size at a
+// best with as few reads as possible, each of whole blocks at an offset that
+// is a multiple of the block size. BlockFile reads one buffer's size at a
 // time, at offsets that are multiples of that size, and serves small reads
 // from the buffer. A read that starts on a block boundary and is at least
 // one block long goes directly into the caller's memory. A 4096-byte buffer
 // suits a card. The caller owns the buffer because it is too big for a
-// stack: give each file its own buffer, from an arena or static storage,
-// and keep it alive as long as the file.
+// stack: give each file its own buffer, from an arena or static storage, and
+// keep it alive as long as the file.
 //
 // Writes are not buffered: each write goes to storage when it is made, so
 // write in pieces of a sensible size. No written data is safe until Sync()

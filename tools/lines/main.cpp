@@ -1,5 +1,5 @@
 // bn-lines: lays out paragraphs of text in lines with the code that the
-// firmware uses, and prints what is on each line or what the layout took.
+// firmware uses, and prints what is on each line or what the layout cost.
 //
 // The tool has no fonts to measure text with. A made-up face stands in for
 // one (layout/made_up_face.h): every character has a width that depends
@@ -108,7 +108,7 @@ std::vector<Run> RunsOf(const std::string& written) {
   return runs;
 }
 
-// What laying out all the paragraphs took: totals, and the largest values
+// What laying out all the paragraphs cost: totals, and the largest values
 // for one paragraph or call.
 struct Figures {
   std::uint64_t paragraphs = 0;

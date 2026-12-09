@@ -13,14 +13,14 @@
 // KIND with a hyphen for a space, "progressive-4:2:0"). REDUCTION is how
 // many times smaller in each direction JpegReader read the picture (1, 2,
 // 4 or 8). ROWS is how many rows JpegReader produced. ROOM is how much
-// memory the rows need at that reduction (what JpegReader would have to be
-// given). PASSED is how many marker segments JpegReader skipped, SCANS how
-// many scans it skipped, and JUNK how many bytes between segments were not
-// a marker. For an EPUB each line ends with the entry's name, and a last
-// line gives the totals.
+// memory the rows need at that reduction (what a caller would have to
+// provide JpegReader). PASSED is how many marker segments JpegReader
+// skipped, SCANS how many scans it skipped, and JUNK how many bytes between
+// segments were not a marker. For an EPUB each line ends with the entry's
+// name, and a last line states the totals.
 //
 // Given a new size, `read` reads the picture at the reduction that the
-// firmware would choose for that size, unless the command gives one, and
+// firmware would choose for that size, unless the command specifies one, and
 // also passes the rows through the scaler. CRC and ROWS then describe the
 // new picture, and the line ends with
 //
@@ -58,7 +58,7 @@ using bn::draw::Scaler;
 using bn::draw::ScaleStatus;
 using bn::epub::ZipStatus;
 
-// The most memory for rows that this tool gives JpegReader: the tool
+// The most memory for rows that this tool provides JpegReader: the tool
 // reports a picture that needs more as having no room.
 constexpr std::uint64_t kMostRoom = 268435456;
 

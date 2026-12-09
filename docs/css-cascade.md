@@ -7,9 +7,9 @@
   It stores each name once, a selector in about 12 bytes and a declaration in about 4.
   For a `font-family` list it stores only the family class, in one byte, and none of the names ([Font family classes](css-families.md)).
   When a rule sets a property more than once, the table keeps only the declaration that would win.
-  If a rule does not fit, the table drops the whole rule and counts it, and the rules before it stay as they were.
+  If a rule does not fit, the table drops the whole rule and counts it, and keeps the rules before it unchanged.
 - **`CssCascade`** walks a document alongside its parser.
-  Its caller tells it about each element as the element opens and closes (`Open()` and `Close()`), and the cascade fills in a `CssStyle`: for each property that some rule sets, the winning value.
+  Its caller calls `Open()` as each element opens and `Close()` as it closes, and the cascade fills in a `CssStyle`: for each property that some rule sets, the winning value.
   It fills in a second `CssStyle` the same way for the element's first letter (`p::first-letter`).
   The cascade picks the winner by CSS's own order: an `!important` declaration first, then the element's own `style` attribute over any rule, then the selector with the higher specificity, then the later sheet, then the declaration written later.
 - **A document receives the sheets it references and no others**, in the order it references them.
@@ -122,6 +122,6 @@ The unit tests pass the cascade sheets and documents written to exercise each ca
 They also run a second implementation of the same rules (`tests/support/css_reference.h`), which keeps the whole document as a tree and tries every selector on every element.
 The two implementations must agree on every element of four hundred random sets of sheets and twelve hundred random documents, and some of those runs cut the cascade's memory to a few bytes.
 `e2e.CssCascade` compares `bn-css cascade` with a third implementation, in Python (`tests/e2e/css_cascade_tool.py`).
-That implementation takes its rules from the second CSS parser, the Python one in `tests/e2e/css_tool.py`, so that no part of the path from a sheet's bytes to an element's style is checked only against itself.
+That implementation reads its rules with the second CSS parser, the Python one in `tests/e2e/css_tool.py`, so that no part of the path from a sheet's bytes to an element's style is checked only against itself.
 `tools/check-books.py` makes the same comparison on real books with `bn-css document`, which finds each document's sheets by itself.
 It checks the first few documents of each book, and passes the Python cascade the sheets that the Python implementation in `tests/e2e/sheets_tool.py` finds ([A document's style sheets](document-sheets.md)).

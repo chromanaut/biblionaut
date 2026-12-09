@@ -56,7 +56,7 @@ MAX_PATH = 512
 MAX_PART = 256
 OWN_STYLE = b"<style>"
 
-# The kinds of things left out, by the names that the tool gives them, in
+# The kinds of things left out, by the names that the tool uses for them, in
 # the tool's order.
 KINDS = ("link for another medium", "link to a file not in the book", "link over the limit",
          "import of a file not in the book", "import too deep", "circular import",
@@ -576,7 +576,7 @@ def main() -> int:
             given += counts[1]
             left += counts[2]
             books += 1
-            # The same book with a package, gone through in its spine's order.
+            # The same book with a package, walked in its spine's order.
             with_package, spine = with_a_package(files, rng)
             write_book(path, with_package, rng)
             in_spines += check_spine(tool, path, files, spine, what)
@@ -584,13 +584,13 @@ def main() -> int:
         expect(given > 150 and left > 100, f"the books were too plain: {given} sheets given and {left} things left out")
         expect(in_spines > 200, f"the spines were too short: {in_spines} documents in all")
 
-        # A book with no package has no spine to go through.
+        # A book with no package has no spine to walk.
         (work / "bare.zip").unlink(missing_ok=True)
         write_book(work / "bare.zip", {b"a.xhtml": page("")}, rng)
         bare = subprocess.run([tool, "sheets", str(work / "bare.zip"), "--spine"], capture_output=True, check=False)
         expect(bare.returncode == 1 and b"no container" in bare.stderr, f"a book with no package: {bare}")
         (work / "bare.zip").unlink()
-        # And --by-name applies only to going through a spine.
+        # And --by-name applies only to walking a spine.
         odd = subprocess.run([tool, "sheets", str(work / "bare.zip"), "--by-name"], capture_output=True, check=False)
         expect(odd.returncode == 2, f"--by-name without --spine: {odd}")
 

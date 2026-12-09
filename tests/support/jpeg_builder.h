@@ -108,6 +108,8 @@ struct JpegOptions {
   bool colourAveragesFirst = false;
   // Fill bytes (0xFF) before each restart marker.
   std::size_t fill = 0;
+  // Fill bytes between each data byte 0xFF of a scan and the 0 after it.
+  std::size_t fillInData = 0;
   bool end = true;  // The end-of-image marker.
 };
 
@@ -200,7 +202,7 @@ inline Codes CodesOf(const Table& table) {
 
 class Bits {
  public:
-  explicit Bits(std::vector<std::uint8_t>& out) : out_(out) {}
+  explicit Bits(std::vector<std::uint8_t>& out, std::size_t fill = 0) : out_(out), fill_(fill) {}
 
   void Put(std::uint32_t value, unsigned count) {
     for (unsigned i = count; i > 0; --i) {
@@ -221,6 +223,7 @@ class Bits {
   void Byte() {
     out_.push_back(byte_);
     if (byte_ == 0xFF) {
+      out_.insert(out_.end(), fill_, 0xFF);
       out_.push_back(0x00);
     }
     byte_ = 0;
@@ -228,6 +231,7 @@ class Bits {
   }
 
   std::vector<std::uint8_t>& out_;
+  std::size_t fill_ = 0;
   std::uint8_t byte_ = 0;
   unsigned used_ = 0;
 };
@@ -347,7 +351,7 @@ inline std::vector<std::uint8_t> JpegFile(const JpegPicture& picture, const Jpeg
     body.push_back(averages && progressive ? 0 : 63);
     body.push_back(progressive ? options.shift : 0);
     Segment(out, 0xDA, body);
-    Bits bits(out);
+    Bits bits(out, options.fillInData);
     std::vector<std::int32_t> last(picture.components.size(), 0);
     const bool interleaved = which.size() > 1;
     const std::uint32_t across = interleaved ? picture.UnitsAcross() : picture.OwnBlocksAcross(which[0]);

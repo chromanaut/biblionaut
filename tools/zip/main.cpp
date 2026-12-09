@@ -39,14 +39,14 @@ void PrintUsage(const char* program) {
                "\n"
                "Reads a ZIP file, such as an EPUB, the way the firmware does.\n"
                "\n"
-               "  list   prints a line for each entry: its checksum, its size, the size it\n"
-               "         takes up in the file, how it is kept, its flags and its name\n"
-               "  check  reads every entry to its end, checking its size and checksum, and\n"
-               "         looks each one up by name; says what it cost in reads of the file\n"
+               "  list   prints a line for each entry: its checksum, its size, its compressed\n"
+               "         size, its compression method, its flags and its name\n"
+               "  check  reads every entry to its end, checks its size and checksum, and\n"
+               "         looks each one up by name; then reports the cost in reads of the file\n"
                "  cat    writes the entry called NAME to standard output\n"
                "\n"
                "In a name, a backslash and any byte below a space are printed as \\xNN.\n"
-               "Ends with 0 if all was well, 1 if the file or an entry could not be read.\n",
+               "Exits with 0 if all went well, 1 if the file or an entry could not be read.\n",
                program, program, program);
 }
 

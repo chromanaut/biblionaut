@@ -145,6 +145,8 @@ const char* ZipStatusName(ZipStatus status) noexcept {
       return "storage failed";
     case ZipStatus::kNoWindow:
       return "no window";
+    case ZipStatus::kMore:
+      return "more";
   }
   return "unknown";
 }
@@ -256,26 +258,48 @@ ZipStatus ZipArchive::NameIs(std::uint32_t offset, std::string_view name) noexce
 }
 
 ZipStatus ZipArchive::Find(std::string_view name, ZipEntry& entry) noexcept {
+  Search search;
+  for (;;) {
+    if (const ZipStatus status = FindStep(name, search, entry); status != ZipStatus::kMore) {
+      return status;
+    }
+  }
+}
+
+ZipStatus ZipArchive::FindStep(std::string_view name, Search& search, ZipEntry& entry) noexcept {
   if (!IsOpen()) {
     return ZipStatus::kNotOpen;
   }
-  zipFinds.Add();
-  std::uint32_t offset = searchOffset_;
-  std::uint32_t index = searchIndex_;
-  for (std::uint32_t tried = 0; tried < entryCount_; ++tried) {
-    if (index >= entryCount_) {
-      offset = directoryOffset_;
-      index = 0;
+  if (search.examined == 0) {
+    zipFinds.Add();
+    search.offset = searchOffset_;
+    search.index = searchIndex_;
+  }
+  std::uint32_t gone = 0;
+  for (std::uint32_t records = 0; records < kRecordsPerFindStep && gone < kDirectoryBytesPerFindStep; ++records) {
+    if (search.examined >= entryCount_) {
+      return ZipStatus::kNotFound;
+    }
+    if (search.index >= entryCount_) {
+      // Wrap around to the first entry, for the entries before the one where
+      // the search began. That ends a step that has read anything: the next
+      // read is from elsewhere in the file.
+      search.offset = directoryOffset_;
+      search.index = 0;
+      if (records > 0) {
+        return ZipStatus::kMore;
+      }
     }
     Record record;
-    if (const ZipStatus status = ReadRecord(offset, record); status != ZipStatus::kOk) {
+    if (const ZipStatus status = ReadRecord(search.offset, record); status != ZipStatus::kOk) {
       return status;
     }
+    ++search.examined;
     if (record.entry.nameLength == name.size()) {
-      const ZipStatus same = NameIs(offset, name);
+      const ZipStatus same = NameIs(search.offset, name);
       if (same == ZipStatus::kOk) {
         searchOffset_ = record.next;
-        searchIndex_ = index + 1;
+        searchIndex_ = search.index + 1;
         if (record.needsZip64) {
           return ZipStatus::kUnsupported;
         }
@@ -286,10 +310,11 @@ ZipStatus ZipArchive::Find(std::string_view name, ZipEntry& entry) noexcept {
         return same;
       }
     }
-    offset = record.next;
-    ++index;
+    gone += record.next - search.offset;
+    search.offset = record.next;
+    ++search.index;
   }
-  return ZipStatus::kNotFound;
+  return search.examined >= entryCount_ ? ZipStatus::kNotFound : ZipStatus::kMore;
 }
 
 ZipStatus ZipArchive::Next(Cursor& cursor, ZipEntry& entry, std::span<char> name) noexcept {

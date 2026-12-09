@@ -271,6 +271,7 @@ The code opens a book twice, with one `BlockFile` for the ZIP directory and one 
 `ZipArchive::Find` looks an entry up by name, starting where its last search ended.
 When code requests names in the directory's own order, each costs almost nothing; a name that it requests out of order, or one that does not exist, can cost a read of the whole directory.
 So code that needs many entries walks the directory once with `Next` (as `Package::FindFiles` does), and opens a spine document from the position the package stores for it (`SpineItem::entry`), not by looking its name up again.
+Code that works in steps never calls `Find`: it searches with `ZipArchive::FindStep`, or opens a file with `BookFiles::BeginOpen` and `StepOpen`, which examine a bounded part of the directory in each call.
 
 The importer writes each book into a single file on the card, a bundle (`docs/bundle.md`, and `docs/segment.md` for a chapter's bytes).
 The bundle holds a header page and tables that the importer writes once, two slots of chapter records that it writes alternately, and the chapters' segments, which it appends at the end.
@@ -290,7 +291,7 @@ The application is a single loop that calls `App::Tick()`.
 The code does long-running work a slice at a time (`XmlParser::Step()`, `Package::Step()`, `TocReader::Step()`, `CssReader::Step()`, and the checks' `Tick()`, which works for about 20 ms and then returns), so the panel and the buttons keep working around it.
 Between turns the loop pauses for as long as `App::PauseUs()` returns, in `hw::WaitForTurn(app.Idle())`; the hardware layer ends the wait early when a button event arrives or the panel becomes idle.
 A firmware built with power management waits longer, and may sleep, while the application is idle.
-Every piece has a stated bound on its work that no input can exceed, and a test that enforces it (`Inflater::MostInputFor()`, `Package::kEntriesPerStep`, `LineBreaker::MostWorkFor()`, `CssCascade::MostWorkFor()`, `StyleStack::MostWorkFor()`, `DocumentBlocks::MostWorkFor()`, `ChapterImporter::kMostPagesPerStep`, `ChapterImporter::kMostTagsPerStep`).
+Every piece has a stated bound on its work that no input can exceed, and a test that enforces it (`Inflater::MostInputFor()`, `Package::kEntriesPerStep`, `ZipArchive::kRecordsPerFindStep`, `LineBreaker::MostWorkFor()`, `CssCascade::MostWorkFor()`, `StyleStack::MostWorkFor()`, `DocumentBlocks::MostWorkFor()`, `ChapterImporter::kMostPagesPerStep`, `ChapterImporter::kMostTagsPerStep`).
 A piece that calls other bounded pieces calls them a stated number of times per call: `ParagraphSetter` gives the line breaker at most one item, and a step of `ChapterPager` makes one call to the segment reader or one to the setter.
 On the device a watchdog monitors the loop: if no turn runs for five seconds, it stops the firmware with a crash report.
 

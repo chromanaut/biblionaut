@@ -19,6 +19,10 @@
 //   - the directory has no more entries than the file records, and exactly
 //     that many if the target could walk all of it;
 //   - a name that the target saw in the directory is never "not found";
+//   - a search done in steps (FindStep()) ends as the whole search does,
+//     in no more steps than the directory has entries, plus one, and no
+//     step costs more than three reads of storage. A step of opening a
+//     book's file by its name costs at most five;
 //   - an entry returns no more bytes than the directory records for it. An
 //     entry that the target reads to its end and that ZipEntryReader
 //     reports as sound returned exactly that many, with the checksum that
@@ -62,6 +66,22 @@ struct Kept {
   ZipEntry entry;
   std::array<char, kLongestName> name{};
 };
+
+// Searches for `name` a step at a time, and checks each step against its
+// bound. Returns how the search ended.
+ZipStatus FindInSteps(const bn::fuzz::Book& book, ZipArchive& archive, std::string_view name, ZipEntry& entry) {
+  ZipArchive::Search search;
+  for (std::uint32_t steps = 0;; ++steps) {
+    // Every step that leaves more to do has examined at least one record.
+    BN_FUZZ_CHECK(steps <= archive.EntryCount(), "a search took more steps than the directory has entries");
+    const std::size_t mark = book.Mark();
+    const ZipStatus status = archive.FindStep(name, search, entry);
+    BN_FUZZ_CHECK(book.ReadsSince(mark) <= 3, "a step of a search cost more than three reads of storage");
+    if (status != ZipStatus::kMore) {
+      return status;
+    }
+  }
+}
 
 // Reads one entry to its end, or to where it fails.
 void ReadEntry(bn::fuzz::Book& book, const ZipEntry& entry, std::size_t pieceBytes) {
@@ -174,6 +194,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (status == ZipStatus::kOk) {
       BN_FUZZ_CHECK(found.nameLength == wanted.size(), "an entry was found by a name of another length");
     }
+    // The same search in steps starts after the entry just found, so it may
+    // find another entry of that name, or fail at another record.
+    ZipEntry stepped;
+    const ZipStatus inSteps = FindInSteps(book, archive, wanted, stepped);
+    BN_FUZZ_CHECK(inSteps == ZipStatus::kOk || inSteps == ZipStatus::kDamaged || inSteps == ZipStatus::kUnsupported,
+                  "a name the directory has was looked for in steps and not found");
+    BN_FUZZ_CHECK(inSteps != ZipStatus::kOk || stepped.nameLength == wanted.size(),
+                  "an entry was found in steps by a name of another length");
 
     std::array<char, kLongestName> local{};
     std::size_t length = 0;
@@ -208,11 +236,30 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a file opened from its place is not the entry at its start");
     // Opens it by its name too, which finds an entry of that name: this one
     // or another.
-    const bn::core::ByteSource* const byName = files.Open(wanted);
+    files.BeginOpen(wanted);
+    bn::core::ByteSource* byName = nullptr;
+    for (std::uint32_t steps = 0;; ++steps) {
+      BN_FUZZ_CHECK(steps <= archive.EntryCount(), "opening a file took more steps than the directory has entries");
+      mark = book.Mark();
+      const bool more = files.StepOpen(byName);
+      BN_FUZZ_CHECK(book.ReadsSince(mark) <= 5, "a step of opening a file cost more than five reads of storage");
+      BN_FUZZ_CHECK((files.Status() == ZipStatus::kMore) == more,
+                    "whether an opening goes on is not what its status says");
+      if (!more) {
+        break;
+      }
+      BN_FUZZ_CHECK(byName == nullptr, "an opening that goes on gave a file");
+    }
     BN_FUZZ_CHECK((byName != nullptr) == (files.Status() == ZipStatus::kOk),
                   "whether a file was opened by its name is not what the status says");
     BN_FUZZ_CHECK(byName != nullptr || files.Status() != ZipStatus::kNotFound || status != ZipStatus::kOk,
                   "a file whose name was found a moment ago is said not to be there");
   }
+  // A search in steps for a name of a length that few entries have, which
+  // examines every record unless one cannot be read.
+  const ZipStatus missing = FindInSteps(book, archive, std::string_view("\x01 no such entry \x02"), entry);
+  BN_FUZZ_CHECK(missing == ZipStatus::kNotFound || missing == ZipStatus::kOk || missing == ZipStatus::kDamaged ||
+                    missing == ZipStatus::kUnsupported,
+                "a search in steps gave a status it cannot give here");
   return 0;
 }

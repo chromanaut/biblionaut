@@ -115,7 +115,7 @@ DocumentSheets::DocumentSheets(BookFiles& files, XmlParser& parser, CssReader& r
       style_(style) {}
 
 void DocumentSheets::BeginBook() noexcept {
-  if (phase_ == Phase::kSheet || ownStyleBegun_) {
+  if (phase_ == Phase::kSheet || phase_ == Phase::kFindingSheet || ownStyleBegun_) {
     rules_.EndSheet();
   }
   rules_.Clear();
@@ -143,7 +143,7 @@ void DocumentSheets::BeginBook() noexcept {
 
 void DocumentSheets::Begin(std::string_view path) noexcept {
   // Drop any work in progress, and remove the last document's own rules.
-  if (phase_ == Phase::kSheet) {
+  if (phase_ == Phase::kSheet || phase_ == Phase::kFindingSheet) {
     DropSheetInHand();
   }
   if (ownStyleBegun_) {
@@ -193,24 +193,30 @@ bool DocumentSheets::Step() noexcept {
     case Phase::kDone:
       return false;
     case Phase::kOpening: {
-      // The document that the caller opened, or else open it now by its path.
-      core::ByteSource* const source = given_ != nullptr ? given_ : files_.Open({document_.data(), documentLength_});
+      // The document that the caller opened, or else find it now by its path,
+      // which document_ keeps until the next Begin().
+      core::ByteSource* source = given_;
       given_ = nullptr;
       if (source == nullptr) {
-        status_ = SheetsStatus::kNoDocument;
-        phase_ = Phase::kDone;
-        BN_TRACE_SPAN_SINCE(kSpanDocumentSheets, began_, 0);
-        return false;
+        files_.BeginOpen({document_.data(), documentLength_});
+        if (files_.StepOpen(source)) {
+          phase_ = Phase::kFindingDocument;
+          break;
+        }
       }
-      const XmlStatus begun = parser_.Begin(*source, *this);
-      if (begun != XmlStatus::kOk) {
-        Leave(SheetLeftOut::kHeadNotRead, XmlStatusName(begun));
-        phase_ = Phase::kWalking;
-      } else {
-        phase_ = Phase::kHead;
+      BeginHead(source);
+      break;
+    }
+    case Phase::kFindingDocument: {
+      core::ByteSource* source = nullptr;
+      if (!files_.StepOpen(source)) {
+        BeginHead(source);
       }
       break;
     }
+    case Phase::kFindingSheet:
+      StepFindSheet();
+      break;
     case Phase::kHead:
       StepHead();
       break;
@@ -323,6 +329,22 @@ void DocumentSheets::OnText(std::string_view text) noexcept {
 }
 
 void DocumentSheets::OnEntity(std::string_view /*name*/) noexcept {}
+
+void DocumentSheets::BeginHead(core::ByteSource* source) noexcept {
+  if (source == nullptr) {
+    status_ = SheetsStatus::kNoDocument;
+    phase_ = Phase::kDone;
+    BN_TRACE_SPAN_SINCE(kSpanDocumentSheets, began_, 0);
+    return;
+  }
+  const XmlStatus begun = parser_.Begin(*source, *this);
+  if (begun != XmlStatus::kOk) {
+    Leave(SheetLeftOut::kHeadNotRead, XmlStatusName(begun));
+    phase_ = Phase::kWalking;
+  } else {
+    phase_ = Phase::kHead;
+  }
+}
 
 void DocumentSheets::Link(const XmlAttributes& attributes) noexcept {
   std::string_view href;
@@ -440,19 +462,31 @@ void DocumentSheets::OpenSheet(std::uint8_t index) noexcept {
     pending_ = kNone;
     return;
   }
-  core::ByteSource* const source = files_.Open(NameOf(sheet));
+  sheet.number = number;
+  sheet.firstImport = static_cast<std::uint8_t>(imported_);
+  sheet.imports = 0;
+  reading_ = index;
+  // Its name is in names_, which keeps it for the whole book.
+  files_.BeginOpen(NameOf(sheet));
+  phase_ = Phase::kFindingSheet;
+  StepFindSheet();
+}
+
+void DocumentSheets::StepFindSheet() noexcept {
+  core::ByteSource* source = nullptr;
+  if (files_.StepOpen(source)) {
+    return;
+  }
   if (source == nullptr) {
     // The next step reports and counts it, and so does every later step
     // that reaches it.
     rules_.EndSheet();
     rules_.BackTo(sheetPlace_);
-    sheet.known = Known::kMissing;
+    sheets_[reading_].known = Known::kMissing;
+    reading_ = kNone;
+    phase_ = Phase::kWalking;
     return;
   }
-  sheet.number = number;
-  sheet.firstImport = static_cast<std::uint8_t>(imported_);
-  sheet.imports = 0;
-  reading_ = index;
   reader_.Begin(*source, *this);
   phase_ = Phase::kSheet;
 }

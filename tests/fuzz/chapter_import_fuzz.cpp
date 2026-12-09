@@ -20,9 +20,9 @@
 // whatever the bytes:
 //
 //   - the import ends, in a number of steps that the book's size bounds;
-//   - a step opens at most one file, reads at most kMostBytesPerStep bytes
-//     of the book, and never does both, and it writes at most
-//     kMostPagesPerStep pages;
+//   - a step does at most one step of opening a file, reads at most
+//     kMostBytesPerStep bytes of the book, and never does both, and it
+//     writes at most kMostPagesPerStep pages;
 //   - once the import has ended, a step does nothing;
 //   - if storage did not fail, the import ends successfully, with a chapter
 //     that is whole, cut short or refused. A chapter is whole only if the
@@ -487,15 +487,15 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
     if (failingWrite != 0 && storage.written.size() - writesBefore + 1 >= failingWrite) {
       storage.failWrites = StorageStatus::kFailed;
     }
-    const std::size_t opens = book.opens;
+    const std::size_t opens = book.openSteps;
     const std::uint64_t bytes = book.bytesRead;
     const std::size_t written = storage.written.size();
     ended = !importer.Step();
-    const std::size_t opened = book.opens - opens;
+    const std::size_t opened = book.openSteps - opens;
     const std::uint64_t read = book.bytesRead - bytes;
-    BN_FUZZ_CHECK(opened <= 1, "a step opened more than one file");
+    BN_FUZZ_CHECK(opened <= 1, "a step did more than one step of opening a file");
     BN_FUZZ_CHECK(read <= ChapterImporter::kMostBytesPerStep, "a step read more of the book than a step may");
-    BN_FUZZ_CHECK(opened == 0 || read == 0, "a step opened a file and read from one");
+    BN_FUZZ_CHECK(opened == 0 || read == 0, "a step did a step of opening a file and read from one");
     BN_FUZZ_CHECK(storage.written.size() - written <= ChapterImporter::kMostPagesPerStep,
                   "a step wrote more pages than a step may");
   }

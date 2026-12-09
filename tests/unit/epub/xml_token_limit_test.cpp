@@ -209,6 +209,18 @@ TEST(XmlTokenLimiter, CutsALongValueAndKeepsTheAttributesAfterIt) {
   EXPECT_EQ(Shorten(marks, 300).document, "<p a=\"" + std::string(98, 'a') + "'>\" b='x'>text</p>");
 }
 
+TEST(XmlTokenLimiter, CountsATagThatLosesOnlyWhiteSpace) {
+  // The limiter keeps a name at any length, and the byte that ends it. The
+  // rest of the white space after a name that reaches the limit is all that
+  // the tag loses.
+  const std::string name(70, 'n');
+  for (const std::string_view end : {">", "/>"}) {
+    const Kept kept = Shorten("<" + name + " \r\n\t" + std::string(end) + "<a  />", 64);
+    EXPECT_EQ(kept.document, "<" + name + " " + std::string(end) + "<a  />") << end;
+    EXPECT_EQ(kept.shortened, 1u) << end;
+  }
+}
+
 TEST(XmlTokenLimiter, DropsTheAttributesThatFollowATagsLimit) {
   std::string attributes;
   for (int i = 0; i < 40; ++i) {

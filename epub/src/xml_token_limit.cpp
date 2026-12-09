@@ -397,8 +397,13 @@ bool XmlTokenLimiter::TakeBetweenAttributes(std::uint8_t byte) noexcept {
     return Keep();
   }
   if (IsSpace(byte)) {
-    // Past the limit, the tag needs no more white space.
-    return !AtLimit() && Keep();
+    if (!AtLimit()) {
+      return Keep();
+    }
+    // Past the limit, the tag needs no more white space, and a tag that
+    // loses only white space is shortened too.
+    Cut();
+    return false;
   }
   if (AtLimit()) {
     // An attribute begins that the tag has no room for: drop it, and every

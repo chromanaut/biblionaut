@@ -18,7 +18,8 @@
 //   - a comment or a processing instruction loses its end;
 //   - an attribute's value loses its end, when the value alone is too long
 //     (MostValueBytes()) or when its tag has reached the limit;
-//   - a start tag that has reached the limit loses the attributes that follow.
+//   - a start tag that has reached the limit loses the attributes and the
+//     white space that follow.
 //     It keeps the "/" of an empty-element tag.
 //
 // The limiter cuts a value between two characters, and never inside a

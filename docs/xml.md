@@ -40,7 +40,7 @@
   With the 24,576 bytes that a device without PSRAM gives the parser, the buffer is 4,096 bytes, and holds a token of 2,976 bytes and the next kilobyte.
   A comment or a processing instruction longer than that loses its end; the parser reports nothing of either at any length.
   An attribute's value longer than a third of that, 992 bytes, loses its end, so that a tag with three long values still has room for its other attributes.
-  A tag that reaches the limit loses the attributes that follow, and remains an empty-element tag if it was one.
+  A tag that reaches the limit loses the attributes and the white space that follow, and remains an empty-element tag if it was one.
   The parser cuts a value between two characters, and never inside a reference such as `&amp;`.
   The handler receives the same elements and the same text as it would from the whole document.
   `TokensShortened()` reports how many tokens of the current document the parser shortened.

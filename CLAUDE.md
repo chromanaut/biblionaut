@@ -89,8 +89,9 @@ The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, 
 `thread_tests` holds the tests that start threads; the `threads` preset builds it alone, with ThreadSanitizer (below).
 The end-to-end tests are named `e2e.*`; most are Python scripts in `tests/e2e/`, and CMake registers them only if it finds Python 3 at configure time.
 The fuzz targets are `fuzz_*` in `build/host/tests/fuzz/`; in these builds, the tests named `fuzz.*` run each target over the inputs kept for it in `tests/fuzz/inputs/`.
-A CTest pattern that matches no test passes, and a test's name is not its file's name (`fuzz.Font` runs `fuzz_font`, `e2e.PagesTool` runs `pages_tool.py`).
-Pass `--no-tests=error` to `ctest -R`, or check what a pattern selects first with `ctest -N -R`.
+A test's name is not its file's name (`fuzz.Font` runs `fuzz_font`, `e2e.PagesTool` runs `pages_tool.py`).
+Every test preset fails when it runs no test (`noTestsAction` in `CMakePresets.json`), so a pattern that matches nothing is an error; `ctest -N -R` shows what a pattern selects.
+A `ctest` run without a preset (`ctest --test-dir`) still passes when it finds no test: pass it `--no-tests=error`.
 
 `host-release` is the optimized preset without sanitizers (`build/host-release`).
 Use it to time anything and to run the tools over many files.

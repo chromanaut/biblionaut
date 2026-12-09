@@ -9,7 +9,10 @@ It does not decide which rules apply to which element; the cascade does that ([T
   For a rule, it reports the start, each selector, each declaration and the end.
   It also reports each `@import`, and everything it skipped, with the kind of thing skipped.
 - **Selectors**: `CssReader` handles type, class and ID selectors, joined by the descendant combinator (`div p`), the child combinator (`div > p`) or the next-sibling combinator (`h2 + p`), and the universal selector `*`.
-  It treats `:link` as always matching, and it reads `::first-letter`, for drop caps.
+  It reads `:link` as a test that the element has an `href` attribute: `a:link` becomes `a[href]`, and `:link` alone becomes `[href]`.
+  So `:link` without an element name also matches an SVG `image` that names its picture with a plain `href`, as SVG 2 allows, though a browser does not treat an image as a link.
+  Style sheets almost always write `a:link`, and most books name an `image`'s picture with `xlink:href`, as SVG 1.1 requires, which `[href]` does not match.
+  It reads `::first-letter`, for drop caps.
   It drops a selector that contains anything else: any other pseudo-class or pseudo-element, `~`, or a namespace prefix on an element name.
   It keeps the rule's other selectors, and drops a rule that has no selectors left.
   `CssReader` reports each selector with its specificity as CSS defines it: its counts of IDs, of classes and of element names.
@@ -124,7 +127,7 @@ D line-height: 1
 }
 X media block: amzn-mobi
 {
-S 0,1,1 a
+S 0,1,1 a[href]
 D text-decoration: none
 X property: color
 }

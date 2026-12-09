@@ -57,7 +57,7 @@ gutenberg/pg11-images-3.epub: import: chapter 14: whole, 51 blocks, 18226 charac
 gutenberg/pg11-images-3.epub: import: chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 168838 characters, 0 left out; segments of 236689 bytes.
 gutenberg/pg11-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 825 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg11-images-3.epub: import: imported: 80 reads of 320 KB, 96 writes of 295 KB, 30 syncs.
-gutenberg/pg11-images-3.epub: import: memory: the table of rules 2217 (0 rules left out), the names of its sheets 38.
+gutenberg/pg11-images-3.epub: import: memory: the table of rules 2222 (0 rules left out), the names of its sheets 38.
 gutenberg/pg11-images-3.epub: import: read back: 257024 bytes; records 319b8455, bundle 410bbb7f.
 gutenberg/pg11-images-3.epub: import: read back: 99 reads of 394 KB.
 gutenberg/pg11-images-3.epub: import: characters: 91 in 3 rows.
@@ -99,7 +99,7 @@ gutenberg/pg11-images.epub: import: chapter 13: whole, 120 blocks, 30264 charact
 gutenberg/pg11-images.epub: import: chapters: 14 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 169197 characters, 0 left out; segments of 236713 bytes.
 gutenberg/pg11-images.epub: import: 0 blocks begin with a drop cap; the importer took 753 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg11-images.epub: import: imported: 79 reads of 315 KB, 93 writes of 290 KB, 28 syncs.
-gutenberg/pg11-images.epub: import: memory: the table of rules 1231 (0 rules left out), the names of its sheets 27.
+gutenberg/pg11-images.epub: import: memory: the table of rules 1236 (0 rules left out), the names of its sheets 27.
 gutenberg/pg11-images.epub: import: read back: 256512 bytes; records 77c3babd, bundle 92db2e3a.
 gutenberg/pg11-images.epub: import: read back: 95 reads of 377 KB.
 gutenberg/pg11-images.epub: import: characters: 91 in 3 rows.
@@ -166,7 +166,7 @@ gutenberg/pg17489-images-3.epub: import: chapter 6: whole, 51 blocks, 18225 char
 gutenberg/pg17489-images-3.epub: import: chapters: 7 whole, 0 cut short, 0 refused, 0 no document; 3042 blocks, 689920 characters, 0 left out; segments of 906216 bytes.
 gutenberg/pg17489-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 1210 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg17489-images-3.epub: import: imported: 106 reads of 423 KB, 239 writes of 915 KB, 14 syncs.
-gutenberg/pg17489-images-3.epub: import: memory: the table of rules 1898 (0 rules left out), the names of its sheets 38.
+gutenberg/pg17489-images-3.epub: import: memory: the table of rules 1903 (0 rules left out), the names of its sheets 38.
 gutenberg/pg17489-images-3.epub: import: read back: 928768 bytes; records 99056ad6, bundle 8272fbd7.
 gutenberg/pg17489-images-3.epub: import: read back: 246 reads of 982 KB.
 gutenberg/pg17489-images-3.epub: import: characters: 116 in 4 rows.
@@ -225,7 +225,7 @@ gutenberg/pg2229-images-3.epub: import: chapter 30: whole, 51 blocks, 18226 char
 gutenberg/pg2229-images-3.epub: import: chapters: 31 whole, 0 cut short, 0 refused, 0 no document; 1174 blocks, 208168 characters, 0 left out; segments of 291202 bytes.
 gutenberg/pg2229-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 2025 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg2229-images-3.epub: import: imported: 133 reads of 532 KB, 149 writes of 416 KB, 62 syncs.
-gutenberg/pg2229-images-3.epub: import: memory: the table of rules 2075 (0 rules left out), the names of its sheets 38.
+gutenberg/pg2229-images-3.epub: import: memory: the table of rules 2080 (0 rules left out), the names of its sheets 38.
 gutenberg/pg2229-images-3.epub: import: read back: 315392 bytes; records 686df0b4, bundle 994098b7.
 gutenberg/pg2229-images-3.epub: import: read back: 142 reads of 568 KB.
 gutenberg/pg2229-images-3.epub: import: characters: 95 in 3 rows.
@@ -404,7 +404,7 @@ gutenberg/pg2701-images-3.epub: import: chapter 12: whole, 51 blocks, 18218 char
 gutenberg/pg2701-images-3.epub: import: chapters: 13 whole, 0 cut short, 0 refused, 0 no document; 3038 blocks, 1247264 characters, 0 left out; segments of 1472718 bytes.
 gutenberg/pg2701-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 2103 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg2701-images-3.epub: import: imported: 186 reads of 742 KB, 393 writes of 1494 KB, 26 syncs.
-gutenberg/pg2701-images-3.epub: import: memory: the table of rules 2044 (0 rules left out), the names of its sheets 38.
+gutenberg/pg2701-images-3.epub: import: memory: the table of rules 2049 (0 rules left out), the names of its sheets 38.
 gutenberg/pg2701-images-3.epub: import: read back: 1497088 bytes; records bebc5796, bundle 1b5a4e9c.
 gutenberg/pg2701-images-3.epub: import: read back: 399 reads of 1592 KB.
 gutenberg/pg2701-images-3.epub: import: characters: 103 in 6 rows.
@@ -496,7 +496,7 @@ gutenberg/pg4300-images-3.epub: import: chapter 20: whole, 51 blocks, 18201 char
 gutenberg/pg4300-images-3.epub: import: chapters: 21 whole, 0 cut short, 0 refused, 0 no document; 7254 blocks, 1532000 characters, 0 left out; segments of 2076815 bytes.
 gutenberg/pg4300-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 3082 steps; 4 pictures, 0 of them none of the book's, 1 standing by themselves; 4 sizes read.
 gutenberg/pg4300-images-3.epub: import: imported: 254 reads of 1016 KB, 561 writes of 2118 KB, 42 syncs.
-gutenberg/pg4300-images-3.epub: import: memory: the table of rules 2351 (0 rules left out), the names of its sheets 38.
+gutenberg/pg4300-images-3.epub: import: memory: the table of rules 2356 (0 rules left out), the names of its sheets 38.
 gutenberg/pg4300-images-3.epub: import: read back: 2103296 bytes; records 1ebb5099, bundle 864f43b4.
 gutenberg/pg4300-images-3.epub: import: read back: 563 reads of 2248 KB.
 gutenberg/pg4300-images-3.epub: import: characters: 124 in 6 rows.
@@ -560,7 +560,7 @@ gutenberg/pg4650-images-3.epub: import: chapter 35: whole, 51 blocks, 18217 char
 gutenberg/pg4650-images-3.epub: import: chapters: 36 whole, 0 cut short, 0 refused, 0 no document; 478 blocks, 228450 characters, 0 left out; segments of 271154 bytes.
 gutenberg/pg4650-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 1562 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg4650-images-3.epub: import: imported: 174 reads of 696 KB, 159 writes of 418 KB, 72 syncs.
-gutenberg/pg4650-images-3.epub: import: memory: the table of rules 2182 (0 rules left out), the names of its sheets 38.
+gutenberg/pg4650-images-3.epub: import: memory: the table of rules 2187 (0 rules left out), the names of its sheets 38.
 gutenberg/pg4650-images-3.epub: import: read back: 301568 bytes; records bb80d2e3, bundle 0cd7d630.
 gutenberg/pg4650-images-3.epub: import: read back: 155 reads of 617 KB.
 gutenberg/pg4650-images-3.epub: import: characters: 109 in 3 rows.

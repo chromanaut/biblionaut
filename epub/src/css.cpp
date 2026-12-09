@@ -1244,6 +1244,7 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
     classStart[compoundCount] = classTotal;
     attributeStart[compoundCount] = attributeTotal;
     bool any = false;
+    bool link = false;  // The part has `:link`, and its test of `href`.
     if (ch == '*') {
       any = true;
       ++at;
@@ -1328,6 +1329,21 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
         firstLetter = true;
         ++elementLike;
       } else if (!element && name == "link") {
+        // A link is an element that has an `href`: the part tests for the
+        // attribute, as if the sheet had written `[href]`, once however
+        // often the part has `:link`. Without an element name, the test also
+        // matches an SVG `image` that names its picture with a plain `href`
+        // (docs/css.md).
+        if (!link) {
+          if (attributeTotal == attributes.size()) {
+            sink.Drop(CssDropped::kSelectorOther, whole);
+            return false;
+          }
+          attributes[attributeTotal] = CssAttribute{
+              .name = "href", .value = {}, .test = CssAttributeTest::kPresent, .anyPrefix = false, .anyCase = false};
+          ++attributeTotal;
+          link = true;
+        }
         ++classLike;
       } else {
         sink.Drop(element ? CssDropped::kSelectorPseudoElement : CssDropped::kSelectorPseudoClass,

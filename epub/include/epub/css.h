@@ -23,8 +23,8 @@
 //   - Selectors by element, class, id and attribute ("[hidden]",
 //     "[epub|type~='chapter']"), joined by the descendant combinator
 //     ("div p"), the child combinator ("div > p") or the next-sibling
-//     combinator ("h2 + p"), with `*` for any element and `:link` treated
-//     as always matching. It reads `::first-letter`, for drop caps. It
+//     combinator ("h2 + p"), with `*` for any element and `:link` read
+//     as `[href]`. It reads `::first-letter`, for drop caps. It
 //     drops a selector that contains anything else (any other pseudo-class
 //     or pseudo-element, `~`, a namespace prefix on an element name), and
 //     drops a rule whose selectors were all dropped.

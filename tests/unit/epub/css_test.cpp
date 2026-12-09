@@ -300,7 +300,7 @@ TEST(CssReader, ReadsTheAttributeTestsOfASelector) {
             "S 0,1,0 [a$=\"b\"]\nS 0,1,0 [a*=\"b\"]\nS 0,1,0 [a=\"b\"]\nS 0,1,0 [a=\"b\" i]\nS 0,1,0 [a=\"b\"]\n}\n");
   // Together with the rest of a part, in any order; and a value may be empty.
   EXPECT_EQ(Read("a.x[href]#y[rel=\"\"]:link, td[colspan=\"2\"] p {}"),
-            "{\nS 1,4,1 a#y.x[href][rel=\"\"]\nS 0,1,2 td[colspan=\"2\"] p\n}\n");
+            "{\nS 1,4,1 a#y.x[href][rel=\"\"][href]\nS 0,1,2 td[colspan=\"2\"] p\n}\n");
 }
 
 TEST(CssReader, ReportsAnAttributesNameAsADocumentWritesIt) {
@@ -369,9 +369,19 @@ TEST(CssReader, DecodesBackslashEscapesInNames) {
             "c\n}\n");
 }
 
-TEST(CssReader, ReadsFirstLetterAndTreatsLinkAsAlwaysMatching) {
-  EXPECT_EQ(Read("p::first-letter, p.x:first-letter, a:link, a.ref:LINK {}"),
-            "{\nS 0,0,2 p ::first-letter\nS 0,1,2 p.x ::first-letter\nS 0,1,1 a\nS 0,2,1 a.ref\n}\n");
+TEST(CssReader, ReadsLinkAsATestThatTheElementHasAnHref) {
+  // With or without the element's name, and once however often it is written.
+  EXPECT_EQ(Read("a:link, a.ref:LINK, :link, .x:link, *:link, a:link:link, div :link > i {}"),
+            "{\nS 0,1,1 a[href]\nS 0,2,1 a.ref[href]\nS 0,1,0 [href]\nS 0,2,0 .x[href]\nS 0,1,0 [href]\n"
+            "S 0,2,1 a[href]\nS 0,1,2 div [href] > i\n}\n");
+  // It needs room for its test of the attribute.
+  EXPECT_EQ(Read("a[a][b][c][d][e][f][g][h]:link, a[a][b][c][d][e][f][g]:link {}"),
+            "X selector: a[a][b][c][d][e][f][g][h]:link\n{\nS 0,8,1 a[a][b][c][d][e][f][g][href]\n}\n");
+}
+
+TEST(CssReader, ReadsFirstLetter) {
+  EXPECT_EQ(Read("p::first-letter, p.x:first-letter {}"),
+            "{\nS 0,0,2 p ::first-letter\nS 0,1,2 p.x ::first-letter\n}\n");
   // Nothing can come after it, in its own part of the selector or in
   // another.
   EXPECT_EQ(Read("p::first-letter span {}"), "X selector: p::first-letter span\nX rule: \n");

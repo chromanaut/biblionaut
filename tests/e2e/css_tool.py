@@ -836,6 +836,7 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
         part_attributes: list[str] = []
         part_asked: list[tuple] = []
         anything = False
+        link = False
         if ch == "*":
             anything = True
             at += 1
@@ -901,6 +902,14 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
                 first_letter = True
                 elements += 1
             elif not is_element and name == "link":
+                # A link is an element that has an `href`.
+                if not link:
+                    if attribute_total == MAX_ATTRIBUTES:
+                        return drop("selector")
+                    part_attributes.append("[href]")
+                    part_asked.append(("href", "", "", False, False))
+                    attribute_total += 1
+                    link = True
                 classes += 1
             else:
                 return drop("pseudo-element" if is_element else "pseudo-class",

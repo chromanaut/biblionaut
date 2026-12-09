@@ -138,7 +138,7 @@ class Listener final : public bn::epub::CssHandler {
     BN_FUZZ_CHECK(classes <= CssReader::kMaxClasses, "a selector has more classes than there is room for");
     BN_FUZZ_CHECK(attributes <= CssReader::kMaxAttributes, "a selector asks more of attributes than there is room for");
     // The specificity counts each ID, each class, each attribute test and
-    // each element name, and may count more: `:link` among the classes,
+    // each element name, and may count more: a repeated `:link` among the classes,
     // `::first-letter` among the elements.
     BN_FUZZ_CHECK((selector.specificity >> 16U) == ids &&
                       ((selector.specificity >> 8U) & 0xFFU) >= classes + attributes &&

@@ -98,7 +98,13 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   That is the case while the book is being opened, and while the panel shows the menu or a note in place of the page that the viewer was laying out again; the second note is titled "This page cannot be shown".
   Closing the menu on either note opens the book again where it was left.
   On each of these notes, the buttons that move through a book do nothing, and closing the menu tries again; a log line states the reason in the code's terms.
-  A folder with no books shows a note, "No books", that tells the reader to copy EPUB files to the card's `books` folder; closing the menu on it looks in the folder again.
+  A folder with no books shows a note, "No books", that tells the reader to copy EPUB files to the card's `books` folder and then open and close the menu; closing the menu on it looks in the folder again.
+  Where there is no card that storage could start, the note is "No memory card", and tells the reader to put in a card with EPUB files in its `books` folder.
+- **Closing the menu on a note that shows no page of a book looks for the card again** before it does anything else: the viewer starts storage again (`Storage::Start()`), which finds a card that someone has put in, or taken out to copy books to it and put back ([Storage](storage.md)).
+  That changes nothing while the card that was there still answers, which on a device costs one command to the card.
+  With no card, the same press takes as long as storage takes to find none, and the viewer logs that it found no card (`book: found no memory card (absent)`).
+  On a device, that is an attempt to start a card and, where the attempt fails within half a second, as it does for an empty slot, a second attempt ([Storage](storage.md)).
+  A card put back while the viewer shows a page of a book is found only this way: the next press fails to read it, the menu then shows the note that the device could not read the book, and closing the menu on that note opens the book again where it was left.
   If the viewer cannot start, because the panel does not start, the fonts image is not valid or has no regular serif or sans, or there is no memory for the viewer, the viewer can draw nothing, and only the log records why.
 - **The finder finds and lays out each page** ([The page finder](page-finder.md)).
   A page belongs to a chapter: a document of the book's spine that was imported and has something in it.
@@ -565,7 +571,10 @@ The tests of the menu check that:
 The tests of notes in place of a page check that:
 
 - a file named as an EPUB that is not a ZIP file, and a book with nothing in it, each show a note that it cannot be opened, with the reason;
-- a card with no books shows a note that states this, and closing the menu on it looks in the folder again and opens a book put there since.
+- a card with no books shows a note that states this, and closing the menu on it looks in the folder again and opens a book put there since;
+- with no card at start, the viewer shows the note that there is no memory card, and closing the menu on it, once a card is in, opens the card's book;
+- a card taken out while the note that there are no books is shown, given a book, and put back, which answers nothing until storage starts again, has its book opened when the menu closes;
+- a card taken out while the menu is open, so that the page cannot be laid out again, and then put back, has its book opened where it was left when the menu closes on the note.
 
 The tests of books that have no bundle the viewer can use check that:
 

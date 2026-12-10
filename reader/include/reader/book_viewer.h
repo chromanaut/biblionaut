@@ -270,6 +270,7 @@ class BookViewer final : public Screen, private MenuSource {
     kBookNotImported,  // The book has no bundle that the viewer can use, and it could not make one now.
     kBookNotOpened,    // The viewer cannot open the book, or show its page (NotOpened holds the reason).
     kNoBooks,          // The folder has no books.
+    kNoCard,           // There is no memory card that storage could start.
   };
 
   // Why the viewer cannot open a book, or show the page where the book was,
@@ -599,8 +600,16 @@ class BookViewer final : public Screen, private MenuSource {
   // Shows the note that the viewer cannot open the book, or show its page, for
   // the reason `plain`, which the note states; the log states `why`.
   void NotOpenedNote(NotOpened plain, std::string_view why) noexcept;
-  // Shows the note that the folder has no books.
-  void ShowNoBooks() noexcept;
+  // Shows the note that the folder has no books, or, where the shelf's
+  // listing returned `listed` kAbsent, that there is no memory card, and logs
+  // which.
+  void ShowNoBooks(core::StorageStatus listed) noexcept;
+  // Starts storage again, which finds a card that someone has put in, or taken
+  // out and put back, and changes nothing while the card that was there still
+  // answers. On a device, finding no card takes an attempt to start one, and a
+  // second attempt where the first fails within half a second, as it does for
+  // an empty slot (docs/storage.md).
+  void LookForCard() noexcept;
   // Shows the note `note` of the chapter that the finder looked for, whose
   // record is `record`, as its page.
   void ShowNote(Note note, const epub::BundleChapter& record) noexcept;

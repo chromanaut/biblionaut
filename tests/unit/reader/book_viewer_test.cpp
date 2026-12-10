@@ -1893,7 +1893,8 @@ TEST(BookViewer, ReportsWhenTheCardHasNoBooks) {
   EXPECT_TRUE(fixture.Said("book: /books holds no book"));
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoBooks);
   EXPECT_EQ(fixture.viewer->NoteTitle(), "No books");
-  EXPECT_EQ(fixture.viewer->NoteText(), "Copy EPUB files to the books folder on the memory card.");
+  EXPECT_EQ(fixture.viewer->NoteText(),
+            "Copy EPUB files to the books folder on the memory card, then open and close the menu.");
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   EXPECT_TRUE(fixture.Said("book: the note that there are no books in /books"));
@@ -1907,6 +1908,50 @@ TEST(BookViewer, ReportsWhenTheCardHasNoBooks) {
   ASSERT_TRUE(fixture.Choose({}));
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoBooks);
   fixture.Book("book", {Short(1)});
+  ASSERT_TRUE(fixture.Choose({}));
+  EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
+}
+
+TEST(BookViewer, ReportsWhenThereIsNoCardAndFindsOnePutInLater) {
+  Fixture fixture;
+  fixture.Book("book", {Short(1)});
+  fixture.storage.TakeOut();
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
+  EXPECT_TRUE(fixture.Said("book: there is no memory card"));
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoCard);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "No memory card");
+  EXPECT_EQ(fixture.viewer->NoteText(),
+            "Put in a memory card with EPUB files in its books folder, then open and close the menu.");
+  EXPECT_FALSE(fixture.viewer->Glyphs().empty());
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  EXPECT_TRUE(fixture.Said("book: the note that there is no memory card"));
+  // Closing the menu makes the viewer look for the card again. First there is
+  // none, and then someone has put the card in, and the viewer opens its book.
+  ASSERT_TRUE(fixture.Choose({}));
+  EXPECT_TRUE(fixture.Said("book: found no memory card (absent)"));
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoCard);
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  fixture.storage.PutBack();
+  ASSERT_TRUE(fixture.Choose({}));
+  EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
+}
+
+TEST(BookViewer, FindsTheBooksCopiedToTheCardWhileItWasOut) {
+  Fixture fixture;
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoBooks);
+  // Someone takes the card out, copies a book to it, and puts it back. Until
+  // storage starts again, the card answers nothing.
+  fixture.Book("book", {Short(1)});
+  fixture.storage.TakeOut();
+  fixture.storage.PutBack();
   ASSERT_TRUE(fixture.Choose({}));
   EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
@@ -2884,6 +2929,31 @@ TEST(BookViewer, ShowsANoteWhenTheCardFailsWhileThePageIsLaidOutAgainAfterTheMen
   fixture.Go(Button::kConfirm);
   fixture.Go(Button::kBack);
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+80");
+}
+
+TEST(BookViewer, OpensTheBookAgainWhereItWasLeftFromACardTakenOutAndPutBack) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  const std::string where = fixture.Where();
+  ASSERT_NE(where, "chapter 1 at 0+0");
+  fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+  ASSERT_EQ(fixture.LeftAt("book"), where);
+  // The card is out when the menu closes on a new size, so the viewer cannot
+  // lay the page out again.
+  fixture.storage.TakeOut();
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened);
+  EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kPageNotRead);
+  // Someone puts the card back. Closing the menu on the note finds the card,
+  // and opens the book where it was left, in the new size.
+  fixture.storage.PutBack();
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone) << fixture.AllLines();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+80");
 }
 

@@ -67,11 +67,12 @@ BookShelf::BookShelf(core::Storage& storage, core::Clock& clock, core::TraceStre
 
 BookShelf::~BookShelf() = default;
 
-void BookShelf::List() noexcept {
+core::StorageStatus BookShelf::List() noexcept {
   names_.clear();
   core::DirectoryHandle directory = core::kNoDirectory;
-  if (storage_.OpenDirectory(kFolder, directory) != core::StorageStatus::kOk) {
-    return;
+  if (const core::StorageStatus opened = storage_.OpenDirectory(kFolder, directory);
+      opened != core::StorageStatus::kOk) {
+    return opened;
   }
   bool more = false;  // The folder holds more EPUBs than the shelf keeps.
   std::array<char, kLongestName + 1> name{};
@@ -94,6 +95,7 @@ void BookShelf::List() noexcept {
   if (more) {
     stream_.SendText("book: the folder holds more books than the shelf lists; it lists the first by name");
   }
+  return core::StorageStatus::kOk;
 }
 
 std::string BookShelf::EpubPath() const {

@@ -252,16 +252,13 @@ void BookViewer::Start() noexcept {
     }
   }
   state_ = State::kReady;
-  shelf_.List();
+  const core::StorageStatus listed = shelf_.List();
   if (shelf_.Names().empty()) {
-    LogLine line;
-    line.Text("book: ").Text(kFolder).Text(" holds no book");
-    stream_.SendText(line.View());
+    ShowNoBooks(listed);
     if (tour_) {
       tourDone_ = true;
       stream_.SendText("book: the tour is done.");
     }
-    ShowNoBooks();
     return;
   }
   OpenBook(0);
@@ -485,12 +482,16 @@ bool BookViewer::TakeAsked() noexcept {
     case Asked::kReturn:
       if (!hasPage_) {
         // With no books, the shelf lists the folder again. Otherwise the book
-        // had nothing to show, and the viewer opens it again.
+        // had nothing to show, and the viewer opens it again. Either way, the
+        // viewer first looks for the card again, since someone may have put
+        // one in, or taken the card out to copy books to it and put it back.
+        LookForCard();
+        core::StorageStatus listed = core::StorageStatus::kOk;
         if (shelf_.Names().empty()) {
-          shelf_.List();
+          listed = shelf_.List();
         }
         if (shelf_.Names().empty()) {
-          ShowNoBooks();
+          ShowNoBooks(listed);
           return true;
         }
         flight_ = Asked::kBook;
@@ -1322,17 +1323,38 @@ void BookViewer::NotOpenedNote(NotOpened plain, std::string_view why) noexcept {
   DrawAndShowNote();
 }
 
-void BookViewer::ShowNoBooks() noexcept {
-  note_ = Note::kNoBooks;
+void BookViewer::ShowNoBooks(core::StorageStatus listed) noexcept {
+  LogLine line;
+  const bool noCard = listed == core::StorageStatus::kAbsent;
+  if (noCard) {
+    line.Text("book: there is no memory card");
+  } else {
+    line.Text("book: ").Text(kFolder).Text(" holds no book");
+    if (listed != core::StorageStatus::kOk) {
+      line.Text(" (").Text(core::StorageStatusName(listed)).Text(")");
+    }
+  }
+  stream_.SendText(line.View());
+  note_ = noCard ? Note::kNoCard : Note::kNoBooks;
   noteReason_ = 0;
   page_ = layout::ChapterPage{};
   hasPage_ = false;
   needsShow_ = false;
-  noteTitle_ = "No books";
-  noteText_ = "Copy EPUB files to the ";
+  noteTitle_ = noCard ? "No memory card" : "No books";
+  noteText_ = noCard ? "Put in a memory card with EPUB files in its " : "Copy EPUB files to the ";
   noteText_ += kFolder.substr(1);
-  noteText_ += " folder on the memory card.";
+  noteText_ += noCard ? " folder" : " folder on the memory card";
+  noteText_ += ", then open and close the menu.";
   DrawAndShowNote();
+}
+
+void BookViewer::LookForCard() noexcept {
+  const core::StorageStatus found = storage_.Start();
+  if (found != core::StorageStatus::kOk) {
+    LogLine line;
+    line.Text("book: found no memory card (").Text(core::StorageStatusName(found)).Text(")");
+    stream_.SendText(line.View());
+  }
 }
 
 void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept {
@@ -2008,9 +2030,12 @@ void BookViewer::Finished() noexcept {
   ++shown_;
   needsShow_ = false;
   LogLine line;
-  if (note_ == Note::kBookNotImported || note_ == Note::kBookNotOpened || note_ == Note::kNoBooks) {
+  if (note_ == Note::kBookNotImported || note_ == Note::kBookNotOpened || note_ == Note::kNoBooks ||
+      note_ == Note::kNoCard) {
     if (note_ == Note::kNoBooks) {
       line.Text("book: the note that there are no books in ").Text(kFolder);
+    } else if (note_ == Note::kNoCard) {
+      line.Text("book: the note that there is no memory card");
     } else if (note_ == Note::kBookNotOpened) {
       line.Text("book: ")
           .Text(shelf_.Name())

@@ -36,10 +36,12 @@ namespace bn::reader {
 // While no page is being shown, the panel can write a page ahead of showing it
 // (Prepare(), core::Display::Prepare()), so that when the page is shown as a
 // page turned, its refresh starts at once. This applies only to a page that the
-// cadence below would show with a fast refresh. The panel treats a page written
-// ahead as the picture it wrote until it shows that page; if the list changes
-// before then, this class passes the list as another picture, which the panel
-// writes like any other.
+// cadence below would show with a fast refresh. A page turned to while the
+// panel is still writing it ahead is not written again: the panel continues
+// from the strip it had reached. The panel treats a page written ahead as the
+// picture it wrote until it shows that page; if the list changes before then,
+// this class passes the list as another picture, which the panel writes like
+// any other.
 //
 // The first page is shown with a full refresh. A page turned (Change::kTurn) is
 // shown with a fast refresh, which drives only the pixels that change. Every
@@ -216,9 +218,12 @@ class GlyphPanel {
   // Show() of it as a page turned starts the refresh at once. It does so only
   // if no page is being shown, the next page turned would be shown with a fast
   // refresh, and the panel accepts it. The panel writes its strips in the
-  // following turns (Tick(), WorkWaiting()). A Show() while the panel writes
-  // them stops that writing, and the panel then writes the page again in full
-  // (core::Display::Abandon()). True if the panel accepted it.
+  // following turns (Tick(), WorkWaiting()). A Show() of the page as a page
+  // turned while the panel writes them continues that writing, and the refresh
+  // starts once the last strip is written. A Show() of it anew has a half
+  // refresh, for which a panel that keeps two planes, such as the X4's or the
+  // X3's, writes the page again in full, into both; the T5's panel continues
+  // the writing for any refresh. True if the panel accepted it.
   [[nodiscard]] bool Prepare() noexcept;
   // Whether the page in the list has been given to the panel to write ahead,
   // and has not changed or been shown since.
@@ -330,8 +335,9 @@ class GlyphPanel {
   // and each pixel after it is one step on from the one before.
   template <typename InkAt>
   void PutRow(const Band& band, std::int32_t x0, std::int32_t x1, std::int32_t y, InkAt inkAt) noexcept;
-  // Passes the page to the panel, if the panel is free.
-  void Hand() noexcept;
+  // Passes the page to the panel, if the panel is free, or if `ahead`, the page
+  // is the one the panel is writing ahead, which the panel accepts while busy.
+  void Hand(bool ahead = false) noexcept;
   // The page is shown.
   Turn Shown() noexcept;
 

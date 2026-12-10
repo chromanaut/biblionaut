@@ -548,6 +548,7 @@ The tests of pages drawn ahead check that:
 - Down shows the same page, pixel for pixel, whether the viewer was laying out the page after, drawing it, making its picture, or writing it, or had finished;
 - when a second Down skips a page that the first Down claimed from the work ahead while the viewer was still drawing it, the log line of the page after it does not report `drawn ahead in`;
 - Up while the panel writes the page after ahead stops that writing, and the viewer writes and shows the page before as it would with nothing written ahead;
+- Down while the panel writes the page after ahead continues that writing: the panel writes each band of the page once, shows it with a fast refresh, and the page's log line reports `written ahead in`;
 - the viewer draws the fifteenth page turned ahead, but does not write it ahead;
 - the viewer logs a page's pictures when it uses the page, before the page's own line, and not when it abandons the page;
 - pages turned through chapters that the viewer imports as the reader reaches them, freeing all the memory it can for each import, match the pages with nothing drawn ahead;

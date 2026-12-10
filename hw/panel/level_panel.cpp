@@ -63,7 +63,10 @@ bool LevelPanel::Start() noexcept {
 }
 
 bool LevelPanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::uint64_t /*restAfterUs*/) noexcept {
-  if (!started_ || Busy() || core::BitsPerPixel(picture.Levels()) == 0) {
+  // The panel accepts the picture that it is writing ahead, although it is
+  // busy writing it.
+  const bool ahead = phase_ == Phase::kPreparing && prepared_ == &picture;
+  if (!started_ || (Busy() && !ahead) || core::BitsPerPixel(picture.Levels()) == 0) {
     return false;
   }
   report_ = {};
@@ -73,6 +76,18 @@ bool LevelPanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::
   }
   mode_ = mode;
   report_.mode = mode;
+  if (ahead) {
+    // Every refresh shows the next image, which is where the panel is writing
+    // the picture. The rest of the pass becomes the strips for the refresh,
+    // timed from now, and keeps the grays found in the strips already written.
+    prepared_ = nullptr;
+    BN_TRACE_TOP_SPAN_SINCE(kSpanPicturePass, pass_.traceStartUs, kAheadPass);
+    pass_.ahead = false;
+    pass_.startedUs = clock_.NowUs();
+    pass_.traceStartUs = BN_TRACE_NOW();
+    phase_ = Phase::kWriting;
+    return true;
+  }
   if (prepared_ == &picture) {
     // Written ahead, and nothing has been written into the next image since.
     prepared_ = nullptr;

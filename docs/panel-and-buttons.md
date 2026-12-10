@@ -223,6 +223,9 @@ After such a release, the panel lets a refresh in progress finish, but skips the
 The drawing code can have a picture written ahead of time (`Display::Prepare()`), as the pattern viewer does with the next picture, so that a fast refresh of it starts immediately; the panel tracks whether that picture is still where it was written.
 If the drawing code abandons a picture that is being written ahead (`Display::Abandon()`), the panel stops writing it and accepts the next picture immediately.
 The plane it was writing into then holds unknown contents, and the panel writes the picture again in full if it is shown.
+If the drawing code shows the picture while the panel is still writing it ahead, the panel accepts it although it is busy (`Display::Show()`).
+For a fast refresh, which needs only the new-image plane, the panel continues writing from the strip it had reached, and starts the refresh after the last strip.
+A half or full refresh needs the picture in both planes, so the panel stops writing it ahead and writes it again in full.
 The simulated panel keeps its planes the way its device's controller does, so the tests catch a mistake here.
 
 A controller can stop answering: its BUSY line never reports the end of a refresh, or it rejects a write.

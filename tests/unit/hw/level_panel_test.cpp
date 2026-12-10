@@ -14,6 +14,7 @@
 #include "core/display.h"
 #include "hw/level_controller.h"
 #include "hw/level_frames.h"
+#include "hw/trace_ids.h"
 #include "trace_fakes.h"
 
 namespace bn::hw {
@@ -328,6 +329,55 @@ TEST_F(LevelPanelTest, StopsWritingAPictureAheadOnceItIsAbandonedAndWritesItInFu
   EXPECT_EQ(bands.asked, 1 + static_cast<int>(bands.StripCount()));
   EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
   EXPECT_TRUE(Shows(Bands, 4));
+}
+
+TEST_F(LevelPanelTest, ContinuesWritingAPictureItIsWritingAheadWhenItIsShown) {
+  // By any refresh: each of them shows the next image, which holds the strips
+  // written ahead.
+  test::TraceFixture<512> trace;
+  for (const core::RefreshMode mode : {core::RefreshMode::kFast, core::RefreshMode::kHalf, core::RefreshMode::kFull}) {
+    LevelPanel levels{fake, clock};
+    ASSERT_TRUE(levels.Start());
+    Picture squares(2, Squares);
+    Picture bands(4, Bands);
+    ASSERT_TRUE(levels.Show(squares, core::RefreshMode::kFull, 0));
+    for (int round = 0; round < 100 && levels.Busy(); ++round) {
+      levels.Tick(clock.now + 10'000);
+      fake.busy = false;
+    }
+    ASSERT_FALSE(levels.Busy());
+    static_cast<void>(test::ArgsOf(trace, kSpanPicturePass));
+
+    // One strip written ahead. Meanwhile the panel accepts no other picture.
+    bands.ready = 1;
+    ASSERT_TRUE(levels.Prepare(bands));
+    levels.Tick(clock.now + 10'000);
+    ASSERT_EQ(bands.asked, 1);
+    ASSERT_TRUE(levels.Busy());
+    EXPECT_FALSE(levels.Show(squares, mode, 0));
+    // The panel times only the strips it writes after the request, which take
+    // no time by this clock.
+    clock.now += 5'000;
+    ASSERT_TRUE(levels.Show(bands, mode, 0));
+    EXPECT_TRUE(levels.Holding());
+    EXPECT_EQ(bands.refreshes, 0);
+    bands.ready = std::numeric_limits<std::size_t>::max();
+    for (int round = 0; round < 100 && (levels.Busy() || levels.Holding()); ++round) {
+      levels.Tick(clock.now + 10'000);
+      fake.busy = false;
+    }
+    EXPECT_EQ(bands.asked, static_cast<int>(bands.StripCount())) << std::to_underlying(mode);
+    EXPECT_EQ(bands.refreshes, 1);
+    EXPECT_EQ(bands.shown, 1);
+    EXPECT_EQ(levels.LastShow().mode, mode);
+    EXPECT_TRUE(levels.LastShow().grays);
+    EXPECT_EQ(levels.LastShow().writeUs, 0U);
+    EXPECT_TRUE(Shows(Bands, 4)) << std::to_underlying(mode);
+    // The strips written ahead are a pass of their own in the trace, and the
+    // rest are the strips for the refresh.
+    EXPECT_EQ(test::ArgsOf(trace, kSpanPicturePass), (std::vector<std::uint32_t>{3, 0}));
+    fake.refreshes.clear();
+  }
 }
 
 TEST_F(LevelPanelTest, WaitsForAStripThatIsNotReady) {

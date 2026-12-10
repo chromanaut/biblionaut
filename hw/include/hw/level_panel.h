@@ -25,6 +25,11 @@ namespace bn::hw {
 // shows, which is from the first half or full refresh after Start(). Until
 // then the panel makes a half refresh instead of a requested fast one.
 //
+// The panel can write a picture into the next image ahead of showing it
+// (Prepare()). Every refresh shows the next image, so a Show() of that picture
+// by any refresh starts the refresh at once, or, while the panel is still
+// writing the picture, continues the writing from the strip it had reached.
+//
 // If the controller rejects a refresh, could not send one (LevelController::
 // LastSent()), or does not finish one within kGiveUpUs, the panel has failed
 // (Failed()). It makes no further call to the picture, which is not on the

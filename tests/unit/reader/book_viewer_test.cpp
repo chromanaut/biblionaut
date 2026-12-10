@@ -4330,6 +4330,59 @@ TEST(BookViewer, StopsWritingThePageAfterAheadAtOnceWhenAPressRequestsAnotherPag
   EXPECT_LE(writtenBefore(fixture, from), wanted + 1);
 }
 
+TEST(BookViewer, WritesThePageAfterOnceWhenDownComesWhileThePanelWritesItAhead) {
+  // Counts the bands written from call `from` onward, before the next refresh.
+  const auto writtenBefore = [](const Fixture& fixture, std::size_t from) {
+    std::size_t count = 0;
+    for (std::size_t i = from; i < fixture.display.calls.size() && fixture.display.calls[i].op != Op::kRefresh; ++i) {
+      count += fixture.display.calls[i].op == Op::kWrite ? 1 : 0;
+    }
+    return count;
+  };
+  // Down from the second page, with nothing drawn ahead.
+  Fixture plain;
+  plain.Book("book", {Short(30)});
+  plain.Start();
+  plain.Settle();
+  plain.Go(Button::kDown);
+  const std::size_t plainFrom = plain.display.calls.size();
+  plain.Go(Button::kDown);
+  ASSERT_EQ(plain.Where(), "chapter 1 at 18+0");
+  const std::size_t wanted = writtenBefore(plain, plainFrom);
+  ASSERT_GT(wanted, 2U);
+
+  // Down while the panel writes ahead the page after the second, with a band or
+  // two of it written. The panel writes the rest of that page, and each band
+  // of it once.
+  Fixture fixture;
+  fixture.drawAhead = true;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  fixture.clock.step = 30000;
+  const std::size_t from = fixture.display.calls.size();
+  const std::size_t written = fixture.display.Count(Op::kWrite);
+  for (int turn = 0; turn < 1000 && fixture.display.Count(Op::kWrite) == written; ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_GT(fixture.display.Count(Op::kWrite), written);
+  ASSERT_LT(fixture.display.Count(Op::kWrite), written + wanted);
+  fixture.Press(Button::kDown);
+  fixture.clock.step = 10;
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 18+0");
+  EXPECT_TRUE(fixture.display.shownLevels == plain.display.shownLevels);
+  EXPECT_EQ(writtenBefore(fixture, from), wanted);
+  const std::vector<std::string> panel = fixture.LinesThatBegin("book: the panel: ");
+  ASSERT_EQ(panel.size(), 3U) << fixture.AllLines();
+  EXPECT_NE(panel[2].find(" (written ahead in "), std::string::npos) << panel[2];
+  EXPECT_NE(panel[2].find(", fast refresh "), std::string::npos) << panel[2];
+}
+
 TEST(BookViewer, LaysOutThePageBeforeAheadSoThatUpOnlyDrawsAndWritesIt) {
   Fixture fixture;
   fixture.drawAhead = true;

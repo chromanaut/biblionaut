@@ -60,7 +60,9 @@ Once the panel has finished showing a page, the glyph panel can pass the panel a
 The glyph panel passes the panel nothing to write ahead of the first page, or of a page that the cadence shows with a half refresh, which writes both planes anyway.
 The panel treats a page written ahead as a fixed picture until it shows that page.
 If the list changes before then, the glyph panel passes the panel the new list as another picture, which the panel writes like any other, so the panel never shows what it wrote ahead for a different page.
-If the viewer requests a page while the panel writes it ahead, the panel shows it once the writing is done and does not write it again.
+If the viewer requests a page as a page turned while the panel writes it ahead, the panel continues the writing from the band it had reached, starts the refresh after the last band, and writes no band twice.
+A page requested anew has a half refresh, which on a panel that keeps two planes, such as the X4's or the X3's, needs the page in both, so that panel writes it again in full.
+The T5's panel continues the writing for any refresh, since every refresh shows the image it is writing ([The T5](t5.md)).
 `GiveBackMemory()` frees the list, its bands and a picture's row, once the caller has waited until the panel is not writing a page from them.
 A page whose refresh has already started finishes without them.
 `TakeMemoryBack()` allocates them again.
@@ -144,7 +146,8 @@ They check that:
 - a half refresh shows a page correctly when the old-image plane was emptied before the panel wrote it again;
 - the panel reports the times measured from a button press;
 - a page written ahead starts its refresh first, with nothing written before it;
-- a page requested while the panel writes it ahead is written once;
+- a page turned to before the panel has written any of it ahead, part way through, or after its last band, is written once, into the new-image plane alone, and the panel times only the bands it writes after the request;
+- a page requested anew part way through writing it ahead is written again in full, into both planes;
 - when the list changes after a page was written ahead, the panel writes the page again and shows the list as it now is;
 - when the list changes while the panel writes a page ahead, the panel writes no more of that page;
 - `GiveBackMemory()` frees the memory once a page's refresh has started, the page finishes without it, and `TakeMemoryBack()` allocates it again to show another page;

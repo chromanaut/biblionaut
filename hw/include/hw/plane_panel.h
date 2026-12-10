@@ -42,6 +42,11 @@ namespace bn::hw {
 //    alone; with a half or full refresh among them, reading the planes back
 //    found them elsewhere. So this class treats what either plane holds as
 //    not known, and writes a picture written ahead again.
+//  - A picture written ahead (Prepare()) goes into the new-image plane alone,
+//    which is all that a fast refresh of it needs. A Show() of it by a fast
+//    refresh while the panel is still writing it continues the writing from
+//    the strip it had reached. A half or full refresh needs the picture in
+//    both planes, so the panel then writes it again in full.
 //
 // The panel converts a picture's pixels, at any of its levels, into the
 // planes' bits through a lookup table for each byte, kChunkBytes of each

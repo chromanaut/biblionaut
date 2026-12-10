@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "core/clock.h"
 #include "core/trace.h"
@@ -50,6 +51,21 @@ struct TraceFixture {
   std::array<core::TraceRecord, Capacity> storage{};
   core::Tracer tracer{storage, clock, sync};
 };
+
+// Drains the records from `trace`, and returns the argument of each record of
+// `id` among them, in order.
+template <std::size_t Capacity>
+std::vector<std::uint32_t> ArgsOf(TraceFixture<Capacity>& trace, core::SpanId id) {
+  std::array<core::TraceRecord, Capacity> records{};
+  const std::size_t count = trace.tracer.Drain(records);
+  std::vector<std::uint32_t> args;
+  for (std::size_t i = 0; i < count; ++i) {
+    if (records.at(i).id == id) {
+      args.push_back(records.at(i).arg);
+    }
+  }
+  return args;
+}
 
 inline constexpr core::SpanId kSpanOuter = core::MakeSpanId(core::TracePart::kCore, 1);
 inline constexpr core::SpanId kSpanInner = core::MakeSpanId(core::TracePart::kCore, 2);

@@ -158,6 +158,13 @@ def pixels(length: tuple, reader: int, page: int) -> int:
     return (length[0] * reader * 100 + length[1] * reader * 50 + length[2] * page + 3200) // 6400
 
 
+def picture_pixels(length: tuple, reader: int, across: int) -> int:
+    """A length that a book declares for a picture, in pixels, rounded to the nearest: an em is the reader's size, a
+    book's pixel is one of the panel's, as the picture's own pixels are, and a percentage is of `across`. A length
+    that is not positive is 0, which declares nothing."""
+    return max((length[0] * reader * 100 + length[1] * 800 + length[2] * across + 3200) // 6400, 0)
+
+
 def held(value: int, least: int, most: int) -> int:
     return max(least, min(most, value))
 
@@ -226,12 +233,21 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
             line = of_step(multiple) if multiple else pixels(tuple(amounts), size, page)
             line = max(line if most_line is None else min(line, of_step(most_line)), of_step(least_line or 0))
         if block["kind"] == PICTURE_BLOCK and block["pictures"] and block["pictures"][0][2] == 0:
-            picture, declared, _ = block["pictures"][0]
-            line = pixels(declared, size, page)
-            line = line if line > 0 else 100
-            if picture in chapter["sizes"]:
+            picture, declared_height, _, declared_width = block["pictures"][0]
+            # A percentage of the width is of the block's lines, and one of the height counts for nothing. The
+            # picture keeps its shape within what the book declares, and is no wider than the block's first line.
+            across = max(block["first"] // 4, 1)
+            wide_as = picture_pixels(declared_width, size, block["rest"] // 4)
+            high_as = picture_pixels((declared_height[0], declared_height[1], 0), size, 0)
+            line = high_as if high_as > 0 else 100
+            if picture in chapter["sizes"] and all(chapter["sizes"][picture]):
                 wide, high = chapter["sizes"][picture]
-                line = high * page // wide if wide > page else high
+                line = high_as if high_as > 0 else high
+                if wide_as > 0:
+                    from_width = (high * wide_as + wide // 2) // wide
+                    line = min(from_width, high_as) if high_as > 0 else from_width
+                if line * wide > across * high:
+                    line = high * across // wide
             line = min(line, PAGE[1])
         block["line"] = held(line, 1, 65535)
         most_space = min(pages_tool.share(most_space, PAGE[1], 65535), 65535)

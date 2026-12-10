@@ -72,7 +72,13 @@ It also assigns each run of a block's text one of the measure's style numbers, a
 - **A line's height is what its block specifies**: a multiple of the step at which the block's text is laid out, or a length, limited as described below.
   Where the block specifies nothing, or `line-height: normal`, the line height is the distance from one baseline to the next in the regular face of the role the reader chose at that step, so that a paragraph that the book sets in the other family class has lines as far apart as the rest.
 - **The space above a block and the space after it** are the lengths that the block's record specifies, never negative, and limited as described below.
-- **A block that is a picture** has lines as high as the picture, scaled down to fit the page's width.
+- **A block that is a picture** has lines as high as the document declares the picture, or as high as its declared width makes it, in proportion to the picture's own size.
+  Where the document declares both, the picture keeps its own shape and fits within both.
+  Where it declares neither, the lines are as high as the picture's own pixels.
+  A picture wider than the block's first line, where the page drawer draws it, is scaled down to that width.
+  A length in CSS pixels counts as that many of the panel's pixels, as the picture's own pixels do, so that a picture that the document declares at its own size is drawn as one that declares nothing.
+  So where the reader's size is above 16 pixels, a picture is smaller beside the text than a browser shows it, whether the document declares its size or not.
+  A percentage of the width is of the width of the block's lines, and a percentage of the height counts for nothing, as in CSS, where the block that holds the picture has no height of its own.
   Where the picture's size is not known, its lines are as high as the document declares the picture, and where neither is known, they are 100 pixels high.
   In every case they are at least one pixel high and no higher than the page.
 
@@ -249,6 +255,7 @@ The tests check each behavior described above:
 - lengths at their largest and below zero
 - the hyphenator of a run's language given to the run, none to a run in a language that no hyphenator serves, and none to a heading
 - the widths, heights, spaces and pictures of blocks
+- a picture's declared width and height in each unit, alone and together, larger and smaller than the picture, and in a block with margins and an indent
 - each margin, an indent, a hanging indent, the margins of nested blocks, the spaces and a line's height limited to their limits, or not limited, in a block read from either side, and a line height of zero taken as normal
 
 For a drop cap, they add outlines of boxes to the image, and check the number of lines that its size calls for, the lines that a tail of each depth adds, its height against the lines and the text's capitals, its ink and the space after it, the pen position of each character, its face, each reason for it not to be dropped, and that the measure's numbers stay unchanged.

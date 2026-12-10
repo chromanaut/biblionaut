@@ -1254,18 +1254,17 @@ TEST_F(FaceSettingTest, FitsAPictureToThePage) {
   EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 600);
   picture = {.number = 0, .width = 65535, .height = 65535, .sized = true};
   EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 400);
-  // The setting uses the picture's own size before what the document declares.
-  picture = {.number = 0, .width = 200, .height = 150, .sized = true};
-  EXPECT_EQ(setting_.PictureHeight(block, Em(64), Em(640), &picture), 150);
 
   // A picture whose size is not known is as high as the document declares it,
   // or as high as a picture about which nothing is known.
   picture.sized = false;
   EXPECT_EQ(setting_.PictureHeight(block, none, Em(128), &picture), 40);
   EXPECT_EQ(setting_.PictureHeight(block, none, Em(128), nullptr), 40);
+  EXPECT_EQ(setting_.PictureHeight(block, none, Px(800), nullptr), 100);
   EXPECT_EQ(setting_.PictureHeight(block, none, Em(6400), nullptr), 600);
   EXPECT_EQ(setting_.PictureHeight(block, Em(640), none, nullptr), FaceSetting::kUnknownPicture);
   EXPECT_EQ(setting_.PictureHeight(block, none, Em(-64), nullptr), FaceSetting::kUnknownPicture);
+  EXPECT_EQ(setting_.PictureHeight(block, none, Percent(50), nullptr), FaceSetting::kUnknownPicture);
   picture = {.number = 0, .width = 0, .height = 150, .sized = true};
   EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), FaceSetting::kUnknownPicture);
   picture = {.number = 0, .width = 150, .height = 0, .sized = true};
@@ -1276,6 +1275,58 @@ TEST_F(FaceSettingTest, FitsAPictureToThePage) {
   choices.pageHeight = 0;
   ASSERT_TRUE(setting_.Choose(choices));
   EXPECT_EQ(setting_.PictureHeight(block, none, none, nullptr), 1);
+}
+
+TEST_F(FaceSettingTest, SizesAPictureAsTheBookDeclaresItAndKeepsItsShape) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  SegmentBlock block;
+  const StyleLength none;
+  const SegmentPicture picture{.number = 0, .width = 200, .height = 150, .sized = true};
+  // A picture that the book declares at its own size, in CSS pixels, is as high
+  // as one that declares nothing, whatever the reader's size.
+  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, Px(1600), none, &picture), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, Px(1600), Px(1200), &picture), 150);
+  // A declared width sets the height in proportion, and a declared height is
+  // the height.
+  EXPECT_EQ(setting_.PictureHeight(block, Px(800), none, &picture), 75);
+  EXPECT_EQ(setting_.PictureHeight(block, none, Px(800), &picture), 100);
+  EXPECT_EQ(setting_.PictureHeight(block, Em(320), none, &picture), 75);  // 5em, 100 pixels.
+  EXPECT_EQ(setting_.PictureHeight(block, none, Em(64), &picture), 20);
+  // Where the book declares both, the picture keeps its shape within them.
+  EXPECT_EQ(setting_.PictureHeight(block, Px(800), Px(800), &picture), 75);
+  EXPECT_EQ(setting_.PictureHeight(block, Px(1600), Px(400), &picture), 50);
+  // A percentage of the width is of the block's lines; one of the height
+  // counts for nothing.
+  EXPECT_EQ(setting_.PictureHeight(block, Percent(50), none, &picture), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, Percent(100), none, &picture), 300);
+  EXPECT_EQ(setting_.PictureHeight(block, none, Percent(50), &picture), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, Px(800), Percent(100), &picture), 75);
+  // A length that is not positive declares nothing.
+  EXPECT_EQ(setting_.PictureHeight(block, Px(-800), none, &picture), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, none, Em(-64), &picture), 150);
+  // A picture declared wider than its own pixels is enlarged, up to the width
+  // of the block's lines, and a declared height that would make it wider than
+  // them gives way to them.
+  EXPECT_EQ(setting_.PictureHeight(block, Px(3200), none, &picture), 300);
+  EXPECT_EQ(setting_.PictureHeight(block, Px(4800), none, &picture), 300);
+  EXPECT_EQ(setting_.PictureHeight(block, none, Px(8000), &picture), 300);
+
+  // In a block with margins, the picture fits within its first line, and a
+  // percentage is of the width of its lines: here 340 pixels, and the first 310.
+  block.style.marginLeft = Em(64);        // 20 pixels.
+  block.style.marginRight = Percent(10);  // 40.
+  block.style.indent = Em(96);            // 30.
+  const SegmentPicture wide{.number = 0, .width = 620, .height = 100, .sized = true};
+  EXPECT_EQ(setting_.PictureHeight(block, none, none, &wide), 50);
+  EXPECT_EQ(setting_.PictureHeight(block, Percent(50), none, &wide), 27);  // 170 wide.
+  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 150);
+
+  // Nothing but the width of the block's lines and the page's height limits it.
+  ReadingChoices choices = Choices(FaceRole::kSerif, 20);
+  choices.pageHeight = 120;
+  ASSERT_TRUE(setting_.Choose(choices));
+  EXPECT_EQ(setting_.PictureHeight(SegmentBlock{}, none, Px(1600), &picture), 120);
 }
 
 TEST_F(FaceSettingTest, DropsNoCapitalInAnImageWithNoOutlines) {

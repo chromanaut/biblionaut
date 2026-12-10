@@ -58,7 +58,7 @@ For each page, the viewer passes it the segment reader with the chapter open, th
   Every line it draws is a part of that picture, which the drawer places along the line as many times as the line needs.
   The drawer does not draw a line that has no room left for it, and counts it.
 - **The drawer draws a picture that stands alone in its block in its line.**
-  The pager made that line as high as the picture, or as high as the page's width or height allows.
+  The pager made that line as high as the setting sizes the picture ([The face setting](face-setting.md)), within the width of the block's first line and the page's height.
   The drawer draws the picture as wide as that height makes it, within the line's width, and aligns it horizontally as the block's lines are aligned; in a justified block, the drawer places it where the block's lines start.
   It adds the picture to the page's pictures ([Page pictures](page-pictures.md)) and places it in the list as a box whose rows those pictures supply, once the viewer has made them.
   A page has at most eight pictures.

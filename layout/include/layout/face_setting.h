@@ -132,10 +132,14 @@
 // The space above a block and the space after it are the lengths that the
 // block's record states, never negative, and held to their limit.
 //
-// A block that is a picture has lines as high as the picture, scaled down to
-// fit the page's width if it is wider and held to the page's height; as high as
-// the document declares the picture, where its size is not known; and
-// kUnknownPicture pixels where neither is known.
+// A block that is a picture has lines as high as the book declares the
+// picture, or as its declared width makes it, keeping the picture's shape; as
+// high as the picture's own pixels where the book declares neither; scaled down
+// to fit the block's first line where it is wider; and held to the page's
+// height. A length in CSS pixels counts as that many of the panel's pixels, and
+// a percentage of the height counts for nothing. Where the picture's size is not
+// known, its lines are as high as the book declares it, or kUnknownPicture
+// pixels.
 //
 // The hyphenator of a run's language breaks the run's words, as the code that
 // opened the chapter worked out (layout/chapter_hyphenators.h, HyphenateIn()).

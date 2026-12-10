@@ -728,15 +728,43 @@ bool FaceSetting::Rule(const epub::SegmentBlock& block, std::uint16_t lineHeight
   return true;
 }
 
-std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& /*block*/, const epub::StyleLength& /*width*/,
+std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
                                          const epub::StyleLength& height,
                                          const epub::SegmentPicture* picture) noexcept {
-  const std::int64_t page = choices_.pageWidth;
-  std::int64_t lineHeight = Pixels(height);
-  lineHeight = lineHeight > 0 ? lineHeight : kUnknownPicture;
+  // The picture stands in the block's first line, which the page drawer draws
+  // it within. A percentage of its width is of the width of the block's lines,
+  // as CSS takes it of the block that holds the picture.
+  const BlockPlace place = PlaceOf(block);
+  const std::int64_t room = std::max<std::int64_t>(place.firstWidth, 1);
+  // A length in CSS pixels counts as that many of the panel's pixels, as the
+  // picture's own pixels do, so that a picture that the book declares at its
+  // own size is as high as one that declares nothing. A length that is not
+  // positive declares nothing.
+  const auto pixels = [&](const epub::StyleLength& length, std::int64_t whole) {
+    const std::int64_t parts = (std::int64_t{length.em} * size_ * 100) + (std::int64_t{length.px} * 800) +
+                               (std::int64_t{length.percent} * whole);
+    return std::max<std::int64_t>((parts + (kPartsToAPixel / 2)) / kPartsToAPixel, 0);
+  };
+  const std::int64_t declaredWidth = pixels(width, place.restWidth);
+  // A percentage of the height counts for nothing, as in CSS, where the block
+  // that holds the picture has no height of its own.
+  const std::int64_t declaredHeight = pixels(height, 0);
+  std::int64_t lineHeight = declaredHeight > 0 ? declaredHeight : kUnknownPicture;
   if (picture != nullptr && picture->sized && picture->width != 0 && picture->height != 0) {
-    lineHeight =
-        picture->width > page ? (std::int64_t{picture->height} * page) / picture->width : std::int64_t{picture->height};
+    const std::int64_t across = picture->width;
+    const std::int64_t down = picture->height;
+    // As high as the book declares it, or as its declared width makes it,
+    // keeping its shape; within both where the book declares both; and as
+    // high as its own pixels where the book declares neither.
+    lineHeight = declaredHeight > 0 ? declaredHeight : down;
+    if (declaredWidth > 0) {
+      const std::int64_t fromWidth = ((down * declaredWidth) + (across / 2)) / across;
+      lineHeight = declaredHeight > 0 ? std::min(fromWidth, declaredHeight) : fromWidth;
+    }
+    // Scaled down to the width of the block's first line where it is wider.
+    if (lineHeight * across > room * down) {
+      lineHeight = (down * room) / across;
+    }
   }
   return Held(std::min<std::int64_t>(lineHeight, choices_.pageHeight), 1, 65535);
 }

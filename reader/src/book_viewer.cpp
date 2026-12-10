@@ -358,6 +358,13 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   if (action == Action::kNone) {
     return;
   }
+  if (panelDown_) {
+    // Whatever the press was for, the person reading cannot see it done: it
+    // starts the panel again (StartPanelAgain()).
+    restartAsked_ = true;
+    restartPress_ = {.atUs = event.timeUs, .button = event.button};
+    return;
+  }
   if (waitingCount_ == kMostWaiting) {
     LogLine line;
     line.Text("book: the viewer drops a press: ").Number(kMostWaiting).Text(" presses already wait");
@@ -855,7 +862,7 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
     case DrawnAhead::kWriting:
       switch (panel_.Tick(until, false)) {
         case GlyphPanel::Turn::kFailed:
-          Fail();
+          PanelFailed();
           return;
         case GlyphPanel::Turn::kIdle:
         case GlyphPanel::Turn::kShown:
@@ -910,6 +917,9 @@ bool BookViewer::WorkWaiting() const noexcept {
   if (state_ != State::kReady) {
     return false;
   }
+  if (panelDown_ && phase_ == Phase::kIdle) {
+    return restartAsked_ || sleepAsked_;
+  }
   switch (phase_) {
     case Phase::kIdle: {
       Goal before;
@@ -937,6 +947,11 @@ void BookViewer::Tick() noexcept {
   }
   const std::uint64_t now = clock_.NowUs();
   const std::uint64_t until = now + kSliceUs;
+  // With the panel down, the viewer waits for a press; an import continues.
+  if (panelDown_ && phase_ == Phase::kIdle) {
+    StartPanelAgain();
+    return;
+  }
   TakeWaiting();
   // The viewer cancels a chapter's import for sleep, and for a press the other
   // way from a page shown, as it abandons a pending page; any other request
@@ -973,7 +988,7 @@ void BookViewer::Tick() noexcept {
     case Phase::kIdle: {
       const bool busy = panel_.Busy(now);
       if (busy && panel_.Failed()) {
-        Fail();
+        PanelFailed();
         return;
       }
       if (!busy && sleepAsked_) {
@@ -983,7 +998,7 @@ void BookViewer::Tick() noexcept {
         if (display_.Sleep()) {
           state_ = State::kAsleep;
         } else if (display_.Failed()) {
-          Fail();
+          PanelFailed();
         }
         return;
       }
@@ -1077,7 +1092,7 @@ void BookViewer::Tick() noexcept {
           Finished();
           return;
         case GlyphPanel::Turn::kFailed:
-          Fail();
+          PanelFailed();
           return;
         case GlyphPanel::Turn::kWaiting:
           // The panel is busy and has nothing to write now: meanwhile, the
@@ -1099,7 +1114,7 @@ void BookViewer::Tick() noexcept {
             menuShown_ = true;
             return;
           case GlyphPanel::Turn::kFailed:
-            Fail();
+            PanelFailed();
             return;
           case GlyphPanel::Turn::kIdle:
           case GlyphPanel::Turn::kWorking:
@@ -1112,7 +1127,7 @@ void BookViewer::Tick() noexcept {
       // panel is at rest.
       const bool busy = panel_.Busy(now);
       if (busy && panel_.Failed()) {
-        Fail();
+        PanelFailed();
         return;
       }
       if (busy) {
@@ -1123,7 +1138,7 @@ void BookViewer::Tick() noexcept {
         if (display_.Sleep()) {
           state_ = State::kAsleep;
         } else if (display_.Failed()) {
-          Fail();
+          PanelFailed();
         }
         return;
       }
@@ -1142,7 +1157,7 @@ void BookViewer::Tick() noexcept {
             importNoteOn_ = false;
             break;
           case GlyphPanel::Turn::kFailed:
-            Fail();
+            PanelFailed();
             return;
           case GlyphPanel::Turn::kWorking:
             return;
@@ -2443,6 +2458,82 @@ bool BookViewer::ChooseSetting() noexcept {
 void BookViewer::Fail() noexcept {
   shelf_.File().Close();
   state_ = State::kFailed;
+}
+
+void BookViewer::PanelFailed() noexcept {
+  if (!panelDown_) {
+    stream_.SendText("book: the panel failed: the next press starts it again");
+  }
+  // A press that waited, or one taken while the page was on its way, came
+  // while the panel was failing, when the person reading saw nothing happen:
+  // it asks for the panel to start again. A tour's request does not.
+  if (waitingCount_ > 0 || (asked_ != Asked::kNothing && !pressAsked_.asked)) {
+    restartAsked_ = true;
+    restartPress_ = {};
+  }
+  // The menu closes as Back closes it, which requests the page again, laid
+  // out again where the menu changed how pages are laid out (CloseMenu()).
+  if (menu_.IsOpen()) {
+    menu_.Close();
+    CloseMenu();
+  }
+  // What the press that starts the panel again shows: the book chosen in the
+  // menu, the page laid out again, or otherwise the page again, as closing the
+  // menu shows it. A second failure before the panel starts again keeps what
+  // the first decided.
+  const Asked after = asked_ == Asked::kBook || asked_ == Asked::kAgain ? asked_ : Asked::kReturn;
+  if (!panelDown_ || after != Asked::kReturn) {
+    afterRestart_ = after;
+  }
+  panelDown_ = true;
+  asked_ = Asked::kNothing;
+  pressAsked_ = {};
+  waitingAt_ = 0;
+  waitingCount_ = 0;
+  tourAsk_ = Asked::kNothing;
+  drawnAhead_ = DrawnAhead::kNone;
+  writtenAhead_ = false;
+  importNoteOn_ = false;
+  menuShown_ = false;
+  if (phase_ == Phase::kImporting) {
+    // The import continues, and the page it leads to fails to show at once.
+    return;
+  }
+  legs_ = 0;
+  flight_ = Asked::kNothing;
+  press_ = {};
+  asShown_ = false;
+  needsShow_ = false;
+  phase_ = Phase::kIdle;
+}
+
+void BookViewer::StartPanelAgain() noexcept {
+  if (sleepAsked_) {
+    // The panel stopped its controller when it failed, so the device can
+    // sleep as it is.
+    shelf_.SavePlace();
+    stream_.SendText("book: the panel is down: the device sleeps without it");
+    state_ = State::kAsleep;
+    return;
+  }
+  if (!restartAsked_) {
+    // The place of the page shown is saved when it is due, as at any other time.
+    if (shelf_.PlaceKept() && clock_.NowUs() >= saveAtUs_) {
+      shelf_.SavePlace();
+    }
+    return;
+  }
+  restartAsked_ = false;
+  if (!panel_.StartAgain()) {
+    stream_.SendText("book: the panel did not start again: the next press tries again");
+    return;
+  }
+  panelDown_ = false;
+  stream_.SendText("book: the panel started again");
+  asked_ = afterRestart_;
+  pressAsked_ = restartPress_;
+  afterRestart_ = Asked::kReturn;
+  restartPress_ = {};
 }
 
 }  // namespace bn::reader

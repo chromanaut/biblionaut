@@ -2717,7 +2717,7 @@ TEST(BookViewer, SleepsOnceThePendingPageIsShown) {
   EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
 }
 
-TEST(BookViewer, FailsOnAFontsImageItCannotUseAndWhenThePanelFails) {
+TEST(BookViewer, FailsOnAFontsImageItCannotUseAndOnAPanelThatDoesNotStart) {
   Fixture bad;
   bad.Book("book", {Short(1)});
   bad.image.assign(64, 0);
@@ -2739,15 +2739,7 @@ TEST(BookViewer, FailsOnAFontsImageItCannotUseAndWhenThePanelFails) {
   absent.display.present = false;
   absent.Start();
   EXPECT_EQ(absent.viewer->CurrentState(), State::kFailed);
-
-  // A panel that accepts no rows.
-  Fixture deaf;
-  deaf.Book("book", {Short(1)});
-  deaf.Start();
-  deaf.display.failWrites = true;
-  deaf.Settle();
-  EXPECT_EQ(deaf.viewer->CurrentState(), State::kFailed);
-  EXPECT_EQ(deaf.viewer->Shown(), 0U);
+  EXPECT_TRUE(absent.viewer->Resting());
 }
 
 TEST(BookViewer, LaysOutTextInTheSansWhereTheImageHasNoSerif) {
@@ -4763,6 +4755,218 @@ TEST(BookViewer, ShowsTheImportNoteOnceTheImportHasTakenASecondWithItsPagesMemor
   EXPECT_EQ(fixture.viewer->MemoryGivenUp(), 0U);
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
   EXPECT_EQ(fixture.viewer->Lines().size(), 5U);
+}
+
+TEST(BookViewer, StartsThePanelAgainAtThePressAfterItFailsAndShowsThePageThatWasOnItsWay) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 1U);
+
+  // The panel accepts no rows of the page after, and fails.
+  fixture.display.failWrites = true;
+  fixture.Go(Button::kDown);
+  const std::string after = fixture.Where();
+  ASSERT_NE(after, "chapter 1 at 0+0");
+  EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
+  EXPECT_FALSE(fixture.viewer->Resting());
+  EXPECT_FALSE(fixture.viewer->WorkWaiting());
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  EXPECT_EQ(fixture.display.Count(Op::kStop), 1U);
+  EXPECT_TRUE(fixture.Said("book: the panel failed: the next press starts it again")) << fixture.AllLines();
+  // The viewer saves no place for the page that it did not show.
+  fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+  EXPECT_NE(fixture.LeftAt("book"), after);
+
+  // The next press, whatever its button, starts the panel again and shows the
+  // page that was on its way, with a full refresh.
+  fixture.display.failWrites = false;
+  const std::size_t starts = fixture.display.Count(Op::kStart);
+  fixture.Go(Button::kRight);
+  EXPECT_TRUE(fixture.Said("book: the panel started again")) << fixture.AllLines();
+  EXPECT_EQ(fixture.display.Count(Op::kStart), starts + 1);
+  EXPECT_EQ(fixture.viewer->Shown(), 2U);
+  EXPECT_EQ(fixture.Where(), after);
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFull);
+  fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+  EXPECT_EQ(fixture.LeftAt("book"), after);
+
+  // Then the buttons work as before.
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.viewer->Shown(), 3U);
+  EXPECT_NE(fixture.Where(), after);
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
+}
+
+TEST(BookViewer, StartsThePanelAgainAtOnceForAPressMadeWhileARefreshNeverEnded) {
+  Fixture reference;
+  reference.Book("book", {LongChapter(), LongChapter()});
+  reference.Start();
+  reference.Settle();
+  reference.Go(Button::kDown);
+
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  // The refresh of the page after begins, and the panel never reports its end.
+  fixture.Press(Button::kDown);
+  fixture.TickUntilRefreshing();
+  ASSERT_TRUE(fixture.display.busy);
+  // The reader presses again, and sees nothing happen.
+  fixture.Press(Button::kDown);
+  fixture.TickWhileBusy();
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  // Once the panel gives up, it stops its controller, and the press that
+  // waited starts it again.
+  fixture.clock.now += bn::hw::PlanePanel::kGiveUpUs;
+  fixture.TickWhileBusy();
+  fixture.Settle();
+  EXPECT_EQ(fixture.display.Count(Op::kStop), 1U);
+  EXPECT_TRUE(fixture.Said("book: the panel failed: the next press starts it again")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: the panel started again")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Shown(), 2U);
+  EXPECT_EQ(fixture.Where(), reference.Where());
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFull);
+}
+
+TEST(BookViewer, LaysThePageOutAgainAtTheSizeChosenWhenThePanelFailsWithTheMenuOpen) {
+  // The page about the place two pages in, at the serif at 20, as closing the
+  // menu with Back lays it out.
+  Fixture reference;
+  reference.Book("book", {LongChapter(), LongChapter()});
+  reference.Start();
+  reference.Settle();
+  reference.Go(Button::kDown);
+  reference.Go(Button::kDown);
+  const std::string place = reference.Where();
+  ASSERT_TRUE(reference.Choose({"Font", "Size", "20"}));
+
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), place);
+  ASSERT_EQ(fixture.viewer->Size(), 30);
+  // The reader chooses a size, and the menu stays open.
+  fixture.Go(Button::kConfirm);
+  for (const std::string wanted : {"Font", "Size", "20"}) {
+    for (std::size_t tries = 0; tries < fixture.viewer->ShownMenuCount() &&
+                                !fixture.viewer->ShownMenuLabel(fixture.viewer->TheMenu().Mark()).starts_with(wanted);
+         ++tries) {
+      fixture.Go(Button::kDown);
+    }
+    fixture.Go(Button::kConfirm);
+  }
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  ASSERT_EQ(fixture.viewer->Size(), 20);
+  const std::size_t shown = fixture.viewer->Shown();
+
+  // The panel fails to show the menu with its mark moved.
+  fixture.display.failWrites = true;
+  fixture.Go(Button::kDown);
+  EXPECT_TRUE(fixture.Said("book: the panel failed: the next press starts it again")) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_TRUE(fixture.Said("book: the menu is closed")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Shown(), shown);
+
+  // The next press shows the page laid out at the size chosen, not the menu.
+  fixture.display.failWrites = false;
+  fixture.Go(Button::kDown);
+  EXPECT_TRUE(fixture.Said("book: the panel started again")) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->Shown(), shown + 1);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+  EXPECT_EQ(fixture.Where(), reference.Where());
+  // The serif at 20 sets more lines to the page than the serif at 30's nine.
+  EXPECT_GT(fixture.viewer->Lines().size(), 9U);
+}
+
+TEST(BookViewer, TriesToStartThePanelAgainAtEachPressUntilItStarts) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.display.failWrites = true;
+  fixture.Go(Button::kDown);
+  ASSERT_TRUE(fixture.Said("book: the panel failed: the next press starts it again")) << fixture.AllLines();
+  // The panel does not start.
+  fixture.display.failWrites = false;
+  fixture.display.present = false;
+  fixture.Go(Button::kDown);
+  EXPECT_TRUE(fixture.Said("book: the panel did not start again: the next press tries again")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
+  EXPECT_FALSE(fixture.viewer->WorkWaiting());
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  // Nothing more happens until a press.
+  fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+  EXPECT_FALSE(fixture.Said("book: the panel started again")) << fixture.AllLines();
+  // It starts at the next.
+  fixture.display.present = true;
+  fixture.Go(Button::kDown);
+  EXPECT_TRUE(fixture.Said("book: the panel started again")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Shown(), 2U);
+  EXPECT_NE(fixture.Where(), "chapter 1 at 0+0");
+}
+
+TEST(BookViewer, SleepsWithThePanelDownAndKeepsThePlaceOfThePageShown) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  const std::string where = fixture.Where();
+  ASSERT_NE(where, "chapter 1 at 0+0");
+  fixture.display.failWrites = true;
+  fixture.Go(Button::kDown);
+  ASSERT_TRUE(fixture.Said("book: the panel failed: the next press starts it again")) << fixture.AllLines();
+  // While the panel is down, the viewer saves the place of the page shown
+  // when it is due.
+  fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+  EXPECT_EQ(fixture.LeftAt("book"), where);
+  // Power, with no panel to put to sleep.
+  const std::size_t sleeps = fixture.display.Count(Op::kSleep);
+  fixture.viewer->Sleep();
+  EXPECT_TRUE(fixture.viewer->WorkWaiting());
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
+  EXPECT_TRUE(fixture.viewer->Resting());
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), sleeps);
+  EXPECT_TRUE(fixture.Said("book: the panel is down: the device sleeps without it")) << fixture.AllLines();
+  EXPECT_EQ(fixture.LeftAt("book"), where);
+}
+
+TEST(BookViewer, FinishesAnImportWhoseNoteThePanelFailedToShowAndShowsItsPageAtTheNextPress) {
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  fixture.EpubBook("book", "/books/book.epub", 2, 12, {0});
+  fixture.Start();
+  fixture.Settle();
+  // The import takes seconds, so the viewer shows its note, which the panel
+  // fails to show.
+  fixture.clock.step = 100'000;
+  fixture.display.failWrites = true;
+  fixture.Go(Button::kRight);
+  const std::size_t failed = SaidAt(fixture, "book: the panel failed: the next press starts it again");
+  const std::size_t noted = SaidAt(
+      fixture, "book: chapter 2: importing it is taking a while: the viewer shows the note that it is being imported");
+  EXPECT_LT(noted, failed) << fixture.AllLines();
+  EXPECT_LT(failed, fixture.Lines().size()) << fixture.AllLines();
+  // The import continued, and the chapter is imported.
+  EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole);
+  EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  EXPECT_EQ(fixture.LinesThatBegin("book: the panel failed").size(), 1U) << fixture.AllLines();
+  fixture.display.failWrites = false;
+  fixture.Go(Button::kDown);
+  EXPECT_TRUE(fixture.Said("book: the panel started again")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Shown(), 2U);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
 }
 
 TEST(BookViewer, FreesAllItsMemoryAfterShowingTheNoteWhereTheImporterDoesNotFitBesideThePanel) {

@@ -100,6 +100,15 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   On each of these notes, the buttons that move through a book do nothing, and closing the menu tries again; a log line states the reason in the code's terms.
   A folder with no books shows a note, "No books", that tells the reader to copy EPUB files to the card's `books` folder; closing the menu on it looks in the folder again.
   If the viewer cannot start, because the panel does not start, the fonts image is not valid or has no regular serif or sans, or there is no memory for the viewer, the viewer can draw nothing, and only the log records why.
+- **After the panel fails, the next press starts it again** ([The panel and the buttons](panel-and-buttons.md)).
+  The panel fails when its controller rejects a write or never finishes a refresh, and it then stops its controller.
+  The viewer closes the menu, drops the presses that waited and what it had laid out or drawn ahead, and waits for a press.
+  Whatever its button, the press starts the panel again (`GlyphPanel::StartAgain()`) and shows the page again with a full refresh, as closing the menu does.
+  The page is the one that was on its way to the panel or on it; where the menu had changed how pages are laid out, the viewer lays the page out again, and where a book was chosen in the menu, it opens that book.
+  A press made while the panel was failing counts as that press, so after a refresh that never ends, the viewer starts the panel again as soon as the panel gives up, 31 seconds after the refresh began.
+  If the panel does not start, the next press tries again.
+  The viewer never tries without a press, because each attempt can keep the panel busy, and its drive voltages on, until the panel gives up.
+  An import under way continues meanwhile, and Power puts the device to sleep, after the viewer saves the place of the page last shown.
 - **The finder finds and lays out each page** ([The page finder](page-finder.md)).
   A page belongs to a chapter: a document of the book's spine that was imported and has something in it.
   The finder skips the other documents, except for a note and a chapter that has not been imported yet (below).
@@ -285,6 +294,7 @@ The glyph panel reads a page's pictures once more if the panel requests the page
 For each note shown, the viewer logs a line that states the chapter, the note, the reason that the chapter's record holds, as `bn-bundle` names it, and how long finding the chapter took: `book: chapter 2: the note that it is refused (no memory), made in`, followed by the milliseconds.
 For each chapter it imports, the viewer logs that the chapter is not imported, which EPUB it imports the chapter from, and how long importing took and the result (`book: chapter 2 imported in`, the milliseconds, `whole` and its blocks), or why it could not import the chapter.
 It logs that the importer began a chapter again after the card failed a read (`book: chapter 2: the card failed a read, and the importer began the chapter again`).
+It logs that the panel failed (`book: the panel failed: the next press starts it again`), whether a press then started it again (`book: the panel started again`) or it did not start, and that the device went to sleep while the panel was down.
 It also logs whether it freed all the memory it could for the import, and whether a press or sleep canceled the import.
 For each book whose bundle it makes, the viewer logs why (`book: book.epub: no bundle yet: the viewer makes a bundle from its EPUB`), which EPUB it makes the bundle from, and how long making it took and from how many documents (`its bundle made in`, the milliseconds, `of 3 documents, none imported yet`), or why it could not make the bundle, and that it removed a bundle it had begun.
 
@@ -588,6 +598,16 @@ The tests of where a book was left check that:
 - when the card fails while the viewer lays out the page again after a choice in the menu, the viewer shows a note, keeps the saved place, and opens the book there when the reader closes the menu on the note;
 - with the card failing any one read while a book opens, the book opens where it was left or shows a note, and the saved place stays;
 - with the card failing any two reads in a row, the saved place stays, and where the viewer opened the book at its start because it could not read the place, it saves a place only once the reader turns the page.
+
+The tests of a panel that fails check that:
+
+- when the panel fails to show the page after, the viewer saves no place for that page, and the next press, whatever its button, starts the panel again and shows the page with a full refresh, after which the buttons work as before;
+- a press made while a refresh never ends starts the panel again as soon as the panel gives up, with no other press;
+- when the panel fails while the menu is open after a choice of size, the next press shows the page laid out at that size, as closing the menu would, and not the menu;
+- a panel that does not start again stays down until a later press starts it;
+- while the panel is down, the viewer saves the place of the page shown when it is due, and Power puts the viewer to sleep;
+- when the panel fails to show the note that a chapter is being imported, the import continues, and the next press shows the chapter's page;
+- a panel that does not start, a fonts image that is not valid and one with no serif or sans stop the viewer at its start.
 
 The tests of pictures use books whose pictures are PNG files in their EPUBs, and check that:
 

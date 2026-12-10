@@ -236,6 +236,21 @@ namespace bn::reader {
 // shown, the viewer logs where the page is and how long making it took, and, on
 // another line, how long the panel took to show it.
 //
+// The panel can fail after the viewer has started (core::Display::Failed()):
+// its controller rejects a write, or never finishes a refresh. The panel then
+// stops its controller, and the viewer waits for a press. The press starts the
+// panel again (GlyphPanel::StartAgain()) and shows the page again with a full
+// refresh, as closing the menu does: the page that was on its way to the panel
+// or on it, laid out again where the menu had changed how pages are laid out,
+// or the book chosen in the menu. The viewer closes the menu, and drops the
+// presses that waited and what it laid out or drew ahead. A press that waited
+// while the panel was failing counts as that press, so the viewer starts the
+// panel again at once. If the panel does not start, the next press tries
+// again. An import under way continues meanwhile, and Power puts the device to
+// sleep as at any other time. Each attempt keeps the panel busy for at most as
+// long as the panel waits for a refresh before it fails, so the viewer tries
+// again only when a press asks it to.
+//
 // At Start(), the viewer allocates from the heap the memory for the glyphs of a
 // page, the bands, the bytes of the page's own pictures, the finder's line
 // breaker, paragraph setter, pager's records and lines of the page found, and
@@ -257,7 +272,7 @@ class BookViewer final : public Screen, private MenuSource {
   enum class State : std::uint8_t {
     kNotStarted,
     kReady,
-    kFailed,  // The fonts image is not valid, the panel failed, or there was no memory.
+    kFailed,  // The fonts image is not valid, the panel did not start, or there was no memory.
     kAsleep,
   };
 
@@ -665,7 +680,16 @@ class BookViewer final : public Screen, private MenuSource {
   // What a tour does once the viewer has done what the tour requested.
   void TourOn() noexcept;
   void SayFaces() noexcept;
+  // The viewer cannot go on: it does nothing more, and rests.
   void Fail() noexcept;
+  // The panel failed after the viewer started: the viewer abandons what was on
+  // its way to the panel, closes the menu, drops the presses that waited, and
+  // waits for a press, which StartPanelAgain() handles. An import continues.
+  void PanelFailed() noexcept;
+  // While the panel is down: puts the device to sleep where sleep was asked,
+  // or starts the panel again where a press asked, and requests the page that
+  // the press shows.
+  void StartPanelAgain() noexcept;
 
   // The menu. OpenMenu() opens it from the page shown. ShowMenu() and
   // DrawMenu() draw it as the list it shows and pass it to the panel.
@@ -760,6 +784,14 @@ class BookViewer final : public Screen, private MenuSource {
   // saves the kept place of the page shown.
   BookShelf shelf_;
   std::uint64_t saveAtUs_ = 0;
+
+  // The panel failed after the viewer started, and the viewer has not started
+  // it again; a press since asks the viewer to (restartPress_ is when, if it
+  // was not a press that waited), and the viewer then takes afterRestart_.
+  bool panelDown_ = false;
+  bool restartAsked_ = false;
+  GlyphPanel::Press restartPress_;
+  Asked afterRestart_ = Asked::kReturn;
 
   // The page that is shown or pending.
   bool hasPage_ = false;

@@ -7,6 +7,7 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
 
 - **The books** are the EPUBs at the top of `/books` (files whose names end in `.epub`, in any case), in the order of their names, 64 at most.
   If the folder holds more, the shelf lists the first 64 in that order, whatever order the card lists its files in, and logs that it left some out.
+  If the shelf cannot list the folder, it lists no books, and `List()` returns why: no card that storage has started, no such folder, or a failed read.
   The shelf skips any name that begins with a dot, such as the `._` files a Mac writes beside each file it copies to a card, every other file, and the folders in `/books`.
 - **A book's bundle** is in the reader's hidden folder, `/.biblionaut/bundles`, under a name that `BundleName()` (`reader/card_paths.h`) makes from the EPUB's path: the start of the EPUB's name, cut to 64 bytes between two characters, a tilde, the CRC-32 of the path with A to Z in lower case, and `.bundle`.
   A card treats names that differ only in case as the same, so the checksum ignores case too, and two EPUBs of the same name in two folders have different bundles.

@@ -98,7 +98,7 @@ If the card answers, `Start()` changes nothing.
 If it does not, the firmware gives up the card and its file system and looks for a card afresh (`hw/sd_card_lost` in the trace, with the driver's error code).
 A file or a directory listing that was open then fails every later call, because what FatFS holds for it describes a card that has gone, or that has changed since.
 Its owner closes it as usual, which frees its place among the eight.
-Only the checks start storage again, at each press of Power.
+The checks start storage again at each press of Power, and the book viewer does whenever the menu closes on a note that shows no page of a book ([The book viewer](book-viewer.md)).
 
 Whenever ESP-IDF's driver removes its device from the bus, it leaves the card's select line an input that nothing pulls either way.
 So when the firmware fails to start a card, or gives one up, it drives the line high itself.

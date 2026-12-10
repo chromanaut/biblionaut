@@ -95,11 +95,16 @@
 // pieces from a cut onward add up to the width of the text from that cut onward
 // laid out by itself. A piece's hyphen width is the amount by which a line that
 // has the stretch from its start and ends there with a hyphen is wider than the
-// sum of its pieces. A line that has only the middle of a stretch, beginning at
-// one cut and ending at another, is also counted exactly, wherever it has a
-// glyph that neither cut changes: one that is the same glyph of the same
-// letters in the whole stretch, in the text from the first cut onward, and in
-// the text up to the second cut.
+// sum of its pieces. Its line-end width is the amount by which such a line
+// that ends there with nothing shown is wider than the sum of its pieces: there
+// the last glyph before the cut moves the pen by its own step, not by its step
+// kerned with the glyph after the cut. It is 0 where the line would be
+// narrower, and only such a line is counted wider than it is drawn. A line
+// that has only the middle of a stretch, beginning at one cut and ending at
+// another, is also counted exactly, wherever it has a glyph that neither cut
+// changes: one that is the same glyph of the same letters in the whole
+// stretch, in the text from the first cut onward, and in the text up to the
+// second cut.
 //
 // Where a cut falls between the letters of a ligature, the measure finds the
 // glyphs after the cut afresh until they match those of the whole stretch,
@@ -201,8 +206,10 @@ class FaceMeasure final : public TextMeasure {
   // moves still count.
   std::uint16_t PenStep(std::uint16_t style, const draw::Glyph& glyph, const draw::Glyph& next) const noexcept;
 
+  using TextMeasure::Measure;
   void Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,
-               std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens) noexcept override;
+               std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens,
+               std::span<std::uint16_t> lineEnds) noexcept override;
   std::uint16_t SpaceWidth(std::uint16_t style) noexcept override;
 
   // Whether `codePoint` is drawn at all: every character is, except those with

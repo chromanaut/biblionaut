@@ -36,6 +36,10 @@ class TestMeasure final : public layout::TextMeasure {
   // Added to a hyphen's width for each byte of the stretch measured that
   // comes before it.
   std::uint16_t hyphenWiderByPlace = 0;
+  // What ending a line with nothing shown adds after a piece, for each byte
+  // of the stretch measured that comes before the piece's end, except after
+  // the last piece, where it adds nothing.
+  std::uint16_t lineEndWiderByPlace = 0;
 
   // The requests made of it: how many times a caller requested the widths of
   // pieces, and how many bytes of text those requests covered in all.
@@ -45,8 +49,9 @@ class TestMeasure final : public layout::TextMeasure {
   // on no line, or a piece that begins or ends inside a character.
   bool measuredAMark = false;
   bool cutInsideACharacter = false;
-  // It received a request for pieces whose ends are out of order, or whose last
-  // end is not where the text ends.
+  // It received a request for pieces whose ends are out of order, whose last
+  // end is not where the text ends, or whose widths, hyphens or line ends
+  // (unless it was given none) are not as many as its pieces.
   bool badPieces = false;
 
   // The width of one character, whose first byte is `first`. A character's
@@ -87,14 +92,17 @@ class TestMeasure final : public layout::TextMeasure {
     return width;
   }
 
+  using layout::TextMeasure::Measure;
   void Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,
-               std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens) noexcept override {
+               std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens,
+               std::span<std::uint16_t> lineEnds) noexcept override {
     ++calls;
     bytes += text.size();
     if (text.find("\xC2\xAD") != std::string_view::npos || text.find("\xE2\x80\x8B") != std::string_view::npos) {
       measuredAMark = true;
     }
-    if (ends.empty() || ends.size() != widths.size() || ends.size() != hyphens.size() || ends.back() != text.size()) {
+    if (ends.empty() || ends.size() != widths.size() || ends.size() != hyphens.size() ||
+        (!lineEnds.empty() && ends.size() != lineEnds.size()) || ends.back() != text.size()) {
       badPieces = true;
       return;
     }
@@ -110,6 +118,9 @@ class TestMeasure final : public layout::TextMeasure {
       }
       widths[i] = static_cast<std::uint16_t>(WidthOf(text.substr(from, end - from), style));
       hyphens[i] = HyphenAfter(end, style);
+      if (!lineEnds.empty()) {
+        lineEnds[i] = nothingHasWidth || end == text.size() ? 0 : static_cast<std::uint16_t>(lineEndWiderByPlace * end);
+      }
       from = end;
     }
   }

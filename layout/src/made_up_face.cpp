@@ -27,8 +27,11 @@ std::uint16_t MadeUpFace::CharacterWidth(char first, std::uint16_t style) noexce
 }
 
 void MadeUpFace::Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,
-                         std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens) noexcept {
+                         std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens,
+                         std::span<std::uint16_t> lineEnds) noexcept {
   std::fill(hyphens.begin(), hyphens.end(), HyphenWidth(style));
+  // Its characters' widths add up, so a line's end changes nothing.
+  std::fill(lineEnds.begin(), lineEnds.end(), std::uint16_t{0});
   bytesMeasured_ += text.size();
   std::size_t from = 0;
   const std::size_t count = std::min(ends.size(), widths.size());

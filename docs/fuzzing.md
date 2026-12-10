@@ -296,13 +296,15 @@ For each target, the list below names the code that reads its input, and then wh
   In small capitals, a lowercase letter is the small capital from the style's own face where that face has one, kerned as that face kerns it.
   Where that face has none, the letter stays as it is written, even if the fallback face has a small capital for it.
   With old-style figures, a figure is the face's old-style figure in the same way.
-  Each piece's width, and the width of each piece's hyphen, match that layout, which the target computes in three ways:
+  Each piece's width, the width of each piece's hyphen, and what ending a line after each piece with nothing shown adds, match that layout, which the target computes in four ways:
 
   - the text from a cut onward, laid out by itself;
   - the text up to a cut, followed by a hyphen;
+  - the text up to a cut, followed by nothing;
   - after a cut inside a ligature, the glyphs followed for as many glyphs as the header specifies and no further.
 
   Every width is a whole number of pixels, and nothing is written past the pieces that were requested.
+  A caller that requests no line ends receives the same widths and hyphens, and the last piece's line end is 0.
   The widths of a stretch's pieces add up to the whole when the stretch is cut only between its glyphs.
 
 - `line_placer` feeds its input to `layout::LinePlacer`, in faces built for the target that kern and form ligatures.

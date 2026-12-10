@@ -142,7 +142,7 @@ class GlyphPanel {
     kWorking,  // The panel has strips of the page to write now.
     kWaiting,  // The panel is busy with a refresh, or with what came before.
     kShown,    // The page is on the panel: returned once, and then kIdle.
-    kFailed,   // The panel failed, and this class does nothing more.
+    kFailed,   // The panel failed, and this class does nothing more until StartAgain().
   };
 
   // `fonts` is the image the placed glyphs come from. All three outlive this.
@@ -151,6 +151,11 @@ class GlyphPanel {
   // Starts the panel and allocates the memory. False if the panel did not start
   // or there was no memory, and then the caller must use nothing else here.
   [[nodiscard]] bool Start() noexcept;
+  // Starts the panel again after it failed (Failed()), and keeps the memory and
+  // the list. The panel may show part of a page, so the first page shown after
+  // it is shown with a full refresh, as the first page of all is. False if the
+  // panel did not start, and then it stays failed.
+  [[nodiscard]] bool StartAgain() noexcept;
 
   // The width and height of a page, in the orientation in which it is read.
   std::uint16_t PageWidth() const noexcept { return pageWidth_; }

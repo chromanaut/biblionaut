@@ -466,6 +466,41 @@ TEST(GlyphPanel, ShowsTheFirstPageWithAFullRefreshAndEveryFifteenthTurnedPageWit
   }
 }
 
+TEST(GlyphPanel, StartsAgainAfterThePanelFailsKeepsTheListAndShowsTheNextPageWithAFullRefresh) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  fixture.ShowAt(5, fixture.letter, Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  // The panel accepts no rows of the next page, and fails.
+  fixture.display.failWrites = true;
+  fixture.ShowAt(30, fixture.letter, Change::kTurn);
+  ASSERT_EQ(panel.Glyphs().size(), 1U);
+  const std::int16_t x = panel.Glyphs()[0].x;
+  EXPECT_EQ(fixture.Finish(), Turn::kFailed);
+  EXPECT_TRUE(panel.Failed());
+  EXPECT_EQ(fixture.display.Count(Op::kStop), 1U);
+  // A panel that does not start leaves it failed.
+  fixture.display.failWrites = false;
+  fixture.display.present = false;
+  EXPECT_FALSE(panel.StartAgain());
+  EXPECT_TRUE(panel.Failed());
+  EXPECT_EQ(fixture.Finish(), Turn::kFailed);
+  // Once it starts, the list is as it was, and the page is shown with a full
+  // refresh, as the first page of all is; the next turned page with a fast one.
+  fixture.display.present = true;
+  ASSERT_TRUE(panel.StartAgain());
+  EXPECT_FALSE(panel.Failed());
+  EXPECT_TRUE(panel.Idle());
+  ASSERT_EQ(panel.Glyphs().size(), 1U);
+  EXPECT_EQ(panel.Glyphs()[0].x, x);
+  panel.Show(Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(panel.Mode(), RefreshMode::kFull);
+  fixture.ShowAt(5, fixture.letter, Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(panel.Mode(), RefreshMode::kFast);
+}
+
 TEST(GlyphPanel, LeavesNoGrayFromThePreviousPageWhenAFastRefreshTurnsThePage) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;

@@ -65,6 +65,8 @@ If the viewer requests a page while the panel writes it ahead, the panel shows i
 A page whose refresh has already started finishes without them.
 `TakeMemoryBack()` allocates them again.
 The book viewer uses this pair to make room for the importer on a device without PSRAM.
+After the panel fails (`core::Display::Failed()`), the glyph panel shows nothing until `StartAgain()` starts the panel again.
+It keeps its memory and the list, and shows the next page with a full refresh, as it does the first page of all, because the panel may show part of a page.
 The panel shows nothing while it writes a page ahead (`WritingAhead()`), so a request made meanwhile does not have to wait for the writing.
 When the list changes, the glyph panel stops the writing (`core::Display::Abandon()`), and the panel accepts the next page at once.
 

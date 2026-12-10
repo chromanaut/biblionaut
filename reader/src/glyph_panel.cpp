@@ -54,6 +54,19 @@ bool GlyphPanel::Start() noexcept {
   return true;
 }
 
+bool GlyphPanel::StartAgain() noexcept {
+  if (!display_.Start()) {
+    phase_ = Phase::kFailed;
+    return false;
+  }
+  phase_ = Phase::kIdle;
+  prepared_ = false;
+  refreshStarted_ = false;
+  firstRefresh_ = true;
+  sinceHalf_ = 0;
+  return true;
+}
+
 void GlyphPanel::LetGo() noexcept {
   // Stop writing a page ahead, so that the panel accepts the next page at once.
   if (phase_ == Phase::kShowing || phase_ == Phase::kPreparing) {

@@ -235,6 +235,8 @@ Measured on an X4: a reset a second into a full refresh ends the refresh, the BU
 Nothing has measured the X4's drive voltages after a reset, and nothing has stopped an X3's controller in the middle of a refresh.
 The panel then shows nothing more until the code that drives it starts it again (`Display::Start()`), and it shows the first picture after that with a half or full refresh, because the panel may be left showing part of a picture.
 The book viewer starts it again at the next press, and shows its page again with a full refresh ([The book viewer](book-viewer.md)).
+Starting the X4's panel waits at most a second for each of its three steps, a soft reset and the filling of each plane with white, which together take 66 ms on an X4, as measured on the device.
+The start fails if the controller is still busy after one of them, so that a start never keeps a turn of the loop past the watchdog's five seconds, even for a controller that a reset does not bring back.
 
 A firmware built with `-DBN_PLANE_CHECK=ON` checks this on a device (on the desktop, set `BN_PLANE_CHECK`).
 Whenever the panel is at rest after something has changed its planes, the check reads both planes back and compares them with what `hw::PlanePanel` believes they hold, and logs the result to the trace:

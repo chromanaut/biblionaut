@@ -125,6 +125,8 @@ A place in a chapter is a block and a count of characters into it, counted as th
   - The pager lays out a row in order, one block below another as with any other blocks, in four cases: where its columns would be narrower than the setting allows, where a table is inside one of its cells, where the row is higher than the page, or where it has more lines than a page has records.
     Only the row itself, together with what its blocks record about the table's first row, decides which way it is laid out, so every way of reaching a page agrees.
     The pager remembers a row laid out in order as such, and it remembers four rows.
+    A row's highest cell and its count of lines only grow as the pager lays out more of the row.
+    So the pager finds that a row is higher than the page, or has more lines than a page has records for, at the line that makes it so, and stops laying the row out side by side there, however much of the row is left.
     If the pager finds that a row must be laid out in order after it has started laying it out side by side, it starts again from the block that led it to the row, and goes to that block the same way as the first time, even though laying out the row may have pushed that block out of what the pager keeps.
     The pager lays out a block in a cell that does not record where its row begins, such as one whose row or table begins 65,535 or more blocks back, as it lays out any other block.
   - A page going down from a place in a row begins with the row.
@@ -167,6 +169,8 @@ A place in a chapter is a block and a count of characters into it, counted as th
   That is two blocks' worth, 16,384 characters at the most (`ChapterPager::kMostUnshownDown`).
   When filling a page up, or about a place, the pager finds the page first and then fills it down, which lays out the page's own lines twice and twice that amount besides (`kMostUnshown`).
   The pager also lays out lines kept together that move to the next page together, and a row of a table that it lays out in order after it has laid the row out side by side.
+  Of a row that is higher than the page, it lays out side by side only as much as makes the row higher than the page, or gives it more lines than a page has records for, together with the rest of what the setter takes in the same call.
+  For a table's first row, it still reads through every block of the row first to count the row's columns, which reads the whole row but lays none of it out.
   Laying out text on an X4 takes about 15 microseconds a character, as measured on the device, so a block's worth takes about an eighth of a second.
 - **A page has no more lines than there are records.**
   A page filled down ends where the records run out, as it would where the page was full, and the pager leaves lines that are kept together for the next page together.
@@ -240,7 +244,8 @@ Other tests check the pager on:
 - a cell that does not record where its row begins;
 - twenty rows walked down and up, with only the table's first row read through;
 - a page opened in each of those rows with nothing read through;
-- and a row of sixty blocks started again in order with no lookup in the index.
+- a row of sixty blocks started again in order with no lookup in the index;
+- and a row of two hundred blocks, reached going down, going up and at a place inside it, laid out side by side only until it is higher than the page.
 
 The tests check how the pager shares out the columns of three tables against shares worked out by hand: one with a column at its narrowest and the other column taking what is left over, one with both columns fitting at their widest, and one with a word wider than the page, which leaves the columns even.
 With a setting that returns no width for a character, the pager shares the columns evenly.

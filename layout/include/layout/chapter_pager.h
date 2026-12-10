@@ -812,7 +812,10 @@ class ChapterPager final : private TextLineSink {
   // the current block's lines are, and where. Returns false if the row's
   // columns would be too narrow, which the row's first block decides.
   bool MeasureCell() noexcept;
+  // Takes a line of the row, and stops the block at the line that makes the
+  // row too high to lay out side by side (RowTooHigh()).
   void RowLine(ChapterLine line) noexcept;
+  bool RowTooHigh() const noexcept;
   // Ends a block of the row being laid out side by side; and ends the row.
   void RowBlockOver() noexcept;
   void RowOver() noexcept;
@@ -964,6 +967,7 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t rowHeight_ = 0;   // How high its highest cell is so far,
   std::uint16_t rowGap_ = 0;      // the space above it,
   std::uint8_t rowFlags_ = 0;     // and the flags it keeps from its first line.
+  bool rowTooHigh_ = false;       // It is higher than the page, or has more lines than there are records.
   std::uint16_t cellColumn_ = 0;  // The current cell: its column,
   bool cellFirst_ = false;        // whether the current block is its first,
   std::uint32_t cellHeight_ = 0;  // and how far down its lines reach so far.

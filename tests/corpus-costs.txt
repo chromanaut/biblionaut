@@ -173,20 +173,20 @@ gutenberg/pg17489-images-3.epub: import: characters: 116 in 4 rows.
 gutenberg/pg17489-images-3.epub: pages: 7 chapters of 7 documents, 3042 blocks, 689920 characters.
 gutenberg/pg17489-images-3.epub: pages: opened: 5 reads; its chapters: 14 reads.
 gutenberg/pg17489-images-3.epub: pages: down: 464 pages, 13615 lines, 0 cut short, 38 lines at the most; checksum e0d05149.
-gutenberg/pg17489-images-3.epub: pages: down: 387 reads of 1547 KB.
-gutenberg/pg17489-images-3.epub: pages: down: 3516 blocks set, 0 heads read, 7 found by the index, 464 by a place kept, 19 read through.
-gutenberg/pg17489-images-3.epub: pages: down: 953881 characters set for 679499 shown, 801269 bytes measured.
-gutenberg/pg17489-images-3.epub: pages: down: 803943 steps, 13589 calls of the reader and 790350 of the setter, 18172 lines taken in.
+gutenberg/pg17489-images-3.epub: pages: down: 386 reads of 1543 KB.
+gutenberg/pg17489-images-3.epub: pages: down: 3504 blocks set, 0 heads read, 7 found by the index, 464 by a place kept, 19 read through.
+gutenberg/pg17489-images-3.epub: pages: down: 951789 characters set for 679499 shown, 799445 bytes measured.
+gutenberg/pg17489-images-3.epub: pages: down: 802251 steps, 13353 calls of the reader and 788894 of the setter, 18100 lines taken in.
 gutenberg/pg17489-images-3.epub: pages: up: 464 pages, 14671 lines, 0 cut short, 38 lines at the most; checksum 7ac84b7f.
-gutenberg/pg17489-images-3.epub: pages: up: 2060 reads of 8237 KB.
-gutenberg/pg17489-images-3.epub: pages: up: 6943 blocks set, 3287 heads read, 89 found by the index, 6954 by a place kept, 19 read through.
-gutenberg/pg17489-images-3.epub: pages: up: 1950763 characters set for 734534 shown, 1637959 bytes measured.
-gutenberg/pg17489-images-3.epub: pages: up: 1648357 steps, 29556 calls of the reader and 1618795 of the setter, 36774 lines taken in.
+gutenberg/pg17489-images-3.epub: pages: up: 2062 reads of 8245 KB.
+gutenberg/pg17489-images-3.epub: pages: up: 6931 blocks set, 3289 heads read, 89 found by the index, 6956 by a place kept, 19 read through.
+gutenberg/pg17489-images-3.epub: pages: up: 1948671 characters set for 734534 shown, 1636135 bytes measured.
+gutenberg/pg17489-images-3.epub: pages: up: 1646667 steps, 29322 calls of the reader and 1617339 of the setter, 36702 lines taken in.
 gutenberg/pg17489-images-3.epub: pages: entered: 464 pages, 13615 lines, 0 cut short, 38 lines at the most; checksum e0d05149.
-gutenberg/pg17489-images-3.epub: pages: entered: 1862 reads of 7436 KB.
-gutenberg/pg17489-images-3.epub: pages: entered: 4031 blocks set, 460 heads read, 464 found by the index, 940 by a place kept, 70 read through.
-gutenberg/pg17489-images-3.epub: pages: entered: 1226848 characters set for 679499 shown, 1030535 bytes measured.
-gutenberg/pg17489-images-3.epub: pages: entered: 1033809 steps, 19452 calls of the reader and 1014353 of the setter, 23016 lines taken in.
+gutenberg/pg17489-images-3.epub: pages: entered: 1856 reads of 7412 KB.
+gutenberg/pg17489-images-3.epub: pages: entered: 3983 blocks set, 460 heads read, 464 found by the index, 940 by a place kept, 70 read through.
+gutenberg/pg17489-images-3.epub: pages: entered: 1218480 characters set for 679499 shown, 1023239 bytes measured.
+gutenberg/pg17489-images-3.epub: pages: entered: 1027041 steps, 18508 calls of the reader and 1008529 of the setter, 22728 lines taken in.
 
 gutenberg/pg2229-images-3.epub: import: bundle: 31 documents, 1 picture, 32 entries of the contents; package 6a6dd995, directory 50732e2a.
 gutenberg/pg2229-images-3.epub: import: opened: 4 reads of 15 KB.
@@ -457,17 +457,17 @@ gutenberg/pg28885-images-3.epub: pages: down: 135 pages, 3754 lines, 0 cut short
 gutenberg/pg28885-images-3.epub: pages: down: 182 reads of 728 KB.
 gutenberg/pg28885-images-3.epub: pages: down: 1145 blocks set, 0 heads read, 15 found by the index, 153 by a place kept, 32 read through.
 gutenberg/pg28885-images-3.epub: pages: down: 200813 characters set for 163284 shown, 164998 bytes measured.
-gutenberg/pg28885-images-3.epub: pages: down: 206461 steps, 5148 calls of the reader and 201270 of the setter, 4629 lines taken in.
+gutenberg/pg28885-images-3.epub: pages: down: 206460 steps, 5147 calls of the reader and 201270 of the setter, 4629 lines taken in.
 gutenberg/pg28885-images-3.epub: pages: up: 135 pages, 3997 lines, 0 cut short, 46 lines at the most; checksum bc100fcd.
 gutenberg/pg28885-images-3.epub: pages: up: 581 reads of 2324 KB.
 gutenberg/pg28885-images-3.epub: pages: up: 2308 blocks set, 1081 heads read, 26 found by the index, 2279 by a place kept, 32 read through.
 gutenberg/pg28885-images-3.epub: pages: up: 402991 characters set for 173632 shown, 331157 bytes measured.
-gutenberg/pg28885-images-3.epub: pages: up: 415575 steps, 11581 calls of the reader and 403925 of the setter, 9375 lines taken in.
+gutenberg/pg28885-images-3.epub: pages: up: 415574 steps, 11580 calls of the reader and 403925 of the setter, 9375 lines taken in.
 gutenberg/pg28885-images-3.epub: pages: entered: 135 pages, 3754 lines, 0 cut short, 46 lines at the most; checksum 65234802.
 gutenberg/pg28885-images-3.epub: pages: entered: 487 reads of 1948 KB.
 gutenberg/pg28885-images-3.epub: pages: entered: 1285 blocks set, 121 heads read, 135 found by the index, 298 by a place kept, 40 read through.
 gutenberg/pg28885-images-3.epub: pages: entered: 236245 characters set for 163284 shown, 193959 bytes measured.
-gutenberg/pg28885-images-3.epub: pages: entered: 243220 steps, 6247 calls of the reader and 236928 of the setter, 5520 lines taken in.
+gutenberg/pg28885-images-3.epub: pages: entered: 243218 steps, 6245 calls of the reader and 236928 of the setter, 5520 lines taken in.
 
 gutenberg/pg4300-images-3.epub: import: bundle: 21 documents, 4 pictures, 87 entries of the contents; package a28c7cef, directory 017708ef.
 gutenberg/pg4300-images-3.epub: import: opened: 4 reads of 14 KB.
@@ -1151,19 +1151,19 @@ standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: 11 chapters
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: opened: 5 reads; its chapters: 22 reads.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 146 pages, 4729 lines, 0 cut short, 41 lines at the most; checksum e7aef464.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 142 reads of 564 KB.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 1918 blocks set, 1 head read, 11 found by the index, 145 by a place kept, 4 read through.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 170116 characters set for 124665 shown, 142727 bytes measured.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 173674 steps, 11308 calls of the reader and 161541 of the setter, 6111 lines taken in.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 1915 blocks set, 1 head read, 11 found by the index, 145 by a place kept, 4 read through.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 170032 characters set for 124665 shown, 142655 bytes measured.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 173584 steps, 11295 calls of the reader and 161464 of the setter, 6106 lines taken in.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 146 pages, 4840 lines, 0 cut short, 41 lines at the most; checksum d61fe2d0.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 720 reads of 2876 KB.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 3619 blocks set, 1867 heads read, 67 found by the index, 3845 by a place kept, 4 read through.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 308206 characters set for 128288 shown, 258709 bytes measured.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 319177 steps, 24900 calls of the reader and 292801 of the setter, 11128 lines taken in.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 716 reads of 2860 KB.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 3613 blocks set, 1867 heads read, 66 found by the index, 3846 by a place kept, 4 read through.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 308038 characters set for 128288 shown, 258565 bytes measured.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 318995 steps, 24872 calls of the reader and 292647 of the setter, 11118 lines taken in.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 146 pages, 4729 lines, 0 cut short, 41 lines at the most; checksum e7aef464.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 1064 reads of 4249 KB.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 2191 blocks set, 137 heads read, 236 found by the index, 204 by a place kept, 4 read through.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 213106 characters set for 124665 shown, 178531 bytes measured.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 217433 steps, 13958 calls of the reader and 202518 of the setter, 7504 lines taken in.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 2185 blocks set, 137 heads read, 236 found by the index, 204 by a place kept, 4 read through.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 212938 characters set for 124665 shown, 178387 bytes measured.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 217253 steps, 13932 calls of the reader and 202364 of the setter, 7494 lines taken in.
 
 standard-ebooks/edwin-a-abbott_flatland.epub: import: bundle: 33 documents, 25 pictures, 33 entries of the contents; package ce5369d1, directory 325c829a.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: opened: 4 reads of 13 KB.
@@ -1610,17 +1610,17 @@ standard-ebooks/william-shakespeare_hamlet.epub: import: characters: 79 in 4 row
 standard-ebooks/william-shakespeare_hamlet.epub: pages: 12 chapters of 12 documents, 4735 blocks, 176945 characters.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: opened: 5 reads; its chapters: 24 reads.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 224 pages, 7315 lines, 0 cut short, 46 lines at the most; checksum f548c06c.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 335 reads of 1334 KB.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 6603 blocks set, 84 heads read, 12 found by the index, 361 by a place kept, 20 read through.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 262053 characters set for 174822 shown, 220162 bytes measured.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 295784 steps, 28850 calls of the reader and 265716 of the setter, 10967 lines taken in.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 326 reads of 1298 KB.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 6355 blocks set, 84 heads read, 12 found by the index, 361 by a place kept, 20 read through.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 251926 characters set for 174822 shown, 211665 bytes measured.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 284549 steps, 27820 calls of the reader and 255511 of the setter, 10451 lines taken in.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 224 pages, 7432 lines, 0 cut short, 46 lines at the most; checksum 37c8f4ca.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 1626 reads of 6495 KB.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 12001 blocks set, 3528 heads read, 209 found by the index, 7186 by a place kept, 20 read through.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 465159 characters set for 178013 shown, 391166 bytes measured.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 533620 steps, 58487 calls of the reader and 471420 of the setter, 19526 lines taken in.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 1660 reads of 6631 KB.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 11605 blocks set, 3559 heads read, 225 found by the index, 7201 by a place kept, 20 read through.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 449064 characters set for 178013 shown, 377669 bytes measured.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 515814 steps, 56906 calls of the reader and 455195 of the setter, 18699 lines taken in.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 224 pages, 7315 lines, 0 cut short, 46 lines at the most; checksum f548c06c.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 1841 reads of 7355 KB.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 8531 blocks set, 318 heads read, 367 found by the index, 509 by a place kept, 20 read through.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 348992 characters set for 174822 shown, 292862 bytes measured.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 393561 steps, 38300 calls of the reader and 353838 of the setter, 14684 lines taken in.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 1820 reads of 7271 KB.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 7961 blocks set, 318 heads read, 367 found by the index, 509 by a place kept, 20 read through.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 325647 characters set for 174822 shown, 273278 bytes measured.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 367663 steps, 35938 calls of the reader and 330302 of the setter, 13514 lines taken in.

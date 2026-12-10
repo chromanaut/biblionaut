@@ -199,18 +199,23 @@ class Display {
   // the drive voltages up after the picture is shown, so that another can
   // follow sooner; 0 switches them off at once. Returns false, and does not
   // accept the picture, if the panel is not started or is busy (Busy()), or
-  // the picture's Levels() is not 2, 4 or 16.
+  // the picture's Levels() is not 2, 4 or 16. The one picture that a busy
+  // panel accepts is the one it is writing ahead (Prepare()). The panel then
+  // continues that writing from the strip it had reached, where the refresh
+  // needs no more than what the panel writes ahead, and otherwise writes the
+  // picture again in full.
   [[nodiscard]] virtual bool Show(PanelPicture& picture, RefreshMode mode, std::uint64_t restAfterUs) noexcept = 0;
 
   // Writes `picture` into the panel ahead of time, where the panel can keep
   // it without showing it. A later Show() of it by a fast refresh then
   // starts the refresh at once, if nothing else is shown or prepared first,
   // and if the picture is the same object, unchanged since it was prepared.
-  // The panel accepts the picture, and Tick() does the work, only when the
-  // panel is not busy and could make a fast refresh correctly; a panel that
-  // cannot keep a picture this way accepts none. Returns whether the panel
-  // accepted the picture. The panel does not hold the picture: it asks for
-  // the strips now, and again only if the picture is shown.
+  // A Show() of it while the panel is still writing it continues the writing
+  // (Show()). The panel accepts the picture, and Tick() does the work, only
+  // when the panel is not busy and could make a fast refresh correctly; a
+  // panel that cannot keep a picture this way accepts none. Returns whether
+  // the panel accepted the picture. The panel does not hold the picture: it
+  // asks for the strips now, and again only if the picture is shown.
   [[nodiscard]] virtual bool Prepare(PanelPicture& picture) noexcept {
     static_cast<void>(picture);
     return false;

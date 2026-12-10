@@ -385,11 +385,23 @@ TEST(GlyphPanel, WritesAPageOnceWhenItIsRequestedBeforeAnyOfItIsWrittenAhead) {
   EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
 }
 
-TEST(GlyphPanel, WritesAPageAgainInFullWhenItIsRequestedPartWayThroughWritingItAhead) {
-  // A Show() while the panel writes the page ahead stops that writing, and the
-  // panel writes all three bands again: the bands already written, and then
-  // the whole page.
-  for (std::size_t written = 1; written <= 2; ++written) {
+TEST(GlyphPanel, WritesAPageOnceWhenItIsRequestedPartWayThroughWritingItAhead) {
+  // How long the panel takes to write the page by this clock, with nothing
+  // written ahead.
+  std::uint64_t wholeUs = 0;
+  {
+    Fixture fixture;
+    fixture.ShowAt(5, fixture.letter, Change::kAnew);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown);
+    fixture.ShowAt(30, fixture.letter, Change::kTurn);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown);
+    wholeUs = fixture.panel.PlanesUs();
+  }
+  // A page turned, requested once the panel has written one or two of its
+  // three bands ahead, or all three before this class has seen the writing
+  // end. The panel writes the rest of the bands, once each, and only into the
+  // new-image plane, and times only the bands it writes after the request.
+  for (std::size_t written = 1; written <= 3; ++written) {
     Fixture fixture;
     GlyphPanel& panel = fixture.panel;
     fixture.ShowAt(5, fixture.letter, Change::kAnew);
@@ -398,16 +410,55 @@ TEST(GlyphPanel, WritesAPageAgainInFullWhenItIsRequestedPartWayThroughWritingItA
     panel.Place(fixture.letter, 30, 20);
     const std::size_t ahead = fixture.display.calls.size();
     ASSERT_TRUE(panel.Prepare());
-    for (std::size_t band = 0; band < written; ++band) {
+    for (std::size_t band = 0; band < written && band < 2; ++band) {
       fixture.OneBand();
+    }
+    if (written == 3) {
+      fixture.planes.Tick(fixture.clock.NowUs());
+      ASSERT_FALSE(fixture.planes.Busy());
     }
     ASSERT_TRUE(panel.WritingAhead());
     ASSERT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), written);
+    const std::size_t asked = fixture.display.calls.size();
     panel.Show(Change::kTurn);
     ASSERT_EQ(fixture.Finish(), Turn::kShown);
-    EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), written + 3) << written << " bands ahead";
+    EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), 3U) << written << " bands ahead";
+    EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kOld, ahead), 0U) << written << " bands ahead";
+    EXPECT_EQ(panel.Mode(), RefreshMode::kFast) << written << " bands ahead";
+    EXPECT_FALSE(panel.Prepared());
+    EXPECT_LT(panel.PlanesUs(), wholeUs) << written << " bands ahead";
+    if (written < 3) {
+      EXPECT_GT(panel.PlanesUs(), 0U) << written << " bands ahead";
+    } else {
+      ASSERT_LT(asked, fixture.display.calls.size());
+      EXPECT_EQ(fixture.display.calls[asked].op, Op::kRefresh);
+    }
     EXPECT_EQ(fixture.display.LevelAt(30, 12), 0) << written << " bands ahead";
+    EXPECT_EQ(fixture.display.LevelAt(5, 12), 3) << written << " bands ahead";
   }
+}
+
+TEST(GlyphPanel, WritesAPageInFullWhenItIsRequestedAnewPartWayThroughWritingItAhead) {
+  // A page shown anew has a half refresh, for which the panel writes the page
+  // into both planes, so it writes the page again from its first band.
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  fixture.ShowAt(5, fixture.letter, Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  panel.Clear();
+  panel.Place(fixture.letter, 30, 20);
+  const std::size_t ahead = fixture.display.calls.size();
+  ASSERT_TRUE(panel.Prepare());
+  fixture.OneBand();
+  ASSERT_TRUE(panel.WritingAhead());
+  ASSERT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), 1U);
+  panel.Show(Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), 4U);
+  EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kOld, ahead), 3U);
+  EXPECT_EQ(panel.Mode(), RefreshMode::kHalf);
+  EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
 }
 
 TEST(GlyphPanel, DoesNotWriteAPageAheadIfItIsTheFirstOrDueForAHalfRefreshOrWhileAPageIsShown) {

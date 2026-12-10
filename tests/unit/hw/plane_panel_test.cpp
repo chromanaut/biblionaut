@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -616,6 +617,125 @@ TEST_F(PlanePanelTest, StopsWritingAPictureAheadOnceItIsAbandonedAndWritesItInFu
   EXPECT_EQ(stripes.asked, 4);
   EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
   EXPECT_TRUE(Shows(Stripes, 2));
+}
+
+TEST_F(PlanePanelTest, ContinuesWritingAPictureItIsWritingAheadWhenItIsShownByAFastRefresh) {
+  test::TraceFixture<512> trace;
+  fake.keeping = PlaneKeeping::kCopying;
+  panel.CheckPlanes();
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  static_cast<void>(test::ArgsOf(trace, kSpanPicturePass));
+  // One strip of three written ahead. Meanwhile the panel accepts no other
+  // picture.
+  const std::size_t from = fake.calls.size();
+  ASSERT_TRUE(panel.Prepare(stripes));
+  panel.Tick(clock.now);
+  ASSERT_EQ(stripes.asked, 1);
+  ASSERT_TRUE(panel.Busy());
+  EXPECT_FALSE(panel.Show(squares, core::RefreshMode::kFast, 0));
+
+  // Shown by a fast refresh, the picture is written from its second strip, and
+  // only into the new-image plane, before its refresh. The panel times only
+  // the strips it writes after the request, which take no time by this clock.
+  clock.now += 5'000;
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
+  EXPECT_TRUE(panel.Holding());
+  EXPECT_EQ(stripes.refreshes, 0);
+  RunOut();
+  EXPECT_EQ(stripes.order, (std::vector<std::size_t>{0, 1, 2}));
+  std::size_t written = 0;
+  for (std::size_t i = from; i < fake.calls.size() && fake.calls[i].op != Op::kRefresh; ++i) {
+    EXPECT_EQ(fake.calls[i].plane, DisplayPlane::kNew) << i;
+    written += fake.calls[i].op == Op::kWrite ? 1 : 0;
+  }
+  EXPECT_EQ(written, 3U);
+  EXPECT_EQ(Refreshes(core::RefreshMode::kFast), 1U);
+  EXPECT_EQ(stripes.refreshes, 1);
+  EXPECT_EQ(stripes.shown, 1);
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  EXPECT_FALSE(panel.LastShow().givenUp);
+  EXPECT_EQ(panel.LastShow().writeUs, 0U);
+  EXPECT_TRUE(Shows(Stripes, 2));
+  // The trace has the strips written ahead as a pass of their own, and the
+  // rest as the strips for the refresh; the planes hold what the panel
+  // believes.
+  EXPECT_EQ(test::ArgsOf(trace, kSpanPicturePass), (std::vector<std::uint32_t>{3, 0}));
+  EXPECT_GT(panel.PlanesChecked(), 0U);
+  EXPECT_EQ(panel.PlanesUnexpected(), 0U);
+
+  // The next picture follows with a fast refresh.
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, ShowsTheGraysThatAPictureHadInTheStripsWrittenAheadOfItsShowing) {
+  UseLevels(4);
+  fake.keeping = PlaneKeeping::kCopying;
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  // Grays in the first strip only, which the panel writes ahead.
+  const auto topGrays = [](std::size_t x, std::size_t y) { return y < 16 ? Bands(x, y) : 3 * Squares(x, y); };
+  Picture picture(4, topGrays);
+  ASSERT_TRUE(panel.Prepare(picture));
+  panel.Tick(clock.now);
+  ASSERT_EQ(picture.asked, 1);
+  ASSERT_TRUE(panel.Show(picture, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  EXPECT_TRUE(panel.LastShow().grays);
+  EXPECT_EQ(fake.Count(Op::kGrayRefresh), 1U);
+  EXPECT_TRUE(Shows(topGrays, 4));
+}
+
+TEST_F(PlanePanelTest, WritesAPictureItIsWritingAheadAgainInFullWhenItIsShownByAHalfRefresh) {
+  fake.keeping = PlaneKeeping::kCopying;
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  ASSERT_TRUE(panel.Prepare(stripes));
+  panel.Tick(clock.now);
+  ASSERT_EQ(stripes.asked, 1);
+  // A half refresh needs the picture in both planes, so the panel stops
+  // writing it ahead and writes it from its first strip.
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kHalf, 0));
+  RunOut();
+  EXPECT_EQ(stripes.order, (std::vector<std::size_t>{0, 0, 1, 2}));
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
+  EXPECT_EQ(Refreshes(core::RefreshMode::kHalf), 2U);
+  EXPECT_TRUE(Shows(Stripes, 2));
+}
+
+TEST_F(PlanePanelTest, GivesAPictureWrittenAheadAGrayPassOnlyIfItHasGrays) {
+  UseLevels(4);
+  fake.keeping = PlaneKeeping::kCopying;
+  ASSERT_TRUE(panel.Start());
+  // A picture with grays, then one in four levels that uses only black and
+  // white, written ahead.
+  Picture bands(4, Bands);
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kHalf, 0));
+  RunOut();
+  ASSERT_TRUE(panel.LastShow().grays);
+  const auto plain = [](std::size_t x, std::size_t y) { return 3 * Squares(x, y); };
+  Picture picture(4, plain);
+  ASSERT_TRUE(panel.Prepare(picture));
+  RunOut();
+  const std::size_t grayPasses = fake.Count(Op::kGrayRefresh);
+  ASSERT_TRUE(panel.Show(picture, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  EXPECT_FALSE(panel.LastShow().grays);
+  EXPECT_EQ(fake.Count(Op::kGrayRefresh), grayPasses);
+  EXPECT_TRUE(Shows(plain, 4));
 }
 
 TEST_F(PlanePanelTest, WritesAPreparedPictureAgainOnceASwitchOffHasMovedThePlanes) {

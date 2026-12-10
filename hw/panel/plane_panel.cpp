@@ -87,7 +87,10 @@ bool PlanePanel::Start() noexcept {
 }
 
 bool PlanePanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::uint64_t restAfterUs) noexcept {
-  if (!started_ || Busy() || core::BitsPerPixel(picture.Levels()) == 0) {
+  // The panel accepts the picture that it is writing ahead, although it is
+  // busy writing it.
+  const bool ahead = phase_ == Phase::kPreparing && prepared_ == &picture;
+  if (!started_ || (Busy() && !ahead) || core::BitsPerPixel(picture.Levels()) == 0) {
     return false;
   }
   const std::uint64_t now = clock_.NowUs();
@@ -97,12 +100,30 @@ bool PlanePanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::
   showing_ = &picture;
   restAfterUs_ = restAfterUs;
   hurried_ = false;
-  graysSeen_ = false;
   if (mode == core::RefreshMode::kFast && !FastRight()) {
     mode = core::RefreshMode::kHalf;
   }
   mode_ = mode;
   report_.mode = mode;
+  if (ahead) {
+    prepared_ = nullptr;
+    if (mode == core::RefreshMode::kFast) {
+      // A fast refresh needs the picture in the new-image plane alone, which
+      // is where the panel is writing it. The rest of the pass becomes the
+      // strips for the refresh, timed from now, and keeps the grays found in
+      // the strips already written.
+      BN_TRACE_TOP_SPAN_SINCE(kSpanPicturePass, pass_.traceStartUs, std::uint32_t{std::to_underlying(Pass::kPrepare)});
+      showingContent_ = preparedContent_;
+      pass_.pass = Pass::kRefresh;
+      pass_.startedUs = now;
+      pass_.traceStartUs = BN_TRACE_NOW();
+      phase_ = Phase::kWriting;
+      return true;
+    }
+    // A half or full refresh needs the picture in both planes, so the panel
+    // stops writing it ahead and writes it in full, below.
+  }
+  graysSeen_ = false;
   if (mode == core::RefreshMode::kFast && prepared_ == &picture && memory_.at(newIs_) == preparedContent_) {
     showingContent_ = preparedContent_;
     graysSeen_ = preparedGrays_;
@@ -362,7 +383,9 @@ void PlanePanel::BeginPass(core::PanelPicture& picture, Pass pass, bool toNew, b
                     .startedUs = clock_.NowUs(),
                     .traceStartUs = BN_TRACE_NOW()};
   if (pass == Pass::kPrepare) {
+    // What the picture shown before had is no guide to this picture.
     preparedGrays_ = false;
+    graysSeen_ = false;
   }
   passSum_ = {0, 0};
   Changed();

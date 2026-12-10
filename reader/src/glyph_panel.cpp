@@ -169,7 +169,13 @@ void GlyphPanel::Show(Change change, Press press) noexcept {
   if (phase_ == Phase::kFailed) {
     return;
   }
-  LetGo();
+  // The page that the panel is writing ahead: a change to the list would have
+  // ended the writing, so the page is the one the panel is writing. The panel
+  // accepts it, and continues the writing where it can (core::Display::Show()).
+  const bool ahead = phase_ == Phase::kPreparing;
+  if (!ahead) {
+    LetGo();
+  }
   asked_ = firstRefresh_                                            ? core::RefreshMode::kFull
            : change == Change::kTurn && sinceHalf_ + 1 < kHalfEvery ? core::RefreshMode::kFast
                                                                     : core::RefreshMode::kHalf;
@@ -179,7 +185,7 @@ void GlyphPanel::Show(Change change, Press press) noexcept {
   report_ = {};
   refreshStarted_ = false;
   phase_ = Phase::kAsked;
-  Hand();
+  Hand(ahead);
 }
 
 bool GlyphPanel::Prepare() noexcept {
@@ -196,8 +202,8 @@ bool GlyphPanel::Prepare() noexcept {
   return true;
 }
 
-void GlyphPanel::Hand() noexcept {
-  if (phase_ != Phase::kAsked || display_.Busy()) {
+void GlyphPanel::Hand(bool ahead) noexcept {
+  if (phase_ != Phase::kAsked || (display_.Busy() && !ahead)) {
     return;
   }
   // The voltages go off as soon as it is shown: the next page is some

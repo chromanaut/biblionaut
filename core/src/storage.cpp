@@ -86,9 +86,11 @@ StorageStatus MakeDirectories(Storage& storage, std::string_view path) noexcept 
   // A parent is missing: make each level from the top, past those that
   // exist, then the directory itself.
   for (std::size_t at = path.find('/', 1); at != std::string_view::npos; at = path.find('/', at + 1)) {
-    const StorageStatus parent = storage.MakeDirectory(std::string_view(path.data(), at));
-    if (parent != StorageStatus::kOk && parent != StorageStatus::kExists) {
-      return parent;
+    std::string_view parent = path;
+    parent.remove_suffix(path.size() - at);
+    const StorageStatus level = storage.MakeDirectory(parent);
+    if (level != StorageStatus::kOk && level != StorageStatus::kExists) {
+      return level;
     }
   }
   return storage.MakeDirectory(path);

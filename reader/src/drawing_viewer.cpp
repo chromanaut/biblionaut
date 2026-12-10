@@ -908,7 +908,9 @@ bool DrawingViewer::CardSpool::Open(std::string_view path) noexcept {
   const std::size_t slash = path.rfind('/');
   if (opened == core::StorageStatus::kNotFound && slash != std::string_view::npos && slash > 0) {
     // The folder that holds the file is missing: create it, and try again.
-    const core::StorageStatus made = core::MakeDirectories(storage_, std::string_view(path.data(), slash));
+    std::string_view folder = path;
+    folder.remove_suffix(path.size() - slash);
+    const core::StorageStatus made = core::MakeDirectories(storage_, folder);
     if (made == core::StorageStatus::kOk || made == core::StorageStatus::kExists) {
       opened = storage_.Open(path, core::OpenMode::kCreate, file_);
     }

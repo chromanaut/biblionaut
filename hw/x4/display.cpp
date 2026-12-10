@@ -64,6 +64,14 @@ constexpr int kClockHz = 40'000'000;
 // The controller sends far more slowly than it receives: 2.5 MHz at most.
 constexpr int kReadClockHz = 1'000'000;
 
+// The longest that starting the panel waits for each of its three steps: a
+// soft reset, and filling each plane with white. Measured on an X4, the whole
+// start takes 66 ms, 42 of them in the reset pulse. A start whose controller
+// stays busy gives up after a second, and one whose steps all finish takes
+// three seconds at the most, so that a start never keeps a turn of the loop
+// past the watchdog's five (app/firmware/main/app_main.cpp).
+constexpr std::uint32_t kMostSetUpStepMs = 1000;
+
 // Controller commands.
 constexpr std::uint8_t kCmdDriverOutputControl = 0x01;
 constexpr std::uint8_t kCmdGateVoltage = 0x03;
@@ -628,8 +636,7 @@ class X4Display final : public hw::PlaneController {
       return false;
     }
     ExpectBusy(kSpanPanelReset, 0);
-    bool sent = Command(kCmdSoftReset);
-    busyCycles += WaitUntilIdle(1000) ? 1 : 0;
+    bool sent = Command(kCmdSoftReset) && SetUpStepDone(busyCycles);
 
     const auto lastRow = static_cast<std::uint16_t>(kSize.height - 1);
     sent = sent &&
@@ -647,13 +654,22 @@ class X4Display final : public hw::PlaneController {
     for (const std::uint8_t fill : {kCmdFillPlaneA, kCmdFillPlaneB}) {
       if (sent) {
         ExpectBusy(kSpanPanelClear, 0);
-        sent = Command(fill, kAllWhite);
-        busyCycles += WaitUntilIdle(5000) ? 1 : 0;
+        sent = Command(fill, kAllWhite) && SetUpStepDone(busyCycles);
       }
     }
     StopExpecting();
     spi_device_release_bus(device_);
     return sent;
+  }
+
+  // Waits for a step of the set-up to finish, and counts it in `busyCycles` if
+  // the panel was seen working on it. Returns false if the controller is still
+  // busy after kMostSetUpStepMs: it does not answer, and the set-up gives up
+  // rather than wait for each later step as well. A step that BUSY was never
+  // seen to start counts as done: it may have ended too soon to be seen.
+  bool SetUpStepDone(std::uint32_t& busyCycles) noexcept {
+    busyCycles += WaitUntilIdle(kMostSetUpStepMs) ? 1 : 0;
+    return gpio_get_level(kPinBusy) == 0;
   }
 
   // Points the controller at `rowCount` whole rows starting at `firstRow`,

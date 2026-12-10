@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -87,8 +88,15 @@ const char* PictureCacheStatusName(PictureCacheStatus status) noexcept;
 //
 // The cache does not trust what it reads: whatever a file holds, reading it
 // ends in a status, and the cache never returns a row that is not complete.
-// One file is open at a time, between BeginWrite() or BeginRead() and
-// Close(), FinishWrite() or the reading of the last row.
+// One file is open at a time, between BeginWrite(), BeginRead() or Resume()
+// and Close(), FinishWrite() or the reading of the last row.
+//
+// A caller that reads several pictures a few rows at a time, as the glyph
+// panel reads pictures that stand side by side on a page, can leave a read
+// and continue it later from where it stood (Where(), Resume()), rather than
+// read the picture again from its first row. Each resumed read costs an open
+// of the file and a read of its header, which is about as much as looking
+// for a picture in one of its places.
 class PictureCache {
  public:
   static constexpr std::size_t kSlots = 64;
@@ -152,6 +160,32 @@ class PictureCache {
   // The rows written or read so far.
   std::uint32_t Rows() const noexcept { return rows_; }
 
+  // Where a read stands: the place, among the picture's places, whose file
+  // holds the picture; the rows read so far, and their checksum; and the
+  // checksum of all the rows that the file's header records.
+  struct Mark {
+    std::uint8_t place = 0;
+    std::uint32_t rows = 0;
+    std::uint32_t crc = 0;
+    std::uint32_t kept = 0;
+  };
+  // While the cache reads a picture, and has not read its last row: where the
+  // read stands, so that the caller can continue it later (Resume()).
+  std::optional<Mark> Where() const noexcept;
+  // Continues reading the picture of `key` from where `mark` stands: the next
+  // ReadRows() returns the row after the last one read. The cache opens the
+  // file at the mark's place and reads its header again, and continues only
+  // if the file still holds that picture, complete, with the checksum of its
+  // rows that the mark records. Otherwise it returns kOther, or kDamaged for
+  // that picture cut short, or what reading the header returned. The first
+  // read begins where the sector that holds the next row begins, and reads
+  // only the whole sectors that hold the next `nextRows` rows, the rows the
+  // caller expects to read before it leaves the read again, if the memory
+  // holds them; with `nextRows` 0, it reads as much as the memory holds. The
+  // check of the rows' checksum at the last row covers the rows read before
+  // the mark as well.
+  [[nodiscard]] PictureCacheStatus Resume(const PictureKey& key, const Mark& mark, std::uint32_t nextRows) noexcept;
+
   // Ends whatever was begun. The cache leaves an unfinished picture without
   // its header, so a later search finds it damaged.
   void Close() noexcept;
@@ -195,6 +229,9 @@ class PictureCache {
   std::uint32_t rows_ = 0;
   std::uint32_t crc_ = 0;   // Of the rows so far,
   std::uint32_t kept_ = 0;  // and as the header records it, when reading.
+  std::uint8_t place_ = 0;  // The place of the file being read.
+  std::size_t skip_ = 0;    // Bytes of the next read to pass over: a resumed read begins at a sector's start.
+  std::size_t ahead_ = 0;   // The most bytes the next read reads, if not 0: a resumed read reads what the caller needs.
 };
 
 }  // namespace bn::draw

@@ -24,6 +24,12 @@ The cache stores a picture that the viewer has read and scaled in the same way.
   It reads them back the same way.
   The X4's driver then moves every sector directly between the card and that memory.
   When the caller passes the cache one band of rows at a time instead, the driver must copy through its own heap block, of up to 3 KB, for 84 of the reads and 28 of the writes that showing 29 pictures on the X4 needs.
+- **Resuming a read**: a caller that reads several pictures a few rows at a time can leave a read and continue it later from where it stood, rather than from the first row.
+  `Where()` returns where a read stands: the place of the picture's file among its 8, the rows read so far, the checksum of those rows, and the checksum of all the rows that the header records.
+  `Resume()` opens that file again and reads its header, and continues only if the file still holds that picture, complete, with the same checksum of its rows.
+  Its first read begins at the start of the sector that holds the next row, so a resumed read still reads whole sectors.
+  The caller passes `Resume()` the number of rows it expects to read before it leaves the read again, and the first read reads only the sectors that hold them, rather than as many as the memory holds: the rows after them would be read again at the next return.
+  The checksum of the rows read before the read stopped carries over, so the check at the last row covers every row.
 - **Bad input**: whatever a file holds, reading it ends in a status: `kMissing`, `kOther` (another picture, or this picture as it was before its file changed), `kDamaged` or `kStoreFailed`; and the cache never returns a row that is not complete.
   The viewer redraws any picture it finds damaged, and stores it again.
 
@@ -42,4 +48,6 @@ The unit tests:
 - fill more files than the cache has;
 - store as many pictures with one home as it has places, and then more;
 - store one where a file holds no complete picture;
-- damage a byte in each part of a file, or cut the file short, in turn.
+- damage a byte in each part of a file, or cut the file short, in turn;
+- read two pictures 16 rows at a time each in turn, resuming each read where it stood, and check that each resumed read reads, in one read, the whole sectors that hold its 16 rows;
+- resume a read in a file that now holds the picture with other rows, that has been cut short, or whose rows after the mark have changed.

@@ -15,6 +15,10 @@ namespace {
 constexpr std::size_t kGatherBytes = 4096;
 // PagePictures reads the EPUB through a block of this size.
 constexpr std::size_t kBlockBytes = 4096;
+// The glyph panel makes a page with pictures a band of its rows at a time:
+// returning to a picture beside another, it reads this many rows of it before
+// it leaves the picture again.
+constexpr std::uint32_t kBandRows = GlyphPanel::kBandRows;
 
 }  // namespace
 
@@ -387,15 +391,25 @@ bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint
   const std::size_t bytes = draw::PictureCache::RowBytesFor(picture.key);
   const std::span<std::uint8_t> kept(kept_.get(), bytes);
   if (reading_ != index || y < nextRow_) {
+    // The glyph panel leaves the picture being read for another, as it does
+    // for pictures side by side, or begins another pass from the top. The
+    // picture it leaves continues later where it stands.
+    if (reading_ != kNone && reading_ != index) {
+      pictures_[reading_].mark = cache_.Where();
+    }
     cache_.Close();
     reading_ = kNone;
-    if (cache_.BeginRead(picture.key) != draw::PictureCacheStatus::kOk) {
+    const std::optional<draw::PictureCache::Mark> mark = picture.mark;
+    picture.mark.reset();
+    const draw::PictureCacheStatus began =
+        mark && y >= mark->rows ? cache_.Resume(picture.key, *mark, kBandRows) : cache_.BeginRead(picture.key);
+    if (began != draw::PictureCacheStatus::kOk) {
       picture.state = State::kNotShown;
       picture.note = "the cache did not hold it when the panel showed the page";
       return false;
     }
     reading_ = index;
-    nextRow_ = 0;
+    nextRow_ = cache_.Rows();
   }
   // Reads and discards the rows before row `y`.
   while (nextRow_ <= y) {

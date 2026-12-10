@@ -3322,7 +3322,8 @@ def picture_maker_seeds() -> None:
 
 
 # ---- picture_cache: byte 0 (which checksums the target corrects, how many
-# rows per call), then a file of the cache ----
+# rows per call, how much memory, whether reads resume), then a file of the
+# cache ----
 
 
 def picture_cache_file(width: int, height: int, levels: int, turn: int, rows: bytes) -> bytes:
@@ -3355,6 +3356,10 @@ def picture_cache_seeds() -> None:
     file = picture_cache_file(200, 60, 4, 0, rows)
     write("picture_cache", "many-sectors-one-at-a-time", bytes([0b0001111]) + file)
     write("picture_cache", "many-sectors-three-at-a-time", bytes([0b1011011]) + file)
+    # The same rows read two at a time, resuming the read after each call,
+    # once with the rows' checksum corrected and once without.
+    write("picture_cache", "many-sectors-resumed", bytes([0b10000111]) + file)
+    write("picture_cache", "many-sectors-resumed-unmended", bytes([0b10000101]) + file)
     write("picture_cache", "not-a-picture", bytes([0b00001]) + b"<svg/>" * 20)
     # A file of an odd length, so that the picture that the target stores
     # beside it has rows of 13 bytes, and of a length that gives that
@@ -3362,6 +3367,8 @@ def picture_cache_seeds() -> None:
     # memory, the rows end one byte short of a sector's end.
     write("picture_cache", "rows-that-end-a-byte-short-of-a-sector",
           bytes([0b0000011]) + picture_cache_file(20, 23, 2, 0, bytes((7 * n) % 256 for n in range(69))))
+    write("picture_cache", "rows-that-end-a-byte-short-of-a-sector-resumed",
+          bytes([0b10000011]) + picture_cache_file(20, 23, 2, 0, bytes((7 * n) % 256 for n in range(69))))
 
 
 # ---- book_bundle: byte 0 (how the target builds the book), then the

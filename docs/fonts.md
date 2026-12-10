@@ -560,13 +560,17 @@ So "office" is drawn as an o, one glyph for its two f's and its i, a c and an e 
 Where a line ends between its f's, it is drawn as an o, an f and a hyphen, and then the glyph for an f and an i, a c and an e.
 So the same letters are the same distance apart on every line, a hyphen is the same distance from an f at the end of every line, and no ligature is left unformed just because a word could have been broken there and was not.
 
-The measure provides the paragraph setter with two numbers for each piece of a word, for counting widths:
+The measure provides the paragraph setter with three numbers for each piece of a word, for counting widths:
 
 - The piece's width, defined so that the widths of the pieces from any break point onward add up to the width of the text from that point onward, laid out by itself.
 - What a hyphen after the piece adds: how much wider a line that ends there is than the sum of its pieces' widths.
   That is the hyphen itself, plus what the letters before the break gain by being drawn apart from the letters after it, plus how far the last of them moves for having a hyphen beside it.
+- What ending a line after the piece with nothing shown adds, as a line may after a dash or inside an address: how much wider such a line is than the sum of its pieces' widths.
+  That is what the letters before the break gain by being drawn apart from the letters after it, plus how far the last of them moves by its own step instead of its step kerned with the next letter.
+  Where the line would be narrower than its pieces, as it is where the face kerns the last letter away from the next, the measure returns 0.
 
 With these numbers, a line is exactly as wide as it was counted, whether a word on it is whole, begins on it or ends on it.
+The exception is a line that ends with nothing shown after a letter that the face kerns away from the next: it is drawn narrower than it was counted, by the amount of that kerning, rounded.
 The same holds for a line that has only the middle of a word, broken at both ends, provided it has a glyph that is the same glyph as in the whole word.
 To find the width of the letters after a break that falls inside a ligature, the measure finds the glyphs after the break afresh until they match the glyphs of the whole word, which, with the ligatures that fonts have, happens at once or one glyph later.
 The measure stops after eight glyphs, so that no text can make a call take long.
@@ -607,8 +611,8 @@ The tests also check that the builder reads old-style figures under `onum` and n
 Each must be as wide as the font's glyph for it, kerned with every other glyph of its kind, and, for a small capital, kerned after every capital, as the fonts' tables specify.
 Courier Prime's face must have none, and neither must an image whose presets do not request them.
 The measure's tests pass it hand-written faces that kern and form ligatures, and check what it reports for a word against figures that the test computes.
-They then make 3,000 random words from the letters those faces join and kern, break them at random, and check that every line a word could be broken into has the width that a simple, separate second layout computes for that line's text on its own.
-They also lay out, with the paragraph setter at many widths, a paragraph of words that the hyphenator breaks between two f's, and apply the same check to every line of it.
+They then make 3,000 random words from the letters those faces join and kern, break them at random, and check that every line a word could be broken into, with a hyphen or with nothing shown, has the width that a simple, separate second layout computes for that line's text on its own.
+They also lay out, with the paragraph setter at many widths, a paragraph of words that the hyphenator breaks between two f's and of words with a hyphen-minus that the face kerns with the letter after it, and apply the same check to every line of it.
 The measure has its own fuzz target (`face_measure`).
 The builder's tests, and `e2e.FontTool`, test `bn-font` on a real font, Courier Prime, which the build downloads for them (`third_party/courier-prime`).
 The test parses the image itself, and parses the font file as far as its tables of characters and widths and of its underline and strike-out.

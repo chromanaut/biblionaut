@@ -132,8 +132,10 @@ class TextMeasure {
   // that is in that style. `ends` holds where the stretch is cut into
   // pieces: for each piece, in order, how many bytes of the stretch come
   // before the piece's end, so the last is the whole stretch. The measure
-  // writes the width of each piece into `widths`, and how much a hyphen
-  // shown after each piece adds into `hyphens`. Both are as long as `ends`.
+  // writes the width of each piece into `widths`, how much a hyphen shown
+  // after each piece adds into `hyphens`, and how much ending a line after
+  // each piece with nothing shown adds into `lineEnds`. The first two are as
+  // long as `ends`; `lineEnds` is too, or empty where the caller needs none.
   //
   // The setter adds up the widths of the pieces that are on one line. A
   // stretch need not be as wide in two parts on two lines as it is whole: a
@@ -146,10 +148,22 @@ class TextMeasure {
   // that ends after the piece, with a hyphen shown, is than the widths of the
   // pieces on it: the hyphen, plus whatever the text before the cut gains or
   // loses by being laid out with a hyphen after it instead of the text that
-  // follows. Every cut comes before the first byte of a character, if the
-  // text is UTF-8.
+  // follows. A piece's value in `lineEnds` is the same for a line that ends
+  // after the piece with nothing shown, as one may after a dash or inside an
+  // address: whatever the text before the cut gains by being laid out with
+  // nothing after it instead of the text that follows. It is never below
+  // zero, so where the text would lose width, the setter counts such a line
+  // as a little wider than it is drawn, and never as narrower. The value is 0
+  // for the last piece. Every cut comes before the first byte of a character,
+  // if the text is UTF-8.
   virtual void Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,
-                       std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens) noexcept = 0;
+                       std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens,
+                       std::span<std::uint16_t> lineEnds) noexcept = 0;
+  // Measures as above, for a caller that needs no `lineEnds`.
+  void Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,
+               std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens) noexcept {
+    Measure(text, style, ends, widths, hyphens, {});
+  }
   // How wide a space between two words is.
   virtual std::uint16_t SpaceWidth(std::uint16_t style) noexcept = 0;
 
@@ -364,7 +378,8 @@ class ParagraphSetter final : private LineSink {
     std::uint8_t end = 0;
     After after = After::kNothing;
     std::uint16_t width = 0;
-    std::uint16_t hyphen = 0;  // How much a hyphen shown after it adds.
+    std::uint16_t hyphen = 0;   // How much a hyphen shown after it adds.
+    std::uint16_t lineEnd = 0;  // How much ending a line after it, with nothing shown, adds.
   };
 
   void OnLine(const Line& line) noexcept override;
@@ -409,8 +424,10 @@ class ParagraphSetter final : private LineSink {
 
   void GiveBox(std::uint16_t width, std::uint32_t at, std::uint32_t endAt) noexcept;
   void GiveSpace() noexcept;
-  // `hyphen` is how much a hyphen shown there adds, for a place that shows one.
-  void GiveBreak(After after, std::uint16_t hyphen, std::uint32_t at) noexcept;
+  // `hyphen` is how much a hyphen shown there adds, for a place that shows one,
+  // and `lineEnd` how much ending a line there adds, for a place that shows
+  // nothing.
+  void GiveBreak(After after, std::uint16_t hyphen, std::uint16_t lineEnd, std::uint32_t at) noexcept;
   void GiveLineEnd(std::uint32_t at) noexcept;
   void Remember(Kind kind, std::uint32_t at) noexcept;
   std::uint32_t PlaceOf(std::uint32_t item) const noexcept;

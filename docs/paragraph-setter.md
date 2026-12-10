@@ -30,6 +30,9 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
     So a question mark after a dash, or the quotation mark that closes interrupted speech, stays on the line with the dash.
     A book puts a word joiner where no line may end, for example on either side of the dash between two years.
     A word joiner prevents a line break only after a dash: a word joiner beside a space does not keep the words on either side of the space together.
+    The measure also returns, for each piece, what ending a line after the piece with nothing shown adds to the line's width, and the setter counts it at a break after a hyphen or a dash and inside addresses (below).
+    In a face that kerns the dash with the letter after it, the dash at the end of a line moves the pen by its own step, which may be wider than its kerned step.
+    Where its own step is narrower, the measure returns 0, so the setter counts the line as wide as its pieces, and the line is drawn that much narrower than counted, never wider.
   - At a zero width space.
 - **Addresses** on the web and for e-mail are never broken with a hyphen shown, except at a soft hyphen that the book put in one, and the setter does not pass them to the hyphenator.
   A line may end inside an address where the Chicago Manual of Style allows a URL or an e-mail address to be broken, with nothing extra shown, at the penalty of a hyphen.

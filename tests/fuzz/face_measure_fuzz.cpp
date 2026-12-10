@@ -308,6 +308,7 @@ struct Setting {
 struct Measured {
   std::vector<std::uint32_t> widths;
   std::vector<std::uint32_t> hyphens;
+  std::vector<std::uint32_t> lineEnds;
 };
 
 Measured MeasureOf(FaceMeasure& measure, std::string_view text, std::uint16_t style,
@@ -315,18 +316,31 @@ Measured MeasureOf(FaceMeasure& measure, std::string_view text, std::uint16_t st
   // Room past the pieces, to see that nothing is written there.
   std::vector<std::uint16_t> widths(ends.size() + 1, 0xFFFF);
   std::vector<std::uint16_t> hyphens(ends.size() + 1, 0xFFFF);
+  std::vector<std::uint16_t> lineEnds(ends.size() + 1, 0xFFFF);
   const std::uint64_t before = measure.BytesMeasured();
   measure.Measure(text, style, ends, std::span<std::uint16_t>(widths).first(ends.size()),
-                  std::span<std::uint16_t>(hyphens).first(ends.size()));
+                  std::span<std::uint16_t>(hyphens).first(ends.size()),
+                  std::span<std::uint16_t>(lineEnds).first(ends.size()));
   BN_FUZZ_CHECK(measure.BytesMeasured() == before + text.size(), "the bytes measured were not counted");
-  BN_FUZZ_CHECK(widths.back() == 0xFFFF && hyphens.back() == 0xFFFF, "a width was written past the pieces");
+  BN_FUZZ_CHECK(widths.back() == 0xFFFF && hyphens.back() == 0xFFFF && lineEnds.back() == 0xFFFF,
+                "a width was written past the pieces");
+  // Without line ends, the same widths and hyphens.
+  std::vector<std::uint16_t> widthsAlone(ends.size(), 0xFFFF);
+  std::vector<std::uint16_t> hyphensAlone(ends.size(), 0xFFFF);
+  measure.Measure(text, style, ends, widthsAlone, hyphensAlone);
+  BN_FUZZ_CHECK(std::equal(widthsAlone.begin(), widthsAlone.end(), widths.begin()) &&
+                    std::equal(hyphensAlone.begin(), hyphensAlone.end(), hyphens.begin()),
+                "asking for no line ends changed the widths");
   Measured measured;
   measured.widths.reserve(ends.size());
   measured.hyphens.reserve(ends.size());
+  measured.lineEnds.reserve(ends.size());
   for (std::size_t i = 0; i < ends.size(); ++i) {
-    BN_FUZZ_CHECK(widths[i] % 4 == 0 && hyphens[i] % 4 == 0, "a width is not a whole number of pixels");
+    BN_FUZZ_CHECK(widths[i] % 4 == 0 && hyphens[i] % 4 == 0 && lineEnds[i] % 4 == 0,
+                  "a width is not a whole number of pixels");
     measured.widths.push_back(widths[i] / 4U);
     measured.hyphens.push_back(hyphens[i] / 4U);
+    measured.lineEnds.push_back(lineEnds[i] / 4U);
   }
   return measured;
 }
@@ -339,6 +353,7 @@ Measured PlainMeasureOf(const Setting& setting, std::string_view text, const std
   Measured measured;
   measured.widths.reserve(ends.size());
   measured.hyphens.reserve(ends.size());
+  measured.lineEnds.reserve(ends.size());
   std::uint32_t given = 0;
   for (const std::uint8_t end : ends) {
     const std::size_t cut = end;
@@ -352,9 +367,11 @@ Measured PlainMeasureOf(const Setting& setting, std::string_view text, const std
     const std::vector<Plain> first(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(before));
     std::uint32_t upTo = 0;
     std::uint32_t hyphened = 0;
+    std::uint32_t alone = 0;
     if (!inside) {
       upTo = Setting::Width(first, before < whole.size() ? &whole[before] : nullptr);
       hyphened = Setting::Width(first, &hyphen) + hyphenStep;
+      alone = Setting::Width(first, nullptr);
     } else {
       // The letters of the ligature before the cut, laid out by themselves,
       // and the hyphen after them.
@@ -362,6 +379,7 @@ Measured PlainMeasureOf(const Setting& setting, std::string_view text, const std
       const std::vector<Plain> letters = setting.Glyphs(text, whole[before].begin, cut);
       head.insert(head.end(), letters.begin(), letters.end());
       hyphened = Setting::Width(head, &hyphen) + hyphenStep;
+      alone = Setting::Width(head, nullptr);
       // The glyphs from the cut onward, and those of the whole stretch after
       // the ligature: the target advances whichever is behind, until a glyph
       // of each begins at the same byte, or until it has passed
@@ -397,6 +415,7 @@ Measured PlainMeasureOf(const Setting& setting, std::string_view text, const std
     upTo = std::max(upTo, given);
     measured.widths.push_back(upTo - given);
     measured.hyphens.push_back(hyphened > upTo ? hyphened - upTo : 0);
+    measured.lineEnds.push_back(alone > upTo ? alone - upTo : 0);
     given = upTo;
   }
   return measured;
@@ -471,6 +490,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const Measured plain = PlainMeasureOf(setting, text, ends);
   BN_FUZZ_CHECK(measured.widths == plain.widths, "a piece is not as wide as the plain setting makes it");
   BN_FUZZ_CHECK(measured.hyphens == plain.hyphens, "a hyphen does not come to what the plain setting makes it");
+  BN_FUZZ_CHECK(measured.lineEnds == plain.lineEnds, "a line end does not come to what the plain setting makes it");
+  BN_FUZZ_CHECK(measured.lineEnds.back() == 0, "the end of the stretch adds to a line that ends there");
 
   // Cut nowhere, and cut only between its glyphs: the pieces add up to the
   // whole, which is the sum of its glyphs' steps.

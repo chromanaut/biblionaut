@@ -39,11 +39,12 @@ using bn::test::ImageFace;
 // which neither of the others has. So in the serif an a is 10 pixels wide,
 // a b 10.25, a c 10.5, a d 10.75 and an e 11.
 //
-// The serif kerns four pairs, which the image stores in quarters of a pixel. It
+// The serif kerns five pairs, which the image stores in quarters of a pixel. It
 // moves a u after a q half a pixel closer, a z after a k a quarter of a pixel
-// closer, a k after a z a pixel and a half further away, and a k after a k 15
-// pixels closer, which is more than a k's width. The italic kerns a z after a k
-// by more. The fallback also has a Greek gamma, and kerns it after an alpha.
+// closer, a k after a z a pixel and a half further away, a k after a k 15
+// pixels closer, which is more than a k's width, and a k after a hyphen-minus
+// two pixels closer. The italic kerns a z after a k by more. The fallback also
+// has a Greek gamma, and kerns it after an alpha.
 //
 // The serif has four ligatures, and tries them in this order. Two f's and an i
 // are a glyph of 27.5 pixels that no character maps to. An f and an i are the
@@ -73,6 +74,7 @@ std::vector<std::uint8_t> ThreeFaces() {
   serif.kerning[{'k', 'z'}] = -1;
   serif.kerning[{'z', 'k'}] = 6;
   serif.kerning[{'k', 'k'}] = -60;
+  serif.kerning[{'-', 'k'}] = -8;
   serif.glyphs[0xFB01] = Block(80, 16, 10);
   serif.glyphs[0xFB02] = Block(84, 16, 10);
   serif.extras = {Block(110, 24, 10), Block(78, 16, 10)};
@@ -112,6 +114,7 @@ class FaceMeasureTest : public testing::Test {
   struct Measured {
     std::vector<std::uint32_t> widths;
     std::vector<std::uint32_t> hyphens;
+    std::vector<std::uint32_t> lineEnds;
   };
 
   // Cuts `text` before each byte offset in `cuts`, and measures the pieces.
@@ -124,16 +127,28 @@ class FaceMeasureTest : public testing::Test {
     ends.push_back(static_cast<std::uint8_t>(text.size()));
     std::vector<std::uint16_t> widths(ends.size(), 0xFFFF);
     std::vector<std::uint16_t> hyphens(ends.size(), 0xFFFF);
-    measure_.Measure(text, style, ends, widths, hyphens);
+    std::vector<std::uint16_t> lineEnds(ends.size(), 0xFFFF);
+    measure_.Measure(text, style, ends, widths, hyphens, lineEnds);
+    // Without line ends, the widths and the hyphens are the same.
+    std::vector<std::uint16_t> widthsAlone(ends.size(), 0xFFFF);
+    std::vector<std::uint16_t> hyphensAlone(ends.size(), 0xFFFF);
+    measure_.Measure(text, style, ends, widthsAlone, hyphensAlone);
+    EXPECT_EQ(widthsAlone, widths) << text;
+    EXPECT_EQ(hyphensAlone, hyphens) << text;
     Measured measured;
     measured.widths.reserve(ends.size());
     measured.hyphens.reserve(ends.size());
+    measured.lineEnds.reserve(ends.size());
     for (std::size_t i = 0; i < ends.size(); ++i) {
       EXPECT_EQ(widths[i] % 4, 0) << text << " " << i;
       EXPECT_EQ(hyphens[i] % 4, 0) << text << " " << i;
+      EXPECT_EQ(lineEnds[i] % 4, 0) << text << " " << i;
       measured.widths.push_back(widths[i] / 4U);
       measured.hyphens.push_back(hyphens[i] / 4U);
+      measured.lineEnds.push_back(lineEnds[i] / 4U);
     }
+    // A line that ends with the stretch gains nothing at its end.
+    EXPECT_EQ(measured.lineEnds.back(), 0U) << text;
     return measured;
   }
 
@@ -822,6 +837,25 @@ TEST_F(FaceMeasureTest, KernsTheLastLetterBeforeAHyphenWithTheHyphenAndNotWithWh
   EXPECT_EQ(Pieces("af\xC2\xAD", {}).hyphens, (std::vector<std::uint32_t>{7}));
 }
 
+TEST_F(FaceMeasureTest, CountsALineThatEndsWithNothingShownWithItsLastLettersOwnStep) {
+  // The pieces "kz" and "k". Where a line ends between them with nothing shown,
+  // the z moves by its own 16 pixels, not the 18 it has before the k: the line
+  // is narrower than its piece, and the measure counts it as wide as its piece.
+  const Measured apart = Pieces("kzk", {2});
+  EXPECT_EQ(apart.widths, (std::vector<std::uint32_t>{12 + 18, 13}));
+  EXPECT_EQ(apart.lineEnds, (std::vector<std::uint32_t>{0, 0}));
+  // A line that ends after "kz" is as wide as "kz" measured by itself, or the
+  // width of its pieces where that is wider, whatever follows.
+  const std::uint32_t kz = Pieces("kz", {}).widths[0];
+  EXPECT_EQ(std::max(kz, apart.widths[0]), apart.widths[0] + apart.lineEnds[0]);
+  // The pieces "ok" and "z". A k is wider by itself than before a z, which the
+  // serif kerns closer: the line end adds what the k gains.
+  const Measured closer = Pieces("okz", {2});
+  const std::uint32_t ok = Pieces("ok", {}).widths[0];
+  EXPECT_GT(ok, closer.widths[0]);
+  EXPECT_EQ(closer.widths[0] + closer.lineEnds[0], ok);
+}
+
 TEST_F(FaceMeasureTest, GoesThroughAStretchAGlyphAtATimeWithItsLettersJoined) {
   using G = std::vector<std::pair<std::uint16_t, std::size_t>>;
   // An o, the glyph for two f's and an i, a c and an e.
@@ -1060,6 +1094,8 @@ std::uint32_t PlainAdvance(std::uint32_t glyph) {
       return 84;
     case kPlainHyphen:
       return 26;
+    case '-':
+      return 24;
     default:
       return 40 + glyph - 'a';
   }
@@ -1067,8 +1103,8 @@ std::uint32_t PlainAdvance(std::uint32_t glyph) {
 
 int PlainKerning(std::uint32_t first, std::uint32_t second) {
   static const std::map<std::pair<std::uint32_t, std::uint32_t>, int> kPairs = {
-      {{'q', 'u'}, -2},  {{'k', 'z'}, -1},      {{'z', 'k'}, 6},
-      {{'k', 'k'}, -60}, {{kPlainFi, 'c'}, -4}, {{'f', kPlainHyphen}, -6}};
+      {{'q', 'u'}, -2}, {{'k', 'z'}, -1},      {{'z', 'k'}, 6},          {{'k', 'k'}, -60},
+      {{'-', 'k'}, -8}, {{kPlainFi, 'c'}, -4}, {{'f', kPlainHyphen}, -6}};
   const auto found = kPairs.find({first, second});
   return found == kPairs.end() ? 0 : found->second;
 }
@@ -1122,6 +1158,7 @@ TEST_F(FaceMeasureTest, CountsEveryLineAWordCanBeBrokenIntoAsItIsDrawn) {
   const std::string_view letters = "fffiilkzoc";
   int middles = 0;
   int insideLigatures = 0;
+  int lineEnds = 0;
   for (int round = 0; round < 3000; ++round) {
     const std::size_t length = 2 + (random() % 8);
     std::string word;
@@ -1160,8 +1197,11 @@ TEST_F(FaceMeasureTest, CountsEveryLineAWordCanBeBrokenIntoAsItIsDrawn) {
           EXPECT_EQ(sum, PlainWidth(line, false)) << what;
         }
         if (first == 0) {
-          // From the start of the word to any cut, with a hyphen.
+          // From the start of the word to any cut, with a hyphen, and with
+          // nothing shown, where that is no narrower than the pieces.
           EXPECT_EQ(sum + measured.hyphens[last], PlainWidth(line, true)) << what;
+          EXPECT_EQ(sum + measured.lineEnds[last], std::max(sum, PlainWidth(line, false))) << what;
+          lineEnds += measured.lineEnds[last] != 0 ? 1 : 0;
           continue;
         }
         // A line from the middle of the word: exact where it has a glyph that
@@ -1178,14 +1218,17 @@ TEST_F(FaceMeasureTest, CountsEveryLineAWordCanBeBrokenIntoAsItIsDrawn) {
         if (unchanged) {
           ++middles;
           EXPECT_EQ(sum + measured.hyphens[last], PlainWidth(line, true)) << what;
+          EXPECT_EQ(sum + measured.lineEnds[last], std::max(sum, PlainWidth(line, false))) << what;
         }
       }
     }
   }
-  // The words had cuts inside their ligatures, and middles that the test
-  // checked.
+  // The words had cuts inside their ligatures, middles that the test checked,
+  // and cuts where a line that ends with nothing shown is wider than its
+  // pieces.
   EXPECT_GT(insideLigatures, 1000);
   EXPECT_GT(middles, 1000);
+  EXPECT_GT(lineEnds, 100);
 }
 
 // The lines of a paragraph set with it, each word's place and width.
@@ -1235,22 +1278,27 @@ TEST_F(FaceMeasureTest, SetsAParagraphWhoseLinesAreAsWideAsTheirGlyphs) {
 }
 
 TEST_F(FaceMeasureTest, SetsAParagraphOfJoinedLettersInLinesAsWideAsTheyAreDrawn) {
-  // Words that the hyphenator breaks between two f's, laid out at many widths,
-  // none too narrow for the longest word. Every line is as wide as its text
-  // laid out the simple way by itself, with its hyphen if it has one.
+  // Words that the hyphenator breaks between two f's, and words with a
+  // hyphen-minus in them, after which a line may end with nothing shown, laid
+  // out at many widths, none too narrow for the longest word. Every line is as
+  // wide as its text laid out the simple way by itself, with its hyphen if it
+  // has one: a line that ends after a hyphen-minus has the hyphen-minus's own
+  // step, and not the step that brings the next line's k closer.
   bn::layout::Hyphenator hyphenator;
   ASSERT_EQ(hyphenator.Open(bn::hyphenation::BuiltIn().front().table), bn::layout::HyphenStatus::kOk);
   std::string text;
   for (int times = 0; times < 6; ++times) {
     text +=
         "the official offered coffee in the difficult office and a waffle to the staff of an affluent "
-        "sheriff whose efficient kazoo baffled a zinc fiddle ";
+        "sheriff whose efficient kazoo baffled a zinc fiddle and a half-known fife-keeper with self-kindled "
+        "ink-kegs ";
   }
   text.pop_back();
   std::array<bn::layout::LineBreaker::Node, 256> nodes{};
   std::array<bn::layout::ParagraphSetter::Record, 768> records{};
   int hyphened = 0;
   int brokenInALigature = 0;
+  int afterAHyphenMinus = 0;
   for (std::uint16_t pixels = 130; pixels < 330; pixels += 7) {
     Lines sink;
     bn::layout::ParagraphSetter setter(nodes, records);
@@ -1293,10 +1341,12 @@ TEST_F(FaceMeasureTest, SetsAParagraphOfJoinedLettersInLinesAsWideAsTheyAreDrawn
       if (line.hyphen && text[line.end - 1] == 'f' && (text[line.end] == 'f' || text[line.end] == 'i')) {
         ++brokenInALigature;
       }
+      afterAHyphenMinus += !line.hyphen && text[line.end - 1] == '-' ? 1 : 0;
     }
   }
   EXPECT_GT(hyphened, 100);
   EXPECT_GT(brokenInALigature, 20);
+  EXPECT_GT(afterAHyphenMinus, 20);
 }
 
 // ---- A fallback face for each style ----

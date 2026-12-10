@@ -23,6 +23,8 @@ The book viewer draws its pages and its menus with it ([The book viewer](book-vi
   The placer spreads those extra pixels evenly along the line, so that a single leftover pixel goes to the middle of the line and not to one end.
   The caller passes the amount: for a justified line, its block's width minus the line's width.
 - **A line that ends inside a word with a hyphen shown** has the hyphen after its last glyph, kerned with that glyph and in the style of the text before it.
+  A line that ends inside a word with nothing shown, after a dash or inside an address, ends with its last glyph's own step, kerned with nothing.
+  The setter counts that step, or the step kerned with the next glyph where that is wider, so such a line ends where the setter computed or a little short of it ([The paragraph setter](paragraph-setter.md)).
 - **Each glyph stands where its style does**: as far above or below the line's baseline as the measure reports for text in that style (`FaceMeasure::RiseOf()`).
   That is where the face setting places raised and lowered text, such as superscript and subscript ([The face setting](face-setting.md)).
   The pen advances for a raised or lowered glyph as for any other glyph, so raising or lowering text moves nothing along the line.
@@ -63,4 +65,5 @@ They check that the pen goes where the faces put it:
 
 They also check that the movements the placer reports match where the pen goes, with their styles, rises and marks, including a ligature's movements and the hyphen's.
 One test lays out two hundred paragraphs of words that are kerned, form ligatures and are hyphenated, in two styles, with the paragraph setter, and checks that every line's glyphs end where the setter computed that the line would end.
+Some of the words have a hyphen-minus that the face kerns with the letter after it, so that some lines end after it with nothing shown.
 The fuzz target `line_placer` ([Fuzzing](fuzzing.md)) checks the placer against the measure for any bytes at all.

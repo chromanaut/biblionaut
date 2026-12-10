@@ -242,7 +242,8 @@ std::uint32_t FaceMeasure::BeforeCut(Pen whole, GlyphRun rest, std::string_view 
 }
 
 void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,
-                          std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens) noexcept {
+                          std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens,
+                          std::span<std::uint16_t> lineEnds) noexcept {
   bytesMeasured_ += text.size();
   const std::size_t pieces = ends.size() < widths.size() ? ends.size() : widths.size();
   // Where piece `piece` ends, and the furthest end of any piece: the measure
@@ -259,16 +260,20 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
   const std::uint32_t hyphenStep = hyphen != nullptr ? PenStep(*hyphen) : 0;
 
   // The widths written so far add up to `given` pixels. A piece's width is
-  // `before`, the width of the text before the piece's end, minus `given`; and
-  // its hyphen's width is `hyphened`, the width of that text with a hyphen after
-  // it, minus `before`.
+  // `before`, the width of the text before the piece's end, minus `given`; its
+  // hyphen's width is `hyphened`, the width of that text with a hyphen after
+  // it, minus `before`; and its line-end width is `alone`, the width of that
+  // text with nothing after it, minus `before`.
   std::size_t piece = 0;
   std::uint32_t given = 0;
-  const auto give = [&](std::uint32_t before, std::uint32_t hyphened) {
+  const auto give = [&](std::uint32_t before, std::uint32_t hyphened, std::uint32_t alone) {
     const std::uint32_t upTo = std::max(before, given);
     widths[piece] = Width(upTo - given);
     if (piece < hyphens.size()) {
       hyphens[piece] = Width(hyphened > upTo ? hyphened - upTo : 0);
+    }
+    if (piece < lineEnds.size()) {
+      lineEnds[piece] = Width(alone > upTo ? alone - upTo : 0);
     }
     given = upTo;
     ++piece;
@@ -288,7 +293,7 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
     // them is kerned with this one where they are on a line together, and
     // with the hyphen where a line ends between them.
     while (piece < pieces && cutOf(piece) <= begin) {
-      give(reached, PenAfter(pen, style, hyphen) + hyphenStep);
+      give(reached, PenAfter(pen, style, hyphen) + hyphenStep, PenAfter(pen, style, nullptr));
     }
     if (!more) {
       break;
@@ -315,7 +320,8 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
       whole.pixels = reached;
       whole.last = glyph;
       whole.has = drawn;
-      give(BeforeCut(whole, run, stretch, cut, style), PenAfter(head, style, hyphen) + hyphenStep);
+      give(BeforeCut(whole, run, stretch, cut, style), PenAfter(head, style, hyphen) + hyphenStep,
+           PenAfter(head, style, nullptr));
     }
     // Past this glyph, or past a character that is not drawn.
     pen.pixels = reached;

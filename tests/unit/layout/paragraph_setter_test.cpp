@@ -555,6 +555,59 @@ TEST(ParagraphSetter, EndsALineAfterADash) {
             (Shown{"xx aaa\xE2\x80\x93", "bbb"}));
 }
 
+TEST(ParagraphSetter, CountsWhatALineThatEndsAfterADashOrInsideAnAddressGainsAtItsEnd) {
+  // Ending a line with nothing shown adds one for each byte of the measured
+  // stretch before the line's end, as a measure adds what a line's last letter
+  // gains by having nothing after it: 6 after "aaa" and an em dash of three
+  // bytes.
+  TestMeasure measure = Tens();
+  measure.lineEndWiderByPlace = 1;
+  const Set dash = SetText(
+      "xx aaa\xE2\x80\x94"
+      "bbb",
+      measure, {.width = 76});
+  EXPECT_EQ(dash.shown, (Shown{"xx aaa\xE2\x80\x94", "bbb"}));
+  ASSERT_EQ(dash.lines.size(), 2U);
+  EXPECT_FALSE(dash.lines[0].hyphen);
+  EXPECT_EQ(dash.lines[0].width, 76U);
+  EXPECT_EQ(dash.lines[1].width, 30U);  // The end of the word adds nothing.
+  // A line one narrower has no room for it.
+  EXPECT_EQ(SetText("xx aaa\xE2\x80\x94"
+                    "bbb",
+                    measure, {.width = 75})
+                .shown,
+            (Shown{"xx",
+                   "aaa\xE2\x80\x94"
+                   "bbb"}));
+
+  // Inside an address: 2 after "ab".
+  const Set address = SetText("xx ab.cdef", measure, {.width = 70, .penalty = 2000});
+  EXPECT_EQ(address.shown, (Shown{"xx ab", ".cdef"}));
+  ASSERT_EQ(address.lines.size(), 2U);
+  EXPECT_EQ(address.lines[0].width, 52U);
+
+  // Where a hyphen would not fit on the narrowest line, a line may end without
+  // it, as a last resort, and is as wide as one that ends after a dash: 5
+  // after "aaaaa", where the hyphen's 10 would make 60.
+  BetweenAAndB language;
+  const Set resort = SetText("aaaaabbb", measure, {.width = 55, .hyphenator = language.Get()});
+  EXPECT_EQ(resort.shown, (Shown{"aaaaa", "bbb"}));
+  ASSERT_EQ(resort.lines.size(), 2U);
+  EXPECT_FALSE(resort.lines[0].hyphen);
+  EXPECT_EQ(resort.lines[0].width, 55U);
+  EXPECT_EQ(resort.lastResortCuts, 1U);
+
+  // Before a zero width space, the text is measured by itself, and ends its
+  // stretch: nothing is added.
+  const Set space = SetText(
+      "xx aaa\xE2\x80\x8B"
+      "bbb",
+      measure, {.width = 60});
+  EXPECT_EQ(space.shown, (Shown{"xx aaa", "bbb"}));
+  ASSERT_EQ(space.lines.size(), 2U);
+  EXPECT_EQ(space.lines[0].width, 60U);
+}
+
 TEST(ParagraphSetter, EndsNoLineAfterAHyphenThatMustStayWithWhatFollows) {
   TestMeasure measure = Tens();
 

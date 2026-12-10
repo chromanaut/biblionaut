@@ -32,7 +32,8 @@ using bn::test::ImageFace;
 
 // A serif face whose letters each move the pen 10 pixels, except a, which moves
 // it 10 and a half. Its space is 5 pixels and its hyphen 6. A u after a q is 2
-// pixels nearer, and a hyphen after an o 1 pixel nearer. An f and an i form a
+// pixels nearer, a hyphen after an o 1 pixel nearer, and a q after a hyphen 2
+// and a half pixels nearer, which rounds to 2. An f and an i form a
 // ligature of 15 pixels, a glyph that no character maps to. An italic of the
 // serif, whose letters move the pen 12 and whose space is 6, has no kerning and
 // no ligatures. And a fallback face with a Greek alpha of 9.
@@ -51,6 +52,7 @@ std::vector<std::uint8_t> Faces() {
   serif.glyphs[0xE9] = Block(44, 8, 13);
   serif.kerning[{'q', 'u'}] = -8;
   serif.kerning[{'o', '-'}] = -4;
+  serif.kerning[{'-', 'q'}] = -10;
   serif.extras = {Block(60, 14, 10)};
   serif.ligatures = {{.letters = {'f', 'i'}, .extra = 0}};
   ImageFace fallback = bn::test::EmptyFace(3, 0);
@@ -424,15 +426,17 @@ TEST_F(LinePlacerTest, EndsEveryLineOfALaidOutParagraphAtTheWidthTheSetterReport
   setter.UseHyphenator(&hyphenator);
   // Words of real letters, so that the hyphenator breaks some of them, with the
   // pairs that the face kerns and joins among them. Some of the words have a
-  // soft hyphen in them.
+  // soft hyphen in them, and some a hyphen-minus that the face kerns with the
+  // letter after it, after which a line may end with nothing shown.
   const std::string softened = std::string("con\xC2\xAD") + "fi\xC2\xAD" + "quo";
-  const std::vector<std::string> words = {"quotation", "fine", "a",        "afflicted", "hyphenation", "of",
-                                          "quo",       "fiq",  "uniquely", "office",    "ba",          "figure",
-                                          softened,    "so",   "photo",    "do",        "quiff"};
+  const std::vector<std::string> words = {
+      "quotation", "fine",   "a",      "afflicted", "hyphenation", "of", "quo",   "fiq",    "uniquely", "office",
+      "ba",        "figure", softened, "so",        "photo",       "do", "quiff", "do-quo", "fi-quiff"};
   // The same paragraphs on every run, so that a failure can be reproduced.
   std::mt19937 dice(20261128);  // NOLINT(bugprone-random-generator-seed)
   std::size_t linesSeen = 0;
   std::size_t hyphens = 0;
+  std::size_t afterAHyphenMinus = 0;
   for (int paragraph = 0; paragraph < 200; ++paragraph) {
     // The text, and the byte at which each style starts: a change of style may
     // come wherever a character begins.
@@ -496,10 +500,12 @@ TEST_F(LinePlacerTest, EndsEveryLineOfALaidOutParagraphAtTheWidthTheSetterReport
           << text.substr(line.begin, line.end - line.begin) << (line.hyphen ? " (and a hyphen)" : "");
       ++linesSeen;
       hyphens += line.hyphen ? 1 : 0;
+      afterAHyphenMinus += !line.hyphen && text[line.end - 1] == '-' ? 1 : 0;
     }
   }
   EXPECT_GT(linesSeen, 1000U);
   EXPECT_GT(hyphens, 100U);
+  EXPECT_GT(afterAHyphenMinus, 20U);
 }
 
 }  // namespace

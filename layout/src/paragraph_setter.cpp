@@ -634,6 +634,7 @@ void ParagraphSetter::PreparePieces() noexcept {
       piece.after = after;
       piece.width = 0;
       piece.hyphen = 0;
+      piece.lineEnd = 0;
       ++pieceCount_;
     } else if (pieceCount_ != 0 && pieces_[pieceCount_ - 1].after == After::kNothing) {
       // A mark straight after a change of style: it follows the piece
@@ -662,6 +663,7 @@ void ParagraphSetter::MeasurePieces(std::size_t first, std::size_t end) noexcept
   std::array<std::uint8_t, kMaxPieces> ends{};
   std::array<std::uint16_t, kMaxPieces> widths{};
   std::array<std::uint16_t, kMaxPieces> hyphens{};
+  std::array<std::uint16_t, kMaxPieces> lineEnds{};
   const std::size_t count = end - first;
   const std::size_t base = pieces_[first].begin;
   for (std::size_t i = 0; i < count; ++i) {
@@ -670,10 +672,12 @@ void ParagraphSetter::MeasurePieces(std::size_t first, std::size_t end) noexcept
   const std::string_view text = Part({word_.data(), wordSize_}, base, pieces_[end - 1].end);
   work_ += static_cast<std::uint32_t>(text.size());
   measure_->Measure(text, StyleAt(base), std::span<const std::uint8_t>(ends).first(count),
-                    std::span<std::uint16_t>(widths).first(count), std::span<std::uint16_t>(hyphens).first(count));
+                    std::span<std::uint16_t>(widths).first(count), std::span<std::uint16_t>(hyphens).first(count),
+                    std::span<std::uint16_t>(lineEnds).first(count));
   for (std::size_t i = 0; i < count; ++i) {
     pieces_[first + i].width = widths[i];
     pieces_[first + i].hyphen = hyphens[i];
+    pieces_[first + i].lineEnd = lineEnds[i];
   }
 }
 
@@ -688,7 +692,7 @@ void ParagraphSetter::FeedWord() noexcept {
     if (breakFirst_) {
       // The rest of an address may begin a line.
       if (Ready()) {
-        GiveBreak(After::kAddress, 0, begins);
+        GiveBreak(After::kAddress, 0, 0, begins);
         breakFirst_ = false;
       }
       return;
@@ -698,7 +702,7 @@ void ParagraphSetter::FeedWord() noexcept {
       // The piece is going a character at a time. A line may end before its
       // next character.
       if (Ready()) {
-        GiveBreak(After::kLastResort, 0, begins);
+        GiveBreak(After::kLastResort, 0, 0, begins);
         breakBeforeRest_ = false;
       }
       return;
@@ -710,7 +714,7 @@ void ParagraphSetter::FeedWord() noexcept {
         if (!Ready()) {
           return;
         }
-        GiveBreak(piece.after, piece.hyphen, wordAt_ + piece.end);
+        GiveBreak(piece.after, piece.hyphen, piece.lineEnd, wordAt_ + piece.end);
       }
       const bool gave = piece.after != After::kNothing;
       pieceBoxed_ = false;
@@ -739,8 +743,12 @@ void ParagraphSetter::FeedWord() noexcept {
     }
     if (whole && piece.width <= narrowest_) {
       // It would fit on a line of its own, but does not fit after what has
-      // come since the latest place a line could end.
-      GiveBreak(After::kLastResort, 0, begins);
+      // come since the latest place a line could end. That place is not
+      // straight before it, so what is straight before it ends a stretch
+      // that was measured by itself (a piece ends with no place to end a line
+      // only where the style changes), and its width is already that of a
+      // line that ends after it.
+      GiveBreak(After::kLastResort, 0, 0, begins);
       return;
     }
     // It is wider than a line, or part of a run of bytes too long to be a
@@ -775,8 +783,9 @@ void ParagraphSetter::FeedCharacterOf(Piece& piece, std::uint32_t room) noexcept
   const std::uint32_t begins = wordAt_ + piece.begin;
   if (run_ != 0 && widths[0] > room) {
     // It does not fit after what has come since the latest place a line
-    // could end.
-    GiveBreak(After::kLastResort, 0, begins);
+    // could end. Whatever comes straight before it, a character or a piece
+    // that ends its stretch, was measured with nothing after it.
+    GiveBreak(After::kLastResort, 0, 0, begins);
     return;
   }
   // With nothing before it, it goes on a line however wide it is.
@@ -862,7 +871,7 @@ void ParagraphSetter::GiveSpace() noexcept {
   afterBox_ = false;
 }
 
-void ParagraphSetter::GiveBreak(After after, std::uint16_t hyphen, std::uint32_t at) noexcept {
+void ParagraphSetter::GiveBreak(After after, std::uint16_t hyphen, std::uint16_t lineEnd, std::uint32_t at) noexcept {
   // The breaker gets no place to end a line unless a box comes before it.
   if (!afterBox_) {
     return;
@@ -880,17 +889,19 @@ void ParagraphSetter::GiveBreak(After after, std::uint16_t hyphen, std::uint32_t
       Remember(Kind::kHyphen, at);
       breaker_.AddBreak(hyphen, hyphenPenalty_);
       break;
+    // With nothing shown, a line that ends here is as wide as its pieces plus
+    // what its last glyph gains by having nothing after it.
     case After::kFree:
       Remember(Kind::kOther, at);
-      breaker_.AddBreak(0, 0);
+      breaker_.AddBreak(lineEnd, 0);
       break;
     case After::kAddress:
       Remember(Kind::kOther, at);
-      breaker_.AddBreak(0, hyphenPenalty_);
+      breaker_.AddBreak(lineEnd, hyphenPenalty_);
       break;
     case After::kLastResort:
       Remember(Kind::kOther, at);
-      breaker_.AddBreak(0, kLastResortPenalty);
+      breaker_.AddBreak(lineEnd, kLastResortPenalty);
       ++lastResortCuts_;
       wordsCut.Add();
       break;

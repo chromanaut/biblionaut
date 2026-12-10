@@ -16,67 +16,64 @@
 #include "epub/place_file.h"
 #include "epub/segment.h"
 #include "layout/chapter_pager.h"
+#include "reader/card_paths.h"
 
 namespace bn::reader {
 
-// The book viewer's books (reader/book_viewer.h): the bundles in the card's
-// /pages (epub/bundle.h), and the EPUBs there that have no bundle yet; the
-// book that is open, and where each book was left.
+// The book viewer's books (reader/book_viewer.h): the EPUBs at the top of
+// the card's books folder (reader/card_paths.h), each with a bundle in the
+// reader's folder that is made from it (epub/bundle.h); the book that is
+// open, and where each book was left.
 //
-// The books are the files in the folder, in the order of their names,
-// kMostBooks at most: of more, the shelf lists the first in that order,
-// whatever order the card lists its files in. The shelf skips a name that
-// begins with a dot, such as the `._` files a Mac writes beside each file
-// it copies to a card. An EPUB (a name that ends in .epub, in any case) is
-// the same book as a bundle with its name beside it, the bundle's name with
-// or without .bundle, and the shelf does not list the EPUB separately. The
-// shelf lists an EPUB with no bundle beside it as the bundle it is to have:
-// its name with .bundle in place of .epub. The shelf opens a book a step at
-// a time (OpenStep()); once the book is open, the shelf reads its chapter
-// count and its own language from its bundle.
+// The books are the EPUBs in the folder (names that end in .epub, in any
+// case), in the order of their names, kMostBooks at most: of more, the shelf
+// lists the first in that order, whatever order the card lists its files in.
+// The shelf skips a name that begins with a dot, such as the `._` files a Mac
+// writes beside each file it copies to a card, and the folders in the folder.
+// A book's bundle is in the reader's bundle folder, under the name that
+// BundleName() gives the EPUB's path. The shelf opens a book a step at a time
+// (OpenStep()); once the book is open, the shelf reads its chapter count and
+// its own language from its bundle.
 //
 // A book whose bundle cannot be used must be rebuilt from its EPUB
 // (ToBeMade()), which the viewer does with the book importer. That applies
-// to a book listed for an EPUB that has no bundle yet; to one whose bundle
-// is of another version of the format, is damaged, or is not a bundle at
-// all; and to one whose bundle was not built from the EPUB beside it. The
-// shelf checks that EPUB each time it opens the book, once the bundle is
-// open: the EPUB must have the length the bundle records, and its ZIP
-// directory the checksum the bundle records (epub::ZipDirectorySum). The
-// shelf computes that checksum a step at a time, in memory (about 8 KB)
-// that it allocates from the heap for the purpose and frees afterward. It
-// does not compare when the EPUB was last written, since a bundle built on
-// a computer records the computer's time, and one built on a device the
-// card's. Without the memory, the shelf accepts the bundle as it is.
+// to a book that has no bundle yet; to one whose bundle is of another
+// version of the format, is damaged, or is not a bundle at all; and to one
+// whose bundle was not built from its EPUB as it is now. The shelf checks the
+// EPUB each time it opens the book, once the bundle is open: the EPUB must
+// have the length the bundle records, and its ZIP directory the checksum the
+// bundle records (epub::ZipDirectorySum). The shelf computes that checksum a
+// step at a time, in memory (about 8 KB) that it allocates from the heap for
+// the purpose and frees afterward. It does not compare when the EPUB was last
+// written, since a bundle built on a computer records the computer's time,
+// and one built on a device the card's. Without the memory, or where the card
+// fails to read the EPUB, the shelf accepts the bundle as it is.
 //
 // The shelf keeps where each book was left in a separate file, with the
-// bundle's name, in the folder's .places (epub/place_file.h). Where the
-// bundle's name would make that file's path longer than storage accepts
-// (a name of more than 240 bytes), the file has the beginning of the name
-// and a checksum of the whole name. The shelf reads the place as it opens
-// the book. A place from the same book's EPUB, in a chapter that the bundle
-// has, is where the book is to open (Left()), and the shelf logs where, or
-// why it does not use the place. The shelf keeps the place of the page
-// shown, and saves it when the viewer requests it, but only if it differs
-// from the place already saved. It logs that it saved the place and how
-// long saving took, or why it could not save it, and tries saving again for
-// the next place it keeps.
+// bundle's name, in the reader's folder of places (epub/place_file.h). The
+// shelf reads the place as it opens the book. A place from the same book's
+// EPUB, in a chapter that the bundle has, is where the book is to open
+// (Left()), and the shelf logs where, or why it does not use the place. The
+// shelf keeps the place of the page shown, and saves it when the viewer
+// requests it, but only if it differs from the place already saved. It logs
+// that it saved the place and how long saving took, or why it could not save
+// it, and tries saving again for the next place it keeps.
 class BookShelf final {
  public:
-  static constexpr std::string_view kFolder = "/pages";
-  // The folder where the shelf saves the books' places, a file for each
-  // book, with the bundle's name. Its name begins with a dot, so List()
-  // skips it.
-  static constexpr std::string_view kPlaces = "/pages/.places";
+  // The folder of the books' EPUBs, of their bundles, and of where each book
+  // was left (reader/card_paths.h).
+  static constexpr std::string_view kFolder = kBooksFolder;
+  static constexpr std::string_view kBundles = kBundleFolder;
+  static constexpr std::string_view kPlaces = kPlaceFolder;
   // The most books that the shelf lists from the folder.
   static constexpr std::size_t kMostBooks = 64;
 
   // Why the book being opened must be rebuilt from its EPUB, if it must.
   enum class Remake : std::uint8_t {
     kNo,
-    kNoBundle,   // It was listed for an EPUB that has no bundle beside it.
+    kNoBundle,   // It has no bundle yet.
     kUnusable,   // Its bundle is of another version of the format, damaged, or no bundle.
-    kOtherEpub,  // The EPUB beside its bundle is not the one the bundle was built from.
+    kOtherEpub,  // Its EPUB is not the one the bundle was built from: the EPUB has changed.
   };
 
   // `storage`, `clock` and `stream` have to outlast the shelf.
@@ -87,23 +84,23 @@ class BookShelf final {
 
   // Lists the books of the folder.
   void List() noexcept;
-  // The names of the books, in the order the shelf lists them; which book is
-  // open, and its name; the path of its bundle; and the path of the EPUB
-  // beside it, if there is one, as the shelf listed it.
+  // The names of the books' EPUBs, in the order the shelf lists them; which
+  // book is open, and its EPUB's name; the path of its EPUB; and the path of
+  // its bundle.
   const std::vector<std::string>& Names() const noexcept { return names_; }
   std::size_t Book() const noexcept { return book_; }
   const std::string& Name() const noexcept { return names_[book_]; }
+  std::string EpubPath() const;
   std::string BundlePath() const;
-  std::string EpubBesidePath() const;
-  // Whether the open book's name makes its bundle's path longer than storage
-  // accepts, so that the bundle can be neither opened nor made.
+  // Whether the open book's name makes its EPUB's path longer than storage
+  // accepts, so that the EPUB can be neither read nor made a bundle of.
   bool NameTooLong() const;
 
   // Closes whatever book was open, forgets the place the shelf kept or read,
   // and begins opening book `index`. Returns nothing if the book is being
   // opened, and why not if it cannot be.
   std::string_view BeginOpen(std::size_t index) noexcept;
-  // Does a step of opening the book, and of checking the EPUB beside it.
+  // Does a step of opening the book, and of checking its EPUB.
   // Returns false once the book is open, or could not be opened.
   bool OpenStep() noexcept;
   // CloseBundle() closes the open book's bundle so that something else can
@@ -146,33 +143,34 @@ class BookShelf final {
   std::size_t PlacesSaved() const noexcept { return placesSaved_; }
 
  private:
-  // The code that computes the checksum of the ZIP directory of the EPUB
-  // beside a bundle. The shelf allocates it from the heap for the check, and
+  // The code that computes the checksum of the ZIP directory of a bundle's
+  // EPUB. The shelf allocates it from the heap for the check, and
   // frees it afterward.
   struct EpubCheck;
 
-  // The path where the shelf saves the open book's place; empty if storage
-  // would not accept it.
+  // The path where the shelf saves the open book's place.
   std::string PlacePath() const;
   // Records that the bundle being opened must be rebuilt, for `why`, and
   // closes its file.
   void ToMakeAgain(Remake why) noexcept;
-  // BeginCheck() begins checking the EPUB beside the bundle just opened, and
+  // BeginCheck() begins checking the EPUB of the bundle just opened, and
   // CheckStep() does a step of the check. Each returns true while there is
   // more to do.
   bool BeginCheck() noexcept;
   bool CheckStep() noexcept;
+  // Logs that the card failed to read the EPUB during the check, so that the
+  // shelf uses the bundle as it is.
+  void CannotCheck() noexcept;
 
   core::Storage& storage_;
   core::Clock& clock_;
   core::TraceStream& stream_;
 
-  // The books, the EPUB beside each, if any, and the book that is open.
+  // The books, and the book that is open.
   std::vector<std::string> names_;
-  std::vector<std::string> epubs_;
   std::size_t book_ = 0;
   // Whether the book is being opened; why it must be rebuilt, if it must;
-  // and the EPUB beside it: the check under way, or whether, since the book
+  // and its EPUB: the check under way, or whether, since the book
   // was last chosen, the check has found the EPUB to be the bundle's own.
   // The shelf does not check such an EPUB again when it opens the book
   // again.

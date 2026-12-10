@@ -50,7 +50,7 @@ void PrintUsage(const char* program) {
                "Set BN_IMPORT_CHECK instead to make a bundle of every EPUB in that folder's\n"
                "books folder and import every chapter of it, at the same moments: the check\n"
                "writes the bundles in the folder's imported folder, or in the one that\n"
-               "BN_IMPORT_CHECK_FOLDER names (/pages).\n"
+               "BN_IMPORT_CHECK_FOLDER names (/.biblionaut/bundles, the book viewer's).\n"
                "Set BN_DRAWINGS instead to show the SVG, PNG, JPEG and GIF files in that\n"
                "folder's drawings folder in place of the test pattern, with Down and Up\n"
                "moving from one to the next; set BN_DRAWING_TOUR as well to have the viewer\n"

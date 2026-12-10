@@ -294,7 +294,7 @@ The image is in as many levels of gray as the device's panel shows, which is fou
 `--justify`, with `--fonts`, sets how the tool lays out the lines that the book aligns to the start (the side where lines begin) or spreads to both sides: `ragged`, `book` (as the book specifies, the tool's default) or `justified`.
 The book viewer's default is `ragged`.
 
-The tool makes a book's pictures from its EPUB, which it finds beside the bundle as the viewer finds it on a card ([Page pictures](page-pictures.md)).
+The tool makes a book's pictures from its EPUB, the file beside the bundle with `.epub` in place of `.bundle`, and checks it as the viewer checks a book's EPUB on a card ([Page pictures](page-pictures.md)).
 It makes them at the size they are shown and in the panel's levels, and caches them in `.biblionaut/picture-cache` in the bundle's folder, where the viewer keeps them on the card.
 Where the tool cannot obtain a picture, it leaves the picture out of the page, as a device does, and reports why.
 

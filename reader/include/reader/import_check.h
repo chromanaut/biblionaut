@@ -50,9 +50,10 @@ class LogLine;
 //      characters (epub/segment.h), and where the device has a fonts image,
 //      compares them with the image (layout/font_coverage.h).
 //
-// A bundle's name is its book's path under the directory the check
-// searched for books, with a '-' for each '/' and ".bundle" in place of
-// ".epub": /books/core/a.epub becomes core-a.bundle.
+// A bundle's name is the one the book viewer gives the bundle of the book's
+// EPUB (reader/card_paths.h, BundleName()), so that with the reader's bundle
+// folder as its folder, the check makes the bundles the viewer opens:
+// /books/a.epub's bundle is a~xxxxxxxx.bundle.
 //
 // For each book, the check logs what `bn-bundle figures` prints for a
 // bundle that `bn-bundle make` and `bn-bundle import` build on a computer,

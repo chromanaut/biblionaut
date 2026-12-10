@@ -13,9 +13,9 @@ tools/idf --device x4 -DBN_IMPORT_CHECK=ON build flash
 tools/idf --device x4 -DBN_IMPORT_CHECK=OFF build flash     # back to the normal firmware
 ```
 
-The check writes the bundles to the card's `/imported` folder, and creates the folder if it does not exist.
-`-DBN_IMPORT_CHECK_FOLDER=/pages` (on the desktop, `BN_IMPORT_CHECK_FOLDER`) makes the check write them to another folder instead.
-In `/pages` they are where the [pages check](pages-check.md) looks for bundles, so the pages check then covers every book on the card.
+The check writes the bundles to the card's `/imported` folder, and creates the folder, and any folder above it, if it does not exist.
+`-DBN_IMPORT_CHECK_FOLDER=/.biblionaut/bundles` (on the desktop, `BN_IMPORT_CHECK_FOLDER`) makes the check write them to another folder instead.
+In `/.biblionaut/bundles` they are the bundles the [book viewer](book-viewer.md) opens for the EPUBs at the top of `/books`, and where the [pages check](pages-check.md) looks for bundles, so the pages check then covers every book on the card.
 If the folder already holds a bundle of the same name, the check rebuilds it from scratch.
 The check touches nothing else in the folder, and no book.
 
@@ -28,7 +28,7 @@ For each book:
    The check opens the file twice, as code that reads a book does, and reads its package.
 2. **Build.**
    The check builds the book's bundle: the book's strings, its spine, its pictures and its table of contents, with no chapter imported yet.
-   The bundle's name is the book's path under the directory the check searched, with a `-` for each `/` and `.bundle` in place of `.epub`: `/books/core/a.epub` becomes `core-a.bundle`.
+   The bundle's name is the one the book viewer gives the bundle of the book's EPUB (`BundleName()`, [The book shelf](book-shelf.md)): `/books/a.epub` becomes `a~` followed by the CRC-32 of the path and `.bundle`.
 3. **Import.**
    The check opens the bundle for adding, and imports and commits each document of the spine, in order.
 4. **Read back.**
@@ -57,7 +57,7 @@ book 1: 189249 bytes, /books/alice.epub
 book 1: bundle: 15 documents, 1 picture, 16 entries of the contents; package 5ff7b0c8, directory 82e8550c.
 book 1: opened in 0 ms, reading 0 ms in 7 reads of 18 KB; the package reader used 696 bytes.
 book 1: made in 0 ms, reading 0 ms in 5 reads of 13 KB, writing 0 ms in 5 writes of 20 KB, 0 ms in 1 sync; 1 of its pictures in the book, found in 1 pass.
-book 1: its bundle is /imported/alice.bundle
+book 1: its bundle is /imported/alice~82e7b503.bundle
 book 1: chapter 0: whole, 1 block, 1 character, 131 bytes, 0 left out, directory 34ae8edd; 0 dropped, 41 steps, 0 ms, the card 0 ms of it.
 book 1: chapter 1: whole, 39 blocks, 1327 characters, 4769 bytes, 0 left out, directory 87597129; 0 dropped, 58 steps, 0 ms, the card 0 ms of it.
 ...

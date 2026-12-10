@@ -209,7 +209,7 @@ def import_lines(lines: list[str]) -> tuple[list[str], dict[str, list[str]], dic
     places: dict[str, str] = {}
     for line in lines:
         if line.startswith("import check: builds a bundle in "):
-            match = re.fullmatch(r"import check: builds a bundle in /pages of every EPUB under /books and imports "
+            match = re.fullmatch(r"import check: builds a bundle in /\.biblionaut/bundles of every EPUB under /books and imports "
                                  r"every chapter; (the parser has .*)", line)
             if not match:
                 raise Failure(f"the import check's description of its run is not in the form that the script expects: "
@@ -227,7 +227,7 @@ def import_lines(lines: list[str]) -> tuple[list[str], dict[str, list[str]], dic
             places[number] = found.group(1)
             books[found.group(1)] = []
             continue
-        found = re.fullmatch(r"its bundle is /pages/(.+)", rest)
+        found = re.fullmatch(r"its bundle is /\.biblionaut/bundles/(.+)", rest)
         if found:
             bundles[found.group(1)] = places[number]
             continue
@@ -248,7 +248,7 @@ def pages_lines(lines: list[str], bundles: dict[str, str]) -> tuple[list[str], d
             continue
         if "FAILED" in line:
             raise Failure(f"the pages check: {line}")
-        match = re.fullmatch(r"pages check: bundle (\d+) is /pages/(.+)\.", line)
+        match = re.fullmatch(r"pages check: bundle (\d+) is /\.biblionaut/bundles/(.+)\.", line)
         if match:
             if match.group(2) not in bundles:
                 raise Failure(f"the pages check read a bundle that the import check did not create: {line}")
@@ -303,7 +303,7 @@ def costs(app: Path, trace: Path, work: Path, books: list[str]) -> list[str]:
         shutil.copyfile(CORPUS / place, card_folder / "books" / place)
 
     imported = run_check(app, trace, card_folder, work / "import.bin", "BN_IMPORT_CHECK",
-                         "import check: the longest step: ", {"BN_IMPORT_CHECK_FOLDER": "/pages"})
+                         "import check: the longest step: ", {"BN_IMPORT_CHECK_FOLDER": "/.biblionaut/bundles"})
     if "import check: passed." not in imported:
         raise Failure("the import check did not pass:\n" + "\n".join(imported[-20:]))
     run, by_book, bundles = import_lines(imported)

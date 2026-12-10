@@ -141,8 +141,8 @@ extern "C" void app_main() {
 #endif
 #ifdef BN_PAGES_CHECK
   esp_rom_printf(
-      "Pages check build: the check lays out the bundles in /pages on the SD card in pages at start and at each "
-      "press of Power.\n");
+      "Pages check build: the check lays out the bundles in /.biblionaut/bundles on the SD card in pages at start and "
+      "at each press of Power.\n");
   app.CheckPages();
   if (app.PagesChecker() == nullptr) {
     esp_rom_printf("There is not enough memory for the pages check, so it will not run.\n");
@@ -191,7 +191,7 @@ extern "C" void app_main() {
 #endif
 #ifdef BN_BOOK_VIEWER
   esp_rom_printf(
-      "Book viewer build: the viewer shows the books in the bundles of /pages on the SD card in the faces of the "
+      "Book viewer build: the viewer shows the books in /books on the SD card in the faces of the "
       "fonts partition's image. Down and Up turn the page, Right and Left go to the next and the previous chapter, "
       "Confirm changes the size and, held, the face, and Back goes to the next book.\n");
   if (bn::hw::SystemFonts().Size() == 0) {

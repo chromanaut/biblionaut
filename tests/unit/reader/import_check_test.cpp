@@ -36,6 +36,7 @@
 #include "epub/xml.h"
 #include "epub/zip.h"
 #include "font_image.h"
+#include "reader/card_paths.h"
 #include "reader/trace_ids.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
@@ -43,6 +44,12 @@
 #include "trace_fakes.h"
 
 namespace {
+
+// The path of the bundle that the check makes of the EPUB at `epub`, in
+// `folder`: the name the book viewer gives it.
+std::string Imported(const std::string& epub, const std::string& folder = "/imported") {
+  return folder + "/" + bn::reader::BundleName(epub);
+}
 
 using bn::core::BlockFile;
 using bn::core::OpenMode;
@@ -390,8 +397,8 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndLogsTheFigures) {
 
   // The bundle matches, byte for byte and header page included, the one that
   // the maker and the importer make when a test drives them.
-  ASSERT_TRUE(fixture.storage.Has("/imported/a.bundle"));
-  EXPECT_EQ(fixture.storage.Contents("/imported/a.bundle"), fixture.storage.Contents("/by-hand/a.bundle"));
+  ASSERT_TRUE(fixture.storage.Has(Imported("/books/a.epub")));
+  EXPECT_EQ(fixture.storage.Contents(Imported("/books/a.epub")), fixture.storage.Contents("/by-hand/a.bundle"));
 
   // One of each way a document ends.
   const ImportCheck::Figures& book = fixture.check->LastBook();
@@ -421,7 +428,7 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndLogsTheFigures) {
   EXPECT_EQ(book.leftOut, byHand.leftOut);
   EXPECT_GT(book.leftOut, 0U);
   EXPECT_EQ(book.steps, byHand.steps);
-  EXPECT_EQ(book.bundleBytes, fixture.storage.Contents("/imported/a.bundle").size());
+  EXPECT_EQ(book.bundleBytes, fixture.storage.Contents(Imported("/books/a.epub")).size());
   EXPECT_EQ(book.recordsChecksum, byHand.recordsChecksum);
   EXPECT_EQ(book.bundleChecksum, byHand.restChecksum);
   // How much the import used of the memory it is given.
@@ -447,7 +454,7 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndLogsTheFigures) {
       << fixture.AllLines();
   EXPECT_NE(fixture.LineWith("book 1: made in "), "");
   EXPECT_NE(fixture.LineWith(" 2 of its pictures in the book, found in 1 pass."), "") << fixture.AllLines();
-  EXPECT_EQ(fixture.LineWith("its bundle is"), "book 1: its bundle is /imported/a.bundle");
+  EXPECT_EQ(fixture.LineWith("its bundle is"), "book 1: its bundle is " + Imported("/books/a.epub"));
   const auto chapterLine = [&fixture](int number) {
     const std::string line = fixture.LineWith("book 1: chapter " + std::to_string(number) + ": ");
     return line.substr(0, line.find(';'));
@@ -529,7 +536,7 @@ TEST(ImportCheck, WritesABundleThatBundleAndSegmentReaderCanRead) {
   BlockFile file{fileBuffer};
   Bundle bundle{page};
   bn::epub::SegmentReader reader{readerPage};
-  ASSERT_EQ(file.Open(fixture.storage, "/imported/a.bundle", OpenMode::kRead), StorageStatus::kOk);
+  ASSERT_EQ(file.Open(fixture.storage, Imported("/books/a.epub"), OpenMode::kRead), StorageStatus::kOk);
   ASSERT_EQ(bundle.Open(file), BundleStatus::kOk);
   for (const bn::epub::BundleTable table : {bn::epub::BundleTable::kStrings, bn::epub::BundleTable::kSpine,
                                             bn::epub::BundleTable::kPictures, bn::epub::BundleTable::kContents}) {
@@ -556,7 +563,7 @@ TEST(ImportCheck, LogsTheCharactersABooksChaptersUseAndWhichOfThemNoFaceOfTheFon
     Bundle bundle{page};
     bn::epub::SegmentReader reader{readerPage};
     bn::epub::CharacterSet set{memory};
-    EXPECT_EQ(file.Open(storage, "/imported/a.bundle", OpenMode::kRead), StorageStatus::kOk);
+    EXPECT_EQ(file.Open(storage, Imported("/books/a.epub"), OpenMode::kRead), StorageStatus::kOk);
     EXPECT_EQ(bundle.Open(file), BundleStatus::kOk);
     std::vector<std::uint32_t> all;
     for (std::size_t i = 0; i < bundle.Book().documents; ++i) {
@@ -630,12 +637,12 @@ TEST(ImportCheck, NamesABundleAfterItsBooksPathAndSkipsWhatIsNotABook) {
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   EXPECT_EQ(fixture.check->Books(), 2U);
-  EXPECT_TRUE(fixture.storage.Has("/imported/a.bundle"));
-  EXPECT_TRUE(fixture.storage.Has("/imported/core-b.bundle"));
-  EXPECT_EQ(fixture.storage.Contents("/imported/a.bundle").size(),
-            fixture.storage.Contents("/imported/core-b.bundle").size());
+  EXPECT_TRUE(fixture.storage.Has(Imported("/books/a.epub")));
+  EXPECT_TRUE(fixture.storage.Has(Imported("/books/core/b.EPUB")));
+  EXPECT_EQ(fixture.storage.Contents(Imported("/books/a.epub")).size(),
+            fixture.storage.Contents(Imported("/books/core/b.EPUB")).size());
   EXPECT_EQ(fixture.LinesWith("its bundle is"), 2);
-  EXPECT_NE(fixture.LineWith("its bundle is /imported/core-b.bundle"), "") << fixture.AllLines();
+  EXPECT_NE(fixture.LineWith("its bundle is " + Imported("/books/core/b.EPUB")), "") << fixture.AllLines();
   EXPECT_EQ(fixture.LineWith("inside a folder"),
             "import check: skipped 1 folder inside a folder: the check looks only one level down.");
   EXPECT_EQ(fixture.check->Totals().documents, 10U);
@@ -709,8 +716,8 @@ TEST(ImportCheck, LooksInTheTopDirectoryWhereBooksHasNoBook) {
     fixture.RunToTheEnd();
     ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
     EXPECT_EQ(fixture.check->Books(), 2U);
-    EXPECT_TRUE(fixture.storage.Has("/imported/x.bundle")) << fixture.AllLines();
-    EXPECT_TRUE(fixture.storage.Has("/imported/shelf-y.bundle")) << fixture.AllLines();
+    EXPECT_TRUE(fixture.storage.Has(Imported("/x.epub"))) << fixture.AllLines();
+    EXPECT_TRUE(fixture.storage.Has(Imported("/shelf/y.epub"))) << fixture.AllLines();
     EXPECT_NE(fixture.LineWith(withFolder ? "import check: no book in /books. Looking in the top directory."
                                           : "import check: there is no /books. Looking in the top directory."),
               "")
@@ -734,25 +741,25 @@ TEST(ImportCheck, FailsWithNoBookAtAll) {
 TEST(ImportCheck, MakesItsBundlesInTheFolderItIsGiven) {
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
-  fixture.MakeCheck("/pages");
-  EXPECT_EQ(fixture.check->Folder(), "/pages");
+  fixture.MakeCheck(bn::reader::kBundleFolder);
+  EXPECT_EQ(fixture.check->Folder(), bn::reader::kBundleFolder);
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  EXPECT_TRUE(fixture.storage.Has("/pages/a.bundle"));
+  EXPECT_TRUE(fixture.storage.Has(Imported("/books/a.epub", std::string(bn::reader::kBundleFolder))));
   EXPECT_FALSE(fixture.storage.Has("/imported"));
-  EXPECT_TRUE(
-      StartsWith(fixture.Lines()[0],
-                 "import check: builds a bundle in /pages of every EPUB under /books and imports every chapter; "))
+  EXPECT_TRUE(StartsWith(
+      fixture.Lines()[0],
+      "import check: builds a bundle in /.biblionaut/bundles of every EPUB under /books and imports every chapter; "))
       << fixture.Lines()[0];
 
   // The check uses a folder that already exists as it is, and leaves alone
   // whatever else the folder holds.
-  fixture.storage.Put("/pages/other.bundle", {'o'});
+  fixture.storage.Put(std::string(bn::reader::kBundleFolder) + "/other.bundle", {'o'});
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  EXPECT_EQ(fixture.storage.Contents("/pages/other.bundle"), Bytes({'o'}));
+  EXPECT_EQ(fixture.storage.Contents(std::string(bn::reader::kBundleFolder) + "/other.bundle"), Bytes({'o'}));
 
   // Given no folder, or one with too long a name, the check uses its own.
   fixture.MakeCheck({});
@@ -776,9 +783,10 @@ TEST(ImportCheck, FailsWhenItCannotMakeItsFolder) {
             "import check: FAILED. There is a file where the folder for the bundles should be: exists.");
   EXPECT_EQ(fixture.check->Books(), 0U);
 
-  // The check cannot make a folder inside one that does not exist.
+  // The check cannot make a folder inside a file.
   CheckFixture other;
   other.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
+  other.storage.Put("/no", {'x'});
   other.MakeCheck("/no/such");
   other.check->Begin();
   other.RunToTheEnd();
@@ -794,7 +802,7 @@ TEST(ImportCheck, ReportsWhichBookItCannotImportMakesNoBundleForItAndGoesOn) {
   fixture.storage.Put("/books/b.epub", Epub({{"mimetype", "application/epub+zip"}}));
   fixture.storage.Put("/books/c.epub", Epub(BookOfEveryKind()));
   // The check must not remove what was there before for a book that fails.
-  fixture.storage.Put("/imported/a.bundle", {'o', 'l', 'd'});
+  fixture.storage.Put(Imported("/books/a.epub"), {'o', 'l', 'd'});
   fixture.check->Begin();
   fixture.RunToTheEnd();
   EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
@@ -802,9 +810,9 @@ TEST(ImportCheck, ReportsWhichBookItCannotImportMakesNoBundleForItAndGoesOn) {
   EXPECT_EQ(fixture.check->FailedBooks(), 2U);
   EXPECT_EQ(fixture.LinesWith(": FAILED. the importer cannot read the EPUB as a ZIP file: "), 1) << fixture.AllLines();
   EXPECT_EQ(fixture.LinesWith(": FAILED. the importer cannot read the book's package: "), 1) << fixture.AllLines();
-  EXPECT_EQ(fixture.storage.Contents("/imported/a.bundle"), Bytes({'o', 'l', 'd'}));
-  EXPECT_FALSE(fixture.storage.Has("/imported/b.bundle"));
-  ASSERT_TRUE(fixture.storage.Has("/imported/c.bundle"));
+  EXPECT_EQ(fixture.storage.Contents(Imported("/books/a.epub")), Bytes({'o', 'l', 'd'}));
+  EXPECT_FALSE(fixture.storage.Has(Imported("/books/b.epub")));
+  ASSERT_TRUE(fixture.storage.Has(Imported("/books/c.epub")));
   // Only the book that the check imported counts in the totals.
   EXPECT_EQ(fixture.check->Totals().documents, 5U);
   EXPECT_EQ(fixture.LineWith("import check: FAILED: "),
@@ -838,7 +846,7 @@ TEST(ImportCheck, ImportsWithPsramABookThatIsTooBigWithoutIt) {
   small.RunToTheEnd();
   EXPECT_EQ(small.check->CurrentState(), State::kFailed);
   EXPECT_EQ(small.LinesWith(": FAILED. the importer cannot read the book's package: "), 1) << small.AllLines();
-  EXPECT_FALSE(small.storage.Has("/imported/a.bundle"));
+  EXPECT_FALSE(small.storage.Has(Imported("/books/a.epub")));
 
   CheckFixture large;
   large.check = std::make_unique<ImportCheck>(large.storage, large.clock, large.stream, ImportCheck::kFolder,
@@ -855,41 +863,15 @@ TEST(ImportCheck, ImportsWithPsramABookThatIsTooBigWithoutIt) {
             "the parser has 65536 bytes, the table of rules 65536, the package reader 131072.");
 }
 
-TEST(ImportCheck, FailsABookWhoseBundleNameWouldBeTooLong) {
+TEST(ImportCheck, NamesTheBundleOfABookWithALongNameWithinWhatACardAccepts) {
   CheckFixture fixture;
-  // A path that a card accepts, but whose bundle's path would be longer than a
-  // path may be.
-  const std::string name = std::string(240, 'n');
-  fixture.storage.Put("/books/" + name + ".epub", Epub(BookOfEveryKind()));
-  fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
+  const std::string epub = "/books/" + std::string(240, 'n') + ".epub";
+  fixture.storage.Put(epub, Epub(BookOfEveryKind()));
   fixture.check->Begin();
   fixture.RunToTheEnd();
-  EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
-  EXPECT_EQ(fixture.check->FailedBooks(), 1U);
-  EXPECT_EQ(fixture.LinesWith(": FAILED. its bundle's name would be too long: "), 1) << fixture.AllLines();
-  EXPECT_TRUE(fixture.storage.Has("/imported/a.bundle"));
-
-  // The check makes the longest bundle that fits, and not one whose path is a
-  // byte longer: a book in the top directory, whose bundle's path is as long as
-  // a path may be.
-  const std::string longest = std::string(bn::core::Storage::kMaxPath - 3 - 7, 'n');
-  ASSERT_EQ(("/b/" + longest + ".bundle").size(), bn::core::Storage::kMaxPath);
-  CheckFixture fits;
-  fits.MakeCheck("/b");
-  fits.storage.Put("/" + longest + ".epub", Epub(BookOfEveryKind()));
-  fits.check->Begin();
-  fits.RunToTheEnd();
-  EXPECT_EQ(fits.check->CurrentState(), State::kPassed) << fits.AllLines();
-  EXPECT_TRUE(fits.storage.Has("/b/" + longest + ".bundle"));
-  CheckFixture tooLong;
-  tooLong.MakeCheck("/bb");
-  tooLong.storage.Put("/" + longest + ".epub", Epub(BookOfEveryKind()));
-  tooLong.check->Begin();
-  tooLong.RunToTheEnd();
-  EXPECT_EQ(tooLong.check->CurrentState(), State::kFailed);
-  EXPECT_EQ(tooLong.LinesWith(": FAILED. its bundle's name would be too long: "), 1) << tooLong.AllLines();
+  EXPECT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  EXPECT_TRUE(fixture.storage.Has(Imported(epub)));
 }
-
 TEST(ImportCheck, ImportsEachBookWithItsOwnSheets) {
   // Two books whose sheets have the same name and different contents.
   CheckFixture fixture;
@@ -906,8 +888,8 @@ TEST(ImportCheck, ImportsEachBookWithItsOwnSheets) {
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  EXPECT_EQ(fixture.storage.Contents("/imported/a.bundle"), fixture.storage.Contents("/by-hand/a.bundle"));
-  EXPECT_EQ(fixture.storage.Contents("/imported/b.bundle"), fixture.storage.Contents("/by-hand/b.bundle"));
+  EXPECT_EQ(fixture.storage.Contents(Imported("/books/a.epub")), fixture.storage.Contents("/by-hand/a.bundle"));
+  EXPECT_EQ(fixture.storage.Contents(Imported("/books/b.epub")), fixture.storage.Contents("/by-hand/b.bundle"));
   // The most that either book used of the table of rules is the larger book's
   // figure.
   EXPECT_EQ(fixture.check->Totals().rulesBytes, std::max(first.rulesBytes, second.rulesBytes));
@@ -929,7 +911,7 @@ TEST(ImportCheck, ReportsHowManyRulesDidNotFitInTheTableOfRules) {
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  EXPECT_EQ(fixture.storage.Contents("/imported/a.bundle"), fixture.storage.Contents("/by-hand/a.bundle"));
+  EXPECT_EQ(fixture.storage.Contents(Imported("/books/a.epub")), fixture.storage.Contents("/by-hand/a.bundle"));
   EXPECT_EQ(fixture.check->LastBook().rulesLeftOut, byHand.rulesLeftOut);
   EXPECT_EQ(fixture.check->LastBook().rulesBytes, byHand.rulesBytes);
   EXPECT_LE(fixture.check->LastBook().rulesBytes, kBudgetWithoutPsram.rulesBytes);
@@ -963,7 +945,7 @@ TEST(ImportCheck, ReportsWhatIsAmissWithABookWhoseBundleItStillMakes) {
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  EXPECT_EQ(fixture.storage.Contents("/imported/a.bundle"), fixture.storage.Contents("/by-hand/a.bundle"));
+  EXPECT_EQ(fixture.storage.Contents(Imported("/books/a.epub")), fixture.storage.Contents("/by-hand/a.bundle"));
   EXPECT_EQ(fixture.check->LastBook().amiss, bn::epub::kBundleContentsNotWhole);
   EXPECT_EQ(fixture.check->LastBook().contents, 1U);
   const std::string line = fixture.LineWith("book 1: bundle: ");
@@ -1002,14 +984,14 @@ TEST(ImportCheck, LooksInBooksAgainOnARunAfterOneThatLookedInTheTopDirectory) {
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  ASSERT_TRUE(fixture.storage.Has("/imported/x.bundle"));
+  ASSERT_TRUE(fixture.storage.Has(Imported("/x.epub")));
   // The card now has a books folder, and the next run uses it.
   fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   EXPECT_EQ(fixture.check->Books(), 1U);
-  EXPECT_TRUE(fixture.storage.Has("/imported/a.bundle"));
+  EXPECT_TRUE(fixture.storage.Has(Imported("/books/a.epub")));
   EXPECT_EQ(fixture.LinesWith("Looking in the top directory."), 1) << fixture.AllLines();
 }
 
@@ -1082,14 +1064,14 @@ TEST(ImportCheck, FailsABookWhoseTableDoesNotReadBackAsItWasWritten) {
             "book 1: FAILED. a table of its bundle does not read back as written: damaged.")
       << fixture.AllLines();
   EXPECT_EQ(fixture.LinesWith("book 1: chapter "), 5) << "the check imported every chapter first";
-  EXPECT_FALSE(fixture.storage.Has("/imported/a.bundle"));
+  EXPECT_FALSE(fixture.storage.Has(Imported("/books/a.epub")));
 
   // With a card that writes what it is given, the same book passes.
   forgetful.spoilsTo = 0;
   fixture.check->Begin();
   fixture.RunToTheEnd();
   EXPECT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  EXPECT_EQ(fixture.storage.Contents("/imported/a.bundle"), fixture.storage.Contents("/by-hand/a.bundle"));
+  EXPECT_EQ(fixture.storage.Contents(Imported("/books/a.epub")), fixture.storage.Contents("/by-hand/a.bundle"));
 }
 
 TEST(ImportCheck, FailsABookWhoseBundleCannotBeWrittenAndRemovesWhatItMade) {
@@ -1100,7 +1082,7 @@ TEST(ImportCheck, FailsABookWhoseBundleCannotBeWrittenAndRemovesWhatItMade) {
   fixture.RunToTheEnd();
   EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
   EXPECT_EQ(fixture.LinesWith("book 1: FAILED. the importer cannot build its bundle: "), 1) << fixture.AllLines();
-  EXPECT_FALSE(fixture.storage.Has("/imported/a.bundle"));
+  EXPECT_FALSE(fixture.storage.Has(Imported("/books/a.epub")));
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 
   // The card accepts writes again: Power runs the check afresh, and it passes.
@@ -1108,7 +1090,7 @@ TEST(ImportCheck, FailsABookWhoseBundleCannotBeWrittenAndRemovesWhatItMade) {
   fixture.check->Begin();
   fixture.RunToTheEnd();
   EXPECT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  EXPECT_TRUE(fixture.storage.Has("/imported/a.bundle"));
+  EXPECT_TRUE(fixture.storage.Has(Imported("/books/a.epub")));
 }
 
 TEST(ImportCheck, FailsABookWhoseChapterCannotBeWritten) {
@@ -1126,7 +1108,7 @@ TEST(ImportCheck, FailsABookWhoseChapterCannotBeWritten) {
   fixture.RunToTheEnd();
   EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
   EXPECT_TRUE(StartsWith(fixture.LineWith("book 1: FAILED. "), "book 1: FAILED. Chapter 4: ")) << fixture.AllLines();
-  EXPECT_FALSE(fixture.storage.Has("/imported/a.bundle"));
+  EXPECT_FALSE(fixture.storage.Has(Imported("/books/a.epub")));
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
 
@@ -1150,7 +1132,7 @@ TEST(ImportCheck, FailsABookWhoseBundleDoesNotReadBackAsItWasCommitted) {
   EXPECT_EQ(fixture.LineWith("FAILED. "),
             "book 1: FAILED. its chapters' records do not read back as committed: damaged.")
       << fixture.AllLines();
-  EXPECT_FALSE(fixture.storage.Has("/imported/a.bundle"));
+  EXPECT_FALSE(fixture.storage.Has(Imported("/books/a.epub")));
 }
 
 TEST(ImportCheck, EndsWithItsFilesClosedWhereverTheCardStopsRespondingAndPassesOnceItAnswers) {
@@ -1264,7 +1246,7 @@ TEST(ImportCheck, CountsEachPartsCostAndRequestsToTheCard) {
             static_cast<std::uint32_t>(fixture.storage.reads.size()));
   std::uint64_t written = 0;
   for (const auto& [path, entry] : fixture.storage.entries) {
-    written += path == "/imported/a.bundle" ? entry.data.size() : 0;
+    written += path == Imported("/books/a.epub") ? entry.data.size() : 0;
   }
   EXPECT_GE(book.make.writeBytes + book.import.writeBytes, written) << "the check wrote every byte of the bundle";
   EXPECT_GT(book.make.writeBytes, 3U * bn::epub::kBundlePageBytes);
@@ -1332,7 +1314,7 @@ TEST(ImportCheck, MakesTheSameBundleAgainAndIgnoresBeginWhileItRuns) {
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   EXPECT_EQ(fixture.LinesWith("import check: builds a bundle in "), 1);
-  const Bytes first = fixture.storage.Contents("/imported/a.bundle");
+  const Bytes first = fixture.storage.Contents(Imported("/books/a.epub"));
   const ImportCheck::Figures once = fixture.check->LastBook();
 
   // Power: the check runs in full again, and makes the bundle from nothing.
@@ -1341,7 +1323,7 @@ TEST(ImportCheck, MakesTheSameBundleAgainAndIgnoresBeginWhileItRuns) {
   EXPECT_EQ(fixture.check->Books(), 0U);
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  EXPECT_EQ(fixture.storage.Contents("/imported/a.bundle"), first);
+  EXPECT_EQ(fixture.storage.Contents(Imported("/books/a.epub")), first);
   EXPECT_EQ(fixture.check->Books(), 1U);
   EXPECT_EQ(fixture.check->LastBook().recordsChecksum, once.recordsChecksum);
   EXPECT_EQ(fixture.check->LastBook().bundleChecksum, once.bundleChecksum);

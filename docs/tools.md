@@ -11,7 +11,7 @@ The document of the piece that a program runs describes that program.
 | `bn-zip` | `tools/zip` | Reads a ZIP file the way the firmware does | [ZIP files](zip.md) |
 | `bn-xml` | `tools/xml` | Reads an XML file the way the firmware does | [XML](xml.md) |
 | `bn-epub` | `tools/epub` | Prints what a book's package records about the book, and reads its table of contents | [The package](package.md), [The table of contents](toc.md) |
-| `bn-bundle` | `tools/bundle` | Builds a book's bundle and imports its chapters; prints what one holds, as the import check does; writes a chapter as text and back; finds a place in it | [The bundle](bundle.md#a-bundle-made-from-a-book), [Importing a chapter](chapter-import.md#the-tool), [Importing books on a device](import-check.md), [Segments](segment.md#the-tool) |
+| `bn-bundle` | `tools/bundle` | Builds a book's bundle and imports its chapters; prints what one holds, as the import check does; writes and finds in a chapter; says where a bundle goes on a card | [The bundle](bundle.md#a-bundle-made-from-a-book), [Importing a chapter](chapter-import.md#the-tool), [Importing books on a device](import-check.md), [Segments](segment.md#the-tool) |
 | `bn-css` | `tools/css` | Reads a style sheet; prints a `font-family`'s family class, a document's sheets, and what rules, elements and blocks resolve to | [Style sheets](css.md), [Family classes](css-families.md), [Cascade](css-cascade.md), [A document's sheets](document-sheets.md), [Element styles](element-styles.md), [Blocks](document-blocks.md) |
 | `bn-svg` | `tools/svg` | Draws an SVG file the way the firmware does | [Drawings](svg.md) |
 | `bn-png` | `tools/png` | Reads a PNG picture the way the firmware does | [Pictures](pictures.md) |

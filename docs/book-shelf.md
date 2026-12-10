@@ -1,33 +1,34 @@
 # The book shelf
 
 `reader::BookShelf` (`reader/book_shelf.h`) holds the [book viewer](book-viewer.md)'s books.
-It lists the bundles in the card's `/pages` folder and the EPUBs there that have no bundle, opens the book that the viewer requests, reports whether that book's bundle must be rebuilt, and keeps where each book was left.
+It lists the EPUBs in the card's `/books` folder, opens the book that the viewer requests from its bundle, reports whether that book's bundle must be rebuilt, and keeps where each book was left.
 
 ## What it does
 
-- **The books** are the files in the folder, in the order of their names, 64 at most.
+- **The books** are the EPUBs at the top of `/books` (files whose names end in `.epub`, in any case), in the order of their names, 64 at most.
   If the folder holds more, the shelf lists the first 64 in that order, whatever order the card lists its files in, and logs that it left some out.
-  The shelf skips any name that begins with a dot, such as the `._` files a Mac writes beside each file it copies to a card.
-  An EPUB (a file whose name ends in `.epub`, in any case) and a bundle beside it are the same book when the bundle's name, without `.bundle` if it ends in that, matches the EPUB's name without `.epub`, ignoring case.
-  The shelf does not list such an EPUB separately.
-  The shelf lists an EPUB with no bundle beside it as the bundle it is to have: its name with `.bundle` in place of `.epub`.
+  The shelf skips any name that begins with a dot, such as the `._` files a Mac writes beside each file it copies to a card, every other file, and the folders in `/books`.
+- **A book's bundle** is in the reader's hidden folder, `/.biblionaut/bundles`, under a name that `BundleName()` (`reader/card_paths.h`) makes from the EPUB's path: the start of the EPUB's name, cut to 64 bytes between two characters, a tilde, the CRC-32 of the path with A to Z in lower case, and `.bundle`.
+  A card treats names that differ only in case as the same, so the checksum ignores case too, and two EPUBs of the same name in two folders have different bundles.
+  A bundle's name is at most 80 bytes, so its path, and its place's, fit on the card whatever the EPUB's name.
+  An EPUB whose own path is longer than the card accepts cannot be opened, and the viewer asks for a shorter name.
+  The shelf does not list the bundle folder: a bundle whose EPUB has gone stays there, unlisted, until someone deletes it.
 - **The shelf opens a book** a step at a time ([The bundle](bundle.md)), after it closes the book that was open, if any.
   If the file cannot be opened, `BeginOpen()` returns why, and the viewer shows a note that the book cannot be opened and logs the reason.
   Once the book is open, the shelf reads the book's chapter count and language from its bundle, and treats a language that cannot be read as no language named.
 - **The shelf reports that a book must be rebuilt** from its EPUB when the book's bundle cannot be used (`ToBeMade()`); the viewer rebuilds it with the book importer ([Books without a usable bundle](book-viewer.md#books-without-a-usable-bundle)).
-  This applies to a book listed for an EPUB with no bundle; to one whose bundle is of another version of the format, is damaged, or is not a bundle at all; and to one whose bundle was not built from the EPUB beside it.
+  This applies to a book that has no bundle yet; to one whose bundle is of another version of the format, is damaged, or is not a bundle at all; and to one whose bundle was not built from its EPUB as the EPUB is now.
   The shelf closes the bundle's file, so that the viewer can build the bundle there.
-- **The shelf checks the EPUB beside a bundle** each time the book is chosen, once its bundle is open.
+- **The shelf checks a book's EPUB** each time the book is chosen, once its bundle is open.
   The EPUB must have the length the bundle records, and its ZIP directory must have the checksum the bundle records ([ZIP files](zip.md)); the shelf computes that checksum a step at a time.
   The shelf does not compare when the EPUB was last written, since a bundle built on a computer records the computer's time, and one built on a device records the card's.
   When the shelf opens the bundle again after something else wrote to it, it does not check the EPUB again.
-  If the EPUB does not open, or the shelf cannot allocate the memory to compute its checksum, the shelf accepts the bundle as it is, and logs the reason.
+  If the EPUB has been removed since the shelf listed the books, or does not open, or the card fails to read it, or the shelf cannot allocate the memory to compute its checksum, the shelf accepts the bundle as it is, and logs the reason.
+  A card can fail one read and succeed at the next, and making the bundle again would lose every chapter imported into it.
 - **The shelf closes the book's bundle so that something else can write to it**, and opens it again afterward, a step at a time, and leaves the place it kept or read unchanged.
   The viewer does this while it imports a chapter into the bundle.
-- **The shelf keeps where each book was left** on the card, in the `.places` folder inside `/pages`, in a file for each book with the bundle's name ([Where a book was left](place-file.md)).
-  A path on the card holds at most 255 bytes, so a bundle's name of more than 240 bytes does not fit in that folder.
-  The place file of such a book is named with the beginning of the bundle's name, cut between two characters, then a tilde and the CRC-32 of the whole name in eight hexadecimal digits.
-  The name `.places` begins with a dot, so the shelf does not list it as a book.
+- **The shelf keeps where each book was left** on the card, in `/.biblionaut/places`, in a file for each book with its bundle's name ([Where a book was left](place-file.md)).
+  It creates the folder, and the folders above it, when it first saves a place.
   The shelf reads the place as it opens the book.
   If the place was saved from the same EPUB as the bundle, and names a chapter that the bundle has, the shelf opens the book there and logs where, and whether the bundle was built under different text rules from those the place was saved under.
   Otherwise the shelf opens the book at its start, and if a place was saved but cannot be used, the shelf logs the reason.
@@ -42,26 +43,30 @@ It lists the bundles in the card's `/pages` folder and the EPUBs there that have
 
 - **Memory**: the shelf occupies about 10 KB on the device, as part of the viewer.
   Most of that is the two pages through which it reads a bundle's file and its records, and about 0.6 KB is the buffer through which it reads and saves the file of a book's place.
-  The shelf allocates the names of the books, and of the EPUBs beside them, on the heap: a name of 255 bytes at most for each of 64 books at most.
-  Checking the EPUB beside a bundle allocates about 8 KB from the heap, which the shelf frees once the check is done.
+  The shelf allocates the names of the books' EPUBs on the heap: a name of 255 bytes at most for each of 64 books at most.
+  Checking a book's EPUB allocates about 8 KB from the heap, which the shelf frees once the check is done.
 - **Flash**: about 15 KB, as compiled for the device, and about 1 KB for the file of a book's place.
 - **Bad input**: a book can do nothing worse than fail to open.
   The shelf does not open a file that is not a bundle, and it ignores a place that cannot be read or that is not one of the book's.
 
 ## Tests
 
-Its unit tests write bundles and files onto a simulated card, and check:
+Its unit tests write EPUBs, bundles and other files onto a simulated card, and check:
 
-- that the shelf lists the books in the order of their names, skips hidden files, the folder of places and another folder, and does not list EPUBs beside bundles separately;
-- that the shelf lists an EPUB with no bundle as the bundle it is to have, whatever the case of its `.epub`, and reports that the bundle needs to be built when the book is opened;
-- that the shelf lists no more than 64 books, bundles and EPUBs together, and that they are the first 64 by name whatever order the folder lists its files in, each with the EPUB beside it, even where an EPUB's own name sorts elsewhere than its bundle's (`a.c.epub` comes before `a.epub`, but `a.bundle` before `a.c.bundle`);
+- that the shelf lists the EPUBs in the order of their names, whatever the case of their `.epub`, and skips hidden files, other files and folders;
+- that the shelf lists no more than 64 books, the first 64 by name whatever order the folder lists its files in;
+- that the shelf finds a book's bundle under the name made from the EPUB's path, and reports that the bundle needs to be built when there is none;
+- that the shelf reports an EPUB whose path is too long for the card, and still opens the other books;
+- that the shelf keeps the places of two books whose long names begin alike in two files, at paths that the card accepts;
 - that the shelf reports a bundle of another version, and a file that is not a bundle, as needing to be rebuilt, and closes their files;
-- that a bundle the book importer built opens with its EPUB beside it;
-- that the shelf reports the bundle as needing to be rebuilt when the EPUB beside it has the same length but its files are in another order, has the same length but is not a ZIP file, or has another length;
-- that the shelf accepts the bundle as it is when no EPUB is beside it;
+- that a bundle the book importer built opens with its EPUB;
+- that the shelf reports the bundle as needing to be rebuilt when its EPUB has the same length but its files are in another order, has the same length but is not a ZIP file, or has another length;
+- that the shelf accepts the bundle as it is when its EPUB has been removed since the shelf listed the books;
+- that a card failing one read, at each read that opening a book makes in turn, never makes the shelf rebuild the bundle;
 - that the shelf checks the EPUB once each time the book is chosen, and not when it opens the bundle again;
 - that a book opens, the shelf reads its chapters and language, and another book opens after it;
 - that a file that is not a bundle does not open;
+- that the shelf creates the folder of places, and the folder above it, to save a place;
 - that the shelf keeps and saves a place once and does not save it again while it stays the same, and that a shelf at the next start reads it back and does not save it again either;
 - that the shelf does not use a saved place in a chapter past the book's last;
 - that the shelf reads a place again when the card fails to read it once, and, when the card keeps failing, saves no place for the first page kept and saves the place of the next;

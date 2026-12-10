@@ -1,25 +1,33 @@
 # The book viewer
 
-Instead of the test pattern, the application can show a book (`reader/book_viewer.h`): the chapters imported into the bundles in the card's `/pages` ([The bundle](bundle.md)), one page at a time, laid out in the faces of the fonts image as the book's styles specify.
+Instead of the test pattern, the application can show a book (`reader/book_viewer.h`): the EPUBs in the card's `/books`, from the bundles that the viewer makes of them ([The bundle](bundle.md)), one page at a time, laid out in the faces of the fonts image as the book's styles specify.
 It is the first place in the application's loop where every piece between a bundle and the panel works together: the segment reader, the pager, the face setting that lays out a block in an image's faces, the line placer, the code that makes a book's pictures, and the code that shows all of them in the panel's grays.
 It is not a complete reading application: it imports a book only as the book is read, one chapter when the reader reaches it, and from one run to the next it keeps only where each book was left and the pictures it has made.
 
-Putting a book's EPUB in the card's `/pages` is enough: the viewer makes the book's bundle when the book is first opened, and imports each chapter when the reader reaches it ([Books without a usable bundle](#books-without-a-usable-bundle)).
+Putting a book's EPUB in the card's `/books` is enough: the viewer makes the book's bundle when the book is first opened, and imports each chapter when the reader reaches it ([Books without a usable bundle](#books-without-a-usable-bundle)).
 
 ```
-cp book.epub card/pages/book.epub
+cp book.epub card/books/book.epub
 ```
 
-You can also make a bundle on a computer with `bn-bundle` ([A bundle made from a book](bundle.md#a-bundle-made-from-a-book)), with every chapter imported:
+The viewer keeps the files it makes in a hidden folder at the top of the card, `/.biblionaut` (`reader/card_paths.h`).
+A book's bundle is in `/.biblionaut/bundles`, named after the EPUB's path: the start of the EPUB's name, a tilde, the CRC-32 of the path in lower case, and `.bundle` (`Dune~5dc9a6b3.bundle` for `/books/Dune.epub`).
+So two EPUBs of the same name in two folders have different bundles, and a bundle's path fits on the card however long the EPUB's name is.
+An EPUB that is renamed or moved gets a new bundle, and the book opens at its start; the old bundle stays on the card, hidden, until someone deletes it.
+
+You can also make a bundle on a computer with `bn-bundle` ([A bundle made from a book](bundle.md#a-bundle-made-from-a-book)), with every chapter imported; `bn-bundle card-path` prints where it goes:
 
 ```
-bn-bundle make book.epub card/pages/book.bundle
-bn-bundle import book.epub card/pages/book.bundle all
-cp book.epub card/pages/book.epub        # for its pictures
+cp book.epub card/books/book.epub
+bundle=card$(bn-bundle card-path /books/book.epub | head -1)
+mkdir -p "$(dirname "$bundle")"
+bn-bundle make book.epub "$bundle"
+bn-bundle import book.epub "$bundle" all
 ```
 
-Or the import check can make bundles on a device, from the books in the card's `/books`, when a build option directs it to write them to `/pages` (`-DBN_IMPORT_CHECK_FOLDER=/pages`, [Importing books on a device](import-check.md)).
-A bundle contains no pictures: the viewer reads a book's pictures from the book's EPUB, which is beside the bundle or where the import check found it ([Page pictures](page-pictures.md)).
+Or the import check can make bundles on a device, from the books in the card's `/books`, when a build option directs it to write them to the viewer's folder (`-DBN_IMPORT_CHECK_FOLDER=/.biblionaut/bundles`, [Importing books on a device](import-check.md)).
+A bundle contains no pictures: the viewer reads a book's pictures from the book's EPUB ([Page pictures](page-pictures.md)).
+The EPUB stays on the card: the viewer makes the bundle again from it, and lists only the books whose EPUBs are in `/books`.
 
 On the desktop, set `BN_BOOK` to an image that `bn-font` made and `BN_STORAGE` to the folder that stands for the card:
 
@@ -58,7 +66,7 @@ The menu has these lists (`reader/menu.h` defines the menu, in which any screen 
 - **Font**: Size, the sizes the image has; and Typeface, the serif or the sans.
 - **Alignment**: left, as in the book, or justified.
 - **Books**: the books on the card, with the open book among them.
-  The list names each book as its file is named, without the `.epub` or `.bundle` ending.
+  The list names each book as its EPUB is named, without the `.epub` ending.
 
 The viewer applies a chosen option at once, and shows the menu again, one list up, with the new choice.
 The viewer marks a typeface that the image has no face for "(not available)" in its list, and choosing it leaves the list unchanged.
@@ -78,9 +86,9 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
 
 ## What it does
 
-- **The books** are the bundles in the folder and the EPUBs there that have no bundle beside them, in the order of their names; the shelf lists and opens them ([The book shelf](book-shelf.md)).
+- **The books** are the EPUBs at the top of the books folder, in the order of their names; the shelf lists and opens them ([The book shelf](book-shelf.md)).
   When the viewer opens a book that has no bundle it can use, it first makes a bundle for the book (below).
-  A file that is not a bundle, and has no EPUB of the same name to make one from, shows a note that it cannot be opened: "This file is not a book the device can read".
+  A file named as an EPUB that is not a ZIP file shows a note that it cannot be opened: "This file is not a book the device can read".
   A book whose bundle the viewer cannot read from the card, or whose chapters have nothing to show, also shows a note that it cannot be opened, and each note states the reason in a sentence.
   A book whose file name makes its bundle's path longer than the 255 bytes a path on the card holds (an EPUB's name of more than 246 bytes) shows a note that asks the reader to give the file a shorter name.
   A page that the viewer cannot lay out again shows a note, "This page cannot be shown".
@@ -90,7 +98,7 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   That is the case while the book is being opened, and while the panel shows the menu or a note in place of the page that the viewer was laying out again; the second note is titled "This page cannot be shown".
   Closing the menu on either note opens the book again where it was left.
   On each of these notes, the buttons that move through a book do nothing, and closing the menu tries again; a log line states the reason in the code's terms.
-  A folder with no books shows a note, "No books", that tells the reader to copy EPUB files to the card's `pages` folder; closing the menu on it looks in the folder again.
+  A folder with no books shows a note, "No books", that tells the reader to copy EPUB files to the card's `books` folder; closing the menu on it looks in the folder again.
   If the viewer cannot start, because the panel does not start, the fonts image is not valid or has no regular serif or sans, or there is no memory for the viewer, the viewer can draw nothing, and only the log records why.
 - **The finder finds and lays out each page** ([The page finder](page-finder.md)).
   A page belongs to a chapter: a document of the book's spine that was imported and has something in it.
@@ -119,8 +127,7 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   The page before the note after a chapter that was cut short is that chapter's last page.
   Closing the menu on a note, or choosing a size there, shows the note again.
 - **The viewer imports a chapter that has not been imported yet when the reader reaches it** ([Importing a book](book-importer.md)), starting with the chapter that holds the place where the book was left, and the finder then looks for the page again.
-  The importer reads the chapter from the book's EPUB.
-  The viewer finds that EPUB by the bundle's name, in the same way that `PagePictures` finds the EPUB for the pictures ([Page pictures](page-pictures.md)): it tries the names that `NextEpubPath()` derives from the bundle's name, and uses the first file that has the length the bundle records and whose ZIP directory has the checksum the bundle records.
+  The importer reads the chapter from the book's EPUB, if the EPUB has the length the bundle records and its ZIP directory has the checksum the bundle records.
   The viewer closes the bundle while the importer adds the chapter to it, and opens it again afterward.
   A note shows the reader that the chapter is being prepared ("Preparing chapter 2 of 3") until its page appears.
   On a device with PSRAM, the importer's memory fits beside the viewer's, and the viewer shows the note only once the import has lasted a second.
@@ -174,10 +181,10 @@ On a tour the viewer neither reads nor saves a place, so that every tour is the 
 
 When the viewer cannot use a book's bundle (`BookShelf::ToBeMade()`), the book importer makes a bundle for the book when the viewer opens it ([Importing a book](book-importer.md)), with none of its chapters imported:
 
-- **an EPUB in `/pages` with no bundle beside it**: the importer makes its bundle beside it, named with `.bundle` in place of `.epub`;
-- **a bundle of another version of the format, or a damaged one**: the importer rebuilds it from the first EPUB of its name that the viewer finds, beside it or where the import check would have found it, the same way the viewer finds a chapter's EPUB (above);
-- **a bundle that does not belong to the EPUB beside it**: the EPUB does not have the length the bundle records, or its ZIP directory has a different checksum, and the importer rebuilds the bundle from that EPUB.
-  The shelf checks the EPUB beside a bundle each time the book is chosen ([The book shelf](book-shelf.md)).
+- **an EPUB with no bundle yet**: the importer makes its bundle in the viewer's folder, which the viewer creates if it is missing;
+- **a bundle of another version of the format, or a damaged one**: the importer rebuilds it from the book's EPUB;
+- **a bundle made from the EPUB before it changed**: the EPUB does not have the length the bundle records, or its ZIP directory has a different checksum, and the importer rebuilds the bundle from the EPUB.
+  The shelf checks a book's EPUB each time the book is chosen ([The book shelf](book-shelf.md)).
 
 The viewer then opens the book like any other: where it was left, if a place was saved for the same EPUB, and it imports the chapters as the reader reaches them.
 A place belongs to the same EPUB if the EPUB has the same length and its directory has the same checksum, whenever the EPUB was written ([Where a book was left](place-file.md)).
@@ -189,9 +196,10 @@ Any other request waits, as it does while any book's first page is pending, sinc
 If the importer begins a bundle and does not finish it, because sleep canceled it or it failed partway, the viewer removes the bundle, so that it is not mistaken for a finished one.
 A book whose bundle cannot be made shows a note with no page of the book, "This book cannot be opened", that states the reason: there is not enough memory, the card is full, the import failed, or, for an unusable bundle whose EPUB is not on the card, the device needs the EPUB and the reader should copy it back to the card.
 In that last case the viewer leaves the bundle unchanged.
+The card is full, too, where it has no room to create `/.biblionaut/bundles`, which the viewer creates before it makes the first bundle.
 The notes call importing "preparing": a reader should not have to know what importing a book is.
 On this note, the buttons that move through a book do nothing, and closing the menu on it tries again.
-A file that is not a bundle at all, and has no EPUB of its name, is not a book, and shows a note that states this (above).
+A file named as an EPUB that is not a ZIP file is not a book, and shows a note that states this (above).
 
 ## How it works a turn at a time
 
@@ -278,7 +286,7 @@ For each note shown, the viewer logs a line that states the chapter, the note, t
 For each chapter it imports, the viewer logs that the chapter is not imported, which EPUB it imports the chapter from, and how long importing took and the result (`book: chapter 2 imported in`, the milliseconds, `whole` and its blocks), or why it could not import the chapter.
 It logs that the importer began a chapter again after the card failed a read (`book: chapter 2: the card failed a read, and the importer began the chapter again`).
 It also logs whether it freed all the memory it could for the import, and whether a press or sleep canceled the import.
-For each book whose bundle it makes, the viewer logs why (`book: book.bundle: no bundle yet: the viewer makes a bundle from its EPUB`), which EPUB it makes the bundle from, and how long making it took and from how many documents (`its bundle made in`, the milliseconds, `of 3 documents, none imported yet`), or why it could not make the bundle, and that it removed a bundle it had begun.
+For each book whose bundle it makes, the viewer logs why (`book: book.epub: no bundle yet: the viewer makes a bundle from its EPUB`), which EPUB it makes the bundle from, and how long making it took and from how many documents (`its bundle made in`, the milliseconds, `of 3 documents, none imported yet`), or why it could not make the bundle, and that it removed a bundle it had begun.
 
 For each page shown, the viewer logs two lines, since the two together would be more than a line of log text holds (192 bytes):
 
@@ -298,12 +306,12 @@ The drawer logs a line for each drop cap beside a page's lines when it fills the
 It logs this line as it draws the page, so for a page drawn ahead, the line comes before the page is requested, whether the viewer then shows the page or abandons it.
 The trace records the same two times for a press as the spans `press_to_refresh` and `press_to_shown`, and for a tour's request as `asked_to_refresh` and `asked_to_shown`.
 
-This run is from the desktop, with two books from `corpus/` on a card with no saved place and no cached picture, each EPUB beside its bundle, and the image of the `noto` preset.
+This run is from the desktop, with two books from `corpus/` on a card with no saved place and no cached picture, each EPUB with its bundle made, and the image of the `noto` preset.
 It shows the first book's first page and the next, the first page of the next chapter and the one after that, that page again in the next size, and the second book:
 
 ```
-book: 1-pg11-images-3.bundle: 15 chapters, its body serif; laid out in the serif at 30 px
-book: the viewer reads its pictures from /pages/1-pg11-images-3.epub
+book: 1-pg11-images-3.epub: 15 chapters, its body serif; laid out in the serif at 30 px
+book: the viewer reads its pictures from /books/1-pg11-images-3.epub
 book: picture 1 of 1, 464x640: made from a JPEG, 4:2:0, read at 800x1104 in 10 ms: reading 4 ms, scaling 1 ms, dithering 3 ms, caching 0 ms
 book: 1 picture on the page, ready in 10 ms
 book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
@@ -332,7 +340,7 @@ The faces logged after the third page already include the face the fourth is lai
 The next run, with nothing pressed, opens the first book where it was left, in the first size, with the page beginning at the line that holds the place:
 
 ```
-book: 1-pg11-images-3.bundle: 15 chapters, its body serif; laid out in the serif at 30 px
+book: 1-pg11-images-3.epub: 15 chapters, its body serif; laid out in the serif at 30 px
 book: where it was left: chapter 3 at 2+0
 book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
 book: the panel: planes 0 ms, full refresh 3592 ms, gray planes 1 ms, gray pass 221 ms, old plane 1 ms
@@ -356,11 +364,11 @@ Writing the planes of a page with a picture takes longer, because the page's ban
 
 With `-DBN_BOOK_TOUR=ON` as well (`BN_BOOK_TOUR` on the desktop), the viewer pages through the books by itself, so that it can be timed with nobody at the buttons: in each book, it goes six pages forward from the start and two back, and logs a line when it is done.
 The viewer times each page except the first page of all from when the tour requested it, as it times a page that a button requests from the press, so the tour's log reports how long after the tour's request each page's refresh began.
-This run is on an X4, with the image of the `noto` preset in its partition, and with the books on its card made into bundles in `/pages` by the [import check](import-check.md), Alice among them as `core-pg11-images-3.bundle`, with its cover in the cache from an earlier run.
+This run is on an X4, with the image of the `noto` preset in its partition, and with the books on its card made into bundles in the viewer's folder by the [import check](import-check.md), Alice among them as `pg11-images-3.epub`, with its cover in the cache from an earlier run.
 The log below runs as far as the first page that the viewer showed with a fast refresh, and the viewer logged the rest of the pages in lines of the same form:
 
 ```
-book: core-pg11-images-3.bundle: 15 chapters, its body serif; laid out in the serif at 30 px
+book: pg11-images-3.epub: 15 chapters, its body serif; laid out in the serif at 30 px
 book: picture 1 of 1, 464x640: from the cache
 book: 1 picture on the page, ready in 12 ms
 book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 19 ms, paged 2 ms, drawn 0 ms
@@ -408,10 +416,10 @@ The first page of another chapter or book, shown with a half refresh, was on the
 Seven presses of Down and eight of Up within 7.5 seconds ended on the page before the one where they began, so the viewer handled every press.
 
 This run shows drop caps on the same X4, in a book written for the purpose whose paragraphs float their first letters at five times and at three times their text size.
-Its EPUB is `capitals.epub`, beside the others on the card, and the viewer made the bundle `capitals.bundle` from it:
+Its EPUB is `capitals.epub`, with the others on the card, and the viewer made its bundle from it:
 
 ```
-book: capitals.bundle: 1 chapter, its body undetermined; laid out in the serif at 30 px
+book: capitals.epub: 1 chapter, its body undetermined; laid out in the serif at 30 px
 ...
 book: a drop cap beside 3 lines, 92 pixels across at 144 to the em: filled in 9723 us
 book: chapter 1 at 0+0, 18 lines, 434 glyphs: opened 49 ms, paged 22 ms, drawn 21 ms
@@ -453,7 +461,7 @@ The pages are the ones the desktop shows for the same bundle.
   The refresh of each imported chapter's first page began 284 to 459 ms after the tour requested the page, and the viewer showed no note, since each import took under 0.2 s (measured on the device).
   On other devices, the viewer allocates the importer beside its own memory, and frees its memory first only if that allocation fails.
   If the viewer still cannot allocate the importer, it shows a note that there is not enough memory.
-  The shelf briefly allocates about 8 KB more each time a book is chosen, to check the EPUB beside its bundle.
+  The shelf briefly allocates about 8 KB more each time a book is chosen, to check the book's EPUB.
   A page's pictures need about 4.5 KB more the first time the viewer shows one, and about 106 KB more the first time it makes one, and the viewer keeps both ([Page pictures](page-pictures.md)).
 - **Flash**: about 63 KB of the viewer's own code, as compiled for the device, of which about 6 KB is the menu's lists; and besides that:
   - about 16 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
@@ -495,7 +503,6 @@ They check that:
 
 - the viewer imports each chapter when the reader reaches it, and only once;
 - the viewer imports the chapter that holds the saved place first, and opens the book at that place;
-- the viewer finds the EPUB that the bundle was made from where the import check would have put it, and skips another file with the same name and length;
 - a chapter whose EPUB is not on the card shows a note, the reader can page past it, and the viewer tries the import again when the reader returns to the chapter;
 - with the card failing each read of paging on into a chapter that is not imported, in turn, the bundle never records the chapter as refused or cut short, and the viewer shows the chapter where the importer began it again;
 - with the card failing two reads in a row, a failure during the chapter's import shows the note that the device could not read the EPUB, the bundle records the chapter as not imported, and opening and closing the menu imports and shows the chapter;
@@ -557,17 +564,16 @@ The tests of the menu check that:
 
 The tests of notes in place of a page check that:
 
-- a file that is not a book, and a book with nothing in it, each show a note that it cannot be opened, with the reason;
+- a file named as an EPUB that is not a ZIP file, and a book with nothing in it, each show a note that it cannot be opened, with the reason;
 - a card with no books shows a note that states this, and closing the menu on it looks in the folder again and opens a book put there since.
 
 The tests of books that have no bundle the viewer can use check that:
 
 - the viewer makes a bundle for an EPUB that has none when it opens the book, imports its first chapter, records in the bundle what made it and when the card records that the EPUB was written, and at the next start opens the book where it was left without rebuilding the bundle;
 - the viewer rebuilds a bundle of another version from its EPUB, and opens the book where it was left, even though the card records a different time for the EPUB than the bundle did;
-- the viewer rebuilds the bundle when the EPUB beside it is another book;
+- the viewer rebuilds the bundle when its EPUB has changed;
 - an EPUB that is not a ZIP file shows a note and leaves no bundle behind, the buttons do nothing on the note, and closing the menu on it tries again;
-- a bundle of another version whose EPUB is not on the card shows a note and stays unchanged, and the viewer makes it from the EPUB once the EPUB is where the import check would have put it;
-- a file that is not a bundle and has no EPUB of its name shows a note that it is not a book, and the viewer leaves the file on the card;
+- a bundle of another version whose EPUB has been removed since the viewer listed the books shows a note and stays unchanged, and the viewer makes it from the EPUB once the EPUB is back;
 - the viewer shows the note that it is preparing a book once making the bundle has lasted a second;
 - sleep cancels making a bundle, and the viewer leaves no part of the bundle on the card;
 - told to give up its memory to import, the viewer frees its pages' memory to make a bundle, and shows no note where making it takes less than a second.
@@ -583,7 +589,7 @@ The tests of where a book was left check that:
 - with the card failing any one read while a book opens, the book opens where it was left or shows a note, and the saved place stays;
 - with the card failing any two reads in a row, the saved place stays, and where the viewer opened the book at its start because it could not read the place, it saves a place only once the reader turns the page.
 
-The tests of pictures use books whose pictures are PNG files in an EPUB beside their bundles, and check that:
+The tests of pictures use books whose pictures are PNG files in their EPUBs, and check that:
 
 - a picture that stands by itself is shown pixel for pixel in its line, in the middle, at the right and at the left as its block is aligned, with nothing beside it;
 - a picture wider than the page is scaled to the page's width;
@@ -591,14 +597,14 @@ The tests of pictures use books whose pictures are PNG files in an EPUB beside t
 - the viewer does not show a picture whose EPUB it cannot find, and the text after it is where it would be;
 - the viewer makes the picture of a page that it abandoned for a press while it made the page's pictures, once the reader comes back to the page;
 - each log line reports what happened;
-- the shelf does not mistake an EPUB beside a bundle for a separate book.
+- the viewer shows a page without a picture whose EPUB has been removed since the viewer listed the books.
 
 `e2e.BookViewer` runs the desktop application on an image that `bn-font` makes of Courier Prime, over a bundle that `bn-bundle` writes, and presses its buttons.
 The pages that the viewer logs as shown are the pages that `bn-pages` prints for the same bundle in the same image, each beginning where the one before ended there and with as many lines.
 The ink in each picture that the simulated panel saves, added up, is the ink that `bn-font info` reports for every character that `bn-pages` prints for that page, in the regular or the bold as its block is, plus a hyphen for each line that ends with one, and nothing else.
 A heading stands in the middle, a justified paragraph reaches the right margin on every line but its last, and a paragraph with a margin and an indent begins where they put it.
 Choosing the book again from the Books list opens it where it was left; the next run, with nothing pressed, opens it there; and after Down twice and Power at once, the run woken from sleep opens it at the page last shown before the sleep.
-The test also writes a book of one picture, a PNG of the panel's four grays standing in the middle of its page, and its EPUB; `bn-bundle` makes and imports the book, and the test puts its EPUB beside the bundle.
+The test also writes a book of one picture, a PNG of the panel's four grays standing in the middle of its page, and its EPUB; `bn-bundle` makes and imports the book, and the test puts its EPUB in the books folder and the bundle where `bn-bundle card-path` says.
 The viewer shows the picture at the page's top margin, which `BN_BOOK_MARGIN` makes 20 pixels, and in the middle across, with each pixel at the level it was and nothing else on the page, and logs that it made the picture; the next run shows it the same way from the cache, and logs that.
 With that EPUB alone on a card, the viewer makes its bundle and imports its chapter, logs that, and shows the picture the same way, pixel for pixel; the next run opens the bundle the viewer made, rebuilds nothing, and shows the picture from the cache.
 The desktop rejects a `BN_BOOK_MARGIN` that is not a number.

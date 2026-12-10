@@ -5,7 +5,6 @@
 #include "core/inflate.h"
 #include "epub/book_bundle.h"
 #include "epub/package.h"
-#include "reader/book_epub.h"
 #include "reader/gray_rows.h"
 
 namespace bn::reader {
@@ -34,10 +33,10 @@ PagePictures::PagePictures(core::Storage& storage, core::Clock& clock, std::stri
   }
 }
 
-void PagePictures::Book(epub::Bundle& bundle, std::string_view bundlePath) {
+void PagePictures::Book(epub::Bundle& bundle, std::string_view epubPath) {
   Clear();
   bundle_ = &bundle;
-  bundlePath_ = bundlePath;
+  bookEpub_ = epubPath;
   epub_ = Epub::kUnknown;
   epubPath_.clear();
   epubNote_ = nullptr;
@@ -257,7 +256,7 @@ void PagePictures::MakeStep() noexcept {
     case Making::kEpub:
       if (epub_ == Epub::kUnknown) {
         epub_ = Epub::kLooking;
-        nameAt_ = 0;
+        epubPath_.clear();
       }
       if (epub_ == Epub::kLooking || epub_ == Epub::kSumming) {
         LookStep();
@@ -359,18 +358,17 @@ void PagePictures::LookStep() noexcept {
     epub_ = Epub::kLooking;
     return;
   }
-  if (!NextEpubPath(bundlePath_, nameAt_, epubPath_)) {
+  // The EPUB is checked once: a second look means that the file was not it.
+  core::FileInfo info;
+  if (!epubPath_.empty() || bookEpub_.empty() || storage_.Stat(bookEpub_, info) != core::StorageStatus::kOk ||
+      info.isDirectory || info.size != book.epubBytes ||
+      epubFile_->Open(storage_, bookEpub_, core::OpenMode::kRead) != core::StorageStatus::kOk) {
     epub_ = Epub::kAbsent;
     epubNote_ = "the viewer did not find its EPUB";
+    epubPath_.clear();
     return;
   }
-  core::FileInfo info;
-  if (storage_.Stat(epubPath_, info) != core::StorageStatus::kOk || info.isDirectory || info.size != book.epubBytes) {
-    return;
-  }
-  if (epubFile_->Open(storage_, epubPath_, core::OpenMode::kRead) != core::StorageStatus::kOk) {
-    return;
-  }
+  epubPath_ = bookEpub_;
   if (archive_->Open(*epubFile_) != epub::ZipStatus::kOk) {
     epubFile_->Close();
     return;

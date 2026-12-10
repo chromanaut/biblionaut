@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -620,6 +621,205 @@ TEST(PictureCache, ReadsAndWritesWholeSectorsStartingAtSectorBoundaries) {
         }
       }
     }
+  }
+}
+
+TEST(PictureCache, ResumesAReadWhereItStoodAfterReadingAnotherPicture) {
+  // Two pictures whose rows are 13 bytes, so that a read stops partway
+  // through a sector, read a few rows at a time each in turn, as the glyph
+  // panel reads two pictures that stand side by side.
+  PictureKey one = Key();
+  one.width = 100;
+  one.height = 90;
+  PictureKey two = one;
+  two.source = PictureKey::PathHash("/drawings/b.svg");
+  const std::size_t rowBytes = PictureCache::RowBytesFor(one);
+  ASSERT_EQ(rowBytes, 13U);
+  const Bytes oneRows = RowsFor(one, 1);
+  const Bytes twoRows = RowsFor(two, 2);
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  Gathering made(storage);
+  PictureCache& cache = made.cache;
+  Keep(cache, one, oneRows);
+  Keep(cache, two, twoRows);
+  EXPECT_FALSE(cache.Where().has_value());
+
+  const std::size_t sector = PictureCache::kSectorBytes;
+  constexpr std::size_t kBand = 16;
+  std::optional<PictureCache::Mark> marks[2];
+  Bytes back[2];
+  const PictureKey keys[2] = {one, two};
+  storage.reads.clear();
+  for (std::size_t band = 0; band * kBand < one.height; ++band) {
+    for (std::size_t which = 0; which < 2; ++which) {
+      const std::size_t before = storage.reads.size();
+      if (const std::optional<PictureCache::Mark> mark = marks[which]) {
+        ASSERT_EQ(cache.Resume(keys[which], *mark, kBand), PictureCacheStatus::kOk) << band;
+        EXPECT_EQ(cache.Rows(), mark->rows);
+      } else {
+        ASSERT_EQ(cache.BeginRead(keys[which]), PictureCacheStatus::kOk) << band;
+      }
+      const std::size_t rows = std::min<std::size_t>(kBand, one.height - cache.Rows());
+      for (std::size_t row = 0; row < rows; ++row) {
+        Bytes piece(rowBytes);
+        ASSERT_EQ(cache.ReadRows(piece), PictureCacheStatus::kOk) << band;
+        back[which].insert(back[which].end(), piece.begin(), piece.end());
+      }
+      // Each visit reads the header's sector, and then the rows from the
+      // start of the sector that holds the first of them. A resumed visit
+      // reads only the whole sectors that hold its rows, in one read.
+      ASSERT_GE(storage.reads.size(), before + 2);
+      EXPECT_EQ(storage.reads[before].offset, 0U);
+      for (std::size_t call = before + 1; call < storage.reads.size(); ++call) {
+        EXPECT_EQ(storage.reads[call].offset % sector, 0U) << band;
+        EXPECT_LE(storage.reads[call].size, made.buffer.size()) << band;
+      }
+      const std::size_t first = PictureCache::kHeaderBytes + (band * kBand * rowBytes);
+      const std::size_t start = first - (first % sector);
+      EXPECT_EQ(storage.reads[before + 1].offset, start) << band;
+      if (band > 0) {
+        const std::size_t stop = std::min(first + (rows * rowBytes), PictureCache::kHeaderBytes + oneRows.size());
+        const std::size_t whole = std::min<std::size_t>(((stop - start + sector - 1) / sector) * sector,
+                                                        PictureCache::kHeaderBytes + oneRows.size() - start);
+        EXPECT_EQ(storage.reads.size(), before + 2) << band;
+        EXPECT_EQ(storage.reads[before + 1].size, whole) << band;
+      }
+      marks[which] = cache.Where();
+      EXPECT_EQ(marks[which].has_value(), cache.Rows() < one.height) << band;
+    }
+  }
+  EXPECT_TRUE(back[0] == oneRows);
+  EXPECT_TRUE(back[1] == twoRows);
+  EXPECT_EQ(storage.OpenCount(), 0);
+}
+
+TEST(PictureCache, ReadsAsMuchAsItsMemoryHoldsOnceTheRowsAResumedReadExpectedAreRead) {
+  // A resumed read that goes on past the rows its caller expected, as the read
+  // of a tall picture does once the shorter picture beside it has ended, reads
+  // as much as the memory holds again.
+  PictureKey key = Key();
+  key.width = 100;
+  key.height = 700;
+  const std::size_t rowBytes = PictureCache::RowBytesFor(key);
+  const Bytes rows = RowsFor(key, 5);
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  Gathering made(storage);
+  PictureCache& cache = made.cache;
+  Keep(cache, key, rows);
+  ASSERT_EQ(cache.BeginRead(key), PictureCacheStatus::kOk);
+  Bytes back(5 * rowBytes);
+  ASSERT_EQ(cache.ReadRows(back), PictureCacheStatus::kOk);
+  const std::optional<PictureCache::Mark> mark = cache.Where();
+  if (!mark) {
+    FAIL() << "a read under way said nothing of where it stood";
+  }
+  storage.reads.clear();
+  ASSERT_EQ(cache.Resume(key, *mark, 2), PictureCacheStatus::kOk);
+  Bytes rest((key.height - 5) * rowBytes);
+  ASSERT_EQ(cache.ReadRows(rest), PictureCacheStatus::kOk);
+  back.insert(back.end(), rest.begin(), rest.end());
+  EXPECT_TRUE(back == rows);
+  // The header's sector; the sector that holds the next two rows; then as
+  // much as the memory holds, and the rest.
+  const std::size_t sector = PictureCache::kSectorBytes;
+  const std::size_t end = PictureCache::kHeaderBytes + rows.size();
+  ASSERT_GE(storage.reads.size(), 4U);
+  EXPECT_EQ(storage.reads[1].offset, sector);
+  EXPECT_EQ(storage.reads[1].size, sector);
+  for (std::size_t call = 2; call < storage.reads.size(); ++call) {
+    const FakeStorage::ReadCall& read = storage.reads[call];
+    EXPECT_EQ(read.size, std::min(made.buffer.size(), end - read.offset)) << "read " << call;
+  }
+}
+
+TEST(PictureCache, ResumesNoReadWhoseFileNowHoldsSomethingElse) {
+  PictureKey key = Key();
+  key.height = 40;
+  const Bytes rows = RowsFor(key, 3);
+  const std::size_t rowBytes = PictureCache::RowBytesFor(key);
+  // Begins a read, reads some rows, and returns where it stands.
+  const auto markAfter = [&](PictureCache& cache, std::size_t count) {
+    EXPECT_EQ(cache.BeginRead(key), PictureCacheStatus::kOk);
+    Bytes piece(count * rowBytes);
+    EXPECT_EQ(cache.ReadRows(piece), PictureCacheStatus::kOk);
+    const std::optional<PictureCache::Mark> mark = cache.Where();
+    cache.Close();
+    EXPECT_TRUE(mark.has_value());
+    return mark.value_or(PictureCache::Mark{});
+  };
+  {
+    // The picture stored again with other rows: the same key, another
+    // checksum of its rows.
+    FakeStorage storage;
+    ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+    Gathering made(storage);
+    Keep(made.cache, key, rows);
+    const PictureCache::Mark mark = markAfter(made.cache, 10);
+    Keep(made.cache, key, RowsFor(key, 4));
+    EXPECT_EQ(made.cache.Resume(key, mark, 0), PictureCacheStatus::kOther);
+    EXPECT_EQ(storage.OpenCount(), 0);
+    // A mark taken for another key: the cache looks among that key's places,
+    // where no file is.
+    PictureKey other = key;
+    other.sourceSize = 1;
+    EXPECT_EQ(made.cache.Resume(other, markAfter(made.cache, 10), 0), PictureCacheStatus::kMissing);
+  }
+  {
+    // The file cut short, or gone.
+    FakeStorage storage;
+    ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+    Gathering made(storage);
+    Keep(made.cache, key, rows);
+    const PictureCache::Mark mark = markAfter(made.cache, 10);
+    for (auto& [path, entry] : storage.entries) {
+      if (path.starts_with(std::string(kFolder) + "/")) {
+        entry.data.resize(entry.data.size() - 1);
+      }
+    }
+    EXPECT_EQ(made.cache.Resume(key, mark, 0), PictureCacheStatus::kDamaged);
+    for (auto& [path, entry] : storage.entries) {
+      if (path.starts_with(std::string(kFolder) + "/")) {
+        entry.data.resize(PictureCache::kHeaderBytes - 1);
+      }
+    }
+    EXPECT_EQ(made.cache.Resume(key, mark, 0), PictureCacheStatus::kDamaged);
+    EXPECT_EQ(storage.OpenCount(), 0);
+  }
+  {
+    // A row after the mark changed: the check of the rows' checksum at the
+    // last row finds it.
+    FakeStorage storage;
+    ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+    Gathering made(storage);
+    Keep(made.cache, key, rows);
+    const PictureCache::Mark mark = markAfter(made.cache, 10);
+    for (auto& [path, entry] : storage.entries) {
+      if (path.starts_with(std::string(kFolder) + "/")) {
+        entry.data[PictureCache::kHeaderBytes + (30 * rowBytes)] ^= 0x10U;
+      }
+    }
+    ASSERT_EQ(made.cache.Resume(key, mark, 3), PictureCacheStatus::kOk);
+    Bytes rest((key.height - 10) * rowBytes);
+    EXPECT_EQ(made.cache.ReadRows(rest), PictureCacheStatus::kDamaged);
+    EXPECT_EQ(storage.OpenCount(), 0);
+  }
+  {
+    // A mark that cannot be: a place past the picture's places, or every row
+    // read already.
+    FakeStorage storage;
+    ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+    Gathering made(storage);
+    Keep(made.cache, key, rows);
+    const PictureCache::Mark mark = markAfter(made.cache, 10);
+    PictureCache::Mark far = mark;
+    far.place = PictureCache::kPlaces;
+    EXPECT_EQ(made.cache.Resume(key, far, 0), PictureCacheStatus::kMisused);
+    PictureCache::Mark done = mark;
+    done.rows = key.height;
+    EXPECT_EQ(made.cache.Resume(key, done, 0), PictureCacheStatus::kMisused);
+    EXPECT_EQ(storage.OpenCount(), 0);
   }
 }
 

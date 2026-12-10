@@ -25,6 +25,10 @@ So a picture made for one bundle serves every bundle of the same EPUB, and `Page
   It does not store a picture that it did not read in full, since the card may have failed.
 - **Its rows**: `PagePictures` reads a picture's rows back from the cache as the glyph panel requests them, in the order of the page's rows, each time the panel requests the page's strips (once for black and white, and on a panel of four levels once more for the grays), and returns each pixel's level as ink, with black, level 0, as the most ink.
   The panel's own rules turn the ink into a light or dark gray ([The text viewer](text-viewer.md)).
+  The glyph panel makes a page 16 rows at a time, so where pictures stand side by side it requests 16 rows of one, then 16 of the next, and so on down the page.
+  When the panel moves from one picture to another, `PagePictures` records where the first picture's read stands, and when the panel returns to that picture, the cache resumes the read from there (`PictureCache::Resume()`).
+  The resumed read reads only the whole sectors that hold the band's 16 rows, since the panel moves on after them.
+  So each return to a picture costs an open of its file, a read of its header and a read of the sectors that hold its rows, and no row is read again from the picture's top.
 - **What it does not show**:
   - a drawing, which the page drawer does not draw;
   - a file that is not a picture, or is not in the book;
@@ -59,7 +63,7 @@ A step does one of these:
 - reading one record from the bundle and looking for its picture in the cache;
 - one step of the picture maker, together with storing the row that step produces.
 
-The object occupies 1,296 bytes on the device, and its code 8.7 KB.
+The object occupies 1,760 bytes on the device, and its code 6.5 KB.
 
 ## Tests
 
@@ -71,6 +75,7 @@ The unit tests build books whose pictures are PNG and GIF files in an EPUB, with
 - that it shows a picture that the cache holds after the picture's EPUB is gone;
 - what it reports for each kind of picture it does not show, among them an interlaced GIF, and a GIF of a few bytes whose screen is too large;
 - that it does not store a truncated picture;
+- that it returns the right rows for two pictures side by side, whose rows all differ, read 16 rows of each in turn, after a pass that stops halfway as well as after a whole pass, and reads from the card no more than those rows, a header's sector and two sectors more for each return to a picture, and one gathering of rows for each picture;
 - that it rebuilds a picture whose making its caller abandoned.
 
 ```

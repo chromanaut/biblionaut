@@ -494,6 +494,7 @@ For each target, the list below names the code that reads its input, and then wh
   When the cache stores the picture and reads it back, it writes and reads storage from the start of a sector and in whole sectors, except for the last of the rows.
   The rest of the header's sector is zero, and a picture abandoned part way through is not found whole.
   The memory that the cache gathers rows in is from one to eight sectors, and some of those sizes include part of one more sector.
+  In some inputs, the target leaves each read after every call, looks for another picture, and resumes the read where it stood: the read resumes, continues from the row where it stood, and ends with the same rows and the same check of their checksum as a read that never stopped.
   The cache returns only whole rows, and no more rows than the picture has.
   A picture read through without error has the file's own rows, is the picture requested, and has the checksum that its header records.
   Stored again, it reads back the same.

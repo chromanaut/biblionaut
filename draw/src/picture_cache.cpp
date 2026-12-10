@@ -339,8 +339,11 @@ PictureCacheStatus PictureCache::BeginRead(const PictureKey& key) noexcept {
         rows_ = 0;
         crc_ = 0;
         kept_ = held.rowsCrc;
+        place_ = static_cast<std::uint8_t>(place);
         gathered_ = 0;
         given_ = 0;
+        skip_ = 0;
+        ahead_ = 0;
         position_ = static_cast<std::uint32_t>(kHeaderBytes);
         return PictureCacheStatus::kOk;
       }
@@ -364,7 +367,11 @@ PictureCacheStatus PictureCache::ReadRows(std::span<std::uint8_t> rows) noexcept
   const auto end = static_cast<std::uint32_t>(kHeaderBytes + (rowBytes * key_.height));
   for (std::span<std::uint8_t> left = rows; !left.empty();) {
     if (given_ == gathered_) {
-      const std::size_t wanted = std::min<std::size_t>(buffer_.size(), end - position_);
+      std::size_t wanted = std::min<std::size_t>(buffer_.size(), end - position_);
+      if (ahead_ != 0) {
+        wanted = std::min(wanted, ahead_);
+        ahead_ = 0;
+      }
       std::size_t read = 0;
       if (storage_.ReadAt(file_, position_, buffer_.first(wanted), read) != core::StorageStatus::kOk) {
         Close();
@@ -376,7 +383,9 @@ PictureCacheStatus PictureCache::ReadRows(std::span<std::uint8_t> rows) noexcept
       }
       position_ += static_cast<std::uint32_t>(wanted);
       gathered_ = wanted;
-      given_ = 0;
+      // A resumed read began at the start of the sector that holds its row.
+      given_ = skip_;
+      skip_ = 0;
     }
     const std::size_t count = std::min(left.size(), gathered_ - given_);
     std::memcpy(left.data(), buffer_.data() + given_, count);
@@ -389,6 +398,55 @@ PictureCacheStatus PictureCache::ReadRows(std::span<std::uint8_t> rows) noexcept
     const bool whole = crc_ == kept_;
     Close();
     return whole ? PictureCacheStatus::kOk : PictureCacheStatus::kDamaged;
+  }
+  return PictureCacheStatus::kOk;
+}
+
+std::optional<PictureCache::Mark> PictureCache::Where() const noexcept {
+  if (mode_ != Mode::kReading) {
+    return std::nullopt;
+  }
+  return Mark{.place = place_, .rows = rows_, .crc = crc_, .kept = kept_};
+}
+
+PictureCacheStatus PictureCache::Resume(const PictureKey& key, const Mark& mark, std::uint32_t nextRows) noexcept {
+  Close();
+  if (!Keepable(key) || folder_.size() > kLongestFolder || buffer_.empty() || mark.place >= kPlaces ||
+      mark.rows >= key.height) {
+    return PictureCacheStatus::kMisused;
+  }
+  const Held held = Look(SlotPath(HomeOf(key), mark.place));
+  if (held.status != PictureCacheStatus::kOk) {
+    return held.status;
+  }
+  const std::size_t rowBytes = RowBytesFor(key);
+  if (!(held.key == key) || held.rowsCrc != mark.kept) {
+    Close();
+    return PictureCacheStatus::kOther;
+  }
+  if (held.size != kHeaderBytes + (rowBytes * key.height)) {
+    Close();
+    return PictureCacheStatus::kDamaged;
+  }
+  mode_ = Mode::kReading;
+  key_ = key;
+  rows_ = mark.rows;
+  crc_ = mark.crc;
+  kept_ = mark.kept;
+  place_ = mark.place;
+  gathered_ = 0;
+  given_ = 0;
+  // The next row lies partway through a sector, as a rule: the first read
+  // begins where that sector begins, and passes over the bytes before it.
+  const std::size_t next = kHeaderBytes + (rowBytes * mark.rows);
+  position_ = static_cast<std::uint32_t>(next - (next % kSectorBytes));
+  skip_ = next - position_;
+  // The whole sectors that hold the rows the caller expects to read; no more
+  // than the picture has left, so that the product fits.
+  ahead_ = 0;
+  if (nextRows != 0) {
+    const std::size_t needed = skip_ + (rowBytes * std::min<std::size_t>(nextRows, key.height - mark.rows));
+    ahead_ = needed + ((kSectorBytes - (needed % kSectorBytes)) % kSectorBytes);
   }
   return PictureCacheStatus::kOk;
 }

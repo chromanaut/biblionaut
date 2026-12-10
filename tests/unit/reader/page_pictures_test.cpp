@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/block_file.h"
+#include "draw/picture_cache.h"
 #include "epub/bundle.h"
 #include "epub/package.h"
 #include "gif_builder.h"
@@ -147,6 +148,96 @@ TEST(PagePictures, MakesAPictureFromItsBooksEpubAndSuppliesItsRowsAsInk) {
     // Reading the rows again from the first row, as the panel does when it
     // requests them for its grays, returns the same rows.
     EXPECT_EQ(fixture.Rows(0, 12, 6), rows);
+  }
+}
+
+// A level of the four that varies from row to row with no short period, so
+// that a row read from the wrong place in the picture does not match by
+// chance; `seed` makes another picture.
+unsigned MixedLevelAt(std::uint32_t x, std::uint32_t y, std::uint32_t seed) {
+  const std::uint32_t mixed = ((x + 1U) * 2654435761U) ^ ((y + 7U + (seed * 1000U)) * 40503U);
+  return (mixed >> 7U) % 4U;
+}
+
+// An 8-bit gray PNG of those levels.
+Bytes MixedPng(std::uint32_t width, std::uint32_t height, std::uint32_t seed) {
+  bn::test::PngPicture picture;
+  picture.width = width;
+  picture.height = height;
+  for (std::uint32_t y = 0; y < height; ++y) {
+    for (std::uint32_t x = 0; x < width; ++x) {
+      picture.rows.push_back(kLevels[MixedLevelAt(x, y, seed)]);
+    }
+  }
+  const std::vector<std::uint8_t> filters(height, 0);
+  return bn::test::PngFor(picture, filters);
+}
+
+TEST(PagePictures, ReadsEachRowOfPicturesSideBySideOncePerPass) {
+  // Two pictures side by side, as the glyph panel reads them: a band of 16
+  // rows of one, then of the other, down the page. First a pass that the
+  // panel abandons halfway, and then two whole passes, as for a page's grays.
+  // Each picture's rows are 25 bytes, and the cache gathers 4 KB, so a
+  // picture fills more than one read of it.
+  constexpr std::uint16_t kWidth = 100;
+  constexpr std::uint16_t kHeight = 300;
+  constexpr std::uint32_t kBand = 16;
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = MixedPng(kWidth, kHeight, 0)},
+                                          {.name = "OEBPS/b.png", .bytes = MixedPng(kWidth, kHeight, 1)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, kWidth, kHeight), 0U);
+  ASSERT_EQ(fixture.pictures.Add(1, kWidth, kHeight), 1U);
+  fixture.Make();
+  ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+  ASSERT_EQ(fixture.pictures.StateOf(1), State::kKept) << fixture.pictures.Note(1);
+  // Each pixel's ink: 3 minus its level.
+  std::vector<Bytes> expected[2];
+  for (std::uint32_t index = 0; index < 2; ++index) {
+    for (std::uint32_t y = 0; y < kHeight; ++y) {
+      Bytes ink(kWidth);
+      for (std::uint32_t x = 0; x < kWidth; ++x) {
+        ink[x] = static_cast<std::uint8_t>(3U - MixedLevelAt(x, y, index));
+      }
+      expected[index].push_back(ink);
+    }
+  }
+  ASSERT_NE(expected[0][0], expected[0][16]);
+
+  const std::size_t rowBytes = 25;
+  constexpr std::size_t kGather = 4096;
+  for (int pass = 0; pass < 3; ++pass) {
+    fixture.storage.reads.clear();
+    std::vector<Bytes> banded[2];
+    std::size_t visits = 0;
+    const std::uint32_t end = pass == 0 ? kHeight / 2 : kHeight;
+    for (std::uint32_t top = 0; top < end; top += kBand) {
+      for (std::uint32_t index = 0; index < 2; ++index) {
+        ++visits;
+        for (std::uint32_t y = top; y < std::min<std::uint32_t>(top + kBand, kHeight); ++y) {
+          Bytes ink(kWidth);
+          ASSERT_TRUE(fixture.pictures.Row(index, y, ink)) << pass << ": " << index << ", row " << y;
+          banded[index].push_back(ink);
+        }
+      }
+    }
+    if (pass == 0) {
+      continue;
+    }
+    EXPECT_EQ(banded[0], expected[0]) << pass;
+    EXPECT_EQ(banded[1], expected[1]) << pass;
+    // Each picture's first visit reads a header's sector and a gathering of
+    // rows. Each visit after that reads a header's sector and the whole
+    // sectors that hold its own rows: at most two sectors more than the rows.
+    // No row is read again from the picture's top.
+    std::size_t bytes = 0;
+    for (const auto& call : fixture.storage.reads) {
+      bytes += call.size;
+    }
+    const std::size_t sector = bn::draw::PictureCache::kSectorBytes;
+    const std::size_t bound = (std::size_t{2} * kHeight * rowBytes) + (2 * kGather) + (visits * 3 * sector);
+    EXPECT_LE(bytes, bound) << pass << ": " << visits << " visits";
   }
 }
 

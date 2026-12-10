@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -41,6 +42,13 @@ namespace bn::reader {
 //
 // PagePictures does not trust what it reads. It shows nothing for a picture
 // that it cannot find, read or store, and reports what happened to it (Note()).
+//
+// PagePictures reads a picture's rows from the cache in order. Where the
+// glyph panel moves from one picture to another and back, as it does for
+// pictures that stand side by side, PagePictures continues the picture's
+// read from the row where it stood, rather than from the first row. Each
+// return to a picture costs an open of its file, a read of its header, and a
+// read of the whole sectors that hold the band's rows.
 //
 // Memory. Reading a page's pictures from the cache uses about 4.5 KB, and
 // making one that the cache does not have about 106 KB more: the EPUB's
@@ -179,6 +187,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
     draw::PictureMaker::Times times;
     std::uint64_t keepingUs = 0;
     std::uint64_t makingUs = 0;
+    // Where the read of its rows stood when the glyph panel moved on to
+    // another picture, if it did.
+    std::optional<draw::PictureCache::Mark> mark;
   };
 
   // Receives each row that the picture maker makes, and packs and stores it.
@@ -231,6 +242,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
   bool keptWell_ = true;  // Every row of the picture being made was stored.
 
   // The picture whose rows are being read from the cache, and its next row.
+  // The glyph panel reads pictures that stand side by side a band at a time,
+  // each in turn; PagePictures then continues each picture's read where it
+  // stood (draw::PictureCache::Resume()).
   std::uint32_t reading_ = kNone;
   std::uint32_t nextRow_ = 0;
 

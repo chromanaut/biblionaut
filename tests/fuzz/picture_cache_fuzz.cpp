@@ -13,6 +13,9 @@
 //            bits 5 and 6: how much memory the cache gathers rows in: one
 //                   sector, two and part of a third, three, or eight and a
 //                   few bytes
+//            bit 7: after each call that reads rows, the target leaves the
+//                   read, looks for another picture, and resumes the read
+//                   where it stood (PictureCache::Resume())
 //   the rest the file, which the target puts wherever the cache could look
 //            for a picture
 //
@@ -33,6 +36,9 @@
 //     complete if its writing was abandoned partway through;
 //   - the cache returns no more rows than the picture has, and leaves no
 //     file open once reading has ended;
+//   - a read under way says where it stands, and one that has ended does
+//     not; a read resumes in a file that has not changed since, and
+//     continues from the row where it stood;
 //   - when the cache returned every row and the last call returned ok, the
 //     rows are the file's own rows, the header describes the picture looked
 //     up, and the rows' checksum is the header's;
@@ -42,6 +48,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -92,6 +99,29 @@ void PutEverywhere(bn::test::FakeStorage& storage, const Bytes& file) {
   }
 }
 
+// Leaves the read of the picture of `key` under way in `cache`, looks for
+// another picture, and resumes the read where it stood. The files have not
+// changed, so the read resumes. The target reads `rowsAtATime` rows next, and
+// tells the cache to expect as many as the memory holds, one row, or those
+// rows, in turn.
+PictureCacheStatus LeaveAndResume(PictureCache& cache, const PictureKey& key, std::size_t rowsAtATime) {
+  const std::optional<PictureCache::Mark> mark = cache.Where();
+  BN_FUZZ_CHECK(mark.has_value() && mark->rows == cache.Rows(), "a read under way did not say where it stood");
+  if (!mark) {
+    return PictureCacheStatus::kMisused;
+  }
+  cache.Close();
+  PictureKey other = key;
+  other.source ^= 1U;
+  static_cast<void>(cache.BeginRead(other));
+  cache.Close();
+  const std::uint32_t expected[] = {0, 1, static_cast<std::uint32_t>(rowsAtATime)};
+  const PictureCacheStatus resumed = cache.Resume(key, *mark, expected[mark->rows % 3]);
+  BN_FUZZ_CHECK(resumed == PictureCacheStatus::kOk, "a read did not resume in a file that had not changed");
+  BN_FUZZ_CHECK(cache.Rows() == mark->rows, "a resumed read did not continue where it stood");
+  return resumed;
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -119,6 +149,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     Put32(file, kHeaderChecked, bn::core::Crc32(std::span(file).first(kHeaderChecked)));
   }
   const std::size_t rowsAtATime = 1 + ((choices >> 2U) & 7U);
+  const bool resuming = (choices & 128U) != 0;
   constexpr std::array<std::size_t, 4> kMemory = {512, 1124, 1536, 4103};
   Bytes memory(kMemory[(choices >> 5U) & 3U]);
 
@@ -131,6 +162,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::size_t rowBytes = PictureCache::RowBytesFor(key);
   Bytes rows;
   while (status == PictureCacheStatus::kOk && cache.Rows() < key.height) {
+    if (resuming && cache.Rows() > 0) {
+      status = LeaveAndResume(cache, key, rowsAtATime);
+      if (status != PictureCacheStatus::kOk) {
+        break;
+      }
+    }
     const std::size_t count = std::min<std::size_t>(rowsAtATime, key.height - cache.Rows());
     Bytes piece(count * rowBytes);
     const std::uint32_t before = cache.Rows();
@@ -145,6 +182,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                     status == PictureCacheStatus::kDamaged || status == PictureCacheStatus::kMisused,
                 "reading ended with a status it should not have");
   BN_FUZZ_CHECK(storage.OpenCount() == 0, "a file was left open once reading had ended");
+  BN_FUZZ_CHECK(!cache.Where().has_value(), "a read that had ended said where it stood");
 
   // Whatever the files hold, the cache can store another picture among
   // them, in place of one of them, and read it back: a picture a page wide,
@@ -217,6 +255,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     Bytes back;
     PictureCacheStatus reading = beside.BeginRead(another);
     while (reading == PictureCacheStatus::kOk && beside.Rows() < another.height) {
+      if (resuming && beside.Rows() > 0) {
+        reading = LeaveAndResume(beside, another, rowsAtATime);
+        if (reading != PictureCacheStatus::kOk) {
+          break;
+        }
+      }
       Bytes piece(std::min<std::size_t>(rowsAtATime, another.height - beside.Rows()) * anotherRow);
       reading = beside.ReadRows(piece);
       back.insert(back.end(), piece.begin(), piece.end());
@@ -225,6 +269,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a picture kept among the files there was not read back the same");
     for (const auto& call : storage.reads) {
       BN_FUZZ_CHECK(call.offset % sector == 0, "a read did not begin where a sector begins");
+      BN_FUZZ_CHECK(call.size % sector == 0 || call.offset + call.size == PictureCache::kHeaderBytes + kept.size(),
+                    "a read of whole sectors did not end where a sector ends or the rows end");
     }
     BN_FUZZ_CHECK(storage.OpenCount() == 0, "a file was left open once keeping had ended");
   }

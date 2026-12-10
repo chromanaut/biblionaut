@@ -49,6 +49,16 @@ std::string_view KindName(core::InputEventKind kind) noexcept {
   return "?";
 }
 
+// Adds a length of time to `line`: in seconds if it is a whole number of
+// them, as on a device, and otherwise in milliseconds.
+void AddDuration(LogLine& line, std::uint64_t us) noexcept {
+  if (us % 1'000'000 == 0) {
+    line.Number(us / 1'000'000).Text(" s");
+  } else {
+    line.Number(us / 1000).Text(" ms");
+  }
+}
+
 // "/biblionaut-power/0007.log".
 class FilePath {
  public:
@@ -79,7 +89,7 @@ class FilePath {
 }  // namespace
 
 PowerCheck::PowerCheck(core::Storage& storage, core::Clock& clock, core::Power& power, core::Input& input,
-                       const PatternViewer& viewer, core::TraceStream& stream, core::StartCause startCause,
+                       PatternViewer& viewer, core::TraceStream& stream, core::StartCause startCause,
                        const Settings& settings) noexcept
     : storage_(storage),
       clock_(clock),
@@ -97,7 +107,7 @@ PowerCheck::~PowerCheck() {
 }
 
 void PowerCheck::Begin() noexcept {
-  if (state_ == State::kSwitchedOff) {
+  if (state_ == State::kClosing || state_ == State::kSwitchedOff) {
     return;
   }
   const bool again = state_ == State::kRunning;
@@ -139,6 +149,16 @@ void PowerCheck::Begin() noexcept {
       .Number(settings_.stopMillivolts)
       .Text(" mV");
   Put(line.View());
+  if (settings_.turnEveryUs != 0) {
+    line.Clear();
+    line.Text("power check: alternately ");
+    AddDuration(line, settings_.phaseUs);
+    line.Text(" with no page turns and ");
+    AddDuration(line, settings_.phaseUs);
+    line.Text(" with a page turned every ");
+    AddDuration(line, settings_.turnEveryUs);
+    Put(line.View());
+  }
   if (!started) {
     Put("power check: this device does not report its power: every reading is 0");
   }
@@ -275,6 +295,16 @@ void PowerCheck::OnInput(const core::InputEvent& event) noexcept {
 }
 
 void PowerCheck::Tick() noexcept {
+  if (state_ == State::kClosing) {
+    // The viewer is asleep once the panel has shown the screen, or has
+    // failed; either way the panel has nothing more to do.
+    if (viewer_.CurrentState() != PatternViewer::State::kReady ||
+        clock_.NowUs() - closingSinceUs_ >= kClosingAtMostUs) {
+      state_ = State::kSwitchedOff;
+      power_.SwitchOff();
+    }
+    return;
+  }
   if (state_ != State::kRunning) {
     return;
   }
@@ -318,6 +348,7 @@ void PowerCheck::Tick() noexcept {
     Put(line.View());
   }
 
+  TurnPages(now);
   SendSomeOfTheTail();
   // Scheduled the same way as the lines, so that a line written every
   // second has a reading in it, taken before the line.
@@ -336,6 +367,34 @@ void PowerCheck::Tick() noexcept {
   // The check counts the gap between turns from the end of this one, so
   // that the gap measures the wait and not the writing above.
   lastTickUs_ = clock_.NowUs();
+}
+
+void PowerCheck::TurnPages(std::uint64_t now) noexcept {
+  if (settings_.turnEveryUs == 0 || settings_.phaseUs == 0) {
+    return;
+  }
+  const bool turning = ((now - beganUs_) / settings_.phaseUs) % 2 == 1;
+  if (turning != turning_) {
+    turning_ = turning;
+    nextTurnUs_ = now;
+    LogLine line;
+    line.Text("t=").Number(Seconds(now));
+    if (turning) {
+      line.Text(" the check turns a page every ");
+      AddDuration(line, settings_.turnEveryUs);
+      line.Text(" from now");
+    } else {
+      line.Text(" the check turns no pages from now");
+    }
+    Put(line.View());
+  }
+  if (turning_ && now >= nextTurnUs_) {
+    viewer_.Turn();
+    nextTurnUs_ += settings_.turnEveryUs;
+    if (nextTurnUs_ <= now) {
+      nextTurnUs_ = now + settings_.turnEveryUs;  // Turns were missed: the check does not make them up.
+    }
+  }
 }
 
 void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
@@ -384,13 +443,22 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
   if (lowLines_ < kStopAfterLines) {
     return;
   }
+  // A panel that works shows the screen all black first.
+  const bool closing = viewer_.CurrentState() == PatternViewer::State::kReady;
   line.Clear();
   line.Text("t=").Number(Seconds(now)).Text(" the battery has read too low on ").Number(kStopAfterLines);
-  line.Text(" lines in a row: the check switches the device off");
+  line.Text(closing ? " lines in a row: the check shows a black screen and switches the device off"
+                    : " lines in a row: the check switches the device off");
   Put(line.View());
   if (file_ != core::kNoFile) {
     storage_.Close(file_);
     file_ = core::kNoFile;
+  }
+  if (closing) {
+    state_ = State::kClosing;
+    closingSinceUs_ = now;
+    viewer_.Close();
+    return;
   }
   state_ = State::kSwitchedOff;
   power_.SwitchOff();
@@ -409,6 +477,8 @@ void PowerCheck::ReadCurrent() noexcept {
   currentSum_ += current.milliamps;
   ++currentReadings_;
   remainingMah_ = current.remainingMah;
+  fullMah_ = current.fullMah;
+  percent_ = current.percent;
 }
 
 void PowerCheck::WriteGaugeLine(std::uint64_t now) noexcept {
@@ -425,6 +495,7 @@ void PowerCheck::WriteGaugeLine(std::uint64_t now) noexcept {
     const std::int64_t mean = (currentSum_ >= 0 ? currentSum_ + (count / 2) : currentSum_ - (count / 2)) / count;
     line.Text(" ma=").Signed(mean).Text(" lo=").Signed(leastMilliamps_).Text(" hi=").Signed(mostMilliamps_);
     line.Text(" readings=").Number(currentReadings_).Text(" mah=").Number(remainingMah_);
+    line.Text(" full_mah=").Number(fullMah_).Text(" percent=").Number(percent_);
   }
   Put(line.View());
   currentSum_ = 0;

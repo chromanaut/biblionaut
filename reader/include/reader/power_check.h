@@ -38,12 +38,22 @@ namespace bn::reader {
 //   - on a device whose battery has a gauge (core::Power::Current()), a
 //     line after each of those with the current that the gauge measured,
 //     which the check reads once a second: the mean of its readings since
-//     the last line, the least and the most of them, how many there were,
-//     and the charge the gauge counts as remaining;
+//     the last line, the least and the most of them, how many there were;
+//     and, from the last reading, the charge the gauge counts as remaining,
+//     the charge it counts a full battery as holding, and the percentage
+//     it reports;
 //   - a line for each button event when it happens, with how long after
 //     the reading that first showed the event the application received it;
 //   - a line for each refresh, with how long it took;
-//   - a line when USB power is connected or disconnected.
+//   - a line when USB power is connected or disconnected;
+//   - with page turns (below), a line at the start of each phase.
+//
+// With page turns in its settings, the check alternates two phases of the
+// same length for as long as it runs: one in which it turns no page, and
+// one in which it turns the test pattern's page at a set interval
+// (PatternViewer::Turn()). It begins with a phase without page turns. The
+// difference between the current the gauge measures in the two kinds of
+// phase is what the refreshes cost, and one firmware measures both.
 //
 // The check writes and syncs each line as it makes it, so a run that ends
 // without warning loses at most one interval. The same lines go out on
@@ -60,6 +70,9 @@ namespace bn::reader {
 // When the battery has read under the stop voltage for three lines in a
 // row, the check records that in the file, closes the file and switches
 // the device off, so that a run that nobody ends does not drain the cell.
+// Where the panel works, the check first has the viewer show a screen all
+// black (PatternViewer::Close()), which stays on the panel without power,
+// so that anyone can see that the run has ended.
 //
 // It writes to the card only in /biblionaut-power, and removes nothing.
 // Used by one task. It is 1.6 KB.
@@ -75,11 +88,17 @@ class PowerCheck final : public DeviceCheck {
     // How long after the start the check holds the device awake, whatever
     // its mode.
     std::uint64_t awakeAtStartUs = 60'000'000;
+    // How often the check turns a page in a phase of page turns. 0: it
+    // turns none, and has no phases.
+    std::uint64_t turnEveryUs = 0;
+    // How long each phase lasts.
+    std::uint64_t phaseUs = 900'000'000;
   };
 
   enum class State : std::uint8_t {
     kIdle,  // Never begun.
     kRunning,
+    kClosing,      // The battery read too low, and the viewer is showing the screen all black.
     kSwitchedOff,  // The check switched the device off, on a device where switching off returns.
   };
 
@@ -94,10 +113,12 @@ class PowerCheck final : public DeviceCheck {
   // How often the check reads the battery's gauge: as often as the gauge
   // measures.
   static constexpr std::uint64_t kCurrentEveryUs = 1'000'000;
+  // How long the check waits for the screen all black before it switches
+  // the device off anyway.
+  static constexpr std::uint64_t kClosingAtMostUs = 60'000'000;
 
-  PowerCheck(core::Storage& storage, core::Clock& clock, core::Power& power, core::Input& input,
-             const PatternViewer& viewer, core::TraceStream& stream, core::StartCause startCause,
-             const Settings& settings) noexcept;
+  PowerCheck(core::Storage& storage, core::Clock& clock, core::Power& power, core::Input& input, PatternViewer& viewer,
+             core::TraceStream& stream, core::StartCause startCause, const Settings& settings) noexcept;
 
   PowerCheck(const PowerCheck&) = delete;
   PowerCheck& operator=(const PowerCheck&) = delete;
@@ -109,8 +130,11 @@ class PowerCheck final : public DeviceCheck {
 
   void Tick() noexcept override;
 
-  // True while the check holds the device awake (see above).
-  bool Working() const noexcept override { return state_ == State::kRunning && holdingAwake_; }
+  // True while the check holds the device awake (see above), and while it
+  // waits for the screen all black.
+  bool Working() const noexcept override {
+    return (state_ == State::kRunning && holdingAwake_) || state_ == State::kClosing;
+  }
 
   void OnInput(const core::InputEvent& event) noexcept override;
 
@@ -127,6 +151,8 @@ class PowerCheck final : public DeviceCheck {
   void KeepTailOf(std::uint32_t number) noexcept;
   void SendSomeOfTheTail() noexcept;
   void WriteIntervalLine(std::uint64_t now) noexcept;
+  // Starts a phase when one is due, and turns a page when one is due.
+  void TurnPages(std::uint64_t now) noexcept;
   // Reads the gauge, if there is one, and adds its reading to the counts.
   void ReadCurrent() noexcept;
   // After the interval line, on a device that has a gauge.
@@ -141,7 +167,7 @@ class PowerCheck final : public DeviceCheck {
   core::Clock& clock_;
   core::Power& power_;
   core::Input& input_;
-  const PatternViewer& viewer_;
+  PatternViewer& viewer_;
   core::TraceStream& stream_;
   core::StartCause startCause_;
   Settings settings_;
@@ -157,7 +183,10 @@ class PowerCheck final : public DeviceCheck {
   std::uint64_t nextLineUs_ = 0;
   std::uint64_t lastTickUs_ = 0;
   std::uint32_t lines_ = 0;
-  int lowLines_ = 0;  // Consecutive lines with the battery under the stop voltage.
+  int lowLines_ = 0;      // Consecutive lines with the battery under the stop voltage.
+  bool turning_ = false;  // In a phase of page turns.
+  std::uint64_t nextTurnUs_ = 0;
+  std::uint64_t closingSinceUs_ = 0;
 
   // Since the last line.
   std::uint32_t turns_ = 0;
@@ -170,8 +199,11 @@ class PowerCheck final : public DeviceCheck {
   std::uint32_t currentReadings_ = 0;  // Of those requests, the ones the gauge answered.
   std::int16_t leastMilliamps_ = 0;
   std::int16_t mostMilliamps_ = 0;
-  std::uint16_t remainingMah_ = 0;  // From the last reading.
-  bool hasGauge_ = false;           // The gauge has returned a reading since the start.
+  // From the last reading.
+  std::uint16_t remainingMah_ = 0;
+  std::uint16_t fullMah_ = 0;
+  std::uint16_t percent_ = 0;
+  bool hasGauge_ = false;  // The gauge has returned a reading since the start.
   std::uint64_t nextCurrentUs_ = 0;
   // Their values at the last line, or when the check last looked.
   core::SleepStats sleepBefore_;

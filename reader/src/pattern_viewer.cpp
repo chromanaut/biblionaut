@@ -49,6 +49,10 @@ std::span<const std::uint8_t> PatternViewer::TestPicture::Strip(std::size_t inde
   const core::PanelRect rect = StripRect(index);
   const std::span<std::uint8_t> band =
       std::span(viewer->band_.get(), kBandBytes).first(std::size_t{rect.rows} * size.RowBytes());
+  if (number == kClosingPicture) {
+    std::fill(band.begin(), band.end(), std::uint8_t{0});  // A clear bit is black.
+    return band;
+  }
   const draw::TestPattern pattern(size.width, size.height, number);
   pattern.RenderRows(rect.firstRow, band);
   return band;
@@ -72,6 +76,8 @@ void PatternViewer::Start() noexcept {
     pictures_.at(i).viewer = this;
     pictures_.at(i).number = static_cast<std::uint8_t>(i + 1);
   }
+  closing_.viewer = this;
+  closing_.number = kClosingPicture;
   band_.reset(new (std::nothrow) std::uint8_t[kBandBytes]());
   if (!band_ || !display_.Start()) {
     Fail();
@@ -88,7 +94,7 @@ void PatternViewer::OnInput(const core::InputEvent& event) noexcept {
     return;
   }
   buttonPresses.Add();
-  if (state_ != State::kReady || sleepAsked_) {
+  if (state_ != State::kReady || sleepAsked_ || closeAsked_) {
     return;
   }
   switch (event.button) {
@@ -121,6 +127,22 @@ void PatternViewer::OnInput(const core::InputEvent& event) noexcept {
   }
 }
 
+void PatternViewer::Turn() noexcept {
+  if (state_ != State::kReady || sleepAsked_ || closeAsked_) {
+    return;
+  }
+  ++request_.steps;
+  request_.waiting = true;
+}
+
+void PatternViewer::Close() noexcept {
+  if (state_ != State::kReady || sleepAsked_ || closeAsked_) {
+    return;
+  }
+  closeAsked_ = true;
+  request_ = Request{};
+}
+
 void PatternViewer::Tick() noexcept {
   if (state_ != State::kReady) {
     return;
@@ -136,6 +158,19 @@ void PatternViewer::Tick() noexcept {
     lastRefreshUs_ = clock_.NowUs() - showAskedUs_;
   }
   if (display_.Busy()) {
+    return;
+  }
+  if (closeAsked_) {
+    // The screen all black, and then sleep once the panel has shown it.
+    closeAsked_ = false;
+    sleepAsked_ = true;
+    pressedAtUs_ = 0;
+    if (!display_.Show(closing_, core::RefreshMode::kFull, 0)) {
+      Fail();
+      return;
+    }
+    showing_ = true;
+    showAskedUs_ = clock_.NowUs();
     return;
   }
   if (sleepAsked_) {
@@ -171,7 +206,7 @@ bool PatternViewer::Idle() const noexcept {
   if (state_ != State::kReady) {
     return true;  // Nothing will ever be done.
   }
-  if (display_.Busy() || sleepAsked_ || request_.waiting) {
+  if (display_.Busy() || sleepAsked_ || closeAsked_ || request_.waiting) {
     return false;
   }
   return display_.Holding() ? preparedHolding_ : preparedAtRest_;

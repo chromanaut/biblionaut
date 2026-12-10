@@ -76,8 +76,10 @@ void PrintUsage(const char* program) {
                "and BN_ON_BATTERY simulates running on the battery).\n"
                "BN_POWER_CHECK_LINE_MS sets how often the check writes a line (60000),\n"
                "BN_POWER_CHECK_AWAKE_MS how long it keeps the device awake at the start\n"
-               "(60000), and BN_POWER_CHECK_STOP_MV the voltage below which it switches the\n"
-               "device off (3400).\n",
+               "(60000), BN_POWER_CHECK_STOP_MV the voltage below which it switches the\n"
+               "device off (3400), BN_POWER_CHECK_TURN_MS how often it turns a page in\n"
+               "every other phase (0, never), and BN_POWER_CHECK_PHASE_MS how long each\n"
+               "phase lasts (900000).\n",
                program);
 }
 
@@ -116,14 +118,19 @@ bool PowerCheckSettings(const char* mode, bn::reader::PowerCheck::Settings& sett
   std::uint64_t lineMs = 0;
   std::uint64_t awakeMs = 0;
   std::uint64_t stopMv = 0;
+  std::uint64_t turnMs = 0;
+  std::uint64_t phaseMs = 0;
   if (!NumberFrom("BN_POWER_CHECK_LINE_MS", 60'000, lineMs) || lineMs == 0 ||
       !NumberFrom("BN_POWER_CHECK_AWAKE_MS", 60'000, awakeMs) || !NumberFrom("BN_POWER_CHECK_STOP_MV", 3400, stopMv) ||
-      stopMv > 10'000) {
+      stopMv > 10'000 || !NumberFrom("BN_POWER_CHECK_TURN_MS", 0, turnMs) ||
+      !NumberFrom("BN_POWER_CHECK_PHASE_MS", 900'000, phaseMs) || phaseMs == 0) {
     return false;
   }
   settings.lineUs = lineMs * 1000;
   settings.awakeAtStartUs = awakeMs * 1000;
   settings.stopMillivolts = static_cast<std::uint32_t>(stopMv);
+  settings.turnEveryUs = turnMs * 1000;
+  settings.phaseUs = phaseMs * 1000;
   return true;
 }
 

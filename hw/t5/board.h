@@ -57,9 +57,10 @@ bool SetT5PanelOutputs(unsigned outputs) noexcept;
 
 // Logs to the console what the board has, by reading only and changing
 // nothing: which addresses answer on I2C, the expander's ports, the gauge's
-// charge, voltage and temperature, the charger's part and state, the
-// clock's registers, the touch controller's product, and how much PSRAM
-// there is and whether it can be written and read back.
+// charge, voltage and temperature, the capacity its settings give the
+// battery, the charges it counts and its status, the charger's part and
+// state, the clock's registers, the touch controller's product, and how
+// much PSRAM there is and whether it can be written and read back.
 void SayT5Board() noexcept;
 
 }  // namespace bn::hw

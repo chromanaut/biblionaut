@@ -11,8 +11,9 @@ and compares what the stream carried with them.
 
 Three runs on the same card: a run with buttons pressed, which makes the
 first file; a second run, which makes the next file and sends the end of
-the first on the stream; and one with a battery that reads low, which
-switches itself off.
+the first on the stream; and one with page turns in every other phase and
+a battery that reads low, which shows a black screen and switches itself
+off.
 
 usage: power_check.py APP BN_TRACE WORK_DIR
 """
@@ -33,7 +34,9 @@ INTERVAL = re.compile(r"t=(\d+) usb=([01]) mv=(\d+) lo=(\d+) hi=(\d+) asleep_ms=
 EVENT = re.compile(r"t=(\d+) (press|release|hold) (back|confirm|left|right|up|down|power), received by the loop "
                    r"(\d+) us after the reading that first showed it$")
 REFRESH = re.compile(r"t=(\d+) refresh (\d+) took (\d+) us$")
-GAUGE = re.compile(r"t=(\d+) gauge ma=(-?\d+) lo=(-?\d+) hi=(-?\d+) readings=(\d+) mah=(\d+)$")
+GAUGE = re.compile(r"t=(\d+) gauge ma=(-?\d+) lo=(-?\d+) hi=(-?\d+) readings=(\d+) mah=(\d+) full_mah=(\d+) "
+                   r"percent=(\d+)$")
+PHASE = re.compile(r"t=(\d+) the check turns (a page every 250 ms|no pages) from now$")
 
 
 class Failure(Exception):
@@ -138,10 +141,10 @@ def main() -> int:
                 gauge = GAUGE.match(lines[at + 1]) if at + 1 < len(lines) else None
                 expect(gauge is not None and gauge[1] == INTERVAL.match(line)[1],
                        f"no gauge line, or the wrong one, follows {line!r}:\n{said}")
-                expect(gauge[2] == gauge[3] == gauge[4] == "-38" and int(gauge[5]) >= 1 and gauge[6] == "1000",
-                       f"the gauge line should report the current the test set, as drawn, and the charge that "
-                       f"the desktop's gauge counts: "
-                       f"{gauge[0]}")
+                expect(gauge[2] == gauge[3] == gauge[4] == "-38" and int(gauge[5]) >= 1 and gauge[6] == "1000" and
+                       gauge[7] == "2000" and gauge[8] == "50",
+                       f"the gauge line should report the current the test set, as drawn, and the charges and "
+                       f"percentage that the desktop's gauge counts: {gauge[0]}")
         for line in lines[1:]:
             expect(bool(INTERVAL.match(line) or GAUGE.match(line) or EVENT.match(line) or REFRESH.match(line)),
                    f"the power check wrote a line that this test does not recognize: {line!r}")
@@ -168,19 +171,31 @@ def main() -> int:
         expect(len(kept) >= 3 and kept == lines[len(lines) - len(kept):],
                f"the stream should carry the end of the first file, whole lines only:\n{kept}\nof\n{said}")
 
-        # A battery that reads low: after three lines the check logs that and switches off, which on the desktop
-        # ends the program, long before the time it was given.
+        # Page turns in every other phase of a second, and a battery that reads low: after three lines the check logs
+        # that, shows a black screen and switches off, which on the desktop ends the program, long before the time it
+        # was given.
         code, took, _ = run_application(app, card, capture, 60_000, BN_POWER_CHECK="clock", BN_BATTERY_MV="3350",
-                                        BN_ON_BATTERY="1")
+                                        BN_ON_BATTERY="1", BN_POWER_CHECK_TURN_MS="250", BN_POWER_CHECK_PHASE_MS="1000")
         expect(code == 0, f"the run that switches itself off exited with {code}")
         expect(took < 45, f"it should have switched off after three lines, not run for {took:.0f} s")
         third = file_lines(folder / "0003.log")
+        expect(third[1] == "power check: alternately 1 s with no page turns and 1 s with a page turned every 250 ms",
+               f"the third file's second line should describe the phases:\n{third}")
         low = [line for line in third if INTERVAL.match(line)]
         expect(len(low) == 3 and all(INTERVAL.match(line)[3] == "3350" for line in low),
                f"the third file should have three interval lines at 3350 mV:\n{third}")
-        expect(re.match(r"t=\d+ the battery has read too low on 3 lines in a row: the check switches the device off$",
-                        third[-1]) is not None,
-               f"the third file's last line should report the switch-off: {third[-1]!r}")
+        phases = [PHASE.match(line) for line in third if PHASE.match(line)]
+        expect(len(phases) >= 2 and all(phase[2] == ("a page every 250 ms" if at % 2 == 0 else "no pages")
+                                        for at, phase in enumerate(phases)) and
+               [int(phase[1]) for phase in phases] == sorted({int(phase[1]) for phase in phases}),
+               f"the third file should record phases with page turns and without, in turn, from the first second:"
+               f"\n{third}")
+        first_turns = third.index(phases[0][0])
+        expect(any(REFRESH.match(line) for line in third[first_turns:]),
+               f"the third file should record refreshes once pages turn:\n{third}")
+        expect(re.match(r"t=\d+ the battery has read too low on 3 lines in a row: the check shows a black screen and "
+                        r"switches the device off$", third[-1]) is not None,
+               f"the third file's last line should report the black screen and the switch-off: {third[-1]!r}")
 
         # The check rejects settings that it cannot parse, before it does anything.
         code, _, _ = run_application(app, card, capture, 100, BN_POWER_CHECK="asleep")

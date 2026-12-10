@@ -220,6 +220,7 @@ extern "C" void app_main() {
   bn::reader::PowerCheck::Settings power;
   power.mode = static_cast<bn::core::PowerMode>(BN_POWER_CHECK);
   power.stopMillivolts = BN_POWER_CHECK_STOP_MV;
+  power.turnEveryUs = std::uint64_t{BN_POWER_CHECK_TURN_S} * 1'000'000;
   app.CheckPower(power);
   if (app.PowerChecker() == nullptr) {
     esp_rom_printf("There is not enough memory for the power check, so it will not run.\n");

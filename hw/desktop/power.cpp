@@ -8,8 +8,11 @@ namespace bn::hw {
 
 namespace {
 
-// The charge that the stand-in's gauge counts as remaining in its battery.
+// The charge that the stand-in's gauge counts as remaining in its battery,
+// and as a full battery's.
 constexpr std::uint16_t kSimRemainingMah = 1000;
+constexpr std::uint16_t kSimFullMah = 2000;
+constexpr std::uint16_t kSimPercent = 50;
 
 }  // namespace
 
@@ -27,7 +30,11 @@ bool SimPower::Start() noexcept {
     char* end = nullptr;
     const long value = std::strtol(text, &end, 10);
     if (end != text && *end == '\0' && value >= INT16_MIN && value <= INT16_MAX) {
-      current_ = {.ok = true, .milliamps = static_cast<std::int16_t>(value), .remainingMah = kSimRemainingMah};
+      current_ = {.ok = true,
+                  .milliamps = static_cast<std::int16_t>(value),
+                  .remainingMah = kSimRemainingMah,
+                  .fullMah = kSimFullMah,
+                  .percent = kSimPercent};
     }
   }
   // NOLINTNEXTLINE(concurrency-mt-unsafe): as above.

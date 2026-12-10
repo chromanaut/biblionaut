@@ -48,14 +48,16 @@ struct BatteryReading {
   std::uint16_t most = 0;        // and the most.
 };
 
-// The current through the battery, as measured by a battery gauge on a
-// device that has one. The gauge is a separate chip that measures the
-// battery; the processor does not measure it. The gauge reports its last
-// measurement, which may be a second old.
+// The current through the battery and the charge in it, as measured by a
+// battery gauge on a device that has one. The gauge is a separate chip that
+// measures the battery; the processor does not measure it. The gauge
+// reports its last measurement, which may be a second old.
 struct BatteryCurrent {
   bool ok = false;                 // False with no gauge, or one that could not be read: the rest is then 0.
   std::int16_t milliamps = 0;      // Positive while the battery is charging, negative while it is discharging.
   std::uint16_t remainingMah = 0;  // The charge the gauge counts as left in the battery.
+  std::uint16_t fullMah = 0;       // The charge the gauge counts a full battery as holding.
+  std::uint16_t percent = 0;       // remainingMah as a percentage of fullMah, as the gauge reports it.
 };
 
 // The light sleep the device has done since it started.

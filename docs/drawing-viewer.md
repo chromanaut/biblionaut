@@ -45,7 +45,7 @@ drawing 2 of 3: lewis-carroll-illustration-7.svg, ok, 17 shapes, 0 strokes, 37 m
 That is an engraving of 932 KB, drawn by the optimized desktop application.
 The viewer sets the renderer to draw no stroke thinner than a pixel (`SetThinnestStroke()`, in [Drawings](svg.md#a-whole-file)): a much thinner one would come out as a light gray, which the panel's levels show as a broken line.
 
-While the viewer shows a drawing, it reads the drawing's file once and records what it draws for each band of the panel ([The drawing spool](drawing-spool.md)) in a hidden file at the top of the card (`/.drawing-spool`, which it rebuilds for each drawing).
+While the viewer shows a drawing, it reads the drawing's file once and records what it draws for each band of the panel ([The drawing spool](drawing-spool.md)) in a file in Biblionaut's hidden folder on the card (`/.biblionaut/drawing-spool`, which it rebuilds for each drawing).
 It then draws each band from the recording, that band's own part and nothing more.
 If the card cannot store the recording, or the recording would be more than 2 MB, the viewer reads the drawing again for each band instead, and logs a line that states why.
 That limit is about two and a half times the 827 KB that the X4 records for a drawing of 3.5 MB ([The drawing spool](drawing-spool.md)).
@@ -62,7 +62,7 @@ The viewer allocates about 97 KB when it starts:
 - 3 KB for a band going to or coming from the cache, at two bits per pixel;
 - 4 KB for the cache to gather such bands into whole sectors of the card.
 
-The viewer also stores what it shows in the picture cache on the card (`/.picture-cache`, [The picture cache](picture-cache.md)), at the size shown and in the panel's levels, two bits per pixel for the X4's four levels.
+The viewer also stores what it shows in the picture cache on the card (`/.biblionaut/picture-cache`, [The picture cache](picture-cache.md)), at the size shown and in the panel's levels, two bits per pixel for the X4's four levels.
 It stores a drawing in the panel's orientation, and a picture in the page's orientation, with the picture's rows in the order they came.
 When the viewer shows one again, and its file still has the same size and last-modified time, it reads it from the cache a strip at a time as the panel requests it, and draws nothing.
 It draws what the cache does not have, and stores it as it passes the strips to the panel.

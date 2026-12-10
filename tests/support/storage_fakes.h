@@ -347,6 +347,9 @@ class FakeStorage final : public core::Storage {
     if (entries.contains(name)) {
       return core::StorageStatus::kExists;
     }
+    if (name == refusedDirectory) {
+      return core::StorageStatus::kFailed;
+    }
     if (!HasParent(name)) {
       return core::StorageStatus::kNotFound;
     }
@@ -454,6 +457,9 @@ class FakeStorage final : public core::Storage {
   int readsFailed = 0;
   core::StorageStatus failWrites = core::StorageStatus::kOk;   // What writes report, if not kOk.
   core::StorageStatus failCreates = core::StorageStatus::kOk;  // What creating a file reports, if not kOk.
+  // A directory that the card fails to create, as a card that reports an
+  // error does, whether or not its parent exists. Empty: none.
+  std::string refusedDirectory;
   bool failSyncs = false;
   bool failSize = false;
   bool failRemoves = false;

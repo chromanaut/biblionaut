@@ -99,6 +99,23 @@ TEST(PictureCache, ReturnsThePictureItStored) {
   }
 }
 
+TEST(PictureCache, CreatesItsFolderAndTheFoldersAboveItThatAreMissing) {
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  Bytes buffer(2 * PictureCache::kSectorBytes);
+  PictureCache cache(storage, "/.reader/cache/pictures");
+  cache.GatherIn(buffer);
+  const PictureKey key = Key();
+  const Bytes rows = RowsFor(key);
+  Keep(cache, key, rows);
+  EXPECT_TRUE(storage.entries.contains("/.reader"));
+  EXPECT_TRUE(storage.entries.contains("/.reader/cache"));
+  EXPECT_TRUE(storage.entries.contains("/.reader/cache/pictures"));
+  Bytes read;
+  EXPECT_EQ(ReadBack(cache, key, read), PictureCacheStatus::kOk);
+  EXPECT_EQ(read, rows);
+}
+
 TEST(PictureCache, PacksEachPixelInAsFewBitsAsItsLevelsNeed) {
   EXPECT_EQ(PictureCache::BitsFor(1), 0U);
   EXPECT_EQ(PictureCache::BitsFor(2), 1U);

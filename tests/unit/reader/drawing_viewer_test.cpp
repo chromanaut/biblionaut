@@ -546,6 +546,24 @@ TEST(DrawingViewer, DrawsTheSameWhenTheCardCannotStoreTheRecording) {
   EXPECT_EQ(timed[1], "drawing 1 timed: not spooled: store failed");
 }
 
+TEST(DrawingViewer, CreatesTheFolderForItsRecordingWhereTheCacheCouldNotCreateIt) {
+  // On a card without the hidden folder, the picture cache usually creates the
+  // folder before the viewer records a drawing in it. Where the card fails to
+  // create the cache's folder, the viewer creates the hidden folder itself,
+  // and still records the drawing.
+  Fixture fixture;
+  fixture.storage.refusedDirectory = std::string(DrawingViewer::kCacheFolder);
+  fixture.Put("a.svg", Svg(40, 24, "<rect width='40' height='24'/>"));
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 1U);
+  EXPECT_FALSE(fixture.storage.Has(std::string(DrawingViewer::kCacheFolder)));
+  EXPECT_TRUE(fixture.storage.Has(std::string(DrawingViewer::kSpoolPath)));
+  const std::vector<std::string> timed = fixture.Lines(true);
+  ASSERT_EQ(timed.size(), 2U);
+  EXPECT_EQ(timed[1].find("drawing 1 timed: spool 1 KB written in "), 0U) << timed[1];
+}
+
 TEST(DrawingViewer, LeavesThePanelBlankWithNoDrawingsAndLogsWhy) {
   Fixture fixture;
   fixture.Start();

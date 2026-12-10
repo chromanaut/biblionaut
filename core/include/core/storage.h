@@ -183,4 +183,11 @@ class Storage {
   ~Storage() = default;  // Never destroyed through the interface.
 };
 
+// Creates the directory `path` and each of its parents that does not exist.
+// Returns what Storage::MakeDirectory() returns for `path`: kOk if this call
+// created it, kExists if it was already there, or why it failed. Where the
+// parent exists, which is almost always, it makes one call; otherwise one
+// for each level of `path`.
+StorageStatus MakeDirectories(Storage& storage, std::string_view path) noexcept;
+
 }  // namespace bn::core

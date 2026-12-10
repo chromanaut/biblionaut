@@ -904,7 +904,18 @@ bool DrawingViewer::Replay(std::uint64_t until) noexcept {
 bool DrawingViewer::CardSpool::Open(std::string_view path) noexcept {
   Close();
   size_ = 0;
-  return storage_.Open(path, core::OpenMode::kCreate, file_) == core::StorageStatus::kOk;
+  core::StorageStatus opened = storage_.Open(path, core::OpenMode::kCreate, file_);
+  const std::size_t slash = path.rfind('/');
+  if (opened == core::StorageStatus::kNotFound && slash != std::string_view::npos && slash > 0) {
+    // The folder that holds the file is missing: create it, and try again.
+    std::string_view folder = path;
+    folder.remove_suffix(path.size() - slash);
+    const core::StorageStatus made = core::MakeDirectories(storage_, folder);
+    if (made == core::StorageStatus::kOk || made == core::StorageStatus::kExists) {
+      opened = storage_.Open(path, core::OpenMode::kCreate, file_);
+    }
+  }
+  return opened == core::StorageStatus::kOk;
 }
 
 void DrawingViewer::CardSpool::Close() noexcept {

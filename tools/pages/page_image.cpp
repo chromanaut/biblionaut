@@ -22,6 +22,7 @@
 #include "core/trace_stream.h"
 #include "desktop/folder_storage.h"
 #include "desktop/sim_display.h"
+#include "reader/card_paths.h"
 #include "reader/page_pictures.h"
 
 namespace bn::tools {
@@ -31,9 +32,9 @@ namespace {
 // The bytes in which the drawer makes the page's capitals, markers and lines
 // of ink: as many as the book viewer has (reader::BookViewer::kLetterBytes).
 constexpr std::size_t kOwnBytes = 16384;
-// Where the tool caches the pictures that it makes from the EPUB, in the
+// Where the tool caches the pictures that it makes from the EPUB, under the
 // bundle's folder: where the book viewer caches them on the card.
-constexpr std::string_view kPictureCache = "/.picture-cache";
+constexpr std::string_view kPictureCache = reader::kPictureCacheFolder;
 // Records the tracer keeps; nothing reads them.
 constexpr std::size_t kTraceRecords = 64;
 // A face's roles and styles by name, as a preset names them (tools/font).

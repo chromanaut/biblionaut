@@ -11,6 +11,7 @@ Code reaches files through three pieces of `core`:
   At most two of the eight can be directories.
   `Stat()` and the listing report a file's size and the time it was last written (`FileInfo::modified`: FAT's date and time on a card, seconds on the desktop).
   Code that derives something from a file, such as a picture in the cache, uses them to detect that what it derived is out of date.
+  `MakeDirectory()` creates a directory only where its parent exists; `MakeDirectories()` also creates each missing directory above it, and makes one call when the parent exists.
 - `core/block_file.h` declares `BlockFile`, the class that code uses to read and write files.
   It keeps its own position and buffer, requests whole blocks from storage at multiples of the block size, and counts its requests (`sd_reads`, `sd_read_bytes`, `sd_seeks`, `sd_writes`, `sd_write_bytes`, `sd_syncs`).
   It is also a `ByteSource`, so a parser can read a file without knowing that it is one.

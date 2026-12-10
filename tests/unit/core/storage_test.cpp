@@ -5,6 +5,8 @@
 #include <string>
 #include <string_view>
 
+#include "storage_fakes.h"
+
 namespace {
 
 using bn::core::IsStoragePath;
@@ -98,6 +100,31 @@ TEST(StorageStatus, EveryStatusHasAName) {
   EXPECT_STREQ(bn::core::StorageStatusName(StorageStatus::kTooBig), "too big");
   EXPECT_STREQ(bn::core::StorageStatusName(StorageStatus::kNoSpace), "no space");
   EXPECT_STREQ(bn::core::StorageStatusName(StorageStatus::kFailed), "failed");
+}
+
+TEST(MakeDirectories, CreatesADirectoryAndEachMissingFolderAboveIt) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), StorageStatus::kOk);
+  ASSERT_EQ(storage.MakeDirectory("/a"), StorageStatus::kOk);
+  EXPECT_EQ(bn::core::MakeDirectories(storage, "/a/b/c/d"), StorageStatus::kOk);
+  for (const char* path : {"/a", "/a/b", "/a/b/c", "/a/b/c/d"}) {
+    ASSERT_TRUE(storage.entries.contains(path)) << path;
+    EXPECT_TRUE(storage.entries.at(path).isDirectory) << path;
+  }
+  EXPECT_EQ(bn::core::MakeDirectories(storage, "/a/b/c/d"), StorageStatus::kExists);
+  EXPECT_EQ(bn::core::MakeDirectories(storage, "/a/b/e"), StorageStatus::kOk);
+  EXPECT_EQ(bn::core::MakeDirectories(storage, "/f"), StorageStatus::kOk);
+}
+
+TEST(MakeDirectories, FailsWhereAFolderAboveCannotBeMade) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), StorageStatus::kOk);
+  storage.Put("/file", {1, 2, 3});
+  EXPECT_EQ(bn::core::MakeDirectories(storage, "/file/a/b"), StorageStatus::kNotFound);
+  EXPECT_FALSE(storage.entries.contains("/file/a"));
+  EXPECT_EQ(bn::core::MakeDirectories(storage, "a/b"), StorageStatus::kBadPath);
+  EXPECT_EQ(bn::core::MakeDirectories(storage, "/a//b"), StorageStatus::kBadPath);
+  EXPECT_EQ(storage.entries.size(), 2U);  // The top directory and the file.
 }
 
 }  // namespace

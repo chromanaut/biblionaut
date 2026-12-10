@@ -210,7 +210,7 @@ PictureCacheStatus PictureCache::BeginWrite(const PictureKey& key) noexcept {
   if (!Keepable(key) || folder_.size() > kLongestFolder || buffer_.empty()) {
     return PictureCacheStatus::kMisused;
   }
-  const core::StorageStatus made = storage_.MakeDirectory(folder_);
+  const core::StorageStatus made = core::MakeDirectories(storage_, folder_);
   if (made != core::StorageStatus::kOk && made != core::StorageStatus::kExists) {
     return PictureCacheStatus::kStoreFailed;
   }

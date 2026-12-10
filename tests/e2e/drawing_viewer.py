@@ -312,7 +312,7 @@ def main() -> int:
             for old in work.glob("panel-*.png"):
                 old.unlink()
             # Nothing kept from the previous attempt.
-            shutil.rmtree(work / "card" / ".picture-cache", ignore_errors=True)
+            shutil.rmtree(work / "card" / ".biblionaut" / "picture-cache", ignore_errors=True)
             presses = ",".join(f"{seconds * 1000 * step}:down" for step in range(1, len(shown)))
             environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_DRAWINGS": "1",
                            "BN_DISPLAY_OUT": str(work / "panel"), "BN_SERIAL_OUT": str(work / "serial.bin"),

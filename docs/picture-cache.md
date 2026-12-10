@@ -7,6 +7,7 @@ The cache stores a picture that the viewer has read and scaled in the same way.
   The cache finds a picture by its key: the path of the file it was made from, that file's size and last-modified time, the picture's own width and height, the levels, and the picture's orientation on the panel.
   If the file has changed since, its key no longer matches.
 - **Where**: a folder of 64 files, each holding one picture, so the cache never holds more than 64 pictures.
+  The viewers keep it in Biblionaut's hidden folder on the card (`/.biblionaut/picture-cache`); the cache creates the folder, and any of its parents that are missing, when it first writes a picture.
   The key chooses a picture's home file, and the cache may store the picture in any of the 8 files starting from there.
   A search for a picture, or for a file to store one in, stops at the first of its places that has no file, because the cache never stores a picture past such a place.
   Among those 8, the cache chooses a file to store the picture in, in this order of preference:

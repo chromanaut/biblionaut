@@ -374,7 +374,7 @@ For each target, the list below names the code that reads its input, and then wh
   A number's underline and strike-through lines are the ones that the image records for its face, or, where the image records none, lines computed from the face's size and x-height.
   Either way, the lines' thickness and their distance from the baseline stay within limits that the face's size sets.
   A number without a face has none.
-  A picture is no taller than the page.
+  A picture is no taller than the page, and one of a known size, drawn as high as the setting makes it, is no wider than its block's first line, whatever width and height the book declares for it.
   A block has a drop cap only where the rules allow one, with at most three characters, each of which has an outline in the face that its style resolves to.
   The drop cap stands on the last of the lines that its size requires, beside those lines and one more for each line that its tail reaches into (one of the image's outlines is a capital with a tail).
   The lines beside it are narrower than the block's other lines by its ink and a third of the block's step, but no narrower than a tenth of the page.

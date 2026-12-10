@@ -256,7 +256,8 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         elif what == "picture":
             if block["cap_end"] is None:
                 block["cap_end"] = len(block["characters"])
-            block["pictures"].append((thing[1], thing[4], len(block["characters"])))
+            # The picture's number, its declared height, where it stands, and its declared width.
+            block["pictures"].append((thing[1], thing[4], len(block["characters"]), thing[3]))
             block["characters"] += bytes([PICTURE])
             block["styles"].append(style)
         elif what == "id":
@@ -300,7 +301,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
             line = max(line if most_line is None else min(line, of_size(most_line)), of_size(least_line or 0))
         # A block that is a picture, where the picture comes before any text.
         if made["kind"] == 4 and made["pictures"] and made["pictures"][0][2] == 0:
-            picture, declared, _ = made["pictures"][0]
+            picture, declared, _, _ = made["pictures"][0]
             line = pixels(declared, width)
             line = line if line > 0 else 100
             if picture in chapter["sizes"]:

@@ -960,16 +960,25 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         break;
       }
       case 2: {
+        const StyleLength width = LengthFrom(input);
         const StyleLength height = LengthFrom(input);
         bn::epub::SegmentPicture picture;
         picture.width = static_cast<std::uint16_t>(input.Number16());
         picture.height = static_cast<std::uint16_t>(input.Number16());
         const std::uint8_t of = input.Byte();
         picture.sized = (of & 2U) != 0;
-        const std::uint16_t high =
-            setting.PictureHeight(block, StyleLength{}, height, (of & 1U) != 0 ? &picture : nullptr);
+        const bool given = (of & 1U) != 0;
+        const std::uint16_t high = setting.PictureHeight(block, width, height, given ? &picture : nullptr);
         BN_FUZZ_CHECK(high >= 1 && high <= std::max<std::uint16_t>(pageHeight, 1),
                       "a picture is higher than the page, or has no height");
+        // Drawn as high as that, as the page drawer draws it, a picture of a
+        // known size is no wider than its block's first line, unless the
+        // setting made it a pixel high because it is too wide for one.
+        if (given && picture.sized && picture.width != 0 && picture.height != 0 && high > 1) {
+          const std::uint32_t wide = ((std::uint32_t{picture.width} * high) + (picture.height / 2U)) / picture.height;
+          BN_FUZZ_CHECK(wide <= std::max<std::uint32_t>(setting.PlaceOf(block).firstWidth, 1),
+                        "a picture is wider than its block's first line");
+        }
         break;
       }
       default:

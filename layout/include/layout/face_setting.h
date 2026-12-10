@@ -139,7 +139,10 @@
 // height. A length in CSS pixels counts as that many of the panel's pixels, and
 // a percentage of the height counts for nothing. Where the picture's size is not
 // known, its lines are as high as the book declares it, or kUnknownPicture
-// pixels.
+// pixels. The setting knows nothing of a table's cells: in a row laid out side
+// by side, it sizes the picture against the block's lines on the page, and the
+// page drawer fits a picture wider than its cell to the cell, leaving its line
+// higher than the picture (docs/face-setting.md).
 //
 // The hyphenator of a run's language breaks the run's words, as the code that
 // opened the chapter worked out (layout/chapter_hyphenators.h, HyphenateIn()).

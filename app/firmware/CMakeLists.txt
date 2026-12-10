@@ -220,12 +220,16 @@ option(BN_PARTITION_CHECK "Fill the fonts partition with a pattern when flashing
 # firmware's directory alone.
 #
 # The check switches the device off when the battery has read under
-# BN_POWER_CHECK_STOP_MV millivolts for three minutes in a row.
+# BN_POWER_CHECK_STOP_MV millivolts for three minutes in a row. With
+# BN_POWER_CHECK_TURN_S, it alternates 15 minutes with no page turns and 15
+# minutes with the test pattern's page turned every that many seconds.
 set(BN_POWER_CHECK "" CACHE STRING
     "Keep a record of the battery on the SD card, spending idle time as named: awake, light or clock. Empty: no.")
 set_property(CACHE BN_POWER_CHECK PROPERTY STRINGS "" awake light clock)
 set(BN_POWER_CHECK_STOP_MV "3400" CACHE STRING
     "With BN_POWER_CHECK: the battery voltage, in millivolts, under which the device is switched off.")
+set(BN_POWER_CHECK_TURN_S "0" CACHE STRING
+    "With BN_POWER_CHECK: seconds between page turns in every other 15 minutes. 0: no page turns.")
 
 # The board the firmware is built for, which chooses the chip and the
 # hardware layer's code (app/firmware/components/bn_hw):

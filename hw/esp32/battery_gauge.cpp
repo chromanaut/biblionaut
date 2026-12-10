@@ -20,6 +20,7 @@ constexpr std::uint8_t kTemperature = 0x06;  // Tenths of a kelvin.
 constexpr std::uint8_t kVoltage = 0x08;      // Millivolts.
 constexpr std::uint8_t kCurrent = 0x0C;      // Milliamps, signed: measured once a second.
 constexpr std::uint8_t kRemaining = 0x10;    // Milliamp hours.
+constexpr std::uint8_t kFull = 0x12;         // Milliamp hours.
 constexpr std::uint8_t kCharge = 0x2C;       // Percent.
 
 constexpr std::int32_t kZeroCelsiusInTenthsOfKelvin = 2732;
@@ -68,6 +69,8 @@ bool BatteryGauge::Milliamps(std::int16_t& milliamps) noexcept {
 }
 
 bool BatteryGauge::RemainingMah(std::uint16_t& mah) noexcept { return Word(kRemaining, mah); }
+
+bool BatteryGauge::FullMah(std::uint16_t& mah) noexcept { return Word(kFull, mah); }
 
 bool BatteryGauge::Percent(std::uint16_t& percent) noexcept { return Word(kCharge, percent); }
 

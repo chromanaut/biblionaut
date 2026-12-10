@@ -356,6 +356,74 @@ TEST(PatternViewer, LetsARefreshFinishBeforeGoingToSleep) {
   EXPECT_TRUE(fixture.Shows(2));
 }
 
+TEST(PatternViewer, TurnsToTheNextPictureWhenAskedAsDownDoesButTracesNoPress) {
+  bn::test::TraceFixture<64> trace;
+  FakeDisplay display;
+  display.present = true;
+  bn::hw::PlanePanel panel(display, trace.clock);
+  PatternViewer viewer(panel, trace.clock);
+  viewer.Start();
+  for (int turn = 0; turn < 4; ++turn) {
+    display.busy = false;
+    viewer.Tick();
+  }
+  std::array<bn::core::TraceRecord, 64> records{};
+  (void)trace.tracer.Drain(records);
+
+  trace.clock.now = 1'000'000;
+  viewer.Turn();
+  viewer.Tick();
+  EXPECT_EQ(viewer.Picture(), 2);
+  ASSERT_EQ(display.calls.back().op, Op::kRefresh);
+  EXPECT_EQ(display.calls.back().mode, RefreshMode::kFast);
+  EXPECT_EQ(trace.tracer.Drain(records), 0u);
+
+  // Turns asked for while the panel is busy add up, as presses do.
+  viewer.Turn();
+  viewer.Turn();
+  display.busy = false;
+  viewer.Tick();
+  EXPECT_EQ(viewer.Picture(), 4);
+}
+
+TEST(PatternViewer, ClosesWithAScreenAllBlackAfterTheRefreshInProgressAndThenSleeps) {
+  ViewerFixture fixture;
+  fixture.StartAndSettle();
+  fixture.Press(Button::kDown);
+  fixture.viewer.Tick();  // The refresh, under way.
+  fixture.viewer.Close();
+  fixture.viewer.Tick();
+  EXPECT_EQ(fixture.viewer.CurrentState(), PatternViewer::State::kReady);
+  EXPECT_FALSE(fixture.viewer.Idle());
+
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer.CurrentState(), PatternViewer::State::kAsleep);
+  const std::vector<FakeDisplay::Call> refreshes = ViewerFixture::Refreshes(fixture.NewCalls());
+  ASSERT_EQ(refreshes.size(), 2u);
+  EXPECT_EQ(refreshes[0].mode, RefreshMode::kFast);
+  EXPECT_EQ(refreshes[1].mode, RefreshMode::kFull);
+  EXPECT_EQ(fixture.display.shown,
+            std::vector<std::uint8_t>(fixture.display.size.RowBytes() * fixture.display.size.height, 0));
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1u);
+  EXPECT_FALSE(fixture.display.powered);
+
+  // Nothing more is shown.
+  fixture.Press(Button::kDown);
+  fixture.viewer.Turn();
+  fixture.viewer.Close();
+  fixture.Settle();
+  EXPECT_TRUE(fixture.NewCalls().empty());
+}
+
+TEST(PatternViewer, ClosesOnlyWhenReady) {
+  ViewerFixture fixture;
+  fixture.viewer.Close();
+  fixture.viewer.Turn();
+  fixture.viewer.Tick();
+  EXPECT_EQ(fixture.viewer.CurrentState(), PatternViewer::State::kNotStarted);
+  EXPECT_TRUE(fixture.display.calls.empty());
+}
+
 TEST(PatternViewer, DropsPressesAfterASleepRequest) {
   ViewerFixture fixture;
   fixture.StartAndSettle();

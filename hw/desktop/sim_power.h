@@ -20,7 +20,8 @@ namespace bn::hw {
 // on external power unless BN_ON_BATTERY is set. It has no gauge unless
 // BN_BATTERY_MA sets the current the gauge measures, in milliamps, negative
 // for a battery that is discharging. The gauge then counts 1,000 mAh
-// remaining. Start() reads all of these variables.
+// remaining of the 2,000 mAh it counts a full battery as holding, 50
+// percent. Start() reads all of these variables.
 class SimPower final : public core::Power {
  public:
   [[nodiscard]] bool Start() noexcept override;

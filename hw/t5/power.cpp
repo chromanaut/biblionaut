@@ -98,10 +98,13 @@ class T5PowerPort final : public core::Power {
   [[nodiscard]] core::BatteryCurrent Current() noexcept override {
     std::int16_t milliamps = 0;
     std::uint16_t mah = 0;
-    if (!ready_ || !gauge_.Milliamps(milliamps) || !gauge_.RemainingMah(mah)) {
+    std::uint16_t fullMah = 0;
+    std::uint16_t percent = 0;
+    if (!ready_ || !gauge_.Milliamps(milliamps) || !gauge_.RemainingMah(mah) || !gauge_.FullMah(fullMah) ||
+        !gauge_.Percent(percent)) {
       return {};
     }
-    return {.ok = true, .milliamps = milliamps, .remainingMah = mah};
+    return {.ok = true, .milliamps = milliamps, .remainingMah = mah, .fullMah = fullMah, .percent = percent};
   }
 
   [[nodiscard]] bool ExternalPower() noexcept override {

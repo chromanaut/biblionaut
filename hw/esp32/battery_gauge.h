@@ -13,12 +13,14 @@
 // reads the gauge: it writes nothing to it, and the gauge keeps its maker's
 // settings.
 //
-// Those settings, which this code does not read, determine what the gauge can
-// measure. With TI's defaults (SLUUBD4A, the gauge's technical reference), the
-// gauge reports a current within 5 mA of zero as zero, and below 10 mA it puts
-// itself to sleep and measures once every 20 s. So it can distinguish an awake
-// device from one with its clock lowered, but it cannot measure what light
-// sleep draws. For that, use the charge it counts over a long run.
+// Those settings, which this code does not read (the T5's startup report
+// shows the capacity they give the battery, t5/board.h), determine what the
+// gauge can measure. With TI's defaults (SLUUBD4A, the gauge's technical
+// reference), the gauge reports a current within 5 mA of zero as zero, and
+// below 10 mA it puts itself to sleep and measures once every 20 s. So it can
+// distinguish an awake device from one with its clock lowered, but it cannot
+// measure what light sleep draws. For that, use the charge it counts over a
+// long run.
 //
 // One task uses it. Other tasks can share the bus, because ESP-IDF's driver
 // acquires the bus for each transfer.
@@ -36,6 +38,9 @@ class BatteryGauge {
   [[nodiscard]] bool Millivolts(std::uint16_t& millivolts) noexcept;
   [[nodiscard]] bool Milliamps(std::int16_t& milliamps) noexcept;
   [[nodiscard]] bool RemainingMah(std::uint16_t& mah) noexcept;
+  // The charge that the gauge counts a full battery as holding.
+  [[nodiscard]] bool FullMah(std::uint16_t& mah) noexcept;
+  // RemainingMah() as a percentage of FullMah(), rounded up.
   [[nodiscard]] bool Percent(std::uint16_t& percent) noexcept;
   // Tenths of a degree Celsius, as its sensor measures them.
   [[nodiscard]] bool TenthsCelsius(std::int32_t& tenths) noexcept;

@@ -46,6 +46,27 @@ struct PowerFixture {
     check->Tick();
   }
 
+  // Starts the viewer on a panel that works, and lets it show its first
+  // picture.
+  void StartViewer() {
+    display.present = true;
+    viewer.Start();
+    TickBoth(0);
+  }
+
+  // Lets `us` go by, and gives the viewer and then the check a turn, as the
+  // application does, with the panel finishing whatever it was doing.
+  void TickBoth(std::uint64_t us) {
+    clock.now += us;
+    for (int turn = 0; turn < 4; ++turn) {
+      display.busy = false;
+      viewer.Tick();
+    }
+    if (check) {
+      check->Tick();
+    }
+  }
+
   // The lines of a file on the card.
   std::vector<std::string> FileLines(const std::string& path) const {
     const FakeStorageBytes& bytes = storage.Contents(path);
@@ -225,7 +246,7 @@ TEST(PowerCheck, RecordsWhenTheBatteryCouldNotBeReadOrWasReadWithoutCalibration)
 TEST(PowerCheck, WritesWhatTheGaugeMeasuredOnALineOfItsOwnAfterEachIntervalLine) {
   PowerFixture fixture;
   fixture.power.external = false;
-  fixture.power.current = {.ok = true, .milliamps = -40, .remainingMah = 1200};
+  fixture.power.current = {.ok = true, .milliamps = -40, .remainingMah = 1200, .fullMah = 1500, .percent = 80};
   fixture.Make();
   fixture.check->Begin();
 
@@ -234,7 +255,7 @@ TEST(PowerCheck, WritesWhatTheGaugeMeasuredOnALineOfItsOwnAfterEachIntervalLine)
   // 30 of 45, with a milliamp hour used by the end.
   for (int turn = 1; turn <= 240; ++turn) {
     if (turn == 121) {
-      fixture.power.current = {.ok = true, .milliamps = -45, .remainingMah = 1199};
+      fixture.power.current = {.ok = true, .milliamps = -45, .remainingMah = 1199, .fullMah = 1500, .percent = 80};
     }
     fixture.TickAfter(250'000);
   }
@@ -243,18 +264,19 @@ TEST(PowerCheck, WritesWhatTheGaugeMeasuredOnALineOfItsOwnAfterEachIntervalLine)
   ASSERT_EQ(lines.size(), 3U);
   EXPECT_TRUE(lines[1].starts_with("t=60 usb=0 mv=4000 "));
   // The mean, 42.5 mA drawn, rounded to the nearest milliamp, with a half
-  // rounded away from zero.
-  EXPECT_EQ(lines[2], "t=60 gauge ma=-43 lo=-45 hi=-40 readings=60 mah=1199");
+  // rounded away from zero; the charges and the percentage from the last
+  // reading.
+  EXPECT_EQ(lines[2], "t=60 gauge ma=-43 lo=-45 hi=-40 readings=60 mah=1199 full_mah=1500 percent=80");
   EXPECT_EQ(fixture.Said().back(), "power: " + lines[2]);
 
   // The next line counts only what came after this one; while the battery
   // charges, the current is above zero.
-  fixture.power.current = {.ok = true, .milliamps = 250, .remainingMah = 1210};
+  fixture.power.current = {.ok = true, .milliamps = 250, .remainingMah = 1210, .fullMah = 1490, .percent = 82};
   fixture.TickAfter(kMinute / 2);
   fixture.TickAfter(kMinute / 2);
   lines = fixture.FileLines("/biblionaut-power/0001.log");
   ASSERT_EQ(lines.size(), 5U);
-  EXPECT_EQ(lines[4], "t=120 gauge ma=250 lo=250 hi=250 readings=2 mah=1210");
+  EXPECT_EQ(lines[4], "t=120 gauge ma=250 lo=250 hi=250 readings=2 mah=1210 full_mah=1490 percent=82");
 
   // When a gauge that has answered stops answering, the line reports it as
   // unread.
@@ -343,6 +365,119 @@ TEST(PowerCheck, RecordsEachRefreshAndHowLongItTook) {
   fixture.clock.now = 5 * kSecond + kMinute;
   fixture.check->Tick();
   EXPECT_TRUE(fixture.FileLines("/biblionaut-power/0001.log").back().ends_with(" events=0 refreshes=1"));
+}
+
+TEST(PowerCheck, TurnsPagesInEveryOtherPhaseAndRecordsWhereEachPhaseBegins) {
+  PowerFixture fixture;
+  fixture.StartViewer();
+  fixture.Make({.turnEveryUs = 10 * kSecond, .phaseUs = kMinute});
+  fixture.check->Begin();
+  for (int second = 0; second < 185; ++second) {
+    fixture.TickBoth(kSecond);
+  }
+
+  const std::vector<std::string> lines = fixture.FileLines("/biblionaut-power/0001.log");
+  ASSERT_GE(lines.size(), 2U);
+  EXPECT_EQ(lines[1], "power check: alternately 60 s with no page turns and 60 s with a page turned every 10 s");
+  // The phase lines, and the refreshes between them: none in the first
+  // minute, one every 10 s in the second, none in the third, and so again.
+  std::vector<std::string> phases;
+  std::vector<std::string> refreshes;
+  std::vector<std::string> intervals;
+  for (const std::string& line : lines) {
+    if (line.find(" the check turns ") != std::string::npos) {
+      phases.push_back(line);
+    } else if (line.find(" refresh ") != std::string::npos) {
+      refreshes.push_back(line);
+    } else if (line.find(" usb=") != std::string::npos) {
+      intervals.push_back(line);
+    }
+  }
+  EXPECT_EQ(phases, (std::vector<std::string>{"t=60 the check turns a page every 10 s from now",
+                                              "t=120 the check turns no pages from now",
+                                              "t=180 the check turns a page every 10 s from now"}));
+  ASSERT_EQ(refreshes.size(), 7U);
+  for (std::size_t i = 0; i < 6; ++i) {
+    EXPECT_TRUE(
+        refreshes[i].starts_with("t=" + std::to_string(61 + (10 * i)) + " refresh " + std::to_string(i + 2) + " took "))
+        << refreshes[i];
+  }
+  EXPECT_TRUE(refreshes[6].starts_with("t=181 refresh 8 took ")) << refreshes[6];
+  ASSERT_EQ(intervals.size(), 3U);
+  EXPECT_TRUE(intervals[0].ends_with(" refreshes=0")) << intervals[0];
+  EXPECT_TRUE(intervals[1].ends_with(" refreshes=6")) << intervals[1];
+  EXPECT_TRUE(intervals[2].ends_with(" refreshes=0")) << intervals[2];
+  EXPECT_EQ(fixture.viewer.Picture(), 4);  // Seven pictures on from the first.
+}
+
+TEST(PowerCheck, TurnsNoPagesWithoutThemInItsSettings) {
+  PowerFixture fixture;
+  fixture.StartViewer();
+  fixture.Make();
+  fixture.check->Begin();
+  for (int second = 0; second < 35 * 60; second += 5) {
+    fixture.TickBoth(5 * kSecond);
+  }
+  EXPECT_EQ(fixture.viewer.Refreshes(), 1U);
+  for (const std::string& line : fixture.FileLines("/biblionaut-power/0001.log")) {
+    EXPECT_EQ(line.find("page"), std::string::npos) << line;
+  }
+}
+
+TEST(PowerCheck, ShowsABlackScreenBeforeItSwitchesTheDeviceOff) {
+  PowerFixture fixture;
+  fixture.power.external = false;
+  fixture.StartViewer();
+  fixture.Make();
+  fixture.check->Begin();
+  fixture.power.battery.millivolts = 3399;
+  for (int second = 0; second < 180; ++second) {
+    fixture.TickBoth(kSecond);
+    if (fixture.check->CurrentState() != State::kRunning) {
+      break;
+    }
+  }
+  // The file says what the check does, and is closed before the screen is
+  // shown.
+  EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").back(),
+            "t=180 the battery has read too low on 3 lines in a row: the check shows a black screen and switches the "
+            "device off");
+  EXPECT_EQ(fixture.storage.OpenCount(), 0);
+  EXPECT_EQ(fixture.check->CurrentState(), State::kClosing);
+  EXPECT_EQ(fixture.power.switchedOff, 0);
+  EXPECT_TRUE(fixture.check->Working());
+
+  // The check switches the device off once the panel shows the screen and
+  // the viewer has put it to sleep.
+  fixture.TickBoth(100'000);
+  fixture.TickBoth(100'000);
+  EXPECT_EQ(fixture.viewer.CurrentState(), bn::reader::PatternViewer::State::kAsleep);
+  EXPECT_EQ(fixture.display.shown,
+            std::vector<std::uint8_t>(fixture.display.size.RowBytes() * fixture.display.size.height, 0));
+  EXPECT_EQ(fixture.power.switchedOff, 1);
+  EXPECT_EQ(fixture.check->CurrentState(), State::kSwitchedOff);
+  EXPECT_FALSE(fixture.check->Working());
+}
+
+TEST(PowerCheck, SwitchesTheDeviceOffAMinuteAfterAskingForTheBlackScreenWhateverThePanelDoes) {
+  PowerFixture fixture;
+  fixture.power.external = false;
+  fixture.StartViewer();
+  fixture.Make();
+  fixture.check->Begin();
+  fixture.power.battery.millivolts = 3399;
+  for (int line = 0; line < 3; ++line) {
+    fixture.TickBoth(kMinute);
+  }
+  ASSERT_EQ(fixture.check->CurrentState(), State::kClosing);
+
+  // The viewer never gets as far as the screen (here it gets no turns at
+  // all): the check does not wait for it for ever.
+  fixture.TickAfter(PowerCheck::kClosingAtMostUs - 1);
+  EXPECT_EQ(fixture.power.switchedOff, 0);
+  fixture.TickAfter(1);
+  EXPECT_EQ(fixture.power.switchedOff, 1);
+  EXPECT_EQ(fixture.check->CurrentState(), State::kSwitchedOff);
 }
 
 TEST(PowerCheck, RecordsWhenUsbPowerIsDisconnectedAndReconnected) {

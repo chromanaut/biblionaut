@@ -45,11 +45,29 @@ constexpr std::uint8_t kPort0Config = 0xFF;
 constexpr std::uint8_t kPort1Output = 0x00;
 constexpr std::uint8_t kPort1Config = 0xC4;
 
-constexpr std::uint8_t kGauge = 0x55;             // TI's BQ27220, as the X3 has.
-constexpr std::uint8_t kGaugeTemperature = 0x06;  // Tenths of a kelvin, two bytes.
-constexpr std::uint8_t kGaugeVoltage = 0x08;      // Millivolts, two bytes.
-constexpr std::uint8_t kGaugeCurrent = 0x0C;      // Milliamps, signed, two bytes.
-constexpr std::uint8_t kGaugeCharge = 0x2C;       // Percent, two bytes.
+// TI's BQ27220, as the X3 has. Its standard commands each read two bytes
+// (SLUUBD4A, chapter 2), and the gauge answers them whether or not it is
+// sealed.
+constexpr std::uint8_t kGauge = 0x55;
+constexpr std::uint8_t kGaugeTemperature = 0x06;    // Tenths of a kelvin.
+constexpr std::uint8_t kGaugeVoltage = 0x08;        // Millivolts.
+constexpr std::uint8_t kGaugeBatteryStatus = 0x0A;  // Flags (table 2-6).
+constexpr std::uint8_t kGaugeCurrent = 0x0C;        // Milliamps, signed.
+constexpr std::uint8_t kGaugeRemaining = 0x10;      // Milliamp hours.
+constexpr std::uint8_t kGaugeFull = 0x12;           // Milliamp hours.
+constexpr std::uint8_t kGaugeCycles = 0x2A;
+constexpr std::uint8_t kGaugeCharge = 0x2C;     // Percent of the full charge.
+constexpr std::uint8_t kGaugeHealth = 0x2E;     // The full charge as a percent of the design capacity.
+constexpr std::uint8_t kGaugeOperation = 0x3A;  // Flags (table 2-7).
+// The capacity that the gauge's settings give the battery. TI's default is
+// 3,000 mAh; a board's maker sets the battery's own.
+constexpr std::uint8_t kGaugeDesign = 0x3C;
+// OperationStatus(): bits 2 and 1 are the access the gauge allows (3
+// sealed, 2 unsealed, 1 full access), bit 5 that its initialization is
+// complete.
+constexpr unsigned kGaugeAccessShift = 1U;
+constexpr unsigned kGaugeAccessMask = 0x3U;
+constexpr unsigned kGaugeInitialized = 0x20U;
 
 constexpr std::uint8_t kCharger = 0x6B;  // TI's BQ25896.
 constexpr std::uint8_t kChargerStatus = 0x0B;
@@ -200,6 +218,42 @@ void SayGauge() noexcept {
                  tenthsCelsius / 10, (tenthsCelsius < 0 ? -tenthsCelsius : tenthsCelsius) % 10);
 }
 
+// What the gauge's settings say about the battery, and how much charge it
+// has counted, so that a report shows whether the board's maker set the
+// gauge up for this battery.
+void SayGaugeSetup() noexcept {
+  std::uint16_t design = 0;
+  std::uint16_t full = 0;
+  std::uint16_t remaining = 0;
+  std::uint16_t health = 0;
+  std::uint16_t cycles = 0;
+  std::uint16_t battery = 0;
+  std::uint16_t operation = 0;
+  if (!ReadWord(kGauge, kGaugeDesign, design) || !ReadWord(kGauge, kGaugeFull, full) ||
+      !ReadWord(kGauge, kGaugeRemaining, remaining) || !ReadWord(kGauge, kGaugeHealth, health) ||
+      !ReadWord(kGauge, kGaugeCycles, cycles) || !ReadWord(kGauge, kGaugeBatteryStatus, battery) ||
+      !ReadWord(kGauge, kGaugeOperation, operation)) {
+    esp_rom_printf("T5: gauge: the read of its settings failed\n");
+    return;
+  }
+  esp_rom_printf(
+      "T5: gauge: design capacity %u mAh; full charge %u mAh, remaining %u mAh, health %u percent, %u "
+      "cycles\n",
+      unsigned{design}, unsigned{full}, unsigned{remaining}, unsigned{health}, unsigned{cycles});
+  const unsigned access = (unsigned{operation} >> kGaugeAccessShift) & kGaugeAccessMask;
+  const char* accessName = "access unknown";
+  if (access == 3U) {
+    accessName = "sealed";
+  } else if (access == 2U) {
+    accessName = "unsealed";
+  } else if (access == 1U) {
+    accessName = "full access";
+  }
+  esp_rom_printf("T5: gauge: battery status %04X, operation status %04X: %s, initialization %s\n", unsigned{battery},
+                 unsigned{operation}, accessName,
+                 (unsigned{operation} & kGaugeInitialized) != 0 ? "complete" : "not complete");
+}
+
 void SayCharger() noexcept {
   std::uint8_t part = 0;
   std::uint8_t status = 0;
@@ -305,6 +359,7 @@ void SayT5Board() noexcept {
   SayAnswering();
   SayExpander();
   SayGauge();
+  SayGaugeSetup();
   SayCharger();
   std::uint8_t ignored = 0;
   esp_rom_printf("T5: panel's power chip at 0x68: %s\n",

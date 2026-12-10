@@ -35,7 +35,9 @@ The X3's gauge is the same as the T5's, and the code that reads the T5's gauge (
 The firmware does not use it on the X3, because the firmware releases the X3's I2C bus after it detects the board.
 
 On a T5 (`hw/t5/power.cpp`) the battery has its own gauge, TI's BQ27220, which the firmware reads over I2C (`hw/esp32/battery_gauge.h`).
-The gauge reports the battery's voltage as it measures it, the current through the battery, and the charge it counts as remaining.
+The gauge reports the battery's voltage as it measures it, the current through the battery, the charge it counts as remaining, the charge it counts a full battery as holding, and the remaining charge as a percentage of the full one.
+It counts those charges against the capacity that its settings give the battery, its design capacity, which is 3,000 mAh in TI's defaults and which a board's maker sets for its own battery.
+The firmware reads the gauge's settings but never changes them, and the T5's startup report shows the design capacity and whether the gauge is sealed ([The startup report](t5.md#the-startup-report)).
 The gauge measures once a second, in whole milliamps, so the firmware takes one reading of the voltage, not a mean of several as on the X4.
 With TI's defaults, which the board's maker may have changed, the gauge reports a current within 5 mA of zero as zero.
 With those defaults, below 10 mA the gauge puts itself to sleep and measures only once every 20 s.
@@ -98,28 +100,40 @@ You build a T5's power check the same way, with `--board t5` before the other ar
 It accepts only `awake`.
 Unless it is built with `-DBN_T5_PANEL=ON`, it wakes neither the panel's power chip nor any of the panel's power.
 
+To find out what the refreshes cost, build the check with page turns: `-DBN_POWER_CHECK_TURN_S=10` has it alternate 15 minutes in which it turns no page with 15 minutes in which it turns the test pattern's page every 10 seconds, for as long as it runs.
+The two kinds of phase differ only in the refreshes, so the difference between the current the gauge measures in each is what the refreshes cost, measured in one firmware.
+A run on a T5 for that purpose builds the panel in too:
+
+```
+tools/idf --board t5 -B "$PWD/build/fw-t5-power-awake" -DBN_POWER_CHECK=awake -DBN_T5_PANEL=ON \
+  -DBN_POWER_CHECK_TURN_S=10 build
+```
+
 The record is a text file on the card, `/biblionaut-power/0001.log` and so on.
 The check creates a new file at each start, with the first number that no file on the card has.
 It keeps the record on the card and not on the diagnostic stream, because a device on USB is charging, and the USB port does not work while the chip sleeps.
 The check writes and flushes every line as soon as it produces it, so a run that ends without warning loses at most one line.
-On the desktop, run it with `BN_POWER_CHECK=light`, with `BN_STORAGE` naming the folder that stands for the card, `BN_POWER_CHECK_LINE_MS=1000` for a line every second instead of every minute, `BN_DISPLAY_SPEED=20` for a panel twenty times faster than the X4's, and `BN_BATTERY_MA=-38` for a gauge:
+On the desktop, run it with `BN_POWER_CHECK=light`, with `BN_STORAGE` naming the folder that stands for the card, `BN_POWER_CHECK_LINE_MS=1000` for a line every second instead of every minute, `BN_DISPLAY_SPEED=20` for a panel twenty times faster than the X4's, and `BN_BATTERY_MA=-38` for a gauge.
+`BN_POWER_CHECK_TURN_MS` and `BN_POWER_CHECK_PHASE_MS` set how often the check turns a page and how long each phase lasts.
+With a page turned every 500 ms in phases of a second, and two buttons pressed:
 
 ```
-power check: version 0.1.0-dev+0a59cd9, build light, started by power on, a line every 1 s, off under 3400 mV
-t=0 refresh 1 took 193275 us
-t=0 press down, received by the loop 8027 us after the reading that first showed it
-t=0 refresh 2 took 24157 us
-t=0 release down, received by the loop 11130 us after the reading that first showed it
-t=1 usb=0 mv=3987 lo=3987 hi=3987 asleep_ms=0 awake_ms=1010 sleeps=0 turns=81 turn_gap_us=18336 reads=0 read_gap_us=0 unsettled=0 events=2 refreshes=2
-t=1 gauge ma=-38 lo=-38 hi=-38 readings=1 mah=1000
-t=1 press back, received by the loop 4872 us after the reading that first showed it
-t=1 refresh 3 took 209593 us
-t=2 usb=0 mv=3987 lo=3987 hi=3987 asleep_ms=0 awake_ms=1001 sleeps=0 turns=80 turn_gap_us=23435 reads=0 read_gap_us=0 unsettled=0 events=1 refreshes=1
-t=2 gauge ma=-38 lo=-38 hi=-38 readings=1 mah=1000
+power check: version 0.1.0-dev+e6d9feeb, build light, started by power on, a line every 1 s, off under 3400 mV
+power check: alternately 1 s with no page turns and 1 s with a page turned every 500 ms
+t=0 refresh 1 took 197358 us
+t=0 press down, received by the loop 12301 us after the reading that first showed it
+...
+t=1 the check turns a page every 500 ms from now
+t=1 usb=0 mv=3987 lo=3987 hi=3987 asleep_ms=0 awake_ms=1006 sleeps=0 turns=81 turn_gap_us=18232 reads=0 read_gap_us=0 unsettled=0 events=2 refreshes=2
+t=1 gauge ma=-38 lo=-38 hi=-38 readings=1 mah=1000 full_mah=2000 percent=50
+...
+t=2 the check turns no pages from now
+...
 ```
 
 The first line names the firmware and the kind of check, and why the device started.
 That way you can distinguish a start in the night caused by a watchdog, or by the supply falling too low, from a start by the device's owner.
+A check with page turns describes its phases on a second line, and records the start of each phase.
 
 The lines that begin with a time and `usb=` come at the set interval.
 Each one records:
@@ -138,7 +152,8 @@ Each one records:
 On a device whose battery has a gauge, the check follows each of these lines with a line that begins with the time and `gauge`.
 The check queries the gauge once a second.
 That line reports the current the gauge measured since the last such line: the mean of its readings in milliamps, negative while the battery is discharging, with the lowest and highest of them.
-It also reports how many readings there were, and the charge the gauge counts as remaining, in milliamp hours.
+It also reports how many readings there were, and, from the last of them, the charge the gauge counts as remaining and as a full battery's, in milliamp hours, and the percentage it reports.
+A run on battery from full to the stop voltage shows how much charge the battery really gave, summed from the current, against what the gauge counted and the percentages it reported on the way.
 `gauge unread` means the check queried the gauge and the gauge did not answer.
 The check writes the gauge's data on its own line because a line of log text carries at most 192 bytes, and the interval's line uses most of them.
 
@@ -155,6 +170,7 @@ The check does three things for the device's sake and its owner's:
   So you can read with `bn-trace` what a run on battery recorded as soon as you plug the device in again, without removing the card.
 - **It switches the device off when the battery has read under 3.40 V on three lines in a row, so that a run nobody stops does not drain the cell** (`-DBN_POWER_CHECK_STOP_MV=` sets another voltage).
   Before it switches the device off, it logs that in the file and closes the file.
+  Where the panel works, it then shows a screen all black, which the panel keeps with no power, so that anyone can see that the run has ended; it waits at most a minute for the panel.
   When USB power is present, the battery is charging, so the check waits until the reading is 200 mV below that voltage.
   At that reading it switches the device off even with USB power present, because the USB reading may be wrong.
 

@@ -25,6 +25,10 @@ namespace bn::reader {
 // The Power button belongs to the application, which uses it to sleep, and
 // calls Sleep() to put the panel to sleep.
 //
+// Code can also turn to the next picture, as Down does (Turn()), and end
+// with a screen all black (Close()); the power check does both
+// (reader/power_check.h).
+//
 // This viewer is the smallest piece of code that goes all the way from a
 // button to the panel, so its trace is the first measure of how long that
 // takes: the trace records each press that leads to a refresh, from the moment
@@ -53,6 +57,15 @@ class PatternViewer {
   void Start() noexcept;
   // Handles a button event. Only presses matter.
   void OnInput(const core::InputEvent& event) noexcept;
+  // Turns to the next picture, as a press of Down does. It counts as no
+  // press, and the trace records no time from a press to the refresh.
+  void Turn() noexcept;
+  // Ends with a screen all black: once the refresh in progress, if there
+  // is one, is over, Tick() shows the screen with a full refresh and then
+  // puts the panel to sleep, as Sleep() does. The viewer drops the presses
+  // it has not acted on yet, and accepts none from then on. Does nothing
+  // unless the viewer is ready.
+  void Close() noexcept;
   // Moves on when the panel and the clock allow. Call often.
   void Tick() noexcept;
   // Puts the panel to sleep, so that the device can sleep. Once the refresh in
@@ -64,6 +77,7 @@ class PatternViewer {
 
   State CurrentState() const noexcept { return state_; }
   // The picture most recently sent to the panel, 1 to 4: 0 before the first.
+  // The screen all black that Close() shows is not counted as one.
   std::uint8_t Picture() const noexcept { return picture_; }
 
   // Whether Tick() has nothing to do: the panel is not busy, no press is
@@ -93,8 +107,11 @@ class PatternViewer {
     void RefreshStarted() noexcept override;
 
     PatternViewer* viewer = nullptr;
-    std::uint8_t number = 0;  // 1 to 4.
+    std::uint8_t number = 0;  // 1 to 4, or kClosingPicture.
   };
+
+  // The number of the screen all black that Close() shows.
+  static constexpr std::uint8_t kClosingPicture = 0;
 
   // What the buttons have requested that the viewer has not done yet.
   struct Request {
@@ -121,6 +138,7 @@ class PatternViewer {
   State state_ = State::kNotStarted;
   std::uint8_t picture_ = 0;  // On the panel, or on its way there.
   bool sleepAsked_ = false;
+  bool closeAsked_ = false;  // Close() was called, and the screen all black has not been asked of the panel.
   Request request_;
   // The press that requested the picture on its way, until its refresh has
   // started.
@@ -138,6 +156,7 @@ class PatternViewer {
   bool preparedAtRest_ = false;
 
   std::array<TestPicture, 4> pictures_{};
+  TestPicture closing_;
   // Rows of a band, and how many bands make up a picture.
   std::size_t bandRows_ = 0;
   std::size_t bandCount_ = 0;

@@ -200,7 +200,7 @@ class App {
   // The viewer, if ViewText() was called; null otherwise.
   const TextViewer* TextsViewer() const noexcept { return textViewer_; }
 
-  // Shows the books in the bundles of the card's /pages, a page at a time,
+  // Shows the books in the card's /books, a page at a time,
   // laid out in the faces of the fonts image (the services' `fonts`), in
   // place of the test pattern (reader/book_viewer.h). Call before Start().
   // Do not combine it with the checks or the other viewers. With `tour`,

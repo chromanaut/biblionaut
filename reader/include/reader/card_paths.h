@@ -1,18 +1,31 @@
 #pragma once
 
+#include <cstddef>
+#include <string>
 #include <string_view>
 
 namespace bn::reader {
 
-// The folder at the top of the card that holds the files that the viewers
-// make for themselves and can make again: the picture cache and the drawing
-// spool. Its name begins with a dot, so a computer hides it, and code that
-// lists a folder on the card skips it. The code that writes a file in it
-// creates it first if it is missing (core::MakeDirectories()). The books'
-// bundles are in /pages, and so is the file of where each book was left,
-// which is the one file on the card that nothing can make again
-// (reader/book_shelf.h).
+// The folder of the books that the book viewer lists: the EPUBs at its top
+// level (reader/book_shelf.h). The checks that read books find them here too.
+inline constexpr std::string_view kBooksFolder = "/books";
+
+// The folder at the top of the card that holds the files that the reader
+// makes for itself: the books' bundles, where each book was left, the
+// picture cache and the drawing spool. Its name begins with a dot, so a
+// computer hides it, and code that lists a folder on the card skips it. The
+// code that writes a file in it creates the folders it needs first if they
+// are missing (core::MakeDirectories()).
 inline constexpr std::string_view kReaderFolder = "/.biblionaut";
+
+// The books' bundles (epub/bundle.h), each named after its EPUB
+// (BundleName()).
+inline constexpr std::string_view kBundleFolder = "/.biblionaut/bundles";
+
+// Where each book was left (epub/place_file.h), a file for each book with
+// its bundle's name. The place is the one file on the card that nothing can
+// make again.
+inline constexpr std::string_view kPlaceFolder = "/.biblionaut/places";
 
 // The cache of the pictures that the book viewer and the drawing viewer
 // make, at the size shown and in the panel's levels (draw::PictureCache).
@@ -22,8 +35,25 @@ inline constexpr std::string_view kPictureCacheFolder = "/.biblionaut/picture-ca
 // draws (draw::SpoolWriter), rebuilt for each drawing.
 inline constexpr std::string_view kDrawingSpoolPath = "/.biblionaut/drawing-spool";
 
-// Both are in the folder.
+// Each is in the folder.
+static_assert(kBundleFolder.starts_with(kReaderFolder) && kBundleFolder[kReaderFolder.size()] == '/');
+static_assert(kPlaceFolder.starts_with(kReaderFolder) && kPlaceFolder[kReaderFolder.size()] == '/');
 static_assert(kPictureCacheFolder.starts_with(kReaderFolder) && kPictureCacheFolder[kReaderFolder.size()] == '/');
 static_assert(kDrawingSpoolPath.starts_with(kReaderFolder) && kDrawingSpoolPath[kReaderFolder.size()] == '/');
+
+// The most bytes of the EPUB's name at the start of its bundle's name.
+inline constexpr std::size_t kBundleNameStart = 64;
+
+// The name of the bundle of the EPUB at `epubPath` on the card: the EPUB's
+// name without .epub, cut to kBundleNameStart bytes at most between two
+// characters, then a tilde, the CRC-32 of the whole path in eight
+// hexadecimal digits, and .bundle. "/books/Dune.epub" becomes
+// "Dune~xxxxxxxx.bundle". The checksum is of the path with A to Z in lower
+// case, since a card treats names that differ only in case as the same, so
+// it tells apart two EPUBs of the same name in two folders, and an EPUB's
+// bundle keeps its name however the name's case is written. So a name has
+// at most 80 bytes, and a bundle's path or a place's fits on the card
+// whatever the EPUB's name. An EPUB renamed or moved has another bundle.
+std::string BundleName(std::string_view epubPath);
 
 }  // namespace bn::reader

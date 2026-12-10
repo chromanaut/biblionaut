@@ -7,7 +7,6 @@
 #include "epub/chapter_import.h"
 #include "hyphenation/built_in.h"
 #include "log_line.h"
-#include "reader/book_epub.h"
 
 namespace bn::reader {
 
@@ -290,8 +289,8 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
       BeginMaking();
       return;
     }
-    // The reader can do something about a name that is too long, so its note
-    // says what.
+    // A name that is too long has its own note, which asks the person reading
+    // to give the file a shorter name.
     NotOpenedNote(shelf_.NameTooLong() ? NotOpened::kNameTooLong : NotOpened::kUnreadable, why);
     return;
   }
@@ -309,7 +308,7 @@ void BookViewer::BookOpened() noexcept {
     }
     return;
   }
-  pictures_->Book(shelf_.Bundle(), shelf_.BundlePath());
+  pictures_->Book(shelf_.Bundle(), shelf_.EpubPath());
   // The kind of face that most of the book's text is in decides which of the
   // image's kinds a run is laid out in, so the viewer chooses the faces again.
   choices_.body = layout::BodyClassOf(shelf_.Bundle().Totals());
@@ -1364,7 +1363,6 @@ void BookViewer::DrawAndShowNote() noexcept {
 void BookViewer::BeginImport() noexcept {
   importChapter_ = finder_.Wanted().chapter;
   importOf_ = shelf_.Bundle().Book();
-  epubAt_ = 0;
   epubPath_.clear();
   importBeganUs_ = clock_.NowUs();
   importNoteOn_ = false;
@@ -1384,7 +1382,6 @@ void BookViewer::BeginImport() noexcept {
 void BookViewer::BeginMaking() noexcept {
   making_ = true;
   bundleBegun_ = false;
-  epubAt_ = 0;
   epubPath_.clear();
   importBeganUs_ = clock_.NowUs();
   importNoteOn_ = false;
@@ -1403,7 +1400,7 @@ void BookViewer::BeginMaking() noexcept {
       line.Text("the viewer cannot use its bundle (").Text(epub::BundleStatusName(shelf_.Unusable())).Text(")");
       break;
     case BookShelf::Remake::kOtherEpub:
-      line.Text("the EPUB beside its bundle is not the one the bundle was made from");
+      line.Text("its EPUB has changed since its bundle was made");
       break;
     case BookShelf::Remake::kNo:
       break;
@@ -1413,22 +1410,15 @@ void BookViewer::BeginMaking() noexcept {
 }
 
 void BookViewer::FindStep() noexcept {
-  // The EPUB beside the bundle is the book, where there is one. Otherwise the
-  // book is the first file found under the names that a bundle's EPUB may have.
-  const std::string beside = shelf_.EpubBesidePath();
-  bool more = false;
-  if (beside.empty()) {
-    more = NextEpubPath(shelf_.BundlePath(), epubAt_, epubPath_);
-  } else {
-    more = epubAt_++ == 0;
-    epubPath_ = beside;
-  }
-  if (!more) {
+  // The book is the EPUB that the shelf listed, unless it has gone since.
+  if (!epubPath_.empty()) {
     ImportFailed(NotImported::kNoEpub);
     return;
   }
+  epubPath_ = shelf_.EpubPath();
   core::FileInfo info;
   if (storage_.Stat(epubPath_, info) != core::StorageStatus::kOk || info.isDirectory) {
+    ImportFailed(NotImported::kNoEpub);
     return;
   }
   epubModified_ = info.modified;
@@ -1539,15 +1529,15 @@ bool BookViewer::TakeMemoryBack() noexcept {
 void BookViewer::ImportStep() noexcept {
   switch (import_) {
     case Import::kLooking: {
-      if (!NextEpubPath(shelf_.BundlePath(), epubAt_, epubPath_)) {
+      // The book is the EPUB that the shelf listed, if it is still the one
+      // the bundle was made from.
+      core::FileInfo info;
+      if (!epubPath_.empty() || storage_.Stat(shelf_.EpubPath(), info) != core::StorageStatus::kOk ||
+          info.isDirectory || info.size != importOf_.epubBytes) {
         ImportFailed(NotImported::kNoEpub);
         return;
       }
-      core::FileInfo info;
-      if (storage_.Stat(epubPath_, info) != core::StorageStatus::kOk || info.isDirectory ||
-          info.size != importOf_.epubBytes) {
-        return;
-      }
+      epubPath_ = shelf_.EpubPath();
       if (importer_->OpenBookOf(epubPath_, importOf_)) {
         import_ = Import::kOpening;
       }
@@ -1559,8 +1549,9 @@ void BookViewer::ImportStep() noexcept {
         return;
       }
       if (importer_->CurrentState() != BookImporter::State::kBookOpen) {
-        // Another book of the same name and length: the viewer tries the next
-        // name. A file that the importer could not read fails the import.
+        // Another book of the same length: the EPUB has changed since the
+        // bundle was made. A file that the importer could not read fails the
+        // import.
         if (importer_->Failed() == BookImporter::Failure::kNotTheBook) {
           import_ = Import::kLooking;
           return;
@@ -1661,6 +1652,21 @@ void BookViewer::ImportStep() noexcept {
       // The importer rebuilds whatever is at the bundle's path from nothing,
       // and the viewer removes it if it is not finished.
       bundleBegun_ = true;
+      if (const core::StorageStatus made = core::MakeDirectories(storage_, BookShelf::kBundles);
+          made != core::StorageStatus::kOk && made != core::StorageStatus::kExists) {
+        bundleBegun_ = false;
+        LogLine line;
+        line.Text("book: the viewer could not create ")
+            .Text(BookShelf::kBundles)
+            .Text(" (")
+            .Text(core::StorageStatusName(made))
+            .Text(")");
+        stream_.SendText(line.View());
+        // A card with no room for the folder is full, and the note for a full
+        // card asks the person reading to delete files from it.
+        ImportFailed(made == core::StorageStatus::kNoSpace ? NotImported::kCardFull : NotImported::kFailed);
+        return;
+      }
       if (!importer_->BeginBundle(shelf_.BundlePath(), epubModified_, kMadeBy)) {
         bundleBegun_ = importer_->Failed() != BookImporter::Failure::kBundleNotCreated;
         ImportFailed(NotImported::kFailed);
@@ -1696,11 +1702,13 @@ void BookViewer::ImportStep() noexcept {
 
 void BookViewer::ImportFailed(NotImported why) noexcept {
   if (why == NotImported::kFailed && importer_ && importer_->CardFull()) {
-    // The reader can do something about this failure, so its note says what.
+    // A full card has its own note, which asks the person reading to delete
+    // files from the card.
     why = NotImported::kCardFull;
   }
   importFailed_ = true;
   whyNot_ = why;
+  notZip_ = making_ && importer_ && importer_->Failed() == BookImporter::Failure::kNotZip;
   LogLine line;
   if (making_) {
     line.Text("book: ").Text(shelf_.Name()).Text(": the viewer could not make its bundle (");
@@ -1806,9 +1814,9 @@ void BookViewer::AfterMaking() noexcept {
     return;
   }
   if (importFailed_) {
-    // A file that is not a bundle, with no EPUB of its name, is not a book.
-    if (whyNot_ == NotImported::kNoEpub && shelf_.Unusable() == epub::BundleStatus::kNotBundle) {
-      NotOpenedNote(NotOpened::kNotABook, epub::BundleStatusName(epub::BundleStatus::kNotBundle));
+    // A file named as an EPUB that is not even a ZIP file is not a book.
+    if (notZip_) {
+      NotOpenedNote(NotOpened::kNotABook, BookImporter::FailureName(BookImporter::Failure::kNotZip));
       return;
     }
     ShowBookNotImported();
@@ -2327,13 +2335,12 @@ std::string BookViewer::MenuLabel(std::uint16_t list, std::size_t index) const {
       if (index >= shelf_.Names().size()) {
         return {};
       }
-      // The book's name as its owner named its file: without the ending
-      // that the firmware gives the file it makes of the book, which means
-      // nothing to a reader.
-      constexpr std::string_view kEnding = ".bundle";
+      // The book's name as its owner named its file, without .epub, in any
+      // case.
+      constexpr std::size_t kEnding = 5;
       std::string_view name = shelf_.Names()[index];
-      if (name.size() > kEnding.size() && name.ends_with(kEnding)) {
-        name.remove_suffix(kEnding.size());
+      if (name.size() > kEnding) {
+        name.remove_suffix(kEnding);
       }
       return std::string(name);
     }

@@ -6,13 +6,13 @@ It runs once at start and again at each press of the Power button.
 (On the desktop, set `BN_PAGES_CHECK`, and set `BN_STORAGE` to the folder that stands for the card.)
 It writes nothing to the card, and cannot be combined with the other device checks except the power check.
 
-You make the bundles on a computer and copy them to the card's `/pages` folder, or the device makes them there itself from the books on its card ([Importing books on a device](import-check.md)).
+The check lays out the bundles in the book viewer's folder on the card, `/.biblionaut/bundles`: the viewer makes them there as it opens books, you make them on a computer with `bn-bundle`, which says where each goes (`card-path`), or the device makes them there itself from the books on its card ([Importing books on a device](import-check.md)).
 The check treats every file in the folder as a bundle, except files whose names begin with a dot, and it skips folders.
 
 ```
 ./build/host-release/tools/bundle/bn-bundle make book.epub book.bundle
 ./build/host-release/tools/bundle/bn-bundle import book.epub book.bundle all
-# copy book.bundle to /pages on the card
+./build/host-release/tools/bundle/bn-bundle card-path /books/book.epub   # copy book.bundle there on the card
 tools/idf --device x4 -DBN_PAGES_CHECK=ON build flash
 ./build/host/tools/trace/bn-trace | tee pages.log
 tools/idf --device x4 -DBN_PAGES_CHECK=OFF build flash     # back to the normal firmware
@@ -44,7 +44,7 @@ The sample leaves out the lines for up and entered where they are the same as th
 
 ```
 pages check: pages 1760 quarter pixels wide and 760 pixels high, in the made-up face; words broken by the built-in table, 38054 bytes.
-pages check: bundle 1 is /pages/hamlet.bundle.
+pages check: bundle 1 is /.biblionaut/bundles/hamlet~04f30c7a.bundle.
 pages check: bundle 1: 12 chapters of 12 documents, 4735 blocks, 176945 characters.
 pages check: bundle 1: opened in 181 us, 5 reads; its chapters in 1397 us, 24 reads, the slowest chapter 259 us.
 pages check: bundle 1: down: 253 pages, 8098 lines, 0 cut short, 42 lines at the most; checksum 82cdcd48.
@@ -57,7 +57,7 @@ pages check: bundle 1: down: pages within 10 ms 253, 25 ms 0, 50 ms 0, 100 ms 0,
 ...
 pages check: bundle 1: down again, every step timed: 253 pages, 8098 lines; checksum 82cdcd48; 26 ms.
 pages check: bundle 1: down again, every step timed: the longest step 24 us, a call of the reader that produced 0 lines; 301176 steps.
-pages check: bundle 2 is /pages/alice.bundle.
+pages check: bundle 2 is /.biblionaut/bundles/alice~82e7b503.bundle.
 ...
 pages check: 2 bundles, 27 chapters, 5614 blocks, 345783 characters.
 pages check: down: 364 pages in 31 ms, 85 us a page, the card took 3 us of it; the slowest page 289 us.
@@ -101,7 +101,7 @@ entered: pages 253, lines 8098, checksum 82cdcd48
 The run passes if the check could lay out every chapter of every bundle in every way and the two ways down produced the same pages.
 Those two ways differ only in that the second times every step.
 A file that is not a bundle, or a chapter that cannot be read, fails the run, and the check still checks the bundles after it.
-A card with no `/pages`, or with no bundle in `/pages`, also fails the run.
+A card with no `/.biblionaut/bundles`, or with no bundle in it, also fails the run.
 
 The check also reports what it finds in the metrics and in the trace.
 The metrics are `pages_check=1` if it passed; `pages_down_us`, `pages_up_us` and `pages_entered_us`, the time a page took in each way over all the bundles; and `pages_longest_us`.

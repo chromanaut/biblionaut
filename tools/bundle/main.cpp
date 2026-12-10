@@ -33,6 +33,7 @@
 #include "epub/xml.h"
 #include "epub/zip.h"
 #include "import.h"
+#include "reader/card_paths.h"
 #include "support/device_budget.h"
 #include "support/one_file.h"
 
@@ -74,6 +75,7 @@ void PrintUsage(const char* program) {
                "       %s chapter BUNDLE NUMBER\n"
                "       %s write-chapter BUNDLE NUMBER TEXT\n"
                "       %s find BUNDLE NUMBER block|characters|source|id VALUE\n"
+               "       %s card-path PATH\n"
                "\n"
                "make reads the EPUB BOOK the way the firmware does and writes its bundle to\n"
                "BUNDLE: the book's strings, its spine, its pictures and its table of contents,\n"
@@ -178,9 +180,14 @@ void PrintUsage(const char* program) {
                "the block the place is; \"end\" for the chapter's end, \"none\" for a place that the\n"
                "chapter does not have.\n"
                "\n"
+               "card-path prints where the book viewer keeps the bundle of the EPUB at PATH on\n"
+               "a card, such as /books/Dune.epub, and where it keeps the place where the book\n"
+               "was left. A bundle that make and import build goes at the first path, on the\n"
+               "card, with its EPUB at PATH.\n"
+               "\n"
                "In a name, a backslash and any byte below a space are printed as \\xNN. Exits\n"
                "with 0 if it did what was requested, 1 if not.\n",
-               program, program, program, program, program, program, program, program);
+               program, program, program, program, program, program, program, program, program);
 }
 
 std::string Said(std::string_view text) { return text.empty() ? std::string("-") : Printable(text); }
@@ -594,6 +601,14 @@ int main(int argc, char** argv) {
       written = static_cast<std::uint32_t>(asked);
     }
     return Make(argv[2], argv[3], argc == 6, written);
+  }
+  if (command == "card-path" && argc == 3 && bn::core::IsStoragePath(argv[2])) {
+    const std::string name = bn::reader::BundleName(argv[2]);
+    std::printf("%.*s/%s\n", static_cast<int>(bn::reader::kBundleFolder.size()), bn::reader::kBundleFolder.data(),
+                name.c_str());
+    std::printf("%.*s/%s\n", static_cast<int>(bn::reader::kPlaceFolder.size()), bn::reader::kPlaceFolder.data(),
+                name.c_str());
+    return 0;
   }
   PrintUsage(argv[0]);
   return 2;

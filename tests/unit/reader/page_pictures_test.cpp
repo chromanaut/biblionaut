@@ -80,12 +80,13 @@ struct Fixture {
     EXPECT_EQ(storage.MakeDirectory("/pages"), bn::core::StorageStatus::kOk);
   }
 
-  // Opens the bundle at `path` and passes it to `pictures`.
-  void Open(const std::string& path) {
+  // Opens the bundle at `path` and passes it to `pictures`, with the path of
+  // its EPUB.
+  void Open(const std::string& path, const std::string& epub = "/pages/book.epub") {
     file.Close();
     ASSERT_EQ(file.Open(storage, path, bn::core::OpenMode::kRead), bn::core::StorageStatus::kOk);
     ASSERT_EQ(bundle.Open(file), bn::epub::BundleStatus::kOk);
-    pictures.Book(bundle, path);
+    pictures.Book(bundle, epub);
   }
   // Makes the page's pictures, and returns how many steps that took.
   int Make() {
@@ -118,7 +119,7 @@ struct Fixture {
   PagePictures pictures{storage, clock, "/.picture-cache", 4, 100};
 };
 
-TEST(PagePictures, MakesAPictureFromTheEpubBesideItsBundleAndSuppliesItsRowsAsInk) {
+TEST(PagePictures, MakesAPictureFromItsBooksEpubAndSuppliesItsRowsAsInk) {
   for (const bool deflate : {true, false}) {
     Fixture fixture;
     const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(12, 6)}};
@@ -171,54 +172,40 @@ TEST(PagePictures, MakesAGifAsItMakesAPng) {
   }
 }
 
-TEST(PagePictures, FindsTheEpubAtThePathThatTheImportCheckNamedTheBundleAfter) {
-  const std::vector<std::pair<std::string, std::string>> cases = {
-      {"/pages/alice.bundle", "/books/alice.epub"},
-      {"/pages/fiction-alice.bundle", "/books/fiction/alice.epub"},
-      {"/pages/a-b-c.bundle", "/books/a-b/c.epub"},
-      {"/pages/a-b-c.bundle", "/books/a/b-c.epub"},
-      {"/pages/top.bundle", "/top.epub"},
-      {"/pages/x-y.bundle", "/x/y.epub"},
-      {"/pages/fiction-alice.bundle", "/pages/fiction-alice.epub"},
-  };
-  for (const auto& [bundle, epub] : cases) {
-    Fixture fixture;
-    const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(4, 4)}};
-    ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, epub, bundle, files, {}));
-    fixture.Open(bundle);
-    ASSERT_EQ(fixture.pictures.Add(0, 4, 4), 0U);
-    fixture.Make();
-    EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << bundle << " of " << epub;
-    EXPECT_EQ(fixture.pictures.EpubPath(), epub);
-  }
-}
-
-TEST(PagePictures, SkipsAFileWithTheEpubsNameThatIsNotTheBundlesEpubAndReportsAMissingEpub) {
+TEST(PagePictures, ReportsAMissingEpubWhereTheFileAtItsPathIsAnotherOrIsGone) {
   Fixture fixture;
   const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(8, 8)}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/alice.epub", "/pages/alice.bundle", files, {}));
-  // Beside it, as long as its EPUB and with another file in it; and in a
-  // folder, of another length.
-  const std::vector<PictureFile> others = {{.name = "OEBPS/b.png", .bytes = LevelsPng(8, 8)}};
-  fixture.storage.Put("/pages/alice.epub", bn::test::PictureEpub(others));
-  ASSERT_EQ(fixture.storage.Contents("/pages/alice.epub").size(), fixture.storage.Contents("/books/alice.epub").size());
-  fixture.Open("/pages/alice.bundle");
+  fixture.Open("/pages/alice.bundle", "/books/alice.epub");
   ASSERT_EQ(fixture.pictures.Add(0, 8, 8), 0U);
   fixture.Make();
   EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
   EXPECT_EQ(fixture.pictures.EpubPath(), "/books/alice.epub");
 
-  // With its EPUB removed, and the picture made at another size so that the
+  // Another EPUB of the same length at its path, with another file in it; and
+  // no file there at all. Each picture is made at another size, so that the
   // cache does not have it.
-  fixture.pictures.NoBook();  // It holds the EPUB open while its book is open.
-  ASSERT_EQ(fixture.storage.Remove("/books/alice.epub"), bn::core::StorageStatus::kOk);
-  fixture.Open("/pages/alice.bundle");
-  ASSERT_EQ(fixture.pictures.Add(0, 4, 4), 0U);
-  fixture.Make();
-  EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
-  EXPECT_STREQ(fixture.pictures.Note(0), "the viewer did not find its EPUB");
-  EXPECT_FALSE(fixture.pictures.EpubFound());
-  EXPECT_FALSE(HasRow(fixture.pictures, 0, 4));
+  const std::vector<PictureFile> others = {{.name = "OEBPS/b.png", .bytes = LevelsPng(8, 8)}};
+  const Bytes other = bn::test::PictureEpub(others);
+  ASSERT_EQ(other.size(), fixture.storage.Contents("/books/alice.epub").size());
+  std::uint16_t size = 4;
+  for (const bool gone : {false, true}) {
+    fixture.pictures.NoBook();  // It holds the EPUB open while its book is open.
+    if (gone) {
+      ASSERT_EQ(fixture.storage.Remove("/books/alice.epub"), bn::core::StorageStatus::kOk);
+    } else {
+      fixture.storage.Put("/books/alice.epub", other);
+    }
+    fixture.Open("/pages/alice.bundle", "/books/alice.epub");
+    ASSERT_EQ(fixture.pictures.Add(0, size, size), 0U);
+    fixture.Make();
+    EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown) << gone;
+    EXPECT_STREQ(fixture.pictures.Note(0), "the viewer did not find its EPUB");
+    EXPECT_FALSE(fixture.pictures.EpubFound());
+    EXPECT_EQ(fixture.pictures.EpubPath(), "");
+    EXPECT_FALSE(HasRow(fixture.pictures, 0, size));
+    ++size;
+  }
 }
 
 TEST(PagePictures, FindsTheBundlesEpubEvenIfTheFileWasWrittenAtAnotherTime) {
@@ -229,7 +216,7 @@ TEST(PagePictures, FindsTheBundlesEpubEvenIfTheFileWasWrittenAtAnotherTime) {
   // written later.
   const Bytes epub = fixture.storage.Contents("/books/book.epub");
   fixture.storage.Put("/books/book.epub", epub);
-  fixture.Open("/pages/book.bundle");
+  fixture.Open("/pages/book.bundle", "/books/book.epub");
   ASSERT_EQ(fixture.pictures.Add(0, 4, 4), 0U);
   fixture.Make();
   EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);

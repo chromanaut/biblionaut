@@ -181,9 +181,9 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
   }
   glyphs.UseOwnPictures(own);
 
-  // PagePictures makes the book's pictures from its EPUB, which it finds
-  // beside the bundle, and caches them in the bundle's folder, as the viewer
-  // does on the card.
+  // PagePictures makes the book's pictures from its EPUB, which is beside
+  // the bundle with .epub in place of .bundle, and caches them under the
+  // bundle's folder, where the viewer caches them on the card.
   const std::filesystem::path bundlePath(source.bundlePath);
   const std::filesystem::path folder =
       bundlePath.has_parent_path() ? bundlePath.parent_path() : std::filesystem::path(".");
@@ -193,7 +193,11 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
     return false;
   }
   reader::PagePictures pictures(storage, clock, kPictureCache, panel.levels, glyphs.PageWidth());
-  pictures.Book(source.bundle, "/" + bundlePath.filename().string());
+  std::string epubName = bundlePath.filename().string();
+  if (epubName.ends_with(".bundle")) {
+    epubName.resize(epubName.size() - std::string_view(".bundle").size());
+  }
+  pictures.Book(source.bundle, "/" + epubName + ".epub");
   glyphs.UsePictureRows(&pictures);
 
   drawer.Begin(source.reader, source.chapter, source.lines, {.panel = glyphs, .own = own, .pictures = pictures},

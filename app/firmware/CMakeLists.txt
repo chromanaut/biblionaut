@@ -92,7 +92,7 @@ option(BN_BOOK_CHECK_BRIEF "With BN_BOOK_CHECK: open every book and read none th
 option(BN_LAYOUT_CHECK "Time the layout code, and set the text on the SD card, at start and at each press of Power" OFF)
 
 # For timing, on a device, the pages of books: the chapter pager lays out
-# every chapter of the bundles in /pages on the SD card in pages, in each
+# every chapter of the bundles in /.biblionaut/bundles on the SD card in pages, in each
 # way that a person reading can arrive at a page (reader/pages_check.h
 # describes the check):
 #
@@ -113,9 +113,9 @@ option(BN_PAGES_CHECK "Set the chapters of the bundles on the SD card in pages, 
 # Such a firmware runs the check at start, and again at each press of the
 # Power button. It writes a bundle for each book to the card, in /imported
 # or in the folder that BN_IMPORT_CHECK_FOLDER names:
-# -DBN_IMPORT_CHECK_FOLDER=/pages puts them where the pages check looks for
-# bundles. It cannot be combined with BN_STORAGE_CHECK, BN_BOOK_CHECK,
-# BN_LAYOUT_CHECK or BN_PAGES_CHECK.
+# -DBN_IMPORT_CHECK_FOLDER=/.biblionaut/bundles puts them where the book
+# viewer and the pages check look for bundles. It cannot be combined with
+# BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK or BN_PAGES_CHECK.
 option(BN_IMPORT_CHECK "Make a bundle of every book on the SD card and import its chapters, at start and at each press of Power" OFF)
 set(BN_IMPORT_CHECK_FOLDER "" CACHE STRING "With BN_IMPORT_CHECK: the folder of the SD card the bundles are made in, if not /imported")
 
@@ -156,9 +156,9 @@ option(BN_DRAWING_TOUR "With BN_DRAWING_VIEWER: go round the drawings twice by i
 option(BN_TEXT_VIEWER "Show the text on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
 option(BN_TEXT_TOUR "With BN_TEXT_VIEWER: go through the text in each face at each size by itself" OFF)
 
-# A firmware that shows the books imported into the bundles in /pages on
-# the SD card (`bn-bundle import` makes one on a computer), a page at a
-# time, set in the faces of the fonts image in the fonts partition, in
+# A firmware that shows the books in /books on the SD card, from the bundles
+# it makes of them in /.biblionaut/bundles (`bn-bundle import` makes one on
+# a computer), a page at a time, set in the faces of the fonts image in the fonts partition, in
 # place of the test pattern (reader/book_viewer.h describes how):
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON build flash    (back to normal: -DBN_BOOK_VIEWER=OFF)

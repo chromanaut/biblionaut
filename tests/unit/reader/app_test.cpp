@@ -22,6 +22,7 @@
 #include "power_fakes.h"
 #include "reader/book_check.h"
 #include "reader/book_viewer.h"
+#include "reader/card_paths.h"
 #include "reader/drawing_viewer.h"
 #include "reader/import_check.h"
 #include "reader/layout_check.h"
@@ -642,8 +643,10 @@ TEST(App, CanImportTheBooksOnTheCardAtStartAndAtEachPressOfPower) {
   EXPECT_EQ(fixture.app.ImportChecker()->Totals().documents, 5U);
   EXPECT_NE(fixture.Metrics().find("import_check=1["), std::string::npos) << fixture.Metrics();
   // It writes the book's bundle to the card.
-  ASSERT_TRUE(fixture.storage.Has("/imported/a.bundle"));
-  const std::vector<std::uint8_t> first = fixture.storage.Contents("/imported/a.bundle");
+  ASSERT_TRUE(fixture.storage.Has(std::string(bn::reader::ImportCheck::kFolder) + "/" +
+                                  bn::reader::BundleName("/books/a.epub")));
+  const std::vector<std::uint8_t> first = fixture.storage.Contents(std::string(bn::reader::ImportCheck::kFolder) + "/" +
+                                                                   bn::reader::BundleName("/books/a.epub"));
 
   const auto passedLines = [&fixture] {
     int count = 0;
@@ -659,7 +662,9 @@ TEST(App, CanImportTheBooksOnTheCardAtStartAndAtEachPressOfPower) {
   fixture.RunFor(5'100'000);
   EXPECT_EQ(fixture.app.ImportChecker()->CurrentState(), ImportState::kPassed);
   EXPECT_EQ(passedLines(), 2);
-  EXPECT_EQ(fixture.storage.Contents("/imported/a.bundle"), first);
+  EXPECT_EQ(fixture.storage.Contents(std::string(bn::reader::ImportCheck::kFolder) + "/" +
+                                     bn::reader::BundleName("/books/a.epub")),
+            first);
 }
 
 TEST(App, SetsTheImportChecksBudgetFromTheMemoryTheDeviceHas) {
@@ -687,13 +692,14 @@ TEST(App, SetsTheImportChecksBudgetFromTheMemoryTheDeviceHas) {
 TEST(App, MakesTheBundlesOfImportedBooksInTheGivenFolder) {
   AppFixture fixture;
   fixture.storage.Put("/books/a.epub", bn::test::Epub(bn::test::BookOfEveryKind()));
-  fixture.app.CheckImport("/pages");
+  fixture.app.CheckImport(bn::reader::kBundleFolder);
   fixture.app.Start();
   ASSERT_NE(fixture.app.ImportChecker(), nullptr);
-  EXPECT_EQ(fixture.app.ImportChecker()->Folder(), "/pages");
+  EXPECT_EQ(fixture.app.ImportChecker()->Folder(), bn::reader::kBundleFolder);
   fixture.RunFor(5'100'000);
   EXPECT_EQ(fixture.app.ImportChecker()->CurrentState(), bn::reader::ImportCheck::State::kPassed);
-  EXPECT_TRUE(fixture.storage.Has("/pages/a.bundle"));
+  EXPECT_TRUE(
+      fixture.storage.Has(std::string(bn::reader::kBundleFolder) + "/" + bn::reader::BundleName("/books/a.epub")));
   EXPECT_FALSE(fixture.storage.Has("/imported"));
 }
 

@@ -28,13 +28,10 @@ namespace bn::reader {
 //
 // A bundle holds no pictures, only where each one is in the book's EPUB
 // (epub/bundle.h), so PagePictures reads a picture that the cache does not
-// have from the EPUB. It finds the EPUB by the bundle's name
-// (reader/book_epub.h): the EPUB is the first file, among the names it may
-// have, whose length is the one the bundle records for its EPUB, and whose
-// ZIP directory has the checksum the bundle records
-// (epub::ZipDirectorySum). So PagePictures does not open the EPUB for a
-// book whose pictures the cache has, looks for only one of these names at
-// a time, and lists no folder.
+// have from the EPUB. It reads the EPUB at the path it is given if the file
+// has the length the bundle records for its EPUB, and its ZIP directory has
+// the checksum the bundle records (epub::ZipDirectorySum). PagePictures does
+// not open the EPUB for a book whose pictures the cache has.
 //
 // The cache knows a picture by what the bundle records about it: its
 // source is the checksum of its EPUB's directory and where its entry
@@ -87,9 +84,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
   ~PagePictures() = default;
 
   // Sets the book whose pages these are: its open bundle, which outlasts
-  // its use here, and the path through which the bundle was opened. Forgets
-  // the previous book's EPUB, and does not look for this book's EPUB yet.
-  void Book(epub::Bundle& bundle, std::string_view bundlePath);
+  // its use here, and the path of the EPUB it was made from. Forgets the
+  // previous book's EPUB, and does not check this book's EPUB yet.
+  void Book(epub::Bundle& bundle, std::string_view epubPath);
   // No book.
   void NoBook() noexcept;
 
@@ -152,10 +149,10 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // How far the search for the book's EPUB has progressed.
   enum class Epub : std::uint8_t {
     kUnknown,  // Not looked for.
-    kLooking,  // The next of the EPUB's possible names is to be checked.
+    kLooking,  // The EPUB is to be checked.
     kSumming,  // A file of the right length is open, and its directory's checksum is being computed.
     kFound,
-    kAbsent,  // No file with any of the names is the EPUB.
+    kAbsent,  // The file at the path is missing, or is not the EPUB.
   };
 
   // How far making the current picture has progressed.
@@ -221,10 +218,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
   std::array<std::uint8_t, 256> inkOf_{};
 
   epub::Bundle* bundle_ = nullptr;
-  std::string bundlePath_;
+  std::string bookEpub_;  // The path of the book's EPUB.
   Epub epub_ = Epub::kUnknown;
-  std::size_t nameAt_ = 0;  // Which of the EPUB's possible names to check next.
-  std::string epubPath_;
+  std::string epubPath_;  // The same, once it has been checked.
   const char* epubNote_ = nullptr;
 
   std::array<Picture, kMostPictures> pictures_{};

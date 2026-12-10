@@ -3,8 +3,8 @@
 
 A device runs the pages check (reader/pages_check.h) to measure how long
 it takes to lay out the pages of a book: the check lays out every
-chapter of the bundles in the card's pages folder in pages, in each of
-the ways that someone reading can reach a page. This test runs it in the
+chapter of the bundles in the book viewer's folder of bundles on the
+card in pages, in each of the ways that someone reading can reach a page. This test runs it in the
 desktop application, over a folder that stands in for the card, on
 bundles that the test makes: one whose chapters `bn-bundle
 write-chapter` writes from chapters generated here, and one that
@@ -91,7 +91,7 @@ def said_of_bundles(lines: list[str]) -> dict[str, dict]:
     numbers: dict[str, str] = {}
     found: dict[str, dict] = {}
     for line in lines:
-        match = re.fullmatch(r"pages check: bundle (\d+) is /pages/(.+)\.", line)
+        match = re.fullmatch(r"pages check: bundle (\d+) is /\.biblionaut/bundles/(.+)\.", line)
         if match:
             numbers[match.group(1)] = match.group(2)
             found[match.group(2)] = {}
@@ -150,7 +150,7 @@ def main() -> int:
     work = Path(sys.argv[6])
     shutil.rmtree(work, ignore_errors=True)
     card = work / "card"
-    pages = card / "pages"
+    pages = card / ".biblionaut" / "bundles"
     pages.mkdir(parents=True)
     capture = work / "capture.bin"
     try:
@@ -220,7 +220,7 @@ def main() -> int:
         lines = run_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)
         expect("pages check: passed." not in lines, f"the pages check should fail:\n{everything}")
-        expect(any(re.fullmatch(r"pages check: bundle \d+: FAILED\. /pages/not-one\.bundle: the check cannot read it "
+        expect(any(re.fullmatch(r"pages check: bundle \d+: FAILED\. /\.biblionaut/bundles/not-one\.bundle: the check cannot read it "
                                 r"as a bundle: .+\.", line) for line in lines),
                f"the pages check did not log that it cannot read not-one.bundle:\n{everything}")
         expect(any(line.startswith("pages check: FAILED: the check could not lay out 1 of 2 bundles,")
@@ -234,9 +234,9 @@ def main() -> int:
         # No folder of bundles at all.
         shutil.rmtree(pages)
         lines = run_check(app, trace_tool, card, capture)
-        expect(any(line.startswith("pages check: FAILED. The check cannot list /pages: ") for line in lines)
+        expect(any(line.startswith("pages check: FAILED. The check cannot list /.biblionaut/bundles: ") for line in lines)
                and "pages check: passed." not in lines,
-               "with no folder, the pages check did not report that it cannot list /pages:\n" + "\n".join(lines))
+               "with no folder, the pages check did not report that it cannot list /.biblionaut/bundles:\n" + "\n".join(lines))
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1

@@ -247,7 +247,7 @@ std::string Hex8(std::uint32_t value) {
 
 TEST(PagesCheck, DoesNothingUntilItIsBegun) {
   CheckFixture fixture;
-  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(1, 10)});
+  PutBundle(fixture.storage, "/.biblionaut/bundles/a.bundle", {MadeUpChapter(1, 10)});
   const std::size_t readsBefore = fixture.storage.reads.size();
   for (int turn = 0; turn < 10; ++turn) {
     fixture.check->Tick();
@@ -259,7 +259,7 @@ TEST(PagesCheck, DoesNothingUntilItIsBegun) {
 
 TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndLogsTheResults) {
   CheckFixture fixture;
-  const std::string path = "/pages/a.bundle";
+  const std::string path = "/.biblionaut/bundles/a.bundle";
   const TestChapter longOne = OneLongParagraph(4000);
   // The bundle holds the long paragraph as several blocks, each continuing the
   // one before.
@@ -332,7 +332,7 @@ TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndLogsTheResults) {
   EXPECT_GT(again.longestStepUs, 0U);
   EXPECT_EQ(fixture.Figures(Way::kDown).longestStepUs, 0U);
 
-  EXPECT_NE(fixture.LineWith("pages check: bundle 1 is /pages/a.bundle."), "") << fixture.AllLines();
+  EXPECT_NE(fixture.LineWith("pages check: bundle 1 is /.biblionaut/bundles/a.bundle."), "") << fixture.AllLines();
   EXPECT_NE(
       fixture.LineWith("pages check: bundle 1: 4 chapters of 5 documents, " + std::to_string(blocks) + " blocks, "),
       "");
@@ -350,7 +350,7 @@ TEST(PagesCheck, SetsABlockFromItsStartForEveryPageFurtherDownIt) {
   // four more, before the line end that a block leaves room for.
   const TestChapter one = OneLongParagraph((bn::epub::kSegmentMostBlockCharacters - 5) / 38 * 7);
   ASSERT_EQ(bn::test::CutIntoBlocks(one.paragraphs[0]).size(), 1U);
-  PutBundle(fixture.storage, "/pages/long.bundle", {one});
+  PutBundle(fixture.storage, "/.biblionaut/bundles/long.bundle", {one});
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
@@ -378,7 +378,7 @@ TEST(PagesCheck, HyphenatesWithTheBuiltInTableItIsGiven) {
   CheckFixture broken;
   broken.GiveBuiltIn(BetweenAAndB());
   for (CheckFixture* fixture : {&plain, &broken}) {
-    PutBundle(fixture->storage, "/pages/a.bundle", {MadeUpChapter(5, 60)});
+    PutBundle(fixture->storage, "/.biblionaut/bundles/a.bundle", {MadeUpChapter(5, 60)});
     fixture->check->Begin();
     fixture->RunToTheEnd();
     ASSERT_EQ(fixture->check->CurrentState(), State::kPassed) << fixture->AllLines();
@@ -386,14 +386,14 @@ TEST(PagesCheck, HyphenatesWithTheBuiltInTableItIsGiven) {
   EXPECT_TRUE(broken.check->Hyphenating());
   EXPECT_NE(broken.LineWith("words broken by the built-in table, "), "") << broken.AllLines();
   EXPECT_NE(broken.Figures(Way::kDown).checksum, plain.Figures(Way::kDown).checksum);
-  const std::array<Walked, 3> byHand = WalkByHand(broken.storage, "/pages/a.bundle", broken.builtIn);
+  const std::array<Walked, 3> byHand = WalkByHand(broken.storage, "/.biblionaut/bundles/a.bundle", broken.builtIn);
   EXPECT_EQ(broken.Figures(Way::kDown).checksum, byHand[0].checksum);
   EXPECT_EQ(broken.Figures(Way::kUp).checksum, byHand[1].checksum);
   EXPECT_EQ(broken.Figures(Way::kEntered).checksum, byHand[2].checksum);
 
   CheckFixture bad;
   bad.GiveBuiltIn({'n', 'o', 't', ' ', 'o', 'n', 'e'});
-  PutBundle(bad.storage, "/pages/a.bundle", {MadeUpChapter(5, 60)});
+  PutBundle(bad.storage, "/.biblionaut/bundles/a.bundle", {MadeUpChapter(5, 60)});
   bad.check->Begin();
   bad.RunToTheEnd();
   ASSERT_EQ(bad.check->CurrentState(), State::kPassed) << bad.AllLines();
@@ -424,8 +424,8 @@ TEST(PagesCheck, HyphenatesOnlyTextInTheTablesLanguage) {
       block.pieces.push_back(bn::test::BookText(text));
       chapter.blocks.push_back(block);
     }
-    EXPECT_EQ(fixture.storage.MakeDirectory("/pages"), StorageStatus::kOk);
-    EXPECT_TRUE(bn::test::WriteBundle(fixture.storage, "/pages/a.bundle", {chapter}, 700, {}, {}, book));
+    EXPECT_EQ(bn::core::MakeDirectories(fixture.storage, "/.biblionaut/bundles"), StorageStatus::kOk);
+    EXPECT_TRUE(bn::test::WriteBundle(fixture.storage, "/.biblionaut/bundles/a.bundle", {chapter}, 700, {}, {}, book));
     fixture.check->Begin();
     fixture.RunToTheEnd();
     EXPECT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
@@ -441,16 +441,16 @@ TEST(PagesCheck, HyphenatesOnlyTextInTheTablesLanguage) {
 
 TEST(PagesCheck, GoesThroughEveryBundleInTheFolderAndSkipsEverythingElse) {
   CheckFixture fixture;
-  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(6, 30)});
-  PutBundle(fixture.storage, "/pages/b.bundle", {MadeUpChapter(7, 50), MadeUpChapter(8, 20)});
+  PutBundle(fixture.storage, "/.biblionaut/bundles/a.bundle", {MadeUpChapter(6, 30)});
+  PutBundle(fixture.storage, "/.biblionaut/bundles/b.bundle", {MadeUpChapter(7, 50), MadeUpChapter(8, 20)});
   // What a Mac leaves beside a file it copies, a hidden file, a hidden folder
   // and a folder: none of them is a bundle for the check to open.
-  fixture.storage.Put("/pages/._a.bundle", {1, 2, 3});
-  fixture.storage.Put("/pages/.hidden", {1, 2, 3});
-  fixture.storage.Put("/pages/.Trashes/c.bundle", {1, 2, 3});
-  PutBundle(fixture.storage, "/pages/inside/c.bundle", {MadeUpChapter(9, 30)});
-  const std::array<Walked, 3> first = WalkByHand(fixture.storage, "/pages/a.bundle", {});
-  const std::array<Walked, 3> second = WalkByHand(fixture.storage, "/pages/b.bundle", {});
+  fixture.storage.Put("/.biblionaut/bundles/._a.bundle", {1, 2, 3});
+  fixture.storage.Put("/.biblionaut/bundles/.hidden", {1, 2, 3});
+  fixture.storage.Put("/.biblionaut/bundles/.Trashes/c.bundle", {1, 2, 3});
+  PutBundle(fixture.storage, "/.biblionaut/bundles/inside/c.bundle", {MadeUpChapter(9, 30)});
+  const std::array<Walked, 3> first = WalkByHand(fixture.storage, "/.biblionaut/bundles/a.bundle", {});
+  const std::array<Walked, 3> second = WalkByHand(fixture.storage, "/.biblionaut/bundles/b.bundle", {});
 
   fixture.check->Begin();
   fixture.RunToTheEnd();
@@ -464,7 +464,7 @@ TEST(PagesCheck, GoesThroughEveryBundleInTheFolderAndSkipsEverythingElse) {
   }
   EXPECT_EQ(fixture.Figures(Way::kDown).checksum, second[0].checksum);
   EXPECT_NE(fixture.LineWith("checksum " + Hex8(first[0].checksum) + "."), "") << fixture.AllLines();
-  EXPECT_NE(fixture.LineWith("pages check: bundle 2 is /pages/b.bundle."), "");
+  EXPECT_NE(fixture.LineWith("pages check: bundle 2 is /.biblionaut/bundles/b.bundle."), "");
   EXPECT_NE(fixture.LineWith("pages check: 2 bundles, 3 chapters, 100 blocks, "), "");
   EXPECT_EQ(fixture.LineWith("FAILED"), "");
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
@@ -476,30 +476,31 @@ TEST(PagesCheck, FailsWhenTheFolderIsMissingOrHasNoBundle) {
   none.check->Begin();
   none.RunToTheEnd();
   EXPECT_EQ(none.check->CurrentState(), State::kFailed);
-  EXPECT_NE(none.LineWith("pages check: FAILED. The check cannot list /pages: "), "") << none.AllLines();
+  EXPECT_NE(none.LineWith("pages check: FAILED. The check cannot list /.biblionaut/bundles: "), "") << none.AllLines();
 
   CheckFixture empty;
-  empty.storage.Put("/pages/.hidden", {1});
+  empty.storage.Put("/.biblionaut/bundles/.hidden", {1});
   empty.check->Begin();
   empty.RunToTheEnd();
   EXPECT_EQ(empty.check->CurrentState(), State::kFailed);
-  EXPECT_NE(empty.LineWith("pages check: FAILED. /pages holds no bundle."), "") << empty.AllLines();
+  EXPECT_NE(empty.LineWith("pages check: FAILED. /.biblionaut/bundles holds no bundle."), "") << empty.AllLines();
   EXPECT_EQ(empty.Recorded(bn::reader::kSpanPagesCheck), std::vector<std::uint32_t>{0});
   EXPECT_EQ(empty.storage.ListedCount(), 0);
 }
 
 TEST(PagesCheck, LogsWhichFileIsNotABundleAndContinuesWithTheNext) {
   CheckFixture fixture;
-  fixture.storage.Put("/pages/a-is-not.bundle", Bytes(9000, 0x5A));
-  PutBundle(fixture.storage, "/pages/b.bundle", {MadeUpChapter(10, 30)});
-  const std::array<Walked, 3> byHand = WalkByHand(fixture.storage, "/pages/b.bundle", {});
+  fixture.storage.Put("/.biblionaut/bundles/a-is-not.bundle", Bytes(9000, 0x5A));
+  PutBundle(fixture.storage, "/.biblionaut/bundles/b.bundle", {MadeUpChapter(10, 30)});
+  const std::array<Walked, 3> byHand = WalkByHand(fixture.storage, "/.biblionaut/bundles/b.bundle", {});
 
   fixture.check->Begin();
   fixture.RunToTheEnd();
   EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
   EXPECT_EQ(fixture.check->Bundles(), 2U);
   EXPECT_EQ(fixture.check->BundlesFailed(), 1U);
-  EXPECT_NE(fixture.LineWith("pages check: bundle 1: FAILED. /pages/a-is-not.bundle: the check cannot read it as a "),
+  EXPECT_NE(fixture.LineWith(
+                "pages check: bundle 1: FAILED. /.biblionaut/bundles/a-is-not.bundle: the check cannot read it as a "),
             "")
       << fixture.AllLines();
   EXPECT_EQ(fixture.check->Totals().ways[0].pages, byHand[0].pages);
@@ -516,7 +517,7 @@ TEST(PagesCheck, EndsWithItsFilesClosedWhereverTheCardStopsResponding) {
   int whole = 0;
   {
     CheckFixture fixture;
-    PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(11, 40), MadeUpChapter(12, 10)});
+    PutBundle(fixture.storage, "/.biblionaut/bundles/a.bundle", {MadeUpChapter(11, 40), MadeUpChapter(12, 10)});
     fixture.check->Begin();
     whole = fixture.RunToTheEnd();
     ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
@@ -525,7 +526,7 @@ TEST(PagesCheck, EndsWithItsFilesClosedWhereverTheCardStopsResponding) {
   int failed = 0;
   for (int after = 0; after < whole - 1; after += std::max(1, whole / 23)) {
     CheckFixture fixture;
-    PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(11, 40), MadeUpChapter(12, 10)});
+    PutBundle(fixture.storage, "/.biblionaut/bundles/a.bundle", {MadeUpChapter(11, 40), MadeUpChapter(12, 10)});
     fixture.check->Begin();
     for (int turn = 0; turn < after; ++turn) {
       fixture.check->Tick();
@@ -548,7 +549,7 @@ TEST(PagesCheck, EndsWithItsFilesClosedWhereverTheCardStopsResponding) {
 
 TEST(PagesCheck, StopsATurnOnceItHasWorkedASliceAndLogsNoMoreThanTheSerialLineHolds) {
   CheckFixture fixture;
-  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(13, 120), OneLongParagraph(3000)});
+  PutBundle(fixture.storage, "/.biblionaut/bundles/a.bundle", {MadeUpChapter(13, 120), OneLongParagraph(3000)});
   fixture.check->Begin();
   int turns = 0;
   std::uint64_t longestTurnUs = 0;
@@ -573,7 +574,7 @@ TEST(PagesCheck, StopsATurnOnceItHasWorkedASliceAndLogsNoMoreThanTheSerialLineHo
 
 TEST(PagesCheck, ProducesTheSameResultsAgainAndIgnoresBeginWhileRunning) {
   CheckFixture fixture;
-  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(14, 60)});
+  PutBundle(fixture.storage, "/.biblionaut/bundles/a.bundle", {MadeUpChapter(14, 60)});
   fixture.check->Begin();
   for (int turn = 0; turn < 5; ++turn) {
     fixture.check->Tick();
@@ -603,7 +604,7 @@ TEST(PagesCheck, ProducesTheSameResultsAgainAndIgnoresBeginWhileRunning) {
 
 TEST(PagesCheck, LogsEachFindingInOneCompleteLine) {
   CheckFixture fixture;
-  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(15, 80), OneLongParagraph(2000)});
+  PutBundle(fixture.storage, "/.biblionaut/bundles/a.bundle", {MadeUpChapter(15, 80), OneLongParagraph(2000)});
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();

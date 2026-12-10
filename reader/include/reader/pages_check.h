@@ -23,6 +23,7 @@
 #include "layout/page_chooser.h"
 #include "layout/page_digest.h"
 #include "layout/paragraph_setter.h"
+#include "reader/card_paths.h"
 #include "reader/device_check.h"
 #include "reader/storage_meter.h"
 
@@ -97,8 +98,9 @@ class PagesCheck final : public DeviceCheck {
   enum class Way : std::uint8_t { kDown, kUp, kEntered, kDownTimed };
   static constexpr std::size_t kWays = 4;
 
-  // Where the bundles are on the card.
-  static constexpr std::string_view kFolder = "/pages";
+  // Where the bundles are on the card: the book viewer's bundles
+  // (reader/card_paths.h).
+  static constexpr std::string_view kFolder = kBundleFolder;
   // How the check lays out a page: as `bn-pages` does by default.
   static constexpr std::uint16_t kWidth = 1760;
   static constexpr std::uint16_t kHeight = 760;

@@ -8,10 +8,11 @@ it two chapters that this test describes: a centered heading in bold, and
 paragraphs with margins and an indent, one of them justified, enough for
 several pages. It writes an empty document between them, and writes every
 other document as empty too, so that no chapter is left for the viewer to
-import: the book's EPUB is on no card here. The test runs the desktop
-application with BN_BOOK naming the image and BN_BOOK_JUSTIFY set to
-book, so that the viewer justifies lines as the book asks, over a folder
-that stands for the card with the bundle in its pages folder. It presses
+import. The test runs the desktop application with BN_BOOK naming the image
+and BN_BOOK_JUSTIFY set to book, so that the viewer justifies lines as the
+book asks, over a folder that stands for the card, with the book's EPUB in
+its books folder and the bundle where `bn-bundle card-path` says the viewer
+keeps it. It presses
 the buttons: Down through the first chapter into the second, and once
 more, where there is nothing to show; Up; Right; Left; Down. The simulated
 X4 saves a picture of its panel at each refresh. A second run goes
@@ -54,7 +55,7 @@ What the test checks:
   - for a book that `bn-bundle` makes and imports from an EPUB written
     here, which holds a picture that stands by itself in the middle of its
     page (a PNG of the panel's four grays, also written here), the viewer
-    shows the picture from the EPUB beside the bundle: at its own size, at
+    shows the picture from the book's EPUB: at its own size, at
     the page's top margin and centered across, with the margin that
     BN_BOOK_MARGIN sets, each pixel at the level it had and nothing else on
     the page, and the viewer logs that it made the picture; the next run
@@ -235,6 +236,17 @@ def picture_book(path: Path) -> None:
         book.writestr("OEBPS/levels.png", levels_png(), zipfile.ZIP_DEFLATED)
 
 
+def card_bundle(bn_bundle: str, card: Path, epub: str, make_folders: bool = True) -> Path:
+    """Where the viewer keeps the bundle of the EPUB at `epub` on the card, as `bn-bundle card-path` says; with
+    `make_folders`, the folders above it are made."""
+    said = pages_tool.run(bn_bundle, "card-path", epub)
+    expect(said.returncode == 0, f"bn-bundle card-path {epub} exited with {said.returncode}")
+    path = card / said.stdout.decode().splitlines()[0].lstrip("/")
+    if make_folders:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Path, epub_alone: bool) -> None:
     """Checks that the viewer shows a picture that stands by itself from the EPUB beside its bundle: at its own
     size, in the middle of the page, each pixel at the level it had, and nothing else on the page; and that it
@@ -243,16 +255,17 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
     name = "epub-card" if epub_alone else "picture-card"
     card = work / name
     shutil.rmtree(card, ignore_errors=True)
-    (card / "pages").mkdir(parents=True)
+    (card / "books").mkdir(parents=True)
     book = work / "picture.epub"
     picture_book(book)
-    bundle = card / "pages" / "picture.bundle"
+    # On a card with the EPUB alone, the viewer makes the folders.
+    bundle = card_bundle(bn_bundle, card, "/books/picture.epub", make_folders=not epub_alone)
     if not epub_alone:
         made = pages_tool.run(bn_bundle, "make", book, bundle)
         expect(made.returncode == 0, f"bn-bundle make for the picture's book exited with {made.returncode}")
         imported = pages_tool.run(bn_bundle, "import", book, bundle, "all")
         expect(imported.returncode == 0, f"bn-bundle import for the picture's book exited with {imported.returncode}")
-    shutil.copyfile(book, card / "pages" / "picture.epub")
+    shutil.copyfile(book, card / "books" / "picture.epub")
     left = PICTURE_MARGIN + (PAGE_WIDTH - 2 * PICTURE_MARGIN - PICTURE_WIDTH) // 2
     said: list[list[str]] = []
     made_said: list[list[str]] = []
@@ -278,7 +291,7 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
         expect(pages_said(lines) and len(pictures) >= 2,
                f"the viewer did not show the page with a picture ({time}): {lines}")
         said.append([line for line in lines if line.startswith("book: picture ")])
-        made_said.append([line for line in lines if line.startswith("book: picture.bundle: its bundle made in ")
+        made_said.append([line for line in lines if line.startswith("book: picture.epub: its bundle made in ")
                           or line.startswith("book: chapter 1 imported in ")])
         given_up.append([line for line in lines if line.startswith("book: the viewer frees ")])
         # After the gray pass: the ink of each pixel of the page.
@@ -320,7 +333,7 @@ def main() -> int:
     app, bn_bundle, bn_pages, bn_font, bn_trace = sys.argv[1:6]
     fonts, table, work = Path(sys.argv[6]).resolve(), sys.argv[7], Path(sys.argv[8]).resolve()
     shutil.rmtree(work, ignore_errors=True)
-    (work / "card" / "pages").mkdir(parents=True)
+    (work / "card" / "books").mkdir(parents=True)
     try:
         # The image.
         preset = work / "courier.preset"
@@ -354,10 +367,10 @@ def main() -> int:
 
         # The book: at least three documents, of which the middle one, and
         # every one after the third, are empty. The viewer would import a
-        # document left as `make` leaves it, not imported, and would log
-        # that it could not: the book's EPUB is not on the card.
+        # document left as `make` leaves it, not imported.
         book = epub_tool.books(work)[0]
-        bundle = work / "card" / "pages" / "book.bundle"
+        shutil.copyfile(book, work / "card" / "books" / "book.epub")
+        bundle = card_bundle(bn_bundle, work / "card", "/books/book.epub")
         ran = pages_tool.run(bn_bundle, "make", book, bundle, "--written", 1_795_000_000)
         expect(ran.returncode == 0, f"bn-bundle make exited with {ran.returncode}")
         documents = int(re.search(rb"documents=(\d+)", ran.stdout).group(1))
@@ -406,7 +419,7 @@ def main() -> int:
         lines: list[str] = []
         # The panel is ten times as fast as an X4's, so that the presses
         # need not be seconds apart.
-        places = work / "card" / "pages" / ".places"
+        places = work / "card" / ".biblionaut" / "places"
         for apart in (1500, 5000, 20000):
             for old in work.glob("panel-*.png"):
                 old.unlink()
@@ -433,7 +446,7 @@ def main() -> int:
         expect(all(page["grays"] for page in said), f"the viewer logged a page shown without its grays: {lines}")
         # Every document of the book is imported, and no style sheet names a
         # family for its text: the viewer treats its body as serif.
-        expect(any(line.startswith("book: book.bundle: ") and f"{documents} chapters, its body serif; laid out in the "
+        expect(any(line.startswith("book: book.epub: ") and f"{documents} chapters, its body serif; laid out in the "
                    f"serif at {SIZES[1]} px" in line for line in lines),
                f"the viewer did not log the book's chapters and face: {lines[:2]}")
 

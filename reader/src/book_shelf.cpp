@@ -3,9 +3,7 @@
 #include <algorithm>
 #include <expected>
 #include <new>
-#include <utility>
 
-#include "core/checksum.h"
 #include "epub/zip.h"
 #include "log_line.h"
 
@@ -15,52 +13,28 @@ namespace {
 
 // The longest book name that the shelf lists.
 constexpr std::size_t kLongestName = 255;
-constexpr std::string_view kBundleEnding = ".bundle";
 constexpr std::string_view kEpubEnding = ".epub";
 
 char Folded(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
 
-// Whether two names are the same, ignoring case, as a card compares them.
-bool SameFolded(std::string_view a, std::string_view b) noexcept {
-  return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) { return Folded(x) == Folded(y); });
-}
-
 // Whether a file's name ends in ".epub", in any case.
 bool IsEpubName(std::string_view name) noexcept {
-  return name.size() >= kEpubEnding.size() && SameFolded(name.substr(name.size() - kEpubEnding.size()), kEpubEnding);
-}
-
-// The name of the book that a file belongs to: a bundle's name without
-// .bundle, which is how its EPUB is named (reader/book_epub.h), and an
-// EPUB's name without .epub.
-std::string_view BundleStem(std::string_view name) noexcept {
-  return name.ends_with(kBundleEnding) ? name.substr(0, name.size() - kBundleEnding.size()) : name;
-}
-std::string_view EpubStem(std::string_view name) noexcept { return name.substr(0, name.size() - kEpubEnding.size()); }
-
-// The name that the shelf lists an EPUB under: its bundle's name.
-std::string ListedName(std::string_view epub) { return std::string(EpubStem(epub)).append(kBundleEnding); }
-
-// Whether the shelf lists one name before another: a bundle by its own name,
-// an EPUB by its bundle's. An EPUB's own name does not always sort where its
-// bundle's does ("a.c.epub" comes before "a.epub", but "a.bundle" before
-// "a.c.bundle").
-bool ListedBefore(std::string_view a, std::string_view b) {
-  if (IsEpubName(a) && IsEpubName(b)) {
-    return ListedName(a) < ListedName(b);
+  if (name.size() < kEpubEnding.size()) {
+    return false;
   }
-  return a < b;
+  std::string_view ending = name;
+  ending.remove_prefix(name.size() - kEpubEnding.size());
+  return std::equal(ending.begin(), ending.end(), kEpubEnding.begin(), kEpubEnding.end(),
+                    [](char x, char y) { return Folded(x) == y; });
 }
 
-// Adds `name` to `kept`, which holds the first names in the order that the
-// shelf lists them (ListedBefore()) that it has found so far, `most` at
-// most: a name that comes after `most` others is left out, or pushes the
-// last one out. So the names kept are the first in order whatever order the
-// folder lists its files in, and the memory they take has a bound. All the
-// names in `kept` are of one kind. Returns false if a name was left out or
-// pushed out.
+// Adds `name` to `kept`, which holds the first names in order that the shelf
+// has found so far, `most` at most: a name that comes after `most` others is
+// left out, or pushes the last one out. So the names kept are the first in
+// order whatever order the folder lists its files in, and the memory they
+// take has a bound. Returns false if a name was left out or pushed out.
 bool KeepAmongTheFirst(std::vector<std::string>& kept, std::string_view name, std::size_t most) {
-  const auto place = std::upper_bound(kept.begin(), kept.end(), name, ListedBefore);
+  const auto place = std::upper_bound(kept.begin(), kept.end(), name);
   if (kept.size() < most) {
     kept.emplace(place, name);
     return true;
@@ -70,34 +44,6 @@ bool KeepAmongTheFirst(std::vector<std::string>& kept, std::string_view name, st
     kept.emplace(place, name);
   }
   return false;
-}
-
-// The name of the file that keeps the place of the book named `name`: the
-// name itself where the file's path is one that storage accepts. A longer
-// name becomes its beginning, a tilde, and the CRC-32 of the whole name in
-// eight hexadecimal digits, so that two long names that begin alike keep
-// their places in different files.
-std::string PlaceName(std::string_view name) {
-  const std::size_t most = core::Storage::kMaxPath - BookShelf::kPlaces.size() - 1;
-  if (name.size() <= most) {
-    return std::string(name);
-  }
-  constexpr std::size_t kMark = 9;  // The tilde and the digits.
-  std::size_t kept = most - kMark;
-  // The beginning ends between two characters, not inside one: a byte of
-  // the form 10xxxxxx continues a character of UTF-8.
-  while (kept > 0 && (static_cast<unsigned char>(name[kept]) & 0xC0U) == 0x80U) {
-    --kept;
-  }
-  const std::vector<std::uint8_t> bytes(name.begin(), name.end());
-  const std::uint32_t sum = core::Crc32(bytes);
-  std::string shortened(name.substr(0, kept));
-  shortened += '~';
-  constexpr std::string_view kHex = "0123456789abcdef";
-  for (unsigned shift = 32; shift != 0; shift -= 4) {
-    shortened += kHex[(sum >> (shift - 4)) & 0xFU];
-  }
-  return shortened;
 }
 
 // The statuses of a bundle that must be rebuilt from its EPUB.
@@ -123,15 +69,11 @@ BookShelf::~BookShelf() = default;
 
 void BookShelf::List() noexcept {
   names_.clear();
-  epubs_.clear();
-  // Every file in the folder, each a bundle or an EPUB.
   core::DirectoryHandle directory = core::kNoDirectory;
   if (storage_.OpenDirectory(kFolder, directory) != core::StorageStatus::kOk) {
     return;
   }
-  std::vector<std::string> bundles;
-  std::vector<std::string> epubs;
-  bool more = false;  // The folder holds more files of a kind than the shelf keeps.
+  bool more = false;  // The folder holds more EPUBs than the shelf keeps.
   std::array<char, kLongestName + 1> name{};
   std::size_t length = 0;
   core::FileInfo info;
@@ -139,63 +81,36 @@ void BookShelf::List() noexcept {
     const std::string_view found(name.data(), std::min(length, name.size()));
     // A name that begins with a dot is hidden, as are the `._` files a Mac
     // writes beside each file it copies to a card.
-    if (info.isDirectory || found.starts_with('.')) {
+    if (info.isDirectory || found.starts_with('.') || !IsEpubName(found)) {
       continue;
     }
-    // The first of each kind by name, not the first that the folder lists:
-    // a card lists its files in no order that means anything to a reader.
-    // EPUBs are kept in the order of their bundles' names, so that the EPUBs
-    // kept are those of the books listed.
-    if (!KeepAmongTheFirst(IsEpubName(found) ? epubs : bundles, found, kMostBooks)) {
+    // The first by name, not the first that the folder lists: a card lists
+    // its files in no order that means anything to a reader.
+    if (!KeepAmongTheFirst(names_, found, kMostBooks)) {
       more = true;
     }
   }
   storage_.CloseDirectory(directory);
-
-  // Lists each bundle, and each EPUB that has no bundle beside it as the
-  // bundle it is to have, in the order of their names.
-  const auto besideEpub = [](std::string_view bundle, std::string_view epub) {
-    return SameFolded(BundleStem(bundle), EpubStem(epub));
-  };
-  names_ = std::move(bundles);
-  const std::size_t listed = names_.size();
-  for (const std::string& epub : epubs) {
-    if (std::none_of(names_.begin(), names_.begin() + static_cast<std::ptrdiff_t>(listed),
-                     [&](const std::string& bundle) { return besideEpub(bundle, epub); })) {
-      names_.push_back(ListedName(epub));
-    }
-  }
-  std::sort(names_.begin(), names_.end());
-  if (more || names_.size() > kMostBooks) {
+  if (more) {
     stream_.SendText("book: the folder holds more books than the shelf lists; it lists the first by name");
-  }
-  names_.resize(std::min(names_.size(), kMostBooks));
-  // And the EPUB beside each, if there is one.
-  for (const std::string& bundle : names_) {
-    const auto epub = std::find_if(epubs.begin(), epubs.end(),
-                                   [&](const std::string& candidate) { return besideEpub(bundle, candidate); });
-    epubs_.push_back(epub == epubs.end() ? std::string() : *epub);
   }
 }
 
-std::string BookShelf::BundlePath() const {
+std::string BookShelf::EpubPath() const {
   std::string path(kFolder);
   path += '/';
   path += names_[book_];
   return path;
 }
 
-bool BookShelf::NameTooLong() const { return BundlePath().size() > core::Storage::kMaxPath; }
-
-std::string BookShelf::EpubBesidePath() const {
-  if (epubs_[book_].empty()) {
-    return {};
-  }
-  std::string path(kFolder);
+std::string BookShelf::BundlePath() const {
+  std::string path(kBundles);
   path += '/';
-  path += epubs_[book_];
+  path += BundleName(EpubPath());
   return path;
 }
+
+bool BookShelf::NameTooLong() const { return EpubPath().size() > core::Storage::kMaxPath; }
 
 std::string_view BookShelf::BeginOpen(std::size_t index) noexcept {
   book_ = index;
@@ -218,9 +133,12 @@ std::string_view BookShelf::BeginReopen() noexcept {
   remake_ = Remake::kNo;
   unusable_ = epub::BundleStatus::kOk;
   chapters_ = 0;
+  if (NameTooLong()) {
+    return core::StorageStatusName(core::StorageStatus::kBadPath);
+  }
   const core::StorageStatus opened = file_.Open(storage_, BundlePath(), core::OpenMode::kRead);
   if (opened != core::StorageStatus::kOk) {
-    if (opened == core::StorageStatus::kNotFound && !epubs_[book_].empty()) {
+    if (opened == core::StorageStatus::kNotFound) {
       remake_ = Remake::kNoBundle;
     }
     return core::StorageStatusName(opened);
@@ -267,10 +185,10 @@ void BookShelf::ToMakeAgain(Remake why) noexcept {
 }
 
 bool BookShelf::BeginCheck() noexcept {
-  const std::string path = EpubBesidePath();
-  if (path.empty() || checked_) {
+  if (checked_) {
     return false;
   }
+  const std::string path = EpubPath();
   // The shelf does not check an EPUB removed since it listed the books.
   core::FileInfo info;
   if (storage_.Stat(path, info) != core::StorageStatus::kOk || info.isDirectory) {
@@ -282,21 +200,26 @@ bool BookShelf::BeginCheck() noexcept {
   }
   check_.reset(new (std::nothrow) EpubCheck());
   if (!check_) {
-    stream_.SendText("book: no memory to check the EPUB beside its bundle; the shelf uses the bundle as it is");
+    stream_.SendText("book: no memory to check the EPUB of its bundle; the shelf uses the bundle as it is");
     return false;
   }
   if (const core::StorageStatus opened = check_->file.Open(storage_, path, core::OpenMode::kRead);
       opened != core::StorageStatus::kOk) {
     check_.reset();
     LogLine line;
-    line.Text("book: the shelf cannot open the EPUB beside its bundle (")
+    line.Text("book: the shelf cannot open the EPUB of its bundle (")
         .Text(core::StorageStatusName(opened))
         .Text("); it uses the bundle as it is");
     stream_.SendText(line.View());
     return false;
   }
   // An EPUB that is not a ZIP file cannot be one a bundle was built from.
-  if (check_->archive.Open(check_->file) != epub::ZipStatus::kOk) {
+  if (const epub::ZipStatus opened = check_->archive.Open(check_->file); opened != epub::ZipStatus::kOk) {
+    check_.reset();
+    if (opened == epub::ZipStatus::kStorageFailed) {
+      CannotCheck();
+      return false;
+    }
     ToMakeAgain(Remake::kOtherEpub);
     return false;
   }
@@ -308,16 +231,27 @@ bool BookShelf::CheckStep() noexcept {
   if (check_->sum.Step()) {
     return true;
   }
-  const bool same =
-      check_->sum.Status() == epub::ZipStatus::kOk && check_->sum.Checksum() == bundle_.Book().epubDirectoryChecksum;
+  const epub::ZipStatus status = check_->sum.Status();
+  const bool same = status == epub::ZipStatus::kOk && check_->sum.Checksum() == bundle_.Book().epubDirectoryChecksum;
   check_.reset();
   opening_ = false;
+  if (status == epub::ZipStatus::kStorageFailed) {
+    CannotCheck();
+    return false;
+  }
   if (!same) {
     ToMakeAgain(Remake::kOtherEpub);
     return false;
   }
   checked_ = true;
   return false;
+}
+
+void BookShelf::CannotCheck() noexcept {
+  // A card can fail one read and succeed at the next, and the bundle is far
+  // more likely to be the EPUB's than not, so the shelf keeps it, with every
+  // chapter imported into it, rather than make it again.
+  stream_.SendText("book: the card failed to read the EPUB of its bundle; the shelf uses the bundle as it is");
 }
 
 bool BookShelf::Opened() noexcept {
@@ -335,16 +269,12 @@ bool BookShelf::Opened() noexcept {
 std::string BookShelf::PlacePath() const {
   std::string path(kPlaces);
   path += '/';
-  path += PlaceName(names_[book_]);
-  return core::IsStoragePath(path) ? path : std::string();
+  path += BundleName(EpubPath());
+  return path;
 }
 
 bool BookShelf::ReadPlace() noexcept {
   const std::string path = PlacePath();
-  if (path.empty()) {
-    stream_.SendText("book: the shelf cannot save its place under its name");
-    return false;
-  }
   std::expected<epub::SavedPlace, epub::PlaceStatus> read = places_.Read(path);
   if (!read && read.error() == epub::PlaceStatus::kStoreFailed) {
     // A card can fail one read and succeed at the next.
@@ -419,12 +349,9 @@ void BookShelf::SavePlace() noexcept {
     return;
   }
   const std::string path = PlacePath();
-  if (path.empty()) {
-    return;
-  }
   const std::uint64_t began = clock_.NowUs();
   if (!placesMade_) {
-    const core::StorageStatus made = storage_.MakeDirectory(kPlaces);
+    const core::StorageStatus made = core::MakeDirectories(storage_, kPlaces);
     placesMade_ = made == core::StorageStatus::kOk || made == core::StorageStatus::kExists;
   }
   const epub::PlaceStatus status = places_.Write(path, place);

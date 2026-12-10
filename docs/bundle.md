@@ -122,6 +122,14 @@ Besides those pages, the object itself is 1.4 KB in a desktop build, most of it 
 ```
 ./build/host/tools/bundle/bn-bundle make book.epub book.bundle
 ./build/host/tools/bundle/bn-bundle info book.bundle
+./build/host/tools/bundle/bn-bundle card-path /books/book.epub
+```
+
+`card-path` prints where the [book viewer](book-viewer.md) keeps the bundle of the EPUB at that path on a card, and then where it keeps the place where the book was left:
+
+```
+/.biblionaut/bundles/book~5fd5981e.bundle
+/.biblionaut/places/book~5fd5981e.bundle
 ```
 
 `make` prints how many of each item it wrote, and how many passes it made through the EPUB's directory for the pictures:

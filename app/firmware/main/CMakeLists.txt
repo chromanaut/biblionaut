@@ -87,7 +87,7 @@ if(BN_PAGES_CHECK)
     message(FATAL_ERROR "BN_PAGES_CHECK would be timed while another check took the card's time, or the "
                         "processor's: configure with BN_STORAGE_CHECK, BN_BOOK_CHECK and BN_LAYOUT_CHECK OFF.")
   endif()
-  message(WARNING "This firmware sets the bundles in /pages on the SD card in pages at start and at each press of "
+  message(WARNING "This firmware sets the bundles in /.biblionaut/bundles on the SD card in pages at start and at each press of "
                   "Power. Configure with -DBN_PAGES_CHECK=OFF for a normal build.")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_PAGES_CHECK=1)
 endif()
@@ -151,7 +151,7 @@ if(BN_BOOK_VIEWER)
     message(FATAL_ERROR "BN_BOOK_VIEWER takes the panel, and the card's time with the checks: configure with the "
                         "checks, BN_DRAWING_VIEWER and BN_TEXT_VIEWER OFF.")
   endif()
-  message(WARNING "This firmware shows the books in the bundles of /pages on the SD card in place of the test pattern. "
+  message(WARNING "This firmware shows the books in /books on the SD card in place of the test pattern. "
                   "Configure with -DBN_BOOK_VIEWER=OFF for a normal build.")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_BOOK_VIEWER=1)
   if(BN_BOOK_TOUR)

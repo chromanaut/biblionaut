@@ -8,7 +8,7 @@ CTest runs it as `e2e.CorpusCosts`, so a change that makes a device do more work
 
 - **The device's own checks make the counts.**
   The desktop application runs the import check ([Importing books on a device](import-check.md)) over a folder that stands in for the card, with the books of `corpus/` in its books folder.
-  The import check builds each book's bundle in the card's `/pages` and imports every chapter into it.
+  The import check builds each book's bundle in the book viewer's folder on the card, `/.biblionaut/bundles`, and imports every chapter into it.
   The application then runs the pages check ([Timing pages on a device](pages-check.md)) over those bundles.
   The pages check lays out every chapter in pages three ways, down, up and entered, in the made-up face on the check's page, and breaks words with the built-in table for American English.
   Both checks run the same code that a device runs, in the same way, through the same card calls.

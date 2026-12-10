@@ -236,10 +236,10 @@ bn_add_unit_test(reader_tests
     unit/reader/actions_test.cpp
     unit/reader/app_test.cpp
     unit/reader/book_check_test.cpp
-    unit/reader/book_epub_test.cpp
     unit/reader/book_importer_test.cpp
     unit/reader/book_shelf_test.cpp
     unit/reader/book_viewer_test.cpp
+    unit/reader/card_paths_test.cpp
     unit/reader/drawing_viewer_test.cpp
     unit/reader/glyph_panel_test.cpp
     unit/reader/gray_rows_test.cpp

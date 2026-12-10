@@ -20,7 +20,8 @@ bundle, each chapter, the chapters together, and the two checksums); and
 the drop caps, the importer's steps and the memory used must be those
 that `bn-bundle import` printed.
 
-Then it tests a folder that the check is told to make its bundles in; a
+Then it tests the book viewer's folder of bundles, which the check is
+told to make its bundles in and makes with the folder above it; a
 file that is not a book, which fails the run while the check still
 imports the others, and which leaves no bundle; and a card with no book
 at all.
@@ -36,6 +37,7 @@ import shutil
 import subprocess
 import sys
 import time
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -121,8 +123,20 @@ def said_of_books(lines: list[str]) -> dict[str, list[str]]:
 
 
 def bundle_name(book: str) -> str:
-    """The name of the bundle of the book at `book`, a path under the books folder."""
-    return book.removesuffix(".epub").replace("/", "-") + ".bundle"
+    """The name of the bundle of the book at `book`, a path under the books folder, as the book viewer names it: the
+    EPUB's name without .epub, cut to 64 bytes between two characters, a tilde, the CRC-32 of the EPUB's path on the
+    card with A to Z in lower case, and .bundle."""
+    path = ("/books/" + book).encode()
+    name = path.rsplit(b"/", 1)[-1]
+    if name.lower().endswith(b".epub"):
+        name = name[:-len(b".epub")]
+    if len(name) > 64:
+        cut = 64
+        while cut > 0 and name[cut] & 0xC0 == 0x80:
+            cut -= 1
+        name = name[:cut]
+    folded = path.translate(bytes.maketrans(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ", b"abcdefghijklmnopqrstuvwxyz"))
+    return name.decode() + f"~{zlib.crc32(folded):08x}.bundle"
 
 
 def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: list[str], work: Path) -> None:
@@ -272,15 +286,20 @@ def main() -> int:
 
         # In the folder that the test names to the check: the same bundles there, and the other folder unchanged.
         before = {path.name: path.read_bytes() for path in (card / "imported").iterdir()}
-        (card / "pages").mkdir()
-        (card / "pages" / "other.bundle").write_bytes(b"another's")
-        lines = run_check(app, trace_tool, card, work / "capture.bin", "/pages")
+        # The book viewer's folder, which the check makes, and the folder above it.
+        bundles = card / ".biblionaut" / "bundles"
+        lines = run_check(app, trace_tool, card, work / "capture.bin", "/.biblionaut/bundles")
         expect("import check: passed." in lines,
                "the import check did not pass when given a folder:\n" + "\n".join(lines))
         of_books = said_of_books(lines)
         for book in made:
-            check_book(bundle_tool, card, "/pages", book, of_books["/books/" + book], work)
-        expect((card / "pages" / "other.bundle").read_bytes() == b"another's",
+            check_book(bundle_tool, card, "/.biblionaut/bundles", book, of_books["/books/" + book], work)
+        # Run again, with another file in the folder.
+        (bundles / "other.bundle").write_bytes(b"another's")
+        lines = run_check(app, trace_tool, card, work / "capture.bin", "/.biblionaut/bundles")
+        expect("import check: passed." in lines,
+               "the import check did not pass when given a folder that it made:\n" + "\n".join(lines))
+        expect((bundles / "other.bundle").read_bytes() == b"another's",
                "the import check changed a file that it did not write")
         expect({path.name: path.read_bytes() for path in (card / "imported").iterdir()} == before,
                "the import check changed a folder that it was not given")

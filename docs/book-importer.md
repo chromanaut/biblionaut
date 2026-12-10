@@ -45,7 +45,7 @@ The EPUB must have the length the bundle records, and its ZIP directory must hav
 It does not compare when the EPUB was last written, since a bundle built on a computer records the computer's time.
 For any other EPUB it fails with `the EPUB is not the one its bundle was made from` and the reason: `its length is not the one its bundle records`, or `its directory's checksum is not the one its bundle records`.
 An EPUB of the right length that is not a ZIP file the importer can read fails with `the importer cannot read the EPUB as a ZIP file`.
-`reader/book_epub.h` lists, from a bundle's name, the places on a card where the bundle's EPUB may be, and the code that finds the [pictures of a book's pages](page-pictures.md) looks for the EPUB in the same places.
+The book viewer gives the importer the EPUB that the [book shelf](book-shelf.md) listed for the book, and the code that makes the [pictures of a book's pages](page-pictures.md) reads the same file.
 
 The importer provides the parser, the package reader and the table of a book's rules with the memory that the device's budget sets ([Import memory budgets](memory-budgets.md)).
 It does all its reading and writing of the card through the storage that the caller passes; for the import check, that storage is the meter that counts what the card did.

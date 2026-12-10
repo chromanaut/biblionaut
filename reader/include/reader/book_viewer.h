@@ -39,9 +39,10 @@
 namespace bn::reader {
 
 // What the application shows in place of the test pattern when it is asked to
-// show a book (App::ViewBook()): the books imported into the bundles in the
-// card's /pages (epub/bundle.h), one page at a time, laid out in the faces of
-// the fonts image as a book's styles request (layout/face_setting.h).
+// show a book (App::ViewBook()): the EPUBs in the card's /books, from the
+// bundles that it makes of them (epub/bundle.h, reader/book_shelf.h), one page
+// at a time, laid out in the faces of the fonts image as a book's styles
+// request (layout/face_setting.h).
 //
 // The actions (reader/actions.h) move through it:
 //
@@ -87,11 +88,11 @@ namespace bn::reader {
 // When a book has no bundle that the viewer can use, reader::BookImporter makes
 // one from its EPUB as the book is opened, with none of its chapters imported
 // yet, and the viewer then opens the book like any other. This happens for an
-// EPUB with no bundle beside it; for a bundle of another version of the format,
-// or a damaged one, which the importer rebuilds from the first EPUB of its name
-// that the viewer finds (reader/book_epub.h); and for a bundle of another EPUB
-// than the one beside it, which the importer rebuilds from that EPUB
-// (BookShelf::ToBeMade()). The viewer does not leave a half-made bundle behind.
+// EPUB with no bundle yet; for a bundle of another version of the format, or a
+// damaged one; and for a bundle made from the EPUB before it changed
+// (BookShelf::ToBeMade()). The importer makes the bundle in the reader's
+// folder, which the viewer creates if it is missing. The viewer does not leave
+// a half-made bundle behind.
 // The memory, the note after kImportNoteAfterUs and sleep are handled as for a
 // chapter (below), and any request waits meanwhile, as it does while any book's
 // first page is pending. For a book whose bundle cannot be made, the viewer
@@ -101,10 +102,9 @@ namespace bn::reader {
 // When the viewer reaches a document that has not been imported yet,
 // reader::BookImporter (reader/book_importer.h) imports it, starting with the
 // chapter that holds the place where a book was left, and the finder then looks
-// for its page again. The importer reads the chapter from the book's EPUB,
-// which the viewer finds by the bundle's name (reader/book_epub.h): the file
-// with the length that the bundle records, whose ZIP directory has the checksum
-// that the bundle records. The viewer closes the bundle while the importer adds
+// for its page again. The importer reads the chapter from the book's EPUB, if
+// the EPUB has the length that the bundle records and its ZIP directory has the
+// checksum that the bundle records. The viewer closes the bundle while the importer adds
 // the chapter to it, and opens it again afterward. The viewer allocates the
 // importer for the chapter and frees it afterward.
 //
@@ -275,7 +275,7 @@ class BookViewer final : public Screen, private MenuSource {
   // Why the viewer cannot open a book, or show the page where the book was,
   // other than for lack of a bundle (NotImported).
   enum class NotOpened : std::uint8_t {
-    kNotABook,       // Its file is not a bundle, and there is no EPUB of its name.
+    kNotABook,       // Its file, named as an EPUB, is not a ZIP file.
     kNameTooLong,    // Its file's name makes a path longer than the card's file system accepts.
     kUnreadable,     // The viewer could not read its file, or open its bundle.
     kNotPrepared,    // The importer made its bundle, and the viewer still cannot open it.
@@ -835,8 +835,7 @@ class BookViewer final : public Screen, private MenuSource {
   Import import_ = Import::kLooking;
   std::size_t importChapter_ = 0;
   epub::BundleBook importOf_;
-  std::string epubPath_;
-  std::size_t epubAt_ = 0;
+  std::string epubPath_;  // The book's EPUB, once the viewer has looked for it.
   std::uint64_t importBeganUs_ = 0;
   bool importNoteOn_ = false;
   bool importNoteDrawn_ = false;
@@ -847,6 +846,7 @@ class BookViewer final : public Screen, private MenuSource {
   // has begun since.
   bool fromWhereLeft_ = false;
   NotImported whyNot_ = NotImported::kNoEpub;
+  bool notZip_ = false;  // The import failed because the EPUB is not a ZIP file.
   NotOpened whyNotOpened_ = NotOpened::kUnreadable;
   std::string notOpenedWhy_;  // What the log states about it.
   std::string importTitle_;

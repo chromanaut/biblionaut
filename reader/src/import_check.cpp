@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <span>
+#include <string>
 #include <utility>
 
 #include "core/checksum.h"
 #include "core/metrics.h"
 #include "core/trace.h"
 #include "log_line.h"
+#include "reader/card_paths.h"
 #include "reader/trace_ids.h"
 
 namespace bn::reader {
@@ -32,7 +34,6 @@ constexpr std::string_view kBooksDirectory = "/books";
 constexpr std::array<std::uint8_t, epub::kCharacterRowBits> kNoBits{};
 constexpr std::string_view kTopDirectory = "/";
 constexpr std::string_view kBookEnding = ".epub";
-constexpr std::string_view kBundleEnding = ".bundle";
 
 // The lines the check logs for a book once it has built the book's
 // bundle, and once it has read the bundle back.
@@ -364,7 +365,7 @@ void ImportCheck::MakeFolder() noexcept {
   core::FileInfo info;
   StorageStatus status = meter_.Stat(Folder(), info);
   if (status == StorageStatus::kNotFound) {
-    status = meter_.MakeDirectory(Folder());
+    status = core::MakeDirectories(meter_, Folder());
   } else if (status == StorageStatus::kOk && !info.isDirectory) {
     Fail("There is a file where the folder for the bundles should be", core::StorageStatusName(StorageStatus::kExists));
     return;
@@ -529,11 +530,9 @@ void ImportCheck::ReadPackage() noexcept {
 }
 
 bool ImportCheck::NameBundle() noexcept {
-  // The book's path under the directory the check searched for books,
-  // without its ending.
-  const std::string_view book = Path().substr(prefixLengths_[0]);
-  const std::string_view stem = book.substr(0, book.size() - kBookEnding.size());
-  if (folderLength_ + 1 + stem.size() + kBundleEnding.size() > bundlePath_.size()) {
+  // The name the book viewer gives the bundle of the book's EPUB.
+  const std::string name = BundleName(Path());
+  if (folderLength_ + 1 + name.size() > bundlePath_.size()) {
     return false;
   }
   std::size_t length = 0;
@@ -541,10 +540,7 @@ bool ImportCheck::NameBundle() noexcept {
     bundlePath_[length++] = ch;
   }
   bundlePath_[length++] = '/';
-  for (const char ch : stem) {
-    bundlePath_[length++] = ch == '/' ? '-' : ch;
-  }
-  for (const char ch : kBundleEnding) {
+  for (const char ch : name) {
     bundlePath_[length++] = ch;
   }
   bundlePathLength_ = length;

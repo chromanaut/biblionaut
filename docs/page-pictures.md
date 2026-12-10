@@ -8,17 +8,10 @@ It makes each picture at the size it is shown and in the panel's levels ([Making
 A bundle holds no pictures.
 It records only where each picture is in the book's EPUB ([The bundle](bundle.md)): the picture's entry in the EPUB's ZIP file, from which `PagePictures` reads the picture without searching the ZIP directory.
 So `PagePictures` reads a picture that the cache does not have from the EPUB.
-It finds the EPUB by the bundle's name, from the way the import check names a bundle after its book ([Importing books on a device](import-check.md)).
-`NextEpubPath()` (`reader/book_epub.h`) returns the names; the viewer also uses them to find the EPUB from which it imports a chapter that has not been imported yet, or from which it remakes a book's bundle ([Importing a book](book-importer.md)).
-For a bundle `NAME.bundle`, or `NAME`, `PagePictures` tries these in turn:
-
-- `NAME.epub` beside it;
-- `/books/NAME.epub`, and `/books/A/B.epub` for a name of the form `A-B`, which is how the import check names the bundle of a book one folder down; `PagePictures` tries each `-` in the name in turn as the end of the folder's name;
-- the same names from the top of the card, where the import check looks when `/books` has no book.
-
-`PagePictures` uses as the EPUB the first of these files whose length is the EPUB length that the bundle records, and whose ZIP directory has the checksum that the bundle records.
+The viewer gives it the path of the book's EPUB, which the [book shelf](book-shelf.md) listed.
+`PagePictures` uses the file at that path as the EPUB if its length is the EPUB length that the bundle records, and its ZIP directory has the checksum that the bundle records; otherwise it does not show the pictures that the cache does not have.
 `PagePictures` does not check the file's last-modified time: a bundle made on a computer records the computer's time for its EPUB, which a card's file system stores in another form, and the directory's checksum covers the name, size and checksum of every file in the EPUB.
-It checks one name per step and lists no folder.
+It checks the file once, a step at a time, and lists no folder.
 It does not open the EPUB for a book whose pictures the cache already has.
 It keeps the EPUB open while the book is open, except while it has freed its memory (`GiveBackMemory()` closes the EPUB), and looks for the EPUB again when it next needs it.
 
@@ -72,9 +65,9 @@ The object occupies 1,296 bytes on the device, and its code 8.7 KB.
 
 The unit tests build books whose pictures are PNG and GIF files in an EPUB, with their bundles, and check:
 
-- that `PagePictures` makes a picture from the EPUB beside its bundle and returns it row by row as the levels it was made from, for a PNG and for a GIF;
-- that it finds the EPUB by each of the names that the import check assigns to a bundle, even though the EPUB's file was written at another time;
-- that it skips a file with the right name and length that is a different EPUB, and does not show a picture whose EPUB it cannot find;
+- that `PagePictures` makes a picture from its book's EPUB and returns it row by row as the levels it was made from, for a PNG and for a GIF;
+- that it uses the EPUB even though the EPUB's file was written at another time;
+- that it does not show a picture where the file at the EPUB's path is a different EPUB of the same length, or is gone;
 - that it shows a picture that the cache holds after the picture's EPUB is gone;
 - what it reports for each kind of picture it does not show, among them an interlaced GIF, and a GIF of a few bytes whose screen is too large;
 - that it does not store a truncated picture;

@@ -237,18 +237,20 @@ set(BN_POWER_CHECK_TURN_S "0" CACHE STRING
 #   xteink  the Xteink X4 and X3: one image for both, which detects at start
 #           which device it is in (an ESP32-C3). The default.
 #   t5      LilyGo's T5 S3 Pro Lite (an ESP32-S3).
+#   papers3 M5Stack's PaperS3 (an ESP32-S3).
 #
 # A board other than xteink is built in its own directory and keeps its
 # ESP-IDF settings there (tools/idf --board NAME does both), because ESP-IDF
 # keeps one chip's settings in a build and rejects another chip's.
-set(BN_BOARD "xteink" CACHE STRING "The board the firmware is built for: xteink (the X4 and the X3) or t5")
-set_property(CACHE BN_BOARD PROPERTY STRINGS xteink t5)
+set(BN_BOARD "xteink" CACHE STRING
+    "The board the firmware is built for: xteink (the X4 and the X3), t5 or papers3")
+set_property(CACHE BN_BOARD PROPERTY STRINGS xteink t5 papers3)
 if(BN_BOARD STREQUAL "xteink")
   set(bn_board_target esp32c3)
-elseif(BN_BOARD STREQUAL "t5")
+elseif(BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "papers3")
   set(bn_board_target esp32s3)
 else()
-  message(FATAL_ERROR "BN_BOARD must be xteink or t5, not '${BN_BOARD}'")
+  message(FATAL_ERROR "BN_BOARD must be xteink, t5 or papers3, not '${BN_BOARD}'")
 endif()
 if(DEFINED ENV{IDF_TARGET} AND NOT "$ENV{IDF_TARGET}" STREQUAL "${bn_board_target}")
   message(FATAL_ERROR "The board ${BN_BOARD} is an ${bn_board_target}, and IDF_TARGET says $ENV{IDF_TARGET}")
@@ -296,6 +298,17 @@ if(BN_T5_FIRST_LIGHT AND NOT BN_BOARD STREQUAL "t5")
 endif()
 if(BN_T5_PANEL AND NOT BN_BOARD STREQUAL "t5")
   message(FATAL_ERROR "BN_T5_PANEL is for the T5 (BN_BOARD=t5) alone")
+endif()
+# The PaperS3's display driver (docs/papers3.md): without it, the PaperS3's
+# panel acts as a controller that is not there, and the board holds the
+# panel's power off. It switches on the panel's high voltages at every
+# refresh: flash it only with its owner watching, until the owner decides
+# otherwise.
+#
+#   tools/idf --board papers3 -DBN_PAPERS3_PANEL=ON build
+option(BN_PAPERS3_PANEL "PaperS3: drive the panel, as the display" OFF)
+if(BN_PAPERS3_PANEL AND NOT BN_BOARD STREQUAL "papers3")
+  message(FATAL_ERROR "BN_PAPERS3_PANEL is for the PaperS3 (BN_BOARD=papers3) alone")
 endif()
 if(NOT BN_T5_VCOM_MV MATCHES "^[0-9]+$" OR BN_T5_VCOM_MV GREATER 5110)
   message(FATAL_ERROR "BN_T5_VCOM_MV is millivolts below 0, from 0 to 5110, not '${BN_T5_VCOM_MV}'")

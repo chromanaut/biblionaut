@@ -33,15 +33,16 @@ To run the checks locally:
 | The portable parts (`core`, `epub`, `draw`, `layout`) call nothing that can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
 | The firmware's app image, and the RAM it uses, stay within the limits set for each build ([The firmware's size](#the-firmwares-size)) | `tools/check-firmware-size.py` (after a firmware build) |
 
-CI builds the firmware three times, in parallel, in three jobs named for what each builds:
+CI builds the firmware four times, in parallel, in four jobs named for what each builds:
 
 - `X4 and X3`: the firmware for the X4 and the X3, with no build switch.
 - `X4 and X3, book viewer`: the same with the book viewer (`tools/idf -DBN_BOOK_VIEWER=ON build`).
   That firmware is the one for reading books on a device, and no other check builds the firmware with the book viewer.
 - `T5`: the firmware for the T5 (`tools/idf --board t5 build`, [Other boards](building.md#other-boards)).
+- `PaperS3`: the firmware for the PaperS3 (`tools/idf --board papers3 build`).
 
 After each build, the job runs the three checks that need a firmware build, and passes each of them that build's directory; the job's summary reports the build's size.
-The firmware job is a matrix of these three builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
+The firmware job is a matrix of these four builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
 
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`.
 On macOS, install it with `brew install llvm@<version>`; on Ubuntu 24.04, including in WSL, `tools/setup-ubuntu.sh` installs it.

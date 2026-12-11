@@ -232,7 +232,7 @@ The trace records a `hw/wrong_device` instant (1 for an X3, 0 for an X4).
 ### Other boards
 
 Each firmware build targets one board, which `BN_BOARD` names.
-The board is `xteink` by default, for the X4 and the X3 (an ESP32-C3), or `t5`, for LilyGo's T5 S3 Pro Lite (an ESP32-S3, [The T5](t5.md)).
+The board is `xteink` by default, for the X4 and the X3 (an ESP32-C3), `t5`, for LilyGo's T5 S3 Pro Lite (an ESP32-S3, [The T5](t5.md)), or `papers3`, for M5Stack's PaperS3 (an ESP32-S3, [The PaperS3](papers3.md)).
 The board selects the chip, and which of the hardware layer's directories the firmware includes (`app/firmware/components/bn_hw`).
 `tools/idf --board t5` builds the T5 firmware in its own directory, `app/firmware/build-t5`, and keeps its settings there, because ESP-IDF keeps one chip's settings in a build directory and rejects another chip's:
 
@@ -249,6 +249,7 @@ Build switches go after `--board`, as they go after `tools/idf` without it.
 A T5 firmware built with `-DBN_T5_FIRST_LIGHT=ON` drives its panel at start, a step at a time; flash it only while its owner watches ([First light](t5.md#first-light)).
 A T5 firmware built with `-DBN_T5_PANEL=ON` drives its panel as the display; flash it, too, only while its owner watches ([The panel](t5.md#the-panel)).
 `-DBN_T5_LIGHT=PERCENT` starts the T5's front light at that percentage of its full current ([The light](t5.md#the-light)).
+A PaperS3 firmware built with `-DBN_PAPERS3_PANEL=ON` drives its panel as the display; flash it only while its owner watches ([The panel](papers3.md#the-panel)).
 
 Someone can put an ESP32-S3 into its download mode by hand, by holding its BOOT button while pressing its reset button.
 The chip can then keep starting in that mode after every restart over USB, including the restart that flashing makes, whatever mode the restart requests.

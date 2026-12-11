@@ -1,0 +1,33 @@
+#pragma once
+
+// The power of an ED047TC1 panel (s3panel/panel_bus.h), as a refresh uses
+// it (s3panel/panel_controller.h). Each board supplies the panel
+// differently: the T5 through a TPS65185 (t5/panel_power.h), the PaperS3
+// through two pins and a boost converter (papers3/panel.h).
+//
+// A refresh calls Up(), starts the bus that drives the panel's lines, calls
+// Drive(), sends its frames, calls StopDriving(), stops the bus, and calls
+// Down(). So the lines are driven from just after Up() until just after
+// StopDriving(), and a board's implementation puts each of its steps on the
+// side of the bus that its circuit needs. Only the refresh task calls them.
+
+namespace bn::hw {
+
+class PanelSupply {
+ public:
+  // Switches on what the panel needs before its lines are driven. If a step
+  // fails, it switches everything off again and returns false.
+  [[nodiscard]] virtual bool Up() noexcept = 0;
+  // Readies the panel to be driven, once its lines are driven. Returns false
+  // if a step fails; the refresh then calls StopDriving() and Down().
+  [[nodiscard]] virtual bool Drive() noexcept = 0;
+  // Undoes Drive(), while the lines are still driven.
+  virtual void StopDriving() noexcept = 0;
+  // Switches off everything Up() switched on.
+  virtual void Down() noexcept = 0;
+
+ protected:
+  ~PanelSupply() = default;  // Never destroyed through the interface.
+};
+
+}  // namespace bn::hw

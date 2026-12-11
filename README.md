@@ -43,7 +43,8 @@ These pieces exist:
 The firmware drives the X4's panel, buttons and card, and the X3's.
 One firmware runs on both: it detects which device it is running on and drives that device's panel.
 The T5 has its own firmware (`tools/idf --board t5`), which drives most of that board.
-[The T5](docs/t5.md) describes which parts of the board it drives, and [Devices](docs/devices.md) describes what the firmware drives on each device and which similar devices it does not run on.
+The PaperS3 has its own firmware too (`tools/idf --board papers3`), which drives its card, touch and battery, and drives its panel in a firmware built with `-DBN_PAPERS3_PANEL=ON`.
+[The T5](docs/t5.md) and [The PaperS3](docs/papers3.md) describe which parts of each board the firmware drives, and [Devices](docs/devices.md) describes what the firmware drives on each device and which similar devices it does not run on.
 
 By default the application shows a test pattern.
 It can instead be built to show one of these:
@@ -60,7 +61,7 @@ The book viewer imports the books it shows: it builds a book's bundle the first 
 | Directory | Contents |
 |---|---|
 | `core/` | Shared foundation: arenas, a heap inside a fixed block of memory, the timing trace, counters and gauges, the framed diagnostic stream, checksums, the inflater, the heap-failure hook, and the interfaces the portable parts use to reach the outside world |
-| `hw/` | Hardware abstraction layer: the interface (`hw/include`), the host's code (`hw/desktop`), the code for every ESP32 (`hw/esp32`), the X4's and the X3's (`hw/xteink`, `hw/x4`, `hw/x3`), the T5's (`hw/t5`), and `hw/panel`, which shows pictures on a panel whose controller keeps two planes |
+| `hw/` | Hardware abstraction layer: the interface (`hw/include`), the host's code (`hw/desktop`), code for every ESP32 (`hw/esp32`), each board's own (`hw/xteink`, `hw/x4`, `hw/x3`, `hw/t5`, `hw/papers3`), the T5's and the PaperS3's panel (`hw/s3panel`), and code every panel shares (`hw/panel`) |
 | `epub/` | Book parsing: zip, XML, OPF / TOC, CSS, the importer and the intermediate format |
 | `draw/` | Fonts and drawing: the fonts image's faces, glyphs, metrics, kerning, ligatures and outlines; SVG drawings, and PNG, JPEG and GIF pictures, scaled and dithered |
 | `layout/` | Book layout: hyphenation, line breaking, the lines of a paragraph, the pages of a chapter, and the position of each glyph in a line. It produces lines and glyphs, never pixels |
@@ -109,6 +110,7 @@ The device:
 - [Storage](docs/storage.md): files on the card, and the storage check.
 - [Power](docs/power.md): the battery, how the firmware spends idle time, and the power check.
 - [The T5](docs/t5.md): LilyGo's T5 S3 Pro Lite, its components, and which of them the firmware drives.
+- [The PaperS3](docs/papers3.md): M5Stack's PaperS3, its components, and which of them the firmware drives.
 
 Reading a book:
 

@@ -30,3 +30,8 @@ dram 75776 -DBN_BOOK_VIEWER=ON
 image 360448 -DBN_BOARD=t5
 
 dram 77824 -DBN_BOARD=t5
+
+# The PaperS3's firmware (tools/idf --board papers3), for the same chip as the T5's.
+image 393216 -DBN_BOARD=papers3
+
+dram 73728 -DBN_BOARD=papers3

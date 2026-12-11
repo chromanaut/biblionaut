@@ -1,4 +1,4 @@
-#include "t5/panel_bus.h"
+#include "s3panel/panel_bus.h"
 
 #include <driver/gpio.h>
 #include <esp_err.h>
@@ -10,7 +10,6 @@
 #include <freertos/task.h>
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cstdint>
 #include <utility>
@@ -18,15 +17,6 @@
 namespace bn::hw {
 
 namespace {
-
-constexpr std::array<gpio_num_t, 8> kPinsData = {GPIO_NUM_5,  GPIO_NUM_6,  GPIO_NUM_7,  GPIO_NUM_15,
-                                                 GPIO_NUM_16, GPIO_NUM_17, GPIO_NUM_18, GPIO_NUM_8};
-constexpr gpio_num_t kPinSourceClock = GPIO_NUM_4;   // CKH.
-constexpr gpio_num_t kPinSourceStart = GPIO_NUM_41;  // STH.
-constexpr gpio_num_t kPinUnused = GPIO_NUM_46;       // The bus's data-or-command line.
-constexpr gpio_num_t kPinLatch = GPIO_NUM_42;        // LE.
-constexpr gpio_num_t kPinGateClock = GPIO_NUM_48;    // CKV.
-constexpr gpio_num_t kPinGateStart = GPIO_NUM_45;    // STV.
 
 // A row of 248 bytes takes 15.5 us at 16 MHz. A row that is not in after
 // this long is late, and the code stops waiting for it.
@@ -68,12 +58,14 @@ bool RunOnCore(int core, Work work) noexcept {
   return call.result;
 }
 
+}  // namespace
+
 // Sets every pin of the panel's lines to an input with no pull.
-void LetGo() noexcept {
+void S3PanelBus::LetGo() const noexcept {
   gpio_config_t config = {};
-  config.pin_bit_mask = PinMask(kPinSourceClock) | PinMask(kPinSourceStart) | PinMask(kPinUnused) | PinMask(kPinLatch) |
-                        PinMask(kPinGateClock) | PinMask(kPinGateStart);
-  for (const gpio_num_t pin : kPinsData) {
+  config.pin_bit_mask = PinMask(pins_.sourceClock) | PinMask(pins_.sourceStart) | PinMask(pins_.dataOrCommand) |
+                        PinMask(pins_.latch) | PinMask(pins_.gateClock) | PinMask(pins_.gateStart);
+  for (const gpio_num_t pin : pins_.data) {
     config.pin_bit_mask |= PinMask(pin);
   }
   config.mode = GPIO_MODE_INPUT;
@@ -82,9 +74,7 @@ void LetGo() noexcept {
   gpio_config(&config);
 }
 
-}  // namespace
-
-bool T5PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
+bool S3PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
   if (io_ != nullptr) {
     return true;
   }
@@ -92,11 +82,11 @@ bool T5PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
   // latch and the gate clock low, and the gate driver's start high (the
   // gate driver starts on low).
   gpio_config_t lines = {};
-  lines.pin_bit_mask = PinMask(kPinLatch) | PinMask(kPinGateClock) | PinMask(kPinGateStart);
+  lines.pin_bit_mask = PinMask(pins_.latch) | PinMask(pins_.gateClock) | PinMask(pins_.gateStart);
   lines.mode = GPIO_MODE_OUTPUT;
-  gpio_set_level(kPinLatch, 0);
-  gpio_set_level(kPinGateClock, 0);
-  gpio_set_level(kPinGateStart, 1);
+  gpio_set_level(pins_.latch, 0);
+  gpio_set_level(pins_.gateClock, 0);
+  gpio_set_level(pins_.gateStart, 1);
   if (gpio_config(&lines) != ESP_OK) {
     Stop();
     return false;
@@ -106,14 +96,14 @@ bool T5PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
   // pin left open-drain from start-up would stay open-drain (M5GFX found
   // this with this panel).
   gpio_config_t own = {};
-  own.pin_bit_mask = PinMask(kPinSourceClock) | PinMask(kPinUnused);
-  for (const gpio_num_t pin : kPinsData) {
+  own.pin_bit_mask = PinMask(pins_.sourceClock) | PinMask(pins_.dataOrCommand);
+  for (const gpio_num_t pin : pins_.data) {
     own.pin_bit_mask |= PinMask(pin);
     gpio_set_level(pin, 0);
   }
   own.mode = GPIO_MODE_OUTPUT;
-  gpio_set_level(kPinSourceClock, 0);
-  gpio_set_level(kPinUnused, 1);
+  gpio_set_level(pins_.sourceClock, 0);
+  gpio_set_level(pins_.dataOrCommand, 1);
   if (gpio_config(&own) != ESP_OK) {
     Stop();
     return false;
@@ -139,15 +129,15 @@ bool T5PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
 
 // Creates the bus and its device on whichever core this runs on; the bus's
 // interrupt then runs on that core.
-bool T5PanelBus::MakeBus(std::uint32_t clockHz) noexcept {
+bool S3PanelBus::MakeBus(std::uint32_t clockHz) noexcept {
   esp_lcd_i80_bus_config_t bus = {};
-  bus.dc_gpio_num = kPinUnused;
-  bus.wr_gpio_num = kPinSourceClock;
+  bus.dc_gpio_num = pins_.dataOrCommand;
+  bus.wr_gpio_num = pins_.sourceClock;
   bus.clk_src = LCD_CLK_SRC_DEFAULT;
-  for (std::size_t line = 0; line < kPinsData.size(); ++line) {
-    bus.data_gpio_nums[line] = kPinsData[line];
+  for (std::size_t line = 0; line < pins_.data.size(); ++line) {
+    bus.data_gpio_nums[line] = pins_.data[line];
   }
-  bus.bus_width = kPinsData.size();
+  bus.bus_width = pins_.data.size();
   bus.max_transfer_bytes = kSentBytes;
   bus.dma_burst_size = 32;
   if (esp_lcd_new_i80_bus(&bus, &bus_) != ESP_OK) {
@@ -156,10 +146,10 @@ bool T5PanelBus::MakeBus(std::uint32_t clockHz) noexcept {
   }
 
   esp_lcd_panel_io_i80_config_t io = {};
-  io.cs_gpio_num = kPinSourceStart;  // Low while a row goes out.
+  io.cs_gpio_num = pins_.sourceStart;  // Low while a row goes out.
   io.pclk_hz = clockHz;
   io.trans_queue_depth = 2;
-  io.on_color_trans_done = &T5PanelBus::OnShifted;
+  io.on_color_trans_done = &S3PanelBus::OnShifted;
   io.user_ctx = this;
   io.lcd_cmd_bits = 0;  // Data only, with no command before it.
   io.lcd_param_bits = 0;
@@ -176,7 +166,7 @@ bool T5PanelBus::MakeBus(std::uint32_t clockHz) noexcept {
   return true;
 }
 
-void T5PanelBus::FreeBus() noexcept {
+void S3PanelBus::FreeBus() noexcept {
   if (io_ != nullptr) {
     esp_lcd_panel_io_del(io_);
     io_ = nullptr;
@@ -187,7 +177,7 @@ void T5PanelBus::FreeBus() noexcept {
   }
 }
 
-void T5PanelBus::Stop() noexcept {
+void S3PanelBus::Stop() noexcept {
   // Frees the bus on the core that created it, which owns its interrupt.
   if (otherCore_ >= 0 && (io_ != nullptr || bus_ != nullptr)) {
     (void)RunOnCore(otherCore_, [this] {
@@ -200,24 +190,24 @@ void T5PanelBus::Stop() noexcept {
   LetGo();
 }
 
-bool T5PanelBus::OnShifted(esp_lcd_panel_io_handle_t /*io*/, esp_lcd_panel_io_event_data_t* /*data*/,
+bool S3PanelBus::OnShifted(esp_lcd_panel_io_handle_t /*io*/, esp_lcd_panel_io_event_data_t* /*data*/,
                            void* self) noexcept {
-  auto* bus = static_cast<T5PanelBus*>(self);
+  auto* bus = static_cast<S3PanelBus*>(self);
   bus->shiftEndedUs_.store(static_cast<std::uint32_t>(esp_timer_get_time()), std::memory_order_relaxed);
   bus->shifted_.fetch_add(1, std::memory_order_release);
   return false;  // No task woken.
 }
 
-void T5PanelBus::Measure(std::uint32_t rowUs, std::uint32_t slackUs) noexcept {
+void S3PanelBus::Measure(std::uint32_t rowUs, std::uint32_t slackUs) noexcept {
   rowUs_ = rowUs;
   slackUs_ = slackUs;
   times_ = {};
 }
 
-void T5PanelBus::SetStart(bool high) noexcept { gpio_set_level(kPinGateStart, high ? 1 : 0); }
+void S3PanelBus::SetStart(bool high) noexcept { gpio_set_level(pins_.gateStart, high ? 1 : 0); }
 
-void T5PanelBus::SetGateClock(bool high) noexcept {
-  gpio_set_level(kPinGateClock, high ? 1 : 0);
+void S3PanelBus::SetGateClock(bool high) noexcept {
+  gpio_set_level(pins_.gateClock, high ? 1 : 0);
   const std::uint64_t now = NowUs();
   if (high) {
     gateRoseUs_ = now;
@@ -239,13 +229,13 @@ void T5PanelBus::SetGateClock(bool high) noexcept {
   }
 }
 
-void T5PanelBus::Latch() noexcept {
-  gpio_set_level(kPinLatch, 1);
+void S3PanelBus::Latch() noexcept {
+  gpio_set_level(pins_.latch, 1);
   esp_rom_delay_us(1);
-  gpio_set_level(kPinLatch, 0);
+  gpio_set_level(pins_.latch, 0);
 }
 
-void T5PanelBus::ShiftRow(std::span<const std::uint8_t> codes) noexcept {
+void S3PanelBus::ShiftRow(std::span<const std::uint8_t> codes) noexcept {
   if (io_ == nullptr) {
     return;
   }
@@ -258,7 +248,7 @@ void T5PanelBus::ShiftRow(std::span<const std::uint8_t> codes) noexcept {
   times_.longestShiftCallUs = std::max(times_.longestShiftCallUs, static_cast<std::uint32_t>(NowUs() - began));
 }
 
-void T5PanelBus::WaitShifted() noexcept {
+void S3PanelBus::WaitShifted() noexcept {
   const std::uint64_t began = NowUs();
   while (shifted_.load(std::memory_order_acquire) != sent_) {
     if (NowUs() - began > kShiftLimitUs) {
@@ -273,9 +263,9 @@ void T5PanelBus::WaitShifted() noexcept {
   times_.shiftsUs += tookUs;
 }
 
-std::uint64_t T5PanelBus::NowUs() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }
+std::uint64_t S3PanelBus::NowUs() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 
-void T5PanelBus::WaitUntil(std::uint64_t us) noexcept {
+void S3PanelBus::WaitUntil(std::uint64_t us) noexcept {
   // Spins on the same clock that measures a row's time: a delay counted in
   // the processor's cycles is only as exact as its count.
   while (NowUs() < us) {

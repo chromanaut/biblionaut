@@ -6,7 +6,7 @@ It covers the rules, the commands and the common pitfalls; each piece's own docu
 ## What this is
 
 Biblionaut is EPUB reader firmware for the Xteink X4 and X3 (ESP32-C3, no PSRAM, e-ink, SD card), written from scratch in C++23 with exceptions and RTTI disabled.
-A separate firmware drives most of LilyGo's T5 S3 Pro Lite, an ESP32-S3 with PSRAM (`docs/t5.md`).
+A separate firmware drives most of LilyGo's T5 S3 Pro Lite, an ESP32-S3 with PSRAM (`docs/t5.md`), and another drives part of M5Stack's PaperS3, which has the same panel (`docs/papers3.md`).
 Everything except the hardware layer also builds and runs on a desktop, where nearly all testing happens.
 
 ## Documentation
@@ -33,7 +33,7 @@ Where to start:
 | The parts, what each may use, the loop | `docs/architecture.md` |
 | Building, flashing, how a firmware detects its device | `docs/building.md` |
 | The devices Biblionaut runs on, and their power | `docs/devices.md`, `docs/power.md` |
-| The T5, a separate board | `docs/t5.md` |
+| The T5 and the PaperS3, separate boards | `docs/t5.md`, `docs/papers3.md` |
 | The checks, CI, and the tools | `docs/checks.md`, `docs/tools.md`, `docs/fuzzing.md` |
 | Storage, ZIP, decompression, XML, the package, the table of contents | `docs/storage.md`, `docs/zip.md`, `docs/inflater.md`, `docs/xml.md`, `docs/package.md`, `docs/toc.md` |
 | Style sheets and the styles each element resolves to | `docs/css.md`, `docs/css-cascade.md`, `docs/css-families.md`, `docs/document-sheets.md`, `docs/element-styles.md`, `docs/document-blocks.md` |
@@ -166,7 +166,7 @@ Do not bypass the queue by typing the `cmake` or `docker` command a script would
 
 ### Firmware builds in CI
 
-CI builds the X4 and X3 firmware twice, once with no build switch and once with the book viewer (`-DBN_BOOK_VIEWER=ON`, the firmware for reading books on a device), and builds the T5's firmware.
+CI builds the X4 and X3 firmware twice, once with no build switch and once with the book viewer (`-DBN_BOOK_VIEWER=ON`, the firmware for reading books on a device), and builds the T5's and the PaperS3's firmwares.
 It builds no firmware with any other build switch (below): neither the device checks nor the other viewers.
 When a change touches code that a switch builds, build and test that switch locally; to have CI build a switch as well, add an entry to the matrix of its firmware job.
 
@@ -206,6 +206,7 @@ One firmware runs on both: at startup it detects which device it is running on a
 Never run an X4 firmware on an X3 to see what happens: their panel controllers take different commands.
 The T5 S3 Pro Lite, an ESP32-S3, has its own firmware: `tools/idf --board t5 build` builds it in `app/firmware/build-t5`, with its settings there, and every check that reads a build must be given that directory (`docs/building.md`, Other boards; `docs/t5.md`).
 The power chip of the T5's panel generates the panel's high voltages: no firmware may wake that chip, or drive the panel, unless the device's owner is watching.
+The same holds for the PaperS3's panel (`tools/idf --board papers3`, `docs/papers3.md`), whose high voltages GPIO46 switches on.
 
 The firmware is compiled at `-O2` (`app/firmware/sdkconfig.defaults`); record device timings only from such a build.
 ESP-IDF's default is `-Og`, where the inflater runs a third slower.
@@ -232,7 +233,7 @@ hw                  ->  core
 Each part is a library with its own include directory (`<part>/include/<part>/`, sources in `<part>/src/`), so a part can only include what it links against.
 `cmake/BnParts.cmake` defines the portable parts once for both builds.
 The host build (root `CMakeLists.txt`) adds `hw/desktop` and `hw/panel`.
-The firmware (`app/firmware`, an ESP-IDF project) adds `hw/esp32`, `hw/panel` and the board's own code through the component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and X3, or `hw/t5` for the T5.
+The firmware (`app/firmware`, an ESP-IDF project) adds `hw/esp32`, `hw/panel` and the board's own code through the component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and X3, `hw/t5` for the T5, or `hw/papers3` for the PaperS3, with `hw/s3panel` for the panel those two share.
 One firmware runs on both the X4 and the X3: at startup it detects which one it is running on (`hw/xteink/board.h`) and drives that device's panel controller, the X4's SSD1677 (`hw/x4`) or the X3's UC8253 (`hw/x3`, `docs/panel-and-buttons.md`).
 Drawing code sends the panel images one strip at a time (`core/display.h`).
 `hw::PlanePanel` (`hw/panel`) writes them into a controller that keeps two image planes (`hw/plane_controller.h`), as the X4's, the X3's and the desktop's simulated controller do, and keeps the planes consistent with the controller's rules.

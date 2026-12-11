@@ -368,9 +368,9 @@ jobs:
   # for what it builds. The book viewer is a build switch, and nothing else
   # would compile or link its part of the firmware. Each build gets the
   # checks and the report of its size. Another switch needs another entry.
-  # The T5's firmware is built for its own chip, in its own directory
-  # (tools/idf --board t5), and each step receives the board and the
-  # directory.
+  # The T5's and the PaperS3's firmwares are built for their own chip, each
+  # in its own directory (tools/idf --board t5, --board papers3), and each
+  # step receives the board and the directory.
   firmware:
     name: Firmware build (${{ matrix.name }})
     needs: changes
@@ -388,6 +388,9 @@ jobs:
           - name: T5
             options: ""
             board: t5
+          - name: PaperS3
+            options: ""
+            board: papers3
     runs-on: ubuntu-24.04
     env:
       BOARD_OPTIONS: ${{ matrix.board && format('--board {0}', matrix.board) || '' }}

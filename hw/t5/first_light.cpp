@@ -25,15 +25,15 @@ namespace bn::hw {
 namespace {
 
 constexpr std::uint16_t kColumns = 960;
-constexpr std::uint16_t kRows = T5PanelBus::kRows;
-constexpr std::size_t kRowBytes = T5PanelBus::kRowBytes;
-constexpr std::size_t kSentBytes = T5PanelBus::kSentBytes;
+constexpr std::uint16_t kRows = S3PanelBus::kRows;
+constexpr std::size_t kRowBytes = S3PanelBus::kRowBytes;
+constexpr std::size_t kSentBytes = S3PanelBus::kSentBytes;
 constexpr std::size_t kPictureRowBytes = kColumns / 8;
-constexpr std::uint32_t kClockHz = T5PanelBus::kClockHz;
+constexpr std::uint32_t kClockHz = S3PanelBus::kClockHz;
 // The panel's row timing. epdiy's two-level mode for this panel uses five
 // frames of 100 us per row (THIRD_PARTY.md); the pictures below use four
 // frames of 50 us.
-constexpr FrameTiming kTiming = T5PanelBus::kTiming;
+constexpr FrameTiming kTiming = S3PanelBus::kTiming;
 constexpr int kClearFrames = 10;
 // A row driven longer than its time by more than this counts as over.
 constexpr std::uint32_t kDriveSlackUs = 2;
@@ -173,7 +173,7 @@ class FlatRows final : public FrameRows {
 class PictureRows final : public FrameRows {
  public:
   PictureRows(const DriveTable& table, const std::uint8_t* from, const std::uint8_t* to) noexcept
-      : rows_(table, T5PanelBus::kPixelOrder), from_(from), to_(to) {}
+      : rows_(table, S3PanelBus::kPixelOrder), from_(from), to_(to) {}
   void Row(std::uint16_t row, std::span<std::uint8_t> codes) noexcept override {
     const std::size_t at = static_cast<std::size_t>(row) * kPictureRowBytes;
     (void)rows_.Make(std::span<const std::uint8_t>(from_ + at, kPictureRowBytes),
@@ -319,7 +319,7 @@ class FirstLight {
   }
 
  private:
-  using InterruptCore = T5PanelBus::InterruptCore;
+  using InterruptCore = S3PanelBus::InterruptCore;
 
   bool Clear() noexcept {
     return Frames(FlatRows(Drive::kBlack), kClearFrames) && Frames(FlatRows(Drive::kWhite), kClearFrames);
@@ -523,7 +523,7 @@ class FirstLight {
         sent ? "sent" : "FAILED after", static_cast<unsigned>(framesSent_), static_cast<unsigned>(perFrameUs),
         static_cast<unsigned>(perRowTenthsUs / 10), static_cast<unsigned>(perRowTenthsUs % 10),
         static_cast<unsigned>(kRows), static_cast<unsigned>(lateRows_));
-    const T5PanelBus::Times& times = bus_.Measured();
+    const S3PanelBus::Times& times = bus_.Measured();
     esp_rom_printf(
         "first light: the bus's interrupt on %s core; the gate clock went high %u times, for %u us at most, and %u "
         "times for longer than %u us, %u of them with the interrupt in the last 10 us of a row's time or after it "
@@ -558,7 +558,7 @@ class FirstLight {
   }
 
   T5PanelPower power_{kT5VcomMv};
-  T5PanelBus bus_;
+  S3PanelBus bus_{kT5PanelPins};
   RowBuffers buffers_;
   Pictures pictures_;
   std::uint32_t framesSent_ = 0;

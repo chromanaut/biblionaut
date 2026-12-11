@@ -27,16 +27,32 @@ if(BN_BOARD STREQUAL "t5")
     "${bn_root}/hw/panel/level_frames.cpp"
     "${bn_root}/hw/panel/level_panel.cpp"
     "${bn_root}/hw/panel/touch_turns.cpp"
+    "${bn_root}/hw/s3panel/panel_bus.cpp"
+    "${bn_root}/hw/s3panel/panel_controller.cpp"
     "${bn_root}/hw/t5/board.cpp"
     "${bn_root}/hw/t5/card_bus.cpp"
     "${bn_root}/hw/t5/first_light.cpp"
     "${bn_root}/hw/t5/input.cpp"
     "${bn_root}/hw/t5/light.cpp"
-    "${bn_root}/hw/t5/panel_bus.cpp"
     "${bn_root}/hw/t5/panel_controller.cpp"
     "${bn_root}/hw/t5/panel_power.cpp"
     "${bn_root}/hw/t5/platform.cpp"
     "${bn_root}/hw/t5/power.cpp")
+elseif(BN_BOARD STREQUAL "papers3")
+  list(APPEND bn_hw_sources
+    "${bn_root}/hw/panel/drive_codes.cpp"
+    "${bn_root}/hw/panel/frame_clock.cpp"
+    "${bn_root}/hw/panel/level_frames.cpp"
+    "${bn_root}/hw/panel/level_panel.cpp"
+    "${bn_root}/hw/panel/touch_turns.cpp"
+    "${bn_root}/hw/papers3/board.cpp"
+    "${bn_root}/hw/papers3/card_bus.cpp"
+    "${bn_root}/hw/papers3/input.cpp"
+    "${bn_root}/hw/papers3/panel.cpp"
+    "${bn_root}/hw/papers3/platform.cpp"
+    "${bn_root}/hw/s3panel/panel_bus.cpp"
+    "${bn_root}/hw/s3panel/panel_controller.cpp"
+    "${bn_root}/hw/papers3/power.cpp")
 else()
   # The X4 and the X3: one image for both, with their panels under PlanePanel.
   list(APPEND bn_hw_sources
@@ -56,7 +72,7 @@ else()
 endif()
 
 # The crash handler reads the processor's own exception frame, and the T5's
-# panel is on the S3's LCD unit. These depend on the chip, not the board,
+# and the PaperS3's panels are on the S3's LCD unit. These depend on the chip, not the board,
 # because ESP-IDF resolves what components require before it reads the
 # project's own settings.
 if(IDF_TARGET STREQUAL "esp32s3")
@@ -90,6 +106,11 @@ if(BN_BOARD STREQUAL "t5")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE
     BN_T5_FIRST_LIGHT=$<BOOL:${BN_T5_FIRST_LIGHT}> BN_T5_PANEL=$<BOOL:${BN_T5_PANEL}>
     BN_T5_VCOM_MV=${BN_T5_VCOM_MV} BN_T5_LIGHT=${BN_T5_LIGHT})
+endif()
+
+# The PaperS3's display driver (app/firmware/CMakeLists.txt).
+if(BN_BOARD STREQUAL "papers3")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_PAPERS3_PANEL=$<BOOL:${BN_PAPERS3_PANEL}>)
 endif()
 
 # Crash reports: every call to ESP-IDF's panic handler goes to

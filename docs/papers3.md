@@ -1,0 +1,136 @@
+# The PaperS3
+
+M5Stack's PaperS3 is a reader with a 960 by 540 panel, an ESP32-S3R8 (an ESP32-S3 with 8 MB of PSRAM in the chip) with 16 MB of flash, a battery, a card slot and a touch panel.
+Its panel is the T5's, an ED047TC1, which has no built-in controller.
+The processor generates every frame of a refresh itself, as on the T5 ([The T5](t5.md)), and two pins and a boost converter supply the panel's voltages.
+The firmware is built for the PaperS3 as a separate board, `tools/idf --board papers3` ([Other boards](building.md#other-boards)), and the PaperS3's code is in `hw/papers3`.
+
+The firmware drives the card, touch, the battery's voltage, whether USB power is present and whether the battery is charging, the diagnostic stream, crash reports and the fonts partition.
+Only a firmware built with `-DBN_PAPERS3_PANEL=ON` drives the panel as the display ([The panel](#the-panel)); in any other build, drawing code finds a panel that fails to start.
+The pins and parts in this document are those of M5Stack's schematic for the board (`sch_papers3_V1.0`), except where the board was measured to differ.
+
+## The board's parts
+
+On I2C (GPIO 41 for data, 42 for the clock):
+
+| Address | Part | What the firmware does with it |
+|---|---|---|
+| 0x51 | BM8563 clock | Detects the board by it, and reads it once, for the startup report |
+| 0x68 | BMI270 motion sensor | Detects the board by its chip ID, 0x24 |
+| 0x14 or 0x5D | GT911 touch controller | Reads it every 5 ms for touch ([Touch](#touch)) |
+
+The card is on its own SPI bus: MOSI on GPIO 38, the clock on 39, MISO on 40 and chip select on 47, at 20 MHz (`hw/papers3/card_bus.cpp`).
+
+A Padauk PMS150G microcontroller owns the board's power and its one button, which the processor cannot read.
+It switches the board on when the button is pressed, and the board stays on while the PMS150G keeps it on, whether USB power is present or not.
+M5Stack's factory firmware switches the board off when it has been idle for a while.
+
+## Detecting the board and holding the panel's power off
+
+Before the firmware drives anything, it checks that it is running in a PaperS3 (`IsPaperS3()`, `hw/papers3/board.h`).
+It looks twice, 2 ms apart, for the clock and the motion sensor on GPIO 41 and 42: the clock's seconds must be a valid BCD number, and the motion sensor's chip ID must be 0x24.
+On another board those pins may be connected to anything (on a T5, its panel's STH and LE), and the firmware does nothing else with them.
+
+When it finds a PaperS3, the firmware makes GPIO45 and GPIO46 outputs and holds them low, as the board's pull-downs already hold them.
+GPIO45 powers the panel's logic, and GPIO46 switches on the voltages that drive its pixels ([The panel](#the-panel)), so the panel stays without power.
+
+## Touch
+
+The touch panel acts as buttons, as the T5's does ([The buttons and touch](t5.md#the-buttons-and-touch)): a finger on the left third of the page holds Up, a finger anywhere else holds Down, and a finger that lands on the band across the bottom holds Confirm (`hw/papers3/input.cpp`).
+The band across the top turns no page; on the T5 it sets the front light, which the PaperS3 does not have.
+
+The PaperS3 is read in portrait, with the USB socket on the bottom edge.
+The touch panel reports in that orientation, x across the page up to 540 and y down it up to 960, so the firmware neither swaps nor flips its axes.
+On a PaperS3, touches near the four corners read (60, 37) at the top left, (519, 56) at the top right, (478, 884) at the bottom right and (53, 890) at the bottom left.
+
+## Power
+
+The board has no battery gauge: the power port reads the battery's voltage, and reports no current (`hw/papers3/power.cpp`).
+
+- The battery's voltage reaches GPIO3 halved by two resistors of 22 kΩ, and the port averages 64 readings of the converter, calibrated by the chip's own curve fitting.
+- USB power reaches GPIO5 (USB_DET) through a divider, and the port counts it as present above 100 mV on the pin.
+  The schematic's divider would put 2.5 V on the pin, but a PaperS3 measured about 290 mV with USB power present and 0 mV without, and M5Stack's pin map counts USB as present above 0.2 V.
+  A digital read of the pin always returns low, so the port measures its voltage with the converter.
+- The charger, an LGS4056H, pulls GPIO4 low while it charges.
+
+The port does not switch the device off.
+The schematic shows GPIO44 reaching the PMS150G's power-off input, which the firmware has not tried.
+
+## The panel
+
+A firmware built with `-DBN_PAPERS3_PANEL=ON` drives the panel as the display (`hw/papers3/panel.h`).
+It switches on the panel's high voltages at every refresh.
+Flash it only while the PaperS3's owner is watching:
+
+```
+tools/idf --board papers3 -DBN_PAPERS3_PANEL=ON build
+```
+
+The PaperS3 and the T5 share the code that drives the panel (`hw/s3panel/`): the bus that sends each row ([The panel](t5.md#the-panel) describes it), and the controller that keeps the two images in PSRAM and sends each refresh from a task on the second core.
+Each board gives the shared code its pins, its panel's power and its panel's orientation.
+
+The PaperS3's pins are those of M5Stack's schematic and of M5GFX for the board: the data on GPIO 6, 14, 7, 12, 9, 11, 8 and 10, the source driver's clock on 16 and its start line on 13, the latch on 15, and the gate driver's clock on 18 and its start on 17.
+The LCD unit's bus needs a data-or-command line, which the panel lacks; the firmware puts it on GPIO43, UART0's transmit line, which on this board reaches only a test point.
+
+GPIO45 powers the panel's logic and also drives its output enable and MODE1, so the panel's drivers are enabled whenever its logic is powered.
+GPIO46 switches on a boost converter and charge pumps, which make the panel's high voltages; VCOM comes from the negative one through a divider, so the firmware cannot set it.
+The board reports nothing about these voltages.
+A refresh therefore:
+
+1. raises GPIO45 and waits 100 us;
+2. drives the panel's lines;
+3. raises GPIO46 and waits 10 ms, ten times as long as M5GFX waits on this board, because nothing reports when the voltages have arrived;
+4. sends the refresh's frames;
+5. lowers GPIO46, waits 10 us and lowers GPIO45, while the lines are still driven, as M5GFX does on this board;
+6. lets the lines go.
+
+While GPIO46 is low, the lines that float for a moment before step 2 cannot move a pixel.
+
+On a PaperS3, a fast refresh of the test pattern took 274 to 280 ms and a full refresh 909 ms, where the T5 takes about 495 ms and 1,130 ms.
+Most of the difference is the voltages: the T5's power chip takes about 33 ms to bring them up and 180 ms to take them down, at every refresh.
+Between 2 and 7 of a fast refresh's 4,320 rows stayed driven past their time ([The panel](t5.md#the-panel) explains why a row can).
+
+The panel is wider than it is tall, and the PaperS3 is read in portrait.
+The panel lies in the PaperS3 as in the T5, turned a quarter clockwise (`PanelTurn::kClockwise`): held to read, with the USB socket at the bottom, the panel's first row is the right edge and its first column the top.
+The test pattern shows it: its letter F, which marks the panel's first pixel, appears at the top right, turned a quarter clockwise.
+The bezel shows the whole of the panel, with a margin of unused glass around the pattern's frame, where the T5's bezel hides up to 15 pixels.
+
+## What the firmware does not drive
+
+- The panel, in a firmware built without `-DBN_PAPERS3_PANEL=ON`.
+  In the panel's place, such a firmware has a stand-in controller whose `Start()` fails, so the application runs as it does on a device whose panel did not start (`hw/papers3/platform.cpp`).
+- Switching the device off ([Power](#power)).
+- The ways of using idle time: the processor stays awake and at full speed.
+- The clock, beyond the startup report, and the motion sensor, beyond detecting the board.
+- The buzzer on GPIO21.
+
+## The startup report
+
+After the line that names the firmware, the PaperS3's firmware prints on the console what it found on the board (`SayPaperS3Board()`, `hw/papers3/board.h`).
+It changes no setting on the board's chips.
+It prints:
+
+- which addresses answer on I2C;
+- the clock's first sixteen registers;
+- the motion sensor's chip ID;
+- the touch controller's product;
+- the battery's voltage, whether USB power is present with the voltage on USB_DET, and whether the battery is charging;
+- the levels of the panel's two power pins;
+- and the PSRAM, of which it writes and reads back a quarter of a megabyte.
+
+For example:
+
+```
+Biblionaut 0.1.0-dev+76fe7a4f (papers3)
+PaperS3: devices answer on I2C at 0x51 0x5D 0x68
+PaperS3: clock: registers 00 to 0F: 00 00 B2 55 13 00 00 00 00 80 80 80 80 80 00 00
+PaperS3: motion sensor: chip ID 24, a BMI270
+PaperS3: touch: at 0x5D, product 39 31 31 00
+PaperS3: battery: 4130 mV (4120 to 4136); USB power present (292 mV on USB_DET); not charging
+PaperS3: panel's power pins: logic (GPIO45) low, off, high voltages (GPIO46) low, off
+PaperS3: PSRAM: 8192 KB, 8189 KB free; 256 KB written and read back correctly
+```
+
+In this report the clock has never been set: the top bit of its seconds register (0xB2) reports that its voltage dropped, and its date is all zeros.
+
+`bn-trace` shows the report among the console lines.

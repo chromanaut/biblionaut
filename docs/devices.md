@@ -3,7 +3,7 @@
 Biblionaut runs on small e-ink readers built on Espressif's ESP32 chips, and on a desktop that simulates them.
 This page lists the devices Biblionaut runs on and how much of each device the firmware drives.
 It also lists similar devices that Biblionaut does not run on, and what blocks each one.
-The documents for each part describe how the firmware drives it: [The panel and the buttons](panel-and-buttons.md), [Storage](storage.md), [Power](power.md) and [The T5](t5.md).
+The documents for each part describe how the firmware drives it: [The panel and the buttons](panel-and-buttons.md), [Storage](storage.md), [Power](power.md), [The T5](t5.md) and [The PaperS3](papers3.md).
 
 ## The devices it runs on
 
@@ -12,28 +12,29 @@ The documents for each part describe how the firmware drives it: [The panel and 
 | Xteink X4 | ESP32-C3, no PSRAM | 4.3 in, 800 by 480, with an SSD1677 controller | Seven buttons |
 | Xteink X3 | ESP32-C3, no PSRAM | 3.7 in, 792 by 528, with a UC8253 controller | Seven buttons |
 | LilyGo T5 S3 Pro Lite | ESP32-S3, 8 MB of PSRAM | 4.7 in, 960 by 540, an ED047TC1 with no controller | Touch, and two buttons |
+| M5Stack PaperS3 | ESP32-S3, 8 MB of PSRAM | The T5's | Touch |
 
 One firmware runs on both the X4 and the X3, and at start it detects which of the two it is running on ([Which device](building.md#which-device)).
-The T5 has its own firmware, built for its chip (`tools/idf --board t5`, [Other boards](building.md#other-boards)).
+The T5 has its own firmware, built for its chip (`tools/idf --board t5`, [Other boards](building.md#other-boards)), and so does the PaperS3 (`tools/idf --board papers3`).
 The X4 and the X3 have their seven buttons in the same places, except for Up, Down and Power ([The panel and the buttons](panel-and-buttons.md)).
 
 ## What the firmware drives on each device
 
-| | X4 | X3 | T5 |
-|---|---|---|---|
-| The panel, in black, white and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` |
-| Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu |
-| Front light | The device has none | The device has none | Yes; sliding a finger along the top of the page sets it |
-| The card | Yes | Yes | Yes |
-| The fonts image in flash | Yes | Yes | Yes |
-| The battery | Its voltage | Not read | Its voltage and current, from its gauge |
-| Whether USB power is present | Yes | Not read | Yes, from its charger |
-| Switching off (only the power check requests it) | Yes | No | Yes, on its battery |
-| Light sleep, or a lowered clock, when idle | Only in the power check's firmware | No | No |
-| Sleep when Power is pressed | No | No | No |
-| Crash reports | Yes | Yes | Yes |
-| The memory budget for an import | The budget without PSRAM | The budget without PSRAM | The larger budget, with PSRAM |
-| Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, but not its light |
+| | X4 | X3 | T5 | PaperS3 |
+|---|---|---|---|---|
+| The panel, in black, white and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` | Yes, in a firmware built with `-DBN_PAPERS3_PANEL=ON` |
+| Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 |
+| Front light | The device has none | The device has none | Yes; sliding a finger along the top of the page sets it | The device has none |
+| The card | Yes | Yes | Yes | Yes |
+| The fonts image in flash | Yes | Yes | Yes | Yes |
+| The battery | Its voltage | Not read | Its voltage and current, from its gauge | Its voltage |
+| Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage |
+| Switching off (only the power check requests it) | Yes | No | Yes, on its battery | No |
+| Light sleep, or a lowered clock, when idle | Only in the power check's firmware | No | No | No |
+| Sleep when Power is pressed | No | No | No | No |
+| Crash reports | Yes | Yes | Yes | Yes |
+| The memory budget for an import | The budget without PSRAM | The budget without PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM |
+| Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, but not its light | No |
 
 On every device, `bn-bundle` imports the books on the desktop; only the import check imports a book on a device ([Importing books on a device](import-check.md)).
 The budgets are in [Import memory budgets](memory-budgets.md).
@@ -66,6 +67,16 @@ The firmware does not put it to sleep, because the firmware cannot read its powe
 LilyGo's own page for the Lite lists the pins of an older board.
 The board LilyGo sells is the T5 S3 Pro's board without LoRa and GPS (H752-01), and the firmware uses that board's pins.
 
+### The PaperS3
+
+The PaperS3 is an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, and it has the T5's panel, with no controller.
+The panel has no power chip either: the processor's own pins switch on the panel's logic and start the boost and charge pumps that generate its voltages, and resistors set its common voltage.
+The PaperS3 and the T5 share the code that drives the panel, but only a firmware built for the panel drives it, and someone must watch the panel while that firmware is flashed ([The PaperS3](papers3.md)).
+Touch (a GT911) is its only control.
+Its one button belongs to a small microcontroller that controls its power, which the processor cannot read, and the firmware does not yet switch the device off.
+The processor measures the 1,800 mAh battery as a voltage on an analog pin, and the charger has no I2C.
+It has a clock, a motion sensor and a buzzer, and no front light.
+
 ## Similar devices
 
 These are e-ink readers built on the same chips, and the firmware does not run on them.
@@ -76,7 +87,6 @@ This firmware has not been tried on any of them.
 |---|---|---|---|
 | Xteink X4 Classic | ESP32-S3, 8 MB of PSRAM | 4.3 in, 800 by 480; an SSD1677, UC8179 or UC8279, depending on the unit | Its own board: eight buttons, each on its own pin, the card on SDMMC, a CW2017 gauge, and the UC8179 and the UC8279 |
 | Xteink X4 Pro | ESP32-S3, 8 MB of PSRAM | The X4's glass; an SSD1677, UC8179 or UC8279, depending on the batch | Everything a firmware for the X4 Classic needs, plus touch (a GT911) and a two-color front light |
-| M5Stack PaperS3 | ESP32-S3, 8 MB of PSRAM | 4.7 in, 960 by 540, an ED047TC1 with no controller | The panel's voltages from the processor's own pins, and touch as the only control: its one button belongs to a microcontroller that controls power |
 | M5Stack PaperMono | ESP32-S3, 8 MB of PSRAM | 3.97 in, 800 by 480, with an SSD1677 controller | The panel's power and reset through an expander, M5Stack's own power microcontroller, and FT6336 touch |
 | Metalio E-Ink 4 | ESP32-S3, 8 MB of PSRAM | 3.97 in, 800 by 480, with an SSD1677 controller | CST816S touch, an expander that holds the power rails on, and the card on SDMMC |
 | Metalio E-Ink 4 Plus | ESP32-S31 | 4.7 in, 1216 by 684, an E0470A14-AF with no controller | A chip the firmware is not built for, and a panel with no datasheet found and no settled waveforms |
@@ -107,22 +117,6 @@ Its front light has two colors, warm and cool, and each is dimmed by its own PWM
 Its card is on SDMMC, with one data line.
 Its battery holds 1,100 mAh (reported), and has the same gauge as the X4 Classic's.
 A firmware for it would need everything the X4 Classic's firmware needs, plus touch and the light; its panel's pins differ from the Classic's.
-
-### M5Stack PaperS3
-
-The PaperS3 is an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM.
-It has the T5's panel: an ED047TC1, 4.7 in and 960 by 540, with no controller.
-The panel has no power chip.
-The processor's own pins switch on the panel's logic and start the boost and charge pumps that generate its voltages.
-Resistors set its common voltage, and nothing measures its temperature.
-Touch (a GT911) is its only control.
-Its one button belongs to a small microcontroller that controls its power.
-The processor cannot read that microcontroller, and switches the device off by sending the microcontroller a command.
-The processor measures the 1,800 mAh battery as a voltage on an analog pin, and the charger has no I2C.
-Its card is on SPI, on its own bus.
-It has a clock, a motion sensor and a buzzer, and no front light.
-A firmware for it would drive the panel frame by frame, as the T5's firmware does.
-But each device's panel or card is on pins that the other device uses for something else, so the PaperS3 would need its own board.
 
 ### M5Stack PaperMono
 

@@ -2343,6 +2343,36 @@ TEST(BookViewer, HandlesEveryPressInTheMenuInOrderAndShowsTheMenuOnceAfterThem) 
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
 }
 
+TEST(BookViewer, HasNoWorkWaitingWhileAPressInTheMenuWaitsForThePanelToShowTheMenu) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // Confirm, and Down while the panel refreshes to show the menu. The press
+  // waits for the panel to finish, and the turns until then have nothing to
+  // do, so the loop pauses between them.
+  fixture.Press(Button::kConfirm);
+  fixture.TickUntilRefreshing();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  fixture.Press(Button::kDown);
+  fixture.TickWhileBusy();
+  EXPECT_FALSE(fixture.viewer->WorkWaiting());
+  // Once the panel has finished with the menu, the press is work for the next
+  // turn, which moves the mark.
+  for (int turn = 0; turn < 1000 && (fixture.planes.Busy() || fixture.planes.Holding()); ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 0U);
+  EXPECT_TRUE(fixture.viewer->WorkWaiting());
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 1U);
+  EXPECT_EQ(fixture.LinesThatBegin("book: menu: "), (std::vector<std::string>{
+                                                        "book: menu: Menu, 3 items, the mark on 1",
+                                                        "book: menu: Menu, 3 items, the mark on 2",
+                                                    }));
+}
+
 TEST(BookViewer, ShowsTheSkippedPageWhenAPressTheOtherWayCancelsTheImportOfTheChapterAfterIt) {
   Fixture fixture;
   // Chapters of a page each, the third not imported.

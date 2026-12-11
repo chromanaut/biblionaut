@@ -272,10 +272,10 @@ Before a new dependency lands, add an entry for it here, and check its license a
   For the ED047TC1, epdiy's two-level mode is five frames of 100 us per row, and the first light's frame counts start from it.
 - **License**: LGPL-3.0.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The method and those values are written into `hw/t5/panel_power.cpp`, `hw/t5/panel_bus.cpp`, `hw/t5/first_light.cpp`, `hw/include/hw/drive_codes.h` and `hw/panel/frame_clock.cpp`, which are our own code.
+  The method and those values are written into `hw/t5/panel_power.cpp`, `hw/s3panel/panel_bus.cpp`, `hw/t5/first_light.cpp`, `hw/include/hw/drive_codes.h` and `hw/panel/frame_clock.cpp`, which are our own code.
 - **Shipped in firmware**: Yes (as that method and those values), in a firmware built for the T5's first light.
 
-### M5GFX, for driving the T5's panel
+### M5GFX, for driving the T5's and the PaperS3's panels
 
 [M5GFX](https://github.com/m5stack/M5GFX).
 
@@ -285,11 +285,12 @@ Before a new dependency lands, add an entry for it here, and check its license a
   It begins a frame with STV low over one rising edge of CKV, and three more rising edges before the first row.
   It makes the data pins outputs before it creates the bus (from ESP-IDF 5.4).
   It puts a byte's first pixel in the byte's top two bits, which first light found correct on the T5.
+  Its data for the PaperS3 (`src/board_detect/m5/generated/esp32s3_board_data.hpp`) and `Bus_EPD` also give the PaperS3's panel pins, and the order and times in which it switches the panel's two power pins: GPIO45, then 100 us before GPIO46, and GPIO46 off 10 us before GPIO45.
 - **License**: MIT.
   Copyright (c) 2021 M5Stack.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The method is written into `hw/t5/panel_bus.cpp`, `hw/panel/frame_clock.cpp`, `hw/include/hw/drive_codes.h` and `hw/t5/first_light.cpp`, which are our own code.
-- **Shipped in firmware**: Yes (as that method), in a firmware built for the T5's first light.
+  The method and those values are written into `hw/s3panel/panel_bus.cpp`, `hw/panel/frame_clock.cpp`, `hw/include/hw/drive_codes.h`, `hw/t5/first_light.cpp` and `hw/papers3/panel.cpp`, which are our own code.
+- **Shipped in firmware**: Yes (as that method and those values), in the T5's and the PaperS3's firmwares that drive their panels.
 
 ### T5S3-Reader, for driving the T5's panel
 
@@ -303,8 +304,32 @@ Before a new dependency lands, add an entry for it here, and check its license a
 - **License**: MIT.
   Copyright (c) 2025 Dave Allie.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The values are written into `hw/t5/panel_bus.h`, `hw/t5/panel_bus.cpp`, `hw/t5/panel_power.cpp` and `hw/t5/first_light.cpp`, which are our own code.
+  The values are written into `hw/t5/panel_bus.h`, `hw/s3panel/panel_bus.h`, `hw/t5/panel_power.cpp` and `hw/t5/first_light.cpp`, which are our own code.
 - **Shipped in firmware**: Yes (as those values), in a firmware built for the T5's first light.
+
+### M5Stack's PaperS3 documentation, for the PaperS3's wiring
+
+[M5Stack's page for the PaperS3](https://docs.m5stack.com/en/core/PaperS3): its schematic, `sch_papers3_V1.0`, and its pin map.
+
+- **Used for**: Which pins and I2C addresses the PaperS3's parts are on: the I2C bus on GPIO 41 and 42, with the clock, the motion sensor and the touch controller on it; the card's SPI bus; the battery's divider on GPIO3, USB_DET on GPIO5, and the pin map's level of 200 mV above which USB power counts as present; the charger's status on GPIO4; the panel's bus; and the panel's two power pins, GPIO45 and GPIO46.
+- **License**: The documentation states no license.
+  This project takes from it only how the board is wired.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The pins and addresses are written into `hw/papers3`, which is our own code.
+- **Shipped in firmware**: Yes (as those values).
+
+### Metalio's firmware for the E-Ink 4 Plus, for its wiring and its panel
+
+[Metalio-E-INK4-Plus](https://github.com/CloudZao/Metalio-E-INK4-Plus), the maker's own firmware for the board, as of commit `6ef40d7c` (11 December 2026).
+
+- **Used for**: How the E-Ink 4 Plus is wired, for the board's hardware version 1.4 (`main/boards/metalio-e-ink4-plus/config.h`): the I2C bus on GPIO 0 and 1 and the addresses on it; the TCA9555's lines (the TPS65185's VCOM_CTRL, PWRUP, WAKEUP and PWR_GOOD, the keys, and the rest); the panel's pins; the BOOT key on GPIO61; the touch panel's drawn keys, reported at y 1600 and x 100, 200 and 300; and the card's pins.
+  How it drives the panel (`main/boards/common/display/epdiy/`): the E0470A14-AF's size, its 20 MHz clock, ten clocks after each row's data, VCOM at 1200 mV, the order in which it raises and lowers the expander's lines, XOE and MODE, and XOE low at least 12 us before the rails go down.
+  How it reads the CX25601N charger's part and status registers (`main/boards/common/power/cx25601n/`).
+- **License**: MIT.
+  Copyright (c) 2025 Shenzhen Xinzhi Future Technology Co., Ltd. and the project's contributors.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The pins, addresses and values, and the method, are written into `hw/metalio4plus`, which is our own code.
+- **Shipped in firmware**: Yes (as those values and that method), in the E-Ink 4 Plus's firmware.
 
 ## Methods, standards and values taken from elsewhere
 

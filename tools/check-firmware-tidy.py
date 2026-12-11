@@ -19,11 +19,13 @@ names:
     tools/idf build && tools/check-firmware-tidy.py
     tools/idf --board t5 build && tools/check-firmware-tidy.py app/firmware/build-t5
 
-GCC compiles the firmware, for RISC-V (the X4 and the X3) or for Xtensa
-(the T5), and clang-tidy is clang. So the script first translates each
-compile command: it drops the options that only GCC knows, tells clang the
-processor (from the name of the build's compiler), and points clang at the
-C and C++ library headers that GCC uses (it asks GCC where they are). It
+GCC compiles the firmware, for RISC-V (the X4 and the X3, and the Metalio
+E-Ink 4 Plus) or for Xtensa (the T5 and the PaperS3), and clang-tidy is
+clang. So the script first translates each compile command: it drops the
+options that only GCC knows and the processor extensions of Espressif's own
+that GCC names, tells clang the processor (from the name of the build's
+compiler), and points clang at the C and C++ library headers that GCC uses
+(it asks GCC where they are). It
 marks ESP-IDF's and the toolchain's headers as system headers, so that
 clang-tidy reports findings only for the project's own code.
 
@@ -62,7 +64,14 @@ OPTIONAL_SOURCES = {
 
 # Options GCC accepts and clang does not.
 GCC_ONLY_OPTIONS = {"-fno-shrink-wrap", "-fstrict-volatile-bitfields", "-fno-tree-switch-conversion"}
-GCC_ONLY_PREFIXES = ("-specs=", "--specs=", "-mtune=", "-mlongcalls", "-mdisable-hardware-atomics")
+GCC_ONLY_PREFIXES = (
+    "-specs=",
+    "--specs=",
+    "-mtune=",
+    "-mlongcalls",
+    "-mdisable-hardware-atomics",
+    "-mno-cm-popret",
+)
 # The firmware build's own choices about which compiler warnings are errors.
 # clang-tidy's rules decide that here.
 WARNING_POLICY_PREFIXES = ("-Werror", "-Wno-error")
@@ -169,6 +178,8 @@ def translate(entry: dict, build: Path, cache: dict, extra: list[str] | None = N
             skip_next = True
         elif argument in GCC_ONLY_OPTIONS or argument.startswith(GCC_ONLY_PREFIXES + WARNING_POLICY_PREFIXES):
             pass
+        elif argument.startswith("-march="):
+            translated.append(standard_architecture(argument))
         elif argument.startswith("-I"):
             # Headers that are not ours (ESP-IDF's, and what the build
             # generated) become system headers.
@@ -185,6 +196,17 @@ def translate(entry: dict, build: Path, cache: dict, extra: list[str] | None = N
     translated.extend(["-Wno-unknown-warning-option", "-Wno-unused-command-line-argument"])
     translated.extend(extra or [])
     return {"directory": entry["directory"], "file": str(source or original_source), "arguments": translated}
+
+
+def standard_architecture(argument: str) -> str:
+    """A RISC-V -march= option without the vendor's own extensions, which clang does not know.
+
+    The ESP32-S31's compiler names Espressif's extensions (xesploop, xespv) among the standard ones; an
+    extension whose name begins with x is a vendor's.
+    """
+    name, value = argument.split("=", 1)
+    parts = value.split("_")
+    return name + "=" + "_".join([parts[0]] + [part for part in parts[1:] if not part.startswith("x")])
 
 
 def is_ours(path: Path, build: Path) -> bool:

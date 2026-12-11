@@ -1,0 +1,177 @@
+# The Metalio E-Ink 4 Plus
+
+Metalio's E-Ink 4 Plus is a reader with a 1216 by 684 panel, an ESP32-S31 (two RISC-V cores, with 16 MB of PSRAM in the chip) with 16 MB of flash, a battery, a card slot, a touch panel and three keys.
+Its panel, an E0470A14-AF, has no built-in controller: the processor generates every frame of a refresh itself, as on the T5 and the PaperS3 ([The T5](t5.md), [The PaperS3](papers3.md)), and a TPS65185 makes the panel's voltages.
+The firmware is built for it as a separate board, `tools/idf --board metalio4plus` ([Other boards](building.md#other-boards)), for its own chip, and its code is in `hw/metalio4plus`.
+
+The firmware drives the panel (in a build with `-DBN_METALIO4PLUS_PANEL=ON`, [The panel](#the-panel)), the keys and the touch panel, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
+In a build without that option, drawing code finds a panel that fails to start.
+The pins and parts in this document are those of the maker's own firmware for the board's hardware version 1.4 (`THIRD_PARTY.md`), except where the board was measured to differ; the maker publishes no schematic.
+
+## The chip
+
+The ESP32-S31 is not the ESP32-S3: its cores are RISC-V, and the firmware is built with the S31's own settings (`app/firmware/sdkconfig.defaults.esp32s31`).
+Both cores run at 320 MHz, and the PSRAM runs on eight lines at 200 MHz, as the maker runs it.
+The flash runs on two lines at 80 MHz, as the maker builds its own firmware.
+The S31's ROM has no flash driver, so this build uses ESP-IDF's, where the C3's and the S3's use their ROM's.
+Its bootloader goes at 0x2000 in flash, not at 0x0, and `tools/idf flash` writes it there.
+
+## The board's parts
+
+On I2C (GPIO 0 for data, 1 for the clock):
+
+| Address | Part | What the firmware does with it |
+|---|---|---|
+| 0x20 | TCA9555 expander | Detects the board by it; controls the TPS65185 and reads the keys through it |
+| 0x51 | PCF8563 clock | Detects the board by it, and reads it once, for the startup report |
+| 0x68 | TPS65185 | Brings the panel's voltages up and down at each refresh; answers only while it is awake |
+| 0x38 | FT6336U touch controller | Reads it every 5 ms for touch ([The keys and touch](#the-keys-and-touch)) |
+| 0x55 | BQ27220 battery gauge | Reads the battery through it ([Power](#power)) |
+| 0x6B | CX25601N charger | Reads its part and status, for the startup report and for USB power |
+| 0x19 | SC7A20H motion sensor | Reads its WHO_AM_I register once, for the startup report |
+
+The expander's port 0 controls the TPS65185: VCOM_CTRL on P00, PWRUP on P01 and WAKEUP on P02, and the TPS65185's PWR_GOOD comes back on P07.
+Its other lines on port 0 drive the vibration motor (P03), the amplifier (P04), the camera's and the screen's power (P05) and the audio's route (P06).
+Port 1 reads the volume keys (P10 and P11) and the power key (P17), resets the touch controller and the modem together (P12), switches the power of the modem, Bluetooth and the amplifier (P14), and sends the pulses that switch the board off (P13).
+The expander keeps its registers while the processor restarts.
+
+## Detecting the board and keeping the panel's power off
+
+Before the firmware drives anything, it checks that it is running in an E-Ink 4 Plus (`IsMetalio4Plus()`, `hw/metalio4plus/board.h`).
+It looks twice, 2 ms apart, for the expander and the clock on GPIO 0 and 1: the expander's configuration must be readable, and the clock's seconds must be a valid BCD number.
+
+When it finds the board, the firmware puts the TPS65185 to sleep, so that the panel has no voltages to move its pixels.
+It lowers VCOM_CTRL and PWRUP and, if WAKEUP was high, waits 50 ms and lowers WAKEUP, as the maker's firmware does.
+It changes no other line of the expander.
+The expander may hold whatever the maker's firmware, or a crash, left in it: the TPS65185 may still be awake when the firmware starts.
+While the TPS65185 sleeps, it leaves PWR_GOOD open, and the line reads high, as on the T5.
+
+## The keys and the touch panel
+
+The keys and the touch panel act as buttons (`hw/metalio4plus/input.cpp`):
+
+| Input | Button | On a page of a book |
+|---|---|---|
+| The upper volume key | Up | The previous page |
+| The lower volume key | Down | The next page |
+| The power key | Power | Nothing yet |
+| Previous, drawn below the page | Up | The previous page |
+| Next, drawn below the page | Down | The next page |
+| Home, drawn below the page | Back | Back |
+| A finger on the left third of the page | Up | The previous page |
+| A finger anywhere else on the page | Down | The next page |
+| A finger that lands on the band across the bottom | Confirm | The menu |
+
+The band across the top of the page turns no page: on the T5 it sets the front light, which the firmware does not drive on this board yet.
+A finger holds the button where it lands until it lifts, as on the T5 and the PaperS3 ([The buttons and touch](t5.md#the-buttons-and-touch)).
+BOOT (GPIO61) is Confirm as well, but it is not one of the keys on the case.
+The board has no pull-up of its own on BOOT, so the firmware turns on the chip's; without it, the pin floats low within a second.
+
+The volume keys and the power key each read low on the expander while they are pressed.
+A timer reads them every 5 ms, with the touch panel.
+
+The touch panel reports in the page's reading orientation, with the keys drawn on the glass below the page: x runs across the page to 684 and y down it to 1216, so the firmware neither swaps nor flips its axes.
+On an E-Ink 4 Plus, touches near the four corners, a finger's width in, read (158, 168) at the top left, (541, 165) at the top right, (501, 1054) at the bottom right and (132, 1055) at the bottom left.
+The keys drawn below the page come as points far below it, at y 1600: Home at x 100, Previous at 200 and Next at 300, and the firmware takes a point within 30 of one as that key.
+
+## Power
+
+The power port reads the battery through the BQ27220 (`hw/metalio4plus/power.cpp`, `hw/esp32/battery_gauge.h`).
+The gauge holds TI's default capacity of 3,000 mAh, not that of the board's 2,000 mAh battery, so its remaining charge and percentage are not the battery's.
+
+The port reads whether USB power is present from the charger's status register (0x1E), as the maker's firmware does: bits 0 to 2 give the input, and bits 3 and 4 whether it is charging.
+On an E-Ink 4 Plus with USB power present and the battery charging, the input bits read as no input, so the port reports no USB power.
+Which bit shows USB power is not known yet.
+
+The port does not switch the device off: the maker's firmware does that with a train of pulses on the expander's P13, which this firmware does not send.
+The device stays awake and at full speed.
+
+## The panel
+
+A firmware built with `-DBN_METALIO4PLUS_PANEL=ON` drives the panel as the display (`hw/metalio4plus/panel.h`).
+It wakes the TPS65185 and brings the panel's voltages up at every refresh.
+Flash it only while the device's owner is watching:
+
+```
+tools/idf --board metalio4plus -DBN_METALIO4PLUS_PANEL=ON build
+```
+
+The E-Ink 4 Plus shares the code that drives the panel with the T5 and the PaperS3 (`hw/s3panel/`): the bus that sends each row on the chip's LCD unit, and the controller that keeps the two images in PSRAM and sends each refresh from a task on the second core.
+Each board gives the shared code its pins, its panel's shape and timing (`S3PanelShape`), its panel's power and its panel's orientation.
+
+The panel's pins are the maker's: the data on GPIO 8 to 15, the source driver's clock on 16 and its start line on 4, the latch on 17, and the gate driver's clock on 40 and its start on 35.
+Its output enable (XOE) is on GPIO18, MODE on 19 and its border on 37, which the firmware holds low, as the maker's does.
+The LCD unit's bus needs a data-or-command line, which the panel lacks, and every pin of the S31 is either the flash's (GPIO 26 to 32), USB's (33 and 34) or wired to a part on this board.
+So the firmware puts the line on GPIO39, the processor's UART line to the board's Bluetooth chip, which only the processor drives: the bus holds it high, as the UART would when idle.
+
+The panel is 1216 pixels wide and 684 rows tall, and the firmware sends its rows as the maker does: at 20 MHz, with ten clocks that drive nothing after each row's data.
+Each row is driven for 40 us, so that a frame of 684 rows lasts about as long as a frame of the T5's panel, 540 rows at 50 us, and the refresh's phases, tuned on that panel, move a pixel about as far.
+
+A refresh:
+
+1. wakes the TPS65185 (WAKEUP), reads its revision, and sets VCOM to 1,200 mV below 0, the maker's value;
+2. raises PWRUP, switches on every rail, waits until its power-good register reports every rail good, and raises VCOM_CTRL;
+3. drives the panel's lines, and raises XOE and MODE;
+4. sends the refresh's frames;
+5. lowers MODE and XOE, and waits 20 us, more than the 12 us by which the maker's code says XOE must fall before the rails;
+6. lowers VCOM_CTRL and PWRUP, waits until the rails are down, and lowers WAKEUP, which puts the TPS65185 to sleep;
+7. lets the lines go.
+
+Before step 1, it releases any hold on the panel's pins: the maker's firmware holds them low while it sleeps, and a hold outlasts a restart of the processor.
+
+On an E-Ink 4 Plus, a fast refresh of the test pattern took 499 to 502 ms, a half refresh 772 ms and a full refresh 1.18 s, close to the T5's, whose power chip is the same.
+Between 1 and 10 of a refresh's rows stayed driven past their time ([The panel](t5.md#the-panel) explains why a row can).
+
+The panel is wider than it is tall, and the E-Ink 4 Plus is read in portrait.
+The panel lies in the board as in the T5 and the PaperS3, turned a quarter clockwise (`PanelTurn::kClockwise`).
+
+## What the firmware does not drive
+
+- The panel, in a firmware built without `-DBN_METALIO4PLUS_PANEL=ON`.
+  In the panel's place, such a firmware has a stand-in controller whose `Start()` fails (`hw/metalio4plus/platform.cpp`).
+- The card, which is on the S31's SDMMC host with four data lines (CLK on GPIO24, CMD on 25, data on 20 to 23), where the firmware's storage reaches a card only through SPI.
+- Switching the device off ([Power](#power)), and the ways of using idle time.
+- The front light, on GPIO 6 (cool) and 7 (warm).
+- The clock, beyond the startup report, and the motion sensor, beyond its ID.
+- The camera, the microphone, the speaker, Bluetooth, the modem and the vibration motor.
+
+## The startup report
+
+After the line that names the firmware, the E-Ink 4 Plus's firmware prints on the console what it found on the board (`SayMetalio4PlusBoard()`, `hw/metalio4plus/board.h`).
+It changes no setting on the board's chips.
+It prints:
+
+- which addresses answer on I2C;
+- the expander's registers, as the firmware found them and after it put the TPS65185 to sleep;
+- the TPS65185's control lines;
+- the clock's first sixteen registers;
+- the motion sensor's and the touch controller's IDs;
+- the battery as the gauge measures it, and the charger's part and status;
+- the level of BOOT;
+- and the PSRAM, of which it writes and reads back a quarter of a megabyte.
+
+For example:
+
+```
+Biblionaut 0.1.0-dev+c853797a (metalio4plus)
+Metalio 4 Plus: devices answer on I2C at 0x19 0x20 0x38 0x51 0x55 0x6B
+Metalio 4 Plus: expander at 0x20, as found: inputs A0 B7, outputs 20 14, polarity 00 00, configuration C0 E3
+Metalio 4 Plus: expander at 0x20, now: inputs A0 B7, outputs 20 14, polarity 00 00, configuration C0 E3
+Metalio 4 Plus: panel power: WAKEUP low, PWRUP low, VCOM_CTRL low; PWR_GOOD reads high, and the TPS65185 sleeps
+Metalio 4 Plus: clock: registers 00 to 0F: 00 80 B0 A7 92 97 B1 20 00 FF D0 F7 F7 B0 33 7F
+Metalio 4 Plus: motion sensor: at 0x19, WHO_AM_I 11
+Metalio 4 Plus: touch: chip ID 64, an FT6336U, firmware 04
+Metalio 4 Plus: battery: 4374 mV, 0 mA, 2999 of 3000 mAh (100 percent)
+Metalio 4 Plus: charger: part 02, status 10: input none; charging at constant voltage
+Metalio 4 Plus: BOOT key (GPIO61) reads high
+Metalio 4 Plus: PSRAM: 16384 KB, 16381 KB free; 256 KB written and read back correctly
+```
+
+In this report the clock has never been set: the top bit of its seconds register (0xB0) reports that its voltage dropped, and its month is 0.
+A firmware built with the panel adds a line at its first refresh, with the TPS65185's revision and VCOM:
+
+```
+Metalio 4 Plus: panel power: TPS65185 revision 65, VCOM 1200 mV below 0
+```
+
+`bn-trace` shows the report among the console lines.

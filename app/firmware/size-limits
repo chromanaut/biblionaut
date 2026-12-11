@@ -30,3 +30,14 @@ dram 75776 -DBN_BOOK_VIEWER=ON
 image 360448 -DBN_BOARD=t5
 
 dram 77824 -DBN_BOARD=t5
+
+# The PaperS3's firmware (tools/idf --board papers3), for the same chip as the T5's.
+image 393216 -DBN_BOARD=papers3
+
+dram 73728 -DBN_BOARD=papers3
+
+# The Metalio E-Ink 4 Plus's firmware (tools/idf --board metalio4plus), for
+# the ESP32-S31, which lays out its RAM differently.
+image 393216 -DBN_BOARD=metalio4plus
+
+dram 98304 -DBN_BOARD=metalio4plus

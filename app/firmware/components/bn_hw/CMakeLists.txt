@@ -27,16 +27,47 @@ if(BN_BOARD STREQUAL "t5")
     "${bn_root}/hw/panel/level_frames.cpp"
     "${bn_root}/hw/panel/level_panel.cpp"
     "${bn_root}/hw/panel/touch_turns.cpp"
+    "${bn_root}/hw/s3panel/panel_bus.cpp"
+    "${bn_root}/hw/s3panel/panel_controller.cpp"
     "${bn_root}/hw/t5/board.cpp"
     "${bn_root}/hw/t5/card_bus.cpp"
     "${bn_root}/hw/t5/first_light.cpp"
     "${bn_root}/hw/t5/input.cpp"
     "${bn_root}/hw/t5/light.cpp"
-    "${bn_root}/hw/t5/panel_bus.cpp"
     "${bn_root}/hw/t5/panel_controller.cpp"
     "${bn_root}/hw/t5/panel_power.cpp"
     "${bn_root}/hw/t5/platform.cpp"
     "${bn_root}/hw/t5/power.cpp")
+elseif(BN_BOARD STREQUAL "papers3")
+  list(APPEND bn_hw_sources
+    "${bn_root}/hw/panel/drive_codes.cpp"
+    "${bn_root}/hw/panel/frame_clock.cpp"
+    "${bn_root}/hw/panel/level_frames.cpp"
+    "${bn_root}/hw/panel/level_panel.cpp"
+    "${bn_root}/hw/panel/touch_turns.cpp"
+    "${bn_root}/hw/papers3/board.cpp"
+    "${bn_root}/hw/papers3/card_bus.cpp"
+    "${bn_root}/hw/papers3/input.cpp"
+    "${bn_root}/hw/papers3/panel.cpp"
+    "${bn_root}/hw/papers3/platform.cpp"
+    "${bn_root}/hw/s3panel/panel_bus.cpp"
+    "${bn_root}/hw/s3panel/panel_controller.cpp"
+    "${bn_root}/hw/papers3/power.cpp")
+elseif(BN_BOARD STREQUAL "metalio4plus")
+  list(APPEND bn_hw_sources
+    "${bn_root}/hw/panel/drive_codes.cpp"
+    "${bn_root}/hw/panel/frame_clock.cpp"
+    "${bn_root}/hw/panel/level_frames.cpp"
+    "${bn_root}/hw/panel/level_panel.cpp"
+    "${bn_root}/hw/panel/touch_turns.cpp"
+    "${bn_root}/hw/metalio4plus/board.cpp"
+    "${bn_root}/hw/metalio4plus/card_bus.cpp"
+    "${bn_root}/hw/metalio4plus/input.cpp"
+    "${bn_root}/hw/metalio4plus/panel.cpp"
+    "${bn_root}/hw/metalio4plus/platform.cpp"
+    "${bn_root}/hw/metalio4plus/power.cpp"
+    "${bn_root}/hw/s3panel/panel_bus.cpp"
+    "${bn_root}/hw/s3panel/panel_controller.cpp")
 else()
   # The X4 and the X3: one image for both, with their panels under PlanePanel.
   list(APPEND bn_hw_sources
@@ -55,12 +86,15 @@ else()
     "${bn_root}/hw/xteink/spi_bus.cpp")
 endif()
 
-# The crash handler reads the processor's own exception frame, and the T5's
-# panel is on the S3's LCD unit. These depend on the chip, not the board,
+# The crash handler reads the processor's own exception frame, and the
+# panels of the T5, the PaperS3 and the Metalio E-Ink 4 Plus are on the
+# LCD unit of the S3 or the S31. These depend on the chip, not the board,
 # because ESP-IDF resolves what components require before it reads the
 # project's own settings.
 if(IDF_TARGET STREQUAL "esp32s3")
   set(bn_hw_arch xtensa esp_lcd esp_driver_ledc)
+elseif(IDF_TARGET STREQUAL "esp32s31")
+  set(bn_hw_arch riscv esp_lcd)
 else()
   set(bn_hw_arch riscv)
 endif()
@@ -90,6 +124,16 @@ if(BN_BOARD STREQUAL "t5")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE
     BN_T5_FIRST_LIGHT=$<BOOL:${BN_T5_FIRST_LIGHT}> BN_T5_PANEL=$<BOOL:${BN_T5_PANEL}>
     BN_T5_VCOM_MV=${BN_T5_VCOM_MV} BN_T5_LIGHT=${BN_T5_LIGHT})
+endif()
+
+# The PaperS3's display driver (app/firmware/CMakeLists.txt).
+if(BN_BOARD STREQUAL "papers3")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_PAPERS3_PANEL=$<BOOL:${BN_PAPERS3_PANEL}>)
+endif()
+
+# The Metalio E-Ink 4 Plus's display driver (app/firmware/CMakeLists.txt).
+if(BN_BOARD STREQUAL "metalio4plus")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_METALIO4PLUS_PANEL=$<BOOL:${BN_METALIO4PLUS_PANEL}>)
 endif()
 
 # Crash reports: every call to ESP-IDF's panic handler goes to

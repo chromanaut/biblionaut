@@ -42,6 +42,7 @@ namespace bn::reader {
 //   OpenBookOf()    the same, if it is the EPUB a bundle was built from
 //   BeginBundle()   builds its bundle, and closes the file once it is built
 //   BeginAdding()   opens a bundle of the book for adding chapters
+//   BeginAddingTo() adds chapters to a bundle that the caller has open
 //   BeginChapter()  imports a document of its spine, and commits it
 //   BeginReading()  opens a bundle as code that only reads it would
 //   CloseBundle()   closes the bundle, and leaves the book open
@@ -52,7 +53,8 @@ namespace bn::reader {
 // opens an EPUB only if a bundle records that it was built from that EPUB:
 // the EPUB must have the length the bundle records, and its ZIP directory
 // the checksum the bundle records (epub::ZipDirectorySum). The importer
-// computes that checksum first, a step at a time.
+// computes that checksum first, a step at a time, unless the caller has
+// computed it already (Check::kLengthOnly).
 //
 // A step is one call into one of the readers: a step of the package reader,
 // of the bundle builder, of opening the bundle, of the chapter importer or
@@ -152,11 +154,18 @@ class BookImporter {
   // Closes whatever was open, opens the EPUB at `path`, and begins reading
   // its package. False if it failed at once.
   [[nodiscard]] bool OpenBook(std::string_view path) noexcept;
+  // How OpenBookOf() checks that an EPUB is the one a bundle was built from:
+  // by its length and the checksum of its directory, or by its length alone,
+  // where the caller has computed that checksum since the card was last
+  // started (core::Storage::Start()) and found it to be the one the bundle
+  // records.
+  enum class Check : std::uint8_t { kDirectory, kLengthOnly };
   // Opens the EPUB at `path` as OpenBook() does, if it is the EPUB that
   // `book` records a bundle was built from. It fails with kNotTheBook if the
   // EPUB's length differs, or, once it has computed the checksum of the
   // EPUB's directory, if that checksum differs. False if it failed at once.
-  [[nodiscard]] bool OpenBookOf(std::string_view path, const epub::BundleBook& book) noexcept;
+  [[nodiscard]] bool OpenBookOf(std::string_view path, const epub::BundleBook& book,
+                                Check check = Check::kDirectory) noexcept;
   // Begins building, at `path`, the bundle of the open book, and rebuilds
   // whatever is there from nothing. The bundle records that the EPUB was
   // last written at `epubModified`, and that `madeBy` built it, as much of
@@ -165,6 +174,16 @@ class BookImporter {
   // Begins opening the bundle at `path`, which belongs to the open book,
   // for adding chapters. False if it failed at once.
   [[nodiscard]] bool BeginAdding(std::string_view path) noexcept;
+  // Adds chapters to `bundle`, which belongs to the open book and which the
+  // caller has open through `file`, open for update, in place of opening the
+  // bundle itself: the bundle is then open for adding chapters at once, with
+  // no step. The importer reads and writes the bundle through the caller's
+  // objects until CloseBundle() or Close(), and closes neither of them. Once a
+  // chapter is committed, `bundle` is up to date and the caller can read it
+  // again. After anything else, a failure or work abandoned, `bundle` may be
+  // in the middle of a commit, and the caller must open it again. False if
+  // the call is out of turn or either is not open.
+  [[nodiscard]] bool BeginAddingTo(epub::Bundle& bundle, core::BlockFile& file) noexcept;
   // Begins importing document `chapter` of the spine into the bundle that
   // is open for adding chapters, and committing it. It commits a spine item
   // that is no document, or that has no file, as such, without importing
@@ -198,11 +217,11 @@ class BookImporter {
 
   // For the open book: its package, once read; what the bundle builder
   // built, once it has built it; and the open bundle, for adding chapters
-  // or reading.
+  // or reading, which is the caller's after BeginAddingTo().
   const epub::Package& Package() const noexcept { return package_; }
   const epub::BookBundler& Bundler() const noexcept { return bundler_; }
-  epub::Bundle& Bundle() noexcept { return bundle_; }
-  core::BlockFile& BundleFile() noexcept { return bundleFile_; }
+  epub::Bundle& Bundle() noexcept { return *bundleUsed_; }
+  core::BlockFile& BundleFile() noexcept { return *bundleFileUsed_; }
   // A page of memory, of the bundle's page size, that the importer does not
   // use while a bundle is open for reading. The caller can read the bundle
   // into it.
@@ -254,6 +273,9 @@ class BookImporter {
   bool KeepPackage() noexcept;
   bool MakeBundle() noexcept;
   bool OpenBundle() noexcept;
+  // Once the bundle in use is open for adding chapters: makes the pictures'
+  // numbers from its table, and forgets the sheets of any book before.
+  void BeginAddingChapters() noexcept;
   bool Import() noexcept;
   bool Commit() noexcept;
 
@@ -332,15 +354,22 @@ class BookImporter {
   epub::XmlParser xml_;
   epub::Package package_;
   epub::PackageChapters chapters_;  // Which chapter a link leads to, for the importer.
-  epub::BundlePictures pictures_;   // The book's pictures, for the importer,
-  // and the code that reads their sizes: 20 KB that the importer allocates
-  // on the heap separately, so that it needs no larger a block than it
-  // must. Null if the allocation failed, and then the importer reads no
-  // sizes.
+  // The book's pictures, for the importer, as the table of the bundle that
+  // chapters are added to lists them; made when the bundle is open for
+  // adding chapters.
+  std::optional<epub::BundlePictures> pictures_;
+  // The code that reads the pictures' sizes: 20 KB that the importer
+  // allocates on the heap separately, so that it needs no larger a block
+  // than it must. Null if the allocation failed, and then the importer reads
+  // no sizes.
   std::unique_ptr<draw::PictureSizes> sizer_;
   epub::BookBundler bundler_;
+  // The importer's own bundle and its file, and the bundle and file that it
+  // uses: its own, or the caller's after BeginAddingTo().
   core::BlockFile bundleFile_;
   epub::Bundle bundle_;
+  epub::Bundle* bundleUsed_ = &bundle_;
+  core::BlockFile* bundleFileUsed_ = &bundleFile_;
   epub::CssReader css_;
   epub::CssRules rules_;
   epub::DocumentSheets sheets_;

@@ -130,6 +130,17 @@ void BookShelf::CloseBundle() noexcept {
   file_.Close();
 }
 
+core::StorageStatus BookShelf::OpenFileAgain(core::OpenMode mode) noexcept {
+  // The bundle keeps the file object, which stays the same, and what it has
+  // read of the file stays true: nothing but the shelf's objects writes to
+  // the bundle while it is open.
+  const core::StorageStatus opened = file_.Open(storage_, BundlePath(), mode);
+  if (opened != core::StorageStatus::kOk) {
+    CloseBundle();
+  }
+  return opened;
+}
+
 std::string_view BookShelf::BeginReopen() noexcept {
   CloseBundle();
   remake_ = Remake::kNo;

@@ -143,7 +143,11 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   Closing the menu on a note, or choosing a size there, shows the note again.
 - **The viewer imports a chapter that has not been imported yet when the reader reaches it** ([Importing a book](book-importer.md)), starting with the chapter that holds the place where the book was left, and the finder then looks for the page again.
   The importer reads the chapter from the book's EPUB, if the EPUB has the length the bundle records and its ZIP directory has the checksum the bundle records.
-  The viewer closes the bundle while the importer adds the chapter to it, and opens it again afterward.
+  The [book shelf](book-shelf.md) computes that checksum when it opens the book, and where it could, the importer compares only the length, and does not compute the checksum again for each chapter.
+  The importer adds the chapter to the bundle that the shelf has open, whose file the shelf opens for update meanwhile, so that neither of them reads the bundle's header and its chapters' records again.
+  Once the chapter is committed, the shelf reads the bundle as before; if the import fails or is canceled partway, the shelf opens the bundle again.
+  Each import still opens the EPUB and reads the book's package and the chapter's style sheets, which an importer kept for the whole book would do once: for the books in `corpus/`, about 10 more reads of the card for each chapter (counted on the desktop), or about 50 ms on an X4 at the 5 ms a read measured there as it reads a package ([The package](package.md); calculated).
+  The viewer does not keep the importer between chapters, because on a device without PSRAM the importer's memory does not fit beside the memory the viewer lays out and draws pages in (below).
   A note shows the reader that the chapter is being prepared ("Preparing chapter 2 of 3") until its page appears.
   On a device with PSRAM, the importer's memory fits beside the viewer's, and the viewer shows the note only once the import has lasted a second.
   On a device without PSRAM, the viewer first frees the memory it lays out and draws pages in, and keeps the panel's, so that it too shows the note only once the import has lasted a second (below).
@@ -518,6 +522,10 @@ The tests of chapters that have not been imported yet use bundles that the book 
 They check that:
 
 - the viewer imports each chapter when the reader reaches it, and only once;
+- the viewer imports a chapter into the bundle that the shelf has open, reading nothing of the bundle's first page and no more of the EPUB than an importer that does not compute the checksum of its directory;
+- where the card failed a read of the shelf's check of the EPUB, the importer checks the EPUB itself, and imports no chapter from an EPUB of the same length that the bundle was not made from;
+- where something else has the bundle open, so that the shelf cannot open it for update, the chapter's note states that it cannot be opened, and the viewer imports the chapter when the reader next reaches it;
+- with the card failing each write to the bundle of a chapter's import in turn, in its segment or in its commit, the viewer shows the chapter's note, reads the bundle again, shows the page before, and imports the chapter when the reader next reaches it;
 - the viewer imports the chapter that holds the saved place first, and opens the book at that place;
 - a chapter whose EPUB is not on the card shows a note, the reader can page past it, and the viewer tries the import again when the reader returns to the chapter;
 - with the card failing each read of paging on into a chapter that is not imported, in turn, the bundle never records the chapter as refused or cut short, and the viewer shows the chapter where the importer began it again;

@@ -4676,6 +4676,170 @@ TEST(BookViewer, ImportsAChapterWhenItReachesIt) {
   EXPECT_EQ(fixture.storage.OpenCount(), 1);  // The bundle, read.
 }
 
+TEST(BookViewer, ImportsAChapterIntoTheBundleItHasOpenWithoutCheckingTheEpubAgain) {
+  Fixture fixture;
+  // The EPUB with its files spread out, so that the importer reads the card
+  // for each file it opens, and for its directory apart from them.
+  const std::string epub = Fixture::EpubOf("book");
+  const std::string bundle = Fixture::BundleOf("book");
+  fixture.storage.Put(epub, bn::test::Epub(bn::test::SpreadOut(bn::test::BookOfChapters(3, 5))));
+  fixture.EpubBook("book", epub, 3, 5);
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
+  // The reads of the file at `path` among those of `storage` after the first
+  // `from`, all of them or those at `offset`.
+  const auto readsOf = [](const bn::test::FakeStorage& storage, const std::string& path, std::size_t from,
+                          std::optional<std::uint32_t> offset = std::nullopt) {
+    return std::count_if(storage.reads.begin() + static_cast<std::ptrdiff_t>(from), storage.reads.end(),
+                         [&](const bn::test::FakeStorage::ReadCall& call) {
+                           return call.path == path && (!offset || call.offset == *offset);
+                         });
+  };
+
+  // What an importer reads of the EPUB to add chapter 2 to a bundle that is
+  // open already, where it opens the EPUB by its length alone and does not
+  // compute the checksum of its directory: on a card of its own, with the
+  // same EPUB and bundle.
+  bn::test::FakeStorage card;
+  ASSERT_EQ(card.Start(), bn::core::StorageStatus::kOk);
+  card.Put(epub, fixture.storage.Contents(epub));
+  card.Put(bundle, fixture.storage.Contents(bundle));
+  std::ptrdiff_t lengthOnly = 0;
+  {
+    alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
+    alignas(4) std::array<std::uint8_t, 4096> page{};
+    bn::core::BlockFile file{fileBuffer};
+    bn::epub::Bundle opened{page};
+    ASSERT_EQ(file.Open(card, bundle, bn::core::OpenMode::kUpdate), bn::core::StorageStatus::kOk);
+    ASSERT_EQ(opened.Open(file), bn::epub::BundleStatus::kOk);
+    bn::reader::BookImporter importer(card, bn::epub::kBudgetWithoutPsram);
+    const std::size_t from = card.reads.size();
+    ASSERT_TRUE(importer.OpenBookOf(epub, opened.Book(), bn::reader::BookImporter::Check::kLengthOnly));
+    while (importer.Step()) {
+    }
+    ASSERT_TRUE(importer.BeginAddingTo(opened, file));
+    ASSERT_TRUE(importer.BeginChapter(1));
+    while (importer.Step()) {
+    }
+    ASSERT_EQ(importer.CurrentState(), bn::reader::BookImporter::State::kAdding);
+    lengthOnly = readsOf(card, epub, from);
+  }
+  ASSERT_GT(lengthOnly, 0);
+
+  // Turning the page into the next chapter imports it. The shelf checked the
+  // EPUB's directory as it opened the book, so the viewer's importer reads
+  // what that importer read of the EPUB, and no more. It adds the chapter to
+  // the bundle that the shelf has open, so that neither reads the bundle's
+  // first page again.
+  const std::size_t before = fixture.storage.reads.size();
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->ChaptersImported(), 2U);
+  EXPECT_EQ(readsOf(fixture.storage, epub, before), lengthOnly);
+  EXPECT_EQ(readsOf(fixture.storage, bundle, before, 0), 0);
+  EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole);
+  EXPECT_FALSE(fixture.Said("could not")) << fixture.AllLines();
+  EXPECT_EQ(fixture.storage.OpenCount(), 1);  // The bundle, read.
+
+  // The bundle the viewer reads is up to date: back, and forward again.
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  EXPECT_EQ(fixture.viewer->ChaptersImported(), 2U);
+}
+
+TEST(BookViewer, ChecksTheEpubAsItImportsAChapterWhereTheShelfCouldNotCheckIt) {
+  const std::string epub = Fixture::EpubOf("book");
+  // The reads of the EPUB as the viewer opens the book, all of them the shelf's
+  // check of the EPUB, counted among all the card's reads from the start on.
+  std::vector<int> checkReads;
+  {
+    Fixture fixture;
+    fixture.EpubBook("book", epub, 3, 3, {0});
+    const std::size_t before = fixture.storage.reads.size();
+    fixture.Start();
+    fixture.Settle();
+    ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0");
+    for (std::size_t read = before; read < fixture.storage.reads.size(); ++read) {
+      if (fixture.storage.reads[read].path == epub) {
+        checkReads.push_back(static_cast<int>(read - before));
+      }
+    }
+  }
+  ASSERT_FALSE(checkReads.empty());
+
+  // The EPUB is then the same files in another order: an EPUB of the same
+  // length, but not the one the bundle was made from. The card fails each read
+  // of the shelf's check in turn, so the shelf uses the bundle as it is, and
+  // the importer must check the EPUB itself: it must not import the chapter
+  // from this one.
+  for (const int failed : checkReads) {
+    Fixture fixture;
+    fixture.EpubBook("book", epub, 3, 3, {0});
+    const std::vector<std::uint8_t> reordered = bn::test::Epub(bn::test::BookOfChapters(3, 3, "xx", true));
+    ASSERT_EQ(reordered.size(), fixture.storage.Contents(epub).size());
+    fixture.storage.Put(epub, reordered);
+    fixture.storage.failReadAfter = failed;
+    fixture.storage.failReadCount = 1;
+    fixture.Start();
+    fixture.Settle();
+    ASSERT_TRUE(fixture.Said("book: the card failed to read the EPUB of its bundle")) << "read " << failed << "\n"
+                                                                                      << fixture.AllLines();
+    ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0") << "read " << failed;
+
+    fixture.Go(Button::kDown);
+    EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported) << "read " << failed;
+    EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kNoEpub) << "read " << failed;
+    EXPECT_TRUE(fixture.Said("book: chapter 2: the viewer could not import it (its EPUB is not on the card)"))
+        << "read " << failed << "\n"
+        << fixture.AllLines();
+    EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kNotImported) << "read " << failed;
+  }
+}
+
+TEST(BookViewer, ReadsItsBundleAgainAfterTheCardFailsAWriteOfAChaptersImport) {
+  // The writes to the bundle that importing chapter 2 makes, none failing,
+  // counted among all the card's writes from the press on.
+  std::vector<int> bundleWrites;
+  {
+    Fixture fixture;
+    fixture.EpubBook("book", "/books/book.epub", 3, 3, {0});
+    fixture.Start();
+    fixture.Settle();
+    const std::size_t before = fixture.storage.written.size();
+    fixture.Go(Button::kDown);
+    ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0");
+    for (std::size_t write = before; write < fixture.storage.written.size(); ++write) {
+      if (fixture.storage.written[write].path == Fixture::BundleOf("book")) {
+        bundleWrites.push_back(static_cast<int>(write - before));
+      }
+    }
+  }
+  ASSERT_GT(bundleWrites.size(), 2U);
+
+  // The card fails each of those writes in turn: the chapter's segment, or
+  // the commit, where the bundle that the shelf has open stops matching the
+  // card. The viewer must read the bundle again, and show the page before
+  // the chapter and the chapter itself once the reader reaches it again.
+  for (const int failed : bundleWrites) {
+    Fixture fixture;
+    fixture.EpubBook("book", "/books/book.epub", 3, 3, {0});
+    fixture.Start();
+    fixture.Settle();
+    fixture.storage.failWriteAfter = failed;
+    fixture.Go(Button::kDown);
+    EXPECT_EQ(fixture.storage.writesFailed, 1) << "write " << failed;
+    EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported) << "write " << failed;
+    fixture.Go(Button::kUp);
+    EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << "write " << failed << "\n" << fixture.AllLines();
+    fixture.Go(Button::kDown);
+    EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << "write " << failed << "\n" << fixture.AllLines();
+    EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole) << "write " << failed;
+  }
+}
+
 TEST(BookViewer, ImportsFirstTheChapterWhereABookWasLeft) {
   Fixture fixture;
   fixture.EpubBook("book", "/books/book.epub", 3, 12, {0, 1, 2});
@@ -4731,6 +4895,38 @@ TEST(BookViewer, ShowsANoteForAChapterThatCannotBeImportedAndTriesAgainWhenItNex
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 0U);
+}
+
+TEST(BookViewer, ShowsANoteForAChapterWhereItCannotOpenTheBundleToAddToIt) {
+  Fixture fixture;
+  fixture.EpubBook("book", "/books/book.epub", 3, 3, {0});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  // Something else has the bundle open, and a card opens a file that is open
+  // for no writer.
+  bn::core::FileHandle other = bn::core::kNoFile;
+  ASSERT_EQ(fixture.storage.Open(Fixture::BundleOf("book"), bn::core::OpenMode::kRead, other),
+            bn::core::StorageStatus::kOk);
+
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported);
+  EXPECT_EQ(fixture.viewer->Chapter(), 1U);
+  EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kFailed);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 3 cannot be opened");
+  EXPECT_TRUE(fixture.Said("book: chapter 2: the viewer cannot open its bundle to add to it (failed)"))
+      << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: chapter 2: the viewer could not import it (the import failed)"));
+  EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kNotImported);
+
+  // Once nothing else has the bundle open, the viewer imports the chapter when
+  // it next reaches it.
+  fixture.storage.Close(other);
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
+  EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole);
 }
 
 // Opens a book whose first chapter is imported, and pages on into the second,

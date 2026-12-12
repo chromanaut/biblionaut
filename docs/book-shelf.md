@@ -26,8 +26,12 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   When the shelf opens the bundle again after something else wrote to it, it does not check the EPUB again.
   If the EPUB has been removed since the shelf listed the books, or does not open, or the card fails to read it, or the shelf cannot allocate the memory to compute its checksum, the shelf accepts the bundle as it is, and logs the reason.
   A card can fail one read and succeed at the next, and making the bundle again would lose every chapter imported into it.
+  `EpubChecked()` reports whether the shelf has found the checksum to be the bundle's own since the book was chosen, so that the book importer need not compute it again for each chapter ([Importing a book](book-importer.md)).
+- **The shelf opens its bundle's file again for update, and keeps what it has read of the bundle** (`OpenFileAgain()`), so that the book importer can add a chapter to the bundle through the shelf's objects, and neither of them reads the bundle again.
+  Afterward the shelf opens the file for reading again.
+  If the file does not open, as when something else has it open, the shelf closes the bundle.
 - **The shelf closes the book's bundle so that something else can write to it**, and opens it again afterward, a step at a time, and leaves the place it kept or read unchanged.
-  The viewer does this while it imports a chapter into the bundle.
+  The viewer does this when an import into the bundle fails or is canceled partway, which can leave the bundle in the middle of a commit.
 - **The shelf keeps where each book was left** on the card, in `/.biblionaut/places`, in a file for each book with its bundle's name ([Where a book was left](place-file.md)).
   It creates the folder, and the folders above it, when it first saves a place.
   The shelf reads the place as it opens the book.
@@ -64,7 +68,8 @@ Its unit tests write EPUBs, bundles and other files onto a simulated card, and c
 - that the shelf reports the bundle as needing to be rebuilt when its EPUB has the same length but its files are in another order, has the same length but is not a ZIP file, or has another length;
 - that the shelf accepts the bundle as it is when its EPUB has been removed since the shelf listed the books;
 - that a card failing one read, at each read that opening a book makes in turn, never makes the shelf rebuild the bundle;
-- that the shelf checks the EPUB once each time the book is chosen, and not when it opens the bundle again;
+- that the shelf checks the EPUB once each time the book is chosen, and not when it opens the bundle again, and reports whether it has checked it, which it has not where the card failed a read of the check;
+- that the shelf opens its bundle's file again for update and for reading without reading the bundle again, and closes the bundle where the file does not open;
 - that a book opens, the shelf reads its chapters and language, and another book opens after it;
 - that a file that is not a bundle does not open;
 - that the shelf creates the folder of places, and the folder above it, to save a place;

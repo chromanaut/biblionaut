@@ -491,8 +491,7 @@ class BookViewer final : public Screen, private MenuSource {
   enum class Import : std::uint8_t {
     kLooking,    // The viewer looks for the book's EPUB, one name at a time,
     kOpening,    // and the importer opens a file of its length and checks that it is the bundle's EPUB.
-    kAdding,     // The importer opens the bundle to add to it,
-    kChapter,    // and imports the chapter.
+    kChapter,    // The importer imports the chapter into the shelf's bundle.
     kReopening,  // The viewer opens the book again.
     kRoom,       // The viewer shows the note, then frees its memory for the importer.
     kFinding,    // The viewer looks for the EPUB to make a bundle from, one name at a time,
@@ -891,7 +890,12 @@ class BookViewer final : public Screen, private MenuSource {
   NotOpened whyNotOpened_ = NotOpened::kUnreadable;
   std::string notOpenedWhy_;  // What the log states about it.
   std::string importTitle_;
+  // The shelf has closed the book's bundle, and opens it again once the
+  // import is over.
   bool bundleClosed_ = false;
+  // The importer adds to the shelf's bundle, whose file the shelf has opened
+  // for update.
+  bool bundleLent_ = false;
   bool memoryOut_ = false;
   bool giveUpMemory_ = false;
   std::size_t imported_ = 0;

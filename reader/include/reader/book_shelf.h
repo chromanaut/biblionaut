@@ -127,6 +127,17 @@ class BookShelf final {
   epub::Bundle& Bundle() noexcept { return bundle_; }
   const epub::Bundle& Bundle() const noexcept { return bundle_; }
   core::BlockFile& File() noexcept { return file_; }
+  // Opens the bundle's file again in `mode`, and keeps what the shelf has
+  // read of the bundle, which stays open: kUpdate so that something else can
+  // add chapters to the bundle through the shelf's objects
+  // (BookImporter::BeginAddingTo()), and kRead afterward. Returns kOk, or
+  // why the file could not be opened, and then the shelf has closed the
+  // bundle.
+  [[nodiscard]] core::StorageStatus OpenFileAgain(core::OpenMode mode) noexcept;
+  // Whether the shelf has computed the checksum of the open book's EPUB's
+  // directory since the book was last chosen (BeginOpen()), and found it to
+  // be the one the bundle records.
+  bool EpubChecked() const noexcept { return checked_; }
 
   // Reads where the open book was left. True if the book is to open there,
   // at Left(). If the card fails to read the place, the shelf reads it once

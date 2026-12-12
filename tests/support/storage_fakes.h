@@ -60,6 +60,7 @@ class FakeStorage final : public core::Storage {
   struct ReadCall {
     std::uint32_t offset;
     std::size_t size;
+    std::string path;  // Of the file read or written.
   };
 
   FakeStorage() { entries["/"] = Directory(); }
@@ -214,7 +215,7 @@ class FakeStorage final : public core::Storage {
     if (found == nullptr || !powered) {
       return core::StorageStatus::kFailed;
     }
-    reads.push_back({.offset = offset, .size = dst.size()});
+    reads.push_back({.offset = offset, .size = dst.size(), .path = found->path});
     if (failReads) {
       return core::StorageStatus::kFailed;
     }
@@ -248,9 +249,17 @@ class FakeStorage final : public core::Storage {
       return core::StorageStatus::kFailed;
     }
     ++writes;
-    written.push_back({.offset = offset, .size = src.size()});
+    written.push_back({.offset = offset, .size = src.size(), .path = found->path});
     if (failWrites != core::StorageStatus::kOk) {
       return failWrites;
+    }
+    if (failWriteAfter == 0) {
+      ++writesFailed;
+      failWriteAfter = -1;
+      return core::StorageStatus::kFailed;
+    }
+    if (failWriteAfter > 0) {
+      --failWriteAfter;
     }
     Bytes& data = entries.at(found->path).data;
     if (offset > data.size()) {
@@ -455,6 +464,11 @@ class FakeStorage final : public core::Storage {
   int failReadAfter = -1;
   int failReadCount = 1;
   int readsFailed = 0;
+  // This many more writes succeed, and then the next write fails, and writes
+  // nothing. -1: none fails. `writesFailed` counts the writes that failed
+  // this way.
+  int failWriteAfter = -1;
+  int writesFailed = 0;
   core::StorageStatus failWrites = core::StorageStatus::kOk;   // What writes report, if not kOk.
   core::StorageStatus failCreates = core::StorageStatus::kOk;  // What creating a file reports, if not kOk.
   // A directory that the card fails to create, as a card that reports an

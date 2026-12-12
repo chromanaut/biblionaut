@@ -77,7 +77,6 @@ BookImporter::BookImporter(core::Storage& storage, const epub::MemoryBudget& bud
       xml_(xmlMemory_),
       package_(sharedMemory_),
       chapters_(package_),
-      pictures_(package_, bundle_, files_),
       sizer_(new (std::nothrow) draw::PictureSizes()),
       bundler_(page_, records_),
       bundleFile_(bundleBuffer_),
@@ -91,7 +90,7 @@ void BookImporter::Fail(Failure failure, const char* status) noexcept {
   failedStatus_ = status;
   // Every write to the bundle goes through its file, which keeps the status
   // of the call that failed.
-  cardFull_ = bundleFile_.LastStatus() == StorageStatus::kNoSpace;
+  cardFull_ = bundleFileUsed_->LastStatus() == StorageStatus::kNoSpace;
   state_ = State::kFailed;
 }
 
@@ -129,13 +128,16 @@ bool BookImporter::BeginPackage() noexcept {
 
 bool BookImporter::OpenBook(std::string_view path) noexcept { return OpenFiles(path) && BeginPackage(); }
 
-bool BookImporter::OpenBookOf(std::string_view path, const epub::BundleBook& book) noexcept {
+bool BookImporter::OpenBookOf(std::string_view path, const epub::BundleBook& book, Check check) noexcept {
   if (!OpenFiles(path)) {
     return false;
   }
   if (directoryFile_.Size() != book.epubBytes) {
     Fail(Failure::kNotTheBook, "its length is not the one its bundle records");
     return false;
+  }
+  if (check == Check::kLengthOnly) {
+    return BeginPackage();
   }
   // Computes the checksum in the page where the bundle builder gathers
   // records: no bundle is being built while a book is being opened.
@@ -253,6 +255,24 @@ bool BookImporter::BeginAdding(std::string_view path) noexcept {
   return true;
 }
 
+bool BookImporter::BeginAddingTo(epub::Bundle& bundle, core::BlockFile& file) noexcept {
+  if (state_ != State::kBookOpen || !bundle.IsOpen() || !file.IsOpen()) {
+    Fail(Failure::kOutOfTurn, "");
+    return false;
+  }
+  bundleUsed_ = &bundle;
+  bundleFileUsed_ = &file;
+  BeginAddingChapters();
+  return true;
+}
+
+void BookImporter::BeginAddingChapters() noexcept {
+  pictures_.emplace(package_, *bundleUsed_, files_);
+  // DocumentSheets reads the sheets a document names again for each book.
+  sheets_.BeginBook();
+  state_ = State::kAdding;
+}
+
 bool BookImporter::BeginReading(std::string_view path) noexcept {
   if (state_ != State::kBookOpen && state_ != State::kNothing) {
     Fail(Failure::kOutOfTurn, "");
@@ -281,10 +301,10 @@ bool BookImporter::OpenBundle() noexcept {
     return false;
   }
   if (toAdd) {
-    // DocumentSheets reads the sheets a document names again for each book.
-    sheets_.BeginBook();
+    BeginAddingChapters();
+    return false;
   }
-  state_ = toAdd ? State::kAdding : State::kReading;
+  state_ = State::kReading;
   return false;
 }
 
@@ -303,7 +323,7 @@ bool BookImporter::BeginChapter(std::size_t chapter) noexcept {
   failedReads_ = FailedReads();
   document_.reset();
   epub::BundleFile spine;
-  if (const BundleStatus status = bundle_.ReadSpine(chapter, spine); status != BundleStatus::kOk) {
+  if (const BundleStatus status = bundleUsed_->ReadSpine(chapter, spine); status != BundleStatus::kOk) {
     Fail(Failure::kSpine, epub::BundleStatusName(status));
     return false;
   }
@@ -316,12 +336,12 @@ bool BookImporter::BeginChapter(std::size_t chapter) noexcept {
 }
 
 bool BookImporter::BeginDocument() noexcept {
-  if (!document_) {
+  if (!document_ || !pictures_) {
     Fail(Failure::kOutOfTurn, "");
     return false;
   }
-  if (const ImportStatus began = importer_.Begin(*document_, sheets_, xml_, bundleFile_, bundle_.DataEnd(),
-                                                 package_.Language(), &pictures_, sizer_.get(), &chapters_);
+  if (const ImportStatus began = importer_.Begin(*document_, sheets_, xml_, *bundleFileUsed_, bundleUsed_->DataEnd(),
+                                                 package_.Language(), &*pictures_, sizer_.get(), &chapters_);
       began != ImportStatus::kOk) {
     Fail(Failure::kNotImported, epub::ImportStatusName(began));
     return false;
@@ -331,7 +351,7 @@ bool BookImporter::BeginDocument() noexcept {
 }
 
 std::uint32_t BookImporter::FailedReads() const noexcept {
-  return directoryFile_.FailedReads() + entriesFile_.FailedReads() + bundleFile_.FailedReads();
+  return directoryFile_.FailedReads() + entriesFile_.FailedReads() + bundleFileUsed_->FailedReads();
 }
 
 bool BookImporter::Import() noexcept {
@@ -342,7 +362,7 @@ bool BookImporter::Import() noexcept {
     if (begunAgain_) {
       const core::BlockFile& file = entriesFile_.FailedReads() != 0     ? entriesFile_
                                     : directoryFile_.FailedReads() != 0 ? directoryFile_
-                                                                        : bundleFile_;
+                                                                        : *bundleFileUsed_;
       Fail(Failure::kCardNotRead, core::StorageStatusName(file.LastStatus()));
       return false;
     }
@@ -368,7 +388,7 @@ bool BookImporter::Import() noexcept {
 }
 
 bool BookImporter::BeginCommit() noexcept {
-  if (const BundleStatus status = bundle_.BeginCommit(chapter_, record_); status != BundleStatus::kOk) {
+  if (const BundleStatus status = bundleUsed_->BeginCommit(chapter_, record_); status != BundleStatus::kOk) {
     Fail(Failure::kNotCommitted, epub::BundleStatusName(status));
     return false;
   }
@@ -377,11 +397,11 @@ bool BookImporter::BeginCommit() noexcept {
 }
 
 bool BookImporter::Commit() noexcept {
-  if (bundle_.Step()) {
+  if (bundleUsed_->Step()) {
     return true;
   }
-  if (bundle_.Status() != BundleStatus::kOk) {
-    Fail(Failure::kNotCommitted, epub::BundleStatusName(bundle_.Status()));
+  if (bundleUsed_->Status() != BundleStatus::kOk) {
+    Fail(Failure::kNotCommitted, epub::BundleStatusName(bundleUsed_->Status()));
     return false;
   }
   state_ = State::kAdding;
@@ -416,8 +436,12 @@ bool BookImporter::Step() noexcept {
 }
 
 void BookImporter::CloseBundle() noexcept {
+  // A bundle that the caller opened stays open, as the caller left it.
   bundle_.Close();
   bundleFile_.Close();
+  bundleUsed_ = &bundle_;
+  bundleFileUsed_ = &bundleFile_;
+  pictures_.reset();
   document_.reset();
   if (state_ != State::kFailed) {
     state_ = bookOpen_ ? State::kBookOpen : State::kNothing;

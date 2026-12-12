@@ -605,6 +605,246 @@ TEST(BookImporter, OpensAnEpubToAddToABundleOnlyIfTheBundleWasBuiltFromIt) {
   EXPECT_EQ(importer.Record().blocks, 40U);
 }
 
+TEST(BookImporter, OpensAnEpubByItsLengthAloneWhereItsCallerHasCheckedItsDirectory) {
+  // The book spread out, so that the importer reads the card for the
+  // directory apart from the files.
+  Card card(BookSpreadOut());
+  BookImporter importer(card.storage, kBudgetWithoutPsram);
+  MakeBundle(importer);
+  const bn::epub::BundleBook of = importer.Bundler().Book();
+  importer.Close();
+
+  // Another book, of another length: the importer still rejects it at once.
+  card.storage.Put("/books/shorter.epub", Epub(BookOfEveryKind(3)));
+  EXPECT_FALSE(importer.OpenBookOf("/books/shorter.epub", of, BookImporter::Check::kLengthOnly));
+  EXPECT_EQ(importer.Failed(), Failure::kNotTheBook);
+  EXPECT_STREQ(importer.FailedStatus(), "its length is not the one its bundle records");
+
+  // The book itself, with the checksum of its directory computed, and then
+  // without: the importer reads its package at once, and reads the card less
+  // often.
+  std::size_t before = card.storage.reads.size();
+  ASSERT_TRUE(importer.OpenBookOf(kBook, of));
+  EXPECT_EQ(importer.CurrentState(), State::kSumming);
+  StepThrough(importer);
+  ASSERT_EQ(importer.CurrentState(), State::kBookOpen);
+  const std::size_t summed = card.storage.reads.size() - before;
+  importer.Close();
+  before = card.storage.reads.size();
+  ASSERT_TRUE(importer.OpenBookOf(kBook, of, BookImporter::Check::kLengthOnly));
+  EXPECT_EQ(importer.CurrentState(), State::kReadingPackage);
+  StepThrough(importer);
+  ASSERT_EQ(importer.CurrentState(), State::kBookOpen);
+  EXPECT_EQ(importer.Failed(), Failure::kNone);
+  EXPECT_LT(card.storage.reads.size() - before, summed);
+  ASSERT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  ImportChapter(importer, 4);
+  EXPECT_EQ(importer.Record().blocks, 40U);
+}
+
+// The bundle of the card's book, opened as a caller opens it to have the
+// importer add chapters to it: for update.
+struct CallersBundle {
+  explicit CallersBundle(FakeStorage& storage, std::string_view path = kBundle)
+      : opened(file.Open(storage, path, OpenMode::kUpdate) == StorageStatus::kOk &&
+               bundle.Open(file) == BundleStatus::kOk) {}
+  alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
+  alignas(4) std::array<std::uint8_t, 4096> page{};
+  BlockFile file{fileBuffer};
+  Bundle bundle{page};
+  bool opened;  // The file and the bundle, after the members above.
+};
+
+TEST(BookImporter, AddsChaptersToABundleThatItsCallerHasOpen) {
+  const Read inOrder = InOrder();
+  ASSERT_EQ(inOrder.records.size(), kChapters);
+  Card card;
+  {
+    BookImporter maker(card.storage, kBudgetWithoutPsram);
+    MakeBundle(maker);
+  }
+  {
+    CallersBundle callers(card.storage);
+    ASSERT_TRUE(callers.opened);
+    BookImporter importer(card.storage, kBudgetWithoutPsram);
+    // Only once a book is open, and only to a bundle that is open.
+    EXPECT_FALSE(importer.BeginAddingTo(callers.bundle, callers.file));
+    EXPECT_EQ(importer.Failed(), Failure::kOutOfTurn);
+    ASSERT_TRUE(importer.OpenBookOf(kBook, callers.bundle.Book()));
+    StepThrough(importer);
+    ASSERT_EQ(importer.CurrentState(), State::kBookOpen);
+    alignas(4) std::array<std::uint8_t, 4096> closedBuffer{};
+    alignas(4) std::array<std::uint8_t, 4096> closedPage{};
+    BlockFile closedFile{closedBuffer};
+    Bundle closed{closedPage};
+    EXPECT_FALSE(importer.BeginAddingTo(closed, closedFile));
+    EXPECT_EQ(importer.Failed(), Failure::kOutOfTurn);
+    ASSERT_TRUE(importer.OpenBookOf(kBook, callers.bundle.Book()));
+    StepThrough(importer);
+    ASSERT_EQ(importer.CurrentState(), State::kBookOpen);
+
+    // The bundle is open for adding at once: the importer reads none of it.
+    const std::size_t before = card.storage.reads.size();
+    ASSERT_TRUE(importer.BeginAddingTo(callers.bundle, callers.file));
+    EXPECT_EQ(importer.CurrentState(), State::kAdding);
+    EXPECT_EQ(card.storage.reads.size(), before);
+    EXPECT_EQ(&importer.Bundle(), &callers.bundle);
+    const std::uint32_t notImported = callers.bundle.Totals().notImported;
+    for (const std::size_t chapter : {4U, 0U}) {
+      ImportChapter(importer, chapter);
+      // The caller's bundle is up to date after each commit.
+      BundleChapter record;
+      ASSERT_EQ(callers.bundle.ReadChapter(chapter, record), BundleStatus::kOk);
+      EXPECT_EQ(Placeless(record), Placeless(inOrder.records[chapter])) << "chapter " << chapter;
+    }
+    EXPECT_EQ(callers.bundle.Totals().notImported, notImported - 2);
+
+    // Closing leaves the caller's bundle open, and the caller's file.
+    importer.Close();
+    EXPECT_EQ(importer.CurrentState(), State::kNothing);
+    EXPECT_TRUE(callers.bundle.IsOpen());
+    EXPECT_TRUE(callers.file.IsOpen());
+    EXPECT_EQ(card.storage.OpenCount(), 1);
+  }
+  const Read read = ReadBundle(card.storage);
+  ASSERT_TRUE(read.opened);
+  for (const std::size_t chapter : {4U, 0U}) {
+    EXPECT_EQ(Placeless(read.records[chapter]), Placeless(inOrder.records[chapter])) << "chapter " << chapter;
+    EXPECT_EQ(read.segments[chapter], inOrder.segments[chapter]) << "chapter " << chapter;
+  }
+  EXPECT_EQ(read.records[1].state, ChapterState::kNotImported);
+}
+
+TEST(BookImporter, ImportsEachBookWithItsOwnStyleSheetsIntoItsOwnBundleOrItsCallers) {
+  const Read inOrder = InOrder();
+  ASSERT_EQ(inOrder.records.size(), kChapters);
+
+  // Another book, whose style sheet has the same name but other rules, and
+  // what the importer makes of its first chapter.
+  constexpr std::string_view kAnother = "/books/another.epub";
+  constexpr std::string_view kAnotherBundle = "/imported/another.bundle";
+  Card card;
+  card.storage.Put(std::string(kAnother),
+                   Epub(BookOfEveryKind(4, "Another",
+                                        "p { font-weight: bold; font-style: italic; margin-left: 2em }\n"
+                                        ".first::first-letter { float: none }\n")));
+  BookImporter importer(card.storage, kBudgetWithoutPsram);
+  ASSERT_TRUE(importer.OpenBook(kAnother));
+  StepThrough(importer);
+  ASSERT_TRUE(importer.BeginBundle(kAnotherBundle, 1, "a test"));
+  StepThrough(importer);
+  ASSERT_TRUE(importer.BeginAdding(kAnotherBundle));
+  StepThrough(importer);
+  ImportChapter(importer, 0);
+  const BundleChapter another = importer.Record();
+
+  // The book next, with the same importer.
+  MakeBundle(importer);
+  ASSERT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  ImportChapter(importer, 0);
+  ASSERT_NE(importer.Record().directoryChecksum, another.directoryChecksum);
+  importer.Close();
+
+  // Then the other book again, added to its bundle as the test has it open:
+  // the importer reads that book's style sheet again, not the rules of the
+  // book before.
+  {
+    CallersBundle callers(card.storage, kAnotherBundle);
+    ASSERT_TRUE(callers.opened);
+    ASSERT_TRUE(importer.OpenBookOf(kAnother, callers.bundle.Book(), BookImporter::Check::kLengthOnly));
+    StepThrough(importer);
+    ASSERT_TRUE(importer.BeginAddingTo(callers.bundle, callers.file));
+    ImportChapter(importer, 0);
+    EXPECT_EQ(Placeless(importer.Record()), Placeless(another));
+    importer.Close();
+  }
+
+  // And the book once more, which the importer adds to a bundle of its own
+  // again, now that the test's bundle is gone.
+  ASSERT_TRUE(importer.OpenBook(kBook));
+  StepThrough(importer);
+  ASSERT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  ImportChapter(importer, 1);
+  importer.Close();
+  const Read read = ReadBundle(card.storage);
+  ASSERT_TRUE(read.opened);
+  for (const std::size_t chapter : {0U, 1U}) {
+    EXPECT_EQ(Placeless(read.records[chapter]), Placeless(inOrder.records[chapter])) << "chapter " << chapter;
+    EXPECT_EQ(read.segments[chapter], inOrder.segments[chapter]) << "chapter " << chapter;
+  }
+}
+
+TEST(BookImporter, LeavesItsCallersBundleToBeOpenedAgainAfterAChapterAbandonedBetweenAnyTwoSteps) {
+  const Read inOrder = InOrder();
+  ASSERT_EQ(inOrder.records.size(), kChapters);
+
+  // Imports chapter 0 into the caller's bundle, begins chapter 4, and runs
+  // `steps` of it, or all of them; returns how many it ran.
+  const auto abandon = [](FakeStorage& storage, std::size_t steps) {
+    CallersBundle callers(storage);
+    EXPECT_TRUE(callers.opened);
+    BookImporter importer(storage, kBudgetWithoutPsram);
+    EXPECT_TRUE(importer.OpenBookOf(kBook, callers.bundle.Book(), BookImporter::Check::kLengthOnly));
+    StepThrough(importer);
+    EXPECT_TRUE(importer.BeginAddingTo(callers.bundle, callers.file));
+    ImportChapter(importer, 0);
+    EXPECT_TRUE(importer.BeginChapter(4));
+    std::size_t ran = 0;
+    while (ran < steps && importer.Step()) {
+      ++ran;
+    }
+    return ran;
+  };
+  std::size_t steps = 0;
+  {
+    Card card;
+    BookImporter maker(card.storage, kBudgetWithoutPsram);
+    MakeBundle(maker);
+    maker.Close();
+    steps = abandon(card.storage, 1'000'000U);
+  }
+  ASSERT_GT(steps, 5U);
+
+  for (std::size_t givenUpAfter = 0; givenUpAfter <= steps; ++givenUpAfter) {
+    Card card;
+    {
+      BookImporter maker(card.storage, kBudgetWithoutPsram);
+      MakeBundle(maker);
+    }
+    abandon(card.storage, givenUpAfter);
+    EXPECT_EQ(card.storage.OpenCount(), 0);
+
+    // The caller opens the bundle again: the chapter before as it was, and the
+    // abandoned chapter either committed or not.
+    const Read given = ReadBundle(card.storage);
+    ASSERT_TRUE(given.opened) << "abandoned after " << givenUpAfter << " steps";
+    EXPECT_EQ(Placeless(given.records[0]), Placeless(inOrder.records[0]));
+    EXPECT_TRUE(given.records[4].state == ChapterState::kNotImported ||
+                Placeless(given.records[4]) == Placeless(inOrder.records[4]))
+        << "abandoned after " << givenUpAfter << " steps";
+
+    // The importer then imports it into the bundle opened again as if nothing
+    // had happened.
+    {
+      CallersBundle again(card.storage);
+      ASSERT_TRUE(again.opened);
+      BookImporter importer(card.storage, kBudgetWithoutPsram);
+      ASSERT_TRUE(importer.OpenBookOf(kBook, again.bundle.Book(), BookImporter::Check::kLengthOnly));
+      StepThrough(importer);
+      ASSERT_TRUE(importer.BeginAddingTo(again.bundle, again.file));
+      ImportChapter(importer, 4);
+    }
+    const Read read = ReadBundle(card.storage);
+    ASSERT_TRUE(read.opened);
+    EXPECT_EQ(Placeless(read.records[4]), Placeless(inOrder.records[4]))
+        << "abandoned after " << givenUpAfter << " steps";
+    EXPECT_EQ(read.segments[4], inOrder.segments[4]) << "abandoned after " << givenUpAfter << " steps";
+  }
+}
+
 TEST(BookImporter, RecordsAsMuchOfWhatBuiltTheBundleAsFits) {
   Card card;
   BookImporter importer(card.storage, kBudgetWithoutPsram);

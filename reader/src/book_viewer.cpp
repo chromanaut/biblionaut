@@ -1578,7 +1578,14 @@ void BookViewer::ImportStep() noexcept {
         return;
       }
       epubPath_ = shelf_.EpubPath();
-      if (importer_->OpenBookOf(epubPath_, importOf_)) {
+      // Where the shelf has checked the EPUB's directory since the book was
+      // chosen, the importer compares only the EPUB's length. The viewer starts
+      // storage again only before it opens a book (LookForCard()), and a card
+      // that someone takes out and puts back answers nothing until storage
+      // starts again, so the card cannot have changed since the check.
+      if (importer_->OpenBookOf(
+              epubPath_, importOf_,
+              shelf_.EpubChecked() ? BookImporter::Check::kLengthOnly : BookImporter::Check::kDirectory)) {
         import_ = Import::kOpening;
       }
       return;
@@ -1602,29 +1609,32 @@ void BookViewer::ImportStep() noexcept {
       LogLine line;
       line.Text("book: chapter ").Number(importChapter_ + 1).Text(": the viewer imports it from ").Text(epubPath_);
       stream_.SendText(line.View());
-      // The finder and the shelf close the bundle while the importer adds to
-      // it.
+      // The importer adds the chapter to the shelf's bundle, through the
+      // shelf's file, which the shelf opens for update meanwhile, so that
+      // neither reads the bundle again. The finder stops reading it.
       finder_.Close();
-      shelf_.CloseBundle();
-      bundleClosed_ = true;
-      if (!importer_->BeginAdding(shelf_.BundlePath())) {
+      if (const core::StorageStatus opened = shelf_.OpenFileAgain(core::OpenMode::kUpdate);
+          opened != core::StorageStatus::kOk) {
+        // The shelf has closed the bundle, and opens it again afterward.
+        bundleClosed_ = true;
+        LogLine cannot;
+        cannot.Text("book: chapter ")
+            .Number(importChapter_ + 1)
+            .Text(": the viewer cannot open its bundle to add to it (")
+            .Text(core::StorageStatusName(opened))
+            .Text(")");
+        stream_.SendText(cannot.View());
         ImportFailed(NotImported::kFailed);
         return;
       }
-      import_ = Import::kAdding;
-      return;
-    }
-
-    case Import::kAdding:
-      if (importer_->Step()) {
-        return;
-      }
-      if (importer_->CurrentState() != BookImporter::State::kAdding || !importer_->BeginChapter(importChapter_)) {
+      bundleLent_ = true;
+      if (!importer_->BeginAddingTo(shelf_.Bundle(), shelf_.File()) || !importer_->BeginChapter(importChapter_)) {
         ImportFailed(NotImported::kFailed);
         return;
       }
       import_ = Import::kChapter;
       return;
+    }
 
     case Import::kChapter: {
       if (importer_->Step()) {
@@ -1756,7 +1766,8 @@ void BookViewer::ImportFailed(NotImported why) noexcept {
     line.Text("book: chapter ").Number(importChapter_ + 1).Text(": the viewer could not import it (");
   }
   line.Text(NotImportedName(why));
-  if ((why == NotImported::kFailed || why == NotImported::kCardFull) && importer_) {
+  if ((why == NotImported::kFailed || why == NotImported::kCardFull) && importer_ &&
+      importer_->Failed() != BookImporter::Failure::kNone) {
     line.Text(": ").Text(BookImporter::FailureName(importer_->Failed())).Text(", ").Text(importer_->FailedStatus());
   } else if (why == NotImported::kCardFailed && importer_) {
     line.Text(": ").Text(importer_->FailedStatus());
@@ -1767,7 +1778,19 @@ void BookViewer::ImportFailed(NotImported why) noexcept {
 }
 
 void BookViewer::FinishImport() noexcept {
+  // While the importer adds to the shelf's bundle, the bundle is up to date
+  // only between commits: once a chapter is committed, or before any commit
+  // begins. After a failure, or an import given up partway, the shelf opens
+  // the bundle again.
+  const bool between = importer_ && importer_->CurrentState() == BookImporter::State::kAdding;
   importer_.reset();
+  if (bundleLent_) {
+    bundleLent_ = false;
+    if (!between || shelf_.OpenFileAgain(core::OpenMode::kRead) != core::StorageStatus::kOk) {
+      shelf_.CloseBundle();
+      bundleClosed_ = true;
+    }
+  }
   if (bundleBegun_) {
     // The viewer removes an unfinished bundle, so that nothing mistakes it for
     // a finished one.

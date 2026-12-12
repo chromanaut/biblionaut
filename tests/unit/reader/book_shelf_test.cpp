@@ -347,7 +347,11 @@ TEST(BookShelf, KeepsTheBundleWhenTheCardFailsToReadItsEpub) {
     fixture.storage.failReadCount = 1;
     static_cast<void>(fixture.Open(0));
     EXPECT_NE(fixture.shelf->ToBeMade(), Remake::kOtherEpub) << "after " << after << " reads";
-    checkFailed = checkFailed || fixture.Log().find("the card failed to read the EPUB") != std::string::npos;
+    if (fixture.Log().find("the card failed to read the EPUB") != std::string::npos) {
+      // The shelf has not checked the EPUB, so the importer must.
+      checkFailed = true;
+      EXPECT_FALSE(fixture.shelf->EpubChecked()) << "after " << after << " reads";
+    }
     if (fixture.storage.readsFailed == 0) {
       break;  // Opening the book made fewer reads than this.
     }
@@ -359,7 +363,9 @@ TEST(BookShelf, ChecksTheEpubOnceEachTimeTheBookIsChosen) {
   Fixture fixture;
   fixture.EpubBook("a.epub");
   fixture.shelf->List();
+  EXPECT_FALSE(fixture.shelf->EpubChecked());
   ASSERT_TRUE(fixture.Open(0));
+  EXPECT_TRUE(fixture.shelf->EpubChecked());
   // When the shelf reopens the bundle after something else wrote to the EPUB,
   // it does not check the EPUB again.
   fixture.storage.Put("/books/a.epub", bn::test::Epub(bn::test::BookOfChapters(3, 3)));
@@ -368,9 +374,44 @@ TEST(BookShelf, ChecksTheEpubOnceEachTimeTheBookIsChosen) {
   while (fixture.shelf->OpenStep()) {
   }
   EXPECT_TRUE(fixture.shelf->Opened());
+  EXPECT_TRUE(fixture.shelf->EpubChecked());
   // When the book is chosen again, the shelf checks the EPUB.
   EXPECT_FALSE(fixture.Open(0));
   EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kOtherEpub);
+  EXPECT_FALSE(fixture.shelf->EpubChecked());
+}
+
+TEST(BookShelf, OpensTheBundlesFileAgainForUpdateAndForReadingAndKeepsTheBundleOpen) {
+  Fixture fixture;
+  fixture.EpubBook("a.epub");
+  fixture.shelf->List();
+  ASSERT_TRUE(fixture.Open(0));
+  const std::string bundle = BundleOf("a.epub");
+  bn::core::FileHandle other = bn::core::kNoFile;
+
+  // For update: the shelf reads nothing again, the bundle stays open, and the
+  // file is open for writing, which a card opens for no one else.
+  const std::size_t reads = fixture.storage.reads.size();
+  EXPECT_EQ(fixture.shelf->OpenFileAgain(bn::core::OpenMode::kUpdate), bn::core::StorageStatus::kOk);
+  EXPECT_EQ(fixture.storage.reads.size(), reads);
+  EXPECT_TRUE(fixture.shelf->Bundle().IsOpen());
+  EXPECT_EQ(fixture.storage.Open(bundle, bn::core::OpenMode::kRead, other), bn::core::StorageStatus::kFailed);
+  bn::epub::BundleChapter record;
+  EXPECT_EQ(fixture.shelf->Bundle().ReadChapter(0, record), bn::epub::BundleStatus::kOk);
+
+  // For reading again: anything else may then read the file too.
+  EXPECT_EQ(fixture.shelf->OpenFileAgain(bn::core::OpenMode::kRead), bn::core::StorageStatus::kOk);
+  EXPECT_TRUE(fixture.shelf->Bundle().IsOpen());
+  EXPECT_EQ(fixture.storage.OpenCount(), 1);
+  ASSERT_EQ(fixture.storage.Open(bundle, bn::core::OpenMode::kRead, other), bn::core::StorageStatus::kOk);
+
+  // While something else reads it, the file does not open for update, and
+  // the shelf closes the bundle.
+  EXPECT_EQ(fixture.shelf->OpenFileAgain(bn::core::OpenMode::kUpdate), bn::core::StorageStatus::kFailed);
+  EXPECT_FALSE(fixture.shelf->Bundle().IsOpen());
+  EXPECT_FALSE(fixture.shelf->File().IsOpen());
+  fixture.storage.Close(other);
+  EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
 
 TEST(BookShelf, SavesAKeptPlaceOnceAndReadsItBackAtTheNextStart) {

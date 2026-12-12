@@ -10,9 +10,10 @@ The importer does its work a piece at a time, as the pieces of code that it driv
 | Begun by | What it does |
 | --- | --- |
 | `OpenBook(path)` | Opens the EPUB twice, as [ZIP files](zip.md) recommends, and reads its [package](package.md). |
-| `OpenBookOf(path, book)` | The same, but only if `book`, read from a bundle's header page, records that the bundle was built from this EPUB. |
+| `OpenBookOf(path, book, check)` | The same, but only if `book`, read from a bundle's header page, records that the bundle was built from this EPUB (below). |
 | `BeginBundle(path, modified, madeBy)` | Builds the book's bundle, with no chapter imported yet, and closes the file once the bundle is built. |
 | `BeginAdding(path)` | Opens a bundle of the book for adding chapters. |
+| `BeginAddingTo(bundle, file)` | Adds chapters to a bundle of the book that the caller has open, with no step (below). |
 | `BeginChapter(n)` | Imports and commits document `n` of the spine; commits an item that is not a document as no document, and one that has no file as refused, without importing either. |
 | `BeginReading(path)` | Opens a bundle for reading only. |
 | `CloseBundle()` | Closes the bundle, and leaves the book open. |
@@ -45,7 +46,16 @@ The EPUB must have the length the bundle records, and its ZIP directory must hav
 It does not compare when the EPUB was last written, since a bundle built on a computer records the computer's time.
 For any other EPUB it fails with `the EPUB is not the one its bundle was made from` and the reason: `its length is not the one its bundle records`, or `its directory's checksum is not the one its bundle records`.
 An EPUB of the right length that is not a ZIP file the importer can read fails with `the importer cannot read the EPUB as a ZIP file`.
+A caller that has computed the checksum itself since storage last started, as the [book shelf](book-shelf.md) does when it opens a book, passes `Check::kLengthOnly`, and the importer then compares the EPUB's length alone and reads its package at once.
+The card cannot have changed since: a card that someone takes out and puts back answers nothing until storage starts it again ([Storage](storage.md)).
 The book viewer gives the importer the EPUB that the [book shelf](book-shelf.md) listed for the book, and the code that makes the [pictures of a book's pages](page-pictures.md) reads the same file.
+
+`BeginAddingTo()` adds chapters to a bundle that the caller has open, through the caller's `epub::Bundle` and the file it reads through, which the caller has opened for update.
+The importer then reads nothing of the bundle to begin, where `BeginAdding()` reads its header and the records of its chapters.
+The book viewer adds each chapter to the bundle that its shelf has open this way, so that neither the importer nor the shelf reads those again.
+Once a chapter is committed, the caller's bundle is up to date, and the caller can read it as before.
+After a failure, or work abandoned partway, the bundle may be in the middle of a commit, and the caller opens it again, which finds the chapter committed or not, as after a loss of power.
+The importer closes neither the caller's bundle nor its file.
 
 The importer provides the parser, the package reader and the table of a book's rules with the memory that the device's budget sets ([Import memory budgets](memory-budgets.md)).
 It does all its reading and writing of the card through the storage that the caller passes; for the import check, that storage is the meter that counts what the card did.
@@ -88,5 +98,9 @@ They import a chapter that has a style sheet and two pictures once for each read
 The chapter must have the record and the segment of an import that no read failed, and the importer must report that it began the chapter again.
 With two reads failing in a row, the importer must fail, the bundle must record the chapter as not imported, and a later import must produce the same record and segment.
 They check that the importer does not open an EPUB of another length, or one of the same length whose files are in another order, to add to a bundle of the book, and that it does open the book itself.
+Told to compare the length alone, the importer must still reject an EPUB of another length, and must read the card less often for the book itself.
+They add two chapters to a bundle that the test has open: the importer must read nothing of the bundle to begin, the test's bundle must have each chapter's record after its commit, and closing the importer must leave the bundle open.
+They also abandon a chapter that they add to such a bundle after each of its steps in turn, open the bundle again, and import the chapter again.
+One importer imports a chapter of each of two books whose style sheets have the same name and other rules, then the first book again into a bundle that the test has open, then the second into a bundle of its own: each chapter must have its own book's rules, and the record and the segment of an import in order.
 Each chapter must have the record and the segment that it has when the tests import the chapters in order, except for where its segment lies.
 They check that the book's package keeps its spine and its pictures while every chapter's rules fill the memory that the two share, and that the importer forgets the book when it closes it.

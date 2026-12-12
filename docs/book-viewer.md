@@ -277,6 +277,7 @@ A press that would skip more pages waits until the pending page is shown.
 The viewer lets a refresh that has begun finish, and skips the page's grays.
 While a book's first page is pending, there is no page of the book to return to, so the viewer waits until that page is drawn, and then handles the press from it.
 While the menu is open, the menu handles each press in order once the panel is at rest, and the viewer then draws and shows the menu once.
+Until the panel is at rest, the presses that wait give the viewer nothing to do, so the loop pauses between its turns (`Screen::WorkWaiting()`), and the end of the refresh ends the pause.
 For example, Down twice and Confirm choose the item two below the mark.
 A press after the one that closes the menu waits for the page that the menu closes on.
 If a request leads nowhere, as a request for the page after a book's last page does, the viewer lays out again the page that it abandoned or skipped for that request, and shows that page.
@@ -570,6 +571,7 @@ The tests of presses while a page is pending check that:
 - the viewer drops a press that arrives while 16 wait, and shows the pending page once it has skipped 15 pages;
 - Up while the viewer imports a chapter that it reached by skipping a page abandons the import and shows the skipped page;
 - the menu handles each press made before it is on the panel, in order, and the viewer shows the menu once after them; a press after the one that closes the menu turns the page;
+- a press made while the panel shows the menu leaves the viewer no work until the panel is at rest, and is then work for the next turn;
 - the menu, requested while a book's first page is pending, opens once that page is shown;
 - the viewer handles Up, Right and Left pressed while it has laid out part of the page after the one shown, and Left pressed while it opens the next chapter or lays out its first page, and turns pages as usual afterward.
 

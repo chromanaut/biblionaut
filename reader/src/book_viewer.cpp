@@ -937,7 +937,10 @@ bool BookViewer::WorkWaiting() const noexcept {
     case Phase::kShowing:
       return panel_.WorkWaiting() || AheadWanted();
     case Phase::kMenu:
-      return panel_.WorkWaiting() || waitingCount_ > 0;
+      // The presses that wait go to the menu once the panel has finished showing
+      // it (Tick()). Until then they leave the turns nothing to do, and the end
+      // of the refresh ends the loop's pause (hw::WaitForTurn()).
+      return panel_.WorkWaiting() || (menuShown_ && waitingCount_ > 0);
   }
   return false;
 }

@@ -1,0 +1,60 @@
+#pragma once
+
+#include "s3panel/panel_bus.h"
+#include "s3panel/panel_controller.h"
+
+// The Metalio E-Ink 4 Plus's panel: an S3PanelController
+// (s3panel/panel_controller.h) on the board's pins, powered by a TPS65185
+// whose lines are on the expander (metalio4plus/board.h).
+//
+// The panel is an E0470A14-AF, 1216 pixels by 684 rows, with an eight-line
+// source bus. Its pins are those of the maker's firmware for the board's
+// hardware version 1.4 (CloudZao/Metalio-E-INK4-Plus,
+// main/boards/metalio-e-ink4-plus/config.h): the data on GPIO 8 to 15 (D0 to
+// D7), the source driver's clock (CKH, XCL on the panel) on GPIO16 and its
+// start line (STH, XSTL) on GPIO4; the latch (LE, XLE) on GPIO17; the gate
+// driver's clock (CKV) on GPIO40 and its start (STV, SPV) on GPIO35. The
+// panel's output enable (XOE) is on GPIO18, MODE on GPIO19, and its border
+// on GPIO37, which the firmware holds low as the maker's does.
+//
+// The bus's data-or-command line is on GPIO39, the processor's UART line to
+// the board's Bluetooth chip, which only the processor drives: the bus holds
+// it high, as the UART would when idle, and the firmware does not use that
+// UART. Every other pin of the chip is either the flash's (GPIO 26 to 32),
+// USB's (33 and 34) or wired to a part on this board.
+//
+// The panel's power follows the T5's (t5/panel_power.h) and the maker's
+// sequence for this board (THIRD_PARTY.md): WAKEUP, the TPS65185's revision,
+// VCOM, PWRUP, every rail's enable, the rails good in its power-good
+// register, then VCOM_CTRL. XOE and MODE rise once the bus drives the
+// panel's lines, and fall before the rails go down: XOE at least 12 us
+// before them, as the maker's code cites the panel's datasheet (section
+// 6.1). Then PWRUP falls, the firmware waits for the rails to go down, and
+// WAKEUP falls, which puts the TPS65185 to sleep. The code is our own.
+
+namespace bn::hw {
+
+// The E0470A14-AF, as the maker's firmware drives it on this board: 1216
+// pixels by 684 rows, at 20 MHz, with ten clocks that drive nothing after
+// each row's data (the panel's datasheet, section 6.3.1, as the maker's code
+// cites it). Each row is driven for 40 us, so that a frame of 684 rows lasts
+// about as long as a frame of the ED047TC1's 540 rows at 50 us (27 ms), and
+// the refresh's phases (hw/level_frames.h), tuned on that panel, move a
+// pixel about as far. The gap between rows, the rows before the first, and
+// the order of a byte's pixels are the ED047TC1's, for first light to check.
+inline constexpr S3PanelShape kE0470a14af{.width = 1216,
+                                          .rows = 684,
+                                          .rowPadding = 10,
+                                          .clockHz = 20'000'000,
+                                          .timing = {.rowUs = 40, .gapUs = 2, .rowsBeforeFirst = 4},
+                                          .order = PixelOrder::kFirstHighest};
+
+// VCOM in millivolts below 0, as the maker's firmware sets it on this board
+// (EPD_VCOM_MV).
+inline constexpr std::uint16_t kMetalio4PlusVcomMv = 1200;
+
+// The one E-Ink 4 Plus panel. It works only on an E-Ink 4 Plus: Start()
+// fails on any other board.
+S3PanelController& Metalio4PlusPanel() noexcept;
+
+}  // namespace bn::hw

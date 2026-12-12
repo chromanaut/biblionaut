@@ -1,0 +1,26 @@
+# Settings for the ESP32-S31 alone, applied after the settings for every chip
+# (sdkconfig.defaults). The chip is in Metalio's E-Ink 4 Plus, an
+# ESP32-S31NRV16 (16 MB of octal PSRAM in the chip) with 16 MB of flash
+# beside it.
+
+# Both cores at their full speed.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_320=y
+
+# The flash: two data lines at 80 MHz, as the board's maker builds its own
+# firmware for it.
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+
+# The PSRAM: in the chip, on eight data lines, at 200 MHz as the maker runs
+# it, and added to the heap. The heap serves an allocation of more than 16 KB
+# from PSRAM, and a smaller one from internal RAM, as on the ESP32-S3
+# (sdkconfig.defaults.esp32s3).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_200M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384
+
+# The watchdog also watches the second core's idle task (sdkconfig.defaults
+# sets this for the first core).
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=y

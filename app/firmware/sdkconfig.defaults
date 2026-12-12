@@ -38,16 +38,13 @@ CONFIG_COMPILER_CXX_RTTI=n
 # chip's flash is being written, when nothing can be read from flash. This
 # firmware never writes its flash. Even if it did, code left in flash would
 # only wait for the write to finish, because ESP-IDF holds off every
-# interrupt whose handler is in flash. These three settings give the heap
-# 13 KB more. On an X4, reading 34 books took the same time as without them
-# (108.5 s against 108.6 s), as did the card's own check and writing to the
-# panel. Getting a picture out of the cache and ready to show took 2% longer
-# (207 ms against 204 ms).
-#   The flash driver in the chip's ROM, in place of ESP-IDF's. The firmware
-#   uses it at start and to map flash into the processor's address space,
-#   which is how fonts are meant to be read. Mapped flash reads as fast as
-#   with ESP-IDF's driver (docs/fonts.md, "A partition for fonts").
-CONFIG_SPI_FLASH_ROM_IMPL=y
+# interrupt whose handler is in flash. These settings, with the flash
+# driver in the chip's ROM where the chip has one (sdkconfig.defaults.esp32c3
+# and sdkconfig.defaults.esp32s3), give the heap 13 KB more. On an X4,
+# reading 34 books took the same time as without them (108.5 s against
+# 108.6 s), as did the card's own check and writing to the panel. Getting a
+# picture out of the cache and ready to show took 2% longer (207 ms against
+# 204 ms).
 #   The ring buffer's functions for interrupt handlers, which the USB
 #   port's driver calls.
 CONFIG_RINGBUF_PLACE_ISR_FUNCTIONS_INTO_FLASH=y

@@ -27,7 +27,7 @@
 //
 // The lines are an interface, so that the same code can clock a frame into a
 // model of the drivers on the desktop (tests/unit/hw/frame_clock_test.cpp)
-// and into the panel on a device (hw/t5/panel_bus.h).
+// and into the panel on a device (hw/s3panel/panel_bus.h).
 
 namespace bn::hw {
 

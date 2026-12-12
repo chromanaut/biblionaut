@@ -26,7 +26,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | The panel, in black, white and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` | Yes, in a firmware built with `-DBN_PAPERS3_PANEL=ON` | Yes, in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON` |
 | Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Three keys, and touch, as on the T5 |
 | Front light | The device has none | The device has none | Yes; sliding a finger along the top of the page sets it | The device has none | Not yet |
-| The card | Yes | Yes | Yes | Yes | Not yet: it is on SDMMC |
+| The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires |
 | The fonts image in flash | Yes | Yes | Yes | Yes | Not tried |
 | The battery | Its voltage | Not read | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge |
 | Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage | Not yet |
@@ -86,7 +86,7 @@ It shares the code that drives the panel with the T5 and the PaperS3, but only a
 This project has found no datasheet for the panel, and its maker calls its own waveforms experimental; the firmware drives it with the T5's.
 It has touch (an FT6336U), with Home, Previous and Next drawn on the glass below the page, and a power key and two volume keys on an expander.
 Its battery holds 2,000 mAh and has a BQ27220 gauge.
-Its card is on SDMMC, with four data lines, which the firmware does not drive yet.
+Its card is wired for SDMMC, with four data lines, and the firmware drives it in SPI mode on the same wires.
 It has a two-color front light, a camera, a microphone and a speaker, and one model has 4G.
 
 ## Similar devices

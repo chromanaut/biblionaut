@@ -4,7 +4,7 @@ Metalio's E-Ink 4 Plus is a reader with a 1216 by 684 panel, an ESP32-S31 (two R
 Its panel, an E0470A14-AF, has no built-in controller: the processor generates every frame of a refresh itself, as on the T5 and the PaperS3 ([The T5](t5.md), [The PaperS3](papers3.md)), and a TPS65185 makes the panel's voltages.
 The firmware is built for it as a separate board, `tools/idf --board metalio4plus` ([Other boards](building.md#other-boards)), for its own chip, and its code is in `hw/metalio4plus`.
 
-The firmware drives the panel (in a build with `-DBN_METALIO4PLUS_PANEL=ON`, [The panel](#the-panel)), the keys and the touch panel, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
+The firmware drives the panel (in a build with `-DBN_METALIO4PLUS_PANEL=ON`, [The panel](#the-panel)), the keys and the touch panel, the card, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
 In a build without that option, drawing code finds a panel that fails to start.
 The pins and parts in this document are those of the maker's own firmware for the board's hardware version 1.4 (`THIRD_PARTY.md`), except where the board was measured to differ; the maker publishes no schematic.
 
@@ -74,6 +74,17 @@ The touch panel reports in the page's reading orientation, with the keys drawn o
 On an E-Ink 4 Plus, touches near the four corners, a finger's width in, read (158, 168) at the top left, (541, 165) at the top right, (501, 1054) at the bottom right and (132, 1055) at the bottom left.
 The keys drawn below the page come as points far below it, at y 1600: Home at x 100, Previous at 200 and Next at 300, and the firmware takes a point within 30 of one as that key.
 
+## The card
+
+The card's slot is wired for the S31's SDMMC host, with four data lines: CLK on GPIO24, CMD on 25, and D0 to D3 on 20 to 23.
+The firmware drives the card in SPI mode on the same wires, as it drives every board's card ([Storage](storage.md)): CLK is the clock, CMD carries data to the card, D0 carries data from it, and D3 selects it (`hw/metalio4plus/card_bus.cpp`).
+SPI mode does not use D1 and D2.
+These pins are ordinary GPIOs until ESP-IDF's SDMMC driver gives them to that host, which this firmware never asks it to do.
+
+The maker's firmware turns on the chip's pull-ups on all six lines, so the board may have none of its own.
+The firmware turns them on for D0, which the card drives only while it is selected, and for D1 and D2.
+Before it starts the bus, it releases any hold on the six pins, because the maker's firmware holds them low while it sleeps.
+
 ## Power
 
 The power port reads the battery through the BQ27220 (`hw/metalio4plus/power.cpp`, `hw/esp32/battery_gauge.h`).
@@ -129,7 +140,7 @@ The panel lies in the board as in the T5 and the PaperS3, turned a quarter clock
 
 - The panel, in a firmware built without `-DBN_METALIO4PLUS_PANEL=ON`.
   In the panel's place, such a firmware has a stand-in controller whose `Start()` fails (`hw/metalio4plus/platform.cpp`).
-- The card, which is on the S31's SDMMC host with four data lines (CLK on GPIO24, CMD on 25, data on 20 to 23), where the firmware's storage reaches a card only through SPI.
+- The card on four data lines: the firmware uses one ([The card](#the-card)).
 - Switching the device off ([Power](#power)), and the ways of using idle time.
 - The front light, on GPIO 6 (cool) and 7 (warm).
 - The clock, beyond the startup report, and the motion sensor, beyond its ID.

@@ -201,7 +201,8 @@ On a tour the viewer neither reads nor saves a place, so that every tour is the 
 When the viewer cannot use a book's bundle (`BookShelf::ToBeMade()`), the book importer makes a bundle for the book when the viewer opens it ([Importing a book](book-importer.md)), with none of its chapters imported:
 
 - **an EPUB with no bundle yet**: the importer makes its bundle in the viewer's folder, which the viewer creates if it is missing;
-- **a bundle of another version of the format, or a damaged one**: the importer rebuilds it from the book's EPUB;
+- **a bundle of another version of the format, or a damaged one**: the importer rebuilds it from the book's EPUB.
+  A bundle is damaged where its header page or one of its tables does not match its checksum, where neither of its slots does, or where it holds values that cannot be valid ([The bundle](bundle.md)); the shelf checks the tables each time the book is chosen;
 - **a bundle made from the EPUB before it changed**: the EPUB does not have the length the bundle records, or its ZIP directory has a different checksum, and the importer rebuilds the bundle from the EPUB.
   The shelf checks a book's EPUB each time the book is chosen ([The book shelf](book-shelf.md)).
 
@@ -602,6 +603,7 @@ The tests of books that have no bundle the viewer can use check that:
 - the viewer makes a bundle for an EPUB that has none when it opens the book, imports its first chapter, records in the bundle what made it and when the card records that the EPUB was written, and at the next start opens the book where it was left without rebuilding the bundle;
 - the viewer rebuilds a bundle of another version from its EPUB, and opens the book where it was left, even though the card records a different time for the EPUB than the bundle did;
 - the viewer rebuilds the bundle when its EPUB has changed;
+- the viewer rebuilds a bundle in which one bit has changed of what the spine table records about a chapter's file, and imports that chapter whole;
 - an EPUB that is not a ZIP file shows a note and leaves no bundle behind, the buttons do nothing on the note, and closing the menu on it tries again;
 - a bundle of another version whose EPUB has been removed since the viewer listed the books shows a note and stays unchanged, and the viewer makes it from the EPUB once the EPUB is back;
 - the viewer shows the note that it is preparing a book once making the bundle has lasted a second;

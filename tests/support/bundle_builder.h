@@ -252,4 +252,25 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
   return true;
 }
 
+// Changes the lowest bit of byte `at` of table `table` of the bundle at `path`
+// in `storage`, as a card that fails can change it. Returns false if the
+// bundle does not open, the table has no such byte, or a read or write fails.
+inline bool FlipTableBit(core::Storage& storage, std::string_view path, epub::BundleTable table, std::uint32_t at) {
+  alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page{};
+  std::array<std::uint8_t, 4096> buffer{};
+  core::BlockFile file(buffer);
+  epub::Bundle bundle(page);
+  if (file.Open(storage, path, core::OpenMode::kUpdate) != core::StorageStatus::kOk ||
+      bundle.Open(file) != epub::BundleStatus::kOk) {
+    return false;
+  }
+  const epub::Bundle::Place place = bundle.Table(table);
+  std::array<std::uint8_t, 1> byte{};
+  if (at >= place.bytes || !file.ReadAt(place.offset + at, byte)) {
+    return false;
+  }
+  byte[0] ^= 1U;
+  return file.Seek(place.offset + at) && file.Write(byte) && file.Sync();
+}
+
 }  // namespace bn::test

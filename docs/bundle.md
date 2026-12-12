@@ -62,6 +62,7 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
   Opening checks the header page and the chosen slot against their checksums, and then against what a header and a slot can validly hold: tables that follow one another, slots whose length matches their records, segments that lie within the segments area, and a directory inside its segment.
   Opening also totals the chapters' figures (`Totals()`), since it reads every record anyway.
   It does not read the tables: `Check()` reads a table and compares it with its checksum when the caller requests it.
+  The book shelf requests it for each table each time a book is chosen ([The book shelf](book-shelf.md)), since a table records, for example, where each chapter's file is in the EPUB, and the importer relies on that.
 - **Bad input**: whatever a file holds, opening it ends in a status: `kNotBundle` (the file is too short, or does not begin as a bundle does), `kOtherVersion`, `kDamaged` (it fails a checksum, or contains values that cannot be valid), or `kStoreFailed`.
   A checksum shows when a bundle has to be rebuilt, but reading a bundle does not rely on its checksums to be safe.
   The fuzz target passes `Bundle` files whose checksums it corrects to match the rest of their bytes.

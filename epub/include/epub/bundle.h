@@ -106,6 +106,9 @@ enum class BundleTable : std::uint8_t {
   kContents,     // The entries of the table of contents.
 };
 inline constexpr std::size_t kBundleTables = 4;
+// The name of a table, for diagnostics: "strings", "spine", "pictures",
+// "contents".
+const char* BundleTableName(BundleTable table) noexcept;
 
 // The strings of the table of strings, in their order.
 enum class BundleString : std::uint8_t {

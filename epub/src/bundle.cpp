@@ -153,6 +153,20 @@ const char* BundleStatusName(BundleStatus status) noexcept {
   return "?";
 }
 
+const char* BundleTableName(BundleTable table) noexcept {
+  switch (table) {
+    case BundleTable::kStrings:
+      return "strings";
+    case BundleTable::kSpine:
+      return "spine";
+    case BundleTable::kPictures:
+      return "pictures";
+    case BundleTable::kContents:
+      return "contents";
+  }
+  return "?";
+}
+
 const char* ChapterStateName(ChapterState state) noexcept {
   switch (state) {
     case ChapterState::kNotImported:

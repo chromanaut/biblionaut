@@ -5490,6 +5490,30 @@ TEST(BookViewer, RebuildsTheBundleWhereItsEpubHasChanged) {
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 4U);
 }
 
+TEST(BookViewer, RebuildsABundleWithATableThatDoesNotMatchItsChecksum) {
+  Fixture fixture;
+  fixture.EpubBook("book", "/books/book.epub", 3, 5, {0, 1});
+  // One bit changes of the checksum that the bundle records for the third
+  // chapter's file in the EPUB. The importer would find that the file does not
+  // match it, and record the chapter as cut short, for good.
+  ASSERT_TRUE(bn::test::FlipTableBit(fixture.storage, Fixture::BundleOf("book"), bn::epub::BundleTable::kSpine,
+                                     (2 * bn::epub::kBundleFileBytes) + 12));
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
+  EXPECT_TRUE(
+      fixture.Said("book: the spine table of its bundle does not match its checksum; the bundle must be made again"))
+      << fixture.AllLines();
+  EXPECT_TRUE(
+      fixture.Said("book: book.epub: the viewer cannot use its bundle (damaged): the viewer makes a bundle from its "
+                   "EPUB"));
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  fixture.Go(Button::kRight);
+  fixture.Go(Button::kRight);
+  EXPECT_EQ(fixture.Where(), "chapter 3 at 0+0");
+  EXPECT_EQ(fixture.StateOf("book", 2), ChapterState::kWhole);
+}
+
 TEST(BookViewer, TellsTheReaderToMakeRoomWhenTheCardIsFull) {
   // A book with its first chapter imported, on a card with no room for more.
   Fixture fixture;

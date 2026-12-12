@@ -39,12 +39,17 @@ namespace bn::reader {
 // (ToBeMade()), which the viewer does with the book importer. That applies
 // to a book that has no bundle yet; to one whose bundle is of another
 // version of the format, is damaged, or is not a bundle at all; and to one
-// whose bundle was not built from its EPUB as it is now. The shelf checks the
-// EPUB each time it opens the book, once the bundle is open: the EPUB must
-// have the length the bundle records, and its ZIP directory the checksum the
-// bundle records (epub::ZipDirectorySum). The shelf computes that checksum a
-// step at a time, in memory (about 8 KB) that it allocates from the heap for
-// the purpose and frees afterward. It does not compare when the EPUB was last
+// whose bundle was not built from its EPUB as it is now.
+//
+// Each time the book is chosen, once the bundle is open, the shelf reads the
+// bundle's tables, at most one read of storage at a step, and compares each
+// with the checksum the bundle records. A bundle with a table that does not
+// match is damaged. Where the card fails to read a table, the shelf accepts
+// the bundle as it is. The shelf then checks the EPUB: the EPUB must have the
+// length the bundle records, and its ZIP directory the checksum the bundle
+// records (epub::ZipDirectorySum). The shelf computes that checksum a step at
+// a time, in memory (about 8 KB) that it allocates from the heap for the
+// purpose and frees afterward. It does not compare when the EPUB was last
 // written, since a bundle built on a computer records the computer's time,
 // and one built on a device the card's. Without the memory, or where the card
 // fails to read the EPUB, the shelf accepts the bundle as it is.
@@ -103,7 +108,8 @@ class BookShelf final {
   // and begins opening book `index`. Returns nothing if the book is being
   // opened, and why not if it cannot be.
   std::string_view BeginOpen(std::size_t index) noexcept;
-  // Does a step of opening the book, and of checking its EPUB.
+  // Does a step of opening the book, of checking its bundle's tables, or of
+  // checking its EPUB.
   // Returns false once the book is open, or could not be opened.
   bool OpenStep() noexcept;
   // CloseBundle() closes the open book's bundle so that something else can
@@ -167,6 +173,12 @@ class BookShelf final {
   // Records that the bundle being opened must be rebuilt, for `why`, and
   // closes its file.
   void ToMakeAgain(Remake why) noexcept;
+  // Handles the end of the check of table `table_`, which ended in `status`:
+  // moves on to the next table, or, where the card failed to read the table,
+  // stops checking tables, logs it, and keeps the bundle. Returns false if
+  // the table does not match its checksum, after logging it and recording
+  // that the bundle must be rebuilt.
+  bool TableChecked(epub::BundleStatus status) noexcept;
   // BeginCheck() begins checking the EPUB of the bundle just opened, and
   // CheckStep() does a step of the check. Each returns true while there is
   // more to do.
@@ -193,6 +205,13 @@ class BookShelf final {
   epub::BundleStatus unusable_ = epub::BundleStatus::kOk;
   std::unique_ptr<EpubCheck> check_;
   bool checked_ = false;
+  // The bundle's tables: whether, since the book was last chosen, the shelf
+  // has found each of them to match its checksum, and which one it is
+  // checking (epub::kBundleTables while it checks none). Nothing writes to
+  // the tables once the bundle is made, so once the shelf has found all four
+  // to match, it does not check them again when it opens the bundle again.
+  bool tablesChecked_ = false;
+  std::size_t table_ = epub::kBundleTables;
   std::array<std::uint8_t, 4096> fileBuffer_{};
   core::BlockFile file_{fileBuffer_};
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> bundlePage_{};

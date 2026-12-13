@@ -71,6 +71,17 @@ inline constexpr unsigned kKeyPower = 0x80U;       // P17.
 // transfer, so it may run while the panel's task changes port 0.
 [[nodiscard]] bool ReadMetalio4PlusKeys(std::uint8_t& inputs) noexcept;
 
+// Connects the USB socket to the USB-Serial-JTAG unit, through which the
+// console and flashing pass, or disconnects it: GPIO36, which switches the
+// socket, goes high or low, and the unit's pad goes on or off. While no USB
+// power is present the socket must be disconnected, or a computer's USB-C
+// port does not attach the board when the cable is plugged in again
+// (board.cpp, kPinUsbSwitch, explains why). IsMetalio4Plus() connects it
+// when it detects the board; after that, only the power port's timer
+// (metalio4plus/power.cpp) calls it. Does nothing if the board was not
+// detected.
+void ConnectMetalio4PlusUsb(bool connect) noexcept;
+
 // Logs to the console what the board has, by reading only and changing
 // nothing: which addresses answer on I2C, the expander's registers as the
 // firmware found them and as they are now, the TPS65185's control lines,

@@ -98,6 +98,11 @@ core::Power& SystemPower() noexcept { return Metalio4PlusPower(); }
 
 const char* PortName() noexcept { return IsMetalio4Plus() ? "metalio4plus" : "not a metalio4plus"; }
 
-void BringUpBoard() noexcept { SayMetalio4PlusBoard(); }
+// The power port starts first, so that the report finds the charger set up
+// and the USB socket following USB power (metalio4plus/power.cpp).
+void BringUpBoard() noexcept {
+  (void)Metalio4PlusPower().Start();
+  SayMetalio4PlusBoard();
+}
 
 }  // namespace bn::hw

@@ -97,6 +97,7 @@ TARGETS = {
     "bundle": 8192,
     "book_bundle": 16384,
     "place_file": 2048,
+    "settings_file": 2048,
     "segment": 32768,
     "xml": 16384,
     "package": 16384,

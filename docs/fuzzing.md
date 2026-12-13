@@ -7,6 +7,7 @@ So do these other pieces:
 - the hyphenator, the paragraph setter and the code that measures text in a fonts image's faces, which all receive a book's words;
 - the pager, which receives a chapter's bytes from the card;
 - `epub::PlaceFile`, which reads the file that stores a book's place, since the card can hold anything in that file;
+- `reader::SettingsFile`, which reads the file that keeps the reader's settings, for the same reason;
 - each reader of a drawing;
 - the readers of PNG and JPEG pictures, the scaler, and the picture maker, which combines them with the ditherer;
 - `draw::FontImage`, which reads the fonts image, since the partition can hold anything in its place.
@@ -215,6 +216,10 @@ For each target, the list below names the code that reads its input, and then wh
   The target reads the file that stores a book's place, saves a place over it, and reads it again.
   It then fits the place it read to a chapter with the number of blocks that the input specifies, in two ways: by the place's own rules, and by looking up the place's source position, where the input decides what the lookup finds.
   The input also chooses whether the target repairs or leaves each slot's magic, version and checksum.
+- `settings_file` feeds its input to `reader::SettingsFile`.
+  The target reads the file that keeps the reader's settings, saves other settings over it, and reads them again.
+  It checks the settings it read against the format, read at its offsets, including how a slot that names an unknown typeface or alignment, or too long a path, reads.
+  The input chooses whether the target repairs or leaves each slot's magic, version and checksum.
 
   Reading writes nothing, reads each slot that the file is long enough to hold, with one read per slot, and leaves no file open.
   Reading returns a place if and only if a slot is whole.

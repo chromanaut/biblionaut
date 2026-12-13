@@ -188,7 +188,10 @@ bool App::ViewBook(bool tour, std::string_view justify, std::optional<std::uint3
       bookViewer_->Tour();
     }
     if (bookViewer_ != nullptr) {
-      bookViewer_->Justify(justification);
+      // An alignment asked for wins over the one the settings keep.
+      if (!justify.empty()) {
+        bookViewer_->Justify(justification);
+      }
       // Without PSRAM, the importer does not fit beside the viewer.
       if (services_.heapPsramBytes < epub::kLeastPsramBytes) {
         bookViewer_->GiveUpMemoryToImport();

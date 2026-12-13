@@ -38,7 +38,7 @@ Where to start:
 | The checks, CI, and the tools | `docs/checks.md`, `docs/tools.md`, `docs/fuzzing.md` |
 | Storage, ZIP, decompression, XML, the package, the table of contents | `docs/storage.md`, `docs/zip.md`, `docs/inflater.md`, `docs/xml.md`, `docs/package.md`, `docs/toc.md` |
 | Style sheets and the styles each element resolves to | `docs/css.md`, `docs/css-cascade.md`, `docs/css-families.md`, `docs/document-sheets.md`, `docs/element-styles.md`, `docs/document-blocks.md` |
-| Importing a book, and the files on the card | `docs/book-importer.md`, `docs/chapter-import.md`, `docs/mark-composer.md`, `docs/memory-budgets.md`, `docs/bundle.md`, `docs/segment.md`, `docs/place-file.md` |
+| Importing a book, and the files on the card | `docs/book-importer.md`, `docs/chapter-import.md`, `docs/mark-composer.md`, `docs/memory-budgets.md`, `docs/bundle.md`, `docs/segment.md`, `docs/place-file.md`, `docs/settings.md` |
 | Laying out text in lines and pages | `docs/hyphenation.md`, `docs/line-breaker.md`, `docs/paragraph-setter.md`, `docs/page-chooser.md`, `docs/chapter-pager.md`, `docs/face-setting.md`, `docs/line-placer.md`, `docs/pages.md` |
 | Fonts | `docs/fonts.md` |
 | Drawings and pictures | `docs/svg.md`, `docs/pictures.md`, `docs/picture-cache.md`, `docs/drawing-spool.md`, `docs/page-pictures.md` |
@@ -289,8 +289,8 @@ Any change to the bundle must keep three rules:
 - Each step does at most a stated amount of card I/O: a step of the bundle itself reads at most one page and writes at most one, a segment-writer call that is not a step writes at most two pages, and an importer step at most `ChapterImporter::kMostPagesPerStep`.
 - Any change to the bytes a bundle or a segment holds raises `kBundleFormat`, so the code rejects a bundle made before the change instead of misreading it, and the book viewer remakes it from its EPUB where the card has one.
 
-The place file (`epub/place_file.h`, `docs/place-file.md`) is the only file on the card that is not rebuilt from its book.
-The code rejects a place file with a different `kPlaceFormat`, so a change to its format loses every saved place.
+The place file (`epub/place_file.h`, `docs/place-file.md`) and the reader's settings (`reader/settings_file.h`, `docs/settings.md`) are the only files on the card that are not rebuilt from a book.
+The code rejects a place file with a different `kPlaceFormat`, so a change to its format loses every saved place, and settings with a different `kSettingsFormat`, so a change to their format loses them.
 
 ### One loop, in slices
 

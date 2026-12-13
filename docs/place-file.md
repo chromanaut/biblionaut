@@ -27,7 +27,8 @@ When the number of characters runs past the end of the block, the pager clamps t
 
 ## The file
 
-The file holds two slots of 512 bytes, written in turn:
+The file is a slot file (`core/slot_file.h`, [Storage](storage.md)): two slots of 512 bytes, written in turn.
+A slot holds:
 
 | Offset | Bytes | What |
 |---|---|---|
@@ -47,15 +48,13 @@ The file holds two slots of 512 bytes, written in turn:
 
 Numbers are little-endian.
 Saving a place writes it over the slot that is not the newer whole one, with the next sequence number, and syncs; reading uses the whole slot with the later number.
-Sequence numbers wrap around from the largest value to 0, and one number is later than another if it is less than half the range of numbers ahead of it, so they never run out.
-
-Each slot occupies its own sector, so that writing one cannot touch the other: a card rewrites whole sectors, and a sector whose write is interrupted may hold anything afterward.
 So a power loss while a place is being saved loses that place and no other.
-The file holds two slots instead of being rewritten as a new file each time (`core/file_replacement.h`), because replacing a file takes several operations on a card, each of which changes the folder, whereas saving here changes one sector of the file.
+The slot file explains how ([Storage](storage.md)).
 
 Reading opens the file, reads each slot that the file is long enough to hold, one sector each, and closes the file.
 Saving does the same, then writes one sector, syncs once and closes the file.
-`PlaceFile` occupies 632 bytes on the device, which hold a slot and a small buffer for the file, and allocates no other memory; it occupies 1.2 KB of flash as compiled for the device.
+`PlaceFile` occupies 1,156 bytes on the device, which hold the slot of the place it reads or saves and the slot file's own slot and small buffer, and allocates no other memory.
+Its code occupies 630 bytes of flash as compiled for the device, beside the slot file's 958 (both measured with the firmware compiler).
 Whatever bytes a file holds, reading it ends in a status: `kOk` with a place, `kNone` when there is no file or neither slot is whole, and `kStoreFailed` with the storage error.
 A place that has been read may name any chapter, block and character count, and the code that uses it must clamp it to what the bundle holds.
 

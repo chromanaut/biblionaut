@@ -74,10 +74,10 @@ Choosing a book opens it where it was left and closes the menu.
 When the reader closes the menu with Back from the top list, the viewer again shows the page that was on the panel before the menu, with a fast refresh: the same page, or, where a choice changes how pages are laid out, the page around the place where that page began.
 If the reader opens the menu while the viewer is still preparing a page, the menu waits for that page and opens from it once the page is on the panel.
 
-The initial alignment is left: the viewer aligns left a paragraph that the book justifies, as it does one for which the book specifies no alignment ([The face setting](face-setting.md)).
+Where the settings keep no alignment, the initial alignment is left: the viewer aligns left a paragraph that the book justifies, as it does one for which the book specifies no alignment ([The face setting](face-setting.md)).
 With "As in the book", the viewer justifies a paragraph that the book justifies; with "Justified", it also justifies a paragraph that the book aligns left.
-On the desktop, setting `BN_BOOK_JUSTIFY` to `ragged`, `book` or `justified` chooses the initial alignment.
-The viewer does not keep the chosen alignment, size or face from one run to the next.
+On the desktop, setting `BN_BOOK_JUSTIFY` to `ragged`, `book` or `justified` chooses the initial alignment, whatever the settings keep.
+The viewer keeps the chosen alignment, size and typeface, and the book that is open, from one run to the next ([The reader's settings](settings.md)).
 
 The page's text is inset from each edge of the panel by the margin that the application passes the viewer, the same on all four sides.
 The application passes it 8 pixels (`kBookMargin` in `reader/src/app.cpp`), which reads well on an X4, whose frame matches its paper.
@@ -180,6 +180,7 @@ The drawer's own document lists what it does not draw ([The page drawer](page-dr
 ## Where a book was left
 
 The shelf keeps where each book was left, in a file on the card for each book ([The book shelf](book-shelf.md)), and does not save a place that is already the saved place.
+The viewer saves its settings at the same moments, if they changed ([The reader's settings](settings.md)).
 A page's place is where the page begins, and the viewer saves it:
 
 - **once the page has been shown, including its grays, and half a second has passed** with no other request.
@@ -192,9 +193,9 @@ A page that stays on the panel because the card failed to read another keeps its
 The viewer opens a book where it was left if the saved place belongs to the book ([The book shelf](book-shelf.md)), and the finder finds the place again in its chapter ([The page finder](page-finder.md)); otherwise the viewer opens the book from its start and logs why.
 It opens a book at its saved place by searching forward from that place for a page to show.
 If the chapter where the book was left and every chapter after it have nothing to show, as can happen once the book's bundle has been made again, the viewer opens the book at its start and logs this (`book: nothing to show from where it was left: the viewer opens it at its start`).
-Each run begins in the first size and the serif, whatever size and typeface a book was left in.
+Each run begins in the size and typeface that the settings keep, which are the same for every book, whatever size and typeface a book was left in ([The reader's settings](settings.md)).
 The page then begins with the line that holds the place, so for a book left in another size, the viewer saves the place again as that line's place.
-On a tour the viewer neither reads nor saves a place, so that every tour is the same.
+On a tour the viewer neither reads nor saves a place or its settings, so that every tour is the same.
 
 ## Books without a usable bundle
 
@@ -334,21 +335,22 @@ It shows the first book's first page and the next, the first page of the next ch
 ```
 book: 1-pg11-images-3.epub: 15 chapters, its body serif; laid out in the serif at 30 px
 book: the viewer reads its pictures from /books/1-pg11-images-3.epub
-book: picture 1 of 1, 464x640: made from a JPEG, 4:2:0, read at 800x1104 in 10 ms: reading 4 ms, scaling 1 ms, dithering 3 ms, caching 0 ms
-book: 1 picture on the page, ready in 10 ms
+book: picture 1 of 1, 464x640: made from a JPEG, 4:2:0, read at 800x1104 in 222 ms: reading 131 ms, scaling 35 ms, dithering 44 ms, caching 9 ms
+book: 1 picture on the page, ready in 223 ms
 book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
-book: the panel: planes 1 ms, full refresh 3588 ms, gray planes 3 ms, gray pass 214 ms, old plane 1 ms
+book: the panel: planes 43 ms, full refresh 3598 ms, gray planes 55 ms, gray pass 223 ms, old plane 44 ms
 book: 2 faces held, 401 KB of the image; 576 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
-book: its place is saved, chapter 1 at 0+0, in 1 ms
-book: chapter 2 at 0+0, 14 lines, 264 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
-book: the panel: planes 0 ms, half refresh 1577 ms, gray planes 1 ms, gray pass 210 ms, old plane 0 ms
-book: from the press, 11 ms to the refresh and 1588 ms to the page
+book: its place is saved, chapter 1 at 0+0, in 0 ms
+book: its settings are saved, in 0 ms
+book: chapter 2 at 0+0, 14 lines, 264 glyphs: opened 0 ms, paged 2 ms, drawn 0 ms
+book: the panel: planes 18 ms, half refresh 1585 ms, gray planes 18 ms, gray pass 213 ms, old plane 41 ms
+book: from the press, 36 ms to the refresh and 1611 ms to the page
 ...
 book: 8 faces held, 2055 KB of the image; 2624 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
-book: its place is saved, chapter 3 at 0+0, in 1 ms
-book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms (laid out ahead in 0 ms), drawn 0 ms (drawn ahead in 0 ms)
-book: the panel: planes 0 ms (written ahead in 1 ms), fast refresh 422 ms, gray planes 0 ms, gray pass 218 ms, old plane 0 ms
-book: from the press, 6 ms to the refresh and 428 ms to the page
+book: its place is saved, chapter 3 at 0+0, in 0 ms
+book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms (laid out ahead in 6 ms), drawn 0 ms (drawn ahead in 1 ms)
+book: the panel: planes 0 ms (written ahead in 13 ms), fast refresh 456 ms, gray planes 39 ms, gray pass 220 ms, old plane 21 ms
+book: from the press, 31 ms to the refresh and 461 ms to the page
 book: its place is saved, chapter 3 at 2+0, in 1 ms
 book: menu: Menu, 3 items, the mark on 1
 ...
@@ -359,14 +361,17 @@ book: laid out in the serif at 34 px
 The viewer laid out, drew and wrote the fourth page ahead while the third was shown, and the fourth page's lines report it: once Down came, the panel only had to refresh it.
 The faces logged after the third page already include the face the fourth is laid out in.
 
-The next run, with nothing pressed, opens the first book where it was left, in the first size, with the page beginning at the line that holds the place:
+The next run, with nothing pressed, reads the settings and opens the book that was open, the second, where it was left, in the size chosen in the menu ([The reader's settings](settings.md)):
 
 ```
-book: 1-pg11-images-3.epub: 15 chapters, its body serif; laid out in the serif at 30 px
-book: where it was left: chapter 3 at 2+0
-book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
-book: the panel: planes 0 ms, full refresh 3592 ms, gray planes 1 ms, gray pass 221 ms, old plane 1 ms
-book: 3 faces held, 657 KB of the image; 896 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
+book: its settings are read: size 4 of the image's, the serif, ragged
+book: 2-jane-austen_pride-and-prejudice.epub: 65 chapters, its body serif; laid out in the serif at 34 px
+book: where it was left: chapter 1 at 0+0
+book: picture 4 of 5, 461x145: from the cache
+book: 1 picture on the page, ready in 0 ms
+book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
+book: the panel: planes 13 ms, full refresh 3590 ms, gray planes 32 ms, gray pass 223 ms, old plane 22 ms
+book: 2 faces held, 494 KB of the image; 704 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
 ```
 
 (In a build with the sanitizers, the refreshes are the simulated panel's, and the other times are no measure of a device.)
@@ -459,9 +464,9 @@ The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer occupies about 21 KB on the device.
+- **Memory**: the viewer occupies about 23 KB on the device.
   Most of that is the three page buffers through which it reads a bundle's file, its records and a chapter: the first two are the shelf's ([The book shelf](book-shelf.md)) and the third is the finder's.
-  About 0.6 KB is the buffer through which the shelf reads and saves the file of a book's place, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.
+  About 1.2 KB is the file through which the shelf reads and saves a book's place, about 1.4 KB the settings file and the settings last saved, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.
   For the X4's panel, the viewer allocates about 90 KB more:
   - about 40 KB for the glyph list and a band;
   - about 24 KB in which the finder lays out pages (the breaker's nodes, the setter's records, the pager's entries, and records for 128 lines twice, [The page finder](page-finder.md));

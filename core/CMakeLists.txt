@@ -13,6 +13,7 @@ add_library(bn_core STATIC
   src/metrics.cpp
   src/power.cpp
   src/region_heap.cpp
+  src/slot_file.cpp
   src/start.cpp
   src/storage.cpp
   src/trace.cpp

@@ -35,11 +35,16 @@ inline constexpr std::string_view kPictureCacheFolder = "/.biblionaut/picture-ca
 // draws (draw::SpoolWriter), rebuilt for each drawing.
 inline constexpr std::string_view kDrawingSpoolPath = "/.biblionaut/drawing-spool";
 
+// The reader's settings (reader/settings_file.h): the book that the book
+// viewer has open, and the size, typeface and alignment it shows books in.
+inline constexpr std::string_view kSettingsPath = "/.biblionaut/settings";
+
 // Each is in the folder.
 static_assert(kBundleFolder.starts_with(kReaderFolder) && kBundleFolder[kReaderFolder.size()] == '/');
 static_assert(kPlaceFolder.starts_with(kReaderFolder) && kPlaceFolder[kReaderFolder.size()] == '/');
 static_assert(kPictureCacheFolder.starts_with(kReaderFolder) && kPictureCacheFolder[kReaderFolder.size()] == '/');
 static_assert(kDrawingSpoolPath.starts_with(kReaderFolder) && kDrawingSpoolPath[kReaderFolder.size()] == '/');
+static_assert(kSettingsPath.starts_with(kReaderFolder) && kSettingsPath[kReaderFolder.size()] == '/');
 
 // The most bytes of the EPUB's name at the start of its bundle's name.
 inline constexpr std::size_t kBundleNameStart = 64;

@@ -1,0 +1,66 @@
+# The reader's settings
+
+`reader/settings_file.h` keeps the reader's settings on the card, so that the [book viewer](book-viewer.md) starts as it was left: in the book it had open, in the same size, typeface and alignment.
+A start after the device has slept is a fresh start, so without the settings every wake would also return to the first book and the first size.
+
+## What the settings keep
+
+- **The open book**, as its EPUB's path on the card, such as `/books/Dune.epub`.
+- **The size**, as its position in the fonts image's list of sizes, not in pixels.
+  An image made for a denser panel can scale the same list of sizes, so the same position is about the same size on the page, and a card moved between two devices keeps it.
+- **The typeface**, the serif or the sans.
+- **The alignment**: left, as in the book, or justified ([The book viewer](book-viewer.md#the-menu)).
+
+## When the viewer reads and saves them
+
+The viewer reads the settings once, as it starts, before it chooses the faces:
+
+- it lays out text in the kept typeface, or in the other one if the fonts image has no face for the kept one;
+- it lays out text at the kept size's position, or at the image's largest size if the image has fewer sizes;
+- it aligns text as kept, unless the application chose an alignment (on the desktop, `BN_BOOK_JUSTIFY`), which wins;
+- and it opens the kept book if the card still has it, and otherwise the first book, and logs that the book it had open is not on the card.
+
+Where the card has no settings, or neither of the file's slots is whole, the viewer starts as it always has: in the first book, the serif, left-aligned, and the size nearest 30 pixels.
+It logs the settings it read: `book: its settings are read: size 1 of the image's, the sans, justified`.
+
+The viewer saves the settings when it saves the open book's place ([Where a book was left](book-viewer.md#where-a-book-was-left)): half a second after a page has been shown, before the panel goes to sleep, and before another book opens.
+It saves them only if they differ from the settings it read or last saved, so turning pages writes nothing more, and a choice in the menu is saved with the first page shown after it.
+It logs that it saved them and how long saving took, or why it could not, and then tries again at the next save.
+With no book listed, as when there is no card, it saves nothing, so that the settings keep naming the book.
+On a tour the viewer neither reads nor saves the settings, so that every tour is the same.
+
+## The file
+
+The file is `/.biblionaut/settings` (`kSettingsPath`, `reader/card_paths.h`), a slot file ([Storage](storage.md)): two slots of 512 bytes written in turn, so that a power loss while the settings are being saved loses that change and no other.
+A slot holds:
+
+| Offset | Bytes | What |
+|---|---|---|
+| 0 | 4 | `BNST` |
+| 4 | 2 | the version of the format, 1 |
+| 6 | 2 | zeros |
+| 8 | 4 | a sequence number, one more with every save |
+| 12 | 1 | the size's position in the fonts image's list of sizes, 0 for the first |
+| 13 | 1 | the typeface: 0 the serif, 1 the sans |
+| 14 | 1 | the alignment: 0 left, 1 as in the book, 2 justified |
+| 15 | 1 | zeros |
+| 16 | 2 | how many bytes the open book's path has, 0 for none |
+| 18 | 255 | the open book's path, without a terminator, then zeros |
+| 273 | 235 | zeros |
+| 508 | 4 | a CRC-32 of the 508 bytes before it |
+
+Numbers are little-endian.
+`SettingsFile` occupies 1,156 bytes on the device, which hold the slot of the settings it reads or saves and the slot file's own slot and small buffer, and allocates no other memory; its code occupies 752 bytes of flash (both measured with the firmware compiler).
+Whatever bytes the file holds, reading it ends in a status: `kOk` with the settings, `kNone` when there is no file or neither slot is whole, and `kStoreFailed` with the storage error.
+A whole slot that names another typeface reads as the serif, another alignment as left, and a path longer than 255 bytes as no book.
+
+## Tests
+
+Its unit tests (`tests/unit/reader/settings_file_test.cpp`) write and read files on a simulated card and check their bytes one field at a time, with zlib's CRC-32.
+They cover each typeface and alignment, a path of the most bytes and none, a slot that names an unknown typeface or alignment or too long a path, a damaged newer slot, a file that is not the settings, and a failed read.
+The slot file's own tests (`tests/unit/core/slot_file_test.cpp`) and the place file's ([Where a book was left](place-file.md)) cover the two slots: each save, damaged slots, sequence numbers that wrap, and a power loss at every change.
+
+The viewer's tests (`tests/unit/reader/book_viewer_test.cpp`) cover a start in the kept book, size, typeface and alignment; a save only when the settings change; an alignment that the application chose; a kept book that is gone; a tour; and a card with no settings or one that fails to read them.
+`e2e.BookViewer` checks on the desktop that the run after the one that chose another size in the menu starts in that size, where the book was left.
+
+The fuzz target `settings_file` ([Fuzzing](fuzzing.md)) reads arbitrary bytes as the file, saves settings over it and reads them again.

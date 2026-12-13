@@ -8,18 +8,14 @@
 #include <span>
 #include <string_view>
 
-#include "core/block_file.h"
-#include "core/checksum.h"
 #include "core/endian.h"
+#include "core/slot_file.h"
 
 namespace bn::epub {
 
 namespace {
 
-constexpr std::array<std::uint8_t, 4> kMagic = {'B', 'N', 'P', 'L'};
-constexpr std::size_t kAtFormat = 4;
 constexpr std::size_t kAtTextRules = 6;
-constexpr std::size_t kAtSequence = 8;
 constexpr std::size_t kAtEpubBytes = 12;
 constexpr std::size_t kAtEpubModified = 16;
 constexpr std::size_t kAtEpubDirectory = 20;
@@ -27,7 +23,6 @@ constexpr std::size_t kAtChapter = 24;
 constexpr std::size_t kAtBlock = 28;
 constexpr std::size_t kAtInto = 32;
 constexpr std::size_t kAtSource = 36;
-constexpr std::size_t kAtChecksum = kPlaceSlotBytes - 4;
 
 template <std::size_t At>
 void Put16(std::span<std::uint8_t, kPlaceSlotBytes> out, std::uint16_t value) noexcept {
@@ -74,10 +69,7 @@ bool PlaceIsOf(const SavedPlace& place, const BundleBook& book) noexcept {
 void StorePlaceSlot(const SavedPlace& place, std::uint32_t sequence,
                     std::span<std::uint8_t, kPlaceSlotBytes> out) noexcept {
   std::fill(out.begin(), out.end(), std::uint8_t{0});
-  std::copy(kMagic.begin(), kMagic.end(), out.begin());
-  Put16<kAtFormat>(out, kPlaceFormat);
   Put16<kAtTextRules>(out, place.textRules);
-  Put32<kAtSequence>(out, sequence);
   Put32<kAtEpubBytes>(out, place.epubBytes);
   Put32<kAtEpubModified>(out, place.epubModified);
   Put32<kAtEpubDirectory>(out, place.epubDirectoryChecksum);
@@ -85,17 +77,15 @@ void StorePlaceSlot(const SavedPlace& place, std::uint32_t sequence,
   Put32<kAtBlock>(out, place.block);
   Put32<kAtInto>(out, place.into);
   Put32<kAtSource>(out, place.source);
-  Put32<kAtChecksum>(out, core::Crc32(out.first<kAtChecksum>()));
+  core::SealSlot(kPlaceKind, sequence, out);
 }
 
 bool LoadPlaceSlot(std::span<const std::uint8_t, kPlaceSlotBytes> in, SavedPlace& place,
                    std::uint32_t& sequence) noexcept {
-  if (!std::equal(kMagic.begin(), kMagic.end(), in.begin()) || Get16<kAtFormat>(in) != kPlaceFormat ||
-      Get32<kAtChecksum>(in) != core::Crc32(in.first<kAtChecksum>())) {
+  if (!core::SlotIsWhole(kPlaceKind, in, sequence)) {
     return false;
   }
   place.textRules = Get16<kAtTextRules>(in);
-  sequence = Get32<kAtSequence>(in);
   place.epubBytes = Get32<kAtEpubBytes>(in);
   place.epubModified = Get32<kAtEpubModified>(in);
   place.epubDirectoryChecksum = Get32<kAtEpubDirectory>(in);
@@ -132,76 +122,41 @@ PlaceInChapter PlaceFromSource(const SavedPlace& place, const SegmentPlace& foun
   return {};
 }
 
-PlaceStatus PlaceFile::Failed(core::StorageStatus status) noexcept {
-  storeStatus_ = status == core::StorageStatus::kOk ? core::StorageStatus::kFailed : status;
-  file_.Close();
+namespace {
+
+PlaceStatus PlaceStatusOf(core::SlotStatus status) noexcept {
+  switch (status) {
+    case core::SlotStatus::kOk:
+      return PlaceStatus::kOk;
+    case core::SlotStatus::kNone:
+      return PlaceStatus::kNone;
+    case core::SlotStatus::kStoreFailed:
+      return PlaceStatus::kStoreFailed;
+  }
   return PlaceStatus::kStoreFailed;
 }
 
-std::expected<PlaceFile::NewerSlot, PlaceStatus> PlaceFile::ReadSlots() noexcept {
-  bool any = false;
-  NewerSlot newer;
-  for (std::size_t at = 0; at < 2; ++at) {
-    // A slot the file is too short to hold whole was never written whole.
-    if (file_.Size() < (at + 1) * kPlaceSlotBytes) {
-      break;
-    }
-    if (!file_.ReadAt(static_cast<std::uint32_t>(at * kPlaceSlotBytes), slot_)) {
-      return std::unexpected(Failed(file_.LastStatus()));
-    }
-    SavedPlace read;
-    std::uint32_t number = 0;
-    // Keep the slot with the later number. Numbers wrap around from the
-    // largest value to 0, so that they never run out.
-    if (LoadPlaceSlot(slot_, read, number) && (!any || static_cast<std::int32_t>(number - newer.sequence) > 0)) {
-      any = true;
-      newer = {.slot = at, .place = read, .sequence = number};
-    }
-  }
-  if (!any) {
-    return std::unexpected(PlaceStatus::kNone);
-  }
-  return newer;
-}
+}  // namespace
 
 std::expected<SavedPlace, PlaceStatus> PlaceFile::Read(std::string_view path) noexcept {
-  storeStatus_ = core::StorageStatus::kOk;
-  const core::StorageStatus opened = file_.Open(storage_, path, core::OpenMode::kRead);
-  if (opened == core::StorageStatus::kNotFound) {
+  const core::SlotStatus read = file_.Read(path, slot_);
+  if (read != core::SlotStatus::kOk) {
+    return std::unexpected(PlaceStatusOf(read));
+  }
+  SavedPlace place;
+  std::uint32_t sequence = 0;
+  // SlotFile returns only a whole slot, and a whole slot of a place file
+  // loads.
+  if (!LoadPlaceSlot(slot_, place, sequence)) {
     return std::unexpected(PlaceStatus::kNone);
   }
-  if (opened != core::StorageStatus::kOk) {
-    return std::unexpected(Failed(opened));
-  }
-  const std::expected<NewerSlot, PlaceStatus> newer = ReadSlots();
-  file_.Close();
-  return newer.transform([](const NewerSlot& slot) { return slot.place; });
+  return place;
 }
 
 PlaceStatus PlaceFile::Write(std::string_view path, const SavedPlace& place) noexcept {
-  storeStatus_ = core::StorageStatus::kOk;
-  core::StorageStatus opened = file_.Open(storage_, path, core::OpenMode::kUpdate);
-  if (opened == core::StorageStatus::kNotFound) {
-    opened = file_.Open(storage_, path, core::OpenMode::kCreate);
-  }
-  if (opened != core::StorageStatus::kOk) {
-    return Failed(opened);
-  }
-  // Write over the slot that is not the newer whole one, or over the first
-  // slot where neither is whole.
-  const std::expected<NewerSlot, PlaceStatus> newer = ReadSlots();
-  if (!newer && newer.error() == PlaceStatus::kStoreFailed) {
-    return newer.error();
-  }
-  // PlaceFile writes the second slot only after the first is whole, so the
-  // file is long enough for the second slot to begin at its offset.
-  const std::size_t slot = newer ? 1 - newer->slot : 0;
-  StorePlaceSlot(place, newer ? newer->sequence + 1 : 1, slot_);
-  if (!file_.Seek(static_cast<std::uint32_t>(slot * kPlaceSlotBytes)) || !file_.Write(slot_) || !file_.Sync()) {
-    return Failed(file_.LastStatus());
-  }
-  file_.Close();
-  return PlaceStatus::kOk;
+  // SlotFile fills in the sequence number when it seals the slot.
+  StorePlaceSlot(place, 0, slot_);
+  return PlaceStatusOf(file_.Write(path, slot_));
 }
 
 }  // namespace bn::epub

@@ -1,0 +1,128 @@
+#include "reader/settings_file.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <string_view>
+
+#include "core/endian.h"
+#include "core/slot_file.h"
+#include "draw/font.h"
+#include "layout/face_setting.h"
+
+namespace bn::reader {
+
+namespace {
+
+constexpr std::size_t kAtSizeStep = 12;
+constexpr std::size_t kAtKind = 13;
+constexpr std::size_t kAtJustification = 14;
+constexpr std::size_t kAtBookLength = 16;
+constexpr std::size_t kAtBook = 18;
+static_assert(kAtBook + ReaderSettings::kMostPathBytes <= core::kSlotAtChecksum);
+
+constexpr std::uint8_t kSerif = 0;
+constexpr std::uint8_t kSans = 1;
+constexpr std::uint8_t kRagged = 0;
+constexpr std::uint8_t kAsTheBook = 1;
+constexpr std::uint8_t kJustified = 2;
+
+std::uint8_t KindByte(draw::FaceRole kind) noexcept { return kind == draw::FaceRole::kSans ? kSans : kSerif; }
+
+draw::FaceRole KindOf(std::uint8_t byte) noexcept {
+  return byte == kSans ? draw::FaceRole::kSans : draw::FaceRole::kSerif;
+}
+
+std::uint8_t JustificationByte(layout::Justification justification) noexcept {
+  switch (justification) {
+    case layout::Justification::kRagged:
+      return kRagged;
+    case layout::Justification::kAsTheBook:
+      return kAsTheBook;
+    case layout::Justification::kJustified:
+      return kJustified;
+  }
+  return kRagged;
+}
+
+layout::Justification JustificationOf(std::uint8_t byte) noexcept {
+  switch (byte) {
+    case kAsTheBook:
+      return layout::Justification::kAsTheBook;
+    case kJustified:
+      return layout::Justification::kJustified;
+    default:
+      return layout::Justification::kRagged;
+  }
+}
+
+}  // namespace
+
+bool ReaderSettings::SetBook(std::string_view path) noexcept {
+  if (path.size() > kMostPathBytes) {
+    bookLength = 0;
+    return false;
+  }
+  std::copy(path.begin(), path.end(), bookBytes.begin());
+  std::fill(bookBytes.begin() + static_cast<std::ptrdiff_t>(path.size()), bookBytes.end(), '\0');
+  bookLength = static_cast<std::uint16_t>(path.size());
+  return true;
+}
+
+bool ReaderSettings::operator==(const ReaderSettings& other) const noexcept {
+  return sizeStep == other.sizeStep && kind == other.kind && justification == other.justification &&
+         Book() == other.Book();
+}
+
+void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, core::Slot out) noexcept {
+  std::fill(out.begin(), out.end(), std::uint8_t{0});
+  out[kAtSizeStep] = settings.sizeStep;
+  out[kAtKind] = KindByte(settings.kind);
+  out[kAtJustification] = JustificationByte(settings.justification);
+  const std::string_view book = settings.Book();
+  core::StoreLe16(out.subspan<kAtBookLength, 2>(), static_cast<std::uint16_t>(book.size()));
+  std::transform(book.begin(), book.end(), out.begin() + kAtBook, [](char c) { return static_cast<std::uint8_t>(c); });
+  core::SealSlot(kSettingsKind, sequence, out);
+}
+
+bool LoadSettingsSlot(core::ConstSlot in, ReaderSettings& settings, std::uint32_t& sequence) noexcept {
+  if (!core::SlotIsWhole(kSettingsKind, in, sequence)) {
+    return false;
+  }
+  settings = {};
+  settings.sizeStep = in[kAtSizeStep];
+  settings.kind = KindOf(in[kAtKind]);
+  settings.justification = JustificationOf(in[kAtJustification]);
+  const std::uint16_t length = core::LoadLe16(in.subspan<kAtBookLength, 2>());
+  if (length <= ReaderSettings::kMostPathBytes) {
+    const auto book = in.subspan(kAtBook, length);
+    std::transform(book.begin(), book.end(), settings.bookBytes.begin(),
+                   [](std::uint8_t byte) { return static_cast<char>(byte); });
+    settings.bookLength = length;
+  }
+  return true;
+}
+
+std::expected<ReaderSettings, core::SlotStatus> SettingsFile::Read(std::string_view path) noexcept {
+  const core::SlotStatus read = file_.Read(path, slot_);
+  if (read != core::SlotStatus::kOk) {
+    return std::unexpected(read);
+  }
+  ReaderSettings settings;
+  std::uint32_t sequence = 0;
+  // SlotFile returns only a whole slot, and a whole slot of the settings
+  // file loads.
+  if (!LoadSettingsSlot(slot_, settings, sequence)) {
+    return std::unexpected(core::SlotStatus::kNone);
+  }
+  return settings;
+}
+
+core::SlotStatus SettingsFile::Write(std::string_view path, const ReaderSettings& settings) noexcept {
+  // SlotFile fills in the sequence number when it seals the slot.
+  StoreSettingsSlot(settings, 0, slot_);
+  return file_.Write(path, slot_);
+}
+
+}  // namespace bn::reader

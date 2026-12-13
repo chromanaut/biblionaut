@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -1097,6 +1098,91 @@ TEST(App, KeepsEachCheckInASlotOfItsOwn) {
   EXPECT_NE(fixture.app.LayoutChecker()->CurrentState(), bn::reader::LayoutCheck::State::kIdle);
   EXPECT_NE(fixture.app.PagesChecker()->CurrentState(), bn::reader::PagesCheck::State::kIdle);
   EXPECT_EQ(fixture.app.PowerChecker()->CurrentState(), bn::reader::PowerCheck::State::kRunning);
+}
+
+// The lines the application logged about the battery.
+std::vector<std::string> BatteryLines(const AppFixture& fixture) {
+  std::vector<std::string> lines;
+  for (const StreamItem& item : fixture.ItemsOfType(FrameType::kText)) {
+    if (item.Text().starts_with("battery: ")) {
+      lines.push_back(item.Text());
+    }
+  }
+  return lines;
+}
+
+// A battery of 1,000 mAh whose voltage falls 10 mV for each tenth of its
+// charge, from 4,100 mV full to 4,000 mV empty.
+constexpr bn::core::BatteryModel kTestBattery = {
+    .capacityMah = 1000,
+    .millivoltsAtTenths = {4000, 4010, 4020, 4030, 4040, 4050, 4060, 4070, 4080, 4090, 4100},
+};
+
+bn::core::BatteryCurrent CountedOut(std::int16_t mah) {
+  return {.ok = true, .milliamps = -45, .remainingMah = 1000, .fullMah = 3000, .percent = 33, .countedOutMah = mah};
+}
+
+TEST(App, ReadsTheBatteryOnceAMinuteAndLogsItsLevelWhenItChanges) {
+  AppFixture fixture;
+  fixture.power.model = &kTestBattery;
+  fixture.power.external = false;
+  fixture.power.current = CountedOut(500);
+  fixture.power.battery.millivolts = 4070;
+  fixture.app.Start();
+  fixture.RunFor(100'000);
+  EXPECT_EQ(fixture.power.starts, 1);
+  EXPECT_EQ(fixture.power.currentReads, 1);
+  EXPECT_EQ(BatteryLines(fixture),
+            std::vector<std::string>{"battery: 70 percent, from the voltage at the start; 300 mAh used since full; "
+                                     "a count of 500 mAh, 4070 mV; the gauge reports 33 percent"});
+
+  // A minute later, 10 mAh more counted out: one percent less.
+  fixture.power.current = CountedOut(510);
+  fixture.RunFor(30'000'000);
+  EXPECT_EQ(fixture.power.currentReads, 1);
+  fixture.RunFor(30'000'000);
+  EXPECT_EQ(fixture.power.currentReads, 2);
+  // The same level again: nothing more to log.
+  fixture.RunFor(60'000'000);
+  EXPECT_EQ(fixture.power.currentReads, 3);
+  std::vector<std::string> lines = BatteryLines(fixture);
+  ASSERT_EQ(lines.size(), 2u);
+  EXPECT_EQ(lines[1],
+            "battery: 69 percent, from the voltage at the start; 310 mAh used since full; a count of 510 mAh, "
+            "4070 mV; the gauge reports 33 percent");
+
+  // Charged: full, and counted from there.
+  fixture.power.external = true;
+  fixture.power.chargeDone = true;
+  fixture.power.current = CountedOut(40);
+  fixture.RunFor(60'000'000);
+  lines = BatteryLines(fixture);
+  ASSERT_EQ(lines.size(), 3u);
+  EXPECT_EQ(lines[2],
+            "battery: 100 percent, from the last full charge; 0 mAh used since full; a count of 40 mAh, 4070 mV; "
+            "the gauge reports 33 percent");
+}
+
+TEST(App, SaysTheBatteryHasNoLevelWhileItChargesBeforeItsFirstFullCharge) {
+  AppFixture fixture;  // On USB power.
+  fixture.power.model = &kTestBattery;
+  fixture.power.current = CountedOut(800);
+  fixture.app.Start();
+  fixture.RunFor(100'000);
+  EXPECT_EQ(BatteryLines(fixture),
+            std::vector<std::string>{"battery: no level until the charge is done or USB power goes; a count of 800 "
+                                     "mAh, 4000 mV; the gauge reports 33 percent"});
+}
+
+TEST(App, LeavesTheBatteryAloneOnADeviceWhosePortDoesNotKnowIt) {
+  AppFixture fixture;
+  fixture.power.current = CountedOut(500);
+  fixture.app.Start();
+  fixture.RunFor(180'000'000, 1'000'000);
+  EXPECT_EQ(fixture.power.starts, 0);
+  EXPECT_EQ(fixture.power.currentReads, 0);
+  EXPECT_TRUE(BatteryLines(fixture).empty());
+  EXPECT_EQ(fixture.app.Battery().Percent(), std::nullopt);
 }
 
 TEST(App, DefaultServicesUseTheLinkedHardwarePort) {

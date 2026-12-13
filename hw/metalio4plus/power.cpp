@@ -86,11 +86,17 @@ class Metalio4PlusPowerPort final : public core::Power {
     std::uint16_t mah = 0;
     std::uint16_t fullMah = 0;
     std::uint16_t percent = 0;
+    std::int16_t countedOut = 0;
     if (!ready_ || !gauge_.Milliamps(milliamps) || !gauge_.RemainingMah(mah) || !gauge_.FullMah(fullMah) ||
-        !gauge_.Percent(percent)) {
+        !gauge_.Percent(percent) || !gauge_.CountedOutMah(countedOut)) {
       return {};
     }
-    return {.ok = true, .milliamps = milliamps, .remainingMah = mah, .fullMah = fullMah, .percent = percent};
+    return {.ok = true,
+            .milliamps = milliamps,
+            .remainingMah = mah,
+            .fullMah = fullMah,
+            .percent = percent,
+            .countedOutMah = countedOut};
   }
 
   // USB power is present when the charger reports an input that is not its
@@ -109,6 +115,11 @@ class Metalio4PlusPowerPort final : public core::Power {
     }
     return external_;
   }
+
+  // Of the charger's states, none is known to mean that the charge is done
+  // (ChargerStateName()), and no run has measured the battery yet.
+  [[nodiscard]] bool ChargeDone() noexcept override { return false; }
+  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return nullptr; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 

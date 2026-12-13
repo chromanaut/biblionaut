@@ -19,6 +19,7 @@
 #include "core/storage.h"
 #include "core/trace.h"
 #include "core/trace_stream.h"
+#include "reader/battery_level.h"
 #include "reader/device_check.h"
 #include "reader/pattern_viewer.h"
 #include "reader/power_check.h"
@@ -89,8 +90,17 @@ class App {
   // Does the application's periodic work: it handles the buttons, records
   // a heartbeat in the trace every second, sends the metrics (with fresh
   // heap and stack levels) every five seconds, and moves buffered trace
-  // records to the serial line. Call it often; it never waits.
+  // records to the serial line. On a device whose port knows its battery
+  // (core::Power::Model()), it also reads the battery once a minute, works
+  // out how much charge is left (reader/battery_level.h), and logs the
+  // level whenever it changes. Call it often; it never waits.
   void Tick() noexcept;
+
+  // How often the application reads the battery.
+  static constexpr std::uint64_t kBatteryIntervalUs = 60'000'000;
+  // How much charge the battery has left; never a level on a device whose
+  // port does not know its battery.
+  const BatteryLevel& Battery() const noexcept { return battery_; }
 
   // Returns how long the loop should pause before the next Tick(). That is
   // kTurnPauseUs, the longest a button press waits before the application
@@ -233,6 +243,8 @@ class App {
   void BeginChecks() noexcept;
   void OnPower(std::uint64_t pressedAtUs) noexcept;
   void GoToSleep() noexcept;
+  // Reads the battery, updates its level and logs the level if it changed.
+  void ReadBattery() noexcept;
 
   Services services_;
   std::array<core::TraceRecord, kTraceRecordCount> traceStorage_{};
@@ -273,6 +285,15 @@ class App {
   bool sleepAsked_ = false;
   std::uint64_t sleepPressedAtUs_ = 0;
   bool asleep_ = false;
+  // The battery's level, and the reading of it: started only on a device
+  // whose port knows its battery.
+  BatteryLevel battery_;
+  bool batteryStarted_ = false;
+  std::uint64_t nextBatteryUs_ = 0;
+  // What the log last said of the level.
+  bool batteryLogged_ = false;
+  std::optional<std::uint8_t> batteryLoggedPercent_;
+  BatteryLevel::Basis batteryLoggedFrom_ = BatteryLevel::Basis::kNone;
 };
 
 // Version of this build, for example "0.1.0-dev+5e068ca".

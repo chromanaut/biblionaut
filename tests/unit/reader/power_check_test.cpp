@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -246,7 +247,8 @@ TEST(PowerCheck, RecordsWhenTheBatteryCouldNotBeReadOrWasReadWithoutCalibration)
 TEST(PowerCheck, WritesWhatTheGaugeMeasuredOnALineOfItsOwnAfterEachIntervalLine) {
   PowerFixture fixture;
   fixture.power.external = false;
-  fixture.power.current = {.ok = true, .milliamps = -40, .remainingMah = 1200, .fullMah = 1500, .percent = 80};
+  fixture.power.current = {
+      .ok = true, .milliamps = -40, .remainingMah = 1200, .fullMah = 1500, .percent = 80, .countedOutMah = 300};
   fixture.Make();
   fixture.check->Begin();
 
@@ -255,7 +257,8 @@ TEST(PowerCheck, WritesWhatTheGaugeMeasuredOnALineOfItsOwnAfterEachIntervalLine)
   // 30 of 45, with a milliamp hour used by the end.
   for (int turn = 1; turn <= 240; ++turn) {
     if (turn == 121) {
-      fixture.power.current = {.ok = true, .milliamps = -45, .remainingMah = 1199, .fullMah = 1500, .percent = 80};
+      fixture.power.current = {
+          .ok = true, .milliamps = -45, .remainingMah = 1199, .fullMah = 1500, .percent = 80, .countedOutMah = 301};
     }
     fixture.TickAfter(250'000);
   }
@@ -266,17 +269,21 @@ TEST(PowerCheck, WritesWhatTheGaugeMeasuredOnALineOfItsOwnAfterEachIntervalLine)
   // The mean, 42.5 mA drawn, rounded to the nearest milliamp, with a half
   // rounded away from zero; the charges and the percentage from the last
   // reading.
-  EXPECT_EQ(lines[2], "t=60 gauge ma=-43 lo=-45 hi=-40 readings=60 mah=1199 full_mah=1500 percent=80");
+  // With no model of the battery, the check works out no level.
+  EXPECT_EQ(lines[2],
+            "t=60 gauge ma=-43 lo=-45 hi=-40 readings=60 mah=1199 full_mah=1500 percent=80 counted_mah=301 level=-");
   EXPECT_EQ(fixture.Said().back(), "power: " + lines[2]);
 
   // The next line counts only what came after this one; while the battery
   // charges, the current is above zero.
-  fixture.power.current = {.ok = true, .milliamps = 250, .remainingMah = 1210, .fullMah = 1490, .percent = 82};
+  fixture.power.current = {
+      .ok = true, .milliamps = 250, .remainingMah = 1210, .fullMah = 1490, .percent = 82, .countedOutMah = 290};
   fixture.TickAfter(kMinute / 2);
   fixture.TickAfter(kMinute / 2);
   lines = fixture.FileLines("/biblionaut-power/0001.log");
   ASSERT_EQ(lines.size(), 5U);
-  EXPECT_EQ(lines[4], "t=120 gauge ma=250 lo=250 hi=250 readings=2 mah=1210 full_mah=1490 percent=82");
+  EXPECT_EQ(lines[4],
+            "t=120 gauge ma=250 lo=250 hi=250 readings=2 mah=1210 full_mah=1490 percent=82 counted_mah=290 level=-");
 
   // When a gauge that has answered stops answering, the line reports it as
   // unread.
@@ -285,6 +292,44 @@ TEST(PowerCheck, WritesWhatTheGaugeMeasuredOnALineOfItsOwnAfterEachIntervalLine)
   lines = fixture.FileLines("/biblionaut-power/0001.log");
   ASSERT_EQ(lines.size(), 7U);
   EXPECT_EQ(lines[6], "t=180 gauge unread");
+}
+
+TEST(PowerCheck, WritesTheLevelTheApplicationWorksOutAndWhenTheChargerReportsTheChargeDone) {
+  // A battery of 1,000 mAh whose voltage falls 10 mV for each tenth of its
+  // charge, from 4,100 mV full to 4,000 mV empty.
+  constexpr bn::core::BatteryModel kBattery = {
+      .capacityMah = 1000,
+      .millivoltsAtTenths = {4000, 4010, 4020, 4030, 4040, 4050, 4060, 4070, 4080, 4090, 4100},
+  };
+  PowerFixture fixture;
+  fixture.power.model = &kBattery;
+  fixture.power.external = true;
+  fixture.power.battery.millivolts = 4150;
+  fixture.power.current = {
+      .ok = true, .milliamps = 900, .remainingMah = 1000, .fullMah = 3000, .percent = 33, .countedOutMah = 200};
+  fixture.Make();
+  fixture.check->Begin();
+  fixture.TickAfter(kMinute);
+  // Charging, with no full charge seen yet: no level.
+  EXPECT_TRUE(fixture.FileLines("/biblionaut-power/0001.log").back().ends_with(" counted_mah=200 level=-"));
+
+  // Done, with more charge counted in than out: the count is below zero.
+  fixture.power.chargeDone = true;
+  fixture.power.current.countedOutMah = -20;
+  fixture.TickAfter(kSecond);
+  EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").back(), "t=61 the charger reports the charge done");
+  fixture.TickAfter(kMinute - kSecond);
+  EXPECT_TRUE(fixture.FileLines("/biblionaut-power/0001.log").back().ends_with(" counted_mah=-20 level=100"));
+
+  // Unplugged: the level falls by what the gauge counts out.
+  fixture.power.chargeDone = false;
+  fixture.power.external = false;
+  fixture.power.battery.millivolts = 4080;
+  fixture.power.current.countedOutMah = 230;
+  fixture.TickAfter(kMinute);
+  const std::vector<std::string> lines = fixture.FileLines("/biblionaut-power/0001.log");
+  EXPECT_TRUE(lines.back().ends_with(" counted_mah=230 level=75")) << lines.back();
+  EXPECT_EQ(std::count(lines.begin(), lines.end(), "t=61 the charger reports the charge done"), 1);
 }
 
 TEST(PowerCheck, WritesNoGaugeLineOnADeviceWithoutAGauge) {

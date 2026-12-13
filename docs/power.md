@@ -55,7 +55,59 @@ The desktop has a stand-in (`hw/desktop/sim_power.h`).
 It reports the voltage that `BN_BATTERY_MV` sets (4000 if the variable is not set), and assumes USB power is present unless `BN_ON_BATTERY` is set.
 Switching it off ends the program.
 It has a gauge only if `BN_BATTERY_MA` sets the current the gauge measures, in milliamps, negative for a battery that is discharging.
-That gauge counts 1,000 mAh remaining.
+That gauge counts 1,000 mAh remaining of the 2,000 mAh it counts a full battery as holding, 50 percent, and counts nothing out of the battery.
+The stand-in has no model of its battery, so the application works out no level on the desktop (below).
+
+## How much charge is left
+
+On a device whose power port knows its battery (`core::Power::Model()`), the application works out how much of the battery's charge is left (`reader/battery_level.h`).
+So far only the T5's port knows its battery.
+
+The T5's gauge has TI's default settings.
+It reckons against a battery of 3,000 mAh, where the T5's gives about 1,460 mAh down to 3.4 V, and its end-of-discharge thresholds are set for a different cell.
+So its own percentage is wrong from full to empty.
+On the run described below it read 57% with the battery full, fell from 32% to 7% within a quarter of an hour with 46% of the charge left, and read 0% for the last seven hours.
+The current that the gauge measures, and the charge that it counts from that current, depend on none of those settings.
+So the application counts the charge itself, and uses the gauge only as a meter.
+
+The level is 100% when the charger reports the charge done.
+From then on, it falls by the charge that the gauge counts out of the battery (TI's `RawCoulombCount()`), as a share of the battery's capacity, and rises by the charge that the gauge counts back in.
+TI's reference describes that count as unsigned, cleared whenever the gauge counts the battery as full.
+The T5's gauge never counts its battery as full, so the count is never cleared, and it runs below zero once more charge has gone in than came out.
+After a run and a charge it read 63,812 on a T5, which is -1,724 in 16 bits.
+So the firmware reads the count as signed, and the level follows its change from one reading to the next, which stays correct when the count wraps.
+Until the charger first reports the charge done, the level starts from the battery's voltage, by a table of the voltage at each tenth of the charge, and counts from there.
+It does not start from the voltage while USB power is present, because a battery that is charging reads a higher voltage than its charge gives.
+Until the charge is done or the power goes, there is then no level.
+If the gauge counts less out of the battery than it had counted when the battery was full, the level is 100% again.
+Either the gauge has counted the battery as full by itself and cleared its count, or the battery took more charge than a start from the voltage assumed.
+A clear moves a count below zero up instead, so the level is also 100% again after the count moves by more than a quarter of the capacity between two readings.
+On the T5 that would take 22 A for the minute between the application's readings (calculated), so no current the battery gives or takes moves the count that far.
+
+The T5's capacity and its table come from one run of the power check with page turns (below), measured on a T5.
+The T5 ran from a full charge until its battery read 3,400 mV, awake, with its front light at full, and with its panel refreshing every 10 s in every other quarter of an hour.
+Its battery gave 1,462 mAh, summed from the current that the gauge measured, in 21 hours and 51 minutes.
+The voltage at each tenth of that charge, under a load of 66 to 70 mA:
+
+| Charge left | 0% | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% | 100% |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| mV | 3398 | 3484 | 3542 | 3577 | 3603 | 3636 | 3698 | 3776 | 3865 | 3963 | 4098 |
+
+So 0% is the power check's stop at 3.4 V, not the end of the cell, which has more charge below that voltage.
+
+The application reads the battery once a minute, and logs the level whenever it, or where it counts from, changes.
+The line also gives the gauge's count, the voltage and the gauge's own percentage, so that the level can be checked against them.
+
+The level has these limits:
+
+- **It lives in memory only.**
+  After a restart it starts from the voltage again, or, on USB power, has none until the next full charge.
+- **The capacity is fixed.**
+  The level does not learn the capacity again as the battery ages.
+- **The table comes from one run, at one load and at room temperature.**
+  A start from the voltage is only as close as the battery's voltage at that moment is to the table's.
+- **Nothing on the screen shows the level yet.**
+  The diagnostic stream carries it.
 
 ## Idle time
 
@@ -118,14 +170,14 @@ On the desktop, run it with `BN_POWER_CHECK=light`, with `BN_STORAGE` naming the
 With a page turned every 500 ms in phases of a second, and two buttons pressed:
 
 ```
-power check: version 0.1.0-dev+e6d9feeb, build light, started by power on, a line every 1 s, off under 3400 mV
+power check: version 0.1.0-dev+6c321cf6, build light, started by power on, a line every 1 s, off under 3400 mV
 power check: alternately 1 s with no page turns and 1 s with a page turned every 500 ms
-t=0 refresh 1 took 197358 us
-t=0 press down, received by the loop 12301 us after the reading that first showed it
+t=0 refresh 1 took 197415 us
+t=0 press down, received by the loop 4396 us after the reading that first showed it
 ...
 t=1 the check turns a page every 500 ms from now
-t=1 usb=0 mv=3987 lo=3987 hi=3987 asleep_ms=0 awake_ms=1006 sleeps=0 turns=81 turn_gap_us=18232 reads=0 read_gap_us=0 unsettled=0 events=2 refreshes=2
-t=1 gauge ma=-38 lo=-38 hi=-38 readings=1 mah=1000 full_mah=2000 percent=50
+t=1 usb=0 mv=3987 lo=3987 hi=3987 asleep_ms=0 awake_ms=1002 sleeps=0 turns=79 turn_gap_us=23152 reads=0 read_gap_us=0 unsettled=0 events=2 refreshes=2
+t=1 gauge ma=-38 lo=-38 hi=-38 readings=1 mah=1000 full_mah=2000 percent=50 counted_mah=0 level=-
 ...
 t=2 the check turns no pages from now
 ...
@@ -152,13 +204,14 @@ Each one records:
 On a device whose battery has a gauge, the check follows each of these lines with a line that begins with the time and `gauge`.
 The check queries the gauge once a second.
 That line reports the current the gauge measured since the last such line: the mean of its readings in milliamps, negative while the battery is discharging, with the lowest and highest of them.
-It also reports how many readings there were, and, from the last of them, the charge the gauge counts as remaining and as a full battery's, in milliamp hours, and the percentage it reports.
-A run on battery from full to the stop voltage shows how much charge the battery really gave, summed from the current, against what the gauge counted and the percentages it reported on the way.
+It also reports how many readings there were, and, from the last of them, the charge the gauge counts as remaining and as a full battery's, in milliamp hours, the percentage it reports, and the charge it has counted out of the battery (`counted_mah`).
+On a device whose port knows its battery, it ends with the level that the application works out (`level`, How much charge is left, above), and `level=-` where there is none.
+A run on battery from full to the stop voltage shows how much charge the battery really gave, summed from the current, against what the gauge counted, the percentages it reported and the levels on the way.
 `gauge unread` means the check queried the gauge and the gauge did not answer.
 The check writes the gauge's data on its own line because a line of log text carries at most 192 bytes, and the interval's line uses most of them.
 
 The check writes each button event on its own line, with how long the loop took to receive the event after the reading that first showed it.
-It writes each refresh on its own line too, with how long the refresh took, and does the same when USB power arrives or goes away.
+It writes each refresh on its own line too, with how long the refresh took, and does the same when USB power arrives or goes away, and when the charger reports the charge done.
 The check writes lines during its own turn, after the application has acted on a press, so that writing to the card does not delay the response to the press.
 
 The check does three things for the device's sake and its owner's:

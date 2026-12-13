@@ -98,7 +98,8 @@ PowerCheck::PowerCheck(core::Storage& storage, core::Clock& clock, core::Power& 
       viewer_(viewer),
       stream_(stream),
       startCause_(startCause),
-      settings_(settings) {}
+      settings_(settings),
+      level_(power.Model()) {}
 
 PowerCheck::~PowerCheck() {
   if (file_ != core::kNoFile) {
@@ -321,6 +322,15 @@ void PowerCheck::Tick() noexcept {
     line.Text("t=").Number(Seconds(now)).Text(external ? " USB power connected" : " USB power disconnected");
     Put(line.View());
   }
+  const bool chargeDone = power_.ChargeDone();
+  if (chargeDone != chargeDone_) {
+    chargeDone_ = chargeDone;
+    if (chargeDone) {
+      line.Clear();
+      line.Text("t=").Number(Seconds(now)).Text(" the charger reports the charge done");
+      Put(line.View());
+    }
+  }
 
   for (std::size_t i = 0; i < pendingCount_; ++i) {
     const Pending& pending = pending_[i];
@@ -420,7 +430,7 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
     line.Text(" uncalibrated");
   }
   Put(line.View());
-  WriteGaugeLine(now);
+  WriteGaugeLine(now, battery);
 
   ++lines_;
   lastLineUs_ = now;
@@ -479,9 +489,10 @@ void PowerCheck::ReadCurrent() noexcept {
   remainingMah_ = current.remainingMah;
   fullMah_ = current.fullMah;
   percent_ = current.percent;
+  countedOutMah_ = current.countedOutMah;
 }
 
-void PowerCheck::WriteGaugeLine(std::uint64_t now) noexcept {
+void PowerCheck::WriteGaugeLine(std::uint64_t now, const core::BatteryReading& battery) noexcept {
   if (!hasGauge_ || currentAsks_ == 0) {
     return;  // No gauge, none that has answered yet, or no request to it since the last line.
   }
@@ -496,6 +507,18 @@ void PowerCheck::WriteGaugeLine(std::uint64_t now) noexcept {
     line.Text(" ma=").Signed(mean).Text(" lo=").Signed(leastMilliamps_).Text(" hi=").Signed(mostMilliamps_);
     line.Text(" readings=").Number(currentReadings_).Text(" mah=").Number(remainingMah_);
     line.Text(" full_mah=").Number(fullMah_).Text(" percent=").Number(percent_);
+    line.Text(" counted_mah=").Signed(countedOutMah_);
+    if (battery.ok) {
+      level_.Update({.countedOutMah = countedOutMah_,
+                     .millivolts = battery.millivolts,
+                     .external = external_,
+                     .chargeDone = chargeDone_});
+    }
+    if (const std::optional<std::uint8_t> level = level_.Percent()) {
+      line.Text(" level=").Number(*level);
+    } else {
+      line.Text(" level=-");
+    }
   }
   Put(line.View());
   currentSum_ = 0;

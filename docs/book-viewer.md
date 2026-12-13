@@ -91,6 +91,7 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   When the viewer opens a book that has no bundle it can use, it first makes a bundle for the book (below).
   A file named as an EPUB that is not a ZIP file shows a note that it cannot be opened: "This file is not a book the device can read".
   A book whose bundle the viewer cannot read from the card, or whose chapters have nothing to show, also shows a note that it cannot be opened, and each note states the reason in a sentence.
+  Each of these notes names the book in its title, as the Books list names it: "Dune cannot be opened" for `/books/Dune.epub`.
   A book whose file name makes its bundle's path longer than the 255 bytes a path on the card holds (an EPUB's name of more than 246 bytes) shows a note that asks the reader to give the file a shorter name.
   A page that the viewer cannot lay out again shows a note, "This page cannot be shown".
   When the card fails a read while the finder looks for a page, the viewer searches for the same page once more, because a card can fail one read and succeed at the next.
@@ -154,7 +155,7 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   On a device without PSRAM, the viewer first frees the memory it lays out and draws pages in, and keeps the panel's, so that it too shows the note only once the import has lasted a second (below).
   Where the importer does not fit even so, the viewer shows the note at once with a fast refresh, as for a page turn, and then frees the rest of its memory to import the chapter.
   The viewer then shows the chapter's page with a half refresh, which clears what the fast refresh left.
-  If the viewer cannot import a chapter, because its EPUB is not on the card, the memory is not free, the card is full, or the import fails, it shows a note that states this and the reason ("Chapter 2 of 3 cannot be opened").
+  If the viewer cannot import a chapter, because its EPUB is not on the card, the memory is not free, the card is full, the book is too large for the importer's memory, or the import fails, it shows a note that states this and the reason ("Chapter 2 of 3 cannot be opened").
   Where the EPUB is not on the card, the note asks the reader to copy it back, and where the card is full, to delete files from it.
   The reader can page to this note and past it as to the others; the viewer records nothing about the chapter, and tries again when the reader next reaches it.
   When the card fails a read of the book during a chapter's import, the book importer begins the chapter again, once ([Importing a book](book-importer.md)).
@@ -237,8 +238,10 @@ The bundle records that the book viewer made it, and that the EPUB was last writ
 The viewer handles memory and sleep, and shows the note once the work has lasted a second ("Preparing" and the book's title, or "Preparing the book" before the importer has read the book's package whole), as it does for a chapter (above).
 Any other request waits, as it does while any book's first page is pending, since there is no page of the book to go back to.
 If the importer begins a bundle and does not finish it, because sleep canceled it or it failed partway, the viewer removes the bundle, so that it is not mistaken for a finished one.
-A book whose bundle cannot be made shows a note with no page of the book, "This book cannot be opened", that states the reason: there is not enough memory, the card is full, the import failed, or, for an unusable bundle whose EPUB is not on the card, the device needs the EPUB and the reader should copy it back to the card.
+A book whose bundle cannot be made shows a note with no page of the book, titled with the book's name ("Dune cannot be opened"), that states the reason: there is not enough free memory now, the card is full, the book is too large for the device, the import failed, or, for an unusable bundle whose EPUB is not on the card, the device needs the EPUB and the reader should copy it back to the card.
 In that last case the viewer leaves the bundle unchanged.
+The book is too large for the device where its package needs more memory than the importer's package reader has, or the heap has no block for the importer's copy of the package (`BookImporter::OutOfMemory()`, [Importing a book](book-importer.md)).
+Trying again with the same memory fails the same way, so that note does not say "now", as the note for memory that is not free does.
 The card is full, too, where it has no room to create `/.biblionaut/bundles`, which the viewer creates before it makes the first bundle.
 The notes call importing "preparing": a reader should not have to know what importing a book is.
 On this note, the buttons that move through a book do nothing, and closing the menu on it tries again.
@@ -621,7 +624,7 @@ The tests of the menu check that:
 
 The tests of notes in place of a page check that:
 
-- a file named as an EPUB that is not a ZIP file, and a book with nothing in it, each show a note that it cannot be opened, with the reason;
+- a file named as an EPUB that is not a ZIP file, and a book with nothing in it, each show a note that names the book and states that it cannot be opened, with the reason;
 - a card with no books shows a note that states this, and closing the menu on it looks in the folder again and opens a book put there since;
 - with no card at start, the viewer shows the note that there is no memory card, and closing the menu on it, once a card is in, opens the card's book;
 - a card taken out while the note that there are no books is shown, given a book, and put back, which answers nothing until storage starts again, has its book opened when the menu closes;
@@ -634,6 +637,7 @@ The tests of books that have no bundle the viewer can use check that:
 - the viewer rebuilds the bundle when its EPUB has changed;
 - the viewer rebuilds a bundle in which one bit has changed of what the spine table records about a chapter's file, and imports that chapter whole;
 - an EPUB that is not a ZIP file shows a note and leaves no bundle behind, the buttons do nothing on the note, and closing the menu on it tries again;
+- a book whose package needs more memory than the importer has shows the note that the book is too large for the device, both when the viewer makes its bundle and when it imports a chapter of a bundle made elsewhere;
 - a bundle of another version whose EPUB has been removed since the viewer listed the books shows a note and stays unchanged, and the viewer makes it from the EPUB once the EPUB is back;
 - the viewer shows the note that it is preparing a book once making the bundle has lasted a second;
 - sleep cancels making a bundle, and the viewer leaves no part of the bundle on the card;

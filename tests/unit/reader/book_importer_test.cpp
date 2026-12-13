@@ -567,6 +567,49 @@ TEST(BookImporter, ReportsAFullCardApartFromOtherFailures) {
   EXPECT_FALSE(importer.CardFull());
 }
 
+TEST(BookImporter, ReportsThatABooksPackageNeedsMoreMemoryThanItHasApartFromOtherFailures) {
+  Card card;
+  card.storage.Put("/books/none.epub", Epub({{.name = "a.txt", .contents = "xx"}}));
+  // The package reader shares one piece with the table of rules, as large as
+  // the larger of their budgets, and the book's package needs more than this.
+  BookImporter importer(card.storage, bn::epub::MemoryBudget{.packageBytes = 64, .xmlBytes = 24576, .rulesBytes = 64});
+  ASSERT_TRUE(importer.HasMemory());
+  if (importer.OpenBook(kBook)) {
+    StepThrough(importer);
+  }
+  EXPECT_EQ(importer.CurrentState(), State::kFailed);
+  EXPECT_EQ(importer.Failed(), Failure::kPackage);
+  EXPECT_STREQ(importer.FailedStatus(), "no memory");
+  EXPECT_TRUE(importer.OutOfMemory());
+
+  // A failure of another kind after it is not for memory: here, a call out
+  // of turn.
+  EXPECT_FALSE(importer.BeginChapter(0));
+  EXPECT_EQ(importer.Failed(), Failure::kOutOfTurn);
+  EXPECT_FALSE(importer.OutOfMemory());
+
+  // The same book fails for memory again. Opening another book clears that
+  // as it begins, and that book's package then fails for another reason: the
+  // book has none.
+  if (importer.OpenBook(kBook)) {
+    StepThrough(importer);
+  }
+  ASSERT_TRUE(importer.OutOfMemory());
+  ASSERT_TRUE(importer.OpenBook("/books/none.epub"));
+  EXPECT_FALSE(importer.OutOfMemory());
+  StepThrough(importer);
+  EXPECT_EQ(importer.Failed(), Failure::kPackage);
+  EXPECT_STREQ(importer.FailedStatus(), "no container");
+  EXPECT_FALSE(importer.OutOfMemory());
+
+  // With the budget of a device, the same book opens.
+  BookImporter enough(card.storage, kBudgetWithoutPsram);
+  ASSERT_TRUE(enough.OpenBook(kBook));
+  StepThrough(enough);
+  EXPECT_EQ(enough.CurrentState(), State::kBookOpen);
+  EXPECT_FALSE(enough.OutOfMemory());
+}
+
 TEST(BookImporter, OpensAnEpubToAddToABundleOnlyIfTheBundleWasBuiltFromIt) {
   Card card;
   BookImporter importer(card.storage, kBudgetWithoutPsram);

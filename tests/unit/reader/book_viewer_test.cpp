@@ -1846,7 +1846,7 @@ TEST(BookViewer, AsksForAShorterNameWhenABooksFileNameIsTooLongForItsBundle) {
   EXPECT_FALSE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened);
   EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kNameTooLong);
-  EXPECT_EQ(fixture.viewer->NoteTitle(), "This book cannot be opened");
+  EXPECT_EQ(fixture.viewer->NoteTitle(), std::string(244, 'n') + " cannot be opened");
   EXPECT_EQ(fixture.viewer->NoteText(),
             "The name of its file on the memory card is too long. Give the file a shorter name to read this book.");
 }
@@ -1863,7 +1863,7 @@ TEST(BookViewer, ReportsThatANonBookFileAndABookWithNothingInItCannotBeOpened) {
   EXPECT_FALSE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened);
   EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kNotABook);
-  EXPECT_EQ(fixture.viewer->NoteTitle(), "This book cannot be opened");
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "a-not-a-bundle cannot be opened");
   EXPECT_EQ(fixture.viewer->NoteText(), "This file is not a book the device can read.");
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
@@ -5550,7 +5550,7 @@ TEST(BookViewer, TellsTheReaderToMakeRoomWhenTheCardIsFull) {
   full.Settle();
   EXPECT_EQ(full.viewer->PageNote(), BookViewer::Note::kBookNotImported);
   EXPECT_EQ(full.viewer->WhyNotImported(), BookViewer::NotImported::kCardFull);
-  EXPECT_EQ(full.viewer->NoteTitle(), "This book cannot be opened");
+  EXPECT_EQ(full.viewer->NoteTitle(), "new cannot be opened");
   EXPECT_EQ(full.viewer->NoteText(),
             "The memory card is full. To open this book, delete files that you no longer need from the card.");
 
@@ -5581,7 +5581,7 @@ TEST(BookViewer, ShowsANoteForABookThatCannotBeImportedAndTriesAgainWhenTheMenuC
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotImported);
   EXPECT_FALSE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kFailed);
-  EXPECT_EQ(fixture.viewer->NoteTitle(), "This book cannot be opened");
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "a-book cannot be opened");
   EXPECT_EQ(fixture.viewer->NoteText(), "Something went wrong while preparing it from its EPUB file.");
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
   EXPECT_TRUE(fixture.Said("book: a-book.epub: the viewer could not make its bundle (the import failed: "))
@@ -5607,6 +5607,43 @@ TEST(BookViewer, ShowsANoteForABookThatCannotBeImportedAndTriesAgainWhenTheMenuC
   EXPECT_EQ(fixture.viewer->BooksMade(), 0U);
 }
 
+TEST(BookViewer, ShowsThatABookIsTooLargeWhereItsPackageNeedsMoreMemoryThanTheImporterHas) {
+  Fixture fixture;
+  // The package reader shares one piece with the table of rules, as large as
+  // the larger of their budgets, and the book's package needs more than this.
+  fixture.budget = bn::epub::MemoryBudget{.packageBytes = 64, .xmlBytes = 24576, .rulesBytes = 64};
+  fixture.storage.Put("/books/a-large-book.epub", bn::test::Epub(bn::test::BookOfChapters(12, 5)));
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotImported);
+  EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kTooLarge);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "a-large-book cannot be opened");
+  EXPECT_EQ(fixture.viewer->NoteText(), "This book is too large for this device to open.");
+  EXPECT_TRUE(
+      fixture.Said("book: a-large-book.epub: the viewer could not make its bundle (the book is too large for "
+                   "the importer's memory: the importer cannot read the book's package, no memory)"))
+      << fixture.AllLines();
+}
+
+TEST(BookViewer, ShowsThatABookIsTooLargeWhereItsPackageNeedsMoreMemoryThanTheImporterHasToImportAChapter) {
+  Fixture fixture;
+  fixture.budget = bn::epub::MemoryBudget{.packageBytes = 64, .xmlBytes = 24576, .rulesBytes = 64};
+  // A bundle made elsewhere, with only the first chapter imported.
+  fixture.EpubBook("book", "/books/book.epub", 2, 12, {0});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  fixture.Go(Button::kRight);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported);
+  EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kTooLarge);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 2 cannot be opened");
+  EXPECT_EQ(fixture.viewer->NoteText(), "This book is too large for this device to prepare its chapters.");
+  EXPECT_TRUE(
+      fixture.Said("book: chapter 2: the viewer could not import it (the book is too large for the "
+                   "importer's memory: the importer cannot read the book's package, no memory)"))
+      << fixture.AllLines();
+}
+
 TEST(BookViewer, ShowsANoteForABundleOfAnotherVersionWhoseEpubIsNotOnTheCardAndRebuildsItOnceTheEpubIsBack) {
   Fixture fixture;
   fixture.EpubBook("book", "/books/book.epub", 2, 5, {0, 1});
@@ -5618,7 +5655,7 @@ TEST(BookViewer, ShowsANoteForABundleOfAnotherVersionWhoseEpubIsNotOnTheCardAndR
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotImported);
   EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kNoEpub);
-  EXPECT_EQ(fixture.viewer->NoteTitle(), "This book cannot be opened");
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "book cannot be opened");
   EXPECT_EQ(fixture.viewer->NoteText(),
             "To open this book, the device needs to prepare it again from its EPUB file, which is not on the memory "
             "card. Copy it back to the card to read this book.");

@@ -46,6 +46,23 @@ epub::ImportReason ReasonOf(std::uint8_t reason) noexcept {
   return reason < epub::kImportReasons ? static_cast<epub::ImportReason>(reason) : epub::ImportReason::kNone;
 }
 
+// The book's name as its owner named its file, without .epub, in any case:
+// how the Books list and the notes about a book name it.
+std::string_view BookLabel(std::string_view file) noexcept {
+  constexpr std::size_t kEnding = 5;  // ".epub"
+  if (file.size() > kEnding) {
+    file.remove_suffix(kEnding);
+  }
+  return file;
+}
+
+// The title of a note that the viewer cannot open the book whose file is
+// named `file`: the book's name, so that the reader knows which book it is.
+std::string CannotOpenTitle(std::string_view file) {
+  const std::string_view label = BookLabel(file);
+  return label.empty() ? std::string("This book cannot be opened") : std::string(label) + " cannot be opened";
+}
+
 // The words of a note: which chapter, and why, in words that someone reading
 // the book can understand without knowing how a book is imported. The note
 // calls importing "preparing", and states what the person reading can do where
@@ -100,15 +117,19 @@ void NotImportedWords(BookViewer::NotImported why, std::size_t chapter, std::siz
     case BookViewer::NotImported::kCardFull:
       text = "The memory card is full. To open this chapter, delete files that you no longer need from the card.";
       return;
+    case BookViewer::NotImported::kTooLarge:
+      text = "This book is too large for this device to prepare its chapters.";
+      return;
     case BookViewer::NotImported::kFailed:
       break;
   }
   text = "Something went wrong while preparing it from the book's EPUB file.";
 }
 
-// The words of the note that the viewer could not make a book's bundle now.
-void BookNotImportedWords(BookViewer::NotImported why, std::string& title, std::string& text) {
-  title = "This book cannot be opened";
+// The words of the note that the viewer could not make the bundle of the
+// book whose file is named `file` now.
+void BookNotImportedWords(BookViewer::NotImported why, std::string_view file, std::string& title, std::string& text) {
+  title = CannotOpenTitle(file);
   switch (why) {
     case BookViewer::NotImported::kNoEpub:
       text =
@@ -121,6 +142,9 @@ void BookNotImportedWords(BookViewer::NotImported why, std::string& title, std::
     case BookViewer::NotImported::kCardFull:
       text = "The memory card is full. To open this book, delete files that you no longer need from the card.";
       return;
+    case BookViewer::NotImported::kTooLarge:
+      text = "This book is too large for this device to open.";
+      return;
     case BookViewer::NotImported::kFailed:
     case BookViewer::NotImported::kCardFailed:  // Only a chapter's import ends this way.
       break;
@@ -128,9 +152,10 @@ void BookNotImportedWords(BookViewer::NotImported why, std::string& title, std::
   text = "Something went wrong while preparing it from its EPUB file.";
 }
 
-// The words of the note that the viewer cannot open a book, or show its page.
-void NotOpenedWords(BookViewer::NotOpened why, std::string& title, std::string& text) {
-  title = "This book cannot be opened";
+// The words of the note that the viewer cannot open the book whose file is
+// named `file`, or show its page.
+void NotOpenedWords(BookViewer::NotOpened why, std::string_view file, std::string& title, std::string& text) {
+  title = CannotOpenTitle(file);
   switch (why) {
     case BookViewer::NotOpened::kNotABook:
       text = "This file is not a book the device can read.";
@@ -169,6 +194,8 @@ const char* NotImportedName(BookViewer::NotImported why) noexcept {
       return "the card failed to read the book";
     case BookViewer::NotImported::kCardFull:
       return "the card is full";
+    case BookViewer::NotImported::kTooLarge:
+      return "the book is too large for the importer's memory";
     case BookViewer::NotImported::kFailed:
       break;
   }
@@ -1708,7 +1735,7 @@ void BookViewer::NotOpenedNote(NotOpened plain, std::string_view why) noexcept {
   hasPage_ = false;
   needsShow_ = false;
   finder_.ForgetPage();
-  NotOpenedWords(plain, noteTitle_, noteText_);
+  NotOpenedWords(plain, shelf_.Name(), noteTitle_, noteText_);
   DrawAndShowNote();
 }
 
@@ -2126,6 +2153,10 @@ void BookViewer::ImportFailed(NotImported why) noexcept {
     // A full card has its own note, which asks the person reading to delete
     // files from the card.
     why = NotImported::kCardFull;
+  } else if (why == NotImported::kFailed && importer_ && importer_->OutOfMemory()) {
+    // A book too large for the importer's memory fails the same way at every
+    // try, and has its own note.
+    why = NotImported::kTooLarge;
   }
   importFailed_ = true;
   whyNot_ = why;
@@ -2137,7 +2168,7 @@ void BookViewer::ImportFailed(NotImported why) noexcept {
     line.Text("book: chapter ").Number(importChapter_ + 1).Text(": the viewer could not import it (");
   }
   line.Text(NotImportedName(why));
-  if ((why == NotImported::kFailed || why == NotImported::kCardFull) && importer_ &&
+  if ((why == NotImported::kFailed || why == NotImported::kCardFull || why == NotImported::kTooLarge) && importer_ &&
       importer_->Failed() != BookImporter::Failure::kNone) {
     line.Text(": ").Text(BookImporter::FailureName(importer_->Failed())).Text(", ").Text(importer_->FailedStatus());
   } else if (why == NotImported::kCardFailed && importer_) {
@@ -2275,7 +2306,7 @@ void BookViewer::ShowBookNotImported() noexcept {
   hasPage_ = false;
   needsShow_ = false;
   finder_.ForgetPage();
-  BookNotImportedWords(whyNot_, noteTitle_, noteText_);
+  BookNotImportedWords(whyNot_, shelf_.Name(), noteTitle_, noteText_);
   DrawAndShowNote();
 }
 
@@ -2795,14 +2826,7 @@ std::string BookViewer::MenuLabel(std::uint16_t list, std::size_t index) const {
       if (index >= shelf_.Names().size()) {
         return {};
       }
-      // The book's name as its owner named its file, without .epub, in any
-      // case.
-      constexpr std::size_t kEnding = 5;
-      std::string_view name = shelf_.Names()[index];
-      if (name.size() > kEnding) {
-        name.remove_suffix(kEnding);
-      }
-      return std::string(name);
+      return std::string(BookLabel(shelf_.Names()[index]));
     }
     default:
       break;

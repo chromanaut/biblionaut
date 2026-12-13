@@ -38,7 +38,8 @@
 //        indent, the two margins, the spaces before and after); and, for a
 //        block with a marker, the item's number (4). When the query byte's
 //        third bit is set, the book centers the block at the width of its
-//        space after. Right after the record, the target queries the run
+//        space after, and when its fourth bit is set, the book justifies the
+//        block. Right after the record, the target queries the run
 //        whose style specifies nothing, as the pager does, and then the
 //        block's marker. Before the first record, the target queries a
 //        block whose record specifies nothing.
@@ -58,9 +59,14 @@
 //        the book's language and of each of the chapter's, each as its
 //        length (1, at most 31) and its bytes; or, if none of those three
 //        bits is set and the top three are, new limits on a book's spacing
-//        (1): the reader's own, none, or one of two sets that the target
-//        defines. These replace the limits in force, which are the reader's
-//        own until then.
+//        and costs of hyphens (1): in its two low bits, the reader's limits,
+//        none, or one of two sets that the target defines; in the next two,
+//        the costs in ragged lines, and in the two after them the costs in
+//        justified lines, each the reader's own, none, or one of two sets
+//        that the target defines; and in the top two, how the reader chose
+//        to justify lines: as in the book, ragged, justified, or as in the
+//        book. These replace the limits, costs and choice in force, which
+//        are the reader's own until then.
 //
 // What must hold:
 //
@@ -88,6 +94,13 @@
 //     makes them at the step;
 //   - the spaces above and below a block are its lengths, clamped to their
 //     limit, which is a share of the page;
+//   - a block's lines are justified where the book justifies them, unless
+//     the reader chose ragged lines, and where the reader chose justified
+//     lines for a block that is not a heading;
+//   - a block's costs of hyphens are the squares of the gaps that the
+//     reader's choices state for justified lines in a justified block, and
+//     for ragged lines in any other, in quarters of a pixel, at the block's
+//     step;
 //   - a length in pixels is within half a pixel of the sum of its three
 //     amounts;
 //   - a run receives one of the measure's numbers;
@@ -190,6 +203,8 @@ using bn::layout::BlockMeasures;
 using bn::layout::BodyClass;
 using bn::layout::FaceMeasure;
 using bn::layout::FaceSetting;
+using bn::layout::HyphenGaps;
+using bn::layout::Justification;
 using bn::layout::ListMarker;
 using bn::layout::ReadingChoices;
 using bn::layout::RunMeasures;
@@ -413,6 +428,21 @@ constexpr std::array<SpacingLimits, 4> kSpacings = {
                   .leastLineHeight = 0,
                   .mostLineHeight = 3000}};
 
+// What ending lines with hyphens costs, as the same byte chooses it where it
+// does not choose the reader's own: nothing; and two sets of gaps from the
+// smallest to the largest, some of whose squares are more than 32 bits hold
+// at a large step.
+constexpr std::array<HyphenGaps, 3> kOtherHyphenGaps = {
+    HyphenGaps{}, HyphenGaps{.hyphen = 1, .inARow = 65535, .beforeLastLine = 2000},
+    HyphenGaps{.hyphen = 30000, .inARow = 0, .beforeLastLine = 500}};
+
+// The square of a gap of `thousandths` of `size` pixels, in quarters of a
+// pixel, or the largest number 32 bits hold where it is larger.
+std::uint32_t SquareOfGap(std::uint16_t thousandths, std::uint16_t size) {
+  const std::uint64_t quarters = (std::uint64_t{size} * 4U * thousandths) / 1000U;
+  return static_cast<std::uint32_t>(std::min<std::uint64_t>(quarters * quarters, UINT32_MAX));
+}
+
 // `thousandths` thousandths of `whole`, with the remainder dropped; or
 // `none` for a limit that is switched off.
 std::int64_t Share(std::uint16_t thousandths, std::int64_t whole, std::int64_t none) {
@@ -568,7 +598,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                         .pageWidth = pageWidth,
                         .pageHeight = pageHeight,
                         .pageMargin = margin,
-                        .spacing = spacing};
+                        .spacing = spacing,
+                        .raggedHyphens = bn::layout::kRaggedHyphens,
+                        .justifiedHyphens = bn::layout::kJustifiedHyphens};
   const bool any = setting.Choose(chosen);
   BN_FUZZ_CHECK(any == !plain.steps.empty(), "an image was refused that has a face to read in, or the other way");
   BN_FUZZ_CHECK(setting.Steps().size() == plain.steps.size() &&
@@ -880,6 +912,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         const std::uint32_t formBits = form;
         block.style.direction = static_cast<std::uint8_t>(formBits >> 7U);
         const bool centered = (what & 4U) != 0;
+        const bool bookJustifies = (what & 8U) != 0;
+        if (bookJustifies) {
+          block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockAlign);
+          block.style.align = bn::epub::AlignNumber(bn::epub::StyleAlign::kJustify);
+        }
         if (centered) {
           block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockWidth);
           block.style.breaking = bn::epub::kBreakCentred;
@@ -933,7 +970,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             measures.spaceBefore == std::clamp<std::int64_t>(setting.Pixels(block.style.spaceBefore), 0, mostSpace) &&
                 measures.spaceAfter == std::clamp<std::int64_t>(setting.Pixels(block.style.spaceAfter), 0, mostSpace),
             "the space above or below a block is not its length, held to its limit");
-        BN_FUZZ_CHECK(measures.hyphenPenalty == FaceSetting::kHyphenPenalty, "a block has another price for a hyphen");
         askRun(RunStyle{});
         const std::int64_t in = movedIn(sides);
         const std::int64_t leftIn = block.style.direction != 0 ? 0 : in;
@@ -946,6 +982,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                           place.restWidth == sides.rest - in && place.firstWidth == sides.first - in,
                       "a block's lines do not stand where its margins and indent, as they are held, and its marker "
                       "say");
+        const bool heading = block.kind == std::to_underlying(bn::epub::SegmentBlockKind::kHeading);
+        const bool justified = chosen.justification != Justification::kRagged &&
+                               (bookJustifies || (chosen.justification == Justification::kJustified && !heading));
+        BN_FUZZ_CHECK((place.align == bn::layout::LineAlign::kJustified) == justified,
+                      "a block's lines are justified other than as the book and the reader's choice say");
+        const HyphenGaps& gaps = justified ? chosen.justifiedHyphens : chosen.raggedHyphens;
+        BN_FUZZ_CHECK(measures.hyphenPenalty == SquareOfGap(gaps.hyphen, step) &&
+                          measures.hyphenCosts.inARow == SquareOfGap(gaps.inARow, step) &&
+                          measures.hyphenCosts.beforeLastLine == SquareOfGap(gaps.beforeLastLine, step),
+                      "a block's costs of hyphens are not the squares of the gaps chosen for its alignment, at its "
+                      "step");
         askMarker();
         askRule();
         break;
@@ -1022,8 +1069,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         } else if ((what & 0xE0U) == 0xE0U) {
           // Other limits: the reader chooses again, which forgets the faces,
           // and the reference computation does not track that.
-          spacing = kSpacings.at(input.Byte() & 3U);
+          const std::uint8_t limits = input.Byte();
+          spacing = kSpacings.at(limits & 3U);
           chosen.spacing = spacing;
+          const auto costs = [](std::uint32_t at, const HyphenGaps& reader) {
+            return at == 0 ? reader : kOtherHyphenGaps.at(at - 1);
+          };
+          chosen.raggedHyphens = costs((limits >> 2U) & 3U, bn::layout::kRaggedHyphens);
+          chosen.justifiedHyphens = costs((limits >> 4U) & 3U, bn::layout::kJustifiedHyphens);
+          chosen.justification = std::array<Justification, 4>{Justification::kAsTheBook, Justification::kRagged,
+                                                              Justification::kJustified, Justification::kAsTheBook}
+                                     .at(limits >> 6U);
           fonts.ReleaseFaces();
           BN_FUZZ_CHECK(setting.Choose(chosen) == any, "choosing other limits changed what could be read");
           // The target queries the block's record again, as the pager

@@ -24,7 +24,9 @@
 //     neither that line nor the next;
 //   - a break: a place inside a word where a line may end, at a penalty,
 //     with something extra shown at the end of the line if it does (a
-//     hyphen);
+//     hyphen). The caller says which breaks show a hyphen, and the breaker
+//     charges more for lines that end with hyphens in a row, or before a
+//     paragraph's last line (HyphenCosts);
 //   - a forced break: where the line ends whatever else is true.
 //
 // Widths are whole numbers in whatever unit the caller measures text in. The
@@ -75,6 +77,21 @@ struct LineWidths {
   std::uint16_t rest = 0;
 };
 
+// What lines that end at a hyphen cost, in addition to the penalties of their
+// breaks. A line ends at a hyphen where it ends at a break that the caller
+// added as a hyphen (LineBreaker::AddBreak()).
+struct HyphenCosts {
+  // What a line that ends at a hyphen costs more when the line before it also
+  // ends at one.
+  std::uint32_t inARow = 0;
+  // What a last line costs more when the line before it ends at a hyphen. The
+  // last line of a paragraph that continues (LineBreaker::Finish()) is not a
+  // last line.
+  std::uint32_t beforeLastLine = 0;
+
+  bool operator==(const HyphenCosts&) const noexcept = default;
+};
+
 // One line of a paragraph.
 struct Line {
   // The items on the line: from `firstItem` up to, and not including,
@@ -121,11 +138,19 @@ class LineSink {
 //     it: the width it was allowed minus the width of what is on it;
 //   - a line that ends at a break also costs that break's penalty;
 //   - a last line costs nothing;
+//   - a line that ends at a hyphen costs HyphenCosts::inARow more when the
+//     line before it ends at a hyphen too, and a last line costs
+//     HyphenCosts::beforeLastLine more when the line before it ends at a
+//     hyphen;
 //   - a line is wider than it is allowed only where no line that fits can
 //     end at that place, and then it costs kOverfullCost or more.
 //
-// What it does not do: shrink spaces to fit more on a line, charge more for
-// two hyphenated lines in a row, or avoid a last line of one short word.
+// What a line costs depends on where it begins and where it ends, and on
+// nothing else, since a hyphen ends a line only at a break that is a hyphen.
+// So the breaker still finds the cheapest breaking there is.
+//
+// What it does not do: shrink spaces to fit more on a line, or avoid a last
+// line of one short word.
 //
 // Used by one task.
 class LineBreaker final {
@@ -192,8 +217,9 @@ class LineBreaker final {
 
   // Starts a paragraph whose lines may be as wide as `widths` specifies, and
   // passes its lines to `sink`, which must stay alive until Finish()
-  // returns. The breaker abandons a paragraph that was in progress.
-  [[nodiscard]] BreakStatus Begin(const LineWidths& widths, LineSink& sink) noexcept;
+  // returns. Lines that end at hyphens cost what `hyphens` specifies. The
+  // breaker abandons a paragraph that was in progress.
+  [[nodiscard]] BreakStatus Begin(const LineWidths& widths, LineSink& sink, const HyphenCosts& hyphens = {}) noexcept;
 
   // The paragraph's items, in the order of its text. Each counts as one
   // item, whatever the breaker does with it. Before Begin() these calls do
@@ -208,10 +234,11 @@ class LineBreaker final {
   // paragraph's end.
   void AddSpace(std::uint16_t width) noexcept;
   // A place inside a word where a line may end. A line that ends here costs
-  // `penalty` more and shows something `width` wide after its last box. The
-  // breaker ignores a break with no box straight before it or none straight
-  // after it.
-  void AddBreak(std::uint16_t width, std::uint32_t penalty) noexcept;
+  // `penalty` more and shows something `width` wide after its last box. With
+  // `hyphen`, what it shows is a hyphen, and HyphenCosts applies to the line.
+  // The breaker ignores a break with no box straight before it or none
+  // straight after it.
+  void AddBreak(std::uint16_t width, std::uint32_t penalty, bool hyphen = false) noexcept;
   // The line ends here.
   void AddForcedBreak() noexcept;
 
@@ -267,6 +294,9 @@ class LineBreaker final {
   };
 
   std::uint16_t WidthOf(std::uint8_t line) const noexcept;
+  // What a line from `from` to a place with `flags` costs because of
+  // hyphens: HyphenCosts.
+  std::uint64_t HyphensCost(const Node& from, std::uint8_t flags) const noexcept;
   // Makes the nodes for a place, no more than `room` of them.
   void AddPlace(const Place& place, std::size_t room) noexcept;
   // Acts on the space or the break that was waiting, now that a box follows.
@@ -307,6 +337,7 @@ class LineBreaker final {
   std::uint8_t firstCount_ = 0;
   std::uint16_t rest_ = 0;
   std::uint16_t widest_ = 0;
+  HyphenCosts hyphens_;
 
   std::uint32_t total_ = 0;  // The width of everything added since the first node's place.
   std::uint32_t items_ = 0;
@@ -317,6 +348,7 @@ class LineBreaker final {
   std::uint32_t waitingItem_ = 0;  // Which item it is: for spaces in a row, the first of them.
   std::uint16_t waitingExtra_ = 0;
   std::uint32_t waitingPenalty_ = 0;
+  bool waitingHyphen_ = false;
 
   std::uint32_t lines_ = 0;
   std::uint32_t overfull_ = 0;

@@ -356,6 +356,9 @@ For each target, the list below names the code that reads its input, and then wh
   The lines are as high as the block's record and the reader's face specify, clamped to their limits.
   The spaces above and below the block are its lengths, clamped to their limits.
   Those limits are the reader's own, none, or one of two sets that the target defines.
+  A block's lines are justified where the book justifies them, unless the reader chose ragged lines, and where the reader chose justified lines for a block that is not a heading.
+  A block's costs of hyphens are the squares of the gaps that the reader chose for lines aligned as the block's are, at the block's step.
+  The costs for ragged lines and those for justified lines are each the reader's own, none, or one of two sets that the target defines, and the reader's choice of justification is any of the three.
   A length in pixels is within half a pixel of the sum of its three amounts.
 
   A run receives the first hyphenator whose table is for the run's language, as a simple reference reading of the tags and the list of three-letter codes determines; where neither table is for its language, the run receives none.

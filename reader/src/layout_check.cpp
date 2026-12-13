@@ -468,7 +468,9 @@ void LayoutCheck::SetAwkward() noexcept {
     return;
   }
   if (awkwardAt_ == 0) {
-    settings_ = {.widths = {.first = {}, .rest = kAwkwardWidths[count_ % kAwkwardWidths.size()]}, .hyphenPenalty = 0};
+    settings_ = {.widths = {.first = {}, .rest = kAwkwardWidths[count_ % kAwkwardWidths.size()]},
+                 .hyphenPenalty = 0,
+                 .hyphenCosts = {}};
     setter_.UseHyphenator(tableOpen_ ? &hyphenator_ : nullptr);
     if (setter_.Begin(settings_, face_, lines_) != ParagraphStatus::kOk) {
       Fail("The setter failed to begin the awkward text.");
@@ -563,7 +565,7 @@ void LayoutCheck::BeginPass() noexcept {
   pass.hyphenated = tableOpen_ && (passCount_ == 1 || last);
   pass.callByCall = last;
   setter_.UseHyphenator(pass.hyphenated ? &hyphenator_ : nullptr);
-  settings_ = {.widths = {.first = {}, .rest = kWidth}, .hyphenPenalty = kHyphenPenalty};
+  settings_ = {.widths = {.first = {}, .rest = kWidth}, .hyphenPenalty = kHyphenPenalty, .hyphenCosts = {}};
   timeEveryCall_ = pass.callByCall;
   timing_ = nullptr;
   measuredBefore_ = face_.BytesMeasured();

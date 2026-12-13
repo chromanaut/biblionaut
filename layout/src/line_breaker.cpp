@@ -19,9 +19,10 @@ core::Counter linesSettledEarly{"lines_settled_early"};
 constexpr std::uint16_t kNone = 0xFFFF;
 
 // What a node's flags record about its place,
-constexpr std::uint32_t kHyphen = 0x01;  // a line ending there ends at a break inside a word;
-constexpr std::uint32_t kLast = 0x02;    // a line ending there ends at a forced break or with the paragraph;
-constexpr std::uint32_t kOfThePlace = kHyphen | kLast;
+constexpr std::uint32_t kHyphen = 0x01;       // a line ending there ends at a break inside a word;
+constexpr std::uint32_t kLast = 0x02;         // a line ending there ends at a forced break or with the paragraph;
+constexpr std::uint32_t kShowsHyphen = 0x10;  // a line ending there ends at a break that is a hyphen;
+constexpr std::uint32_t kOfThePlace = kHyphen | kLast | kShowsHyphen;
 // and of the node itself:
 constexpr std::uint32_t kOverfull = 0x04;     // the line that ends at it is too wide;
 constexpr std::uint32_t kStartsPlace = 0x08;  // it is the first of its place's nodes.
@@ -96,7 +97,7 @@ static_assert(LineBreaker::kMaxNodes <= kNone);
 LineBreaker::LineBreaker(std::span<Node> nodes) noexcept
     : nodes_(nodes.first(std::min<std::size_t>(nodes.size(), kMaxNodes))) {}
 
-BreakStatus LineBreaker::Begin(const LineWidths& widths, LineSink& sink) noexcept {
+BreakStatus LineBreaker::Begin(const LineWidths& widths, LineSink& sink, const HyphenCosts& hyphens) noexcept {
   if (nodes_.size() < kMinNodes) {
     status_ = BreakStatus::kNoMemory;
     return status_;
@@ -117,6 +118,7 @@ BreakStatus LineBreaker::Begin(const LineWidths& widths, LineSink& sink) noexcep
   firstCount_ = static_cast<std::uint8_t>(widths.first.size());
   rest_ = widths.rest;
   widest_ = widest;
+  hyphens_ = hyphens;
   sink_ = &sink;
 
   // The first node is the paragraph's start.
@@ -146,6 +148,20 @@ std::uint32_t LineBreaker::Pending() const noexcept {
 
 std::uint16_t LineBreaker::WidthOf(std::uint8_t line) const noexcept {
   return line < firstCount_ ? first_[line] : rest_;
+}
+
+std::uint64_t LineBreaker::HyphensCost(const Node& from, std::uint8_t flags) const noexcept {
+  if (!Has(from.flags, kShowsHyphen)) {
+    return 0;
+  }
+  std::uint64_t cost = 0;
+  if (Has(flags, kShowsHyphen)) {
+    cost += hyphens_.inARow;
+  }
+  if (Has(flags, kLast)) {
+    cost += hyphens_.beforeLastLine;
+  }
+  return cost;
 }
 
 // ---- The items ----
@@ -201,7 +217,7 @@ void LineBreaker::AddSpace(std::uint16_t width) noexcept {
   ++items_;
 }
 
-void LineBreaker::AddBreak(std::uint16_t width, std::uint32_t penalty) noexcept {
+void LineBreaker::AddBreak(std::uint16_t width, std::uint32_t penalty, bool hyphen) noexcept {
   if (status_ != BreakStatus::kOk) {
     return;
   }
@@ -211,6 +227,7 @@ void LineBreaker::AddBreak(std::uint16_t width, std::uint32_t penalty) noexcept 
     waitingItem_ = items_;
     waitingExtra_ = width;
     waitingPenalty_ = std::min(penalty, kMaxPenalty);
+    waitingHyphen_ = hyphen;
   }
   ++items_;
 }
@@ -249,7 +266,7 @@ void LineBreaker::PlaceWaiting() noexcept {
   if (waiting_ == Waiting::kBreak) {
     place.extra = waitingExtra_;
     place.penalty = waitingPenalty_;
-    place.flags = With(std::uint8_t{0}, kHyphen);
+    place.flags = With(std::uint8_t{0}, waitingHyphen_ ? kHyphen | kShowsHyphen : kHyphen);
   }
   waiting_ = Waiting::kNothing;
   AddPlace(place, nodes_.size() - count_);
@@ -315,7 +332,7 @@ void LineBreaker::AddPlace(const Place& place, std::size_t room) noexcept {
       continue;
     }
     const std::uint64_t slack = allowed - width;
-    const std::uint64_t cost = from.cost + (last ? 0 : slack * slack) + place.penalty;
+    const std::uint64_t cost = from.cost + (last ? 0 : slack * slack) + place.penalty + HyphensCost(from, place.flags);
     Consider(best[std::min<std::size_t>(from.line + 1U, firstCount_)], cost, n);
     any = true;
   }
@@ -331,8 +348,8 @@ void LineBreaker::AddPlace(const Place& place, std::size_t room) noexcept {
       const std::uint32_t width = place.end - from.start + place.extra;
       const std::uint16_t allowed = WidthOf(from.line);
       const std::uint64_t over = width > allowed ? width - allowed : 0;
-      const std::uint64_t cost =
-          from.cost + kOverfullCost + std::min<std::uint64_t>(over * over, kOverfullCost - 1) + place.penalty;
+      const std::uint64_t cost = from.cost + kOverfullCost + std::min<std::uint64_t>(over * over, kOverfullCost - 1) +
+                                 place.penalty + HyphensCost(from, place.flags);
       Consider(best[std::min<std::size_t>(from.line + 1U, firstCount_)], cost, n);
     }
   }
@@ -429,9 +446,12 @@ void LineBreaker::TurnChainRound(std::size_t leaf) noexcept {
 std::size_t LineBreaker::CheapestOpenEnd() noexcept {
   // Treat the paragraph as if it ended with what has been added: its last
   // line would run from some node to there, and would cost nothing if it
-  // fits. The loop skips the first node, since no line ends at it to settle.
+  // fits, apart from a hyphen at the end of the line before it. The loop
+  // skips the first node, since no line ends at it to settle.
   const std::uint32_t end = waiting_ == Waiting::kNothing ? total_ : waitingEnd_;
+  const std::uint8_t last = With(std::uint8_t{0}, kLast);
   std::size_t cheapest = 0;
+  std::uint64_t cheapestCost = 0;
   std::uint32_t looks = 0;
   for (std::size_t n = count_; n-- > std::max<std::size_t>(barrier_, 1);) {
     ++looks;
@@ -440,8 +460,10 @@ std::size_t LineBreaker::CheapestOpenEnd() noexcept {
     if (width > widest_) {
       break;
     }
-    if (width <= WidthOf(from.line) && (cheapest == 0 || from.cost < nodes_[cheapest].cost)) {
+    const std::uint64_t cost = from.cost + HyphensCost(from, last);
+    if (width <= WidthOf(from.line) && (cheapest == 0 || cost < cheapestCost)) {
       cheapest = n;
+      cheapestCost = cost;
     }
   }
   work_ += looks;
@@ -544,7 +566,8 @@ void LineBreaker::SettleTo(std::size_t root) noexcept {
   first.end = 0;
   first.cost = 0;
   first.parent = kNone;
-  first.flags = With(std::uint8_t{0}, kStartsPlace);
+  // Whether the line before ends at a hyphen still counts for the line after.
+  first.flags = With(Only(base.flags, kShowsHyphen), kStartsPlace);
   count_ = 1;
   barrier_ = 0;
   lastPlace_ = 0;

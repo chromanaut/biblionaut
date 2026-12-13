@@ -150,6 +150,16 @@ void PrintUsage(const char* program) {
                "  --justify HOW       ragged, book or justified: how to align the lines that the\n"
                "                      book aligns to the start or justifies, with --fonts\n"
                "                      (default: book; the reader's default is ragged)\n"
+               "  --hyphens H,R,L     what ending lines that are not justified with hyphens\n"
+               "                      costs, with --fonts, each as the gap at a line's end\n"
+               "                      that costs as much, in thousandths of the text's size:\n"
+               "                      a hyphen; a hyphen on the line after one, in addition;\n"
+               "                      and a hyphen on the line before a paragraph's last\n"
+               "                      line, in addition (default: the reader's,\n"
+               "                      layout::kRaggedHyphens)\n"
+               "  --justified-hyphens H,R,L\n"
+               "                      the same, for justified lines (default: the reader's,\n"
+               "                      layout::kJustifiedHyphens)\n"
                "\n"
                "With --image FILE, page, forward, back and contents also draw the page as the\n"
                "book viewer draws it on a device, and write it to FILE as a PNG. --image needs\n"
@@ -217,6 +227,8 @@ struct Options {
   bn::draw::FaceRole kind = bn::draw::FaceRole::kSerif;
   std::uint16_t size = 30;
   bn::layout::Justification justification = bn::layout::Justification::kAsTheBook;
+  bn::layout::HyphenGaps raggedHyphens = bn::layout::kRaggedHyphens;
+  bn::layout::HyphenGaps justifiedHyphens = bn::layout::kJustifiedHyphens;
   bool pages = false;
   // A page drawn as an image: where it is written, and the device and the
   // margin it is drawn for.
@@ -255,6 +267,24 @@ bool Limits(const std::string& word, bn::layout::SpacingLimits& limits) {
             .mostSpace = values[2],
             .leastLineHeight = values[3],
             .mostLineHeight = values[4]};
+  return true;
+}
+
+// Reads what hyphens cost as --hyphens and --justified-hyphens specify it:
+// three numbers of thousandths, separated by commas.
+bool Gaps(const std::string& word, bn::layout::HyphenGaps& gaps) {
+  std::array<std::uint16_t, 3> values{};
+  std::size_t at = 0;
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    const std::size_t comma = std::min(word.find(',', at), word.size());
+    std::uint32_t number = 0;
+    if (!Number(word.substr(at, comma - at), 65535, number) || (comma == word.size()) != (i + 1 == values.size())) {
+      return false;
+    }
+    values.at(i) = static_cast<std::uint16_t>(number);
+    at = comma + 1;
+  }
+  gaps = {.hyphen = values[0], .inARow = values[1], .beforeLastLine = values[2]};
   return true;
 }
 
@@ -306,6 +336,8 @@ bool Parse(const std::vector<std::string>& arguments, Options& options) {
     } else if (argument == "--size" && hasValue && Number(arguments[++i], 65535, number) && number >= 1) {
       options.size = static_cast<std::uint16_t>(number);
     } else if (argument == "--spacing" && hasValue && Limits(arguments[++i], options.spacing)) {
+    } else if (argument == "--hyphens" && hasValue && Gaps(arguments[++i], options.raggedHyphens)) {
+    } else if (argument == "--justified-hyphens" && hasValue && Gaps(arguments[++i], options.justifiedHyphens)) {
     } else if (argument.starts_with("--")) {
       return false;
     } else {
@@ -384,7 +416,9 @@ class Setting {
         .pageHeight = options.geometry.height,
         .pageMargin = options.imagePath.empty() ? bn::layout::kAnyMargin : options.margin,
         .justification = options.justification,
-        .spacing = options.spacing};
+        .spacing = options.spacing,
+        .raggedHyphens = options.raggedHyphens,
+        .justifiedHyphens = options.justifiedHyphens};
     if (!faces_.Choose(choices)) {
       std::fprintf(stderr, "error: %s has no regular %s face\n", options.fontsPath.c_str(),
                    options.kind == bn::draw::FaceRole::kSans ? "sans" : "serif");

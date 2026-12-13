@@ -259,7 +259,7 @@ ParagraphStatus ParagraphSetter::Begin(const ParagraphSettings& settings, TextMe
   if (records_.size() < kMinRecords) {
     return status_;
   }
-  const BreakStatus begun = breaker_.Begin(settings.widths, *this);
+  const BreakStatus begun = breaker_.Begin(settings.widths, *this, settings.hyphenCosts);
   if (begun != BreakStatus::kOk) {
     status_ = begun == BreakStatus::kNoMemory ? ParagraphStatus::kNoMemory : ParagraphStatus::kBadWidths;
     return status_;
@@ -887,7 +887,7 @@ void ParagraphSetter::GiveBreak(After after, std::uint16_t hyphen, std::uint16_t
       return;
     case After::kHyphen:
       Remember(Kind::kHyphen, at);
-      breaker_.AddBreak(hyphen, hyphenPenalty_);
+      breaker_.AddBreak(hyphen, hyphenPenalty_, true);
       break;
     // With nothing shown, a line that ends here is as wide as its pieces plus
     // what its last glyph gains by having nothing after it.

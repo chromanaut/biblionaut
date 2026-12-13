@@ -97,7 +97,7 @@ It also assigns each run of a block's text one of the measure's style numbers, a
   "Ragged" aligns to the start side a block that the book justifies.
   "Justified" justifies a block that is aligned to the start side, whether the book specifies that side or specifies nothing.
   Under all three options, a block that the book centers, or aligns to its end side (the right, or the left in a block read from right to left), keeps that alignment, and the reader's choice never justifies a heading, because a two-line heading justified to both sides shows wide gaps.
-  Lines break at the same places whichever option is chosen: justification only spreads the space left over on a line, so changing the option changes no page.
+  The setting charges hyphens differently in justified lines ([What hyphens cost](#what-hyphens-cost)), so changing the option can change where a block's lines break, and so the pages.
 - **A line's baseline** is where the regular face of the role the reader chose, at the block's step, would put it in a line of that height: the face's ascent below the line's top, plus half of the amount by which the line is taller than the face's ascent and descent together, with any odd pixel below.
   Where a line is shorter than the face's ascent and descent together, that half is negative, and letters reach above their line's top by half of the shortfall.
 - **Raised and lowered text**: raised text stands a third of its block's step plus one pixel above the baseline, and lowered text stands a fifth of the step plus one pixel below it, with each third or fifth rounded to the nearest pixel.
@@ -114,6 +114,33 @@ It also assigns each run of a block's text one of the measure's style numbers, a
 The setting does not make up small capitals that the fonts image does not have from a smaller size's capitals, as a browser does.
 It does not center a block that is narrower than the space it is placed in, and it does not reorder text that is read from right to left.
 The setting assigns a heading's runs no hyphenator: a line of a heading ends only where a word ends, except for a word wider than the line, which is broken as any such word is.
+
+## What hyphens cost
+
+The line breaker charges each line the square of the gap at its end, and it charges more for lines that end with hyphens ([The line breaker](line-breaker.md)).
+The setting tells the breaker how much more, from the reader's choices (`ReadingChoices::raggedHyphens` and `justifiedHyphens`, each a `layout::HyphenGaps`).
+It states each cost as the gap at a line's end that costs as much, in thousandths of the block's step.
+So a hyphen weighs the same against the gaps it saves at every text size.
+`GapCost()` converts a gap into the breaker's cost: the square of the gap, in quarters of a pixel.
+There are three costs:
+
+- **a hyphen** at the end of a line, or a line that ends inside an address;
+- **a hyphen on the line after a hyphen**, in addition;
+- **a hyphen on the line before a paragraph's last line**, or before a line that the text forces to end, in addition.
+
+The setting uses the costs for justified lines in a block whose lines it justifies (`PlaceOf()`), and the costs for ragged lines in every other block.
+The reader's defaults are `kRaggedHyphens` and `kJustifiedHyphens` in `layout/face_setting.h`, and no other code states them:
+
+| Lines | A hyphen | A hyphen in a row | A hyphen before a last line |
+|---|---|---|---|
+| Ragged | 0.917 em | 0 | 0 |
+| Justified | 0.917 em | 0 | 0 |
+
+A hyphen costs as much as a gap of about 0.92 em, 27.5 pixels at the initial size of 30 pixels, in ragged and justified lines alike.
+Because the costs are stated in ems, a hyphen weighs the same against the gaps it saves at every size of text.
+The defaults charge nothing more for a hyphen in a row or for one before a last line.
+A device can set any of the six costs through `ReadingChoices` without changing the code that uses them.
+The made-up rules charge nothing for hyphens ([A chapter in pages](pages.md)).
 
 ## A book's spacing on a small page
 

@@ -172,16 +172,19 @@
 // whether the book specifies that side or specifies nothing. Under all three, a
 // block that the book centers, aligns right or aligns to its end side keeps
 // that alignment, and the reader's choice never justifies a heading. Lines
-// break at the same places whichever option is chosen. A line begins the
-// block's left margin away from the left edge of the page's text, and the first
-// line begins further in by its indent, or further out by a negative indent,
-// but never beyond that edge. Lines are aligned left, aligned right, centered
-// or justified as the block's record specifies; where the record specifies the
-// start side, or nothing, they are aligned left, or right in a block read from
-// right to left. A line's baseline is where the regular face of the reader's
-// role at the block's step would put it in a line as high as the block's: the
-// face's ascent below the line's top, plus half of the amount by which the line
-// is taller than the face's ascent and descent together, which may be negative.
+// break where the costs of hyphens for the block's alignment make them
+// cheapest (ReadingChoices::raggedHyphens and justifiedHyphens), so a block
+// can break differently when the option changes whether it is justified. A
+// line begins the block's left margin away from the left edge of the page's
+// text, and the first line begins further in by its indent, or further out
+// by a negative indent, but never beyond that edge. Lines are aligned left,
+// aligned right, centered or justified as the block's record specifies; where
+// the record specifies the start side, or nothing, they are aligned left, or
+// right in a block read from right to left. A line's baseline is where the
+// regular face of the reader's role at the block's step would put it in a line
+// as high as the block's: the face's ascent below the line's top, plus half of
+// the amount by which the line is taller than the face's ascent and descent
+// together, which may be negative.
 //
 // A drop cap, which a block's record marks as dropped (Dropped(), and so
 // MeasureDropped()), is as tall as the number of the block's first lines that
@@ -292,6 +295,38 @@ enum class Justification : std::uint8_t {
 // "ragged", "as in the book" or "justified".
 const char* JustificationName(Justification justification) noexcept;
 
+// What the setting charges the line breaker for ending lines with hyphens. The
+// breaker charges each line the square of the gap at its end
+// (layout/line_breaker.h), so each charge here is the gap that costs as much,
+// in thousandths of the size at which the block's text is laid out. A charge
+// stated so weighs the same against the gaps it saves at every size of text.
+// 0 charges nothing.
+struct HyphenGaps {
+  // Ending a line with a hyphen, or inside an address
+  // (ParagraphSettings::hyphenPenalty).
+  std::uint16_t hyphen = 0;
+  // Ending a line with a hyphen where the line before it ends with one too,
+  // in addition (HyphenCosts::inARow).
+  std::uint16_t inARow = 0;
+  // Ending with a hyphen the line before a paragraph's last line, in addition
+  // (HyphenCosts::beforeLastLine).
+  std::uint16_t beforeLastLine = 0;
+
+  bool operator==(const HyphenGaps&) const noexcept = default;
+};
+
+// The reader's costs of hyphens. A hyphen costs as much as a gap of about
+// 0.92 em in ragged and justified lines alike: 27.5 pixels at the initial
+// size of 30 pixels. Nothing more is charged for a hyphen in a row or for one
+// before a paragraph's last line.
+inline constexpr HyphenGaps kRaggedHyphens{.hyphen = 917, .inARow = 0, .beforeLastLine = 0};
+inline constexpr HyphenGaps kJustifiedHyphens{.hyphen = 917, .inARow = 0, .beforeLastLine = 0};
+
+// What a gap of `thousandths` of `size` pixels costs the breaker: its square, in
+// the unit that the setting measures text in, quarters of a pixel. At most the
+// largest number 32 bits hold.
+std::uint32_t GapCost(std::uint16_t thousandths, std::uint16_t size) noexcept;
+
 // Room beside a page's text for any list's marker, for a page that is not shown
 // on a panel (ReadingChoices::pageMargin).
 inline constexpr std::uint16_t kAnyMargin = 65535;
@@ -315,6 +350,10 @@ struct ReadingChoices {
   Justification justification = Justification::kAsTheBook;
   // The limits on a book's spacing on the page.
   SpacingLimits spacing;
+  // What ending lines with hyphens costs in a block whose lines are not
+  // justified, and in one whose lines are (PlaceOf()).
+  HyphenGaps raggedHyphens = kRaggedHyphens;
+  HyphenGaps justifiedHyphens = kJustifiedHyphens;
 };
 
 // How a block's lines are aligned between its sides.
@@ -399,8 +438,6 @@ class FaceSetting final : public BlockSetting {
   static constexpr std::size_t kMostSteps = 16;
   // The most faces a block is laid out in.
   static constexpr std::size_t kMostFaces = FaceMeasure::kMostStyles;
-  // What ending a line inside a word costs.
-  static constexpr std::uint32_t kHyphenPenalty = 12100;
   // The height of a picture whose size nothing specifies, in pixels.
   static constexpr std::uint16_t kUnknownPicture = 100;
 
@@ -514,6 +551,9 @@ class FaceSetting final : public BlockSetting {
     bool taken = false;      // a run of the current block has taken it;
     std::uint32_t used = 0;  // and when it was last taken.
   };
+
+  // How a block's lines are aligned, as PlaceOf() reports it.
+  LineAlign AlignOf(const epub::SegmentBlock& block) const noexcept;
 
   // How wide a block's lines may be and where they may begin, in pixels.
   struct Sides {

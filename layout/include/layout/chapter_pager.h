@@ -290,8 +290,10 @@ struct BlockMeasures {
   // The space above the block's first line, and below its last.
   std::uint16_t spaceBefore = 0;
   std::uint16_t spaceAfter = 0;
-  // What ending a line inside a word costs (ParagraphSettings).
+  // What ending a line inside a word costs, and what lines that end with
+  // hyphens cost besides (ParagraphSettings).
   std::uint32_t hyphenPenalty = 0;
+  HyphenCosts hyphenCosts;
   // Where the block's lines after its first begin, measured from the side
   // of the page that lines are measured from, in the measure's unit; and,
   // for the first block of a row of a table, the gap between the row's

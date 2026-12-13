@@ -67,6 +67,7 @@ The pages check lays out pages by the same rules.
   Under 1.8 times, the capital is not dropped and stays in its line; up to four times, it stands beside two of the block's lines; above that, it stands beside three.
   Each of those lines is narrower by the width of the capital's characters in the made-up face, once for each line the capital stands beside, plus 16 quarters.
   The made-up rules do not drop the capital where dropping it would leave a line narrower than a tenth of the page.
+- The made-up rules charge nothing for a hyphen, so the line breaker breaks a word wherever that leaves the lines more even.
 - The pager lays out a row of a table side by side ([The chapter pager](chapter-pager.md)).
   The table's columns, as many as its first row has, share the page's text width, less 32 quarters (half the reader's text size) between each two columns.
   They share it according to what their cells need, and a character counts as wide as the average of the made-up face's `etaoinshrdlu` (32 quarters).
@@ -293,6 +294,9 @@ It is 8 by default, which is the margin that the application leaves by default, 
 The image is in as many levels of gray as the device's panel shows, which is four on all three devices; on a panel with two levels, the darker two would be black and the lighter two white.
 `--justify`, with `--fonts`, sets how the tool lays out the lines that the book aligns to the start (the side where lines begin) or spreads to both sides: `ragged`, `book` (as the book specifies, the tool's default) or `justified`.
 The book viewer's default is `ragged`.
+`--hyphens H,R,L`, with `--fonts`, sets what ending lines that are not justified with hyphens costs, and `--justified-hyphens H,R,L` sets what it costs in justified lines.
+Each value is a gap at a line's end that costs as much, in thousandths of the text's size: for a hyphen, for a hyphen on the line after one, and for a hyphen on the line before a paragraph's last line ([The face setting](face-setting.md#what-hyphens-cost)).
+Without them, the tool uses the application's defaults.
 
 The tool makes a book's pictures from its EPUB, the file beside the bundle with `.epub` in place of `.bundle`, and checks it as the viewer checks a book's EPUB on a card ([Page pictures](page-pictures.md)).
 It makes them at the size they are shown and in the panel's levels, and caches them in `.biblionaut/picture-cache` in the bundle's folder, where the viewer keeps them on the card.

@@ -1246,8 +1246,9 @@ TEST_F(FaceMeasureTest, SetsAParagraphWhoseLinesAreAsWideAsTheirGlyphs) {
   const std::string_view text = "abc def ghi jkl mno pqr stu vwx";
   // Room in quarters of a pixel for three words and their spaces, but not four.
   const auto width = static_cast<std::uint16_t>(Width("abc") + 20 + Width("def") + 20 + Width("ghi") + 30);
-  ASSERT_EQ(setter.Begin({.widths = {.first = {}, .rest = width}, .hyphenPenalty = 0}, measure_, sink),
-            bn::layout::ParagraphStatus::kOk);
+  ASSERT_EQ(
+      setter.Begin({.widths = {.first = {}, .rest = width}, .hyphenPenalty = 0, .hyphenCosts = {}}, measure_, sink),
+      bn::layout::ParagraphStatus::kOk);
   std::size_t given = 0;
   for (int calls = 0; given < text.size() && calls < 1000; ++calls) {
     given += setter.AddText(text.substr(given), 0);
@@ -1304,8 +1305,9 @@ TEST_F(FaceMeasureTest, SetsAParagraphOfJoinedLettersInLinesAsWideAsTheyAreDrawn
     bn::layout::ParagraphSetter setter(nodes, records);
     setter.UseHyphenator(&hyphenator);
     const auto width = static_cast<std::uint16_t>(pixels * 4);
-    ASSERT_EQ(setter.Begin({.widths = {.first = {}, .rest = width}, .hyphenPenalty = 0}, measure_, sink),
-              bn::layout::ParagraphStatus::kOk);
+    ASSERT_EQ(
+        setter.Begin({.widths = {.first = {}, .rest = width}, .hyphenPenalty = 0, .hyphenCosts = {}}, measure_, sink),
+        bn::layout::ParagraphStatus::kOk);
     std::size_t given = 0;
     for (int calls = 0; given < text.size() && calls < 100000; ++calls) {
       given += setter.AddText(std::string_view(text).substr(given), 0);

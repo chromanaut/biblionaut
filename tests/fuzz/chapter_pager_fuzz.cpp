@@ -325,7 +325,8 @@ Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& 
     if (beside == 0 && measures.firstWidth != measures.restWidth) {
       first.push_back(measures.firstWidth);
     }
-    const ParagraphSettings settings{.widths = {.first = first, .rest = measures.restWidth}, .hyphenPenalty = 0};
+    const ParagraphSettings settings{
+        .widths = {.first = first, .rest = measures.restWidth}, .hyphenPenalty = 0, .hyphenCosts = {}};
     Gathered gathered;
     BN_FUZZ_CHECK(setter.Begin(settings, face, gathered) == ParagraphStatus::kOk, "the setter would not begin a block");
     setter.UseHyphenator(nullptr);

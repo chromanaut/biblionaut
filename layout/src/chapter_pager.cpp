@@ -518,7 +518,8 @@ bool ChapterPager::BeginSetter() noexcept {
   }
   const ParagraphSettings settings{
       .widths = {.first = std::span<const std::uint16_t>(firstWidths_).first(first), .rest = measures_.restWidth},
-      .hyphenPenalty = measures_.hyphenPenalty};
+      .hyphenPenalty = measures_.hyphenPenalty,
+      .hyphenCosts = measures_.hyphenCosts};
   if (const ParagraphStatus begun = setter_.Begin(settings, measure_, *this); begun != ParagraphStatus::kOk) {
     setterStatus_ = begun;
     Fail(PagerStatus::kSetFailed);

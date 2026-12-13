@@ -22,6 +22,12 @@ namespace bn::hw {
 // for a battery that is discharging. The gauge then counts 1,000 mAh
 // remaining of the 2,000 mAh it counts a full battery as holding, 50
 // percent. Start() reads all of these variables.
+//
+// Its battery has a made-up model (Model()): 2,000 mAh, and a voltage that
+// rises evenly from 3,400 mV empty to 4,100 mV full. So the application
+// works out a level on the desktop when the stand-in has a gauge and runs on
+// the battery, from the voltage at the start: 84% at 3,987 mV, and 86% at
+// the default 4,000 mV.
 class SimPower final : public core::Power {
  public:
   [[nodiscard]] bool Start() noexcept override;
@@ -31,7 +37,7 @@ class SimPower final : public core::Power {
   [[nodiscard]] core::BatteryCurrent Current() noexcept override { return current_; }
   [[nodiscard]] bool ExternalPower() noexcept override { return !onBattery_; }
   [[nodiscard]] bool ChargeDone() noexcept override { return false; }
-  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return nullptr; }
+  [[nodiscard]] const core::BatteryModel* Model() noexcept override;
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
   bool CanSleep() noexcept override { return true; }

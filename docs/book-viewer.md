@@ -517,9 +517,9 @@ The pages are the ones the desktop shows for the same bundle.
 - **The lines above and below a page**:
   - The line below shows no page number: nothing counts a chapter's pages yet.
   - Only the T5's power port knows its battery, so the line shows the battery's charge on no other device ([Power](power.md)).
+    The desktop's simulated power has a made-up battery, and shows its charge when `BN_ON_BATTERY` and `BN_BATTERY_MA` are set.
   - A page shows the title of the part that its first line is in, even where another part begins further down the page.
   - The viewer keeps the first 32 entries of the contents that point into a chapter's document, and reads at most 160 bytes of each title.
-  - The desktop's simulated power does not know a battery, so the desktop shows no charge.
 - **Memory**: the viewer occupies about 24 KB on the device.
   Most of that is the three page buffers through which it reads a bundle's file, its records and a chapter: the first two are the shelf's ([The book shelf](book-shelf.md)) and the third is the finder's.
   About 1.2 KB is the file through which the shelf reads and saves a book's place, about 1.4 KB the settings file and the settings last saved, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.

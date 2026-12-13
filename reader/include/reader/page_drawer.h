@@ -150,11 +150,12 @@ class PageDrawer final : private layout::GlyphSink {
 
   // Begins drawing into `target` the page whose lines are `lines`, in the
   // chapter that `reader` has open; Begin() clears `target` first. The page's
-  // text is `margin` in from each edge of the panel, and `height` high.
-  // `chapter` is the chapter's number, counted from 0, for a line of log text.
-  // `reader`, `lines` and `target` must stay unchanged until the page is drawn.
+  // text is `margin` in from the panel's left and right edges, begins `top`
+  // below the panel's top edge, and is `height` high. `chapter` is the
+  // chapter's number, counted from 0, for a line of log text. `reader`,
+  // `lines` and `target` must stay unchanged until the page is drawn.
   void Begin(epub::SegmentReader& reader, std::size_t chapter, std::span<const layout::ChapterLine> lines,
-             const Target& target, std::uint16_t margin, std::uint16_t height) noexcept;
+             const Target& target, std::uint16_t margin, std::uint16_t top, std::uint16_t height) noexcept;
   // One step of drawing. Returns true when the drawer has placed all the page's
   // glyphs and added its pictures, or could not read the chapter again.
   bool Step() noexcept;
@@ -251,6 +252,7 @@ class PageDrawer final : private layout::GlyphSink {
   std::span<std::uint8_t> own_;
   PagePictures* pictures_ = nullptr;
   std::int32_t margin_ = 0;
+  std::int32_t top_ = 0;
   std::uint16_t height_ = 0;
 
   // How far the drawer has progressed.

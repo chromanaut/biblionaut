@@ -1,13 +1,16 @@
 #include "reader/book_viewer.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <expected>
 #include <new>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/slot_file.h"
@@ -430,7 +433,19 @@ void BookViewer::SaveWhereLeft() noexcept {
   SaveSettings();
 }
 
-bool BookViewer::Choose() noexcept { return setting_.Choose(choices_); }
+bool BookViewer::Choose() noexcept {
+  if (!setting_.Choose(choices_)) {
+    return false;
+  }
+  // The lines above and below the page take their room from the page's
+  // text, unless they would leave it less than half the panel.
+  const std::int32_t full = panel_.PageHeight() - (2 * margin_);
+  const std::int32_t room = pageLines_ ? menuDrawer_.PageLineRoom() : 0;
+  const bool lines = room > 0 && full - (2 * room) >= panel_.PageHeight() / 2;
+  lineRoom_ = lines ? static_cast<std::uint16_t>(room) : 0;
+  choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(full - (2 * lineRoom_), 1));
+  return setting_.Choose(choices_);
+}
 
 void BookViewer::OpenBook(std::size_t index) noexcept {
   ForgetShown();
@@ -472,6 +487,11 @@ void BookViewer::BookOpened() noexcept {
     return;
   }
   pictures_->Book(shelf_.Bundle(), shelf_.EpubPath());
+  titles_.Forget();
+  bookTitle_ = {};
+  if (shelf_.Bundle().ReadString(epub::BundleString::kTitle, bookTitleRoom_, bookTitle_) != epub::BundleStatus::kOk) {
+    bookTitle_ = {};
+  }
   // The kind of face that most of the book's text is in decides which of the
   // image's kinds a run is laid out in, so the viewer chooses the faces again.
   choices_.body = layout::BodyClassOf(shelf_.Bundle().Totals());
@@ -1005,13 +1025,14 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
       writtenAhead_ = false;
       drawer_.Begin(finder_.Reader(), chapter_, finder_.Lines(),
                     {.panel = panel_, .own = {letters_.get(), kLetterBytes}, .pictures = *pictures_}, margin_,
-                    choices_.pageHeight);
+                    static_cast<std::uint16_t>(margin_ + lineRoom_), choices_.pageHeight);
+      BeginTitles();
       drawnAhead_ = DrawnAhead::kDrawing;
       [[fallthrough]];
     case DrawnAhead::kDrawing: {
       bool done = false;
       do {
-        done = drawer_.Step();
+        done = DrawStep(page_.next);
       } while (!done && clock_.NowUs() < until);
       drawnAheadUs_ += clock_.NowUs() - began;
       if (done) {
@@ -1252,7 +1273,7 @@ void BookViewer::Tick() noexcept {
     case Phase::kDrawing: {
       bool done = false;
       do {
-        done = drawer_.Step();
+        done = DrawStep(page_.first);
       } while (!done && clock_.NowUs() < until);
       const std::uint64_t after = clock_.NowUs();
       drawnUs_ += after - now;
@@ -2200,6 +2221,7 @@ void BookViewer::FinishImport() noexcept {
 }
 
 void BookViewer::AfterImport() noexcept {
+  titles_.Forget();
   finder_.Book(shelf_.Bundle(), shelf_.File(), shelf_.Language());
   // The panel abandons the note that the chapter was being imported, if it is
   // still writing the note, for what follows.
@@ -2348,8 +2370,41 @@ void BookViewer::BeginDrawing() noexcept {
   picturedUs_ = 0;
   drawer_.Begin(finder_.Reader(), chapter_, finder_.Lines(),
                 {.panel = panel_, .own = {letters_.get(), kLetterBytes}, .pictures = *pictures_}, margin_,
-                choices_.pageHeight);
+                static_cast<std::uint16_t>(margin_ + lineRoom_), choices_.pageHeight);
+  BeginTitles();
   phase_ = Phase::kDrawing;
+}
+
+void BookViewer::BeginTitles() noexcept {
+  if (lineRoom_ == 0 || titles_.Begun(chapter_) || !shelf_.Bundle().IsOpen()) {
+    return;
+  }
+  titles_.Begin(shelf_.Bundle(), shelf_.File(), chapter_, finder_.OpenRecord());
+}
+
+bool BookViewer::DrawStep(layout::ChapterPlace first) noexcept {
+  if (titles_.Step() || !drawer_.Step()) {
+    return false;
+  }
+  PlacePageLines(first);
+  return true;
+}
+
+void BookViewer::PlacePageLines(layout::ChapterPlace first) noexcept {
+  if (lineRoom_ == 0) {
+    return;
+  }
+  std::array<char, 8> battery{};
+  std::string_view level;
+  if (battery_ != nullptr) {
+    if (const std::optional<std::uint8_t> percent = battery_->Percent()) {
+      const int written = std::snprintf(battery.data(), battery.size(), "%u%%", unsigned{*percent});
+      level = {battery.data(),
+               static_cast<std::size_t>(std::clamp<int>(written, 0, static_cast<int>(battery.size()) - 1))};
+    }
+  }
+  menuDrawer_.DrawPageLines({.head = bookTitle_, .page = {}, .chapter = titles_.TitleAt(first), .battery = level},
+                            panel_, margin_);
 }
 
 void BookViewer::Drawn() noexcept {

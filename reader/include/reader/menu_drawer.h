@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -45,11 +47,27 @@ namespace bn::reader {
 // places a picture, and a band across the foot of the page the panel holds.
 // Each centers its lines between the margins.
 //
+// For a book's page, the drawer also places a line above the page's text and
+// a line below it, in the image's smallest size (PageLines). It cuts a text
+// too long for its room short, and ends it with an ellipsis.
+//
 // The drawer draws a list or a note at once, in one call: a list has only
 // as many rows as the page has room for, and each row is one of the
 // screen's labels.
 class MenuDrawer final : private layout::GlyphSink {
  public:
+  // The text of the lines above and below a book's page. Each part may be
+  // empty.
+  struct PageLines {
+    std::string_view head;     // Centered above the page's text.
+    std::string_view page;     // At the left below it,
+    std::string_view chapter;  // centered,
+    std::string_view battery;  // and at the right.
+  };
+  // The most bytes of a part of PageLines that the drawer reads; it cuts a
+  // longer part short.
+  static constexpr std::size_t kMostLineBytes = 160;
+
   // `setting` lays out text as the screen reads it, in the faces that
   // `measure` measures; both must outlast the drawer.
   MenuDrawer(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept;
@@ -79,6 +97,18 @@ class MenuDrawer final : private layout::GlyphSink {
   // the band may still use, so it draws no line.
   void DrawBand(std::string_view text, GlyphPanel& panel, std::uint16_t margin) noexcept;
 
+  // The room that a line above or below a book's page takes from the page's
+  // text: the height of a line in the image's smallest size, and a third of
+  // that between the line and the text. The setting must have chosen the
+  // reader's faces.
+  std::int32_t PageLineRoom() noexcept;
+  // Places `lines` on the page that `panel` holds, keeping the rest of the
+  // page as it is: the head line's top `margin` below the page's top, and the
+  // foot line's bottom `margin` above its bottom. In the foot, the chapter's
+  // title is centered on the page, and cut short where it would come within
+  // a line's height of the page or the battery.
+  void DrawPageLines(const PageLines& lines, GlyphPanel& panel, std::uint16_t margin) noexcept;
+
  private:
   // What a page of either kind is drawn with: its text's styles, its
   // measures, and its edges.
@@ -100,6 +130,18 @@ class MenuDrawer final : private layout::GlyphSink {
   // Returns how to draw on the page that `panel` holds, and changes
   // nothing.
   Look Measure(GlyphPanel& panel, std::uint16_t margin) noexcept;
+  // The same for text in the image's smallest size, with no panel.
+  Look MeasureSmall() noexcept;
+  // As much of `text` in `style` as reaches no further than `width` from a
+  // pen at 0: all of it if it fits, and otherwise its longest start that
+  // fits with an ellipsis after it, without the spaces at the start's end
+  // (in cut_). Empty where not even the ellipsis fits.
+  std::string_view Fit(std::string_view text, std::int32_t width, std::uint16_t style) noexcept;
+  // Places what Fit() keeps of `text`, its baseline at `baseline`, centered
+  // on the panel and between `left` and `right`: in the widest room around
+  // the panel's middle that reaches neither.
+  void PlaceMiddle(std::string_view text, std::int32_t left, std::int32_t right, std::int32_t baseline,
+                   std::uint16_t style) noexcept;
   // Where the line of `text` that begins at `at` ends: its first word,
   // whatever its width, and each word after it that still fits between a
   // pen at `pen` and the right margin.
@@ -137,6 +179,8 @@ class MenuDrawer final : private layout::GlyphSink {
   bool measuring_ = false;         // Its glyphs are only measured, not placed,
   std::int32_t reach_ = 0;         // and this is as far right as they reach.
   std::uint8_t inkThickness_ = 0;  // The strip's thickness, at the start of the own bytes: 0 for none.
+  // A part of PageLines cut short, with its ellipsis.
+  std::array<char, kMostLineBytes + 3> cut_{};
 };
 
 }  // namespace bn::reader

@@ -26,9 +26,11 @@
 #include "layout/face_setting.h"
 #include "layout/hyphenator.h"
 #include "reader/actions.h"
+#include "reader/battery_level.h"
 #include "reader/book_importer.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
+#include "reader/chapter_titles.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
@@ -423,6 +425,19 @@ class BookViewer final : public Screen, private MenuSource {
   // inspect the list (Glyphs(), Lines()) as the page shown has it, which
   // drawing ahead fills with the page after.
   void DrawAhead(bool on) noexcept { drawAhead_ = on; }
+  // Whether the viewer draws a line above each page of a book, with the
+  // book's title, and a line below it, with the chapter's title and the
+  // battery's level: it does unless this turns them off. Call before
+  // Start(). This is for tests that place a page's text from the margin.
+  void PageLines(bool on) noexcept { pageLines_ = on; }
+  // The battery's level that the line below each page shows; none without
+  // this, or while the level has no percentage. `level` must outlive the
+  // viewer.
+  void ShowBattery(const BatteryLevel* level) noexcept { battery_ = level; }
+  // How far the line above a book's page and the line below it each take
+  // from the page's text (MenuDrawer::PageLineRoom()); 0 where the page has
+  // no such lines.
+  std::uint16_t LineRoom() const noexcept { return lineRoom_; }
 
   void Start() noexcept override;
   void OnInput(const core::InputEvent& event) noexcept override;
@@ -607,8 +622,9 @@ class BookViewer final : public Screen, private MenuSource {
   bool ChooseKept(const std::optional<ReaderSettings>& kept) noexcept;
   // The book that `kept` names among the books listed, or the first.
   std::size_t KeptBook(const std::optional<ReaderSettings>& kept) const;
-  // Passes the reading choices to the face setting. Returns false if the image
-  // has no face to lay out text in.
+  // Passes the reading choices to the face setting, with the page's text as
+  // high as the lines above and below it leave room for. Returns false if
+  // the image has no face to lay out text in.
   bool Choose() noexcept;
   // What a press of `action` requests on a page: nothing for Back.
   static Asked AskedOf(Action action) noexcept;
@@ -750,6 +766,15 @@ class BookViewer final : public Screen, private MenuSource {
   void ShowImportNote(bool atOnce) noexcept;
   void ShowNotImported() noexcept;
   void BeginDrawing() noexcept;
+  // Begins finding the titles of the chapter of the page found, unless they
+  // are found or being found.
+  void BeginTitles() noexcept;
+  // One step of drawing the page found, which begins at `first`: first of
+  // finding its chapter's titles, then of the drawer, and then placing the
+  // lines above and below the page. Returns true once all are done.
+  bool DrawStep(layout::ChapterPlace first) noexcept;
+  // Places the lines above and below the page that begins at `first`.
+  void PlacePageLines(layout::ChapterPlace first) noexcept;
   // The viewer has made the page's pictures, or abandoned them: logs what
   // happened to each.
   void SayPictures() noexcept;
@@ -957,6 +982,15 @@ class BookViewer final : public Screen, private MenuSource {
   GlyphPanel panel_;
   PageDrawer drawer_;
   MenuDrawer menuDrawer_;
+  // The lines above and below a book's page: how much room each takes from
+  // the page's text, the book's title, the chapter's titles, and the
+  // battery's level.
+  bool pageLines_ = true;
+  std::uint16_t lineRoom_ = 0;
+  std::array<std::uint8_t, MenuDrawer::kMostLineBytes> bookTitleRoom_{};
+  std::string_view bookTitle_;
+  ChapterTitles titles_;
+  const BatteryLevel* battery_ = nullptr;
 
   // How long each part of making the page took.
   std::uint64_t openUs_ = 0;

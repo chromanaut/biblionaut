@@ -85,6 +85,32 @@ The application passes it 8 pixels (`kBookMargin` in `reader/src/app.cpp`), whic
 On the desktop, setting `BN_BOOK_MARGIN` to a number of pixels passes the viewer that margin instead of 8, and the desktop rejects a value that is not a number.
 The viewer limits a margin to a quarter of the panel's narrower side (`BookViewer::MostMargin()`), 120 pixels on an X4.
 
+## The lines above and below a page
+
+Each page of a book has a line above its text and a line below it, drawn in the fonts image's smallest size in the typeface that the text uses ([Drawing a menu](menus.md#drawing-a-menu)).
+The line above holds the book's title, centered.
+The line below holds the title of the part of the book that the page is in, centered, and the battery's charge, such as "55%", at the right; its left is for the page's number, which the viewer does not show yet (below).
+The viewer cuts a title too long for its room short, and ends it with an ellipsis.
+Notes and the menu have neither line.
+
+Each line takes its own height and a third of it from the page's text, between the margins.
+In Noto Serif at the ladder's smallest size, 22 pixels, a line is 30 pixels high and takes 40, so on an X4 with a margin of 8 the page's text is 464 by 704 pixels instead of 464 by 784.
+Where the two lines would leave the text less than half the panel's height, the page has neither.
+On the desktop, setting `BN_BOOK_LINES` to `off` leaves both lines out, and the desktop rejects a value other than `on` or `off`.
+The drawer draws both lines into the page with its text, so they need no refresh of their own, and they change only when a page is drawn.
+
+The book's title is the one that the bundle records.
+The title of a page's part comes from the book's table of contents, as the bundle records it (`reader/chapter_titles.h`).
+When the viewer draws the first page of a chapter, it reads the contents and keeps the entries that point into the chapter's document, at most 32 of them.
+It finds where in the chapter each entry's id is, with a segment reader of its own that it allocates for that and frees afterward.
+A page's title is the label of the entry that is placed latest at or before the page's first line.
+Among entries placed at the same line, it is the last in the contents' order, because a nested entry that begins where its parent does names the part more closely.
+A page before all of the chapter's entries, or in a chapter that has none, has the title of the last entry that points into the latest earlier document.
+An entry whose id the chapter does not have is placed at the chapter's start.
+
+The battery's charge is the level that the application works out on a device whose power port knows its battery ([Power](power.md), How much charge is left).
+The application passes that level to the viewer, and the line shows nothing at the right while there is no level.
+
 ## What it does
 
 - **The books** are the EPUBs at the top of the books folder, in the order of their names; the shelf lists and opens them ([The book shelf](book-shelf.md)).
@@ -488,9 +514,16 @@ The pages are the ones the desktop shows for the same bundle.
 
 - **The cover while the device sleeps**: the viewer reads the cover's size from its file each time, so it allocates the memory for making a picture, about 106 KB ([Page pictures](page-pictures.md)), even where the cache has the cover at that size.
 - **The band while the device sleeps** draws no line above itself, since the line would be drawn from the bytes of the page's own pictures, which the page above the band may still use.
-- **Memory**: the viewer occupies about 23 KB on the device.
+- **The lines above and below a page**:
+  - The line below shows no page number: nothing counts a chapter's pages yet.
+  - Only the T5's power port knows its battery, so the line shows the battery's charge on no other device ([Power](power.md)).
+  - A page shows the title of the part that its first line is in, even where another part begins further down the page.
+  - The viewer keeps the first 32 entries of the contents that point into a chapter's document, and reads at most 160 bytes of each title.
+  - The desktop's simulated power does not know a battery, so the desktop shows no charge.
+- **Memory**: the viewer occupies about 24 KB on the device.
   Most of that is the three page buffers through which it reads a bundle's file, its records and a chapter: the first two are the shelf's ([The book shelf](book-shelf.md)) and the third is the finder's.
   About 1.2 KB is the file through which the shelf reads and saves a book's place, about 1.4 KB the settings file and the settings last saved, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.
+  About 1.3 KB holds the book's title and the chapter's entries of the contents, for the lines above and below a page; while the viewer finds where a chapter's entries are, it allocates about 5.6 KB more for a segment reader and its page, and frees them afterward.
   For the X4's panel, the viewer allocates about 90 KB more:
   - about 40 KB for the glyph list and a band;
   - about 24 KB in which the finder lays out pages (the breaker's nodes, the setter's records, the pager's entries, and records for 128 lines twice, [The page finder](page-finder.md));
@@ -536,6 +569,7 @@ They check:
 
 - that each line's glyphs are where its block's margin, indent and alignment and the line's top put them, at pen positions that the test works out;
 - pages laid out with a margin of 24, of 8 and of none, and a margin limited to a quarter of the panel's narrower side;
+- the lines above and below a page: the book's title centered above the text, and below it the chapter's title centered and the battery's charge at the right, all in the smaller size; the room they take from the page's text; nothing where the book has no title or contents and the battery no level; a title cut short with an ellipsis; and which entry of the contents titles each page, with two entries at one id, an id that the chapter does not have, and a chapter with no entry of its own;
 - that a list item whose marker would pass the panel's edge moves in so that its marker begins at the edge, at either margin;
 - that each run is in the face that its style specifies;
 - a page that begins part of the way down a block;
@@ -672,6 +706,8 @@ The tests of pictures use books whose pictures are PNG files in their EPUBs, and
 
 `e2e.BookViewer` runs the desktop application on an image that `bn-font` makes of Courier Prime, over a bundle that `bn-bundle` writes, and presses its buttons.
 The pages that the viewer logs as shown are the pages that `bn-pages` prints for the same bundle in the same image, each beginning where the one before ended there and with as many lines.
+Those runs leave out the lines above and below each page (`BN_BOOK_LINES=off`), so that a page's glyphs and ink are its text's alone.
+One run shows the lines: its first page has as many lines as `bn-pages` puts on a page as high as the lines leave, and the line above it has ink, all of it below the margin.
 The ink in each picture that the simulated panel saves, added up, is the ink that `bn-font info` reports for every character that `bn-pages` prints for that page, in the regular or the bold as its block is, plus a hyphen for each line that ends with one, and nothing else.
 A heading stands in the middle, a justified paragraph reaches the right margin on every line but its last, and a paragraph with a margin and an indent begins where they put it.
 Choosing the book again from the Books list opens it where it was left; the next run, with nothing pressed, opens it there; and after Down twice and Power at once, the run woken from sleep opens it at the page last shown before the sleep.

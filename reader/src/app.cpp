@@ -170,7 +170,7 @@ void App::ViewText(bool tour) noexcept {
   }
 }
 
-bool App::ViewBook(bool tour, std::string_view justify, std::optional<std::uint32_t> margin) noexcept {
+bool App::ViewBook(bool tour, std::string_view justify, std::optional<std::uint32_t> margin, bool lines) noexcept {
   layout::Justification justification = layout::Justification::kRagged;
   if (justify == "book") {
     justification = layout::Justification::kAsTheBook;
@@ -186,6 +186,10 @@ bool App::ViewBook(bool tour, std::string_view justify, std::optional<std::uint3
                                       kDefaultLanguage, pixels, epub::BudgetForPsram(services_.heapPsramBytes));
     if (bookViewer_ != nullptr && tour) {
       bookViewer_->Tour();
+    }
+    if (bookViewer_ != nullptr) {
+      bookViewer_->PageLines(lines);
+      bookViewer_->ShowBattery(&battery_);
     }
     if (bookViewer_ != nullptr) {
       // An alignment asked for wins over the one the settings keep.

@@ -65,6 +65,12 @@ For a screen that the device shows while it sleeps ([The book viewer](book-viewe
 `DrawBand()` keeps the page that the panel holds, leaves out of it whatever reaches the band, which begins half a line above the text, and places the text in bold.
 The band draws no line: the strip of ink would go in the bytes of the page's own pictures, which the page above the band may still use.
 
+For a book's page, the drawer also places a line above the page's text and a line below it, in the image's smallest size and the faces the screen reads in ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)).
+`DrawPageLines()` keeps the page that the panel holds, centers the line above, and places the line below's three parts: the page at the left, the chapter's title centered, and the battery at the right.
+It cuts a part too long for its room short at a character, leaves out the spaces before the cut, and ends the part with an ellipsis; the longest part it reads is 160 bytes.
+The centered title stays in the room around the panel's middle that comes no nearer than a line's height to the parts at either side.
+`PageLineRoom()` returns how far each line reaches into the page: the line's height and a third of it.
+
 ## Tests
 
 `tests/unit/reader/actions_test.cpp` checks that each of the X4's buttons produces its action, and that a release and a hold produce none.

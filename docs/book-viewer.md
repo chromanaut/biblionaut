@@ -204,8 +204,9 @@ When Power puts the device to sleep ([The panel and the buttons](panel-and-butto
 Each screen says how to wake the device, so that whoever picks it up knows: the cover and the band show the line `Asleep. Press the power button to wake.`, and the plain page has `Asleep` as its title and `Press the power button to wake.` at the end of its text.
 Only a device that can sleep shows these screens, and so far only the desktop's simulated devices can.
 
-- **The book's cover**, which the viewer shows unless another screen is chosen: the picture that the book's package names as its cover (the bundle records it, [The bundle](bundle.md)), as large as fits above the line, with its own proportions, and no larger than its own size, centered across the page, with the line at the page's foot.
+- **The book's cover**, which the viewer shows unless another screen is chosen: the picture that the book's package names as its cover (the bundle records it, [The bundle](bundle.md)), as large as fits above the line, with its own proportions, centered across the page, with the line at the page's foot.
   The viewer reads the bundle's records of the book's pictures to find the cover, 32 in a turn (`kCoverRecordsPerStep`), and makes the cover at the size it is shown, as it makes a page's pictures, or finds it in the cache ([Page pictures](page-pictures.md)).
+  A cover smaller than the room is enlarged, each new pixel a blend of the two nearest old ones ([Pictures](pictures.md#scaling)), so that every cover fills the width of the page's text or the room above the line.
   For a book with no cover, a cover that it cannot show, or no book with pictures open, it shows the plain page instead, and logs why.
 - **A band over the page**: the page that the panel shows, with a band across its foot in which the line stands, in bold and centered.
   The band goes over a page of the book: where a note is on the panel in place of a page, the viewer shows the plain page instead, and logs why.

@@ -49,6 +49,8 @@
 "<h2>"
 "<li>"
 "<ol start='"
+"<ol reversed=''>"
+" reversed=''"
 "<blockquote>"
 "<q>"
 "</q>"

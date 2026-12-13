@@ -1873,6 +1873,14 @@ def css_rules_seeds() -> None:
                   b"<q\n<b|hidden|\n<q\n>\n>\n>\n")
     seed("quotations", 0, quoting, quotations)
     seed("quotations-with-one-kept", 2 << 6, quoting, quotations)
+    # Reversed lists, whose items DocumentBlocks numbers in a second walk:
+    # with and without a start, with an item's own value, with a list nested
+    # in an item and a hidden item, and more of them than it counts.
+    reversed_lists = (b"<body\n<ol|reversed|\n<li\n\"Three\n>\n<li|value|7\n\"Seven\n>\n<li\n\"Six\n<ol\n<li\n\"Own\n>\n"
+                      b">\n>\n<li|style|display: none\n>\n>\n<ol|start|2|reversed|reversed\n<li\n\"Two\n>\n<li\n\"One\n>\n"
+                      b">\n" + b"<ol|reversed|\n<li\n\"Two\n>\n<li\n\"One\n>\n>\n" * 16 + b">\n")
+    seed("reversed-lists", 0, BLOCKS_SHEET, reversed_lists)
+    seed("reversed-lists-with-three-kept", 1 << 6, BLOCKS_SHEET, reversed_lists)
     seed("a-document-and-no-sheet", 0, RULES_DOCUMENT)
     seed("a-sheet-and-no-document", 0, RULES_SHEET, b"")
     seed("nothing", 0)
@@ -4623,6 +4631,14 @@ def chapter_import_seeds() -> None:
     seed("deeper-than-is-kept", "<p>" + "<span>" * 40 + "deep" + "</span>" * 40 + "</p>")
     seed("many-languages", "".join(f"<p xml:lang='l{n}'>Language {n}.</p>" for n in range(20)))
     seed("not-xml-part-way", "<p id='a'>The first.</p><p>The second, <b>and  <<< no more")
+    # A reversed list, which the importer reads the document a second time to
+    # number; and one in a document that is not XML part way.
+    reversed_list = ("<p id='a'>Before <a href='#a'>a link</a> and <img src='a.png' alt='a picture'/>.</p>"
+                     "<ol reversed=''><li>Three</li><li value='7'>Seven</li><li>Six<ol reversed=''><li>Own</li></ol>"
+                     "</li></ol><ol reversed='reversed' start='1'><li>One</li><li>Zero</li></ol><p>After</p>")
+    seed("a-reversed-list", reversed_list)
+    seed("a-reversed-list-seven-bytes-at-a-time", reversed_list, choices=2)
+    seed("a-reversed-list-and-not-xml-part-way", "<ol reversed=''><li>Two</li><li>One</li></ol><p>And <<< no more")
     seed("not-xml-at-all", "", document="This is not XML at all. <")
     seed("nothing-in-it", " <div> <p></p> </div> ")
     seed("no-sheet", "", document="<html><body><p>Text <b>here</b>.</p></body></html>")

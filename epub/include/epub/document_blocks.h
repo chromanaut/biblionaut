@@ -43,6 +43,15 @@
 //     marker and number, whatever its kind. An item's number is one more than
 //     the number of the item before it in its list, and the first item's number
 //     is the list's `start`, or 1, unless the item's own `value` sets another.
+//   - An `ol` with a `reversed` attribute counts down: each item's number is
+//     one less than the number of the item before it. Its first item's number
+//     is its `start`, or else the number of items in the list, as HTML
+//     specifies. DocumentBlocks reads a document once, so it learns that number
+//     only at the list's end: for a reversed list with no `start`, the caller
+//     reads the document a second time (NeedsAgain()). DocumentBlocks keeps the
+//     counts of the first kMostCountedLists such lists in a document. A list
+//     that counts down from a count it does not have numbers its items as a
+//     list that is not reversed does, and ListsLeftOut() counts it.
 //   - `br` ends a line of the open block. When no block is open, a `br` begins
 //     one, which produces the empty line that books mean by it.
 //   - A block's lines (their alignment, their size, the spacing between them,
@@ -213,7 +222,9 @@ struct BlockChange {
 
 // Call Begin() once for a document. Then call Open() and Close() for each
 // element as its parser reports it, with the style a cascade computed for it,
-// and Text() or Picture() where text or a picture occurs.
+// and Text() or Picture() where text or a picture occurs. If NeedsAgain() then
+// returns true, call BeginAgain() and walk through the document again: the
+// blocks of the second walk are the document's blocks.
 //
 // One call does the work of the StyleStack's call for the element, reads each
 // byte of a text at most once, and where a block begins, looks once at each
@@ -230,6 +241,9 @@ class DocumentBlocks final {
   // table over which it tracks rowspans.
   static constexpr std::size_t kMostOpenTables = 4;
   static constexpr std::size_t kMostTableColumns = 64;
+  // The most reversed lists with no `start` in a document whose items it
+  // counts.
+  static constexpr std::size_t kMostCountedLists = 16;
 
   // `memory` holds StyleStack::kLanguagesBytes for the languages' tags,
   // followed by kLevelBytes for each open element: Levels() of them fit. The
@@ -247,8 +261,17 @@ class DocumentBlocks final {
   DocumentBlocks& operator=(const DocumentBlocks&) = delete;
   ~DocumentBlocks() = default;
 
-  // Begins a document: no element and no block is open.
+  // Begins a document: no element and no block is open. It forgets the counts
+  // of items of the document before.
   void Begin() noexcept;
+  // Begins the same document again, for a second walk through it. It keeps the
+  // counts of items that it made in the walk before, and numbers the items of
+  // each reversed list with no `start` down from its count.
+  void BeginAgain() noexcept;
+  // Whether a reversed list with no `start` has opened since Begin(): the
+  // numbers of its items are not right until a second walk, from BeginAgain().
+  // Always false after BeginAgain().
+  bool NeedsAgain() const noexcept { return needsAgain_; }
 
   // An element opens. `style` is what a cascade computed for it, and
   // `firstLetter` is what the cascade computed for its first letter. Sets
@@ -295,6 +318,11 @@ class DocumentBlocks final {
   // Tables nested deeper than it tracks, and rowspans beyond the columns it
   // tracks, in the document so far.
   std::uint32_t TablesLeftOut() const noexcept { return tablesLeftOut_; }
+  // Reversed lists with no `start` in the document so far whose count of items
+  // it does not have, and whose items it numbers up from 1: in a first walk,
+  // those past the first kMostCountedLists; in a second, those that the first
+  // walk did not count.
+  std::uint32_t ListsLeftOut() const noexcept { return listsLeftOut_; }
 
  private:
   struct Level;
@@ -316,6 +344,9 @@ class DocumentBlocks final {
     std::uint8_t columnSpan = 1;
     bool header = false;
   };
+  void BeginWalk() noexcept;
+  // Sets the number of a list, or of an item and the next number of its list.
+  void SetNumbers(std::string_view name, const XmlAttributes& attributes, bool list, Level& level) noexcept;
   void OpenTablePart(std::string_view name, const XmlAttributes& attributes, std::size_t index, bool block) noexcept;
   void CloseTablePart(std::size_t index) noexcept;
   void BeginRow(OpenTable& table) noexcept;
@@ -381,6 +412,18 @@ class DocumentBlocks final {
   std::size_t untrackedFrom_ = kNone;
   std::uint32_t tablesBegun_ = 0;
   std::uint32_t tablesLeftOut_ = 0;
+
+  // The counts of items of the reversed lists with no `start`, in the order
+  // in which they open, and how many of them the first walk counted; how many
+  // such lists have opened in this walk, and how many of them it numbers up;
+  // whether this walk is a second one; and whether such a list opened in a
+  // first walk.
+  std::array<std::int32_t, kMostCountedLists> counts_{};
+  std::uint32_t counted_ = 0;
+  std::uint32_t listsBegun_ = 0;
+  std::uint32_t listsLeftOut_ = 0;
+  bool again_ = false;
+  bool needsAgain_ = false;
 };
 
 }  // namespace bn::epub

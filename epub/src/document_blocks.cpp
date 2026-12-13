@@ -28,9 +28,10 @@ constexpr std::uint16_t kHasHeight = 1U << 3U;          // The book gave it a he
 constexpr std::uint16_t kBottomFromBook = 1U << 4U;     // Its bottom margin is the book's.
 constexpr std::uint16_t kPadBottomFromBook = 1U << 5U;  // Its bottom padding is the book's.
 constexpr std::uint16_t kBreakAfter = 1U << 6U;         // A page ends after it.
+constexpr std::uint16_t kCountsDown = 1U << 14U;        // A list whose items count down.
 constexpr auto kAwaits = static_cast<std::uint16_t>(kAwaitsItem | kAwaitsCell);
 constexpr auto kOwn = static_cast<std::uint16_t>(std::uint32_t{kBlock} | kAwaits | kHasHeight | kBottomFromBook |
-                                                 kPadBottomFromBook | kBreakAfter);
+                                                 kPadBottomFromBook | kBreakAfter | kCountsDown);
 
 constexpr std::uint16_t kCentred = 1U << 7U;  // A width, and `auto` for both side margins.
 constexpr std::uint16_t kKeepWithNext = 1U << 8U;
@@ -123,7 +124,9 @@ struct DocumentBlocks::Level {
   std::uint8_t list = 0;
   std::uint8_t heading = 0;  // Its own level, if it is a heading.
   std::uint8_t quotes = 0;   // How many quotations it is inside, itself among them.
-  std::uint16_t spare = 0;
+  // For a reversed list with no `start` in a first walk, one more than its
+  // place among the counts of items; 0 for anything else.
+  std::uint16_t counting = 0;
 };
 
 const char* BlockKindName(BlockKind kind) noexcept {
@@ -157,6 +160,24 @@ DocumentBlocks::DocumentBlocks(std::span<std::uint8_t> memory) noexcept
 }
 
 void DocumentBlocks::Begin() noexcept {
+  counted_ = 0;
+  again_ = false;
+  BeginWalk();
+}
+
+void DocumentBlocks::BeginAgain() noexcept {
+  // After a first walk, the counts of the lists that it opened are complete.
+  if (!again_) {
+    counted_ = std::min<std::uint32_t>(listsBegun_, kMostCountedLists);
+  }
+  again_ = true;
+  BeginWalk();
+}
+
+void DocumentBlocks::BeginWalk() noexcept {
+  listsBegun_ = 0;
+  needsAgain_ = false;
+  listsLeftOut_ = 0;
   stack_.Begin();
   open_ = false;
   record_ = {};
@@ -475,6 +496,70 @@ bool DocumentBlocks::BeginIfNone() noexcept {
   return true;
 }
 
+// A list numbers its items from its `start`, or from 1, and an `ol` that is
+// reversed counts down, from its `start` or from the count of its items. An
+// item takes the next number of its list, or the number its own `value` sets.
+void DocumentBlocks::SetNumbers(std::string_view name, const XmlAttributes& attributes, bool list,
+                                Level& level) noexcept {
+  const std::string_view wanted = list ? "start" : "value";
+  const bool ordered = list && Is(name, "ol");
+  std::int32_t asked = 0;
+  bool has = false;
+  bool reversed = false;
+  for (std::size_t i = 0; i < attributes.Count(); ++i) {
+    if (has && (reversed || !ordered)) {
+      break;  // Nothing it reads now can change what it found.
+    }
+    ++work_;
+    const std::string_view attribute = attributes.Name(i);
+    has = has || (attribute == wanted && Number(attributes.Value(i), asked));
+    reversed = reversed || (ordered && attribute == "reversed");
+  }
+  constexpr std::int32_t kLeast = std::numeric_limits<std::int32_t>::min();
+  constexpr std::int32_t kMost = std::numeric_limits<std::int32_t>::max();
+
+  if (list) {
+    level.number = has ? asked : 1;
+    if (reversed && !has) {
+      // Its first number is the count of its items: the first walk counts
+      // them, and the second uses the count.
+      const std::uint32_t place = listsBegun_;
+      listsBegun_ += listsBegun_ != std::numeric_limits<std::uint32_t>::max() ? 1U : 0U;
+      if (again_ && place < counted_) {
+        level.number = counts_[place];
+      } else if (!again_ && place < kMostCountedLists) {
+        needsAgain_ = true;
+        counts_[place] = 0;
+        level.counting = static_cast<std::uint16_t>(place + 1);
+        reversed = false;
+      } else {
+        listsLeftOut_ += listsLeftOut_ != std::numeric_limits<std::uint32_t>::max() ? 1U : 0U;
+        reversed = false;
+      }
+    }
+    level.flags = static_cast<std::uint16_t>(level.flags | (reversed ? kCountsDown : 0U));
+    return;
+  }
+
+  level.flags = static_cast<std::uint16_t>(level.flags | kAwaitsItem);
+  level.number = has ? asked : 1;
+  if (level.list == 0) {
+    return;
+  }
+  Level around = Load(level.list - 1U);
+  level.number = has ? asked : around.number;
+  if ((around.flags & kCountsDown) != 0) {
+    around.number = level.number == kLeast ? level.number : level.number - 1;
+  } else {
+    around.number = level.number == kMost ? level.number : level.number + 1;
+  }
+  if (around.counting != 0) {
+    std::int32_t& count = counts_[around.counting - 1U];
+    count += count != kMost ? 1 : 0;
+  }
+  Store(level.list - 1U, around);
+}
+
 BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& attributes, const CssStyle& style,
                                  const CssStyle& firstLetter, ElementStyle& said) noexcept {
   BlockChange change;
@@ -494,6 +579,7 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
   Level level = outsideKept == 0 ? Level{} : Load(outsideKept - 1);
   level.flags = static_cast<std::uint16_t>(level.flags & static_cast<std::uint16_t>(~kOwn));
   level.number = 0;
+  level.counting = 0;
   level.marginBottom = {};
   level.paddingBottom = {};
   level.height = {};
@@ -567,33 +653,12 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
   }
 
   if (kept) {
-    // A list numbers its items from its `start`, and an item takes the next
-    // number of its list, or the number its own `value` sets.
     const bool list = stack_.Lists(index) != (index == 0 ? 0 : stack_.Lists(index - 1));
-    const bool item = said.display == StyleDisplay::kListItem;
-    std::int32_t asked = 0;
-    bool has = false;
-    if (list || item) {
-      const std::string_view wanted = list ? "start" : "value";
-      for (std::size_t i = 0; i < attributes.Count() && !has; ++i) {
-        ++work_;
-        has = attributes.Name(i) == wanted && Number(attributes.Value(i), asked);
-      }
-    }
     if (list) {
       level.list = static_cast<std::uint8_t>(index + 1);
-      level.number = has ? asked : 1;
-    } else if (item) {
-      level.flags = static_cast<std::uint16_t>(level.flags | kAwaitsItem);
-      level.number = 1;
-      if (level.list != 0) {
-        Level around = Load(level.list - 1U);
-        level.number = has ? asked : around.number;
-        around.number = level.number == std::numeric_limits<std::int32_t>::max() ? level.number : level.number + 1;
-        Store(level.list - 1U, around);
-      } else if (has) {
-        level.number = asked;
-      }
+    }
+    if (list || said.display == StyleDisplay::kListItem) {
+      SetNumbers(name, attributes, list, level);
     }
     Store(index, level);
   } else if (block && index - levels_ < 64) {

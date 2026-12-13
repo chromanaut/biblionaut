@@ -109,6 +109,10 @@ For each target, the list below names the code that reads its input, and then wh
   - assigns a block in a table cell spans of 1 to 255 and a table depth of 1 to 4, and assigns a block outside any cell no cell information;
   - does no more work in a call than `MostWorkFor()` allows.
 
+  Where a reversed list needs a second walk through the document (`NeedsAgain()`), the target walks it again from `BeginAgain()`, with the same checks.
+  No call of that second walk needs a third walk.
+  The second walk begins and ends blocks, lines and floated text where the first did, and leaves out the same lists.
+
 - `document_sheets` feeds its input to `epub::DocumentSheets`.
   The input is a book of up to eight files held in memory.
   The target provides one of four amounts of memory each to the sheets' names, to a document's `<style>` text and to the rule table, and reads files in pieces of one of four sizes.

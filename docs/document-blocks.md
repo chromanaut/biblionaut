@@ -30,6 +30,16 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   An item's number is its own `value`, if it has one.
   Otherwise it is one more than the number of the item before it in its list, and the first item's number is the list's `start`, or 1.
   A rule has no marker.
+- **A reversed list** (`<ol reversed>`) counts down: each item's number is one less than the number of the item before it, or its own `value`.
+  Its first item's number is its `start`, or else the number of items in the list, as HTML specifies.
+  `DocumentBlocks` reads a document once, so it learns that number only at the list's end.
+  For a reversed list with no `start`, the caller therefore walks through the document a second time: `NeedsAgain()` returns true after the first walk, and the second walk begins with `BeginAgain()`, which keeps the counts.
+  In the first walk, `DocumentBlocks` numbers such a list's items up from 1, as it numbers any other list's.
+  The second walk numbers them down from the count, and reports the document's blocks.
+  A document with no such list needs one walk, and no book in `corpus/` has one.
+  `DocumentBlocks` counts the items of the first 16 such lists in a document (`kMostCountedLists`).
+  It numbers the items of any list after those up from 1, and `ListsLeftOut()` counts each such list.
+  `reversed` on a `ul` does nothing, as in HTML.
 - **`br`** ends a line of the open block.
   When no block is open, a `br` begins one, which produces the empty line that books mean by it.
   A `br` does this whatever display the book sets for it, unless the book hides it (`display: none`).
@@ -87,7 +97,7 @@ The caller recognizes which elements are pictures, and calls `Picture()` for eac
 
 **How much memory.**
 In memory that the caller provides, `DocumentBlocks` uses 360 bytes for the language tags and then 76 bytes for each open element, 28 of them for the `StyleStack`: 2,792 bytes for 32 open elements.
-Tracking tables and where each cell is uses 672 bytes in the object itself, whatever memory the caller provides, which makes a `DocumentBlocks` 912 bytes on the device.
+Tracking tables and where each cell is uses 672 bytes in the object itself, whatever memory the caller provides, and counting the items of reversed lists uses 80 more, which makes a `DocumentBlocks` 1,000 bytes on the device.
 `DocumentBlocks` keeps as many open elements as its memory has room for, and never more than 255 (`kMaxLevels`).
 The `StyleStack` counts an element nested deeper than that, and the element inherits the values of the deepest kept element.
 Such an element, if it is a block element, still ends the open block when it opens.
@@ -103,6 +113,8 @@ An element of a table looks at each of the 64 columns at most twice.
 ```
 ./build/host/tools/css/bn-css cascade --blocks chapter.xhtml book.css
 ```
+
+The tool walks through every document twice, so that it numbers a reversed list's items as a second walk does: it prints nothing in the first walk, and begins the second with `BeginAgain()` where the first walk needs it.
 
 For the style sheet in [Style sheets](css.md) and the document in [The rules table and the cascade](css-cascade.md):
 
@@ -155,7 +167,7 @@ The last paragraph's first letter is three times the text's size, and floated.
 With `--sum` it prints one line, with the checksum of those lines and the counts:
 
 ```
-blocks b58446c6 elements=8 lines=35 table_bytes=307 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 blocks=4 paragraphs=3 headings=1 list_items=0 rules=0 cells=0 line_ends=0 pictures=0 markers=0 first_letters=1 floated_letters=1 begin_floated=0 floated=0 centered=0 in_cells=0 tables_left_out=0 blocks_most_work=5 work_over=0 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0
+blocks b58446c6 elements=8 lines=35 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 blocks=4 paragraphs=3 headings=1 list_items=0 rules=0 cells=0 line_ends=0 pictures=0 markers=0 first_letters=1 floated_letters=1 begin_floated=0 floated=0 centered=0 in_cells=0 tables_left_out=0 lists_left_out=0 blocks_most_work=5 work_over=0 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0
 ```
 
 `tools/check-books.py --css-report` totals the blocks over the first documents of each book in a folder.
@@ -174,14 +186,15 @@ The blocks of the 141 documents that the script compared: 6895 blocks:
         53  in    4 books  a block centered by its margins
        930  in   11 books  a block in a table cell, which records where the cell is
          0  in    0 books  a table nested deeper than the tracked depth, or a rowspan beyond the tracked columns
+         0  in    0 books  a reversed list past those whose items are counted
   the most work for one call: 18 at the median, 64 for nine in ten, 64 at the most
 ```
 
 **How it is tested.**
 The unit tests have a test for each rule above.
 An end-to-end test (`tests/e2e/blocks_tool.py`) computes the blocks a second time in Python, by a different method.
-The firmware's code walks through a document once and reports what it knows about each block when the block begins.
+The firmware's code walks through a document once, or twice for a reversed list, and reports what it knows about each block when the block begins.
 The test instead keeps the whole document, flattens it into one list of positions, and answers every question from that list.
 The two must agree line for line on a document written to exercise every rule, and on 200 randomly generated documents with their style sheets.
 `tools/check-books.py` compares them on the first documents of real books.
-The fuzz target for the table and the cascade also finds a document's blocks, with text and pictures in the documents that it reads ([Fuzzing](fuzzing.md)).
+The fuzz target for the table and the cascade also finds a document's blocks, with text and pictures in the documents that it reads, and walks through a document a second time where a reversed list needs that ([Fuzzing](fuzzing.md)).

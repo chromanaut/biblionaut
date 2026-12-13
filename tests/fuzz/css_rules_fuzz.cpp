@@ -59,7 +59,10 @@
 //     began with it. A block in a table cell has spans of 1 to 255 and a
 //     table depth of 1 to kMostOpenTables, and a block outside any cell
 //     records nothing about a cell. No call does more work than
-//     MostWorkFor() allows.
+//     MostWorkFor() allows. Where a reversed list needs a second walk
+//     (NeedsAgain()), the target walks the document again from
+//     BeginAgain(): no call of that walk needs a third, and it reports the
+//     same changes and leaves out the same lists as the first.
 
 #include <algorithm>
 #include <array>
@@ -379,10 +382,15 @@ void CheckChange(const bn::epub::BlockChange& change, const bn::epub::DocumentBl
            (change.floatEnds ? 8U : 0U) + (change.shown ? 16U : 0U));
 }
 
+void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cascade, bn::epub::StyleStack& stack,
+          bn::epub::DocumentBlocks& blocks, std::size_t styleLevels, bn::test::CssReference* reference, bool secondWalk,
+          Said& said, Said& changes);
+
 // Walks the document with a cascade over `rules`, with a style stack beside
 // it that keeps `styleLevels` open elements, and with a DocumentBlocks that
-// keeps as many. If `reference` is given, the function runs it beside the
-// cascade, and the two must agree.
+// keeps as many; and walks it a second time if DocumentBlocks needs that. If
+// `reference` is given, the function runs it beside the cascade, and the two
+// must agree.
 Said Go(const CssRules& rules, std::span<const std::uint8_t> sheets, const std::vector<Step>& steps,
         std::size_t cascadeBytes, std::size_t styleLevels, bn::test::CssReference* reference) {
   std::vector<std::uint8_t> memory(cascadeBytes);
@@ -405,11 +413,53 @@ Said Go(const CssRules& rules, std::span<const std::uint8_t> sheets, const std::
   BN_FUZZ_CHECK(blocks.Levels() == styleLevels,
                 "what finds the blocks keeps another number of elements than it has room for");
   blocks.Begin();
+  Said said;
+  // The changes that DocumentBlocks reported in the first walk, without the
+  // records, and the reversed lists it left out.
+  Said firstChanges;
+  std::uint32_t firstListsLeftOut = 0;
+  for (bool second = false;; second = true) {
+    Said changes;
+    Walk(steps, rules, cascade, stack, blocks, styleLevels, reference, second, said, changes);
+    if (second) {
+      // The second walk numbers some items otherwise, and changes nothing else.
+      BN_FUZZ_CHECK(changes.digest == firstChanges.digest && blocks.ListsLeftOut() == firstListsLeftOut,
+                    "what finds the blocks reports other blocks, or leaves out other lists, in its second walk");
+      break;
+    }
+    if (!blocks.NeedsAgain()) {
+      break;
+    }
+    firstChanges = changes;
+    firstListsLeftOut = blocks.ListsLeftOut();
+    cascade.Begin(sheets);
+    if (reference != nullptr) {
+      reference->Begin({sheets.begin(), sheets.end()}, cascade.Levels());
+    }
+    stack.Begin();
+    blocks.BeginAgain();
+  }
+  for (std::size_t kind = 0; kind < bn::epub::kStyleLeftOutKinds; ++kind) {
+    said.Add(stack.LeftOut(static_cast<bn::epub::StyleLeftOut>(kind)));
+  }
+  return said;
+}
+
+// One walk through the document, for Go(): `secondWalk` is true for the
+// second walk of DocumentBlocks. `changes` receives the changes that
+// DocumentBlocks reports, without the records.
+void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cascade, bn::epub::StyleStack& stack,
+          bn::epub::DocumentBlocks& blocks, std::size_t styleLevels, bn::test::CssReference* reference, bool secondWalk,
+          Said& said, Said& changes) {
   bool blockOpen = false;
   bool blockFloated = false;
   std::vector<bool> nothing;  // For each open element, whether it or one it is inside has display `none`.
   std::uint32_t tooDeep = 0;
-  Said said;
+  // Adds the change that a call reported, without the record, to `changes`.
+  const auto add = [&changes](const bn::epub::BlockChange& change) {
+    changes.Add((change.ends ? 1U : 0U) + (change.begins ? 2U : 0U) + (change.lineEnds ? 4U : 0U) +
+                (change.floatEnds ? 8U : 0U) + (change.shown ? 16U : 0U));
+  };
   for (const Step& step : steps) {
     if (step.text || step.picture) {
       const bool hidden = !nothing.empty() && nothing.back();
@@ -419,6 +469,7 @@ Said Go(const CssRules& rules, std::span<const std::uint8_t> sheets, const std::
       BN_FUZZ_CHECK(blocks.Work() <= bn::epub::DocumentBlocks::MostWorkFor(0, step.name.size(), blocks.Levels()),
                     "text took more work of what finds the blocks than the most it says");
       CheckChange(change, blocks, false, blockOpen, blockFloated, said);
+      add(change);
       BN_FUZZ_CHECK(!change.lineEnds && !change.floatEnds, "a line or floated text ends at text");
       if (hidden) {
         BN_FUZZ_CHECK(!change.begins && !change.shown, "what is inside something that is nothing is shown");
@@ -445,6 +496,7 @@ Said Go(const CssRules& rules, std::span<const std::uint8_t> sheets, const std::
       BN_FUZZ_CHECK(blocks.Work() <= bn::epub::DocumentBlocks::MostWorkFor(0, 0, blocks.Levels()),
                     "a closing took more work of what finds the blocks than the most it says");
       CheckChange(change, blocks, true, blockOpen, blockFloated, said);
+      add(change);
       BN_FUZZ_CHECK(!hidden || (!change.ends && !change.floatEnds), "what is nothing ends a block as it closes");
       BN_FUZZ_CHECK(!change.begins && !change.lineEnds && !change.shown, "a closing begins something");
       if (!nothing.empty()) {
@@ -537,6 +589,8 @@ Said Go(const CssRules& rules, std::span<const std::uint8_t> sheets, const std::
       BN_FUZZ_CHECK(one.digest == two.digest,
                     "what finds the blocks says something else of an element than the stack of styles");
       CheckChange(change, blocks, true, blockOpen, blockFloated, said);
+      add(change);
+      BN_FUZZ_CHECK(!secondWalk || !blocks.NeedsAgain(), "what finds the blocks needs a third walk");
       BN_FUZZ_CHECK(!nothing.back() || (!change.ends && !change.begins && !change.lineEnds),
                     "what is nothing ends or begins a block as it opens");
       BN_FUZZ_CHECK(!change.floatEnds && !change.shown, "floated text ends, or text is shown, as an element opens");
@@ -558,10 +612,6 @@ Said Go(const CssRules& rules, std::span<const std::uint8_t> sheets, const std::
     }
   }
   BN_FUZZ_CHECK(cascade.Depth() == 0, "the document ended and the cascade has an element open");
-  for (std::size_t kind = 0; kind < bn::epub::kStyleLeftOutKinds; ++kind) {
-    said.Add(stack.LeftOut(static_cast<bn::epub::StyleLeftOut>(kind)));
-  }
-  return said;
 }
 
 void CheckTable(const CssRules& rules, std::size_t bytes) {

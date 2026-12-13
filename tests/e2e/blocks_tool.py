@@ -41,6 +41,7 @@ KIND_NAMES = ("paragraph", "heading", "list-item", "rule", "table-cell")
 WHOLE_NUMBER = re.compile(r"^[+-]?[0-9]{1,9}$")
 MOST_OPEN_TABLES = 4      # Nested tables that are tracked,
 MOST_TABLE_COLUMNS = 64   # and the columns of each over which rowspans are tracked.
+MOST_COUNTED_LISTS = 16   # Reversed lists with no `start` whose items are counted.
 NOTHING = (0, 0, 0)
 
 
@@ -160,7 +161,7 @@ class Blocks:
                        "line_ends": sum(1 for place in places if place[0] == "br"),
                        "pictures": sum(1 for place in places if place[0] == "picture"), "markers": 0,
                        "first_letters": 0, "floated_letters": 0, "begin_floated": 0, "floated": 0, "centered": 0,
-                       "in_cells": 0, "tables_left_out": self.tables_left_out}
+                       "in_cells": 0, "tables_left_out": self.tables_left_out, "lists_left_out": self.lists_left_out}
         self.lines = self.tell()
 
     def lay_out(self, element, around: tuple) -> None:
@@ -194,9 +195,25 @@ class Blocks:
         return first is not None and first < at
 
     def number_items(self) -> None:
-        """Each item's number: the next number in its list, or its own `value`."""
+        """Each item's number: the next number in its list, or its own `value`. A reversed `ol` counts down, from its
+        `start`, or from how many items it has; but of those with no `start`, only the first MOST_COUNTED_LISTS have
+        that count, and the others count up from 1."""
         self.numbers: dict[int, int] = {}
         next_of: dict[int, int] = {}
+        counting_down: set[int] = set()
+        self.lists_left_out = 0
+        counted = 0
+
+        def list_of(around: tuple):
+            """The list that an item belongs to: the innermost one around it."""
+            lists = [outer for outer in around if name_of(outer) in BULLETED | NUMBERED]
+            return lists[-1] if lists else None
+
+        items: dict[int, int] = {}
+        for what, element, around, _ in self.places:
+            if what == "open" and self.is_item(element) and list_of(around) is not None:
+                items[id(list_of(around))] = items.get(id(list_of(around)), 0) + 1
+
         for what, element, around, _ in self.places:
             if what != "open":
                 continue
@@ -208,13 +225,23 @@ class Blocks:
             if name_of(element) in BULLETED | NUMBERED:
                 start = asked("start")
                 next_of[id(element)] = 1 if start is None else start
+                if name_of(element) == "ol" and "reversed" in element.attributes:
+                    if start is not None:
+                        counting_down.add(id(element))
+                    elif counted < MOST_COUNTED_LISTS:
+                        counted += 1
+                        next_of[id(element)] = items.get(id(element), 0)
+                        counting_down.add(id(element))
+                    else:
+                        self.lists_left_out += 1
             elif self.is_item(element):
-                lists = [outer for outer in around if name_of(outer) in BULLETED | NUMBERED]
+                owner = list_of(around)
                 value = asked("value")
-                number = value if value is not None else next_of[id(lists[-1])] if lists else 1
+                number = value if value is not None else next_of[id(owner)] if owner is not None else 1
                 self.numbers[id(element)] = number
-                if lists:
-                    next_of[id(lists[-1])] = min(number + 1, 2**31 - 1)
+                if owner is not None:
+                    following = number - 1 if id(owner) in counting_down else number + 1
+                    next_of[id(owner)] = max(min(following, 2**31 - 1), -2**31)
 
     def place_cells(self) -> None:
         """Where each cell is in its table, as HTML lays out a table. Tables are numbered in the order they open,
@@ -559,6 +586,8 @@ DOCUMENT = b"""<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head><t
 <ol start="5" class="roman"><li>Five</li><li value="9">Nine</li><li>Ten</li><li class="plain">Plain</li>
 <li value="x">Twelve</li><ol><li>One of its own</li></ol></ol>
 <ol start="-2"><li>Minus two</li><li>Minus one</li></ol><ol start="1000000000"><li>One</li></ol>
+<ol reversed="reversed"><li>Three</li><li value="9">Nine</li><li><ol reversed=""><li>One of its own</li></ol></li></ol>
+<ol start="1" reversed=""><li>One</li><li>Zero</li></ol><ul reversed=""><li>Not reversed</li></ul>
 <p class="item">An item by its display</p><li>An item in no list</li><li value="7">With a value</li>
 <table><caption>A table</caption><tr><th>Head</th><td>Cell <p>and a paragraph</p> and more</td></tr>
 <tr><td><ul><li>An item in a cell</li></ul></td><td></td><td class="inl">In line</td></tr></table>
@@ -586,6 +615,9 @@ DOCUMENT = b"""<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head><t
 <h4>A <small>small</small> heading</h4><H5>Capitals</H5><h6 class="inl">In line</h6> beside it.
 </body></html>
 """
+# More reversed lists than DocumentBlocks counts the items of: it numbers the last of them up from 1.
+DOCUMENT = DOCUMENT.replace(b"</body>", b'<ol reversed=""><li>Two</li><li>One</li></ol>' * (MOST_COUNTED_LISTS - 1) +
+                            b"</body>")
 
 
 def random_document(rng: random.Random) -> bytes:
@@ -608,6 +640,8 @@ def random_document(rng: random.Random) -> bytes:
                                                                              "1234567890", "999999999"]) + "'"
         if rng.random() < 0.08:
             text += " type='" + rng.choice(["1", "a", "I", "disc", "square"]) + "'"
+        if rng.random() < 0.1:
+            text += " reversed=''"
         if rng.random() < 0.15:
             text += " " + rng.choice(["rowspan", "colspan"]) + "='" + rng.choice(["2", "3", "0", "x", "70", "300",
                                                                                 "+2", " 2"]) + "'"
@@ -694,9 +728,9 @@ def main() -> int:
             rounds += 1
             for key, value in counted.items():
                 seen[key] += value
-        # The random documents need not have tables nested five deep or a rowspan past column 64: the document
-        # written for the test has them.
-        expect(all(value for key, value in seen.items() if key != "tables_left_out"),
+        # The random documents need not have tables nested five deep, a rowspan past column 64 or more reversed
+        # lists than are counted: the document written for the test has them.
+        expect(all(value for key, value in seen.items() if key not in ("tables_left_out", "lists_left_out")),
                f"the random documents lack some kind of block: {seen}")
 
         expect(subprocess.run([tool, "cascade", "--blocks", str(work / "no-such-file.xhtml")], capture_output=True,

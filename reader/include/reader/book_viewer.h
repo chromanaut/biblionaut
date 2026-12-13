@@ -766,9 +766,10 @@ class BookViewer final : public Screen, private MenuSource {
   void ShowImportNote(bool atOnce) noexcept;
   void ShowNotImported() noexcept;
   void BeginDrawing() noexcept;
-  // Begins finding the titles of the chapter of the page found, unless they
-  // are found or being found.
-  void BeginTitles() noexcept;
+  // Begins finding the titles around the page that begins at `first` in the
+  // chapter of the page found, unless the titles found, or being found, serve
+  // that page.
+  void BeginTitles(layout::ChapterPlace first) noexcept;
   // One step of drawing the page found, which begins at `first`: first of
   // finding its chapter's titles, then of the drawer, and then placing the
   // lines above and below the page. Returns true once all are done.

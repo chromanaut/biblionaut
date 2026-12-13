@@ -1026,7 +1026,7 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
       drawer_.Begin(finder_.Reader(), chapter_, finder_.Lines(),
                     {.panel = panel_, .own = {letters_.get(), kLetterBytes}, .pictures = *pictures_}, margin_,
                     static_cast<std::uint16_t>(margin_ + lineRoom_), choices_.pageHeight);
-      BeginTitles();
+      BeginTitles(page_.next);
       drawnAhead_ = DrawnAhead::kDrawing;
       [[fallthrough]];
     case DrawnAhead::kDrawing: {
@@ -2371,15 +2371,15 @@ void BookViewer::BeginDrawing() noexcept {
   drawer_.Begin(finder_.Reader(), chapter_, finder_.Lines(),
                 {.panel = panel_, .own = {letters_.get(), kLetterBytes}, .pictures = *pictures_}, margin_,
                 static_cast<std::uint16_t>(margin_ + lineRoom_), choices_.pageHeight);
-  BeginTitles();
+  BeginTitles(page_.first);
   phase_ = Phase::kDrawing;
 }
 
-void BookViewer::BeginTitles() noexcept {
-  if (lineRoom_ == 0 || titles_.Begun(chapter_) || !shelf_.Bundle().IsOpen()) {
+void BookViewer::BeginTitles(layout::ChapterPlace first) noexcept {
+  if (lineRoom_ == 0 || titles_.Serves(chapter_, first) || !shelf_.Bundle().IsOpen()) {
     return;
   }
-  titles_.Begin(shelf_.Bundle(), shelf_.File(), chapter_, finder_.OpenRecord());
+  titles_.Begin(shelf_.Bundle(), shelf_.File(), chapter_, finder_.OpenRecord(), first);
 }
 
 bool BookViewer::DrawStep(layout::ChapterPlace first) noexcept {

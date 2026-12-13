@@ -40,6 +40,7 @@
 #include "reader/battery_level.h"
 #include "reader/book_importer.h"
 #include "reader/card_paths.h"
+#include "reader/chapter_titles.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "test_books.h"
@@ -801,6 +802,46 @@ TEST(BookViewer, PlacesAnEntryWhoseIdItCannotFindAtItsChaptersStart) {
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), 3U);
+}
+
+TEST(BookViewer, TitlesEachPageOfAChapterWithMoreEntriesThanItKeeps) {
+  // Forty entries in one chapter, one at an id at the start of each of its
+  // forty paragraphs: more than the viewer keeps at once. Their labels are one
+  // to seven letters long in turn, so the number of glyphs below a page tells
+  // which entry titles it. The contents list the entries in the chapter's
+  // order, and then in the reverse order.
+  constexpr std::size_t kEntries = 40;
+  static_assert(kEntries > bn::reader::ChapterTitles::kEntriesBefore + bn::reader::ChapterTitles::kEntriesAfter);
+  const auto letters = [](std::size_t entry) { return 1 + (entry % 7); };
+  for (const bool reversed : {false, true}) {
+    Fixture fixture;
+    fixture.pageLines = true;
+    fixture.image = ImageWithDigits();
+    BookChapter chapter = Short(kEntries);
+    std::vector<bn::test::BookContentsEntry> contents;
+    for (std::size_t i = 0; i < kEntries; ++i) {
+      const std::string id = "p" + std::to_string(i);
+      chapter.blocks[i].pieces.insert(chapter.blocks[i].pieces.begin(), bn::test::BookAnchor(id));
+      contents.push_back({.depth = 0, .document = 0, .id = id, .label = std::string("abcdefg", letters(i))});
+    }
+    if (reversed) {
+      std::ranges::reverse(contents);
+    }
+    fixture.Book("book", {chapter}, 700, {}, {}, {.title = "", .contents = contents});
+    fixture.Start();
+    fixture.Settle();
+    // Pages of eight paragraphs, each titled by the entry at its first: down
+    // to the chapter's last page, and back up to its first.
+    const std::vector<std::uint32_t> firsts = {0, 8, 16, 24, 32, 24, 16, 8, 0};
+    for (std::size_t page = 0; page < firsts.size(); ++page) {
+      if (page != 0) {
+        fixture.Go(page < 5 ? Button::kDown : Button::kUp);
+      }
+      const std::uint32_t block = firsts[page];
+      EXPECT_EQ(fixture.viewer->First().block, block) << (reversed ? "reversed, " : "") << "page " << page;
+      EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), letters(block)) << (reversed ? "reversed, " : "") << "page " << page;
+    }
+  }
 }
 
 TEST(BookViewer, CutsATitleTooLongForItsLineShortWithAnEllipsis) {

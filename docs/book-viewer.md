@@ -101,12 +101,13 @@ The drawer draws both lines into the page with its text, so they need no refresh
 
 The book's title is the one that the bundle records.
 The title of a page's part comes from the book's table of contents, as the bundle records it (`reader/chapter_titles.h`).
-When the viewer draws the first page of a chapter, it reads the contents and keeps the entries that point into the chapter's document, at most 32 of them.
-It finds where in the chapter each entry's id is, with a segment reader of its own that it allocates for that and frees afterward.
-A page's title is the label of the entry that is placed latest at or before the page's first line.
+A page's title is the label of the entry of the chapter's document that is placed latest at or before the page's first line.
 Among entries placed at the same line, it is the last in the contents' order, because a nested entry that begins where its parent does names the part more closely.
 A page before all of the chapter's entries, or in a chapter that has none, has the title of the last entry that points into the latest earlier document.
+To find the titles around a page, the viewer reads the contents and finds where in the chapter each entry's id is, with a segment reader of its own that it allocates for that and frees afterward.
 An entry whose id the chapter does not have is placed at the chapter's start.
+A document can have any number of entries, so the viewer keeps a window of them: of the entries placed at or before the page, the 8 placed latest, and of those placed after it, the 24 placed earliest.
+The window serves every page whose title it decides, so the viewer finds the titles again only for a page outside it: at or past the first entry after the page that it left out, or before the first entry that it kept at or before the page, where it left out earlier ones.
 
 The battery's charge is the level that the application works out on a device whose power port knows its battery ([Power](power.md), How much charge is left).
 The application passes that level to the viewer, and the line shows nothing at the right while there is no level.
@@ -519,11 +520,13 @@ The pages are the ones the desktop shows for the same bundle.
   - Only the T5's power port knows its battery, so the line shows the battery's charge on no other device ([Power](power.md)).
     The desktop's simulated power has a made-up battery, and shows its charge when `BN_ON_BATTERY` and `BN_BATTERY_MA` are set.
   - A page shows the title of the part that its first line is in, even where another part begins further down the page.
-  - The viewer keeps the first 32 entries of the contents that point into a chapter's document, and reads at most 160 bytes of each title.
+  - Each time the viewer finds the titles around a page, it searches for the id of every entry of the chapter's document, and the page waits for those searches.
+    In a document with more entries than its window holds, it finds them again about once for each 24 entries read forward, and for a page before the window.
+  - The viewer reads at most 160 bytes of each title.
 - **Memory**: the viewer occupies about 24 KB on the device.
   Most of that is the three page buffers through which it reads a bundle's file, its records and a chapter: the first two are the shelf's ([The book shelf](book-shelf.md)) and the third is the finder's.
   About 1.2 KB is the file through which the shelf reads and saves a book's place, about 1.4 KB the settings file and the settings last saved, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.
-  About 1.3 KB holds the book's title and the chapter's entries of the contents, for the lines above and below a page; while the viewer finds where a chapter's entries are, it allocates about 5.6 KB more for a segment reader and its page, and frees them afterward.
+  About 1.4 KB holds the book's title and the window of the chapter's entries of the contents, for the lines above and below a page; while the viewer finds where a chapter's entries are, it allocates about 5.6 KB more for a segment reader and its page, and frees them afterward.
   For the X4's panel, the viewer allocates about 90 KB more:
   - about 40 KB for the glyph list and a band;
   - about 24 KB in which the finder lays out pages (the breaker's nodes, the setter's records, the pager's entries, and records for 128 lines twice, [The page finder](page-finder.md));
@@ -569,7 +572,7 @@ They check:
 
 - that each line's glyphs are where its block's margin, indent and alignment and the line's top put them, at pen positions that the test works out;
 - pages laid out with a margin of 24, of 8 and of none, and a margin limited to a quarter of the panel's narrower side;
-- the lines above and below a page: the book's title centered above the text, and below it the chapter's title centered and the battery's charge at the right, all in the smaller size; the room they take from the page's text; nothing where the book has no title or contents and the battery no level; a title cut short with an ellipsis; and which entry of the contents titles each page, with two entries at one id, an id that the chapter does not have, and a chapter with no entry of its own;
+- the lines above and below a page: the book's title centered above the text, and below it the chapter's title centered and the battery's charge at the right, all in the smaller size; the room they take from the page's text; nothing where the book has no title or contents and the battery no level; a title cut short with an ellipsis; and which entry of the contents titles each page, with two entries at one id, an id that the chapter does not have, a chapter with no entry of its own, and a chapter with more entries than the window holds, listed in the contents in the chapter's order and in reverse, read down to its end and back;
 - that a list item whose marker would pass the panel's edge moves in so that its marker begins at the edge, at either margin;
 - that each run is in the face that its style specifies;
 - a page that begins part of the way down a block;

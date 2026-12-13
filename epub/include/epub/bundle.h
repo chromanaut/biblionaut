@@ -46,6 +46,16 @@
 // bytes lie past the end that slot records, and the next segment
 // overwrites them.
 //
+// The first commit after the bundle is opened copies every page of the
+// slot, since the older slot may hold anything, such as what a commit cut
+// short left there. After a commit, the older slot is the newer one as it
+// was before that commit. So a later commit writes only the pages in which
+// the two will differ. These are the first page, with the sequence number
+// and the segments' end, and the pages that hold the chapter's record and
+// the record that the last commit changed. They also include the last
+// page, with the checksum, which the commit computes from the changes alone
+// (core::Crc32Change). Either way, the slot ends up with the same bytes.
+//
 // Nothing that has been committed shares a sector of 512 bytes with
 // anything written after it: a card rewrites whole sectors, and a write
 // that is cut short may leave any part of them. So the slots begin on page
@@ -337,6 +347,10 @@ class BundleMaker {
 // reads each requested record from the file, with one read of storage, or
 // two where the record lies across two blocks of the file.
 //
+// Nothing else may write the file while the bundle has it open: a commit
+// takes the older slot to be as this object's last commit left it, and
+// a slot that anything else has changed fails its checksum.
+//
 // Used by one task.
 class Bundle {
  public:
@@ -426,6 +440,11 @@ class Bundle {
   // A chapter may be committed again: the commit replaces its record, and
   // leaves its old segment in place, unused.
   //
+  // The first commit after opening writes every page of a slot. Each later
+  // one writes at most six: the slot's first and last pages, and the page
+  // or two that hold each of this record and the record that the commit
+  // before it changed.
+  //
   // If the commit ends in anything but kOk, the bundle is no longer open.
   // The file then holds whatever opening it again finds: every chapter
   // committed earlier, and perhaps this one.
@@ -440,7 +459,7 @@ class Bundle {
     kSlot,         // and a slot from end to end.
     kFill,         // Committing: the segment padded to the end of its sector,
     kSyncSegment,  // and synced;
-    kCopy,         // the slot copied, with the changes;
+    kCopy,         // the slot, or the pages that change, copied with the changes;
     kSyncSlot,     // and synced.
     kTable,        // Checking: a table from end to end.
   };
@@ -473,6 +492,11 @@ class Bundle {
   // The pieces of committing.
   void Fill() noexcept;
   void Copy() noexcept;
+  // Where a chapter's record is in a slot.
+  static std::uint32_t RecordAt(std::size_t chapter) noexcept;
+  // The first page of the slot, from `from` on, that the commit writes: at
+  // or past the slot's end once it has written them all.
+  std::uint32_t NextPage(std::uint32_t from) const noexcept;
   // The piece of checking a table.
   void CheckSome() noexcept;
 
@@ -496,6 +520,13 @@ class Bundle {
   std::uint32_t sequence_ = 0;
   std::uint32_t dataEnd_ = 0;
   BundleTotals totals_;
+  // Whether the other slot is known to be the slot in force as it was
+  // before the last commit, which changed the record of `lastChapter_`: so
+  // after a commit that this object made since it opened the bundle. That
+  // commit also leaves the checksum of the slot in force.
+  bool otherIsBefore_ = false;
+  std::size_t lastChapter_ = 0;
+  std::uint32_t inForceChecksum_ = 0;
 
   // The current piece of work: how far through a slot or a table it is,
   // and the checksum of the bytes it has processed so far.
@@ -514,12 +545,15 @@ class Bundle {
   // Checking: which table.
   std::size_t table_ = 0;
   // Committing: which chapter, its old and new records, and where the
-  // segments will end.
+  // segments will end. And whether the commit writes only the pages in
+  // which the two slots differ, with the checksum of the slot it writes,
+  // computed from the changes, in `checksum_`.
   std::size_t chapter_ = 0;
   BundleChapter before_;
   BundleChapter after_;
   std::array<std::uint8_t, kBundleChapterBytes> changed_{};
   std::uint32_t newDataEnd_ = 0;
+  bool partial_ = false;
   std::uint32_t commitBegan_ = 0;  // When BeginCommit() was called, for the trace.
 };
 

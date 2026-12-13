@@ -4014,6 +4014,13 @@ def bundle_seeds() -> None:
     # on either side of it.
     larger = bundle_file(60, 2, some(30), some(200), [(46, some(600)), (45, some(1)), (47, some(1100)), (59, None)])
     seed("slots-of-two-pages", 0xF8, larger)
+    # Slots of four pages. The target commits chapter 0 and then chapter 46,
+    # whose record spans the first two pages, so its second commit writes
+    # the first, second and fourth pages and leaves the third as it was.
+    # Its bytes come from no random draw, so the seeds after it stay as
+    # they were.
+    seed("slots-of-four-pages", 0x0C,
+         bundle_file(150, 1, b"strings", b"contents", [(46, bytes(range(256)) * 2), (149, None)]))
     # Tables that begin partway through a page of the file and continue
     # over the next.
     seed("tables-over-several-pages", 0x1C, bundle_file(5, 100, some(70), some(3000), [(3, some(200))]))

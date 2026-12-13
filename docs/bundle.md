@@ -38,6 +38,17 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
   Opening chooses the slot with the higher sequence number that passes its checksum.
   So if the power fails before the new slot is complete, the other slot remains, and that slot does not record the new segment: the segment's bytes lie past the end that slot records, and the next segment overwrites them.
   At most the chapter being added is lost.
+- **After the first commit, a commit writes only the pages that change.**
+  The first commit after the bundle is opened copies every page of the newer slot, since the older slot may hold anything, such as what a commit cut short left there.
+  After a commit, the older slot is the newer one as it was before that commit, and the bundle knows which record that commit changed.
+  So each later commit writes only the pages in which the two slots will differ.
+  These are the first page, with the sequence number and the segments' end, and the last, with the checksum.
+  They also include the page or two that hold the chapter's record, and the page or two that hold the record that the last commit changed.
+  That is at most six pages, however many documents the book has.
+  The commit computes the new checksum from the old one and the bytes that change (`core::Crc32Change`), without reading the rest of the slot, since a CRC is linear in the bytes it covers.
+  Either way, the slot ends up with the same bytes.
+  A commit takes the older slot to be as the bundle's own last commit left it, so nothing else may write the file while a bundle has it open.
+  The book viewer adds each chapter it imports to the bundle that its shelf keeps open while the book is open ([The book viewer](book-viewer.md)), and `bn-bundle import` and the import check keep one bundle open for all the chapters they import, so each copies the whole slot only at its first commit after opening the bundle.
 - **Nothing committed shares a sector with anything written later.**
   A card writes whole sectors of 512 bytes, and a write that is interrupted may leave any part of them.
   So the slots begin on page boundaries and are written in whole pages, and every segment begins on a sector boundary and is padded to the end of its last sector before it is committed.
@@ -48,7 +59,8 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
 - **A piece at a time.**
   Opening, committing and checking a table each start with a call that begins the work, and then the caller calls `Step()` until it reports that there is no more to do.
   A step reads at most one page of the file, writes at most one, and syncs at most once, however many documents the book has.
-  A slot is 4 KB for a book of up to 46 documents and 180 KB for a book of 2,014, and the bundle reads the whole slot when it opens and writes the whole slot at every commit.
+  A slot is 4 KB for a book of up to 46 documents and 180 KB for a book of 2,014.
+  The bundle reads the whole slot when it opens, and writes the whole slot at the first commit after that and at most six pages of it at each later one.
   Each step of a commit is a span in the trace, named for what it did (`epub/commit_fill`, `epub/commit_sync_segment`, `epub/commit_copy` with the page of the slot it copied, `epub/commit_sync_slot`), and the whole commit is the span `epub/bundle_commit`, with the chapter's number.
   With the card's own spans inside them ([Storage](storage.md)), a trace shows which of a commit's steps the card made slow.
 - **Memory**: one page of 4,096 bytes that the caller owns, beginning at a multiple of four so that a card's driver can use it directly.
@@ -74,8 +86,9 @@ Each test also chooses what the card keeps of the bytes written since the last s
 A card may keep the bytes written to it in any order until the code syncs it.
 One test creates a bundle and commits six chapters to it.
 It cuts the power at every change to the card that this involves, in each of those four ways, and cuts the write in progress short in eight ways: about 2,000 cuts.
+It does this for a book whose slots are a page each, and for one whose slots are three pages, where the commits after the first write only the pages that change.
 After each cut, the file is either not a bundle, which only an unfinished creation leaves, or a bundle in which every chapter is as the last commit that returned left it, or as the commit in progress would have left it, with all of its segment.
-The test then commits another chapter to such a bundle.
+The test then commits two more chapters to such a bundle, the second of which writes only the pages that change.
 A second test cuts the power twice: first while the card holds a segment whose chapter the bundle does not record yet, and again while the test writes another segment over that one, with the card keeping only its last write.
 The sync between writing a segment and writing its slot ensures that a chapter recorded after that has its own segment.
 
@@ -87,9 +100,10 @@ Beside the power-loss tests, `tests/unit/epub/bundle_test.cpp` checks:
 - a change to any one byte of the header page or of the slot in force;
 - headers and slots that pass their checksums but contain values none should;
 - records that lie across two pages of a slot;
+- which pages of a slot each commit writes, and that a commit that writes only the pages that change leaves the same bytes as one that copies the whole slot;
 - and that a step stays within one page of work for a book of 2,014 documents.
 
-The fuzz target `bundle` opens a file, reads its records and the book's strings, checks its tables, commits a chapter to it and opens it again ([Fuzzing](fuzzing.md)).
+The fuzz target `bundle` opens a file, reads its records and the book's strings, checks its tables, commits two chapters to it, the second writing only the pages that change, and opens it again ([Fuzzing](fuzzing.md)).
 `tests/fuzz/make_seeds.py`, which shares none of this code, writes its seeds, and each seed opens as what the script wrote it to be.
 
 ## A bundle made from a book

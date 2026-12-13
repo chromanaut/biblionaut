@@ -787,7 +787,7 @@ idpf-epub3-samples/linear-algebra.epub: import: chapter 92: whole, 5 blocks, 111
 idpf-epub3-samples/linear-algebra.epub: import: chapter 93: whole, 4 blocks, 5971 characters, 6380 bytes, 0 left out, directory cf163814; 0 dropped, 87 steps.
 idpf-epub3-samples/linear-algebra.epub: import: chapters: 94 whole, 0 cut short, 0 refused, 0 no document; 4342 blocks, 787526 characters, 0 left out; segments of 1067523 bytes.
 idpf-epub3-samples/linear-algebra.epub: import: 0 blocks begin with a drop cap; the importer took 51078 steps; 0 pictures, 0 of them none of the book's, 0 standing by themselves; 0 sizes read.
-idpf-epub3-samples/linear-algebra.epub: import: imported: 801 reads of 3202 KB, 684 writes of 2193 KB, 188 syncs.
+idpf-epub3-samples/linear-algebra.epub: import: imported: 756 reads of 3022 KB, 639 writes of 2013 KB, 188 syncs.
 idpf-epub3-samples/linear-algebra.epub: import: memory: the table of rules 3974 (0 rules left out), the names of its sheets 39.
 idpf-epub3-samples/linear-algebra.epub: import: read back: 1127424 bytes; records 3f5e7469, bundle d4bd4393.
 idpf-epub3-samples/linear-algebra.epub: import: read back: 479 reads of 1910 KB.
@@ -959,7 +959,7 @@ idpf-epub3-samples/moby-dick.epub: import: chapter 142: whole, 9 blocks, 527 cha
 idpf-epub3-samples/moby-dick.epub: import: chapter 143: whole, 142 blocks, 4166 characters, 21309 bytes, 0 left out, directory b8d76f9e; 0 dropped, 80 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapters: 144 whole, 0 cut short, 0 refused, 0 no document; 2979 blocks, 1226941 characters, 0 left out; segments of 1508325 bytes.
 idpf-epub3-samples/moby-dick.epub: import: 0 blocks begin with a drop cap; the importer took 5444 steps; 2 pictures, 0 of them none of the book's, 2 standing by themselves; 2 sizes read.
-idpf-epub3-samples/moby-dick.epub: import: imported: 1106 reads of 4422 KB, 1159 writes of 3816 KB, 288 syncs.
+idpf-epub3-samples/moby-dick.epub: import: imported: 917 reads of 3666 KB, 970 writes of 3060 KB, 288 syncs.
 idpf-epub3-samples/moby-dick.epub: import: memory: the table of rules 2134 (0 rules left out), the names of its sheets 22.
 idpf-epub3-samples/moby-dick.epub: import: read back: 1597440 bytes; records 08d88cd8, bundle 9c6f433e.
 idpf-epub3-samples/moby-dick.epub: import: read back: 707 reads of 2828 KB.
@@ -1376,7 +1376,7 @@ standard-ebooks/herman-melville_moby-dick.epub: import: chapter 143: whole, 6 bl
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 144: whole, 7 blocks, 2075 characters, 2842 bytes, 0 left out, directory c5ac2c93; 0 dropped, 35 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapters: 145 whole, 0 cut short, 0 refused, 0 no document; 3104 blocks, 1229523 characters, 0 left out; segments of 1517045 bytes.
 standard-ebooks/herman-melville_moby-dick.epub: import: 0 blocks begin with a drop cap; the importer took 6339 steps; 4 pictures, 0 of them none of the book's, 3 standing by themselves; 4 sizes read.
-standard-ebooks/herman-melville_moby-dick.epub: import: imported: 1163 reads of 4650 KB, 1168 writes of 3838 KB, 290 syncs.
+standard-ebooks/herman-melville_moby-dick.epub: import: imported: 972 reads of 3886 KB, 977 writes of 3074 KB, 290 syncs.
 standard-ebooks/herman-melville_moby-dick.epub: import: memory: the table of rules 4802 (0 rules left out), the names of its sheets 50.
 standard-ebooks/herman-melville_moby-dick.epub: import: read back: 1600000 bytes; records 0a092087, bundle 0b3f9f48.
 standard-ebooks/herman-melville_moby-dick.epub: import: read back: 711 reads of 2841 KB.

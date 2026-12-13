@@ -184,7 +184,7 @@ For each target, the list below names the code that reads its input, and then wh
   The composer finishes each piece in no more calls than the piece's byte count plus two, and after a flush it holds nothing.
 
 - `bundle` feeds its input to `epub::Bundle`.
-  The target opens a file one step at a time, reads its records and the book's strings, checks its tables, commits a chapter to it, and opens the file again.
+  The target opens a file one step at a time, reads its records and the book's strings, checks its tables, commits two chapters to it, and opens the file again.
   The input specifies the file's length and the pieces of the file that are not zero, because a bundle is mostly empty pages.
   The input also chooses whether the target repairs the checksums of the header page and the slots or leaves them as they are.
 
@@ -195,9 +195,13 @@ For each target, the list below names the code that reads its input, and then wh
   Each of the book's strings matches what the string table holds, truncated to the room available, or the bundle reports it damaged where a length before it runs past the table's end.
   Reading a string takes at most ten reads from storage.
   Each table checks as whole or as damaged, according to its actual state.
-  A committed chapter is found again when the file is opened afresh, with the next sequence number, and with every other record unchanged.
-  The commit writes one page of a slot per step, to one slot only, and writes nothing over the header page or the tables.
-  Once the target corrupts the slot that the commit wrote, the file opens as the bundle it was before.
+  The committed chapters are found again when the file is opened afresh, with the sequence number two past the one before, and with every other record unchanged.
+  Each commit writes one page of a slot per step, to one slot only, and writes nothing over the header page or the tables.
+  Once the target corrupts the slot that a commit wrote, the file opens as the bundle it was before that commit.
+  The first commit writes every page of its slot.
+  The second commit is of the chapter 46 records further on, counting round from the first chapter, which in a small book can be the same chapter.
+  It writes the other slot, and only the pages in which the two slots differ: at most six.
+  The slot it writes passes its checksum, which the target computes itself.
   A file that opens has a header page and a slot that pass their checksums, which the target computes itself.
 
 - `book_bundle` feeds its input to `epub::BookBundler`, which reads a book's package and builds its bundle one step at a time, twice.

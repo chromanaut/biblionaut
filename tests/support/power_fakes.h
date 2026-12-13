@@ -35,6 +35,10 @@ class FakePower final : public core::Power {
 
   [[nodiscard]] bool ExternalPower() noexcept override { return external; }
 
+  [[nodiscard]] bool ChargeDone() noexcept override { return chargeDone; }
+
+  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return model; }
+
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeping; }
 
   bool CanSleep() noexcept override { return canSleep; }
@@ -51,6 +55,8 @@ class FakePower final : public core::Power {
   bool external = true;
   core::BatteryReading battery{.ok = true, .calibrated = true, .millivolts = 4000, .least = 3990, .most = 4010};
   core::BatteryCurrent current;  // No gauge, unless a test provides one.
+  bool chargeDone = false;
+  const core::BatteryModel* model = nullptr;  // None, unless a test provides one.
   core::SleepStats sleeping;
   bool canSleep = false;
   int sleeps = 0;

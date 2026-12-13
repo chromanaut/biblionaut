@@ -11,6 +11,7 @@
 #include "core/start.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
+#include "reader/battery_level.h"
 #include "reader/device_check.h"
 #include "reader/pattern_viewer.h"
 
@@ -40,12 +41,15 @@ namespace bn::reader {
 //     which the check reads once a second: the mean of its readings since
 //     the last line, the least and the most of them, how many there were;
 //     and, from the last reading, the charge the gauge counts as remaining,
-//     the charge it counts a full battery as holding, and the percentage
-//     it reports;
+//     the charge it counts a full battery as holding, the percentage it
+//     reports, and the charge it has counted out of the battery; and, on a
+//     device whose port knows its battery (core::Power::Model()), the
+//     level that the application works out (reader/battery_level.h);
 //   - a line for each button event when it happens, with how long after
 //     the reading that first showed the event the application received it;
 //   - a line for each refresh, with how long it took;
-//   - a line when USB power is connected or disconnected;
+//   - a line when USB power is connected or disconnected, and when the
+//     charger reports the charge done;
 //   - with page turns (below), a line at the start of each phase.
 //
 // With page turns in its settings, the check alternates two phases of the
@@ -156,7 +160,7 @@ class PowerCheck final : public DeviceCheck {
   // Reads the gauge, if there is one, and adds its reading to the counts.
   void ReadCurrent() noexcept;
   // After the interval line, on a device that has a gauge.
-  void WriteGaugeLine(std::uint64_t now) noexcept;
+  void WriteGaugeLine(std::uint64_t now, const core::BatteryReading& battery) noexcept;
   // Writes a line to the file, if there is one, and sends it on the stream.
   void Put(std::string_view line) noexcept;
   // Sends a line on the stream only.
@@ -175,6 +179,7 @@ class PowerCheck final : public DeviceCheck {
   State state_ = State::kIdle;
   bool holdingAwake_ = false;
   bool external_ = false;
+  bool chargeDone_ = false;
   core::FileHandle file_ = core::kNoFile;
   std::uint32_t number_ = 0;
   std::uint32_t offset_ = 0;  // Where the next line goes in the file.
@@ -203,6 +208,9 @@ class PowerCheck final : public DeviceCheck {
   std::uint16_t remainingMah_ = 0;
   std::uint16_t fullMah_ = 0;
   std::uint16_t percent_ = 0;
+  std::int16_t countedOutMah_ = 0;
+  // The level, as the application works it out.
+  BatteryLevel level_;
   bool hasGauge_ = false;  // The gauge has returned a reading since the start.
   std::uint64_t nextCurrentUs_ = 0;
   // Their values at the last line, or when the check last looked.

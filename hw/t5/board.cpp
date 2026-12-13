@@ -55,6 +55,10 @@ constexpr std::uint8_t kGaugeBatteryStatus = 0x0A;  // Flags (table 2-6).
 constexpr std::uint8_t kGaugeCurrent = 0x0C;        // Milliamps, signed.
 constexpr std::uint8_t kGaugeRemaining = 0x10;      // Milliamp hours.
 constexpr std::uint8_t kGaugeFull = 0x12;           // Milliamp hours.
+// Milliamp hours counted out of the battery, down while it charges, below
+// zero once more has gone in than came out; cleared when the gauge counts
+// the battery full. Signed (esp32/battery_gauge.h).
+constexpr std::uint8_t kGaugeCountedOut = 0x22;
 constexpr std::uint8_t kGaugeCycles = 0x2A;
 constexpr std::uint8_t kGaugeCharge = 0x2C;     // Percent of the full charge.
 constexpr std::uint8_t kGaugeHealth = 0x2E;     // The full charge as a percent of the design capacity.
@@ -225,21 +229,23 @@ void SayGaugeSetup() noexcept {
   std::uint16_t design = 0;
   std::uint16_t full = 0;
   std::uint16_t remaining = 0;
+  std::uint16_t countedOut = 0;
   std::uint16_t health = 0;
   std::uint16_t cycles = 0;
   std::uint16_t battery = 0;
   std::uint16_t operation = 0;
   if (!ReadWord(kGauge, kGaugeDesign, design) || !ReadWord(kGauge, kGaugeFull, full) ||
-      !ReadWord(kGauge, kGaugeRemaining, remaining) || !ReadWord(kGauge, kGaugeHealth, health) ||
-      !ReadWord(kGauge, kGaugeCycles, cycles) || !ReadWord(kGauge, kGaugeBatteryStatus, battery) ||
-      !ReadWord(kGauge, kGaugeOperation, operation)) {
+      !ReadWord(kGauge, kGaugeRemaining, remaining) || !ReadWord(kGauge, kGaugeCountedOut, countedOut) ||
+      !ReadWord(kGauge, kGaugeHealth, health) || !ReadWord(kGauge, kGaugeCycles, cycles) ||
+      !ReadWord(kGauge, kGaugeBatteryStatus, battery) || !ReadWord(kGauge, kGaugeOperation, operation)) {
     esp_rom_printf("T5: gauge: the read of its settings failed\n");
     return;
   }
   esp_rom_printf(
-      "T5: gauge: design capacity %u mAh; full charge %u mAh, remaining %u mAh, health %u percent, %u "
-      "cycles\n",
-      unsigned{design}, unsigned{full}, unsigned{remaining}, unsigned{health}, unsigned{cycles});
+      "T5: gauge: design capacity %u mAh; full charge %u mAh, remaining %u mAh, counted out %d mAh, health %u "
+      "percent, %u cycles\n",
+      unsigned{design}, unsigned{full}, unsigned{remaining}, int{static_cast<std::int16_t>(countedOut)},
+      unsigned{health}, unsigned{cycles});
   const unsigned access = (unsigned{operation} >> kGaugeAccessShift) & kGaugeAccessMask;
   const char* accessName = "access unknown";
   if (access == 3U) {
@@ -262,7 +268,10 @@ void SayCharger() noexcept {
     return;
   }
   const unsigned bits = part;
-  esp_rom_printf("T5: charger: part %u, revision %u; status %02X\n", (bits >> 3U) & 0x7U, bits & 0x3U, status);
+  // REG0B bits 4 and 3, CHRG_STAT (SLUSC76C, section 9.4.12).
+  constexpr std::array<const char*, 4> kCharging = {"not charging", "precharging", "fast charging", "charge done"};
+  esp_rom_printf("T5: charger: part %u, revision %u; status %02X: %s\n", (bits >> 3U) & 0x7U, bits & 0x3U, status,
+                 kCharging[(unsigned{status} >> 3U) & 0x3U]);
 }
 
 void SayClock() noexcept {

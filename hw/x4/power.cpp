@@ -170,6 +170,10 @@ class X4PowerPort final : public core::Power {
 
   [[nodiscard]] bool ExternalPower() noexcept override { return gpio_get_level(kPinUsbPower) != 0; }
 
+  // The firmware reads no charging status on the X4, which has no gauge.
+  [[nodiscard]] bool ChargeDone() noexcept override { return false; }
+  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return nullptr; }
+
   [[nodiscard]] core::SleepStats Sleeping() noexcept override {
     return {.asleepUs = asleepUs_.load(std::memory_order_relaxed), .sleeps = sleeps_.load(std::memory_order_relaxed)};
   }

@@ -138,6 +138,11 @@ class PaperS3PowerPort final : public core::Power {
 
   [[nodiscard]] bool ExternalPower() noexcept override { return UsbDetectMillivolts() > kUsbPresentMv; }
 
+  // The charger's line shows only whether it charges, and without a gauge
+  // the port has nothing to count the battery's charge with.
+  [[nodiscard]] bool ChargeDone() noexcept override { return false; }
+  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return nullptr; }
+
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
   bool CanSleep() noexcept override { return false; }

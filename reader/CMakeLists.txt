@@ -7,6 +7,7 @@
 add_library(bn_reader STATIC
   src/actions.cpp
   src/app.cpp
+  src/battery_level.cpp
   src/book_check.cpp
   src/card_paths.cpp
   src/book_importer.cpp

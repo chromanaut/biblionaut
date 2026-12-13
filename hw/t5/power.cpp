@@ -41,9 +41,21 @@ constexpr std::uint32_t kClockHz = 400000;
 constexpr int kTimeoutMs = 20;
 
 // REG0B, the charger's status. Bit 2, PG_STAT: the input is present and
-// good.
+// good. Bits 4 and 3, CHRG_STAT: 11 when the charge has terminated, the
+// battery full.
 constexpr std::uint8_t kChargerStatus = 0x0B;
 constexpr unsigned kPowerGood = 0x04U;
+constexpr unsigned kChargeStateMask = 0x18U;
+constexpr unsigned kChargeTerminated = 0x18U;
+
+// The T5's battery, as measured on a T5 that ran from full until its
+// battery read 3,400 mV, awake, with its front light on and its panel
+// refreshing every 10 s half the time (docs/power.md, How much charge is
+// left). It gave 1,462 mAh; the voltages are those at each tenth of that.
+constexpr core::BatteryModel kT5Battery = {
+    .capacityMah = 1460,
+    .millivoltsAtTenths = {3398, 3484, 3542, 3577, 3603, 3636, 3698, 3776, 3865, 3963, 4098},
+};
 // REG09. Bit 5, BATFET_DIS: disconnects the battery, which is ship mode.
 // Bit 3, BATFET_DLY: if set, the disconnect happens only after 10 to 15 s.
 constexpr std::uint8_t kChargerControl = 0x09;
@@ -100,11 +112,17 @@ class T5PowerPort final : public core::Power {
     std::uint16_t mah = 0;
     std::uint16_t fullMah = 0;
     std::uint16_t percent = 0;
+    std::int16_t countedOut = 0;
     if (!ready_ || !gauge_.Milliamps(milliamps) || !gauge_.RemainingMah(mah) || !gauge_.FullMah(fullMah) ||
-        !gauge_.Percent(percent)) {
+        !gauge_.Percent(percent) || !gauge_.CountedOutMah(countedOut)) {
       return {};
     }
-    return {.ok = true, .milliamps = milliamps, .remainingMah = mah, .fullMah = fullMah, .percent = percent};
+    return {.ok = true,
+            .milliamps = milliamps,
+            .remainingMah = mah,
+            .fullMah = fullMah,
+            .percent = percent,
+            .countedOutMah = countedOut};
   }
 
   [[nodiscard]] bool ExternalPower() noexcept override {
@@ -115,11 +133,20 @@ class T5PowerPort final : public core::Power {
     std::uint8_t status = 0;
     if (ReadCharger(kChargerStatus, status)) {
       external_ = (unsigned{status} & kPowerGood) != 0;
+      chargeDone_ = external_ && (unsigned{status} & kChargeStateMask) == kChargeTerminated;
       asked_ = true;
       askedUs_ = now;
     }
     return external_;
   }
+
+  // From the same reading of the charger's status as ExternalPower().
+  [[nodiscard]] bool ChargeDone() noexcept override {
+    static_cast<void>(ExternalPower());
+    return chargeDone_;
+  }
+
+  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kT5Battery; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
@@ -155,6 +182,7 @@ class T5PowerPort final : public core::Power {
   std::int64_t askedUs_ = 0;
   bool asked_ = false;
   bool external_ = false;
+  bool chargeDone_ = false;
   bool started_ = false;
   bool ready_ = false;
 };

@@ -20,6 +20,8 @@ class X3PowerPort final : public core::Power {
   [[nodiscard]] core::BatteryReading Battery() noexcept override { return {}; }
   [[nodiscard]] core::BatteryCurrent Current() noexcept override { return {}; }
   [[nodiscard]] bool ExternalPower() noexcept override { return false; }
+  [[nodiscard]] bool ChargeDone() noexcept override { return false; }
+  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return nullptr; }
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
   bool CanSleep() noexcept override { return false; }
   void Sleep() noexcept override {}

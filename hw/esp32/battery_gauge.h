@@ -42,6 +42,13 @@ class BatteryGauge {
   [[nodiscard]] bool FullMah(std::uint16_t& mah) noexcept;
   // RemainingMah() as a percentage of FullMah(), rounded up.
   [[nodiscard]] bool Percent(std::uint16_t& percent) noexcept;
+  // The charge that the gauge has counted out of the battery: it rises
+  // while the battery discharges and falls while it charges, and the gauge
+  // clears it when it counts the battery as full (RawCoulombCount()). TI
+  // calls it unsigned, but on a T5 that the gauge never counted as full it
+  // ran below zero (a reading of 63,812), so this reads it as signed
+  // (core::BatteryCurrent::countedOutMah).
+  [[nodiscard]] bool CountedOutMah(std::int16_t& mah) noexcept;
   // Tenths of a degree Celsius, as its sensor measures them.
   [[nodiscard]] bool TenthsCelsius(std::int32_t& tenths) noexcept;
 

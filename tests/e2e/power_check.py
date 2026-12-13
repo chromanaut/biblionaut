@@ -35,7 +35,7 @@ EVENT = re.compile(r"t=(\d+) (press|release|hold) (back|confirm|left|right|up|do
                    r"(\d+) us after the reading that first showed it$")
 REFRESH = re.compile(r"t=(\d+) refresh (\d+) took (\d+) us$")
 GAUGE = re.compile(r"t=(\d+) gauge ma=(-?\d+) lo=(-?\d+) hi=(-?\d+) readings=(\d+) mah=(\d+) full_mah=(\d+) "
-                   r"percent=(\d+)$")
+                   r"percent=(\d+) counted_mah=(-?\d+) level=(-|\d+)$")
 PHASE = re.compile(r"t=(\d+) the check turns (a page every 250 ms|no pages) from now$")
 
 
@@ -142,9 +142,10 @@ def main() -> int:
                 expect(gauge is not None and gauge[1] == INTERVAL.match(line)[1],
                        f"no gauge line, or the wrong one, follows {line!r}:\n{said}")
                 expect(gauge[2] == gauge[3] == gauge[4] == "-38" and int(gauge[5]) >= 1 and gauge[6] == "1000" and
-                       gauge[7] == "2000" and gauge[8] == "50",
-                       f"the gauge line should report the current the test set, as drawn, and the charges and "
-                       f"percentage that the desktop's gauge counts: {gauge[0]}")
+                       gauge[7] == "2000" and gauge[8] == "50" and gauge[9] == "0" and gauge[10] == "-",
+                       f"the gauge line should report the current the test set, as drawn, the charges and "
+                       f"percentage that the desktop's gauge counts, and no level, since the desktop has no model "
+                       f"of its battery: {gauge[0]}")
         for line in lines[1:]:
             expect(bool(INTERVAL.match(line) or GAUGE.match(line) or EVENT.match(line) or REFRESH.match(line)),
                    f"the power check wrote a line that this test does not recognize: {line!r}")

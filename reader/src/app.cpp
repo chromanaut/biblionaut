@@ -9,6 +9,7 @@
 #include "epub/memory_budget.h"
 #include "hw/platform.h"
 #include "hyphenation/built_in.h"
+#include "log_line.h"
 #include "reader/book_check.h"
 #include "reader/book_viewer.h"
 #include "reader/drawing_viewer.h"
@@ -88,7 +89,8 @@ App::App(const Services& services) noexcept
     : services_(services),
       tracer_(traceStorage_, services_.clock, services_.traceSync),
       stream_(tracer_, services_.serial),
-      viewer_(services_.display, services_.clock) {}
+      viewer_(services_.display, services_.clock),
+      battery_(nullptr) {}
 
 App::~App() {
   for (const DeviceCheck* check : checks_) {
@@ -240,6 +242,14 @@ void App::Start() noexcept {
     SendCrashReport();
   }
   inputOk.Set(services_.input.Start() ? 1 : 0);
+  if (const core::BatteryModel* model = services_.power.Model()) {
+    // Only a port that knows its battery is started here: on another
+    // device, starting the power port could change how it detects USB
+    // power, for no use.
+    battery_ = BatteryLevel(model);
+    batteryStarted_ = services_.power.Start();
+    nextBatteryUs_ = startedAtUs_;
+  }
   if (screen_ != nullptr) {
     // What it shows comes from storage, which has to be ready first.
     StartStorage();
@@ -292,6 +302,10 @@ void App::Tick() noexcept {
   }
 
   SendCrashReport();
+  if (batteryStarted_ && now >= nextBatteryUs_) {
+    nextBatteryUs_ = now + kBatteryIntervalUs;
+    ReadBattery();
+  }
 
   core::InputEvent event{};
   for (int taken = 0; taken < kMaxInputEventsPerTick && services_.input.Next(event); ++taken) {
@@ -377,6 +391,39 @@ void App::GoToSleep() noexcept {
   Flush();
   asleep_ = true;
   services_.power.Sleep();
+}
+
+void App::ReadBattery() noexcept {
+  const core::BatteryCurrent current = services_.power.Current();
+  const core::BatteryReading voltage = services_.power.Battery();
+  if (!current.ok || !voltage.ok) {
+    return;
+  }
+  battery_.Update({.countedOutMah = current.countedOutMah,
+                   .millivolts = voltage.millivolts,
+                   .external = services_.power.ExternalPower(),
+                   .chargeDone = services_.power.ChargeDone()});
+  const std::optional<std::uint8_t> percent = battery_.Percent();
+  const BatteryLevel::Basis from = battery_.From();
+  if (batteryLogged_ && percent == batteryLoggedPercent_ && from == batteryLoggedFrom_) {
+    return;
+  }
+  batteryLogged_ = true;
+  batteryLoggedPercent_ = percent;
+  batteryLoggedFrom_ = from;
+
+  LogLine line;
+  line.Text("battery: ");
+  if (!percent) {
+    line.Text("no level until the charge is done or USB power goes");
+  } else {
+    line.Number(*percent).Text(" percent, from ");
+    line.Text(from == BatteryLevel::Basis::kFull ? "the last full charge" : "the voltage at the start");
+    line.Text("; ").Number(battery_.UsedMah()).Text(" mAh used since full");
+  }
+  line.Text("; a count of ").Signed(current.countedOutMah).Text(" mAh, ").Number(voltage.millivolts).Text(" mV");
+  line.Text("; the gauge reports ").Number(current.percent).Text(" percent");
+  (void)stream_.SendText(line.View());
 }
 
 void App::SampleMemory() noexcept {

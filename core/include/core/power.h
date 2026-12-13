@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -58,6 +59,26 @@ struct BatteryCurrent {
   std::uint16_t remainingMah = 0;  // The charge the gauge counts as left in the battery.
   std::uint16_t fullMah = 0;       // The charge the gauge counts a full battery as holding.
   std::uint16_t percent = 0;       // remainingMah as a percentage of fullMah, as the gauge reports it.
+  // The charge the gauge has counted out of the battery: it rises while
+  // the battery discharges and falls while it charges, below zero once more
+  // charge has gone in than came out since the gauge last cleared it.
+  // Unlike the values above, it depends on none of the gauge's settings for
+  // the battery. The gauge holds it in 16 bits, so it wraps from 32,767 to
+  // -32,768 and back: compare two readings by their difference modulo
+  // 65,536.
+  std::int16_t countedOutMah = 0;
+};
+
+// What a port knows about its device's battery from measuring it, for
+// working out the share of its charge that is left (reader/battery_level.h).
+struct BatteryModel {
+  // The charge the battery gives from full until its voltage reaches
+  // millivoltsAtTenths[0].
+  std::uint16_t capacityMah = 0;
+  // The battery's voltage, under the load of a device that is awake, when
+  // 0%, 10%, 20% and so on up to 100% of that charge is left. Each is
+  // higher than the one before.
+  std::array<std::uint16_t, 11> millivoltsAtTenths{};
 };
 
 // The light sleep the device has done since it started.
@@ -92,6 +113,16 @@ class Power {
   // Whether the device has external power from its USB port. Its battery
   // is then charging, not discharging.
   [[nodiscard]] virtual bool ExternalPower() noexcept = 0;
+
+  // Whether the charger reports that it has finished charging the battery,
+  // which is then full. False without external power, and on a device
+  // whose charger does not report it.
+  [[nodiscard]] virtual bool ChargeDone() noexcept = 0;
+
+  // What the port knows about the device's battery; null if it knows
+  // nothing, or the device has no gauge to count its charge. It needs no
+  // Start().
+  [[nodiscard]] virtual const BatteryModel* Model() noexcept = 0;
 
   // The light sleep done so far (PowerMode::kLightSleep).
   [[nodiscard]] virtual SleepStats Sleeping() noexcept = 0;

@@ -20,7 +20,13 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
 - **The shelf reports that a book must be rebuilt** from its EPUB when the book's bundle cannot be used (`ToBeMade()`); the viewer rebuilds it with the book importer ([Books without a usable bundle](book-viewer.md#books-without-a-usable-bundle)).
   This applies to a book that has no bundle yet; to one whose bundle is of another version of the format, is damaged, or is not a bundle at all; and to one whose bundle was not built from its EPUB as the EPUB is now.
   The shelf closes the bundle's file, so that the viewer can build the bundle there.
-- **The shelf checks a book's EPUB** each time the book is chosen, once its bundle is open.
+- **The shelf checks a book's bundle's tables** each time the book is chosen, once its bundle is open: it reads each of the four tables, at most one read of the card at a step, and compares it with the checksum that the header page records ([The bundle](bundle.md)).
+  A bundle with a table that does not match is damaged, and the shelf logs which table it is.
+  A table records, for example, where each chapter's file is in the EPUB and its checksum, and one changed bit there can have the importer record a chapter as cut short, for good.
+  The tables of each book in `corpus/` fill one to three pages, so the check makes one to three reads.
+  If the card fails to read a table, the shelf accepts the bundle as it is, logs the reason, and goes on to check the EPUB.
+  When the shelf opens the bundle again after something else wrote to it, it does not check the tables again once it has found all four to match, since nothing writes to them once the bundle is made.
+- **The shelf checks a book's EPUB** each time the book is chosen, once it has checked the bundle's tables.
   The EPUB must have the length the bundle records, and its ZIP directory must have the checksum the bundle records ([ZIP files](zip.md)); the shelf computes that checksum a step at a time.
   The shelf does not compare when the EPUB was last written, since a bundle built on a computer records the computer's time, and one built on a device records the card's.
   When the shelf opens the bundle again after something else wrote to it, it does not check the EPUB again.
@@ -67,8 +73,10 @@ Its unit tests write EPUBs, bundles and other files onto a simulated card, and c
 - that a bundle the book importer built opens with its EPUB;
 - that the shelf reports the bundle as needing to be rebuilt when its EPUB has the same length but its files are in another order, has the same length but is not a ZIP file, or has another length;
 - that the shelf accepts the bundle as it is when its EPUB has been removed since the shelf listed the books;
-- that a card failing one read, at each read that opening a book makes in turn, never makes the shelf rebuild the bundle;
-- that the shelf checks the EPUB once each time the book is chosen, and not when it opens the bundle again, and reports whether it has checked it, which it has not where the card failed a read of the check;
+- that the shelf reports a bundle as damaged, and logs which table, when the last byte of any one of its four tables has changed;
+- that a card failing one read, at each read that opening a book makes in turn, never makes the shelf rebuild the bundle, and that when the read that failed was of the bundle's tables, the shelf still checks the EPUB and the book opens;
+- that the shelf checks the bundle's tables and the EPUB once each time the book is chosen, and not when it opens the bundle again, and reports whether it has checked the EPUB, which it has not where the card failed a read of that check;
+- that the shelf checks every table of a book chosen while it checks the tables of another, from the first;
 - that the shelf opens its bundle's file again for update and for reading without reading the bundle again, and closes the bundle where the file does not open;
 - that a book opens, the shelf reads its chapters and language, and another book opens after it;
 - that a file that is not a bundle does not open;

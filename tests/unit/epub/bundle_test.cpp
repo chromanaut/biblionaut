@@ -203,6 +203,13 @@ TEST(ChapterState, EveryStateHasAName) {
   EXPECT_STREQ(bn::epub::ChapterStateName(ChapterState::kRefused), "refused");
 }
 
+TEST(BundleTable, EveryTableHasAName) {
+  EXPECT_STREQ(bn::epub::BundleTableName(BundleTable::kStrings), "strings");
+  EXPECT_STREQ(bn::epub::BundleTableName(BundleTable::kSpine), "spine");
+  EXPECT_STREQ(bn::epub::BundleTableName(BundleTable::kPictures), "pictures");
+  EXPECT_STREQ(bn::epub::BundleTableName(BundleTable::kContents), "contents");
+}
+
 TEST(Bundle, OpensANewBundleAndReportsWhatItWasMadeFrom) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(5, 3), BundleStatus::kOk);

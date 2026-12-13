@@ -52,6 +52,10 @@ bool IsUnusable(epub::BundleStatus status) noexcept {
          status == epub::BundleStatus::kDamaged;
 }
 
+// A bundle's tables, in the order in which the shelf checks them.
+constexpr std::array<epub::BundleTable, epub::kBundleTables> kTables = {
+    epub::BundleTable::kStrings, epub::BundleTable::kSpine, epub::BundleTable::kPictures, epub::BundleTable::kContents};
+
 }  // namespace
 
 struct BookShelf::EpubCheck {
@@ -120,12 +124,14 @@ std::string_view BookShelf::BeginOpen(std::size_t index) noexcept {
   unread_ = false;
   kept_ = false;
   checked_ = false;
+  tablesChecked_ = false;
   return BeginReopen();
 }
 
 void BookShelf::CloseBundle() noexcept {
   check_.reset();
   opening_ = false;
+  table_ = kTables.size();
   bundle_.Close();
   file_.Close();
 }
@@ -177,19 +183,61 @@ bool BookShelf::OpenStep() noexcept {
   if (bundle_.Step()) {
     return true;
   }
-  if (const epub::BundleStatus status = bundle_.Status(); status != epub::BundleStatus::kOk) {
+  const epub::BundleStatus status = bundle_.Status();
+  if (table_ < kTables.size()) {
+    if (!TableChecked(status)) {
+      return false;
+    }
+  } else if (status != epub::BundleStatus::kOk) {
     opening_ = false;
     if (IsUnusable(status)) {
       unusable_ = status;
       ToMakeAgain(Remake::kUnusable);
     }
     return false;
+  } else if (!tablesChecked_) {
+    // The bundle is open, and its tables come next.
+    table_ = 0;
+  }
+  if (table_ < kTables.size()) {
+    static_cast<void>(bundle_.BeginCheck(kTables[table_]));
+    return true;
   }
   if (BeginCheck()) {
     return true;
   }
   opening_ = false;
   return false;
+}
+
+bool BookShelf::TableChecked(epub::BundleStatus status) noexcept {
+  const epub::BundleTable table = kTables[table_];
+  if (status == epub::BundleStatus::kOk) {
+    ++table_;
+    tablesChecked_ = table_ == kTables.size();
+    return true;
+  }
+  table_ = kTables.size();
+  LogLine line;
+  if (status == epub::BundleStatus::kDamaged) {
+    line.Text("book: the ")
+        .Text(epub::BundleTableName(table))
+        .Text(" table of its bundle does not match its checksum; the bundle must be made again");
+    stream_.SendText(line.View());
+    unusable_ = status;
+    ToMakeAgain(Remake::kUnusable);
+    return false;
+  }
+  // A card can fail one read and succeed at the next, and making the bundle
+  // again would lose every chapter imported into it, so the shelf keeps it,
+  // as it does when the card fails to read the EPUB (CannotCheck()).
+  line.Text("book: the card failed to read the ")
+      .Text(epub::BundleTableName(table))
+      .Text(" table of its bundle (")
+      .Text(epub::BundleStatusName(status))
+      .Text("); the shelf uses the bundle as it is");
+  stream_.SendText(line.View());
+  return true;
 }
 
 void BookShelf::ToMakeAgain(Remake why) noexcept {
@@ -268,7 +316,8 @@ void BookShelf::CannotCheck() noexcept {
 }
 
 bool BookShelf::Opened() noexcept {
-  if (remake_ != Remake::kNo || bundle_.Status() != epub::BundleStatus::kOk) {
+  // The bundle stays open after the card fails to read one of its tables.
+  if (remake_ != Remake::kNo || !bundle_.IsOpen()) {
     return false;
   }
   chapters_ = bundle_.Book().documents;

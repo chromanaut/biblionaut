@@ -86,11 +86,12 @@ struct Fixture {
     ASSERT_TRUE(bn::test::WriteBundle(storage, BundleOf(name), {chapter, chapter}, 700, about, {}, language));
   }
 
-  // Writes the EPUB `name` of a book of two chapters in the books folder, and
-  // has the book importer build its bundle.
-  void EpubBook(const std::string& name) {
+  // Writes the EPUB `name` of the book `files`, by default a book of two
+  // chapters, in the books folder, and has the book importer build its bundle.
+  void EpubBook(const std::string& name,
+                const std::vector<bn::test::BookFile>& files = bn::test::BookOfChapters(2, 3)) {
     const std::string epub = "/books/" + name;
-    storage.Put(epub, bn::test::Epub(bn::test::BookOfChapters(2, 3)));
+    storage.Put(epub, bn::test::Epub(files));
     bn::reader::BookImporter importer(storage, bn::epub::kBudgetWithoutPsram);
     ASSERT_TRUE(importer.OpenBook(epub));
     while (importer.Step()) {
@@ -330,13 +331,14 @@ TEST(BookShelf, OpensABundleBuiltFromItsEpubAndReportsThatAChangedEpubNeedsItReb
   EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kNo);
 }
 
-TEST(BookShelf, KeepsTheBundleWhenTheCardFailsToReadItsEpub) {
+TEST(BookShelf, KeepsTheBundleWhenTheCardFailsToReadItsTablesOrItsEpub) {
   // The card fails one read, at each read that opening the book makes in
-  // turn. The bundle is the EPUB's, so the shelf never asks for it to be
-  // made again, whichever read fails. The EPUB's ZIP directory is longer
-  // than the block that the shelf reads it in, so that the card fails reads
-  // both while the shelf opens the EPUB and while it adds up the directory
-  // after that.
+  // turn. The bundle is the EPUB's, and its tables are as they were written,
+  // so the shelf never asks for it to be made again, whichever read fails.
+  // The EPUB's ZIP directory is longer than the block that the shelf reads it
+  // in, so that the card fails reads both while the shelf opens the EPUB and
+  // while it adds up the directory after that.
+  bool tableFailed = false;
   bool checkFailed = false;
   for (int after = 0; after < 200; ++after) {
     Fixture fixture;
@@ -345,8 +347,13 @@ TEST(BookShelf, KeepsTheBundleWhenTheCardFailsToReadItsEpub) {
     fixture.shelf->List();
     fixture.storage.failReadAfter = after;
     fixture.storage.failReadCount = 1;
-    static_cast<void>(fixture.Open(0));
-    EXPECT_NE(fixture.shelf->ToBeMade(), Remake::kOtherEpub) << "after " << after << " reads";
+    const bool opened = fixture.Open(0);
+    EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kNo) << "after " << after << " reads";
+    if (fixture.Log().find("the card failed to read the strings table of its bundle (store failed); the shelf uses "
+                           "the bundle as it is") != std::string::npos) {
+      tableFailed = true;
+      EXPECT_TRUE(opened) << "after " << after << " reads";
+    }
     if (fixture.Log().find("the card failed to read the EPUB") != std::string::npos) {
       // The shelf has not checked the EPUB, so the importer must.
       checkFailed = true;
@@ -356,7 +363,29 @@ TEST(BookShelf, KeepsTheBundleWhenTheCardFailsToReadItsEpub) {
       break;  // Opening the book made fewer reads than this.
     }
   }
+  EXPECT_TRUE(tableFailed);
   EXPECT_TRUE(checkFailed);
+}
+
+TEST(BookShelf, ChecksTheEpubAfterTheCardFailsToReadTheBundlesTables) {
+  // The card fails one read, at each read that opening the book makes in
+  // turn, until the read that fails is of the bundle's tables.
+  bool tableFailed = false;
+  for (int after = 0; after < 20 && !tableFailed; ++after) {
+    Fixture fixture;
+    fixture.Book("a.epub");
+    // Another EPUB, of another length, in place of the bundle's own.
+    fixture.storage.Put("/books/a.epub", bn::test::Epub(bn::test::BookOfChapters(3, 3)));
+    fixture.shelf->List();
+    fixture.storage.failReadAfter = after;
+    fixture.storage.failReadCount = 1;
+    static_cast<void>(fixture.Open(0));
+    if (fixture.Log().find("the card failed to read the strings table of its bundle") != std::string::npos) {
+      tableFailed = true;
+      EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kOtherEpub) << "after " << after << " reads";
+    }
+  }
+  EXPECT_TRUE(tableFailed);
 }
 
 TEST(BookShelf, ChecksTheEpubOnceEachTimeTheBookIsChosen) {
@@ -412,6 +441,84 @@ TEST(BookShelf, OpensTheBundlesFileAgainForUpdateAndForReadingAndKeepsTheBundleO
   EXPECT_FALSE(fixture.shelf->File().IsOpen());
   fixture.storage.Close(other);
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
+}
+
+TEST(BookShelf, ReportsABundleWithATableThatDoesNotMatchItsChecksumAsNeedingToBeRebuilt) {
+  // A book with something in each of its bundle's four tables. The last byte
+  // of each table changes in turn.
+  for (const bn::epub::BundleTable table : {bn::epub::BundleTable::kStrings, bn::epub::BundleTable::kSpine,
+                                            bn::epub::BundleTable::kPictures, bn::epub::BundleTable::kContents}) {
+    const std::string name = bn::epub::BundleTableName(table);
+    Fixture fixture;
+    fixture.EpubBook("a.epub", bn::test::BookOfEveryKind());
+    fixture.shelf->List();
+    ASSERT_TRUE(fixture.Open(0)) << name;
+    const std::uint32_t bytes = fixture.shelf->Bundle().Table(table).bytes;
+    ASSERT_GT(bytes, 0U) << name;
+    fixture.shelf->CloseBundle();
+    ASSERT_TRUE(bn::test::FlipTableBit(fixture.storage, BundleOf("a.epub"), table, bytes - 1)) << name;
+
+    EXPECT_FALSE(fixture.Open(0)) << name;
+    EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kUnusable) << name;
+    EXPECT_EQ(fixture.shelf->Unusable(), bn::epub::BundleStatus::kDamaged) << name;
+    EXPECT_NE(fixture.Log().find("book: the " + name +
+                                 " table of its bundle does not match its checksum; the bundle must be made again"),
+              std::string::npos)
+        << fixture.Log();
+    // The shelf has closed its file, so that the bundle can be rebuilt there.
+    EXPECT_EQ(fixture.storage.OpenCount(), 0) << name;
+  }
+}
+
+TEST(BookShelf, ChecksTheBundlesTablesOnceEachTimeTheBookIsChosen) {
+  Fixture fixture;
+  fixture.EpubBook("a.epub");
+  fixture.shelf->List();
+  ASSERT_TRUE(fixture.Open(0));
+  // Nothing writes to a bundle's tables once it is made, so when the shelf
+  // opens the bundle again, it does not check them again.
+  fixture.shelf->CloseBundle();
+  ASSERT_TRUE(bn::test::FlipTableBit(fixture.storage, BundleOf("a.epub"), bn::epub::BundleTable::kSpine, 0));
+  ASSERT_TRUE(fixture.shelf->BeginReopen().empty());
+  while (fixture.shelf->OpenStep()) {
+  }
+  EXPECT_TRUE(fixture.shelf->Opened());
+  // When the book is chosen again, the shelf checks them.
+  EXPECT_FALSE(fixture.Open(0));
+  EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kUnusable);
+  EXPECT_EQ(fixture.shelf->Unusable(), bn::epub::BundleStatus::kDamaged);
+}
+
+TEST(BookShelf, ChecksEveryTableOfABookChosenWhileItChecksTheTablesOfAnother) {
+  Fixture fixture;
+  fixture.EpubBook("a.epub");
+  fixture.EpubBook("b.epub");
+  // The first byte of the second book's strings table changes.
+  ASSERT_TRUE(bn::test::FlipTableBit(fixture.storage, BundleOf("b.epub"), bn::epub::BundleTable::kStrings, 0));
+  fixture.shelf->List();
+
+  // The first book opens as far as the step that checks its strings table:
+  // the first read of its tables, which begin after the header page.
+  const std::string first = BundleOf("a.epub");
+  const auto tablesRead = [&] {
+    return std::any_of(fixture.storage.reads.begin(), fixture.storage.reads.end(),
+                       [&](const bn::test::FakeStorage::ReadCall& call) {
+                         return call.path == first && call.offset == bn::epub::kBundlePageBytes;
+                       });
+  };
+  ASSERT_TRUE(fixture.shelf->BeginOpen(0).empty());
+  while (!tablesRead() && fixture.shelf->OpenStep()) {
+  }
+  ASSERT_TRUE(tablesRead());
+
+  // The second book is chosen then: the shelf checks every one of its tables,
+  // from the first.
+  EXPECT_FALSE(fixture.Open(1));
+  EXPECT_EQ(fixture.shelf->BundlePath(), BundleOf("b.epub"));
+  EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kUnusable);
+  EXPECT_EQ(fixture.shelf->Unusable(), bn::epub::BundleStatus::kDamaged);
+  EXPECT_NE(fixture.Log().find("book: the strings table of its bundle does not match its checksum"), std::string::npos)
+      << fixture.Log();
 }
 
 TEST(BookShelf, SavesAKeptPlaceOnceAndReadsItBackAtTheNextStart) {

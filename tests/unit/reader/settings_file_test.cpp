@@ -12,6 +12,7 @@
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "draw/font.h"
+#include "epub/place_file.h"
 #include "layout/face_setting.h"
 #include "storage_fakes.h"
 
@@ -149,6 +150,12 @@ TEST(SettingsFile, ReadsTheOlderSettingsWhenTheNewerSlotIsDamagedAndNoneFromAPla
   fixture.storage.Put(kPath, bytes);
   EXPECT_EQ(fixture.file.Read(kPath), std::unexpected(SlotStatus::kNone));
   EXPECT_EQ(fixture.file.Read("/no-such-file"), std::unexpected(SlotStatus::kNone));
+
+  // A place file, whose slots are whole but of another kind.
+  bn::epub::PlaceFile places(fixture.storage);
+  ASSERT_EQ(places.Write("/place", bn::epub::SavedPlace{.chapter = 3}), bn::epub::PlaceStatus::kOk);
+  ASSERT_EQ(places.Write("/place", bn::epub::SavedPlace{.chapter = 4}), bn::epub::PlaceStatus::kOk);
+  EXPECT_EQ(fixture.file.Read("/place"), std::unexpected(SlotStatus::kNone));
 }
 
 TEST(SettingsFile, ReportsAFailedRead) {

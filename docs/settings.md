@@ -17,11 +17,15 @@ The viewer reads the settings once, as it starts, before it chooses the faces:
 
 - it lays out text in the kept typeface, or in the other one if the fonts image has no face for the kept one;
 - it lays out text at the kept size's position, or at the image's largest size if the image has fewer sizes;
-- it aligns text as kept, unless the application chose an alignment (on the desktop, `BN_BOOK_JUSTIFY`), which wins;
+- it aligns text as kept, unless the application chose an alignment (on the desktop, `BN_BOOK_JUSTIFY`), which wins for that run, while the settings keep their own until the reader chooses an alignment in the menu;
 - and it opens the kept book if the card still has it, and otherwise the first book, and logs that the book it had open is not on the card.
 
 Where the card has no settings, or neither of the file's slots is whole, the viewer starts as it always has: in the first book, the serif, left-aligned, and the size nearest 30 pixels.
 It logs the settings it read: `book: its settings are read: size 1 of the image's, the sans, justified`.
+
+Where the viewer cannot read the settings as it starts, because the card is out or fails to read them, it starts in the same way and logs why: `book: the viewer could not read its settings (failed)`.
+It then saves no settings until it has read them or the reader has chosen a book, size, typeface or alignment in the menu, so that such a start does not put the first book and size over the settings.
+Once the card is back and the menu has been opened and closed, as the note that there is no card asks, the viewer reads the settings, and opens the book they name in their size, typeface and alignment.
 
 The viewer saves the settings when it saves the open book's place ([Where a book was left](book-viewer.md#where-a-book-was-left)): half a second after a page has been shown, before the panel goes to sleep, and before another book opens.
 It saves them only if they differ from the settings it read or last saved, so turning pages writes nothing more, and a choice in the menu is saved with the first page shown after it.
@@ -57,10 +61,10 @@ A whole slot that names another typeface reads as the serif, another alignment a
 ## Tests
 
 Its unit tests (`tests/unit/reader/settings_file_test.cpp`) write and read files on a simulated card and check their bytes one field at a time, with zlib's CRC-32.
-They cover each typeface and alignment, a path of the most bytes and none, a slot that names an unknown typeface or alignment or too long a path, a damaged newer slot, a file that is not the settings, and a failed read.
+They cover each typeface and alignment, a path of the most bytes and none, a slot that names an unknown typeface or alignment or too long a path, a damaged newer slot, a file that is not the settings, a place file, and a failed read.
 The slot file's own tests (`tests/unit/core/slot_file_test.cpp`) and the place file's ([Where a book was left](place-file.md)) cover the two slots: each save, damaged slots, sequence numbers that wrap, and a power loss at every change.
 
-The viewer's tests (`tests/unit/reader/book_viewer_test.cpp`) cover a start in the kept book, size, typeface and alignment; a save only when the settings change; an alignment that the application chose; a kept book that is gone; a tour; and a card with no settings or one that fails to read them.
+The viewer's tests (`tests/unit/reader/book_viewer_test.cpp`) cover a start in the kept book, size, typeface and alignment; a save only when the settings change; an alignment that the application chose, which is not saved; a kept book that is gone; a tour; a card with no settings or one that fails to read them; and a start with the card out or one that fails to read them, after which the viewer reads them once the card is back, and saves nothing over them until the reader chooses in the menu.
 `e2e.BookViewer` checks on the desktop that the run after the one that chose another size in the menu starts in that size, where the book was left.
 
 The fuzz target `settings_file` ([Fuzzing](fuzzing.md)) reads arbitrary bytes as the file, saves settings over it and reads them again.

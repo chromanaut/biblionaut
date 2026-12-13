@@ -256,24 +256,10 @@ void BookViewer::Start() noexcept {
   choices_.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageWidth() - (2 * margin_), 1));
   choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageHeight() - (2 * margin_), 1));
   choices_.pageMargin = margin_;
-  if (!Choose()) {
-    choices_.kind = choices_.kind == draw::FaceRole::kSerif ? draw::FaceRole::kSans : draw::FaceRole::kSerif;
-    if (!Choose()) {
-      stream_.SendText("book: the fonts image has no regular serif or sans face.");
-      Fail();
-      return;
-    }
-  }
-  if (kept) {
-    // The kept size's position, among the sizes this image has.
-    const std::span<const std::uint16_t> steps = setting_.Steps();
-    if (!steps.empty()) {
-      choices_.size = steps[std::min<std::size_t>(kept->sizeStep, steps.size() - 1)];
-      if (!Choose()) {
-        choices_.size = kFirstSize;
-        (void)Choose();
-      }
-    }
+  if (!ChooseKept(kept)) {
+    stream_.SendText("book: the fonts image has no regular serif or sans face.");
+    Fail();
+    return;
   }
   state_ = State::kReady;
   const core::StorageStatus listed = shelf_.List();
@@ -300,9 +286,13 @@ std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
           .Text(core::StorageStatusName(settingsFile_.StoreStatus()))
           .Text(")");
       stream_.SendText(line.View());
+    } else {
+      // The card has no settings, so there are none to keep.
+      settingsKnown_ = true;
     }
     return std::nullopt;
   }
+  settingsKnown_ = true;
   settingsSaved_ = *read;
   choices_.kind = read->kind;
   if (!justificationGiven_) {
@@ -317,6 +307,27 @@ std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
       .Text(layout::JustificationName(read->justification));
   stream_.SendText(line.View());
   return *read;
+}
+
+bool BookViewer::ChooseKept(const std::optional<ReaderSettings>& kept) noexcept {
+  if (!Choose()) {
+    choices_.kind = choices_.kind == draw::FaceRole::kSerif ? draw::FaceRole::kSans : draw::FaceRole::kSerif;
+    if (!Choose()) {
+      return false;
+    }
+  }
+  if (kept) {
+    // The kept size's position, among the sizes this image has.
+    const std::span<const std::uint16_t> steps = setting_.Steps();
+    if (!steps.empty()) {
+      choices_.size = steps[std::min<std::size_t>(kept->sizeStep, steps.size() - 1)];
+      if (!Choose()) {
+        choices_.size = kFirstSize;
+        (void)Choose();
+      }
+    }
+  }
+  return true;
 }
 
 std::size_t BookViewer::KeptBook(const std::optional<ReaderSettings>& kept) const {
@@ -343,6 +354,11 @@ ReaderSettings BookViewer::Settings() const {
   settings.sizeStep = static_cast<std::uint8_t>(std::min<std::size_t>(step < steps.size() ? step : 0, 255));
   settings.kind = choices_.kind;
   settings.justification = choices_.justification;
+  if (justificationGiven_) {
+    // An alignment that Justify() chose is for this run: the settings keep
+    // their own, or left where they had none.
+    settings.justification = settingsSaved_ ? settingsSaved_->justification : layout::Justification::kRagged;
+  }
   if (shelf_.Book() < shelf_.Names().size()) {
     (void)settings.SetBook(shelf_.EpubPath());
   }
@@ -352,8 +368,9 @@ ReaderSettings BookViewer::Settings() const {
 void BookViewer::SaveSettings() noexcept {
   settingsDue_ = false;
   // On a tour, and with no book listed, the viewer keeps the settings as
-  // they are: with no card, the settings would name no book.
-  if (tour_ || state_ == State::kNotStarted || shelf_.Names().empty()) {
+  // they are: with no card, the settings would name no book. Nor does it
+  // save the first book and size over settings that it could not read.
+  if (tour_ || state_ == State::kNotStarted || shelf_.Names().empty() || !settingsKnown_) {
     return;
   }
   const ReaderSettings settings = Settings();
@@ -628,8 +645,25 @@ bool BookViewer::TakeAsked() noexcept {
           ShowNoBooks(listed);
           return true;
         }
+        std::size_t book = shelf_.Names().size() > shelf_.Book() ? shelf_.Book() : 0;
+        if (!settingsKnown_) {
+          // The viewer could not read its settings as it started, as when
+          // the card was out: it reads them now, and opens the book they
+          // name in their size, typeface and alignment.
+          const std::optional<ReaderSettings> kept = ReadSettings();
+          if (kept) {
+            // The panel is at rest, and every face held is of the size and
+            // typeface the viewer started in.
+            fonts_.ReleaseFaces();
+            // The image had a face when the viewer started, so it has one
+            // in the typeface kept or in the other.
+            (void)ChooseKept(kept);
+            finder_.Forget();
+            book = KeptBook(kept);
+          }
+        }
         flight_ = Asked::kBook;
-        OpenBook(shelf_.Names().size() > shelf_.Book() ? shelf_.Book() : 0);
+        OpenBook(book);
         return true;
       }
       // The page that begins where the page shown began, or, where how pages
@@ -2577,6 +2611,9 @@ MenuAfter BookViewer::MenuChoose(std::uint16_t list, std::size_t index) {
         choices_.size = setting_.Steps()[index];
         static_cast<void>(ChooseSetting());
       }
+      // What the reader chooses is kept, even over settings that the viewer
+      // could not read.
+      settingsKnown_ = true;
       return MenuAfter::kUp;
     case kMenuTypeface: {
       const draw::FaceRole was = choices_.kind;
@@ -2592,9 +2629,14 @@ MenuAfter BookViewer::MenuChoose(std::uint16_t list, std::size_t index) {
         stream_.SendText(line.View());
         return MenuAfter::kStay;
       }
+      settingsKnown_ = true;
       return MenuAfter::kUp;
     }
     case kMenuLines:
+      // The settings keep the alignment that the reader chooses, in place of
+      // their own, even where Justify() chose one.
+      settingsKnown_ = true;
+      justificationGiven_ = false;
       if (index < kJustifications.size() && kJustifications[index] != choices_.justification) {
         // Where lines break is the same however they are justified.
         choices_.justification = kJustifications[index];
@@ -2608,6 +2650,7 @@ MenuAfter BookViewer::MenuChoose(std::uint16_t list, std::size_t index) {
       }
       return MenuAfter::kUp;
     case kMenuBooks:
+      settingsKnown_ = true;
       asked_ = Asked::kBook;
       bookAsked_ = index;
       return MenuAfter::kClose;

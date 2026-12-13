@@ -21,7 +21,7 @@ Code reaches files through three pieces of `core`:
   An SD card cannot replace one file with another in a single operation, so a replacement needs several, and `RecoverReplacement()` completes or undoes any replacement that was interrupted.
 
 On a device, ESP-IDF's SD driver and FatFS drive the card, and the firmware calls FatFS directly (`hw/esp32/sd_storage.cpp`).
-The card is on an SPI bus that each board wires in its own way (`hw/esp32/card_bus.h`): the X4 and the X3 share the bus with the panel, and the T5 has a bus for the card alone.
+The card is on an SPI bus that each board wires in its own way (`hw/esp32/card_bus.h`): the X4 and the X3 share the bus with the panel, the T5 and the PaperS3 each have a bus for the card alone, and the Metalio E-Ink 4 Plus's card is wired for SDMMC, whose wires the firmware drives as an SPI bus.
 The firmware reads only FAT file systems, which cards of up to 32 GB ship with.
 A larger card ships with exFAT and must be formatted as FAT32 first.
 

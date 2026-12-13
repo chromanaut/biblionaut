@@ -4,8 +4,9 @@
 #include <driver/spi_master.h>
 
 // The SPI bus that the SD card is on, which each board wires differently:
-// the X4 and the X3 share the bus with the panel (xteink/spi_bus.h), and the
-// T5 has a bus for the card alone (t5/card_bus.cpp).
+// the X4 and the X3 share the bus with the panel (xteink/spi_bus.h), the T5
+// has a bus for the card alone (t5/card_bus.cpp), and the Metalio E-Ink 4
+// Plus drives its card's SDMMC wires as an SPI bus (metalio4plus/card_bus.cpp).
 
 namespace bn::hw {
 

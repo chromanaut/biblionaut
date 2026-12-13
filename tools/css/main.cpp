@@ -744,6 +744,7 @@ class Blocker final : public bn::epub::XmlHandler {
            " floated=" + std::to_string(floated) + " centered=" + std::to_string(centred) +
            " in_cells=" + std::to_string(inCells) + " tables_left_out=" + std::to_string(blocks_.TablesLeftOut()) +
            " lists_left_out=" + std::to_string(blocks_.ListsLeftOut()) +
+           " drawings_left_out=" + std::to_string(blocks_.DrawingsLeftOut()) +
            " blocks_most_work=" + std::to_string(mostWork) + " work_over=" + std::to_string(workOver);
     return out;
   }

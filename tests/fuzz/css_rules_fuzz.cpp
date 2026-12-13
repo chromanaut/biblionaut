@@ -53,7 +53,10 @@
 //     closes. A block begins only where none is open. White space begins no
 //     block, and other text and a picture are always part of a block,
 //     unless they are inside an element whose display is `none`, where
-//     nothing happens at all. A block's record has a kind that exists. A
+//     nothing happens at all. In a drawing (an `svg`), text, a line end and
+//     a rule begin nothing and are not shown, and a picture is as anywhere
+//     else; DrawingsLeftOut() counts the drawings that had text, a line end
+//     or a rule in them, or no picture. A block's record has a kind that exists. A
 //     heading, and only a heading, has a level, and a horizontal rule has
 //     no marker and no first letter. Floated text ends only in a block that
 //     began with it. A block in a table cell has spans of 1 to 255 and a
@@ -110,6 +113,13 @@ struct Step {
   std::string name;
   std::vector<std::pair<std::string, std::string>> attributes;
 };
+
+// Whether `name` is `small` in letters of either case.
+bool Named(std::string_view name, std::string_view small) {
+  return name.size() == small.size() && std::equal(name.begin(), name.end(), small.begin(), [](char a, char b) {
+           return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b;
+         });
+}
 
 std::vector<Step> StepsOf(std::string_view document) {
   std::vector<Step> steps;
@@ -454,6 +464,13 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
   bool blockOpen = false;
   bool blockFloated = false;
   std::vector<bool> nothing;  // For each open element, whether it or one it is inside has display `none`.
+  // For each open element, whether it is shown and is a drawing or inside one;
+  // and, for the outermost open drawing, whether something inside it was left
+  // out, and whether a picture inside it was shown.
+  std::vector<bool> drawing;
+  bool drawingDropped = false;
+  bool drawingPictured = false;
+  std::uint32_t drawingsLeftOut = 0;
   std::uint32_t tooDeep = 0;
   // Adds the change that a call reported, without the record, to `changes`.
   const auto add = [&changes](const bn::epub::BlockChange& change) {
@@ -463,6 +480,7 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
   for (const Step& step : steps) {
     if (step.text || step.picture) {
       const bool hidden = !nothing.empty() && nothing.back();
+      const bool inDrawing = !drawing.empty() && drawing.back();
       const bool blank = step.picture ? false : step.name.find_first_not_of(" \t\n\r\f") == std::string::npos;
       const bool was = blockOpen;
       const bn::epub::BlockChange change = step.picture ? blocks.Picture() : blocks.Text(step.name);
@@ -471,12 +489,16 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       CheckChange(change, blocks, false, blockOpen, blockFloated, said);
       add(change);
       BN_FUZZ_CHECK(!change.lineEnds && !change.floatEnds, "a line or floated text ends at text");
-      if (hidden) {
-        BN_FUZZ_CHECK(!change.begins && !change.shown, "what is inside something that is nothing is shown");
+      if (hidden || (inDrawing && step.text)) {
+        BN_FUZZ_CHECK(!change.begins && !change.shown,
+                      "what is inside something that is nothing, or a drawing's text, "
+                      "is shown");
+        drawingDropped = drawingDropped || (!hidden && !blank);
       } else if (blank) {
         BN_FUZZ_CHECK(!change.begins && change.shown == was, "white space begins a block, or is shown in none");
       } else {
         BN_FUZZ_CHECK(change.shown && change.begins == !was, "text or a picture is not part of a block");
+        drawingPictured = drawingPictured || inDrawing;
         const bn::epub::TextStyle now = blocks.TextNow();
         Said scratch;
         CheckText(now, blocks.Styles(), scratch);
@@ -491,6 +513,9 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       BN_FUZZ_CHECK(stack.Depth() == (open == 0 ? 0 : open - 1),
                     "an element closed and the stack of styles does not count it so");
       const bool hidden = !nothing.empty() && nothing.back();
+      // The outermost drawing closes: one that is in no other.
+      const bool drawingCloses =
+          !drawing.empty() && drawing.back() && (drawing.size() == 1 || !drawing[drawing.size() - 2]);
       const bn::epub::BlockChange change = blocks.Close();
       BN_FUZZ_CHECK(blocks.Depth() == stack.Depth(), "what finds the blocks counts other elements open than there are");
       BN_FUZZ_CHECK(blocks.Work() <= bn::epub::DocumentBlocks::MostWorkFor(0, 0, blocks.Levels()),
@@ -499,8 +524,16 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       add(change);
       BN_FUZZ_CHECK(!hidden || (!change.ends && !change.floatEnds), "what is nothing ends a block as it closes");
       BN_FUZZ_CHECK(!change.begins && !change.lineEnds && !change.shown, "a closing begins something");
+      if (drawingCloses && (drawingDropped || !drawingPictured)) {
+        ++drawingsLeftOut;
+      }
+      BN_FUZZ_CHECK(blocks.DrawingsLeftOut() == drawingsLeftOut,
+                    "the drawings left out are not those with something not shown in them, or with no picture");
       if (!nothing.empty()) {
         nothing.pop_back();
+      }
+      if (!drawing.empty()) {
+        drawing.pop_back();
       }
       if (reference != nullptr) {
         reference->Close();
@@ -549,6 +582,21 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       const bool insideNothing = !nothing.empty() && nothing.back();
       CheckElement(element, firstLetter, insideNothing, stack, said);
       nothing.push_back(insideNothing || element.display == bn::epub::StyleDisplay::kNone);
+      // A drawing begins at an `svg` that is shown; a line end or a rule in
+      // one is left out.
+      const bool inDrawing = !drawing.empty() && drawing.back();
+      const bool shown = !nothing.back();
+      // An `svg` with or without a prefix, tested here apart from IsDrawing().
+      const std::string_view unprefixed = step.name.find(':') == std::string::npos
+                                              ? std::string_view(step.name)
+                                              : std::string_view(step.name).substr(step.name.rfind(':') + 1);
+      const bool svg = Named(unprefixed, "svg");
+      if (shown && !inDrawing && svg) {
+        drawingDropped = false;
+        drawingPictured = false;
+      }
+      drawing.push_back(shown && (inDrawing || svg));
+      drawingDropped = drawingDropped || (shown && inDrawing && (Named(step.name, "br") || Named(step.name, "hr")));
 
       // Where the stack keeps the element, what it passes on is what it
       // reported for the element.
@@ -593,6 +641,8 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       BN_FUZZ_CHECK(!secondWalk || !blocks.NeedsAgain(), "what finds the blocks needs a third walk");
       BN_FUZZ_CHECK(!nothing.back() || (!change.ends && !change.begins && !change.lineEnds),
                     "what is nothing ends or begins a block as it opens");
+      BN_FUZZ_CHECK(!inDrawing || (!change.begins && !change.lineEnds),
+                    "a line end or a rule in a drawing begins a block or ends a line");
       BN_FUZZ_CHECK(!change.floatEnds && !change.shown, "floated text ends, or text is shown, as an element opens");
     }
     if (reference != nullptr) {
@@ -612,6 +662,7 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
     }
   }
   BN_FUZZ_CHECK(cascade.Depth() == 0, "the document ended and the cascade has an element open");
+  said.Add(blocks.DrawingsLeftOut());
 }
 
 void CheckTable(const CssRules& rules, std::size_t bytes) {

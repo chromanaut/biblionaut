@@ -54,6 +54,11 @@ def is_picture(element) -> bool:
     return name_of(element) == "img" or css_tool.lower(element.name.rpartition(":")[2]) == "image"
 
 
+def is_drawing(element) -> bool:
+    """Whether an element is a drawing: an `svg`, with or without a prefix, ignoring case."""
+    return css_tool.lower(element.name.rpartition(":")[2]) == "svg"
+
+
 def blockish(element) -> bool:
     """Whether an element begins and ends blocks: a `br` never does, and an `hr` always."""
     name = name_of(element)
@@ -132,10 +137,12 @@ class Blocks:
         # Each block's record as values, in the blocks' order, for the tests that build on them.
         self.facts: list[dict] = []
         # Every position in the document, in order: (its kind, the element or None, the elements open there from the
-        # outermost in, the text or None). An element whose display is none, and everything inside it, is left out.
+        # outermost in, the text or None). An element whose display is none, and everything inside it, is left out,
+        # and so are the text, the line ends and the rules inside a drawing.
         self.places: list[tuple] = []
         self.opens_at: dict[int, int] = {}
         self.closes_at: dict[int, int] = {}
+        self.drawings_left_out = 0
         for element in self.styles.root:
             self.lay_out(element, ())
 
@@ -161,29 +168,44 @@ class Blocks:
                        "line_ends": sum(1 for place in places if place[0] == "br"),
                        "pictures": sum(1 for place in places if place[0] == "picture"), "markers": 0,
                        "first_letters": 0, "floated_letters": 0, "begin_floated": 0, "floated": 0, "centered": 0,
-                       "in_cells": 0, "tables_left_out": self.tables_left_out, "lists_left_out": self.lists_left_out}
+                       "in_cells": 0, "tables_left_out": self.tables_left_out, "lists_left_out": self.lists_left_out,
+                       "drawings_left_out": self.drawings_left_out}
         self.lines = self.tell()
 
-    def lay_out(self, element, around: tuple) -> None:
+    def lay_out(self, element, around: tuple, drawing: dict | None = None) -> None:
+        """Appends the places of an element and of everything inside it. `drawing` is the outermost drawing the
+        element is in: whether something inside it was left out, and whether a picture was shown."""
         if element.came["display"] == "none":
             return
         inside = around + (element,)
         self.opens_at[id(element)] = len(self.places)
         self.places.append(("open", element, around, None))
         name = name_of(element)
-        if name == "br":
+        if name in ("br", "hr") and drawing is not None:
+            drawing["left out"] = True
+        elif name == "br":
             self.places.append(("br", element, inside, None))
         elif name == "hr":
             self.places.append(("rule", element, inside, None))
         if is_picture(element):
             self.places.append(("picture", element, inside, None))
+            if drawing is not None:
+                drawing["pictured"] = True
+        own = drawing
+        if own is None and is_drawing(element):
+            own = {"left out": False, "pictured": False}
         for part in element.content:
             if isinstance(part, str):
-                self.places.append(("text", None, inside, part))
+                if own is None:
+                    self.places.append(("text", None, inside, part))
+                elif part.strip(BLANK):
+                    own["left out"] = True
             else:
-                self.lay_out(part, inside)
+                self.lay_out(part, inside, own)
         self.closes_at[id(element)] = len(self.places)
         self.places.append(("close", element, around, None))
+        if drawing is None and own is not None and (own["left out"] or not own["pictured"]):
+            self.drawings_left_out += 1
 
     def stretch(self, at: int) -> int:
         """Which stretch between bounds a place is in."""
@@ -606,6 +628,10 @@ DOCUMENT = b"""<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head><t
 <p>A picture <img src="a.png" alt=""/> in a line.</p><div><img src="b.png" alt=""/></div>
 <p><span class="drop"><img src="c.png" alt=""/></span>A picture as the first letter.</p>
 <p>Of SVG <svg><image href="d.png"/></svg> in a line.</p><div><svg:image/></div><div><IMAGE/></div>
+<p>A drawing <svg><desc>What it shows</desc><text x="1">A label <tspan>and more</tspan></text><g><image href="f.png"/>
+</g></svg> and after it.</p><div><svg:svg><svg:path d="M 0 0 L 1 1"/></svg:svg></div>
+<p>Another <SVG>with <br/>a line end and <hr/> a rule</SVG> in it.</p><svg class="gone"><text>Hidden</text></svg>
+<div><svg> <svg><image href="g.png"/></svg> </svg></div>
 <p><h:img src="e.png"/>No picture, with a prefix.</p>
 <p class="rtl" dir="rtl">Right to left.</p><p align="center">Centred by its attribute.</p>
 <p>   </p><p> <span> </span> </p><p class="gone">Nothing <b>here</b></p><p hidden="">Nor here</p>
@@ -623,7 +649,8 @@ DOCUMENT = DOCUMENT.replace(b"</body>", b'<ol reversed=""><li>Two</li><li>One</l
 def random_document(rng: random.Random) -> bytes:
     names = ["div", "p", "span", "h1", "h3", "ul", "ol", "li", "blockquote", "i", "b", "sup", "small", "u", "code",
              "pre", "table", "tr", "td", "th", "center", "dl", "dd", "hr", "br", "img", "a", "DIV", "menu", "rt",
-             "section", "nobody", "caption", "BR", "IMG", "H2", "tbody", "thead", "tfoot", "TABLE", "td", "tr"]
+             "section", "nobody", "caption", "BR", "IMG", "H2", "tbody", "thead", "tfoot", "TABLE", "td", "tr",
+             "svg", "svg:svg", "image"]
     words = ["", "", " ", "\n", " words ", "x", " and more\tof them ", "&#160;", "&amp;", "\n  \n"]
 
     def element(depth: int) -> str:

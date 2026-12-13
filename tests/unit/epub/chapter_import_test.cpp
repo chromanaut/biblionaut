@@ -1663,6 +1663,23 @@ TEST(ChapterImport, WritesNothingThatIsNotShown) {
   EXPECT_EQ(f.chapter.characters, 18U);
 }
 
+TEST(ChapterImport, WritesNothingOfADrawingButItsPictures) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>Before <svg><desc>What it shows</desc><text>A <tspan>label</tspan> <q>quoted</q></text>"
+                          "<g><image alt='a'/></g></svg> after.</p><div><svg><path d='M 0 0 L 1 1'/></svg></div>"
+                          "<div><svg>\n<image alt='b'/>\n</svg></div>"
+                          "<pre><svg>   <text>as written</text><br/></svg>shown</pre>")),
+            ImportStatus::kOk);
+  // The quotation marks of a `q` in a drawing are left out with its text. A
+  // drawing with nothing but shapes writes nothing; a cover's wrapper is its
+  // picture, alone; and in a `pre`, the white space of a drawing is not held
+  // for the block that follows.
+  EXPECT_EQ(f.Texts(), Strings({"Before [a] after.", "[=b]", "{0/0/3/0/1000}shown"}));
+  // The chapter counts as left out each drawing with text, a line end or a
+  // rule in it, or with no picture: all but the cover's wrapper.
+  EXPECT_EQ(f.chapter.leftOut, 3U);
+}
+
 TEST(ChapterImport, LeavesOutWhatIsWrittenInsideARule) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page(

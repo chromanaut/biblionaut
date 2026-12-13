@@ -338,9 +338,11 @@ class BundlePictures final : public BookPictures {
 // items of a reversed list count down (`<ol reversed>`). The first
 // was 2 when a paragraph longer than a block may be was continued in blocks
 // after it; 3 when a letter and the marks after it were composed
-// (epub/mark_composer.h); and it is 4 since a quotation (`q`) has the
-// quotation marks that CSS generates for it (epub/quote_marks.h).
-inline constexpr std::uint16_t kImportTextRules = 4;
+// (epub/mark_composer.h); 4 when a quotation (`q`) had the quotation marks
+// that CSS generates for it (epub/quote_marks.h); and it is 5 since the
+// text, line ends and rules inside a drawing (`svg`) are left out
+// (epub/document_blocks.h).
+inline constexpr std::uint16_t kImportTextRules = 5;
 inline constexpr std::uint16_t kImportVersion = 12;
 
 // The record of a document of the spine that the importer does not import at

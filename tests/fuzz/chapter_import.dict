@@ -38,6 +38,8 @@
 "%"
 "<svg>"
 "</svg>"
+"<text>"
+"<desc>"
 "<image href='"
 "<image xlink:href='"
 "<svg:image svg:href='"

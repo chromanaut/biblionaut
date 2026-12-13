@@ -669,9 +669,12 @@ bool ChapterImporter::StepDocument() noexcept {
     return false;
   }
   state_ = reason_ == ImportReason::kNone ? ChapterState::kWhole : ChapterState::kCutShort;
-  // Counts what limits other than the writer's left out.
+  // Counts what limits other than the writer's left out, and the drawings
+  // that nothing draws, whose text, line ends or rules were left out, or that
+  // had no picture.
   writer_.CountLeftOut(blocks_.Styles().LeftOut(StyleLeftOut::kTooDeep) +
-                       blocks_.Styles().LeftOut(StyleLeftOut::kLanguage) + cascade_.TooDeep());
+                       blocks_.Styles().LeftOut(StyleLeftOut::kLanguage) + cascade_.TooDeep() +
+                       blocks_.DrawingsLeftOut());
   if (!Wrote(writer_.BeginEndBlocks())) {
     return End(status_);
   }

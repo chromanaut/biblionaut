@@ -133,6 +133,11 @@ A picture is an `img`, which names its file in `src`, or an SVG `image`, which n
 Element names match in either case, and an `image` may have any prefix (`svg:image`).
 The importer reads no other element as a picture, so it shows nothing that an `object`, an `embed` or a `picture` element's `source` names.
 
+An `svg` written in a document is a drawing, and the importer writes nothing of it but the pictures inside it ([A document's blocks](document-blocks.md)).
+A book usually writes one to make a cover fill the screen, as an `svg` around a single `image`, and that picture shows as any other.
+The importer leaves out a drawing's shapes, which nothing draws, and with them its text, its line ends and its rules, which belong to the drawing: a `<text>` label or a `<desc>` never becomes part of a paragraph.
+It counts each drawing that had text, a line end or a rule in it, or no picture, as left out of the chapter (below), so that a book written as drawings, whose chapters come out empty, shows in what importing reports.
+
 - **Which of the book's pictures it is.**
   The importer resolves the address to a path within the book, relative to the document's folder, as the package resolves its own paths (`ResolveBookPath()`, [The package](package.md)).
   It follows `..` and `.`, decodes `%20` and similar escapes back into bytes, and drops whatever follows a `#` or a `?`.
@@ -245,19 +250,20 @@ The import itself fails only if storage fails or the segment would not fit in a 
 Nothing the importer writes is part of the bundle until the caller commits the chapter.
 
 **What the importer drops and counts.**
-The chapter's record holds one count, which stops at 65,535, of everything that the importer, the segment writer, the `StyleStack` and the cascade dropped because of a limit:
+The chapter's record holds one count, which stops at 65,535, of everything that the importer, the segment writer, the `StyleStack` and the cascade dropped because of a limit, and of the drawings whose text it left out:
 - what the writer could not keep (an id longer than 255 bytes, an id past the last page of ids);
 - characters the text uses that the writer had no room to keep, counted once for the chapter ([Segments](segment.md));
 - a character name that names no character;
 - white space before a `pre`'s first text that there was no room to hold;
 - a link's place name that is too long to keep;
-- what the `StyleStack` and the cascade dropped for being nested too deeply or for being one language too many ([Computed element styles](element-styles.md)).
+- what the `StyleStack` and the cascade dropped for being nested too deeply or for being one language too many ([Computed element styles](element-styles.md));
+- a drawing with text, a line end or a rule in it, or with no picture ([A document's blocks](document-blocks.md)).
 
 **The versions.**
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 4, and the second is 12; `epub/chapter_import.h` lists the change that raised each.
+The first is 5, and the second is 12; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).
@@ -345,7 +351,7 @@ memory work=25168 parser=24576 parser_used=11040 rules=24576 rules_used=307 wind
 Each chapter's line reports:
 - how the chapter's import ended, and why;
 - its blocks and characters, and the bytes of its segment;
-- what was left out, in total and, of that, the character names that name no character, the white space that was not held, and the elements nested too deeply for the `StyleStack` and for the cascade;
+- what was left out, in total, drawings included, and, of that, the character names that name no character, the white space that was not held, and the elements nested too deeply for the `StyleStack` and for the cascade;
 - how many blocks begin with a drop cap, and how many languages the document names;
 - its pictures: all of them, those that are not the book's, those that stand alone, and those whose size the importer read;
 - its links: all of them, those that are note references, and those that lead out of the book;

@@ -248,6 +248,7 @@ bn_add_unit_test(reader_tests
     unit/reader/gray_rows_test.cpp
     unit/reader/import_check_test.cpp
     unit/reader/layout_check_test.cpp
+    unit/reader/menu_drawer_test.cpp
     unit/reader/menu_test.cpp
     unit/reader/page_drawer_test.cpp
     unit/reader/page_finder_test.cpp

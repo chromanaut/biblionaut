@@ -15,6 +15,7 @@ using bn::reader::Action;
 using bn::reader::Menu;
 using bn::reader::MenuAfter;
 using bn::reader::MenuItem;
+using bn::reader::MenuTap;
 using Result = bn::reader::Menu::Result;
 
 // A screen's menu of the kind a reading screen has: a top list that holds a
@@ -41,8 +42,9 @@ class FakeSource final : public bn::reader::MenuSource {
     }
     lists[kTypeface] = {{"Serif", {.kind = MenuItem::Kind::kOption, .current = true}},
                         {"Sans", {.kind = MenuItem::Kind::kOption}}};
-    // A list whose item opens the same list again, to any depth.
-    lists[kDeep] = {{"Again", {.kind = MenuItem::Kind::kList, .list = kDeep}}};
+    // A list whose items open the same list again, to any depth.
+    lists[kDeep] = {{"Again", {.kind = MenuItem::Kind::kList, .list = kDeep}},
+                    {"Again too", {.kind = MenuItem::Kind::kList, .list = kDeep}}};
   }
 
   std::string MenuTitle(std::uint16_t list) const override { return "list " + std::to_string(list); }
@@ -64,6 +66,19 @@ class FakeSource final : public bn::reader::MenuSource {
   std::vector<std::string> chosen;
   MenuAfter after = MenuAfter::kClose;
 };
+
+// A tap on what `kind` and `index` name in the list that `menu` shows, as
+// MenuDrawer::Spots::At() reports one.
+MenuTap TapOn(const Menu& menu, MenuTap::Kind kind, std::size_t index = 0) {
+  MenuTap tap;
+  tap.kind = kind;
+  tap.index = index;
+  if (menu.IsOpen()) {
+    tap.list = menu.List();
+    tap.depth = menu.Depth();
+  }
+  return tap;
+}
 
 TEST(Menu, OpensAtTheFirstItemOfItsTopList) {
   FakeSource source;
@@ -213,6 +228,109 @@ TEST(Menu, ReturnsTheStartOfTheWindowThatContainsTheMark) {
   static_cast<void>(menu.Act(Action::kNext));
   EXPECT_EQ(menu.FirstShown(2), 4U);
   EXPECT_EQ(menu.FirstShown(0), 0U);
+}
+
+TEST(Menu, ActsOnATappedItemAsSelectDoesOnTheMarkedOne) {
+  FakeSource source;
+  Menu menu(source);
+  menu.Open(FakeSource::kTop);
+  // A list opens with the mark on its option in force.
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kItem, 0)), Result::kEntered);
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kItem, 1)), Result::kEntered);
+  EXPECT_EQ(menu.List(), FakeSource::kTypeface);
+  EXPECT_EQ(menu.Mark(), 0U);
+  // An option is chosen, and the menu goes up as the screen decides, with the
+  // mark on the item tapped.
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kItem, 1)), Result::kChosen);
+  EXPECT_EQ(source.chosen, std::vector<std::string>({"Sans"}));
+  EXPECT_EQ(menu.List(), FakeSource::kFont);
+  EXPECT_EQ(menu.Mark(), 1U);
+  // An action that closes the menu.
+  menu.Open(FakeSource::kTop);
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kItem, 2)), Result::kClosed);
+  EXPECT_FALSE(menu.IsOpen());
+  EXPECT_EQ(source.chosen, std::vector<std::string>({"Sans", "Screenshot"}));
+}
+
+TEST(Menu, GoesBackUpAListAndClosesFromTheTopAtATapOnBack) {
+  FakeSource source;
+  Menu menu(source);
+  menu.Open(FakeSource::kTop);
+  static_cast<void>(menu.Act(Action::kSelect));
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kBack)), Result::kLeft);
+  EXPECT_EQ(menu.List(), FakeSource::kTop);
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kBack)), Result::kClosed);
+  EXPECT_FALSE(menu.IsOpen());
+}
+
+TEST(Menu, MovesTheMarkToTheWindowThatATapOnTheFootNames) {
+  FakeSource source;
+  Menu menu(source);
+  menu.Open(FakeSource::kTop);
+  static_cast<void>(menu.Act(Action::kSelect));
+  static_cast<void>(menu.Act(Action::kSelect));  // The five sizes, with the mark on the third.
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kLater, 4)), Result::kMoved);
+  EXPECT_EQ(menu.Mark(), 4U);
+  EXPECT_EQ(menu.FirstShown(2), 4U);
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kEarlier, 2)), Result::kMoved);
+  EXPECT_EQ(menu.Mark(), 2U);
+  // Nothing is chosen.
+  EXPECT_TRUE(source.chosen.empty());
+}
+
+TEST(Menu, DoesNothingAtATapOnNothingOrOnWhatTheListNoLongerHas) {
+  FakeSource source;
+  Menu menu(source);
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kItem, 0)), Result::kNothing);  // It is closed.
+  menu.Open(FakeSource::kTop);
+  EXPECT_EQ(menu.Tap({}), Result::kNothing);
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kItem, 4)), Result::kNothing);
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kLater, 4)), Result::kNothing);
+  EXPECT_EQ(menu.Mark(), 0U);
+  EXPECT_TRUE(menu.IsOpen());
+  EXPECT_TRUE(source.chosen.empty());
+}
+
+TEST(Menu, DoesNothingAtATapOnAListThatIsNoLongerShown) {
+  FakeSource source;
+  Menu menu(source);
+  menu.Open(FakeSource::kTop);
+  // A tap on Screenshot in the top list, which the panel still shows after a
+  // press has opened the list of fonts.
+  const MenuTap onTop = TapOn(menu, MenuTap::Kind::kItem, 2);
+  static_cast<void>(menu.Act(Action::kSelect));
+  EXPECT_EQ(menu.Tap(onTop), Result::kNothing);
+  EXPECT_EQ(menu.List(), FakeSource::kFont);
+  EXPECT_EQ(menu.Mark(), 0U);
+  // Nor does a tap on a list with the same number, a list further up.
+  Menu deep(source);
+  deep.Open(FakeSource::kTop);
+  static_cast<void>(deep.Act(Action::kPrevious));  // Deeper.
+  static_cast<void>(deep.Act(Action::kSelect));
+  const MenuTap again = TapOn(deep, MenuTap::Kind::kItem, 1);
+  static_cast<void>(deep.Act(Action::kSelect));
+  EXPECT_EQ(deep.Tap(again), Result::kNothing);
+  EXPECT_EQ(deep.Depth(), 3U);
+  EXPECT_EQ(deep.Mark(), 0U);
+  EXPECT_TRUE(source.chosen.empty());
+}
+
+TEST(Menu, MovesTheMarkToATappedListThatWouldBeTooDeepToOpen) {
+  FakeSource source;
+  Menu menu(source);
+  menu.Open(FakeSource::kTop);
+  static_cast<void>(menu.Act(Action::kPrevious));  // Deeper.
+  for (std::size_t depth = 1; depth < Menu::kMostDepth; ++depth) {
+    static_cast<void>(menu.Act(Action::kSelect));
+  }
+  ASSERT_EQ(menu.Depth(), Menu::kMostDepth);
+  ASSERT_EQ(menu.Mark(), 0U);
+  // The list opens nothing, but the mark has moved, and the screen redraws it.
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kItem, 1)), Result::kMoved);
+  EXPECT_EQ(menu.Mark(), 1U);
+  EXPECT_EQ(menu.Depth(), Menu::kMostDepth);
+  // Another tap on it changes nothing.
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kItem, 1)), Result::kNothing);
 }
 
 }  // namespace

@@ -4,12 +4,24 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <span>
 #include <string_view>
 
 #include "epub/segment.h"
+#include "hw/touch_turns.h"
 
 namespace bn::reader {
+namespace {
+
+// The words a touch screen's menu shows.
+constexpr std::string_view kBackLabel = "Back";
+constexpr std::string_view kEarlierLabel = "Previous";
+constexpr std::string_view kLaterLabel = "Next";
+// The thousandths in which the touch bands are given (hw/touch_turns.h).
+constexpr std::int32_t kThousandths = 1000;
+
+}  // namespace
 
 MenuDrawer::MenuDrawer(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept
     : setting_(setting), placer_(measure) {}
@@ -61,21 +73,51 @@ void MenuDrawer::PlaceRule(const Look& look, std::int32_t top) noexcept {
            static_cast<std::uint32_t>(std::max<std::int32_t>(look.width - (2 * look.edge), 1)), thickness);
 }
 
-void MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin) noexcept {
+MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::span<std::uint8_t> own,
+                                   std::uint16_t margin, bool touch) noexcept {
   const Look look = Begin(panel, own, margin);
   const MenuSource& source = menu.Source();
-
-  // The title, and a line under it.
   const std::uint16_t list = menu.List();
-  PlaceText(source.MenuTitle(list), look.edge, look.edge + look.below, look.bold);
-  PlaceRule(look, look.edge);
+  Spots spots;
+  spots.list = list;
+  spots.depth = menu.Depth();
+  spots.width = look.width;
+  spots.pitch = look.pitch;
+  // Half the space between the text of two rows.
+  const std::int32_t halfGap = (look.pitch - look.lineHeight) / 2;
+
+  // Where the list's text begins and ends. On a touch screen, it keeps half
+  // that space clear of the bands across the top and the bottom of the page,
+  // where a touch acts on something else.
+  std::int32_t listTop = look.edge;
+  std::int32_t listBottom = look.height - look.edge;
+  if (touch) {
+    const std::int32_t lightEnd = ((look.height * hw::kLightBandUnder) + kThousandths - 1) / kThousandths;
+    const std::int32_t confirmFrom = (look.height * hw::kConfirmBandFrom) / kThousandths;
+    listTop = std::max<std::int32_t>(listTop, lightEnd + halfGap);
+    listBottom = std::min<std::int32_t>(listBottom, confirmFrom - halfGap);
+  }
+
+  // The title, after Back at the right of the bar on a touch screen, and a
+  // line under it.
+  if (touch) {
+    const std::int32_t backLeft = look.width - look.edge - Reach(kBackLabel, 0, look.bold);
+    PlaceText(kBackLabel, backLeft, listTop + look.below, look.bold);
+    clipRight_ = std::max<std::int32_t>(backLeft - look.lineHeight, look.edge);
+    spots.back = true;
+  }
+  PlaceText(source.MenuTitle(list), look.edge, listTop + look.below, look.bold);
+  clipRight_ = look.width - look.edge;
+  PlaceRule(look, listTop);
 
   // As many of the list's items as there is room for: the window of items
-  // that holds the mark.
-  const std::int32_t firstTop = look.edge + (2 * look.pitch);
-  const auto rows =
-      static_cast<std::size_t>(std::max<std::int32_t>((look.height - look.edge - firstTop) / look.pitch, 1));
+  // that holds the mark. On a touch screen, a list longer than that gives
+  // up the last row to the foot.
+  const std::int32_t firstTop = listTop + (2 * look.pitch);
+  const auto fit = static_cast<std::size_t>(std::max<std::int32_t>((listBottom - firstTop) / look.pitch, 1));
   const std::size_t count = source.MenuCount(list);
+  const bool foot = touch && count > fit && fit > 1;
+  const std::size_t rows = foot ? fit - 1 : fit;
   const std::size_t first = menu.FirstShown(rows);
   for (std::size_t index = first; index < count && index < first + rows; ++index) {
     const std::int32_t top = firstTop + (static_cast<std::int32_t>(index - first) * look.pitch);
@@ -87,6 +129,71 @@ void MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::span<std::uint8_
     PlaceText(source.MenuLabel(list, index), look.edge + look.lineHeight, top + look.below,
               inForce ? look.bold : look.plain);
   }
+  spots.rowsTop = firstTop - halfGap;
+  spots.first = first;
+  spots.shown = first < count ? std::min<std::size_t>(rows, count - first) : 0;
+
+  // The foot: Previous, which window is shown, and Next. Which window is
+  // shown goes in the room between the two, a line height from each, and
+  // is left out where it does not fit there.
+  if (foot) {
+    const std::int32_t footText = listBottom - look.lineHeight;
+    const std::int32_t baseline = footText + look.below;
+    spots.footTop = footText - halfGap;
+    std::int32_t roomLeft = look.edge;
+    std::int32_t roomRight = look.width - look.edge;
+    if (first > 0) {
+      spots.earlier = true;
+      spots.earlierFirst = first - rows;
+      PlaceText(kEarlierLabel, look.edge, baseline, look.plain);
+      roomLeft = Reach(kEarlierLabel, look.edge, look.plain) + look.lineHeight;
+    }
+    if (first + rows < count) {
+      spots.later = true;
+      spots.laterFirst = first + rows;
+      const std::int32_t laterLeft = look.width - look.edge - Reach(kLaterLabel, 0, look.plain);
+      PlaceText(kLaterLabel, laterLeft, baseline, look.plain);
+      roomRight = laterLeft - look.lineHeight;
+    }
+    std::array<char, 48> which{};
+    std::snprintf(which.data(), which.size(), "%zu of %zu", (first / rows) + 1, (count + rows - 1) / rows);
+    const std::string_view text(which.data());
+    const std::int32_t middle = look.width / 2;
+    const std::int32_t half = std::min<std::int32_t>(middle - roomLeft, roomRight - middle);
+    if (Reach(text, 0, look.plain) <= 2 * half) {
+      PlaceMiddle(text, roomLeft, roomRight, baseline, look.plain);
+    }
+  }
+  return spots;
+}
+
+MenuTap MenuDrawer::Spots::At(std::int32_t x, std::int32_t y) const noexcept {
+  MenuTap tap;
+  tap.list = list;
+  tap.depth = depth;
+  const bool right = x >= width / 2;
+  if (y < rowsTop) {
+    if (back && right) {
+      tap.kind = MenuTap::Kind::kBack;
+    }
+    return tap;
+  }
+  if ((earlier || later) && y >= footTop) {
+    if (!right && earlier) {
+      tap.kind = MenuTap::Kind::kEarlier;
+      tap.index = earlierFirst;
+    } else if (right && later) {
+      tap.kind = MenuTap::Kind::kLater;
+      tap.index = laterFirst;
+    }
+    return tap;
+  }
+  const auto row = static_cast<std::size_t>((y - rowsTop) / pitch);
+  if (row < shown) {
+    tap.kind = MenuTap::Kind::kItem;
+    tap.index = first + row;
+  }
+  return tap;
 }
 
 void MenuDrawer::DrawNote(std::string_view title, std::string_view text, GlyphPanel& panel, std::span<std::uint8_t> own,

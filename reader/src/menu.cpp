@@ -67,36 +67,77 @@ Menu::Result Menu::Act(Action action) noexcept {
       level.mark = action == Action::kNext ? (level.mark + 1) % count : (level.mark + count - 1) % count;
       return Result::kMoved;
     case Action::kSelect:
-    case Action::kNextChapter: {
-      if (count == 0) {
-        return Result::kNothing;
-      }
-      const MenuItem item = source_.MenuItemAt(level.list, level.mark);
-      if (item.kind == MenuItem::Kind::kList) {
-        if (depth_ == kMostDepth) {
-          return Result::kNothing;
-        }
-        Enter(item.list);
-        return Result::kEntered;
-      }
-      switch (source_.MenuChoose(level.list, level.mark)) {
-        case MenuAfter::kStay:
-          Hold();
-          return Result::kChosen;
-        case MenuAfter::kUp:
-          return Up() ? Result::kClosed : Result::kChosen;
-        case MenuAfter::kClose:
-          Close();
-          return Result::kClosed;
-      }
-      return Result::kChosen;
-    }
+    case Action::kNextChapter:
+      return ActOnMark();
     case Action::kBack:
     case Action::kPreviousChapter:
       return Up() ? Result::kClosed : Result::kLeft;
     case Action::kMenu:
       Close();
       return Result::kClosed;
+  }
+  return Result::kNothing;
+}
+
+Menu::Result Menu::ActOnMark() noexcept {
+  const Level& level = levels_[depth_ - 1];
+  if (source_.MenuCount(level.list) == 0) {
+    return Result::kNothing;
+  }
+  const MenuItem item = source_.MenuItemAt(level.list, level.mark);
+  if (item.kind == MenuItem::Kind::kList) {
+    if (depth_ == kMostDepth) {
+      return Result::kNothing;
+    }
+    Enter(item.list);
+    return Result::kEntered;
+  }
+  switch (source_.MenuChoose(level.list, level.mark)) {
+    case MenuAfter::kStay:
+      Hold();
+      return Result::kChosen;
+    case MenuAfter::kUp:
+      return Up() ? Result::kClosed : Result::kChosen;
+    case MenuAfter::kClose:
+      Close();
+      return Result::kClosed;
+  }
+  return Result::kChosen;
+}
+
+Menu::Result Menu::Tap(MenuTap tap) noexcept {
+  if (!IsOpen()) {
+    return Result::kNothing;
+  }
+  Hold();
+  Level& level = levels_[depth_ - 1];
+  if (tap.depth != depth_ || tap.list != level.list) {
+    return Result::kNothing;
+  }
+  const std::size_t count = source_.MenuCount(level.list);
+  switch (tap.kind) {
+    case MenuTap::Kind::kNothing:
+      return Result::kNothing;
+    case MenuTap::Kind::kItem: {
+      if (tap.index >= count) {
+        return Result::kNothing;
+      }
+      const std::size_t was = level.mark;
+      level.mark = tap.index;
+      // Nothing comes of it only where the item opens a list deeper than
+      // the menu goes, and then the mark has still moved.
+      const Result result = ActOnMark();
+      return result == Result::kNothing && tap.index != was ? Result::kMoved : result;
+    }
+    case MenuTap::Kind::kBack:
+      return Up() ? Result::kClosed : Result::kLeft;
+    case MenuTap::Kind::kEarlier:
+    case MenuTap::Kind::kLater:
+      if (tap.index >= count || tap.index == level.mark) {
+        return Result::kNothing;
+      }
+      level.mark = tap.index;
+      return Result::kMoved;
   }
   return Result::kNothing;
 }

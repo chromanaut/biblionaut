@@ -23,6 +23,15 @@
 //                       the top list, closes the menu
 //   menu                closes the menu, from any list
 //
+// Tap() acts on a tap on what MenuDrawer drew for a touch screen
+// (MenuDrawer::Spots::At()): a tap on an item marks the item and acts on it
+// as select does, a tap on the back mark in the title bar acts as back
+// does, and a tap on Previous or Next at the foot of a long list moves the
+// mark to the first item of the window before or after the one shown. A
+// device with buttons and a touch screen would have both. No screen calls
+// Tap() yet: on the T5, a touch still stands for Up, Down or Confirm
+// (hw/touch_turns.h).
+//
 // An opened list puts its mark on the option in force, if it has one, and
 // otherwise on its first item. Choosing is up to the screen, which decides
 // whether the menu stays on the list, goes up a list, or closes. Lists nest
@@ -47,6 +56,23 @@ struct MenuItem {
   Kind kind = Kind::kAction;
   std::uint16_t list = 0;  // kList: the list it opens.
   bool current = false;    // kOption: it is the one in force.
+};
+
+// What a tap on a list that MenuDrawer drew landed on
+// (MenuDrawer::Spots::At()), and which list that was: the list's number and
+// how deep the menu was. A default tap lands on nothing.
+struct MenuTap {
+  enum class Kind : std::uint8_t {
+    kNothing,  // Nothing that acts on a tap.
+    kItem,     // The item `index`.
+    kBack,     // The back mark in the title bar.
+    kEarlier,  // Previous, at the foot of a long list: `index` is the first item of the window before the one shown.
+    kLater,    // Next, at the foot: `index` is the first item of the window after it.
+  };
+  Kind kind = Kind::kNothing;
+  std::size_t index = 0;
+  std::uint16_t list = 0;
+  std::size_t depth = 0;
 };
 
 // The screen a menu is for: what its lists hold, and what choosing does. A
@@ -88,6 +114,13 @@ class Menu {
   bool IsOpen() const noexcept { return depth_ != 0; }
 
   Result Act(Action action) noexcept;
+  // Acts on a tap on what `tap` names (above). A tap on a list other than
+  // the one shown does nothing: the screen may not yet have drawn the list
+  // that a press or an earlier tap opened, and the person tapped what the
+  // panel still showed. So does a tap on an item or a window that the list
+  // no longer has. A tap on an item that opens a list, where the menu is
+  // already kMostDepth deep, moves the mark to it and opens nothing.
+  Result Tap(MenuTap tap) noexcept;
 
   // The list shown, how deep it is (1 at the top), and which of its items
   // is marked. Call only while the menu is open.
@@ -114,6 +147,8 @@ class Menu {
   bool Up() noexcept;
   // Keeps the mark within the list, which may have changed since.
   void Hold() noexcept;
+  // Acts on the marked item, as select does.
+  Result ActOnMark() noexcept;
 
   MenuSource& source_;
   std::array<Level, kMostDepth> levels_{};

@@ -9,6 +9,7 @@
 #include "core/block_file.h"
 #include "epub/bundle.h"
 #include "layout/chapter_pager.h"
+#include "reader/menu_drawer.h"
 
 namespace bn::reader {
 
@@ -28,9 +29,13 @@ namespace bn::reader {
 // where in the chapter the id that each entry of the chapter's document
 // points to is, with a segment reader of its own. It allocates the reader
 // and its page for that, about 5.6 KB on the device, and frees them
-// afterward. An entry with no id, an id that the chapter does not have, or a
-// search that fails, places the entry at the chapter's start; where the
-// memory is not free, every entry is there.
+// afterward. An entry with no id is placed at the chapter's start. So is an
+// entry that it cannot place: one whose id the chapter does not have, whose
+// search fails, or any entry with an id where the memory is not free. At the
+// chapter's start, an entry that it placed there comes after every entry
+// that it could not place, so it titles the page; and among the entries that
+// it could not place, the first in the contents' order comes last, so that
+// it titles the page where none was placed there.
 //
 // A document can have any number of entries, so it keeps a window of them
 // around the page: of the entries placed at or before the page, the
@@ -57,8 +62,10 @@ class ChapterTitles {
   static constexpr std::size_t kEntriesAfter = 24;
   // The most entries of the contents that a step reads.
   static constexpr std::size_t kEntriesPerStep = 16;
-  // The most bytes of a title that it reads.
-  static constexpr std::size_t kMostTitleBytes = 160;
+  // The most bytes of a title that it reads: the room that the drawer of the
+  // line below the page asks for, so that the drawer cuts a longer title
+  // short at a whole character.
+  static constexpr std::size_t kMostTitleBytes = MenuDrawer::kLinePartRoom;
 
   ChapterTitles() noexcept;
   ~ChapterTitles();
@@ -92,16 +99,22 @@ class ChapterTitles {
   enum class State : std::uint8_t { kNone, kReading, kOpening, kPlacing, kFound };
 
   // An entry of the contents: where its label and its id are in the
-  // contents, which it is in the contents' order, and where it is placed in
-  // the chapter.
+  // contents, which it is in the contents' order, where it is placed in the
+  // chapter, and whether it was placed there or could not be placed.
   struct Entry {
     std::uint32_t labelAt = 0;
     std::uint16_t labelBytes = 0;
     std::uint16_t index = 0;
     std::uint8_t idBytes = 0;
+    bool placed = false;
     layout::ChapterPlace place;
   };
   struct Placer;
+
+  // Whether `one` comes before `other` in the order in which the latest at or
+  // before a page titles it: by place, and at the same place as the class
+  // comment says.
+  static bool Earlier(const Entry& one, const Entry& other) noexcept;
 
   void ReadStep() noexcept;
   void OpenStep() noexcept;
@@ -116,43 +129,38 @@ class ChapterTitles {
   // The label of `entry`, or none for null.
   std::string_view Label(const Entry* entry) noexcept;
 
+  // The members are in the order that wastes the least room between them.
   epub::Bundle* bundle_ = nullptr;
   core::BlockFile* file_ = nullptr;
-  epub::BundleChapter record_{};
   std::size_t chapter_ = 0;
-  layout::ChapterPlace target_;
-  State state_ = State::kNone;
-
-  // Reading the contents: the next entry, and where it is.
-  std::size_t entry_ = 0;
-  std::uint32_t at_ = 0;
-  // The entry for a page before all of the chapter's, and its document.
-  bool hasPrevious_ = false;
-  Entry previous_;
-  std::uint16_t previousDocument_ = 0;
-
-  // Placing: the entry whose id is being searched for, the id, and the
-  // reader; and whether the reader could not be allocated or opened.
-  Entry pending_;
-  std::array<char, 255> id_{};
-  std::unique_ptr<Placer> placer_;
-  bool cannotPlace_ = false;
-
-  // The window: the entries kept at or before the page, and after it;
-  // whether it left out entries at or before the page; and whether it left
-  // out entries after the page, and the earliest place of those.
-  std::array<Entry, kEntriesBefore> atOrBefore_{};
+  std::size_t entry_ = 0;           // The next entry of the contents to read,
+  std::unique_ptr<Placer> placer_;  // and the reader that places the entries.
+  // How many entries the window keeps at or before the page, and after it.
   std::size_t atOrBeforeCount_ = 0;
-  std::array<Entry, kEntriesAfter> after_{};
   std::size_t afterCount_ = 0;
+  // The entry whose label is the title last read, and the title's length.
+  const Entry* labelOf_ = nullptr;
+  std::size_t labelBytes_ = 0;
+  std::uint32_t at_ = 0;  // Where the next entry of the contents is.
+  // The page that it finds the titles around, and the earliest place of an
+  // entry after the page that the window left out.
+  layout::ChapterPlace target_;
+  layout::ChapterPlace firstLeftOut_;
+  Entry previous_;  // The entry for a page before all of the chapter's,
+  Entry pending_;   // and the entry whose id is being searched for.
+  epub::BundleChapter record_{};
+  // The entries that the window keeps at or before the page, and after it.
+  std::array<Entry, kEntriesBefore> atOrBefore_{};
+  std::array<Entry, kEntriesAfter> after_{};
+  std::uint16_t previousDocument_ = 0;  // The document that previous_ points into.
+  State state_ = State::kNone;
+  bool hasPrevious_ = false;
+  bool cannotPlace_ = false;  // The reader could not be allocated or opened.
+  // Whether the window left out entries at or before the page, and after it.
   bool leftOutBefore_ = false;
   bool leftOutAfter_ = false;
-  layout::ChapterPlace firstLeftOut_;
-
-  // The title last read, and the entry it is the label of.
-  const Entry* labelOf_ = nullptr;
-  std::array<char, kMostTitleBytes> label_{};
-  std::size_t labelBytes_ = 0;
+  std::array<char, kMostTitleBytes> label_{};  // The title last read.
+  std::array<char, 255> id_{};                 // The id being searched for.
 };
 
 }  // namespace bn::reader

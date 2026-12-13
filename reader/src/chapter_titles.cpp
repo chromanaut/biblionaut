@@ -25,29 +25,22 @@ bool AtOrBefore(const layout::ChapterPlace& one, const layout::ChapterPlace& oth
   return one.block < other.block || (one.block == other.block && one.into <= other.into);
 }
 
-// Whether an entry at `one`, `oneIndex` in the contents' order, comes before
-// one at `other`, `otherIndex`: by place, and among entries at the same
-// place, in the contents' order.
-bool Earlier(const layout::ChapterPlace& one, std::uint16_t oneIndex, const layout::ChapterPlace& other,
-             std::uint16_t otherIndex) noexcept {
-  return one == other ? oneIndex < otherIndex : AtOrBefore(one, other);
-}
-
-// How many bytes the UTF-8 character that begins with `first` has.
-std::size_t CharacterBytes(std::uint8_t first) noexcept {
-  if (first >= 0xF0U) {
-    return 4;
-  }
-  if (first >= 0xE0U) {
-    return 3;
-  }
-  if (first >= 0xC0U) {
-    return 2;
-  }
-  return 1;
-}
-
 }  // namespace
+
+bool ChapterTitles::Earlier(const Entry& one, const Entry& other) noexcept {
+  if (!(one.place == other.place)) {
+    return AtOrBefore(one.place, other.place);
+  }
+  // An entry placed here titles the page before one that could not be
+  // placed, which is here only for want of a place.
+  if (one.placed != other.placed) {
+    return !one.placed;
+  }
+  // Among entries placed here, the last in the contents' order is the most
+  // specific; among those that could not be placed, the first is the most
+  // likely to begin here.
+  return one.placed ? one.index < other.index : one.index > other.index;
+}
 
 // The segment reader that places the entries, and its page.
 struct ChapterTitles::Placer {
@@ -125,10 +118,12 @@ void ChapterTitles::ReadStep() noexcept {
     const std::uint16_t document = core::LoadLe16(std::span(head).subspan<2, 2>());
     const std::uint16_t labelBytes = core::LoadLe16(std::span(head).subspan<4, 2>());
     // A bundle holds at most 65,535 entries, so the index fits.
+    // An entry with no id points to the document's start, where it is placed.
     const Entry entry{.labelAt = static_cast<std::uint32_t>(at_ + kEntryHead + idBytes),
                       .labelBytes = labelBytes,
                       .index = static_cast<std::uint16_t>(entry_),
                       .idBytes = idBytes,
+                      .placed = idBytes == 0,
                       .place = {}};
     at_ = entry.labelAt + labelBytes;
     ++entry_;
@@ -199,6 +194,7 @@ void ChapterTitles::PlaceStep() noexcept {
   const epub::SegmentPlace& found = placer_->reader.Place();
   if (placer_->reader.Status() == epub::SegmentStatus::kOk && found.found) {
     pending_.place = {.block = found.block, .into = found.into};
+    pending_.placed = true;
   }
   Keep(pending_);
   state_ = State::kReading;
@@ -212,9 +208,6 @@ bool ChapterTitles::Search() noexcept {
 }
 
 void ChapterTitles::Keep(const Entry& entry) noexcept {
-  const auto earlier = [](const Entry& one, const Entry& other) {
-    return Earlier(one.place, one.index, other.place, other.index);
-  };
   if (AtOrBefore(entry.place, target_)) {
     if (atOrBeforeCount_ < kEntriesBefore) {
       atOrBefore_[atOrBeforeCount_++] = entry;
@@ -225,11 +218,11 @@ void ChapterTitles::Keep(const Entry& entry) noexcept {
     leftOutBefore_ = true;
     Entry* earliest = &atOrBefore_[0];
     for (std::size_t i = 1; i < atOrBeforeCount_; ++i) {
-      if (earlier(atOrBefore_[i], *earliest)) {
+      if (Earlier(atOrBefore_[i], *earliest)) {
         earliest = &atOrBefore_[i];
       }
     }
-    if (earlier(*earliest, entry)) {
+    if (Earlier(*earliest, entry)) {
       *earliest = entry;
     }
     return;
@@ -242,12 +235,12 @@ void ChapterTitles::Keep(const Entry& entry) noexcept {
   // comes before it.
   Entry* latest = &after_[0];
   for (std::size_t i = 1; i < afterCount_; ++i) {
-    if (earlier(*latest, after_[i])) {
+    if (Earlier(*latest, after_[i])) {
       latest = &after_[i];
     }
   }
   layout::ChapterPlace out = entry.place;
-  if (earlier(entry, *latest)) {
+  if (Earlier(entry, *latest)) {
     out = latest->place;
     *latest = entry;
   }
@@ -273,9 +266,7 @@ bool ChapterTitles::Covers(layout::ChapterPlace place) const noexcept {
   }
   // Before the earliest entry kept at or before the page, one that the window
   // left out may be the title.
-  const auto earliest = std::ranges::min_element(
-      std::span(atOrBefore_).first(atOrBeforeCount_),
-      [](const Entry& one, const Entry& other) { return Earlier(one.place, one.index, other.place, other.index); });
+  const auto earliest = std::ranges::min_element(std::span(atOrBefore_).first(atOrBeforeCount_), Earlier);
   return AtOrBefore(earliest->place, place);
 }
 
@@ -304,8 +295,7 @@ std::string_view ChapterTitles::TitleAt(layout::ChapterPlace place) noexcept {
   // entry for a page before them all.
   const Entry* title = nullptr;
   const auto consider = [&title, place](const Entry& entry) {
-    if (AtOrBefore(entry.place, place) &&
-        (title == nullptr || Earlier(title->place, title->index, entry.place, entry.index))) {
+    if (AtOrBefore(entry.place, place) && (title == nullptr || Earlier(*title, entry))) {
       title = &entry;
     }
   };
@@ -326,24 +316,12 @@ std::string_view ChapterTitles::Label(const Entry* entry) noexcept {
   }
   labelOf_ = nullptr;
   labelBytes_ = 0;
-  std::size_t bytes = std::min<std::size_t>(entry->labelBytes, kMostTitleBytes);
+  // A longer label is read as far as the room that the drawer asks for, and
+  // the drawer cuts it short at a whole character.
+  const std::size_t bytes = std::min<std::size_t>(entry->labelBytes, kMostTitleBytes);
   const std::span<std::uint8_t> room(reinterpret_cast<std::uint8_t*>(label_.data()), bytes);
   if (bundle_->ReadTable(epub::BundleTable::kContents, entry->labelAt, room) != epub::BundleStatus::kOk) {
     return {};
-  }
-  // A label cut short ends at the last whole character: where the bytes read
-  // end inside a character, the label ends before it.
-  if (bytes < entry->labelBytes) {
-    std::size_t first = bytes;
-    while (first > 0 && (static_cast<std::uint8_t>(label_[first - 1]) & 0xC0U) == 0x80U) {
-      --first;
-    }
-    if (first > 0) {
-      --first;
-      if (first + CharacterBytes(static_cast<std::uint8_t>(label_[first])) > bytes) {
-        bytes = first;
-      }
-    }
   }
   labelOf_ = entry;
   labelBytes_ = bytes;

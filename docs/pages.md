@@ -1,7 +1,7 @@
 # A chapter in pages
 
 `bn-pages` (`tools/pages`) lays out a chapter of a bundle in pages and prints the pages as text.
-It can also draw a page as the book viewer draws it on a device.
+It can also draw a page as the book viewer draws it on a device, without the lines above and below the page's text.
 The pages are the pager's ([The chapter pager](chapter-pager.md)): the pager reads the chapter through the segment reader ([Segments](segment.md)), the paragraph setter lays out each block in lines ([The paragraph setter](paragraph-setter.md)), and the page chooser chooses the pages among those lines ([The page chooser](page-chooser.md)).
 The tool adds three things:
 
@@ -288,6 +288,8 @@ The page drawer places the page's glyphs, capitals, markers, rules, lines under 
 The glyph panel hands over the page in strips, and the tool keeps each strip where a device would send it to its panel.
 So `--image` needs `--fonts`.
 The page is the device's panel in the orientation for reading a book, less the margin around the text on every side, so the tool rejects `--width` and `--height` with `--image`.
+The tool draws neither the line above the page's text nor the line below it, and its page has the room that those lines would take ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)).
+So its pages are the ones that the viewer shows with the lines left out (`BN_BOOK_LINES=off` on the desktop), and they are taller than the pages that the viewer shows with them.
 `--device` names the device, from those the desktop simulates ([The panel and the buttons](panel-and-buttons.md)): `x4`, 480 by 800, the default; `x3`, 528 by 792; or `t5`, 540 by 960.
 `--margin` sets the room left around the text, in pixels.
 It is 8 by default, which is the margin that the application leaves by default, and at most a quarter of the panel's narrower side, as the viewer limits it.

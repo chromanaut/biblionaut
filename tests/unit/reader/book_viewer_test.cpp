@@ -41,6 +41,7 @@
 #include "reader/book_importer.h"
 #include "reader/card_paths.h"
 #include "reader/chapter_titles.h"
+#include "reader/menu_drawer.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "test_books.h"
@@ -844,30 +845,67 @@ TEST(BookViewer, TitlesEachPageOfAChapterWithMoreEntriesThanItKeeps) {
   }
 }
 
+TEST(BookViewer, LetsAnEntryPlacedAtTheChaptersStartTitleItBeforeOneItCouldNotPlace) {
+  // At the chapter's start, an entry with no id, which is placed there,
+  // titles the page before an entry whose id the chapter does not have,
+  // though that one comes later in the contents. Of two entries whose ids the
+  // chapter does not have, the first in the contents titles the page.
+  const std::vector<std::pair<std::vector<bn::test::BookContentsEntry>, std::size_t>> cases = {
+      {{{.depth = 0, .document = 0, .id = "", .label = "ab"},
+        {.depth = 1, .document = 0, .id = "nowhere", .label = "abcd"}},
+       2},
+      {{{.depth = 0, .document = 0, .id = "gone", .label = "abc"},
+        {.depth = 0, .document = 0, .id = "lost", .label = "abcdef"}},
+       3},
+  };
+  for (const auto& [contents, glyphs] : cases) {
+    Fixture fixture;
+    fixture.pageLines = true;
+    fixture.image = ImageWithDigits();
+    fixture.Book("book", {Short(24)}, 700, {}, {}, {.title = "", .contents = contents});
+    fixture.Start();
+    fixture.Settle();
+    EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), glyphs) << contents.front().label;
+  }
+}
+
 TEST(BookViewer, CutsATitleTooLongForItsLineShortWithAnEllipsis) {
   // A title of 24 letters and two spaces reaches 248 pixels, more than the
   // 192 between the margins. Its first 17 letters, with the two spaces
   // between them, put the ellipsis 180 pixels in, and it reaches 190: one
-  // letter more would reach 200. The 190 are centered in the 192.
-  Fixture fixture;
-  fixture.pageLines = true;
-  fixture.image = ImageWithDigits();
-  fixture.Book("book", {Short(1)}, 700, {}, {}, {.title = "abcdefgh abcdefgh abcdefgh", .contents = {}});
-  fixture.Start();
-  fixture.Settle();
-  std::vector<int> head = fixture.LeftsAt(kHeadTop);
-  ASSERT_EQ(head.size(), 18U);
-  EXPECT_EQ(head.front(), kMargin + 1);
-  EXPECT_EQ(head[8], kMargin + 86);
-  EXPECT_EQ(head.back(), kMargin + 181);
-  std::size_t ellipses = 0;
-  for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
-    if (placed.y == kHeadTop && placed.width == WidthIn(kRegular, 20) + 2) {
-      EXPECT_EQ(placed.x, kMargin + 181);
-      ++ellipses;
+  // letter more would reach 200. The 190 are centered in the 192. A title of
+  // 170 bytes, more than the line reads, that begins the same way is cut at
+  // the same place. The book's title above the page and the chapter's title
+  // below it, which has the same room, are each cut so.
+  std::string longer = "abcdefgh";
+  while (longer.size() < 170) {
+    longer += " abcdefgh";
+  }
+  static_assert(bn::reader::MenuDrawer::kMostLineBytes < 170);
+  for (const std::string& title : {std::string("abcdefgh abcdefgh abcdefgh"), longer}) {
+    Fixture fixture;
+    fixture.pageLines = true;
+    fixture.image = ImageWithDigits();
+    fixture.Book("book", {Short(1)}, 700, {}, {},
+                 {.title = title, .contents = {{.depth = 0, .document = 0, .id = "", .label = title}}});
+    fixture.Start();
+    fixture.Settle();
+    for (const int top : {kHeadTop, kFootTop}) {
+      const std::vector<int> lefts = fixture.LeftsAt(top);
+      ASSERT_EQ(lefts.size(), 18U) << title.size() << " bytes, at " << top;
+      EXPECT_EQ(lefts.front(), kMargin + 1);
+      EXPECT_EQ(lefts[8], kMargin + 86);
+      EXPECT_EQ(lefts.back(), kMargin + 181);
+      std::size_t ellipses = 0;
+      for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
+        if (placed.y == top && placed.width == WidthIn(kRegular, 20) + 2) {
+          EXPECT_EQ(placed.x, kMargin + 181);
+          ++ellipses;
+        }
+      }
+      EXPECT_EQ(ellipses, 1U) << title.size() << " bytes, at " << top;
     }
   }
-  EXPECT_EQ(ellipses, 1U);
 }
 
 TEST(BookViewer, BeginsLinesAtTheBlocksMarginAndIndentsTheFirstLine) {

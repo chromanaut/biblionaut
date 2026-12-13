@@ -988,7 +988,7 @@ class BookViewer final : public Screen, private MenuSource {
   // battery's level.
   bool pageLines_ = true;
   std::uint16_t lineRoom_ = 0;
-  std::array<std::uint8_t, MenuDrawer::kMostLineBytes> bookTitleRoom_{};
+  std::array<std::uint8_t, MenuDrawer::kLinePartRoom> bookTitleRoom_{};
   std::string_view bookTitle_;
   ChapterTitles titles_;
   const BatteryLevel* battery_ = nullptr;

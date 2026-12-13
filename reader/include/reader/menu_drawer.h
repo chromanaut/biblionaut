@@ -67,6 +67,10 @@ class MenuDrawer final : private layout::GlyphSink {
   // The most bytes of a part of PageLines that the drawer reads; it cuts a
   // longer part short.
   static constexpr std::size_t kMostLineBytes = 160;
+  // The room for a part that a caller reads out of a book: one byte more than
+  // the drawer reads, so that a part that the room cuts short is still longer
+  // than kMostLineBytes, and the drawer ends it with an ellipsis.
+  static constexpr std::size_t kLinePartRoom = kMostLineBytes + 1;
 
   // `setting` lays out text as the screen reads it, in the faces that
   // `measure` measures; both must outlast the drawer.

@@ -105,7 +105,8 @@ A page's title is the label of the entry of the chapter's document that is place
 Among entries placed at the same line, it is the last in the contents' order, because a nested entry that begins where its parent does names the part more closely.
 A page before all of the chapter's entries, or in a chapter that has none, has the title of the last entry that points into the latest earlier document.
 To find the titles around a page, the viewer reads the contents and finds where in the chapter each entry's id is, with a segment reader of its own that it allocates for that and frees afterward.
-An entry whose id the chapter does not have is placed at the chapter's start.
+An entry that the viewer cannot place goes at the chapter's start: one whose id the chapter does not have, or, where the memory for the searches is not free, every entry with an id.
+There, an entry that the viewer did place, such as one with no id, titles the page before those it could not place, and among those, the first in the contents' order titles it.
 A document can have any number of entries, so the viewer keeps a window of them: of the entries placed at or before the page, the 8 placed latest, and of those placed after it, the 24 placed earliest.
 The window serves every page whose title it decides, so the viewer finds the titles again only for a page outside it: at or past the first entry after the page that it left out, or before the first entry that it kept at or before the page, where it left out earlier ones.
 
@@ -522,7 +523,8 @@ The pages are the ones the desktop shows for the same bundle.
   - A page shows the title of the part that its first line is in, even where another part begins further down the page.
   - Each time the viewer finds the titles around a page, it searches for the id of every entry of the chapter's document, and the page waits for those searches.
     In a document with more entries than its window holds, it finds them again about once for each 24 entries read forward, and for a page before the window.
-  - The viewer reads at most 160 bytes of each title.
+    In *Ulysses*' longest document, of 64 entries, finding them reads the card 246 times: about 0.9 s on an X4, calculated from that count on the desktop and the 3.5 ms that a read takes on the device ([Storage](storage.md)).
+  - The line shows at most the first 160 bytes of a title, and ends a longer title with an ellipsis.
 - **Memory**: the viewer occupies about 24 KB on the device.
   Most of that is the three page buffers through which it reads a bundle's file, its records and a chapter: the first two are the shelf's ([The book shelf](book-shelf.md)) and the third is the finder's.
   About 1.2 KB is the file through which the shelf reads and saves a book's place, about 1.4 KB the settings file and the settings last saved, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.
@@ -572,7 +574,11 @@ They check:
 
 - that each line's glyphs are where its block's margin, indent and alignment and the line's top put them, at pen positions that the test works out;
 - pages laid out with a margin of 24, of 8 and of none, and a margin limited to a quarter of the panel's narrower side;
-- the lines above and below a page: the book's title centered above the text, and below it the chapter's title centered and the battery's charge at the right, all in the smaller size; the room they take from the page's text; nothing where the book has no title or contents and the battery no level; a title cut short with an ellipsis; and which entry of the contents titles each page, with two entries at one id, an id that the chapter does not have, a chapter with no entry of its own, and a chapter with more entries than the window holds, listed in the contents in the chapter's order and in reverse, read down to its end and back;
+- the lines above and below a page:
+  - the book's title centered above the text, and below it the chapter's title centered and the battery's charge at the right, all in the smaller size, and the room they take from the page's text;
+  - nothing where the book has no title or contents and the battery no level;
+  - a title cut short with an ellipsis, and a title longer than the line reads;
+  - which entry of the contents titles each page: with two entries at one id, an id that the chapter does not have, an entry placed at the chapter's start beside entries that the viewer could not place, a chapter with no entry of its own, and a chapter with more entries than the window holds, listed in the contents in the chapter's order and in reverse, read down to its end and back;
 - that a list item whose marker would pass the panel's edge moves in so that its marker begins at the edge, at either margin;
 - that each run is in the face that its style specifies;
 - a page that begins part of the way down a block;

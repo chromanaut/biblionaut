@@ -3,7 +3,7 @@
 `core/power.h` is the interface through which the rest of the firmware learns about and controls the device's power.
 It reports the battery's voltage, the current through the battery where a gauge measures it, whether USB power is present, and how long and how many times the chip has slept in light sleep.
 It sets how the device spends the time when it has nothing to do (a `PowerMode`: awake, in light sleep, or with its clock lowered).
-It also puts the device to sleep when Power is pressed, and switches the device off.
+It also puts the device to sleep when Power is held, and switches the device off.
 
 Three of these are easy to confuse:
 
@@ -25,6 +25,11 @@ With the two working against each other, the pin reads high for an instant, thou
 Another pin keeps the battery connected for as long as the pin is high.
 The firmware switches the device off by pulling that pin low and entering the chip's deepest sleep.
 On battery the chip then has no power at all until someone presses the Power button, which starts the firmware from nothing.
+
+The X4 sleeps by switching off: Power held puts it to sleep ([The panel and the buttons](panel-and-buttons.md#sleep)), and once the panel shows the screen for sleep, the port switches the device off, so that it draws nothing until Power starts it again.
+On USB power, which would keep the chip powered, the port instead keeps the chip awake, so that a computer can still reach it, and looks at the Power button every 20 ms; the button held for 0.6 s restarts the chip, and the port switches the device off if USB power goes meanwhile.
+When the firmware starts from power-off on the battery, which only the Power button does, it waits for the button to have been held for 0.6 s from the chip's start (`core::kHoldUs`), and switches the device off again if the button is released before then (`X4ConfirmPowerOn()`, `hw/xteink/power.h`), so that a bump of the button does not start it.
+It reads the button at least once, even where the start took longer than 0.6 s, and only after a 20 ms wait, which gives the chip's pull-up time to raise the pin of a button that is up.
 
 On an X3 (`hw/x3/power.cpp`) the firmware reads neither the battery nor USB power.
 A fuel gauge on I2C measures the X3's battery.

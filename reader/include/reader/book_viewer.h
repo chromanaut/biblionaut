@@ -350,8 +350,13 @@ class BookViewer final : public Screen, private MenuSource {
   // How long a turn of laying out the page after the one shown ahead works: a
   // press waits behind it for no longer than this and one step of the pager.
   static constexpr std::uint64_t kAheadSliceUs = 5'000;
-  // The line that each screen for sleep shows.
-  static constexpr std::string_view kAsleepLine = "Asleep. Press the power button to wake.";
+  // How each screen for sleep says to wake the device. A device wakes only
+  // once Power has been held for core::kHoldUs, so that a bump does not wake
+  // it (docs/panel-and-buttons.md, Sleep).
+  static constexpr std::string_view kHowToWake = "Hold the power button to wake.";
+  // The line that the cover and the band show.
+  static constexpr std::string_view kAsleepLine = "Asleep. Hold the power button to wake.";
+  static_assert(kAsleepLine.ends_with(kHowToWake));
   // How many of the bundle's picture records the viewer reads in a turn as it
   // looks for the cover.
   static constexpr std::size_t kCoverRecordsPerStep = 32;

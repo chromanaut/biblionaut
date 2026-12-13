@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cstdint>
 
+#include "core/input.h"
 #include "esp32/battery_gauge.h"
 #include "metalio4plus/board.h"
 
@@ -71,11 +72,6 @@ constexpr unsigned kNoInput = 0x80U;
 // power, and how long it waits before it looks again when the chip would
 // not sleep.
 constexpr TickType_t kKeyLookTicks = pdMS_TO_TICKS(20);
-
-// How long the power button must stay down to wake the device: as long as
-// any button must stay down to count as held (core::InputSampler's default
-// hold, which also puts the device to sleep).
-constexpr std::int64_t kWakeHoldUs = 600000;
 
 // The record of the last sleep, in memory that a restart keeps (SleepReport,
 // power.h). `magic` marks it as written.
@@ -216,7 +212,7 @@ class Metalio4PlusPowerPort final : public core::Power {
   // until the expander's inputs change, and goes back to sleep unless the
   // power button is down as it wakes: a volume key, or a key released, does
   // not wake the device. Either way, the button must stay down for
-  // kWakeHoldUs, or the port waits or sleeps again, so that a bump of the
+  // core::kHoldUs, or the port waits or sleeps again, so that a bump of the
   // button does not wake the device. Before it restarts it records what the
   // sleep cost (Metalio4PlusLastSleep()).
   void Sleep() noexcept override {
@@ -305,12 +301,13 @@ class Metalio4PlusPowerPort final : public core::Power {
   }
 
  private:
-  // Whether the power button, down now, stays down until kWakeHoldUs from
-  // now.
+  // Whether the power button, down now, stays down for core::kHoldUs from
+  // now: as long as any button takes to count as held, which also puts the
+  // device to sleep.
   bool PowerHeld() noexcept {
     const std::int64_t from = esp_timer_get_time();
     std::uint8_t keys = 0;
-    while (esp_timer_get_time() - from < kWakeHoldUs) {
+    while (static_cast<std::uint64_t>(esp_timer_get_time() - from) < core::kHoldUs) {
       if (!ReadMetalio4PlusKeys(keys) || (unsigned{keys} & kKeyPower) != 0) {
         return false;
       }

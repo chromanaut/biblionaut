@@ -2,8 +2,9 @@
 #
 #   1. run the desktop application with its serial line captured and the
 #      simulated panel saving its pictures, with scripted presses: Down;
-#      Power, which puts the device to sleep; Power again, which wakes it;
-#      and Down once more;
+#      Power held for 0.7 s, which puts the device to sleep once it has been
+#      held for 0.6 s; Power held again, which wakes it the same way; and Down
+#      once more;
 #   2. check that the capture has two runs, the second begun by waking from
 #      deep sleep, with the panel put to sleep between them;
 #   3. check that the application gave the panel its pictures in this order:
@@ -17,9 +18,10 @@
 # Everything here depends on the clock, not on how often the application
 # gets a turn. The panel works twenty times faster than a real one, so its
 # longest refresh takes under 0.2 s, and the presses are at least 0.6 s
-# apart. The panel's voltages stay on after a refresh. They go off for sleep
-# within a fraction of a second, and otherwise only two seconds after a
-# refresh, which is after the runs are over.
+# apart, counted from the end of each hold. The panel's voltages stay on
+# after a refresh. They go off for sleep within a fraction of a second, and
+# otherwise only two seconds after a refresh, which is after the runs are
+# over.
 #
 # Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch directory>.
 set(capture "${WORK_DIR}/power_sleep.bin")
@@ -31,7 +33,7 @@ endforeach()
 
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env "BN_SERIAL_OUT=${capture}" "BN_DISPLAY_OUT=${panel}" "BN_DISPLAY_SPEED=20"
-          "BN_INPUT=400:down,1000:power,2000:power,2600:down" "${APP}" --run-ms 3200
+          "BN_INPUT=400:down,1000:power:700,2300:power:700,3500:down" "${APP}" --run-ms 4100
   RESULT_VARIABLE app_result
   OUTPUT_VARIABLE app_output)
 if(NOT app_result EQUAL 0)

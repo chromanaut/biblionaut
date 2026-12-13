@@ -77,6 +77,38 @@ TEST(WindowInput, ReportsAHoldOnceAButtonHasBeenDownLongEnough) {
   EXPECT_EQ(events[0].kind, InputEventKind::kRelease);
 }
 
+TEST(WindowInput, BeginsEachRunAsADeviceStartsIgnoringAButtonHeldAcrossTheStart) {
+  InputFixture f;
+  ASSERT_TRUE(f.input.Start());
+  // Power held, which wakes the sleeping device.
+  f.input.Hold(ButtonBit(Button::kPower), 1'000'000);
+  f.clock.now = 1'700'000;
+  std::vector<InputEvent> events = Drain(f.input);
+  ASSERT_EQ(events.size(), 2u);
+  EXPECT_EQ(events[1].kind, InputEventKind::kHold);
+  // Down pressed and released before the new run takes anything.
+  f.input.Hold(static_cast<ButtonSet>(ButtonBit(Button::kPower) | ButtonBit(Button::kDown)), 1'800'000);
+  f.input.Hold(ButtonBit(Button::kPower), 1'900'000);
+
+  // The new run: the events the last one did not take are lost, it has been
+  // told of no button, and Power, still held, is neither a press nor, however
+  // long it stays down, a hold.
+  ASSERT_TRUE(f.input.Start());
+  EXPECT_EQ(f.input.Told(), ButtonSet{0});
+  f.clock.now = 3'000'000;
+  EXPECT_TRUE(Drain(f.input).empty());
+
+  // Its release is no event either, and the next press of it is a press.
+  f.input.Hold(0, 3'000'000);
+  EXPECT_TRUE(Drain(f.input).empty());
+  f.input.Hold(ButtonBit(Button::kPower), 3'500'000);
+  f.clock.now = 3'500'000;
+  events = Drain(f.input);
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].kind, InputEventKind::kPress);
+  EXPECT_EQ(events[0].button, Button::kPower);
+}
+
 TEST(WindowInput, AcceptsNoInputBeforeItHasStarted) {
   InputFixture f;
   f.input.Hold(ButtonBit(Button::kConfirm), 1'000);

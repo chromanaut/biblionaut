@@ -1565,7 +1565,7 @@ void BookViewer::DrawPlainSleep() noexcept {
       text += "Chapter " + std::to_string(chapter_ + 1) + " of " + std::to_string(shelf_.Chapters()) + ". ";
     }
   }
-  text += "Press the power button to wake.";
+  text += kHowToWake;
   pictures_->Clear();
   menuDrawer_.DrawNote("Asleep", text, panel_, {letters_.get(), kLetterBytes}, margin_);
 }

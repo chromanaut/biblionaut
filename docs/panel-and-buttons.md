@@ -15,6 +15,7 @@ One firmware runs on both the X4 and the X3: at startup it detects which of the 
 The X4 and the X3 have seven buttons, wired the same way on both.
 Six of them share two analog pins and cannot raise an interrupt, so `hw/xteink` reads them every 5 ms, debounces the readings and turns them into events: pressed, released, held (`core/input.h`).
 An event carries the time at which the hardware layer first saw the change.
+A button that is already down when the first readings settle produces no event, not even its release, until it has been released: the Power button that starts or wakes the device is usually still down then, and its hold would otherwise put the device straight back to sleep.
 
 Until there are pages to show, the application shows a test pattern, and the buttons step through its four pictures (`reader/pattern_viewer.h`):
 
@@ -24,7 +25,7 @@ Until there are pages to show, the application shows a test pattern, and the but
 | Up, Left | Shows the previous picture with a fast refresh |
 | Confirm | Shows the same picture again with a half refresh |
 | Back | Shows the same picture again with a full refresh |
-| Power | Puts the device to sleep, on a device that can sleep (see Sleep, below) |
+| Power | Held for 0.6 s, puts the device to sleep, on a device that can sleep (see Sleep, below) |
 
 The pattern viewer draws the pattern in the panel's own orientation, which on the X4 is the device turned a quarter-turn counterclockwise from its reading position.
 The panel reports that orientation (`Display::ReadingTurn()`) to the code that draws a page in reading orientation and has to turn it into the panel's rows.
@@ -158,7 +159,8 @@ The test checks that the panel received the same pictures both times.
 
 ## Sleep
 
-On a device that can sleep, Power puts the device to sleep (`core/power.h`), unless the storage check, the book check, the layout check, the pages check, the import check or the power check is built in.
+On a device that can sleep, Power held for 0.6 s puts the device to sleep (`core/power.h`), unless the storage check, the book check, the layout check, the pages check, the import check or the power check is built in.
+The application waits for the hold (`core::kHoldUs`, the same as for any button's hold), so that a bump of the button, in a bag or as the device is held, does not put the device to sleep.
 The first five of these checks run again at each press of Power instead (see [Storage](storage.md), [Reading the books on a card](book-check.md), [Timing layout on a device](layout-check.md), [Timing pages on a device](pages-check.md) and [Importing books on a device](import-check.md)), and the power check keeps its record ([Power](power.md)).
 To sleep, the application waits for the refresh in progress to finish and puts the panel to sleep (`Display::Sleep()`).
 The book viewer first shows the screen chosen for sleep, the book's cover, a band over the page or a plain page, each with a line that says how to wake the device ([The book viewer](book-viewer.md#going-to-sleep)).
@@ -166,12 +168,13 @@ The panel switches off its drive voltages, puts its controller to sleep, and lea
 The application then sends the trace and puts the device to sleep.
 Waking is a fresh start: the application starts again as it does at power-on, and the stream's hello reports that waking from deep sleep started it.
 
-The desktop's simulated devices and the Metalio E-Ink 4 Plus can sleep ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)); on the X4, the X3, the T5 and the PaperS3, `Power::CanSleep()` returns false.
+The desktop's simulated devices, the X4 and the Metalio E-Ink 4 Plus can sleep ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)); on the X3, the T5 and the PaperS3, `Power::CanSleep()` returns false.
+The X4 sleeps by switching off ([Power](power.md)), so its stream's hello after Power starts it again reports a start at power-on, not a wake from deep sleep.
 The Metalio wakes by restarting its chip, so its stream's hello reports a restart by software, not a wake from deep sleep.
-On the X4, Power leaves the device awake, because which of its pins can wake it, and what has to be switched off first for it to draw little current, are not known.
 
 The desktop simulates sleep.
-Once the device has been put to sleep, the run ends, as it would on a device, and the next press of Power, from the window, the keyboard or `BN_INPUT`, starts a new run, woken from deep sleep.
+Once the device has been put to sleep, the run ends, as it would on a device, and Power held for 0.6 s, from the window, the keyboard or `BN_INPUT`, starts a new run, woken from deep sleep.
+Each run reads the window's buttons afresh, as a device does when it starts, so a key still held as the new run starts presses nothing until it is released.
 In between, the desktop ignores every other button, and the window's title shows that the device is asleep.
 The desktop keeps what a device would lose while asleep: the panel's simulation, the presses still to come in the script, and the counters in the metrics, which continue from where they were.
 

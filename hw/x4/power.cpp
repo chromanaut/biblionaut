@@ -7,6 +7,9 @@
 #include <esp_err.h>
 #include <esp_pm.h>
 #include <esp_sleep.h>
+#include <esp_system.h>
+#include <esp_task_wdt.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <sdkconfig.h>
@@ -17,6 +20,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "core/input.h"
 #include "esp32/loop.h"
 #include "xteink/adc.h"
 
@@ -27,7 +31,9 @@
 // power on: a switch in the battery's line stays closed as long as that pin
 // is high, and the port switches the device off by pulling the pin low.
 // Without USB power the chip then has no power at all, and the Power button
-// starts it again through its own wiring.
+// starts it again through its own wiring. That is also how the X4 sleeps
+// (Sleep()), and at a start from power-off the firmware switches the device
+// off again unless Power is still held (X4ConfirmPowerOn()).
 //
 // The battery's pin and its divider follow the OpenX4 community SDK, and
 // the other two pins, with the method of switching off, follow CrossPoint
@@ -58,6 +64,10 @@ constexpr int kLowSpeedMhz = 10;
 // How long the card gets to finish its last command before the power
 // goes.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
+
+// How often Sleep() looks at the Power button while it waits awake on USB
+// power.
+constexpr TickType_t kButtonLookTicks = pdMS_TO_TICKS(20);
 
 class X4PowerPort final : public core::Power {
  public:
@@ -178,11 +188,38 @@ class X4PowerPort final : public core::Power {
     return {.asleepUs = asleepUs_.load(std::memory_order_relaxed), .sleeps = sleeps_.load(std::memory_order_relaxed)};
   }
 
-  // The X4's Power button does not put it to sleep yet. The chip can sleep,
-  // but nobody has found out yet which of the device's pins can wake it, or
-  // which of its parts must be switched off first for it to draw little.
-  bool CanSleep() noexcept override { return false; }
-  void Sleep() noexcept override {}
+  // The X4 sleeps by switching off (SwitchOff()): on its battery it then
+  // draws nothing, and the Power button starts it again, which is how it
+  // wakes (core/power.h).
+  bool CanSleep() noexcept override { return true; }
+
+  // On USB power the chip stays awake, so that a computer can still reach
+  // it, and the port looks at the Power button every kButtonLookTicks: the
+  // button held for core::kHoldUs restarts the chip, as it starts the device
+  // from off on its battery (X4ConfirmPowerOn()). If USB power goes
+  // meanwhile, the port switches the device off. On its battery, the port
+  // switches it off at once.
+  void Sleep() noexcept override {
+    // This call does not return, so the loop's task leaves the watchdog.
+    (void)esp_task_wdt_delete(nullptr);
+    // The press that asked for sleep ends first.
+    while (gpio_get_level(kPinPowerButton) == 0) {
+      vTaskDelay(kButtonLookTicks);
+    }
+    std::int64_t downSince = -1;
+    while (ExternalPower()) {
+      const std::int64_t now = esp_timer_get_time();
+      if (gpio_get_level(kPinPowerButton) != 0) {
+        downSince = -1;
+      } else if (downSince < 0) {
+        downSince = now;
+      } else if (static_cast<std::uint64_t>(now - downSince) >= core::kHoldUs) {
+        esp_restart();
+      }
+      vTaskDelay(kButtonLookTicks);
+    }
+    SwitchOff();
+  }
 
   void SwitchOff() noexcept override {
     vTaskDelay(kBeforeOff);
@@ -225,6 +262,35 @@ class X4PowerPort final : public core::Power {
 };
 
 }  // namespace
+
+void X4ConfirmPowerOn() noexcept {
+  if (esp_reset_reason() != ESP_RST_POWERON) {
+    return;
+  }
+  // Read as the port reads them: USB power without the chip's pull-up, which
+  // works against the board's pull-down, and the button with it.
+  gpio_config_t usb = {};
+  usb.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinUsbPower)};
+  usb.mode = GPIO_MODE_INPUT;
+  (void)gpio_config(&usb);
+  if (gpio_get_level(kPinUsbPower) != 0) {
+    return;
+  }
+  gpio_config_t button = {};
+  button.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinPowerButton)};
+  button.mode = GPIO_MODE_INPUT;
+  button.pull_up_en = GPIO_PULLUP_ENABLE;
+  (void)gpio_config(&button);
+  // The port reads the button at least once, however long the start took,
+  // and each time only after a wait, which also gives the pull-up time to
+  // raise the pin of a button that is up.
+  do {
+    vTaskDelay(kButtonLookTicks);
+    if (gpio_get_level(kPinPowerButton) != 0) {
+      X4Power().SwitchOff();
+    }
+  } while (static_cast<std::uint64_t>(esp_timer_get_time()) < core::kHoldUs);
+}
 
 core::Power& X4Power() noexcept {
   static X4PowerPort instance;

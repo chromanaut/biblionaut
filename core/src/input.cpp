@@ -16,12 +16,23 @@ InputSampler::Events InputSampler::Sample(ButtonSet reading, std::uint64_t timeU
     ++agreeing_;
   }
 
+  if (agreeing_ >= debounceReadings_ && !settled_) {
+    settled_ = true;
+    before_ = candidate_;
+    down_ = candidate_;
+  }
+
   if (agreeing_ >= debounceReadings_ && candidate_ != down_) {
     // The change is dated from the first reading that showed it.
     const unsigned changed = static_cast<unsigned>(candidate_) ^ down_;
     for (std::size_t button = 0; button < kButtonCount; ++button) {
       const unsigned bit = 1U << button;
       if ((changed & bit) == 0) {
+        continue;
+      }
+      if ((before_ & bit) != 0) {
+        // Its release ends what began before the sampler started.
+        before_ = static_cast<ButtonSet>(before_ & ~bit);
         continue;
       }
       if ((candidate_ & bit) != 0) {
@@ -37,7 +48,8 @@ InputSampler::Events InputSampler::Sample(ButtonSet reading, std::uint64_t timeU
 
   for (std::size_t button = 0; button < kButtonCount; ++button) {
     const unsigned bit = 1U << button;
-    if ((down_ & bit) != 0 && (holdSent_ & bit) == 0 && timeUs - pressedAtUs_[button] >= holdUs_) {
+    if ((down_ & bit) != 0 && (before_ & bit) == 0 && (holdSent_ & bit) == 0 &&
+        timeUs - pressedAtUs_[button] >= holdUs_) {
       add(pressedAtUs_[button] + holdUs_, button, InputEventKind::kHold);
       holdSent_ = static_cast<ButtonSet>(holdSent_ | bit);
     }

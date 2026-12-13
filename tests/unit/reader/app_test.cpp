@@ -704,7 +704,7 @@ TEST(App, MakesTheBundlesOfImportedBooksInTheGivenFolder) {
   EXPECT_FALSE(fixture.storage.Has("/imported"));
 }
 
-TEST(App, PutsTheDeviceToSleepWhenPowerIsPressed) {
+TEST(App, PutsTheDeviceToSleepWhenPowerIsHeldAndNotWhenItIsPressed) {
   using Op = bn::test::FakeDisplay::Op;
   AppFixture fixture;
   fixture.display.present = true;
@@ -714,7 +714,15 @@ TEST(App, PutsTheDeviceToSleepWhenPowerIsPressed) {
   fixture.display.busy = false;
   fixture.RunFor(100'000);
 
+  // A press, released before it is a hold, as a bump of the button would be.
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
+  fixture.input.Release(bn::core::Button::kPower, fixture.clock.now + 100'000);
+  fixture.RunFor(200'000);
+  EXPECT_EQ(fixture.display.Count(Op::kPowerOff), 0u);
+  EXPECT_EQ(fixture.power.sleeps, 0);
+  EXPECT_FALSE(fixture.app.Asleep());
+
+  fixture.input.PressAndHold(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(50'000);
   // The panel's voltages are on after the first picture, so the application
   // turns them off first.
@@ -742,7 +750,7 @@ TEST(App, PutsTheDeviceToSleepWhenPowerIsPressed) {
   const std::size_t sent = fixture.sink.received.size();
   const std::size_t calls = fixture.display.calls.size();
   fixture.input.Press(bn::core::Button::kDown, fixture.clock.now);
-  fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
+  fixture.input.PressAndHold(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(6'000'000);
   EXPECT_EQ(fixture.sink.received.size(), sent);
   EXPECT_EQ(fixture.display.calls.size(), calls);
@@ -754,7 +762,7 @@ TEST(App, LetsTheRefreshInProgressFinishBeforeSleeping) {
   fixture.display.present = true;
   fixture.power.canSleep = true;
   fixture.app.Start();
-  fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
+  fixture.input.PressAndHold(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(1'000'000);
   EXPECT_EQ(fixture.power.sleeps, 0) << "the viewer is still preparing the first picture";
 
@@ -774,7 +782,7 @@ TEST(App, StaysAwakeWhereTheDeviceCannotSleep) {
   fixture.display.busy = false;
   fixture.RunFor(100'000);
 
-  fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
+  fixture.input.PressAndHold(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(100'000);
   EXPECT_EQ(fixture.display.Count(bn::test::FakeDisplay::Op::kSleep), 0u);
   EXPECT_FALSE(fixture.app.Asleep());
@@ -791,7 +799,8 @@ TEST(App, LeavesThePowerButtonToTheChecksWhenThereAreAny) {
   fixture.RunFor(15'000'000);
   ASSERT_EQ(fixture.app.StorageChecker()->CurrentState(), bn::reader::StorageCheck::State::kPassed);
 
-  fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
+  // The press runs the checks again, and the hold puts nothing to sleep.
+  fixture.input.PressAndHold(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(100'000);
   EXPECT_EQ(fixture.app.StorageChecker()->CurrentState(), bn::reader::StorageCheck::State::kRunning);
   EXPECT_EQ(fixture.power.sleeps, 0);
@@ -803,7 +812,7 @@ TEST(App, SleepsWhenThereIsNoPanelToPutToSleepFirst) {
   fixture.power.canSleep = true;
   fixture.app.Start();
   fixture.RunFor(100'000);
-  fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
+  fixture.input.PressAndHold(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(100'000);
   EXPECT_EQ(fixture.power.sleeps, 1);
   EXPECT_TRUE(fixture.app.Asleep());
@@ -1006,7 +1015,7 @@ TEST(App, IsIdleOnlyWhenNoWorkIsPending) {
   slept.app.Start();
   slept.RunFor(100'000);
   EXPECT_FALSE(slept.app.Idle());
-  slept.input.Press(bn::core::Button::kPower, slept.clock.now);
+  slept.input.PressAndHold(bn::core::Button::kPower, slept.clock.now);
   slept.RunFor(100'000);
   ASSERT_TRUE(slept.app.Asleep());
   EXPECT_TRUE(slept.app.Idle());

@@ -33,6 +33,11 @@ class FakeInput final : public core::Input {
   void Press(core::Button button, std::uint64_t timeUs) {
     events.push_back({.timeUs = timeUs, .button = button, .kind = core::InputEventKind::kPress});
   }
+  // A press of `button` at `timeUs` that became a hold at once.
+  void PressAndHold(core::Button button, std::uint64_t timeUs) {
+    Press(button, timeUs);
+    events.push_back({.timeUs = timeUs, .button = button, .kind = core::InputEventKind::kHold});
+  }
   void Release(core::Button button, std::uint64_t timeUs) {
     events.push_back({.timeUs = timeUs, .button = button, .kind = core::InputEventKind::kRelease});
   }

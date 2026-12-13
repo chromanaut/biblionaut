@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -95,6 +96,35 @@ TEST(Utf8, WorksAtCompileTimeToo) {
   static constexpr Character kRead = CharacterAt(kText, 0);
   static_assert(kRead.good && kRead.codePoint == 0xE9 && kRead.bytes == 2);
   SUCCEED();
+}
+
+TEST(Utf8, WritesEveryCodePointByThePlainRule) {
+  std::array<char, bn::core::kMostCharacterBytes> bytes{};
+  for (std::uint32_t codePoint = 0; codePoint <= bn::core::kLargestCodePoint; ++codePoint) {
+    const std::size_t count = bn::core::EncodeCharacter(codePoint, bytes);
+    ASSERT_EQ(std::string_view(bytes.data(), count), Written(codePoint)) << codePoint;
+  }
+}
+
+TEST(Utf8, TellsACharactersLengthFromItsFirstByte) {
+  for (const std::uint32_t codePoint : {0x41U, 0xE9U, 0x20ACU, 0x1F600U}) {
+    const std::string text = Written(codePoint);
+    EXPECT_EQ(bn::core::CharacterBytes(text.front()), text.size()) << codePoint;
+    EXPECT_FALSE(bn::core::ContinuesCharacter(text.front())) << codePoint;
+    for (std::size_t at = 1; at < text.size(); ++at) {
+      EXPECT_TRUE(bn::core::ContinuesCharacter(text[at])) << codePoint;
+      EXPECT_EQ(bn::core::CharacterBytes(text[at]), 1U) << codePoint;
+    }
+  }
+}
+
+TEST(Utf8, CutsTextBeforeTheCharacterThatTheCutWouldSplit) {
+  // One byte, two, three, and one: a, é, the euro sign and b.
+  const std::string text = "a" + Written(0xE9) + Written(0x20AC) + "b";
+  const std::array<std::size_t, 9> kept = {0, 1, 1, 3, 3, 3, 6, 7, 7};
+  for (std::size_t most = 0; most < kept.size(); ++most) {
+    EXPECT_EQ(bn::core::WholeCharacterBytes(text, most), kept[most]) << most;
+  }
 }
 
 }  // namespace

@@ -50,6 +50,12 @@ enum class PanelTurn : std::uint8_t {
   kAnticlockwise = 3,  // A quarter-turn counterclockwise.
 };
 
+// Whether `turn` is a quarter-turn, either way, which swaps the picture's width
+// and height.
+constexpr bool IsQuarterTurn(PanelTurn turn) noexcept {
+  return turn == PanelTurn::kClockwise || turn == PanelTurn::kAnticlockwise;
+}
+
 struct DisplaySize {
   std::uint16_t width;   // Pixels in a row.
   std::uint16_t height;  // Rows.

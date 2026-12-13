@@ -49,9 +49,8 @@ epub::ImportReason ReasonOf(std::uint8_t reason) noexcept {
 // The book's name as its owner named its file, without .epub, in any case:
 // how the Books list and the notes about a book name it.
 std::string_view BookLabel(std::string_view file) noexcept {
-  constexpr std::size_t kEnding = 5;  // ".epub"
-  if (file.size() > kEnding) {
-    file.remove_suffix(kEnding);
+  if (file.size() > kBookEnding.size()) {
+    file.remove_suffix(kBookEnding.size());
   }
   return file;
 }

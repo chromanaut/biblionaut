@@ -4,11 +4,23 @@
 #include <string>
 #include <string_view>
 
+#include "core/text.h"
+
 namespace bn::reader {
 
 // The folder of the books that the book viewer lists: the EPUBs at its top
 // level (reader/book_shelf.h). The checks that read books find them here too.
 inline constexpr std::string_view kBooksFolder = "/books";
+
+// The ending of a book's name, in any case.
+inline constexpr std::string_view kBookEnding = ".epub";
+
+// Whether a file named `name` is a book: its name ends in kBookEnding, in any
+// case, and does not begin with a dot, which marks a hidden file, such as the
+// `._` file that a Mac writes beside each file it copies to a card.
+constexpr bool IsBookName(std::string_view name) noexcept {
+  return !name.empty() && name.front() != '.' && core::EndsWithButForCase(name, kBookEnding);
+}
 
 // The folder at the top of the card that holds the files that the reader
 // makes for itself: the books' bundles, where each book was left, the

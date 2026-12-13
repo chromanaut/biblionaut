@@ -1261,8 +1261,7 @@ bool PlaceOnDevice(const std::string& command, Options& options) {
                  names.c_str());
     return false;
   }
-  const bool quarter =
-      device->turn == bn::core::PanelTurn::kClockwise || device->turn == bn::core::PanelTurn::kAnticlockwise;
+  const bool quarter = bn::core::IsQuarterTurn(device->turn);
   const std::uint16_t width = quarter ? device->panel.height : device->panel.width;
   const std::uint16_t height = quarter ? device->panel.width : device->panel.height;
   options.margin = std::min(options.margin, bn::reader::BookViewer::MostMargin(width, height));

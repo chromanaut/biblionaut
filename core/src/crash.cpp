@@ -6,6 +6,7 @@
 
 #include "core/checksum.h"
 #include "core/endian.h"
+#include "core/text.h"
 
 namespace bn::core {
 
@@ -52,7 +53,7 @@ class WindowWriter {
   void PutText(std::span<const char> field) noexcept {
     const std::string_view text = CrashText(field);
     Put(static_cast<std::uint8_t>(text.size()));
-    Put({reinterpret_cast<const std::uint8_t*>(text.data()), text.size()});
+    Put(BytesOf(text));
   }
 
   // Ends the encoding with the checksum of what came before.
@@ -144,7 +145,7 @@ class Reader {
       failed_ = true;
       return;
     }
-    SetCrashText(field, {reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+    SetCrashText(field, TextOf(bytes));
   }
 
   bool Failed() const noexcept { return failed_; }

@@ -10,6 +10,8 @@
 
 #include "core/block_file.h"
 #include "core/byte_source.h"
+#include "core/text.h"
+#include "core/utf8.h"
 #include "epub/bundle.h"
 #include "epub/css.h"
 #include "epub/css_rules.h"
@@ -96,27 +98,10 @@ static_assert(kMostBytes < 49'152, "a step can add 48 KB or more, which chapter_
 
 }  // namespace step_pages
 
-// White space as XML defines it: a document cannot contain a form feed.
-bool IsBlank(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r'; }
-
-char Small(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
-
-// Whether an element's name is `small`, which is in lowercase, ignoring the
-// case of the name's letters.
-bool Is(std::string_view name, std::string_view small) noexcept {
-  return name.size() == small.size() &&
-         std::equal(name.begin(), name.end(), small.begin(), [](char a, char b) { return Small(a) == b; });
-}
-
 // Whether an element may generate text before and after its content: not a
 // picture, whose file replaces its content, and not a line end, as in a
 // browser.
-bool Generates(std::string_view name) noexcept { return !IsPicture(name) && !Is(name, "br"); }
-
-// `count` bytes of `text` from `at`; `text` must hold them.
-std::string_view Mid(std::string_view text, std::size_t at, std::size_t count) noexcept {
-  return {text.data() + at, count};
-}
+bool Generates(std::string_view name) noexcept { return !IsPicture(name) && !SameButForCase(name, "br"); }
 
 // A part of the caller's memory, or none if the memory is too small.
 std::span<std::uint8_t> Part(std::span<std::uint8_t> work, std::size_t at, std::size_t bytes) noexcept {
@@ -132,25 +117,11 @@ std::span<char> PathPart(std::span<std::uint8_t> work, std::size_t which) noexce
   return {reinterpret_cast<char*>(part.data()), part.size()};
 }
 
-// The length of the UTF-8 character that begins with this byte, or one for a
-// byte that begins no character.
-std::size_t CharacterBytes(char first) noexcept {
-  const auto byte = static_cast<std::uint8_t>(first);
-  return byte >= 0xF0 ? 4 : byte >= 0xE0 ? 3 : byte >= 0xC0 ? 2 : 1;
-}
-
-// The character that begins `text`, which holds whole UTF-8 characters; for
-// bytes that are not a character, a number that is neither a letter nor a mark.
+// The character that begins `text`; for bytes that are not a character, the
+// replacement character, which is neither a letter nor a mark.
 std::uint32_t CharacterOf(std::string_view text) noexcept {
-  const std::size_t bytes = std::min(CharacterBytes(text.front()), text.size());
-  if (bytes == 1) {
-    return static_cast<std::uint8_t>(text.front());
-  }
-  std::uint32_t character = static_cast<std::uint8_t>(text.front()) & (0xFFU >> (bytes + 1));
-  for (std::size_t i = 1; i < bytes; ++i) {
-    character = (character << 6U) | (static_cast<std::uint8_t>(text[i]) & 0x3FU);
-  }
-  return character;
+  const core::Character character = core::CharacterAt(text, 0);
+  return character.good ? character.codePoint : core::kReplacementCharacter;
 }
 
 // A quotation mark, or one of the marks that open a Spanish sentence: what may
@@ -218,10 +189,10 @@ bool FindHref(const XmlAttributes& attributes, std::string_view& value) noexcept
 // much of a number as a length holds. A unit with no number before it is a zero
 // length, the same as a length that nothing declared.
 bool AttributeLength(std::string_view value, StyleLength& length) noexcept {
-  while (!value.empty() && IsBlank(value.front())) {
+  while (!value.empty() && core::IsXmlSpace(value.front())) {
     value.remove_prefix(1);
   }
-  while (!value.empty() && IsBlank(value.back())) {
+  while (!value.empty() && core::IsXmlSpace(value.back())) {
     value.remove_suffix(1);
   }
   constexpr std::uint32_t kMost = 1'000'000;  // Far more than a length holds, with room to multiply.
@@ -238,9 +209,9 @@ bool AttributeLength(std::string_view value, StyleLength& length) noexcept {
       scale /= 10U;
     }
   }
-  const std::string_view unit = Mid(value, at, value.size() - at);
+  const std::string_view unit = core::Part(value, at, value.size());
   const bool percent = unit == "%";
-  if (!(unit.empty() || percent || Is(unit, "px"))) {
+  if (!(unit.empty() || percent || SameButForCase(unit, "px"))) {
     return false;
   }
   // Eighths of a pixel, or 64ths of a percent.
@@ -249,23 +220,6 @@ bool AttributeLength(std::string_view value, StyleLength& length) noexcept {
   length = {};
   (percent ? length.percent : length.px) = static_cast<std::int16_t>(amount);
   return true;
-}
-
-// Encodes a character below U+10000 as UTF-8; returns how many bytes it takes.
-std::size_t Encode(std::uint32_t character, std::array<char, 3>& out) noexcept {
-  if (character < 0x80) {
-    out[0] = static_cast<char>(character);
-    return 1;
-  }
-  if (character < 0x800) {
-    out[0] = static_cast<char>(0xC0U | (character >> 6U));
-    out[1] = static_cast<char>(0x80U | (character & 0x3FU));
-    return 2;
-  }
-  out[0] = static_cast<char>(0xE0U | (character >> 12U));
-  out[1] = static_cast<char>(0x80U | ((character >> 6U) & 0x3FU));
-  out[2] = static_cast<char>(0x80U | (character & 0x3FU));
-  return 3;
 }
 
 SegmentBlockKind KindOf(BlockKind kind) noexcept {
@@ -687,8 +641,7 @@ RunStyle ChapterImporter::RunOf(const TextStyle& text) const noexcept {
   if (text.language != 0) {
     const std::string_view tag = blocks_.Styles().Language(text.language);
     const std::string_view book(bookLanguage_.data(), bookLanguageLength_);
-    const bool own = tag.size() == book.size() && std::equal(tag.begin(), tag.end(), book.begin(),
-                                                             [](char x, char y) { return Small(x) == Small(y); });
+    const bool own = SameButForCase(tag, book);
     run.language = own ? std::uint8_t{0} : text.language;
   }
   // As a fraction of the block's size, to the nearest thousandth.
@@ -862,14 +815,14 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
     } else {
       const std::size_t end = to == kNotHeld ? first.size() : to;
       if (from != 0) {
-        static_cast<void>(Wrote(writer_.Text(Mid(first, 0, from))));
+        static_cast<void>(Wrote(writer_.Text(core::Part(first, 0, from))));
         WriteLinkStart(hand_.linkRaised);
       }
-      static_cast<void>(Wrote(writer_.Text(Mid(first, from, end - from))));
+      static_cast<void>(Wrote(writer_.Text(core::Part(first, from, end))));
       if (to != kNotHeld) {
         WriteLinkEnd();
         if (end != first.size()) {
-          static_cast<void>(Wrote(writer_.Text(Mid(first, end, first.size() - end))));
+          static_cast<void>(Wrote(writer_.Text(core::Part(first, end, first.size()))));
         }
       }
     }
@@ -943,8 +896,8 @@ bool ChapterImporter::CarryAtSpace() const noexcept {
 std::size_t ChapterImporter::CarryWithin(std::string_view text) noexcept {
   const std::uint32_t at = writer_.BlockCharacters();
   for (std::size_t i = 0; i < text.size();) {
-    const std::string_view rest = Mid(text, i, text.size() - i);
-    const std::size_t bytes = std::min(CharacterBytes(rest.front()), rest.size());
+    const std::string_view rest = core::Part(text, i, text.size());
+    const std::size_t bytes = std::min(core::CharacterBytes(rest.front()), rest.size());
     const std::uint32_t character = CharacterOf(rest);
     if (CarryBefore(character, bytes, at + static_cast<std::uint32_t>(i))) {
       return i;
@@ -1000,7 +953,7 @@ void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool con
       break;
     }
     // The block waits for its first characters: marks, and then a letter.
-    const std::size_t bytes = std::min(CharacterBytes(text.front()), text.size());
+    const std::size_t bytes = std::min(core::CharacterBytes(text.front()), text.size());
     const std::uint32_t character = CharacterOf(text);
     const bool letter = IsLetter(character) || (hand_.waiting == Waiting::kLetter && IsDigit(character));
     // The block holds nothing more after a link that ended among what it holds.
@@ -1029,12 +982,9 @@ void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool con
     // As much as the writer accepts at a time, ending at a character boundary;
     // and of that, what goes in the current block before the importer continues
     // it in another.
-    std::size_t bytes = std::min(text.size(), kSegmentMostText);
-    while (bytes < text.size() && bytes > 0 && (static_cast<std::uint8_t>(text[bytes]) & 0xC0U) == 0x80U) {
-      --bytes;
-    }
+    std::size_t bytes = core::WholeCharacterBytes(text, kSegmentMostText);
     bytes = bytes == 0 ? std::min(text.size(), kSegmentMostText) : bytes;
-    const std::size_t before = CarryWithin(Mid(text, 0, bytes));
+    const std::size_t before = CarryWithin(core::Part(text, 0, bytes));
     if (before != 0) {
       if (!begun) {
         begun = true;
@@ -1045,7 +995,7 @@ void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool con
           return;
         }
       }
-      if (!Wrote(writer_.Text(Mid(text, 0, before)))) {
+      if (!Wrote(writer_.Text(core::Part(text, 0, before)))) {
         return;
       }
       text.remove_prefix(before);
@@ -1089,7 +1039,7 @@ void ChapterImporter::Collapsed(std::string_view text) noexcept {
   const RunStyle run = RunOf(blocks_.TextNow());
   std::size_t at = 0;
   while (at < text.size() && status_ == ImportStatus::kOk) {
-    if (IsBlank(text[at])) {
+    if (core::IsXmlSpace(text[at])) {
       // It becomes a space if something is written after it on its line, and
       // takes the style of its first character.
       if (!hand_.atStart && !hand_.spaced) {
@@ -1100,10 +1050,10 @@ void ChapterImporter::Collapsed(std::string_view text) noexcept {
       continue;
     }
     std::size_t end = at;
-    while (end < text.size() && !IsBlank(text[end])) {
+    while (end < text.size() && !core::IsXmlSpace(text[end])) {
       ++end;
     }
-    Put(run, Mid(text, at, end - at));
+    Put(run, core::Part(text, at, end));
     at = end;
   }
 }
@@ -1123,12 +1073,12 @@ void ChapterImporter::AsWritten(std::string_view text) noexcept {
   // The importer holds white space before the block's first text; once
   // something has been written, it keeps everything as it is.
   std::size_t at = 0;
-  while (hand_.fresh && at < text.size() && IsBlank(text[at])) {
+  while (hand_.fresh && at < text.size() && core::IsXmlSpace(text[at])) {
     Hold(text[at]);
     ++at;
   }
   if (at < text.size()) {
-    Put(RunOf(blocks_.TextNow()), Mid(text, at, text.size() - at));
+    Put(RunOf(blocks_.TextNow()), core::Part(text, at, text.size()));
   }
 }
 
@@ -1164,7 +1114,7 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
   // Which of the book's pictures: the file that an `img`'s `src` or an
   // `image`'s `href` names, relative to the document's folder.
   std::string_view source;
-  if (Is(name, "img")) {
+  if (SameButForCase(name, "img")) {
     static_cast<void>(attributes.Find("src", source));
   } else {
     static_cast<void>(FindHref(attributes, source));
@@ -1189,10 +1139,7 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
   // boundary.
   std::string_view alt;
   static_cast<void>(attributes.Find("alt", alt));
-  std::size_t bytes = std::min(alt.size(), kSegmentMostName);
-  while (bytes < alt.size() && bytes > 0 && (static_cast<std::uint8_t>(alt[bytes]) & 0xC0U) == 0x80U) {
-    --bytes;
-  }
+  const std::size_t bytes = core::WholeCharacterBytes(alt, kSegmentMostName);
   std::copy_n(alt.begin(), bytes, picture.alt.begin());
   picture.altFill = bytes;
   ++hand_.pictures;
@@ -1241,10 +1188,10 @@ void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
   if (!FindHref(attributes, href)) {
     return;
   }
-  while (!href.empty() && IsBlank(href.front())) {
+  while (!href.empty() && core::IsXmlSpace(href.front())) {
     href.remove_prefix(1);
   }
-  while (!href.empty() && IsBlank(href.back())) {
+  while (!href.empty() && core::IsXmlSpace(href.back())) {
     href.remove_suffix(1);
   }
   if (href.empty()) {
@@ -1354,7 +1301,7 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
   // An id marks a place in the chapter: here, at the start of the block that
   // follows, or at the start of the waiting block.
   std::string_view id;
-  if (attributes.Find("id", id) || (Is(name, "a") && attributes.Find("name", id))) {
+  if (attributes.Find("id", id) || (SameButForCase(name, "a") && attributes.Find("name", id))) {
     static_cast<void>(Wrote(writer_.Anchor(id)));
     hand_.anchored = hand_.inBlock && !id.empty();
   }
@@ -1364,7 +1311,7 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
   // An element inside the current link; or an `a`, which may be a link.
   if (hand_.linkOpen) {
     ++hand_.linkDepth;
-  } else if (Is(name, "a")) {
+  } else if (SameButForCase(name, "a")) {
     OpenLink(attributes);
   }
   if (change.lineEnds && !InRule()) {
@@ -1456,8 +1403,8 @@ void ChapterImporter::Quote(StyleQuote quote, bool noMarks, std::uint8_t languag
       language == 0 ? std::string_view(bookLanguage_.data(), bookLanguageLength_) : blocks_.Styles().Language(language);
   const QuoteMarks marks = QuoteMarksOf(tag);
   const char16_t mark = opens ? (inner ? marks.innerOpen : marks.open) : (inner ? marks.innerClose : marks.close);
-  std::array<char, 3> bytes{};
-  const std::size_t count = Encode(mark, bytes);
+  std::array<char, core::kMostCharacterBytes> bytes{};
+  const std::size_t count = core::EncodeCharacter(mark, bytes);
   Told({bytes.data(), count});
 }
 
@@ -1493,8 +1440,8 @@ void ChapterImporter::OnEntity(std::string_view name) noexcept {
     writer_.CountLeftOut(1);
     return;
   }
-  std::array<char, 3> bytes{};
-  const std::size_t count = Encode(character, bytes);
+  std::array<char, core::kMostCharacterBytes> bytes{};
+  const std::size_t count = core::EncodeCharacter(character, bytes);
   Tell({bytes.data(), count});
 }
 

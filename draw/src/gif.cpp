@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 
+#include "core/endian.h"
 #include "draw/gray.h"
 
 namespace bn::draw {
@@ -32,10 +33,6 @@ constexpr std::size_t kPrefixesAt = 0;
 constexpr std::size_t kSuffixesAt = 8192;
 constexpr std::size_t kStackAt = 12288;
 constexpr std::size_t kStackBytes = 4096;
-
-constexpr std::uint32_t LoadLe16(std::span<const std::uint8_t, 2> in) noexcept {
-  return static_cast<std::uint32_t>(in[0]) | (static_cast<std::uint32_t>(in[1]) << 8U);
-}
 
 // The number of entries in a color table, from the three bits that a
 // descriptor holds.
@@ -178,8 +175,8 @@ bool GifReader::ReadScreen() noexcept {
     return false;
   }
   const std::uint8_t packed = bytes[10];
-  header_.width = LoadLe16(std::span(bytes).subspan<6, 2>());
-  header_.height = LoadLe16(std::span(bytes).subspan<8, 2>());
+  header_.width = core::LoadLe16(std::span(bytes).subspan<6, 2>());
+  header_.height = core::LoadLe16(std::span(bytes).subspan<8, 2>());
   header_.version89 = is89;
   header_.colours = (packed & 0x80U) != 0 ? TableEntries(packed) : 0;
   if (header_.width == 0 || header_.height == 0) {
@@ -249,10 +246,10 @@ bool GifReader::StartImage() noexcept {
   if (!Fill(bytes)) {
     return false;
   }
-  left_ = LoadLe16(std::span(bytes).subspan<0, 2>());
-  top_ = LoadLe16(std::span(bytes).subspan<2, 2>());
-  width_ = LoadLe16(std::span(bytes).subspan<4, 2>());
-  height_ = LoadLe16(std::span(bytes).subspan<6, 2>());
+  left_ = core::LoadLe16(std::span(bytes).subspan<0, 2>());
+  top_ = core::LoadLe16(std::span(bytes).subspan<2, 2>());
+  width_ = core::LoadLe16(std::span(bytes).subspan<4, 2>());
+  height_ = core::LoadLe16(std::span(bytes).subspan<6, 2>());
   imageKnown_ = true;
   const std::uint8_t packed = bytes[8];
   if ((packed & 0x40U) != 0) {

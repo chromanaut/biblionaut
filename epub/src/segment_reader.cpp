@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "core/checksum.h"
+#include "core/text.h"
 #include "epub/segment.h"
 #include "segment_format.h"
 
@@ -39,11 +40,6 @@ static_assert(kSegmentTables * kTableEntry <= kPage);
 constexpr std::size_t kEntriesKept = 8;
 constexpr std::uint8_t kFamilyClassBits = 7;
 constexpr std::uint8_t kFamilyFromBook = 8;
-
-std::string_view TextOf(std::span<const std::uint8_t> bytes) noexcept {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes as the characters they are.
-  return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
-}
 
 bool IsPage(std::uint8_t kind) noexcept {
   return kind == kSegmentIndexPage || kind == kSegmentAnchorPage || kind == kSegmentColumnsPage ||
@@ -284,7 +280,7 @@ std::string_view SegmentReader::Language(std::size_t number) const noexcept {
   for (std::size_t i = 1; i < number; ++i) {
     at += 1 + tags_[at];
   }
-  return TextOf(std::span(tags_).subspan(at + 1, tags_[at]));
+  return core::TextOf(std::span(tags_).subspan(at + 1, tags_[at]));
 }
 
 SegmentStatus SegmentReader::ReadPictureAt(std::size_t index, SegmentPicture& picture) noexcept {
@@ -716,7 +712,7 @@ bool SegmentReader::NextAnchor(SegmentAnchor& anchor) noexcept {
   // SearchAnchorPage() checked the page when it read it: every id is whole.
   const std::span<const std::uint8_t> page = page_.first(anchorsBytes_);
   const std::size_t length = page[anchorsAt_];
-  anchor.name = TextOf(page.subspan(anchorsAt_ + 1, length));
+  anchor.name = core::TextOf(page.subspan(anchorsAt_ + 1, length));
   anchor.block = Get16(page, anchorsAt_ + 1 + length);
   anchor.into = Get32(page, anchorsAt_ + 3 + length);
   anchorsAt_ += length + kAnchorOther;
@@ -822,7 +818,7 @@ void SegmentReader::SearchAnchorPage() noexcept {
       Fail(SegmentStatus::kDamaged);
       return;
     }
-    if (!found && job_ == Job::kFindAnchor && name_ == TextOf(page.subspan(at + 1, length))) {
+    if (!found && job_ == Job::kFindAnchor && name_ == core::TextOf(page.subspan(at + 1, length))) {
       found = true;
       block = Get16(page, at + 1 + length);
       into_ = Get32(page, at + 3 + length);
@@ -988,7 +984,7 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
   switch (kind) {
     case std::to_underlying(ItemKind::kText):
       item.kind = ItemKind::kText;
-      item.text = TextOf(bytes);
+      item.text = core::TextOf(bytes);
       blockCharacters_ += static_cast<std::uint32_t>(length);
       break;
     case std::to_underlying(ItemKind::kStyle):
@@ -1011,7 +1007,7 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
       if (sound) {
         item.link = static_cast<LinkKind>(head[1]);
         item.chapter = Get16(bytes, 0);
-        item.text = TextOf(bytes.subspan(segment_format::kLinkBytes));
+        item.text = core::TextOf(bytes.subspan(segment_format::kLinkBytes));
       }
       break;
     case std::to_underlying(ItemKind::kLinkEnd):
@@ -1026,7 +1022,7 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
         item.pictureBits = Get16(bytes, 2);
         item.width = LengthAt(bytes, 4);
         item.height = LengthAt(bytes, 10);
-        item.text = TextOf(bytes.subspan(segment_format::kPictureBytes));
+        item.text = core::TextOf(bytes.subspan(segment_format::kPictureBytes));
         ++blockCharacters_;
       }
       break;

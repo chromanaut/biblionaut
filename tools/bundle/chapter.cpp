@@ -18,6 +18,7 @@
 #include "characters.h"
 #include "core/block_file.h"
 #include "core/storage.h"
+#include "core/utf8.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
 #include "support/one_file.h"
@@ -375,7 +376,7 @@ SegmentStatus GiveText(SegmentWriter& writer, std::string_view text) {
   SegmentStatus status = SegmentStatus::kOk;
   while (!text.empty() && status == SegmentStatus::kOk) {
     std::size_t take = std::min(kPiece, text.size());
-    while (take < text.size() && take > kPiece - 4 && (static_cast<std::uint8_t>(text[take]) & 0xC0U) == 0x80U) {
+    while (take < text.size() && take > kPiece - 4 && core::ContinuesCharacter(text[take])) {
       --take;
     }
     status = writer.Text(text.substr(0, take));

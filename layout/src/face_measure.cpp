@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "core/text.h"
 #include "core/utf8.h"
 
 namespace bn::layout {
@@ -44,11 +45,6 @@ constexpr std::array<Run, 17> kNeverDrawn = {{
 std::uint16_t Width(std::uint32_t pixels) noexcept {
   return static_cast<std::uint16_t>(std::min<std::uint32_t>(pixels, FaceMeasure::kMostPixels) *
                                     FaceMeasure::kUnitsToAPixel);
-}
-
-// The bytes of `text` from `from` up to `end`, which must lie within it.
-std::string_view Part(std::string_view text, std::size_t from, std::size_t end) noexcept {
-  return {text.data() + from, end - from};
 }
 
 }  // namespace
@@ -207,7 +203,7 @@ std::uint32_t FaceMeasure::BeforeCut(Pen whole, GlyphRun rest, std::string_view 
   // Walks the glyphs of the text from the cut onward and those of the
   // whole after the ligature, advancing whichever is behind, until both have a
   // glyph that begins at the same byte: from there on they are the same glyphs.
-  GlyphRun apart(*this, Part(text, cut, text.size()), style);
+  GlyphRun apart(*this, core::Part(text, cut, text.size()), style);
   Pen fresh;
   draw::Glyph glyph;
   bool drawn = false;
@@ -253,7 +249,7 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
   for (std::size_t piece = 0; piece < pieces; ++piece) {
     furthest = std::max<std::size_t>(furthest, cutOf(piece));
   }
-  const std::string_view stretch = Part(text, 0, furthest);
+  const std::string_view stretch = core::Part(text, 0, furthest);
 
   const Kept& kept = KeptFor(style);
   const draw::Glyph* hyphen = kept.hasHyphen ? &kept.hyphen : nullptr;
@@ -306,7 +302,7 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
     while (piece < pieces && cutOf(piece) < run.At()) {
       const std::size_t cut = cutOf(piece);
       Pen head = pen;
-      GlyphRun letters(*this, Part(stretch, begin, cut), style);
+      GlyphRun letters(*this, core::Part(stretch, begin, cut), style);
       draw::Glyph letter;
       bool letterDrawn = false;
       while (letters.Next(letter, letterDrawn)) {

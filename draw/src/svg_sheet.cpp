@@ -6,35 +6,23 @@
 #include <string_view>
 #include <utility>
 
+#include "core/text.h"
+
 namespace bn::draw {
 
 namespace {
-
-bool IsCssSpace(char c) noexcept { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; }
-
-std::string_view Trimmed(std::string_view text) noexcept {
-  std::size_t from = 0;
-  std::size_t to = text.size();
-  while (from < to && IsCssSpace(text[from])) {
-    ++from;
-  }
-  while (to > from && IsCssSpace(text[to - 1])) {
-    --to;
-  }
-  return {text.data() + from, to - from};
-}
 
 // Returns the text without the `<!--` and `-->` that a sheet may be written
 // inside, however many of them stand at its front.
 std::string_view WithoutMarks(std::string_view text) noexcept {
   constexpr std::string_view kOpen = "<!--";
   constexpr std::string_view kClose = "-->";
-  text = Trimmed(text);
+  text = core::TrimAsciiSpace(text);
   for (;;) {
     if (text.starts_with(kOpen)) {
-      text = Trimmed({text.data() + kOpen.size(), text.size() - kOpen.size()});
+      text = core::TrimAsciiSpace({text.data() + kOpen.size(), text.size() - kOpen.size()});
     } else if (text.starts_with(kClose)) {
-      text = Trimmed({text.data() + kClose.size(), text.size() - kClose.size()});
+      text = core::TrimAsciiSpace({text.data() + kClose.size(), text.size() - kClose.size()});
     } else {
       return text;
     }
@@ -43,15 +31,15 @@ std::string_view WithoutMarks(std::string_view text) noexcept {
 
 bool BeginsName(char c) noexcept {
   const auto byte = static_cast<unsigned char>(c);
-  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-' || byte >= 0x80U;
+  return core::IsAsciiLetter(c) || c == '_' || c == '-' || byte >= 0x80U;
 }
 
-bool InName(char c) noexcept { return BeginsName(c) || (c >= '0' && c <= '9'); }
+bool InName(char c) noexcept { return BeginsName(c) || core::IsAsciiDigit(c); }
 
 // Parses one selector, if it is a kind this reader supports: a class or an
 // element's name.
 bool ReadSelector(std::string_view text, SvgSelector& selector) noexcept {
-  text = Trimmed(text);
+  text = core::TrimAsciiSpace(text);
   SvgSelector read;
   if (!text.empty() && text.front() == '.') {
     read.kind = SvgSelector::Kind::kClass;
@@ -205,9 +193,9 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
         // and the rule continues after it.
         Skip(1);
         resume_ = State::kProperty;
-      } else if (!IsCssSpace(c)) {
+      } else if (!core::IsAsciiSpace(c)) {
         if (propertySize_ < property_.size()) {
-          property_[propertySize_] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+          property_[propertySize_] = core::AsciiLower(c);
           ++propertySize_;
         } else {
           declarationTooLong_ = true;
@@ -325,7 +313,7 @@ bool SvgSheetReader::NextSelector(SvgSheetToken& token) noexcept {
 bool SvgSheetReader::EndDeclaration(SvgSheetToken& token) noexcept {
   const bool tooLong = declarationTooLong_;
   const std::string_view property(property_.data(), propertySize_);
-  const std::string_view value = Trimmed({value_.data(), valueSize_});
+  const std::string_view value = core::TrimAsciiSpace({value_.data(), valueSize_});
   propertySize_ = 0;
   declarationTooLong_ = false;
   quote_ = 0;

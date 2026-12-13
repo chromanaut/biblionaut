@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "core/metrics.h"
+#include "core/text.h"
 #include "names.h"
 
 namespace bn::epub {
@@ -86,8 +87,6 @@ constexpr unsigned kRankSheet = 32;
 core::Counter cssRulesKept{"css_rules_kept"};
 core::Counter cssRulesLeftOut{"css_rules_left_out"};
 
-constexpr bool IsSpace(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f'; }
-
 std::size_t CompoundBytes(std::uint8_t what, std::uint8_t counts) noexcept {
   return 2 + ((what & kHasElement) != 0 ? 2U : 0U) + ((what & kHasId) != 0 ? 2U : 0U) + (2U * (counts & 0x0FU)) +
          (kAttributeBytes * (counts >> 4U));
@@ -118,13 +117,6 @@ bool Same(std::string_view a, std::string_view b, bool anyCase) noexcept {
   return anyCase ? SameButForCase(a, b) : a == b;
 }
 
-// `count` bytes of `text` from `start`, which the caller knows are there.
-std::string_view Piece(std::string_view text, std::size_t start, std::size_t count) noexcept {
-  text.remove_prefix(start);
-  text.remove_suffix(text.size() - count);
-  return text;
-}
-
 // Whether the attribute's value `is` passes the test against `asked`.
 bool Holds(CssAttributeTest test, std::string_view is, std::string_view asked, bool anyCase) noexcept {
   switch (test) {
@@ -133,13 +125,13 @@ bool Holds(CssAttributeTest test, std::string_view is, std::string_view asked, b
     case CssAttributeTest::kEquals:
       return Same(is, asked, anyCase);
     case CssAttributeTest::kWord: {
-      if (asked.empty() || std::any_of(asked.begin(), asked.end(), IsSpace)) {
+      if (asked.empty() || std::any_of(asked.begin(), asked.end(), core::IsAsciiSpace)) {
         return false;
       }
       std::size_t start = 0;
       for (std::size_t i = 0; i <= is.size(); ++i) {
-        if (i == is.size() || IsSpace(is[i])) {
-          if (i - start == asked.size() && Same(Piece(is, start, i - start), asked, anyCase)) {
+        if (i == is.size() || core::IsAsciiSpace(is[i])) {
+          if (i - start == asked.size() && Same(core::Part(is, start, i), asked, anyCase)) {
             return true;
           }
           start = i + 1;
@@ -151,18 +143,19 @@ bool Holds(CssAttributeTest test, std::string_view is, std::string_view asked, b
       if (is.size() == asked.size()) {
         return Same(is, asked, anyCase);
       }
-      return is.size() > asked.size() && is[asked.size()] == '-' && Same(Piece(is, 0, asked.size()), asked, anyCase);
+      return is.size() > asked.size() && is[asked.size()] == '-' &&
+             Same(core::Part(is, 0, asked.size()), asked, anyCase);
     case CssAttributeTest::kBegins:
-      return !asked.empty() && is.size() >= asked.size() && Same(Piece(is, 0, asked.size()), asked, anyCase);
+      return !asked.empty() && is.size() >= asked.size() && Same(core::Part(is, 0, asked.size()), asked, anyCase);
     case CssAttributeTest::kEnds:
       return !asked.empty() && is.size() >= asked.size() &&
-             Same(Piece(is, is.size() - asked.size(), asked.size()), asked, anyCase);
+             Same(core::Part(is, is.size() - asked.size(), is.size()), asked, anyCase);
     case CssAttributeTest::kContains:
       if (asked.empty() || is.size() < asked.size()) {
         return false;
       }
       for (std::size_t at = 0; at + asked.size() <= is.size(); ++at) {
-        if (Same(Piece(is, at, asked.size()), asked, anyCase)) {
+        if (Same(core::Part(is, at, at + asked.size()), asked, anyCase)) {
           return true;
         }
       }
@@ -884,7 +877,7 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
     std::size_t words = 0;
     std::size_t start = 0;
     for (std::size_t i = 0; i <= value.size(); ++i) {
-      if (i != value.size() && !IsSpace(value[i])) {
+      if (i != value.size() && !core::IsAsciiSpace(value[i])) {
         continue;
       }
       if (i != start) {
@@ -893,7 +886,7 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
           break;
         }
         ++words;
-        const std::uint16_t place = rules_.Find(Piece(value, start, i - start), false, index, &probes);
+        const std::uint16_t place = rules_.Find(core::Part(value, start, i), false, index, &probes);
         if (place != 0) {
           element.classes[element.classCount++] = place;
         }

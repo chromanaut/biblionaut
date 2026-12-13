@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "core/endian.h"
+#include "core/text.h"
 #include "draw/svg_transform.h"
 
 namespace bn::draw {
@@ -98,43 +100,24 @@ std::string_view Plain(std::string_view name) noexcept {
 // `value` without an "!important" at its end, which changes nothing here.
 std::string_view WithoutImportant(std::string_view value) noexcept {
   constexpr std::string_view kImportant = "!important";
-  value = WithoutSpace(value);
-  if (value.size() >= kImportant.size() &&
-      IsWord({value.data() + (value.size() - kImportant.size()), kImportant.size()}, kImportant)) {
-    return WithoutSpace({value.data(), value.size() - kImportant.size()});
+  value = core::TrimAsciiSpace(value);
+  if (core::EndsWithButForCase(value, kImportant)) {
+    return core::TrimAsciiSpace({value.data(), value.size() - kImportant.size()});
   }
   return value;
 }
 
 Fixed Sum(Fixed one, Fixed other, bool& clamped) noexcept { return Clamp32(std::int64_t{one} + other, clamped); }
 
-// A four-byte number, as it is written in the memory for definitions.
-void Write32(std::span<std::uint8_t> to, std::uint32_t value) noexcept {
-  for (std::size_t byte = 0; byte < 4; ++byte) {
-    to[byte] = static_cast<std::uint8_t>(value >> (8U * byte));
-  }
-}
-std::uint32_t Read32(std::span<const std::uint8_t> from) noexcept {
-  std::uint32_t value = 0;
-  for (std::size_t byte = 0; byte < 4; ++byte) {
-    value |= std::uint32_t{from[byte]} << (8U * byte);
-  }
-  return value;
-}
+// An eight-byte number, as it is written in the memory for definitions.
 void Write64(std::span<std::uint8_t> to, std::int64_t value) noexcept {
   const auto bits = static_cast<std::uint64_t>(value);
-  Write32(to.first(4), static_cast<std::uint32_t>(bits));
-  Write32(to.subspan(4, 4), static_cast<std::uint32_t>(bits >> 32U));
+  core::StoreLe32(to.first<4>(), static_cast<std::uint32_t>(bits));
+  core::StoreLe32(to.subspan<4, 4>(), static_cast<std::uint32_t>(bits >> 32U));
 }
 std::int64_t Read64(std::span<const std::uint8_t> from) noexcept {
-  return static_cast<std::int64_t>(std::uint64_t{Read32(from.first(4))} |
-                                   (std::uint64_t{Read32(from.subspan(4, 4))} << 32U));
-}
-
-// Kept bytes, read as characters.
-std::string_view AsText(std::span<const std::uint8_t> bytes) noexcept {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the bytes kept, as the characters they are.
-  return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+  return static_cast<std::int64_t>(std::uint64_t{core::LoadLe32(from.first<4>())} |
+                                   (std::uint64_t{core::LoadLe32(from.subspan<4, 4>())} << 32U));
 }
 
 // Whether `classes`, a list separated by whitespace as `class` writes it,
@@ -509,8 +492,8 @@ bool SvgRenderer::AddRecord(Record kind, std::uint32_t number, std::uint32_t oth
   const std::size_t top = block_.size() - recordBytes_;
   std::copy(said.begin(), said.end(), block_.subspan(top - size, said.size()).begin());
   const std::span<std::uint8_t> head = block_.subspan(top - kBytesPerDefinition, kBytesPerDefinition);
-  Write32(head.first(4), (std::uint32_t{std::to_underlying(kind)} << 24U) | (number & 0xFFFFFFU));
-  Write32(head.last(4), other);
+  core::StoreLe32(head.first<4>(), (std::uint32_t{std::to_underlying(kind)} << 24U) | (number & 0xFFFFFFU));
+  core::StoreLe32(head.last<4>(), other);
   recordBytes_ += static_cast<std::uint32_t>(size);
   ++records_;
   return true;
@@ -522,10 +505,10 @@ bool SvgRenderer::RecordAt(std::uint32_t top, Kept& kept) const noexcept {
     return false;
   }
   const std::span<const std::uint8_t> head = block_.subspan(top - kBytesPerDefinition, kBytesPerDefinition);
-  const std::uint32_t first = Read32(head.first(4));
+  const std::uint32_t first = core::LoadLe32(head.first<4>());
   kept.kind = static_cast<Record>(first >> 24U);
   kept.number = first & 0xFFFFFFU;
-  kept.other = Read32(head.last(4));
+  kept.other = core::LoadLe32(head.last<4>());
   const std::uint32_t said = kept.kind == Record::kDefinition ? 0 : kept.number;
   if (std::size_t{said} + kBytesPerDefinition > top - lowest) {
     return false;
@@ -564,7 +547,7 @@ std::uint32_t SvgRenderer::FindGradient(std::string_view name) const noexcept {
   for (auto top = static_cast<std::uint32_t>(block_.size()); RecordAt(top, kept); top = kept.bottom) {
     // The data of a gradient's record begins with its name.
     if (kept.kind == Record::kGradient && !kept.said.empty() && kept.said[0] < kept.said.size() &&
-        AsText(kept.said.subspan(1, kept.said[0])) == name) {
+        core::TextOf(kept.said.subspan(1, kept.said[0])) == name) {
       return kept.top;
     }
   }
@@ -692,7 +675,7 @@ void SvgRenderer::Style() noexcept {
       if (!fits(at)) {
         break;
       }
-      const std::string_view name = AsText(said.subspan(at + 2, said[at + 1]));
+      const std::string_view name = core::TextOf(said.subspan(at + 2, said[at + 1]));
       if (said[at] == 0 && HasClass(classes, name)) {
         counts = 1;
       } else if (said[at] == 1 && !element.empty() && name == element) {
@@ -716,8 +699,8 @@ void SvgRenderer::Style() noexcept {
   }
   for (std::size_t property = 1; property < kProperties; ++property) {
     if (winners[property].counts >= 0) {
-      SetProperty(static_cast<Property>(property), AsText(block_.subspan(winners[property].at, winners[property].size)),
-                  false);
+      SetProperty(static_cast<Property>(property),
+                  core::TextOf(block_.subspan(winners[property].at, winners[property].size)), false);
     }
   }
 }
@@ -739,7 +722,7 @@ std::size_t SvgRenderer::Pack(const Gradient& gradient, std::span<std::uint8_t> 
   }
   for (const std::int32_t part : {gradient.transform.a, gradient.transform.b, gradient.transform.c,
                                   gradient.transform.d, gradient.transform.e, gradient.transform.f}) {
-    Write32(said.subspan(at, 4), static_cast<std::uint32_t>(part));
+    core::StoreLe32(said, at, static_cast<std::uint32_t>(part));
     at += 4;
   }
   said[at] = gradient.stops;
@@ -773,7 +756,7 @@ bool SvgRenderer::Unpack(std::span<const std::uint8_t> said, Gradient& gradient)
   }
   std::array<std::int32_t, 6> parts{};
   for (std::int32_t& part : parts) {
-    part = static_cast<std::int32_t>(Read32(said.subspan(at, 4)));
+    part = static_cast<std::int32_t>(core::LoadLe32(said, at));
     at += 4;
   }
   read.transform = {.a = parts[0], .b = parts[1], .c = parts[2], .d = parts[3], .e = parts[4], .f = parts[5]};
@@ -794,7 +777,7 @@ bool SvgRenderer::Unpack(std::span<const std::uint8_t> said, Gradient& gradient)
 }
 
 void SvgRenderer::SetPaint(std::string_view value) noexcept {
-  value = WithoutSpace(value);
+  value = core::TrimAsciiSpace(value);
   bool clamped = false;
   const auto name = [&value](std::array<char, kLongestId>& to, std::uint8_t& size) noexcept {
     if (value.size() <= to.size()) {
@@ -1110,8 +1093,7 @@ void SvgRenderer::ReuseSome() noexcept {
     SvgTagToken token;
     const std::span<const std::uint8_t> rest =
         block_.subspan(reuse.at, std::min<std::size_t>(keptBytes_ - reuse.at, left));
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the bytes kept, as the characters they are.
-    std::size_t used = reuse.reader.Next({reinterpret_cast<const char*>(rest.data()), rest.size()}, token);
+    std::size_t used = reuse.reader.Next(core::TextOf(rest), token);
     const bool enough = Handle(reuse.reader, token, used);
     left -= used;
     reuse.at += static_cast<std::uint32_t>(used);
@@ -1557,7 +1539,7 @@ void SvgRenderer::EndAttribute() noexcept {
   if (attribute == Attribute::kHref) {
     // The name of an element in this file: "#" and its `id`. Anything else, or
     // a name too long to hold, refers to nothing that the renderer can find.
-    const std::string_view name = WithoutSpace({value_.data(), valueSize_});
+    const std::string_view name = core::TrimAsciiSpace({value_.data(), valueSize_});
     hasWanted_ = !valueTooLong_ && name.size() > 1 && name.size() - 1 <= wanted_.size() && name.front() == '#';
     if (hasWanted_) {
       wantedSize_ = static_cast<std::uint32_t>(name.size() - 1);
@@ -1685,12 +1667,12 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
   }
   value = WithoutImportant(value);
   const Level& parent = Parent();
-  const bool inherit = IsWord(value, "inherit");
-  const bool none = IsWord(value, "none");
+  const bool inherit = core::SameButForCase(value, "inherit");
+  const bool none = core::SameButForCase(value, "none");
   if (paintElement_ == PaintElement::kStop) {
     // A gradient's stop specifies only its color and its opacity.
     if (property == Property::kStopColor && !inherit) {
-      if (IsWord(value, "currentcolor")) {
+      if (core::SameButForCase(value, "currentcolor")) {
         stopGray_ = 0;
         stopAlpha_ = 255;
       } else if (!ParseSvgColour(value, stopGray_, stopAlpha_)) {
@@ -1727,9 +1709,9 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
     case Property::kFillRule:
       if (inherit) {
         pending_.evenOdd = parent.evenOdd;
-      } else if (IsWord(value, "evenodd")) {
+      } else if (core::SameButForCase(value, "evenodd")) {
         pending_.evenOdd = true;
-      } else if (IsWord(value, "nonzero")) {
+      } else if (core::SameButForCase(value, "nonzero")) {
         pending_.evenOdd = false;
       } else {
         Note(SvgLeftOut::kBadValue);
@@ -1762,7 +1744,7 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
       if (inherit) {
         pending_.hidden = parent.hidden;
       } else {
-        pending_.hidden = IsWord(value, "hidden") || IsWord(value, "collapse");
+        pending_.hidden = core::SameButForCase(value, "hidden") || core::SameButForCase(value, "collapse");
       }
       break;
     case Property::kStroke: {
@@ -1808,7 +1790,7 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
     case Property::kOverflow:
       // Whether a nested `svg` lets its contents show beyond its edges. It does
       // not, unless this property is "visible" or "auto".
-      overflows_ = IsWord(value, "visible") || IsWord(value, "auto");
+      overflows_ = core::SameButForCase(value, "visible") || core::SameButForCase(value, "auto");
       break;
   }
 }
@@ -1846,11 +1828,12 @@ void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, b
       // SVG 2's "miter-clip" and "arcs" are drawn as a miter.
       if (inherit) {
         style.join = parent.strokeStyle.join;
-      } else if (IsWord(value, "miter") || IsWord(value, "miter-clip") || IsWord(value, "arcs")) {
+      } else if (core::SameButForCase(value, "miter") || core::SameButForCase(value, "miter-clip") ||
+                 core::SameButForCase(value, "arcs")) {
         style.join = StrokeJoin::kMiter;
-      } else if (IsWord(value, "round")) {
+      } else if (core::SameButForCase(value, "round")) {
         style.join = StrokeJoin::kRound;
-      } else if (IsWord(value, "bevel")) {
+      } else if (core::SameButForCase(value, "bevel")) {
         style.join = StrokeJoin::kBevel;
       } else {
         bad = true;
@@ -1859,18 +1842,18 @@ void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, b
     case Property::kStrokeCap:
       if (inherit) {
         style.cap = parent.strokeStyle.cap;
-      } else if (IsWord(value, "butt")) {
+      } else if (core::SameButForCase(value, "butt")) {
         style.cap = StrokeCap::kButt;
-      } else if (IsWord(value, "round")) {
+      } else if (core::SameButForCase(value, "round")) {
         style.cap = StrokeCap::kRound;
-      } else if (IsWord(value, "square")) {
+      } else if (core::SameButForCase(value, "square")) {
         style.cap = StrokeCap::kSquare;
       } else {
         bad = true;
       }
       break;
     case Property::kMiterLimit: {
-      const std::string_view text = WithoutSpace(value);
+      const std::string_view text = core::TrimAsciiSpace(value);
       std::size_t at = 0;
       Number limit = 0;
       if (inherit) {
@@ -1888,7 +1871,7 @@ void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, b
       if (inherit) {
         style.dashes = parent.strokeStyle.dashes;
         style.dashCount = parent.strokeStyle.dashCount;
-      } else if (IsWord(value, "none")) {
+      } else if (core::SameButForCase(value, "none")) {
         style.dashCount = 0;
       } else if (ParseSvgLengths(value, lengths, count, clamped)) {
         // A length below zero makes the stroke solid, as does a list of more
@@ -1993,13 +1976,14 @@ void SvgRenderer::TakeFillName(std::string_view value) noexcept {
   // The first letters must be "url(", so the closing parenthesis cannot come
   // before the opening one.
   if (value.size() < kUrl.size() || close == std::string_view::npos ||
-      !IsWord(std::string_view(value.begin(), value.begin() + static_cast<std::ptrdiff_t>(kUrl.size())), kUrl)) {
+      !core::SameButForCase(std::string_view(value.begin(), value.begin() + static_cast<std::ptrdiff_t>(kUrl.size())),
+                            kUrl)) {
     return;
   }
-  std::string_view inside = WithoutSpace(std::string_view(value.begin() + static_cast<std::ptrdiff_t>(kUrl.size()),
-                                                          value.begin() + static_cast<std::ptrdiff_t>(close)));
+  std::string_view inside = core::TrimAsciiSpace(std::string_view(
+      value.begin() + static_cast<std::ptrdiff_t>(kUrl.size()), value.begin() + static_cast<std::ptrdiff_t>(close)));
   if (inside.size() >= 2 && (inside.front() == '\'' || inside.front() == '"') && inside.back() == inside.front()) {
-    inside = WithoutSpace(std::string_view(inside.begin() + 1, inside.end() - 1));
+    inside = core::TrimAsciiSpace(std::string_view(inside.begin() + 1, inside.end() - 1));
   }
   if (inside.size() > 1 && inside.front() == '#' && inside.size() - 1 <= fillName_.size()) {
     std::copy(inside.begin() + 1, inside.end(), fillName_.begin());

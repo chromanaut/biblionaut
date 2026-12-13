@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cstring>
 
+#include "core/text.h"
+#include "core/utf8.h"
+
 namespace bn::epub {
 
 namespace {
@@ -14,10 +17,6 @@ constexpr std::uint8_t kMostReferenceBytes = 40;
 // The values of a count of one byte, typed so that no compiler warns of a narrowing.
 constexpr std::uint8_t kNone = 0;
 constexpr std::uint8_t kOne = 1;
-
-constexpr bool IsSpace(std::uint8_t byte) noexcept {
-  return byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r';
-}
 
 constexpr bool IsQuote(std::uint8_t byte) noexcept { return byte == '"' || byte == '\''; }
 
@@ -103,7 +102,8 @@ std::size_t XmlTokenLimiter::TakePlain(std::span<const std::uint8_t> bytes) noex
     case State::kTagName:
     case State::kTagAttribute:
       // A name, which the limiter keeps at any length.
-      while (run < bytes.size() && bytes[run] != '>' && !IsSpace(bytes[run]) && !IsQuote(bytes[run])) {
+      while (run < bytes.size() && bytes[run] != '>' && !core::IsXmlSpace(static_cast<char>(bytes[run])) &&
+             !IsQuote(bytes[run])) {
         ++run;
       }
       tokenBytes_ = std::min(mostTokenBytes_, tokenBytes_ + run);
@@ -204,7 +204,7 @@ bool XmlTokenLimiter::Take(std::uint8_t& byte) noexcept {
     case State::kTagName:
       if (byte == '>') {
         End();
-      } else if (IsSpace(byte)) {
+      } else if (core::IsXmlSpace(static_cast<char>(byte))) {
         state_ = State::kTagSpace;
       } else if (IsQuote(byte)) {
         BeginValue(byte);
@@ -396,7 +396,7 @@ bool XmlTokenLimiter::TakeBetweenAttributes(std::uint8_t byte) noexcept {
   if (byte == '/') {
     return Keep();
   }
-  if (IsSpace(byte)) {
+  if (core::IsXmlSpace(static_cast<char>(byte))) {
     if (!AtLimit()) {
       return Keep();
     }
@@ -471,7 +471,7 @@ bool XmlTokenLimiter::ContinuesCharacter(std::uint8_t byte) noexcept {
   // In UTF-8, a character's bytes after the first are 10xxxxxx, and a
   // character has at most three of them. In ISO-8859-1 such a byte is a
   // character by itself, and keeping three more of them does no harm.
-  if ((byte & 0xC0U) != 0x80U || tail_ >= 3) {
+  if (!core::ContinuesCharacter(byte) || tail_ >= 3) {
     return false;
   }
   ++tail_;

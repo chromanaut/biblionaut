@@ -7,6 +7,7 @@
 #include <string_view>
 #include <utility>
 
+#include "core/utf8.h"
 #include "draw/letter.h"
 #include "epub/css.h"
 #include "epub/style_values.h"
@@ -47,34 +48,13 @@ std::size_t ClassNumber(CssFamilyClass familyClass) noexcept { return std::size_
 // Reads the UTF-8 character at the front of `text` and removes it from `text`.
 // Returns false for a character that is truncated or invalid.
 bool TakeCharacter(std::string_view& text, std::uint32_t& codePoint) noexcept {
-  const auto first = static_cast<std::uint8_t>(text.front());
-  std::size_t more = 0;
-  if (first < 0x80U) {
-    codePoint = first;
-  } else if (first >= 0xC2U && first < 0xE0U) {
-    codePoint = first & 0x1FU;
-    more = 1;
-  } else if (first >= 0xE0U && first < 0xF0U) {
-    codePoint = first & 0x0FU;
-    more = 2;
-  } else if (first >= 0xF0U && first < 0xF5U) {
-    codePoint = first & 0x07U;
-    more = 3;
-  } else {
+  const core::Character character = core::CharacterAt(text, 0);
+  if (!character.good) {
     return false;
   }
-  if (text.size() <= more) {
-    return false;
-  }
-  for (std::size_t i = 1; i <= more; ++i) {
-    const auto byte = static_cast<std::uint8_t>(text[i]);
-    if ((byte & 0xC0U) != 0x80U) {
-      return false;
-    }
-    codePoint = (codePoint << 6U) | (byte & 0x3FU);
-  }
-  text.remove_prefix(more + 1);
-  return codePoint <= 0x10FFFFU;
+  codePoint = character.codePoint;
+  text.remove_prefix(character.bytes);
+  return true;
 }
 
 }  // namespace

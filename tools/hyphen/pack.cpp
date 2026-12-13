@@ -9,6 +9,9 @@
 #include <utility>
 #include <vector>
 
+#include "core/endian.h"
+#include "core/text.h"
+#include "core/utf8.h"
 #include "layout/hyphenator.h"
 
 namespace bn::hyphen_tool {
@@ -44,54 +47,7 @@ struct Token {
 
 std::string OnLine(std::size_t line, const std::string& what) { return "line " + std::to_string(line) + ": " + what; }
 
-// Reads the character at `text[at]`, strictly. Returns false if the bytes
-// there are not a valid UTF-8 character.
-bool CharacterAt(std::string_view text, std::size_t at, std::uint32_t& codePoint, std::size_t& bytes) {
-  const auto lead = static_cast<std::uint8_t>(text[at]);
-  if (lead < 0x80) {
-    codePoint = lead;
-    bytes = 1;
-    return true;
-  }
-  std::size_t length = 0;
-  std::uint32_t value = 0;
-  std::uint32_t least = 0;
-  if (lead >= 0xC2 && lead <= 0xDF) {
-    length = 2;
-    value = lead & 0x1FU;
-    least = 0x80;
-  } else if (lead >= 0xE0 && lead <= 0xEF) {
-    length = 3;
-    value = lead & 0x0FU;
-    least = 0x800;
-  } else if (lead >= 0xF0 && lead <= 0xF4) {
-    length = 4;
-    value = lead & 0x07U;
-    least = 0x10000;
-  } else {
-    return false;
-  }
-  if (text.size() - at < length) {
-    return false;
-  }
-  for (std::size_t i = 1; i < length; ++i) {
-    const auto next = static_cast<std::uint8_t>(text[at + i]);
-    if ((next & 0xC0U) != 0x80U) {
-      return false;
-    }
-    value = (value << 6U) | (next & 0x3FU);
-  }
-  if (value < least || value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) {
-    return false;
-  }
-  codePoint = value;
-  bytes = length;
-  return true;
-}
-
-bool IsSpace(std::uint32_t character) {
-  return character == ' ' || character == '\t' || character == '\r' || character == '\n' || character == '\f';
-}
+bool IsSpace(std::uint32_t character) { return character < 0x80U && core::IsAsciiSpace(static_cast<char>(character)); }
 
 // Splits text into its tokens: runs of characters with no space in them,
 // leaving out whatever follows a `%` on its line. If `byLine`, a token is a
@@ -107,13 +63,13 @@ bool Tokens(std::string_view text, bool byLine, std::vector<Token>& tokens, std:
     }
   };
   for (std::size_t at = 0; at < text.size();) {
-    std::uint32_t character = 0;
-    std::size_t bytes = 0;
-    if (!CharacterAt(text, at, character, bytes)) {
+    const core::Character read = core::CharacterAt(text, at);
+    if (!read.good) {
       error = OnLine(line, "the text is not valid UTF-8");
       return false;
     }
-    at += bytes;
+    const std::uint32_t character = read.codePoint;
+    at += read.bytes;
     if (character == '\n') {
       end();
       ++line;
@@ -378,9 +334,10 @@ class Packer {
   std::vector<std::uint8_t> values_;
 };
 
+// Appends the low 16 bits of `value`.
 void Put16(std::vector<std::uint8_t>& bytes, std::size_t value) {
-  bytes.push_back(static_cast<std::uint8_t>(value & 0xFFU));
-  bytes.push_back(static_cast<std::uint8_t>((value >> 8U) & 0xFFU));
+  bytes.resize(bytes.size() + 2);
+  core::StoreLe16(bytes, bytes.size() - 2, static_cast<std::uint16_t>(value));
 }
 
 }  // namespace

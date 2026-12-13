@@ -11,6 +11,7 @@
 
 #include "core/checksum.h"
 #include "core/endian.h"
+#include "core/text.h"
 #include "epub/trace_ids.h"
 
 namespace bn::epub {
@@ -842,8 +843,7 @@ BundleStatus Bundle::ReadString(BundleString which, std::span<std::uint8_t> room
       return status;
     }
   }
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes, as the characters they are.
-  text = {reinterpret_cast<const char*>(kept.data()), kept.size()};
+  text = core::TextOf(kept);
   return BundleStatus::kOk;
 }
 

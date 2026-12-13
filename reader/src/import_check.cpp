@@ -29,11 +29,9 @@ core::Gauge importCheck{"import_check"};
 core::Gauge importChapterUs{"import_chapter_us"};
 core::Gauge importLongestStepUs{"import_longest_step_us"};
 
-constexpr std::string_view kBooksDirectory = "/books";
 // A row's bits before the check reads any.
 constexpr std::array<std::uint8_t, epub::kCharacterRowBits> kNoBits{};
 constexpr std::string_view kTopDirectory = "/";
-constexpr std::string_view kBookEnding = ".epub";
 
 // The lines the check logs for a book once it has built the book's
 // bundle, and once it has read the bundle back.
@@ -46,23 +44,6 @@ constexpr std::size_t kRefused = std::to_underlying(ChapterState::kRefused);
 
 constexpr std::array<epub::BundleTable, epub::kBundleTables> kTables = {
     epub::BundleTable::kStrings, epub::BundleTable::kSpine, epub::BundleTable::kPictures, epub::BundleTable::kContents};
-
-bool IsBookName(std::string_view name) noexcept {
-  if (name.size() <= kBookEnding.size() || name.front() == '.') {
-    return false;
-  }
-  const std::size_t start = name.size() - kBookEnding.size();
-  for (std::size_t i = 0; i < kBookEnding.size(); ++i) {
-    char ch = name[start + i];
-    if (ch >= 'A' && ch <= 'Z') {
-      ch = static_cast<char>(ch - 'A' + 'a');
-    }
-    if (ch != kBookEnding[i]) {
-      return false;
-    }
-  }
-  return true;
-}
 
 std::uint64_t Each(std::uint64_t total, std::uint64_t count) noexcept { return count == 0 ? 0 : total / count; }
 
@@ -353,7 +334,7 @@ void ImportCheck::MakeFolder() noexcept {
   line.Text("import check: builds a bundle in ")
       .Text(Folder())
       .Text(" of every EPUB under ")
-      .Text(kBooksDirectory)
+      .Text(kBooksFolder)
       .Text(" and imports every chapter; the parser has ")
       .Number(importer_.Budget().xmlBytes)
       .Text(" bytes, the table of rules ")
@@ -378,7 +359,7 @@ void ImportCheck::MakeFolder() noexcept {
 }
 
 void ImportCheck::OpenDirectory() noexcept {
-  const std::string_view directory = inTopDirectory_ ? kTopDirectory : kBooksDirectory;
+  const std::string_view directory = inTopDirectory_ ? kTopDirectory : kBooksFolder;
   const StorageStatus status = meter_.OpenDirectory(directory, listings_[0]);
   if (status == StorageStatus::kNotFound && !inTopDirectory_) {
     (void)stream_.SendText("import check: there is no /books. Looking in the top directory.");

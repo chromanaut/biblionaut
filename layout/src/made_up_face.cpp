@@ -2,11 +2,13 @@
 
 #include <algorithm>
 
+#include "core/utf8.h"
+
 namespace bn::layout {
 
 std::uint16_t MadeUpFace::CharacterWidth(char first, std::uint16_t style) noexcept {
   const auto byte = static_cast<std::uint8_t>(first);
-  if ((byte & 0xC0U) == 0x80U || byte == 0xCC || byte == 0xCD) {
+  if (core::ContinuesCharacter(byte) || byte == 0xCC || byte == 0xCD) {
     return 0;  // A continuation byte, or the first byte of a combining mark.
   }
   constexpr std::string_view kNarrow = "iljtf.,;:'!|";

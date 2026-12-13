@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "core/utf8.h"
+
 namespace bn::layout {
 
 namespace {
@@ -592,8 +594,7 @@ void CapitalGatherer::Begin(const epub::SegmentBlock& head) noexcept {
 
 void CapitalGatherer::Take(std::string_view& text) noexcept {
   while (gathering_ && !text.empty()) {
-    const auto byte = static_cast<std::uint8_t>(text.front());
-    if (goesOn_ != 0 && (byte & 0xC0U) == 0x80U) {
+    if (goesOn_ != 0 && core::ContinuesCharacter(text.front())) {
       --goesOn_;
     } else if (wanted_ == 0) {
       gathering_ = false;  // The last character had fewer bytes than its first byte indicated.
@@ -601,7 +602,7 @@ void CapitalGatherer::Take(std::string_view& text) noexcept {
     } else {
       // A character begins; its first byte shows how many more bytes it has.
       --wanted_;
-      goesOn_ = byte >= 0xF0U ? 3 : byte >= 0xE0U ? 2 : byte >= 0xC0U ? 1 : 0;
+      goesOn_ = static_cast<std::uint8_t>(core::CharacterBytes(text.front()) - 1);
     }
     bytes_[size_] = text.front();
     ++size_;

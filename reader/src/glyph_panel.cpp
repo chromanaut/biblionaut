@@ -11,10 +11,6 @@ namespace bn::reader {
 
 namespace {
 
-bool Quarter(core::PanelTurn turn) noexcept {
-  return turn == core::PanelTurn::kClockwise || turn == core::PanelTurn::kAnticlockwise;
-}
-
 // The number of levels in which the panel receives a page: a glyph's four
 // levels of ink.
 constexpr std::uint32_t kLevels = 4;
@@ -34,7 +30,7 @@ bool GlyphPanel::Start() noexcept {
   size_ = display_.Size();
   turn_ = display_.ReadingTurn();
   const core::DisplaySize size = size_;
-  const bool quarter = Quarter(turn_);
+  const bool quarter = core::IsQuarterTurn(turn_);
   pageWidth_ = quarter ? size.height : size.width;
   pageHeight_ = quarter ? size.width : size.height;
   // A band of the panel's rows, or, turned a quarter, of its columns.
@@ -381,7 +377,7 @@ const char* GlyphPanel::RefreshName() const noexcept {
 
 std::size_t GlyphPanel::BandCount() const noexcept {
   const core::DisplaySize size = size_;
-  if (pictureCount_ != 0 && Quarter(turn_)) {
+  if (pictureCount_ != 0 && core::IsQuarterTurn(turn_)) {
     return (std::size_t{size.width} + kBandRows - 1) / kBandRows;
   }
   return (std::size_t{size.height} + kBandRows - 1) / kBandRows;
@@ -397,7 +393,7 @@ GlyphPanel::Band GlyphPanel::BandAt(std::size_t index) const noexcept {
   const std::size_t at = fromEnd ? BandCount() - 1 - index : index;
   const std::size_t first = at * kBandRows;
   Band band;
-  if (pictureCount_ != 0 && Quarter(turn)) {
+  if (pictureCount_ != 0 && core::IsQuarterTurn(turn)) {
     band.rect =
         core::PanelRect{.firstRow = 0,
                         .rows = size.height,

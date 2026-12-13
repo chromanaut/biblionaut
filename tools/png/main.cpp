@@ -38,6 +38,7 @@
 #include "core/byte_source.h"
 #include "core/checksum.h"
 #include "core/storage.h"
+#include "core/text.h"
 #include "draw/png.h"
 #include "draw/scale.h"
 #include "epub/zip.h"
@@ -369,9 +370,7 @@ int Header(const std::string& path) {
 
 bool HasPngEnding(std::string_view name) {
   constexpr std::string_view kEnding = ".png";
-  return name.size() > kEnding.size() &&
-         std::equal(kEnding.begin(), kEnding.end(), name.end() - static_cast<std::ptrdiff_t>(kEnding.size()),
-                    [](char a, char b) { return a == (b >= 'A' && b <= 'Z' ? static_cast<char>(b - 'A' + 'a') : b); });
+  return name.size() > kEnding.size() && bn::core::EndsWithButForCase(name, kEnding);
 }
 
 int Book(const std::string& path, std::size_t rowLimit) {

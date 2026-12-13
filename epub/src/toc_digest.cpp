@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "core/checksum.h"
+#include "core/text.h"
 
 namespace bn::epub {
 
@@ -13,8 +14,7 @@ namespace {
 
 // Adds `text` to a checksum.
 std::uint32_t Add(std::uint32_t checksum, std::string_view text) noexcept {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters as the bytes they are.
-  return core::Crc32({reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, checksum);
+  return core::Crc32(core::BytesOf(text), checksum);
 }
 
 // Adds a number, written in decimal.

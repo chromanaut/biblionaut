@@ -11,6 +11,7 @@
 
 #include "core/display.h"
 #include "core/metrics.h"
+#include "core/text.h"
 #include "core/trace.h"
 #include "draw/fixed.h"
 #include "log_line.h"
@@ -26,18 +27,10 @@ namespace {
 core::Counter drawingsShown{"drawings_shown"};
 core::Gauge drawingMs{"drawing_ms"};
 
+// Whether a file named `name` has this ending, in any case.
 bool EndsWith(std::string_view name, std::string_view ending) noexcept {
-  if (name.size() <= ending.size()) {
-    return false;
-  }
-  for (std::size_t at = 0; at < ending.size(); ++at) {
-    char c = name[name.size() - ending.size() + at];
-    c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
-    if (c != ending[at]) {
-      return false;
-    }
-  }
-  return true;
+  // A name that is only the ending names no file.
+  return name.size() > ending.size() && core::EndsWithButForCase(name, ending);
 }
 
 bool IsDrawing(std::string_view name) noexcept { return EndsWith(name, ".svg"); }
@@ -84,10 +77,6 @@ PanelPixel OnPanel(core::PanelTurn turn, std::size_t pageWidth, std::size_t page
 unsigned KeptLevel(std::span<const std::uint8_t> kept, std::size_t x, unsigned bits) noexcept {
   const std::size_t bit = x * bits;
   return (static_cast<unsigned>(kept[bit / 8]) >> (8U - bits - (bit % 8))) & ((1U << bits) - 1U);
-}
-
-bool Quarter(core::PanelTurn turn) noexcept {
-  return turn == core::PanelTurn::kClockwise || turn == core::PanelTurn::kAnticlockwise;
 }
 
 // Sets the pixel at (x, y) of the panel, which lies in `strip`, a strip at
@@ -532,7 +521,8 @@ std::size_t DrawingViewer::SheetStrips() const noexcept {
   if (!picture_) {
     return (std::size_t{size.height} + kBandRows - 1) / kBandRows;
   }
-  return Quarter(display_.ReadingTurn()) ? (std::size_t{size.width} + 7) / 8 : (std::size_t{size.height} + 7) / 8;
+  return core::IsQuarterTurn(display_.ReadingTurn()) ? (std::size_t{size.width} + 7) / 8
+                                                     : (std::size_t{size.height} + 7) / 8;
 }
 
 core::PanelRect DrawingViewer::SheetRect(std::size_t index) const noexcept {
@@ -549,7 +539,7 @@ core::PanelRect DrawingViewer::SheetRect(std::size_t index) const noexcept {
   const core::PanelTurn turn = display_.ReadingTurn();
   const bool fromEnd = turn == core::PanelTurn::kHalf || turn == core::PanelTurn::kAnticlockwise;
   const std::size_t first = (fromEnd ? SheetStrips() - 1 - index : index) * 8;
-  if (Quarter(turn)) {
+  if (core::IsQuarterTurn(turn)) {
     return {.firstRow = 0,
             .rows = size.height,
             .firstColumn = static_cast<std::uint16_t>(first),
@@ -981,7 +971,7 @@ bool DrawingViewer::CardSpool::ReadAt(std::uint32_t offset, std::span<std::uint8
 void DrawingViewer::Place() noexcept {
   const core::DisplaySize size = display_.Size();
   const core::PanelTurn turn = display_.ReadingTurn();
-  const bool quarter = turn == core::PanelTurn::kClockwise || turn == core::PanelTurn::kAnticlockwise;
+  const bool quarter = core::IsQuarterTurn(turn);
   // The page, in the orientation in which the device is read.
   const draw::Fixed pageWidth = static_cast<draw::Fixed>((quarter ? size.height : size.width) * draw::kFixedOne);
   const draw::Fixed pageHeight = static_cast<draw::Fixed>((quarter ? size.width : size.height) * draw::kFixedOne);
@@ -1217,7 +1207,7 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
   // read, keeping its shape, and centered.
   const core::DisplaySize size = display_.Size();
   const core::PanelTurn turn = display_.ReadingTurn();
-  const bool quarter = turn == core::PanelTurn::kClockwise || turn == core::PanelTurn::kAnticlockwise;
+  const bool quarter = core::IsQuarterTurn(turn);
   pageWidth_ = quarter ? size.height : size.width;
   pageHeight_ = quarter ? size.width : size.height;
   const std::uint64_t width = maker_->Width();
@@ -1349,7 +1339,7 @@ std::size_t DrawingViewer::StripOf(std::size_t pageRow) const noexcept {
   const core::PanelTurn turn = display_.ReadingTurn();
   const PanelPixel at = OnPanel(turn, pageWidth_, pageHeight_, 0, pageRow);
   // Turned a quarter, a row of the page is a column of the panel's.
-  const std::size_t onPanel = Quarter(turn) ? at.x / 8 : at.y / 8;
+  const std::size_t onPanel = core::IsQuarterTurn(turn) ? at.x / 8 : at.y / 8;
   const bool fromEnd = turn == core::PanelTurn::kHalf || turn == core::PanelTurn::kAnticlockwise;
   return fromEnd ? SheetStrips() - 1 - onPanel : onPanel;
 }
@@ -1358,8 +1348,8 @@ void DrawingViewer::PageRowsOf(std::size_t index, std::size_t& first, std::size_
   const core::PanelRect rect = SheetRect(index);
   const core::PanelTurn turn = display_.ReadingTurn();
   // The panel's rows the strip spans, or its columns turned a quarter.
-  const std::size_t from = Quarter(turn) ? rect.firstColumn : rect.firstRow;
-  const std::size_t across = Quarter(turn) ? rect.columns : rect.rows;
+  const std::size_t from = core::IsQuarterTurn(turn) ? rect.firstColumn : rect.firstRow;
+  const std::size_t across = core::IsQuarterTurn(turn) ? rect.columns : rect.rows;
   if (turn == core::PanelTurn::kHalf || turn == core::PanelTurn::kAnticlockwise) {
     first = pageHeight_ - (from + across);
     end = pageHeight_ - from;
@@ -1423,7 +1413,7 @@ void DrawingViewer::PutPageRow(std::size_t pageRow, LevelAt levelAt) noexcept {
   // it otherwise. So the loop finds where the row's first pixel falls once, and
   // the rest from it.
   const PanelPixel first = OnPanel(turn, pageWidth_, pageHeight_, left_, pageRow);
-  const bool quarter = Quarter(turn);
+  const bool quarter = core::IsQuarterTurn(turn);
   const bool forward = turn == core::PanelTurn::kNone || turn == core::PanelTurn::kAnticlockwise;
   const std::size_t along = quarter ? first.y : first.x;
   for (std::size_t x = 0; x < shownWidth_; ++x) {

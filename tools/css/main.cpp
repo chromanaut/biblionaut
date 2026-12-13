@@ -65,6 +65,7 @@
 #include "core/checksum.h"
 #include "core/inflate.h"
 #include "core/storage.h"
+#include "core/text.h"
 #include "epub/book_files.h"
 #include "epub/css.h"
 #include "epub/css_rules.h"
@@ -1007,9 +1008,7 @@ int FamilyNames() {
 
 bool HasCssEnding(std::string_view name) {
   constexpr std::string_view kEnding = ".css";
-  return name.size() > kEnding.size() &&
-         std::equal(kEnding.begin(), kEnding.end(), name.end() - static_cast<std::ptrdiff_t>(kEnding.size()),
-                    [](char a, char b) { return a == (b >= 'A' && b <= 'Z' ? static_cast<char>(b - 'A' + 'a') : b); });
+  return name.size() > kEnding.size() && bn::core::EndsWithButForCase(name, kEnding);
 }
 
 int Book(const std::string& path, bool printDropped) {
@@ -1289,10 +1288,8 @@ class OpenBook {
         return false;
       }
       const std::string entryName(name.data(), std::min<std::size_t>(entry.nameLength, name.size()));
-      std::string lowered = entryName;
-      std::transform(lowered.begin(), lowered.end(), lowered.begin(),
-                     [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
-      if (lowered.ends_with(".xhtml") || lowered.ends_with(".html") || lowered.ends_with(".htm")) {
+      if (bn::core::EndsWithButForCase(entryName, ".xhtml") || bn::core::EndsWithButForCase(entryName, ".html") ||
+          bn::core::EndsWithButForCase(entryName, ".htm")) {
         names.push_back(entryName);
       }
     }

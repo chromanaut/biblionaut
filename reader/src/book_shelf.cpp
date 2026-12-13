@@ -6,6 +6,7 @@
 
 #include "epub/zip.h"
 #include "log_line.h"
+#include "reader/card_paths.h"
 
 namespace bn::reader {
 
@@ -13,20 +14,6 @@ namespace {
 
 // The longest book name that the shelf lists.
 constexpr std::size_t kLongestName = 255;
-constexpr std::string_view kEpubEnding = ".epub";
-
-char Folded(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
-
-// Whether a file's name ends in ".epub", in any case.
-bool IsEpubName(std::string_view name) noexcept {
-  if (name.size() < kEpubEnding.size()) {
-    return false;
-  }
-  std::string_view ending = name;
-  ending.remove_prefix(name.size() - kEpubEnding.size());
-  return std::equal(ending.begin(), ending.end(), kEpubEnding.begin(), kEpubEnding.end(),
-                    [](char x, char y) { return Folded(x) == y; });
-}
 
 // Adds `name` to `kept`, which holds the first names in order that the shelf
 // has found so far, `most` at most: a name that comes after `most` others is
@@ -86,7 +73,7 @@ core::StorageStatus BookShelf::List() noexcept {
     const std::string_view found(name.data(), std::min(length, name.size()));
     // A name that begins with a dot is hidden, as are the `._` files a Mac
     // writes beside each file it copies to a card.
-    if (info.isDirectory || found.starts_with('.') || !IsEpubName(found)) {
+    if (info.isDirectory || !IsBookName(found)) {
       continue;
     }
     // The first by name, not the first that the folder lists: a card lists

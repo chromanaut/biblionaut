@@ -4,6 +4,8 @@
 #include <utility>
 
 #include "core/metrics.h"
+#include "core/text.h"
+#include "core/utf8.h"
 
 namespace bn::layout {
 
@@ -23,9 +25,6 @@ static_assert(ParagraphSetter::kMaxText <= kPlaceMask);
 constexpr std::uint32_t kWidestItem = 0xFFFF;
 
 constexpr std::uint8_t Byte(char ch) noexcept { return static_cast<std::uint8_t>(ch); }
-
-// A byte that continues a UTF-8 character and does not begin one.
-constexpr bool GoesOn(char ch) noexcept { return (Byte(ch) & 0xC0U) == 0x80U; }
 
 // The third byte of U+2010, U+2012, U+2013 or U+2014, whose first two are
 // E2 80: a hyphen or a dash that a line may end after.
@@ -71,11 +70,6 @@ bool MarkAt(std::string_view text) noexcept {
   return (first == 0xCC && second >= 0x80 && second <= 0xBF) || (first == 0xCD && second >= 0x80 && second <= 0xAF);
 }
 
-// The bytes of `text` from `from` up to `end`, which must lie within `text`.
-std::string_view Part(std::string_view text, std::size_t from, std::size_t end) noexcept {
-  return {text.data() + from, end - from};
-}
-
 // How many bytes of punctuation that ends a sentence, or closes a bracket or
 // a quotation, begin `text`: . , ; : ! ? ) ] } > " ' or U+2019, U+201D,
 // U+00BB. 0 if none does. No line may begin with one, so no line ends after
@@ -103,11 +97,7 @@ std::size_t ClosingAt(std::string_view text) noexcept {
 // ---- Addresses ----
 
 // Letters and figures are those of ASCII.
-constexpr bool IsSmall(char ch) noexcept { return ch >= 'a' && ch <= 'z'; }
-constexpr bool IsCapital(char ch) noexcept { return ch >= 'A' && ch <= 'Z'; }
-constexpr bool IsLetter(char ch) noexcept { return IsSmall(ch) || IsCapital(ch); }
-constexpr bool IsLetterOrFigure(char ch) noexcept { return IsLetter(ch) || (ch >= '0' && ch <= '9'); }
-constexpr char Small(char ch) noexcept { return IsCapital(ch) ? static_cast<char>(ch - 'A' + 'a') : ch; }
+constexpr bool IsLetterOrFigure(char ch) noexcept { return core::IsAsciiLetter(ch) || core::IsAsciiDigit(ch); }
 
 // How many bytes of a bracket or a quotation mark that opens a word begin
 // `text`: ( [ < " ' or U+2018, U+201C, U+00AB. 0 if none does.
@@ -137,8 +127,8 @@ struct Label {
 
   void Take(char ch) noexcept {
     ++bytes;
-    small = small && IsSmall(ch);
-    capitals = capitals && IsCapital(ch);
+    small = small && core::IsAsciiSmall(ch);
+    capitals = capitals && core::IsAsciiCapital(ch);
   }
   // Whether it can be the last label of a name: two to six letters, all
   // lowercase or all uppercase.
@@ -165,16 +155,16 @@ WordLook LookAt(std::string_view word, bool begins) noexcept {
   const std::size_t size = word.size();
   std::size_t from = 0;
   if (begins) {
-    for (std::size_t opening = OpeningAt(word); opening != 0; opening = OpeningAt(Part(word, from, size))) {
+    for (std::size_t opening = OpeningAt(word); opening != 0; opening = OpeningAt(core::Part(word, from, size))) {
       from += opening;
     }
   }
   look.start = from;
   look.end = from;
   std::size_t closingLeft = 0;  // Bytes of a closing character still to come.
-  const std::string_view rest = Part(word, from, size);
-  look.address = begins && rest.size() > 4 && Small(rest[0]) == 'w' && Small(rest[1]) == 'w' && Small(rest[2]) == 'w' &&
-                 rest[3] == '.' && IsLetterOrFigure(rest[4]);
+  const std::string_view rest = core::Part(word, from, size);
+  look.address = begins && rest.size() > 4 && core::AsciiLower(rest[0]) == 'w' && core::AsciiLower(rest[1]) == 'w' &&
+                 core::AsciiLower(rest[2]) == 'w' && rest[3] == '.' && IsLetterOrFigure(rest[4]);
 
   // The domain name that the word begins with, if it begins with one: the
   // labels continue until a byte that is not a letter, figure, hyphen or
@@ -193,7 +183,7 @@ WordLook LookAt(std::string_view word, bool begins) noexcept {
     const char ch = word[i];
     if (closingLeft != 0) {
       --closingLeft;
-    } else if (const std::size_t closing = ClosingAt(Part(word, i, size)); closing != 0) {
+    } else if (const std::size_t closing = ClosingAt(core::Part(word, i, size)); closing != 0) {
       closingLeft = closing - 1;
     } else {
       look.end = i + 1;
@@ -221,8 +211,8 @@ WordLook LookAt(std::string_view word, bool begins) noexcept {
     look.softHyphen = look.softHyphen || (Byte(ch) == 0xC2 && Byte(after) == 0xAD);
     atSeen = atSeen || (ch == '@' && IsLetterOrFigure(before) && IsLetterOrFigure(after));
     // "://" after a letter, or a dot that a letter follows after such an @.
-    const bool scheme = ch == ':' && IsLetter(before) && after == '/' && i + 2 < size && word[i + 2] == '/';
-    look.address = look.address || scheme || (ch == '.' && atSeen && IsLetter(after));
+    const bool scheme = ch == ':' && core::IsAsciiLetter(before) && after == '/' && i + 2 < size && word[i + 2] == '/';
+    look.address = look.address || scheme || (ch == '.' && atSeen && core::IsAsciiLetter(after));
   }
   // A dot that the name ends with belongs to a sentence, not to the name.
   const bool endsWithDot = label.bytes == 0;
@@ -393,7 +383,8 @@ std::size_t ParagraphSetter::Gather(std::string_view text, std::uint16_t style) 
     // A byte that continues a character is in the style of the byte before
     // it. So a word changes style only where a character begins, and the
     // setter never cuts a word in too many styles inside a character.
-    const std::uint16_t styleHere = GoesOn(ch) && (wordSize_ != 0 || wordGoesOn_) ? styleBefore_ : style;
+    const std::uint16_t styleHere =
+        core::ContinuesCharacter(ch) && (wordSize_ != 0 || wordGoesOn_) ? styleBefore_ : style;
     if (wordSize_ == 0) {
       wordAt_ = at_;
       styleCount_ = 1;
@@ -408,7 +399,7 @@ std::size_t ParagraphSetter::Gather(std::string_view text, std::uint16_t style) 
       styles_[styleCount_] = styleHere;
       ++styleCount_;
     }
-    if (wordSize_ >= kMaxWordBytes && (!GoesOn(ch) || wordSize_ == kWordBufferBytes)) {
+    if (wordSize_ >= kMaxWordBytes && (!core::ContinuesCharacter(ch) || wordSize_ == kWordBufferBytes)) {
       WordIsWhole(true);
       break;
     }
@@ -550,7 +541,7 @@ void ParagraphSetter::NextCut(std::size_t from, std::size_t& end, std::size_t& n
       after = After::kFree;
       return;
     }
-    const std::size_t dash = DashAt(Part(word, i, wordSize_));
+    const std::size_t dash = DashAt(core::Part(word, i, wordSize_));
     if (dash == 0) {
       letterSeen_ = true;
       ++i;
@@ -566,7 +557,7 @@ void ParagraphSetter::NextCut(std::size_t from, std::size_t& end, std::size_t& n
     // quotation mark that closes interrupted speech), the dash is not a
     // minus before a figure, and it is not a hyphen-minus in an address.
     const bool minusBeforeFigure = dash == 1 && past < wordSize_ && word[past] >= '0' && word[past] <= '9';
-    const std::string_view rest = Part(word, past, wordSize_);
+    const std::string_view rest = core::Part(word, past, wordSize_);
     const bool follows = past < wordSize_ && DashAt(rest) == 0 && !JoinerAt(rest) && ClosingAt(rest) == 0;
     if (letterSeen_ && follows && !minusBeforeFigure && (!address_ || dash != 1)) {
       end = past;
@@ -669,7 +660,7 @@ void ParagraphSetter::MeasurePieces(std::size_t first, std::size_t end) noexcept
   for (std::size_t i = 0; i < count; ++i) {
     ends[i] = static_cast<std::uint8_t>(pieces_[first + i].end - base);
   }
-  const std::string_view text = Part({word_.data(), wordSize_}, base, pieces_[end - 1].end);
+  const std::string_view text = core::Part({word_.data(), wordSize_}, base, pieces_[end - 1].end);
   work_ += static_cast<std::uint32_t>(text.size());
   measure_->Measure(text, StyleAt(base), std::span<const std::uint8_t>(ends).first(count),
                     std::span<std::uint16_t>(widths).first(count), std::span<std::uint16_t>(hyphens).first(count),
@@ -766,9 +757,9 @@ void ParagraphSetter::FeedCharacterOf(Piece& piece, std::uint32_t room) noexcept
   // and so is a mark drawn over it.
   std::size_t to = piece.begin + 1U;
   while (to < piece.end) {
-    if (GoesOn(word[to])) {
+    if (core::ContinuesCharacter(word[to])) {
       ++to;
-    } else if (MarkAt(Part(word, to, piece.end))) {
+    } else if (MarkAt(core::Part(word, to, piece.end))) {
       to += 2;
     } else {
       break;
@@ -778,7 +769,7 @@ void ParagraphSetter::FeedCharacterOf(Piece& piece, std::uint32_t room) noexcept
   std::array<std::uint16_t, 1> widths{};
   std::array<std::uint16_t, 1> hyphens{};  // No hyphen is shown between characters.
   work_ += static_cast<std::uint32_t>(2 * (to - piece.begin));
-  measure_->Measure(Part(word, piece.begin, to), StyleAt(piece.begin), ends, widths, hyphens);
+  measure_->Measure(core::Part(word, piece.begin, to), StyleAt(piece.begin), ends, widths, hyphens);
 
   const std::uint32_t begins = wordAt_ + piece.begin;
   if (run_ != 0 && widths[0] > room) {

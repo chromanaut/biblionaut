@@ -8,6 +8,7 @@
 
 #include "core/byte_source.h"
 #include "core/picture_size.h"
+#include "core/text.h"
 #include "draw/fixed.h"
 #include "draw/jpeg.h"
 #include "draw/png.h"
@@ -135,8 +136,7 @@ bool PictureSizes::StepSvg() noexcept {
     ended_ = read == 0;
     return true;
   }
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the file's bytes, as text.
-  const std::string_view text(reinterpret_cast<const char*>(bytes_.data()) + at_, fill_ - at_);
+  const std::string_view text = core::TextOf(std::span(bytes_).subspan(at_, fill_ - at_));
   at_ += svg_.Step(text);
   return true;
 }

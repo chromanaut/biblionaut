@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "core/checksum.h"
+#include "core/text.h"
 
 namespace bn::epub {
 
@@ -15,8 +16,7 @@ namespace {
 class Lines {
  public:
   Lines& Text(std::string_view text) noexcept {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters as the bytes they are.
-    checksum_ = core::Crc32({reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, checksum_);
+    checksum_ = core::Crc32(core::BytesOf(text), checksum_);
     return *this;
   }
   Lines& Number(std::uint32_t value) noexcept {

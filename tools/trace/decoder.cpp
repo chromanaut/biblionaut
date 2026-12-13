@@ -9,7 +9,9 @@
 
 #include "core/endian.h"
 #include "core/frame.h"
+#include "core/text.h"
 #include "core/trace_stream.h"
+#include "core/utf8.h"
 
 namespace bn::trace_tool {
 
@@ -28,44 +30,6 @@ void AppendEscaped(std::string& out, std::uint8_t byte) {
   out += buffer.data();
 }
 
-// Length of the valid UTF-8 sequence starting at bytes[0], or 0 if there is
-// none (a stray continuation byte, a truncated or overlong sequence).
-std::size_t Utf8SequenceLength(std::span<const std::uint8_t> bytes) {
-  const std::uint8_t lead = bytes[0];
-  std::size_t length = 0;
-  std::uint32_t minimum = 0;
-  std::uint32_t value = 0;
-  if (lead >= 0xC2 && lead <= 0xDF) {
-    length = 2;
-    minimum = 0x80;
-    value = lead & 0x1FU;
-  } else if (lead >= 0xE0 && lead <= 0xEF) {
-    length = 3;
-    minimum = 0x800;
-    value = lead & 0x0FU;
-  } else if (lead >= 0xF0 && lead <= 0xF4) {
-    length = 4;
-    minimum = 0x10000;
-    value = lead & 0x07U;
-  } else {
-    return 0;
-  }
-  if (bytes.size() < length) {
-    return 0;
-  }
-  for (std::size_t i = 1; i < length; ++i) {
-    if ((bytes[i] & 0xC0U) != 0x80U) {
-      return 0;
-    }
-    value = (value << 6U) | (bytes[i] & 0x3FU);
-  }
-  const bool surrogate = value >= 0xD800 && value <= 0xDFFF;
-  if (value < minimum || value > 0x10FFFF || surrogate) {
-    return 0;
-  }
-  return length;
-}
-
 }  // namespace
 
 std::string SanitizeText(std::span<const std::uint8_t> bytes) {
@@ -80,10 +44,10 @@ std::string SanitizeText(std::span<const std::uint8_t> bytes) {
       continue;
     }
     if (byte >= 0x80) {
-      const std::size_t length = Utf8SequenceLength(bytes.subspan(i));
-      if (length > 0) {
-        out.append(reinterpret_cast<const char*>(bytes.data() + i), length);
-        i += length;
+      const core::Character character = core::CharacterAt(core::TextOf(bytes), i);
+      if (character.good) {
+        out.append(core::TextOf(bytes.subspan(i, character.bytes)));
+        i += character.bytes;
         continue;
       }
     }

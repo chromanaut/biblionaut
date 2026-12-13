@@ -1,10 +1,13 @@
 #include "epub/css.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <utility>
 
 #include "core/metrics.h"
+#include "core/text.h"
+#include "core/utf8.h"
 #include "names.h"
 
 namespace bn::epub {
@@ -15,40 +18,26 @@ namespace {
 core::Counter cssSheets{"css_sheets"};
 core::Counter cssRules{"css_rules"};
 
-constexpr bool IsSpace(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f'; }
-
-constexpr bool IsDigit(char ch) noexcept { return ch >= '0' && ch <= '9'; }
-
-constexpr bool IsHex(char ch) noexcept { return IsDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F'); }
+constexpr bool IsHex(char ch) noexcept {
+  return core::IsAsciiDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+}
 
 // A byte that can be in a name: a letter, a digit, `-`, `_`, or part of a
 // character beyond ASCII.
 constexpr bool IsNameByte(char ch) noexcept {
-  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || IsDigit(ch) || ch == '-' || ch == '_' ||
+  return core::IsAsciiLetter(ch) || core::IsAsciiDigit(ch) || ch == '-' || ch == '_' ||
          static_cast<unsigned char>(ch) >= 0x80U;
 }
 
-std::string_view Trimmed(std::string_view text) noexcept {
-  while (!text.empty() && IsSpace(text.front())) {
-    text.remove_prefix(1);
-  }
-  while (!text.empty() && IsSpace(text.back())) {
-    text.remove_suffix(1);
-  }
-  return text;
-}
+std::string_view ViewOf(std::span<const char> text) noexcept { return {text.data(), text.size()}; }
+
+// `text` without the white space at either end, in a view or in place.
+std::string_view Trimmed(std::string_view text) noexcept { return core::TrimAsciiSpace(text); }
 
 std::span<char> Trimmed(std::span<char> text) noexcept {
-  while (!text.empty() && IsSpace(text.front())) {
-    text = text.subspan(1);
-  }
-  while (!text.empty() && IsSpace(text.back())) {
-    text = text.first(text.size() - 1);
-  }
-  return text;
+  const std::string_view kept = core::TrimAsciiSpace(ViewOf(text));
+  return text.subspan(static_cast<std::size_t>(kept.data() - text.data()), kept.size());
 }
-
-std::string_view ViewOf(std::span<const char> text) noexcept { return {text.data(), text.size()}; }
 
 // First() returns the first `count` bytes of `text`, or all of it, and
 // After() returns the bytes after them, or an empty view.
@@ -279,7 +268,7 @@ bool ParseLength(std::string_view text, Lengths may, CssValue& value) noexcept {
   std::int64_t whole = 0;
   std::int64_t thousandths = 0;
   bool digits = false;
-  for (; at < text.size() && IsDigit(text[at]); ++at) {
+  for (; at < text.size() && core::IsAsciiDigit(text[at]); ++at) {
     whole = std::min<std::int64_t>((whole * 10) + (text[at] - '0'), kCssMaxNumber);
     digits = true;
   }
@@ -287,7 +276,7 @@ bool ParseLength(std::string_view text, Lengths may, CssValue& value) noexcept {
     ++at;
     std::int64_t scale = 100;
     bool fraction = false;
-    for (; at < text.size() && IsDigit(text[at]); ++at) {
+    for (; at < text.size() && core::IsAsciiDigit(text[at]); ++at) {
       thousandths += scale * (text[at] - '0');
       scale /= 10;
       fraction = true;
@@ -302,7 +291,7 @@ bool ParseLength(std::string_view text, Lengths may, CssValue& value) noexcept {
   }
   const std::string_view unitName = After(text, at);
   if (unitName.size() > 1 && (unitName[0] == 'e' || unitName[0] == 'E') &&
-      (IsDigit(unitName[1]) || unitName[1] == '+' || unitName[1] == '-')) {
+      (core::IsAsciiDigit(unitName[1]) || unitName[1] == '+' || unitName[1] == '-')) {
     return false;  // A number in scientific notation: no book has one.
   }
   std::int64_t number = (whole * 1000) + thousandths;
@@ -363,7 +352,7 @@ std::string_view NextPiece(std::string_view& rest) noexcept {
       ++depth;
     } else if (ch == ')') {
       depth -= depth > 0 ? 1 : 0;
-    } else if (depth == 0 && IsSpace(ch)) {
+    } else if (depth == 0 && core::IsAsciiSpace(ch)) {
       break;
     }
   }
@@ -757,7 +746,7 @@ class Declaring {
     if (!piece.empty() && piece.front() == '#') {
       const std::string_view digits = After(piece, 1);
       const bool hex = std::all_of(digits.begin(), digits.end(), [](char ch) {
-        return IsDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+        return core::IsAsciiDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
       });
       return hex && (digits.size() == 3 || digits.size() == 4 || digits.size() == 6 || digits.size() == 8);
     }
@@ -957,35 +946,25 @@ void TakeEscape(std::span<char> text, std::size_t& at, std::size_t& out) noexcep
   std::uint32_t code = 0;
   for (int digits = 0; digits < 6 && at < text.size() && IsHex(text[at]); ++digits, ++at) {
     const char digit = AsciiLower(text[at]);
-    code = (code * 16) + static_cast<std::uint32_t>(IsDigit(digit) ? digit - '0' : digit - 'a' + 10);
+    code = (code * 16) + static_cast<std::uint32_t>(core::IsAsciiDigit(digit) ? digit - '0' : digit - 'a' + 10);
   }
-  if (at < text.size() && IsSpace(text[at])) {
+  if (at < text.size() && core::IsAsciiSpace(text[at])) {
     ++at;
   }
-  if (code == 0 || code > 0x10FFFFU || (code >= 0xD800U && code <= 0xDFFFU)) {
+  if (code == 0 || code > core::kLargestCodePoint || (code >= 0xD800U && code <= 0xDFFFU)) {
     // No character has that code point, so the replacement character
     // U+FFFD stands for it. U+FFFD takes three bytes, and "\0" is two. The
     // function writes the text in place, where it reads it from, and the
     // writing must not overtake the reading. So where the writing is fewer
     // than three bytes behind the reading, as after "\0", it writes `?`.
-    code = at - out >= 3 ? 0xFFFDU : '?';
+    code = at - out >= 3 ? core::kReplacementCharacter : '?';
   }
   // Writes the character as UTF-8. For a valid code point, the UTF-8 is
   // never longer than the backslash and the digits it was written with.
-  if (code < 0x80U) {
-    text[out++] = static_cast<char>(code);
-  } else if (code < 0x800U) {
-    text[out++] = static_cast<char>(0xC0U | (code >> 6U));
-    text[out++] = static_cast<char>(0x80U | (code & 0x3FU));
-  } else if (code < 0x10000U) {
-    text[out++] = static_cast<char>(0xE0U | (code >> 12U));
-    text[out++] = static_cast<char>(0x80U | ((code >> 6U) & 0x3FU));
-    text[out++] = static_cast<char>(0x80U | (code & 0x3FU));
-  } else {
-    text[out++] = static_cast<char>(0xF0U | (code >> 18U));
-    text[out++] = static_cast<char>(0x80U | ((code >> 12U) & 0x3FU));
-    text[out++] = static_cast<char>(0x80U | ((code >> 6U) & 0x3FU));
-    text[out++] = static_cast<char>(0x80U | (code & 0x3FU));
+  std::array<char, core::kMostCharacterBytes> bytes{};
+  const std::size_t count = core::EncodeCharacter(code, bytes);
+  for (std::size_t i = 0; i < count; ++i) {
+    text[out++] = bytes[i];
   }
 }
 
@@ -1000,7 +979,7 @@ std::string_view TakeName(std::span<char> text, std::size_t& at) noexcept {
   if (first < text.size() && text[first] == '-') {
     ++first;
   }
-  if (first >= text.size() || IsDigit(text[first]) || (!IsNameByte(text[first]) && text[first] != '\\') ||
+  if (first >= text.size() || core::IsAsciiDigit(text[first]) || (!IsNameByte(text[first]) && text[first] != '\\') ||
       (text[first] == '-' && first == at)) {
     return {};
   }
@@ -1058,7 +1037,7 @@ void LowerInPlace(std::span<char> text) noexcept {
 }
 
 void SkipSpaces(std::span<const char> text, std::size_t& at) noexcept {
-  while (at < text.size() && IsSpace(text[at])) {
+  while (at < text.size() && core::IsAsciiSpace(text[at])) {
     ++at;
   }
 }
@@ -1233,7 +1212,7 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
   std::size_t at = 0;
   while (at < text.size()) {
     bool space = false;
-    while (at < text.size() && IsSpace(text[at])) {
+    while (at < text.size() && core::IsAsciiSpace(text[at])) {
       ++at;
       space = true;
     }
@@ -1297,7 +1276,7 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
       sink.Drop(CssDropped::kSelectorOther, whole);  // A name with a namespace prefix.
       return false;
     }
-    while (at < text.size() && !IsSpace(text[at]) && text[at] != '>' && text[at] != '+' && text[at] != '~') {
+    while (at < text.size() && !core::IsAsciiSpace(text[at]) && text[at] != '>' && text[at] != '+' && text[at] != '~') {
       const char mark = text[at];
       if (pseudoElement != CssPseudoElement::kNone) {
         sink.Drop(CssDropped::kSelectorOther, whole);  // Nothing may come after a pseudo-element, even in its own part.
@@ -1853,7 +1832,7 @@ std::string_view CssNextFamily(std::string_view& rest, std::span<char> name) noe
       } else if (ch == ',') {
         break;
       }
-      if (IsSpace(rest[at])) {
+      if (core::IsAsciiSpace(rest[at])) {
         space = length != 0;
         continue;
       }
@@ -2006,7 +1985,7 @@ void CssReader::TakeText(char ch) noexcept {
 }
 
 void CssReader::TakePrelude(char ch) noexcept {
-  if (length_ == 0 && IsSpace(ch)) {
+  if (length_ == 0 && core::IsAsciiSpace(ch)) {
     return;
   }
   if (ch == '{') {

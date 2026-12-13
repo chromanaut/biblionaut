@@ -18,6 +18,7 @@ namespace {
 constexpr std::size_t kAtSizeStep = 12;
 constexpr std::size_t kAtKind = 13;
 constexpr std::size_t kAtJustification = 14;
+constexpr std::size_t kAtSleepScreen = 15;
 constexpr std::size_t kAtBookLength = 16;
 constexpr std::size_t kAtBook = 18;
 static_assert(kAtBook + ReaderSettings::kMostPathBytes <= core::kSlotAtChecksum);
@@ -27,6 +28,9 @@ constexpr std::uint8_t kSans = 1;
 constexpr std::uint8_t kRagged = 0;
 constexpr std::uint8_t kAsTheBook = 1;
 constexpr std::uint8_t kJustified = 2;
+constexpr std::uint8_t kCover = 0;
+constexpr std::uint8_t kBand = 1;
+constexpr std::uint8_t kPlain = 2;
 
 std::uint8_t KindByte(draw::FaceRole kind) noexcept { return kind == draw::FaceRole::kSans ? kSans : kSerif; }
 
@@ -57,7 +61,42 @@ layout::Justification JustificationOf(std::uint8_t byte) noexcept {
   }
 }
 
+std::uint8_t SleepScreenByte(SleepScreen screen) noexcept {
+  switch (screen) {
+    case SleepScreen::kCover:
+      return kCover;
+    case SleepScreen::kBand:
+      return kBand;
+    case SleepScreen::kPlain:
+      return kPlain;
+  }
+  return kCover;
+}
+
+SleepScreen SleepScreenOf(std::uint8_t byte) noexcept {
+  switch (byte) {
+    case kBand:
+      return SleepScreen::kBand;
+    case kPlain:
+      return SleepScreen::kPlain;
+    default:
+      return SleepScreen::kCover;
+  }
+}
+
 }  // namespace
+
+const char* SleepScreenName(SleepScreen screen) noexcept {
+  switch (screen) {
+    case SleepScreen::kCover:
+      return "the cover";
+    case SleepScreen::kBand:
+      return "a band over the page";
+    case SleepScreen::kPlain:
+      return "a plain page";
+  }
+  return "?";
+}
 
 bool ReaderSettings::SetBook(std::string_view path) noexcept {
   if (path.size() > kMostPathBytes) {
@@ -72,7 +111,7 @@ bool ReaderSettings::SetBook(std::string_view path) noexcept {
 
 bool ReaderSettings::operator==(const ReaderSettings& other) const noexcept {
   return sizeStep == other.sizeStep && kind == other.kind && justification == other.justification &&
-         Book() == other.Book();
+         sleepScreen == other.sleepScreen && Book() == other.Book();
 }
 
 void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, core::Slot out) noexcept {
@@ -80,6 +119,7 @@ void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, c
   out[kAtSizeStep] = settings.sizeStep;
   out[kAtKind] = KindByte(settings.kind);
   out[kAtJustification] = JustificationByte(settings.justification);
+  out[kAtSleepScreen] = SleepScreenByte(settings.sleepScreen);
   const std::string_view book = settings.Book();
   core::StoreLe16(out.subspan<kAtBookLength, 2>(), static_cast<std::uint16_t>(book.size()));
   std::transform(book.begin(), book.end(), out.begin() + kAtBook, [](char c) { return static_cast<std::uint8_t>(c); });
@@ -94,6 +134,7 @@ bool LoadSettingsSlot(core::ConstSlot in, ReaderSettings& settings, std::uint32_
   settings.sizeStep = in[kAtSizeStep];
   settings.kind = KindOf(in[kAtKind]);
   settings.justification = JustificationOf(in[kAtJustification]);
+  settings.sleepScreen = SleepScreenOf(in[kAtSleepScreen]);
   const std::uint16_t length = core::LoadLe16(in.subspan<kAtBookLength, 2>());
   if (length <= ReaderSettings::kMostPathBytes) {
     const auto book = in.subspan(kAtBook, length);

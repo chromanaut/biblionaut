@@ -12,8 +12,22 @@ MenuDrawer::MenuDrawer(layout::FaceSetting& setting, layout::FaceMeasure& measur
     : setting_(setting), placer_(measure) {}
 
 MenuDrawer::Look MenuDrawer::Begin(GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin) noexcept {
-  panel_ = &panel;
   panel.Clear();
+  Look look = Measure(panel, margin);
+
+  // The strip of solid ink, as thick as the square before the marked item.
+  look.box = static_cast<std::uint8_t>(std::clamp<std::int32_t>(look.lineHeight / 3, 2, UINT8_MAX));
+  const std::size_t inkBytes = draw::PictureBytes(UINT8_MAX, look.box);
+  inkThickness_ = 0;
+  if (inkBytes <= own.size()) {
+    std::fill_n(own.data(), inkBytes, std::uint8_t{0xFF});
+    inkThickness_ = look.box;
+  }
+  return look;
+}
+
+MenuDrawer::Look MenuDrawer::Measure(GlyphPanel& panel, std::uint16_t margin) noexcept {
+  panel_ = &panel;
   Look look;
   // Lays out the text as an unstyled paragraph, with the title and the
   // option in force in bold.
@@ -35,15 +49,6 @@ MenuDrawer::Look MenuDrawer::Begin(GlyphPanel& panel, std::span<std::uint8_t> ow
   look.width = panel.PageWidth();
   look.height = panel.PageHeight();
   clipRight_ = look.width - look.edge;
-
-  // The strip of solid ink, as thick as the square before the marked item.
-  look.box = static_cast<std::uint8_t>(std::clamp<std::int32_t>(look.lineHeight / 3, 2, UINT8_MAX));
-  const std::size_t inkBytes = draw::PictureBytes(UINT8_MAX, look.box);
-  inkThickness_ = 0;
-  if (inkBytes <= own.size()) {
-    std::fill_n(own.data(), inkBytes, std::uint8_t{0xFF});
-    inkThickness_ = look.box;
-  }
   return look;
 }
 
@@ -98,6 +103,73 @@ void MenuDrawer::DrawNote(std::string_view title, std::string_view text, GlyphPa
   static_cast<void>(PlaceWrapped(text, look.edge, top + look.below, look.lineHeight, lowest + look.below, look.plain));
 }
 
+std::int32_t MenuDrawer::DrawCaption(std::string_view text, GlyphPanel& panel, std::span<std::uint8_t> own,
+                                     std::uint16_t margin) noexcept {
+  const Look look = Begin(panel, own, margin);
+  const std::int32_t lines = CountLines(text, look.edge, look.plain);
+  const std::int32_t top = look.height - look.edge - (lines * look.lineHeight);
+  PlaceCentered(look, text, top, look.plain);
+  return top;
+}
+
+void MenuDrawer::DrawBand(std::string_view text, GlyphPanel& panel, std::uint16_t margin) noexcept {
+  const Look look = Measure(panel, margin);
+  const std::int32_t lines = CountLines(text, look.edge, look.bold);
+  const std::int32_t top = look.height - look.edge - (lines * look.lineHeight);
+  panel.LeaveOutFrom(top - (look.lineHeight / 2));
+  PlaceCentered(look, text, top, look.bold);
+}
+
+std::size_t MenuDrawer::LineEnd(std::string_view text, std::size_t at, std::int32_t pen, std::uint16_t style) noexcept {
+  // The first word, whatever its width, and then each word after it that
+  // still fits.
+  std::size_t end = text.find(' ', at);
+  end = end == std::string_view::npos ? text.size() : end;
+  while (end < text.size()) {
+    std::size_t next = text.find(' ', end + 1);
+    next = next == std::string_view::npos ? text.size() : next;
+    if (Reach(text.substr(at, next - at), pen, style) > clipRight_) {
+      break;
+    }
+    end = next;
+  }
+  return end;
+}
+
+std::int32_t MenuDrawer::CountLines(std::string_view text, std::int32_t pen, std::uint16_t style) noexcept {
+  std::int32_t lines = 0;
+  std::size_t at = 0;
+  for (;;) {
+    while (at < text.size() && text[at] == ' ') {
+      ++at;
+    }
+    if (at >= text.size()) {
+      return lines;
+    }
+    at = LineEnd(text, at, pen, style);
+    ++lines;
+  }
+}
+
+void MenuDrawer::PlaceCentered(const Look& look, std::string_view text, std::int32_t top,
+                               std::uint16_t style) noexcept {
+  std::size_t at = 0;
+  for (std::int32_t line = 0;; ++line) {
+    while (at < text.size() && text[at] == ' ') {
+      ++at;
+    }
+    if (at >= text.size()) {
+      return;
+    }
+    const std::size_t end = LineEnd(text, at, look.edge, style);
+    const std::string_view piece = text.substr(at, end - at);
+    const std::int32_t width = Reach(piece, 0, style);
+    const std::int32_t pen = std::max<std::int32_t>((look.width - width) / 2, look.edge);
+    PlaceText(piece, pen, top + (line * look.lineHeight) + look.below, style);
+    at = end;
+  }
+}
+
 std::int32_t MenuDrawer::PlaceWrapped(std::string_view text, std::int32_t pen, std::int32_t baseline, std::int32_t step,
                                       std::int32_t bottom, std::uint16_t style) noexcept {
   std::int32_t lines = 0;
@@ -109,18 +181,7 @@ std::int32_t MenuDrawer::PlaceWrapped(std::string_view text, std::int32_t pen, s
     if (at >= text.size()) {
       break;
     }
-    // The first word, whatever its width, and then each word after it that
-    // still fits.
-    std::size_t end = text.find(' ', at);
-    end = end == std::string_view::npos ? text.size() : end;
-    while (end < text.size()) {
-      std::size_t next = text.find(' ', end + 1);
-      next = next == std::string_view::npos ? text.size() : next;
-      if (Reach(text.substr(at, next - at), pen, style) > clipRight_) {
-        break;
-      }
-      end = next;
-    }
+    const std::size_t end = LineEnd(text, at, pen, style);
     PlaceText(text.substr(at, end - at), pen, baseline, style);
     ++lines;
     at = end;

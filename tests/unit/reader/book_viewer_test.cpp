@@ -56,6 +56,7 @@ using bn::epub::RunStyle;
 using bn::epub::SavedPlace;
 using bn::layout::ChapterPlace;
 using bn::reader::BookViewer;
+using bn::reader::SleepScreen;
 using bn::test::BookBlock;
 using bn::test::BookChapter;
 using bn::test::BookParagraph;
@@ -423,7 +424,9 @@ struct Fixture {
   // item whose text begins with the next string of `path` and chooses it. Then
   // closes the menu with back if it is still open. Returns false if an item was
   // not found.
-  bool Choose(const std::vector<std::string>& path) {
+  // Opens the menu and chooses the items that `path` names in turn; then,
+  // unless `leaveOpen`, closes the menu.
+  bool Choose(const std::vector<std::string>& path, bool leaveOpen = false) {
     Go(Button::kConfirm);
     for (const std::string& wanted : path) {
       if (!viewer->MenuOpen()) {
@@ -442,7 +445,7 @@ struct Fixture {
       }
       Go(Button::kConfirm);
     }
-    while (viewer->MenuOpen()) {
+    while (!leaveOpen && viewer->MenuOpen()) {
       Go(Button::kBack);
     }
     return true;
@@ -2332,8 +2335,8 @@ TEST(BookViewer, HandlesEveryPressInTheMenuInOrderAndShowsTheMenuOnceAfterThem) 
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 2U);
   EXPECT_EQ(fixture.LinesThatBegin("book: menu: "), (std::vector<std::string>{
-                                                        "book: menu: Menu, 3 items, the mark on 1",
-                                                        "book: menu: Menu, 3 items, the mark on 3",
+                                                        "book: menu: Menu, 4 items, the mark on 1",
+                                                        "book: menu: Menu, 4 items, the mark on 3",
                                                     }));
   // Back, then Down, closes the menu and shows the page after the one shown.
   fixture.Press(Button::kBack);
@@ -2368,8 +2371,8 @@ TEST(BookViewer, HasNoWorkWaitingWhileAPressInTheMenuWaitsForThePanelToShowTheMe
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 1U);
   EXPECT_EQ(fixture.LinesThatBegin("book: menu: "), (std::vector<std::string>{
-                                                        "book: menu: Menu, 3 items, the mark on 1",
-                                                        "book: menu: Menu, 3 items, the mark on 2",
+                                                        "book: menu: Menu, 4 items, the mark on 1",
+                                                        "book: menu: Menu, 4 items, the mark on 2",
                                                     }));
 }
 
@@ -2413,7 +2416,7 @@ TEST(BookViewer, OpensTheMenuRequestedWhileABooksFirstPageIsPendingOnceThatPageI
   const std::vector<std::string> lines = fixture.Lines();
   const auto page = std::find_if(lines.begin(), lines.end(),
                                  [](const std::string& line) { return line.starts_with("book: chapter 1 at 0+0"); });
-  const auto menu = std::find(lines.begin(), lines.end(), "book: menu: Menu, 3 items, the mark on 1");
+  const auto menu = std::find(lines.begin(), lines.end(), "book: menu: Menu, 4 items, the mark on 1");
   ASSERT_NE(page, lines.end()) << fixture.AllLines();
   ASSERT_NE(menu, lines.end()) << fixture.AllLines();
   EXPECT_LT(page, menu);
@@ -3102,13 +3105,14 @@ TEST(BookViewer, ShowsTheMenuAsASeparatePageAndThePageAgainWhenTheMenuCloses) {
   fixture.Go(Button::kConfirm);
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
-  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 3U);
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 4U);
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(0), "Font: serif, 30 px");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "Alignment: left");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Books");
-  EXPECT_TRUE(fixture.Said("book: menu: Menu, 3 items, the mark on 1"));
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Sleep screen: the cover");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Books");
+  EXPECT_TRUE(fixture.Said("book: menu: Menu, 4 items, the mark on 1"));
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
-  // The panel shows its title and items, and not the page's text: four lines of
+  // The panel shows its title and items, and not the page's text: five lines of
   // glyphs, the title's the highest and each item's further in.
   const std::span<const BookViewer::Placed> menu = fixture.viewer->Glyphs();
   ASSERT_FALSE(menu.empty());
@@ -3120,13 +3124,13 @@ TEST(BookViewer, ShowsTheMenuAsASeparatePageAndThePageAgainWhenTheMenuCloses) {
   }
   std::sort(tops.begin(), tops.end());
   tops.erase(std::unique(tops.begin(), tops.end()), tops.end());
-  EXPECT_EQ(tops.size(), 4U);
+  EXPECT_EQ(tops.size(), 5U);
 
   // Down moves the mark, and the viewer shows the menu again with the mark
   // there. A list inside opens at the option in force, and back leaves it.
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 1U);
-  EXPECT_TRUE(fixture.Said("book: menu: Menu, 3 items, the mark on 2"));
+  EXPECT_TRUE(fixture.Said("book: menu: Menu, 4 items, the mark on 2"));
   fixture.Go(Button::kConfirm);
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Alignment");
   EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 0U);
@@ -5958,6 +5962,307 @@ TEST(BookViewer, SavesNothingOverSettingsItCouldNotReadUntilTheReaderChoosesInTh
   EXPECT_EQ(fixture.viewer->Book(), 0U);
   EXPECT_EQ(fixture.viewer->Size(), BookViewer::kFirstSize);
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
+
+  // So is a sleep screen that the reader chooses in such a run.
+  startFailing();
+  ASSERT_TRUE(fixture.Choose({"Sleep screen", "A plain page"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->SleepScreenChosen(), SleepScreen::kPlain);
+}
+
+// Whether `glyphs` holds a glyph placed as `glyph` is.
+bool HasPlaced(std::span<const BookViewer::Placed> glyphs, const BookViewer::Placed& glyph) {
+  return std::any_of(glyphs.begin(), glyphs.end(), [&glyph](const BookViewer::Placed& other) {
+    return other.x == glyph.x && other.y == glyph.y && other.width == glyph.width && other.height == glyph.height &&
+           other.own == glyph.own && other.picture == glyph.picture;
+  });
+}
+
+// Puts the viewer to sleep and settles it, and returns whether it is asleep.
+bool SleepNow(Fixture& fixture) {
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  return fixture.viewer->CurrentState() == State::kAsleep;
+}
+
+TEST(BookViewer, ShowsAPlainPageAsItSleepsWhenTheBookHasNoPictures) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30), Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  const std::size_t refreshes = fixture.Refreshes().size();
+  ASSERT_TRUE(SleepNow(fixture));
+  EXPECT_TRUE(fixture.Said("book: asleep: no book with pictures is open, so the screen shows a plain page"))
+      << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: asleep, the screen shows a plain page")) << fixture.AllLines();
+  // The page shown gives way to the plain page, with a half refresh, before
+  // the panel sleeps.
+  ASSERT_EQ(fixture.Refreshes().size(), refreshes + 1);
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  // The page's glyphs give way to the plain page's.
+  EXPECT_FALSE(fixture.viewer->Glyphs().empty());
+}
+
+TEST(BookViewer, ShowsABandAcrossTheFootOfThePageAsItSleepsWhenTheMenuChoosesIt) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Sleep screen", "A band over the page"}));
+  EXPECT_EQ(fixture.viewer->SleepScreenChosen(), SleepScreen::kBand);
+  EXPECT_TRUE(fixture.Said("book: sleep screen chosen: a band over the page")) << fixture.AllLines();
+  EXPECT_FALSE(fixture.Said("book: asleep")) << fixture.AllLines();
+  const std::vector<BookViewer::Placed> page(fixture.viewer->Glyphs().begin(), fixture.viewer->Glyphs().end());
+  ASSERT_FALSE(page.empty());
+  ASSERT_TRUE(SleepNow(fixture));
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
+  // The glyphs above the band are the page's, as they were; those in it are
+  // the band's line, in bold, and none of the page's reaches into it.
+  const std::span<const BookViewer::Placed> asleep = fixture.viewer->Glyphs();
+  int bandTop = 400;
+  for (const BookViewer::Placed& glyph : asleep) {
+    if (!HasPlaced(page, glyph)) {
+      bandTop = std::min<int>(bandTop, glyph.y);
+    }
+  }
+  ASSERT_LT(bandTop, 400 - kMargin);
+  std::size_t kept = 0;
+  for (const BookViewer::Placed& glyph : asleep) {
+    if (HasPlaced(page, glyph)) {
+      EXPECT_LT(glyph.y + glyph.height, bandTop);
+      ++kept;
+    }
+  }
+  EXPECT_GT(kept, 0U);
+  EXPECT_LT(kept, page.size());
+  // The band's line is centered across the page.
+  int left = 240;
+  int right = 0;
+  for (const BookViewer::Placed& glyph : asleep) {
+    if (!HasPlaced(page, glyph)) {
+      left = std::min<int>(left, glyph.x);
+      right = std::max<int>(right, glyph.x + glyph.width);
+    }
+  }
+  EXPECT_NEAR(left, 240 - right, 12) << left << " " << right;
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+}
+
+TEST(BookViewer, ShowsTheCoverFittedAboveTheLineAsItSleepsAndFromTheCacheTheNextTime) {
+  Fixture fixture;
+  // A cover smaller than the room for it, which the viewer shows at its own
+  // size, and a picture that is not the cover.
+  const std::vector<PictureFile> files = {{.name = "OEBPS/other.png", .bytes = LevelsPng(30, 20)},
+                                          {.name = "OEBPS/cover.png", .bytes = LevelsPng(80, 100), .cover = true}};
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {BookParagraph("xx")}}};
+  ASSERT_TRUE(
+      bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(SleepNow(fixture));
+  EXPECT_TRUE(fixture.Said("book: asleep, the screen shows the cover")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: picture 2 of 2, 80x100: made from a PNG")) << fixture.AllLines();
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
+  // Centered across the page, and above the line.
+  const int top = PictureTop(fixture, (240 - 80) / 2, 80, 100);
+  EXPECT_GE(top, kMargin) << fixture.AllLines();
+  int lineTop = 400;
+  for (const BookViewer::Placed& glyph : fixture.viewer->Glyphs()) {
+    lineTop = std::min<int>(lineTop, glyph.y);
+  }
+  EXPECT_LT(top + 100, lineTop);
+
+  // The next sleep, after a fresh start, finds the cover in the cache.
+  fixture.StartAgain();
+  ASSERT_TRUE(SleepNow(fixture));
+  EXPECT_TRUE(fixture.Said("book: picture 2 of 2, 80x100: from the cache")) << fixture.AllLines();
+  EXPECT_EQ(PictureTop(fixture, (240 - 80) / 2, 80, 100), top);
+}
+
+TEST(BookViewer, ScalesACoverDownToTheRoomAboveTheLineKeepingItsProportions) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "OEBPS/cover.png", .bytes = LevelsPng(400, 1000), .cover = true}};
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {BookParagraph("xx")}}};
+  ASSERT_TRUE(
+      bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(SleepNow(fixture));
+  // Its height is about the room between the top margin and the line under
+  // it, whose glyphs begin a little below the line's own top, and its width two
+  // fifths of that.
+  const std::vector<std::string> said = fixture.LinesThatBegin("book: picture 1 of 1, ");
+  ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
+  const std::size_t by = said[0].find('x');
+  const int width = std::stoi(said[0].substr(std::string("book: picture 1 of 1, ").size()));
+  const int height = std::stoi(said[0].substr(by + 1));
+  int lineTop = 400;
+  for (const BookViewer::Placed& glyph : fixture.viewer->Glyphs()) {
+    lineTop = std::min<int>(lineTop, glyph.y);
+  }
+  EXPECT_LE(height, lineTop - kMargin);
+  EXPECT_GT(height, (lineTop - kMargin) * 4 / 5);
+  EXPECT_NEAR(width * 5, height * 2, 5);
+}
+
+TEST(BookViewer, ShowsAPlainPageAsItSleepsWhenTheBooksPicturesHaveNoCover) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(40, 30)}};
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {BookParagraph("xx")}}};
+  ASSERT_TRUE(
+      bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(SleepNow(fixture));
+  EXPECT_TRUE(fixture.Said("book: asleep: the book has no cover, so the screen shows a plain page"))
+      << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: asleep, the screen shows a plain page")) << fixture.AllLines();
+}
+
+TEST(BookViewer, KeepsTheSleepScreenChosenInItsSettings) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->SleepScreenChosen(), SleepScreen::kCover);
+  ASSERT_TRUE(fixture.Choose({"Sleep screen", "A plain page"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->SleepScreenChosen(), SleepScreen::kPlain);
+  EXPECT_TRUE(fixture.Said("; asleep, a plain page")) << fixture.AllLines();
+}
+
+// How many of `glyphs` are placed as one of `in` is.
+std::size_t CountPlaced(std::span<const BookViewer::Placed> glyphs, std::span<const BookViewer::Placed> in) {
+  return static_cast<std::size_t>(std::count_if(
+      glyphs.begin(), glyphs.end(), [in](const BookViewer::Placed& glyph) { return HasPlaced(in, glyph); }));
+}
+
+// Saves settings that choose `screen` for sleep, before the viewer starts.
+void ChooseSleepScreen(Fixture& fixture, SleepScreen screen) {
+  const bn::core::StorageStatus made = bn::core::MakeDirectories(fixture.storage, bn::reader::kReaderFolder);
+  ASSERT_TRUE(made == bn::core::StorageStatus::kOk || made == bn::core::StorageStatus::kExists);
+  bn::reader::ReaderSettings settings;
+  settings.sizeStep = 1;  // 30 px, as at a start with no settings.
+  settings.sleepScreen = screen;
+  bn::reader::SettingsFile file(fixture.storage);
+  ASSERT_EQ(file.Write(bn::reader::kSettingsPath, settings), bn::core::SlotStatus::kOk);
+}
+
+TEST(BookViewer, PutsTheBandOverThePageShownAndNotOverThePageDrawnAheadOfIt) {
+  // Two pages of one-line paragraphs: "xx" on the first and "xxx" on the
+  // second, whose third letters the first page does not have.
+  BookChapter chapter;
+  for (std::size_t i = 0; i < 18; ++i) {
+    chapter.blocks.push_back(BookParagraph(i < 9 ? "xx" : "xxx"));
+  }
+  std::vector<BookViewer::Placed> first;
+  std::vector<BookViewer::Placed> onlySecond;
+  {
+    Fixture pages;
+    pages.Book("book", {chapter});
+    pages.Start();
+    pages.Settle();
+    first.assign(pages.viewer->Glyphs().begin(), pages.viewer->Glyphs().end());
+    pages.Go(Button::kDown);
+    for (const BookViewer::Placed& glyph : pages.viewer->Glyphs()) {
+      if (!HasPlaced(first, glyph)) {
+        onlySecond.push_back(glyph);
+      }
+    }
+  }
+  ASSERT_EQ(onlySecond.size(), 9U);
+
+  Fixture fixture;
+  fixture.drawAhead = true;
+  fixture.Book("book", {chapter});
+  ChooseSleepScreen(fixture, SleepScreen::kBand);
+  fixture.Start();
+  fixture.Settle();
+  // The viewer drew the second page ahead, into the list.
+  ASSERT_EQ(CountPlaced(fixture.viewer->Glyphs(), onlySecond), 9U) << fixture.AllLines();
+  ASSERT_TRUE(SleepNow(fixture));
+  EXPECT_TRUE(fixture.Said("book: asleep, the screen shows a band over the page")) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  // Above the band, the first page's glyphs, and none of the second's.
+  EXPECT_EQ(CountPlaced(fixture.viewer->Glyphs(), onlySecond), 0U) << fixture.AllLines();
+  EXPECT_GT(CountPlaced(fixture.viewer->Glyphs(), first), 0U) << fixture.AllLines();
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+}
+
+TEST(BookViewer, PutsTheBandOverThePageShownWhenItSleepsWithTheMenuOpen) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  ChooseSleepScreen(fixture, SleepScreen::kBand);
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<BookViewer::Placed> page(fixture.viewer->Glyphs().begin(), fixture.viewer->Glyphs().end());
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  const std::vector<BookViewer::Placed> menu(fixture.viewer->Glyphs().begin(), fixture.viewer->Glyphs().end());
+  ASSERT_TRUE(SleepNow(fixture));
+  EXPECT_TRUE(fixture.Said("book: asleep, the screen shows a band over the page")) << fixture.AllLines();
+  EXPECT_EQ(CountPlaced(fixture.viewer->Glyphs(), menu), 0U) << fixture.AllLines();
+  EXPECT_GT(CountPlaced(fixture.viewer->Glyphs(), page), 0U) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+}
+
+TEST(BookViewer, ShowsAPlainPageAsItSleepsWhenItCannotDrawThePageAgainForTheBand) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
+  ChooseSleepScreen(fixture, SleepScreen::kBand);
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  // The reader chooses another size, and the menu stays open, so the page
+  // shown must be laid out again for the band; and the card reads nothing.
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}, true));
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  fixture.storage.failReads = true;
+  ASSERT_TRUE(SleepNow(fixture));
+  EXPECT_TRUE(fixture.Said("book: asleep: the page shown could not be drawn again, so the screen shows a plain page"))
+      << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: asleep, the screen shows a plain page")) << fixture.AllLines();
+  EXPECT_FALSE(fixture.Said("book: asleep, the screen shows a band over the page")) << fixture.AllLines();
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+}
+
+TEST(BookViewer, ShowsAPlainPageAndNoBandAsItSleepsWithANoteInPlaceOfAPage) {
+  Fixture fixture;
+  fixture.Book("book", {Short(2), Refused(ImportReason::kNoMemory), Short(2)});
+  ChooseSleepScreen(fixture, SleepScreen::kBand);
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  ASSERT_TRUE(SleepNow(fixture));
+  EXPECT_TRUE(
+      fixture.Said("book: asleep: no page of the book is shown to put the band over, so the screen shows a plain page"))
+      << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: asleep, the screen shows a plain page")) << fixture.AllLines();
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+}
+
+TEST(BookViewer, ShowsAPlainPageAsItSleepsWhenTheCoverCannotBeMade) {
+  Fixture fixture;
+  // A cover whose file is not a picture.
+  const std::vector<PictureFile> files = {
+      {.name = "OEBPS/cover.png", .bytes = {'n', 'o', 't', ' ', 'a', ' ', 'P', 'N', 'G'}, .cover = true}};
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {BookParagraph("xx")}}};
+  ASSERT_TRUE(
+      bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(SleepNow(fixture));
+  EXPECT_TRUE(fixture.Said("book: asleep: the cover cannot be shown, so the screen shows a plain page"))
+      << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: asleep, the screen shows a plain page")) << fixture.AllLines();
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
 }
 
 }  // namespace

@@ -229,7 +229,7 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `settings_file` feeds its input to `reader::SettingsFile`.
   The target reads the file that keeps the reader's settings, saves other settings over it, and reads them again.
-  It checks the settings it read against the format, read at its offsets, including how a slot that names an unknown typeface or alignment, or too long a path, reads.
+  It checks the settings it read against the format, read at its offsets, including how a slot that names an unknown typeface, alignment or sleep screen, or too long a path, reads.
   The input chooses whether the target repairs or leaves each slot's magic, version and checksum.
 
   Reading writes nothing, reads each slot that the file is long enough to hold, with one read per slot, and leaves no file open.

@@ -41,6 +41,7 @@ The viewer keeps no picture of the page.
 Laying out a page produces a list of its glyphs, each with the position of its picture (12 bytes per glyph, at most 3,072 glyphs).
 The panel receives the page as a picture with four levels of ink, whose strips the glyph panel makes from the list (`reader/glyph_panel.h`, which the book viewer also uses to show its pages).
 The glyph panel makes them one band of 16 rows at a time, as the panel requests them, rotated to the orientation in which the device is held for reading, with the darker ink where two glyphs overlap.
+Since ink only darkens, nothing placed on a page can show paper over a glyph: to show something else across the foot of a page, the caller first leaves out of the list every glyph that reaches a row and below, and the rows of each picture from there down (`LeaveOutFrom()`), as the book viewer's band does when the device sleeps ([The book viewer](book-viewer.md#going-to-sleep)).
 On a panel that shows four levels, as the X4's does, the panel first shows the page with every pixel that has any ink in black.
 The panel then requests the bands again and marks the pixels with one level of ink and those with two, and the gray pass (see [Grays](panel-and-buttons.md#grays)) turns them light gray and dark gray; the drive voltages stay on between the two.
 A page with no gray in it has no gray pass.

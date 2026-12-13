@@ -150,6 +150,30 @@ bool GlyphPanel::PlacePicture(std::uint32_t index, std::int32_t left, std::int32
   return true;
 }
 
+void GlyphPanel::LeaveOutFrom(std::int32_t top) noexcept {
+  Changing();  // It would be a page other than the one shown.
+  std::size_t glyphs = 0;
+  for (std::size_t i = 0; i < placedCount_; ++i) {
+    const Placed& placed = placed_[i];
+    if (std::int32_t{placed.y} + placed.height <= top) {
+      placed_[glyphs++] = placed;
+    }
+  }
+  placedCount_ = glyphs;
+  std::size_t pictures = 0;
+  for (std::size_t i = 0; i < pictureCount_; ++i) {
+    Box box = boxes_[i];
+    if (box.top >= top) {
+      continue;
+    }
+    if (box.top + std::int32_t{box.height} > top) {
+      box.height = static_cast<std::uint16_t>(top - box.top);
+    }
+    boxes_[pictures++] = box;
+  }
+  pictureCount_ = pictures;
+}
+
 void GlyphPanel::Keep(Placed placed, std::int32_t left, std::int32_t top) noexcept {
   Changing();  // It would be a page other than the one shown.
   if (!placed_ || left >= pageWidth_ || top >= pageHeight_ || left + placed.width <= 0 || top + placed.height <= 0 ||

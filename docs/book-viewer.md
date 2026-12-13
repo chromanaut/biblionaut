@@ -65,6 +65,7 @@ The menu has these lists (`reader/menu.h` defines the menu, in which any screen 
 
 - **Font**: Size, the sizes the image has; and Typeface, the serif or the sans.
 - **Alignment**: left, as in the book, or justified.
+- **Sleep screen**: the book's cover, a band over the page, or a plain page ([Going to sleep](#going-to-sleep)).
 - **Books**: the books on the card, with the open book among them.
   The list names each book as its EPUB is named, without the `.epub` ending.
 
@@ -196,6 +197,27 @@ If the chapter where the book was left and every chapter after it have nothing t
 Each run begins in the size and typeface that the settings keep, which are the same for every book, whatever size and typeface a book was left in ([The reader's settings](settings.md)).
 The page then begins with the line that holds the place, so for a book left in another size, the viewer saves the place again as that line's place.
 On a tour the viewer neither reads nor saves a place or its settings, so that every tour is the same.
+
+## Going to sleep
+
+When Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)), the viewer saves where the book was left and its settings, and shows the screen chosen in the menu's Sleep screen list before the panel sleeps.
+Each screen says how to wake the device, so that whoever picks it up knows: the cover and the band show the line `Asleep. Press the power button to wake.`, and the plain page has `Asleep` as its title and `Press the power button to wake.` at the end of its text.
+Only a device that can sleep shows these screens, and so far only the desktop's simulated devices can.
+
+- **The book's cover**, which the viewer shows unless another screen is chosen: the picture that the book's package names as its cover (the bundle records it, [The bundle](bundle.md)), as large as fits above the line, with its own proportions, and no larger than its own size, centered across the page, with the line at the page's foot.
+  The viewer reads the bundle's records of the book's pictures to find the cover, 32 in a turn (`kCoverRecordsPerStep`), and makes the cover at the size it is shown, as it makes a page's pictures, or finds it in the cache ([Page pictures](page-pictures.md)).
+  For a book with no cover, a cover that it cannot show, or no book with pictures open, it shows the plain page instead, and logs why.
+- **A band over the page**: the page that the panel shows, with a band across its foot in which the line stands, in bold and centered.
+  The band goes over a page of the book: where a note is on the panel in place of a page, the viewer shows the plain page instead, and logs why.
+  Where the menu is on the panel, or the viewer has drawn the page after the one shown ahead, the viewer first draws the page shown again, and the band goes over that page; where it cannot, it shows the plain page instead, and logs why.
+  Whatever on the page reaches the band is left out of it.
+  The viewer shows it with a fast refresh, which drives only the pixels that change.
+- **A plain page**: "Asleep" as its title, then the book's title, which chapter is open and how many the book has, and how to wake the device, drawn as a note is ([Drawing a menu](menus.md#drawing-a-menu)).
+
+The viewer shows the cover and the plain page with a half refresh.
+It waits for the screen's gray pass before the panel sleeps, so that a cover keeps its grays.
+It logs which screen it showed: `book: asleep, the screen shows the cover`.
+Waking is a fresh start, which opens the book where it was left.
 
 ## Books without a usable bundle
 
@@ -464,6 +486,8 @@ The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits
 
+- **The cover while the device sleeps**: the viewer reads the cover's size from its file each time, so it allocates the memory for making a picture, about 106 KB ([Page pictures](page-pictures.md)), even where the cache has the cover at that size.
+- **The band while the device sleeps** draws no line above itself, since the line would be drawn from the bytes of the page's own pictures, which the page above the band may still use.
 - **Memory**: the viewer occupies about 23 KB on the device.
   Most of that is the three page buffers through which it reads a bundle's file, its records and a chapter: the first two are the shelf's ([The book shelf](book-shelf.md)) and the third is the finder's.
   About 1.2 KB is the file through which the shelf reads and saves a book's place, about 1.4 KB the settings file and the settings last saved, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.

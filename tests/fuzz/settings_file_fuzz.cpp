@@ -19,7 +19,8 @@
 //     of the whole slot with the later number, counting around, or of the
 //     first slot where neither is later, as the format reads them: a
 //     typeface other than the sans reads as the serif, an alignment other
-//     than "as in the book" or "justified" as left, and a path longer than
+//     than "as in the book" or "justified" as left, a sleep screen other
+//     than the band or the plain page as the cover, and a path longer than
 //     the most a path holds as no book. Reading returns no settings if
 //     neither slot is whole;
 //   - saving settings over the file writes one whole slot where the format
@@ -97,6 +98,17 @@ Slot SlotOf(const Bytes& bytes, std::size_t index) {
       break;
     default:
       slot.settings.justification = bn::layout::Justification::kRagged;
+      break;
+  }
+  switch (bytes[at + 15]) {
+    case 1:
+      slot.settings.sleepScreen = bn::reader::SleepScreen::kBand;
+      break;
+    case 2:
+      slot.settings.sleepScreen = bn::reader::SleepScreen::kPlain;
+      break;
+    default:
+      slot.settings.sleepScreen = bn::reader::SleepScreen::kCover;
       break;
   }
   const std::uint32_t length = U16(bytes, at + 16);
@@ -179,6 +191,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   ReaderSettings saved = read.value_or(ReaderSettings{});
   saved.sizeStep = static_cast<std::uint8_t>(saved.sizeStep + 1);
   saved.kind = saved.kind == bn::draw::FaceRole::kSans ? bn::draw::FaceRole::kSerif : bn::draw::FaceRole::kSans;
+  saved.sleepScreen = saved.sleepScreen == bn::reader::SleepScreen::kPlain ? bn::reader::SleepScreen::kCover
+                                                                           : bn::reader::SleepScreen::kPlain;
   storage.written.clear();
   const int syncs = storage.syncs;
   BN_FUZZ_CHECK(file.Write(kPath, saved) == SlotStatus::kOk, "saving failed with storage that does not");

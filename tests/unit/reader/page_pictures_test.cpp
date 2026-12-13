@@ -445,4 +445,36 @@ TEST(PagePictures, AddsNoMorePicturesThanAPageMayHaveAndNoneOfZeroSizeOrWiderTha
   EXPECT_FALSE(HasRow(fixture.pictures, 1, 100));
 }
 
+TEST(PagePictures, FitsAPictureInABoxWithItsProportionsAndNoLargerThanItIs) {
+  struct Case {
+    std::uint32_t width, height;        // The picture's own size,
+    std::uint16_t boxWidth, boxHeight;  // the box,
+    std::uint16_t fitWidth, fitHeight;  // and the size it is made at.
+  };
+  for (const Case& c : {Case{40, 20, 100, 100, 40, 20}, Case{200, 100, 100, 100, 100, 50},
+                        Case{100, 400, 100, 100, 25, 100}, Case{90, 90, 60, 30, 30, 30}}) {
+    Fixture fixture;
+    const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(c.width, c.height)}};
+    ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+    fixture.Open("/pages/book.bundle");
+    ASSERT_EQ(fixture.pictures.AddFitted(0, c.boxWidth, c.boxHeight), 0U);
+    fixture.Make();
+    ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+    EXPECT_EQ(fixture.pictures.Width(0), c.fitWidth) << c.width << "x" << c.height;
+    EXPECT_EQ(fixture.pictures.Height(0), c.fitHeight) << c.width << "x" << c.height;
+    EXPECT_TRUE(fixture.pictures.Made(0));
+    EXPECT_EQ(fixture.Rows(0, c.fitWidth, c.fitHeight).size(), c.fitHeight);
+
+    // Added again, it is in the cache at that size, and PagePictures makes
+    // nothing, though it reads the picture's size from the EPUB again.
+    fixture.pictures.Clear();
+    ASSERT_EQ(fixture.pictures.AddFitted(0, c.boxWidth, c.boxHeight), 0U);
+    fixture.Make();
+    ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+    EXPECT_FALSE(fixture.pictures.Made(0));
+    EXPECT_EQ(fixture.pictures.Width(0), c.fitWidth);
+    EXPECT_EQ(fixture.pictures.Height(0), c.fitHeight);
+  }
+}
+
 }  // namespace

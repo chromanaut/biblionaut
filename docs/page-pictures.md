@@ -23,6 +23,9 @@ So a picture made for one bundle serves every bundle of the same EPUB, and `Page
 - **A page's pictures**: the page drawer adds a page's pictures, up to eight, as it draws the page, each with the size it is shown at ([The page drawer](page-drawer.md)).
   Then `PagePictures` makes the ones the cache does not have, one after another: it reads the picture's record from the bundle, looks in the cache, finds the EPUB, reads the picture's header, and then makes the picture and stores it a row at a time.
   It does not store a picture that it did not read in full, since the card may have failed.
+- **A picture fitted to a box**: `AddFitted()` adds a picture to be shown as large as fits in a box with its own proportions, and no larger than its own size, as the book viewer shows a book's cover while the device sleeps ([The book viewer](book-viewer.md#going-to-sleep)).
+  The size it is shown at is not known until `PagePictures` has read the picture's header, so for such a picture it finds the EPUB and reads the header first, then looks in the cache at that size, and makes the picture only if the cache does not have it.
+  So it opens the EPUB, and allocates the memory for making a picture, even where the cache has the picture.
 - **Its rows**: `PagePictures` reads a picture's rows back from the cache as the glyph panel requests them, in the order of the page's rows, each time the panel requests the page's strips (once for black and white, and on a panel of four levels once more for the grays), and returns each pixel's level as ink, with black, level 0, as the most ink.
   The panel's own rules turn the ink into a light or dark gray ([The text viewer](text-viewer.md)).
   The glyph panel makes a page 16 rows at a time, so where pictures stand side by side it requests 16 rows of one, then 16 of the next, and so on down the page.

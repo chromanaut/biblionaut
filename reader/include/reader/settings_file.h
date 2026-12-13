@@ -13,7 +13,8 @@
 
 // The reader's settings, which the book viewer keeps on the card
 // (kSettingsPath, reader/card_paths.h), so that it starts as it was left:
-// in the book it had open, in the same size, typeface and alignment.
+// in the book it had open, in the same size, typeface and alignment. They
+// also keep what the screen shows while the device sleeps.
 //
 // The size is kept as its position in the fonts image's list of sizes, not
 // in pixels: an image made for a denser panel scales the same list of
@@ -31,19 +32,20 @@
 //   12    1  the size's position in the fonts image's list of sizes
 //   13    1  the typeface: 0 the serif, 1 the sans
 //   14    1  the alignment: 0 left, 1 as in the book, 2 justified
-//   15    1  zeros
+//   15    1  the sleep screen: 0 the book's cover, 1 a band over the page,
+//            2 a plain page
 //   16    2  how many bytes the open book's path has, 0 for none
 //   18  255  the open book's path, without a terminator, then zeros
 //   273      zeros
 //   508   4  a CRC-32 of the 508 bytes before (core/checksum.h)
 //
 // Numbers are little-endian. Whatever bytes a file holds, reading it ends
-// in a status, and settings that it returns hold a typeface and an
-// alignment that the viewer knows, and a path of at most kMostPathBytes:
-// a slot that names another typeface or alignment reads as the serif or as
-// left, and one with a longer path reads as having no book. The code that
-// uses the size's position must clamp it to the sizes that the fonts image
-// has.
+// in a status, and settings that it returns hold a typeface, an alignment
+// and a sleep screen that the viewer knows, and a path of at most
+// kMostPathBytes: a slot that names another typeface, alignment or sleep
+// screen reads as the serif, as left or as the cover, and one with a longer
+// path reads as having no book. The code that uses the size's position
+// must clamp it to the sizes that the fonts image has.
 
 namespace bn::reader {
 
@@ -51,6 +53,17 @@ namespace bn::reader {
 inline constexpr std::uint16_t kSettingsFormat = 1;
 // What marks a slot of the settings file.
 inline constexpr core::SlotKind kSettingsKind = {.magic = {'B', 'N', 'S', 'T'}, .version = kSettingsFormat};
+
+// What the screen shows while the device sleeps, under a line that says
+// how to wake it.
+enum class SleepScreen : std::uint8_t {
+  kCover = 0,  // The book's cover; for a book with no cover, the plain page.
+  kBand,       // The page shown, with a band across its foot.
+  kPlain,      // A page with the book's title and the chapter.
+};
+
+// "the cover", "a band over the page" or "a plain page".
+const char* SleepScreenName(SleepScreen screen) noexcept;
 
 // The settings.
 struct ReaderSettings {
@@ -63,6 +76,7 @@ struct ReaderSettings {
   std::uint8_t sizeStep = 0;
   draw::FaceRole kind = draw::FaceRole::kSerif;
   layout::Justification justification = layout::Justification::kRagged;
+  SleepScreen sleepScreen = SleepScreen::kCover;
   // The open book's path on the card, such as "/books/Dune.epub"; empty
   // for none.
   std::array<char, kMostPathBytes> bookBytes{};

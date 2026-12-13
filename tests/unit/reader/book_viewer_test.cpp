@@ -5794,14 +5794,34 @@ TEST(BookViewer, SavesItsSettingsOnlyWhenTheyChange) {
   EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 2U) << fixture.AllLines();
 }
 
-TEST(BookViewer, KeepsTheAlignmentItIsGivenWhateverItsSettingsKeep) {
+TEST(BookViewer, KeepsTheAlignmentItIsGivenWhateverItsSettingsKeepButDoesNotSaveIt) {
   Fixture fixture;
-  fixture.Book("book", {Short(12)});
+  fixture.Book("a", {Short(12)});
+  fixture.Book("b", {Short(12)});
   fixture.Start();
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   fixture.justification = bn::layout::Justification::kAsTheBook;
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
+  // The settings are saved with another book, and with their own alignment.
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  fixture.justification.reset();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
+
+  // An alignment that the reader chooses in the menu is saved, even the one
+  // the viewer was given.
+  fixture.justification = bn::layout::Justification::kAsTheBook;
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.Choose({"Alignment", "As in the book"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  fixture.justification.reset();
   fixture.StartAgain();
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
 }
@@ -5859,6 +5879,85 @@ TEST(BookViewer, StartsAsItAlwaysHasWhereTheCardHasNoSettingsOrTheyCannotBeRead)
   fixture.Start();
   fixture.storage.failReads = false;
   EXPECT_TRUE(fixture.Said("book: the viewer could not read its settings (failed)")) << fixture.AllLines();
+}
+
+TEST(BookViewer, ReadsItsSettingsOnceTheCardIsPutBackAfterAStartWithoutIt) {
+  Fixture fixture;
+  fixture.Book("a", {Short(12)});
+  fixture.Book("b", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Sans"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+
+  // The device starts with the card out. Once the card is back, closing the
+  // menu makes the viewer read the settings and open the book they name, in
+  // their size and typeface; it has nothing new to save.
+  fixture.storage.TakeOut();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoCard);
+  fixture.storage.PutBack();
+  ASSERT_TRUE(fixture.Choose({}));
+  EXPECT_TRUE(fixture.Said("book: its settings are read: size 1 of the image's, the sans, ragged"))
+      << fixture.AllLines();
+  EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+  EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_FALSE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+  EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
+}
+
+TEST(BookViewer, SavesNothingOverSettingsItCouldNotReadUntilTheReaderChoosesInTheMenu) {
+  Fixture fixture;
+  fixture.Book("a", {Short(12)});
+  fixture.Book("b", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  // A start at which the card fails to read the settings, and reads again
+  // after.
+  const auto startFailing = [&fixture] {
+    fixture.storage.failReads = true;
+    fixture.viewer.reset();
+    fixture.sink.received.clear();
+    fixture.Start();
+    fixture.storage.failReads = false;
+    fixture.Settle();
+  };
+
+  // The viewer opens the first book in the first size, and does not save
+  // them as the settings.
+  startFailing();
+  EXPECT_TRUE(fixture.Said("book: the viewer could not read its settings (failed)")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.viewer->Size(), BookViewer::kFirstSize);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_FALSE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+
+  // What the reader chooses in the menu in such a run is saved.
+  startFailing();
+  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.viewer->Size(), BookViewer::kFirstSize);
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
 }
 
 }  // namespace

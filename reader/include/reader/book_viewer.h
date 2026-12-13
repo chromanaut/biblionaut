@@ -83,9 +83,11 @@ namespace bn::reader {
 // The viewer also keeps its settings on the card (reader/settings_file.h): the
 // open book, and the size, typeface and alignment. It reads them as it starts,
 // opens the book they name if the card still has it, and lays out text as they
-// say, except for an alignment that Justify() chose. It saves them whenever it
-// saves a place, if they changed. On a tour, the viewer neither reads nor saves
-// a place or its settings.
+// say, except for an alignment that Justify() chose, which it does not keep. It
+// saves them whenever it saves a place, if they changed. If it could not read
+// them as it started, it reads them once it finds the card again, and saves
+// none until it has read them or the reader has chosen something in the menu.
+// On a tour, the viewer neither reads nor saves a place or its settings.
 //
 // The books are the files of the folder, in the order of their names: the
 // bundles, and the EPUBs that have no bundle beside them. A chapter is a
@@ -389,8 +391,11 @@ class BookViewer final : public Screen, private MenuSource {
   // press. It logs a line when the tour is done, and the buttons then work as
   // usual. Call before Start().
   void Tour() noexcept { tour_ = true; }
-  // How the viewer justifies lines to begin with (layout::Justification):
-  // ragged unless this sets otherwise. Call before Start().
+  // How the viewer justifies lines to begin with (layout::Justification),
+  // whatever the settings keep; without this, as the settings keep, or
+  // ragged where they keep none. The settings go on keeping their own
+  // alignment until the reader chooses one in the menu. Call before
+  // Start().
   void Justify(layout::Justification justification) noexcept {
     choices_.justification = justification;
     justificationGiven_ = true;
@@ -549,15 +554,18 @@ class BookViewer final : public Screen, private MenuSource {
   // Saves where the open book was left and the settings, each if it
   // changed since it was last saved.
   void SaveWhereLeft() noexcept;
-  // The settings as they are now, and whether they differ from those last
-  // saved.
+  // The settings as they are now, to be saved.
   ReaderSettings Settings() const;
-  bool SettingsChanged() const;
   void SaveSettings() noexcept;
-  // Reads the settings at start, and applies their typeface and their
-  // alignment, unless Justify() chose an alignment. Returns them, or
-  // nothing where none are saved or on a tour.
+  // Reads the settings, and applies their typeface and their alignment,
+  // unless Justify() chose an alignment. Returns them, or nothing where none
+  // are saved, the card could not be read, or on a tour.
   std::optional<ReaderSettings> ReadSettings() noexcept;
+  // Passes the reading choices to the face setting, in their typeface or,
+  // where the image has no face for it, the other, and at the size whose
+  // position `kept` holds, if it holds one. Returns false if the image has
+  // no face to lay out text in.
+  bool ChooseKept(const std::optional<ReaderSettings>& kept) noexcept;
   // The book that `kept` names among the books listed, or the first.
   std::size_t KeptBook(const std::optional<ReaderSettings>& kept) const;
   // Passes the reading choices to the face setting. Returns false if the image
@@ -812,7 +820,8 @@ class BookViewer final : public Screen, private MenuSource {
   std::unique_ptr<layout::Hyphenator[]> hyphenators_;
   std::size_t hyphenatorCount_ = 0;
   layout::ReadingChoices choices_;
-  // Justify() chose the alignment, which the settings then leave as it is.
+  // Justify() chose the alignment, which the settings then leave as it is,
+  // and the reader has not chosen one in the menu since.
   bool justificationGiven_ = false;
   std::size_t facesSaid_ = 0;  // How many faces were held when the viewer last logged them.
 
@@ -829,6 +838,11 @@ class BookViewer final : public Screen, private MenuSource {
   // A page was shown since the viewer last saved, and the settings may have
   // changed with it.
   bool settingsDue_ = false;
+  // The viewer may save the settings: it has read them, or found that the
+  // card has none, or the reader has chosen something in the menu. Until
+  // then, saving would put the first book and size over settings that the
+  // viewer could not read.
+  bool settingsKnown_ = false;
 
   // The panel failed after the viewer started, and the viewer has not started
   // it again; a press since asks the viewer to (restartPress_ is when, if it

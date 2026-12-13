@@ -216,10 +216,6 @@ For each target, the list below names the code that reads its input, and then wh
   The target reads the file that stores a book's place, saves a place over it, and reads it again.
   It then fits the place it read to a chapter with the number of blocks that the input specifies, in two ways: by the place's own rules, and by looking up the place's source position, where the input decides what the lookup finds.
   The input also chooses whether the target repairs or leaves each slot's magic, version and checksum.
-- `settings_file` feeds its input to `reader::SettingsFile`.
-  The target reads the file that keeps the reader's settings, saves other settings over it, and reads them again.
-  It checks the settings it read against the format, read at its offsets, including how a slot that names an unknown typeface or alignment, or too long a path, reads.
-  The input chooses whether the target repairs or leaves each slot's magic, version and checksum.
 
   Reading writes nothing, reads each slot that the file is long enough to hold, with one read per slot, and leaves no file open.
   Reading returns a place if and only if a slot is whole.
@@ -230,6 +226,16 @@ For each target, the list below names the code that reads its input, and then wh
   The place fitted to a chapter is inside the chapter or at its end.
   By its own rules, it is in its block or in the chapter's last block, at the place's offset into that block.
   By its source position, it is in the block that the lookup found, at the place's offset, where that block began at that position; otherwise it is at the start of a block.
+
+- `settings_file` feeds its input to `reader::SettingsFile`.
+  The target reads the file that keeps the reader's settings, saves other settings over it, and reads them again.
+  It checks the settings it read against the format, read at its offsets, including how a slot that names an unknown typeface or alignment, or too long a path, reads.
+  The input chooses whether the target repairs or leaves each slot's magic, version and checksum.
+
+  Reading writes nothing, reads each slot that the file is long enough to hold, with one read per slot, and leaves no file open.
+  Reading returns settings if and only if a slot is whole, and they come from the whole slot with the later sequence number, which the target works out itself, with zlib's CRC-32.
+  Saving writes one whole slot at the location the format specifies, syncs once, and leaves the other slot unchanged.
+  Reading again returns the saved settings, and with the slot that saving wrote corrupted, reading returns what it returned before.
 
 - `segment` feeds its input to `epub::SegmentWriter` and `epub::SegmentReader`.
   Either the target writes a chapter's segment from what the input describes (blocks, text, styles, links, pictures, ids, and runs of small blocks) and reads it back, or it reads the input's own bytes as a segment.

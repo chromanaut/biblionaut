@@ -7,10 +7,15 @@
   It stores each name once, a selector in about 12 bytes and a declaration in about 4.
   For a `font-family` list it stores only the family class, in one byte, and none of the names ([Font family classes](css-families.md)).
   When a rule sets a property more than once, the table keeps only the declaration that would win.
+  It keeps `content` only from a rule that has a `::before` or an `::after` selector, the only rules from which the cascade reads it.
+  It keeps a rule's other declarations only if the rule has a selector for an element or its first letter.
   If a rule does not fit, the table drops the whole rule and counts it, and keeps the rules before it unchanged.
 - **`CssCascade`** walks a document alongside its parser.
   Its caller calls `Open()` as each element opens and `Close()` as it closes, and the cascade fills in a `CssStyle`: for each property that some rule sets, the winning value.
   It fills in a second `CssStyle` the same way for the element's first letter (`p::first-letter`).
+  From the rules for the element's `::before` and `::after`, it reads only `content`.
+  It returns what each of the two generates in the element's own `CssStyle`, as two properties that no sheet can declare (`kBeforeContent` and `kAfterContent`).
+  An element's own `style` attribute has no `::before` or `::after`, so the cascade ignores `content` there.
   The cascade picks the winner by CSS's own order: an `!important` declaration first, then the element's own `style` attribute over any rule, then the selector with the higher specificity, then the later sheet, then the declaration written later.
 - **A document receives the sheets it references and no others**, in the order it references them.
   The table marks every rule with its sheet, and a cascade skips the rules of every sheet that its caller did not pass it.
@@ -60,7 +65,7 @@ The example below uses the sheet from [Style sheets](css.md) and this document:
 ```
 
 The tool prints a line when each element opens (`<`) and when it closes (`>`).
-After each `<` line it prints the value that the cascade sets for each property of the element (`P`) and of its first letter (`F`).
+After each `<` line it prints the value that the cascade sets for each property of the element (`P`), the `content` of its `::before` (`B`) and of its `::after` (`A`), and the values for its first letter (`F`).
 This is the output from the heading on:
 
 ```

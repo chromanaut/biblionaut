@@ -64,6 +64,15 @@
 //   - The stack ignores the margins and padding of `html` and `body`, and
 //     counts them: they are the book's page margins, and the reader sets a
 //     page's margins.
+//   - A `q` generates an open quote before its content and a close quote
+//     after it, as HTML specifies, until the `content` of the book's rules
+//     for its `::before` and `::after` says otherwise. Those rules can also
+//     have any other element generate a quote. `quotes: none` hides the
+//     marks that the quotes show, and `quotes: auto` shows those of the
+//     element's language; the stack keeps no other value of `quotes`. An
+//     element nested deeper than the stack stores generates nothing,
+//     because the stack could not recall at the element's end what it
+//     generates there.
 //   - The stack reports a line along an element's top or bottom where its
 //     border on that side has a style that shows and a width greater than
 //     zero, as in CSS. An `hr` has one along both, as HTML specifies, until
@@ -88,6 +97,17 @@ enum class StyleDisplay : std::uint8_t {
 
 // To which side an element is floated.
 enum class StyleFloat : std::uint8_t { kNone, kLeft, kRight };
+
+// What an element generates before or after its content, as CSS's
+// `content` names it: a quotation mark that opens or closes a quotation,
+// or a change in how deeply quotations are nested with no mark.
+enum class StyleQuote : std::uint8_t {
+  kNone,
+  kOpen,     // `open-quote`
+  kClose,    // `close-quote`
+  kNoOpen,   // `no-open-quote`
+  kNoClose,  // `no-close-quote`
+};
 
 // The text style of an element, as a document's styles declare it. A run
 // of a chapter's segment has its own style (RunStyle, epub/segment.h): its
@@ -184,6 +204,15 @@ struct ElementStyle {
   bool hasFirstLetter = false;
   TextStyle firstLetter;
   bool firstLetterFloated = false;
+
+  // What it generates before its content and after it. Whoever writes the
+  // text counts how deeply quotations are nested and chooses the marks.
+  StyleQuote before = StyleQuote::kNone;
+  StyleQuote after = StyleQuote::kNone;
+  // `quotes: none`: its quotes show no mark, though they still count
+  // toward how deeply quotations are nested. The elements inside it inherit
+  // this.
+  bool noQuotes = false;
 };
 
 // What a StyleStack counts because it did not apply it as written.
@@ -202,10 +231,11 @@ inline constexpr std::size_t kStyleLeftOutKinds = 6;
 const char* StyleLeftOutName(StyleLeftOut kind) noexcept;
 
 // "none", "inline", "block", "list-item"; "unset", "left", ...; "none",
-// "disc", ... as CSS has them.
+// "disc", ...; "none", "open-quote", ... as CSS has them.
 const char* StyleDisplayName(StyleDisplay display) noexcept;
 const char* StyleAlignName(StyleAlign align) noexcept;
 const char* StyleMarkerName(StyleMarker marker) noexcept;
+const char* StyleQuoteName(StyleQuote quote) noexcept;
 
 // Walks a document's elements and computes the style of each.
 //
@@ -257,7 +287,8 @@ class StyleStack final {
   // Sets in `said` what the open element at `index` (0 is the outermost)
   // passes down to the elements inside it, as Open() computed it for that
   // element: its text style, the settings for a block's lines, the marker
-  // before the items of a list, the direction and the white space. Leaves
+  // before the items of a list, the direction, the white space and whether
+  // quotes show marks. Leaves
   // the rest of `said` unchanged. For an element deeper than the stack
   // stores, it sets what the deepest stored element passes down; for one
   // that is not open, or when the stack stores none, it sets what an
@@ -266,6 +297,9 @@ class StyleStack final {
   // How many lists that element is inside, counting itself if it is a
   // list; at most 255.
   std::uint8_t Lists(std::size_t index) const noexcept;
+  // What that element generates after its content, as Open() computed it;
+  // kNone for an element that the stack does not store. Ask before Close().
+  StyleQuote After(std::size_t index) const noexcept;
 
   // The tag of the language with this number, as it was first written;
   // empty for 0 or for a number that has no language.

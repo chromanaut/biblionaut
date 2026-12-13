@@ -50,6 +50,9 @@
 "<li>"
 "<ol start='"
 "<blockquote>"
+"<q>"
+"</q>"
+"<q/>"
 "<td>"
 "<b>"
 "<i>"
@@ -82,6 +85,13 @@
 
 # A style sheet
 "::first-letter"
+"::before"
+"::after"
+"content: open-quote"
+"content: close-quote"
+"content: no-open-quote"
+"content: \"\""
+"quotes: none"
 "float: left"
 "font-size: 3em"
 "display: none"

@@ -332,9 +332,10 @@ class BundlePictures final : public BookPictures {
 // imported (epub/package.h, MediaTypeOf()); and it is 11 since a book whose
 // nav gives no entry records the entries of its NCX (epub/toc.h). The first
 // was 2 when a paragraph longer than a block may be was continued in blocks
-// after it, and is 3 since a letter and the marks after it are composed
-// (epub/mark_composer.h).
-inline constexpr std::uint16_t kImportTextRules = 3;
+// after it; 3 when a letter and the marks after it were composed
+// (epub/mark_composer.h); and it is 4 since a quotation (`q`) has the
+// quotation marks that CSS generates for it (epub/quote_marks.h).
+inline constexpr std::uint16_t kImportTextRules = 4;
 inline constexpr std::uint16_t kImportVersion = 11;
 
 // The record of a document of the spine that the importer does not import at
@@ -618,6 +619,10 @@ class ChapterImporter final : private XmlHandler {
     Ending ending = Ending::kWord;
     bool anchored = false;
     std::uint32_t carried = 0;
+
+    // How many quotations are open in the document: the depth that decides
+    // which marks the next quote shows (CSS's quote depth).
+    std::uint32_t quotes = 0;
   };
 
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override;
@@ -637,6 +642,11 @@ class ChapterImporter final : private XmlHandler {
   void LetGo() noexcept;
   // Handles text of the document after it is composed.
   void Told(std::string_view text) noexcept;
+  // Handles what an element generates before or after its content: a quote,
+  // which changes how many quotations are open and, unless `noMarks`, shows
+  // the mark of the language numbered `language` (0 for the book's own) as
+  // the element's text.
+  void Quote(StyleQuote quote, bool noMarks, std::uint8_t language) noexcept;
   // Text that is part of a block, where white space collapses and where it is
   // preserved.
   void Collapsed(std::string_view text) noexcept;

@@ -12,7 +12,7 @@ It does not decide which rules apply to which element; the cascade does that ([T
   It reads `:link` as a test that the element has an `href` attribute: `a:link` becomes `a[href]`, and `:link` alone becomes `[href]`.
   So `:link` without an element name also matches an SVG `image` that names its picture with a plain `href`, as SVG 2 allows, though a browser does not treat an image as a link.
   Style sheets almost always write `a:link`, and most books name an `image`'s picture with `xlink:href`, as SVG 1.1 requires, which `[href]` does not match.
-  It reads `::first-letter`, for drop caps.
+  It reads `::first-letter`, for drop caps, and `::before` and `::after`, for the quotation marks that they generate.
   It drops a selector that contains anything else: any other pseudo-class or pseudo-element, `~`, or a namespace prefix on an element name.
   It keeps the rule's other selectors, and drops a rule that has no selectors left.
   `CssReader` reports each selector with its specificity as CSS defines it: its counts of IDs, of classes and of element names.
@@ -25,7 +25,7 @@ It does not decide which rules apply to which element; the cascade does that ([T
   Each attribute test counts toward specificity as a class does.
   A selector may contain up to 8 attribute tests.
   The selectors of real books contain fewer.
-- **Properties**: `CssReader` handles `font-style`, `font-weight`, `font-variant`, `font-variant-numeric`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width` and `height`.
+- **Properties**: `CssReader` handles `font-style`, `font-weight`, `font-variant`, `font-variant-numeric`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width`, `height`, `content` and `quotes`.
   It also handles page breaks (`break-before`, `break-after` and `break-inside`), and treats each `page-break-*` property as the matching `break-*` property.
   It handles the list item marker (`list-style-type`): none, a disc, a circle, a square, decimal numbers with or without a leading zero on the first nine, or letters or Roman numerals in lowercase or uppercase.
   It handles the top and bottom borders (`border-top-style` and `border-bottom-style`, `border-top-width` and `border-bottom-width`), where the named widths are 1, 3 and 5 pixels.
@@ -35,6 +35,9 @@ It does not decide which rules apply to which element; the cascade does that ([T
   For `font-variant-numeric`, it reports only whether figures are old-style: `oldstyle-nums`, or `normal` for any other valid value (`lining-nums`, `tabular-nums`, `ordinal` and the rest, with no two values of the same kind), because such a value does not request old-style figures.
   `font` and `font-variant` reset it to `normal`, as CSS specifies, because it is part of each.
   In `border`, it treats anything written like a color as the color: a hex value, a color function, or any word made of letters, which it does not look up.
+  It handles `content` only for quotation marks: `open-quote`, `close-quote`, `no-open-quote`, `no-close-quote`, `none` and `normal`.
+  It reads an empty string as `none`, which generates nothing either, and drops any other value, such as a string with text in it or a counter.
+  It handles `quotes` as `none` or `auto`, and drops a value that lists the marks.
   It drops any other property, and any value that it does not understand.
   It reports `!important` to the handler with the declaration.
 - **A `font-family`**: `CssReader` reports the value to the handler with its names as written and with the family class they map to: `serif`, `sans`, `mono`, `script` or `other` ([Font family classes](css-families.md)).

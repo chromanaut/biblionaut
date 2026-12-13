@@ -54,6 +54,7 @@ FAMILIES = ("unset", "serif", "sans", "mono", "script", "other")
 MOST_HELD = 64       # The most white space as written that the importer keeps from before a block's first text.
 MOST_FIRST = 64      # The longest text that may stand for a picture that is a drop cap.
 MOST_NAME = 255      # The longest id, and the longest text that stands for a picture.
+MOST_LANGUAGE = 23   # The longest language tag that a segment keeps.
 NO_PICTURE = 65535
 PICTURE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/svg+xml")
 NO_SIZE = (0, 0, 0)
@@ -172,7 +173,10 @@ class Chapter:
                 return ""
             return chr(code)
 
-        self.blocks = blocks_tool.Blocks(sheets, document, known, entity)
+        # The importer writes the quotation marks that elements generate, in the marks of the text's language, or of
+        # the book's: a tag too long to be a tag names no language.
+        own = language.decode("utf-8") if len(language) <= MOST_LANGUAGE else ""
+        self.blocks = blocks_tool.Blocks(sheets, document, known, entity, css_cascade_tool.bytes_as_text(own))
         self.styles = self.blocks.styles
         self.own = css_tool.lower(css_cascade_tool.bytes_as_text(language.decode("utf-8")))
         self.held_left_out = self.ids_left_out = self.dropped = self.characters = 0
@@ -269,6 +273,10 @@ class Chapter:
             at += 1
         for part in element.content:
             if isinstance(part, str):
+                # The importer writes what an element generates after its content once it has reached the element's
+                # end tag.
+                if isinstance(part, styles_tool.Generated) and part.after:
+                    events.append(("tag", element.end_at))
                 if at in blocks.begins:
                     events.append(("begin", blocks.begins[at]))
                 events.append(("text", part, element))
@@ -742,6 +750,8 @@ SHEET = b"""p { margin: 0; text-indent: 1em } .first::first-letter { float: left
 code { font-family: monospace } h2 { font-size: 2em } .u { text-decoration: underline }
 .not { font-weight: normal; font-style: normal; font-variant: normal } .level { vertical-align: baseline }
 .sized { width: 20px; height: 50% } .half { height: 3em } .up { vertical-align: super }
+.plainq::before, .plainq::after { content: "" } .noq { quotes: none } .yesq { quotes: auto }
+.opens::before { content: open-quote } .closes::after { content: close-quote } .deeper::before { content: no-open-quote }
 """
 
 LONG_ID = "i" * 255
@@ -829,6 +839,12 @@ href="pics%20x/c.svg"/></svg> <svg:image svg:href="c.png"/>
 <span lang="en-GB">the book's own</span>, <span xml:lang="de"> </span><span xml:lang="it">  </span>and
 <span xml:lang="el">&epsilon;&lambda;&lambda;&eta;&nu;&iota;&kappa;&#940;</span>.</p>
 <p xml:lang="fr">Tout en fran&ccedil;ais.</p>
+<h2>Quotations</h2>
+<p>He said <q>go <q>now</q></q>, <q xml:lang="de">ja <q>nein</q></q>, <q xml:lang="ja">A</q><q/>.</p>
+<p><q class="plainq">The book's own marks</q>; <span class="noq"><q>none <q class="yesq">inner</q></q></span>.</p>
+<div class="opens"><p>Open before one paragraph</p><p class="closes">and closed after another.</p></div>
+<p class="closes">Nothing to close.</p><p class="deeper"><q>Inner marks</q></p><p class="first"><q>Dropped.</q></p>
+<p><q class="gone">hidden</q><a href="#n1"><q>in a link</q></a> <br class="opens"/><img class="opens" alt="i"/></p>
 <h2>How text is set</h2>
 <p>Plain, <b>bold, <i>bold italic,</i></b> <span class="sc">small capitals</span>, x<sup>2</sup>, H<sub>2</sub>O,
 <span class="big">bigger</span>, <code>code</code>, <span class="u">under<b>lined</b></span>.</p>
@@ -918,7 +934,7 @@ def random_document(rng: random.Random) -> bytes:
     importer's rules."""
     names = ["div", "p", "span", "h1", "h3", "ul", "ol", "li", "blockquote", "i", "b", "sup", "small", "u", "code",
              "pre", "pre", "td", "center", "dd", "hr", "br", "br", "img", "img", "a", "DIV", "section", "BR", "IMG",
-             "image", "table", "tr", "th", "tbody"]
+             "image", "table", "tr", "th", "tbody", "q", "q", "Q"]
     words = ["", "", " ", "\n", " words ", "x", " and more\tof them ", "&#160;", "&amp;", "\n  \n", "&nbsp;",
              "&ldquo;", "&ldquo;T", "A", " B", "&Eacute;", "9", "&nosuch;", "  indented\n   lines\n", "&mdash;",
              "&#937;", " \t ", "The quick brown fox", "caf&eacute;", "x" * 40, " " * 70 + "y",
@@ -932,7 +948,8 @@ def random_document(rng: random.Random) -> bytes:
         if rng.random() < 0.5:
             text += " class='" + rng.choice(["a", "b", "c", "a b", "c a", ""]) + "'"
         if rng.random() < 0.15:
-            text += " xml:lang='" + rng.choice(["en", "fr", "de", "EN", "en-gb", ""]) + "'"
+            text += " xml:lang='" + rng.choice(["en", "fr", "de", "EN", "en-gb", "", "ja", "de-CH", "sv", "fr-CA",
+                                                "zh-TW", "zh-Hans-TW", "pt-PT", "pt-BR"]) + "'"
         if rng.random() < 0.25:
             count += 1
             text += f" id='{rng.choice(['n', 'id', '', 'a b'])}{count}'"
@@ -1196,6 +1213,13 @@ def main() -> int:
                        any(len(line.split(" ")) == 3 for line in linked),
                        f"the document written for the test has too few links: {chapter.figures}, "
                        f"{chapter.places_left_out} places whose names are too long")
+                # It has the marks of quotations nested in each other, in English, German and Japanese.
+                quoted = ("text He said “go ‘now’”, ", "text „ja ‚nein‘“",
+                          "text 「A」")
+                expect(all(any(line.startswith(text.encode("utf-8").decode("latin-1")) for line in got)
+                           for text in quoted),
+                       f"the document written for the test lacks the expected quotation marks: "
+                       f"{[line for line in got if 'said' in line]!r}")
         expect(states.get("whole") == len(whole) and states.get("cut-short", 0) > len(wrong) // 2 and
                states.get("no-document") == 1 and sum(states.values()) == len(spine),
                f"the chapters' states differ from the expected ones: {states}")

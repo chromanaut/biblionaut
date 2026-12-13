@@ -233,6 +233,10 @@ def families(text: str) -> str:
     return ", ".join(family_list(text, 256))
 
 
+# What a `::before` or an `::after` generates (`content`), and the marks of quotes (`quotes`).
+CONTENTS = {word: word for word in ("none", "normal", "open-quote", "close-quote", "no-open-quote",
+                                    "no-close-quote")}
+QUOTES = {"none": "none", "auto": "auto"}
 FAMILY_KEYWORDS = {"serif": "serif", "ui-serif": "serif", "math": "serif", "sans-serif": "sans", "system-ui": "sans",
                    "ui-sans-serif": "sans", "monospace": "mono", "ui-monospace": "mono", "cursive": "script",
                    "fantasy": "other"}
@@ -592,6 +596,16 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         understood = words(prop, BORDER_STYLES)
     elif prop in ("border-top-width", "border-bottom-width"):
         understood = words(prop, {}, border_width)
+    elif prop == "quotes":
+        # The marks that a book lists itself are not read.
+        understood = words("quotes", QUOTES)
+    elif prop == "content":
+        # An empty string generates no more than `none` does; any other string is not read.
+        if value in ('""', "''"):
+            say("content", "none")
+            understood = True
+        else:
+            understood = words("content", CONTENTS)
     if understood is None:
         out.append("X property: " + name[:MOST_DROPPED_TEXT])
     elif not understood:
@@ -798,7 +812,7 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
 
     If `shapes` is given, a selector that is read is also added to it, as what the selector matches: its parts
     from the outermost, each as (its combinator with the part before, element, id, classes, attribute tests),
-    whether it is for a first letter, and its rank."""
+    its pseudo-element ("", "first-letter", "before" or "after"), and its rank."""
     text = list(piece.strip(SPACE))
 
     def drop(kind: str, what: str | None = None) -> bool:
@@ -810,7 +824,7 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
     class_total = 0
     attribute_total = 0
     ids = classes = elements = 0
-    first_letter = False
+    pseudo = ""
     combinator = ""
     want_part = True
     at = 0
@@ -835,7 +849,7 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
             if not space:
                 return drop("selector")
             combinator = " "
-        if first_letter or len(parts) == MAX_COMPOUNDS:
+        if pseudo or len(parts) == MAX_COMPOUNDS:
             return drop("selector")
         element = ""
         part_id = ""
@@ -860,7 +874,7 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
             return drop("selector")
         while at < len(text) and text[at] not in SPACE and text[at] not in ">+~":
             mark = text[at]
-            if first_letter:
+            if pseudo:
                 return drop("selector")
             if mark == "[":
                 if attribute_total == MAX_ATTRIBUTES:
@@ -905,8 +919,8 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
             if at < len(text) and text[at] == "(":
                 at = skip_brackets(text, at)
             is_element = is_element or name in ("first-letter", "first-line", "before", "after")
-            if is_element and name == "first-letter":
-                first_letter = True
+            if is_element and name in ("first-letter", "before", "after"):
+                pseudo = name
                 elements += 1
             elif not is_element and name == "link":
                 # A link is an element that has an `href`.
@@ -932,9 +946,9 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
     if not parts or want_part:
         return drop("selector")
     out.append(f"S {min(ids, 255)},{min(classes, 255)},{min(elements, 255)} " + "".join(parts) +
-               (" ::first-letter" if first_letter else ""))
+               (" ::" + pseudo if pseudo else ""))
     if shapes is not None:
-        shapes.append({"parts": asked, "first_letter": first_letter,
+        shapes.append({"parts": asked, "pseudo": pseudo,
                        "rank": (min(ids, 255), min(classes, 255), min(elements, 255))})
     return True
 
@@ -1230,6 +1244,10 @@ a:link, a:visited { text-decoration: none; color: #036 }
 .sc { font-variant: small-caps } .i { font-style: italic } sup { vertical-align: super; font-size: 75% }
 html { font-variant-numeric: oldstyle-nums } td { font-variant-numeric: tabular-nums lining-nums }
 table td[colspan], li::before, q:lang(fr) { display: none }
+q::before, Q:BEFORE { content: open-quote } q::after { content: "" } q.n::after { content: '' ; content: none }
+blockquote { quotes: none } p::before { content: '(' } p::after { content: open-quote "x" } q.x { quotes: auto }
+h1::after { content: no-close-quote !important; content: attr(title) } span::before { content: NO-OPEN-QUOTE }
+i::before { quotes: "<" ">"; content: close-quote } li::after::before, q::before.x, q::after span { margin: 0 }
 """
     made["media.css"] = b"""@media not amzn-mobi { .k { margin-left: 12pt } }
 @media amzn-kf8 { .k { margin-left: 0 } }
@@ -1276,7 +1294,7 @@ p[a=b, b { margin: 0 }
                   "text-align", "text-decoration", "display", "float", "page-break-before", "break-inside", "color",
                   "text-transform", "list-style-type", "list-style", "list-style-position", "border", "border-top",
                   "border-bottom", "border-style", "border-width", "border-top-style", "border-bottom-width",
-                  "border-left", "border-color"]
+                  "border-left", "border-color", "content", "quotes"]
     values = ["0", "1em", "-1.5em", "12pt", "2.54cm", "150%", "1.2", "auto", "inherit", "normal", "bold", "italic",
               "small-caps", "none", "left", "always", "avoid", "center", "underline", "700", "x-large", "1e3px",
               "3 em", "5vh", "calc(1px + 2px)", "Georgia, serif", "\"Gill Sans\"", "+.5in", "10mm", "1q", "2ex",
@@ -1287,11 +1305,14 @@ p[a=b, b { margin: 0 }
               "solid solid", "1px 2px solid", "rgb(0, 0, 0) dashed", "#abcd 0", "#ab 1px solid", "red blue solid",
               "solid inherit", "groove ridge outset", "none 3px", "1px solid currentColor", "solid 10%",
               "1px 2px 3px 4px", "solid none dotted", "rgba(0,0,0,.5) 1px", "transparent", "oldstyle-nums",
-              "tabular-nums OldStyle-Nums", "lining-nums oldstyle-nums", "normal oldstyle-nums", "ordinal"]
+              "tabular-nums OldStyle-Nums", "lining-nums oldstyle-nums", "normal oldstyle-nums", "ordinal",
+              "open-quote", "Close-Quote", "no-open-quote", "no-close-quote", "\"\"", "''", "\"x\"", "' '",
+              "open-quote close-quote", "\"«\" \"»\""]
     lines = []
     for _ in range(400):
         selector = rng.choice(["p", "div.a", ".b > i", "h1, h2", "a:link", "p::first-letter", "td[x]", "u + s", "*",
-                               "[epub|type~=\"z\"] q", "a[href^='#']", "u ~ s", "i[x=]"])
+                               "[epub|type~=\"z\"] q", "a[href^='#']", "u ~ s", "i[x=]", "q::before", "p:after",
+                               "q::after, q"])
         declarations = "; ".join(f"{rng.choice(properties)}: {rng.choice(values)}" +
                                  (" !important" if rng.random() < 0.1 else "") for _ in range(rng.randrange(1, 5)))
         lines.append(f"{selector} {{ {declarations} }}")
@@ -1548,13 +1569,16 @@ def main() -> int:
         expect(faces_expected["css_families"] >= 12 and faces_expected["css_families_unclassed"] >= 2 and
                all(faces_expected["css_families_" + kind] for kind in ("serif", "sans", "mono", "script", "other")),
                f"book.epub: its sheets have too few kinds of font-family to test much: {faces_expected}")
-        # The table of all their rules keeps each rule that has a selector and sets something.
+        # The table of all their rules keeps each rule that has a selector and sets something that the cascade reads:
+        # `content` for a selector of a `::before` or an `::after`, and anything else for any other selector.
         kept_rules = kept_selectors = 0
         for name, data in list(made.items()) + [("../Capitals.CSS", b"P { MARGIN: 0 }")]:
             rules: list[dict] = []
             read_css(data, rules)
             for rule in rules:
-                if rule["declarations"]:
+                generates = any(selector["pseudo"] in ("before", "after") for selector in rule["selectors"])
+                styles = any(selector["pseudo"] not in ("before", "after") for selector in rule["selectors"])
+                if any(generates if declared == "content" else styles for declared, _, _ in rule["declarations"]):
                     kept_rules += 1
                     kept_selectors += len(rule["selectors"])
         expect(table.get("css_table_rules") == kept_rules and table.get("css_table_selectors") == kept_selectors and

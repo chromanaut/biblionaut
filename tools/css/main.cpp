@@ -295,8 +295,8 @@ std::string SelectorText(const bn::epub::CssSelector& selector) {
       out += ']';
     }
   }
-  if (selector.firstLetter) {
-    out += " ::first-letter";
+  if (selector.pseudoElement != bn::epub::CssPseudoElement::kNone) {
+    out += std::string(" ") + bn::epub::CssPseudoElementName(selector.pseudoElement);
   }
   return out;
 }
@@ -521,12 +521,22 @@ class Styler final : public bn::epub::XmlHandler {
   std::uint32_t elements = 0;
 
  private:
+  // What the cascade set, in lines that begin with `mark`; and what the
+  // element's `::before` and `::after` generate, in lines that begin with
+  // `B` and `A`.
   void Set(char mark, const bn::epub::CssStyle& style) {
+    using bn::epub::CssProperty;
     for (std::size_t i = 0; i < bn::epub::kCssProperties; ++i) {
-      const auto property = static_cast<bn::epub::CssProperty>(i);
-      if (style.Has(property)) {
+      const auto property = static_cast<CssProperty>(i);
+      if (style.Has(property) && property != CssProperty::kBeforeContent && property != CssProperty::kAfterContent) {
         lines_.Add(std::string(1, mark) + " " + bn::epub::CssPropertyName(property) + ": " +
                    Escaped(ValueText(style[property])));
+      }
+    }
+    for (const CssProperty property : {CssProperty::kBeforeContent, CssProperty::kAfterContent}) {
+      if (style.Has(property)) {
+        lines_.Add(std::string(property == CssProperty::kBeforeContent ? "B" : "A") +
+                   " content: " + Escaped(ValueText(style[property])));
       }
     }
   }
@@ -628,6 +638,15 @@ class Styler final : public bn::epub::XmlHandler {
     }
     if (said.keepTogether) {
       lines_.Add("C keep-together");
+    }
+    if (said.before != bn::epub::StyleQuote::kNone) {
+      lines_.Add(std::string("C before: ") + bn::epub::StyleQuoteName(said.before));
+    }
+    if (said.after != bn::epub::StyleQuote::kNone) {
+      lines_.Add(std::string("C after: ") + bn::epub::StyleQuoteName(said.after));
+    }
+    if (said.noQuotes) {
+      lines_.Add("C quotes: none");
     }
     if (said.hasFirstLetter) {
       lines_.Add(said.firstLetterFloated ? "F first-letter: floated" : "F first-letter");

@@ -20,6 +20,7 @@ add_library(bn_epub STATIC
   src/package.cpp
   src/package_digest.cpp
   src/place_file.cpp
+  src/quote_marks.cpp
   src/segment.cpp
   src/segment_reader.cpp
   src/segment_writer.cpp

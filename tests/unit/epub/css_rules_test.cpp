@@ -451,6 +451,21 @@ TEST(CssCascade, KeepsAFirstLettersStyleSeparate) {
             " p {font-size: 1em} first-letter {font-size: 2em; line-height: 1}\n");
 }
 
+TEST(CssCascade, ReturnsWhatABeforeAndAnAfterGenerateWithTheElementsStyle) {
+  // A `::before` or an `::after` sets only what it generates, and the element
+  // itself sets anything but that, in the same rule or another.
+  EXPECT_EQ(Styles("q::before { content: none; font-size: 2em } q::after { content: close-quote } "
+                   "q { content: open-quote; quotes: none } p:before, i { content: no-open-quote; font-style: italic }",
+                   "<p><q/><i/></p>"),
+            "p {::before content: no-open-quote}\n"
+            " q {quotes: none; ::before content: none; ::after content: close-quote}\n"
+            " i {font-style: italic}\n");
+  // The later of two rules wins, and the more specific, as for any property.
+  EXPECT_EQ(Styles("q.x::after { content: no-close-quote } q::after { content: none } q::after { content: inherit }",
+                   "<p><q class='x'/><q/></p>"),
+            "p\n q {::after content: no-close-quote}\n q {::after content: inherit}\n");
+}
+
 TEST(CssCascade, AppliesOnlyTheSheetsItsCallerPasses) {
   Book book;
   const std::uint8_t first = book.Sheet("p { float: left; width: 1px }");
@@ -683,6 +698,12 @@ TEST(CssRules, DoesNotKeepARuleThatSetsNothingOrHasNoSelector) {
   EXPECT_EQ(book.rules.Selectors(), 1U);
   EXPECT_EQ(book.rules.Names(), 1U);
   EXPECT_EQ(book.rules.LeftOutForRoom(), 0U);
+  // A `::before` that sets anything but what it generates, and an element
+  // that sets what only a `::before` or an `::after` generates.
+  Book other;
+  (void)other.Sheet("p::before { float: left } p { content: open-quote } q::after { content: close-quote }");
+  EXPECT_EQ(other.rules.Rules(), 1U);
+  EXPECT_EQ(other.rules.Names(), 1U);
 }
 
 TEST(CssRules, LeavesOutAWholeRuleThatDoesNotFitAndKeepsTheRest) {
@@ -928,15 +949,16 @@ TEST(CssCascade, AgreesWithTheReferenceImplementationOnRandomSheetsAndDocuments)
           text += one({" ", " > ", " + ", " ", " + "});
           text += part();
         }
-        if (below(12) == 0) {
-          text += "::first-letter";
+        if (below(8) == 0) {
+          text += one({"::first-letter", "::before", ":after", "::after"});
         }
         text += selectors > 1 ? ", " : "";
       }
       text += " {";
       for (std::size_t declarations = 1 + below(4); declarations > 0; --declarations) {
         text += one({"float: left", "float: right", "width: 1px", "width: 2em", "margin: 0 1px", "text-indent: 0",
-                     "font-family: A, b", "font-family: serif", "height: 50%", "height: 70000px"});
+                     "font-family: A, b", "font-family: serif", "height: 50%", "height: 70000px", "content: open-quote",
+                     "content: none", "content: ''", "quotes: none"});
         text += below(7) == 0 ? " !important; " : "; ";
       }
       text += "}\n";

@@ -11,6 +11,8 @@
 ":link"
 ":hover"
 "::before"
+"::after"
+":after"
 " > "
 " + "
 " ~ "
@@ -68,6 +70,8 @@
 "break-inside:"
 "width:"
 "height:"
+"content:"
+"quotes:"
 
 # Values
 "inherit"
@@ -106,4 +110,9 @@
 "99999999999"
 "serif"
 "\"A B\""
+"\"\""
+"open-quote"
+"close-quote"
+"no-open-quote"
+"no-close-quote"
 "calc("

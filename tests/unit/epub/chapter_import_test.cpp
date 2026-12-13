@@ -1564,6 +1564,90 @@ TEST(ChapterImport, PlacesAnIdAtTheStartOfABlockWhoseFirstCharactersMayYetBeADro
   EXPECT_EQ(f.anchors, Strings({"p 0 0", "a 0 0", "b 0 4", "s 1 0", "c 1 0", "d 1 1", "e 2 0", "g 2 6"}));
 }
 
+// ---- Quotations.
+
+// The quotation marks the tests expect, in UTF-8.
+const std::string kLdquo = "\u201C";
+const std::string kRdquo = "\u201D";
+const std::string kLsquo = "\u2018";
+const std::string kRsquo = "\u2019";
+const std::string kBdquo = "\u201E";
+const std::string kSbquo = "\u201A";
+const std::string kLaquo = "\u00AB";
+const std::string kRaquo = "\u00BB";
+const std::string kLeftCorner = "\u300C";
+const std::string kRightCorner = "\u300D";
+
+TEST(ChapterImport, WritesTheQuotationMarksOfTheQuotationsLanguageAroundIt) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>He said <q>go <q>now</q></q>.</p><p lang='fr'><q>Oui <q>non</q></q></p>"
+                          "<p><q lang='de'>Ja <q>nein</q></q> <q lang='ja-JP'>A</q> <q lang='xx'>B</q><q/></p>")),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.languages, Strings({"fr", "de", "ja-JP", "xx"}));
+  // English's, the book's own; French's, German's and Japanese's; and
+  // English's again for a language that has none of its own.
+  EXPECT_EQ(f.Texts(), Strings({"He said " + kLdquo + "go " + kLsquo + "now" + kRsquo + kRdquo + ".",
+                                "{0/0/0/1/1000}" + kLaquo + "Oui " + kLaquo + "non" + kRaquo + kRaquo,
+                                "{0/0/0/2/1000}" + kBdquo + "Ja " + kSbquo + "nein" + kLsquo + kLdquo +
+                                    "{0/0/0/0/1000} {0/0/0/3/1000}" + kLeftCorner + "A" + kRightCorner +
+                                    "{0/0/0/0/1000} {0/0/0/4/1000}" + kLdquo + "B" + kRdquo + "{0/0/0/0/1000}" +
+                                    kLdquo + kRdquo}));
+}
+
+TEST(ChapterImport, WritesTheQuotationMarksThatALanguagesRegionOrScriptGivesIt) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p lang='pt-PT'><q>Sim</q></p><p lang='zh-TW'><q>A</q></p><p lang='pt-BR'><q>B</q></p>")),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(),
+            Strings({"{0/0/0/1/1000}" + kLaquo + "Sim" + kRaquo, "{0/0/0/2/1000}" + kLeftCorner + "A" + kRightCorner,
+                     "{0/0/0/3/1000}" + kLdquo + "B" + kRdquo}));
+}
+
+TEST(ChapterImport, CountsHowDeeplyQuotationsAreNestedAcrossTheWholeDocument) {
+  ImportFixture f;
+  // A quotation that opens before one paragraph and closes after another; and
+  // a close quote with no quotation open, which writes nothing.
+  ASSERT_EQ(f.Import(Page("<div class='o'><p><q>a</q></p><p class='c'>b</p></div><p class='c'><q>c</q></p>"),
+                     ".o::before { content: open-quote } .c::after { content: close-quote }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({kLdquo, kLsquo + "a" + kRsquo, "b" + kRdquo, kLdquo + "c" + kRdquo}));
+}
+
+TEST(ChapterImport, WritesNoMarksWhereTheBooksRulesGenerateNoneOrHideThem) {
+  ImportFixture f;
+  // A book that writes its own marks, and empties what a `q` generates, as
+  // Standard Ebooks' books do.
+  ASSERT_EQ(f.Import(Page("<p>" + kLdquo + "<q>Marks</q>" + kRdquo + " of its own</p>"),
+                     "q::before, q::after { content: \"\" }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({kLdquo + "Marks" + kRdquo + " of its own"}));
+  // Quotes that show no marks still count toward how deeply quotations are
+  // nested.
+  ASSERT_EQ(f.Import(Page("<p class='n'><q>a <span class='s'><q>b</q></span></q> <q>c</q></p><p><q>d</q></p>"),
+                     ".n { quotes: none } .s { quotes: auto }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"a " + kLsquo + "b" + kRsquo + " c", kLdquo + "d" + kRdquo}));
+  // A quotation that is not shown generates nothing, and counts for nothing.
+  ASSERT_EQ(f.Import(Page("<p><q hidden=''>x</q>y<span class='g'> <q>z</q></span></p><p><q>w</q></p>"),
+                     ".g { display: none }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"y", kLdquo + "w" + kRdquo}));
+  // A line end and a picture generate nothing, whatever the rules say, and an
+  // element inside a quotation that is not shown does not close it.
+  ASSERT_EQ(f.Import(Page("<p>a<br/>b<img alt='c'/></p><p><q>d<span class='g'>e</span></q></p>"),
+                     "br::before, img::before { content: open-quote } br::after, img::after { content: close-quote } "
+                     ".g { display: none }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"a\\nb[c]", kLdquo + "d" + kRdquo}));
+}
+
+TEST(ChapterImport, IncludesAGeneratedMarkInADropCap) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p class='f'><q>Quoted.</q></p>"), kCapitals), ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"{1/1/0/0/3000}" + kLdquo + "Q{0/0/0/0/1000}uoted." + kRdquo}));
+  EXPECT_EQ(f.Dropped(0), 2U);
+}
+
 // ---- What is left out, and what goes wrong.
 
 TEST(ChapterImport, WritesNothingThatIsNotShown) {

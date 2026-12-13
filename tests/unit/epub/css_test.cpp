@@ -83,8 +83,8 @@ class Recorder final : public bn::epub::CssHandler {
         text += ']';
       }
     }
-    if (selector.firstLetter) {
-      text += " ::first-letter";
+    if (selector.pseudoElement != bn::epub::CssPseudoElement::kNone) {
+      text += std::string(" ") + bn::epub::CssPseudoElementName(selector.pseudoElement);
     }
     const std::uint32_t rank = selector.specificity;
     lines += "S " + std::to_string(rank >> 16U) + "," + std::to_string((rank >> 8U) & 0xFFU) + "," +
@@ -215,7 +215,7 @@ TEST(CssReader, ReadsTypeClassAndIdSelectorsJoinedByDescendantOrChildCombinators
       EXPECT_EQ(selector.compounds[3].element, "");
       EXPECT_EQ(selector.compounds[3].id, "");
       EXPECT_TRUE(selector.compounds[3].classes.empty());
-      EXPECT_FALSE(selector.firstLetter);
+      EXPECT_EQ(selector.pseudoElement, bn::epub::CssPseudoElement::kNone);
       EXPECT_EQ(selector.specificity, (1U << 16U) | (2U << 8U) | 2U);
       ++seen;
     }
@@ -391,15 +391,25 @@ TEST(CssReader, ReadsFirstLetter) {
       "X selector: p::first-letter[x]\nX rule: \n");
 }
 
+TEST(CssReader, ReadsBeforeAndAfter) {
+  EXPECT_EQ(Read("q::before, q.x:after, p::BEFORE {}"),
+            "{\nS 0,0,2 q ::before\nS 0,1,2 q.x ::after\nS 0,0,2 p ::before\n}\n");
+  // Nothing can come after them, in their own part of the selector or in
+  // another.
+  EXPECT_EQ(Read("q::before span, q::after::before, q::before.x {}"),
+            "X selector: q::before span\nX selector: q::after::before\nX selector: q::before.x\nX rule: \n");
+}
+
 TEST(CssReader, DropsASelectorItDoesNotSupportAndKeepsTheRulesOtherSelectors) {
-  EXPECT_EQ(Read("h1 ~ p, p[lang=], a:hover, p::before, li:nth-child(2n + 1), h2 ~ p, q:after, p { margin-top: 0 }"),
+  EXPECT_EQ(Read("h1 ~ p, p[lang=], a:hover, p::first-line, li:nth-child(2n + 1), h2 ~ p, q:first-line, p { "
+                 "margin-top: 0 }"),
             "X sibling selector: h1 ~ p\n"
             "X attribute selector: p[lang=]\n"
             "X pseudo-class: :hover\n"
-            "X pseudo-element: ::before\n"
+            "X pseudo-element: ::first-line\n"
             "X pseudo-class: :nth-child\n"
             "X sibling selector: h2 ~ p\n"
-            "X pseudo-element: :after\n"
+            "X pseudo-element: :first-line\n"
             "{\n"
             "S 0,0,1 p\n"
             "D margin-top: 0px\n"
@@ -532,6 +542,20 @@ TEST(CssReader, ReadsEachPropertyItSupports) {
       {"font-size: inherit", "D font-size: inherit\n"},
       {"display: initial", "D display: initial\n"},
       {"text-align: unset", "D text-align: inherit\n"},
+      // What a `::before` or an `::after` generates, and the marks of quotes.
+      {"content: open-quote", "D content: open-quote\n"},
+      {"content: Close-Quote", "D content: close-quote\n"},
+      {"content: no-open-quote", "D content: no-open-quote\n"},
+      {"content: no-close-quote", "D content: no-close-quote\n"},
+      {"content: none", "D content: none\n"},
+      {"content: normal", "D content: normal\n"},
+      {"content: inherit", "D content: inherit\n"},
+      // An empty string generates nothing, as `none` does.
+      {"content: \"\"", "D content: none\n"},
+      {"content: ''", "D content: none\n"},
+      {"quotes: none", "D quotes: none\n"},
+      {"quotes: auto", "D quotes: auto\n"},
+      {"quotes: initial", "D quotes: initial\n"},
   };
   for (const auto& [declaration, lines] : cases) {
     EXPECT_EQ(Declared(declaration), lines) << declaration;
@@ -556,6 +580,11 @@ TEST(CssReader, ExpandsMarginAndPaddingIntoTheFourSides) {
   EXPECT_EQ(Declared("padding: 1px -2px"), "X value: padding: 1px -2px\n");
   EXPECT_EQ(Declared("padding: auto"), "X value: padding: auto\n");
   EXPECT_EQ(Declared("margin:"), "X value: margin:\n");
+  // Generated text other than a quote, and marks that a book lists itself.
+  EXPECT_EQ(Declared("content: \"(\""), "X value: content: \"(\"\n");
+  EXPECT_EQ(Declared("content: open-quote \"x\""), "X value: content: open-quote \"x\"\n");
+  EXPECT_EQ(Declared("content: attr(title)"), "X value: content: attr(title)\n");
+  EXPECT_EQ(Declared("quotes: \"<\" \">\""), "X value: quotes: \"<\" \">\"\n");
 }
 
 TEST(CssReader, KeepsOnlyTheMarkerTypeOfListStyle) {
@@ -801,7 +830,8 @@ TEST(CssReader, KeepsWhatIsInsideQuotesAndBracketsAsText) {
   // inside brackets.
   EXPECT_EQ(Read("p { font-family: \"a;b}c/*d*/\", 'e{f'; content: \"}\"; x: url(data:image/png;base64,AA==); "
                  "margin-top: 1em }"),
-            "{\nS 0,0,1 p\nD font-family: a;b}c/*d*/, e{f\nX property: content\nX property: x\nD margin-top: 1em\n}\n");
+            "{\nS 0,0,1 p\nD font-family: a;b}c/*d*/, e{f\nX value: content: \"}\"\nX property: x\nD margin-top: "
+            "1em\n}\n");
   // A quote with a backslash before it does not end the string.
   EXPECT_EQ(Read("p { font-family: \"a\\\"}\"; margin-top: 1em }"),
             "{\nS 0,0,1 p\nD font-family: a\"}\nD margin-top: 1em\n}\n");
@@ -967,7 +997,7 @@ TEST(CssReader, ReadsOneChunkAtEachStepAndNoMore) {
 
 TEST(CssReader, CountsWhatItReportedAndWhatItDropped) {
   const std::string sheet =
-      "p, b:hover, i[x=], u ~ s, q::after, 1 { margin: 0; color: red; width: 1vh; oops }\n"
+      "p, b:hover, i[x=], u ~ s, q::first-line, 1 { margin: 0; color: red; width: 1vh; oops }\n"
       "a:visited { }\n@font-face { }\n@media print { }\n"
       "em { font-family: " +
       std::string(600, 'x') + " }";

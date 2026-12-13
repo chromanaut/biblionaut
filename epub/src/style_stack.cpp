@@ -33,6 +33,7 @@ constexpr std::uint16_t kNoAlign = 1U << 7U;       // Its `align` does not align
 constexpr std::uint16_t kTerms = 1U << 8U;         // A list of terms and what they mean.
 constexpr std::uint16_t kNotShown = 1U << 9U;      // What a page of text cannot show: `display: none`, and counted.
 constexpr std::uint16_t kBordered = 1U << 10U;     // A line around it, a pixel wide: an `hr`, `1px inset`.
+constexpr std::uint16_t kQuoted = 1U << 11U;       // A quotation: an open quote before it, a close quote after it.
 constexpr auto kItems = static_cast<std::uint16_t>(kBullets | kNumbers);  // A list of items.
 constexpr auto kAnyList = static_cast<std::uint16_t>(kItems | kTerms);    // A list of either kind.
 
@@ -145,6 +146,7 @@ constexpr auto kKinds = std::to_array<Kind>({
     {.name = "param", .display = kNone},
     Verbatim("plaintext"),
     Verbatim("pre"),
+    {.name = "q", .flags = kQuoted},
     {.name = "rp", .display = kNone},
     {.name = "rt", .display = kNone, .flags = kNotShown},
     {.name = "s", .bits = kTextLineThrough},
@@ -504,6 +506,30 @@ void SetText(const CssStyle& style, const TextStyle& outside, bool inLine, std::
   }
 }
 
+// What a `::before` or an `::after` generates, from the `content` that the
+// cascade returned for it as `property`, or `given` where nothing declared
+// it. `inherit` counts as nothing declared, and sets `inherited`.
+StyleQuote GeneratedOf(const CssStyle& style, CssProperty property, StyleQuote given, bool& inherited) noexcept {
+  if (!style.Has(property)) {
+    return given;
+  }
+  switch (style[property].keyword) {
+    case CssKeyword::kOpenQuote:
+      return StyleQuote::kOpen;
+    case CssKeyword::kCloseQuote:
+      return StyleQuote::kClose;
+    case CssKeyword::kNoOpenQuote:
+      return StyleQuote::kNoOpen;
+    case CssKeyword::kNoCloseQuote:
+      return StyleQuote::kNoClose;
+    case CssKeyword::kInherit:
+      inherited = true;
+      return given;
+    default:
+      return StyleQuote::kNone;  // `none`, `normal` and `initial`.
+  }
+}
+
 constexpr std::array<CssProperty, 4> kMargins = {CssProperty::kMarginTop, CssProperty::kMarginRight,
                                                  CssProperty::kMarginBottom, CssProperty::kMarginLeft};
 constexpr std::array<CssProperty, 4> kPaddings = {CssProperty::kPaddingTop, CssProperty::kPaddingRight,
@@ -520,7 +546,12 @@ constexpr std::uint16_t kLineFromBook = 1U << 6U;
 constexpr std::uint16_t kMarkerFromBook = 1U << 7U;
 constexpr std::uint16_t kRightToLeft = 1U << 8U;
 constexpr std::uint16_t kSpacesAsWritten = 1U << 9U;
-constexpr std::uint16_t kInList = 1U << 10U;  // It is a list (a list of terms included), or inside one.
+constexpr std::uint16_t kInList = 1U << 10U;    // It is a list (a list of terms included), or inside one.
+constexpr std::uint16_t kNoQuotes = 1U << 11U;  // `quotes: none`.
+// What it generates after its content: a StyleQuote, in three bits.
+constexpr unsigned kAfterShift = 12;
+constexpr std::uint16_t kAfterMask = 7U << kAfterShift;
+static_assert(std::to_underlying(StyleQuote::kNoClose) <= 7);
 
 }  // namespace
 
@@ -556,6 +587,22 @@ const char* StyleLeftOutName(StyleLeftOut kind) noexcept {
       return "break-before avoid";
     case StyleLeftOut::kNotShown:
       return "mathematics or ruby annotation";
+  }
+  return "?";
+}
+
+const char* StyleQuoteName(StyleQuote quote) noexcept {
+  switch (quote) {
+    case StyleQuote::kNone:
+      return "none";
+    case StyleQuote::kOpen:
+      return "open-quote";
+    case StyleQuote::kClose:
+      return "close-quote";
+    case StyleQuote::kNoOpen:
+      return "no-open-quote";
+    case StyleQuote::kNoClose:
+      return "no-close-quote";
   }
   return "?";
 }
@@ -679,9 +726,19 @@ void StyleStack::Passes(std::size_t index, ElementStyle& said) const noexcept {
   said.markerFromBook = (level.flags & kMarkerFromBook) != 0;
   said.rightToLeft = (level.flags & kRightToLeft) != 0;
   said.spacesAsWritten = (level.flags & kSpacesAsWritten) != 0;
+  said.noQuotes = (level.flags & kNoQuotes) != 0;
 }
 
 std::uint8_t StyleStack::Lists(std::size_t index) const noexcept { return At(index).lists; }
+
+StyleQuote StyleStack::After(std::size_t index) const noexcept {
+  // An element deeper than the stack stores generates nothing, and neither
+  // does the deepest stored element on its behalf.
+  if (index >= std::min(depth_, levels_)) {
+    return StyleQuote::kNone;
+  }
+  return static_cast<StyleQuote>((unsigned{Load(index).flags} & kAfterMask) >> kAfterShift);
+}
 
 std::string_view StyleStack::Language(std::uint8_t language) const noexcept {
   if (language == 0 || language > languages_) {
@@ -763,8 +820,9 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
     }
     said.display = StyleDisplay::kNone;
     if (kept) {
+      // It generates nothing, whatever the element around it generates.
       Level level = outside;
-      level.flags = static_cast<std::uint16_t>(level.flags | kHidden);
+      level.flags = static_cast<std::uint16_t>((unsigned{level.flags} | kHidden) & ~unsigned{kAfterMask});
       Store(depth_, level);
     } else if (hiddenFrom_ == kNotHidden) {
       hiddenFrom_ = depth_;
@@ -937,6 +995,31 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
   }
   said.spacesAsWritten = (outside.flags & kSpacesAsWritten) != 0 || (kind.flags & kPre) != 0;
 
+  // The quotation marks it generates before and after its content, which
+  // only an element that the stack stores generates, and which marks show.
+  if (kept) {
+    const bool quoted = (kind.flags & kQuoted) != 0;
+    bool inherited = false;
+    said.before =
+        GeneratedOf(style, CssProperty::kBeforeContent, quoted ? StyleQuote::kOpen : StyleQuote::kNone, inherited);
+    if (inherited) {
+      Count(StyleLeftOut::kInheritOfOwn);
+    }
+    inherited = false;
+    said.after =
+        GeneratedOf(style, CssProperty::kAfterContent, quoted ? StyleQuote::kClose : StyleQuote::kNone, inherited);
+    if (inherited) {
+      Count(StyleLeftOut::kInheritOfOwn);
+    }
+  }
+  said.noQuotes = (outside.flags & kNoQuotes) != 0;
+  if (style.Has(CssProperty::kQuotes)) {
+    const CssKeyword keyword = style[CssProperty::kQuotes].keyword;
+    if (keyword != CssKeyword::kInherit) {
+      said.noQuotes = keyword == CssKeyword::kNone;  // `auto`, and `initial`, show the language's marks.
+    }
+  }
+
   // What is not inherited: the space around it.
   const bool page = (kind.flags & kPage) != 0;
   // A nested list, including a list of terms, has no space above or below.
@@ -1093,7 +1176,8 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
         (said.alignFromBook ? kAlignFromBook : 0U) | (said.hasIndent ? kHasIndent : 0U) |
         (said.indentFromBook ? kIndentFromBook : 0U) | (said.lineHeightFromBook ? kLineFromBook : 0U) |
         (said.markerFromBook ? kMarkerFromBook : 0U) | (said.rightToLeft ? kRightToLeft : 0U) |
-        (said.spacesAsWritten ? kSpacesAsWritten : 0U) | (list || inList ? kInList : 0U));
+        (said.spacesAsWritten ? kSpacesAsWritten : 0U) | (list || inList ? kInList : 0U) |
+        (said.noQuotes ? kNoQuotes : 0U) | (unsigned{std::to_underlying(said.after)} << kAfterShift));
     Store(depth_, level);
   }
   ++depth_;

@@ -57,10 +57,12 @@ constexpr std::uint8_t kTestMask = 7;
 constexpr std::uint8_t kAnyPrefix = 8;
 constexpr std::uint8_t kAnyCase = 16;
 
-// A selector's shape: whether it is for the first letter, then how many
+// A selector's shape: its pseudo-element (CssPseudoElement), then how many
 // steps it has.
-constexpr std::uint8_t kFirstLetter = 1;
-constexpr unsigned kStepsShift = 1;
+constexpr std::uint8_t kPseudoElementMask = 3;
+constexpr unsigned kStepsShift = 2;
+static_assert(std::to_underlying(CssPseudoElement::kAfter) <= kPseudoElementMask);
+static_assert((CssReader::kMaxCompounds << kStepsShift) <= 0xFFU);
 
 // A step's kind.
 constexpr std::uint8_t kParent = 0;    // The node must match the parent.
@@ -439,6 +441,8 @@ void CssRules::OnRuleBegin() noexcept {
   leftOut_ = LeftOut::kNo;
   ruleStart_ = Here();
   ruleSelectors_ = 0;
+  ruleStyles_ = false;
+  ruleGenerates_ = false;
   settings_ = {};
   if (!Fits(kRuleBytes)) {
     LeaveOut(LeftOut::kRoom);
@@ -511,7 +515,7 @@ void CssRules::OnSelector(const CssSelector& selector) noexcept {
   Push16(static_cast<std::uint16_t>((std::min<std::uint32_t>(rank >> 16U, 15) << 12U) |
                                     (std::min<std::uint32_t>((rank >> 8U) & 0xFFU, 255) << 4U) |
                                     std::min<std::uint32_t>(rank & 0xFFU, 15)));
-  Push8(static_cast<std::uint8_t>((selector.firstLetter ? kFirstLetter : 0U) | (steps << kStepsShift)));
+  Push8(static_cast<std::uint8_t>(std::to_underlying(selector.pseudoElement) | (steps << kStepsShift)));
   Push8(before);
   std::copy_n(subject.begin(), length, memory_ + top_);
   top_ = static_cast<std::uint16_t>(top_ + length);
@@ -528,6 +532,9 @@ void CssRules::OnSelector(const CssSelector& selector) noexcept {
   }
   ++ruleSelectors_;
   ++selectors_;
+  const bool generated =
+      selector.pseudoElement == CssPseudoElement::kBefore || selector.pseudoElement == CssPseudoElement::kAfter;
+  (generated ? ruleGenerates_ : ruleStyles_) = true;
 }
 
 void CssRules::OnDeclaration(const CssDeclaration& declaration) noexcept {
@@ -553,14 +560,22 @@ void CssRules::OnRuleEnd() noexcept {
     return;
   }
   inRule_ = false;
+  // The table keeps `content` only for a rule that has a selector for a
+  // `::before` or an `::after`, the only rules from which the cascade reads
+  // it, and keeps nothing else for a rule that has no other selector.
+  const auto keeps = [this](std::size_t property) {
+    return settings_[property].set &&
+           (property == std::to_underlying(CssProperty::kContent) ? ruleGenerates_ : ruleStyles_);
+  };
   // How many properties it sets, and how many bytes storing them takes:
   // for each, its property, its form and its value.
   std::size_t set = 0;
   std::size_t bytes = 1;
-  for (const Setting& setting : settings_) {
-    if (!setting.set) {
+  for (std::size_t property = 0; property < kCssProperties; ++property) {
+    if (!keeps(property)) {
       continue;
     }
+    const Setting& setting = settings_[property];
     ++set;
     bytes += 2;
     if (setting.kind == CssValue::Kind::kKeyword || setting.kind == CssValue::Kind::kFamilies) {
@@ -574,7 +589,8 @@ void CssRules::OnRuleEnd() noexcept {
   }
   if (leftOut_ != LeftOut::kNo || ruleSelectors_ == 0 || set == 0) {
     // The table does not keep a rule with no selector that it could keep,
-    // or one that sets nothing, and does not count either as left out.
+    // or one that sets nothing that the cascade reads, and does not count
+    // either as left out.
     if (leftOut_ == LeftOut::kRoom) {
       ++leftOutForRoom_;
       cssRulesLeftOut.Add();
@@ -588,10 +604,10 @@ void CssRules::OnRuleEnd() noexcept {
   Store(rule_, top_);
   Push8(static_cast<std::uint8_t>(set));
   for (std::size_t property = 0; property < kCssProperties; ++property) {
-    const Setting& setting = settings_[property];
-    if (!setting.set) {
+    if (!keeps(property)) {
       continue;
     }
+    const Setting& setting = settings_[property];
     Push8(static_cast<std::uint8_t>(property));
     const std::uint8_t form =
         static_cast<std::uint8_t>(std::to_underlying(setting.kind) | (setting.important ? kImportant : 0U));
@@ -757,7 +773,12 @@ bool CssCascade::StepsMatch(std::size_t at, std::size_t count) noexcept {
   return true;
 }
 
-void CssCascade::Apply(std::uint16_t declarations, Rank rank, CssStyle& style, Ranks& ranks) const noexcept {
+void CssCascade::Apply(std::uint16_t declarations, Rank rank, CssPseudoElement pseudoElement, CssStyle& style,
+                       Ranks& ranks) const noexcept {
+  // A rule for a `::before` or an `::after` sets only what it generates, and
+  // a rule for the element or its first letter sets everything else.
+  const bool generated = pseudoElement == CssPseudoElement::kBefore || pseudoElement == CssPseudoElement::kAfter;
+  const std::size_t content = std::to_underlying(CssProperty::kContent);
   const std::uint8_t* memory = rules_.memory_;
   std::size_t at = declarations;
   const std::size_t count = memory[at++];
@@ -787,14 +808,18 @@ void CssCascade::Apply(std::uint16_t declarations, Rank rank, CssStyle& style, R
         break;
       }
     }
-    if (property >= kCssProperties) {
+    if (property >= kCssProperties || (property == content) != generated) {
       continue;
     }
+    const std::size_t into =
+        !generated ? property
+                   : std::to_underlying(pseudoElement == CssPseudoElement::kBefore ? CssProperty::kBeforeContent
+                                                                                   : CssProperty::kAfterContent);
     const Rank mine = rank | ((form & kImportant) != 0 ? Rank{1} << kRankImportant : Rank{0});
-    if (!style.Has(static_cast<CssProperty>(property)) || mine >= ranks.of[property]) {
-      style.values[property] = value;
-      style.set |= 1U << property;
-      ranks.of[property] = mine;
+    if (!style.Has(static_cast<CssProperty>(into)) || mine >= ranks.of[into]) {
+      style.values[into] = value;
+      style.set |= std::uint64_t{1} << into;
+      ranks.of[into] = mine;
     }
   }
 }
@@ -829,10 +854,11 @@ void CssCascade::Try(std::uint16_t chain, const Element& element, CssStyle& styl
     }
     const Rank rank = (Rank{rules_.Load(place + 4U)} << kRankSelector) | (Rank{order_[sheet]} << kRankSheet) | rule;
     work_ += memory[declarations];
-    if ((shape & kFirstLetter) != 0) {
-      Apply(declarations, rank, firstLetter, firstLetterRanks);
+    const auto pseudoElement = static_cast<CssPseudoElement>(shape & kPseudoElementMask);
+    if (pseudoElement == CssPseudoElement::kFirstLetter) {
+      Apply(declarations, rank, pseudoElement, firstLetter, firstLetterRanks);
     } else {
-      Apply(declarations, rank, style, ranks);
+      Apply(declarations, rank, pseudoElement, style, ranks);
     }
   }
 }
@@ -936,7 +962,8 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
       void OnSelector(const CssSelector& /*selector*/) noexcept override {}
       void OnDeclaration(const CssDeclaration& declaration) noexcept override {
         const auto property = std::size_t{std::to_underlying(declaration.property)};
-        if (property >= kCssProperties) {
+        // An element's own style has no `::before` or `::after`.
+        if (property >= kCssProperties || declaration.property == CssProperty::kContent) {
           return;
         }
         const Rank mine = (declaration.important ? Rank{1} << kRankImportant : Rank{0}) | (Rank{1} << kRankOwn);
@@ -945,7 +972,7 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
           // For a list of families, the cascade returns the family class,
           // as for a rule's, and not the names.
           style_.values[property].families = {};
-          style_.set |= 1U << property;
+          style_.set |= std::uint64_t{1} << property;
           ranks_.of[property] = mine;
         }
       }

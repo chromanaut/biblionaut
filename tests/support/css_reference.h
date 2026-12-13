@@ -57,7 +57,7 @@ class CssReference final : public epub::CssHandler {
   }
   void OnSelector(const epub::CssSelector& selector) noexcept override {
     Selector kept;
-    kept.firstLetter = selector.firstLetter;
+    kept.pseudoElement = selector.pseudoElement;
     kept.rank = selector.specificity;
     for (const epub::CssCompound& part : selector.compounds) {
       Compound compound;
@@ -103,7 +103,9 @@ class CssReference final : public epub::CssHandler {
   }
 
   // Opens an element, and sets `style` and `firstLetter` to the styles that the
-  // rules assign the element and its first letter.
+  // rules assign the element and its first letter. The `content` of the rules
+  // for its `::before` and `::after` goes into `style`, as kBeforeContent and
+  // kAfterContent.
   void Open(std::string_view name, const std::vector<std::pair<std::string, std::string>>& attributes,
             epub::CssStyle& style, epub::CssStyle& firstLetter) {
     ReferenceElement element;
@@ -134,10 +136,21 @@ class CssReference final : public epub::CssHandler {
         if (selector.compounds.size() > kMostParts || !Holds(selector, selector.compounds.size() - 1, place)) {
           continue;
         }
+        // A rule for a `::before` or an `::after` sets only what it generates,
+        // and any other rule sets everything else.
+        const bool before = selector.pseudoElement == epub::CssPseudoElement::kBefore;
+        const bool generated = before || selector.pseudoElement == epub::CssPseudoElement::kAfter;
         for (std::size_t d = 0; d < rule.declarations.size(); ++d) {
           const Declaration& declaration = rule.declarations[d];
-          (selector.firstLetter ? firstLetterSettings : settings)
+          if ((declaration.property == epub::CssProperty::kContent) != generated) {
+            continue;
+          }
+          const epub::CssProperty property = !generated ? declaration.property
+                                             : before   ? epub::CssProperty::kBeforeContent
+                                                        : epub::CssProperty::kAfterContent;
+          (selector.pseudoElement == epub::CssPseudoElement::kFirstLetter ? firstLetterSettings : settings)
               .push_back({.order = {declaration.important, false, selector.rank, order_[rule.sheet], r, d},
+                          .property = property,
                           .declaration = &declaration});
         }
       }
@@ -152,7 +165,11 @@ class CssReference final : public epub::CssHandler {
       }
     }
     for (std::size_t d = 0; d < own_.size(); ++d) {
-      settings.push_back({.order = {own_[d].important, true, 0, 0, 0, d}, .declaration = &own_[d]});
+      // An element's own style has no `::before` or `::after`.
+      if (own_[d].property != epub::CssProperty::kContent) {
+        settings.push_back(
+            {.order = {own_[d].important, true, 0, 0, 0, d}, .property = own_[d].property, .declaration = &own_[d]});
+      }
     }
     Settle(settings, style);
     Settle(firstLetterSettings, firstLetter);
@@ -213,7 +230,7 @@ class CssReference final : public epub::CssHandler {
   };
   struct Selector {
     std::vector<Compound> compounds;
-    bool firstLetter = false;
+    epub::CssPseudoElement pseudoElement = epub::CssPseudoElement::kNone;
     std::uint32_t rank = 0;
   };
   struct Declaration {
@@ -231,6 +248,7 @@ class CssReference final : public epub::CssHandler {
     // selector's rank, the sheet's place in the order, the rule, and the
     // declaration's place in the rule.
     std::tuple<bool, bool, std::uint32_t, std::size_t, std::size_t, std::size_t> order;
+    epub::CssProperty property = epub::CssProperty::kFontStyle;  // The property that it sets.
     const Declaration* declaration = nullptr;
   };
 
@@ -414,9 +432,9 @@ class CssReference final : public epub::CssHandler {
                      [](const Setting& a, const Setting& b) { return a.order < b.order; });
     style.set = 0;
     for (const Setting& setting : settings) {
-      const auto property = std::size_t{std::to_underlying(setting.declaration->property)};
+      const auto property = std::size_t{std::to_underlying(setting.property)};
       style.values[property] = setting.declaration->value;
-      style.set |= 1U << property;
+      style.set |= std::uint64_t{1} << property;
     }
   }
 

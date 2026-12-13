@@ -52,7 +52,7 @@ struct CssStyle {
   // the property as set.
   std::array<CssValue, kCssProperties> values{};
   // A bit for each property that was set, the first property's the lowest.
-  std::uint32_t set = 0;
+  std::uint64_t set = 0;
 
   bool Has(CssProperty property) const noexcept { return ((set >> unsigned{std::to_underlying(property)}) & 1U) != 0; }
   const CssValue& operator[](CssProperty property) const noexcept { return values[std::to_underlying(property)]; }
@@ -201,6 +201,10 @@ class CssRules final : public CssHandler {
   // The sheet and the rule being reported.
   bool inSheet_ = false;
   bool inRule_ = false;
+  // Whether the rule has a selector for an element or its first letter, and
+  // whether it has one for a `::before` or an `::after`.
+  bool ruleStyles_ = false;
+  bool ruleGenerates_ = false;
   LeftOut leftOut_ = LeftOut::kNo;
   Place ruleStart_;
   std::uint8_t sheet_ = 0;
@@ -284,8 +288,11 @@ class CssCascade final {
 
   // An element opens. Sets `style` to what the rules and the element's own
   // `style` attribute set for it, and `firstLetter` to what the rules set
-  // for its first letter ("p::first-letter"). For a list of font families,
-  // it returns the family class that the list resolves to, not the names.
+  // for its first letter ("p::first-letter"). Of the rules for its
+  // `::before` and `::after`, it reads only `content`, which it returns in
+  // `style` as CssProperty::kBeforeContent and kAfterContent. For a list of
+  // font families, it returns the family class that the list resolves to,
+  // not the names.
   void Open(std::string_view name, const XmlAttributes& attributes, CssStyle& style, CssStyle& firstLetter) noexcept;
   // Closes the element that opened last and has not closed yet.
   void Close() noexcept;
@@ -334,7 +341,10 @@ class CssCascade final {
   bool StepsMatch(std::size_t at, std::size_t count) noexcept;
   void Try(std::uint16_t chain, const Element& element, CssStyle& style, Ranks& ranks, CssStyle& firstLetter,
            Ranks& firstLetterRanks) noexcept;
-  void Apply(std::uint16_t declarations, Rank rank, CssStyle& style, Ranks& ranks) const noexcept;
+  // Sets in `style` what the declarations stored at `declarations` set
+  // for the part of an element that `pseudoElement` names.
+  void Apply(std::uint16_t declarations, Rank rank, CssPseudoElement pseudoElement, CssStyle& style,
+             Ranks& ranks) const noexcept;
 
   const CssRules& rules_;
   std::span<std::uint8_t> memory_;

@@ -448,7 +448,7 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
   record_.align = lines.align;
   record_.alignFromBook = lines.alignFromBook;
   record_.rightToLeft = lines.rightToLeft;
-  record_.spacesAsWritten = lines.spacesAsWritten;
+  record_.spacesAsWritten = lines.whiteSpace == StyleWhiteSpace::kAsWritten;
   record_.size = lines.text.size;
   record_.sizeFromBook = lines.text.sizeFromBook;
   record_.lineHeight = lines.lineHeight;
@@ -815,12 +815,12 @@ BlockChange DocumentBlocks::Picture() noexcept {
   return change;
 }
 
-bool DocumentBlocks::SpacesAsWrittenNow() const noexcept {
+StyleWhiteSpace DocumentBlocks::WhiteSpaceNow() const noexcept {
   ElementStyle said;
   if (stack_.Depth() != 0) {
     stack_.Passes(stack_.Depth() - 1, said);
   }
-  return said.spacesAsWritten;
+  return said.whiteSpace;
 }
 
 TextStyle DocumentBlocks::TextNow() const noexcept {

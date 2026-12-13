@@ -556,6 +556,14 @@ TEST(CssReader, ReadsEachPropertyItSupports) {
       {"quotes: none", "D quotes: none\n"},
       {"quotes: auto", "D quotes: auto\n"},
       {"quotes: initial", "D quotes: initial\n"},
+      // How white space is laid out.
+      {"white-space: normal", "D white-space: normal\n"},
+      {"white-space: nowrap", "D white-space: nowrap\n"},
+      {"white-space: pre", "D white-space: pre\n"},
+      {"white-space: Pre-Wrap", "D white-space: pre-wrap\n"},
+      {"white-space: pre-line", "D white-space: pre-line\n"},
+      {"white-space: break-spaces", "D white-space: break-spaces\n"},
+      {"white-space: inherit", "D white-space: inherit\n"},
   };
   for (const auto& [declaration, lines] : cases) {
     EXPECT_EQ(Declared(declaration), lines) << declaration;
@@ -585,6 +593,9 @@ TEST(CssReader, ExpandsMarginAndPaddingIntoTheFourSides) {
   EXPECT_EQ(Declared("content: open-quote \"x\""), "X value: content: open-quote \"x\"\n");
   EXPECT_EQ(Declared("content: attr(title)"), "X value: content: attr(title)\n");
   EXPECT_EQ(Declared("quotes: \"<\" \">\""), "X value: quotes: \"<\" \">\"\n");
+  // A browser's own name for a value, and the two-part form of CSS Text 4.
+  EXPECT_EQ(Declared("white-space: -moz-pre-wrap"), "X value: white-space: -moz-pre-wrap\n");
+  EXPECT_EQ(Declared("white-space: collapse wrap"), "X value: white-space: collapse wrap\n");
 }
 
 TEST(CssReader, KeepsOnlyTheMarkerTypeOfListStyle) {

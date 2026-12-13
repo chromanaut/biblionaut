@@ -1058,6 +1058,45 @@ void ChapterImporter::Collapsed(std::string_view text) noexcept {
   }
 }
 
+void ChapterImporter::LineEnd() noexcept {
+  // No white space stands before a line end, and after it only white space as
+  // written.
+  if (hand_.waiting != Waiting::kNothing) {
+    Settle(0, false);
+  }
+  hand_.spaced = false;
+  hand_.heldFill = 0;
+  hand_.heldOver = 0;
+  if (CarryBefore('\n', 1, writer_.BlockCharacters())) {
+    Carry();  // The block is full to its last character, which is a line end.
+  }
+  static_cast<void>(Wrote(writer_.Text("\n")));
+  hand_.ending = Ending::kLineEnd;
+  hand_.anchored = false;
+  hand_.atStart = true;
+  hand_.fresh = false;
+}
+
+void ChapterImporter::LineEnds(std::string_view text) noexcept {
+  // Between the line ends, white space collapses. A line end before the
+  // block's first text is dropped, as white space as written is there. Expat
+  // reports each line end as a text of its own, and no block begins at white
+  // space, so only a parser that did otherwise would reach that check.
+  std::size_t at = 0;
+  while (at < text.size() && status_ == ImportStatus::kOk) {
+    const std::size_t found = text.find('\n', at);
+    const std::size_t end = found == std::string_view::npos ? text.size() : found;
+    Collapsed(core::Part(text, at, end));
+    if (end == text.size()) {
+      break;
+    }
+    if (!hand_.fresh && status_ == ImportStatus::kOk) {
+      LineEnd();
+    }
+    at = end + 1;
+  }
+}
+
 void ChapterImporter::Hold(char blank) noexcept {
   if (blank == '\n') {
     hand_.heldFill = 0;  // Only what follows the last line end is kept.
@@ -1087,11 +1126,11 @@ void ChapterImporter::Told(std::string_view text) noexcept {
   if (change.begins) {
     Began();
   }
-  const bool asWritten = blocks_.SpacesAsWrittenNow();
+  const StyleWhiteSpace whiteSpace = blocks_.WhiteSpaceNow();
   if (!change.shown) {
     // White space where no block is open: if it is preserved, and a block
     // begins before any other element does, that block begins with it.
-    if (asWritten && !blocks_.InNothing()) {
+    if (whiteSpace == StyleWhiteSpace::kAsWritten && !blocks_.InNothing()) {
       for (const char blank : text) {
         Hold(blank);
       }
@@ -1101,10 +1140,16 @@ void ChapterImporter::Told(std::string_view text) noexcept {
   if (InRule()) {
     return;  // A rule has nothing in it.
   }
-  if (asWritten) {
-    AsWritten(text);
-  } else {
-    Collapsed(text);
+  switch (whiteSpace) {
+    case StyleWhiteSpace::kAsWritten:
+      AsWritten(text);
+      break;
+    case StyleWhiteSpace::kLineEnds:
+      LineEnds(text);
+      break;
+    case StyleWhiteSpace::kCollapsed:
+      Collapsed(text);
+      break;
   }
 }
 
@@ -1315,22 +1360,7 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
     OpenLink(attributes);
   }
   if (change.lineEnds && !InRule()) {
-    // No white space stands before a line end, and after it only white space as
-    // written.
-    if (hand_.waiting != Waiting::kNothing) {
-      Settle(0, false);
-    }
-    hand_.spaced = false;
-    hand_.heldFill = 0;
-    hand_.heldOver = 0;
-    if (CarryBefore('\n', 1, writer_.BlockCharacters())) {
-      Carry();  // The block is full to its last character, which is a line end.
-    }
-    static_cast<void>(Wrote(writer_.Text("\n")));
-    hand_.ending = Ending::kLineEnd;
-    hand_.anchored = false;
-    hand_.atStart = true;
-    hand_.fresh = false;
+    LineEnd();
   }
   if (IsPicture(name)) {
     const BlockChange picture = blocks_.Picture();

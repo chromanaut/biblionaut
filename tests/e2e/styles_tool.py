@@ -45,6 +45,9 @@ NOTHING = set("""area base basefont col colgroup datalist head link math meta no
 source style template title track""".split())
 NOT_SHOWN = {"math", "rt"}
 QUOTES = {"open-quote", "close-quote", "no-open-quote", "no-close-quote"}
+# What becomes of white space, for each value of `white-space` that keeps some of it.
+WHITE_SPACES = {"pre": "as written", "pre-wrap": "as written", "break-spaces": "as written",
+                "pre-line": "line ends"}
 # The marks that open and close a quotation, and a quotation inside another, in each language whose marks differ from
 # English's, as Unicode's CLDR 49 gives them (THIRD_PARTY.md), by the language's first subtag.
 ENGLISH_MARKS = "\u201C\u201D\u2018\u2019"
@@ -323,6 +326,7 @@ class Inside:
         self.marker = "disc"
         self.marker_from_book = False
         self.right_to_left = False
+        self.white_space = "collapsed"  # Or "line ends" (`pre-line`), or "as written" (`pre`).
         self.spaces_as_written = False
         self.lists = 0
         self.in_list = False
@@ -426,7 +430,7 @@ class Styles:
         self.languages: list[str] = []
         self.root_size = 1000
         self.left_out = {"styles_too_deep": 0, "page_margins": 0, "inherits_of_own": 0, "languages_left_out": 0,
-                         "breaks_avoided_before": 0, "not_shown": 0}
+                         "breaks_avoided_before": 0, "not_shown": 0, "nowraps_wrapped": 0}
         for element in root:
             self.go(element, [], 0, False)
         if language is not None:
@@ -627,9 +631,19 @@ class Styles:
             now.right_to_left = direction == "rtl"
         if now.right_to_left:
             out.append("C right-to-left")
-        now.spaces_as_written = outside.spaces_as_written or name in VERBATIM
+        # `nowrap` collapses white space as `normal` does, and its lines still wrap.
+        now.white_space = "as written" if name in VERBATIM else outside.white_space
+        asked = said.get("white-space")
+        if asked == "inherit":
+            now.white_space = outside.white_space
+        elif asked is not None:
+            now.white_space = WHITE_SPACES.get(asked, "collapsed")
+            self.left_out["nowraps_wrapped"] += 1 if asked == "nowrap" else 0
+        now.spaces_as_written = now.white_space == "as written"
         if now.spaces_as_written:
             out.append("C spaces-as-written")
+        elif now.white_space == "line ends":
+            out.append("C line-ends-as-written")
 
         # What is not inherited: the space around it.
         now.in_list = outside.in_list or name in LISTS
@@ -793,6 +807,8 @@ ol.toc { list-style-type: none } ul.sq { list-style: square inside } .roman { li
 .nq { quotes: none } .aq { quotes: auto } .iq { quotes: initial } q.plain::before, q.plain::after { content: '' }
 .say::before { content: open-quote } .say::after { content: close-quote } q.inh::after { content: inherit }
 q.no::before { content: no-open-quote } q.no::after { content: normal; content: no-close-quote }
+.pw { white-space: pre-wrap } .pl { white-space: PRE-LINE } .nw { white-space: nowrap } .wsn { white-space: normal }
+.wsi { white-space: inherit } .wsx { white-space: initial } .bs { white-space: break-spaces }
 """
 
 DOCUMENT = """<?xml version="1.0" encoding="utf-8"?>
@@ -805,7 +821,9 @@ DOCUMENT = """<?xml version="1.0" encoding="utf-8"?>
 <p class="plain small">Small <span class="big">big <span class="tiny">tiny <span class="none">nothing</span></span></span></p>
 <div class="px sans"><p class="rem face">In. <code>code <span class="unset">unset</span></code> <kbd class="sans">k</kbd></p>
 <pre class="mono">  as
-written <span>inside</span></pre><p><tt>tt</tt><samp>s</samp><var>v</var><cite>c</cite><dfn>d</dfn></p></div>
+written <span>inside</span></pre><pre class="wsn">collapsed <span class="wsi">inherited</span></pre>
+<p class="pw">kept <span class="pl">line ends <i class="nw">no wrap <b class="wsi">inherited</b></i></span>
+<span class="wsx">initial</span> <span class="bs">break spaces</span></p><p><tt>tt</tt><samp>s</samp><var>v</var><cite>c</cite><dfn>d</dfn></p></div>
 <p class="b6">six <span class="b5">five <span class="bolder">er <span class="lighter">light <strong>strong</strong>
 </span></span></span><span class="oblique caps">oc</span></p>
 <div class="osf"><p>78 <span class="lining">12 <span class="figures">34</span></span> <span class="caps">56</span></p></div>
@@ -873,6 +891,7 @@ def random_sheet(rng: random.Random) -> bytes:
         "border-top-style": ["solid", "none", "hidden", "inherit", "initial"],
         "border-bottom-width": ["0", "1px", "inherit", "initial", "0.1em"],
         "quotes": ["none", "auto", "inherit", "initial"],
+        "white-space": ["normal", "nowrap", "pre", "pre-wrap", "pre-line", "break-spaces", "inherit", "initial"],
         "content": ["open-quote", "close-quote", "no-open-quote", "no-close-quote", "none", "''", "inherit", "normal"],
     }
     selectors = ["html", "body", "p", "div", "span", "h1", "h3", "li", "ul", "ol", "i", "b", "sup", "td", "pre", "u",
@@ -988,11 +1007,17 @@ def main() -> int:
                "C align: center book\nC line-height: x1400 book\nC margin-top: 5.5em book\nC margin-right: 0 book\n"
                "C margin-bottom: 2.75em book\nC margin-left: 0 book\nC break-before\nC keep-with-next: no book\n" in text,
                "the first heading does not have the expected styles")
+        # `pre-line` keeps line ends, `nowrap` and what inherits it collapse, and a `pre` collapses where the book
+        # says `normal`.
+        expect("C line-ends-as-written\n< i\nC size: 1100 book\nC text: italic\nC family: sans book\n"
+               "C language: en-GB\nC align: justify book\nC indent: 1.65625em book\nC line-height: x1200 book\n"
+               "< b\n" in text and "C line-height: 20px book\nC margin-top: 1.09375em\n" in text,
+               "white-space did not apply as expected")
         expect("< small\nC size: 2292 book\nC text: bold\n" in text and
                "< dd\nC display: block\nC size: 1100 book\nC language: en-GB\nC line-height: x1400 book\n"
                "C margin-left: 40px\n>" in text, "the small or the dd does not have the expected styles")
         expect(left_out == {"styles_too_deep": 0, "page_margins": 11, "inherits_of_own": 12, "languages_left_out": 1,
-                            "breaks_avoided_before": 1, "not_shown": 2} and languages == 3,
+                            "breaks_avoided_before": 1, "not_shown": 2, "nowraps_wrapped": 1} and languages == 3,
                f"the second computation leaves out {left_out} of the document written for it, "
                f"with {languages} languages")
         lines += compare(tool, work, [], DOCUMENT, "the document with no sheet", known)[0]

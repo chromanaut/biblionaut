@@ -32,13 +32,18 @@ The pager does not read that bit yet, so a note's text appears on the pages wher
   Any run of white space in a block becomes one space, even across the elements it is written in.
   The importer keeps none at the start of a block, at its end, or on either side of a line end.
   It writes the space only when something follows it on its line, and assigns the space the style of the first white-space character in the run it stands for.
-- **Where white space is preserved** (`pre`), the importer keeps the text as it is, except for the white space before a block's first text.
+- **Where white space is preserved** (a `pre`, or `white-space: pre`, `pre-wrap` or `break-spaces`), the importer keeps the text as it is, except for the white space before a block's first text.
   It keeps only the part of that white space that follows the last line end, at most 64 bytes, and assigns it the style of the text.
   So the line end after `<pre>` does not make an empty line, and the first line keeps its indent.
   The importer keeps everything after the first text, including white space at the end of the block.
+- **Where only line ends are preserved** (`white-space: pre-line`), each line feed becomes a line end, as a `br` does, and the rest of the white space collapses as it does elsewhere.
+  The importer drops the line ends before a block's first text, as it drops the white space before the first text of a `pre`.
+  So an `address` that a book sets to `pre-line` keeps the lines it is written in, and the line feed after `<address>` does not make an empty line.
+  Which white space the importer keeps follows the element's computed `white-space` ([Computed element styles](element-styles.md)).
 - **`br`** becomes a line feed in the text.
   As in CSS, a line feed that ends a block's text ends the block's last line and does not add another.
   So a `br` alone in a block makes one empty line.
+  Where line ends are preserved, a line feed written after a `br` is a second line end, so the two make an empty line, as they do in a browser.
 - **A character written as an HTML named reference** (`&nbsp;`, `&mdash;`) becomes that character, where the parser reports the name ([XML](xml.md)).
   The importer knows 253 names: those of HTML 4.01, and `apos` (`epub/html_entities.h`).
   It drops any other name, and counts it.
@@ -66,7 +71,7 @@ The importer continues a longer paragraph in another block, and that block in an
   As for any other block, its place in the document is where the last tag before its first text began.
 - **Where the importer cuts a paragraph.**
   It cuts as near the limit as the text allows, at the place where someone reading the book is least likely to notice the cut:
-  - after a line end (a `br`, or a line feed in `pre` text) or the end of a sentence, once the block is within 512 characters of the limit (`kCarryNear`);
+  - after a line end (a `br`, or a line feed in text that keeps its line ends) or the end of a sentence, once the block is within 512 characters of the limit (`kCarryNear`);
   - at any space, once the block is within 256 characters of the limit (`kCarrySoon`);
   - in text with no such place, between two characters, never inside one.
 
@@ -76,7 +81,7 @@ The importer continues a longer paragraph in another block, and that block in an
   A sentence also ends at a Chinese or Japanese full stop, question mark or exclamation mark, followed by any closing marks; such a stop needs no space after it.
   When the importer cuts at a space, it drops the space, because the line breaks there in any case.
   Where there is no space, it drops nothing, and the next block continues with the next character.
-  The importer cuts `pre` text at a line end or at a space, and keeps the line end or the space.
+  The importer cuts text whose white space is kept as written at a line end or at a space, and keeps the line end or the space.
 - **Where the importer cuts only when nothing else will do.**
   It avoids cutting inside a link, because the link would end with the block, as every link does.
   It also avoids cutting where an id has been placed since the last text, because the cut would leave the id at the end of the block before, and not before the text it marks.
@@ -265,7 +270,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 5, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
+The first is 6, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).
@@ -439,7 +444,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
 ## Tests
 
 - `tests/unit/epub/chapter_import_test.cpp` imports documents written for each rule above into a bundle on storage the test owns, and reads each chapter back with `SegmentReader`.
-  It covers white space of every kind, `pre` text, character names, text styles, languages, ids, pictures, each field of a block's record, where a block began, and every way a block does or does not begin with a drop cap.
+  It covers white space of every kind, `pre` text, text that `white-space` keeps as written or whose line ends it keeps, character names, text styles, languages, ids, pictures, each field of a block's record, where a block began, and every way a block does or does not begin with a drop cap.
   For pictures, it covers which of the book's pictures each one is, for every kind of address, their declared sizes, and each way a picture block stands alone or does not.
   It also covers the sizes that the importer reads after it finishes the document, with no file, an unreadable file, a picture too large, a chapter cut short, and no sizer.
   For links, it covers links to other chapters, to places in their own document, out of the book, and to files that are not chapters, and links when the caller passes no `BookChapters`.
@@ -462,7 +467,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   The book's manifest lists pictures of each kind, some of them twice, one that the book does not have, and a file that is not a picture.
   The test works out each picture's number from the manifest on its own, and each size from the picture's file: a PNG's and a JPEG's with the second readings in [Pictures](pictures.md), and a GIF's and a drawing's by parsing the file itself.
 - `e2e.CarryTool` (`tests/e2e/carry_tool.py`) has `bn-bundle` import a chapter of paragraphs longer than a block may be, of every kind the rules cover, and reads the bundle with the format reader in `tests/e2e/segment_tool.py`.
-  The paragraphs are prose with and without sentence ends, Chinese with and without full stops, `pre` text with and without line ends, lines ended by `br`, a link and an id where a paragraph would be cut, a link longer than the room near the limit, and a paragraph in a cell.
+  The paragraphs are prose with and without sentence ends, Chinese with and without full stops, `pre` text with and without line ends, lines ended by `br`, lines ended by line feeds that `white-space: pre-line` keeps, a link and an id where a paragraph would be cut, a link longer than the room near the limit, and a paragraph in a cell.
   Working from the document's own text, and using none of the importer's code, the test checks each paragraph against what the rules promise:
   - no block exceeds the limit, and no block reaches it except with a line end;
   - each block of a cut paragraph after the first records that it continues the paragraph, and the end of each block but the last records that the next block continues it;

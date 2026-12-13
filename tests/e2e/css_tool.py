@@ -237,6 +237,7 @@ def families(text: str) -> str:
 CONTENTS = {word: word for word in ("none", "normal", "open-quote", "close-quote", "no-open-quote",
                                     "no-close-quote")}
 QUOTES = {"none": "none", "auto": "auto"}
+WHITE_SPACES = {word: word for word in ("normal", "nowrap", "pre", "pre-wrap", "pre-line", "break-spaces")}
 FAMILY_KEYWORDS = {"serif": "serif", "ui-serif": "serif", "math": "serif", "sans-serif": "sans", "system-ui": "sans",
                    "ui-sans-serif": "sans", "monospace": "mono", "ui-monospace": "mono", "cursive": "script",
                    "fantasy": "other"}
@@ -599,6 +600,8 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
     elif prop == "quotes":
         # The marks that a book lists itself are not read.
         understood = words("quotes", QUOTES)
+    elif prop == "white-space":
+        understood = words("white-space", WHITE_SPACES)
     elif prop == "content":
         # An empty string generates no more than `none` does; any other string is not read.
         if value in ('""', "''"):
@@ -1294,7 +1297,7 @@ p[a=b, b { margin: 0 }
                   "text-align", "text-decoration", "display", "float", "page-break-before", "break-inside", "color",
                   "text-transform", "list-style-type", "list-style", "list-style-position", "border", "border-top",
                   "border-bottom", "border-style", "border-width", "border-top-style", "border-bottom-width",
-                  "border-left", "border-color", "content", "quotes"]
+                  "border-left", "border-color", "content", "quotes", "white-space"]
     values = ["0", "1em", "-1.5em", "12pt", "2.54cm", "150%", "1.2", "auto", "inherit", "normal", "bold", "italic",
               "small-caps", "none", "left", "always", "avoid", "center", "underline", "700", "x-large", "1e3px",
               "3 em", "5vh", "calc(1px + 2px)", "Georgia, serif", "\"Gill Sans\"", "+.5in", "10mm", "1q", "2ex",
@@ -1307,7 +1310,8 @@ p[a=b, b { margin: 0 }
               "1px 2px 3px 4px", "solid none dotted", "rgba(0,0,0,.5) 1px", "transparent", "oldstyle-nums",
               "tabular-nums OldStyle-Nums", "lining-nums oldstyle-nums", "normal oldstyle-nums", "ordinal",
               "open-quote", "Close-Quote", "no-open-quote", "no-close-quote", "\"\"", "''", "\"x\"", "' '",
-              "open-quote close-quote", "\"«\" \"»\""]
+              "open-quote close-quote", "\"«\" \"»\"", "pre", "Pre-Wrap", "pre-line", "nowrap", "break-spaces",
+              "-moz-pre-wrap", "pre nowrap"]
     lines = []
     for _ in range(400):
         selector = rng.choice(["p", "div.a", ".b > i", "h1, h2", "a:link", "p::first-letter", "td[x]", "u + s", "*",

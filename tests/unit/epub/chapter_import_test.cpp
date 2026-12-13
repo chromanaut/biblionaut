@@ -556,14 +556,59 @@ TEST(ChapterImport, WritesASpaceBetweenTextAsWrittenAndTextThatIsNot) {
   EXPECT_EQ(f.Texts(), Strings({"Before {0/0/3/0/1000}  x  {0/0/0/0/1000} after {0/0/3/0/1000}y"}));
 }
 
+TEST(ChapterImport, KeepsTextAsWrittenWhereTheBooksWhiteSpaceSaysSo) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p class='pw'>  kept  as\nwritten  </p><p class='bs'>a  b</p>"
+                          "<pre class='n'>  collapsed\n  again </pre><p class='nw'>no  wrap\nhere</p>"),
+                     ".pw { white-space: pre-wrap } .bs { white-space: break-spaces } .n { white-space: normal } "
+                     ".nw { white-space: nowrap }"),
+            ImportStatus::kOk);
+  // `pre-wrap` and `break-spaces` keep white space as a `pre` does. A `pre`
+  // that the book declares `normal` collapses it, and so does `nowrap`.
+  EXPECT_EQ(f.Texts(), Strings({"  kept  as\\nwritten  ", "a  b", "{0/0/3/0/1000}collapsed again", "no wrap here"}));
+  EXPECT_TRUE(Has(f.blocks.at(0).style.breaking, bn::epub::kBreakSpaceAsWritten));
+  EXPECT_TRUE(Has(f.blocks.at(1).style.breaking, bn::epub::kBreakSpaceAsWritten));
+  EXPECT_FALSE(Has(f.blocks.at(2).style.breaking, bn::epub::kBreakSpaceAsWritten));
+  EXPECT_FALSE(Has(f.blocks.at(3).style.breaking, bn::epub::kBreakSpaceAsWritten));
+}
+
+TEST(ChapterImport, KeepsTheLineEndsOfTextThatTheBookDeclaresPreLine) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<address>\n\n  Line  one, \n  line two.\n\n  After an empty line.\n</address>"
+                          "<p class='pl'>a <i>\n</i> b<span class='n'>\nc</span>\n<b class='pw'> d </b></p>"
+                          "<div class='pl'>\n<p>\ninside\n</p>\n</div>"),
+                     "address { white-space: pre-line } .pl { white-space: pre-line } .n { white-space: normal } "
+                     ".pw { white-space: pre-wrap }"),
+            ImportStatus::kOk);
+  // Each line end is kept, and each run of other white space becomes one
+  // space, which the importer leaves out beside a line end. Line ends before a
+  // block's first text are left out, as the white space before a `pre`'s
+  // first text is.
+  EXPECT_EQ(f.Texts(), Strings({"{2/0/0/0/1000}Line one,\\nline two.\\n\\nAfter an empty line.\\n",
+                                "a\\nb c\\n{1/0/0/0/1000} d ", "inside\\n"}));
+  EXPECT_FALSE(Has(f.blocks.at(0).style.breaking, bn::epub::kBreakSpaceAsWritten));
+}
+
+TEST(ChapterImport, MakesAnEmptyLineOfALineFeedAfterABrWhereLineEndsAreKept) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p class='pl'>a<br/>\nb</p><pre>c<br/>\nd</pre><p>e<br/>\nf</p>"),
+                     ".pl { white-space: pre-line }"),
+            ImportStatus::kOk);
+  // As in a browser, a line feed written after a `br` is a second line end
+  // where line ends are kept, and collapses where they are not.
+  EXPECT_EQ(f.Texts(), Strings({"a\\n\\nb", "{0/0/3/0/1000}c\\n\\nd", "e\\nf"}));
+}
+
 TEST(ChapterImport, ImportsTheSameChapterFromPiecesOfAnySize) {
   const std::string document = Page(
       "<p>Runs  of   white <b> space </b> and <i>more</i>.</p><pre>\n   as\n  written  \n</pre>"
-      "<p class='f'>&ldquo;A capital, and&nbsp;a name.</p><p><span class='d'>T</span>he end. <br/> </p>");
-  const std::string_view sheet = ".f::first-letter { float: left; font-size: 3em } .d { float: left }";
+      "<p class='f'>&ldquo;A capital, and&nbsp;a name.</p><p><span class='d'>T</span>he end. <br/> </p>"
+      "<address>\n  One  line,\n\n  another. \n</address>");
+  const std::string_view sheet =
+      ".f::first-letter { float: left; font-size: 3em } .d { float: left } address { white-space: pre-line }";
   ImportFixture whole;
   ASSERT_EQ(whole.Import(document, sheet), ImportStatus::kOk);
-  ASSERT_EQ(whole.blocks.size(), 4U);
+  ASSERT_EQ(whole.blocks.size(), 5U);
   for (const std::size_t piece : {1U, 2U, 3U, 7U, 64U}) {
     ImportFixture f;
     f.book.pieceBytes = piece;

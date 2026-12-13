@@ -539,13 +539,50 @@ constexpr std::uint16_t kIndentFromBook = 1U << 5U;
 constexpr std::uint16_t kLineFromBook = 1U << 6U;
 constexpr std::uint16_t kMarkerFromBook = 1U << 7U;
 constexpr std::uint16_t kRightToLeft = 1U << 8U;
-constexpr std::uint16_t kSpacesAsWritten = 1U << 9U;
-constexpr std::uint16_t kInList = 1U << 10U;    // It is a list (a list of terms included), or inside one.
-constexpr std::uint16_t kNoQuotes = 1U << 11U;  // `quotes: none`.
+constexpr std::uint16_t kSpacesAsWritten = 1U << 9U;  // StyleWhiteSpace::kAsWritten.
+constexpr std::uint16_t kInList = 1U << 10U;          // It is a list (a list of terms included), or inside one.
+constexpr std::uint16_t kNoQuotes = 1U << 11U;        // `quotes: none`.
 // What it generates after its content: a StyleQuote, in three bits.
 constexpr unsigned kAfterShift = 12;
 constexpr std::uint16_t kAfterMask = 7U << kAfterShift;
 static_assert(std::to_underlying(StyleQuote::kNoClose) <= 7);
+constexpr std::uint16_t kLineEndsAsWritten = 1U << 15U;  // StyleWhiteSpace::kLineEnds.
+
+// The flag that records a white-space setting, and the setting a level's
+// flags record.
+std::uint16_t WhiteSpaceFlag(StyleWhiteSpace whiteSpace) noexcept {
+  switch (whiteSpace) {
+    case StyleWhiteSpace::kCollapsed:
+      return 0;
+    case StyleWhiteSpace::kLineEnds:
+      return kLineEndsAsWritten;
+    case StyleWhiteSpace::kAsWritten:
+      return kSpacesAsWritten;
+  }
+  return 0;
+}
+
+StyleWhiteSpace WhiteSpaceOf(std::uint16_t flags) noexcept {
+  if ((flags & kSpacesAsWritten) != 0) {
+    return StyleWhiteSpace::kAsWritten;
+  }
+  return (flags & kLineEndsAsWritten) != 0 ? StyleWhiteSpace::kLineEnds : StyleWhiteSpace::kCollapsed;
+}
+
+// The white-space setting that a keyword of `white-space` declares, other
+// than `inherit`.
+StyleWhiteSpace WhiteSpaceDeclared(CssKeyword keyword) noexcept {
+  switch (keyword) {
+    case CssKeyword::kPre:
+    case CssKeyword::kPreWrap:
+    case CssKeyword::kBreakSpaces:
+      return StyleWhiteSpace::kAsWritten;
+    case CssKeyword::kPreLine:
+      return StyleWhiteSpace::kLineEnds;
+    default:
+      return StyleWhiteSpace::kCollapsed;  // `normal`, `nowrap`, and `initial`.
+  }
+}
 
 }  // namespace
 
@@ -581,6 +618,20 @@ const char* StyleLeftOutName(StyleLeftOut kind) noexcept {
       return "break-before avoid";
     case StyleLeftOut::kNotShown:
       return "mathematics or ruby annotation";
+    case StyleLeftOut::kNowrap:
+      return "white-space nowrap";
+  }
+  return "?";
+}
+
+const char* StyleWhiteSpaceName(StyleWhiteSpace whiteSpace) noexcept {
+  switch (whiteSpace) {
+    case StyleWhiteSpace::kCollapsed:
+      return "collapsed";
+    case StyleWhiteSpace::kLineEnds:
+      return "line ends as written";
+    case StyleWhiteSpace::kAsWritten:
+      return "as written";
   }
   return "?";
 }
@@ -719,7 +770,7 @@ void StyleStack::Passes(std::size_t index, ElementStyle& said) const noexcept {
   said.marker = static_cast<StyleMarker>(level.marker);
   said.markerFromBook = (level.flags & kMarkerFromBook) != 0;
   said.rightToLeft = (level.flags & kRightToLeft) != 0;
-  said.spacesAsWritten = (level.flags & kSpacesAsWritten) != 0;
+  said.whiteSpace = WhiteSpaceOf(level.flags);
   said.noQuotes = (level.flags & kNoQuotes) != 0;
 }
 
@@ -986,7 +1037,16 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
       said.rightToLeft = false;
     }
   }
-  said.spacesAsWritten = (outside.flags & kSpacesAsWritten) != 0 || (kind.flags & kPre) != 0;
+  // What becomes of its white space: what it inherits, until its element
+  // type or the book declares otherwise.
+  said.whiteSpace = (kind.flags & kPre) != 0 ? StyleWhiteSpace::kAsWritten : WhiteSpaceOf(outside.flags);
+  if (style.Has(CssProperty::kWhiteSpace)) {
+    const CssKeyword keyword = style[CssProperty::kWhiteSpace].keyword;
+    said.whiteSpace = keyword == CssKeyword::kInherit ? WhiteSpaceOf(outside.flags) : WhiteSpaceDeclared(keyword);
+    if (keyword == CssKeyword::kNowrap) {
+      Count(StyleLeftOut::kNowrap);
+    }
+  }
 
   // The quotation marks it generates before and after its content, which
   // only an element that the stack stores generates, and which marks show.
@@ -1169,8 +1229,8 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
         (said.alignFromBook ? kAlignFromBook : 0U) | (said.hasIndent ? kHasIndent : 0U) |
         (said.indentFromBook ? kIndentFromBook : 0U) | (said.lineHeightFromBook ? kLineFromBook : 0U) |
         (said.markerFromBook ? kMarkerFromBook : 0U) | (said.rightToLeft ? kRightToLeft : 0U) |
-        (said.spacesAsWritten ? kSpacesAsWritten : 0U) | (list || inList ? kInList : 0U) |
-        (said.noQuotes ? kNoQuotes : 0U) | (unsigned{std::to_underlying(said.after)} << kAfterShift));
+        WhiteSpaceFlag(said.whiteSpace) | (list || inList ? kInList : 0U) | (said.noQuotes ? kNoQuotes : 0U) |
+        (unsigned{std::to_underlying(said.after)} << kAfterShift));
     Store(depth_, level);
   }
   ++depth_;

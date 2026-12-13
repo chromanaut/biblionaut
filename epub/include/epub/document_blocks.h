@@ -155,8 +155,8 @@ struct BlockRecord {
   StyleAlign align = StyleAlign::kUnset;
   bool alignFromBook = false;
   bool rightToLeft = false;
-  bool spacesAsWritten = false;
-  std::uint16_t size = 1000;  // Thousandths of the reader's text size.
+  bool spacesAsWritten = false;  // StyleWhiteSpace::kAsWritten.
+  std::uint16_t size = 1000;     // Thousandths of the reader's text size.
   bool sizeFromBook = false;
   StyleLineHeight lineHeight;
   bool lineHeightFromBook = false;
@@ -312,11 +312,11 @@ class DocumentBlocks final {
   // block begins.
   bool HasBlock() const noexcept { return open_; }
   const BlockRecord& Record() const noexcept { return record_; }
-  // The style of text at the document's current position; whether its white
-  // space is as written; and whether text there is shown nowhere, inside a
+  // The style of text at the document's current position; what becomes of
+  // its white space; and whether text there is shown nowhere, inside a
   // hidden element or a drawing.
   TextStyle TextNow() const noexcept;
-  bool SpacesAsWrittenNow() const noexcept;
+  StyleWhiteSpace WhiteSpaceNow() const noexcept;
   bool InNothing() const noexcept { return hiddenFrom_ != kNone || drawingFrom_ != kNone; }
 
   // The StyleStack that it walks through the document with: for the languages'

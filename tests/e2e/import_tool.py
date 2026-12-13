@@ -384,8 +384,8 @@ class Chapter:
 
     def gather(self) -> None:
         """Puts what lies in each block into the block's list: its characters, each with whether white space is kept
-        as written where it stands and the element whose text it is; its line ends, pictures and ids; and the end of
-        the floated text that the block began with."""
+        as written where it stands and the element whose text it is; its line ends, those of `br` and those that
+        `pre-line` keeps; its pictures and ids; and the end of the floated text that the block began with."""
         block = None
         tag = 0
         before: list[str] = []   # White space as written since the last block or boundary.
@@ -418,9 +418,11 @@ class Chapter:
                 continue  # A rule has nothing in it.
             elif what == "text":
                 _, text, element = event
-                as_written = element.came["lines"].spaces_as_written
+                white_space = element.came["lines"].white_space
+                as_written = white_space == "as written"
                 if block is not None:
-                    block["things"] += [("character", ch, as_written, element) for ch in text]
+                    block["things"] += [("line end",) if ch == "\n" and white_space == "line ends" else
+                                        ("character", ch, as_written, element) for ch in text]
                 elif as_written:
                     before += list(text)
             elif block is not None:
@@ -477,7 +479,9 @@ class Chapter:
             if what in ("id", "float ends", "a", "/a"):
                 out.append(thing)
                 continue
-            if what == "br":
+            if what == "line end" and at < first:
+                continue  # A line end that `pre-line` keeps is dropped before the block's first text.
+            if what in ("br", "line end"):
                 out.append(("text", None, b"\n", False))
                 space, begun, kept, over = None, False, [], 0
                 continue
@@ -757,6 +761,8 @@ code { font-family: monospace } h2 { font-size: 2em } .u { text-decoration: unde
 .sized { width: 20px; height: 50% } .half { height: 3em } .up { vertical-align: super }
 .plainq::before, .plainq::after { content: "" } .noq { quotes: none } .yesq { quotes: auto }
 .opens::before { content: open-quote } .closes::after { content: close-quote } .deeper::before { content: no-open-quote }
+.pw { white-space: pre-wrap } .pl { white-space: pre-line } .nw { white-space: nowrap } .norm { white-space: normal }
+.bs { white-space: break-spaces } .inh { white-space: inherit } address { white-space: pre-line }
 """
 
 LONG_ID = "i" * 255
@@ -796,6 +802,28 @@ one already: \u2329x\u232a \u1f77 \u00ea&#x323;; marks out of order, \u064a\u065
     + " " * 70
     + """more white space than is held</pre><pre><br/>  after a line end</pre><pre>  <img src="a.png" alt="p"/>  </pre>
 <pre>a<span id="in-pre">  </span>b</pre>
+<h2>As CSS says</h2>
+<p class="pw">  kept  as
+written  </p><p class="bs">break  spaces</p><pre class="norm">  collapsed
+  again  </pre><pre class="nw">no  wrap
+here</pre>
+<address>
+  Line ends  kept,
+  spaces  collapsed.
+
+  After an empty line.
+</address>
+<p class="pl"><br/>
+After a br, <span class="pw">  kept  </span> and <i class="norm">a
+b</i> <b class="inh">c
+d</b> then
+ <span class="norm">collapsed
+</span>
+</p><div class="pl"><p>
+inside
+</p> between
+<p class="norm">a
+b</p></div>
 <h2>Ids</h2>
 <p id="p2">An id <a id="a1"/>in a line, <span id="s1">on a span</span>, <a name="named">by a name</a>, <A name="capital">in capitals</A>,
 <a id="both" name="not-this">both</a>, <a id="">none</a>, at the end<a id="at-end"/></p>
@@ -982,7 +1010,9 @@ def random_document(rng: random.Random) -> bytes:
         if rng.random() < 0.2:
             text += " style='" + rng.choice(["font-size: 2em; margin: 1em", "display: block", "float: left",
                                              "float: left", "display: inline", "display: none", "font-weight: bold",
-                                             "page-break-after: always", "display: list-item"]) + "'"
+                                             "page-break-after: always", "display: list-item",
+                                             "white-space: pre-line", "white-space: pre-wrap",
+                                             "white-space: normal"]) + "'"
         text += ">" + rng.choice(words)
         for _ in range(rng.choice([0, 0, 1, 2, 3]) if depth < 7 else 0):
             text += element(depth + 1) + rng.choice(words)

@@ -4,7 +4,7 @@ The cascade reports what a book's rules declare for an element, exactly as the s
 `epub/style_stack.h` computes the rest.
 A `StyleStack` walks a document alongside the cascade and, as each element opens, reports that element's computed style:
 
-- **what the element inherits from its parent**: the size of its text and how the text is styled, its language, how its lines are aligned and spaced, how far its first line is indented, and the marker before the items of a list;
+- **what the element inherits from its parent**: the size of its text and how the text is styled, its language, how its lines are aligned and spaced, how far its first line is indented, what becomes of its white space, and the marker before the items of a list;
 - **what HTML's user-agent style sheet sets for its element type**: an `h1` is large and bold, a `blockquote` is indented on both sides, `i` is italic, a `pre` preserves its white space;
 - **the book's values resolved to amounts**: a font size as thousandths of the reader's own text size, and a length as the sum of three amounts, so that lengths in different units can be added together.
   The three amounts are a fraction of the reader's text size (in 64ths), a number of pixels (in 8ths) and a fraction of the page's text width (in 64ths of a percent).
@@ -47,6 +47,11 @@ It decides which elements' text goes into which paragraph, and the space between
   `center`, `th` and `caption` are centered by default.
   Once a rule declares a first-line indent, the stack resolves it to an amount, and descendants inherit that amount.
   The line height is a multiple of the font size (given as a plain number, an em or a percentage) or a length.
+- **White space** (`white-space`) is inherited.
+  `pre`, `listing`, `plaintext` and `xmp` keep their white space as written until the book declares otherwise.
+  `pre`, `pre-wrap` and `break-spaces` keep white space as written, and `pre-line` keeps only line ends and collapses each run of other white space.
+  `normal` collapses all of it, and so does `nowrap`, which the stack counts: a page is too narrow for lines that do not wrap, so the lines of every value wrap.
+  The importer applies this to the text ([Importing a chapter](chapter-import.md)).
 - **Lists.**
   The list sets the marker before each item: a disc, a circle or a square for a `ul`, according to how deeply it is nested among lists, and a number for an `ol`.
   The `type` attribute overrides that, and the book's `list-style-type` overrides both.
@@ -95,7 +100,8 @@ Besides the treatment of mathematics, ruby annotations and `inherit` described a
 - `inherit` on a property that is not inherited;
 - a language that there was no room to keep;
 - "no page break before this element", which nothing implements;
-- mathematics or a ruby annotation.
+- mathematics or a ruby annotation;
+- `white-space: nowrap`, whose lines still wrap.
 
 **Memory.**
 The stack works in memory that its caller provides: 360 bytes for the language tags, then 28 bytes for each open element.
@@ -160,6 +166,7 @@ The font family class is the book's at every level, inherited from the `body`.
 The stack ignores the `body`'s own side margins, 5% each.
 `F` lines describe a first letter: here, three times its paragraph's font size.
 `C before` and `C after` lines name what an element generates before and after its content, and `C quotes: none` marks an element whose quotes show no marks.
+`C spaces-as-written` marks an element whose white space is kept as written, and `C line-ends-as-written` one whose line ends are kept.
 For `<p>She said <q>go</q>.</p>`, the `q` prints:
 
 ```
@@ -172,7 +179,7 @@ C after: close-quote
 With `--sum` the tool prints one line, with the checksum of those lines and the counts of what was ignored:
 
 ```
-styles 102c8947 elements=8 lines=62 table_bytes=307 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0
+styles 102c8947 elements=8 lines=62 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0 nowraps_wrapped=0
 ```
 
 `tools/check-books.py --css-report` totals what the stack reports over the first documents of each book in a folder.
@@ -181,6 +188,7 @@ Over `corpus/`:
 ```
 Computed element styles, in the 141 documents that the script compared: 15299 elements, with 80393 lines of computed values:
   languages a document's elements name between them: 1 at the median, 2 for nine in ten, 3 at the most
+  left out:    408  in    7 books  white-space nowrap
   left out:    140  in   14 books  page margin or padding
   left out:     72  in    1 books  mathematics or ruby annotation
   left out:      2  in    2 books  break-before avoid

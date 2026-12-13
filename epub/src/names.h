@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <string_view>
 
+#include "epub/xml.h"
+
 // Helpers for the names and the lists of words in a book's XML, used only by
 // this part's own sources.
 
@@ -16,6 +18,11 @@ inline bool SameButForCase(std::string_view a, std::string_view b) noexcept {
   return a.size() == b.size() &&
          std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return AsciiLower(x) == AsciiLower(y); });
 }
+
+// Whether an attribute is a `type` with a prefix, as `epub:type` is. A `type`
+// with none is something else: the kind of file a link leads to, or how an
+// `ol` numbers its items.
+inline bool IsPrefixedType(std::string_view name) noexcept { return name.size() > 4 && XmlLocalName(name) == "type"; }
 
 // Whether `word` is one of the space-separated words in `list`.
 inline bool HasWord(std::string_view list, std::string_view word) noexcept {

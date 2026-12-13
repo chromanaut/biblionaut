@@ -221,7 +221,9 @@ inline constexpr std::uint16_t kBreakKeepWithNext = 1U << 1U;
 inline constexpr std::uint16_t kBreakKeepTogether = 1U << 2U;
 inline constexpr std::uint16_t kBreakSpaceAsWritten = 1U << 3U;  // `pre`.
 inline constexpr std::uint16_t kBreakFloated = 1U << 4U;
-inline constexpr std::uint16_t kBreakNote = 1U << 5U;     // It is a note's text.
+// It is a note's text: it began inside an element that the book marks as a
+// note (document_blocks.h). Nothing that lays out a page reads it yet.
+inline constexpr std::uint16_t kBreakNote = 1U << 5U;
 inline constexpr std::uint16_t kBreakCentred = 1U << 6U;  // By margins that are `auto`.
 // The block carries on the block before it: the two are one paragraph,
 // which the importer cut where it was longer than a block may be

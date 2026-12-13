@@ -60,6 +60,15 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
 - **Floated and centered blocks.**
   A block inside a floated block element records that it is floated.
   A block whose element has a width and `auto` for both side margins, which is how a book centers a block, records that it is centered, and records the width.
+- **A note's text.**
+  A block that begins inside a note records that it is a note's text.
+  A note is an element that the book marks as one, as the EPUB and DPUB-ARIA vocabularies name a note: its prefixed `type` (`epub:type`) has the word `footnote`, `endnote` or `rearnote`, or its `role` has the word `doc-footnote` or `doc-endnote`.
+  The bare word `note` does not make a note: books mark callout boxes, sections about their sources and whole chapters of notes with it, and none of those is a note that a reference leads to.
+  `DocumentBlocks` compares the words as written, in the case the vocabularies give them, as the importer does for a note's reference ([Importing a chapter](chapter-import.md)).
+  A `type` with no prefix is no note: an `ol`'s `type` numbers its items.
+  The words that name a whole list of notes (`footnotes`, `endnotes`, `doc-endnotes`) do not make a note, so the heading of such a list is not a note's text, and each note inside it is.
+  A block that began before a note opened, such as a paragraph with an inline note inside it, is not a note's text.
+  The record only says what the block is: `DocumentBlocks` reports a note's text where the book puts it, like any other block.
 - **Where its cell is.**
   A block that begins inside a table cell (a `td` or a `th` that is a block element), whether it is the cell's first block or a later one, records:
   - which table of the document the cell is in, counted from 0 in the order the tables open;
@@ -115,7 +124,7 @@ Such an element, if it is a block element, still ends the open block when it ope
 It also ends the open block when it closes, if it is no more than 64 levels deeper than the deepest kept element.
 What it sets when it opens still counts: its top margin and padding, a page break before it, and its first-letter style.
 What would have waited until it closed does not count, and neither do its sides or the kind it would assign to a block.
-One call does the work of the `StyleStack`'s call, reads each byte of a text at most once, and, where a block begins, looks once at each kept open element and each open table.
+One call does the work of the `StyleStack`'s call, reads an element's attributes at most twice more (for whether it is a note, and for a list's or an item's number), reads each byte of a text at most once, and, where a block begins, looks once at each kept open element and each open table.
 An element of a table looks at each of the 64 columns at most twice.
 `MostWorkFor()` returns the most work a call can do.
 
@@ -171,14 +180,14 @@ E
 `R` is one value of the block's record: there is a line for each value that differs from the record of a block for which the book sets nothing, with `book` after a value that the book set.
 `S` is the style of the text from that point on, and `E` ends the block.
 `L` ends a line, `P` is a picture, and `F` marks where the floated text that began the block ends.
-A block in a cell has a line `R cell: table 0 row 1 column 2 spans 1x2 header depth 1`, with `header` only for a `th`.
+A block in a cell has a line `R cell: table 0 row 1 column 2 spans 1x2 header depth 1`, with `header` only for a `th`, and a note's text has a line `R note`.
 The heading has 3 em of space above it, which is its own `margin-top: 2em` at one and a half times the reader's text size.
 The paragraph after it has 1.5 em, which is the heading's bottom margin, because the paragraph's own top margin is zero.
 The last paragraph's first letter is three times the text's size, and floated.
 With `--sum` it prints one line, with the checksum of those lines and the counts:
 
 ```
-blocks b58446c6 elements=8 lines=35 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 blocks=4 paragraphs=3 headings=1 list_items=0 rules=0 cells=0 line_ends=0 pictures=0 markers=0 first_letters=1 floated_letters=1 begin_floated=0 floated=0 centered=0 in_cells=0 tables_left_out=0 lists_left_out=0 drawings_left_out=0 blocks_most_work=5 work_over=0 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0
+blocks b58446c6 elements=8 lines=35 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 blocks=4 paragraphs=3 headings=1 list_items=0 rules=0 cells=0 line_ends=0 pictures=0 markers=0 first_letters=1 floated_letters=1 begin_floated=0 floated=0 notes=0 centered=0 in_cells=0 tables_left_out=0 lists_left_out=0 drawings_left_out=0 blocks_most_work=5 work_over=0 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0
 ```
 
 `tools/check-books.py --css-report` totals the blocks over the first documents of each book in a folder.
@@ -194,6 +203,7 @@ The blocks of the 141 documents that the script compared: 6895 blocks:
          1  in    1 books  of those, floated: a drop cap
          0  in    0 books  a block that begins in floated text
         12  in    1 books  a block inside a floated element
+         8  in    2 books  a block of a note's text
         53  in    4 books  a block centered by its margins
        930  in   11 books  a block in a table cell, which records where the cell is
          0  in    0 books  a table nested deeper than the tracked depth, or a rowspan beyond the tracked columns

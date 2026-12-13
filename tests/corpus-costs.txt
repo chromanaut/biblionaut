@@ -816,7 +816,7 @@ idpf-epub3-samples/moby-dick.epub: import: made: 8 reads of 29 KB, 13 writes of 
 idpf-epub3-samples/moby-dick.epub: import: chapter 0: whole, 1 block, 1 character, 125 bytes, 0 left out, directory 43bd84f6; 0 dropped, 81 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 1: whole, 1 block, 1 character, 125 bytes, 0 left out, directory 99c46507; 0 dropped, 54 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 2: whole, 8 blocks, 164 characters, 1200 bytes, 0 left out, directory 682a6a5e; 0 dropped, 32 steps.
-idpf-epub3-samples/moby-dick.epub: import: chapter 3: whole, 4 blocks, 540 characters, 1034 bytes, 0 left out, directory 965c7101; 0 dropped, 31 steps.
+idpf-epub3-samples/moby-dick.epub: import: chapter 3: whole, 4 blocks, 540 characters, 1036 bytes, 0 left out, directory b18f7f2b; 0 dropped, 31 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 4: whole, 21 blocks, 1139 characters, 3058 bytes, 0 left out, directory 031dfbd6; 0 dropped, 31 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 5: whole, 227 blocks, 20337 characters, 39778 bytes, 0 left out, directory 73b2e82b; 0 dropped, 85 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 6: whole, 18 blocks, 12251 characters, 14353 bytes, 0 left out, directory 0688b5b0; 0 dropped, 44 steps.
@@ -957,11 +957,11 @@ idpf-epub3-samples/moby-dick.epub: import: chapter 140: whole, 64 blocks, 25419 
 idpf-epub3-samples/moby-dick.epub: import: chapter 141: whole, 5 blocks, 1515 characters, 2058 bytes, 0 left out, directory 9bac7539; 0 dropped, 29 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 142: whole, 9 blocks, 527 characters, 1411 bytes, 0 left out, directory 40ef6c35; 0 dropped, 29 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 143: whole, 142 blocks, 4166 characters, 21309 bytes, 0 left out, directory b8d76f9e; 0 dropped, 80 steps.
-idpf-epub3-samples/moby-dick.epub: import: chapters: 144 whole, 0 cut short, 0 refused, 0 no document; 2979 blocks, 1226941 characters, 0 left out; segments of 1508325 bytes.
+idpf-epub3-samples/moby-dick.epub: import: chapters: 144 whole, 0 cut short, 0 refused, 0 no document; 2979 blocks, 1226941 characters, 0 left out; segments of 1508327 bytes.
 idpf-epub3-samples/moby-dick.epub: import: 0 blocks begin with a drop cap; the importer took 5444 steps; 2 pictures, 0 of them none of the book's, 2 standing by themselves; 2 sizes read.
 idpf-epub3-samples/moby-dick.epub: import: imported: 1106 reads of 4422 KB, 1159 writes of 3816 KB, 288 syncs.
 idpf-epub3-samples/moby-dick.epub: import: memory: the table of rules 2134 (0 rules left out), the names of its sheets 22.
-idpf-epub3-samples/moby-dick.epub: import: read back: 1597440 bytes; records 08d88cd8, bundle 9c6f433e.
+idpf-epub3-samples/moby-dick.epub: import: read back: 1597440 bytes; records 28172705, bundle d483e1d2.
 idpf-epub3-samples/moby-dick.epub: import: read back: 707 reads of 2828 KB.
 idpf-epub3-samples/moby-dick.epub: import: characters: 86 in 2 rows.
 idpf-epub3-samples/moby-dick.epub: pages: 144 chapters of 144 documents, 2979 blocks, 1226941 characters.
@@ -1095,33 +1095,33 @@ standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 41: whole
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 42: whole, 344 blocks, 227948 characters, 263982 bytes, 0 left out, directory a208f72d; 0 dropped, 301 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 43: whole, 114 blocks, 106358 characters, 121641 bytes, 0 left out, directory e9377860; 0 dropped, 168 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 44: whole, 190 blocks, 3535 characters, 18163 bytes, 0 left out, directory 970b7014; 0 dropped, 76 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 45: whole, 515 blocks, 87766 characters, 165436 bytes, 0 left out, directory e9e87738; 0 dropped, 519 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 46: whole, 577 blocks, 74108 characters, 156166 bytes, 0 left out, directory 544efd95; 0 dropped, 536 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 47: whole, 600 blocks, 59378 characters, 142303 bytes, 0 left out, directory 009a0ddb; 0 dropped, 545 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 48: whole, 156 blocks, 16719 characters, 40159 bytes, 0 left out, directory 827e2c84; 0 dropped, 178 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 45: whole, 515 blocks, 87766 characters, 166464 bytes, 0 left out, directory 2e3fab48; 0 dropped, 519 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 46: whole, 577 blocks, 74108 characters, 157318 bytes, 0 left out, directory e13238c3; 0 dropped, 535 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 47: whole, 600 blocks, 59378 characters, 143501 bytes, 0 left out, directory 3aa17c6d; 0 dropped, 546 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 48: whole, 156 blocks, 16719 characters, 40469 bytes, 0 left out, directory e17776a6; 0 dropped, 178 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 49: whole, 6 blocks, 1054 characters, 2282 bytes, 0 left out, directory d0befe0c; 0 dropped, 48 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 50: whole, 7 blocks, 2075 characters, 2848 bytes, 0 left out, directory 7c9073d8; 0 dropped, 36 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapters: 51 whole, 0 cut short, 0 refused, 0 no document; 6381 blocks, 2522477 characters, 0 left out; segments of 3266403 bytes.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapters: 51 whole, 0 cut short, 0 refused, 0 no document; 6381 blocks, 2522477 characters, 0 left out; segments of 3270091 bytes.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: 0 blocks begin with a drop cap; the importer took 6333 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: imported: 478 reads of 1910 KB, 982 writes of 3610 KB, 102 syncs.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: imported: 478 reads of 1910 KB, 983 writes of 3614 KB, 102 syncs.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: memory: the table of rules 4498 (0 rules left out), the names of its sheets 50.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: read back: 3308032 bytes; records b604805c, bundle 9266d0a1.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: read back: 918 reads of 3669 KB.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: read back: 3312128 bytes; records 92c4d0b8, bundle 5f72d33e.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: read back: 921 reads of 3681 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: characters: 160 in 7 rows.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: 51 chapters of 51 documents, 6381 blocks, 2522477 characters.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: opened: 6 reads; its chapters: 103 reads.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: opened: 6 reads; its chapters: 104 reads.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 1396 pages, 49637 lines, 0 cut short, 118 lines at the most; checksum 705a3e0d.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 1764 reads of 7054 KB.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 1774 reads of 7094 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 7821 blocks set, 27 heads read, 51 found by the index, 1542 by a place kept, 33 read through.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 4081004 characters set for 2491323 shown, 3388224 bytes measured.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 4116801 steps, 58007 calls of the reader and 4058489 of the setter, 74045 lines taken in.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 1396 pages, 50331 lines, 0 cut short, 113 lines at the most; checksum 50f88351.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 7341 reads of 29358 KB.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 7350 reads of 29394 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 15312 blocks set, 6081 heads read, 239 found by the index, 14454 by a place kept, 33 read through.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 8033274 characters set for 2526501 shown, 6668609 bytes measured.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 8112901 steps, 120502 calls of the reader and 7991258 of the setter, 146220 lines taken in.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 1396 pages, 49637 lines, 0 cut short, 118 lines at the most; checksum 705a3e0d.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 6199 reads of 24794 KB.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 6214 reads of 24854 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 9309 blocks set, 1417 heads read, 1421 found by the index, 3057 by a place kept, 36 read through.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 5655146 characters set for 2491323 shown, 4693616 bytes measured.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 5698803 steps, 75810 calls of the reader and 5622607 of the setter, 98994 lines taken in.
@@ -1137,14 +1137,14 @@ standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 4:
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 5: whole, 474 blocks, 31282 characters, 77360 bytes, 0 left out, directory 5ce98320; 0 dropped, 211 steps.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 6: whole, 280 blocks, 26535 characters, 55114 bytes, 0 left out, directory 92c80267; 0 dropped, 149 steps.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 7: whole, 388 blocks, 30280 characters, 69640 bytes, 0 left out, directory acd54460; 0 dropped, 190 steps.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 8: whole, 7 blocks, 509 characters, 1598 bytes, 0 left out, directory 4c981ad4; 0 dropped, 37 steps.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 8: whole, 7 blocks, 509 characters, 1610 bytes, 0 left out, directory fcaba928; 0 dropped, 37 steps.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 9: whole, 6 blocks, 1101 characters, 2439 bytes, 0 left out, directory 8bf9bc7e; 0 dropped, 48 steps.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 10: whole, 7 blocks, 2075 characters, 2848 bytes, 0 left out, directory b77dab0a; 0 dropped, 37 steps.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapters: 11 whole, 0 cut short, 0 refused, 0 no document; 1656 blocks, 127202 characters, 0 left out; segments of 292276 bytes.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapters: 11 whole, 0 cut short, 0 refused, 0 no document; 1656 blocks, 127202 characters, 0 left out; segments of 292288 bytes.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: 0 blocks begin with a drop cap; the importer took 1046 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: imported: 72 reads of 288 KB, 100 writes of 332 KB, 22 syncs.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: memory: the table of rules 3880 (0 rules left out), the names of its sheets 50.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: read back: 311808 bytes; records 87c2cf57, bundle 222d7d11.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: read back: 311808 bytes; records 2f418725, bundle ab063539.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: read back: 103 reads of 405 KB.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: characters: 88 in 4 rows.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: 11 chapters of 11 documents, 1656 blocks, 127202 characters.
@@ -1197,15 +1197,15 @@ standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 25: whole, 42 bloc
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 26: whole, 19 blocks, 6443 characters, 8080 bytes, 0 left out, directory e6aa4fe2; 0 dropped, 40 steps.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 27: whole, 10 blocks, 5596 characters, 6577 bytes, 0 left out, directory 252691fa; 0 dropped, 39 steps.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 28: whole, 17 blocks, 8775 characters, 10331 bytes, 0 left out, directory 9f1d4134; 0 dropped, 43 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 29: whole, 7 blocks, 1681 characters, 2643 bytes, 0 left out, directory 44fc2aef; 0 dropped, 37 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 29: whole, 7 blocks, 1681 characters, 2655 bytes, 0 left out, directory da42d02c; 0 dropped, 37 steps.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 30: whole, 11 blocks, 2358 characters, 4492 bytes, 0 left out, directory a64bd321; 0 dropped, 41 steps.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 31: whole, 6 blocks, 973 characters, 2189 bytes, 0 left out, directory b2e8fc01; 0 dropped, 47 steps.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 32: whole, 7 blocks, 2075 characters, 2848 bytes, 0 left out, directory 7f666a4b; 0 dropped, 36 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapters: 33 whole, 0 cut short, 0 refused, 0 no document; 513 blocks, 200371 characters, 0 left out; segments of 255359 bytes.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapters: 33 whole, 0 cut short, 0 refused, 0 no document; 513 blocks, 200371 characters, 0 left out; segments of 255371 bytes.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: 0 blocks begin with a drop cap; the importer took 1440 steps; 13 pictures, 0 of them none of the book's, 13 standing by themselves; 13 sizes read.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: imported: 203 reads of 810 KB, 147 writes of 390 KB, 66 syncs.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: memory: the table of rules 3301 (0 rules left out), the names of its sheets 50.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: read back: 280576 bytes; records 25ab3851, bundle 4f9e3a99.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: read back: 280576 bytes; records 630d5c23, bundle 0a4265f8.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: read back: 141 reads of 560 KB.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: characters: 84 in 4 rows.
 standard-ebooks/edwin-a-abbott_flatland.epub: pages: 33 chapters of 33 documents, 513 blocks, 200371 characters.
@@ -1371,30 +1371,30 @@ standard-ebooks/herman-melville_moby-dick.epub: import: chapter 138: whole, 52 b
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 139: whole, 49 blocks, 19200 characters, 23294 bytes, 0 left out, directory 96ef0015; 0 dropped, 54 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 140: whole, 64 blocks, 25610 characters, 30976 bytes, 0 left out, directory 4c2ca726; 0 dropped, 60 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 141: whole, 5 blocks, 1514 characters, 2114 bytes, 0 left out, directory 6410b73d; 0 dropped, 35 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 142: whole, 28 blocks, 13250 characters, 16806 bytes, 0 left out, directory b4a723c4; 0 dropped, 53 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 142: whole, 28 blocks, 13250 characters, 16860 bytes, 0 left out, directory 1badc6fe; 0 dropped, 53 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 143: whole, 6 blocks, 1033 characters, 2339 bytes, 0 left out, directory 48b409ba; 0 dropped, 47 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 144: whole, 7 blocks, 2075 characters, 2842 bytes, 0 left out, directory c5ac2c93; 0 dropped, 35 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapters: 145 whole, 0 cut short, 0 refused, 0 no document; 3104 blocks, 1229523 characters, 0 left out; segments of 1517045 bytes.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapters: 145 whole, 0 cut short, 0 refused, 0 no document; 3104 blocks, 1229523 characters, 0 left out; segments of 1517099 bytes.
 standard-ebooks/herman-melville_moby-dick.epub: import: 0 blocks begin with a drop cap; the importer took 6339 steps; 4 pictures, 0 of them none of the book's, 3 standing by themselves; 4 sizes read.
 standard-ebooks/herman-melville_moby-dick.epub: import: imported: 1163 reads of 4650 KB, 1168 writes of 3838 KB, 290 syncs.
 standard-ebooks/herman-melville_moby-dick.epub: import: memory: the table of rules 4802 (0 rules left out), the names of its sheets 50.
-standard-ebooks/herman-melville_moby-dick.epub: import: read back: 1600000 bytes; records 0a092087, bundle 0b3f9f48.
+standard-ebooks/herman-melville_moby-dick.epub: import: read back: 1600000 bytes; records 27e68668, bundle c1bb6961.
 standard-ebooks/herman-melville_moby-dick.epub: import: read back: 711 reads of 2841 KB.
 standard-ebooks/herman-melville_moby-dick.epub: import: characters: 101 in 7 rows.
 standard-ebooks/herman-melville_moby-dick.epub: pages: 145 chapters of 145 documents, 3104 blocks, 1229523 characters.
 standard-ebooks/herman-melville_moby-dick.epub: pages: opened: 8 reads; its chapters: 296 reads.
 standard-ebooks/herman-melville_moby-dick.epub: pages: down: 722 pages, 23341 lines, 0 cut short, 43 lines at the most; checksum ad1717bc.
-standard-ebooks/herman-melville_moby-dick.epub: pages: down: 761 reads of 3042 KB.
+standard-ebooks/herman-melville_moby-dick.epub: pages: down: 758 reads of 3030 KB.
 standard-ebooks/herman-melville_moby-dick.epub: pages: down: 3684 blocks set, 0 heads read, 145 found by the index, 581 by a place kept, 4 read through.
 standard-ebooks/herman-melville_moby-dick.epub: pages: down: 1721908 characters set for 1214008 shown, 1427998 bytes measured.
 standard-ebooks/herman-melville_moby-dick.epub: pages: down: 1684744 steps, 19151 calls of the reader and 1665569 of the setter, 31395 lines taken in.
 standard-ebooks/herman-melville_moby-dick.epub: pages: up: 722 pages, 25661 lines, 0 cut short, 47 lines at the most; checksum 1b66095f.
-standard-ebooks/herman-melville_moby-dick.epub: pages: up: 2871 reads of 11478 KB.
+standard-ebooks/herman-melville_moby-dick.epub: pages: up: 2878 reads of 11506 KB.
 standard-ebooks/herman-melville_moby-dick.epub: pages: up: 7548 blocks set, 3094 heads read, 154 found by the index, 7217 by a place kept, 4 read through.
 standard-ebooks/herman-melville_moby-dick.epub: pages: up: 3478344 characters set for 1336669 shown, 2884860 bytes measured.
 standard-ebooks/herman-melville_moby-dick.epub: pages: up: 3406020 steps, 41963 calls of the reader and 3364010 of the setter, 63408 lines taken in.
 standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 722 pages, 23341 lines, 0 cut short, 43 lines at the most; checksum ad1717bc.
-standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2118 reads of 8470 KB.
+standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2111 reads of 8442 KB.
 standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 4409 blocks set, 577 heads read, 722 found by the index, 1303 by a place kept, 4 read through.
 standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2219058 characters set for 1214008 shown, 1839767 bytes measured.
 standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2173059 steps, 24803 calls of the reader and 2148229 of the setter, 39731 lines taken in.
@@ -1597,14 +1597,14 @@ standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 5: whole, 774 b
 standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 6: whole, 1059 blocks, 40466 characters, 135029 bytes, 0 left out, directory 7b3f10d9; 0 dropped, 372 steps.
 standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 7: whole, 845 blocks, 28973 characters, 104617 bytes, 0 left out, directory 5adcc9e1; 0 dropped, 319 steps.
 standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 8: whole, 815 blocks, 31605 characters, 103946 bytes, 0 left out, directory c6c236f5; 0 dropped, 286 steps.
-standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 9: whole, 3 blocks, 1135 characters, 1733 bytes, 0 left out, directory 0c367dab; 0 dropped, 35 steps.
+standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 9: whole, 3 blocks, 1135 characters, 1737 bytes, 0 left out, directory 9b4ae9ab; 0 dropped, 35 steps.
 standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 10: whole, 7 blocks, 1093 characters, 2461 bytes, 0 left out, directory ba708e20; 0 dropped, 48 steps.
 standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 11: whole, 7 blocks, 2075 characters, 2848 bytes, 0 left out, directory b77dab0a; 0 dropped, 37 steps.
-standard-ebooks/william-shakespeare_hamlet.epub: import: chapters: 12 whole, 0 cut short, 0 refused, 0 no document; 4735 blocks, 176945 characters, 0 left out; segments of 599298 bytes.
+standard-ebooks/william-shakespeare_hamlet.epub: import: chapters: 12 whole, 0 cut short, 0 refused, 0 no document; 4735 blocks, 176945 characters, 0 left out; segments of 599302 bytes.
 standard-ebooks/william-shakespeare_hamlet.epub: import: 0 blocks begin with a drop cap; the importer took 1955 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
 standard-ebooks/william-shakespeare_hamlet.epub: import: imported: 82 reads of 327 KB, 176 writes of 637 KB, 24 syncs.
 standard-ebooks/william-shakespeare_hamlet.epub: import: memory: the table of rules 4194 (0 rules left out), the names of its sheets 50.
-standard-ebooks/william-shakespeare_hamlet.epub: import: read back: 619520 bytes; records a4517920, bundle 7d39ebfd.
+standard-ebooks/william-shakespeare_hamlet.epub: import: read back: 619520 bytes; records ed82bfa2, bundle 0dd4f897.
 standard-ebooks/william-shakespeare_hamlet.epub: import: read back: 180 reads of 714 KB.
 standard-ebooks/william-shakespeare_hamlet.epub: import: characters: 79 in 4 rows.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: 12 chapters of 12 documents, 4735 blocks, 176945 characters.

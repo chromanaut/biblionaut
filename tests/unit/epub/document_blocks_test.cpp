@@ -148,6 +148,9 @@ Parts Record(const BlockRecord& record, const StyleStack& stack) {
   if (record.floated) {
     parts.emplace_back("floated", "yes");
   }
+  if (record.note) {
+    parts.emplace_back("note", "yes");
+  }
   if (record.centred) {
     parts.emplace_back("centred", Length(record.width));
   }
@@ -914,6 +917,54 @@ TEST(DocumentBlocks, ReportsWhatIsFloatedAndWhatIsCenteredByItsMargins) {
             "paragraph: |.\n");
 }
 
+TEST(DocumentBlocks, MarksEachBlockThatBeginsInsideANoteAsANotesText) {
+  EXPECT_EQ(Blocks("note", "",
+                   "<body><p>A reference<a epub:type='noteref' href='#n1'>1</a>.</p>"
+                   "<aside epub:type='footnote' id='n1'><p>one</p><p>two</p></aside>"
+                   "<section epub:type='endnotes'><h2>Notes</h2><ol><li epub:type='endnote footnote'><p>three</p>"
+                   "</li></ol></section><div role='doc-footnote'>four</div><div role='doc-endnote'>five</div>"
+                   "<div x:type=' rearnote\t'>six</div><span epub:type='endnote'>seven</span>"
+                   "<div><br epub:type='footnote'/>eight</div></body>"),
+            // The reference is not a note's text.
+            "paragraph: |.\n"
+            // Every block inside a note, however deeply nested, is a note's text.
+            "paragraph: note yes |.\n"
+            "paragraph: note yes |.\n"
+            // A list of notes is not a note, and its heading is not a note's text.
+            "heading 2: |.\n"
+            "list-item: note yes |.\n"
+            // A note by each of its roles, a `type` with another prefix, and an
+            // inline note.
+            "paragraph: note yes |.\n"
+            "paragraph: note yes |.\n"
+            "paragraph: note yes |.\n"
+            "paragraph: note yes |.\n"
+            // A `br` that is a note begins a block inside itself, which is a
+            // note's text.
+            "paragraph: note yes | /.\n");
+  EXPECT_EQ(Blocks("note", "",
+                   "<body><div epub:type='Footnote noteref footnotes' role='note doc-endnotes'>one</div>"
+                   "<ol type='footnote'><li>two</li></ol><div epub:type='footnote-x'>three</div>"
+                   "<section epub:type='note'><h2>A note on sources</h2></section>"
+                   "<p>A paragraph <span epub:type='footnote'>with a note inside</span> after it began.</p></body>"),
+            // The words of a note are compared as written, and a `type` with no
+            // prefix is no note.
+            "paragraph: |.\n"
+            "list-item: |.\n"
+            "paragraph: |.\n"
+            // The bare word `note` is no note: books mark callout boxes and
+            // sections about their sources with it.
+            "heading 2: |.\n"
+            // A block that began before the note opened is not a note's text.
+            "paragraph: |.\n");
+  // An element nested deeper than the levels kept has the values of the
+  // deepest kept element, and is a note only if that one is.
+  EXPECT_EQ(Walk("note", "", "<body><aside epub:type='footnote'><div><p>one</p></div></aside></body>", 2).lines,
+            "paragraph: note yes |.\n");
+  EXPECT_EQ(Walk("note", "", "<body><div><aside epub:type='footnote'><p>one</p></aside></div></body>", 2).lines,
+            "paragraph: |.\n");
+}
+
 TEST(DocumentBlocks, ReportsHowDeeplyABlockIsNestedInQuotationsAndLists) {
   EXPECT_EQ(Blocks("quotes lists", "blockquote.inline { display: inline }",
                    "<body><blockquote>one<blockquote><p>two</p></blockquote><ul><li>three<ol><li>four</li></ol></li>"
@@ -1227,12 +1278,15 @@ TEST(DocumentBlocks, DoesNoMoreWorkThanMostWorkForReturns) {
     blocks.Open(name, bn::epub::XmlAttributes(pairs.data()), nothing, nothing, said);
     return blocks.Work();
   };
-  // DocumentBlocks reads an element's attributes once, and a list's or an
-  // item's once more for its number: an `ol`'s as far as both its `start` and
-  // its `reversed`.
-  EXPECT_EQ(open("div", {"id", "a", "class", "b"}), 2U);
-  EXPECT_EQ(open("ol", {"id", "a", "start", "3", "class", "b"}), 6U);
-  EXPECT_EQ(open("li", {"id", "a", "class", "b", "value", "3"}), 6U);
+  // DocumentBlocks reads an element's attributes once for its style and once
+  // for whether it is a note, and a list's or an item's once more for its
+  // number: an `ol`'s as far as both its `start` and its `reversed`.
+  EXPECT_EQ(open("div", {"id", "a", "class", "b"}), 4U);
+  EXPECT_EQ(open("ol", {"id", "a", "start", "3", "class", "b"}), 9U);
+  EXPECT_EQ(open("li", {"id", "a", "class", "b", "value", "3"}), 9U);
+  // It stops reading for a note at the attribute that marks one.
+  EXPECT_EQ(open("div", {"role", "doc-footnote", "id", "a", "class", "b"}), 3U + 1U);
+  blocks.Close();
   // DocumentBlocks examines white space to its end, and other text as far as
   // its first character that is not white space. Then it examines each open
   // element that it keeps, for the block that begins.
@@ -1249,19 +1303,20 @@ TEST(DocumentBlocks, DoesNoMoreWorkThanMostWorkForReturns) {
   EXPECT_EQ(blocks.Work(), 2U);
   // In a table, the work counts a row group's columns, the columns that a cell
   // skips and those it holds, and one for each span; and where a block
-  // begins, each open table.
+  // begins, each open table. A cell's attributes are read for its style, for
+  // a note and for its spans.
   blocks.Begin();
   open("table", {});
   EXPECT_EQ(open("tbody", {}), DocumentBlocks::kMostTableColumns);
   open("tr", {});
-  EXPECT_EQ(open("td", {"colspan", "64", "rowspan", "2"}), 2U + 2U + DocumentBlocks::kMostTableColumns);
+  EXPECT_EQ(open("td", {"colspan", "64", "rowspan", "2"}), 2U + 2U + 2U + DocumentBlocks::kMostTableColumns);
   blocks.Close();
   open("tr", {});
   EXPECT_EQ(open("td", {}), DocumentBlocks::kMostTableColumns + 2U + 0U);
   blocks.Text("x");
   EXPECT_EQ(blocks.Work(), 1U + 4U + 1U);
   const std::uint32_t tables = (2 * DocumentBlocks::kMostTableColumns) + DocumentBlocks::kMostOpenTables;
-  EXPECT_EQ(DocumentBlocks::MostWorkFor(3, 0, 4), StyleStack::MostWorkFor(3) + 3 + 4 + tables);
+  EXPECT_EQ(DocumentBlocks::MostWorkFor(3, 0, 4), StyleStack::MostWorkFor(3) + 3 + 3 + 4 + tables);
   EXPECT_EQ(DocumentBlocks::MostWorkFor(0, 7, 4), StyleStack::MostWorkFor(0) + 7 + 4 + tables);
 }
 

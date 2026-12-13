@@ -22,6 +22,7 @@
 #include "epub/style_stack.h"
 #include "epub/trace_ids.h"
 #include "epub/xml.h"
+#include "names.h"
 #include "segment_format.h"
 
 namespace bn::epub {
@@ -196,32 +197,6 @@ bool IsLetter(std::uint32_t character) noexcept {
          (character >= 0x1E00 && character <= 0x1FFF);
 }
 
-// The name of an element or an attribute without its prefix: "href" for
-// "xlink:href".
-std::string_view Unprefixed(std::string_view name) noexcept {
-  const std::size_t colon = name.rfind(':');
-  return colon == std::string_view::npos ? name : Mid(name, colon + 1, name.size() - colon - 1);
-}
-
-// Whether `list`, words separated by white space, contains `word`.
-bool HasWord(std::string_view list, std::string_view word) noexcept {
-  std::size_t at = 0;
-  while (at < list.size()) {
-    while (at < list.size() && IsBlank(list[at])) {
-      ++at;
-    }
-    std::size_t end = at;
-    while (end < list.size() && !IsBlank(list[end])) {
-      ++end;
-    }
-    if (Mid(list, at, end - at) == word) {
-      return true;
-    }
-    at = end;
-  }
-  return false;
-}
-
 // Finds the value of an `href`, with or without a prefix (`xlink:href`).
 // Returns false if the element has none.
 bool FindHref(const XmlAttributes& attributes, std::string_view& value) noexcept {
@@ -229,7 +204,7 @@ bool FindHref(const XmlAttributes& attributes, std::string_view& value) noexcept
     return true;
   }
   for (std::size_t i = 0; i < attributes.Count(); ++i) {
-    if (Unprefixed(attributes.Name(i)) == "href") {
+    if (XmlLocalName(attributes.Name(i)) == "href") {
       value = attributes.Value(i);
       return true;
     }
@@ -762,6 +737,7 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
   breaking |= record.keepTogether ? kBreakKeepTogether : 0U;
   breaking |= record.spacesAsWritten ? kBreakSpaceAsWritten : 0U;
   breaking |= record.floated ? kBreakFloated : 0U;
+  breaking |= record.note ? kBreakNote : 0U;
   breaking |= record.centred ? kBreakCentred : 0U;
   breaking |= std::min(dropped, 3U) << kBreakDroppedShift;
   breaking |= record.kind == BlockKind::kRule && record.ruleLine ? kBreakRuleLine : 0U;
@@ -1289,9 +1265,7 @@ void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
   hand_.linkTo = kNotHeld;
   for (std::size_t i = 0; i < attributes.Count(); ++i) {
     const std::string_view name = attributes.Name(i);
-    // A `type` with no prefix is the kind of file the link leads to.
-    const bool type = name.size() > 4 && Unprefixed(name) == "type";
-    if ((type && HasWord(attributes.Value(i), "noteref")) ||
+    if ((IsPrefixedType(name) && HasWord(attributes.Value(i), "noteref")) ||
         (name == "role" && HasWord(attributes.Value(i), "doc-noteref"))) {
       hand_.linkNote = true;
     }

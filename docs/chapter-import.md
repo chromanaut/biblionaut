@@ -23,6 +23,8 @@ The importer imports blocks, their text, the styles of the text, ids, languages,
 For each picture, it records which of the book's pictures it is, the size it declares, whether it stands alone, and the size its file records.
 For each link, it records where the link leads and whether it is a note reference.
 For a block in a table cell, it records where the cell is in its table, as [A document's blocks](document-blocks.md) describes.
+For a block of a note's text, it records that the block is one (`kBreakNote`), and keeps the block where the book puts it.
+The pager does not read that bit yet, so a note's text appears on the pages where the book puts it, whether among the chapter's paragraphs or in a chapter of notes.
 
 ## How the importer handles text
 
@@ -263,7 +265,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 5, and the second is 12; `epub/chapter_import.h` lists the change that raised each.
+The first is 5, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).

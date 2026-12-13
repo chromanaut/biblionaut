@@ -1667,6 +1667,7 @@ def print_css_report(totals: dict, books: int) -> None:
                             ("floated_letters", "of those, floated: a drop cap"),
                             ("begin_floated", "a block that begins in floated text"),
                             ("floated", "a block inside a floated element"),
+                            ("notes", "a block of a note's text"),
                             ("centered", "a block centered by its margins"),
                             ("in_cells", "a block in a table cell, which records where the cell is"),
                             ("tables_left_out", "a table nested deeper than the tracked depth, or a rowspan beyond "

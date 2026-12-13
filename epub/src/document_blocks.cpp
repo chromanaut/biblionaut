@@ -12,6 +12,7 @@
 #include "epub/css_rules.h"
 #include "epub/style_stack.h"
 #include "epub/xml.h"
+#include "names.h"
 
 namespace bn::epub {
 
@@ -43,6 +44,7 @@ constexpr auto kOfTheBlock =
 constexpr std::uint16_t kLeftFromBook = 1U << 11U;   // Some part of what is to its left is the book's.
 constexpr std::uint16_t kRightFromBook = 1U << 12U;  // And to its right.
 constexpr std::uint16_t kFloated = 1U << 13U;        // It is, or is inside, a block that was floated.
+constexpr std::uint16_t kNote = 1U << 15U;           // It is, or is inside, a note.
 
 constexpr std::int16_t Sum(std::int32_t a, std::int32_t b) noexcept {
   return static_cast<std::int16_t>(std::clamp<std::int32_t>(a + b, -32768, 32767));
@@ -97,6 +99,16 @@ bool Number(std::string_view text, std::int32_t& number) noexcept {
   }
   number = negative ? -value : value;
   return true;
+}
+
+// Whether an attribute marks its element as a note: a prefixed `type`
+// (`epub:type`) with the word `footnote`, `endnote` or `rearnote`, or a
+// `role` with the word `doc-footnote` or `doc-endnote`.
+bool MarksNote(std::string_view name, std::string_view value) noexcept {
+  if (IsPrefixedType(name)) {
+    return HasWord(value, "footnote") || HasWord(value, "endnote") || HasWord(value, "rearnote");
+  }
+  return name == "role" && (HasWord(value, "doc-footnote") || HasWord(value, "doc-endnote"));
 }
 
 }  // namespace
@@ -471,6 +483,7 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
   record_.keepWithNextFromBook = (inner.flags & kKeepWithNextFromBook) != 0;
   record_.keepTogether = (inner.flags & kKeepTogether) != 0;
   record_.floated = (inner.flags & kFloated) != 0;
+  record_.note = (inner.flags & kNote) != 0;
   record_.centred = (inner.flags & kCentred) != 0;
   record_.width = record_.centred ? inner.width : StyleLength{};
   record_.quoteDepth = inner.quotes;
@@ -595,6 +608,14 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
   level.height = {};
   level.heading = HeadingLevel(name);
   const bool kept = index < levels_;
+  // A note, and everything inside it, is a note's text.
+  for (std::size_t i = 0; i < attributes.Count(); ++i) {
+    ++work_;
+    if (MarksNote(attributes.Name(i), attributes.Value(i))) {
+      level.flags = static_cast<std::uint16_t>(level.flags | kNote);
+      break;
+    }
+  }
 
   if (Is(name, "br")) {
     // A line end, whatever display the book sets for a `br`, except in a
@@ -784,9 +805,7 @@ BlockChange DocumentBlocks::Text(std::string_view text) noexcept {
 }
 
 bool IsPicture(std::string_view name) noexcept {
-  const std::size_t colon = name.rfind(':');
-  const std::string_view unprefixed =
-      colon == std::string_view::npos ? name : std::string_view(name.data() + colon + 1, name.size() - colon - 1);
+  const std::string_view unprefixed = XmlLocalName(name);
   const auto is = [](std::string_view written, std::string_view small) {
     return written.size() == small.size() &&
            std::equal(written.begin(), written.end(), small.begin(), [](char a, char b) {
@@ -797,9 +816,7 @@ bool IsPicture(std::string_view name) noexcept {
 }
 
 bool IsDrawing(std::string_view name) noexcept {
-  const std::size_t colon = name.rfind(':');
-  const std::string_view unprefixed =
-      colon == std::string_view::npos ? name : std::string_view(name.data() + colon + 1, name.size() - colon - 1);
+  const std::string_view unprefixed = XmlLocalName(name);
   return unprefixed.size() == 3 && std::equal(unprefixed.begin(), unprefixed.end(), "svg", [](char a, char b) {
            return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b;
          });

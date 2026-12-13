@@ -1315,6 +1315,19 @@ TEST(ChapterImport, RecordsWhetherTheBookShowsARuleAsALine) {
   EXPECT_FALSE(Has(f.blocks[3].style.breaking, bn::epub::kBreakRuleLine));
 }
 
+TEST(ChapterImport, RecordsThatABlockIsANotesTextAndKeepsItWhereTheBookPutsIt) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>A reference<a epub:type='noteref' href='#n1'>1</a>.</p>"
+                          "<aside epub:type='footnote' id='n1'><p>The note.</p></aside><p>After it.</p>"),
+                     ""),
+            ImportStatus::kOk);
+  ASSERT_EQ(f.blocks.size(), 3U);
+  EXPECT_FALSE(Has(f.blocks[0].style.breaking, bn::epub::kBreakNote));
+  EXPECT_EQ(f.blocks[1].style.breaking, bn::epub::kBreakNote);
+  EXPECT_EQ(f.blocks[1].items, "The note.");
+  EXPECT_FALSE(Has(f.blocks[2].style.breaking, bn::epub::kBreakNote));
+}
+
 TEST(ChapterImport, RecordsTextAlignInitialAsStartOnlyWhereTheBookStatesIt) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p>Nothing said</p><p class='i'>Said to be nothing</p><p class='s'>Start</p>"),

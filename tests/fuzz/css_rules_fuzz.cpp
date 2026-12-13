@@ -587,6 +587,13 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
     }
     pairs.push_back(nullptr);
     const bn::epub::XmlAttributes attributes(pairs.data());
+    // The attributes as a parser would report them, and as the code reads
+    // them: each name and value ends at its first zero byte.
+    std::vector<std::pair<std::string, std::string>> given;
+    given.reserve(attributes.Count());
+    for (std::size_t i = 0; i < attributes.Count(); ++i) {
+      given.emplace_back(attributes.Name(i), attributes.Value(i));
+    }
     const std::size_t open = cascade.Depth();
     CssStyle style;
     CssStyle firstLetter;
@@ -636,7 +643,7 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       }
       drawing.push_back(shown && (inDrawing || svg));
       drawingDropped = drawingDropped || (shown && inDrawing && (Named(step.name, "br") || Named(step.name, "hr")));
-      notes.push_back(inNote() || (deep < styleLevels && MarksNote(step.attributes)));
+      notes.push_back(inNote() || (deep < styleLevels && MarksNote(given)));
 
       // Where the stack keeps the element, what it passes on is what it
       // reported for the element.
@@ -691,12 +698,6 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
     if (reference != nullptr) {
       CssStyle plain;
       CssStyle plainFirstLetter;
-      // The names as a parser would report them: up to a zero byte.
-      std::vector<std::pair<std::string, std::string>> given;
-      given.reserve(attributes.Count());
-      for (std::size_t i = 0; i < attributes.Count(); ++i) {
-        given.emplace_back(attributes.Name(i), attributes.Value(i));
-      }
       reference->Open(step.name, given, plain, plainFirstLetter);
       BN_FUZZ_CHECK(bn::test::CssReference::Same(style, plain),
                     "the cascade gives an element something else than the plain working-out does");

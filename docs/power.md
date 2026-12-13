@@ -61,12 +61,13 @@ It reports the voltage that `BN_BATTERY_MV` sets (4000 if the variable is not se
 Switching it off ends the program.
 It has a gauge only if `BN_BATTERY_MA` sets the current the gauge measures, in milliamps, negative for a battery that is discharging.
 That gauge counts 1,000 mAh remaining of the 2,000 mAh it counts a full battery as holding, 50 percent, and counts nothing out of the battery.
-The stand-in has no model of its battery, so the application works out no level on the desktop (below).
+The stand-in's battery has a made-up model: 2,000 mAh, and a voltage that rises evenly from 3,400 mV empty to 4,100 mV full.
+So with a gauge, on the battery, the application works out a level on the desktop from the voltage at the start (below): 84% at 3,987 mV, and 86% at 4,000 mV.
 
 ## How much charge is left
 
 On a device whose power port knows its battery (`core::Power::Model()`), the application works out how much of the battery's charge is left (`reader/battery_level.h`).
-So far only the T5's port knows its battery.
+So far only the T5's port knows its battery, apart from the desktop's stand-in (above).
 
 The T5's gauge has TI's default settings.
 It reckons against a battery of 3,000 mAh, where the T5's gives about 1,460 mAh down to 3.4 V, and its end-of-discharge thresholds are set for a different cell.
@@ -111,8 +112,8 @@ The level has these limits:
   The level does not learn the capacity again as the battery ages.
 - **The table comes from one run, at one load and at room temperature.**
   A start from the voltage is only as close as the battery's voltage at that moment is to the table's.
-- **Nothing on the screen shows the level yet.**
-  The diagnostic stream carries it.
+- **Only the book viewer shows the level on the screen**, on the line below each page ([The book viewer](book-viewer.md)).
+  The diagnostic stream carries it too.
 
 ## Idle time
 
@@ -175,14 +176,14 @@ On the desktop, run it with `BN_POWER_CHECK=light`, with `BN_STORAGE` naming the
 With a page turned every 500 ms in phases of a second, and two buttons pressed:
 
 ```
-power check: version 0.1.0-dev+6c321cf6, build light, started by power on, a line every 1 s, off under 3400 mV
+power check: version 0.1.0-dev+3bb0edd2, build light, started by power on, a line every 1 s, off under 3400 mV
 power check: alternately 1 s with no page turns and 1 s with a page turned every 500 ms
-t=0 refresh 1 took 197415 us
-t=0 press down, received by the loop 4396 us after the reading that first showed it
+t=0 refresh 1 took 190616 us
+t=0 press down, received by the loop 7479 us after the reading that first showed it
 ...
 t=1 the check turns a page every 500 ms from now
-t=1 usb=0 mv=3987 lo=3987 hi=3987 asleep_ms=0 awake_ms=1002 sleeps=0 turns=79 turn_gap_us=23152 reads=0 read_gap_us=0 unsettled=0 events=2 refreshes=2
-t=1 gauge ma=-38 lo=-38 hi=-38 readings=1 mah=1000 full_mah=2000 percent=50 counted_mah=0 level=-
+t=1 usb=0 mv=3987 lo=3987 hi=3987 asleep_ms=0 awake_ms=1001 sleeps=0 turns=81 turn_gap_us=20820 reads=0 read_gap_us=0 unsettled=0 events=2 refreshes=2
+t=1 gauge ma=-38 lo=-38 hi=-38 readings=1 mah=1000 full_mah=2000 percent=50 counted_mah=0 level=84
 ...
 t=2 the check turns no pages from now
 ...

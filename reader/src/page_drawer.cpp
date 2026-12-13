@@ -46,7 +46,7 @@ void PageDrawer::Stop() noexcept {
 }
 
 void PageDrawer::Begin(epub::SegmentReader& reader, std::size_t chapter, std::span<const ChapterLine> lines,
-                       const Target& target, std::uint16_t margin, std::uint16_t height) noexcept {
+                       const Target& target, std::uint16_t margin, std::uint16_t top, std::uint16_t height) noexcept {
   reader_ = &reader;
   chapter_ = chapter;
   lines_ = lines;
@@ -54,6 +54,7 @@ void PageDrawer::Begin(epub::SegmentReader& reader, std::size_t chapter, std::sp
   own_ = target.own;
   pictures_ = &target.pictures;
   margin_ = margin;
+  top_ = top;
   height_ = height;
   panel_->Clear();
   pictures_->Clear();
@@ -306,7 +307,7 @@ void PageDrawer::CapitalSettled() noexcept {
   const std::int32_t left = margin_ + place_.restLeft;
   letterLeft_ = head_.style.direction != 0 ? left + place_.restWidth - letter_.ink : left;
   const std::uint32_t top = std::min<std::uint32_t>(first.top, height_);
-  letterBaseline_ = margin_ + static_cast<std::int32_t>(top) + setting_.Baseline(head_, lineHeight_) + letter_.below;
+  letterBaseline_ = top_ + static_cast<std::int32_t>(top) + setting_.Baseline(head_, lineHeight_) + letter_.below;
   letterGlyph_ = 0;
   filling_ = false;
   fillUs_ = 0;
@@ -463,7 +464,7 @@ void PageDrawer::OpenLine(const ChapterLine& line) noexcept {
   const std::uint32_t top = std::min<std::uint32_t>(line.top, height_);
   // The last line beside a capital may be taller than the block's lines, with
   // its text at its top.
-  baseline_ = margin_ + static_cast<std::int32_t>(top) + setting_.Baseline(head_, beside ? lineHeight_ : line.height);
+  baseline_ = top_ + static_cast<std::int32_t>(top) + setting_.Baseline(head_, beside ? lineHeight_ : line.height);
   if (first && line.room == 0 && (head_.style.has & epub::kBlockMarker) != 0) {
     PlaceMarker();
   }
@@ -502,7 +503,7 @@ void PageDrawer::PlaceRule(const ChapterLine& line, std::uint32_t top) noexcept 
   if (!setting_.Rule(head_, line.height, line.left, line.room, rule)) {
     return;
   }
-  if (!PlaceInk(margin_ + rule.left, margin_ + static_cast<std::int32_t>(top) + rule.top, rule.width, rule.thickness)) {
+  if (!PlaceInk(margin_ + rule.left, top_ + static_cast<std::int32_t>(top) + rule.top, rule.width, rule.thickness)) {
     ++left_.rules;
   }
 }
@@ -651,7 +652,7 @@ void PageDrawer::PlacePicture(const epub::SegmentItem& item) noexcept {
         x += head_.style.direction != 0 ? over : 0;
         break;
     }
-    const std::int32_t y = margin_ + static_cast<std::int32_t>(std::min<std::uint32_t>(line.top, height_));
+    const std::int32_t y = top_ + static_cast<std::int32_t>(std::min<std::uint32_t>(line.top, height_));
     const std::uint32_t index =
         pictures_->Add(item.picture, static_cast<std::uint16_t>(width), static_cast<std::uint16_t>(height));
     if (index == PagePictures::kNone ||

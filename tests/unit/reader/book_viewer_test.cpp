@@ -19,6 +19,7 @@
 #include "bundle_builder.h"
 #include "core/block_file.h"
 #include "core/byte_map.h"
+#include "core/power.h"
 #include "core/trace_stream.h"
 #include "display_fakes.h"
 #include "draw/font.h"
@@ -36,8 +37,11 @@
 #include "outline_image.h"
 #include "picture_books.h"
 #include "png_builder.h"
+#include "reader/battery_level.h"
 #include "reader/book_importer.h"
 #include "reader/card_paths.h"
+#include "reader/chapter_titles.h"
+#include "reader/menu_drawer.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "test_books.h"
@@ -148,6 +152,28 @@ std::vector<ImageFace> TestFaces() {
     faces.push_back(fallback);
   }
   return faces;
+}
+
+// The same faces, where each of the serif's and the sans's also has the
+// digits and a percent sign, as wide as a letter, and an ellipsis two pixels
+// wider, for the lines above and below a page. In the other faces, a list's
+// marker that is a number has nothing to draw.
+std::vector<std::uint8_t> ImageWithDigits() {
+  std::vector<ImageFace> faces = TestFaces();
+  for (ImageFace& face : faces) {
+    if (face.role != kSerif && face.role != kSans) {
+      continue;
+    }
+    const auto advance = static_cast<std::uint16_t>(face.size * 2);
+    const auto width = static_cast<std::uint8_t>(WidthIn(face.style, face.size));
+    const auto height = static_cast<std::uint8_t>(HeightIn(face.role, face.size));
+    for (std::uint32_t digit = '0'; digit <= '9'; ++digit) {
+      face.glyphs[digit] = bn::test::Block(advance, width, height, 3);
+    }
+    face.glyphs['%'] = bn::test::Block(advance, width, height, 3);
+    face.glyphs[0x2026] = bn::test::Block(advance, static_cast<std::uint8_t>(width + 2), height, 3);
+  }
+  return bn::test::FontImageBytes(faces);
 }
 
 // Lengths as a block's record has them.
@@ -263,7 +289,8 @@ struct Fixture {
   // of one chapter that the bundle does not reflect, unless the test has put
   // another there already.
   void Book(const std::string& name, const std::vector<BookChapter>& chapters, std::size_t cut = 700,
-            const bn::epub::BundleBook& about = {}, std::string_view language = {}) {
+            const bn::epub::BundleBook& about = {}, std::string_view language = {},
+            const bn::test::BookTables& tables = {}) {
     if (!storage.Has(EpubOf(name))) {
       storage.Put(EpubOf(name), bn::test::Epub(bn::test::BookOfChapters(1, 1)));
     }
@@ -274,7 +301,7 @@ struct Fixture {
     book.epubBytes = described.epubBytes;
     book.epubModified = described.epubModified;
     book.epubDirectoryChecksum = described.epubDirectoryChecksum;
-    ASSERT_TRUE(bn::test::WriteBundle(storage, BundleOf(name), chapters, cut, book, {}, language));
+    ASSERT_TRUE(bn::test::WriteBundle(storage, BundleOf(name), chapters, cut, book, {}, language, tables));
   }
   // A book of `chapters` chapters of `lines` lines "xx" each. Puts its EPUB at
   // `epub` unless one is there already, and has the book importer build its
@@ -378,6 +405,12 @@ struct Fixture {
     // The viewer draws the page after ahead into the list only where a test
     // requests it. The other tests read the list as it holds the page shown.
     viewer->DrawAhead(drawAhead);
+    // The viewer draws the lines above and below a page only where a test
+    // requests it. The other tests place the page's text from the margin.
+    viewer->PageLines(pageLines);
+    if (battery != nullptr) {
+      viewer->ShowBattery(battery);
+    }
     if (justification) {
       viewer->Justify(*justification);
     }
@@ -557,6 +590,8 @@ struct Fixture {
   bool giveUpMemory = false;  // The viewer frees its pages' memory, or all it can, for each chapter it imports.
   std::optional<bn::epub::MemoryBudget> budget;  // The importer's, if not the budget without PSRAM.
   bool drawAhead = false;
+  bool pageLines = false;
+  const bn::reader::BatteryLevel* battery = nullptr;       // The level the line below a page shows, if any.
   std::optional<bn::layout::Justification> justification;  // How the viewer justifies lines, if not as it starts.
   // The application's default language, as the application passes it.
   std::string_view defaultLanguage = "en";
@@ -656,6 +691,221 @@ TEST(BookViewer, LimitsItsMarginToAQuarterOfThePanelsNarrowerSide) {
   EXPECT_EQ(fixture.viewer->Margin(), 60);
   fixture.Settle();
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0, 60)), (std::vector<int>{60, 75}));
+}
+
+// The lines above and below a page are in the smaller of the image's two
+// sizes, 20, whose lines are 24 pixels high. A line's baseline is 17 pixels
+// below its top: the ascent of 16, plus half of the 3 by which a line is
+// higher than the ascent and the descent of 5. A letter's picture is 10
+// pixels high above the baseline, and the pen advances 10 after a letter
+// and 5 after a space. Each line takes its height and a third of it, 32
+// pixels, from the page's text.
+constexpr int kLineRoom = 32;
+// The top of the pictures of the line above the page, and of the line below.
+constexpr int kHeadTop = kMargin + 17 - 10;
+constexpr int kFootTop = 400 - kMargin - 24 + 17 - 10;
+
+// A battery whose voltage reads as 55% left.
+constexpr bn::core::BatteryModel kBatteryModel = {
+    .capacityMah = 1000,
+    .millivoltsAtTenths = {4000, 4010, 4020, 4030, 4040, 4050, 4060, 4070, 4080, 4090, 4100},
+};
+bn::reader::BatteryLevel HalfFull() {
+  bn::reader::BatteryLevel level(&kBatteryModel);
+  level.Update({.countedOutMah = 0, .millivolts = 4055, .external = false, .chargeDone = false});
+  return level;
+}
+
+TEST(BookViewer, ShowsTheBooksTitleAboveThePageAndTheChaptersTitleAndTheBatteryBelowIt) {
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.image = ImageWithDigits();
+  const bn::reader::BatteryLevel battery = HalfFull();
+  fixture.battery = &battery;
+  fixture.Book("book", {Short(12)}, 700, {}, {},
+               {.title = "a book", .contents = {{.depth = 0, .document = 0, .id = "", .label = "one"}}});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->LineRoom(), kLineRoom);
+  // The title is 53 pixels wide, centered on the panel's 240.
+  EXPECT_EQ(fixture.LeftsAt(kHeadTop), (std::vector<int>{93, 108, 118, 128, 138}));
+  // The page's text begins below the line above it, and has room for 8 lines
+  // of 36 in the 288 pixels that the margins and the two lines leave.
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0) + kLineRoom), (std::vector<int>{24, 39}));
+  EXPECT_EQ(fixture.viewer->Lines().size(), 8U);
+  // Below the page: the battery's 55%, 28 pixels wide, against the right
+  // margin, and the chapter's title, 28 wide, centered in the 88 pixels
+  // around the panel's middle that come no nearer the battery than a line's
+  // height.
+  EXPECT_EQ(fixture.LeftsAt(kFootTop), (std::vector<int>{188, 198, 208, 106, 116, 126}));
+  // Nothing of the page's text reaches the lines.
+  for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
+    if (placed.y != kHeadTop && placed.y != kFootTop) {
+      EXPECT_GE(placed.y, kMargin + kLineRoom);
+      EXPECT_LE(placed.y + placed.height, 400 - kMargin - kLineRoom);
+    }
+  }
+}
+
+TEST(BookViewer, LeavesOutWhatItHasNoTitleOrLevelFor) {
+  // A book with no title and no contents, and a battery with no level.
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.image = ImageWithDigits();
+  const bn::reader::BatteryLevel battery(&kBatteryModel);
+  fixture.battery = &battery;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_TRUE(fixture.LeftsAt(kHeadTop).empty());
+  EXPECT_TRUE(fixture.LeftsAt(kFootTop).empty());
+  // The page still leaves room for the lines.
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0) + kLineRoom), (std::vector<int>{24, 39}));
+}
+
+TEST(BookViewer, TitlesAPageWithTheLastEntryOfItsChapterPlacedAtOrBeforeIt) {
+  // Three entries in the first chapter: one at its start, and two at an id in
+  // its thirteenth paragraph, the second nested in the first. The second
+  // chapter has none. Each title has its own length, so the number of glyphs
+  // below the page tells which it is.
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.image = ImageWithDigits();
+  BookChapter first = Short(24);
+  first.blocks[12].pieces.insert(first.blocks[12].pieces.begin(), bn::test::BookAnchor("part"));
+  fixture.Book("book", {first, Short(12)}, 700, {}, {},
+               {.title = "",
+                .contents = {{.depth = 0, .document = 0, .id = "", .label = "ab"},
+                             {.depth = 0, .document = 0, .id = "part", .label = "abcd"},
+                             {.depth = 1, .document = 0, .id = "part", .label = "abcdef"}}});
+  fixture.Start();
+  fixture.Settle();
+  // Pages of eight paragraphs: the second page holds the id, and is still
+  // the first entry's; the third begins after it.
+  const std::vector<std::pair<std::uint32_t, std::size_t>> wanted = {{0, 2}, {8, 2}, {16, 6}};
+  for (const auto& [block, glyphs] : wanted) {
+    EXPECT_EQ(fixture.viewer->First().block, block);
+    EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), glyphs) << block;
+    fixture.Go(Button::kDown);
+  }
+  // The second chapter has no entry of its own: its pages are the first
+  // chapter's last entry's.
+  EXPECT_EQ(fixture.viewer->Chapter(), 1U);
+  EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), 6U);
+}
+
+TEST(BookViewer, PlacesAnEntryWhoseIdItCannotFindAtItsChaptersStart) {
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.image = ImageWithDigits();
+  fixture.Book("book", {Short(24)}, 700, {}, {},
+               {.title = "", .contents = {{.depth = 0, .document = 0, .id = "nowhere", .label = "abc"}}});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), 3U);
+}
+
+TEST(BookViewer, TitlesEachPageOfAChapterWithMoreEntriesThanItKeeps) {
+  // Forty entries in one chapter, one at an id at the start of each of its
+  // forty paragraphs: more than the viewer keeps at once. Their labels are one
+  // to seven letters long in turn, so the number of glyphs below a page tells
+  // which entry titles it. The contents list the entries in the chapter's
+  // order, and then in the reverse order.
+  constexpr std::size_t kEntries = 40;
+  static_assert(kEntries > bn::reader::ChapterTitles::kEntriesBefore + bn::reader::ChapterTitles::kEntriesAfter);
+  const auto letters = [](std::size_t entry) { return 1 + (entry % 7); };
+  for (const bool reversed : {false, true}) {
+    Fixture fixture;
+    fixture.pageLines = true;
+    fixture.image = ImageWithDigits();
+    BookChapter chapter = Short(kEntries);
+    std::vector<bn::test::BookContentsEntry> contents;
+    for (std::size_t i = 0; i < kEntries; ++i) {
+      const std::string id = "p" + std::to_string(i);
+      chapter.blocks[i].pieces.insert(chapter.blocks[i].pieces.begin(), bn::test::BookAnchor(id));
+      contents.push_back({.depth = 0, .document = 0, .id = id, .label = std::string("abcdefg", letters(i))});
+    }
+    if (reversed) {
+      std::ranges::reverse(contents);
+    }
+    fixture.Book("book", {chapter}, 700, {}, {}, {.title = "", .contents = contents});
+    fixture.Start();
+    fixture.Settle();
+    // Pages of eight paragraphs, each titled by the entry at its first: down
+    // to the chapter's last page, and back up to its first.
+    const std::vector<std::uint32_t> firsts = {0, 8, 16, 24, 32, 24, 16, 8, 0};
+    for (std::size_t page = 0; page < firsts.size(); ++page) {
+      if (page != 0) {
+        fixture.Go(page < 5 ? Button::kDown : Button::kUp);
+      }
+      const std::uint32_t block = firsts[page];
+      EXPECT_EQ(fixture.viewer->First().block, block) << (reversed ? "reversed, " : "") << "page " << page;
+      EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), letters(block)) << (reversed ? "reversed, " : "") << "page " << page;
+    }
+  }
+}
+
+TEST(BookViewer, LetsAnEntryPlacedAtTheChaptersStartTitleItBeforeOneItCouldNotPlace) {
+  // At the chapter's start, an entry with no id, which is placed there,
+  // titles the page before an entry whose id the chapter does not have,
+  // though that one comes later in the contents. Of two entries whose ids the
+  // chapter does not have, the first in the contents titles the page.
+  const std::vector<std::pair<std::vector<bn::test::BookContentsEntry>, std::size_t>> cases = {
+      {{{.depth = 0, .document = 0, .id = "", .label = "ab"},
+        {.depth = 1, .document = 0, .id = "nowhere", .label = "abcd"}},
+       2},
+      {{{.depth = 0, .document = 0, .id = "gone", .label = "abc"},
+        {.depth = 0, .document = 0, .id = "lost", .label = "abcdef"}},
+       3},
+  };
+  for (const auto& [contents, glyphs] : cases) {
+    Fixture fixture;
+    fixture.pageLines = true;
+    fixture.image = ImageWithDigits();
+    fixture.Book("book", {Short(24)}, 700, {}, {}, {.title = "", .contents = contents});
+    fixture.Start();
+    fixture.Settle();
+    EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), glyphs) << contents.front().label;
+  }
+}
+
+TEST(BookViewer, CutsATitleTooLongForItsLineShortWithAnEllipsis) {
+  // A title of 24 letters and two spaces reaches 248 pixels, more than the
+  // 192 between the margins. Its first 17 letters, with the two spaces
+  // between them, put the ellipsis 180 pixels in, and it reaches 190: one
+  // letter more would reach 200. The 190 are centered in the 192. A title of
+  // 170 bytes, more than the line reads, that begins the same way is cut at
+  // the same place. The book's title above the page and the chapter's title
+  // below it, which has the same room, are each cut so.
+  std::string longer = "abcdefgh";
+  while (longer.size() < 170) {
+    longer += " abcdefgh";
+  }
+  static_assert(bn::reader::MenuDrawer::kMostLineBytes < 170);
+  for (const std::string& title : {std::string("abcdefgh abcdefgh abcdefgh"), longer}) {
+    Fixture fixture;
+    fixture.pageLines = true;
+    fixture.image = ImageWithDigits();
+    fixture.Book("book", {Short(1)}, 700, {}, {},
+                 {.title = title, .contents = {{.depth = 0, .document = 0, .id = "", .label = title}}});
+    fixture.Start();
+    fixture.Settle();
+    for (const int top : {kHeadTop, kFootTop}) {
+      const std::vector<int> lefts = fixture.LeftsAt(top);
+      ASSERT_EQ(lefts.size(), 18U) << title.size() << " bytes, at " << top;
+      EXPECT_EQ(lefts.front(), kMargin + 1);
+      EXPECT_EQ(lefts[8], kMargin + 86);
+      EXPECT_EQ(lefts.back(), kMargin + 181);
+      std::size_t ellipses = 0;
+      for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
+        if (placed.y == top && placed.width == WidthIn(kRegular, 20) + 2) {
+          EXPECT_EQ(placed.x, kMargin + 181);
+          ++ellipses;
+        }
+      }
+      EXPECT_EQ(ellipses, 1U) << title.size() << " bytes, at " << top;
+    }
+  }
 }
 
 TEST(BookViewer, BeginsLinesAtTheBlocksMarginAndIndentsTheFirstLine) {

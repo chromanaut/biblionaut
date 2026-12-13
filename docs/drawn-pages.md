@@ -1,6 +1,7 @@
 # Drawn pages
 
 `tools/check-drawn-pages.py` draws a handful of pages of the books in `corpus/` ([Real books](real-books.md)) the way the book viewer draws them on a device, with `bn-pages --image` ([A chapter in pages](pages.md), Drawing a page).
+`bn-pages` leaves out the lines above and below a page's text, so the baseline covers neither those lines nor where the viewer breaks pages with them.
 It compares what `bn-pages` reports about each page with a baseline kept in the repository, `tests/drawn-pages/`.
 CTest runs it as `e2e.DrawnPages`, so a change that draws any of those pages differently fails the tests until it rewrites the baseline.
 Drawing a page differently means changing its lines, a glyph's position, face or character, or any pixel.

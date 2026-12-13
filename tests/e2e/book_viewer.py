@@ -335,6 +335,10 @@ def main() -> int:
     fonts, table, work = Path(sys.argv[6]).resolve(), sys.argv[7], Path(sys.argv[8]).resolve()
     shutil.rmtree(work, ignore_errors=True)
     (work / "card" / "books").mkdir(parents=True)
+    # The runs leave out the lines above and below each page, so that a page's
+    # glyphs and ink are its text's alone, as bn-pages prints it; one run at
+    # the end shows them.
+    os.environ["BN_BOOK_LINES"] = "off"
     try:
         # The image.
         preset = work / "courier.preset"
@@ -520,6 +524,46 @@ def main() -> int:
                f"the viewer did not log the end of the book: {lines}")
         expect(not any("could not" in line or "nothing to show" in line for line in lines),
                f"the viewer logged a failure: {lines}")
+
+        # With the lines above and below the page: the first page is laid out
+        # in the height that they leave, and the line above it holds the
+        # book's title. Each line takes the height of a line of the smaller
+        # size and a third of it.
+        info = run([bn_font, "info", image])
+        line_height = int(re.search(rf"serif +regular +{SIZES[0]} px: .*?line (\d+)", info.stdout.decode()).group(1))
+        room = line_height + line_height // 3
+        shorter = pages_tool.page_printed(
+            pages_tool.run(bn_pages, "forward", bundle, 0, 0, 0, "--fonts", image, "--size", SIZES[1], "--width",
+                           TEXT_WIDTH * 4, "--height", TEXT_HEIGHT - 2 * room, "--table", table), "bn-pages, shorter")
+        expect(shorter is not None and shorter["lines"] < down[0]["lines"],
+               f"bn-pages put no fewer lines on a shorter page: {shorter}")
+        for old in work.glob("lines-*.png"):
+            old.unlink()
+        # The run opens the book at its start, and the places that the runs
+        # above saved are put back afterward, for the runs below.
+        kept_places = work / "places-kept"
+        shutil.rmtree(kept_places, ignore_errors=True)
+        shutil.copytree(places, kept_places)
+        shutil.rmtree(places, ignore_errors=True)
+        environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
+                       "BN_DISPLAY_OUT": str(work / "lines"), "BN_SERIAL_OUT": str(work / "lines.bin"),
+                       "BN_DISPLAY_SPEED": "10", "BN_BOOK_LINES": "on"}
+        for name in ("BN_TEXT", "BN_BOOK_MARGIN", "BN_INPUT", "BN_BOOK_TOUR"):
+            environment.pop(name, None)
+        done = run([app, "--run-ms", "3000"], env=environment)
+        shutil.rmtree(places, ignore_errors=True)
+        shutil.copytree(kept_places, places)
+        expect(done.returncode == 0, f"the run with the lines exited with {done.returncode}: {done.stderr!r}")
+        said_lines = pages_said(log_lines(bn_trace, work / "lines.bin"))
+        expect(len(said_lines) >= 1 and (said_lines[0]["from"], said_lines[0]["lines"]) == ("0+0", shorter["lines"]),
+               f"with the lines, the first page shown is {said_lines[:1]}, not bn-pages' {shorter['lines']} lines")
+        shots = sorted(work.glob("lines-*.png"))
+        expect(len(shots) >= 2, f"the run with the lines saved {len(shots)} pictures")
+        with_lines = page_of(read_png(shots[1])[1], 3)
+        expect(any(with_lines[y][x] != 0 for y in range(MARGIN, MARGIN + room) for x in range(PAGE_WIDTH)),
+               "the line above the page has no ink")
+        expect(not any(with_lines[y][x] != 0 for y in range(MARGIN) for x in range(PAGE_WIDTH)),
+               "the line above the page reaches into the margin")
 
         # The menu, opened where the book was left: choose the other size
         # (Font, Size, the size above, then back up and out), which lays out

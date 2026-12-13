@@ -222,9 +222,10 @@ class App {
   // ViewBook() returns false and shows nothing. The viewer leaves `margin`
   // pixels around a page's text, limited to a quarter of the panel's
   // narrower side (BookViewer::MostMargin()). Without `margin`, it leaves
-  // the application's default: 8.
+  // the application's default: 8. With `lines` false, its pages have no
+  // lines above and below their text (BookViewer::PageLines()).
   [[nodiscard]] bool ViewBook(bool tour = false, std::string_view justify = {},
-                              std::optional<std::uint32_t> margin = {}) noexcept;
+                              std::optional<std::uint32_t> margin = {}, bool lines = true) noexcept;
   // The viewer, if ViewBook() was called; null otherwise.
   const BookViewer* BooksViewer() const noexcept { return bookViewer_; }
 

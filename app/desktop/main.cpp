@@ -69,11 +69,16 @@ void PrintUsage(const char* program) {
                "no button presses; BN_BOOK_JUSTIFY to ragged, book or justified for how\n"
                "the viewer justifies lines at first (book follows the book's own setting;\n"
                "if the variable is not set, as the settings on the card keep, or ragged);\n"
-               "and BN_BOOK_MARGIN to the margin around the text, in pixels (8; at most a\n"
-               "quarter of the panel's narrower side, 120 on an X4).\n"
+               "BN_BOOK_MARGIN to the margin around the text, in pixels (8; at most a\n"
+               "quarter of the panel's narrower side, 120 on an X4); and BN_BOOK_LINES to\n"
+               "off for pages without the book's title above and the chapter's below.\n"
+               "The line below shows the battery's charge when BN_ON_BATTERY and\n"
+               "BN_BATTERY_MA are set (below): 86%% at the default 4000 mV.\n"
                "Set BN_POWER_CHECK to awake, light or clock to record in that folder what\n"
                "uses the battery (BN_BATTERY_MV sets the battery's voltage in millivolts,\n"
-               "and BN_ON_BATTERY simulates running on the battery).\n"
+               "BN_ON_BATTERY simulates running on the battery, and BN_BATTERY_MA gives\n"
+               "it a gauge that measures that current in milliamps, negative while the\n"
+               "battery discharges).\n"
                "BN_POWER_CHECK_LINE_MS sets how often the check writes a line (60000),\n"
                "BN_POWER_CHECK_AWAKE_MS how long it keeps the device awake at the start\n"
                "(60000), BN_POWER_CHECK_STOP_MV the voltage below which it switches the\n"
@@ -175,6 +180,7 @@ struct Checks {
   bool bookTour = false;
   const char* justify = nullptr;        // How the book viewer justifies lines at first, or null.
   std::optional<std::uint32_t> margin;  // The pixels it leaves around the text, if not the application's default.
+  bool lines = true;                    // Whether it draws the lines above and below each page.
   // The power check, which records what the battery is used for, and its
   // settings.
   bool power = false;
@@ -225,7 +231,8 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
   }
   if (checks.book) {
     // main() checked the name before the run.
-    static_cast<void>(app.ViewBook(checks.bookTour, checks.justify != nullptr ? checks.justify : "", checks.margin));
+    static_cast<void>(
+        app.ViewBook(checks.bookTour, checks.justify != nullptr ? checks.justify : "", checks.margin, checks.lines));
   }
   if (checks.power) {
     app.CheckPower(checks.powerSettings);
@@ -313,11 +320,13 @@ int main(int argc, char** argv) {
                 .bookTour = std::getenv("BN_BOOK_TOUR") != nullptr,
                 .justify = std::getenv("BN_BOOK_JUSTIFY"),
                 .margin = {},
+                .lines = true,
                 .power = powerMode != nullptr,
                 .powerSettings = {}};
   const char* textImage = std::getenv("BN_TEXT");
   const char* bookImage = std::getenv("BN_BOOK");
   const char* bookMargin = std::getenv("BN_BOOK_MARGIN");
+  const char* bookLines = std::getenv("BN_BOOK_LINES");
   // NOLINTEND(concurrency-mt-unsafe)
   if (checks.power) {
     if (!PowerCheckSettings(powerMode, checks.powerSettings)) {
@@ -353,6 +362,13 @@ int main(int argc, char** argv) {
       return 2;
     }
     checks.margin = static_cast<std::uint32_t>(std::min<std::uint64_t>(pixels, UINT32_MAX));
+  }
+  if (bookLines != nullptr) {
+    if (std::string_view(bookLines) != "on" && std::string_view(bookLines) != "off") {
+      std::fprintf(stderr, "BN_BOOK_LINES: %s is not on or off\n", bookLines);
+      return 2;
+    }
+    checks.lines = std::string_view(bookLines) == "on";
   }
   // The hardware layer reads the image, as it reads a device's partition.
   if ((checks.text || checks.book) && bn::hw::SystemFonts().Size() == 0) {

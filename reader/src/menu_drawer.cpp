@@ -1,8 +1,11 @@
 #include "reader/menu_drawer.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <string_view>
 
 #include "epub/segment.h"
 
@@ -118,6 +121,133 @@ void MenuDrawer::DrawBand(std::string_view text, GlyphPanel& panel, std::uint16_
   const std::int32_t top = look.height - look.edge - (lines * look.lineHeight);
   panel.LeaveOutFrom(top - (look.lineHeight / 2));
   PlaceCentered(look, text, top, look.bold);
+}
+
+MenuDrawer::Look MenuDrawer::MeasureSmall() noexcept {
+  Look look;
+  // An unstyled paragraph whose size, as a share of the reader's, is the
+  // smallest step's.
+  epub::SegmentBlock head;
+  const std::span<const std::uint16_t> steps = setting_.Steps();
+  const std::uint32_t size = setting_.Size();
+  if (!steps.empty() && size != 0) {
+    head.style.size = static_cast<std::uint16_t>(
+        std::min<std::uint32_t>(((std::uint32_t{steps.front()} * 1000) + (size / 2)) / size, UINT16_MAX));
+  }
+  layout::BlockMeasures measures;
+  setting_.MeasureBlock(head, measures);
+  layout::RunMeasures plain;
+  setting_.MeasureRun(head, epub::RunStyle{}, plain);
+  look.plain = plain.style;
+  look.bold = plain.style;
+  look.lineHeight = std::max<std::int32_t>(measures.lineHeight, 1);
+  look.pitch = look.lineHeight;
+  look.below = setting_.Baseline(head, measures.lineHeight);
+  return look;
+}
+
+std::int32_t MenuDrawer::PageLineRoom() noexcept {
+  const Look look = MeasureSmall();
+  return look.lineHeight + (look.lineHeight / 3);
+}
+
+void MenuDrawer::DrawPageLines(const PageLines& lines, GlyphPanel& panel, std::uint16_t margin) noexcept {
+  panel_ = &panel;
+  const Look look = MeasureSmall();
+  const std::int32_t width = panel.PageWidth();
+  const std::int32_t left = margin;
+  const std::int32_t right = width - margin;
+  clipRight_ = right;
+
+  // The head: the text centered between the margins.
+  if (!lines.head.empty()) {
+    PlaceMiddle(lines.head, left, right, margin + look.below, look.plain);
+  }
+
+  // The foot: the page at the left, the battery at the right, and the
+  // chapter's title centered in the room between them.
+  const std::int32_t baseline = panel.PageHeight() - margin - look.lineHeight + look.below;
+  std::int32_t chapterLeft = left;
+  std::int32_t chapterRight = right;
+  if (!lines.page.empty()) {
+    PlaceText(lines.page, left, baseline, look.plain);
+    chapterLeft = Reach(lines.page, left, look.plain) + look.lineHeight;
+  }
+  if (!lines.battery.empty()) {
+    const std::int32_t pen = right - Reach(lines.battery, 0, look.plain);
+    PlaceText(lines.battery, pen, baseline, look.plain);
+    chapterRight = pen - look.lineHeight;
+  }
+  if (!lines.chapter.empty()) {
+    PlaceMiddle(lines.chapter, chapterLeft, chapterRight, baseline, look.plain);
+  }
+}
+
+void MenuDrawer::PlaceMiddle(std::string_view text, std::int32_t left, std::int32_t right, std::int32_t baseline,
+                             std::uint16_t style) noexcept {
+  const std::int32_t middle = panel_->PageWidth() / 2;
+  const std::int32_t half = std::min(middle - left, right - middle);
+  if (half <= 0) {
+    return;
+  }
+  const std::string_view fitted = Fit(text, 2 * half, style);
+  if (fitted.empty()) {
+    return;
+  }
+  PlaceText(fitted, middle - half + (((2 * half) - Reach(fitted, 0, style)) / 2), baseline, style);
+}
+
+std::string_view MenuDrawer::Fit(std::string_view text, std::int32_t width, std::uint16_t style) noexcept {
+  constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
+  if (width <= 0) {
+    return {};
+  }
+  if (text.size() <= kMostLineBytes && Reach(text, 0, style) <= width) {
+    return text;
+  }
+  // Where each character begins, within the first kMostLineBytes; and where
+  // the last whole character there ends. A longer text is cut short whether
+  // or not it fits.
+  std::array<std::uint8_t, kMostLineBytes> starts{};
+  std::size_t count = 0;
+  for (std::size_t at = 0; at < text.size() && at < kMostLineBytes; ++at) {
+    if ((static_cast<std::uint8_t>(text[at]) & 0xC0U) != 0x80U) {
+      starts[count++] = static_cast<std::uint8_t>(at);
+    }
+  }
+  std::size_t end = text.size();
+  if (end > kMostLineBytes) {
+    // The last character that begins in the first kMostLineBytes may end
+    // past them.
+    end = count > 0 ? starts[--count] : 0;
+  }
+  // The start of `chars` characters, without its spaces at the end, and the
+  // ellipsis.
+  const auto cut = [&](std::size_t chars) {
+    std::size_t bytes = chars < count ? starts[chars] : end;
+    while (bytes > 0 && text[bytes - 1] == ' ') {
+      --bytes;
+    }
+    std::ranges::copy(text.substr(0, bytes), cut_.data());
+    std::ranges::copy(kEllipsis, cut_.data() + bytes);
+    return std::string_view(cut_.data(), bytes + kEllipsis.size());
+  };
+  // The most characters whose start fits with the ellipsis: the width grows
+  // with the characters, so a binary search finds it.
+  std::size_t low = 0;
+  std::size_t high = count;
+  if (Reach(cut(0), 0, style) > width) {
+    return {};
+  }
+  while (low < high) {
+    const std::size_t middle = low + ((high - low + 1) / 2);
+    if (Reach(cut(middle), 0, style) <= width) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return cut(low);
 }
 
 std::size_t MenuDrawer::LineEnd(std::string_view text, std::size_t at, std::int32_t pen, std::uint16_t style) noexcept {

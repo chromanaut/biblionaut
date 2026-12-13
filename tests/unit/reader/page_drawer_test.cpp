@@ -100,7 +100,7 @@ struct Fixture {
   }
 
   void Begin() {
-    drawer.Begin(reader, 0, lines, {.panel = panel, .own = own, .pictures = pictures}, 0, choices.pageHeight);
+    drawer.Begin(reader, 0, lines, {.panel = panel, .own = own, .pictures = pictures}, 0, 0, choices.pageHeight);
   }
 
   std::vector<std::uint8_t> image;

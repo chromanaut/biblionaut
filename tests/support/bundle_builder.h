@@ -19,11 +19,11 @@
 
 namespace bn::test {
 
-// One thing in a block: text, a change of style, or a picture.
+// One thing in a block: text, a change of style, a picture, or an id.
 struct BookPiece {
-  enum class What : std::uint8_t { kText, kStyle, kPicture };
+  enum class What : std::uint8_t { kText, kStyle, kPicture, kAnchor };
   What what = What::kText;
-  std::string text;
+  std::string text;  // The text, or the id's name.
   epub::RunStyle run;
   // The picture's number among the book's pictures, and its size in pixels. The
   // piece specifies no size if either side is 0.
@@ -68,6 +68,14 @@ inline BookPiece BookStyle(const epub::RunStyle& run) {
   return piece;
 }
 
+// An id named `name`, where the block has reached.
+inline BookPiece BookAnchor(std::string name) {
+  BookPiece piece;
+  piece.what = BookPiece::What::kAnchor;
+  piece.text = std::move(name);
+  return piece;
+}
+
 inline BookPiece BookPicture() {
   BookPiece piece;
   piece.what = BookPiece::What::kPicture;
@@ -101,17 +109,36 @@ inline BookBlock BookParagraph(std::string text, const epub::BlockStyle& style =
   return block;
 }
 
+// An entry of a book's table of contents: its depth, the document it points
+// into, the id it points to there (none for the document's start), and its
+// label.
+struct BookContentsEntry {
+  std::uint8_t depth = 0;
+  std::uint16_t document = 0;
+  std::string id;
+  std::string label;
+};
+
+// What a bundle's tables hold besides the chapters, the pictures and the
+// language: the book's title and its table of contents.
+struct BookTables {
+  std::string title;
+  std::vector<BookContentsEntry> contents;
+};
+
 // Writes the bundle of a book of `chapters` at `path` in `storage`, which the
 // caller has started. It passes a chapter's text to the segment writer `cut`
 // bytes at a time, and moves a cut that falls inside a character to the end of
 // that character. The header page describes the book as `about` does, with as
 // many documents as there are chapters and as many pictures as `pictures`
 // holds. `pictures` holds the records of the pictures table. Of the book's
-// strings, the language is `language` and the rest are empty. Returns false if
-// any call fails.
+// strings, the title is the one that `tables` holds, the language is
+// `language`, and the rest are empty. The contents are the entries that
+// `tables` holds. Returns false if any call fails.
 inline bool WriteBundle(core::Storage& storage, std::string_view path, const std::vector<BookChapter>& chapters,
                         std::size_t cut = 700, const epub::BundleBook& about = {},
-                        const std::vector<epub::BundleFile>& pictures = {}, std::string_view language = {}) {
+                        const std::vector<epub::BundleFile>& pictures = {}, std::string_view language = {},
+                        const BookTables& tables = {}) {
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page{};
   std::array<std::uint8_t, 4096> buffer{};
   core::BlockFile file(buffer);
@@ -124,7 +151,8 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
               maker.BeginTable(epub::BundleTable::kStrings) == epub::BundleStatus::kOk;
     // The title, the author, the language and the identifier, each stored as a
     // two-byte length followed by its bytes.
-    for (const std::string_view text : {std::string_view(), std::string_view(), language, std::string_view()}) {
+    for (const std::string_view text :
+         {std::string_view(tables.title), std::string_view(), language, std::string_view()}) {
       const std::array<std::uint8_t, 2> length = {static_cast<std::uint8_t>(text.size() & 0xFFU),
                                                   static_cast<std::uint8_t>(text.size() >> 8U)};
       const std::vector<std::uint8_t> bytes(text.begin(), text.end());
@@ -137,12 +165,28 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
     epub::BundleBook book = about;
     book.documents = static_cast<std::uint16_t>(chapters.size());
     book.pictures = static_cast<std::uint16_t>(pictures.size());
+    book.contents = static_cast<std::uint16_t>(tables.contents.size());
     ok = ok && maker.BeginTable(epub::BundleTable::kPictures) == epub::BundleStatus::kOk;
     for (std::size_t i = 0; ok && i < pictures.size(); ++i) {
       ok = maker.WriteFile(pictures[i]) == epub::BundleStatus::kOk;
     }
-    ok = ok && maker.BeginTable(epub::BundleTable::kContents) == epub::BundleStatus::kOk &&
-         maker.Finish(book) == epub::BundleStatus::kOk;
+    ok = ok && maker.BeginTable(epub::BundleTable::kContents) == epub::BundleStatus::kOk;
+    // Each entry as epub/book_bundle.h describes it: its depth, the length of
+    // its id, its document, the length of its label, the id, and the label.
+    for (std::size_t i = 0; ok && i < tables.contents.size(); ++i) {
+      const BookContentsEntry& entry = tables.contents[i];
+      const std::array<std::uint8_t, 6> head = {entry.depth,
+                                                static_cast<std::uint8_t>(entry.id.size()),
+                                                static_cast<std::uint8_t>(entry.document & 0xFFU),
+                                                static_cast<std::uint8_t>(entry.document >> 8U),
+                                                static_cast<std::uint8_t>(entry.label.size() & 0xFFU),
+                                                static_cast<std::uint8_t>(entry.label.size() >> 8U)};
+      const std::vector<std::uint8_t> id(entry.id.begin(), entry.id.end());
+      const std::vector<std::uint8_t> label(entry.label.begin(), entry.label.end());
+      ok = maker.Write(head) == epub::BundleStatus::kOk && maker.Write(id) == epub::BundleStatus::kOk &&
+           maker.Write(label) == epub::BundleStatus::kOk;
+    }
+    ok = ok && maker.Finish(book) == epub::BundleStatus::kOk;
     if (!ok) {
       return false;
     }
@@ -210,6 +254,9 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
             break;
           case BookPiece::What::kPicture:
             status = writer.Picture(piece.picture, 0, epub::StyleLength{}, epub::StyleLength{}, "a picture");
+            break;
+          case BookPiece::What::kAnchor:
+            status = writer.Anchor(piece.text);
             break;
         }
         if (status != epub::SegmentStatus::kOk) {

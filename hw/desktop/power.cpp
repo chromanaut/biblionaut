@@ -14,6 +14,13 @@ constexpr std::uint16_t kSimRemainingMah = 1000;
 constexpr std::uint16_t kSimFullMah = 2000;
 constexpr std::uint16_t kSimPercent = 50;
 
+// The stand-in's battery: made up, not measured, with the capacity that its
+// gauge counts a full battery as holding.
+constexpr core::BatteryModel kSimBattery = {
+    .capacityMah = kSimFullMah,
+    .millivoltsAtTenths = {3400, 3470, 3540, 3610, 3680, 3750, 3820, 3890, 3960, 4030, 4100},
+};
+
 }  // namespace
 
 bool SimPower::Start() noexcept {
@@ -41,6 +48,8 @@ bool SimPower::Start() noexcept {
   onBattery_ = std::getenv("BN_ON_BATTERY") != nullptr;
   return true;
 }
+
+const core::BatteryModel* SimPower::Model() noexcept { return &kSimBattery; }
 
 core::BatteryReading SimPower::Battery() noexcept {
   return {.ok = true, .calibrated = true, .millivolts = millivolts_, .least = millivolts_, .most = millivolts_};

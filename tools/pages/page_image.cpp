@@ -201,7 +201,7 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
   glyphs.UsePictureRows(&pictures);
 
   drawer.Begin(source.reader, source.chapter, source.lines, {.panel = glyphs, .own = own, .pictures = pictures},
-               source.margin, source.height);
+               source.margin, source.margin, source.height);
   while (!drawer.Step()) {
   }
   if (pictures.Count() != 0) {

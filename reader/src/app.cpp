@@ -312,8 +312,9 @@ void App::Tick() noexcept {
 
   core::InputEvent event{};
   for (int taken = 0; taken < kMaxInputEventsPerTick && services_.input.Next(event); ++taken) {
-    if (event.kind == core::InputEventKind::kPress && event.button == core::Button::kPower) {
-      OnPower(event.timeUs);
+    if (event.button == core::Button::kPower &&
+        (event.kind == core::InputEventKind::kPress || event.kind == core::InputEventKind::kHold)) {
+      OnPower(event.timeUs, event.kind == core::InputEventKind::kHold);
     }
     if (screen_ != nullptr) {
       screen_->OnInput(event);
@@ -364,10 +365,13 @@ void App::Tick() noexcept {
   }
 }
 
-void App::OnPower(std::uint64_t pressedAtUs) noexcept {
+void App::OnPower(std::uint64_t pressedAtUs, bool held) noexcept {
   const bool hasChecks =
       std::any_of(checks_.begin(), checks_.end(), [](const DeviceCheck* check) { return check != nullptr; });
   if (hasChecks) {
+    if (held) {
+      return;  // The checks run again at the press.
+    }
     // The checks own the button. A card may have been put in since the
     // last look, or taken out and put back. Starting storage again finds
     // the card in either case, and changes nothing if the card that was
@@ -376,7 +380,9 @@ void App::OnPower(std::uint64_t pressedAtUs) noexcept {
     BeginChecks();
     return;
   }
-  if (!sleepAsked_ && services_.power.CanSleep()) {
+  // Only a hold puts the device to sleep, so that a bump of the button, in a
+  // bag or as the device is held, does not.
+  if (held && !sleepAsked_ && services_.power.CanSleep()) {
     sleepAsked_ = true;
     sleepPressedAtUs_ = pressedAtUs;
     if (screen_ != nullptr) {

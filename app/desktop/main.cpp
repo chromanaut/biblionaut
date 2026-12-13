@@ -251,8 +251,8 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
 }
 
 // With the device asleep and no application running, waits for Power to be
-// pressed, ignoring every other button. Returns false if the time runs out,
-// or the window is closed, first.
+// held, as a device waits for it, ignoring every other button. Returns false
+// if the time runs out, or the window is closed, first.
 bool WaitForPower(bn::core::Input& input, bn::hw::PanelWindow* window, const Limit& limit) {
   while (!limit.Over()) {
     if (window != nullptr && !window->Pump()) {
@@ -260,7 +260,7 @@ bool WaitForPower(bn::core::Input& input, bn::hw::PanelWindow* window, const Lim
     }
     bn::core::InputEvent event{};
     while (input.Next(event)) {
-      if (event.kind == bn::core::InputEventKind::kPress && event.button == bn::core::Button::kPower) {
+      if (event.kind == bn::core::InputEventKind::kHold && event.button == bn::core::Button::kPower) {
         return true;
       }
     }
@@ -386,7 +386,7 @@ int main(int argc, char** argv) {
   // panel's simulation, the scripted presses still to come, the counters.
   bn::core::StartCause cause = defaults.startCause;
   while (Run(ForRun(defaults, buttons, cause), checks, window.get(), limit) == Ended::kAsleep) {
-    std::printf("Asleep: press Power to wake the device.\n");
+    std::printf("Asleep: hold Power to wake the device.\n");
     std::fflush(stdout);
     if (!WaitForPower(buttons, window.get(), limit)) {
       break;

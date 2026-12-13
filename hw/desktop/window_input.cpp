@@ -29,6 +29,14 @@ void WindowInput::Read(std::uint64_t timeUs) noexcept {
 bool WindowInput::Start() noexcept {
   started_ = true;
   lastUs_ = std::max(lastUs_, clock_.NowUs());
+  sampler_ = core::InputSampler{kAgreeingReadings};
+  first_ = 0;
+  count_ = 0;
+  told_ = 0;
+  // The new sampler settles on the buttons held now: none at the first
+  // start, since Hold() ignores the window until then, so the first key
+  // pressed is a press.
+  Read(lastUs_);
   return script_.Start();
 }
 

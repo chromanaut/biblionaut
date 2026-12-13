@@ -584,17 +584,18 @@ def main() -> int:
                f"the next run showed {again}, not the page where the book was left at {SIZES[0]} px, "
                f"{reopened_small['from']}")
 
-        # Down twice, Power right after, and Power again: the run woken
-        # from sleep opens the book at the page last shown before it slept.
+        # Down twice, Power held right after, and Power held again: the run
+        # woken from sleep opens the book at the page last shown before it
+        # slept.
         slept: list[str] = []
         for apart in (1500, 5000, 20000):
             shutil.rmtree(places, ignore_errors=True)
-            presses = f"{apart}:down,{2 * apart}:down,{2 * apart + 50}:power,{3 * apart}:power"
+            presses = f"{apart}:down,{2 * apart}:down,{2 * apart + 50}:power:800,{3 * apart}:power:800"
             environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
                            "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "slept.bin"), "BN_INPUT": presses}
             for name in ("BN_DISPLAY_OUT", "BN_TEXT", "BN_BOOK_TOUR", "BN_BOOK_MARGIN"):
                 environment.pop(name, None)
-            done = run([app, "--run-ms", str(4 * apart)], env=environment)
+            done = run([app, "--run-ms", str(4 * apart + 600)], env=environment)
             expect(done.returncode == 0, f"the run with a sleep exited with {done.returncode}: {done.stderr!r}")
             slept = log_lines(bn_trace, work / "slept.bin")
             woken = [at for at, line in enumerate(slept) if line.startswith("book: where it was left: ")]

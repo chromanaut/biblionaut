@@ -28,7 +28,7 @@ namespace bn::hw {
 class ScriptedInput final : public core::Input {
  public:
   static constexpr std::uint64_t kDefaultPressUs = 80'000;
-  static constexpr std::uint64_t kHoldUs = 600'000;
+  static constexpr std::uint64_t kHoldUs = core::kHoldUs;
 
   // Skips the entries of `script` that cannot be parsed, which Problems()
   // lists. Parses a touch only if `touch` is true, for a device with a touch

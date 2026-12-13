@@ -57,13 +57,13 @@ TEST(InputSampler, ReportsAPressOnceTwoReadingsAgreeDatedFromTheFirst) {
 TEST(InputSampler, ReportsTheReleaseTheSameWay) {
   InputSampler sampler;
   std::uint64_t time = 0;
-  Feed(sampler, time, {kDown, kDown, kDown});  // Down from 0, accepted at 5 ms.
+  Feed(sampler, time, {kNone, kNone, kDown, kDown, kDown});  // Down from 10 ms, accepted at 15 ms.
 
   const std::vector<InputEvent> events = Feed(sampler, time, {kNone, kNone});
   ASSERT_EQ(events.size(), 1u);
   EXPECT_EQ(events[0].kind, InputEventKind::kRelease);
   EXPECT_EQ(events[0].button, Button::kDown);
-  EXPECT_EQ(events[0].timeUs, 15'000u);
+  EXPECT_EQ(events[0].timeUs, 25'000u);
   EXPECT_EQ(sampler.Down(), kNone);
 }
 
@@ -85,29 +85,29 @@ TEST(InputSampler, IgnoresReadingsThatDoNotSettle) {
 
 TEST(InputSampler, CanNeedMoreOrFewerReadingsToAgree) {
   InputSampler immediate(1);
-  std::uint64_t time = 7'000;
-  std::vector<InputEvent> events = Feed(immediate, time, {kDown});
+  std::uint64_t time = 2'000;
+  std::vector<InputEvent> events = Feed(immediate, time, {kNone, kDown});
   ASSERT_EQ(events.size(), 1u);
   EXPECT_EQ(events[0].timeUs, 7'000u);
 
   InputSampler careful(4);
   time = 0;
-  EXPECT_TRUE(Feed(careful, time, {kDown, kDown, kDown}).empty());
+  EXPECT_TRUE(Feed(careful, time, {kNone, kNone, kNone, kNone, kDown, kDown, kDown}).empty());
   events = Feed(careful, time, {kDown});
   ASSERT_EQ(events.size(), 1u);
-  EXPECT_EQ(events[0].timeUs, 0u);
+  EXPECT_EQ(events[0].timeUs, 20'000u);
 
   // Fewer than one reading makes no sense, so the sampler treats 0 as 1.
   InputSampler zero(0);
   time = 0;
-  EXPECT_EQ(Feed(zero, time, {kDown}).size(), 1u);
+  EXPECT_EQ(Feed(zero, time, {kNone, kDown}).size(), 1u);
 }
 
 TEST(InputSampler, HandlesSeveralButtonsAtOnce) {
   InputSampler sampler;
   std::uint64_t time = 0;
   const auto both = static_cast<ButtonSet>(kDown | kPower);
-  std::vector<InputEvent> events = Feed(sampler, time, {both, both});
+  std::vector<InputEvent> events = Feed(sampler, time, {kNone, kNone, both, both});
   ASSERT_EQ(events.size(), 2u);
   // In the order the buttons are numbered.
   EXPECT_EQ(events[0].button, Button::kDown);
@@ -128,8 +128,8 @@ TEST(InputSampler, HandlesSeveralButtonsAtOnce) {
 
 TEST(InputSampler, ReportsAHoldOnceForEachLongPress) {
   InputSampler sampler(2, 50'000);  // A hold after 50 ms.
-  std::uint64_t time = 1'000'000;
-  std::vector<InputEvent> events = Feed(sampler, time, {kPower, kPower});  // Pressed at 1.000 s.
+  std::uint64_t time = 990'000;
+  std::vector<InputEvent> events = Feed(sampler, time, {kNone, kNone, kPower, kPower});  // Pressed at 1.000 s.
   ASSERT_EQ(events.size(), 1u);
 
   // Readings at 1.010 s to 1.045 s: not yet.
@@ -156,10 +156,49 @@ TEST(InputSampler, ReportsAHoldOnceForEachLongPress) {
   EXPECT_EQ(events[0].timeUs, pressedAgain + 50'000);
 }
 
+TEST(InputSampler, IgnoresAButtonDownFromBeforeTheFirstReadingsUntilItIsReleased) {
+  // The Power button that started or woke the device, still down as the
+  // firmware starts: neither a press nor, however long it stays down, a hold.
+  InputSampler sampler(2, 50'000);
+  std::uint64_t time = 0;
+  EXPECT_TRUE(Feed(sampler, time,
+                   {kPower, kPower, kPower, kPower, kPower, kPower, kPower, kPower, kPower, kPower, kPower, kPower,
+                    kPower, kPower})
+                  .empty());
+  EXPECT_EQ(sampler.Down(), kPower);
+  EXPECT_TRUE(sampler.Settled());
+
+  // Another button meanwhile works as it always does.
+  const auto both = static_cast<ButtonSet>(kDown | kPower);
+  std::vector<InputEvent> events = Feed(sampler, time, {both, both, kPower, kPower});  // From 70 ms.
+  ASSERT_EQ(events.size(), 2u);
+  EXPECT_EQ(events[0].button, Button::kDown);
+  EXPECT_EQ(events[0].kind, InputEventKind::kPress);
+  EXPECT_EQ(events[1].button, Button::kDown);
+  EXPECT_EQ(events[1].kind, InputEventKind::kRelease);
+
+  // Its release ends what began before the first readings, and is no event
+  // either.
+  EXPECT_TRUE(Feed(sampler, time, {kNone, kNone}).empty());
+  EXPECT_EQ(sampler.Down(), kNone);
+
+  // Pressed again, it is a press, and then a hold.
+  events = Feed(sampler, time, {kPower, kPower});  // From 100 ms.
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].button, Button::kPower);
+  EXPECT_EQ(events[0].kind, InputEventKind::kPress);
+  EXPECT_EQ(events[0].timeUs, 100'000u);
+  time = 160'000;
+  events = Feed(sampler, time, {kPower});
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].kind, InputEventKind::kHold);
+  EXPECT_EQ(events[0].timeUs, 150'000u);
+}
+
 TEST(InputSampler, NeverReportsAShortPressAsAHold) {
   InputSampler sampler(2, 50'000);
   std::uint64_t time = 0;
-  std::vector<InputEvent> events = Feed(sampler, time, {kDown, kDown, kDown, kNone, kNone});
+  std::vector<InputEvent> events = Feed(sampler, time, {kNone, kNone, kDown, kDown, kDown, kNone, kNone});
   ASSERT_EQ(events.size(), 2u);
   EXPECT_EQ(events[1].kind, InputEventKind::kRelease);
   time += 200'000;
@@ -168,6 +207,7 @@ TEST(InputSampler, NeverReportsAShortPressAsAHold) {
 
 TEST(InputSampler, FitsAPressAndAHoldOfEveryButtonInOneSample) {
   InputSampler sampler(1, 0);  // Accepted at once, and held at once.
+  EXPECT_EQ(sampler.Sample(kNone, 0).count, 0u);
   const auto all = static_cast<ButtonSet>((1U << bn::core::kButtonCount) - 1);
   const InputSampler::Events events = sampler.Sample(all, 5);
   EXPECT_EQ(events.count, 2 * bn::core::kButtonCount);
@@ -178,7 +218,7 @@ TEST(InputSampler, ReportsWhetherTheLatestReadingMatchesTheAcceptedState) {
   InputSampler sampler;  // Two readings must agree.
   std::uint64_t time = 0;
   EXPECT_TRUE(sampler.Settled()) << "no button down, and no reading yet";
-  (void)Feed(sampler, time, {kNone});
+  (void)Feed(sampler, time, {kNone, kNone});
   EXPECT_TRUE(sampler.Settled());
   // A reading shows a button down: a change may be on its way.
   (void)Feed(sampler, time, {kDown});

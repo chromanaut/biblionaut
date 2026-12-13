@@ -130,7 +130,7 @@ class App {
   // Sends whatever trace is still buffered, for an orderly exit.
   void Flush() noexcept;
 
-  // Pressing Power puts the device to sleep, if the device can sleep
+  // Holding Power puts the device to sleep, if the device can sleep
   // (core/power.h) and no device check owns the button. Once the panel is
   // at rest, with its voltages off and its controller asleep, the
   // application sends the trace and puts the device to sleep, where a
@@ -242,7 +242,10 @@ class App {
   void SendCrashReport() noexcept;
   void StartStorage() noexcept;
   void BeginChecks() noexcept;
-  void OnPower(std::uint64_t pressedAtUs) noexcept;
+  // A press of Power (`held` false) runs the checks again, where there are
+  // any; Power held (core::InputEventKind::kHold) puts the device to sleep,
+  // where there are none.
+  void OnPower(std::uint64_t pressedAtUs, bool held) noexcept;
   void GoToSleep() noexcept;
   // Reads the battery, updates its level and logs the level if it changed.
   void ReadBattery() noexcept;

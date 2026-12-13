@@ -41,7 +41,12 @@ class WindowInput final : public core::Input {
   // time, so events never go back in time. Ignores calls before Start().
   void Hold(core::ButtonSet down, std::uint64_t timeUs) noexcept;
 
-  // Starts the script as well.
+  // Starts the script as well. Each call begins a new run of the
+  // application, as a device's start does: the events the last run did not
+  // take are lost, the new run has been told of no button, and a button
+  // held across the start counts as pressed before it (core::InputSampler),
+  // so that Power held to wake the device neither presses nor holds anything
+  // in the new run.
   [[nodiscard]] bool Start() noexcept override;
   // Returns the oldest event from either the window or the script.
   [[nodiscard]] bool Next(core::InputEvent& event) noexcept override;
@@ -56,7 +61,10 @@ class WindowInput final : public core::Input {
 
   core::Clock& clock_;
   core::Input& script_;
-  core::InputSampler sampler_{1};
+  // How many readings in a row must agree (above).
+  static constexpr std::uint8_t kAgreeingReadings = 1;
+
+  core::InputSampler sampler_{kAgreeingReadings};
   core::ButtonSet down_ = 0;
   core::ButtonSet told_ = 0;
   std::uint64_t lastUs_ = 0;

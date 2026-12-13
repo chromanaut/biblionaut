@@ -10,7 +10,7 @@ namespace bn::hw {
 
 // The desktop cannot sleep, so this class records that the device is
 // asleep, and the code that runs the application's loop does the rest. The
-// desktop application ends the run, and when Power is pressed, begins a new
+// desktop application ends the run, and when Power is held, begins a new
 // one, as after a deep sleep (app/desktop/main.cpp).
 //
 // The desktop also has no battery, and saves nothing by idling in one way

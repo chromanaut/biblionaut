@@ -13,6 +13,10 @@ core::Power& SystemPower() noexcept { return FindBoard() == Board::kX3 ? X3Power
 
 const char* PortName() noexcept { return BoardName(FindBoard()); }
 
-void BringUpBoard() noexcept {}
+void BringUpBoard() noexcept {
+  if (FindBoard() == Board::kX4) {
+    X4ConfirmPowerOn();
+  }
+}
 
 }  // namespace bn::hw

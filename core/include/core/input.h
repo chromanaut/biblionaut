@@ -35,6 +35,11 @@ constexpr ButtonSet ButtonBit(Button button) noexcept {
   return static_cast<ButtonSet>(1U << unsigned{std::to_underlying(button)});
 }
 
+// How long a button is down before it counts as held (InputEventKind::kHold).
+// The device also waits for the Power button to be held this long before it
+// sleeps, and before it wakes, so that a bump of the button does neither.
+inline constexpr std::uint64_t kHoldUs = 600000;
+
 enum class InputEventKind : std::uint8_t {
   kPress = 0,
   kRelease = 1,
@@ -70,11 +75,14 @@ class InputSampler {
 
   // `debounceReadings`: how many readings in a row must agree; at least 1.
   // `holdUs`: how long a button is down before it counts as held.
-  constexpr explicit InputSampler(std::uint8_t debounceReadings = 2, std::uint64_t holdUs = 600'000) noexcept
+  constexpr explicit InputSampler(std::uint8_t debounceReadings = 2, std::uint64_t holdUs = kHoldUs) noexcept
       : debounceReadings_(debounceReadings < 1 ? std::uint8_t{1} : debounceReadings), holdUs_(holdUs) {}
 
   // Processes one reading, taken at `timeUs`, and returns the events it
-  // shows. Call at a steady rate.
+  // shows. Call at a steady rate. A button that is already down when the
+  // first readings settle was pressed before the sampler started, as the
+  // Power button that started or woke the device still is: it sends no
+  // event, not even its release, until it has been released.
   Events Sample(ButtonSet reading, std::uint64_t timeUs) noexcept;
 
   // The buttons that the sampler has accepted as down.
@@ -93,6 +101,8 @@ class InputSampler {
   std::uint64_t candidateSinceUs_ = 0;  // and when the first of them was taken.
   std::array<std::uint64_t, kButtonCount> pressedAtUs_{};
   ButtonSet holdSent_ = 0;
+  bool settled_ = false;  // The first readings have settled.
+  ButtonSet before_ = 0;  // Down since before the sampler started, and not yet released.
 };
 
 // Statistics a port reports about how it reads the buttons, for studying how

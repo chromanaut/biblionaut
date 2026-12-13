@@ -104,7 +104,7 @@ core::StartCause WhyStarted() noexcept;
 // nothing yet. No device can be put to sleep yet, and only the X4 spends
 // idle time in a state other than awake. On the desktop, sleep is
 // simulated: Sleep() records that the device is asleep, and the desktop
-// application ends the run. When Power is pressed, the application begins a
+// application ends the run. When Power is held, the application begins a
 // new run as if after a deep sleep (app/desktop/main.cpp).
 //
 // The desktop has no battery. There the BN_BATTERY_MV environment variable

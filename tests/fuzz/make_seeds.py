@@ -1891,6 +1891,20 @@ def css_rules_seeds() -> None:
                 b">\n>\n\" \n>\n>\n")
     seed("drawings", 0, BLOCKS_SHEET, drawings)
     seed("drawings-with-three-kept", 1 << 6, BLOCKS_SHEET, drawings)
+    # Notes: a footnote with a rule, endnotes in a list of notes, a note by each
+    # of its roles, one that begins with a line's end, a `br` that is a note, a
+    # `type` with another prefix, an inline note in a paragraph, and attributes
+    # that mark no note. With three elements kept, the endnote is deeper than
+    # DocumentBlocks keeps.
+    notes = (b"<body\n<p\n\"A reference\n<a|epub:type|noteref|href|#n1\n\"1\n>\n>\n<aside|epub:type|footnote|id|n1\n"
+             b"<p\n\"One\n>\n<p\n\"Two\n>\n<hr\n>\n>\n<section|epub:type|endnotes\n<h2\n\"Notes\n>\n<ol\n"
+             b"<li|epub:type|endnote footnote\n<p\n\"Three\n>\n>\n>\n>\n<div|role|doc-footnote\n<br\n>\n\"Four\n>\n"
+             b"<div|role|doc-endnote\n\"By the other role\n>\n<div\n<br|epub:type|footnote\n>\n\"After a note's br\n>\n"
+             b"<div|x:type| rearnote\t\n\"Five\n>\n<p\n\"Text \n<span|epub:type|note\n\"inside\n>\n>\n"
+             b"<div|epub:type|Footnote noteref|role|note doc-endnotes\n\"Not a note\n>\n<ol|type|note\n<li\n"
+             b"\"Nor this\n>\n>\n>\n")
+    seed("notes", 0, BLOCKS_SHEET, notes)
+    seed("notes-with-three-kept", 1 << 6, BLOCKS_SHEET, notes)
     seed("a-document-and-no-sheet", 0, RULES_DOCUMENT)
     seed("a-sheet-and-no-document", 0, RULES_SHEET, b"")
     seed("nothing", 0)
@@ -4624,7 +4638,10 @@ def chapter_import_seeds() -> None:
              "<div><a href='#p'><img src='a.png' alt='alone'/></a></div><p>In a line <a href='#q'><img src='a.png'/>"
              "</a>.</p><p class='f'><a href='#c'>The</a> letter.</p><p class='f'>&ldquo;<a href='#c'>T</a>he mark.</p>"
              "<p class='f'><a href='#c'>&ldquo;</a><a href='#d'>A</a>nother.</p><p><span class='d'><a href='#e'>A</a>"
-             "</span>nd.</p><p><a href='#" + "p" * 256 + "'>too long</a> <a href='#" + "p" * 255 + "'>kept</a></p>")
+             "</span>nd.</p><p><a href='#" + "p" * 256 + "'>too long</a> <a href='#" + "p" * 255 + "'>kept</a></p>"
+             "<aside epub:type='footnote' id='n1'><p>The note.</p><p>Its second paragraph.</p></aside>"
+             "<ol epub:type='endnotes'><li epub:type='endnote footnote' id='n2'><p>An endnote.</p></li></ol>"
+             "<div role='doc-footnote' id='n3'>A note by its role.</div>")
 
     seed("white-space-and-names", space)
     seed("links", links)

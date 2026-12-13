@@ -59,6 +59,18 @@ def is_drawing(element) -> bool:
     return css_tool.lower(element.name.rpartition(":")[2]) == "svg"
 
 
+def is_note(element) -> bool:
+    """Whether the book marks an element as a note: a prefixed `type` with the word `footnote`, `endnote` or
+    `rearnote`, or a `role` with the word `doc-footnote` or `doc-endnote`, words compared as written."""
+    for name, value in element.attributes.items():
+        words = set(re.split("[ \t\n\r]+", value))
+        if ":" in name and name.rpartition(":")[2] == "type" and words & {"footnote", "endnote", "rearnote"}:
+            return True
+        if name == "role" and words & {"doc-footnote", "doc-endnote"}:
+            return True
+    return False
+
+
 def blockish(element) -> bool:
     """Whether an element begins and ends blocks: a `br` never does, and an `hr` always."""
     name = name_of(element)
@@ -167,9 +179,9 @@ class Blocks:
         self.counts = {"blocks": len(self.blocks), **{kind: 0 for kind in KINDS},
                        "line_ends": sum(1 for place in places if place[0] == "br"),
                        "pictures": sum(1 for place in places if place[0] == "picture"), "markers": 0,
-                       "first_letters": 0, "floated_letters": 0, "begin_floated": 0, "floated": 0, "centered": 0,
-                       "in_cells": 0, "tables_left_out": self.tables_left_out, "lists_left_out": self.lists_left_out,
-                       "drawings_left_out": self.drawings_left_out}
+                       "first_letters": 0, "floated_letters": 0, "begin_floated": 0, "floated": 0, "notes": 0,
+                       "centered": 0, "in_cells": 0, "tables_left_out": self.tables_left_out,
+                       "lists_left_out": self.lists_left_out, "drawings_left_out": self.drawings_left_out}
         self.lines = self.tell()
 
     def lay_out(self, element, around: tuple, drawing: dict | None = None) -> None:
@@ -454,6 +466,11 @@ class Blocks:
         if floated:
             out.append("R floated")
             counts["floated"] += 1
+        # A note's text: a block that begins inside an element marked as a note, inline elements among them.
+        note = any(is_note(element) for element in around)
+        if note:
+            out.append("R note")
+            counts["notes"] += 1
         centred = container is not None and "width" in container.came["sizes"] and container.came["auto"][1] and \
             container.came["auto"][3]
         if centred:
@@ -508,7 +525,7 @@ class Blocks:
                        f"{' header' if header else ''} depth {depth}")
             counts["in_cells"] += 1
         self.facts.append({"kind": kind, "level": level, "container": container, "sides": sides, "space": space,
-                           "breaks": breaks, "floated": floated, "centred": centred, "quotes": quotes,
+                           "breaks": breaks, "floated": floated, "note": note, "centred": centred, "quotes": quotes,
                            "lists": around[-1].came["lines"].lists if around else 0, "item": item,
                            "number": self.numbers[id(item)] if item is not None else 0, "letter": letter,
                            "holder": holder, "cell": cell, "outer": outer})
@@ -638,6 +655,13 @@ DOCUMENT = b"""<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head><t
 <p>Before <span class="gone">hidden <br/></span>after.</p><div class="first">A division with a first letter.</div>
 <div class="first"><div class="first"></div>The inner one closed.</div><p class="first"><b>B</b>old first.</p>
 <section><p>In a section.</p></section><i>Text in no block of its own.</i> <b>More of it.</b>
+<p>A reference<a epub:type="noteref" href="#n1">1</a>.</p><aside epub:type="footnote" id="n1"><p>A note.</p><p>Its
+second paragraph.</p><hr/></aside><section epub:type="endnotes"><h2>Notes</h2><ol><li epub:type="endnote footnote">
+<p>An endnote.</p></li></ol></section><div role="doc-footnote">A note by its role, <br/>with a line end.</div>
+<p>Text <span epub:type="footnote">inside a paragraph</span> is no note's own block.</p><span epub:type="rearnote">A
+note in no block of its own.</span><div x:type=" endnote	">By another prefix.</div><div epub:type="note">A callout, no note.</div><div epub:type="Footnote noteref"
+role="note doc-endnotes">Not a note.</div><ol type="note"><li>Nor this.</li></ol><div role="doc-endnote"><p
+class="gone">Hidden.</p></div>
 <h4>A <small>small</small> heading</h4><H5>Capitals</H5><h6 class="inl">In line</h6> beside it.
 </body></html>
 """
@@ -669,6 +693,10 @@ def random_document(rng: random.Random) -> bytes:
             text += " type='" + rng.choice(["1", "a", "I", "disc", "square"]) + "'"
         if rng.random() < 0.1:
             text += " reversed=''"
+        if rng.random() < 0.08:
+            text += " " + rng.choice(["epub:type", "role", "x:type"]) + "='" + rng.choice(
+                ["footnote", "endnote footnote", "rearnote", "note", "noteref", "footnotes", "doc-footnote",
+                 "doc-endnote", "doc-endnotes", "Footnote", " note\t", ""]) + "'"
         if rng.random() < 0.15:
             text += " " + rng.choice(["rowspan", "colspan"]) + "='" + rng.choice(["2", "3", "0", "x", "70", "300",
                                                                                 "+2", " 2"]) + "'"

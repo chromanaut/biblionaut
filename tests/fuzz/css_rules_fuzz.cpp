@@ -61,7 +61,9 @@
 //     no marker and no first letter. Floated text ends only in a block that
 //     began with it. A block in a table cell has spans of 1 to 255 and a
 //     table depth of 1 to kMostOpenTables, and a block outside any cell
-//     records nothing about a cell. No call does more work than
+//     records nothing about a cell. A block is a note's text exactly where
+//     it begins inside an element that the target itself finds marked as a
+//     note, and that DocumentBlocks keeps. No call does more work than
 //     MostWorkFor() allows. Where a reversed list needs a second walk
 //     (NeedsAgain()), the target walks the document again from
 //     BeginAgain(): no call of that walk needs a third, and it reports the
@@ -71,6 +73,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <string_view>
@@ -206,6 +209,34 @@ void CheckValues(const CssStyle& style) {
       BN_FUZZ_CHECK(value.families.empty(), "a cascade gave the names of a list of families");
     }
   }
+}
+
+// Whether a document_blocks.h's rules make an element a note: a prefixed
+// `type` with one of the words of a note, or a `role` with one of a note's
+// roles. The target splits the words itself, so that it shares nothing with
+// the code it tests.
+bool MarksNote(const std::vector<std::pair<std::string, std::string>>& attributes) {
+  const auto has = [](const std::string& value, std::initializer_list<std::string_view> words) {
+    std::vector<std::string> split(1);
+    for (const char ch : value) {
+      if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') {
+        split.emplace_back();
+      } else {
+        split.back() += ch;
+      }
+    }
+    return std::ranges::any_of(split, [&words](const std::string& word) {
+      return std::ranges::find(words, std::string_view(word)) != words.end();
+    });
+  };
+  return std::ranges::any_of(attributes, [&has](const auto& attribute) {
+    const auto& [name, value] = attribute;
+    const std::size_t colon = name.rfind(':');
+    if (colon != std::string::npos && name.compare(colon + 1, std::string::npos, "type") == 0) {
+      return has(value, {"footnote", "endnote", "rearnote"});
+    }
+    return name == "role" && has(value, {"doc-footnote", "doc-endnote"});
+  });
 }
 
 // A digest of everything the cascade reported for a document, to compare
@@ -353,7 +384,7 @@ void CheckRecord(const bn::epub::BlockRecord& record, const bn::epub::StyleStack
            (record.floated ? 16384U : 0U) + (record.centred ? 32768U : 0U) + (record.hasMarker ? 65536U : 0U) +
            (record.markerFromBook ? 131072U : 0U) + (record.hasFirstLetter ? 262144U : 0U) +
            (record.firstLetterFloated ? 524288U : 0U) + (record.beginsFloated ? 1048576U : 0U) +
-           (std::uint32_t{record.listDepth} << 24U));
+           (record.note ? 2097152U : 0U) + (std::uint32_t{record.listDepth} << 24U));
   said.Add(record.size + (std::uint32_t{record.lineHeight.multiple} << 16U));
   said.Add(static_cast<std::uint32_t>(record.number));
   Add(record.lineHeight.length, said);
@@ -471,6 +502,11 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
   bool drawingDropped = false;
   bool drawingPictured = false;
   std::uint32_t drawingsLeftOut = 0;
+  // For each open element, whether a block that begins inside it is a note's
+  // text: whether it or one it is inside is a note, where an element nested
+  // deeper than the levels kept has the values of the deepest kept element.
+  std::vector<bool> notes;
+  const auto inNote = [&notes] { return !notes.empty() && notes.back(); };
   std::uint32_t tooDeep = 0;
   // Adds the change that a call reported, without the record, to `changes`.
   const auto add = [&changes](const bn::epub::BlockChange& change) {
@@ -488,6 +524,8 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
                     "text took more work of what finds the blocks than the most it says");
       CheckChange(change, blocks, false, blockOpen, blockFloated, said);
       add(change);
+      BN_FUZZ_CHECK(!change.begins || blocks.Record().note == inNote(),
+                    "a block that begins at text is a note's text where it is not inside a note, or the reverse");
       BN_FUZZ_CHECK(!change.lineEnds && !change.floatEnds, "a line or floated text ends at text");
       if (hidden || (inDrawing && step.text)) {
         BN_FUZZ_CHECK(!change.begins && !change.shown,
@@ -531,6 +569,7 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
                     "the drawings left out are not those with something not shown in them, or with no picture");
       if (!nothing.empty()) {
         nothing.pop_back();
+        notes.pop_back();
       }
       if (!drawing.empty()) {
         drawing.pop_back();
@@ -548,6 +587,13 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
     }
     pairs.push_back(nullptr);
     const bn::epub::XmlAttributes attributes(pairs.data());
+    // The attributes as a parser would report them, and as the code reads
+    // them: each name and value ends at its first zero byte.
+    std::vector<std::pair<std::string, std::string>> given;
+    given.reserve(attributes.Count());
+    for (std::size_t i = 0; i < attributes.Count(); ++i) {
+      given.emplace_back(attributes.Name(i), attributes.Value(i));
+    }
     const std::size_t open = cascade.Depth();
     CssStyle style;
     CssStyle firstLetter;
@@ -597,6 +643,7 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       }
       drawing.push_back(shown && (inDrawing || svg));
       drawingDropped = drawingDropped || (shown && inDrawing && (Named(step.name, "br") || Named(step.name, "hr")));
+      notes.push_back(inNote() || (deep < styleLevels && MarksNote(given)));
 
       // Where the stack keeps the element, what it passes on is what it
       // reported for the element.
@@ -638,6 +685,9 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
                     "what finds the blocks says something else of an element than the stack of styles");
       CheckChange(change, blocks, true, blockOpen, blockFloated, said);
       add(change);
+      // A `br` or an `hr` begins a block as it opens, inside itself.
+      BN_FUZZ_CHECK(!change.begins || blocks.Record().note == inNote(),
+                    "a block that begins at an element is a note's text where it is not inside a note, or the reverse");
       BN_FUZZ_CHECK(!secondWalk || !blocks.NeedsAgain(), "what finds the blocks needs a third walk");
       BN_FUZZ_CHECK(!nothing.back() || (!change.ends && !change.begins && !change.lineEnds),
                     "what is nothing ends or begins a block as it opens");
@@ -648,12 +698,6 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
     if (reference != nullptr) {
       CssStyle plain;
       CssStyle plainFirstLetter;
-      // The names as a parser would report them: up to a zero byte.
-      std::vector<std::pair<std::string, std::string>> given;
-      given.reserve(attributes.Count());
-      for (std::size_t i = 0; i < attributes.Count(); ++i) {
-        given.emplace_back(attributes.Name(i), attributes.Value(i));
-      }
       reference->Open(step.name, given, plain, plainFirstLetter);
       BN_FUZZ_CHECK(bn::test::CssReference::Same(style, plain),
                     "the cascade gives an element something else than the plain working-out does");

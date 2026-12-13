@@ -144,6 +144,8 @@
 //     (`epub:type`) contains the word `noteref` or its `role` contains the word
 //     `doc-noteref`, if the first of its text is raised, or if the chapter it
 //     leads to is one that the spine marks as not linear.
+//   - A block that is a note's text (document_blocks.h) records so
+//     (kBreakNote), and stays where the book puts it.
 //   - Drop caps. In a block whose first letter has its own style
 //     (document_blocks.h), the importer writes that letter as a run in that
 //     style, together with the one or two quotation marks before the letter if
@@ -334,8 +336,9 @@ class BundlePictures final : public BookPictures {
 // table's columns were measured and written for the pager to share out; 10
 // when a chapter whose media type is written another way, or not at all, was
 // imported (epub/package.h, MediaTypeOf()); 11 when a book whose nav gave no
-// entry recorded the entries of its NCX (epub/toc.h); and it is 12 since the
-// items of a reversed list count down (`<ol reversed>`). The first
+// entry recorded the entries of its NCX (epub/toc.h); 12 when the items of a
+// reversed list counted down (`<ol reversed>`); and it is 13 since a block
+// that is a note's text records so (kBreakNote). The first
 // was 2 when a paragraph longer than a block may be was continued in blocks
 // after it; 3 when a letter and the marks after it were composed
 // (epub/mark_composer.h); 4 when a quotation (`q`) had the quotation marks
@@ -343,7 +346,7 @@ class BundlePictures final : public BookPictures {
 // text, line ends and rules inside a drawing (`svg`) are left out
 // (epub/document_blocks.h).
 inline constexpr std::uint16_t kImportTextRules = 5;
-inline constexpr std::uint16_t kImportVersion = 12;
+inline constexpr std::uint16_t kImportVersion = 13;
 
 // The record of a document of the spine that the importer does not import at
 // all, from its entry in the bundle's table. A document whose file the book

@@ -110,6 +110,7 @@ For each target, the list below names the code that reads its input, and then wh
   - assigns a block in a table cell spans of 1 to 255 and a table depth of 1 to 4, and assigns a block outside any cell no cell information;
   - shows no text inside a drawing (an `svg`), and lets no line end or rule inside one begin a block or end a line, while it shows a picture there as anywhere else;
   - counts as left out exactly the drawings that the target finds had text that is more than white space, a line end or a rule in them, or no picture, where the target tells a drawing by its name itself, not through `IsDrawing()`;
+  - marks a block as a note's text exactly where it begins inside a kept element that the target itself finds marked as a note;
   - does no more work in a call than `MostWorkFor()` allows.
 
   Where a reversed list needs a second walk through the document (`NeedsAgain()`), the target walks it again from `BeginAgain()`, with the same checks.

@@ -741,8 +741,9 @@ class Blocker final : public bn::epub::XmlHandler {
     out += " line_ends=" + std::to_string(lineEnds) + " pictures=" + std::to_string(pictures) +
            " markers=" + std::to_string(markers) + " first_letters=" + std::to_string(firstLetters) +
            " floated_letters=" + std::to_string(floatedLetters) + " begin_floated=" + std::to_string(beginFloated) +
-           " floated=" + std::to_string(floated) + " centered=" + std::to_string(centred) +
-           " in_cells=" + std::to_string(inCells) + " tables_left_out=" + std::to_string(blocks_.TablesLeftOut()) +
+           " floated=" + std::to_string(floated) + " notes=" + std::to_string(notes) +
+           " centered=" + std::to_string(centred) + " in_cells=" + std::to_string(inCells) +
+           " tables_left_out=" + std::to_string(blocks_.TablesLeftOut()) +
            " lists_left_out=" + std::to_string(blocks_.ListsLeftOut()) +
            " drawings_left_out=" + std::to_string(blocks_.DrawingsLeftOut()) +
            " blocks_most_work=" + std::to_string(mostWork) + " work_over=" + std::to_string(workOver);
@@ -759,6 +760,7 @@ class Blocker final : public bn::epub::XmlHandler {
   std::uint32_t floatedLetters = 0;
   std::uint32_t beginFloated = 0;
   std::uint32_t floated = 0;
+  std::uint32_t notes = 0;  // Blocks that are a note's text.
   std::uint32_t centred = 0;
   std::uint32_t inCells = 0;  // Blocks begun inside a table's cell.
   std::uint32_t mostWork = 0;
@@ -850,6 +852,10 @@ class Blocker final : public bn::epub::XmlHandler {
     if (record.floated) {
       lines_.Add("R floated");
       ++floated;
+    }
+    if (record.note) {
+      lines_.Add("R note");
+      ++notes;
     }
     if (record.centred) {
       lines_.Add("R centered: " + LengthText(record.width));

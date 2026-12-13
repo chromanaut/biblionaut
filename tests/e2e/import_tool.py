@@ -630,8 +630,8 @@ class Chapter:
         fact = block["fact"]
         container = fact["container"]
         fields = []
-        breaking = (1 if fact["breaks"] else 0) | (16 if fact["floated"] else 0) | (64 if fact["centred"] else 0) | \
-            (min(dropped, 3) << 8)
+        breaking = (1 if fact["breaks"] else 0) | (16 if fact["floated"] else 0) | (32 if fact["note"] else 0) | \
+            (64 if fact["centred"] else 0) | (min(dropped, 3) << 8)
         own = keep_from_book = False
         if container is not None:
             came = container.came
@@ -967,6 +967,9 @@ def random_document(rng: random.Random) -> bytes:
         if name == "a" and rng.random() < 0.3:
             text += " " + rng.choice(["epub:type='noteref'", "role='doc-noteref'", "epub:type='other'",
                                       "type='noteref'"])
+        if name != "a" and rng.random() < 0.08:
+            text += " " + rng.choice(["epub:type='footnote'", "role='doc-endnote'", "epub:type='endnotes'",
+                                      "epub:type='rearnote note'"])
         if name in ("td", "th") and rng.random() < 0.3:
             text += " " + rng.choice(["rowspan", "colspan"]) + "='" + rng.choice(["2", "3", "0", "x", "300"]) + "'"
         if name in ("img", "IMG") and rng.random() < 0.7:

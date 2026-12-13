@@ -104,6 +104,17 @@
 //     drawing. The elements inside it still end and begin blocks as their
 //     display says. DrawingsLeftOut() counts each drawing that has text, a
 //     line end or a rule inside it, or no picture.
+//   - A block that begins inside a note is a note's text, and its record says
+//     so. A note is an element that the book marks as one: its prefixed `type`
+//     (`epub:type`) has the word `footnote`, `endnote` or `rearnote`, or its
+//     `role` has the word `doc-footnote` or `doc-endnote`, as the EPUB and
+//     DPUB-ARIA vocabularies name a note. The bare word `note` does not: books
+//     mark callout boxes and sections about their sources with it. The words
+//     that name a whole list of
+//     notes (`footnotes`, `endnotes`, `doc-endnotes`) do not, so the heading of
+//     such a list is not a note's text. A block that began before a note opened
+//     is not a note's text, and a note's text is reported where the book puts
+//     it, like any other.
 //
 // It does not report anything about the text itself, links, a picture's size,
 // the widths of a table's columns, or what a drawing draws. The code that
@@ -169,6 +180,7 @@ struct BlockRecord {
   bool keepWithNextFromBook = false;
   bool keepTogether = false;  // No page ends inside it.
   bool floated = false;       // It is inside a floated block element.
+  bool note = false;          // It is a note's text: it began inside a note.
   // Its element has a width and `auto` for both side margins, which is how a
   // book centers a block; and that width.
   bool centred = false;
@@ -316,12 +328,13 @@ class DocumentBlocks final {
   // The most work one call does for an element with `attributes` attributes, or
   // a text of `textBytes` bytes, with `levels` open elements kept. On top of
   // what the StyleStack counts, each of these is one piece of work: an
-  // attribute read for a list's first number or an item's own number, a byte of
-  // text read, an open element examined where a block begins, and an open table
-  // or one of its columns examined.
+  // attribute read for whether its element is a note, an attribute read for a
+  // list's first number or an item's own number, a byte of text read, an open
+  // element examined where a block begins, and an open table or one of its
+  // columns examined.
   static constexpr std::uint32_t MostWorkFor(std::size_t attributes, std::size_t textBytes,
                                              std::size_t levels) noexcept {
-    return static_cast<std::uint32_t>(StyleStack::MostWorkFor(attributes) + attributes + textBytes + levels +
+    return static_cast<std::uint32_t>(StyleStack::MostWorkFor(attributes) + (2 * attributes) + textBytes + levels +
                                       (2 * kMostTableColumns) + kMostOpenTables);
   }
   // The work the last call did.

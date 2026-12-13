@@ -195,6 +195,7 @@ struct Walked {
   std::size_t blocks = 0;
   std::uint32_t tablesLeftOut = 0;
   std::uint32_t listsLeftOut = 0;
+  std::uint32_t drawingsLeftOut = 0;
   int walks = 0;  // Walks through the document: 2 where DocumentBlocks needed a second.
 };
 
@@ -219,7 +220,7 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
       ElementStyle said;
       Tell(blocks_.Open(name, attributes, style, firstLetter, said), 0, attributes.Count(), 0);
       EXPECT_EQ(blocks_.Depth(), depth + 1);
-      if (name == "img") {
+      if (bn::epub::IsPicture(name)) {
         Tell(blocks_.Picture(), '#', 0, 0);
       }
     }
@@ -340,6 +341,7 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
     EXPECT_TRUE(walked.withinWork);
     walked.tablesLeftOut = blocks.TablesLeftOut();
     walked.listsLeftOut = blocks.ListsLeftOut();
+    walked.drawingsLeftOut = blocks.DrawingsLeftOut();
     if (again || !blocks.NeedsAgain()) {
       return walked;
     }
@@ -1004,6 +1006,35 @@ TEST(DocumentBlocks, TreatsAPictureAsTextThatIsMoreThanWhiteSpace) {
             "paragraph: | # #.\n"
             // A picture that the book makes a block is a separate block.
             "paragraph: | #.\n");
+}
+
+TEST(DocumentBlocks, ShowsOnlyThePicturesOfADrawing) {
+  const Walked walked = Walk(
+      "none", ".gone { display: none }",
+      "<body><p>one <svg><desc>What it shows</desc><text>A <tspan>label</tspan></text><g><image/></g></svg> two</p>"
+      "<div><svg:svg><svg:path/></svg:svg></div><p>three <SVG>with<br/>a line end and<hr/>a rule</SVG> four</p>"
+      "<svg class='gone'><text>Hidden</text></svg><svg> <svg><image/></svg> </svg>"
+      "<div><svg><svg><path/></svg><text>After the drawing in it</text></svg></div><p>five</p></body>");
+  EXPECT_EQ(walked.lines,
+            // The text of the drawing is not part of the paragraph; its picture is.
+            "paragraph: | #.\n"
+            // A drawing with nothing but shapes makes no block. A line end in a
+            // drawing ends no line, and its `hr` is no rule, though it is still a
+            // block element and so ends the block around the drawing.
+            "paragraph: |.\n"
+            "paragraph: |.\n"
+            // Drawings in a drawing are part of it, and its picture is shown;
+            // the drawing goes on after a drawing in it closes.
+            "paragraph: | #.\n"
+            "paragraph: |.\n");
+  // The drawings with text, a line end or a rule in them, or no picture, each
+  // counted once with the drawings in it; not the hidden one, nor the one that
+  // holds a picture and white space.
+  EXPECT_EQ(walked.drawingsLeftOut, 4U);
+  // A drawing nested deeper than the kept levels is a drawing too.
+  const Walked deep = Walk("none", "", "<body><div><svg><text>t</text></svg></div></body>", 2);
+  EXPECT_EQ(deep.lines, "");
+  EXPECT_EQ(deep.drawingsLeftOut, 1U);
 }
 
 TEST(DocumentBlocks, StillEndsBlocksAndAppliesTheTopMarginOfAnElementDeeperThanItKeeps) {

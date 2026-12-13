@@ -89,15 +89,26 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   The space above is the book's if the winning margin was the book's, or if a padding or a height that was the book's was added.
   If only zero margins met there, the space is the book's if the book set any of them.
   A side is the book's if any part of its sum is.
+- **Drawings.**
+  An `svg` written in the document is a drawing, and nothing draws one, so of everything inside it only its pictures are shown.
+  Its text, its line ends and its rules are part of the drawing, and are not shown: a `<text>` label or a `<desc>` never becomes part of a paragraph.
+  Neither are the quotation marks that a `q` inside a drawing generates, which are text.
+  A book usually writes a drawing to make a cover fill the screen, as an `svg` around a single `image`, and that picture is shown as any other.
+  A drawing that is hidden is not shown at all, as any hidden element is.
+  The elements inside a drawing still end and begin blocks as their display says, which matters only where a book makes one a block element around a picture.
+  HTML that an SVG `foreignObject` holds is part of the drawing too, so of it only its pictures are shown.
+  `DrawingsLeftOut()` counts each drawing that has text that is more than white space, a line end or a rule in it, or no picture, and the importer adds that count to what it left out of the chapter ([Importing a chapter](chapter-import.md)).
 
-**It does not report** anything about the text itself, links, which of the book's pictures a picture is and its size, the widths of a table's columns, or what an `svg` written in the document draws.
-The code that writes a chapter handles those.
+**It does not report** anything about the text itself, links, which of the book's pictures a picture is and its size, the widths of a table's columns, or what a drawing draws.
+The code that writes a chapter handles all but the last.
 The caller recognizes which elements are pictures, and calls `Picture()` for each one.
 `IsPicture()` returns the same answer for every caller: an `img`, or an SVG `image` with or without a prefix, in letters of either case.
+`IsDrawing()` does the same for an `svg`.
 
 **How much memory.**
 In memory that the caller provides, `DocumentBlocks` uses 360 bytes for the language tags and then 76 bytes for each open element, 28 of them for the `StyleStack`: 2,792 bytes for 32 open elements.
-Tracking tables and where each cell is uses 672 bytes in the object itself, whatever memory the caller provides, and counting the items of reversed lists uses 80 more, which makes a `DocumentBlocks` 1,000 bytes on the device.
+Tracking tables and where each cell is uses 672 bytes in the object itself, whatever memory the caller provides.
+Counting the items of reversed lists uses 80 more, and following drawings 8 more, which makes a `DocumentBlocks` 1,008 bytes on the device.
 `DocumentBlocks` keeps as many open elements as its memory has room for, and never more than 255 (`kMaxLevels`).
 The `StyleStack` counts an element nested deeper than that, and the element inherits the values of the deepest kept element.
 Such an element, if it is a block element, still ends the open block when it opens.
@@ -167,7 +178,7 @@ The last paragraph's first letter is three times the text's size, and floated.
 With `--sum` it prints one line, with the checksum of those lines and the counts:
 
 ```
-blocks b58446c6 elements=8 lines=35 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 blocks=4 paragraphs=3 headings=1 list_items=0 rules=0 cells=0 line_ends=0 pictures=0 markers=0 first_letters=1 floated_letters=1 begin_floated=0 floated=0 centered=0 in_cells=0 tables_left_out=0 lists_left_out=0 blocks_most_work=5 work_over=0 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0
+blocks b58446c6 elements=8 lines=35 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 blocks=4 paragraphs=3 headings=1 list_items=0 rules=0 cells=0 line_ends=0 pictures=0 markers=0 first_letters=1 floated_letters=1 begin_floated=0 floated=0 centered=0 in_cells=0 tables_left_out=0 lists_left_out=0 drawings_left_out=0 blocks_most_work=5 work_over=0 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0
 ```
 
 `tools/check-books.py --css-report` totals the blocks over the first documents of each book in a folder.
@@ -187,6 +198,7 @@ The blocks of the 141 documents that the script compared: 6895 blocks:
        930  in   11 books  a block in a table cell, which records where the cell is
          0  in    0 books  a table nested deeper than the tracked depth, or a rowspan beyond the tracked columns
          0  in    0 books  a reversed list past those whose items are counted
+         0  in    0 books  a drawing (svg) with text, a line end or a rule in it, or no picture
   the most work for one call: 18 at the median, 64 for nine in ten, 64 at the most
 ```
 
@@ -197,4 +209,5 @@ The firmware's code walks through a document once, or twice for a reversed list,
 The test instead keeps the whole document, flattens it into one list of positions, and answers every question from that list.
 The two must agree line for line on a document written to exercise every rule, and on 200 randomly generated documents with their style sheets.
 `tools/check-books.py` compares them on the first documents of real books.
-The fuzz target for the table and the cascade also finds a document's blocks, with text and pictures in the documents that it reads, and walks through a document a second time where a reversed list needs that ([Fuzzing](fuzzing.md)).
+The fuzz target for the table and the cascade also finds a document's blocks, with text and pictures in the documents that it reads.
+It walks through a document a second time where a reversed list needs that, and works out for itself which drawings are left out ([Fuzzing](fuzzing.md)).

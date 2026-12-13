@@ -192,6 +192,9 @@ void DocumentBlocks::BeginWalk() noexcept {
   zeroFromBook_ = false;
   breakPending_ = false;
   hiddenFrom_ = kNone;
+  drawingFrom_ = kNone;
+  drawingDropped_ = false;
+  drawingPictured_ = false;
   filled_ = 0;
   letterAt_ = kNone;
   letterFloated_ = false;
@@ -203,6 +206,7 @@ void DocumentBlocks::BeginWalk() noexcept {
   untrackedFrom_ = kNone;
   tablesBegun_ = 0;
   tablesLeftOut_ = 0;
+  drawingsLeftOut_ = 0;
 }
 
 void DocumentBlocks::BeginRow(OpenTable& table) noexcept {
@@ -572,6 +576,12 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
     }
     return change;
   }
+  const bool inDrawing = drawingFrom_ != kNone;
+  if (!inDrawing && IsDrawing(name)) {
+    drawingFrom_ = index;
+    drawingDropped_ = false;
+    drawingPictured_ = false;
+  }
 
   // What it inherits from the element it is inside, or from the deepest kept
   // element if that one is not kept.
@@ -587,17 +597,25 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
   const bool kept = index < levels_;
 
   if (Is(name, "br")) {
-    // A line end, whatever display the book sets for a `br`.
+    // A line end, whatever display the book sets for a `br`, except in a
+    // drawing.
     if (kept) {
       Store(index, level);
+    }
+    if (inDrawing) {
+      drawingDropped_ = true;
+      return change;
     }
     change.begins = BeginIfNone();
     change.lineEnds = true;
     return change;
   }
 
-  const bool rule = Is(name, "hr");
-  const bool block = said.display != StyleDisplay::kInline || rule;
+  // An `hr` is a block element, and a rule unless it is in a drawing.
+  const bool hr = Is(name, "hr");
+  const bool rule = hr && !inDrawing;
+  drawingDropped_ = drawingDropped_ || (hr && inDrawing);
+  const bool block = said.display != StyleDisplay::kInline || hr;
   OpenTablePart(name, attributes, index, block);
   if (block) {
     change.boundary = true;
@@ -690,6 +708,12 @@ BlockChange DocumentBlocks::Close() noexcept {
     }
     return change;
   }
+  if (index == drawingFrom_) {
+    if (drawingDropped_ || !drawingPictured_) {
+      drawingsLeftOut_ += drawingsLeftOut_ != std::numeric_limits<std::uint32_t>::max() ? 1U : 0U;
+    }
+    drawingFrom_ = kNone;
+  }
   CloseTablePart(index);
 
   if (index < levels_) {
@@ -744,6 +768,11 @@ BlockChange DocumentBlocks::Text(std::string_view text) noexcept {
     ++work_;
     blank = IsBlank(text[i]);
   }
+  if (drawingFrom_ != kNone) {
+    // A drawing's text is part of the drawing, which nothing draws.
+    drawingDropped_ = drawingDropped_ || !blank;
+    return change;
+  }
   if (blank) {
     // White space begins no block; inside a block it is part of the block.
     change.shown = open_;
@@ -767,12 +796,22 @@ bool IsPicture(std::string_view name) noexcept {
   return is(name, "img") || is(unprefixed, "image");
 }
 
+bool IsDrawing(std::string_view name) noexcept {
+  const std::size_t colon = name.rfind(':');
+  const std::string_view unprefixed =
+      colon == std::string_view::npos ? name : std::string_view(name.data() + colon + 1, name.size() - colon - 1);
+  return unprefixed.size() == 3 && std::equal(unprefixed.begin(), unprefixed.end(), "svg", [](char a, char b) {
+           return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b;
+         });
+}
+
 BlockChange DocumentBlocks::Picture() noexcept {
   BlockChange change;
   work_ = 0;
   if (hiddenFrom_ == kNone) {
     change.begins = BeginIfNone();
     change.shown = true;
+    drawingPictured_ = drawingPictured_ || drawingFrom_ != kNone;
   }
   return change;
 }

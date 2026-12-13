@@ -23,7 +23,7 @@ It decides which elements' text goes into which paragraph, and the space between
   `head`, `script`, `style` and similar elements that HTML does not display are `display: none` too.
   Mathematics (`math`) and ruby annotations (`rt`) are `display: none` as well, because a page of text cannot show them, and the stack counts each one.
   The stack keeps the base text of a `ruby`.
-  The stack treats a drawing embedded in a document (`svg`) as it treats any other element.
+  The stack treats a drawing embedded in a document (`svg`) as it treats any other element, because the pictures inside a drawing are shown; `DocumentBlocks` leaves out the rest of the drawing ([A document's blocks](document-blocks.md)).
 - **Font sizes.**
   An em and a percentage are relative to the parent's font size, a rem to the font size of the document's root element, and a pixel is a sixteenth of the reader's text size.
   `smaller` and `larger` scale by a factor of 1.2.

@@ -1882,6 +1882,15 @@ def css_rules_seeds() -> None:
                       b">\n" + b"<ol|reversed|\n<li\n\"Two\n>\n<li\n\"One\n>\n>\n" * 16 + b">\n")
     seed("reversed-lists", 0, BLOCKS_SHEET, reversed_lists)
     seed("reversed-lists-with-three-kept", 1 << 6, BLOCKS_SHEET, reversed_lists)
+    # Drawings, of which only the pictures are shown: one with text and a
+    # picture in a paragraph, one with shapes alone, one with a line end and a
+    # rule, a hidden one, and a cover's wrapper with a drawing inside it.
+    drawings = (b"<body\n<p\n\"one \n<svg\n<desc\n\"What it shows\n>\n<text\n\"A \n<tspan\n\"label\n>\n>\n<g\n<image\n#\n"
+                b">\n>\n>\n\" two\n>\n<div\n<svg:svg\n<svg:path|d|M 0 0\n>\n>\n>\n<p\n\"three \n<SVG\n\"with\n<br\n>\n"
+                b"<hr\n>\n>\n\" four\n>\n<svg|style|display: none\n<text\n\"Hidden\n>\n>\n<svg\n\" \n<svg\n<image\n#\n"
+                b">\n>\n\" \n>\n>\n")
+    seed("drawings", 0, BLOCKS_SHEET, drawings)
+    seed("drawings-with-three-kept", 1 << 6, BLOCKS_SHEET, drawings)
     seed("a-document-and-no-sheet", 0, RULES_DOCUMENT)
     seed("a-sheet-and-no-document", 0, RULES_SHEET, b"")
     seed("nothing", 0)
@@ -4674,6 +4683,11 @@ def chapter_import_seeds() -> None:
     seed("a-reversed-list", reversed_list)
     seed("a-reversed-list-seven-bytes-at-a-time", reversed_list, choices=2)
     seed("a-reversed-list-and-not-xml-part-way", "<ol reversed=''><li>Two</li><li>One</li></ol><p>And <<< no more")
+    # Drawings, of which the importer writes only the pictures.
+    seed("drawings", "<p>Before <svg><desc>What it shows</desc><text>A <tspan>label</tspan></text><g>"
+                     "<image href='a.png' alt='a'/></g></svg> after.</p><div><svg><path d='M 0 0 L 1 1'/></svg></div>"
+                     "<div><svg>\n<image xlink:href='b.png'/>\n</svg></div><pre><svg>  <text>t</text><br/><hr/></svg>"
+                     "as written</pre>")
     seed("not-xml-at-all", "", document="This is not XML at all. <")
     seed("nothing-in-it", " <div> <p></p> </div> ")
     seed("no-sheet", "", document="<html><body><p>Text <b>here</b>.</p></body></html>")

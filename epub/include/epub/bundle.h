@@ -182,8 +182,8 @@ struct BundleChapter {
   // For a chapter cut short or refused, the reason: a number whose meaning
   // the importer defines.
   std::uint8_t reason = 0;
-  // How many things the importer left out of it because of a limit, up to
-  // 65,535.
+  // How many things the importer left out of it, because of a limit or
+  // because they were in a drawing, which nothing draws, up to 65,535.
   std::uint16_t leftOut = 0;
   // The offset and length of its segment in the file, and the offset within
   // the segment, the length and the checksum of the segment's directory.

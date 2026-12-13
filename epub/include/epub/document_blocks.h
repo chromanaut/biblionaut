@@ -98,10 +98,16 @@
 //     has one and whose first block it is. A block also records that it begins
 //     floated if its first text is inside a floated inline element. Those are
 //     the two ways a book writes a drop cap.
+//   - An `svg` written in the document is a drawing (IsDrawing()), and nothing
+//     draws one: of everything inside it, only its pictures are shown. Its
+//     text, its line ends and its rules are not, as they are part of the
+//     drawing. The elements inside it still end and begin blocks as their
+//     display says. DrawingsLeftOut() counts each drawing that has text, a
+//     line end or a rule inside it, or no picture.
 //
 // It does not report anything about the text itself, links, a picture's size,
-// the widths of a table's columns, or what an `svg` written in the document is.
-// The code that writes a chapter handles those.
+// the widths of a table's columns, or what a drawing draws. The code that
+// writes a chapter handles the first four.
 
 namespace bn::epub {
 
@@ -119,6 +125,10 @@ inline constexpr std::size_t kBlockKinds = 5;
 // Whether an element is a picture: an `img`, or an SVG `image` with or without
 // a prefix (`svg:image`), in letters of either case.
 bool IsPicture(std::string_view name) noexcept;
+
+// Whether an element is a drawing: an `svg`, with or without a prefix
+// (`svg:svg`), in letters of either case.
+bool IsDrawing(std::string_view name) noexcept;
 
 // "paragraph", "heading", "list-item", "rule", "table-cell".
 const char* BlockKindName(BlockKind kind) noexcept;
@@ -291,10 +301,11 @@ class DocumentBlocks final {
   bool HasBlock() const noexcept { return open_; }
   const BlockRecord& Record() const noexcept { return record_; }
   // The style of text at the document's current position; whether its white
-  // space is as written; and whether it is inside a hidden element.
+  // space is as written; and whether text there is shown nowhere, inside a
+  // hidden element or a drawing.
   TextStyle TextNow() const noexcept;
   bool SpacesAsWrittenNow() const noexcept;
-  bool InNothing() const noexcept { return hiddenFrom_ != kNone; }
+  bool InNothing() const noexcept { return hiddenFrom_ != kNone || drawingFrom_ != kNone; }
 
   // The StyleStack that it walks through the document with: for the languages'
   // tags, and for what it could not accept as written.
@@ -323,6 +334,9 @@ class DocumentBlocks final {
   // those past the first kMostCountedLists; in a second, those that the first
   // walk did not count.
   std::uint32_t ListsLeftOut() const noexcept { return listsLeftOut_; }
+  // Drawings that closed with text, a line end or a rule inside them, or with
+  // no picture, in the document so far.
+  std::uint32_t DrawingsLeftOut() const noexcept { return drawingsLeftOut_; }
 
  private:
   struct Level;
@@ -389,6 +403,11 @@ class DocumentBlocks final {
   static constexpr std::size_t kNone = static_cast<std::size_t>(-1);
   // How many elements were open when a hidden element opened.
   std::size_t hiddenFrom_ = kNone;
+  // How many elements were open when the outermost open drawing opened; and
+  // whether something inside it was not shown, and whether a picture was.
+  std::size_t drawingFrom_ = kNone;
+  bool drawingDropped_ = false;
+  bool drawingPictured_ = false;
   // How many of the open elements, from the outermost, have something in
   // them: a block that began, or a height that was added.
   std::size_t filled_ = 0;
@@ -412,6 +431,8 @@ class DocumentBlocks final {
   std::size_t untrackedFrom_ = kNone;
   std::uint32_t tablesBegun_ = 0;
   std::uint32_t tablesLeftOut_ = 0;
+  // How many drawings it has left out (DrawingsLeftOut()).
+  std::uint32_t drawingsLeftOut_ = 0;
 
   // The counts of items of the reversed lists with no `start`, in the order
   // in which they open, and how many of them the first walk counted; how many

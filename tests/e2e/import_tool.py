@@ -228,11 +228,13 @@ class Chapter:
                         "links": self.links, "links_to_notes": self.links_to_notes,
                         "links_outside": self.links_outside,
                         "left_out": (self.entities_left_out + self.held_left_out + self.ids_left_out +
-                                     self.places_left_out + left["styles_too_deep"] + left["languages_left_out"])}
+                                     self.places_left_out + left["styles_too_deep"] + left["languages_left_out"] +
+                                     self.blocks.drawings_left_out)}
 
-    def go(self, element, hidden: bool) -> None:
+    def go(self, element, hidden: bool, drawing: bool = False) -> None:
         """Appends one element and everything inside it as events. The places are those that the second working-out
-        of the blocks assigned, counted the same way."""
+        of the blocks assigned, counted the same way. `drawing` is whether the element is inside a drawing, where
+        the text, the line ends and the rules have no place."""
         events, blocks = self.events, self.blocks
         hidden = hidden or element.came["display"] == "none"
         events.append(("tag", element.at))
@@ -259,7 +261,7 @@ class Chapter:
             return
 
         at += 1
-        if name_of(element) in ("br", "hr"):
+        if name_of(element) in ("br", "hr") and not drawing:
             if at in blocks.begins:
                 events.append(("begin", blocks.begins[at]))
             if name_of(element) == "br":
@@ -271,18 +273,21 @@ class Chapter:
             events.append(("picture", cut(attributes.get("alt", "").encode("utf-8"), MOST_NAME), element,
                            self.picture_of(element)))
             at += 1
+        inside_drawing = drawing or blocks_tool.is_drawing(element)
         for part in element.content:
             if isinstance(part, str):
                 # The importer writes what an element generates after its content once it has reached the element's
                 # end tag.
                 if isinstance(part, styles_tool.Generated) and part.after:
                     events.append(("tag", element.end_at))
+                if inside_drawing:
+                    continue
                 if at in blocks.begins:
                     events.append(("begin", blocks.begins[at]))
                 events.append(("text", part, element))
                 at += 1
             else:
-                self.go(part, False)
+                self.go(part, False, inside_drawing)
                 if part.came["display"] != "none":
                     at = blocks.closes_at[id(part)] + 1
         expect(at == blocks.closes_at[id(element)], "the places that the two computations reach differ")
@@ -934,7 +939,7 @@ def random_document(rng: random.Random) -> bytes:
     importer's rules."""
     names = ["div", "p", "span", "h1", "h3", "ul", "ol", "li", "blockquote", "i", "b", "sup", "small", "u", "code",
              "pre", "pre", "td", "center", "dd", "hr", "br", "br", "img", "img", "a", "DIV", "section", "BR", "IMG",
-             "image", "table", "tr", "th", "tbody", "q", "q", "Q"]
+             "image", "table", "tr", "th", "tbody", "q", "q", "Q", "svg"]
     words = ["", "", " ", "\n", " words ", "x", " and more\tof them ", "&#160;", "&amp;", "\n  \n", "&nbsp;",
              "&ldquo;", "&ldquo;T", "A", " B", "&Eacute;", "9", "&nosuch;", "  indented\n   lines\n", "&mdash;",
              "&#937;", " \t ", "The quick brown fox", "caf&eacute;", "x" * 40, " " * 70 + "y",

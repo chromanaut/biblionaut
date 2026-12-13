@@ -12,6 +12,8 @@
 "<div|class|a b\x0a"
 "<ol|reversed|\x0a"
 "<li|value|"
+"<svg\x0a"
+"<text\x0a"
 "|class|"
 "|id|"
 "|style|"

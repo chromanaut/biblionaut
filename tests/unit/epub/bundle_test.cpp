@@ -593,6 +593,107 @@ TEST(Bundle, StoresARecordThatSpansTwoPagesAndASlotThatFillsItsLastPage) {
   }
 }
 
+// The pages of a slot that a commit wrote, as numbers of pages into the slot,
+// in the order it wrote them; and checks that it wrote nothing else but the
+// end of a segment's last sector.
+std::vector<std::size_t> SlotPagesWritten(const BundleFixture& fixture, std::size_t slot) {
+  std::vector<std::size_t> pages;
+  for (const FakeStorage::ReadCall& write : fixture.storage.written) {
+    if (write.offset >= fixture.bundle.DataBegin()) {
+      continue;  // The rest of the segment's last sector.
+    }
+    EXPECT_GE(write.offset, slot);
+    EXPECT_EQ((write.offset - slot) % 4096, 0u);
+    EXPECT_EQ(write.size, 4096u);
+    pages.push_back((write.offset - slot) / 4096);
+  }
+  return pages;
+}
+
+TEST(Bundle, WritesOnlyThePagesThatChangeOnceItHasCommittedSinceOpening) {
+  // A book of 279 documents, whose slots fill six pages exactly. A chapter's
+  // record is 20 + 88 * n bytes into a slot, so the record of chapter 46 lies
+  // across the first two pages, and chapter 278's is the last before the
+  // checksum.
+  BundleFixture fixture;
+  ASSERT_EQ(fixture.Make(279, 0), BundleStatus::kOk);
+  ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  const std::array<std::size_t, 2> slots = {fixture.bundle.DataBegin() - (2 * 24576),
+                                            fixture.bundle.DataBegin() - 24576};
+  std::size_t inForce = 0;
+  std::map<std::size_t, BundleChapter> committed;
+  struct Commit {
+    std::uint32_t chapter;
+    std::size_t bytes;
+    std::vector<std::size_t> pages;  // The pages of the slot it writes.
+  };
+  const auto commit = [&](const Commit& each) {
+    BundleChapter record;
+    if (each.bytes == 0) {
+      record.state = ChapterState::kNotDocument;
+    } else {
+      ASSERT_TRUE(fixture.WriteSegment(each.chapter, Pattern(each.bytes, each.chapter), record));
+    }
+    fixture.storage.written.clear();
+    ASSERT_EQ(fixture.bundle.Commit(each.chapter, record), BundleStatus::kOk);
+    EXPECT_EQ(SlotPagesWritten(fixture, slots[1 - inForce]), each.pages) << "chapter " << each.chapter;
+    committed[each.chapter] = record;
+    inForce = 1 - inForce;
+  };
+  // The first commit after opening copies the whole slot.
+  commit({.chapter = 10, .bytes = 700, .pages = {0, 1, 2, 3, 4, 5}});
+  // Each later one writes the first page, the pages of its record and of the
+  // last commit's, and the last page: here, chapter 10's record is on the
+  // first page.
+  commit({.chapter = 100, .bytes = 512, .pages = {0, 2, 5}});
+  commit({.chapter = 46, .bytes = 3000, .pages = {0, 1, 2, 5}});
+  commit({.chapter = 46, .bytes = 0, .pages = {0, 1, 5}});
+  commit({.chapter = 278, .bytes = 1, .pages = {0, 1, 5}});
+  commit({.chapter = 0, .bytes = 0, .pages = {0, 5}});
+  commit({.chapter = 0, .bytes = 900, .pages = {0, 5}});
+  for (int opened = 0; opened < 2; ++opened) {
+    for (std::size_t chapter = 0; chapter < 279; ++chapter) {
+      BundleChapter record;
+      ASSERT_EQ(fixture.bundle.ReadChapter(chapter, record), BundleStatus::kOk);
+      ASSERT_EQ(record, committed.contains(chapter) ? committed[chapter] : BundleChapter{}) << chapter;
+    }
+    EXPECT_EQ(fixture.bundle.Sequence(), 9u);
+    ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  }
+  // Once opened again, a commit copies the whole slot again.
+  commit({.chapter = 200, .bytes = 0, .pages = {0, 1, 2, 3, 4, 5}});
+  commit({.chapter = 201, .bytes = 0, .pages = {0, 4, 5}});
+}
+
+TEST(Bundle, LeavesTheSameBytesWhetherACommitCopiesTheWholeSlotOrOnlyThePagesThatChange) {
+  // The same commits to two bundles of the same book: one opened once, whose
+  // commits after the first write only the pages that change, and one opened
+  // again before each commit, whose commits copy the whole slot.
+  BundleFixture once;
+  BundleFixture again;
+  ASSERT_EQ(once.Make(279, 3), BundleStatus::kOk);
+  ASSERT_EQ(again.Make(279, 3), BundleStatus::kOk);
+  ASSERT_EQ(once.Open(), BundleStatus::kOk);
+  // The chapters committed in turn, and the length of each one's segment,
+  // or 0 for a chapter that has none.
+  const std::array<std::uint32_t, 12> chapters = {10, 100, 46, 46, 278, 0, 139, 92, 93, 139, 47, 10};
+  const std::array<std::size_t, 12> lengths = {700, 0, 512, 1, 3000, 0, 900, 100, 0, 0, 4096, 0};
+  for (std::uint32_t n = 0; n < chapters.size(); ++n) {
+    ASSERT_EQ(again.Open(), BundleStatus::kOk);
+    for (BundleFixture* fixture : {&once, &again}) {
+      BundleChapter record;
+      if (lengths[n] == 0) {
+        record.state = ChapterState::kRefused;
+        record.reason = static_cast<std::uint8_t>(n);
+      } else {
+        ASSERT_TRUE(fixture->WriteSegment(n, Pattern(lengths[n], n), record));
+      }
+      ASSERT_EQ(fixture->bundle.Commit(chapters[n], record), BundleStatus::kOk) << chapters[n];
+    }
+    ASSERT_EQ(once.OnCard(), again.OnCard()) << "after committing chapter " << chapters[n];
+  }
+}
+
 TEST(Bundle, CountsOnlyTheLastCommitOfAChapterInTheTotals) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(3, 0), BundleStatus::kOk);
@@ -964,10 +1065,19 @@ TEST(Bundle, DoesAtMostOnePageOfWorkPerStep) {
   EXPECT_EQ(stepped([&bundle] { return bundle.Step(); }, "committing"), 1 + 1 + 44 + 1)
       << "the segment's sector padded, a sync, the slot, a sync";
   ASSERT_EQ(bundle.Status(), BundleStatus::kOk);
+  BundleChapter second;
+  ASSERT_TRUE(fixture.WriteSegment(2, Pattern(900, 2), second));
+  ASSERT_EQ(bundle.BeginCommit(1000, second), BundleStatus::kOk);
+  EXPECT_EQ(stepped([&bundle] { return bundle.Step(); }, "committing again"), 1 + 1 + 3 + 1)
+      << "the segment's sector padded, a sync, the pages that change, a sync: the first, chapter 1,000's, and the "
+         "last, which holds chapter 2,013's record and the checksum";
+  ASSERT_EQ(bundle.Status(), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   BundleChapter got;
   ASSERT_EQ(fixture.bundle.ReadChapter(2013, got), BundleStatus::kOk);
   EXPECT_EQ(got, record);
+  ASSERT_EQ(fixture.bundle.ReadChapter(1000, got), BundleStatus::kOk);
+  EXPECT_EQ(got, second);
 }
 
 TEST(Bundle, RejectsRequestsWhileWorkIsInProgressOrWhenNotOpen) {
@@ -1194,9 +1304,13 @@ void MakeAndCommit(BundleFixture& fixture, std::uint16_t documents, Told& told) 
   }
   // Chapters in no particular order; one chapter twice; one with no segment;
   // segments that end on a sector boundary, short of one, and across several
-  // sectors.
+  // sectors. In a book of more than 46 documents, whose slots have several
+  // pages, chapter 46's record lies across two of them, and the commits after
+  // the first write only the pages that change: some write every page of the
+  // slot, and some leave its middle page as it is.
+  const std::size_t across = documents > 46 ? 46 : 0;
   const std::array<std::pair<std::size_t, std::size_t>, 6> chapters = {
-      {{2, 700}, {0, 512}, {static_cast<std::size_t>(documents - 1), 3000}, {2, 100}, {1, 0}, {3, 1}}};
+      {{2, 700}, {across, 512}, {documents - 1U, 3000}, {2, 100}, {1, 0}, {(documents / 2U) + 1, 1}}};
   std::uint32_t n = 0;
   for (const auto& [chapter, bytes] : chapters) {
     BundleChapter record;
@@ -1312,19 +1426,27 @@ TEST(Bundle, LosesNoCommittedChapterWheneverThePowerFails) {
           }
 
           // And work on it can continue: another chapter, written over whatever
-          // the power failure left past where the segments end.
+          // the power failure left past where the segments end, and then one
+          // more, whose commit writes only the pages that change.
           BundleChapter more;
           const Bytes segment = Pattern(900, 77);
           const std::uint32_t at = fixture.bundle.DataEnd();
           ASSERT_TRUE(fixture.WriteSegment(50, segment, more)) << what;
           ASSERT_EQ(fixture.bundle.Commit(4, more), BundleStatus::kOk) << what;
+          const std::size_t other = documents - 2U;
+          BundleChapter refused;
+          refused.state = ChapterState::kRefused;
+          refused.reason = 3;
+          ASSERT_EQ(fixture.bundle.Commit(other, refused), BundleStatus::kOk) << what;
           ASSERT_EQ(fixture.Open(), BundleStatus::kOk) << what;
           BundleChapter record;
           ASSERT_EQ(fixture.bundle.ReadChapter(4, record), BundleStatus::kOk) << what;
           ASSERT_EQ(record, more) << what;
+          ASSERT_EQ(fixture.bundle.ReadChapter(other, record), BundleStatus::kOk) << what;
+          ASSERT_EQ(record, refused) << what;
           ASSERT_EQ(Bytes(fixture.OnCard().begin() + at, fixture.OnCard().begin() + at + 900), segment) << what;
           for (const auto& [chapter, kept] : told.committed) {
-            if (chapter == 4 || (told.inHand.has_value() && told.inHand->first == chapter)) {
+            if (chapter == 4 || chapter == other || (told.inHand.has_value() && told.inHand->first == chapter)) {
               continue;
             }
             ASSERT_EQ(fixture.bundle.ReadChapter(chapter, record), BundleStatus::kOk) << what;

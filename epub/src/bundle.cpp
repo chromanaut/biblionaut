@@ -114,6 +114,19 @@ std::uint32_t Sum(std::span<const std::uint8_t> page, std::uint32_t start, std::
   return core::Crc32(PartOf(page, start, 0, used - 4), checksum);
 }
 
+// Puts zeros in the part of a page of a slot after the bytes the slot uses,
+// and the slot's checksum in its place, if any of it falls on this page.
+void PadSlotPage(std::span<std::uint8_t> page, std::uint32_t start, std::uint32_t used,
+                 std::uint32_t checksum) noexcept {
+  if (std::uint64_t{start} + page.size() > used) {
+    const std::size_t from = used > start ? used - start : 0;
+    std::fill(page.begin() + static_cast<std::ptrdiff_t>(from), page.end(), std::uint8_t{0});
+  }
+  std::array<std::uint8_t, 4> stored{};
+  core::StoreLe32(stored, checksum);
+  PutIn(page, start, used - 4, stored);
+}
+
 // Finishes a page of a slot that is being written: zeros after the bytes
 // the slot uses, the bytes before the slot's checksum added to `checksum`,
 // and the checksum stored in its place, if any of it falls on this page.
@@ -121,14 +134,18 @@ std::uint32_t Sum(std::span<const std::uint8_t> page, std::uint32_t start, std::
 // has been added, so `checksum` is complete by then.
 void FinishSlotPage(std::span<std::uint8_t> page, std::uint32_t start, std::uint32_t used,
                     std::uint32_t& checksum) noexcept {
-  if (std::uint64_t{start} + page.size() > used) {
-    const std::size_t from = used > start ? used - start : 0;
-    std::fill(page.begin() + static_cast<std::ptrdiff_t>(from), page.end(), std::uint8_t{0});
-  }
   checksum = Sum(page, start, used, checksum);
-  std::array<std::uint8_t, 4> stored{};
-  core::StoreLe32(stored, checksum);
-  PutIn(page, start, used - 4, stored);
+  PadSlotPage(page, start, used, checksum);
+}
+
+// The checksum of the bytes of a slot that its checksum covers, `covered` of
+// them, once the four-byte number at `at` changes by `difference` (its old
+// value XOR its new one).
+std::uint32_t ChangeNumber(std::uint32_t checksum, std::uint32_t at, std::uint32_t difference,
+                           std::uint32_t covered) noexcept {
+  std::array<std::uint8_t, 4> bytes{};
+  core::StoreLe32(bytes, difference);
+  return core::Crc32Change(checksum, bytes, covered - (at + 4));
 }
 
 }  // namespace
@@ -459,6 +476,9 @@ Bundle::Bundle(std::span<std::uint8_t> page) noexcept : page_(page) {}
 void Bundle::Close() noexcept {
   file_ = nullptr;
   open_ = false;
+  // Whatever opens next, what its other slot holds is unknown: an older
+  // slot, or what a commit cut short left there. Opening begins here.
+  otherIsBefore_ = false;
   job_ = Job::kNone;
   status_ = BundleStatus::kMisused;
 }
@@ -559,10 +579,14 @@ bool Bundle::Step() noexcept {
         End(BundleStatus::kStoreFailed);
         break;
       }
-      // The slot just written is the one in force.
+      // The slot just written is the one in force, and the other is the
+      // slot in force as it was before this commit.
       current_ = 1 - current_;
       ++sequence_;
       dataEnd_ = newDataEnd_;
+      inForceChecksum_ = checksum_;
+      otherIsBefore_ = true;
+      lastChapter_ = chapter_;
       totals_.notImported -= before_.state == ChapterState::kNotImported ? 1 : 0;
       totals_.notImported += after_.state == ChapterState::kNotImported ? 1 : 0;
       totals_.characters += after_.characters;
@@ -790,9 +814,7 @@ BundleStatus Bundle::ReadChapter(std::size_t index, BundleChapter& chapter) noex
     return BundleStatus::kMisused;
   }
   std::array<std::uint8_t, kBundleChapterBytes> record{};
-  const std::uint32_t offset =
-      SlotOffset(current_) + kSlotAtFirstRecord + (static_cast<std::uint32_t>(index) * kChapterBytes);
-  const BundleStatus status = ReadRecord(offset, record);
+  const BundleStatus status = ReadRecord(SlotOffset(current_) + RecordAt(index), record);
   if (status != BundleStatus::kOk) {
     return status;
   }
@@ -911,9 +933,7 @@ BundleStatus Bundle::BeginCommit(std::size_t chapter, const BundleChapter& recor
   // The current record, to update the chapters' totals once the commit
   // changes it.
   std::array<std::uint8_t, kBundleChapterBytes> was{};
-  const std::uint32_t offset =
-      SlotOffset(current_) + kSlotAtFirstRecord + (static_cast<std::uint32_t>(chapter) * kChapterBytes);
-  if (ReadRecord(offset, was) != BundleStatus::kOk) {
+  if (ReadRecord(SlotOffset(current_) + RecordAt(chapter), was) != BundleStatus::kOk) {
     return BundleStatus::kStoreFailed;
   }
   if (!LoadBundleChapter(was, before_)) {
@@ -923,8 +943,25 @@ BundleStatus Bundle::BeginCommit(std::size_t chapter, const BundleChapter& recor
   after_ = record;
   StoreBundleChapter(record, changed_);
   newDataEnd_ = static_cast<std::uint32_t>(end);
-  done_ = 0;
+  // Where the other slot is the slot in force as it was before the last
+  // commit, the commit writes only the pages in which the two slots will
+  // differ, and computes the checksum of the slot it writes from the changes
+  // alone: to this chapter's record, the sequence number and the segments'
+  // end. Otherwise it copies every page, and adds each to the checksum.
+  partial_ = otherIsBefore_;
   checksum_ = 0;
+  if (partial_) {
+    std::array<std::uint8_t, kBundleChapterBytes> difference{};
+    for (std::size_t i = 0; i < difference.size(); ++i) {
+      difference[i] = was[i] ^ changed_[i];
+    }
+    const std::uint32_t covered = slotUsed_ - 4;
+    const std::uint32_t at = RecordAt(chapter);
+    checksum_ = core::Crc32Change(inForceChecksum_, difference, covered - (at + kChapterBytes));
+    checksum_ = ChangeNumber(checksum_, kSlotAtSequence, sequence_ ^ (sequence_ + 1), covered);
+    checksum_ = ChangeNumber(checksum_, kSlotAtDataEnd, dataEnd_ ^ newDataEnd_, covered);
+  }
+  done_ = 0;  // The first page changes in every commit.
   job_ = Job::kCommitting;
   stage_ = record.segmentBytes != 0 ? Stage::kFill : Stage::kCopy;
   status_ = BundleStatus::kOk;
@@ -971,17 +1008,46 @@ void Bundle::Copy() noexcept {
   PutIn(page_, done_, kSlotAtSequence, number);
   core::StoreLe32(number, newDataEnd_);
   PutIn(page_, done_, kSlotAtDataEnd, number);
-  PutIn(page_, done_, kSlotAtFirstRecord + (static_cast<std::uint32_t>(chapter_) * kChapterBytes), changed_);
-  FinishSlotPage(page_, done_, slotUsed_, checksum_);
+  PutIn(page_, done_, RecordAt(chapter_), changed_);
+  if (partial_) {
+    PadSlotPage(page_, done_, slotUsed_, checksum_);
+  } else {
+    FinishSlotPage(page_, done_, slotUsed_, checksum_);
+  }
   if (!file_->Seek(SlotOffset(1 - current_) + done_) || !file_->Write(page_)) {
     open_ = false;
     End(BundleStatus::kStoreFailed);
     return;
   }
-  done_ += kPage;
+  done_ = NextPage(done_ + kPage);
   if (done_ >= slotUsed_) {
     stage_ = Stage::kSyncSlot;
   }
+}
+
+std::uint32_t Bundle::RecordAt(std::size_t chapter) noexcept {
+  return kSlotAtFirstRecord + (static_cast<std::uint32_t>(chapter) * kChapterBytes);
+}
+
+std::uint32_t Bundle::NextPage(std::uint32_t from) const noexcept {
+  if (!partial_) {
+    return from;
+  }
+  // The pages in which the two slots differ, after the first, with the
+  // sequence number and the segments' end, which the commit writes first:
+  // those that hold the record that the last commit changed, and this
+  // commit's; and the one that holds the checksum, which is the last.
+  std::uint32_t next = slotUsed_;
+  const auto among = [from, &next](std::uint32_t begin, std::uint32_t end) {
+    const std::uint32_t first = std::max(from, begin - (begin % kPage));
+    if (first < end) {
+      next = std::min(next, first);
+    }
+  };
+  among(RecordAt(lastChapter_), RecordAt(lastChapter_) + kChapterBytes);
+  among(RecordAt(chapter_), RecordAt(chapter_) + kChapterBytes);
+  among(slotUsed_ - 4, slotUsed_);
+  return std::max(next, from);
 }
 
 }  // namespace bn::epub

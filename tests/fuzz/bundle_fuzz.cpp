@@ -1,5 +1,5 @@
 // The fuzz target for a bundle (epub/bundle.h): the target opens a file
-// from the card, reads it, and adds a chapter to it.
+// from the card, reads it, and adds two chapters to it.
 //
 // The input:
 //
@@ -41,14 +41,21 @@
 //     or the bundle reports it damaged where a length runs past the table's
 //     end, in no more than ten reads of storage. Each table checks as whole
 //     or as damaged, as it actually is, a page of the file per step;
-//   - a chapter committed to the bundle is found again when the target
-//     opens the file afresh, with the next sequence number. The segments
-//     end where that chapter's last sector does, every other record is
-//     unchanged, and the chapters' totals are those that the bundle reported
-//     before the target closed it. The commit wrote one page of a slot per
-//     step, to one slot only, and wrote nothing over the header or the
-//     tables. With the slot it wrote damaged, the file opens as the bundle
-//     it was before, since the commit left the other slot unchanged.
+//   - a chapter committed to the bundle, and then a second one, are found
+//     again when the target opens the file afresh, with the sequence number
+//     two past the one before. The segments end where the last segment's
+//     last sector does, every other record is unchanged, and the chapters'
+//     totals are those that the bundle reported before the target closed
+//     it. Each commit wrote one page of a slot per step, to one slot only,
+//     and wrote nothing over the header or the tables. With the slot it
+//     wrote damaged, the file opens as the bundle it was before the commit,
+//     since the commit left the other slot unchanged;
+//   - the first commit, the first since the bundle was opened, wrote every
+//     page of its slot. The second wrote the other slot, and only the pages
+//     in which the two slots differ, which the target works out from the
+//     format's layout: at most six, in no more steps than those pages and
+//     three. The slot it wrote passes its checksum, which the target
+//     computes itself.
 
 #include <algorithm>
 #include <array>
@@ -164,6 +171,76 @@ void CheckRecord(const Bundle& bundle, const BundleChapter& record) {
                   "a segment past where the segments end");
     BN_FUZZ_CHECK(std::uint64_t{record.directoryOffset} + record.directoryBytes <= record.segmentBytes,
                   "a directory out of its segment");
+  }
+}
+
+// Where the slots begin, and how long each is.
+struct Slots {
+  std::uint32_t at = 0;
+  std::uint32_t bytes = 0;
+};
+
+// Which slot, 0 or 1, a commit wrote, and in `pages` which of its pages, in
+// the order it wrote them: from the writes it made before `end`, where the
+// segments ended before it. Checks that it wrote to one slot only, whole
+// pages within that slot, and nothing over the header or the tables.
+std::size_t SlotWritten(const FakeStorage& storage, const Slots& slots, std::uint32_t end,
+                        std::vector<std::size_t>& pages) {
+  std::size_t written = 2;
+  pages.clear();
+  for (const FakeStorage::ReadCall& write : storage.written) {
+    if (write.offset >= end) {
+      continue;
+    }
+    BN_FUZZ_CHECK(write.offset >= slots.at, "a commit wrote over the header or the tables");
+    const std::size_t slot = (write.offset - slots.at) / slots.bytes;
+    BN_FUZZ_CHECK(written == 2 || written == slot, "a commit wrote to both slots");
+    BN_FUZZ_CHECK(std::uint64_t{write.offset} + write.size <= slots.at + (std::uint64_t{slot + 1} * slots.bytes),
+                  "a commit wrote over the end of a slot");
+    const std::size_t into = write.offset - slots.at - (slot * slots.bytes);
+    BN_FUZZ_CHECK(into % 4096 == 0 && write.size == 4096, "a commit wrote part of a page of a slot");
+    written = slot;
+    pages.push_back(into / 4096);
+  }
+  BN_FUZZ_CHECK(written < 2, "a commit wrote no slot");
+  return written;
+}
+
+// The pages of a slot, in order, in which a commit of chapter `later` after
+// a commit of chapter `earlier` changes the slot, by the format's layout:
+// the first, with the sequence number; those that hold either record; and
+// the last, with the checksum.
+std::vector<std::size_t> PagesThatChange(std::size_t documents, std::size_t earlier, std::size_t later) {
+  std::vector<std::size_t> pages = {0, (24 + (documents * 88) - 4) / 4096};
+  for (const std::size_t each : {earlier, later}) {
+    pages.push_back((20 + (each * 88)) / 4096);
+    pages.push_back((20 + (each * 88) + 87) / 4096);
+  }
+  std::sort(pages.begin(), pages.end());
+  pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+  return pages;
+}
+
+// Checks that the file, with the first byte of the slot that a commit wrote
+// changed, opens as the bundle it was before that commit: with `sequence`,
+// with the segments ending at `end`, and with `records`. So the commit left
+// the other slot as it was.
+void CheckOtherSlotStands(FakeStorage& storage, const Slots& slots, std::size_t written, std::uint32_t sequence,
+                          std::uint32_t end, const std::vector<BundleChapter>& records) {
+  Bytes earlier = storage.Contents(kPath);
+  earlier[slots.at + (written * slots.bytes)] ^= 0xFFU;
+  storage.Put("/earlier", earlier);
+  alignas(4) std::array<std::uint8_t, 4096> otherBuffer{};
+  alignas(4) std::array<std::uint8_t, 4096> otherPage{};
+  BlockFile other(otherBuffer);
+  BN_FUZZ_CHECK(other.Open(storage, "/earlier", OpenMode::kRead) == StorageStatus::kOk, "the copy did not open");
+  Bundle was(otherPage);
+  BN_FUZZ_CHECK(was.Open(other) == BundleStatus::kOk, "a commit wrote over the slot in force");
+  BN_FUZZ_CHECK(was.Sequence() == sequence && was.DataEnd() == end, "the slot left standing is not the one in force");
+  BundleChapter record;
+  for (std::size_t each = 0; each < records.size(); ++each) {
+    BN_FUZZ_CHECK(was.ReadChapter(each, record) == BundleStatus::kOk && record == records[each],
+                  "the slot left standing has a chapter otherwise than it was");
   }
 }
 
@@ -364,60 +441,84 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // The commit wrote past the old end of the segments, and to one slot,
   // which was not the slot in force. With the slot it wrote damaged, the
   // file is the bundle it was before, with every chapter unchanged.
-  const std::uint32_t slotsAt = Get32(given, 36);
-  const std::uint32_t slotBytes = bn::epub::BundleSlotBytes(documents);
-  std::size_t written = 2;
-  for (const FakeStorage::ReadCall& write : storage.written) {
-    if (write.offset >= at) {
-      continue;
-    }
-    BN_FUZZ_CHECK(write.offset >= slotsAt, "a commit wrote over the header or the tables");
-    const std::size_t slot = (write.offset - slotsAt) / slotBytes;
-    BN_FUZZ_CHECK(written == 2 || written == slot, "a commit wrote to both slots");
-    BN_FUZZ_CHECK(std::uint64_t{write.offset} + write.size <= slotsAt + (std::uint64_t{slot + 1} * slotBytes),
-                  "a commit wrote over the end of a slot");
-    written = slot;
-  }
-  BN_FUZZ_CHECK(written < 2, "a commit wrote no slot");
-  {
-    Bytes earlier = storage.Contents(kPath);
-    earlier[slotsAt + (written * slotBytes)] ^= 0xFFU;
-    storage.Put("/earlier", earlier);
-    alignas(4) std::array<std::uint8_t, 4096> otherBuffer{};
-    alignas(4) std::array<std::uint8_t, 4096> otherPage{};
-    BlockFile other(otherBuffer);
-    BN_FUZZ_CHECK(other.Open(storage, "/earlier", OpenMode::kRead) == StorageStatus::kOk, "the copy did not open");
-    Bundle was(otherPage);
-    BN_FUZZ_CHECK(was.Open(other) == BundleStatus::kOk, "a commit wrote over the slot in force");
-    BN_FUZZ_CHECK(was.Sequence() == sequence && was.DataEnd() == at, "the slot left standing is not the one in force");
-    for (std::size_t each = 0; each < before.size(); ++each) {
-      BN_FUZZ_CHECK(was.ReadChapter(each, record) == BundleStatus::kOk && record == before[each],
-                    "the slot left standing has a chapter otherwise than it was");
-    }
-  }
+  const Slots layout{.at = Get32(given, 36), .bytes = bn::epub::BundleSlotBytes(documents)};
+  std::vector<std::size_t> wrote;
+  const std::size_t written = SlotWritten(storage, layout, at, wrote);
+  BN_FUZZ_CHECK(wrote.size() == pages, "the first commit after opening did not write every page of the slot");
+  CheckOtherSlotStands(storage, layout, written, sequence, at, before);
   const std::uint32_t newEnd = segmentBytes == 0 ? at : at + (((segmentBytes + 511) / 512) * 512);
   BN_FUZZ_CHECK(bundle.DataEnd() == newEnd, "the segments do not end where the chapter's last sector does");
+  std::vector<BundleChapter> after = before;
+  after[chapter] = added;
+
+  // Commits a second chapter: refused, if the first had a segment, and with
+  // a segment of 700 bytes if not. This commit writes only the pages in
+  // which the two slots will differ: the first and the last, and the page or
+  // two that hold each of the two chapters' records. For the first chapter,
+  // the second's record lies across the slot's first two pages.
+  const std::size_t second = (chapter + 46) % std::min(documents, kLookedAt);
+  const std::uint32_t secondBytes = segmentBytes == 0 ? 700 : 0;
+  BundleChapter next;
+  next.state = secondBytes == 0 ? ChapterState::kRefused : ChapterState::kWhole;
+  next.reason = 4;
+  next.characters = 1234;
+  next.classCharacters = {6, 5, 4, 3, 2, 1};
+  if (secondBytes != 0) {
+    next.segmentOffset = newEnd;
+    next.segmentBytes = secondBytes;
+    next.directoryBytes = 2;
+    const Bytes segment(secondBytes, 0x5A);
+    BN_FUZZ_CHECK(file.Seek(newEnd) && file.Write(segment), "the second segment could not be written");
+  }
+  const BundleStatus beganAgain = bundle.BeginCommit(second, next);
+  std::uint32_t lastEnd = newEnd;
+  if (beganAgain == BundleStatus::kTooBig) {
+    BN_FUZZ_CHECK(sequence + 1 == 0xFFFFFFFFU, "a second commit was too big, with sequence numbers to spare");
+  } else {
+    BN_FUZZ_CHECK(beganAgain == BundleStatus::kOk, "a second commit did not begin");
+    storage.written.clear();
+    const std::size_t tookAgain = Stepped(storage, [&bundle] { return bundle.Step(); }, true);
+    BN_FUZZ_CHECK(bundle.Status() == BundleStatus::kOk, "a second commit failed, on storage that did not");
+    std::vector<std::size_t> wroteAgain;
+    const std::size_t writtenAgain = SlotWritten(storage, layout, newEnd, wroteAgain);
+    BN_FUZZ_CHECK(writtenAgain != written, "a second commit wrote the slot that the first had written");
+    BN_FUZZ_CHECK(wroteAgain == PagesThatChange(documents, chapter, second),
+                  "a second commit wrote other pages than those that change");
+    BN_FUZZ_CHECK(wroteAgain.size() <= 6, "a second commit wrote more than six pages");
+    BN_FUZZ_CHECK(tookAgain <= wroteAgain.size() + 3, "a second commit took more steps than the pages it wrote");
+    CheckOtherSlotStands(storage, layout, writtenAgain, sequence + 1, newEnd, after);
+    after[second] = next;
+    lastEnd = secondBytes == 0 ? newEnd : newEnd + 1024;
+    BN_FUZZ_CHECK(bundle.DataEnd() == lastEnd, "the segments do not end where the second chapter's last sector does");
+    BN_FUZZ_CHECK(SlotIsWhole(storage.Contents(kPath), writtenAgain), "a second commit wrote a slot that is not whole");
+  }
   const BundleTotals said = bundle.Totals();
 
-  // Opens the bundle again from the card, and finds the chapter again.
+  // Opens the bundle again from the card, and finds the chapters again.
   bundle.Close();
   BN_FUZZ_CHECK(file.Open(storage, kPath, OpenMode::kRead) == StorageStatus::kOk, "the file did not open again");
   BN_FUZZ_CHECK(bundle.Open(file) == BundleStatus::kOk, "the bundle did not open after a commit");
-  BN_FUZZ_CHECK(bundle.Sequence() == sequence + 1, "not the next sequence number");
-  BN_FUZZ_CHECK(bundle.DataEnd() == newEnd, "the segments end elsewhere once opened again");
+  BN_FUZZ_CHECK(bundle.Sequence() == sequence + (beganAgain == BundleStatus::kOk ? 2 : 1),
+                "not the sequence number that follows the commits");
+  BN_FUZZ_CHECK(bundle.DataEnd() == lastEnd, "the segments end elsewhere once opened again");
   BN_FUZZ_CHECK(bundle.Totals() == said, "the chapters come to something else once opened again");
-  for (std::size_t other = 0; other < before.size(); ++other) {
+  for (std::size_t other = 0; other < after.size(); ++other) {
     BN_FUZZ_CHECK(bundle.ReadChapter(other, record) == BundleStatus::kOk, "a record could not be read after a commit");
-    BN_FUZZ_CHECK(record == (other == chapter ? added : before[other]), "a record is not as it was, or as committed");
+    BN_FUZZ_CHECK(record == after[other], "a record is not as it was, or as committed");
   }
+  const Bytes& now = storage.Contents(kPath);
   if (segmentBytes != 0) {
-    const Bytes& now = storage.Contents(kPath);
     BN_FUZZ_CHECK(
         std::all_of(now.begin() + at, now.begin() + at + segmentBytes, [](std::uint8_t byte) { return byte == 0xA5; }),
         "the segment is not what was written");
     BN_FUZZ_CHECK(
         std::all_of(now.begin() + at + segmentBytes, now.begin() + newEnd, [](std::uint8_t byte) { return byte == 0; }),
         "the rest of the segment's last sector is not nothing");
+  }
+  if (lastEnd != newEnd) {
+    BN_FUZZ_CHECK(std::all_of(now.begin() + newEnd, now.begin() + newEnd + secondBytes,
+                              [](std::uint8_t byte) { return byte == 0x5A; }),
+                  "the second segment is not what was written");
   }
   return 0;
 }

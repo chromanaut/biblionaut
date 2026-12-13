@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <random>
 #include <span>
@@ -89,6 +90,58 @@ TEST(Crc32, OfALongBufferIsTheSameInPiecesOfAnySize) {
     }
     EXPECT_EQ(crc, whole) << "in pieces of " << piece;
   }
+}
+
+// A number from the generator, below `bound`, drawn in a statement of its own.
+std::size_t Below(std::mt19937& random, std::size_t bound) { return static_cast<std::size_t>(random()) % bound; }
+
+TEST(Crc32Change, GivesTheChecksumOfTheChangedRunFromTheChangeAlone) {
+  // Runs of many lengths, each changed in many places, by one byte, by a few
+  // and by all of them; and a change that leaves a byte as it was, which
+  // `difference` holds as 0.
+  // NOLINTNEXTLINE(bugprone-random-generator-seed): the same input every run, so that a failure can be found again.
+  std::mt19937 random(1990);
+  for (const std::size_t length :
+       {std::size_t{1}, std::size_t{2}, std::size_t{7}, std::size_t{88}, std::size_t{4096}, std::size_t{180'220}}) {
+    std::vector<std::uint8_t> bytes(length);
+    for (std::uint8_t& byte : bytes) {
+      byte = static_cast<std::uint8_t>(random());
+    }
+    for (int change = 0; change < 40; ++change) {
+      const std::size_t count = change == 0 ? length : 1 + Below(random, std::min<std::size_t>(length, 100));
+      const std::size_t at = change == 0 ? 0 : Below(random, length - count + 1);
+      std::vector<std::uint8_t> difference(count);
+      for (std::uint8_t& byte : difference) {
+        byte = static_cast<std::uint8_t>(random());
+      }
+      difference[count / 2] = 0;
+      const std::uint32_t was = bn::core::Crc32(bytes);
+      for (std::size_t i = 0; i < count; ++i) {
+        bytes[at + i] ^= difference[i];
+      }
+      ASSERT_EQ(bn::core::Crc32Change(was, difference, length - at - count), bn::core::Crc32(bytes))
+          << count << " bytes changed from " << at << " of " << length;
+    }
+  }
+}
+
+TEST(Crc32Change, LeavesTheChecksumAsItIsWhenNothingChanges) {
+  const std::array<std::uint8_t, 3> none{};
+  EXPECT_EQ(bn::core::Crc32Change(0x414FA339U, {}, 10), 0x414FA339U);
+  EXPECT_EQ(bn::core::Crc32Change(0x414FA339U, none, 10), 0x414FA339U);
+}
+
+TEST(Crc32Change, TakesOneChangeAfterAnother) {
+  const std::span<const std::uint8_t> before = Bytes("The quick brown fox jumps over the lazy dog");
+  const std::span<const std::uint8_t> after = Bytes("The quick brown cat jumps over the lazy cow");
+  std::array<std::uint8_t, 3> fox{};
+  std::array<std::uint8_t, 3> dog{};
+  for (std::size_t i = 0; i < 3; ++i) {
+    fox[i] = static_cast<std::uint8_t>(before[16 + i] ^ after[16 + i]);
+    dog[i] = static_cast<std::uint8_t>(before[40 + i] ^ after[40 + i]);
+  }
+  const std::uint32_t once = bn::core::Crc32Change(bn::core::Crc32(before), fox, before.size() - 19);
+  EXPECT_EQ(bn::core::Crc32Change(once, dog, 0), bn::core::Crc32(after));
 }
 
 TEST(Endian, StoresLeastSignificantByteFirst) {

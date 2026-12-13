@@ -233,6 +233,10 @@ struct ParagraphSettings {
   // The larger the penalty, the wider a gap the breaker leaves rather than
   // break a word.
   std::uint32_t hyphenPenalty = 0;
+  // What lines cost more where they end with hyphens in a row, or where the
+  // line before a last line ends with a hyphen. Only a break where the setter
+  // shows a hyphen counts: one that the hyphenator allows, or a soft hyphen.
+  HyphenCosts hyphenCosts;
 };
 
 // Lays out one paragraph after another.

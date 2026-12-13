@@ -16,6 +16,10 @@
 //                          wide; a made-up face; that face with each style
 //                          wider than the one before; or with nothing
 //                          having any width at all
+//            bits 4 and 5: what lines that end with hyphens cost more, in a
+//                          row and before a last line (HyphenCosts): one of
+//                          four pairs of costs, from nothing to the most 32
+//                          bits hold
 //
 //   then the paragraph's text. A byte of 0 in it is not text: it requests a
 //   line end there. Nor is a byte from 1 to 7: the target passes what
@@ -94,6 +98,10 @@ using bn::test::TestMeasure;
 constexpr std::array<std::uint16_t, 8> kWidths = {1, 7, 40, 200, 480, 1760, 30000, 65};
 constexpr std::array<std::size_t, 4> kAtATime = {0, 1, 7, 61};
 constexpr std::array<std::uint32_t, 4> kPenalties = {0, 400, 12100, 0xFFFFFFFF};
+constexpr std::array<bn::layout::HyphenCosts, 4> kHyphenCosts = {
+    bn::layout::HyphenCosts{}, bn::layout::HyphenCosts{.inARow = 900, .beforeLastLine = 0},
+    bn::layout::HyphenCosts{.inARow = 129600, .beforeLastLine = 129600},
+    bn::layout::HyphenCosts{.inARow = 0xFFFFFFFF, .beforeLastLine = 0xFFFFFFFF}};
 
 constexpr std::string_view kSoftHyphen = "\xC2\xAD";
 constexpr std::string_view kZeroWidthSpace = "\xE2\x80\x8B";
@@ -118,6 +126,7 @@ struct How {
   std::uint16_t width = 0;
   std::vector<std::uint16_t> first;
   std::uint32_t penalty = 0;
+  bn::layout::HyphenCosts costs;
   std::size_t nodes = 0;
   std::size_t records = 0;
   Hyphenator* hyphenator = nullptr;
@@ -152,7 +161,8 @@ std::vector<TextLine> Set(const std::vector<Part>& parts, const How& how, std::s
   ParagraphSetter setter(nodes, records);
   Kept kept;
   setter.UseHyphenator(how.hyphenator);
-  const ParagraphSettings settings{.widths = {.first = how.first, .rest = how.width}, .hyphenPenalty = how.penalty};
+  const ParagraphSettings settings{
+      .widths = {.first = how.first, .rest = how.width}, .hyphenPenalty = how.penalty, .hyphenCosts = how.costs};
   BN_FUZZ_CHECK(setter.Begin(settings, measure, kept) == ParagraphStatus::kOk, "a paragraph could not be begun");
 
   // A few calls for every byte and every line end, and no more.
@@ -449,6 +459,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   how.records = least ? ParagraphSetter::kMinRecords : ParagraphSetter::kUsualRecords;
   how.hyphenator = (choices & 0x80U) != 0 ? Language() : nullptr;
   how.penalty = kPenalties[moreChoices & 3U];
+  how.costs = kHyphenCosts.at((moreChoices >> 4U) & 3U);
   const unsigned face = (moreChoices >> 2U) & 3U;
 
   // The paragraph: its parts as the target will pass them, and its whole

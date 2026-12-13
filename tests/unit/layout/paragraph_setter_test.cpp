@@ -62,6 +62,8 @@ struct Setting {
   Hyphenator* hyphenator = nullptr;
   // The paragraph continues after this text (ParagraphSetter::Finish()).
   bool goesOn = false;
+  // What lines that end with hyphens cost (ParagraphSettings::hyphenCosts).
+  bn::layout::HyphenCosts costs = {};  // NOLINT(readability-redundant-member-init)
 };
 
 class Kept final : public TextLineSink {
@@ -140,7 +142,8 @@ Set SetRuns(const Runs& runs, TestMeasure& measure, const Setting& setup = {}) {
   Kept kept;
   setter.UseHyphenator(setup.hyphenator);
   const ParagraphSettings settings{.widths = {.first = setup.first, .rest = setup.width},
-                                   .hyphenPenalty = setup.penalty};
+                                   .hyphenPenalty = setup.penalty,
+                                   .hyphenCosts = setup.costs};
   set.begun = setter.Begin(settings, measure, kept);
   if (set.begun != ParagraphStatus::kOk) {
     return set;
@@ -373,7 +376,7 @@ TEST(ParagraphSetter, EndsALineAtEndLineWithoutAddingAByteOfText) {
   std::vector<ParagraphSetter::Record> records(ParagraphSetter::kUsualRecords);
   ParagraphSetter setter(nodes, records);
   Kept kept;
-  ASSERT_EQ(setter.Begin({.widths = {.first = {}, .rest = 200}, .hyphenPenalty = 0}, measure, kept),
+  ASSERT_EQ(setter.Begin({.widths = {.first = {}, .rest = 200}, .hyphenPenalty = 0, .hyphenCosts = {}}, measure, kept),
             ParagraphStatus::kOk);
 
   const auto add = [&setter](std::string_view text) {
@@ -553,6 +556,31 @@ TEST(ParagraphSetter, EndsALineAfterADash) {
                     measure, {.width = 70})
                 .shown,
             (Shown{"xx aaa\xE2\x80\x93", "bbb"}));
+}
+
+TEST(ParagraphSetter, ChargesForHyphensOnlyWhereALineShowsOne) {
+  // A hyphen on the line before the last costs far more than the gap of 50
+  // that the first line has without it. So a word that the hyphenator breaks,
+  // or one with a soft hyphen, stays whole; a line still ends after a dash or
+  // inside an address, where it shows no hyphen.
+  TestMeasure measure = Tens();
+  BetweenAAndB language;
+  const bn::layout::HyphenCosts costs{.inARow = 0, .beforeLastLine = 100000};
+
+  EXPECT_EQ(SetText("xx aaabbb", measure, {.width = 70, .hyphenator = language.Get(), .costs = costs}).shown,
+            (Shown{"xx", "aaabbb"}));
+  EXPECT_EQ(SetText("xx aaa\xC2\xAD"
+                    "bbb",
+                    measure, {.width = 70, .costs = costs})
+                .shown,
+            (Shown{"xx", "aaabbb"}));
+  EXPECT_EQ(SetText("xx aaa\xE2\x80\x94"
+                    "bbb",
+                    measure, {.width = 70, .costs = costs})
+                .shown,
+            (Shown{"xx aaa\xE2\x80\x94", "bbb"}));
+  EXPECT_EQ(SetText("xx ab.cdef", measure, {.width = 70, .penalty = 2000, .costs = costs}).shown,
+            (Shown{"xx ab", ".cdef"}));
 }
 
 TEST(ParagraphSetter, CountsWhatALineThatEndsAfterADashOrInsideAnAddressGainsAtItsEnd) {
@@ -1416,7 +1444,7 @@ TEST(ParagraphSetter, SetsOneParagraphAfterAnother) {
 
   for (int paragraph = 0; paragraph < 3; ++paragraph) {
     kept.lines.clear();
-    ASSERT_EQ(setter.Begin({.widths = {.first = {}, .rest = 70}, .hyphenPenalty = 0}, measure, kept),
+    ASSERT_EQ(setter.Begin({.widths = {.first = {}, .rest = 70}, .hyphenPenalty = 0, .hyphenCosts = {}}, measure, kept),
               ParagraphStatus::kOk);
     std::string_view text = "aaa bbb ccc ddd";
     for (int calls = 0; !text.empty() && calls < 100; ++calls) {

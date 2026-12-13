@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -48,6 +49,7 @@ using bn::layout::DroppedLetter;
 using bn::layout::FaceMeasure;
 using bn::layout::FaceSetting;
 using bn::layout::Hyphenator;
+using bn::layout::HyphenCosts;
 using bn::layout::ListMarker;
 using bn::layout::ReadingChoices;
 using bn::layout::RunMeasures;
@@ -143,7 +145,9 @@ class FaceSettingTest : public testing::Test {
             .body = body,
             .pageWidth = 400,
             .pageHeight = 600,
-            .spacing = bn::layout::kNoSpacingLimits};
+            .spacing = bn::layout::kNoSpacingLimits,
+            .raggedHyphens = bn::layout::kRaggedHyphens,
+            .justifiedHyphens = bn::layout::kJustifiedHyphens};
   }
 
   // Limits for these tests only, none of them the reader's defaults. On the
@@ -1210,7 +1214,54 @@ TEST_F(FaceSettingTest, SetsTheSpacesAboveAndBelowABlockToItsLengthsAndNeverBelo
   measures = BlockOf(block);
   EXPECT_EQ(measures.spaceBefore, 0);
   EXPECT_EQ(measures.spaceAfter, 0);
-  EXPECT_EQ(measures.hyphenPenalty, FaceSetting::kHyphenPenalty);
+}
+
+TEST_F(FaceSettingTest, ChargesForHyphensTheSquaresOfGapsAtTheBlocksStep) {
+  // Gaps of an em, two ems and half an em: at 20 pixels, 80, 160 and 40
+  // quarters of a pixel, and at 30, 120, 240 and 60.
+  ReadingChoices choices = Choices(FaceRole::kSerif, 20);
+  choices.raggedHyphens = {.hyphen = 1000, .inARow = 2000, .beforeLastLine = 500};
+  ASSERT_TRUE(setting_.Choose(choices));
+  BlockMeasures measures = BlockOf(BlockOfSize(1000));
+  EXPECT_EQ(measures.hyphenPenalty, 6400U);
+  EXPECT_EQ(measures.hyphenCosts, (HyphenCosts{.inARow = 25600, .beforeLastLine = 1600}));
+  measures = BlockOf(BlockOfSize(1500));  // Laid out at 30.
+  EXPECT_EQ(measures.hyphenPenalty, 14400U);
+  EXPECT_EQ(measures.hyphenCosts, (HyphenCosts{.inARow = 57600, .beforeLastLine = 3600}));
+
+  // A gap of 0 costs nothing, and a cost stops at the most that 32 bits hold.
+  choices.raggedHyphens = {.hyphen = 0, .inARow = 0, .beforeLastLine = 0};
+  ASSERT_TRUE(setting_.Choose(choices));
+  measures = BlockOf(BlockOfSize(1000));
+  EXPECT_EQ(measures.hyphenPenalty, 0U);
+  EXPECT_EQ(measures.hyphenCosts, HyphenCosts{});
+  EXPECT_EQ(bn::layout::GapCost(65535, 1000), std::numeric_limits<std::uint32_t>::max());
+}
+
+TEST_F(FaceSettingTest, ChargesForHyphensAsTheBlocksLinesAreAligned) {
+  ReadingChoices choices = Choices(FaceRole::kSerif, 20);
+  choices.raggedHyphens = {.hyphen = 1000, .inARow = 0, .beforeLastLine = 0};
+  choices.justifiedHyphens = {.hyphen = 500, .inARow = 0, .beforeLastLine = 0};
+  SegmentBlock justified = BlockOfSize(1000);
+  justified.style.has |= bn::epub::kBlockAlign;
+  justified.style.align = bn::epub::AlignNumber(bn::epub::StyleAlign::kJustify);
+  const SegmentBlock unaligned = BlockOfSize(1000);
+
+  // As in the book: an em for the block without an alignment, half an em for
+  // the justified one.
+  ASSERT_TRUE(setting_.Choose(choices));
+  EXPECT_EQ(BlockOf(unaligned).hyphenPenalty, 6400U);
+  EXPECT_EQ(BlockOf(justified).hyphenPenalty, 1600U);
+  // Ragged: both are ragged.
+  choices.justification = bn::layout::Justification::kRagged;
+  ASSERT_TRUE(setting_.Choose(choices));
+  EXPECT_EQ(BlockOf(unaligned).hyphenPenalty, 6400U);
+  EXPECT_EQ(BlockOf(justified).hyphenPenalty, 6400U);
+  // Justified: both are justified.
+  choices.justification = bn::layout::Justification::kJustified;
+  ASSERT_TRUE(setting_.Choose(choices));
+  EXPECT_EQ(BlockOf(unaligned).hyphenPenalty, 1600U);
+  EXPECT_EQ(BlockOf(justified).hyphenPenalty, 1600U);
 }
 
 TEST_F(FaceSettingTest, LimitsTheSpacesAboveAndBelowABlockToAFractionOfThePagesHeight) {
@@ -1394,7 +1445,9 @@ class DroppedCapitalTest : public testing::Test {
                                  .body = BodyClass::kSerif,
                                  .pageWidth = 400,
                                  .pageHeight = 600,
-                                 .spacing = bn::layout::kNoSpacingLimits}));
+                                 .spacing = bn::layout::kNoSpacingLimits,
+                                 .raggedHyphens = bn::layout::kRaggedHyphens,
+                                 .justifiedHyphens = bn::layout::kJustifiedHyphens}));
   }
 
   static RunStyle Sized(std::uint16_t size, std::uint16_t bits = 0,
@@ -2109,7 +2162,9 @@ class MarkerTest : public testing::Test {
                                  .body = BodyClass::kSerif,
                                  .pageWidth = 400,
                                  .pageHeight = 600,
-                                 .spacing = bn::layout::kNoSpacingLimits}));
+                                 .spacing = bn::layout::kNoSpacingLimits,
+                                 .raggedHyphens = bn::layout::kRaggedHyphens,
+                                 .justifiedHyphens = bn::layout::kJustifiedHyphens}));
   }
 
   // The first block of a list item, with `marker` and the item's number, and a
@@ -2290,7 +2345,9 @@ TEST_F(MarkerTest, ExtendsPastThePagesTextAsFarAsTheRoomBesideItAndMovesTheItemI
                                .pageWidth = 400,
                                .pageHeight = 600,
                                .pageMargin = 8,
-                               .spacing = bn::layout::kNoSpacingLimits}));
+                               .spacing = bn::layout::kNoSpacingLimits,
+                               .raggedHyphens = bn::layout::kRaggedHyphens,
+                               .justifiedHyphens = bn::layout::kJustifiedHyphens}));
   BlockMeasures measures;
   setting_.MeasureBlock(item, measures);
   EXPECT_EQ(measures.firstWidth, 380 * 4);
@@ -2345,7 +2402,9 @@ TEST_F(MarkerTest, ReturnsNoMarkerWithoutSteps) {
                                 .body = BodyClass::kSerif,
                                 .pageWidth = 400,
                                 .pageHeight = 600,
-                                .spacing = bn::layout::kNoSpacingLimits}));
+                                .spacing = bn::layout::kNoSpacingLimits,
+                                .raggedHyphens = bn::layout::kRaggedHyphens,
+                                .justifiedHyphens = bn::layout::kJustifiedHyphens}));
   ListMarker marker;
   EXPECT_FALSE(setting_.Marker(Item(StyleMarker::kDecimal, 3), 0, marker));
 }

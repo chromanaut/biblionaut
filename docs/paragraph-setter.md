@@ -24,6 +24,7 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
     At either of these two kinds of break, the hyphen is as wide as the measure reports for a hyphen at that place.
     For each piece of a word, the measure returns the piece's width and also what a hyphen shown after the piece adds to the line's width.
     So a measure whose face draws a word's letters differently where a line ends among them (kerned with the hyphen, or with no ligature across the line end) lets the setter count the line's width as the line will be drawn.
+    A line shows a hyphen only at these two kinds of break, so only they count for the costs that the caller sets for hyphens in a row and before a paragraph's last line (`ParagraphSettings::hyphenCosts`, [The line breaker](line-breaker.md)).
   - After a hyphen or a dash written in the word, with no penalty and nothing extra shown.
     The exceptions are a hyphen or dash that the word begins with, a place between two of them, a place between a minus and a figure, a place before punctuation that no line may begin with, and a place where a word joiner (U+2060) or U+FEFF follows immediately.
     That punctuation ends a sentence or closes a bracket or a quotation (`. , ; : ! ? ) ] } > " '` and U+2019, U+201D, U+00BB).

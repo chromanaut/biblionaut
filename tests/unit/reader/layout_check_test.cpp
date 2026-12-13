@@ -123,7 +123,8 @@ Expected SetPlainly(const std::string& contents, Hyphenator* hyphenator) {
   Sink sink;
   Expected expected;
   const bn::layout::ParagraphSettings settings{.widths = {.first = {}, .rest = LayoutCheck::kWidth},
-                                               .hyphenPenalty = LayoutCheck::kHyphenPenalty};
+                                               .hyphenPenalty = LayoutCheck::kHyphenPenalty,
+                                               .hyphenCosts = {}};
   for (const std::string& paragraph : ParagraphsOf(contents)) {
     EXPECT_EQ(setter.Begin(settings, face, sink), bn::layout::ParagraphStatus::kOk);
     for (const Run& run : RunsOf(paragraph)) {

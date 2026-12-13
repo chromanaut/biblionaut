@@ -17,6 +17,7 @@ namespace {
 
 using bn::layout::BreakStatus;
 using bn::layout::BreakStatusName;
+using bn::layout::HyphenCosts;
 using bn::layout::Line;
 using bn::layout::LineBreaker;
 using bn::layout::LineSink;
@@ -30,23 +31,28 @@ struct Item {
   Kind kind = Kind::kBox;
   std::uint16_t width = 0;
   std::uint32_t penalty = 0;
-  std::string text;  // What it looks like, for the tests that read their lines back as text.
+  bool hyphen = false;  // A break that is a hyphen (LineBreaker::AddBreak()).
+  std::string text;     // What it looks like, for the tests that read their lines back as text.
 };
 
-Item Box(std::uint16_t width) { return {.kind = Kind::kBox, .width = width, .penalty = 0, .text = {}}; }
-Item Space(std::uint16_t width) { return {.kind = Kind::kSpace, .width = width, .penalty = 0, .text = " "}; }
-Item Break(std::uint16_t width, std::uint32_t penalty) {
-  return {.kind = Kind::kBreak, .width = width, .penalty = penalty, .text = {}};
+Item Box(std::uint16_t width) {
+  return {.kind = Kind::kBox, .width = width, .penalty = 0, .hyphen = false, .text = {}};
 }
-Item Forced() { return {.kind = Kind::kForced, .width = 0, .penalty = 0, .text = {}}; }
+Item Space(std::uint16_t width) {
+  return {.kind = Kind::kSpace, .width = width, .penalty = 0, .hyphen = false, .text = " "};
+}
+Item Break(std::uint16_t width, std::uint32_t penalty, bool hyphen = false) {
+  return {.kind = Kind::kBreak, .width = width, .penalty = penalty, .hyphen = hyphen, .text = {}};
+}
+Item Forced() { return {.kind = Kind::kForced, .width = 0, .penalty = 0, .hyphen = false, .text = {}}; }
 
 using Items = std::vector<Item>;
 using Widths = std::vector<std::uint16_t>;
 
 // Returns a paragraph made from a line of text, with every character one unit
 // wide. A run of letters is a box and a space is a space. '~' is a place inside
-// a word where a line may end at `penalty`, showing a hyphen one unit wide. '|'
-// is a forced break.
+// a word where a line may end at `penalty`, showing a hyphen one unit wide: a
+// break that is a hyphen. '|' is a forced break.
 Items FromText(std::string_view text, std::uint32_t penalty = 0) {
   Items items;
   std::string word;
@@ -64,7 +70,7 @@ Items FromText(std::string_view text, std::uint32_t penalty = 0) {
       items.push_back(Space(1));
     } else if (ch == '~') {
       endWord();
-      items.push_back(Break(1, penalty));
+      items.push_back(Break(1, penalty, true));
     } else if (ch == '|') {
       endWord();
       items.push_back(Forced());
@@ -105,7 +111,7 @@ void Add(LineBreaker& breaker, const Item& item) {
       breaker.AddSpace(item.width);
       break;
     case Kind::kBreak:
-      breaker.AddBreak(item.width, item.penalty);
+      breaker.AddBreak(item.width, item.penalty, item.hyphen);
       break;
     case Kind::kForced:
       breaker.AddForcedBreak();
@@ -116,16 +122,17 @@ void Add(LineBreaker& breaker, const Item& item) {
 // Breaks a paragraph in `nodeCount` nodes. If `held` is not 0, the caller has
 // room for only that many items: whenever more than that many are not yet on an
 // emitted line, it requests lines until only half as many are. With `goesOn`,
-// the paragraph continues after these items (LineBreaker::Finish()).
+// the paragraph continues after these items (LineBreaker::Finish()). Lines that
+// end at hyphens cost what `costs` specifies.
 //
 // Every call must stay within the work that the breaker states one call may do.
 Broken BreakWith(const Items& items, const Widths& first, std::uint16_t rest, std::size_t nodeCount = 16384,
-                 std::uint32_t held = 0, bool goesOn = false) {
+                 std::uint32_t held = 0, bool goesOn = false, const HyphenCosts& costs = {}) {
   std::vector<LineBreaker::Node> nodes(nodeCount);
   LineBreaker breaker(nodes);
   Collector collector;
   Broken broken;
-  broken.begun = breaker.Begin(LineWidths{.first = first, .rest = rest}, collector);
+  broken.begun = breaker.Begin(LineWidths{.first = first, .rest = rest}, collector, costs);
   std::uint32_t pendingBefore = 0;
   for (const Item& item : items) {
     Add(breaker, item);
@@ -166,9 +173,9 @@ std::vector<std::string> AsText(const Items& items, const std::vector<Line>& lin
 }
 
 std::vector<std::string> LinesOf(std::string_view text, const Widths& first, std::uint16_t rest,
-                                 std::uint32_t penalty = 0) {
+                                 std::uint32_t penalty = 0, const HyphenCosts& costs = {}) {
   const Items items = FromText(text, penalty);
-  return AsText(items, BreakWith(items, first, rest).lines);
+  return AsText(items, BreakWith(items, first, rest, 16384, 0, false, costs).lines);
 }
 
 using Text = std::vector<std::string>;
@@ -232,8 +239,23 @@ void ExpectSound(const Items& items, const std::vector<Line>& lines, const Width
   }
 }
 
+// Whether a line ends at a break that is a hyphen.
+bool EndsAtAHyphen(const Items& items, const Line& line) {
+  return line.hyphenated && items[line.endItem].kind == Kind::kBreak && items[line.endItem].hyphen;
+}
+
+// What a line costs because of hyphens, where the line before it ends at a
+// hyphen or not, as the header states.
+std::uint64_t HyphensCost(bool afterHyphen, bool atHyphen, bool last, const HyphenCosts& costs) {
+  if (!afterHyphen) {
+    return 0;
+  }
+  return (atHyphen ? std::uint64_t{costs.inARow} : 0) + (last ? std::uint64_t{costs.beforeLastLine} : 0);
+}
+
 // Returns what a set of lines costs, by the rule that the header states.
-std::uint64_t CostOf(const Items& items, const std::vector<Line>& lines, const Widths& first, std::uint16_t rest) {
+std::uint64_t CostOf(const Items& items, const std::vector<Line>& lines, const Widths& first, std::uint16_t rest,
+                     const HyphenCosts& costs = {}) {
   std::uint64_t cost = 0;
   for (std::size_t n = 0; n < lines.size(); ++n) {
     const Line& line = lines[n];
@@ -248,6 +270,7 @@ std::uint64_t CostOf(const Items& items, const std::vector<Line>& lines, const W
     if (line.hyphenated) {
       cost += items[line.endItem].penalty;
     }
+    cost += HyphensCost(n > 0 && EndsAtAHyphen(items, lines[n - 1]), EndsAtAHyphen(items, line), line.last, costs);
   }
   return cost;
 }
@@ -291,8 +314,11 @@ Items MadeUp(Dice& dice, std::size_t words, std::uint32_t widestWord, bool withF
     const std::uint32_t pieces = std::min(left, dice.Between(1, 3));
     for (std::uint32_t piece = 0; piece < pieces; ++piece) {
       if (piece > 0) {
+        // Which breaks are hyphens follows from their penalties, so it takes
+        // no draw of its own: a break with a penalty that is a multiple of
+        // three, 0 among them, is not a hyphen.
         const std::uint32_t penalty = dice.Below(4) == 0 ? 0 : dice.Between(1, 300);
-        items.push_back(Break(static_cast<std::uint16_t>(dice.Below(3)), penalty));
+        items.push_back(Break(static_cast<std::uint16_t>(dice.Below(3)), penalty, penalty % 3 != 0));
       }
       const std::uint32_t piecesAfter = pieces - piece - 1;
       const std::uint32_t width = piecesAfter == 0 ? left : dice.Between(1, left - piecesAfter);
@@ -313,10 +339,22 @@ Widths MadeUpWidths(Dice& dice, std::uint32_t narrowest, std::uint32_t widest) {
 
 bool EndsALine(const Item& item) { return item.kind != Kind::kBox; }
 
+// The costs of hyphens in round `round` of a test that makes up paragraphs:
+// none in even rounds, and in odd rounds costs that vary with the round, up
+// to about `most`. They take no draws, so the paragraphs are the same either
+// way.
+HyphenCosts CostsFor(int round, std::uint32_t most) {
+  if (round % 2 == 0) {
+    return {};
+  }
+  const auto share = static_cast<std::uint32_t>(round % 11);
+  return {.inARow = (most * share) / 10, .beforeLastLine = (most * (10 - share)) / 10};
+}
+
 // Returns the least that any breaking can cost, found by trying every breaking:
 // each space and each break either ends a line or does not.
 std::optional<std::uint64_t> CheapestOfEveryWay(const Items& items, const Widths& first, std::uint16_t rest,
-                                                bool goesOn = false) {
+                                                bool goesOn = false, const HyphenCosts& costs = {}) {
   std::vector<std::size_t> optional;
   for (std::size_t i = 0; i < items.size(); ++i) {
     if (items[i].kind == Kind::kSpace || items[i].kind == Kind::kBreak) {
@@ -339,6 +377,7 @@ std::optional<std::uint64_t> CheapestOfEveryWay(const Items& items, const Widths
     std::uint64_t width = 0;
     std::size_t line = 0;
     bool fits = true;
+    bool afterHyphen = false;
     for (std::size_t i = 0; i <= items.size() && fits; ++i) {
       if (!ends[i]) {
         // A box, or a space or a break where no line ends. Such a break shows
@@ -361,6 +400,9 @@ std::optional<std::uint64_t> CheapestOfEveryWay(const Items& items, const Widths
       if (atBreak) {
         cost += items[i].penalty;
       }
+      const bool atHyphen = atBreak && items[i].hyphen;
+      cost += HyphensCost(afterHyphen, atHyphen, last, costs);
+      afterHyphen = atHyphen;
       width = 0;
       ++line;
     }
@@ -375,7 +417,8 @@ std::optional<std::uint64_t> CheapestOfEveryWay(const Items& items, const Widths
 // each place where a line could begin to every place where that line could end,
 // and keeps, for each place and each count of lines before it, the least cost
 // of reaching it.
-std::uint64_t CheapestWorkedForwards(const Items& items, const Widths& first, std::uint16_t rest) {
+std::uint64_t CheapestWorkedForwards(const Items& items, const Widths& first, std::uint16_t rest,
+                                     const HyphenCosts& hyphens = {}) {
   constexpr std::uint64_t kNever = std::numeric_limits<std::uint64_t>::max();
   const std::size_t counts = first.size() + 1;
   // costs[i][c]: the least cost of having a line begin at item i with c lines
@@ -387,6 +430,7 @@ std::uint64_t CheapestWorkedForwards(const Items& items, const Widths& first, st
     if (begin > 0 && !EndsALine(items[begin - 1])) {
       continue;  // No line begins here.
     }
+    const bool afterHyphen = begin > 0 && items[begin - 1].kind == Kind::kBreak && items[begin - 1].hyphen;
     for (std::size_t count = 0; count < counts; ++count) {
       const std::uint64_t soFar = costs[begin][count];
       if (soFar == kNever) {
@@ -408,8 +452,9 @@ std::uint64_t CheapestWorkedForwards(const Items& items, const Widths& first, st
         const bool last = atEndOfAll || items[end].kind == Kind::kForced;
         const std::uint64_t shown = width + (atBreak ? items[end].width : 0);
         if (shown <= allowed) {
-          const std::uint64_t cost =
-              soFar + (last ? 0 : (allowed - shown) * (allowed - shown)) + (atBreak ? items[end].penalty : 0);
+          const std::uint64_t cost = soFar + (last ? 0 : (allowed - shown) * (allowed - shown)) +
+                                     (atBreak ? items[end].penalty : 0) +
+                                     HyphensCost(afterHyphen, atBreak && items[end].hyphen, last, hyphens);
           std::uint64_t& into = atEndOfAll ? atEnd[next] : costs[end + 1][next];
           into = std::min(into, cost);
         }
@@ -518,6 +563,62 @@ TEST(LineBreaker, ShowsTheHyphenAndCountsItsWidth) {
 
   // With no room for the hyphen the line cannot end there.
   EXPECT_EQ(LinesOf("aaaa bbbb~cccc", {}, 9, 0), (Text{"aaaa", "bbbbcccc"}));
+}
+
+TEST(LineBreaker, ChargesMoreForAHyphenOnTheLineAfterAHyphen) {
+  // The first line can only end at its hyphen. Ending the second at a hyphen
+  // too leaves a gap of one, which costs 1; ending it at the space leaves a
+  // gap of five, which costs 25.
+  constexpr std::string_view kText = "aaaaaaaaa~bbbbb cc~ccc dddd";
+  EXPECT_EQ(LinesOf(kText, {}, 10), (Text{"aaaaaaaaa-", "bbbbb cc-", "ccc dddd"}));
+  EXPECT_EQ(LinesOf(kText, {}, 10, 0, {.inARow = 24, .beforeLastLine = 0}),
+            (Text{"aaaaaaaaa-", "bbbbb cc-", "ccc dddd"}));
+  EXPECT_EQ(LinesOf(kText, {}, 10, 0, {.inARow = 25, .beforeLastLine = 0}),
+            (Text{"aaaaaaaaa-", "bbbbb", "ccccc dddd"}));
+}
+
+TEST(LineBreaker, ChargesMoreForAHyphenOnTheLineBeforeALastLine) {
+  // The hyphen fills the first line; without it the line has a gap of six,
+  // which costs 36. A forced break ends a last line as the paragraph's end
+  // does.
+  EXPECT_EQ(LinesOf("aaaa bbbb~cc", {}, 10, 0, {.inARow = 0, .beforeLastLine = 35}), (Text{"aaaa bbbb-", "cc"}));
+  EXPECT_EQ(LinesOf("aaaa bbbb~cc", {}, 10, 0, {.inARow = 0, .beforeLastLine = 37}), (Text{"aaaa", "bbbbcc"}));
+  EXPECT_EQ(LinesOf("aaaa bbbb~cc|dd", {}, 10, 0, {.inARow = 0, .beforeLastLine = 37}), (Text{"aaaa", "bbbbcc", "dd"}));
+
+  // A paragraph that continues has no last line. Its lines after the hyphen
+  // cost 0 and 25, against 36 and 1 without it.
+  const Items items = FromText("aaaa bbbb~ccccc");
+  const Broken broken = BreakWith(items, {}, 10, 16384, 0, true, {.inARow = 0, .beforeLastLine = 1000});
+  EXPECT_EQ(AsText(items, broken.lines), (Text{"aaaa bbbb-", "ccccc"}));
+  EXPECT_EQ(LinesOf("aaaa bbbb~ccccc", {}, 10, 0, {.inARow = 0, .beforeLastLine = 1000}), (Text{"aaaa", "bbbbccccc"}));
+}
+
+TEST(LineBreaker, ChargesNothingMoreForABreakThatIsNotAHyphen) {
+  // A break after a dash, which shows nothing.
+  const Items items = {Box(4), Space(1), Box(4), Break(0, 0), Box(2)};
+  const Broken broken = BreakWith(items, {}, 10, 16384, 0, false, {.inARow = 1000, .beforeLastLine = 1000});
+  ASSERT_EQ(broken.lines.size(), 2U);
+  EXPECT_EQ(broken.lines[0].endItem, 3U);
+  EXPECT_TRUE(broken.lines[0].hyphenated);
+}
+
+TEST(LineBreaker, KeepsChargingForAHyphenInARowAfterSettlingTheLineBefore) {
+  // As in ChargesMoreForAHyphenOnTheLineAfterAHyphen, with the caller
+  // requesting the first line before the paragraph ends, so the breaker starts
+  // again from the hyphen that ends it.
+  const Items items = FromText("aaaaaaaaa~bbbbb cc~ccc dddd");
+  std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
+  LineBreaker breaker(nodes);
+  Collector collector;
+  ASSERT_EQ(breaker.Begin(LineWidths{.first = {}, .rest = 10}, collector, {.inARow = 25, .beforeLastLine = 0}),
+            BreakStatus::kOk);
+  for (const Item& item : items) {
+    Add(breaker, item);
+  }
+  breaker.Settle(2);
+  ASSERT_EQ(collector.lines.size(), 1U);
+  ASSERT_EQ(breaker.Finish(), BreakStatus::kOk);
+  EXPECT_EQ(AsText(items, collector.lines), (Text{"aaaaaaaaa-", "bbbbb", "ccccc dddd"}));
 }
 
 TEST(LineBreaker, KeepsABreakWhereNoLineEndsAmongTheItemsOfItsLine) {
@@ -766,14 +867,16 @@ TEST(LineBreaker, FindsACheapestWayWhereEveryWayCanBeTried) {
     const Widths first = MadeUpWidths(dice, 8, 20);
     const auto rest = static_cast<std::uint16_t>(dice.Between(8, 20));
 
-    const Broken broken = BreakWith(items, first, rest);
+    const HyphenCosts costs = CostsFor(round, 200);
+
+    const Broken broken = BreakWith(items, first, rest, 16384, 0, false, costs);
     ASSERT_EQ(broken.finished, BreakStatus::kOk);
     ExpectSound(items, broken.lines, first, rest);
     EXPECT_EQ(broken.overfullLines, 0U) << "round " << round;
     EXPECT_EQ(broken.settledEarly, 0U) << "round " << round;
 
-    const std::optional<std::uint64_t> cheapest = CheapestOfEveryWay(items, first, rest);
-    EXPECT_EQ(CostOf(items, broken.lines, first, rest), cheapest) << "round " << round;
+    const std::optional<std::uint64_t> cheapest = CheapestOfEveryWay(items, first, rest, false, costs);
+    EXPECT_EQ(CostOf(items, broken.lines, first, rest, costs), cheapest) << "round " << round;
     if (::testing::Test::HasFailure()) {
       return;
     }
@@ -787,13 +890,15 @@ TEST(LineBreaker, FindsACheapestWayForAParagraphThatContinuesWhereEveryWayCanBeT
     const Widths first = MadeUpWidths(dice, 8, 20);
     const auto rest = static_cast<std::uint16_t>(dice.Between(8, 20));
 
-    const Broken broken = BreakWith(items, first, rest, 16384, 0, true);
+    const HyphenCosts costs = CostsFor(round, 200);
+
+    const Broken broken = BreakWith(items, first, rest, 16384, 0, true, costs);
     ASSERT_EQ(broken.finished, BreakStatus::kOk);
     ExpectSound(items, broken.lines, first, rest, true);
     ASSERT_FALSE(broken.lines.empty());
     EXPECT_FALSE(broken.lines.back().last) << "round " << round;
-    const std::optional<std::uint64_t> cheapest = CheapestOfEveryWay(items, first, rest, true);
-    EXPECT_EQ(CostOf(items, broken.lines, first, rest), cheapest) << "round " << round;
+    const std::optional<std::uint64_t> cheapest = CheapestOfEveryWay(items, first, rest, true, costs);
+    EXPECT_EQ(CostOf(items, broken.lines, first, rest, costs), cheapest) << "round " << round;
     if (::testing::Test::HasFailure()) {
       return;
     }
@@ -809,8 +914,9 @@ TEST(CheapestWorkedForwards, AgreesWithTryingEveryBreakingOnShortParagraphs) {
     const Widths first = MadeUpWidths(dice, 8, 20);
     const auto rest = static_cast<std::uint16_t>(dice.Between(8, 20));
 
-    const std::optional<std::uint64_t> cheapest = CheapestOfEveryWay(items, first, rest);
-    ASSERT_EQ(CheapestWorkedForwards(items, first, rest), cheapest) << "round " << round;
+    const HyphenCosts costs = CostsFor(round, 200);
+    const std::optional<std::uint64_t> cheapest = CheapestOfEveryWay(items, first, rest, false, costs);
+    ASSERT_EQ(CheapestWorkedForwards(items, first, rest, costs), cheapest) << "round " << round;
   }
 }
 
@@ -821,13 +927,15 @@ TEST(LineBreaker, FindsACheapestWayThroughLongParagraphs) {
     const Widths first = MadeUpWidths(dice, 40, 300);
     const auto rest = static_cast<std::uint16_t>(dice.Between(40, 300));
 
-    const Broken broken = BreakWith(items, first, rest);
+    const HyphenCosts costs = CostsFor(round, 20000);
+
+    const Broken broken = BreakWith(items, first, rest, 16384, 0, false, costs);
     ASSERT_EQ(broken.finished, BreakStatus::kOk);
     ExpectSound(items, broken.lines, first, rest);
     EXPECT_EQ(broken.overfullLines, 0U) << "round " << round;
     EXPECT_EQ(broken.settledEarly, 0U) << "round " << round;
     EXPECT_TRUE(broken.pendingInOrder) << "round " << round;
-    EXPECT_EQ(CostOf(items, broken.lines, first, rest), CheapestWorkedForwards(items, first, rest))
+    EXPECT_EQ(CostOf(items, broken.lines, first, rest, costs), CheapestWorkedForwards(items, first, rest, costs))
         << "round " << round;
     if (::testing::Test::HasFailure()) {
       return;
@@ -846,16 +954,18 @@ TEST(LineBreaker, BreaksAParagraphThatFitsItsNodesTheCheapestWay) {
     const Widths first = MadeUpWidths(dice, 40, 300);
     const auto rest = static_cast<std::uint16_t>(dice.Between(40, 300));
 
-    const Broken broken = BreakWith(items, first, rest, LineBreaker::kUsualNodes);
+    const HyphenCosts costs = CostsFor(round, 20000);
+
+    const Broken broken = BreakWith(items, first, rest, LineBreaker::kUsualNodes, 0, false, costs);
     ASSERT_EQ(broken.finished, BreakStatus::kOk);
     ExpectSound(items, broken.lines, first, rest);
     EXPECT_LE(broken.mostNodes, LineBreaker::kUsualNodes);
-    const std::uint64_t cheapest = CheapestWorkedForwards(items, first, rest);
+    const std::uint64_t cheapest = CheapestWorkedForwards(items, first, rest, costs);
     if (broken.settledEarly == 0) {
-      EXPECT_EQ(CostOf(items, broken.lines, first, rest), cheapest) << "round " << round;
+      EXPECT_EQ(CostOf(items, broken.lines, first, rest, costs), cheapest) << "round " << round;
       ++fitted;
     } else {
-      EXPECT_GE(CostOf(items, broken.lines, first, rest), cheapest) << "round " << round;
+      EXPECT_GE(CostOf(items, broken.lines, first, rest, costs), cheapest) << "round " << round;
     }
   }
   EXPECT_GT(fitted, 90);
@@ -868,7 +978,9 @@ TEST(LineBreaker, StaysNearTheCheapestWayWhenAParagraphOutgrowsItsNodes) {
     const Widths first = MadeUpWidths(dice, 150, 300);
     const auto rest = static_cast<std::uint16_t>(dice.Between(150, 300));
 
-    const Broken broken = BreakWith(items, first, rest, LineBreaker::kUsualNodes);
+    const HyphenCosts costs = CostsFor(round, 20000);
+
+    const Broken broken = BreakWith(items, first, rest, LineBreaker::kUsualNodes, 0, false, costs);
     ASSERT_EQ(broken.finished, BreakStatus::kOk);
     ExpectSound(items, broken.lines, first, rest);
     EXPECT_EQ(broken.overfullLines, 0U) << "round " << round;
@@ -877,8 +989,8 @@ TEST(LineBreaker, StaysNearTheCheapestWayWhenAParagraphOutgrowsItsNodes) {
     EXPECT_LE(broken.mostNodes, LineBreaker::kUsualNodes);
     // Lines settled before the end cannot always be the ones the whole
     // paragraph would have chosen. They are not far off.
-    const std::uint64_t cheapest = CheapestWorkedForwards(items, first, rest);
-    const std::uint64_t cost = CostOf(items, broken.lines, first, rest);
+    const std::uint64_t cheapest = CheapestWorkedForwards(items, first, rest, costs);
+    const std::uint64_t cost = CostOf(items, broken.lines, first, rest, costs);
     EXPECT_GE(cost, cheapest) << "round " << round;
     EXPECT_LE(cost, cheapest + (cheapest / 4)) << "round " << round;
     if (::testing::Test::HasFailure()) {
@@ -897,13 +1009,15 @@ TEST(LineBreaker, StillEmitsLinesThatFitWithTheFewestNodes) {
     const Widths first = MadeUpWidths(dice, 100, 300);
     const auto rest = static_cast<std::uint16_t>(dice.Between(100, 300));
 
-    const Broken broken = BreakWith(items, first, rest, LineBreaker::kMinNodes);
+    const HyphenCosts costs = CostsFor(round, 20000);
+
+    const Broken broken = BreakWith(items, first, rest, LineBreaker::kMinNodes, 0, false, costs);
     ASSERT_EQ(broken.finished, BreakStatus::kOk);
     ExpectSound(items, broken.lines, first, rest);
     EXPECT_EQ(broken.overfullLines, 0U) << "round " << round;
     EXPECT_TRUE(broken.pendingInOrder) << "round " << round;
     EXPECT_LE(broken.mostNodes, LineBreaker::kMinNodes);
-    EXPECT_GE(CostOf(items, broken.lines, first, rest), CheapestWorkedForwards(items, first, rest));
+    EXPECT_GE(CostOf(items, broken.lines, first, rest, costs), CheapestWorkedForwards(items, first, rest, costs));
     forced += broken.settledEarly;
     if (::testing::Test::HasFailure()) {
       return;

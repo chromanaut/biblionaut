@@ -368,7 +368,8 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
     if (beside == 0 && measures.firstWidth != measures.restWidth) {
       first.push_back(measures.firstWidth);
     }
-    const ParagraphSettings settings{.widths = {.first = first, .rest = measures.restWidth}, .hyphenPenalty = 0};
+    const ParagraphSettings settings{
+        .widths = {.first = first, .rest = measures.restWidth}, .hyphenPenalty = 0, .hyphenCosts = {}};
     Gathered gathered;
     EXPECT_EQ(setter.Begin(settings, face, gathered), ParagraphStatus::kOk);
     RunMeasures run;

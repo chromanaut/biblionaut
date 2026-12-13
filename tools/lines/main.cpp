@@ -287,8 +287,8 @@ int SetFile(const Options& options) {
   MadeUpFace face;
   Figures figures;
   Printer printer(!options.figures, figures);
-  const ParagraphSettings settings{.widths = {.first = options.first, .rest = options.width},
-                                   .hyphenPenalty = options.penalty};
+  const ParagraphSettings settings{
+      .widths = {.first = options.first, .rest = options.width}, .hyphenPenalty = options.penalty, .hyphenCosts = {}};
 
   for (const std::string& written : ParagraphsOf(contents)) {
     const std::vector<Run> runs = RunsOf(written);

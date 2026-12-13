@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string_view>
 #include <utility>
 
@@ -88,6 +89,11 @@ const char* JustificationName(Justification justification) noexcept {
       return "justified";
   }
   return "as in the book";
+}
+
+std::uint32_t GapCost(std::uint16_t thousandths, std::uint16_t size) noexcept {
+  const std::uint64_t gap = (std::uint64_t{size} * FaceMeasure::kUnitsToAPixel * thousandths) / 1000;
+  return static_cast<std::uint32_t>(std::min<std::uint64_t>(gap * gap, std::numeric_limits<std::uint32_t>::max()));
 }
 
 const char* BodyClassName(BodyClass body) noexcept {
@@ -299,38 +305,45 @@ BlockPlace FaceSetting::PlaceOf(const epub::SegmentBlock& block) const noexcept 
   place.restLeft = static_cast<std::uint16_t>(sides.restLeft);
   place.firstWidth = static_cast<std::uint16_t>(sides.first);
   place.restWidth = static_cast<std::uint16_t>(sides.rest);
+  place.align = AlignOf(block);
+  return place;
+}
+
+LineAlign FaceSetting::AlignOf(const epub::SegmentBlock& block) const noexcept {
+  const epub::BlockStyle& said = block.style;
   const bool fromRight = said.direction != 0;
   const std::uint8_t align = (said.has & epub::kBlockAlign) != 0 ? said.align : kAlignStart;
+  LineAlign lines = LineAlign::kLeft;
   switch (align) {
     case kAlignLeft:
-      place.align = LineAlign::kLeft;
+      lines = LineAlign::kLeft;
       break;
     case kAlignRight:
-      place.align = LineAlign::kRight;
+      lines = LineAlign::kRight;
       break;
     case kAlignCentre:
-      place.align = LineAlign::kCentre;
+      lines = LineAlign::kCentre;
       break;
     case kAlignJustified:
-      place.align = LineAlign::kJustified;
+      lines = LineAlign::kJustified;
       break;
     case kAlignEnd:
-      place.align = fromRight ? LineAlign::kLeft : LineAlign::kRight;
+      lines = fromRight ? LineAlign::kLeft : LineAlign::kRight;
       break;
     default:  // The start side, and any number that is not an alignment.
-      place.align = fromRight ? LineAlign::kRight : LineAlign::kLeft;
+      lines = fromRight ? LineAlign::kRight : LineAlign::kLeft;
       break;
   }
   // As the reader chose: ragged or justified. A block that is centered, aligned
   // right or aligned to the end side, and a heading, stay as they are.
   const LineAlign start = fromRight ? LineAlign::kRight : LineAlign::kLeft;
   const bool heading = block.kind == std::to_underlying(epub::SegmentBlockKind::kHeading);
-  if (choices_.justification == Justification::kRagged && place.align == LineAlign::kJustified) {
-    place.align = start;
-  } else if (choices_.justification == Justification::kJustified && place.align == start && !heading) {
-    place.align = LineAlign::kJustified;
+  if (choices_.justification == Justification::kRagged && lines == LineAlign::kJustified) {
+    lines = start;
+  } else if (choices_.justification == Justification::kJustified && lines == start && !heading) {
+    lines = LineAlign::kJustified;
   }
-  return place;
+  return lines;
 }
 
 std::int16_t FaceSetting::Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight) const noexcept {
@@ -371,7 +384,12 @@ void FaceSetting::MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& m
       static_cast<std::uint16_t>(HeldSpace(Pixels(said.spaceBefore), choices_.pageHeight, choices_.spacing));
   measures.spaceAfter =
       static_cast<std::uint16_t>(HeldSpace(Pixels(said.spaceAfter), choices_.pageHeight, choices_.spacing));
-  measures.hyphenPenalty = kHyphenPenalty;
+  // What hyphens cost in lines aligned as the block's are, at the size of the
+  // block's text.
+  const HyphenGaps& gaps = AlignOf(block) == LineAlign::kJustified ? choices_.justifiedHyphens : choices_.raggedHyphens;
+  const std::uint16_t step = StepFor(said.size, 1000);
+  measures.hyphenPenalty = GapCost(gaps.hyphen, step);
+  measures.hyphenCosts = {.inARow = GapCost(gaps.inARow, step), .beforeLastLine = GapCost(gaps.beforeLastLine, step)};
 }
 
 std::size_t FaceSetting::NumberOf(const Which& which) const noexcept {

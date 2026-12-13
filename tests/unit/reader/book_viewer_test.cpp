@@ -5749,4 +5749,116 @@ TEST(BookViewer, CancelsAChapterImportToSleep) {
   EXPECT_EQ(fixture.storage.OpenCount(), 1);  // The bundle, read.
 }
 
+TEST(BookViewer, StartsInTheBookSizeTypefaceAndAlignmentThatItKeptInItsSettings) {
+  Fixture fixture;
+  fixture.Book("a", {Short(12)});
+  fixture.Book("b", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Sans"}));
+  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  ASSERT_TRUE(fixture.storage.Has(std::string(bn::reader::kSettingsPath)));
+
+  fixture.StartAgain();
+  EXPECT_TRUE(fixture.Said("book: its settings are read: size 1 of the image's, the sans, justified"))
+      << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+  EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
+  // Nothing changed, so the viewer does not save the settings again.
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_FALSE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+}
+
+TEST(BookViewer, SavesItsSettingsOnlyWhenTheyChange) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  // The first page of the first book, in the first size: the settings are
+  // saved once, since none were.
+  EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 1U) << fixture.AllLines();
+  for (int page = 0; page < 3; ++page) {
+    fixture.Go(Button::kDown);
+    fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  }
+  EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 1U) << fixture.AllLines();
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 2U) << fixture.AllLines();
+}
+
+TEST(BookViewer, KeepsTheAlignmentItIsGivenWhateverItsSettingsKeep) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  fixture.justification = bn::layout::Justification::kAsTheBook;
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
+}
+
+TEST(BookViewer, OpensTheFirstBookWhenTheBookItKeptIsNoLongerOnTheCard) {
+  Fixture fixture;
+  fixture.Book("a", {Short(12)});
+  fixture.Book("b", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_EQ(fixture.storage.Remove(Fixture::EpubOf("b")), bn::core::StorageStatus::kOk);
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_TRUE(fixture.Said("book: the book it had open is not on the card: it opens the first")) << fixture.AllLines();
+}
+
+TEST(BookViewer, NeitherReadsNorSavesItsSettingsOnATour) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  const auto saved = fixture.storage.entries.at(std::string(bn::reader::kSettingsPath)).durable;
+
+  fixture.tour = true;
+  fixture.StartAgain();
+  fixture.Wait(5'000'000);
+  EXPECT_EQ(fixture.viewer->Size(), BookViewer::kFirstSize);
+  EXPECT_FALSE(fixture.Said("book: its settings are")) << fixture.AllLines();
+  EXPECT_EQ(fixture.storage.entries.at(std::string(bn::reader::kSettingsPath)).durable, saved);
+}
+
+TEST(BookViewer, StartsAsItAlwaysHasWhereTheCardHasNoSettingsOrTheyCannotBeRead) {
+  Fixture fixture;
+  fixture.Book("a", {Short(12)});
+  fixture.Book("b", {Short(12)});
+  // Bytes that are not settings.
+  fixture.storage.Put(std::string(bn::reader::kSettingsPath), std::vector<std::uint8_t>(1024, 0x77));
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.viewer->Size(), BookViewer::kFirstSize);
+  EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSerif);
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
+  EXPECT_FALSE(fixture.Said("book: its settings are read")) << fixture.AllLines();
+
+  // A card that fails to read them.
+  fixture.storage.failReads = true;
+  fixture.viewer.reset();
+  fixture.sink.received.clear();
+  fixture.Start();
+  fixture.storage.failReads = false;
+  EXPECT_TRUE(fixture.Said("book: the viewer could not read its settings (failed)")) << fixture.AllLines();
+}
+
 }  // namespace

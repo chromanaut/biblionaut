@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -35,6 +36,7 @@
 #include "reader/page_finder.h"
 #include "reader/page_pictures.h"
 #include "reader/screen.h"
+#include "reader/settings_file.h"
 
 namespace bn::reader {
 
@@ -46,7 +48,8 @@ namespace bn::reader {
 //
 // The actions (reader/actions.h) move through it:
 //
-//   at start            the first page of the first book, by a full refresh
+//   at start            the book that was open, where it was left, or the
+//                       first book; by a full refresh
 //   next                the next page, by a half refresh
 //   previous            the page before
 //   next chapter        the next chapter, from its start
@@ -76,7 +79,13 @@ namespace bn::reader {
 // it before the panel goes to sleep, and before another book opens, if it has
 // not saved the page shown by then. The viewer opens a book where it was left,
 // if its place belongs to the same book's EPUB, and from its start otherwise.
-// On a tour, the viewer neither reads nor saves a place.
+//
+// The viewer also keeps its settings on the card (reader/settings_file.h): the
+// open book, and the size, typeface and alignment. It reads them as it starts,
+// opens the book they name if the card still has it, and lays out text as they
+// say, except for an alignment that Justify() chose. It saves them whenever it
+// saves a place, if they changed. On a tour, the viewer neither reads nor saves
+// a place or its settings.
 //
 // The books are the files of the folder, in the order of their names: the
 // bundles, and the EPUBs that have no bundle beside them. A chapter is a
@@ -382,7 +391,10 @@ class BookViewer final : public Screen, private MenuSource {
   void Tour() noexcept { tour_ = true; }
   // How the viewer justifies lines to begin with (layout::Justification):
   // ragged unless this sets otherwise. Call before Start().
-  void Justify(layout::Justification justification) noexcept { choices_.justification = justification; }
+  void Justify(layout::Justification justification) noexcept {
+    choices_.justification = justification;
+    justificationGiven_ = true;
+  }
   layout::Justification Justification() const noexcept { return choices_.justification; }
   bool TourDone() const noexcept { return tourDone_; }
   // Makes the viewer free its pages' memory for every chapter or book that
@@ -534,6 +546,20 @@ class BookViewer final : public Screen, private MenuSource {
   void BookOpened() noexcept;
   // Keeps the place of the page just shown, to save it kSaveAfterUs later.
   void KeepPlace() noexcept;
+  // Saves where the open book was left and the settings, each if it
+  // changed since it was last saved.
+  void SaveWhereLeft() noexcept;
+  // The settings as they are now, and whether they differ from those last
+  // saved.
+  ReaderSettings Settings() const;
+  bool SettingsChanged() const;
+  void SaveSettings() noexcept;
+  // Reads the settings at start, and applies their typeface and their
+  // alignment, unless Justify() chose an alignment. Returns them, or
+  // nothing where none are saved or on a tour.
+  std::optional<ReaderSettings> ReadSettings() noexcept;
+  // The book that `kept` names among the books listed, or the first.
+  std::size_t KeptBook(const std::optional<ReaderSettings>& kept) const;
   // Passes the reading choices to the face setting. Returns false if the image
   // has no face to lay out text in.
   bool Choose() noexcept;
@@ -786,12 +812,23 @@ class BookViewer final : public Screen, private MenuSource {
   std::unique_ptr<layout::Hyphenator[]> hyphenators_;
   std::size_t hyphenatorCount_ = 0;
   layout::ReadingChoices choices_;
+  // Justify() chose the alignment, which the settings then leave as it is.
+  bool justificationGiven_ = false;
   std::size_t facesSaid_ = 0;  // How many faces were held when the viewer last logged them.
 
   // The books, the open book, and where each was left; and when the viewer
   // saves the kept place of the page shown.
   BookShelf shelf_;
   std::uint64_t saveAtUs_ = 0;
+
+  // The settings file, the settings last saved, and whether the reader's
+  // folder has been made for it.
+  SettingsFile settingsFile_{storage_};
+  std::optional<ReaderSettings> settingsSaved_;
+  bool settingsFolderMade_ = false;
+  // A page was shown since the viewer last saved, and the settings may have
+  // changed with it.
+  bool settingsDue_ = false;
 
   // The panel failed after the viewer started, and the viewer has not started
   // it again; a press since asks the viewer to (restartPress_ is when, if it

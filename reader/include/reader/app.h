@@ -217,7 +217,8 @@ class App {
   // the viewer turns some pages of each book by itself
   // (BookViewer::Tour()). The viewer starts by justifying lines as
   // `justify` names: "ragged", "book" (as the book specifies) or
-  // "justified", and ragged where `justify` is empty. For any other name,
+  // "justified", whatever its settings keep; where `justify` is empty, as
+  // its settings keep, and ragged where it keeps none. For any other name,
   // ViewBook() returns false and shows nothing. The viewer leaves `margin`
   // pixels around a page's text, limited to a quarter of the panel's
   // narrower side (BookViewer::MostMargin()). Without `margin`, it leaves

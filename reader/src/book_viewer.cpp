@@ -1,12 +1,24 @@
 #include "reader/book_viewer.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <new>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
 
+#include "core/slot_file.h"
+#include "core/storage.h"
 #include "draw/font.h"
 #include "epub/chapter_import.h"
 #include "hyphenation/built_in.h"
+#include "layout/face_setting.h"
 #include "log_line.h"
+#include "reader/card_paths.h"
+#include "reader/settings_file.h"
 
 namespace bn::reader {
 
@@ -239,16 +251,28 @@ void BookViewer::Start() noexcept {
 
   choices_.kind = draw::FaceRole::kSerif;
   choices_.size = kFirstSize;
+  const std::optional<ReaderSettings> kept = ReadSettings();
   margin_ = std::min(margin_, MostMargin(panel_.PageWidth(), panel_.PageHeight()));
   choices_.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageWidth() - (2 * margin_), 1));
   choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageHeight() - (2 * margin_), 1));
   choices_.pageMargin = margin_;
   if (!Choose()) {
-    choices_.kind = draw::FaceRole::kSans;
+    choices_.kind = choices_.kind == draw::FaceRole::kSerif ? draw::FaceRole::kSans : draw::FaceRole::kSerif;
     if (!Choose()) {
       stream_.SendText("book: the fonts image has no regular serif or sans face.");
       Fail();
       return;
+    }
+  }
+  if (kept) {
+    // The kept size's position, among the sizes this image has.
+    const std::span<const std::uint16_t> steps = setting_.Steps();
+    if (!steps.empty()) {
+      choices_.size = steps[std::min<std::size_t>(kept->sizeStep, steps.size() - 1)];
+      if (!Choose()) {
+        choices_.size = kFirstSize;
+        (void)Choose();
+      }
     }
   }
   state_ = State::kReady;
@@ -261,7 +285,107 @@ void BookViewer::Start() noexcept {
     }
     return;
   }
-  OpenBook(0);
+  OpenBook(KeptBook(kept));
+}
+
+std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
+  if (tour_) {
+    return std::nullopt;
+  }
+  const std::expected<ReaderSettings, core::SlotStatus> read = settingsFile_.Read(kSettingsPath);
+  if (!read) {
+    if (read.error() == core::SlotStatus::kStoreFailed) {
+      LogLine line;
+      line.Text("book: the viewer could not read its settings (")
+          .Text(core::StorageStatusName(settingsFile_.StoreStatus()))
+          .Text(")");
+      stream_.SendText(line.View());
+    }
+    return std::nullopt;
+  }
+  settingsSaved_ = *read;
+  choices_.kind = read->kind;
+  if (!justificationGiven_) {
+    choices_.justification = read->justification;
+  }
+  LogLine line;
+  line.Text("book: its settings are read: size ")
+      .Number(std::size_t{read->sizeStep} + 1)
+      .Text(" of the image's, the ")
+      .Text(KindName(read->kind))
+      .Text(", ")
+      .Text(layout::JustificationName(read->justification));
+  stream_.SendText(line.View());
+  return *read;
+}
+
+std::size_t BookViewer::KeptBook(const std::optional<ReaderSettings>& kept) const {
+  if (!kept || kept->Book().empty()) {
+    return 0;
+  }
+  const std::vector<std::string>& names = shelf_.Names();
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    std::string path(BookShelf::kFolder);
+    path += '/';
+    path += names[i];
+    if (path == kept->Book()) {
+      return i;
+    }
+  }
+  stream_.SendText("book: the book it had open is not on the card: it opens the first");
+  return 0;
+}
+
+ReaderSettings BookViewer::Settings() const {
+  ReaderSettings settings;
+  const std::span<const std::uint16_t> steps = setting_.Steps();
+  const auto step = static_cast<std::size_t>(std::find(steps.begin(), steps.end(), setting_.Size()) - steps.begin());
+  settings.sizeStep = static_cast<std::uint8_t>(std::min<std::size_t>(step < steps.size() ? step : 0, 255));
+  settings.kind = choices_.kind;
+  settings.justification = choices_.justification;
+  if (shelf_.Book() < shelf_.Names().size()) {
+    (void)settings.SetBook(shelf_.EpubPath());
+  }
+  return settings;
+}
+
+void BookViewer::SaveSettings() noexcept {
+  settingsDue_ = false;
+  // On a tour, and with no book listed, the viewer keeps the settings as
+  // they are: with no card, the settings would name no book.
+  if (tour_ || state_ == State::kNotStarted || shelf_.Names().empty()) {
+    return;
+  }
+  const ReaderSettings settings = Settings();
+  if (settingsSaved_ && *settingsSaved_ == settings) {
+    return;
+  }
+  const std::uint64_t began = clock_.NowUs();
+  if (!settingsFolderMade_) {
+    const core::StorageStatus made = core::MakeDirectories(storage_, kReaderFolder);
+    settingsFolderMade_ = made == core::StorageStatus::kOk || made == core::StorageStatus::kExists;
+  }
+  const core::SlotStatus status = settingsFile_.Write(kSettingsPath, settings);
+  LogLine line;
+  if (status != core::SlotStatus::kOk) {
+    // The viewer tries again when it next saves.
+    settingsFolderMade_ = false;
+    line.Text("book: the viewer could not save its settings (")
+        .Text(core::SlotStatusName(status))
+        .Text(", ")
+        .Text(core::StorageStatusName(settingsFile_.StoreStatus()))
+        .Text(")");
+    stream_.SendText(line.View());
+    return;
+  }
+  settingsSaved_ = settings;
+  line.Text("book: its settings are saved, in ").Number((clock_.NowUs() - began) / 1000).Text(" ms");
+  stream_.SendText(line.View());
+}
+
+void BookViewer::SaveWhereLeft() noexcept {
+  shelf_.SavePlace();
+  SaveSettings();
 }
 
 bool BookViewer::Choose() noexcept { return setting_.Choose(choices_); }
@@ -345,6 +469,9 @@ void BookViewer::KeepPlace() noexcept {
   }
   shelf_.KeepPlace(chapter_, page_.first, drawer_.Source());
   saveAtUs_ = clock_.NowUs() + kSaveAfterUs;
+  // The page may be the first of another book, or laid out in another size,
+  // typeface or alignment.
+  settingsDue_ = true;
 }
 
 void BookViewer::OnInput(const core::InputEvent& event) noexcept {
@@ -479,7 +606,7 @@ bool BookViewer::TakeAsked() noexcept {
         }
         // The page last shown is where this book was left, if the shelf has not
         // saved it yet.
-        shelf_.SavePlace();
+        SaveWhereLeft();
         flight_ = asked;
         OpenBook(bookAsked_ % shelf_.Names().size());
         return true;
@@ -997,7 +1124,7 @@ void BookViewer::Tick() noexcept {
       }
       if (!busy && sleepAsked_) {
         // Where the book was left, before the device sleeps.
-        shelf_.SavePlace();
+        SaveWhereLeft();
         // The panel switches the voltages off first, if they are on.
         if (display_.Sleep()) {
           state_ = State::kAsleep;
@@ -1012,8 +1139,8 @@ void BookViewer::Tick() noexcept {
       if ((!busy || panel_.WritingAhead()) && TakeAsked()) {
         return;
       }
-      if (!busy && shelf_.PlaceKept() && now >= saveAtUs_) {
-        shelf_.SavePlace();
+      if (!busy && (shelf_.PlaceKept() || settingsDue_) && now >= saveAtUs_) {
+        SaveWhereLeft();
       }
       Goal before;
       if (AheadWanted()) {
@@ -1138,7 +1265,7 @@ void BookViewer::Tick() noexcept {
         return;
       }
       if (sleepAsked_) {
-        shelf_.SavePlace();
+        SaveWhereLeft();
         if (display_.Sleep()) {
           state_ = State::kAsleep;
         } else if (display_.Failed()) {
@@ -2562,7 +2689,7 @@ void BookViewer::StartPanelAgain() noexcept {
   if (sleepAsked_) {
     // The panel stopped its controller when it failed, so the device can
     // sleep as it is.
-    shelf_.SavePlace();
+    SaveWhereLeft();
     stream_.SendText("book: the panel is down: the device sleeps without it");
     state_ = State::kAsleep;
     return;
@@ -2570,7 +2697,7 @@ void BookViewer::StartPanelAgain() noexcept {
   if (!restartAsked_) {
     // The place of the page shown is saved when it is due, as at any other time.
     if (shelf_.PlaceKept() && clock_.NowUs() >= saveAtUs_) {
-      shelf_.SavePlace();
+      SaveWhereLeft();
     }
     return;
   }

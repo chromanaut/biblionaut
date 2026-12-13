@@ -19,6 +19,13 @@ Code reaches files through three pieces of `core`:
   So a caller can distinguish a card that failed a read from a file that is damaged.
 - `core/file_replacement.h` writes a file so that nobody ever finds it half written, even if the power fails part way through.
   An SD card cannot replace one file with another in a single operation, so a replacement needs several, and `RecoverReplacement()` completes or undoes any replacement that was interrupted.
+- `core/slot_file.h` saves a small record that changes from time to time, such as where a book was left ([Where a book was left](place-file.md)) or the reader's settings ([The reader's settings](settings.md)), so that a power loss while it is being saved loses that change and no other.
+  The file holds two slots of 512 bytes, each in its own sector, so that writing one cannot touch the other, and saving writes the record over the slot that is not the newer whole one, with the next sequence number, and syncs.
+  A slot begins with four bytes that mark the kind of file and the version of its format, holds its sequence number at offset 8, and ends with a CRC-32 of the 508 bytes before it; the record has the rest.
+  Reading uses the whole slot with the later number; sequence numbers wrap around from the largest value to 0, and one number is later than another if it is less than half the range of numbers ahead of it, so they never run out.
+  Saving changes one sector of the file instead of replacing the file, which would change the folder several times.
+  Reading reads each slot once, one sector each, and saving reads them and then writes one sector and syncs once; each opens the file and closes it again.
+  `SlotFile` occupies 644 bytes on the device, a slot to read into and a small buffer for the file, and 958 bytes of flash (measured with the firmware compiler).
 
 On a device, ESP-IDF's SD driver and FatFS drive the card, and the firmware calls FatFS directly (`hw/esp32/sd_storage.cpp`).
 The card is on an SPI bus that each board wires in its own way (`hw/esp32/card_bus.h`): the X4 and the X3 share the bus with the panel, the T5 and the PaperS3 each have a bus for the card alone, and the Metalio E-Ink 4 Plus's card is wired for SDMMC, whose wires the firmware drives as an SPI bus.

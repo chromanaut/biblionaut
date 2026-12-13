@@ -52,6 +52,7 @@ BUNDLE_FORMAT = declared("epub/include/epub/bundle.h", "kBundleFormat")
 TEXT_RULES = declared("epub/include/epub/chapter_import.h", "kImportTextRules")
 IMPORT_VERSION = declared("epub/include/epub/chapter_import.h", "kImportVersion")
 PLACE_FORMAT = declared("epub/include/epub/place_file.h", "kPlaceFormat")
+SETTINGS_FORMAT = declared("reader/include/reader/settings_file.h", "kSettingsFormat")
 
 TEXT = (
     "The lamp was lit before anyone had asked for it, and the harbour went on with its evening. "
@@ -4059,6 +4060,40 @@ def place_slot(sequence: int, chapter: int, block: int, into: int, source: int, 
     return body + struct.pack("<I", zlib.crc32(body))
 
 
+def settings_slot(sequence: int, step: int, kind: int, justification: int, book: bytes,
+                  length: int | None = None) -> bytes:
+    """A slot of the reader's settings file, whole."""
+    head = b"BNST" + struct.pack("<HHIBBBBH", SETTINGS_FORMAT, 0, sequence, step, kind, justification, 0,
+                                 len(book) if length is None else length) + book
+    body = head + bytes(508 - len(head))
+    return body + struct.pack("<I", zlib.crc32(body))
+
+
+# ---- settings_file: byte 0 (which slots the target repairs), then the
+# file ----
+
+def settings_file_seeds() -> None:
+    clear("settings_file")
+
+    # Byte 0: 1 repairs the first slot and 2 the second.
+    def seed(name: str, choices: int, file: bytes) -> None:
+        write("settings_file", name, bytes([choices]) + file)
+
+    first = settings_slot(6, 1, 0, 0, b"/books/a.epub")
+    second = settings_slot(7, 2, 1, 2, b"/books/a-book-with-a-longer-name.epub")
+    seed("two-slots-the-second-newer", 0, first + second)
+    seed("two-slots-the-first-newer", 0, settings_slot(8, 0, 1, 1, b"/books/b.epub") + second)
+    seed("one-slot", 0, first)
+    seed("no-book", 0, settings_slot(1, 3, 0, 1, b""))
+    seed("the-longest-path", 0, settings_slot(1, 0, 0, 0, b"/books/" + b"n" * 243 + b".epub"))
+    seed("a-path-said-to-be-too-long", 0, settings_slot(1, 0, 0, 0, b"/books/a.epub", length=256))
+    seed("an-unknown-typeface-and-alignment", 0, settings_slot(1, 0, 9, 9, b"/books/a.epub"))
+    seed("the-sequence-numbers-wrapping", 0, settings_slot(0xFFFFFFFF, 0, 0, 0, b"/a") + settings_slot(0, 1, 1, 1, b"/b"))
+    seed("a-file-cut-short", 0, first + second[:300])
+    seed("other-bytes-repaired", 3, bytes(range(256)) * 4)
+    seed("a-place-file", 0, b"BNPL" + bytes(508) + bytes(512))
+
+
 def place_file_seeds() -> None:
     clear("place_file")
 
@@ -4748,6 +4783,7 @@ def main() -> None:
     bundle_seeds()
     book_bundle_seeds()
     place_file_seeds()
+    settings_file_seeds()
     segment_seeds()
     chapter_pager_seeds()
     for directory in sorted(INPUTS.iterdir()):

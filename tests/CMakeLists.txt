@@ -88,6 +88,7 @@ bn_add_unit_test(core_tests
     unit/core/input_sampler_test.cpp
     unit/core/metrics_test.cpp
     unit/core/region_heap_test.cpp
+    unit/core/slot_file_test.cpp
     unit/core/storage_test.cpp
     unit/core/trace_level0_test.cpp
     unit/core/trace_level1_test.cpp
@@ -254,6 +255,7 @@ bn_add_unit_test(reader_tests
     unit/reader/pages_check_test.cpp
     unit/reader/pattern_viewer_test.cpp
     unit/reader/power_check_test.cpp
+    unit/reader/settings_file_test.cpp
     unit/reader/storage_check_test.cpp
     unit/reader/text_viewer_test.cpp
   LIBS bn_reader bn_hw)

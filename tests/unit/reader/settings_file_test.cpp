@@ -1,0 +1,162 @@
+#include "reader/settings_file.h"
+
+#include <gtest/gtest.h>
+#include <zlib.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <string>
+
+#include "core/slot_file.h"
+#include "core/storage.h"
+#include "draw/font.h"
+#include "layout/face_setting.h"
+#include "storage_fakes.h"
+
+namespace {
+
+using bn::core::SlotStatus;
+using bn::core::StorageStatus;
+using bn::draw::FaceRole;
+using bn::layout::Justification;
+using bn::reader::ReaderSettings;
+using bn::reader::SettingsFile;
+using bn::test::FakeStorage;
+using Bytes = FakeStorage::Bytes;
+
+const char* const kPath = "/settings";
+
+std::uint32_t U16(const Bytes& bytes, std::size_t at) { return bytes.at(at) | (std::uint32_t{bytes.at(at + 1)} << 8U); }
+std::uint32_t U32(const Bytes& bytes, std::size_t at) { return U16(bytes, at) | (U16(bytes, at + 2) << 16U); }
+std::uint32_t Crc(const Bytes& bytes, std::size_t from, std::size_t to) {
+  return static_cast<std::uint32_t>(crc32(0, bytes.data() + from, static_cast<uInt>(to - from)));
+}
+// Writes a slot's checksum, after a test has changed its bytes.
+void Reseal(Bytes& bytes, std::size_t at) {
+  const std::uint32_t checksum = Crc(bytes, at, at + 508);
+  for (std::size_t i = 0; i < 4; ++i) {
+    bytes[at + 508 + i] = static_cast<std::uint8_t>(checksum >> (8U * i));
+  }
+}
+
+ReaderSettings Settings(std::uint8_t step, FaceRole kind, Justification justification, const std::string& book) {
+  ReaderSettings settings;
+  settings.sizeStep = step;
+  settings.kind = kind;
+  settings.justification = justification;
+  EXPECT_TRUE(settings.SetBook(book));
+  return settings;
+}
+
+struct SettingsFixture {
+  SettingsFixture() { EXPECT_EQ(storage.Start(), StorageStatus::kOk); }
+  const Bytes& OnCard() const { return storage.entries.at(kPath).durable; }
+
+  FakeStorage storage;
+  SettingsFile file{storage};
+};
+
+TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
+  SettingsFixture fixture;
+  const ReaderSettings settings = Settings(2, FaceRole::kSans, Justification::kJustified, "/books/Dune.epub");
+  ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+  const Bytes& bytes = fixture.OnCard();
+  ASSERT_EQ(bytes.size(), 512U);
+  EXPECT_EQ(std::string(bytes.begin(), bytes.begin() + 4), "BNST");
+  EXPECT_EQ(U16(bytes, 4), 1U);  // The version of the format.
+  EXPECT_EQ(U16(bytes, 6), 0U);
+  EXPECT_EQ(U32(bytes, 8), 1U);
+  EXPECT_EQ(bytes[12], 2);  // The size's position.
+  EXPECT_EQ(bytes[13], 1);  // The sans.
+  EXPECT_EQ(bytes[14], 2);  // Justified.
+  EXPECT_EQ(bytes[15], 0);
+  EXPECT_EQ(U16(bytes, 16), 16U);
+  EXPECT_EQ(std::string(bytes.begin() + 18, bytes.begin() + 34), "/books/Dune.epub");
+  for (std::size_t i = 34; i < 508; ++i) {
+    ASSERT_EQ(bytes[i], 0) << "byte " << i;
+  }
+  EXPECT_EQ(U32(bytes, 508), Crc(bytes, 0, 508));
+  EXPECT_EQ(fixture.file.Read(kPath), settings);
+}
+
+TEST(SettingsFile, ReadsBackEachTypefaceAlignmentAndAPathOfTheMostBytes) {
+  SettingsFixture fixture;
+  const std::string longest = "/books/" + std::string(ReaderSettings::kMostPathBytes - 12, 'n') + ".epub";
+  ASSERT_EQ(longest.size(), ReaderSettings::kMostPathBytes);
+  for (const FaceRole kind : {FaceRole::kSerif, FaceRole::kSans}) {
+    for (const Justification justification :
+         {Justification::kRagged, Justification::kAsTheBook, Justification::kJustified}) {
+      const ReaderSettings settings = Settings(255, kind, justification, longest);
+      ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+      EXPECT_EQ(fixture.file.Read(kPath), settings);
+    }
+  }
+  // No book.
+  ReaderSettings none = Settings(0, FaceRole::kSerif, Justification::kRagged, "");
+  ASSERT_EQ(fixture.file.Write(kPath, none), SlotStatus::kOk);
+  const auto read = fixture.file.Read(kPath);
+  if (!read) {
+    FAIL() << "no settings read";
+  }
+  EXPECT_TRUE(read->Book().empty());
+}
+
+TEST(SettingsFile, KeepsNoBookWhosePathIsTooLong) {
+  ReaderSettings settings;
+  EXPECT_TRUE(settings.SetBook("/books/a.epub"));
+  EXPECT_FALSE(settings.SetBook(std::string(ReaderSettings::kMostPathBytes + 1, 'p')));
+  EXPECT_TRUE(settings.Book().empty());
+}
+
+TEST(SettingsFile, ReadsAnUnknownTypefaceOrAlignmentAsTheSerifOrLeftAndALongPathAsNoBook) {
+  SettingsFixture fixture;
+  ASSERT_EQ(fixture.file.Write(kPath, Settings(1, FaceRole::kSans, Justification::kJustified, "/books/a.epub")),
+            SlotStatus::kOk);
+  Bytes bytes = fixture.OnCard();
+  bytes[13] = 7;
+  bytes[14] = 9;
+  bytes[16] = 0;  // 256 bytes of path.
+  bytes[17] = 1;
+  Reseal(bytes, 0);
+  fixture.storage.Put(kPath, bytes);
+  const auto read = fixture.file.Read(kPath);
+  if (!read) {
+    FAIL() << "no settings read";
+  }
+  EXPECT_EQ(read->sizeStep, 1);
+  EXPECT_EQ(read->kind, FaceRole::kSerif);
+  EXPECT_EQ(read->justification, Justification::kRagged);
+  EXPECT_TRUE(read->Book().empty());
+}
+
+TEST(SettingsFile, ReadsTheOlderSettingsWhenTheNewerSlotIsDamagedAndNoneFromAPlaceFile) {
+  SettingsFixture fixture;
+  const ReaderSettings older = Settings(0, FaceRole::kSerif, Justification::kRagged, "/books/a.epub");
+  const ReaderSettings newer = Settings(1, FaceRole::kSans, Justification::kAsTheBook, "/books/b.epub");
+  ASSERT_EQ(fixture.file.Write(kPath, older), SlotStatus::kOk);
+  ASSERT_EQ(fixture.file.Write(kPath, newer), SlotStatus::kOk);
+  EXPECT_EQ(fixture.file.Read(kPath), newer);
+  Bytes bytes = fixture.OnCard();
+  bytes[512 + 20] ^= 0x01U;
+  fixture.storage.Put(kPath, bytes);
+  EXPECT_EQ(fixture.file.Read(kPath), older);
+
+  // A file that is not the settings, and no file.
+  bytes[0] = 'X';
+  bytes[512] = 'X';
+  fixture.storage.Put(kPath, bytes);
+  EXPECT_EQ(fixture.file.Read(kPath), std::unexpected(SlotStatus::kNone));
+  EXPECT_EQ(fixture.file.Read("/no-such-file"), std::unexpected(SlotStatus::kNone));
+}
+
+TEST(SettingsFile, ReportsAFailedRead) {
+  SettingsFixture fixture;
+  ASSERT_EQ(fixture.file.Write(kPath, Settings(0, FaceRole::kSerif, Justification::kRagged, "")), SlotStatus::kOk);
+  fixture.storage.failReads = true;
+  EXPECT_EQ(fixture.file.Read(kPath), std::unexpected(SlotStatus::kStoreFailed));
+  EXPECT_EQ(fixture.file.StoreStatus(), StorageStatus::kFailed);
+}
+
+}  // namespace

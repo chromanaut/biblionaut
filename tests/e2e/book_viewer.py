@@ -45,8 +45,9 @@ What the test checks:
     `bn-pages page` prints it, and choosing the book opens it again where
     it was left, which is that page; the viewer logs each list as it shows
     it, and the menu as it closes it;
-  - the viewer saves where the book was left: the next run, with no button
-    pressed, opens the book there, in the first size; and after Down twice
+  - the viewer saves where the book was left and its settings: the next
+    run, with no button pressed, opens the book there, in the size chosen
+    in the menu, and logs the settings it read; and after Down twice
     and Power immediately after, the run woken from sleep opens the book
     at the page last shown before the sleep;
   - with BN_BOOK_TOUR the viewer goes through pages by itself and logs
@@ -560,22 +561,28 @@ def main() -> int:
                f"the viewer did not open the book chosen in the menu where it was left: {menu_lines}")
 
         # The next run, with nothing pressed, opens the book where it was
-        # left, in the size that a run begins with.
+        # left, in the size chosen in the menu, which the settings keep.
         environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
                        "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "again.bin")}
         for name in ("BN_DISPLAY_OUT", "BN_INPUT", "BN_TEXT", "BN_BOOK_TOUR", "BN_BOOK_MARGIN"):
             environment.pop(name, None)
         again: list[dict] = []
+        again_lines: list[str] = []
         for seconds in (2, 8, 30):
             done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
             expect(done.returncode == 0, f"the next run exited with {done.returncode}: {done.stderr!r}")
-            again = pages_said(log_lines(bn_trace, work / "again.bin"))
+            again_lines = log_lines(bn_trace, work / "again.bin")
+            again = pages_said(again_lines)
             if again:
                 break
-        reopened = tool_page("forward", bundle, 0, *left_at)
+        expect(any(line.startswith("book: its settings are read: size 1 of the image's, the serif")
+                   for line in again_lines),
+               f"the next run did not log the settings it read: {again_lines}")
         expect(len(again) == 1 and (again[0]["chapter"], again[0]["from"], again[0]["lines"]) ==
-               (0, reopened["from"], reopened["lines"]),
-               f"the next run showed {again}, not the page where the book was left, {reopened['from']}")
+               (0, reopened_small["from"], reopened_small["lines"]) and
+               again[0]["glyphs"] == ink_of(reopened_small, faces, {0}, SIZES[0])[1],
+               f"the next run showed {again}, not the page where the book was left at {SIZES[0]} px, "
+               f"{reopened_small['from']}")
 
         # Down twice, Power right after, and Power again: the run woken
         # from sleep opens the book at the page last shown before it slept.

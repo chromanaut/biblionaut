@@ -442,6 +442,7 @@ ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& s
   hand_ = {};
   composer_.Reset();
   sheetsBegun_ = false;
+  readAgain_ = false;
   stage_ = Stage::kSheets;
   return status_;
 }
@@ -604,7 +605,11 @@ bool ChapterImporter::StepOpen() noexcept {
     return false;
   }
   cascade_.Begin(sheets_->Sheets());
-  blocks_.Begin();
+  if (readAgain_) {
+    blocks_.BeginAgain();
+  } else {
+    blocks_.Begin();
+  }
   if (!Wrote(writer_.Begin(*file_, offset_))) {
     return End(status_);
   }
@@ -621,6 +626,18 @@ bool ChapterImporter::StepDocument() noexcept {
     return End(status_);
   }
   if (more) {
+    return true;
+  }
+  if (blocks_.NeedsAgain() && !readAgain_) {
+    // A reversed list numbers its items down from their count, which
+    // DocumentBlocks has now counted: the importer reads the document again,
+    // and the writer writes the segment again from its start. DocumentBlocks
+    // never needs a third walk, and the importer never reads a document a
+    // third time whatever it reports.
+    readAgain_ = true;
+    hand_ = {};
+    composer_.Reset();
+    stage_ = Stage::kOpen;
     return true;
   }
   if (!parser_->Finished()) {

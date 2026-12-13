@@ -743,6 +743,7 @@ class Blocker final : public bn::epub::XmlHandler {
            " floated_letters=" + std::to_string(floatedLetters) + " begin_floated=" + std::to_string(beginFloated) +
            " floated=" + std::to_string(floated) + " centered=" + std::to_string(centred) +
            " in_cells=" + std::to_string(inCells) + " tables_left_out=" + std::to_string(blocks_.TablesLeftOut()) +
+           " lists_left_out=" + std::to_string(blocks_.ListsLeftOut()) +
            " blocks_most_work=" + std::to_string(mostWork) + " work_over=" + std::to_string(workOver);
     return out;
   }
@@ -892,6 +893,33 @@ class Blocker final : public bn::epub::XmlHandler {
   bool styled_ = false;  // A style has been written since the block began.
   bn::epub::TextStyle style_;
 };
+
+// Walks through a document, which `source` reads from its start, for its
+// blocks, which `blocker` writes down. DocumentBlocks numbers the items of a
+// reversed list with no `start` only on a second walk through the document
+// (DocumentBlocks::NeedsAgain()). So a first walk writes down nothing, and the
+// second, through what `open` returns, begins DocumentBlocks again or afresh.
+// The cascade begins with `sheets` for each walk.
+template <typename Open>
+bn::epub::XmlStatus WalkForBlocks(bn::epub::XmlParser& parser, bn::core::ByteSource& source, Open open,
+                                  bn::epub::CssCascade& cascade, std::span<const std::uint8_t> sheets,
+                                  bn::epub::DocumentBlocks& blocks, Blocker& blocker) {
+  Lines unseen(false);
+  Blocker first(cascade, unseen, blocks);
+  blocks.Begin();
+  const bn::epub::XmlStatus status = parser.Parse(source, first);
+  bn::core::ByteSource* again = open();
+  if (again == nullptr) {
+    return status == bn::epub::XmlStatus::kOk ? bn::epub::XmlStatus::kSourceFailed : status;
+  }
+  cascade.Begin(sheets);
+  if (blocks.NeedsAgain()) {
+    blocks.BeginAgain();
+  } else {
+    blocks.Begin();
+  }
+  return parser.Parse(*again, blocker);
+}
 
 // What `cascade` and `document` print about a document.
 enum class Show : std::uint8_t { kRules, kStyles, kBlocks };
@@ -1184,12 +1212,14 @@ int Cascade(const std::string& book, bool sum, Show show, const std::string& doc
   Styler styler(cascade, lines, show == Show::kStyles ? &stack : nullptr);
   std::vector<std::uint8_t> blockMemory(kBlockBytes);
   bn::epub::DocumentBlocks blocks(blockMemory);
-  blocks.Begin();
   Blocker blocker(cascade, lines, blocks);
   std::vector<std::uint8_t> parserMemory(kParserBytes);
   bn::epub::XmlParser parser(parserMemory);
   const bn::epub::XmlStatus status =
-      show == Show::kBlocks ? parser.Parse(*source, blocker) : parser.Parse(*source, styler);
+      show == Show::kBlocks ? WalkForBlocks(
+                                  parser, *source, [&reading, &document] { return reading.Open(document); }, cascade,
+                                  numbers, blocks, blocker)
+                            : parser.Parse(*source, styler);
   if (status != bn::epub::XmlStatus::kOk || !reading.Sound()) {
     std::fprintf(stderr, "error: %s: %s at line %u\n", document.c_str(), bn::epub::XmlStatusName(status),
                  static_cast<unsigned>(parser.Line()));
@@ -1495,10 +1525,12 @@ int Document(const std::string& path, bool sum, Show show, const std::string& do
   Styler styler(cascade, lines, show == Show::kStyles ? &stack : nullptr);
   std::vector<std::uint8_t> blockMemory(kBlockBytes);
   bn::epub::DocumentBlocks blocks(blockMemory);
-  blocks.Begin();
   Blocker blocker(cascade, lines, blocks);
   const bn::epub::XmlStatus status =
-      show == Show::kBlocks ? finder.parser.Parse(*source, blocker) : finder.parser.Parse(*source, styler);
+      show == Show::kBlocks ? WalkForBlocks(
+                                  finder.parser, *source, [&book, &document] { return book.Files().Open(document); },
+                                  cascade, finder.sheets.Sheets(), blocks, blocker)
+                            : finder.parser.Parse(*source, styler);
   if (status != bn::epub::XmlStatus::kOk) {
     std::fprintf(stderr, "error: %s: %s at line %u\n", document.c_str(), bn::epub::XmlStatusName(status),
                  static_cast<unsigned>(finder.parser.Line()));

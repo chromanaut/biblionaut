@@ -1723,6 +1723,57 @@ TEST(ChapterImport, ImportsOneChapterAfterAnotherWithTheBooksSheetsReadOnce) {
   EXPECT_EQ(read.state, ChapterState::kNotImported);
 }
 
+TEST(ChapterImport, ReadsADocumentAgainToNumberAReversedListDownFromHowManyItemsItHas) {
+  // The same chapter, with the list's first number as its start, which needs
+  // no second reading.
+  const auto page = [](std::string_view start) {
+    return Page(
+        "<h1 id='top'>Title</h1><p>A <a href='#top'>link</a> and <img src='p.png' alt='a picture'/>.</p>"
+        "<ol reversed=''" +
+        std::string(start) + "><li id='three'>Three</li><li>Two</li><li>One</li></ol><p>After</p>");
+  };
+  ImportFixture once;
+  ASSERT_EQ(once.Import(page(" start='3'")), ImportStatus::kOk);
+  EXPECT_FALSE(once.importer.ReadAgain());
+  ImportFixture twice;
+  ASSERT_EQ(twice.Import(page("")), ImportStatus::kOk);
+  EXPECT_TRUE(twice.importer.ReadAgain());
+
+  ASSERT_EQ(twice.blocks.size(), 6U);
+  EXPECT_EQ(twice.blocks[2].style.markerNumber, 3U);
+  EXPECT_EQ(twice.blocks[3].style.markerNumber, 2U);
+  EXPECT_EQ(twice.blocks[4].style.markerNumber, 1U);
+  // The second reading writes the chapter that one reading writes, from its
+  // start: nothing of the first remains, and nothing is counted twice.
+  EXPECT_EQ(twice.Texts(), once.Texts());
+  EXPECT_EQ(twice.anchors, once.anchors);
+  EXPECT_EQ(twice.anchors, Strings({"top 0 0", "three 2 0"}));
+  for (std::size_t block = 0; block < twice.blocks.size(); ++block) {
+    EXPECT_TRUE(twice.blocks[block].style == once.blocks[block].style) << "block " << block;
+  }
+  EXPECT_EQ(twice.chapter.segmentOffset, once.chapter.segmentOffset);
+  EXPECT_EQ(twice.chapter.segmentBytes, once.chapter.segmentBytes);
+  EXPECT_EQ(twice.chapter.characters, once.chapter.characters);
+  EXPECT_EQ(twice.chapter.leftOut, 0U);
+  EXPECT_EQ(twice.importer.LinksWritten(), 1U);
+  EXPECT_EQ(twice.importer.PicturesWritten(), 1U);
+  // The second reading costs as many steps as the first.
+  EXPECT_GT(twice.steps, once.steps);
+}
+
+TEST(ChapterImport, ReadsAgainADocumentThatStopsBeingXmlPartWayAndCutsItShortTheSame) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<ol reversed=''><li>a</li><li>b</li></ol><p>The second, <b>and  <<< no more")),
+            ImportStatus::kOk);
+  EXPECT_TRUE(f.importer.ReadAgain());
+  EXPECT_EQ(f.chapter.state, ChapterState::kCutShort);
+  EXPECT_EQ(f.chapter.reason, std::to_underlying(ImportReason::kNotXml));
+  EXPECT_EQ(f.Texts(), Strings({"a", "b", "The second, {1/0/0/0/1000}and"}));
+  ASSERT_EQ(f.blocks.size(), 3U);
+  EXPECT_EQ(f.blocks[0].style.markerNumber, 2U);
+  EXPECT_EQ(f.blocks[1].style.markerNumber, 1U);
+}
+
 TEST(ChapterImport, CutsShortADocumentThatStopsBeingXmlPartWay) {
   ImportFixture f;
   const std::string document = Page("<p id='a'>The first.</p><p>The second, <b>and  <<< no more");

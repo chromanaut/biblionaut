@@ -32,7 +32,10 @@
 // importer reads all of it, with a cascade over those sheets and a
 // DocumentBlocks, which reports where each block of text begins and ends and
 // what record it has. The importer passes what they report, together with the
-// text, to a SegmentWriter.
+// text, to a SegmentWriter. Where DocumentBlocks needs a second walk through
+// the document, to number the items of a reversed list from their count
+// (DocumentBlocks::NeedsAgain()), the importer reads all of the document a
+// second time, and the writer writes the segment again from its start.
 //
 // How the importer handles the text:
 //
@@ -213,8 +216,9 @@ class ChapterDocument {
   // Opens the document for reading from its first byte, and writes the path of
   // the file in the book into `path`, as ZipBookFiles::OpenAt() does, with its
   // length in `length`. Returns null if the document cannot be opened. The
-  // importer calls this twice for each chapter. The source stays valid until
-  // the next call, or until a sheet of the book is opened.
+  // importer calls this twice for each chapter, or three times for a chapter
+  // that it reads again (ChapterImporter::ReadAgain()). The source stays
+  // valid until the next call, or until a sheet of the book is opened.
   [[nodiscard]] virtual core::ByteSource* Open(std::span<char> path, std::size_t& length) noexcept = 0;
 
  protected:
@@ -329,14 +333,15 @@ class BundlePictures final : public BookPictures {
 // in a cell recorded how many columns its table's first row reaches; 9 when a
 // table's columns were measured and written for the pager to share out; 10
 // when a chapter whose media type is written another way, or not at all, was
-// imported (epub/package.h, MediaTypeOf()); and it is 11 since a book whose
-// nav gives no entry records the entries of its NCX (epub/toc.h). The first
+// imported (epub/package.h, MediaTypeOf()); 11 when a book whose nav gave no
+// entry recorded the entries of its NCX (epub/toc.h); and it is 12 since the
+// items of a reversed list count down (`<ol reversed>`). The first
 // was 2 when a paragraph longer than a block may be was continued in blocks
 // after it; 3 when a letter and the marks after it were composed
 // (epub/mark_composer.h); and it is 4 since a quotation (`q`) has the
 // quotation marks that CSS generates for it (epub/quote_marks.h).
 inline constexpr std::uint16_t kImportTextRules = 4;
-inline constexpr std::uint16_t kImportVersion = 11;
+inline constexpr std::uint16_t kImportVersion = 12;
 
 // The record of a document of the spine that the importer does not import at
 // all, from its entry in the bundle's table. A document whose file the book
@@ -497,6 +502,9 @@ class ChapterImporter final : private XmlHandler {
   // Blocks that continue the block before, because a paragraph was too long for
   // one block.
   std::uint32_t CarriedOn() const noexcept { return hand_.carried; }
+  // Whether the importer read the document a second time, to number the items
+  // of a reversed list from their count.
+  bool ReadAgain() const noexcept { return readAgain_; }
 
  private:
   enum class Stage : std::uint8_t {
@@ -733,6 +741,7 @@ class ChapterImporter final : private XmlHandler {
   Stage stage_ = Stage::kIdle;
   std::uint32_t began_ = 0;   // When Begin() was called, for the trace.
   bool sheetsBegun_ = false;  // The document has been opened for its head.
+  bool readAgain_ = false;    // The importer reads the document a second time (DocumentBlocks::NeedsAgain()).
   ImportStatus status_ = ImportStatus::kMisused;
   ImportReason reason_ = ImportReason::kNone;
   ChapterState state_ = ChapterState::kWhole;

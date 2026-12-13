@@ -1670,7 +1670,8 @@ def print_css_report(totals: dict, books: int) -> None:
                             ("centered", "a block centered by its margins"),
                             ("in_cells", "a block in a table cell, which records where the cell is"),
                             ("tables_left_out", "a table nested deeper than the tracked depth, or a rowspan beyond "
-                                                "the tracked columns")):
+                                                "the tracked columns"),
+                            ("lists_left_out", "a reversed list past those whose items are counted")):
             print(f"  {counted(kind):8}  in {in_books(kind):4} books  {words}")
         print(f"  the most work for one call: {spread(totals['blocks most work'])}")
     print(f"\nWhat documents ask for: {totals.get('asked documents', 0)} documents receive "

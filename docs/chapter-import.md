@@ -6,6 +6,11 @@ A `ChapterImporter` reads the document twice from the start.
 The first pass reads only the document's head, to find the style sheets the document references ([A document's style sheets](document-sheets.md)).
 The second pass reads the whole document with a cascade over those sheets ([The rules table and the cascade](css-cascade.md)) and a `DocumentBlocks`, which reports where each block of text begins and ends and what record it has ([A document's blocks](document-blocks.md)).
 The importer passes what they report, together with the text, to a `SegmentWriter` ([Segments](segment.md)).
+A document with a reversed list that has no `start` (`<ol reversed>`) has a third pass, because the list's first number is the count of its items, which `DocumentBlocks` learns only at the list's end.
+Once the second pass has read the whole document, the importer reads it again from the start, and the writer writes the segment again from where it began, over what the second pass wrote.
+So the importer reads and writes such a document twice, which takes about twice the steps and writes of one reading, and `ReadAgain()` reports that it did.
+`DocumentBlocks` never needs a third walk, and the importer never reads a document a third time whatever `DocumentBlocks` reports.
+No book in `corpus/` has a reversed list.
 The result is the chapter's record, which the caller commits to the bundle.
 
 ```
@@ -252,7 +257,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 4, and the second is 11; `epub/chapter_import.h` lists the change that raised each.
+The first is 4, and the second is 12; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).

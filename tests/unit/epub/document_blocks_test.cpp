@@ -194,13 +194,18 @@ struct Walked {
   bool withinWork = true;
   std::size_t blocks = 0;
   std::uint32_t tablesLeftOut = 0;
+  std::uint32_t listsLeftOut = 0;
+  int walks = 0;  // Walks through the document: 2 where DocumentBlocks needed a second.
 };
 
 // Walks through `document` with a cascade over the rules of `sheet` and a
-// DocumentBlocks that keeps `levels` open elements. `only` names the parts to
-// report, with spaces between them, and "style" among them for how text is
-// styled; an empty `only` reports every part.
-Walked Walk(std::string_view only, std::string_view sheet, std::string_view document, std::size_t levels = 32) {
+// DocumentBlocks that keeps `levels` open elements, and walks through it again
+// if DocumentBlocks needs that (NeedsAgain()); then reports the last walk.
+// `only` names the parts to report, with spaces between them, and "style"
+// among them for how text is styled; an empty `only` reports every part.
+// `first`, where it is not empty, is the document of the first walk instead.
+Walked Walk(std::string_view only, std::string_view sheet, std::string_view document, std::size_t levels = 32,
+            std::string_view first = {}) {
   class Walker final : public bn::epub::XmlHandler {
    public:
     Walker(bn::epub::CssCascade& cascade, DocumentBlocks& blocks, Walked& walked, std::string_view only)
@@ -310,7 +315,6 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
   std::vector<std::uint8_t> cascadeMemory(8192);
   bn::epub::CssCascade cascade(rules, cascadeMemory);
   const std::array<std::uint8_t, 1> sheets = {number};
-  cascade.Begin(sheets);
   std::vector<std::uint8_t> memory(levels == 0 ? 0
                                                : StyleStack::kLanguagesBytes + (levels * DocumentBlocks::kLevelBytes));
   DocumentBlocks blocks(memory);
@@ -320,13 +324,26 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
   Walked walked;
   std::vector<std::uint8_t> parserMemory(65536);
   bn::epub::XmlParser parser(parserMemory);
-  bn::core::MemoryByteSource source(Bytes(document));
-  Walker walker(cascade, blocks, walked, only);
-  EXPECT_EQ(parser.Parse(source, walker), bn::epub::XmlStatus::kOk) << document;
-  EXPECT_EQ(blocks.Depth(), 0U);
-  EXPECT_TRUE(walked.withinWork);
-  walked.tablesLeftOut = blocks.TablesLeftOut();
-  return walked;
+  for (bool again = false;; again = true) {
+    if (again) {
+      blocks.BeginAgain();
+      EXPECT_FALSE(blocks.NeedsAgain());
+    }
+    walked = Walked{};
+    walked.walks = again ? 2 : 1;
+    cascade.Begin(sheets);
+    const std::string_view walking = !again && !first.empty() ? first : document;
+    bn::core::MemoryByteSource source(Bytes(walking));
+    Walker walker(cascade, blocks, walked, only);
+    EXPECT_EQ(parser.Parse(source, walker), bn::epub::XmlStatus::kOk) << walking;
+    EXPECT_EQ(blocks.Depth(), 0U);
+    EXPECT_TRUE(walked.withinWork);
+    walked.tablesLeftOut = blocks.TablesLeftOut();
+    walked.listsLeftOut = blocks.ListsLeftOut();
+    if (again || !blocks.NeedsAgain()) {
+      return walked;
+    }
+  }
 }
 
 std::string Blocks(std::string_view only, std::string_view sheet, std::string_view document) {
@@ -623,6 +640,83 @@ TEST(DocumentBlocks, NumbersEachItemNextInItsListUnlessItsValueSetsAnother) {
       // An element that the book makes a list item is one.
       "list-item: marker disc 2 |.\n"
       "list-item: marker decimal 1 |.\n");
+}
+
+TEST(DocumentBlocks, NumbersTheItemsOfAReversedListDownFromItsStartOrFromHowManyItHas) {
+  const Walked walked = Walk(
+      "marker", ".gone { display: none }",
+      "<body><ol reversed=''><li>a</li><li>b</li><li>c</li></ol>"
+      "<ol reversed='reversed' start='10'><li>d</li><li>e</li></ol>"
+      "<ol reversed=''><li>f</li><li value='7'>g</li><li>h</li><li>i</li></ol>"
+      "<ol reversed=''><li>j<ol><li>k</li><li>l</li></ol></li><li>m<ol reversed=''><li>n</li></ol></li></ol>"
+      "<ol reversed=''><li>o</li><li class='gone'>p</li><div><li>q</li></div></ol>"
+      "<ol reversed='' start='x'><li>r</li><li>s</li></ol><ol start='1' reversed=''><li>t</li><li>u</li><li>v</li></ol>"
+      "<ol reversed=''/><ol reversed=''><li>w</li></ol><ul reversed=''><li>x</li><li>y</li></ul></body>");
+  EXPECT_EQ(walked.lines,
+            "list-item: marker decimal 3 |.\n"
+            "list-item: marker decimal 2 |.\n"
+            "list-item: marker decimal 1 |.\n"
+            // From its start, when it has one.
+            "list-item: marker decimal 10 |.\n"
+            "list-item: marker decimal 9 |.\n"
+            // An item's value counts as an item, and the items after it count down from it.
+            "list-item: marker decimal 4 |.\n"
+            "list-item: marker decimal 7 |.\n"
+            "list-item: marker decimal 6 |.\n"
+            "list-item: marker decimal 5 |.\n"
+            // A list nested in an item counts its own items, which the list around it does not count.
+            "list-item: marker decimal 2 |.\n"
+            "list-item: marker decimal 1 |.\n"
+            "list-item: marker decimal 2 |.\n"
+            "list-item: marker decimal 1 |.\n"
+            "list-item: marker decimal 1 |.\n"
+            // A hidden item is not counted; an item deeper in the list is.
+            "list-item: marker decimal 2 |.\n"
+            "list-item: marker decimal 1 |.\n"
+            // A start that is not a whole number counts as none.
+            "list-item: marker decimal 2 |.\n"
+            "list-item: marker decimal 1 |.\n"
+            "list-item: marker decimal 1 |.\n"
+            "list-item: marker decimal 0 |.\n"
+            "list-item: marker decimal -1 |.\n"
+            // A list with no items has a count of its own, and the list after it another.
+            "list-item: marker decimal 1 |.\n"
+            // A `ul` is not reversed.
+            "list-item: marker disc 1 |.\n"
+            "list-item: marker disc 2 |.\n");
+  EXPECT_EQ(walked.walks, 2);
+  EXPECT_EQ(walked.listsLeftOut, 0U);
+}
+
+TEST(DocumentBlocks, NeedsASecondWalkOnlyForAReversedListWithNoStart) {
+  EXPECT_EQ(Walk("marker", "", "<body><ol><li>a</li></ol><ol reversed='' start='3'><li>b</li></ol></body>").walks, 1);
+  EXPECT_EQ(Walk("marker", "", "<body><ol><li>a</li></ol><div><ol reversed=''><li>b</li></ol></div></body>").walks, 2);
+  // A list too deep to keep is not numbered, so it needs no second walk.
+  EXPECT_EQ(Walk("marker", "", "<body><div><ol reversed=''><li>a</li></ol></div></body>", 2).walks, 1);
+}
+
+TEST(DocumentBlocks, CountsTheItemsOfTheFirstReversedListsAndNumbersTheOthersUpFromOne) {
+  std::string document = "<body>";
+  std::string expected;
+  for (std::size_t list = 0; list <= DocumentBlocks::kMostCountedLists; ++list) {
+    document += "<ol reversed=''><li>a</li><li>b</li></ol>";
+    expected += list < DocumentBlocks::kMostCountedLists
+                    ? "list-item: marker decimal 2 |.\nlist-item: marker decimal 1 |.\n"
+                    : "list-item: marker decimal 1 |.\nlist-item: marker decimal 2 |.\n";
+  }
+  document += "</body>";
+  const Walked walked = Walk("marker", "", document);
+  EXPECT_EQ(walked.lines, expected);
+  EXPECT_EQ(walked.listsLeftOut, 1U);
+  // A second walk does not count a list that the first walk did not reach.
+  const Walked other = Walk("marker", "",
+                            "<body><ol reversed=''><li>a</li><li>b</li></ol>"
+                            "<ol reversed=''><li>c</li><li>d</li></ol></body>",
+                            32, "<body><ol reversed=''><li>a</li><li>b</li></ol></body>");
+  EXPECT_EQ(other.lines,
+            "list-item: marker decimal 2 |.\nlist-item: marker decimal 1 |.\n"
+            "list-item: marker decimal 1 |.\nlist-item: marker decimal 2 |.\n");
+  EXPECT_EQ(other.listsLeftOut, 1U);
 }
 
 TEST(DocumentBlocks, EndsALineAtABrAndBeginsABlockAtOneWhereNoneIsOpen) {
@@ -1103,9 +1197,10 @@ TEST(DocumentBlocks, DoesNoMoreWorkThanMostWorkForReturns) {
     return blocks.Work();
   };
   // DocumentBlocks reads an element's attributes once, and a list's or an
-  // item's once more for its number.
+  // item's once more for its number: an `ol`'s as far as both its `start` and
+  // its `reversed`.
   EXPECT_EQ(open("div", {"id", "a", "class", "b"}), 2U);
-  EXPECT_EQ(open("ol", {"id", "a", "start", "3", "class", "b"}), 5U);
+  EXPECT_EQ(open("ol", {"id", "a", "start", "3", "class", "b"}), 6U);
   EXPECT_EQ(open("li", {"id", "a", "class", "b", "value", "3"}), 6U);
   // DocumentBlocks examines white space to its end, and other text as far as
   // its first character that is not white space. Then it examines each open

@@ -527,7 +527,7 @@ def main() -> int:
         # the book again (Books, the book), which opens it where it was
         # left, at that page.
         menu_buttons = ["confirm", "confirm", "confirm", "up", "confirm", "back", "back",
-                        "confirm", "down", "down", "confirm", "confirm"]
+                        "confirm", "down", "down", "down", "confirm", "confirm"]
         left_at = small["from"].split("+")
         reopened_small = tool_page("forward", bundle, 0, *left_at, size=SIZES[0])
         menu_wanted = [(down[1], SIZES[1]), (small, SIZES[0]), (reopened_small, SIZES[0])]
@@ -551,7 +551,7 @@ def main() -> int:
             expect(page["glyphs"] == ink_of(tool, faces, {0}, size)[1],
                    f"{page['line']} does not have the glyphs of its text at {size} px")
         shown_menus = [line for line in menu_lines if line.startswith("book: menu: ")]
-        expect(shown_menus[:3] == ["book: menu: Menu, 3 items, the mark on 1", "book: menu: Font, 2 items, the mark on 1",
+        expect(shown_menus[:3] == ["book: menu: Menu, 4 items, the mark on 1", "book: menu: Font, 2 items, the mark on 1",
                                    f"book: menu: Size, {len(SIZES)} items, the mark on 2"],
                f"the viewer showed the menu's lists as {shown_menus}")
         expect(any(f"laid out in the serif at {SIZES[0]} px" in line for line in menu_lines),
@@ -602,6 +602,8 @@ def main() -> int:
                 break
         woken = [at for at, line in enumerate(slept) if line.startswith("book: where it was left: ")]
         expect(len(woken) == 1, f"the run woken from sleep did not open the book where it was left: {slept}")
+        expect(any(line.startswith("book: asleep, the screen shows ") for line in slept[:woken[0]]),
+               f"the viewer did not show a screen as it went to sleep: {slept}")
         before, after = pages_said(slept[:woken[0]]), pages_said(slept[woken[0]:])
         expect(len(before) >= 2 and after and after[0]["from"] == before[-1]["from"] and
                after[0]["chapter"] == before[-1]["chapter"],

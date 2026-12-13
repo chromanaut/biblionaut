@@ -998,4 +998,34 @@ TEST(GlyphPanel, PlacesNoPictureItCannotDrawAndKeepsNoneWhollyOffThePage) {
   EXPECT_EQ(fixture.display.LevelAt(0, 0), LevelFor(Pictures::InkAt(3, 2, 3)));
 }
 
+TEST(GlyphPanel, LeavesOutWhatReachesARowAndBelowAndCutsAPictureShortThere) {
+  Fixture fixture(bn::core::PanelTurn::kNone);
+  GlyphPanel& panel = fixture.panel;
+  Pictures pictures;
+  panel.UsePictureRows(&pictures);
+  const std::vector<std::uint8_t> own(64, 0xFF);
+  panel.UseOwnPictures(own);
+  // Own pictures stand in for glyphs: one wholly above row 20, one that ends
+  // on row 20, and one below it.
+  panel.PlaceOwn(0, 4, 4, 0, 10);
+  panel.PlaceOwn(0, 4, 6, 10, 15);
+  panel.PlaceOwn(0, 4, 4, 20, 30);
+  // A picture across the row, and one below it.
+  ASSERT_TRUE(panel.PlacePicture(0, 2, 12, 10, 20));
+  ASSERT_TRUE(panel.PlacePicture(1, 2, 25, 10, 5));
+  panel.LeaveOutFrom(20);
+  ASSERT_EQ(panel.Glyphs().size(), 1U);
+  EXPECT_EQ(panel.Glyphs()[0].y, 10);
+  EXPECT_EQ(panel.Pictures(), 1U);
+  // The picture across the row is shown to the row before it: its first 8
+  // rows.
+  panel.Show(Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  for (const Pictures::Asked& asked : pictures.asked) {
+    EXPECT_EQ(asked.index, 0U);
+    EXPECT_LT(asked.y, 8U);
+  }
+  EXPECT_FALSE(pictures.asked.empty());
+}
+
 }  // namespace

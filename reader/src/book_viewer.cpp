@@ -183,6 +183,27 @@ constexpr std::array<const char*, 3> kJustificationLabels = {"Left", "As in the 
 // And the name that the top list shows for the chosen one.
 constexpr std::array<const char*, 3> kJustificationNames = {"left", "as in the book", "justified"};
 
+// What the viewer logs where it could not draw the page shown again to put
+// the band over it.
+constexpr std::string_view kBandNotRedrawn =
+    "book: asleep: the page shown could not be drawn again, so the screen shows a plain page";
+
+// The sleep screens, in the order the menu lists them, and the menu's label
+// for each.
+constexpr std::array<SleepScreen, 3> kSleepScreens = {SleepScreen::kCover, SleepScreen::kBand, SleepScreen::kPlain};
+
+const char* SleepScreenLabel(SleepScreen screen) noexcept {
+  switch (screen) {
+    case SleepScreen::kCover:
+      return "The book's cover";
+    case SleepScreen::kBand:
+      return "A band over the page";
+    case SleepScreen::kPlain:
+      return "A plain page";
+  }
+  return "";
+}
+
 }  // namespace
 
 BookViewer::BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
@@ -295,6 +316,7 @@ std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
   settingsKnown_ = true;
   settingsSaved_ = *read;
   choices_.kind = read->kind;
+  sleepScreen_ = read->sleepScreen;
   if (!justificationGiven_) {
     choices_.justification = read->justification;
   }
@@ -304,7 +326,9 @@ std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
       .Text(" of the image's, the ")
       .Text(KindName(read->kind))
       .Text(", ")
-      .Text(layout::JustificationName(read->justification));
+      .Text(layout::JustificationName(read->justification))
+      .Text("; asleep, ")
+      .Text(SleepScreenName(read->sleepScreen));
   stream_.SendText(line.View());
   return *read;
 }
@@ -359,6 +383,7 @@ ReaderSettings BookViewer::Settings() const {
     // their own, or left where they had none.
     settings.justification = settingsSaved_ ? settingsSaved_->justification : layout::Justification::kRagged;
   }
+  settings.sleepScreen = sleepScreen_;
   if (shelf_.Book() < shelf_.Names().size()) {
     (void)settings.SetBook(shelf_.EpubPath());
   }
@@ -914,6 +939,7 @@ bool BookViewer::AheadWanted() const noexcept {
     case Phase::kPicturing:
     case Phase::kMenu:
     case Phase::kImporting:
+    case Phase::kSleepScreen:
       break;
   }
   return false;
@@ -1102,6 +1128,12 @@ bool BookViewer::WorkWaiting() const noexcept {
       // it (Tick()). Until then they leave the turns nothing to do, and the end
       // of the refresh ends the loop's pause (hw::WaitForTurn()).
       return panel_.WorkWaiting() || (menuShown_ && waitingCount_ > 0);
+    case Phase::kSleepScreen:
+      // Finding and making the cover, and the panel's strips of the screen.
+      // While the panel refreshes, the end of the refresh ends the loop's
+      // pause.
+      return sleepStage_ == SleepStage::kFindingCover || sleepStage_ == SleepStage::kPicturing ||
+             sleepStage_ == SleepStage::kSleeping || panel_.WorkWaiting();
   }
   return false;
 }
@@ -1157,14 +1189,7 @@ void BookViewer::Tick() noexcept {
         return;
       }
       if (!busy && sleepAsked_) {
-        // Where the book was left, before the device sleeps.
-        SaveWhereLeft();
-        // The panel switches the voltages off first, if they are on.
-        if (display_.Sleep()) {
-          state_ = State::kAsleep;
-        } else if (display_.Failed()) {
-          PanelFailed();
-        }
+        BeginSleep();
         return;
       }
       // A page that the panel is writing ahead does not keep a request waiting:
@@ -1299,12 +1324,7 @@ void BookViewer::Tick() noexcept {
         return;
       }
       if (sleepAsked_) {
-        SaveWhereLeft();
-        if (display_.Sleep()) {
-          state_ = State::kAsleep;
-        } else if (display_.Failed()) {
-          PanelFailed();
-        }
+        BeginSleep();
         return;
       }
       if (waitingCount_ > 0) {
@@ -1312,6 +1332,10 @@ void BookViewer::Tick() noexcept {
       }
       return;
     }
+
+    case Phase::kSleepScreen:
+      SleepStep(until);
+      return;
 
     case Phase::kImporting:
       // The viewer passes the note that it is importing the chapter to the
@@ -1353,6 +1377,192 @@ void BookViewer::Tick() noexcept {
 void BookViewer::Sleep() noexcept {
   if (state_ == State::kReady) {
     sleepAsked_ = true;
+  }
+}
+
+// ---- The screen that the device shows while it sleeps ----
+
+void BookViewer::BeginSleep() noexcept {
+  // Where the book was left, before the device sleeps.
+  SaveWhereLeft();
+  const bool fromMenu = phase_ == Phase::kMenu;
+  menu_.Close();
+  switch (sleepScreen_) {
+    case SleepScreen::kBand:
+      if (bandRedrawing_) {
+        // The viewer began drawing the page shown again for the band, and
+        // that ended without reaching ShowDrawn(). It does not try again, so
+        // that the device does sleep.
+        bandRedrawing_ = false;
+        stream_.SendText(kBandNotRedrawn);
+        break;
+      }
+      if (!hasPage_ || note_ != Note::kNone) {
+        // The band goes over a page of the book, and not over a note.
+        stream_.SendText(
+            "book: asleep: no page of the book is shown to put the band over, so the screen shows a plain page");
+        break;
+      }
+      // The list holds the page shown, unless the menu is on the panel or the
+      // viewer drew the page after it ahead into the list.
+      if (hasShown_ && !fromMenu && drawnAhead_ == DrawnAhead::kNone) {
+        ShowBand();
+        return;
+      }
+      // The page shown, drawn again; ShowDrawn() then draws the band over it.
+      // Where the menu changed how pages are laid out, the page about where
+      // that page began.
+      bandRedrawing_ = true;
+      Go(Goal{.chapter = chapter_,
+              .entry = fromMenu && menuChanged_ ? Entry::kAbout : Entry::kDown,
+              .place = page_.first,
+              .direction = 0});
+      return;
+    case SleepScreen::kCover:
+      if (shelf_.Bundle().IsOpen() && shelf_.Bundle().Book().pictures > 0) {
+        coverLook_ = 0;
+        phase_ = Phase::kSleepScreen;
+        sleepStage_ = SleepStage::kFindingCover;
+        return;
+      }
+      stream_.SendText("book: asleep: no book with pictures is open, so the screen shows a plain page");
+      break;
+    case SleepScreen::kPlain:
+      break;
+  }
+  DrawPlainSleep();
+  ShowSleepScreen(GlyphPanel::Change::kAnew, SleepScreenName(SleepScreen::kPlain));
+}
+
+void BookViewer::SleepStep(std::uint64_t until) noexcept {
+  switch (sleepStage_) {
+    case SleepStage::kFindingCover: {
+      epub::Bundle& bundle = shelf_.Bundle();
+      const std::size_t pictures = bundle.Book().pictures;
+      for (std::size_t read = 0; read < kCoverRecordsPerStep && coverLook_ < pictures; ++read, ++coverLook_) {
+        epub::BundleFile file;
+        if (bundle.ReadPicture(coverLook_, file) == epub::BundleStatus::kOk &&
+            (file.flags & epub::kBundleFileCover) != 0) {
+          BeginCover(static_cast<std::uint16_t>(coverLook_));
+          return;
+        }
+      }
+      if (coverLook_ >= pictures) {
+        stream_.SendText("book: asleep: the book has no cover, so the screen shows a plain page");
+        DrawPlainSleep();
+        ShowSleepScreen(GlyphPanel::Change::kAnew, SleepScreenName(SleepScreen::kPlain));
+      }
+      return;
+    }
+    case SleepStage::kPicturing: {
+      bool more = true;
+      do {
+        more = pictures_->Step();
+      } while (more && clock_.NowUs() < until);
+      if (more) {
+        return;
+      }
+      SayPictures();
+      if (pictures_->StateOf(coverIndex_) != PagePictures::State::kKept) {
+        stream_.SendText("book: asleep: the cover cannot be shown, so the screen shows a plain page");
+        DrawPlainSleep();
+        ShowSleepScreen(GlyphPanel::Change::kAnew, SleepScreenName(SleepScreen::kPlain));
+        return;
+      }
+      // Centered in the room above the line.
+      const std::int32_t width = pictures_->Width(coverIndex_);
+      const std::int32_t height = pictures_->Height(coverIndex_);
+      const std::int32_t room = captionTop_ - margin_;
+      static_cast<void>(panel_.PlacePicture(coverIndex_, (panel_.PageWidth() - width) / 2,
+                                            margin_ + std::max<std::int32_t>((room - height) / 2, 0),
+                                            static_cast<std::uint16_t>(width), static_cast<std::uint16_t>(height)));
+      ShowSleepScreen(GlyphPanel::Change::kAnew, SleepScreenName(SleepScreen::kCover));
+      return;
+    }
+    case SleepStage::kShowing:
+      // With its grays: the screen stays on the panel while the device
+      // sleeps, and nothing else is wanted.
+      switch (panel_.Tick(until, false)) {
+        case GlyphPanel::Turn::kShown:
+          sleepStage_ = SleepStage::kSleeping;
+          GoToSleep();
+          return;
+        case GlyphPanel::Turn::kFailed:
+          PanelFailed();
+          return;
+        case GlyphPanel::Turn::kIdle:
+        case GlyphPanel::Turn::kWorking:
+        case GlyphPanel::Turn::kWaiting:
+          return;
+      }
+      return;
+    case SleepStage::kSleeping:
+      GoToSleep();
+      return;
+  }
+}
+
+void BookViewer::BeginCover(std::uint16_t number) noexcept {
+  captionTop_ = menuDrawer_.DrawCaption(kAsleepLine, panel_, {letters_.get(), kLetterBytes}, margin_);
+  // A gap of a thirty-second of the room above the line keeps the cover off
+  // the line under it.
+  const std::int32_t gap = std::max<std::int32_t>(captionTop_ / 32, 1);
+  captionTop_ -= gap;
+  pictures_->Clear();
+  const std::int32_t width = panel_.PageWidth() - (2 * margin_);
+  const std::int32_t height = captionTop_ - margin_;
+  coverIndex_ = width > 0 && height > 0 ? pictures_->AddFitted(number, static_cast<std::uint16_t>(width),
+                                                               static_cast<std::uint16_t>(height))
+                                        : PagePictures::kNone;
+  if (coverIndex_ == PagePictures::kNone) {
+    stream_.SendText("book: asleep: the page has no room for the cover, so the screen shows a plain page");
+    DrawPlainSleep();
+    ShowSleepScreen(GlyphPanel::Change::kAnew, SleepScreenName(SleepScreen::kPlain));
+    return;
+  }
+  pictures_->BeginMaking();
+  sleepStage_ = SleepStage::kPicturing;
+}
+
+void BookViewer::DrawPlainSleep() noexcept {
+  std::string text;
+  epub::Bundle& bundle = shelf_.Bundle();
+  if (bundle.IsOpen()) {
+    std::array<std::uint8_t, 160> room{};
+    std::string_view title;
+    if (bundle.ReadString(epub::BundleString::kTitle, room, title) == epub::BundleStatus::kOk && !title.empty()) {
+      text += title;
+      text += ". ";
+    }
+    if (hasPage_ && shelf_.Chapters() > 0) {
+      text += "Chapter " + std::to_string(chapter_ + 1) + " of " + std::to_string(shelf_.Chapters()) + ". ";
+    }
+  }
+  text += "Press the power button to wake.";
+  pictures_->Clear();
+  menuDrawer_.DrawNote("Asleep", text, panel_, {letters_.get(), kLetterBytes}, margin_);
+}
+
+void BookViewer::ShowBand() noexcept {
+  menuDrawer_.DrawBand(kAsleepLine, panel_, margin_);
+  ShowSleepScreen(GlyphPanel::Change::kTurn, SleepScreenName(SleepScreen::kBand));
+}
+
+void BookViewer::ShowSleepScreen(GlyphPanel::Change change, const char* what) noexcept {
+  LogLine line;
+  line.Text("book: asleep, the screen shows ").Text(what);
+  stream_.SendText(line.View());
+  panel_.Show(change);
+  phase_ = Phase::kSleepScreen;
+  sleepStage_ = SleepStage::kShowing;
+}
+
+void BookViewer::GoToSleep() noexcept {
+  // The panel switches the voltages off first, if they are on.
+  if (display_.Sleep()) {
+    state_ = State::kAsleep;
+  } else if (display_.Failed()) {
+    PanelFailed();
   }
 }
 
@@ -2152,6 +2362,20 @@ void BookViewer::Drawn() noexcept {
 }
 
 void BookViewer::ShowDrawn() noexcept {
+  if (bandRedrawing_) {
+    // The page shown, drawn again so that the band goes over it as the device
+    // sleeps (BeginSleep()); or, where the viewer could not draw it again, a
+    // note in its place, for which it shows the plain page.
+    bandRedrawing_ = false;
+    if (note_ != Note::kNone) {
+      stream_.SendText(kBandNotRedrawn);
+      DrawPlainSleep();
+      ShowSleepScreen(GlyphPanel::Change::kAnew, SleepScreenName(SleepScreen::kPlain));
+      return;
+    }
+    ShowBand();
+    return;
+  }
   // The viewer turns to a page of the chapter on the panel, and shows a page of
   // another chapter or book anew.
   const bool turned = hasShown_ && shownBook_ == shelf_.Book() && shownChapter_ == chapter_;
@@ -2503,6 +2727,8 @@ std::string BookViewer::MenuTitle(std::uint16_t list) const {
       return "Typeface";
     case kMenuLines:
       return "Alignment";
+    case kMenuSleep:
+      return "Sleep screen";
     case kMenuBooks:
       return "Books";
     default:
@@ -2514,7 +2740,7 @@ std::string BookViewer::MenuTitle(std::uint16_t list) const {
 std::size_t BookViewer::MenuCount(std::uint16_t list) const {
   switch (list) {
     case kMenuTop:
-      return 3;
+      return 4;
     case kMenuFont:
     case kMenuTypeface:
       return 2;
@@ -2522,6 +2748,8 @@ std::size_t BookViewer::MenuCount(std::uint16_t list) const {
       return setting_.Steps().size();
     case kMenuLines:
       return kJustifications.size();
+    case kMenuSleep:
+      return kSleepScreens.size();
     case kMenuBooks:
       return shelf_.Names().size();
     default:
@@ -2543,6 +2771,9 @@ std::string BookViewer::MenuLabel(std::uint16_t list, std::size_t index) const {
                                      kJustifications.begin());
         return std::string("Alignment: ") + (at < kJustificationNames.size() ? kJustificationNames[at] : "");
       }
+      if (index == 2) {
+        return std::string("Sleep screen: ") + SleepScreenName(sleepScreen_);
+      }
       return "Books";
     case kMenuFont:
       return index == 0 ? "Size: " + size : std::string("Typeface: ") + KindName(choices_.kind);
@@ -2558,6 +2789,8 @@ std::string BookViewer::MenuLabel(std::uint16_t list, std::size_t index) const {
     }
     case kMenuLines:
       return index < kJustificationLabels.size() ? kJustificationLabels[index] : "";
+    case kMenuSleep:
+      return index < kSleepScreens.size() ? SleepScreenLabel(kSleepScreens[index]) : "";
     case kMenuBooks: {
       if (index >= shelf_.Names().size()) {
         return {};
@@ -2583,6 +2816,7 @@ MenuItem BookViewer::MenuItemAt(std::uint16_t list, std::size_t index) const {
       return {.kind = MenuItem::Kind::kList,
               .list = static_cast<std::uint16_t>(index == 0   ? kMenuFont
                                                  : index == 1 ? kMenuLines
+                                                 : index == 2 ? kMenuSleep
                                                               : kMenuBooks)};
     case kMenuFont:
       return {.kind = MenuItem::Kind::kList,
@@ -2596,6 +2830,9 @@ MenuItem BookViewer::MenuItemAt(std::uint16_t list, std::size_t index) const {
     case kMenuLines:
       return {.kind = MenuItem::Kind::kOption,
               .current = index < kJustifications.size() && kJustifications[index] == choices_.justification};
+    case kMenuSleep:
+      return {.kind = MenuItem::Kind::kOption,
+              .current = index < kSleepScreens.size() && kSleepScreens[index] == sleepScreen_};
     case kMenuBooks:
       return {.kind = MenuItem::Kind::kOption, .current = index == shelf_.Book()};
     default:
@@ -2646,6 +2883,17 @@ MenuAfter BookViewer::MenuChoose(std::uint16_t list, std::size_t index) {
         menuChanged_ = true;
         LogLine line;
         line.Text("book: lines justified: ").Text(layout::JustificationName(choices_.justification));
+        stream_.SendText(line.View());
+      }
+      return MenuAfter::kUp;
+    case kMenuSleep:
+      settingsKnown_ = true;
+      if (index < kSleepScreens.size() && kSleepScreens[index] != sleepScreen_) {
+        sleepScreen_ = kSleepScreens[index];
+        // Nothing on the page changes, so the viewer saves the choice with the
+        // page that it shows again as the menu closes.
+        LogLine line;
+        line.Text("book: sleep screen chosen: ").Text(SleepScreenName(sleepScreen_));
         stream_.SendText(line.View());
       }
       return MenuAfter::kUp;

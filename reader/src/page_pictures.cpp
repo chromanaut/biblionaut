@@ -105,6 +105,14 @@ std::uint32_t PagePictures::Add(std::uint16_t number, std::uint16_t width, std::
   return static_cast<std::uint32_t>(count_++);
 }
 
+std::uint32_t PagePictures::AddFitted(std::uint16_t number, std::uint16_t width, std::uint16_t height) noexcept {
+  const std::uint32_t index = Add(number, width, height);
+  if (index != kNone) {
+    pictures_[index].fitted = true;
+  }
+  return index;
+}
+
 bool PagePictures::ReadingMemory() noexcept {
   if (gather_) {
     return true;
@@ -196,6 +204,24 @@ void PagePictures::Done(const char* why) noexcept {
   making_ = Making::kRecord;
 }
 
+void PagePictures::Fit(Picture& picture, std::uint32_t width, std::uint32_t height) noexcept {
+  // The box's width over the picture's, or its height over the picture's,
+  // whichever is less, and no more than one.
+  const std::uint32_t boxWidth = picture.width;
+  const std::uint32_t boxHeight = picture.height;
+  std::uint32_t fitWidth = std::min(width, boxWidth);
+  std::uint32_t fitHeight =
+      static_cast<std::uint32_t>((std::uint64_t{height} * fitWidth) / std::max<std::uint32_t>(width, 1));
+  if (fitHeight > boxHeight) {
+    fitHeight = std::min(height, boxHeight);
+    fitWidth = static_cast<std::uint32_t>((std::uint64_t{width} * fitHeight) / std::max<std::uint32_t>(height, 1));
+  }
+  picture.width = static_cast<std::uint16_t>(std::max<std::uint32_t>(fitWidth, 1));
+  picture.height = static_cast<std::uint16_t>(std::max<std::uint32_t>(fitHeight, 1));
+  picture.key.width = picture.width;
+  picture.key.height = picture.height;
+}
+
 bool PagePictures::OpenEntry() noexcept {
   return entry_->Open(*epubFile_, pictures_[at_].entry) == epub::ZipStatus::kOk;
 }
@@ -243,7 +269,8 @@ void PagePictures::MakeStep() noexcept {
           .levels = static_cast<std::uint16_t>(levels_),
           .turn = 0,
       };
-      if (cache_.BeginRead(picture.key) == draw::PictureCacheStatus::kOk) {
+      // A fitted picture's size is known only once its header is read.
+      if (!picture.fitted && cache_.BeginRead(picture.key) == draw::PictureCacheStatus::kOk) {
         cache_.Close();
         Done(nullptr);
         return;
@@ -252,7 +279,7 @@ void PagePictures::MakeStep() noexcept {
         Done("no memory to make it in");
         return;
       }
-      picture.made = true;
+      picture.made = !picture.fitted;
       making_ = Making::kEpub;
       break;
     }
@@ -288,6 +315,15 @@ void PagePictures::MakeStep() noexcept {
         return;
       }
       picture.kind = maker_->KindName();
+      if (picture.fitted) {
+        Fit(picture, maker_->Width(), maker_->Height());
+        if (cache_.BeginRead(picture.key) == draw::PictureCacheStatus::kOk) {
+          cache_.Close();
+          Done(nullptr);
+          return;
+        }
+        picture.made = true;
+      }
       if (!OpenEntry()) {
         Done("the viewer cannot open its entry in the EPUB");
         return;

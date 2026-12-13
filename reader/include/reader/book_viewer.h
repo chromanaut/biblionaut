@@ -63,6 +63,7 @@ namespace bn::reader {
 //
 //   Font                Size, the image's sizes; Typeface, serif or sans
 //   Alignment           left, as in the book, justified
+//   Sleep screen        the book's cover, a band over the page, a plain page
 //   Books               the books, with the open book among them
 //
 // The viewer applies a chosen option at once, and shows the menu again with the
@@ -348,6 +349,11 @@ class BookViewer final : public Screen, private MenuSource {
   // How long a turn of laying out the page after the one shown ahead works: a
   // press waits behind it for no longer than this and one step of the pager.
   static constexpr std::uint64_t kAheadSliceUs = 5'000;
+  // The line that each screen for sleep shows.
+  static constexpr std::string_view kAsleepLine = "Asleep. Press the power button to wake.";
+  // How many of the bundle's picture records the viewer reads in a turn as it
+  // looks for the cover.
+  static constexpr std::size_t kCoverRecordsPerStep = 32;
   // How long the viewer shows a page before it saves the page's place: it does
   // not save each of the pages turned one after another, only the page where
   // the turning stops.
@@ -401,6 +407,8 @@ class BookViewer final : public Screen, private MenuSource {
     justificationGiven_ = true;
   }
   layout::Justification Justification() const noexcept { return choices_.justification; }
+  // What the screen shows while the device sleeps.
+  SleepScreen SleepScreenChosen() const noexcept { return sleepScreen_; }
   bool TourDone() const noexcept { return tourDone_; }
   // Makes the viewer free its pages' memory for every chapter or book that
   // it imports, and all the memory it can where the importer does not fit
@@ -488,6 +496,7 @@ class BookViewer final : public Screen, private MenuSource {
     kMenuSize,
     kMenuTypeface,
     kMenuLines,
+    kMenuSleep,
     kMenuBooks,
   };
 
@@ -502,6 +511,15 @@ class BookViewer final : public Screen, private MenuSource {
     kShowing,      // The panel is showing the page.
     kMenu,         // The menu is on the panel, or on its way to it.
     kImporting,    // The importer is importing the chapter that the finder looked for (Import records how far).
+    kSleepScreen,  // The viewer shows what the screen shows while the device sleeps (SleepStage records how far).
+  };
+
+  // How far showing the screen for sleep has progressed.
+  enum class SleepStage : std::uint8_t {
+    kFindingCover,  // Reading the bundle's pictures for the cover, kCoverRecordsPerStep at a time.
+    kPicturing,     // Making the cover at the size it is shown.
+    kShowing,       // The panel is showing the screen.
+    kSleeping,      // The screen is shown: the panel goes to sleep.
   };
 
   // How far importing a chapter, or making a book's bundle, has progressed.
@@ -551,6 +569,27 @@ class BookViewer final : public Screen, private MenuSource {
   void BookOpened() noexcept;
   // Keeps the place of the page just shown, to save it kSaveAfterUs later.
   void KeepPlace() noexcept;
+  // Saves where the book was left and the settings, and begins showing the
+  // screen that the device shows while it sleeps (sleepScreen_), once the
+  // panel is at rest. For the band, where the list does not hold the page
+  // shown, it first draws that page again.
+  void BeginSleep() noexcept;
+  // A step of showing that screen, until `until`.
+  void SleepStep(std::uint64_t until) noexcept;
+  // Places the cover, picture `number` of the book, above the line that
+  // says how to wake the device, and begins making it.
+  void BeginCover(std::uint16_t number) noexcept;
+  // Places the plain page: the book's title, the chapter, and how to wake
+  // the device.
+  void DrawPlainSleep() noexcept;
+  // Places the band over the page in the list, which is the page shown, and
+  // shows it.
+  void ShowBand() noexcept;
+  // Shows the screen drawn, as `change` follows the page on the panel, and
+  // logs which it is.
+  void ShowSleepScreen(GlyphPanel::Change change, const char* what) noexcept;
+  // Puts the panel to sleep, and the viewer once the panel sleeps.
+  void GoToSleep() noexcept;
   // Saves where the open book was left and the settings, each if it
   // changed since it was last saved.
   void SaveWhereLeft() noexcept;
@@ -823,12 +862,24 @@ class BookViewer final : public Screen, private MenuSource {
   // Justify() chose the alignment, which the settings then leave as it is,
   // and the reader has not chosen one in the menu since.
   bool justificationGiven_ = false;
+  SleepScreen sleepScreen_ = SleepScreen::kCover;
   std::size_t facesSaid_ = 0;  // How many faces were held when the viewer last logged them.
 
   // The books, the open book, and where each was left; and when the viewer
   // saves the kept place of the page shown.
   BookShelf shelf_;
   std::uint64_t saveAtUs_ = 0;
+
+  // Showing the screen for sleep: how far it has progressed, the next of the
+  // bundle's pictures to look at for the cover, the cover's index among the
+  // page's pictures, and the top of the line under it.
+  SleepStage sleepStage_ = SleepStage::kFindingCover;
+  std::size_t coverLook_ = 0;
+  std::uint32_t coverIndex_ = 0;
+  std::int32_t captionTop_ = 0;
+  // The viewer is drawing the page shown again for the band, because the list
+  // held the menu or the page after it, drawn ahead.
+  bool bandRedrawing_ = false;
 
   // The settings file, the settings last saved, and whether the reader's
   // folder has been made for it.

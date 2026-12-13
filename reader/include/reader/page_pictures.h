@@ -109,6 +109,13 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // the page has kMostPictures already, or the size is zero or wider than
   // the page.
   std::uint32_t Add(std::uint16_t number, std::uint16_t width, std::uint16_t height) noexcept;
+  // Adds picture `number` of the book to the page, to be shown as large as
+  // fits in a box `width` by `height` with its own proportions, and no
+  // larger than its own size. PagePictures reads the picture's size from its
+  // file in the EPUB, so it opens the EPUB even where the cache has the
+  // picture at that size; Width() and Height() return the size once the
+  // picture is made. Returns kNone as Add() does.
+  std::uint32_t AddFitted(std::uint16_t number, std::uint16_t width, std::uint16_t height) noexcept;
   std::size_t Count() const noexcept { return count_; }
 
   // Makes the page's pictures that the cache does not have: call
@@ -175,6 +182,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
     std::uint16_t number = 0;
     std::uint16_t width = 0;
     std::uint16_t height = 0;
+    // AddFitted() added it: `width` and `height` are its box until its
+    // header is read.
+    bool fitted = false;
     State state = State::kWaiting;
     bool made = false;
     const char* note = nullptr;
@@ -213,6 +223,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // Opens the current picture's entry from its start, for the picture's
   // reader. False if it cannot.
   bool OpenEntry() noexcept;
+  // Sets a fitted picture's size, and its key's, from its own size `width`
+  // by `height`, within the box that its size holds until then.
+  static void Fit(Picture& picture, std::uint32_t width, std::uint32_t height) noexcept;
   // A step of making the current picture.
   void MakeStep() noexcept;
   void KeepRow(std::span<const std::uint8_t> gray) noexcept;

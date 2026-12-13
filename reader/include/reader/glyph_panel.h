@@ -203,6 +203,11 @@ class GlyphPanel {
                                   std::uint16_t height) noexcept;
   // How many pictures are placed.
   std::size_t Pictures() const noexcept { return pictureCount_; }
+  // Leaves out of the page every glyph that reaches row `top` or below it,
+  // and the rows of each picture from `top` down, so that only what is
+  // placed after this shows from that row down. A picture that begins at
+  // `top` or below it is left out whole.
+  void LeaveOutFrom(std::int32_t top) noexcept;
   // The number of glyphs for which the list had no room.
   std::size_t LeftOut() const noexcept { return leftOut_; }
 

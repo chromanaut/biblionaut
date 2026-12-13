@@ -60,6 +60,11 @@ The drawer makes the strip in the bytes that the screen keeps for a page's own p
 If there is no room for it there, the drawer draws neither the line nor the square.
 The drawer draws a list or a note in one call, with no steps: a list has only as many rows as a page has room for, and each row is one of the screen's labels.
 
+For a screen that the device shows while it sleeps ([The book viewer](book-viewer.md#going-to-sleep)), the drawer also places a line of text at the foot of a page, broken into lines at its spaces and each line centered, the last line's bottom at the margin.
+`DrawCaption()` clears the page first and returns the top of the text, under which the screen places a picture.
+`DrawBand()` keeps the page that the panel holds, leaves out of it whatever reaches the band, which begins half a line above the text, and places the text in bold.
+The band draws no line: the strip of ink would go in the bytes of the page's own pictures, which the page above the band may still use.
+
 ## Tests
 
 `tests/unit/reader/actions_test.cpp` checks that each of the X4's buttons produces its action, and that a release and a hold produce none.

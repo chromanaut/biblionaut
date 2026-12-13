@@ -24,6 +24,7 @@ using bn::draw::FaceRole;
 using bn::layout::Justification;
 using bn::reader::ReaderSettings;
 using bn::reader::SettingsFile;
+using bn::reader::SleepScreen;
 using bn::test::FakeStorage;
 using Bytes = FakeStorage::Bytes;
 
@@ -61,7 +62,8 @@ struct SettingsFixture {
 
 TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   SettingsFixture fixture;
-  const ReaderSettings settings = Settings(2, FaceRole::kSans, Justification::kJustified, "/books/Dune.epub");
+  ReaderSettings settings = Settings(2, FaceRole::kSans, Justification::kJustified, "/books/Dune.epub");
+  settings.sleepScreen = SleepScreen::kBand;
   ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
   const Bytes& bytes = fixture.OnCard();
   ASSERT_EQ(bytes.size(), 512U);
@@ -72,7 +74,7 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   EXPECT_EQ(bytes[12], 2);  // The size's position.
   EXPECT_EQ(bytes[13], 1);  // The sans.
   EXPECT_EQ(bytes[14], 2);  // Justified.
-  EXPECT_EQ(bytes[15], 0);
+  EXPECT_EQ(bytes[15], 1);  // A band over the page.
   EXPECT_EQ(U16(bytes, 16), 16U);
   EXPECT_EQ(std::string(bytes.begin() + 18, bytes.begin() + 34), "/books/Dune.epub");
   for (std::size_t i = 34; i < 508; ++i) {
@@ -89,9 +91,12 @@ TEST(SettingsFile, ReadsBackEachTypefaceAlignmentAndAPathOfTheMostBytes) {
   for (const FaceRole kind : {FaceRole::kSerif, FaceRole::kSans}) {
     for (const Justification justification :
          {Justification::kRagged, Justification::kAsTheBook, Justification::kJustified}) {
-      const ReaderSettings settings = Settings(255, kind, justification, longest);
-      ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
-      EXPECT_EQ(fixture.file.Read(kPath), settings);
+      for (const SleepScreen screen : {SleepScreen::kCover, SleepScreen::kBand, SleepScreen::kPlain}) {
+        ReaderSettings settings = Settings(255, kind, justification, longest);
+        settings.sleepScreen = screen;
+        ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+        EXPECT_EQ(fixture.file.Read(kPath), settings);
+      }
     }
   }
   // No book.
@@ -111,13 +116,14 @@ TEST(SettingsFile, KeepsNoBookWhosePathIsTooLong) {
   EXPECT_TRUE(settings.Book().empty());
 }
 
-TEST(SettingsFile, ReadsAnUnknownTypefaceOrAlignmentAsTheSerifOrLeftAndALongPathAsNoBook) {
+TEST(SettingsFile, ReadsAnUnknownTypefaceAlignmentOrSleepScreenAsTheDefaultAndALongPathAsNoBook) {
   SettingsFixture fixture;
   ASSERT_EQ(fixture.file.Write(kPath, Settings(1, FaceRole::kSans, Justification::kJustified, "/books/a.epub")),
             SlotStatus::kOk);
   Bytes bytes = fixture.OnCard();
   bytes[13] = 7;
   bytes[14] = 9;
+  bytes[15] = 5;
   bytes[16] = 0;  // 256 bytes of path.
   bytes[17] = 1;
   Reseal(bytes, 0);
@@ -129,6 +135,7 @@ TEST(SettingsFile, ReadsAnUnknownTypefaceOrAlignmentAsTheSerifOrLeftAndALongPath
   EXPECT_EQ(read->sizeStep, 1);
   EXPECT_EQ(read->kind, FaceRole::kSerif);
   EXPECT_EQ(read->justification, Justification::kRagged);
+  EXPECT_EQ(read->sleepScreen, SleepScreen::kCover);
   EXPECT_TRUE(read->Book().empty());
 }
 

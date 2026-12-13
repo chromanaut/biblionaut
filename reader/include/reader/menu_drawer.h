@@ -40,6 +40,11 @@ namespace bn::reader {
 // there is no room for the strip there, the drawer draws neither the line
 // nor the square.
 //
+// For a screen that the device shows while it sleeps, the drawer also
+// places a caption at the foot of an empty page, under which the screen
+// places a picture, and a band across the foot of the page the panel holds.
+// Each centers its lines between the margins.
+//
 // The drawer draws a list or a note at once, in one call: a list has only
 // as many rows as the page has room for, and each row is one of the
 // screen's labels.
@@ -60,6 +65,20 @@ class MenuDrawer final : private layout::GlyphSink {
   void DrawNote(std::string_view title, std::string_view text, GlyphPanel& panel, std::span<std::uint8_t> own,
                 std::uint16_t margin) noexcept;
 
+  // Clears `panel` and places `text` at the foot of its page, broken into
+  // lines at its spaces and each line centered, the last line's bottom
+  // `margin` from the page's bottom. Returns the top of its first line.
+  std::int32_t DrawCaption(std::string_view text, GlyphPanel& panel, std::span<std::uint8_t> own,
+                           std::uint16_t margin) noexcept;
+
+  // Places `text` in bold in a band across the foot of the page that `panel`
+  // holds, its lines placed as DrawCaption() places them. It leaves out of
+  // the page whatever reaches the band, which begins half a line above the
+  // text (GlyphPanel::LeaveOutFrom()), and keeps the rest of the page as it
+  // is. It writes nothing into the page's own pictures, which the page above
+  // the band may still use, so it draws no line.
+  void DrawBand(std::string_view text, GlyphPanel& panel, std::uint16_t margin) noexcept;
+
  private:
   // What a page of either kind is drawn with: its text's styles, its
   // measures, and its edges.
@@ -78,6 +97,18 @@ class MenuDrawer final : private layout::GlyphSink {
   // Clears `panel`, makes the strip of ink in `own` if there is room, and
   // returns how to draw a page.
   Look Begin(GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin) noexcept;
+  // Returns how to draw on the page that `panel` holds, and changes
+  // nothing.
+  Look Measure(GlyphPanel& panel, std::uint16_t margin) noexcept;
+  // Where the line of `text` that begins at `at` ends: its first word,
+  // whatever its width, and each word after it that still fits between a
+  // pen at `pen` and the right margin.
+  std::size_t LineEnd(std::string_view text, std::size_t at, std::int32_t pen, std::uint16_t style) noexcept;
+  // How many lines LineEnd() breaks `text` into, from a pen at `pen`.
+  std::int32_t CountLines(std::string_view text, std::int32_t pen, std::uint16_t style) noexcept;
+  // Places the lines of `text`, each centered between the page's edges, the
+  // first line's top at `top`.
+  void PlaceCentered(const Look& look, std::string_view text, std::int32_t top, std::uint16_t style) noexcept;
   // Places a line under a title whose last line's top is `top`.
   void PlaceRule(const Look& look, std::int32_t top) noexcept;
   // Places `text` in `style`, its first glyph's pen at `pen` and its

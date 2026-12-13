@@ -23,12 +23,14 @@
 
 namespace bn::test {
 
-// A picture file of the book: its name in the ZIP file, its bytes, and its kind
-// as the package would record it.
+// A picture file of the book: its name in the ZIP file, its bytes, its kind
+// as the package would record it, and whether the package names it as the
+// book's cover.
 struct PictureFile {
   std::string name;
   std::vector<std::uint8_t> bytes;
   epub::MediaType kind = epub::MediaType::kPng;
+  bool cover = false;
 };
 
 // The EPUB that holds a `mimetype` entry followed by `files`, each compressed
@@ -78,7 +80,8 @@ inline bool DescribeEpub(core::Storage& storage, const std::string& path, const 
       return false;
     }
     record.kind = std::to_underlying(picture.kind);
-    record.flags = epub::kBundleFilePresent;
+    record.flags = static_cast<std::uint8_t>(unsigned{epub::kBundleFilePresent} |
+                                             (picture.cover ? unsigned{epub::kBundleFileCover} : 0U));
     records.push_back(record);
   }
   return true;

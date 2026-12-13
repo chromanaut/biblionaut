@@ -82,6 +82,44 @@ inline constexpr unsigned kKeyPower = 0x80U;       // P17.
 // detected.
 void ConnectMetalio4PlusUsb(bool connect) noexcept;
 
+// For the device's sleep (metalio4plus/power.cpp).
+//
+// ParkMetalio4PlusForSleep() switches off what the maker's firmware switches
+// off for standby: the camera's and the screen's power (P05) and the power
+// of the modem, Bluetooth and the amplifier (P14), where the expander drives
+// them high, and holds the card's six lines low (HoldMetalio4PlusCardLow()),
+// so that nothing reaches the card through them. It may be called again
+// while parked. It remembers the expander's outputs as the first call found
+// them, which UnparkMetalio4PlusAfterSleep() restores; the
+// card's lines stay held until the card bus starts again, as it does after a
+// restart. Each returns false if the expander did not take the change.
+[[nodiscard]] bool ParkMetalio4PlusForSleep() noexcept;
+[[nodiscard]] bool UnparkMetalio4PlusAfterSleep() noexcept;
+// Holds the card's lines low, through any sleep and restart, until the card
+// bus starts (metalio4plus/card_bus.cpp).
+void HoldMetalio4PlusCardLow() noexcept;
+
+// Puts the chip into light sleep until the expander's interrupt line (GPIO2)
+// goes low, as it does when any of the expander's inputs changes, such as a
+// key pressed or released. First it reads the expander's inputs, which
+// releases the line, and waits up to kWakeLineWaitMs for the line to read
+// high. Then it reads the keys at once, while the key that woke the chip is
+// still down. It does not sleep if the line stays low or ESP-IDF refuses
+// the wake source; the result says what happened.
+inline constexpr int kWakeLineWaitMs = 600;
+struct LightSleepTry {
+  bool lineHigh = false;     // The interrupt line read high before the chip slept.
+  bool slept = false;        // esp_light_sleep_start() returned ESP_OK.
+  int error = -1;            // What it returned (an esp_err_t); -1 where it was not called.
+  std::uint32_t causes = 0;  // esp_sleep_get_wakeup_causes() afterward: a bit for each cause.
+  bool keysRead = false;
+  std::uint8_t keys = 0xFF;  // As ReadMetalio4PlusKeys() returns them.
+  // The expander's inputs that read otherwise as the chip woke than just
+  // before it slept: bit n for P0n, and bit 8 + n for P1n.
+  std::uint16_t changed = 0;
+};
+[[nodiscard]] LightSleepTry LightSleepUntilExpanderChanges() noexcept;
+
 // Logs to the console what the board has, by reading only and changing
 // nothing: which addresses answer on I2C, the expander's registers as the
 // firmware found them and as they are now, the TPS65185's control lines,

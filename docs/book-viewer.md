@@ -203,7 +203,7 @@ On a tour the viewer neither reads nor saves a place or its settings, so that ev
 
 When Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)), the viewer saves where the book was left and its settings, and shows the screen chosen in the menu's Sleep screen list before the panel sleeps.
 Each screen says how to wake the device, so that whoever picks it up knows: the cover and the band show the line `Asleep. Press the power button to wake.`, and the plain page has `Asleep` as its title and `Press the power button to wake.` at the end of its text.
-Only a device that can sleep shows these screens, and so far only the desktop's simulated devices can.
+Only a device that can sleep shows these screens: so far the desktop's simulated devices and the Metalio E-Ink 4 Plus ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
 
 - **The book's cover**, which the viewer shows unless another screen is chosen: the picture that the book's package names as its cover (the bundle records it, [The bundle](bundle.md)), as large as fits above the line, with its own proportions, centered across the page, with the line at the page's foot.
   The viewer reads the bundle's records of the book's pictures to find the cover, 32 in a turn (`kCoverRecordsPerStep`), and makes the cover at the size it is shown, as it makes a page's pictures, or finds it in the cache ([Page pictures](page-pictures.md)).

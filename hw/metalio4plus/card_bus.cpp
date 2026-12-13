@@ -46,6 +46,15 @@ std::atomic<bool> busReady{false};
 
 }  // namespace
 
+void HoldMetalio4PlusCardLow() noexcept {
+  for (const gpio_num_t pin : kCardPins) {
+    gpio_set_level(pin, 0);
+    gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+    gpio_set_level(pin, 0);
+    gpio_hold_en(pin);
+  }
+}
+
 bool StartCardBus(CardBus& bus) noexcept {
   // On another board these pins serve other purposes.
   if (!IsMetalio4Plus()) {

@@ -335,9 +335,18 @@ bool Parse(const std::vector<std::string>& arguments, Options& options) {
       options.kind = arguments[++i] == "sans" ? bn::draw::FaceRole::kSans : bn::draw::FaceRole::kSerif;
     } else if (argument == "--size" && hasValue && Number(arguments[++i], 65535, number) && number >= 1) {
       options.size = static_cast<std::uint16_t>(number);
-    } else if (argument == "--spacing" && hasValue && Limits(arguments[++i], options.spacing)) {
-    } else if (argument == "--hyphens" && hasValue && Gaps(arguments[++i], options.raggedHyphens)) {
-    } else if (argument == "--justified-hyphens" && hasValue && Gaps(arguments[++i], options.justifiedHyphens)) {
+    } else if (argument == "--spacing" && hasValue) {
+      if (!Limits(arguments[++i], options.spacing)) {
+        return false;
+      }
+    } else if (argument == "--hyphens" && hasValue) {
+      if (!Gaps(arguments[++i], options.raggedHyphens)) {
+        return false;
+      }
+    } else if (argument == "--justified-hyphens" && hasValue) {
+      if (!Gaps(arguments[++i], options.justifiedHyphens)) {
+        return false;
+      }
     } else if (argument.starts_with("--")) {
       return false;
     } else {

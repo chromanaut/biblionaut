@@ -1069,7 +1069,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         } else if ((what & 0xE0U) == 0xE0U) {
           // Other limits: the reader chooses again, which forgets the faces,
           // and the reference computation does not track that.
-          const std::uint8_t limits = input.Byte();
+          const std::uint32_t limits = input.Byte();
           spacing = kSpacings.at(limits & 3U);
           chosen.spacing = spacing;
           const auto costs = [](std::uint32_t at, const HyphenGaps& reader) {

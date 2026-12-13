@@ -43,7 +43,7 @@ PROPERTIES = ["font-style", "font-weight", "font-variant", "font-family", "font-
               "margin-left", "padding-top", "padding-right", "padding-bottom", "padding-left", "display", "float",
               "break-before", "break-after", "break-inside", "width", "height", "list-style-type",
               "border-top-style", "border-bottom-style", "border-top-width", "border-bottom-width",
-              "font-variant-numeric"]
+              "font-variant-numeric", "quotes"]
 
 
 class Failure(Exception):
@@ -173,12 +173,12 @@ def cascade_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[li
     open_elements: list[Element] = []
     count = 0
 
-    def settle(settings: list[tuple], mark: str) -> None:
+    def settle(settings: list[tuple], mark: str, properties: list[str] = PROPERTIES) -> None:
         # In cascade order: the last declaration that sets a property wins.
         won: dict[str, str] = {}
         for _, name, value in sorted(settings, key=lambda setting: setting[0]):
             won[name] = value
-        out.extend(f"{mark} {name}: {won[name]}" for name in PROPERTIES if name in won)
+        out.extend(f"{mark} {name}: {won[name]}" for name in properties if name in won)
 
     def start(name: str, attributes: list[str]) -> None:
         nonlocal count
@@ -188,13 +188,18 @@ def cascade_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[li
         open_elements.append(element)
         own: list[tuple] = []
         first_letter: list[tuple] = []
+        generated: dict[str, list[tuple]] = {"before": [], "after": []}
         for order, index, rule in rules:
             for selector in rule["selectors"]:
                 if not holds(selector["parts"], len(selector["parts"]) - 1, element):
                     continue
-                into = first_letter if selector["first_letter"] else own
+                # A `::before` or an `::after` sets only what it generates, and any other selector sets only the
+                # rest.
+                pseudo = selector["pseudo"]
+                into = generated[pseudo] if pseudo in generated else first_letter if pseudo else own
                 for position, (name_set, value, important) in enumerate(rule["declarations"]):
-                    into.append(((important, False, selector["rank"], order, index, position), name_set, value))
+                    if (name_set == "content") == (pseudo in generated):
+                        into.append(((important, False, selector["rank"], order, index, position), name_set, value))
         style = element.attribute("style")
         if style is not None:
             position = 0
@@ -202,6 +207,8 @@ def cascade_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[li
                 text = line.decode("latin-1")
                 if text.startswith("D "):
                     name_set, _, value = text[2:].partition(": ")
+                    if name_set == "content":
+                        continue  # An element's own style has no `::before` or `::after`.
                     important = value.endswith(" !important")
                     # The line is escaped as the tool prints it; `settle` needs the value without that escaping.
                     own.append(((important, True, (0, 0, 0), 0, 0, position), name_set,
@@ -209,6 +216,8 @@ def cascade_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[li
                     position += 1
         out.append("< " + element.name)
         settle(own, "P")
+        settle(generated["before"], "B", ["content"])
+        settle(generated["after"], "A", ["content"])
         settle(first_letter, "F")
 
     def end(_name: str) -> None:
@@ -261,9 +270,11 @@ section[epub|type~="dedication"] > p, [hidden], a[href^='#'] { text-align: cente
 hgroup > h2 + p + p, hgroup > h2 + p + p + p, tr + tr td, td + td { font-variant: small-caps }
 ol > li + li > p, div div div > p, * + blockquote { margin-top: 1em; margin-top: 2em; padding: 1px 2px }
 a > b c, a > b > c d { width: 50%; height: auto }
+q::before, q::after { content: ""; font-style: italic } blockquote, q.inner { quotes: none } .I:after { content: close-quote }
+p.first::before, i::after { content: open-quote; text-indent: 0 } q { content: none; quotes: auto }
 """
 
-SECOND_SHEET = rb"""p { text-indent: 3em; text-align: left !important }
+SECOND_SHEET = rb"""p { text-indent: 3em; text-align: left !important } q::before { content: open-quote !important }
 .first { text-indent: 2em; float: right }
 h2 + p { line-height: 1.2 }
 div.note p { margin-left: 3em !important }
@@ -281,6 +292,7 @@ DOCUMENT = """<?xml version="1.0" encoding="utf-8"?>
 text between
 <p style="margin-top: 1em; text-indent: 4em; margin-left: 9em">It began.</p>
 <p class="first  drop\tI" id="start">And went <i class="i">on</i>, <a href="#end" hidden="">there</a>&nbsp;.</p>
+<p style="content: open-quote; quotes: none">She said <q>this, <q class="inner">and that</q></q>.</p>
 <div class="note" title="NOTES"><p>One.</p><ol><li><p>Two.</p></li><li epub:type="note"><p>Three.</p></li></ol>
 <div><div><p>Deep.</p></div></div></div>
 <blockquote><p>Said.</p></blockquote><blockquote o:type="note" xmlns:o="o"><p class="first">Again.</p></blockquote>
@@ -310,7 +322,8 @@ def random_sheet(rng: random.Random) -> bytes:
             text = part()
             for _ in range(rng.choice([0, 0, 1, 1, 2, 3])):
                 text += rng.choice([" ", " > ", " + ", " ", " + "]) + part()
-            selectors.append(text + ("::first-letter" if rng.random() < 0.08 else ""))
+            pseudo = rng.choice(["::first-letter", "::before", ":after", "::after"]) if rng.random() < 0.12 else ""
+            selectors.append(text + pseudo)
         declarations = "; ".join(rng.choice(["float: left", "float: right", "width: 1px", "width: 2em", "margin: 0 1px",
                                              "text-indent: 0", "font-family: A, \"b c\"", "font-family: serif",
                                              "font-family: \"Trade Gothic LT Std\", Georgia",
@@ -319,7 +332,9 @@ def random_sheet(rng: random.Random) -> bytes:
                                              "border-bottom-style: dotted",
                                              "list-style-type: lower-latin",
                                              "font: italic 1em/1.2 Foo, 'Courier New'", "font-family: Monotype Corsiva",
-                                             "height: 50%", "font: italic 1em/1.5 x", "color: red"]) +
+                                             "height: 50%", "font: italic 1em/1.5 x", "color: red",
+                                             "content: open-quote", "content: no-close-quote", "content: ''",
+                                             "content: none", "content: inherit", "quotes: none", "quotes: auto"]) +
                                  (" !important" if rng.random() < 0.15 else "") for _ in range(rng.randrange(1, 5)))
         lines.append(", ".join(selectors) + " { " + declarations + " }")
     return "\n".join(lines).encode()
@@ -337,6 +352,7 @@ def random_document(rng: random.Random) -> bytes:
             text += " " + rng.choice(["lang='en'", "lang='en-GB'", "title='v w'", "k='ab'", "o:k='xcB'", "title=''"])
         if rng.random() < 0.15:
             text += " style='" + rng.choice(["float: none", "width: 3px !important", "margin-top: 5px; height: 1px",
+                                             "content: close-quote; quotes: none",
                                              "font-family: \"q\"; color: red", "font-family: Arial-R, serif",
                                              "font-family: &quot;a, lekton&quot;, Times"]) + "'"
         text += ">"

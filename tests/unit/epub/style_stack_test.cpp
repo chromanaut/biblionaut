@@ -25,6 +25,7 @@ using bn::epub::ElementStyle;
 using bn::epub::StyleDisplay;
 using bn::epub::StyleLeftOut;
 using bn::epub::StyleLength;
+using bn::epub::StyleQuote;
 using bn::epub::StyleStack;
 using bn::epub::TextStyle;
 
@@ -193,6 +194,15 @@ Parts ComesTo(const ElementStyle& said, const StyleStack& stack) {
     breaks.pop_back();
     parts.emplace_back("breaks", breaks);
   }
+  if (said.before != StyleQuote::kNone) {
+    parts.emplace_back("before", bn::epub::StyleQuoteName(said.before));
+  }
+  if (said.after != StyleQuote::kNone) {
+    parts.emplace_back("after", bn::epub::StyleQuoteName(said.after));
+  }
+  if (said.noQuotes) {
+    parts.emplace_back("quotes", "none");
+  }
   if (said.hasFirstLetter) {
     Parts letter;
     TextParts(said.firstLetter, stack, letter);
@@ -245,8 +255,12 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
         }
       }
       walked_.lines += std::string(depth, ' ') + std::string(name) + (told.empty() ? "" : ": " + told) + "\n";
+      afters_.push_back(said.after);
     }
     void OnEndElement(std::string_view /*name*/) noexcept override {
+      // At its end, the stack recalls what the element generates there.
+      EXPECT_EQ(stack_.After(stack_.Depth() - 1), afters_.back());
+      afters_.pop_back();
       cascade_.Close();
       stack_.Close();
     }
@@ -258,6 +272,7 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
     StyleStack& stack_;
     Walked& walked_;
     std::string only_;
+    std::vector<StyleQuote> afters_;
   };
 
   std::vector<std::uint8_t> tableMemory(65536);
@@ -307,7 +322,7 @@ bn::epub::CssStyle Setting(bn::epub::CssProperty property, std::int32_t number, 
   value.kind = bn::epub::CssValue::Kind::kLength;
   value.number = number;
   value.unit = unit;
-  style.set = 1U << unsigned{std::to_underlying(property)};
+  style.set = std::uint64_t{1} << unsigned{std::to_underlying(property)};
   return style;
 }
 
@@ -316,7 +331,7 @@ bn::epub::CssStyle Setting(bn::epub::CssProperty property, bn::epub::CssKeyword 
   bn::epub::CssValue& value = style.values.at(std::size_t{std::to_underlying(property)});
   value.kind = bn::epub::CssValue::Kind::kKeyword;
   value.keyword = keyword;
-  style.set = 1U << unsigned{std::to_underlying(property)};
+  style.set = std::uint64_t{1} << unsigned{std::to_underlying(property)};
   return style;
 }
 
@@ -1142,6 +1157,54 @@ TEST(StyleStack, StylesAFirstLetterAsItsElementsTextThenByItsOwnRule) {
             " p: size 2000 book; text italic\n");
 }
 
+TEST(StyleStack, GeneratesQuotesAroundAQuotationUntilTheBooksRulesSayOtherwise) {
+  // A `q`, in any case and inside another.
+  EXPECT_EQ(Styles("before after quotes", "", "<p><q/><Q><q/></Q></p>"),
+            "p\n"
+            " q: before open-quote; after close-quote\n"
+            " Q: before open-quote; after close-quote\n"
+            "  q: before open-quote; after close-quote\n");
+  // Rules that generate nothing, that generate quotes for another element,
+  // that hide the marks or show them again, and one that inherits.
+  const Walked walked = Walk("before after quotes",
+                             "q.n::before, q.n::after { content: none } q.e::before, q.e::after { content: '' } "
+                             "q.n2::before { content: normal } "
+                             "p::before { content: open-quote } p::after { content: no-close-quote } "
+                             "b::before { content: no-open-quote } b::after { content: close-quote } "
+                             "div { quotes: none } span { quotes: auto } i { quotes: initial } "
+                             "q.i::after { content: inherit }",
+                             "<div><p><q class='n'/><q class='e'/><q class='n2'/><span><q class='i'/><b/></span>"
+                             "<i/></p></div>");
+  EXPECT_EQ(walked.lines,
+            "div: quotes none\n"
+            " p: before open-quote; after no-close-quote; quotes none\n"
+            "  q: quotes none\n"
+            "  q: quotes none\n"
+            "  q: after close-quote; quotes none\n"
+            "  span\n"
+            "   q: before open-quote; after close-quote\n"
+            "   b: before no-open-quote; after close-quote\n"
+            "  i\n");
+  // `inherit` keeps what the element generates without the rule.
+  EXPECT_EQ(LeftOut(walked, StyleLeftOut::kInheritOfOwn), 1U);
+}
+
+TEST(StyleStack, GeneratesNothingForAnElementThatIsNothingOrTooDeepToKeep) {
+  EXPECT_EQ(Styles("before after", "span { display: none }", "<p><q hidden=''/><span><q/></span><q/></p>"),
+            "p\n q\n span\n  q\n q: before open-quote; after close-quote\n");
+  // An element that is not shown generates nothing at its end either, even
+  // inside a quotation, and nor does anything inside it.
+  EXPECT_EQ(Walk("before after", "span { display: none }", "<q><span><q/></span></q>").lines,
+            "q: before open-quote; after close-quote\n span\n  q\n");
+  // The stack keeps two elements, and the third generates nothing; the walk
+  // checks that the stack recalls what each kept element generates at its end.
+  EXPECT_EQ(Walk("before after", "", "<q><q><q/></q></q>", 2).lines,
+            "q: before open-quote; after close-quote\n"
+            " q: before open-quote; after close-quote\n"
+            "  q\n");
+  EXPECT_EQ(Walk("before after", "", "<q/>", 0).lines, "q\n");
+}
+
 TEST(StyleStack, DistinguishesWhatTheBookDeclaresFromWhatTheElementTypeSets) {
   // The same values from the element type alone, from the book alone, and from
   // the book over the element type.
@@ -1418,6 +1481,7 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
     EXPECT_EQ(passes.markerFromBook, was.markerFromBook) << index;
     EXPECT_EQ(passes.rightToLeft, was.rightToLeft) << index;
     EXPECT_EQ(passes.spacesAsWritten, was.spacesAsWritten) << index;
+    EXPECT_EQ(passes.noQuotes, was.noQuotes) << index;
     // Passes() leaves the rest unchanged.
     EXPECT_EQ(passes.display, StyleDisplay::kNone);
     EXPECT_EQ(passes.margin.at(0).px, 7);
@@ -1475,6 +1539,11 @@ TEST(StyleStack, NamesTheValuesItReportsAndWhatItLeavesOut) {
   EXPECT_STREQ(bn::epub::StyleMarkerName(bn::epub::StyleMarker::kNone), "none");
   EXPECT_STREQ(bn::epub::StyleMarkerName(bn::epub::StyleMarker::kDecimalLeadingZero), "decimal-leading-zero");
   EXPECT_STREQ(bn::epub::StyleMarkerName(bn::epub::StyleMarker::kUpperRoman), "upper-roman");
+  EXPECT_STREQ(bn::epub::StyleQuoteName(StyleQuote::kNone), "none");
+  EXPECT_STREQ(bn::epub::StyleQuoteName(StyleQuote::kOpen), "open-quote");
+  EXPECT_STREQ(bn::epub::StyleQuoteName(StyleQuote::kClose), "close-quote");
+  EXPECT_STREQ(bn::epub::StyleQuoteName(StyleQuote::kNoOpen), "no-open-quote");
+  EXPECT_STREQ(bn::epub::StyleQuoteName(StyleQuote::kNoClose), "no-close-quote");
   std::vector<std::string> names;
   for (std::size_t kind = 0; kind < bn::epub::kStyleLeftOutKinds; ++kind) {
     names.emplace_back(bn::epub::StyleLeftOutName(static_cast<StyleLeftOut>(kind)));

@@ -152,6 +152,7 @@ bn_add_unit_test(epub_tests
     unit/epub/memory_budget_test.cpp
     unit/epub/package_test.cpp
     unit/epub/place_file_test.cpp
+    unit/epub/quote_marks_test.cpp
     unit/epub/segment_test.cpp
     unit/epub/sheets_digest_test.cpp
     unit/epub/style_stack_test.cpp

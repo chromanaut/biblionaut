@@ -17,6 +17,7 @@
 #include "epub/document_sheets.h"
 #include "epub/html_entities.h"
 #include "epub/package.h"
+#include "epub/quote_marks.h"
 #include "epub/segment.h"
 #include "epub/style_stack.h"
 #include "epub/trace_ids.h"
@@ -49,12 +50,23 @@ constexpr std::size_t kCharacterBytes =
 // As many pairs as a piece holds, one more for the tag that the piece finishes,
 // and one more for what is left at the piece's end.
 constexpr std::size_t kMostPairs = (XmlParser::kChunkBytes / 6) + 2;
+// The quotation marks that elements generate, three bytes each at most, one
+// at each tag, so at most one for every two bytes of the document. An empty
+// quotation (`<q/>`, four bytes of the document) adds two of them, each in its
+// own text item, and a style item before them. That comes to fewer bytes of
+// the segment for each byte of the document than a pair, so the pairs are
+// still the most that a piece can write.
+constexpr std::size_t kMostMarkBytes = 3;
+constexpr std::size_t kMostMarksBytes = ((XmlParser::kChunkBytes / 2) + 2) * kMostMarkBytes;
+constexpr std::size_t kQuotationBytes = kHead + kStyleBytes + (2 * (kHead + kMostMarkBytes));
+static_assert(kQuotationBytes * 6 < (kRuleBytes + kCharacterBytes) * 4,
+              "an empty quotation adds more to the segment for each byte than a rule and a character do");
 // A paragraph continued in another block, which a step does at most once,
 // because a step writes less text than a block holds before the importer
-// continues it: a piece's own text, and what was held of a block's start.
-// Continuing writes the block's end, a link's end, and the next block's head
-// with the longest record and a style item.
-static_assert(XmlParser::kChunkBytes + ChapterImporter::kMostHeld + ChapterImporter::kMostFirst <
+// continues it: a piece's own text, the marks its tags generate, and what was
+// held of a block's start. Continuing writes the block's end, a link's end,
+// and the next block's head with the longest record and a style item.
+static_assert(XmlParser::kChunkBytes + kMostMarksBytes + ChapterImporter::kMostHeld + ChapterImporter::kMostFirst <
                   kSegmentMostBlockCharacters - ChapterImporter::kCarryNear,
               "a step can carry a paragraph on more than once");
 constexpr std::size_t kCarryBytes = kHead + kEndBytes + kHead + kHead + kBlockStyleMostBytes + kHead + kStyleBytes;
@@ -94,6 +106,11 @@ bool Is(std::string_view name, std::string_view small) noexcept {
   return name.size() == small.size() &&
          std::equal(name.begin(), name.end(), small.begin(), [](char a, char b) { return Small(a) == b; });
 }
+
+// Whether an element may generate text before and after its content: not a
+// picture, whose file replaces its content, and not a line end, as in a
+// browser.
+bool Generates(std::string_view name) noexcept { return !IsPicture(name) && !Is(name, "br"); }
 
 // `count` bytes of `text` from `at`; `text` must hold them.
 std::string_view Mid(std::string_view text, std::size_t at, std::size_t count) noexcept {
@@ -1383,14 +1400,25 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
       PutPicture(name, attributes, said);
     }
   }
+  // What the element generates before its content is its first text.
+  if (Generates(name)) {
+    Quote(said.before, said.noQuotes, said.text.language);
+  }
 }
 
-void ChapterImporter::OnEndElement(std::string_view /*name*/) noexcept {
+void ChapterImporter::OnEndElement(std::string_view name) noexcept {
   if (status_ != ImportStatus::kOk) {
     return;
   }
   LetGo();
   hand_.tag = parser_->ByteOffset();
+  // What the element generates after its content is its last text.
+  const StyleStack& styles = blocks_.Styles();
+  if (styles.Depth() != 0 && Generates(name)) {
+    ElementStyle passed;
+    styles.Passes(styles.Depth() - 1, passed);
+    Quote(styles.After(styles.Depth() - 1), passed.noQuotes, passed.text.language);
+  }
   cascade_.Close();
   const BlockChange change = blocks_.Close();
   // The close of the link's own element ends the link, before whatever else
@@ -1412,6 +1440,31 @@ void ChapterImporter::OnEndElement(std::string_view /*name*/) noexcept {
     hand_.heldFill = 0;
     hand_.heldOver = 0;
   }
+}
+
+void ChapterImporter::Quote(StyleQuote quote, bool noMarks, std::uint8_t language) noexcept {
+  if (quote == StyleQuote::kNone || status_ != ImportStatus::kOk) {
+    return;
+  }
+  // An open quote shows the marks for the depth before it, and a close quote
+  // those for the depth after it. A close quote with no quotation open does
+  // nothing.
+  const bool opens = quote == StyleQuote::kOpen || quote == StyleQuote::kNoOpen;
+  if (!opens && hand_.quotes == 0) {
+    return;
+  }
+  hand_.quotes = opens ? hand_.quotes + (hand_.quotes == UINT32_MAX ? 0U : 1U) : hand_.quotes - 1U;
+  const bool inner = hand_.quotes > (opens ? 1U : 0U);
+  if (noMarks || quote == StyleQuote::kNoOpen || quote == StyleQuote::kNoClose) {
+    return;
+  }
+  const std::string_view tag =
+      language == 0 ? std::string_view(bookLanguage_.data(), bookLanguageLength_) : blocks_.Styles().Language(language);
+  const QuoteMarks marks = QuoteMarksOf(tag);
+  const char16_t mark = opens ? (inner ? marks.innerOpen : marks.open) : (inner ? marks.innerClose : marks.close);
+  std::array<char, 3> bytes{};
+  const std::size_t count = Encode(mark, bytes);
+  Told({bytes.data(), count});
 }
 
 void ChapterImporter::OnText(std::string_view text) noexcept {

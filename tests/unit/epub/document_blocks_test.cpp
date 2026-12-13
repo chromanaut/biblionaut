@@ -975,7 +975,7 @@ bn::epub::CssStyle Setting(bn::epub::CssProperty property, bn::epub::CssKeyword 
   bn::epub::CssValue& value = style.values.at(std::size_t{std::to_underlying(property)});
   value.kind = bn::epub::CssValue::Kind::kKeyword;
   value.keyword = keyword;
-  style.set = 1U << unsigned{std::to_underlying(property)};
+  style.set = std::uint64_t{1} << unsigned{std::to_underlying(property)};
   return style;
 }
 
@@ -986,7 +986,7 @@ bn::epub::CssStyle Setting(bn::epub::CssProperty property, std::int32_t number, 
   value.kind = bn::epub::CssValue::Kind::kLength;
   value.number = number;
   value.unit = unit;
-  style.set = 1U << unsigned{std::to_underlying(property)};
+  style.set = std::uint64_t{1} << unsigned{std::to_underlying(property)};
   return style;
 }
 

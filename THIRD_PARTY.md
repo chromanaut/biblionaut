@@ -68,6 +68,21 @@ Before a new dependency lands, add an entry for it here, and check its license a
 - **Shipped in firmware**: Yes (as the tables), in a firmware that imports books: one built with the book viewer or the import check.
   Its license asks that the notice go with every copy, or in the documentation that goes with it, so it has to go with a firmware that is distributed.
 
+### The Unicode Common Locale Data Repository
+
+[The Unicode Common Locale Data Repository](https://cldr.unicode.org) (CLDR), release 49: the quotation marks of each language, from the `delimiters` of each language's file in `common/main` of `cldr-common-49.zip`, and those of `zh_Hant`, `pt_PT`, `fr_CA` and `fr_CH`, with the regions that `likelySubtags` and `parentLocales` in `common/supplemental` give the first two.
+
+- **Used for**: The quotation marks that the importer writes for a quotation (`q`) in each language (`epub/quote_marks.h`): the 103 languages whose marks differ from those of CLDR's root, which are English's, and the marks that a script or a region gives Chinese, Portuguese and French.
+  The table holds each language's own marks or those of the parent that CLDR names for it, and only the values that CLDR has approved or that a contributor confirmed, as ICU reads them.
+  The tests' independent implementation uses the same values (`tests/e2e/styles_tool.py`).
+- **License**: The Unicode License v3, read from the `LICENSE` file of `cldr-common-49.zip`: Copyright © 2001–2026 Unicode, Inc.
+  It lets the data files be used, copied, modified and distributed, so long as the copyright and permission notice go with every copy or are in the documentation that goes with it.
+  The same file reserves the text of the LDML specification (Unicode Technical Standard #35), which nothing here uses.
+- **How it is obtained**: Nothing is downloaded.
+  The marks are written into a table of our own in `epub/src/quote_marks.cpp`, and into the test.
+- **Shipped in firmware**: Yes (as the table), in a firmware that imports books: one built with the book viewer or the import check.
+  Its license asks that the notice go with every copy, or in the documentation that goes with it, so it has to go with a firmware that is distributed.
+
 ### GoogleTest
 
 [GoogleTest](https://github.com/google/googletest) 1.18.0.
@@ -361,7 +376,7 @@ The JPEG standard (ITU-T Recommendation T.81, *Digital compression and coding of
 The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
 
 - **Used for**: The styles that `epub/style_stack.h` assigns to each kind of element by default, when a book specifies nothing.
-  These are which elements are blocks and which are not displayed, the sizes and margins of headings, the 40 pixels by which a `blockquote` is indented and a list is padded, which elements are bold, italic, underlined, struck through, raised, lowered or monospace, and the one-pixel line around an `hr` (`border-style: inset; border-width: 1px`).
+  These are which elements are blocks and which are not displayed, the sizes and margins of headings, the 40 pixels by which a `blockquote` is indented and a list is padded, which elements are bold, italic, underlined, struck through, raised, lowered or monospace, the one-pixel line around an `hr` (`border-style: inset; border-width: 1px`), and the quotes around a `q` (`q::before { content: open-quote }`, `q::after { content: close-quote }`).
   The tests' independent implementation uses the same values (`tests/e2e/styles_tool.py`).
 - **License**: A published standard.
   Copyright © WHATWG (Apple, Google, Mozilla, Microsoft), under the Creative Commons Attribution 4.0 International License, and under the BSD 3-Clause License for what is taken into source code, as its section on intellectual property rights says.

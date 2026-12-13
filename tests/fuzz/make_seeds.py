@@ -985,6 +985,13 @@ def css_seeds() -> None:
     seed("the-lines-along-a-top-and-a-bottom-two-bytes-at-a-time", 2, BORDERS_SHEET)
     seed("the-kinds-of-face", 0, FAMILIES_SHEET)
     seed("the-kinds-of-face-a-few-bytes-at-a-time", 3, FAMILIES_SHEET)
+    seed("what-comes-before-and-after", 0,
+         b"q::before { content: open-quote } q:after { content: close-quote } .n::before { content: no-open-quote }\n"
+         b".n::after { content: no-close-quote } .e::before, .e::after { content: \"\" } .s::before { content: '' }\n"
+         b".x::before { content: none } .y::after { content: normal } .z::before { content: inherit }\n"
+         b".kept { quotes: none } .back { quotes: auto } .list { quotes: \"<\" \">\" }\n"
+         b".text::before { content: \"(\" } .two::after { content: open-quote \"x\" } .what::after { content: attr(x) }\n"
+         b"p::before::after { content: none } p::after .x { content: none } .misplaced { content: open-quote }\n")
     seed("a-list-of-families", 0, b'"AGaramondPro-Italic-0855", Monotype Sorts, "Shift Light", Arial-R, sans-serif')
     seed("a-family-with-a-long-name", 0,
          b"x " * 70 + b"garamond, " + b"q" * 70 + b"courier, " + b"1 2 3 " * 30 + b"script")
@@ -1855,6 +1862,17 @@ def css_rules_seeds() -> None:
     seed("blocks-deeper-than-one-kept", 2 << 6, BLOCKS_SHEET, BLOCKS_DEEP_DOCUMENT)
     seed("the-cells-of-tables", 0, BLOCKS_SHEET, TABLES_DOCUMENT)
     seed("the-cells-of-tables-with-three-kept", 1 << 6, BLOCKS_SHEET, TABLES_DOCUMENT)
+    # Quotations, and what the rules for elements' `::before` and `::after`
+    # generate, in a document nested deeper than the stack keeps with one
+    # open element.
+    quoting = (b"q::before { content: no-open-quote } .o::before { content: open-quote } .c::after { content: close-quote }"
+               b"\n.n { quotes: none } .a { quotes: auto } .e q::before, .e q::after { content: none } "
+               b".both, .both::after { content: close-quote; float: left }\n")
+    quotations = (b"<p\n<q\n\"a\n<q|class|o\n<span|class|n\n<q\n\"b\n>\n<i|class|a\n<q\n>\n>\n>\n>\n>\n>\n"
+                  b"<p|class|e\n<q\n>\n<q|class|c|hidden|\n>\n>\n<div|class|both\n<q|class|o c\n#\n>\n>\n"
+                  b"<q\n<b|hidden|\n<q\n>\n>\n>\n")
+    seed("quotations", 0, quoting, quotations)
+    seed("quotations-with-one-kept", 2 << 6, quoting, quotations)
     seed("a-document-and-no-sheet", 0, RULES_DOCUMENT)
     seed("a-sheet-and-no-document", 0, RULES_SHEET, b"")
     seed("nothing", 0)
@@ -4576,6 +4594,19 @@ def chapter_import_seeds() -> None:
     rules = ("<p>Before.</p><hr/><hr class='space'/><hr class='break'/><hr class='under'/><hr class='zero'/>"
              "<hr class='same'/><p class='boxed'>A box.</p><HR class='caps'/><div class='boxed'><hr/></div><p>After.</p>")
     seed("rules-as-lines-and-as-space", rules, sheets=rules_sheet)
+    # Quotations in several languages, nested across blocks, emptied, shown
+    # with no marks, and around a first letter, a picture and a line end.
+    quoting = (sheet + ".o::before { content: open-quote } .c::after { content: close-quote } .n { quotes: none }\n"
+               ".a { quotes: auto } .e q::before, .e q::after { content: '' } q.no::before { content: no-open-quote }\n")
+    quotations = ("<p>He said <q>go <q>now</q></q>.</p><p xml:lang='fr'><q>Oui <q lang='de-CH'>ja <q>nein</q></q></q></p>"
+                  "<p xml:lang='ja'><q>A</q></p><div class='o'><p>Opens</p></div><p class='c'>closes</p>"
+                  "<p class='c'>closes nothing</p><p class='n'><q>none <span class='a'><q>auto</q></span></q></p>"
+                  "<p class='e'>&ldquo;<q>emptied</q>&rdquo;</p><p class='f'><q>Quoted first letter.</q></p>"
+                  "<p><q><img src='a.png'/><br/></q><q/><q class='gone'>x</q><q class='no'>y</q></p>"
+                  "<p>" + "<q>" * 40 + "deep" + "</q>" * 40 + "</p>")
+    seed("quotations", quotations, sheets=quoting)
+    seed("quotations-a-byte-at-a-time", quotations, choices=3, sheets=quoting)
+    seed("empty-quotations-as-close-as-they-come", "<p>" + "<q/>" * 600 + "</p>", sheets=quoting)
     seed("a-byte-at-a-time", space + capitals[:1200], choices=3)
     seed("seven-bytes-at-a-time", written + set_as, choices=2 | (2 << 6))
     seed("three-hundred-bytes-at-a-time", ids, choices=1 | (3 << 6))

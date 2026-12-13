@@ -124,8 +124,10 @@ class Space:
 class Blocks:
     """The blocks of a document, as the lines the tool prints."""
 
-    def __init__(self, sheets: list[bytes], document: bytes, known: list, entity=None) -> None:
-        self.styles = styles_tool.Styles(sheets, document, known, entity)
+    def __init__(self, sheets: list[bytes], document: bytes, known: list, entity=None,
+                 language: str | None = None) -> None:
+        # Given the book's language, the quotation marks that elements generate are text (styles_tool.Styles).
+        self.styles = styles_tool.Styles(sheets, document, known, entity, language)
         # Each block's record as values, in the blocks' order, for the tests that build on them.
         self.facts: list[dict] = []
         # Every position in the document, in order: (its kind, the element or None, the elements open there from the

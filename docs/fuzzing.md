@@ -67,6 +67,8 @@ For each target, the list below names the code that reads its input, and then wh
   A number is within its bounds, and is not negative where the property cannot be.
   A list item's marker type is one of the keywords for marker types, and those keywords mean nothing else.
   The same holds for a border's line style, and a border's width is a length that is not a percentage.
+  `content` is a quote, `none` or `normal`, the words for quotes mean nothing else, and `quotes` is `none` or `auto`.
+  No declaration sets a property that only a cascade sets.
   A list of font families receives the family class of the first name in it that has one; the target finds that name by classifying each name separately.
   `CssReader`'s counts match what it reported.
   Both readings report the same things.
@@ -76,7 +78,7 @@ For each target, the list below names the code that reads its input, and then wh
   It then rolls the table back to its state before the last sheet, and walks the document again.
 
   The table stays inside its memory.
-  If the table left no rule out, the cascade assigns every element, and every first letter, exactly what a simple reference computation of the same rules assigns it (`tests/support/css_reference.h`).
+  If the table left no rule out, the cascade assigns every element, with what its `::before` and `::after` generate, and every first letter, exactly what a simple reference computation of the same rules assigns it (`tests/support/css_reference.h`).
   No element needs more work than `MostWorkFor()` allows.
   A rolled-back table has the size it had before, and produces for the document the same result as a table that never read the last sheet.
   Reading the last sheet into it again brings it to the same result as the first time.
@@ -92,7 +94,8 @@ For each target, the list below names the code that reads its input, and then wh
   - never marks a block's own text as raised or lowered;
   - assigns a line height an amount of its own kind (a multiple or a length) and none of the other kind;
   - reports a first letter exactly where a rule sets something for one;
-  - reports that an open element passes on to the elements inside it the same style that the stack reported for the element when it opened;
+  - reports no quote for an element that is not shown or that it does not keep;
+  - reports that an open element passes on to the elements inside it the same style that the stack reported for the element when it opened, and generates after its content the quote that the stack reported then;
   - reports the same for the document on the second walk.
 
   `epub::DocumentBlocks` finds the document's blocks, and also receives the document's text and pictures.

@@ -63,8 +63,17 @@ It decides which elements' text goes into which paragraph, and the space between
   "avoid" after an element becomes "keep with the next element", and "avoid" inside it becomes "keep together".
 - **A first letter** (`p::first-letter`).
   The stack reports the text style of that letter, computed from its element's text style, and whether the rule floats it, which is how a book specifies a drop cap.
+- **Quotations** (`q`).
+  A `q` generates an open quote before its content and a close quote after it, as HTML's user-agent style sheet specifies (`q::before { content: open-quote }`).
+  The book's rules for the `::before` and `::after` of any element override that.
+  `content: none`, or an empty string, generates nothing, which is how Standard Ebooks' books keep a browser from adding marks to the ones they write in the text.
+  `quotes: none` makes the quotes of the element and of everything inside it show no marks, and `quotes: auto` shows them again.
+  The stack reports what each element generates before and after its content, and whether its quotes show marks; the importer turns that into quotation marks ([Importing a chapter](chapter-import.md#quotation-marks)).
+  An element that is not shown generates nothing.
+  A `::before` or an `::after` generates only quotation marks, never text, a counter or a picture, because the CSS reader drops every other value of `content` ([Style sheets](css.md)).
+  So a `q` for which a book declares its own marks as a string (`q::before { content: "\00AB" }`) shows the marks of its language instead.
 - **`inherit`** uses the parent's value for the properties that are inherited.
-  For a property that is not inherited (margins and padding, width and height, borders, `display`, `float`, page breaks), the stack treats `inherit` as if nothing were declared, and counts it.
+  For a property that is not inherited (margins and padding, width and height, borders, `display`, `float`, page breaks, what a `::before` or an `::after` generates), the stack treats `inherit` as if nothing were declared, and counts it.
   `initial` is the property's initial value.
 
 **Where this differs from a browser.**
@@ -91,6 +100,7 @@ Besides the treatment of mathematics, ruby annotations and `inherit` described a
 **Memory.**
 The stack works in memory that its caller provides: 360 bytes for the language tags, then 28 bytes for each open element.
 An element nested deeper than there is room for receives the styles that the deepest stored element passes down, as if it were a direct child of that element.
+Such an element generates nothing before or after its content, because the stack keeps what an element generates after its content with the element, until the element closes (`After()`), and has no room to keep it.
 One call loops once over the element's attributes, and once over the stored languages if the element names a language, and does a fixed amount of other work.
 `MostWorkFor()` returns the most work one call can do, and nothing in a document or a style sheet can increase it.
 
@@ -149,6 +159,16 @@ The heading's size is 1,500 thousandths of the reader's text size because it is 
 The font family class is the book's at every level, inherited from the `body`.
 The stack ignores the `body`'s own side margins, 5% each.
 `F` lines describe a first letter: here, three times its paragraph's font size.
+`C before` and `C after` lines name what an element generates before and after its content, and `C quotes: none` marks an element whose quotes show no marks.
+For `<p>She said <q>go</q>.</p>`, the `q` prints:
+
+```
+< q
+C before: open-quote
+C after: close-quote
+>
+```
+
 With `--sum` the tool prints one line, with the checksum of those lines and the counts of what was ignored:
 
 ```

@@ -139,12 +139,13 @@ class Listener final : public bn::epub::CssHandler {
     BN_FUZZ_CHECK(attributes <= CssReader::kMaxAttributes, "a selector asks more of attributes than there is room for");
     // The specificity counts each ID, each class, each attribute test and
     // each element name, and may count more: a repeated `:link` among the classes,
-    // `::first-letter` among the elements.
+    // the pseudo-element among the elements.
+    const bool pseudo = selector.pseudoElement != bn::epub::CssPseudoElement::kNone;
     BN_FUZZ_CHECK((selector.specificity >> 16U) == ids &&
                       ((selector.specificity >> 8U) & 0xFFU) >= classes + attributes &&
-                      (selector.specificity & 0xFFU) == elements + (selector.firstLetter ? 1U : 0U),
+                      (selector.specificity & 0xFFU) == elements + (pseudo ? 1U : 0U),
                   "a selector's rank is not what its parts come to");
-    Add(selector.specificity + (selector.firstLetter ? 7U : 0U));
+    Add(selector.specificity + (7U * std::uint32_t{std::to_underlying(selector.pseudoElement)}));
   }
 
   void OnDeclaration(const bn::epub::CssDeclaration& declaration) noexcept override {
@@ -182,6 +183,21 @@ class Listener final : public bn::epub::CssHandler {
             declaration.property == CssProperty::kBorderBottomWidth) {
           BN_FUZZ_CHECK(everywhere, "a border's width that is a word, other than one every property takes");
         }
+        const bool quote = value.keyword >= CssKeyword::kOpenQuote && value.keyword <= CssKeyword::kNoCloseQuote;
+        if (declaration.property == CssProperty::kContent) {
+          BN_FUZZ_CHECK(
+              quote || value.keyword == CssKeyword::kNone || value.keyword == CssKeyword::kNormal || everywhere,
+              "generated content that is not a word for a quote");
+        } else {
+          BN_FUZZ_CHECK(!quote, "a word for a quote, for another property");
+        }
+        if (declaration.property == CssProperty::kQuotes) {
+          BN_FUZZ_CHECK(value.keyword == CssKeyword::kNone || value.keyword == CssKeyword::kAuto || everywhere,
+                        "quotation marks that are not `none` or `auto`");
+        }
+        BN_FUZZ_CHECK(
+            declaration.property != CssProperty::kBeforeContent && declaration.property != CssProperty::kAfterContent,
+            "a declaration of a property that only a cascade sets");
         Add(std::uint32_t{std::to_underlying(value.keyword)});
         break;
       }

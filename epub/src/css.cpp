@@ -181,6 +181,16 @@ constexpr std::array<Word, 12> kListStyleTypes = {{{"none", CssKeyword::kNone},
                                                    {"upper-roman", CssKeyword::kUpperRoman}}};
 // The marker's position, which `list-style` may contain and CssReader skips.
 constexpr std::array<std::string_view, 2> kListStylePositions = {"inside", "outside"};
+// Which quotation marks quotes show. CssReader drops a list of marks.
+constexpr std::array<Word, 2> kQuotes = {{{"none", CssKeyword::kNone}, {"auto", CssKeyword::kAuto}}};
+// What a `::before` or `::after` generates: CssReader keeps only the
+// quotation marks, and reports an empty string as none.
+constexpr std::array<Word, 6> kContents = {{{"none", CssKeyword::kNone},
+                                            {"normal", CssKeyword::kNormal},
+                                            {"open-quote", CssKeyword::kOpenQuote},
+                                            {"close-quote", CssKeyword::kCloseQuote},
+                                            {"no-open-quote", CssKeyword::kNoOpenQuote},
+                                            {"no-close-quote", CssKeyword::kNoCloseQuote}}};
 // The line styles of a border.
 constexpr std::array<Word, 10> kBorderStyles = {{{"none", CssKeyword::kNone},
                                                  {"hidden", CssKeyword::kHidden},
@@ -375,6 +385,16 @@ class Declaring {
     }
     sink_.Declare(property, value, important_);
     return true;
+  }
+
+  // `content`: one of its keywords, or an empty string, which generates no
+  // more than none does.
+  bool Content(std::string_view text) const noexcept {
+    if (text == "\"\"" || text == "''") {
+      sink_.Declare(CssProperty::kContent, KeywordValue(CssKeyword::kNone), important_);
+      return true;
+    }
+    return Words(CssProperty::kContent, kContents, text);
   }
 
   // A property whose value is a length, or one of a set of keywords.
@@ -882,6 +902,10 @@ void Declare(const Sink& sink, std::string_view text) noexcept {
     understood = declaring.BorderWidth(CssProperty::kBorderTopWidth, value);
   } else if (is("border-bottom-width")) {
     understood = declaring.BorderWidth(CssProperty::kBorderBottomWidth, value);
+  } else if (is("quotes")) {
+    understood = declaring.Words(CssProperty::kQuotes, kQuotes, value);
+  } else if (is("content")) {
+    understood = declaring.Content(value);
   } else {
     known = false;
   }
@@ -1202,7 +1226,7 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
   std::uint32_t ids = 0;
   std::uint32_t classLike = 0;
   std::uint32_t elementLike = 0;
-  bool firstLetter = false;
+  CssPseudoElement pseudoElement = CssPseudoElement::kNone;
   CssCombinator combinator = CssCombinator::kFirst;
   bool wantPart = true;  // A part has to come next: the start, or after a `>` or a `+`.
 
@@ -1238,9 +1262,9 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
       }
       combinator = CssCombinator::kDescendant;
     }
-    if (firstLetter || compoundCount == compounds.size()) {
-      // Nothing may come after `::first-letter`, and there is room for
-      // only kMaxCompounds parts.
+    if (pseudoElement != CssPseudoElement::kNone || compoundCount == compounds.size()) {
+      // Nothing may come after a pseudo-element, and there is room for only
+      // kMaxCompounds parts.
       sink.Drop(CssDropped::kSelectorOther, whole);
       return false;
     }
@@ -1275,8 +1299,8 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
     }
     while (at < text.size() && !IsSpace(text[at]) && text[at] != '>' && text[at] != '+' && text[at] != '~') {
       const char mark = text[at];
-      if (firstLetter) {
-        sink.Drop(CssDropped::kSelectorOther, whole);  // Nothing may come after `::first-letter`, even in its own part.
+      if (pseudoElement != CssPseudoElement::kNone) {
+        sink.Drop(CssDropped::kSelectorOther, whole);  // Nothing may come after a pseudo-element, even in its own part.
         return false;
       }
       if (mark == '[') {
@@ -1334,8 +1358,10 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
         SkipBrackets(text, at);
       }
       element = element || name == "first-letter" || name == "first-line" || name == "before" || name == "after";
-      if (element && name == "first-letter") {
-        firstLetter = true;
+      if (element && (name == "first-letter" || name == "before" || name == "after")) {
+        pseudoElement = name == "first-letter" ? CssPseudoElement::kFirstLetter
+                        : name == "before"     ? CssPseudoElement::kBefore
+                                               : CssPseudoElement::kAfter;
         ++elementLike;
       } else if (!element && name == "link") {
         // A link is an element that has an `href`: the part tests for the
@@ -1379,7 +1405,7 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
     compounds[i].attributes = std::span<const CssAttribute>(attributes).subspan(attributeStart[i], attributeCount[i]);
   }
   const CssSelector selector = {.compounds = std::span<const CssCompound>(compounds).first(compoundCount),
-                                .firstLetter = firstLetter,
+                                .pseudoElement = pseudoElement,
                                 .specificity = (std::min<std::uint32_t>(ids, 255) << 16U) |
                                                (std::min<std::uint32_t>(classLike, 255) << 8U) |
                                                std::min<std::uint32_t>(elementLike, 255)};
@@ -1523,6 +1549,14 @@ const char* CssPropertyName(CssProperty property) noexcept {
       return "border-bottom-width";
     case CssProperty::kFontVariantNumeric:
       return "font-variant-numeric";
+    case CssProperty::kQuotes:
+      return "quotes";
+    case CssProperty::kContent:
+      return "content";
+    case CssProperty::kBeforeContent:
+      return "::before content";
+    case CssProperty::kAfterContent:
+      return "::after content";
   }
   return "unknown";
 }
@@ -1653,8 +1687,30 @@ const char* CssKeywordName(CssKeyword keyword) noexcept {
       return "outset";
     case CssKeyword::kOldstyleNums:
       return "oldstyle-nums";
+    case CssKeyword::kOpenQuote:
+      return "open-quote";
+    case CssKeyword::kCloseQuote:
+      return "close-quote";
+    case CssKeyword::kNoOpenQuote:
+      return "no-open-quote";
+    case CssKeyword::kNoCloseQuote:
+      return "no-close-quote";
   }
   return "unknown";
+}
+
+const char* CssPseudoElementName(CssPseudoElement pseudoElement) noexcept {
+  switch (pseudoElement) {
+    case CssPseudoElement::kNone:
+      return "";
+    case CssPseudoElement::kFirstLetter:
+      return "::first-letter";
+    case CssPseudoElement::kBefore:
+      return "::before";
+    case CssPseudoElement::kAfter:
+      return "::after";
+  }
+  return "?";
 }
 
 const char* CssUnitName(CssUnit unit) noexcept {

@@ -94,6 +94,34 @@ So when a sheet states what text is not (`font-weight: normal`, `font-style: nor
 Such a statement changes nothing, and if a sheet makes it for every paragraph, keeping it would make each block begin with a style item that leaves the text's style as it already was.
 As a result, the chapter holds text that an element made bold and the book made plain, including a heading's text, as plain text, and nothing records that the book made it plain.
 
+## Quotation marks
+
+The importer writes the quotation marks that CSS generates for an element, which the `StyleStack` reports ([Computed element styles](element-styles.md)).
+It writes the mark before the element's content as the element's first text, and the mark after it as the element's last, both in the style of the element's text.
+So `<q>go</q>` becomes “go” in the chapter's text.
+
+- **Which marks.**
+  The marks are those of the element's language, or of the book's language where no element around it names one.
+  `epub/quote_marks.h` holds the marks of the 103 languages whose marks in Unicode's Common Locale Data Repository (CLDR 49) differ from English's “ ” and ‘ ’.
+  The first subtag of a language's tag selects them, ignoring case, so `de-CH` has German's „ “ and ‚ ‘.
+  CLDR gives some scripts and regions marks of their own, and the importer uses four of them.
+  Chinese in its traditional script has 「 」 and 『 』, whether the tag names the script (`zh-Hant`) or a region where CLDR's likely script for Chinese is that one (`zh-TW`, `zh-HK` and 13 more).
+  Portuguese in Portugal (`pt-PT`), and in the 11 regions for which CLDR names Portugal's Portuguese as the parent, such as Angola (`pt-AO`), has « » and “ ”.
+  French in Canada (`fr-CA`) has ” “ inside « », and French in Switzerland (`fr-CH`) has ‹ › inside « ».
+  The others, such as Azerbaijani in Cyrillic, have their language's marks.
+  A language that is not among them has English's marks.
+- **How deeply quotations are nested** counts across the whole document, as in CSS, and decides between the two pairs.
+  An open quote shows the outer pair's mark when no quotation is open, and the inner pair's otherwise, and then adds one to the depth.
+  A close quote takes one from the depth, and shows the outer pair's mark when that closes the last open quotation, and the inner pair's otherwise.
+  A close quote when no quotation is open does nothing.
+  A quote that shows no mark (`no-open-quote`, `no-close-quote`, or any quote where `quotes` is `none`) still counts.
+  As in CSS, a quotation nested three deep has the inner pair's marks, like one nested two deep.
+- **What generates nothing.**
+  A picture and a `br` generate nothing, as in a browser.
+- **A mark is text like any other.**
+  It counts toward the block's length, and a mark before a block's first letter can be part of the block's drop cap (below).
+  The importer never composes a mark with combining marks written after it, because it never composes across a tag.
+
 ## Pictures
 
 A picture is an `img`, which names its file in `src`, or an SVG `image`, which names it in `href` with or without a prefix (`xlink:href`).
@@ -185,6 +213,7 @@ A quotation mark here is a single or double quotation mark, a guillemet, or the 
 
 A block's place in the document is where the last tag before its first text began, whether that tag opens or closes an element.
 For a block that an `hr`, a `br` or a picture begins, it is that element's own tag.
+For a block that a generated quotation mark begins, it is the tag that generated the mark: the element's start tag for the mark before its content, and its end tag for the mark after it.
 The place is the same whatever size of pieces the parser reads the document in, and whatever encoding the document uses.
 
 ## What goes wrong
@@ -223,7 +252,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 3, and the second is 11; `epub/chapter_import.h` lists the change that raised each.
+The first is 4, and the second is 11; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).
@@ -265,6 +294,7 @@ The twelve pages are worked out as follows.
 In one step, the parser reports the step's own piece of the document, and the one tag that an earlier piece began and this piece finishes ([XML](xml.md)).
 That text can begin a block every three bytes (`<hr/>a` is two blocks), which makes about 170 pairs of a rule and a one-character block.
 With the longest records a block may have, each pair occupies about 210 bytes of the segment.
+The quotation marks that the piece's tags generate, at most one for every two bytes, add fewer bytes of the segment for each byte of the document than those pairs do: an empty quotation (`<q/>`) adds two marks and a style item for four bytes of the document.
 The writer writes the blocks' records in the index into the segment a page at a time, when a page holds 256 of them, and the step can complete two such pages, of 4 KB each.
 An id in the step can complete a page of ids that earlier steps filled, another 4 KB.
 A paragraph continued in another block adds a block end, a link end, a block head and a style item.

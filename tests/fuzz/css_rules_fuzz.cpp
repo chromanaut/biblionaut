@@ -201,7 +201,8 @@ struct Said {
   std::uint32_t digest = 0;
   void Add(std::uint32_t value) noexcept { digest = (digest * 31U) + value; }
   void Add(const CssStyle& style) noexcept {
-    Add(style.set);
+    Add(static_cast<std::uint32_t>(style.set));
+    Add(static_cast<std::uint32_t>(style.set >> 32U));
     for (std::size_t property = 0; property < bn::epub::kCssProperties; ++property) {
       if (((style.set >> property) & 1U) != 0) {
         const CssValue& value = style.values[property];
@@ -242,9 +243,15 @@ void CheckElement(const bn::epub::ElementStyle& element, const CssStyle& firstLe
   BN_FUZZ_CHECK(!insideNothing || element.display == StyleDisplay::kNone,
                 "an element inside one that is nothing is something");
   said.Add(std::uint32_t{std::to_underlying(element.display)});
+  BN_FUZZ_CHECK(element.before <= bn::epub::StyleQuote::kNoClose && element.after <= bn::epub::StyleQuote::kNoClose,
+                "a quote that there is not");
   if (element.display == StyleDisplay::kNone) {
+    BN_FUZZ_CHECK(element.before == bn::epub::StyleQuote::kNone && element.after == bn::epub::StyleQuote::kNone,
+                  "an element that is nothing generates a quote");
     return;
   }
+  said.Add(std::uint32_t{std::to_underlying(element.before)} +
+           (std::uint32_t{std::to_underlying(element.after)} << 4U) + (element.noQuotes ? 256U : 0U));
   CheckText(element.text, stack, said);
   constexpr auto kMoved = static_cast<std::uint16_t>(bn::epub::kTextRaised | bn::epub::kTextLowered);
   BN_FUZZ_CHECK(element.display == StyleDisplay::kInline || (element.text.bits & kMoved) == 0,
@@ -496,14 +503,24 @@ Said Go(const CssRules& rules, std::span<const std::uint8_t> sheets, const std::
       if (element.display != bn::epub::StyleDisplay::kNone && deep < styleLevels) {
         bn::epub::ElementStyle passes;
         stack.Passes(deep, passes);
-        BN_FUZZ_CHECK(
-            passes.text == element.text && passes.align == element.align &&
-                passes.alignFromBook == element.alignFromBook && passes.hasIndent == element.hasIndent &&
-                passes.indent == element.indent && passes.indentFromBook == element.indentFromBook &&
-                passes.lineHeight == element.lineHeight && passes.lineHeightFromBook == element.lineHeightFromBook &&
-                passes.marker == element.marker && passes.markerFromBook == element.markerFromBook &&
-                passes.rightToLeft == element.rightToLeft && passes.spacesAsWritten == element.spacesAsWritten,
-            "what an open element is said to pass on is not what was said of it as it opened");
+        BN_FUZZ_CHECK(passes.text == element.text && passes.align == element.align &&
+                          passes.alignFromBook == element.alignFromBook && passes.hasIndent == element.hasIndent &&
+                          passes.indent == element.indent && passes.indentFromBook == element.indentFromBook &&
+                          passes.lineHeight == element.lineHeight &&
+                          passes.lineHeightFromBook == element.lineHeightFromBook && passes.marker == element.marker &&
+                          passes.markerFromBook == element.markerFromBook &&
+                          passes.rightToLeft == element.rightToLeft &&
+                          passes.spacesAsWritten == element.spacesAsWritten && passes.noQuotes == element.noQuotes,
+                      "what an open element is said to pass on is not what was said of it as it opened");
+        BN_FUZZ_CHECK(stack.After(deep) == element.after,
+                      "what an open element generates after its content is not what was said of it as it opened");
+      }
+      // An element that the stack does not store, or that is not shown,
+      // generates nothing, at its start or at its end.
+      if (deep >= styleLevels || element.display == bn::epub::StyleDisplay::kNone) {
+        BN_FUZZ_CHECK(element.before == bn::epub::StyleQuote::kNone && element.after == bn::epub::StyleQuote::kNone &&
+                          stack.After(deep) == bn::epub::StyleQuote::kNone,
+                      "an element too deep to keep, or not shown, generates a quote");
       }
 
       // DocumentBlocks reports the same for the element, and what its header

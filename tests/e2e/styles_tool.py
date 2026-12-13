@@ -44,6 +44,33 @@ summary table tbody td tfoot th thead tr ul xmp""".split())
 NOTHING = set("""area base basefont col colgroup datalist head link math meta noembed noframes param rp rt script
 source style template title track""".split())
 NOT_SHOWN = {"math", "rt"}
+QUOTES = {"open-quote", "close-quote", "no-open-quote", "no-close-quote"}
+# The marks that open and close a quotation, and a quotation inside another, in each language whose marks differ from
+# English's, as Unicode's CLDR 49 gives them (THIRD_PARTY.md), by the language's first subtag.
+ENGLISH_MARKS = "\u201C\u201D\u2018\u2019"
+QUOTE_MARKS = {"ady": "«»‘’", "agq": "„”‚’", "am": "«»‹›", "ar": "”“’‘", "ast": "«»“”", "bas": "«»„“", "be": "«»„“",
+               "bg": "„“„“", "blo": "«»“”", "bm": "«»“”", "br": "«»“”", "bs": "„”‘’", "bua": "«»„“", "ca": "«»“”",
+               "cs": "„“‚‘", "cv": "«»“”", "de": "„“‚‘", "dsb": "„“‚‘", "dua": "«»‘’", "dyo": "«»“”", "el": "«»“”",
+               "eo": "“”«»", "et": "„“‚‘", "eu": "«»“”", "ewo": "«»“”", "fa": "«»‹›", "ff": "„”‚’", "fi": "””’’",
+               "fr": "«»«»", "fur": "‘’“”", "gsw": "«»‹›", "he": "””’’", "hr": "„“‚‘", "hsb": "„“‚‘", "hu": "„”»«",
+               "hy": "«»«»", "ia": "‘’“”", "ie": "«»“”", "is": "„“‚‘", "it": "«»“”", "ja": "「」『』", "jgo": "«»‹›",
+               "ka": "„“«»", "kab": "«»“”", "kbd": "«»‘’", "kk": "«»“”", "kkj": "«»‹›", "ksf": "«»‘’", "ksh": "„“‚‘",
+               "ky": "«»„“", "lag": "””’’", "lb": "„“‚‘", "lij": "«»“”", "lld": "”“’‘", "lt": "„“„“", "luy": "„“‚‘",
+               "mg": "«»“”", "mk": "„“‚‘", "mua": "«»“”", "mzn": "«»‹›", "nb": "«»‘’", "nds": "„“‚‘", "nl": "‘’‘’",
+               "nmg": "„”«»", "nn": "«»‘’", "nnh": "«»“”", "no": "«»‘’", "oc": "«»«»", "os": "«»„“", "pl": "„”«»",
+               "pms": "«»“”", "prg": "„“„“", "rm": "«»‹›", "rn": "””’’", "ro": "„”«»", "ru": "«»„“", "rw": "«»‘’",
+               "sah": "«»„“", "sc": "«»“”", "se": "””’’", "sg": "«»“”", "shi": "«»„”", "sk": "„“‚‘", "sl": "„“‚‘",
+               "sn": "””’’", "sr": "„”’’", "st": "“’“”", "sv": "””’’", "syr": "”“’‘", "szl": "„”»«", "ti": "«»“”",
+               "tk": "“”“”", "tn": "“”“”", "tyv": "«»„“", "ug": "»«›‹", "uk": "«»„“", "ur": "”“’‘", "uz": "“”’‘",
+               "wae": "«»‹›", "yav": "«»«»", "yi": "””’’", "yue": "「」『』", "zgh": "«»„”"}
+# Where a script or a region gives a language marks of its own, in CLDR 49: Chinese in its traditional script, named in
+# the tag or likely in its region (likelySubtags); Portuguese in Portugal and in the regions whose parent is Portugal's
+# (parentLocales); and French in Canada and in Switzerland.
+TRADITIONAL_CHINESE = "「」『』"
+TRADITIONAL_CHINESE_REGIONS = {"au", "bn", "gb", "gf", "hk", "id", "mo", "pa", "pf", "ph", "sr", "th", "tw", "us", "vn"}
+PORTUGAL = "«»“”"
+PORTUGAL_REGIONS = {"ao", "ch", "cv", "fr", "gq", "gw", "lu", "mo", "mz", "pt", "st", "tl"}
+FRENCH_REGIONS = {"ca": "«»”“", "ch": "«»‹›"}
 HEADINGS = {"h1": (2000, 670), "h2": (1500, 830), "h3": (1170, 1000), "h4": (1000, 1330), "h5": (830, 1670),
             "h6": (670, 2330)}
 BOLD = {"b", "strong", "th"} | set(HEADINGS)
@@ -74,6 +101,31 @@ LENGTH = re.compile(r"^(-?)(\d+)(?:\.(\d+))?(px|em|rem|%)?$")
 
 # The most marks after a letter that are composed with it (epub::MarkComposer::kMostMarks).
 MOST_MARKS = 30
+
+
+def marks_of(tag: str) -> str:
+    """The quotation marks for a language tag: open, close, inner open and inner close. The script is a subtag of four
+    letters before the region, the region one of two letters, and a subtag of one character begins an extension."""
+    subtags = re.split("[-_]", css_tool.lower(tag))
+    first = subtags[0]
+    if not re.fullmatch("[a-z]{2,3}", first):
+        return ENGLISH_MARKS
+    script = region = ""
+    for subtag in subtags[1:]:
+        if len(subtag) == 1:
+            break
+        if not script and re.fullmatch("[a-z]{4}", subtag):
+            script = subtag
+        elif re.fullmatch("[a-z]{2}", subtag):
+            region = subtag
+            break
+    if first == "zh" and (script == "hant" if script else region in TRADITIONAL_CHINESE_REGIONS):
+        return TRADITIONAL_CHINESE
+    if first == "pt" and region in PORTUGAL_REGIONS:
+        return PORTUGAL
+    if first == "fr" and region in FRENCH_REGIONS:
+        return FRENCH_REGIONS[region]
+    return QUOTE_MARKS.get(first, ENGLISH_MARKS)
 
 
 def composed_pair(first: str, second: str) -> str | None:
@@ -274,6 +326,13 @@ class Inside:
         self.spaces_as_written = False
         self.lists = 0
         self.in_list = False
+        self.no_quotes = False
+
+
+class Generated(str):
+    """Text that an element generates before its content, or after it (`after`)."""
+
+    after = False
 
 
 class Element:
@@ -285,6 +344,8 @@ class Element:
         self.content: list[Element | str] = []
         self.said: dict[str, str] = {}
         self.first_letter: dict[str, str] = {}
+        # The `content` of the rules for its `::before` and its `::after`, by "before" and "after".
+        self.generated: dict[str, str] = {}
         # Its computed style, by name, for the tests that build on it; "display" alone for display none.
         self.came: dict = {}
         # Where its opening tag and its closing tag began in the document, in bytes.
@@ -294,19 +355,23 @@ class Element:
 class Styles:
     """The computed style of every element of a document, as the lines that the tool prints."""
 
-    def __init__(self, sheets: list[bytes], document: bytes, known: list, entity=None) -> None:
+    def __init__(self, sheets: list[bytes], document: bytes, known: list, entity=None,
+                 language: str | None = None) -> None:
         # `entity` returns, from its name, the text for a reference to an entity that the document does not declare;
-        # without it, every such reference is "&".
+        # without it, every such reference is "&". Given the book's language, it puts the quotation marks that the
+        # elements generate into their content, as the importer writes them (and as the tool does not).
         # The declarations for each element, from the Python cascade, in the elements' order.
         cascade, _ = css_cascade_tool.cascade_lines(sheets, document, known)
-        said: list[tuple[dict, dict]] = []
+        said: list[tuple[dict, dict, dict]] = []
         for line in cascade:
             text = line.decode("latin-1")
             if text.startswith("< "):
-                said.append(({}, {}))
+                said.append(({}, {}, {}))
             elif text[:2] in ("P ", "F "):
                 name, _, value = text[2:].partition(": ")
                 said[-1][text[0] == "F"][name] = value
+            elif text[:2] in ("B ", "A "):
+                said[-1][2]["before" if text[0] == "B" else "after"] = text[2:].partition(": ")[2]
 
         # The document, whole, as a tree.
         root: list[Element] = []
@@ -316,7 +381,7 @@ class Styles:
         def start(name: str, attributes: dict[str, str]) -> None:
             nonlocal count
             element = Element(name, attributes)
-            element.said, element.first_letter = said[count]
+            element.said, element.first_letter, element.generated = said[count]
             element.at = parser.CurrentByteIndex
             count += 1
             (open_elements[-1].children if open_elements else root).append(element)
@@ -364,6 +429,44 @@ class Styles:
                          "breaks_avoided_before": 0, "not_shown": 0}
         for element in root:
             self.go(element, [], 0, False)
+        if language is not None:
+            self.quotes = 0
+            for element in root:
+                self.generate(element, language)
+
+    def generate(self, element: Element, language: str) -> None:
+        """Puts the marks that an element and everything inside it generate into their content, in the document's
+        order, counting how deeply quotations are nested as it goes. A picture and a line end generate nothing."""
+        came = element.came
+        if came["display"] == "none":
+            return
+        name = css_tool.lower(element.name)
+        generates = name not in ("br", "img") and name.rpartition(":")[2] != "image"
+        if generates:
+            mark = self.mark(came, came["before"], language)
+            if mark:
+                element.content.insert(0, Generated(mark))
+        for child in element.children:
+            self.generate(child, language)
+        if generates:
+            mark = self.mark(came, came["after"], language)
+            if mark:
+                element.content.append(Generated(mark))
+                element.content[-1].after = True
+
+    def mark(self, came: dict, quote: str, language: str) -> str:
+        """What a quote writes, as CSS counts quotes: an open quote shows the mark for the depth before it, and a close
+        quote the mark for the depth after it, and none if no quotation is open."""
+        opens = quote in ("open-quote", "no-open-quote")
+        if quote == "none" or (not opens and self.quotes == 0):
+            return ""
+        self.quotes += 1 if opens else -1
+        inner = self.quotes > (1 if opens else 0)
+        if came["no_quotes"] or quote.startswith("no-"):
+            return ""
+        number = came["text"].language
+        marks = marks_of(self.languages[number - 1] if number else language)
+        return marks[(2 if inner else 0) + (0 if opens else 1)]
 
     def language(self, tag: str, outside: int) -> int:
         as_bytes = css_cascade_tool.bytes_as_text(tag)
@@ -613,6 +716,25 @@ class Styles:
         elif said.get("break-inside") == "inherit":
             self.left_out["inherits_of_own"] += 1
 
+        # What it generates before and after its content: a `q` its quotes, until the book's rules say otherwise.
+        # An element too deep to keep generates nothing. `quotes` is inherited, and only `none` hides the marks.
+        generates = {"before": "none", "after": "none"}
+        if depth < LEVELS:
+            for which, given in (("before", "open-quote"), ("after", "close-quote")):
+                generates[which] = given if name == "q" else "none"
+                asked = element.generated.get(which)
+                if asked == "inherit":
+                    self.left_out["inherits_of_own"] += 1
+                elif asked is not None:
+                    generates[which] = asked if asked in QUOTES else "none"
+                if generates[which] != "none":
+                    out.append(f"C {which}: {generates[which]}")
+        now.no_quotes = outside.no_quotes
+        if said.get("quotes") not in (None, "inherit"):
+            now.no_quotes = said["quotes"] == "none"
+        if now.no_quotes:
+            out.append("C quotes: none")
+
         # Its first letter.
         letter, floated = None, False
         if element.first_letter:
@@ -625,7 +747,8 @@ class Styles:
                         "auto": is_auto, "sizes": sizes, "floated": said.get("float") in ("left", "right"),
                         "break_before": before == "always", "break_after": after == "always", "keep": keep,
                         "keep_from_book": keep_from_book, "keep_together": said.get("break-inside") == "avoid",
-                        "letter": letter, "letter_floated": floated, "borders": borders}
+                        "letter": letter, "letter_floated": floated, "borders": borders,
+                        "before": generates["before"], "after": generates["after"], "no_quotes": now.no_quotes}
         return now
 
 
@@ -667,6 +790,9 @@ p.plain::first-letter { font-variant: small-caps }
 .center { text-align: center } .end { text-align: end } .hang { text-indent: -2em; padding-left: 2em }
 ol.toc { list-style-type: none } ul.sq { list-style: square inside } .roman { list-style-type: upper-roman }
 .reset { list-style: initial; margin: initial; text-indent: initial } .keep { break-after: avoid }
+.nq { quotes: none } .aq { quotes: auto } .iq { quotes: initial } q.plain::before, q.plain::after { content: '' }
+.say::before { content: open-quote } .say::after { content: close-quote } q.inh::after { content: inherit }
+q.no::before { content: no-open-quote } q.no::after { content: normal; content: no-close-quote }
 """
 
 DOCUMENT = """<?xml version="1.0" encoding="utf-8"?>
@@ -710,6 +836,8 @@ written <span>inside</span></pre><p><tt>tt</tt><samp>s</samp><var>v</var><cite>c
 <p style="font-size: 2em; margin-top: 1em; text-indent: 1em; line-height: 2">Twice the size, and its ems.</p>
 <math><mi>x</mi></math><ruby>base<rt>note</rt><rp>(</rp></ruby><unknown>an element nothing knows</unknown>
 <DIV CLASS="center"><P>In capitals.</P></DIV><svg><title>t</title></svg>
+<p class="nq">She said <q>yes <q class="aq">and</q></q> <span class="say iq">this</span> <q class="plain">plain</q>
+<q class="inh no">x</q><Q>capital</Q><q class="gone">gone</q><q hidden="">hidden</q></p>
 </body>
 </html>
 """.encode()
@@ -744,10 +872,12 @@ def random_sheet(rng: random.Random) -> bytes:
         "border-style": ["none", "solid none", "none none solid", "inherit"], "border-width": ["0", "1px 0 3px"],
         "border-top-style": ["solid", "none", "hidden", "inherit", "initial"],
         "border-bottom-width": ["0", "1px", "inherit", "initial", "0.1em"],
+        "quotes": ["none", "auto", "inherit", "initial"],
+        "content": ["open-quote", "close-quote", "no-open-quote", "no-close-quote", "none", "''", "inherit", "normal"],
     }
     selectors = ["html", "body", "p", "div", "span", "h1", "h3", "li", "ul", "ol", "i", "b", "sup", "td", "pre", "u",
                  ".a", ".b", ".c", "p.a", "div .b", "li > .c", "*", "p::first-letter", ".a::first-letter", "blockquote",
-                 "hr", "hr.a"]
+                 "hr", "hr.a", "q::before", "q::after", ".b::after", "p:before", "q"]
     lines = []
     for _ in range(rng.randrange(2, 16)):
         chosen = ", ".join(rng.sample(selectors, rng.randrange(1, 3)))

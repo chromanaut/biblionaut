@@ -24,7 +24,8 @@
 //     "[epub|type~='chapter']"), joined by the descendant combinator
 //     ("div p"), the child combinator ("div > p") or the next-sibling
 //     combinator ("h2 + p"), with `*` for any element and `:link` read
-//     as `[href]`. It reads `::first-letter`, for drop caps. It
+//     as `[href]`. It reads `::first-letter`, for drop caps, and
+//     `::before` and `::after`, for the quotation marks they generate. It
 //     drops a selector that contains anything else (any other pseudo-class
 //     or pseudo-element, `~`, a namespace prefix on an element name), and
 //     drops a rule whose selectors were all dropped.
@@ -97,12 +98,29 @@ enum class CssProperty : std::uint8_t {
   // figures. `font` and `font-variant` set it to normal, because CSS makes
   // it part of each.
   kFontVariantNumeric,
+  // Which quotation marks an open quote and a close quote show: none, or
+  // auto for those of the element's language. CssReader drops a value that
+  // lists the marks.
+  kQuotes,
+  // What a `::before` or `::after` rule generates: none, normal,
+  // open-quote, close-quote, no-open-quote or no-close-quote. CssReader
+  // reports an empty string as none, which generates nothing either, and
+  // drops any other value. A cascade reads it only from a rule for one of
+  // those two pseudo-elements, and returns it as one of the next two.
+  kContent,
+  // What the element's `::before` and `::after` generate: the `content`
+  // that the rules for them set. Only a cascade sets these; CssReader
+  // never reports them.
+  kBeforeContent,
+  kAfterContent,
 };
 
 // How many properties there are.
-inline constexpr std::size_t kCssProperties = std::size_t{std::to_underlying(CssProperty::kFontVariantNumeric)} + 1;
+inline constexpr std::size_t kCssProperties = std::size_t{std::to_underlying(CssProperty::kAfterContent)} + 1;
 
-// The name of a property as CSS writes it: "font-style", "margin-top", ...
+// The name of a property as CSS writes it: "font-style", "margin-top", ...;
+// "::before content" and "::after content" for the two that only a cascade
+// sets.
 const char* CssPropertyName(CssProperty property) noexcept;
 
 // The keywords that a value can be.
@@ -169,10 +187,14 @@ enum class CssKeyword : std::uint8_t {
   kInset,
   kOutset,
   kOldstyleNums,
+  kOpenQuote,
+  kCloseQuote,
+  kNoOpenQuote,
+  kNoCloseQuote,
 };
 
 // How many keywords there are.
-inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kOldstyleNums)} + 1;
+inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kNoCloseQuote)} + 1;
 
 // The keyword in CSS: "inherit", "small-caps", ... ("none" for kNone).
 const char* CssKeywordName(CssKeyword keyword) noexcept;
@@ -292,17 +314,28 @@ struct CssCompound {
   std::span<const CssAttribute> attributes;   // What its attributes must be, all of them.
 };
 
+// The pseudo-element that a selector ends in, which says what part of the
+// element the rule styles.
+enum class CssPseudoElement : std::uint8_t {
+  kNone,         // The element itself.
+  kFirstLetter,  // `::first-letter`: its first letter.
+  kBefore,       // `::before`: what CSS generates before its content.
+  kAfter,        // `::after`: what CSS generates after its content.
+};
+
+// "", "::first-letter", "::before" or "::after".
+const char* CssPseudoElementName(CssPseudoElement pseudoElement) noexcept;
+
 // One selector: its parts, from the outermost to the one that the rule
 // styles. Its text is valid only while the handler call that receives it
 // is running.
 struct CssSelector {
   std::span<const CssCompound> compounds;
-  // It ends in `::first-letter`: the rule styles the element's first
-  // letter, not the element.
-  bool firstLetter = false;
+  // The part of the element that the rule styles.
+  CssPseudoElement pseudoElement = CssPseudoElement::kNone;
   // Its specificity, by which CSS ranks it against other selectors, the
   // greater winning: the count of ids, then of classes (and attributes, and
-  // `:link`), then of element names (and `::first-letter`), eight bits
+  // `:link`), then of element names (and the pseudo-element), eight bits
   // each.
   std::uint32_t specificity = 0;
 };

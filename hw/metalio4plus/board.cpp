@@ -5,12 +5,14 @@
 #include <esp_err.h>
 #include <esp_heap_caps.h>
 #include <esp_rom_sys.h>
+#include <esp_sleep.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <hal/usb_serial_jtag_ll.h>
 
 #include <array>
 #include <atomic>
+#include <cinttypes>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -30,6 +32,16 @@ constexpr std::uint32_t kClockHz = 400000;
 // As on the T5 (t5/board.cpp): a timeout shorter than FreeRTOS's tick is no
 // time at all.
 constexpr int kTimeoutMs = 20;
+
+// The expander's interrupt line, which it pulls low when any of its inputs
+// changes until its inputs are read, as the maker's firmware has it.
+constexpr gpio_num_t kPinExpanderInterrupt = GPIO_NUM_2;
+
+// The lines of the expander's port 0 and port 1 that ParkMetalio4PlusForSleep()
+// switches off: the camera's and the screen's power (P05), and the power of
+// the modem, Bluetooth and the amplifier (P14).
+constexpr unsigned kCameraScreenPower = 0x20U;  // P05.
+constexpr unsigned kRadioPower = 0x10U;         // P14.
 
 // The BOOT key, which the maker's firmware reads on GPIO61.
 constexpr gpio_num_t kPinBoot = GPIO_NUM_61;
@@ -101,6 +113,9 @@ i2c_master_dev_handle_t expander = nullptr;
 // The expander's registers before the firmware changed them.
 ExpanderRegisters expanderFound{};
 bool expanderFoundRead = false;
+// Its two ports' outputs before ParkMetalio4PlusForSleep() changed them.
+std::array<std::uint8_t, 2> outputsBeforeSleep{};
+bool parked = false;
 
 bool AddDevice(std::uint8_t address, i2c_master_dev_handle_t& device) noexcept {
   i2c_device_config_t config = {};
@@ -335,6 +350,49 @@ void SayPower() noexcept {
                    int{current.milliamps}, unsigned{current.remainingMah}, unsigned{current.fullMah},
                    unsigned{current.percent});
   }
+  const SleepReport sleep = Metalio4PlusLastSleep();
+  if (sleep.slept) {
+    // The charge it gave, at the gauge's resolution of 1 mAh, over the time
+    // asleep, as an average in microamps; none where USB power charged the
+    // battery meanwhile.
+    const std::int32_t mah = std::int32_t{sleep.mahBefore} - std::int32_t{sleep.mahAfter};
+    char average[48] = "";
+    if (!sleep.onUsb && sleep.ms != 0 && mah >= 0) {
+      const std::int64_t microamps = (std::int64_t{mah} * 3600000000LL) / std::int64_t{sleep.ms};
+      (void)std::snprintf(average, sizeof(average), ", about %" PRId64 " uA", microamps);
+    }
+    esp_rom_printf(
+        "Metalio 4 Plus: the last sleep, which ended %lu starts ago, lasted %lu s%s, in which the chip woke "
+        "%lu times; the battery went from %u to %u mAh%s\n",
+        static_cast<unsigned long>(sleep.startsAgo), static_cast<unsigned long>(sleep.ms / 1000),
+        sleep.onUsb ? " partly on USB power" : "", static_cast<unsigned long>(sleep.wakes), unsigned{sleep.mahBefore},
+        unsigned{sleep.mahAfter}, average);
+    // Which inputs the wakes found changed, by name where the board says.
+    char changed[200] = "";
+    std::size_t length = 0;
+    for (std::size_t input = 0; input < sleep.changes.size(); ++input) {
+      if (sleep.changes[input] == 0 || length + 32 >= sizeof(changed)) {
+        continue;
+      }
+      const unsigned port = input < 8 ? 0U : 1U;
+      const auto bit = static_cast<unsigned>(input % 8);
+      const char* name = input == 8    ? " (volume up)"
+                         : input == 9  ? " (volume down)"
+                         : input == 15 ? " (power)"
+                         : input == 7  ? " (PWR_GOOD)"
+                                       : "";
+      length += static_cast<std::size_t>(std::snprintf(changed + length, sizeof(changed) - length, "%sP%u%u%s %u",
+                                                       length == 0 ? "" : ", ", port, bit, name,
+                                                       unsigned{sleep.changes[input]}));
+    }
+    esp_rom_printf("Metalio 4 Plus: in it, the inputs that changed as the chip woke: %s; none changed in %lu wakes\n",
+                   length == 0 ? "none" : changed, static_cast<unsigned long>(sleep.unchanged));
+    esp_rom_printf(
+        "Metalio 4 Plus: in it, %lu light sleeps tried, %lu of them not slept; the last returned %ld and "
+        "woke for causes %08lX\n",
+        static_cast<unsigned long>(sleep.tries), static_cast<unsigned long>(sleep.failed),
+        static_cast<long>(sleep.lastError), static_cast<unsigned long>(sleep.lastCauses));
+  }
   const ChargerReport charger = Metalio4PlusCharger();
   if (!charger.ok) {
     esp_rom_printf("Metalio 4 Plus: charger: no answer at 0x6B\n");
@@ -402,6 +460,79 @@ bool SetMetalio4PlusPanelLines(unsigned lines) noexcept {
 
 bool ReadMetalio4PlusKeys(std::uint8_t& inputs) noexcept {
   return IsMetalio4Plus() && ReadExpander(kExpanderInputs + 1, &inputs, 1);
+}
+
+bool ParkMetalio4PlusForSleep() noexcept {
+  std::array<std::uint8_t, 2> outputs{};
+  if (!IsMetalio4Plus() || !ReadExpander(kExpanderOutputs, outputs.data(), outputs.size())) {
+    return false;
+  }
+  // The sleep parks the board again after each wake that is not for the
+  // power button: only the first park finds the outputs as they were.
+  if (!parked) {
+    outputsBeforeSleep = outputs;
+    parked = true;
+  }
+  // A line that is an input stays as it is: its output register drives
+  // nothing.
+  const bool cut =
+      WriteExpander(kExpanderOutputs, static_cast<std::uint8_t>(unsigned{outputs[0]} & ~kCameraScreenPower)) &&
+      WriteExpander(kExpanderOutputs + 1, static_cast<std::uint8_t>(unsigned{outputs[1]} & ~kRadioPower));
+  HoldMetalio4PlusCardLow();
+  return cut;
+}
+
+bool UnparkMetalio4PlusAfterSleep() noexcept {
+  if (!parked) {
+    return true;
+  }
+  parked = false;
+  return WriteExpander(kExpanderOutputs, outputsBeforeSleep[0]) &&
+         WriteExpander(kExpanderOutputs + 1, outputsBeforeSleep[1]);
+}
+
+LightSleepTry LightSleepUntilExpanderChanges() noexcept {
+  LightSleepTry tried;
+  if (!IsMetalio4Plus()) {
+    return tried;
+  }
+  gpio_config_t config = {};
+  config.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinExpanderInterrupt)};
+  config.mode = GPIO_MODE_INPUT;
+  config.pull_up_en = GPIO_PULLUP_ENABLE;
+  (void)gpio_config(&config);
+  // Reading both input registers releases the line.
+  std::array<std::uint8_t, 2> inputs{};
+  bool high = false;
+  for (int waited = 0; waited <= kWakeLineWaitMs && !high; waited += 20) {
+    (void)ReadExpander(kExpanderInputs, inputs.data(), inputs.size());
+    high = gpio_get_level(kPinExpanderInterrupt) != 0;
+    if (!high) {
+      vTaskDelay(pdMS_TO_TICKS(20));
+    }
+  }
+  tried.lineHigh = high;
+  if (!high) {
+    return tried;
+  }
+  tried.error = esp_sleep_enable_ext1_wakeup_io(1ULL << unsigned{std::to_underlying(kPinExpanderInterrupt)},
+                                                ESP_EXT1_WAKEUP_ANY_LOW);
+  if (tried.error != ESP_OK) {
+    return tried;
+  }
+  tried.error = esp_light_sleep_start();
+  tried.slept = tried.error == ESP_OK;
+  // At once, while the key that woke the chip is still down.
+  std::array<std::uint8_t, 2> after{};
+  tried.keysRead = ReadExpander(kExpanderInputs, after.data(), after.size());
+  if (tried.keysRead) {
+    tried.keys = after[1];
+    tried.changed = static_cast<std::uint16_t>((unsigned{inputs[0]} ^ unsigned{after[0]}) |
+                                               ((unsigned{inputs[1]} ^ unsigned{after[1]}) << 8U));
+  }
+  tried.causes = esp_sleep_get_wakeup_causes();
+  (void)esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_EXT1);
+  return tried;
 }
 
 void ConnectMetalio4PlusUsb(bool connect) noexcept {

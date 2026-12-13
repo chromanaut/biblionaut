@@ -115,8 +115,21 @@ ESP-IDF's driver for the USB-Serial-JTAG unit then sent nothing more: it moves t
 So when a host connects after USB power returns, the timer writes one line straight into the unit, as the ROM writes, and the host's collecting it sets the driver going again.
 On the device, the firmware's output then resumed, with the lines that the driver had buffered while the cable was out, and only the line in flight at the unplug was lost.
 
+Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)): once the panel is asleep, the port's `Sleep()` waits for the power button and then restarts the chip, so the device wakes with a fresh start.
+On its battery, the port sleeps lightly meanwhile, as the maker's firmware does for standby.
+It switches off the camera's and the screen's power (P05) and the power of the modem, Bluetooth and the amplifier (P14), holds the card's six lines low, and puts the chip into light sleep until the expander's interrupt line (GPIO2) falls, as it does whenever one of the expander's inputs changes.
+As the chip wakes, the port reads the keys at once, while the key that woke it is still down, and sleeps again unless the power button is down: a volume key, or a key released, does not wake the device.
+The power button must then stay down for 0.6 s, as long as any button takes to count as held, or the port sleeps again, so that a bump of the button, in a bag or as the device is held, does not wake the device; on USB power, the same hold restarts the chip.
+Light sleep, which wakes in milliseconds, makes that possible: after a deep sleep, the chip would take about 0.8 s to reach the firmware's first code, most of it in testing the PSRAM, by which time a short press is over.
+On USB power, the chip stays awake, so that a computer can still reach the console and flash it, and the port looks at the power button every 20 ms.
+
+Before it restarts, the port records what the sleep cost, in memory that a restart keeps, and the startup report logs it ([The startup report](#the-startup-report)): how long the device slept, how many times the chip woke, and the battery's remaining charge before and after, from which it estimates the current.
+The gauge counts the charge in whole milliampere-hours, so the estimate means something only after hours of sleep.
+The record also counts the light sleeps the port tried and those that did not sleep, with what the last returned and what woke the chip from it, and, for each of the expander's inputs, the wakes that found it changed: a key's press and its release are a wake each.
+On the device, a volume key pressed and released did not wake the device, and the power button did; in a sleep of 14 minutes in which no key was pressed, the chip woke only for the power button.
+
 The port does not switch the device off: the maker's firmware does that with a train of pulses on the expander's P13, which this firmware does not send.
-The device stays awake and at full speed.
+While it is awake, the device stays at full speed.
 
 ## The panel
 
@@ -179,6 +192,7 @@ It prints:
 - the clock's first sixteen registers;
 - the motion sensor's and the touch controller's IDs;
 - the battery as the gauge measures it, the charger's part and status, and whether the port's setup of the charger succeeded;
+- where the port has recorded a sleep since the battery or USB power was last cut: how many starts ago it ended, what it cost, how many light sleeps the port tried in it, how many of them did not sleep, what woke the chip from the last, and which of the expander's inputs had changed at each wake;
 - the level of BOOT;
 - and the PSRAM, of which it writes and reads back a quarter of a megabyte.
 
@@ -200,6 +214,17 @@ Metalio 4 Plus: PSRAM: 16384 KB, 16381 KB free; 256 KB written and read back cor
 ```
 
 In this report the clock has never been set: the top bit of its seconds register (0xA5) reports that its voltage dropped, and its month is 0.
+After a sleep, the report has three more lines, here after a sleep of 14 minutes that began on USB power, in which no key was pressed until the power button:
+
+```
+Metalio 4 Plus: the last sleep, which ended 1 starts ago, lasted 838 s partly on USB power, in which the chip woke 1 times; the battery went from 1394 to 1390 mAh
+Metalio 4 Plus: in it, the inputs that changed as the chip woke: P17 (power) 1; none changed in 0 wakes
+Metalio 4 Plus: in it, 1 light sleeps tried, 0 of them not slept; the last returned 0 and woke for causes 00000008
+```
+
+The causes are ESP-IDF's mask of wake causes (`esp_sleep_get_wakeup_causes()`), in which bit 3, the expander's line, is the only cause the port sets.
+Where USB power was present for any part of the sleep, the battery charged meanwhile, and the first line gives no estimate of the current.
+
 A firmware built with the panel adds a line at its first refresh, with the TPS65185's revision and VCOM:
 
 ```

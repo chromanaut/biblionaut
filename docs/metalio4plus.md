@@ -27,7 +27,7 @@ On I2C (GPIO 0 for data, 1 for the clock):
 | 0x68 | TPS65185 | Brings the panel's voltages up and down at each refresh; answers only while it is awake |
 | 0x38 | FT6336U touch controller | Reads it every 5 ms for touch ([The keys and touch](#the-keys-and-touch)) |
 | 0x55 | BQ27220 battery gauge | Reads the battery through it ([Power](#power)) |
-| 0x6B | CX25601N charger | Reads its part and status, for the startup report and for USB power |
+| 0x6B | CX25601N charger | Sets it up as the maker's firmware does, reads whether USB power is present, and reads its part and status for the startup report ([Power](#power)) |
 | 0x19 | SC7A20H motion sensor | Reads its WHO_AM_I register once, for the startup report |
 
 The expander's port 0 controls the TPS65185: VCOM_CTRL on P00, PWRUP on P01 and WAKEUP on P02, and the TPS65185's PWR_GOOD comes back on P07.
@@ -90,9 +90,30 @@ Before it starts the bus, it releases any hold on the six pins, because the make
 The power port reads the battery through the BQ27220 (`hw/metalio4plus/power.cpp`, `hw/esp32/battery_gauge.h`).
 The gauge holds TI's default capacity of 3,000 mAh, not that of the board's 2,000 mAh battery, so its remaining charge and percentage are not the battery's.
 
-The port reads whether USB power is present from the charger's status register (0x1E), as the maker's firmware does: bits 0 to 2 give the input, and bits 3 and 4 whether it is charging.
-On an E-Ink 4 Plus with USB power present and the battery charging, the input bits read as no input, so the port reports no USB power.
-Which bit shows USB power is not known yet.
+When the firmware starts, before the startup report, the port sets the CX25601N up as the maker's firmware does at every start, in the same order (`hw/metalio4plus/power.cpp`).
+It turns off the charger's detection of the adapter on D+ and D-, which would limit the charging current to 500 mA on a computer's port.
+It takes the input out of high impedance, and turns off the charger's I2C watchdog, which would otherwise return every register to its default.
+It writes three private registers after the charger's unlock sequence, sets five more fields whose meaning is not documented, and enables charging.
+It leaves the charging voltage and currents at the charger's own defaults, where the maker's firmware sets 4.4 V and 500 mA.
+
+The port reads whether USB power is present from bit 7 of the charger's register 0x1F, which the charger sets while no USB power reaches it.
+On the device the register reads 0x80 on the battery and 0x00 on a computer's port; the maker's driver does not read it.
+The input bits of the status register (0x1E, bits 0 to 2), which the maker's firmware reads, are no sign of USB power once D+ and D- detection is off: they read "none" while the charger charges from a computer's port.
+A timer asks the charger four times a second.
+
+GPIO36 drives an analog switch between the USB socket and the S31's two USB units.
+High connects the socket to the USB-Serial-JTAG unit, through which the console and flashing pass, and low connects it to the high-speed unit, which the maker's firmware uses to offer the card to a computer as a disk.
+While GPIO36 is high and no USB power reaches the board, the board leaves a voltage on the socket's VBUS.
+A computer's USB-C port supplies power only to a device whose VBUS starts at zero.
+So after an unplug, a Mac's port neither attached the board nor powered it when the cable was plugged in again, and the board ran on its battery until it restarted; a charger with a USB-A socket, which supplies power without that check, charged it.
+The timer therefore drives GPIO36 low and turns off the USB-Serial-JTAG unit's pad while no USB power is present, and drives GPIO36 high and turns the pad on when power comes (`ConnectMetalio4PlusUsb()`, `hw/metalio4plus/board.h`).
+On the device, turning off the pad alone let no computer attach in 45 seconds, and driving GPIO36 low as well let a Mac attach within a second.
+Whether driving GPIO36 low alone would do has not been tried.
+With the timer, a Mac attached the board as soon as the cable went back in, and found its console a second later.
+
+ESP-IDF's driver for the USB-Serial-JTAG unit then sent nothing more: it moves the next part of its buffer into the unit only when the host has collected the last part, and after the replug that did not happen.
+So when a host connects after USB power returns, the timer writes one line straight into the unit, as the ROM writes, and the host's collecting it sets the driver going again.
+On the device, the firmware's output then resumed, with the lines that the driver had buffered while the cable was out, and only the line in flight at the unplug was lost.
 
 The port does not switch the device off: the maker's firmware does that with a train of pulses on the expander's P13, which this firmware does not send.
 The device stays awake and at full speed.
@@ -149,7 +170,7 @@ The panel lies in the board as in the T5 and the PaperS3, turned a quarter clock
 ## The startup report
 
 After the line that names the firmware, the E-Ink 4 Plus's firmware prints on the console what it found on the board (`SayMetalio4PlusBoard()`, `hw/metalio4plus/board.h`).
-It changes no setting on the board's chips.
+The report itself changes no setting on the board's chips; the power port, which starts just before it, sets up the charger ([Power](#power)).
 It prints:
 
 - which addresses answer on I2C;
@@ -157,28 +178,28 @@ It prints:
 - the TPS65185's control lines;
 - the clock's first sixteen registers;
 - the motion sensor's and the touch controller's IDs;
-- the battery as the gauge measures it, and the charger's part and status;
+- the battery as the gauge measures it, the charger's part and status, and whether the port's setup of the charger succeeded;
 - the level of BOOT;
 - and the PSRAM, of which it writes and reads back a quarter of a megabyte.
 
 For example:
 
 ```
-Biblionaut 0.1.0-dev+c853797a (metalio4plus)
+Biblionaut 0.1.0-dev+f4b51151 (metalio4plus)
 Metalio 4 Plus: devices answer on I2C at 0x19 0x20 0x38 0x51 0x55 0x6B
 Metalio 4 Plus: expander at 0x20, as found: inputs A0 B7, outputs 20 14, polarity 00 00, configuration C0 E3
 Metalio 4 Plus: expander at 0x20, now: inputs A0 B7, outputs 20 14, polarity 00 00, configuration C0 E3
 Metalio 4 Plus: panel power: WAKEUP low, PWRUP low, VCOM_CTRL low; PWR_GOOD reads high, and the TPS65185 sleeps
-Metalio 4 Plus: clock: registers 00 to 0F: 00 80 B0 A7 92 97 B1 20 00 FF D0 F7 F7 B0 33 7F
+Metalio 4 Plus: clock: registers 00 to 0F: 00 80 A5 D6 A0 98 A2 20 00 FF D0 F7 F7 A4 27 7F
 Metalio 4 Plus: motion sensor: at 0x19, WHO_AM_I 11
 Metalio 4 Plus: touch: chip ID 64, an FT6336U, firmware 04
-Metalio 4 Plus: battery: 4374 mV, 0 mA, 2999 of 3000 mAh (100 percent)
-Metalio 4 Plus: charger: part 02, status 10: input none; charging at constant voltage
+Metalio 4 Plus: battery: 4032 mV, 863 mA, 890 of 2872 mAh (31 percent)
+Metalio 4 Plus: charger: part 02, status 08: input none; charging at constant current; set up as the maker's firmware sets it up
 Metalio 4 Plus: BOOT key (GPIO61) reads high
 Metalio 4 Plus: PSRAM: 16384 KB, 16381 KB free; 256 KB written and read back correctly
 ```
 
-In this report the clock has never been set: the top bit of its seconds register (0xB0) reports that its voltage dropped, and its month is 0.
+In this report the clock has never been set: the top bit of its seconds register (0xA5) reports that its voltage dropped, and its month is 0.
 A firmware built with the panel adds a line at its first refresh, with the TPS65185's revision and VCOM:
 
 ```

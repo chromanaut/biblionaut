@@ -29,7 +29,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires |
 | The fonts image in flash | Yes | Yes | Yes | Yes | Not tried |
 | The battery | Its voltage | Not read | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge |
-| Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage | Not yet |
+| Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage | Yes, from its charger |
 | Switching off (only the power check requests it) | Yes | No | Yes, on its battery | No | No |
 | Light sleep, or a lowered clock, when idle | Only in the power check's firmware | No | No | No | No |
 | Sleep when Power is pressed | No | No | No | No | No |

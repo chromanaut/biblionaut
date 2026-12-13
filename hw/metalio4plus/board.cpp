@@ -7,6 +7,7 @@
 #include <esp_rom_sys.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <hal/usb_serial_jtag_ll.h>
 
 #include <array>
 #include <atomic>
@@ -32,6 +33,26 @@ constexpr int kTimeoutMs = 20;
 
 // The BOOT key, which the maker's firmware reads on GPIO61.
 constexpr gpio_num_t kPinBoot = GPIO_NUM_61;
+
+// The analog switch between the USB socket and the S31's two USB units, as
+// the maker's firmware drives it: high connects the socket to the
+// USB-Serial-JTAG unit, through which the console and flashing pass; low
+// connects it to the high-speed unit, which the maker's firmware uses only
+// to offer the card to a computer as a disk.
+//
+// While this line is high and no USB power reaches the board, the board
+// leaves a voltage on the socket's VBUS. A computer's USB-C port supplies
+// power only to a device whose VBUS starts at zero, so after an unplug the
+// computer neither attaches the board nor powers it again, and the board
+// stays on its battery until it restarts. A charger with a USB-A socket
+// supplies power without that check, and charges it. So the firmware drives
+// the line low, and turns off the USB-Serial-JTAG unit's pad, while the
+// charger reports no USB power, and connects the socket again when power
+// comes (ConnectMetalio4PlusUsb(), called by metalio4plus/power.cpp). On the
+// device, turning off the pad alone let no computer attach in 45 seconds;
+// driving this line low as well let a Mac attach within a second. Whether
+// driving the line low alone would do has not been tried.
+constexpr gpio_num_t kPinUsbSwitch = GPIO_NUM_36;
 
 // The expander: a TCA9555, at the first of these addresses that answers,
 // as the maker's firmware looks for it. Its registers come in pairs, port 0
@@ -174,6 +195,19 @@ void HoldPanelOff() noexcept {
   (void)SetPortZero(kTpsWakeUp, 0);
 }
 
+// Makes kPinUsbSwitch an output that connects the USB socket to the
+// USB-Serial-JTAG unit. It sets the level before it enables the output, as
+// the maker's firmware does, so that the line never drops low in between.
+void SelectUsbSerialJtag() noexcept {
+  gpio_hold_dis(kPinUsbSwitch);
+  gpio_set_level(kPinUsbSwitch, 1);
+  gpio_config_t config = {};
+  config.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinUsbSwitch)};
+  config.mode = GPIO_MODE_OUTPUT;
+  (void)gpio_config(&config);
+  gpio_set_level(kPinUsbSwitch, 1);
+}
+
 void Look() noexcept {
   // The maker's firmware holds these pins while it sleeps, and a hold
   // outlasts a restart of the processor.
@@ -201,6 +235,7 @@ void Look() noexcept {
     return;
   }
   HoldPanelOff();
+  SelectUsbSerialJtag();
   found = true;
 }
 
@@ -305,8 +340,9 @@ void SayPower() noexcept {
     esp_rom_printf("Metalio 4 Plus: charger: no answer at 0x6B\n");
     return;
   }
-  esp_rom_printf("Metalio 4 Plus: charger: part %02X, status %02X: input %s; %s\n", charger.part, charger.status,
-                 ChargerInputName(charger.status), ChargerStateName(charger.status));
+  esp_rom_printf("Metalio 4 Plus: charger: part %02X, status %02X: input %s; %s; %s\n", charger.part, charger.status,
+                 ChargerInputName(charger.status), ChargerStateName(charger.status),
+                 charger.setUp ? "set up as the maker's firmware sets it up" : "its setup failed");
 }
 
 void SayBoot() noexcept {
@@ -366,6 +402,19 @@ bool SetMetalio4PlusPanelLines(unsigned lines) noexcept {
 
 bool ReadMetalio4PlusKeys(std::uint8_t& inputs) noexcept {
   return IsMetalio4Plus() && ReadExpander(kExpanderInputs + 1, &inputs, 1);
+}
+
+void ConnectMetalio4PlusUsb(bool connect) noexcept {
+  if (!IsMetalio4Plus()) {
+    return;
+  }
+  if (connect) {
+    gpio_set_level(kPinUsbSwitch, 1);
+    usb_serial_jtag_ll_phy_enable_pad(true);
+  } else {
+    usb_serial_jtag_ll_phy_enable_pad(false);
+    gpio_set_level(kPinUsbSwitch, 0);
+  }
 }
 
 void SayMetalio4PlusBoard() noexcept {

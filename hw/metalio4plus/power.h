@@ -16,6 +16,7 @@ core::Power& Metalio4PlusPower() noexcept;
 // status register (0x1E). `ok` is false if it did not answer.
 struct ChargerReport {
   bool ok = false;
+  bool setUp = false;  // The port applied the maker's setup without a failure.
   std::uint8_t part = 0;
   std::uint8_t status = 0;
 };

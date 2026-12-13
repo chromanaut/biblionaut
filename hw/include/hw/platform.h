@@ -136,9 +136,12 @@ const char* DeviceFound() noexcept;
 std::size_t HeapPsramBytes() noexcept;
 
 // Does, at start and before the application runs, the work that bringing up
-// a board needs. The T5 logs on the console which of its parts it found and
-// what they read, and a T5 firmware built for first light also runs the
-// first-light procedure (docs/t5.md). On the other devices it does nothing.
+// a board needs. The T5, the PaperS3 and the E-Ink 4 Plus log on the console
+// which of their parts they found and what they read. A T5 firmware built
+// for first light also runs the first-light procedure (docs/t5.md), and the
+// E-Ink 4 Plus first starts its power port, which sets up its charger and
+// connects its USB socket only while USB power is present
+// (docs/metalio4plus.md). On the X4 and X3 it does nothing.
 void BringUpBoard() noexcept;
 
 }  // namespace bn::hw

@@ -6089,12 +6089,43 @@ TEST(BookViewer, ShowsABandAcrossTheFootOfThePageAsItSleepsWhenTheMenuChoosesIt)
   EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
 }
 
-TEST(BookViewer, ShowsTheCoverFittedAboveTheLineAsItSleepsAndFromTheCacheTheNextTime) {
+// A PNG `width` by `height`, all of it black.
+std::vector<std::uint8_t> BlackPng(std::uint32_t width, std::uint32_t height) {
+  bn::test::PngPicture picture;
+  picture.width = width;
+  picture.height = height;
+  picture.rows.assign(std::size_t{width} * height, 0);
+  const std::vector<std::uint8_t> filters(height, 0);
+  return bn::test::PngFor(picture, filters);
+}
+
+// The box that holds every pixel above row `below` that is not paper:
+// left, top, width and height, all 0 if there is none.
+std::array<int, 4> InkedBox(const Fixture& fixture, int below) {
+  int left = 240;
+  int top = 400;
+  int right = -1;
+  int bottom = -1;
+  for (int y = 0; y < below; ++y) {
+    for (int x = 0; x < 240; ++x) {
+      if (fixture.display.LevelAt(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)) != 3) {
+        left = std::min(left, x);
+        right = std::max(right, x);
+        top = std::min(top, y);
+        bottom = std::max(bottom, y);
+      }
+    }
+  }
+  return right < 0 ? std::array<int, 4>{} : std::array<int, 4>{left, top, right - left + 1, bottom - top + 1};
+}
+
+TEST(BookViewer, ShowsTheCoverAsLargeAsFitsAboveTheLineAsItSleepsAndFromTheCacheTheNextTime) {
   Fixture fixture;
-  // A cover smaller than the room for it, which the viewer shows at its own
-  // size, and a picture that is not the cover.
+  // A wide cover smaller than the room for it, which the viewer enlarges
+  // until it is as wide as the page's text, and a picture that is not the
+  // cover.
   const std::vector<PictureFile> files = {{.name = "OEBPS/other.png", .bytes = LevelsPng(30, 20)},
-                                          {.name = "OEBPS/cover.png", .bytes = LevelsPng(80, 100), .cover = true}};
+                                          {.name = "OEBPS/cover.png", .bytes = BlackPng(80, 40), .cover = true}};
   const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {BookParagraph("xx")}}};
   ASSERT_TRUE(
       bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
@@ -6102,22 +6133,28 @@ TEST(BookViewer, ShowsTheCoverFittedAboveTheLineAsItSleepsAndFromTheCacheTheNext
   fixture.Settle();
   ASSERT_TRUE(SleepNow(fixture));
   EXPECT_TRUE(fixture.Said("book: asleep, the screen shows the cover")) << fixture.AllLines();
-  EXPECT_TRUE(fixture.Said("book: picture 2 of 2, 80x100: made from a PNG")) << fixture.AllLines();
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
-  // Centered across the page, and above the line.
-  const int top = PictureTop(fixture, (240 - 80) / 2, 80, 100);
-  EXPECT_GE(top, kMargin) << fixture.AllLines();
+  // Enlarged with its proportions until it is as wide as the 192 pixels
+  // between the margins, and so 96 pixels tall, well within the room above
+  // the line.
+  EXPECT_TRUE(fixture.Said("book: picture 2 of 2, 192x96: made from a PNG")) << fixture.AllLines();
   int lineTop = 400;
   for (const BookViewer::Placed& glyph : fixture.viewer->Glyphs()) {
     lineTop = std::min<int>(lineTop, glyph.y);
   }
-  EXPECT_LT(top + 100, lineTop);
+  // Centered across the page, below the top margin and above the line.
+  const std::array<int, 4> box = InkedBox(fixture, lineTop);
+  EXPECT_EQ(box[0], (240 - 192) / 2);
+  EXPECT_EQ(box[2], 192);
+  EXPECT_EQ(box[3], 96);
+  EXPECT_GE(box[1], kMargin);
+  EXPECT_LT(box[1] + box[3], lineTop);
 
   // The next sleep, after a fresh start, finds the cover in the cache.
   fixture.StartAgain();
   ASSERT_TRUE(SleepNow(fixture));
-  EXPECT_TRUE(fixture.Said("book: picture 2 of 2, 80x100: from the cache")) << fixture.AllLines();
-  EXPECT_EQ(PictureTop(fixture, (240 - 80) / 2, 80, 100), top);
+  EXPECT_TRUE(fixture.Said("book: picture 2 of 2, 192x96: from the cache")) << fixture.AllLines();
+  EXPECT_EQ(InkedBox(fixture, lineTop), box);
 }
 
 TEST(BookViewer, ScalesACoverDownToTheRoomAboveTheLineKeepingItsProportions) {

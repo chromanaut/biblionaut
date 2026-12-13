@@ -206,14 +206,14 @@ void PagePictures::Done(const char* why) noexcept {
 
 void PagePictures::Fit(Picture& picture, std::uint32_t width, std::uint32_t height) noexcept {
   // The box's width over the picture's, or its height over the picture's,
-  // whichever is less, and no more than one.
+  // whichever is less, so that a picture smaller than the box is enlarged.
   const std::uint32_t boxWidth = picture.width;
   const std::uint32_t boxHeight = picture.height;
-  std::uint32_t fitWidth = std::min(width, boxWidth);
+  std::uint32_t fitWidth = boxWidth;
   std::uint32_t fitHeight =
       static_cast<std::uint32_t>((std::uint64_t{height} * fitWidth) / std::max<std::uint32_t>(width, 1));
   if (fitHeight > boxHeight) {
-    fitHeight = std::min(height, boxHeight);
+    fitHeight = boxHeight;
     fitWidth = static_cast<std::uint32_t>((std::uint64_t{width} * fitHeight) / std::max<std::uint32_t>(height, 1));
   }
   picture.width = static_cast<std::uint16_t>(std::max<std::uint32_t>(fitWidth, 1));

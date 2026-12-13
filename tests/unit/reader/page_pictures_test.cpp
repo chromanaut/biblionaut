@@ -445,14 +445,15 @@ TEST(PagePictures, AddsNoMorePicturesThanAPageMayHaveAndNoneOfZeroSizeOrWiderTha
   EXPECT_FALSE(HasRow(fixture.pictures, 1, 100));
 }
 
-TEST(PagePictures, FitsAPictureInABoxWithItsProportionsAndNoLargerThanItIs) {
+TEST(PagePictures, FitsAPictureInABoxWithItsProportionsEnlargingOrReducingIt) {
   struct Case {
     std::uint32_t width, height;        // The picture's own size,
     std::uint16_t boxWidth, boxHeight;  // the box,
     std::uint16_t fitWidth, fitHeight;  // and the size it is made at.
   };
-  for (const Case& c : {Case{40, 20, 100, 100, 40, 20}, Case{200, 100, 100, 100, 100, 50},
-                        Case{100, 400, 100, 100, 25, 100}, Case{90, 90, 60, 30, 30, 30}}) {
+  for (const Case& c :
+       {Case{40, 20, 100, 100, 100, 50}, Case{20, 40, 100, 100, 50, 100}, Case{200, 100, 100, 100, 100, 50},
+        Case{100, 400, 100, 100, 25, 100}, Case{90, 90, 60, 30, 30, 30}}) {
     Fixture fixture;
     const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(c.width, c.height)}};
     ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));

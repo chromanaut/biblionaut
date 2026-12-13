@@ -110,11 +110,11 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // the page.
   std::uint32_t Add(std::uint16_t number, std::uint16_t width, std::uint16_t height) noexcept;
   // Adds picture `number` of the book to the page, to be shown as large as
-  // fits in a box `width` by `height` with its own proportions, and no
-  // larger than its own size. PagePictures reads the picture's size from its
-  // file in the EPUB, so it opens the EPUB even where the cache has the
-  // picture at that size; Width() and Height() return the size once the
-  // picture is made. Returns kNone as Add() does.
+  // fits in a box `width` by `height` with its own proportions: scaled down
+  // or enlarged until it is as wide or as tall as the box. PagePictures reads
+  // the picture's size from its file in the EPUB, so it opens the EPUB even
+  // where the cache has the picture at that size; Width() and Height() return
+  // the size once the picture is made. Returns kNone as Add() does.
   std::uint32_t AddFitted(std::uint16_t number, std::uint16_t width, std::uint16_t height) noexcept;
   std::size_t Count() const noexcept { return count_; }
 

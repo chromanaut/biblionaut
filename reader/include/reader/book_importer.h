@@ -214,6 +214,12 @@ class BookImporter {
   // not tell a full card from any other failed write, and the caller can tell
   // the reader what to do about a full one.
   bool CardFull() const noexcept { return cardFull_; }
+  // Whether what failed was memory: the book's package needs more than the
+  // memory the package reader has, or the heap had no block for the
+  // package's copy. Trying again with the same memory fails the same way,
+  // and the caller can tell the reader that the book is too large for the
+  // device.
+  bool OutOfMemory() const noexcept { return outOfMemory_; }
 
   // For the open book: its package, once read; what the bundle builder
   // built, once it has built it; and the open bundle, for adding chapters
@@ -308,6 +314,7 @@ class BookImporter {
   Failure failure_ = Failure::kNone;
   const char* failedStatus_ = "";
   bool cardFull_ = false;
+  bool outOfMemory_ = false;
 
   std::size_t chapter_ = 0;
   epub::BundleChapter record_;

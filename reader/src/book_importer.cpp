@@ -91,6 +91,8 @@ void BookImporter::Fail(Failure failure, const char* status) noexcept {
   // Every write to the bundle goes through its file, which keeps the status
   // of the call that failed.
   cardFull_ = bundleFileUsed_->LastStatus() == StorageStatus::kNoSpace;
+  // The callers that fail for memory say so after this.
+  outOfMemory_ = false;
   state_ = State::kFailed;
 }
 
@@ -101,6 +103,7 @@ bool BookImporter::OpenFiles(std::string_view path) noexcept {
   failure_ = Failure::kNone;
   failedStatus_ = "";
   cardFull_ = false;
+  outOfMemory_ = false;
   StorageStatus status = directoryFile_.Open(storage_, path, core::OpenMode::kRead);
   if (status == StorageStatus::kOk) {
     status = entriesFile_.Open(storage_, path, core::OpenMode::kRead);
@@ -120,6 +123,7 @@ bool BookImporter::BeginPackage() noexcept {
   if (const PackageStatus began = package_.Begin(archive_, entriesFile_, entryReader_, xml_);
       began != PackageStatus::kOk) {
     Fail(Failure::kPackage, epub::PackageStatusName(began));
+    outOfMemory_ = began == PackageStatus::kNoMemory;
     return false;
   }
   state_ = State::kReadingPackage;
@@ -168,10 +172,12 @@ bool BookImporter::ReadPackage() noexcept {
   }
   if (package_.Status() != PackageStatus::kOk) {
     Fail(Failure::kPackage, epub::PackageStatusName(package_.Status()));
+    outOfMemory_ = package_.Status() == PackageStatus::kNoMemory;
     return false;
   }
   if (!KeepPackage()) {
     Fail(Failure::kPackage, "no memory to keep it");
+    outOfMemory_ = true;
     return false;
   }
   bookOpen_ = true;

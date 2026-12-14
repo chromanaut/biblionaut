@@ -52,11 +52,11 @@ For any other EPUB it fails with `the EPUB is not the one its bundle was made fr
 An EPUB of the right length that is not a ZIP file the importer can read fails with `the importer cannot read the EPUB as a ZIP file`.
 A caller that has computed the checksum itself since storage last started, as the [book shelf](book-shelf.md) does when it opens a book, passes `Check::kLengthOnly`, and the importer then compares the EPUB's length alone and reads its package at once.
 The card cannot have changed since: a card that someone takes out and puts back answers nothing until storage starts it again ([Storage](storage.md)).
-The book viewer gives the importer the EPUB that the [book shelf](book-shelf.md) listed for the book, and the code that makes the [pictures of a book's pages](page-pictures.md) reads the same file.
+The book viewer's [shelf importer](shelf-importer.md) gives the importer the EPUB that the [book shelf](book-shelf.md) listed for the book, and the code that makes the [pictures of a book's pages](page-pictures.md) reads the same file.
 
 `BeginAddingTo()` adds chapters to a bundle that the caller has open, through the caller's `epub::Bundle` and the file it reads through, which the caller has opened for update.
 The importer then reads nothing of the bundle to begin, where `BeginAdding()` reads its header and the records of its chapters.
-The book viewer adds each chapter to the bundle that its shelf has open this way, so that neither the importer nor the shelf reads those again.
+The book viewer's shelf importer adds each chapter to the bundle that the shelf has open this way, so that neither the importer nor the shelf reads those again.
 Once a chapter is committed, the caller's bundle is up to date, and the caller can read it as before.
 After a failure, or work abandoned partway, the bundle may be in the middle of a commit, and the caller opens it again, which finds the chapter committed or not, as after a loss of power.
 The importer closes neither the caller's bundle nor its file.

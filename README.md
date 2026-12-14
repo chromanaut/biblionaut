@@ -157,6 +157,7 @@ Laying out text:
 - [The book shelf](docs/book-shelf.md): `reader::BookShelf`, which for the book viewer lists the EPUBs in `/books`, opens the one requested from its bundle in the reader's hidden folder, and reads and saves where each book was left.
 - [The page drawer](docs/page-drawer.md): `reader::PageDrawer`, which for the book viewer reads a page's lines again from its chapter, and places their glyphs, capitals, markers, rules, underlines and pictures for the panel.
 - [The page finder](docs/page-finder.md): `reader::PageFinder`, which for the book viewer opens the chapter of the requested page, has the pager lay out the page, finds the notes of chapters that are not fully imported, and lays out the next page ahead of time.
+- [The shelf importer](docs/shelf-importer.md): `reader::ShelfImporter`, which for the book viewer imports a chapter into the open book's bundle, or makes the bundle of a book that has none, from the book's EPUB, a step at a time.
 - [Page pictures](docs/page-pictures.md): `reader::PagePictures`, which for the book viewer makes a page's pictures from the book's EPUB, caches them, and passes them to the panel.
 
 Drawing:

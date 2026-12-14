@@ -258,6 +258,7 @@ bn_add_unit_test(reader_tests
     unit/reader/pattern_viewer_test.cpp
     unit/reader/power_check_test.cpp
     unit/reader/settings_file_test.cpp
+    unit/reader/shelf_importer_test.cpp
     unit/reader/storage_check_test.cpp
     unit/reader/text_viewer_test.cpp
   LIBS bn_reader bn_hw)

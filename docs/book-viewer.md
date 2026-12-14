@@ -171,7 +171,7 @@ The application passes that level to the viewer, and the line shows nothing at t
   The page before the note of a refused chapter is the last page of the previous chapter.
   The page before the note after a chapter that was cut short is that chapter's last page.
   Closing the menu on a note, or choosing a size there, shows the note again.
-- **The viewer imports a chapter that has not been imported yet when the reader reaches it** ([Importing a book](book-importer.md)), starting with the chapter that holds the place where the book was left, and the finder then looks for the page again.
+- **The viewer imports a chapter that has not been imported yet when the reader reaches it** ([The shelf importer](shelf-importer.md), [Importing a book](book-importer.md)), starting with the chapter that holds the place where the book was left, and the finder then looks for the page again.
   The importer reads the chapter from the book's EPUB, if the EPUB has the length the bundle records and its ZIP directory has the checksum the bundle records.
   The [book shelf](book-shelf.md) computes that checksum when it opens the book, and where it could, the importer compares only the length, and does not compute the checksum again for each chapter.
   The importer adds the chapter to the bundle that the shelf has open, whose file the shelf opens for update meanwhile, so that neither of them reads the bundle's header and its chapters' records again.
@@ -252,7 +252,7 @@ Waking is a fresh start, which opens the book where it was left.
 
 ## Books without a usable bundle
 
-When the viewer cannot use a book's bundle (`BookShelf::ToBeMade()`), the book importer makes a bundle for the book when the viewer opens it ([Importing a book](book-importer.md)), with none of its chapters imported:
+When the viewer cannot use a book's bundle (`BookShelf::ToBeMade()`), the shelf importer makes a bundle for the book with the book importer when the viewer opens it ([The shelf importer](shelf-importer.md), [Importing a book](book-importer.md)), with none of its chapters imported:
 
 - **an EPUB with no bundle yet**: the importer makes its bundle in the viewer's folder, which the viewer creates if it is missing;
 - **a bundle of another version of the format, or a damaged one**: the importer rebuilds it from the book's EPUB.
@@ -557,15 +557,16 @@ The pages are the ones the desktop shows for the same bundle.
   If the viewer still cannot allocate the importer, it shows a note that there is not enough memory.
   The shelf briefly allocates about 8 KB more each time a book is chosen, to check the book's EPUB.
   A page's pictures need about 4.5 KB more the first time the viewer shows one, and about 106 KB more the first time it makes one, and the viewer keeps both ([Page pictures](page-pictures.md)).
-- **Flash**: about 63 KB of the viewer's own code, as compiled for the device, of which about 6 KB is the menu's lists; and besides that:
+- **Flash**: about 70 KB of the viewer's own code, as compiled for the device, of which about 6 KB is the menu's lists; and besides that:
   - about 16 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
+  - about 10 KB for importing chapters and making bundles ([The shelf importer](shelf-importer.md));
   - about 7 KB for finding its pages ([The page finder](page-finder.md));
   - about 8 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
   - about 2 KB for the menu, its drawing and the actions ([Actions and menus](menus.md));
   - about 4 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.
 
-  A firmware built with the viewer is about 860 KB.
+  A firmware built with the viewer is about 930 KB.
 - **What a book can do to it**: make it show the book wrongly, and nothing worse.
   A chapter that the importer refused or cut short has a note on the panel that states this (above).
   The viewer logs a chapter that it cannot open or lay out, and skips it.

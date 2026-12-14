@@ -1,0 +1,358 @@
+#include "reader/shelf_importer.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <new>
+#include <string_view>
+
+#include "core/storage.h"
+#include "epub/bundle.h"
+#include "epub/chapter_import.h"
+#include "log_line.h"
+
+namespace bn::reader {
+
+ShelfImporter::ShelfImporter(core::Storage& storage, core::Clock& clock, core::TraceStream& stream, BookShelf& shelf,
+                             const epub::MemoryBudget& budget) noexcept
+    : storage_(storage), clock_(clock), stream_(stream), shelf_(shelf), budget_(budget) {}
+
+const char* ShelfImporter::NotImportedName(NotImported why) noexcept {
+  switch (why) {
+    case NotImported::kNoEpub:
+      return "its EPUB is not on the card";
+    case NotImported::kNoMemory:
+      return "no memory for the importer";
+    case NotImported::kCardFailed:
+      return "the card failed to read the book";
+    case NotImported::kCardFull:
+      return "the card is full";
+    case NotImported::kTooLarge:
+      return "the book is too large for the importer's memory";
+    case NotImported::kFailed:
+      break;
+  }
+  return "the import failed";
+}
+
+void ShelfImporter::BeginChapter(std::size_t chapter, std::uint64_t nowUs) noexcept {
+  making_ = false;
+  chapter_ = chapter;
+  book_ = shelf_.Bundle().Book();
+  epubPath_.clear();
+  beganUs_ = nowUs;
+  state_ = State::kLooking;
+}
+
+void ShelfImporter::BeginBundle(std::string_view madeBy, std::uint64_t nowUs) noexcept {
+  making_ = true;
+  begun_ = false;
+  epubPath_.clear();
+  madeBy_ = madeBy;
+  beganUs_ = nowUs;
+  state_ = State::kFinding;
+}
+
+bool ShelfImporter::Allocate() noexcept {
+  importer_.reset(new (std::nothrow) BookImporter(storage_, budget_));
+  if (importer_ && importer_->HasMemory()) {
+    return true;
+  }
+  importer_.reset();
+  return false;
+}
+
+ShelfImporter::Result ShelfImporter::Step() noexcept {
+  switch (state_) {
+    case State::kLooking:
+      return LookStep();
+    case State::kOpening:
+      return OpenStep();
+    case State::kLending:
+      return LendStep();
+    case State::kChapter:
+      return ChapterStep();
+    case State::kFinding:
+      return FindStep();
+    case State::kReading:
+      return ReadStep();
+    case State::kMaking:
+      return MakeStep();
+    case State::kImported:
+    case State::kMade:
+      return Result::kDone;
+    case State::kIdle:
+    case State::kFailed:
+      break;
+  }
+  return Result::kFailed;
+}
+
+ShelfImporter::Result ShelfImporter::LookStep() noexcept {
+  if (!importer_) {
+    return Result::kNeedsImporter;
+  }
+  // The book is the EPUB that the shelf listed, if it is still the one the
+  // bundle was made from.
+  core::FileInfo info;
+  if (!epubPath_.empty() || storage_.Stat(shelf_.EpubPath(), info) != core::StorageStatus::kOk || info.isDirectory ||
+      info.size != book_.epubBytes) {
+    return Failed(NotImported::kNoEpub);
+  }
+  epubPath_ = shelf_.EpubPath();
+  // Where the shelf has checked the EPUB's directory since the book was
+  // chosen, the importer compares only the EPUB's length. The caller has not
+  // started storage again since the check (shelf_importer.h): the viewer
+  // starts it again only before it opens a book. A card that someone takes
+  // out and puts back answers nothing until storage starts again, so the card
+  // cannot have changed since the check.
+  if (importer_->OpenBookOf(
+          epubPath_, book_,
+          shelf_.EpubChecked() ? BookImporter::Check::kLengthOnly : BookImporter::Check::kDirectory)) {
+    state_ = State::kOpening;
+  }
+  return Result::kWorking;
+}
+
+ShelfImporter::Result ShelfImporter::OpenStep() noexcept {
+  if (importer_->Step()) {
+    return Result::kWorking;
+  }
+  if (importer_->CurrentState() != BookImporter::State::kBookOpen) {
+    // Another book of the same length: the EPUB has changed since the bundle
+    // was made. A file that the importer could not read fails the import.
+    if (importer_->Failed() == BookImporter::Failure::kNotTheBook) {
+      state_ = State::kLooking;
+      return Result::kWorking;
+    }
+    return Failed(NotImported::kFailed);
+  }
+  LogLine line;
+  line.Text("book: chapter ").Number(chapter_ + 1).Text(": the viewer imports it from ").Text(epubPath_);
+  stream_.SendText(line.View());
+  state_ = State::kLending;
+  return Result::kLending;
+}
+
+ShelfImporter::Result ShelfImporter::LendStep() noexcept {
+  // The importer adds the chapter to the shelf's bundle, through the shelf's
+  // file, which the shelf opens for update meanwhile, so that neither reads
+  // the bundle again.
+  if (const core::StorageStatus opened = shelf_.OpenFileAgain(core::OpenMode::kUpdate);
+      opened != core::StorageStatus::kOk) {
+    // The shelf has closed the bundle, and opens it again afterward.
+    closed_ = true;
+    LogLine cannot;
+    cannot.Text("book: chapter ")
+        .Number(chapter_ + 1)
+        .Text(": the viewer cannot open its bundle to add to it (")
+        .Text(core::StorageStatusName(opened))
+        .Text(")");
+    stream_.SendText(cannot.View());
+    return Failed(NotImported::kFailed);
+  }
+  lent_ = true;
+  if (!importer_->BeginAddingTo(shelf_.Bundle(), shelf_.File()) || !importer_->BeginChapter(chapter_)) {
+    return Failed(NotImported::kFailed);
+  }
+  state_ = State::kChapter;
+  return Result::kWorking;
+}
+
+ShelfImporter::Result ShelfImporter::ChapterStep() noexcept {
+  if (importer_->Step()) {
+    return Result::kWorking;
+  }
+  if (importer_->CurrentState() != BookImporter::State::kAdding) {
+    // After a read that the card failed, the bundle records nothing about the
+    // chapter, and the viewer imports it when it next reaches the chapter.
+    return Failed(importer_->Failed() == BookImporter::Failure::kCardNotRead ? NotImported::kCardFailed
+                                                                             : NotImported::kFailed);
+  }
+  ++imported_;
+  const epub::BundleChapter& record = importer_->Record();
+  if (importer_->ChapterBegunAgain()) {
+    LogLine again;
+    again.Text("book: chapter ")
+        .Number(chapter_ + 1)
+        .Text(": the card failed a read, and the importer began the chapter again");
+    stream_.SendText(again.View());
+  }
+  LogLine line;
+  line.Text("book: chapter ")
+      .Number(chapter_ + 1)
+      .Text(" imported in ")
+      .Number((clock_.NowUs() - beganUs_) / 1000)
+      .Text(" ms: ")
+      .Text(epub::ChapterStateName(record.state))
+      .Text(", ")
+      .Count(record.blocks, " block", " blocks");
+  stream_.SendText(line.View());
+  state_ = State::kImported;
+  return Result::kDone;
+}
+
+bool ShelfImporter::ImportNext(std::size_t chapter, std::uint64_t nowUs) noexcept {
+  if (state_ != State::kImported || !importer_) {
+    return false;
+  }
+  chapter_ = chapter;
+  beganUs_ = nowUs;
+  if (!importer_->BeginChapter(chapter)) {
+    Fail(NotImported::kFailed);
+    return true;
+  }
+  state_ = State::kChapter;
+  return true;
+}
+
+ShelfImporter::Result ShelfImporter::FindStep() noexcept {
+  // The book is the EPUB that the shelf listed, unless it has gone since.
+  if (epubPath_.empty()) {
+    epubPath_ = shelf_.EpubPath();
+    core::FileInfo info;
+    if (storage_.Stat(epubPath_, info) != core::StorageStatus::kOk || info.isDirectory) {
+      return Failed(NotImported::kNoEpub);
+    }
+    epubModified_ = info.modified;
+    LogLine line;
+    line.Text("book: ").Text(shelf_.Name()).Text(": the viewer makes its bundle from ").Text(epubPath_);
+    stream_.SendText(line.View());
+  }
+  // The importer opens the EPUB once the caller has allocated the importer.
+  if (!importer_) {
+    return Result::kNeedsImporter;
+  }
+  if (!importer_->OpenBook(epubPath_)) {
+    return Failed(NotImported::kFailed);
+  }
+  state_ = State::kReading;
+  return Result::kWorking;
+}
+
+ShelfImporter::Result ShelfImporter::ReadStep() noexcept {
+  if (importer_->Step()) {
+    return Result::kWorking;
+  }
+  if (importer_->CurrentState() != BookImporter::State::kBookOpen) {
+    return Failed(NotImported::kFailed);
+  }
+  // The importer rebuilds whatever is at the bundle's path from nothing, and
+  // End() removes it if it is not finished.
+  begun_ = true;
+  if (const core::StorageStatus made = core::MakeDirectories(storage_, BookShelf::kBundles);
+      made != core::StorageStatus::kOk && made != core::StorageStatus::kExists) {
+    begun_ = false;
+    LogLine line;
+    line.Text("book: the viewer could not create ")
+        .Text(BookShelf::kBundles)
+        .Text(" (")
+        .Text(core::StorageStatusName(made))
+        .Text(")");
+    stream_.SendText(line.View());
+    // A card with no room for the folder is full, and the note for a full
+    // card asks the person reading to delete files from it.
+    return Failed(made == core::StorageStatus::kNoSpace ? NotImported::kCardFull : NotImported::kFailed);
+  }
+  if (!importer_->BeginBundle(shelf_.BundlePath(), epubModified_, madeBy_)) {
+    begun_ = importer_->Failed() != BookImporter::Failure::kBundleNotCreated;
+    return Failed(NotImported::kFailed);
+  }
+  state_ = State::kMaking;
+  return Result::kWorking;
+}
+
+ShelfImporter::Result ShelfImporter::MakeStep() noexcept {
+  if (importer_->Step()) {
+    return Result::kWorking;
+  }
+  if (importer_->CurrentState() != BookImporter::State::kBookOpen) {
+    return Failed(NotImported::kFailed);
+  }
+  begun_ = false;
+  ++made_;
+  LogLine line;
+  line.Text("book: ")
+      .Text(shelf_.Name())
+      .Text(": its bundle made in ")
+      .Number((clock_.NowUs() - beganUs_) / 1000)
+      .Text(" ms, of ")
+      .Count(importer_->Package().Spine().size(), " document", " documents")
+      .Text(", none imported yet");
+  stream_.SendText(line.View());
+  state_ = State::kMade;
+  return Result::kDone;
+}
+
+void ShelfImporter::Fail(NotImported why) noexcept {
+  if (why == NotImported::kFailed && importer_ && importer_->CardFull()) {
+    // A full card has its own note, which asks the person reading to delete
+    // files from the card.
+    why = NotImported::kCardFull;
+  } else if (why == NotImported::kFailed && importer_ && importer_->OutOfMemory()) {
+    // A book too large for the importer's memory fails the same way at every
+    // try, and has its own note.
+    why = NotImported::kTooLarge;
+  }
+  why_ = why;
+  notZip_ = making_ && importer_ && importer_->Failed() == BookImporter::Failure::kNotZip;
+  state_ = State::kFailed;
+  LogLine line;
+  if (making_) {
+    line.Text("book: ").Text(shelf_.Name()).Text(": the viewer could not make its bundle (");
+  } else {
+    line.Text("book: chapter ").Number(chapter_ + 1).Text(": the viewer could not import it (");
+  }
+  line.Text(NotImportedName(why));
+  if ((why == NotImported::kFailed || why == NotImported::kCardFull || why == NotImported::kTooLarge) && importer_ &&
+      importer_->Failed() != BookImporter::Failure::kNone) {
+    line.Text(": ").Text(BookImporter::FailureName(importer_->Failed())).Text(", ").Text(importer_->FailedStatus());
+  } else if (why == NotImported::kCardFailed && importer_) {
+    line.Text(": ").Text(importer_->FailedStatus());
+  }
+  line.Text(")");
+  stream_.SendText(line.View());
+}
+
+ShelfImporter::Result ShelfImporter::Failed(NotImported why) noexcept {
+  Fail(why);
+  return Result::kFailed;
+}
+
+bool ShelfImporter::End() noexcept {
+  // While the importer adds to the shelf's bundle, the bundle is up to date
+  // only between commits: once a chapter is committed, or before any commit
+  // begins. After a failure, or an import given up partway, the shelf opens
+  // the bundle again.
+  const bool between = importer_ && importer_->CurrentState() == BookImporter::State::kAdding;
+  importer_.reset();
+  if (lent_) {
+    lent_ = false;
+    if (!between || shelf_.OpenFileAgain(core::OpenMode::kRead) != core::StorageStatus::kOk) {
+      shelf_.CloseBundle();
+      closed_ = true;
+    }
+  }
+  if (begun_) {
+    // An unfinished bundle goes, so that nothing mistakes it for a finished
+    // one.
+    begun_ = false;
+    const core::StorageStatus removed = storage_.Remove(shelf_.BundlePath());
+    LogLine line;
+    line.Text("book: ")
+        .Text(shelf_.Name())
+        .Text(": the viewer removes the unfinished bundle (")
+        .Text(core::StorageStatusName(removed))
+        .Text(")");
+    stream_.SendText(line.View());
+  }
+  state_ = State::kIdle;
+  const bool closed = closed_;
+  closed_ = false;
+  return closed;
+}
+
+std::string_view ShelfImporter::Title() const noexcept {
+  return importer_ && state_ == State::kMaking ? importer_->Package().Title() : std::string_view();
+}
+
+}  // namespace bn::reader

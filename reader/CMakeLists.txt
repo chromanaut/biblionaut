@@ -29,6 +29,7 @@ add_library(bn_reader STATIC
   src/pattern_viewer.cpp
   src/power_check.cpp
   src/settings_file.cpp
+  src/shelf_importer.cpp
   src/storage_check.cpp
   src/storage_meter.cpp
   src/text_viewer.cpp)

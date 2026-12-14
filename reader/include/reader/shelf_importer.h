@@ -1,0 +1,199 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include "core/clock.h"
+#include "core/storage.h"
+#include "core/trace_stream.h"
+#include "epub/bundle.h"
+#include "epub/memory_budget.h"
+#include "reader/book_importer.h"
+#include "reader/book_shelf.h"
+
+namespace bn::reader {
+
+// Brings the book that the shelf has open (reader/book_shelf.h) up to date for
+// the book viewer (reader/book_viewer.h), a step at a time, with
+// reader::BookImporter: it imports a chapter that has not been imported yet
+// into the book's bundle, or makes the bundle of a book that has none that the
+// viewer can use (BookShelf::ToBeMade()), from the book's EPUB.
+//
+// A chapter: the importer opens the EPUB that the shelf listed, if the EPUB
+// has the length that the bundle records and its ZIP directory has the
+// checksum that the bundle records. Where the shelf has computed that checksum
+// since the book was chosen (BookShelf::EpubChecked()), the importer compares
+// only the length. That is safe only if the caller has not started storage
+// again since the shelf's check: a card that someone takes out and puts back
+// answers nothing until storage starts again, so until then the card cannot
+// have changed. The importer then adds the chapter to the bundle that the
+// shelf has open, through the shelf's own file, which the shelf opens for
+// update meanwhile (BookShelf::OpenFileAgain()), so that neither of them reads
+// the bundle's header and its chapters' records again. Step() returns kLending
+// just before the shelf lends the file: whatever else reads the bundle must
+// stop, or wait while the importer commits a chapter. Once a chapter is
+// imported, ImportNext() imports another with the same EPUB open and the same
+// file lent, so that a run of chapters opens the EPUB and reads its package
+// once.
+//
+// A bundle: the importer opens the EPUB that the shelf listed, reads its
+// package, and makes the bundle at the shelf's path for it, in the reader's
+// folder, which it creates if it is missing.
+//
+// End() frees the importer and gives the file back to the shelf, which then
+// reads the bundle as before, where the bundle is as the shelf read it: before
+// the importer began to commit a chapter, or after the commit finished.
+// Otherwise, after a failure or an import abandoned in the middle of a commit,
+// End() closes the bundle and returns true, and the caller has the shelf open
+// it again (BookShelf::BeginReopen()). End() also removes a bundle that the
+// importer began to make and did not finish, so that nothing mistakes it for a
+// finished one.
+//
+// The caller decides when the importer is allocated (Allocate()), since it may
+// have to free memory of its own first. A chapter's import needs the importer
+// from its first step. Making a bundle needs it once the EPUB has been found,
+// and Step() returns kNeedsImporter until then.
+//
+// The importer logs, in the viewer's voice, what it does: the EPUB that it
+// imports a chapter or makes a bundle from, each chapter imported and how long
+// that took, the bundle made, an unfinished bundle removed, and why it failed.
+// It is used by one task at a time.
+class ShelfImporter final {
+ public:
+  // Why it could not import a chapter, or make a book's bundle.
+  enum class NotImported : std::uint8_t {
+    kNoEpub,      // The book's EPUB is not on the card.
+    kNoMemory,    // There is not enough free memory.
+    kFailed,      // Importing it failed.
+    kCardFailed,  // The card failed to read the book twice while the importer imported the chapter.
+    kCardFull,    // The card had no room for what the importer wrote.
+    kTooLarge,    // The book needs more memory than the importer has (BookImporter::OutOfMemory()).
+  };
+  // Why it could not import a chapter, for a line of log text.
+  static const char* NotImportedName(NotImported why) noexcept;
+
+  // What a step came to.
+  enum class Result : std::uint8_t {
+    kWorking,        // There is more to do.
+    kNeedsImporter,  // The step waits until the caller has allocated the importer (Allocate()).
+    kLending,        // The next step lends the bundle's file to the importer (above).
+    kDone,           // The chapter is imported, or the bundle made.
+    kFailed,         // It failed: Why() returns why.
+  };
+
+  // `storage`, `clock`, `stream` and `shelf` must outlast the importer.
+  // `budget` is the memory budget that the importer imports with: the
+  // device's (epub/memory_budget.h).
+  ShelfImporter(core::Storage& storage, core::Clock& clock, core::TraceStream& stream, BookShelf& shelf,
+                const epub::MemoryBudget& budget) noexcept;
+  ShelfImporter(const ShelfImporter&) = delete;
+  ShelfImporter& operator=(const ShelfImporter&) = delete;
+  ~ShelfImporter() = default;
+
+  // Begins importing chapter `chapter` of the book that the shelf has open,
+  // which began at `nowUs`, or making the bundle of the book that the shelf
+  // could not open, which records `madeBy` as its maker. The importer keeps
+  // `madeBy` as a view, so it must stay valid until End(). Call End() first
+  // if something else was begun.
+  void BeginChapter(std::size_t chapter, std::uint64_t nowUs) noexcept;
+  void BeginBundle(std::string_view madeBy, std::uint64_t nowUs) noexcept;
+  // Allocates the importer, about 150 KB of the heap and more on a device with
+  // PSRAM (docs/book-importer.md). False if there is not enough memory, and
+  // then nothing stays allocated.
+  [[nodiscard]] bool Allocate() noexcept;
+  // Does the next step: one step of the importer, or of finding the EPUB.
+  Result Step() noexcept;
+  // After a chapter's import (Step() returned kDone), begins importing chapter
+  // `chapter` too, which began at `nowUs`, with the EPUB that is open and the
+  // file that is lent. False, with nothing begun, where no chapter has just
+  // been imported. Where the importer cannot begin the chapter, ImportNext()
+  // fails the import (Fail()) and still returns true, and Step() then returns
+  // kFailed.
+  [[nodiscard]] bool ImportNext(std::size_t chapter, std::uint64_t nowUs) noexcept;
+  // Records that the import failed for `why`, logs it, and makes Step()
+  // return kFailed: for the caller's own reasons, such as no memory for the
+  // importer.
+  void Fail(NotImported why) noexcept;
+  // Frees the importer, gives the bundle's file back to the shelf, and removes
+  // a bundle that was begun and not finished (above). Returns true if the
+  // shelf has closed the bundle, and must open it again.
+  [[nodiscard]] bool End() noexcept;
+
+  // The chapter being imported, and how many documents the book's spine has.
+  std::size_t Chapter() const noexcept { return chapter_; }
+  std::size_t Documents() const noexcept { return book_.documents; }
+  // The book's title, once the importer has read its package while it makes
+  // the bundle; empty otherwise.
+  std::string_view Title() const noexcept;
+  // Why the last import that failed did not succeed, and whether it failed
+  // because the EPUB of a book whose bundle was being made is not a ZIP file.
+  NotImported Why() const noexcept { return why_; }
+  bool NotZip() const noexcept { return notZip_; }
+  // How many chapters it has imported, and how many bundles it has made.
+  std::size_t ChaptersImported() const noexcept { return imported_; }
+  std::size_t BooksMade() const noexcept { return made_; }
+
+ private:
+  // How far the work has progressed.
+  enum class State : std::uint8_t {
+    kIdle,      // Nothing is begun.
+    kLooking,   // A chapter: the importer opens the EPUB, if it has the length that the bundle records,
+    kOpening,   // and checks that it is the bundle's EPUB.
+    kLending,   // The shelf lends the bundle's file, and the importer begins the chapter.
+    kChapter,   // The importer imports the chapter into the shelf's bundle.
+    kImported,  // The chapter is imported.
+    kFinding,   // A bundle: the EPUB that the shelf listed is looked for,
+    kReading,   // the importer opens it and reads its package,
+    kMaking,    // and the importer makes the bundle.
+    kMade,      // The bundle is made.
+    kFailed,    // The work failed (why_).
+  };
+
+  // A step in each state that does something.
+  Result LookStep() noexcept;
+  Result OpenStep() noexcept;
+  Result LendStep() noexcept;
+  Result ChapterStep() noexcept;
+  Result FindStep() noexcept;
+  Result ReadStep() noexcept;
+  Result MakeStep() noexcept;
+  // Fail(), returning kFailed.
+  Result Failed(NotImported why) noexcept;
+
+  core::Storage& storage_;
+  core::Clock& clock_;
+  core::TraceStream& stream_;
+  BookShelf& shelf_;
+  epub::MemoryBudget budget_;
+  std::unique_ptr<BookImporter> importer_;
+
+  // What it is doing: making a bundle, and not importing a chapter; how far
+  // it has progressed; the chapter, and what the bundle records of the book,
+  // which the EPUB must match; the EPUB, once found; when the EPUB that a
+  // bundle is made from was last written, and the maker the bundle records;
+  // and when the work began.
+  bool making_ = false;
+  State state_ = State::kIdle;
+  std::size_t chapter_ = 0;
+  epub::BundleBook book_;
+  std::string epubPath_;
+  std::uint32_t epubModified_ = 0;
+  std::string_view madeBy_;
+  std::uint64_t beganUs_ = 0;
+  // The shelf has lent the importer the bundle's file; the shelf has closed
+  // the bundle, which it must open again; the importer has written some of the
+  // bundle it makes, which End() removes unless it is finished.
+  bool lent_ = false;
+  bool closed_ = false;
+  bool begun_ = false;
+  // Why the last import that failed did not succeed.
+  NotImported why_ = NotImported::kNoEpub;
+  bool notZip_ = false;
+  std::size_t imported_ = 0;
+  std::size_t made_ = 0;
+};
+
+}  // namespace bn::reader

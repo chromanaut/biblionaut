@@ -1,5 +1,6 @@
 #include "epub/segment.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -18,6 +19,12 @@ using segment_format::Put32;
 
 constexpr std::uint8_t kMostDirection = 1;
 constexpr std::size_t kMasks = 4;
+using segment_format::kMarkerBytes;
+using segment_format::kMarkerMask;
+using segment_format::kOuterCountShift;
+using segment_format::kOuterMarkerBytes;
+static_assert(kMostOuterMarkers <= (0xFFU >> kOuterCountShift), "the marker's byte cannot count the outer markers");
+static_assert(kBlockStyleMostBytes == 82 + (kMostOuterMarkers * kOuterMarkerBytes));
 
 void PutLength(std::span<std::uint8_t> bytes, std::size_t& at, const StyleLength& length) noexcept {
   Put16(bytes, at, static_cast<std::uint16_t>(length.em));
@@ -35,7 +42,7 @@ StyleLength GetLength(std::span<const std::uint8_t> bytes, std::size_t& at) noex
   return length;
 }
 
-// How many bytes the fields of a style record occupy.
+// How many bytes the fields of a style record occupy, with no outer markers.
 std::size_t FieldBytes(std::uint16_t has) noexcept {
   std::size_t bytes = 0;
   bytes += (has & kBlockAlign) != 0 ? 1U : 0U;
@@ -49,7 +56,7 @@ std::size_t FieldBytes(std::uint16_t has) noexcept {
   bytes += (has & kBlockSpaceAfter) != 0 ? 6U : 0U;
   bytes += (has & kBlockBreaking) != 0 ? 2U : 0U;
   bytes += (has & kBlockDepths) != 0 ? 2U : 0U;
-  bytes += (has & kBlockMarker) != 0 ? 5U : 0U;
+  bytes += (has & kBlockMarker) != 0 ? kMarkerBytes : 0U;
   bytes += (has & kBlockTable) != 0 ? 10U : 0U;
   bytes += (has & kBlockWidth) != 0 ? 6U : 0U;
   bytes += (has & kBlockHeight) != 0 ? 6U : 0U;
@@ -146,9 +153,17 @@ std::size_t StoreBlockStyle(const BlockStyle& style, std::span<std::uint8_t, kBl
     bytes[at++] = style.listDepth;
   }
   if ((has & kBlockMarker) != 0) {
-    bytes[at++] = style.marker;
+    const std::size_t outer = std::min<std::size_t>(style.outerMarkers, kMostOuterMarkers);
+    bytes[at++] = static_cast<std::uint8_t>((std::size_t{style.marker} & kMarkerMask) | (outer << kOuterCountShift));
     Put32(bytes, at, style.markerNumber);
     at += 4;
+    for (std::size_t i = 0; i < outer; ++i) {
+      const OuterMarker& marker = style.outer[i];
+      bytes[at++] = marker.marker;
+      Put32(bytes, at, marker.number);
+      at += 4;
+      PutLength(bytes, at, marker.offset);
+    }
   }
   if ((has & kBlockTable) != 0) {
     Put16(bytes, at, style.table);
@@ -189,7 +204,20 @@ bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcep
   // marked as the book's that the record does not hold; and a length that
   // does not match the fields. Every bit of the mask names a field.
   static_assert(kBlockFields == 0xFFFFU);
-  if (has == 0 || (fromBook | has) != has || in.size() != kMasks + FieldBytes(has)) {
+  if (has == 0 || (fromBook | has) != has) {
+    return false;
+  }
+  // The marker's field holds as many outer markers as its first byte counts.
+  std::size_t outerBytes = 0;
+  if ((has & kBlockMarker) != 0) {
+    const std::size_t first = kMasks + FieldBytes(static_cast<std::uint16_t>(has & (kBlockMarker - 1U)));
+    const std::size_t outer = first < in.size() ? std::size_t{in[first]} >> kOuterCountShift : 0U;
+    if (outer > kMostOuterMarkers) {
+      return false;
+    }
+    outerBytes = outer * kOuterMarkerBytes;
+  }
+  if (in.size() != kMasks + FieldBytes(has) + outerBytes) {
     return false;
   }
   style.has = has;
@@ -240,9 +268,18 @@ bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcep
     style.listDepth = in[at++];
   }
   if ((has & kBlockMarker) != 0) {
-    style.marker = in[at++];
+    style.marker = static_cast<std::uint8_t>(in[at] & kMarkerMask);
+    style.outerMarkers = static_cast<std::uint8_t>(in[at] >> kOuterCountShift);
+    ++at;
     style.markerNumber = Get32(in, at);
     at += 4;
+    for (std::size_t i = 0; i < style.outerMarkers; ++i) {
+      OuterMarker& marker = style.outer[i];
+      marker.marker = in[at++];
+      marker.number = Get32(in, at);
+      at += 4;
+      marker.offset = GetLength(in, at);
+    }
   }
   if ((has & kBlockTable) != 0) {
     style.table = Get16(in, at);

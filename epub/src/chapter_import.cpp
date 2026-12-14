@@ -40,17 +40,20 @@ using segment_format::kColumnBytes;
 using segment_format::kEndBytes;
 using segment_format::kHead;
 using segment_format::kIndexRecord;
+using segment_format::kMarkerBytes;
+using segment_format::kOuterMarkerBytes;
 using segment_format::kPage;
 using segment_format::kPictureBytes;
 using segment_format::kStyleBytes;
 
 // A rule and a one-character block after it (`<hr/>a`, six bytes of the
-// document), each with the longest style record a block may have. The rule is a
-// head with the style, and the end; the character's block also has a style item
-// and the text item before the end.
-constexpr std::size_t kRuleBytes = kHead + kBlockStyleMostBytes + kHead + kEndBytes;
-constexpr std::size_t kCharacterBytes =
-    kHead + kBlockStyleMostBytes + kHead + kStyleBytes + kHead + 1 + kHead + kEndBytes;
+// document). The rule is a head with the style, and the end; the character's
+// block also has a style item and the text item before the end. Each has the
+// longest style record it may have without outer markers (below), and a rule
+// has no marker at all.
+constexpr std::size_t kPlainStyleBytes = kBlockStyleMostBytes - (kMostOuterMarkers * kOuterMarkerBytes);
+constexpr std::size_t kRuleBytes = kHead + (kPlainStyleBytes - kMarkerBytes) + kHead + kEndBytes;
+constexpr std::size_t kCharacterBytes = kHead + kPlainStyleBytes + kHead + kStyleBytes + kHead + 1 + kHead + kEndBytes;
 // As many pairs as a piece holds, one more for the tag that the piece finishes,
 // and one more for what is left at the piece's end.
 constexpr std::size_t kMostPairs = (XmlParser::kChunkBytes / 6) + 2;
@@ -66,24 +69,44 @@ constexpr std::size_t kQuotationBytes = kHead + kStyleBytes + (2 * (kHead + kMos
 static_assert(kQuotationBytes * 6 < (kRuleBytes + kCharacterBytes) * 4,
               "an empty quotation adds more to the segment for each byte than a rule and a character do");
 // A picture alone on its line writes at most two blocks, each a head with the
-// longest style record and an end: its own, with its picture item, and the
-// block after it that its element goes on in. That takes at least seven bytes
-// of the document, `<img/>` and a line end that `pre-line` keeps. Its
-// alternative text adds a byte of the segment for each byte of the document,
-// far fewer than a pair adds.
-constexpr std::size_t kPictureAloneBytes =
-    (2 * (kHead + kBlockStyleMostBytes + kHead + kEndBytes)) + kHead + kPictureBytes;
+// longest style record it may have without outer markers, and an end: its own,
+// with its picture item, and the block after it that its element goes on in.
+// That takes at least seven bytes of the document, `<img/>` and a line end
+// that `pre-line` keeps. Its alternative text adds a byte of the segment for
+// each byte of the document, far fewer than a pair adds. Only the first block
+// can have outer markers, and the bounds below count those for the items they
+// come from.
+constexpr std::size_t kPictureAloneBytes = (2 * (kHead + kPlainStyleBytes + kHead + kEndBytes)) + kHead + kPictureBytes;
 static_assert(kPictureAloneBytes * 6 < (kRuleBytes + kCharacterBytes) * 7,
               "a picture alone on its line adds more to the segment for each byte than a rule and a character do");
+// An empty item is a block of one line end: a head with the style, a text item
+// of one byte, and the end. A style sheet can make any element a list item, so
+// the shortest empty item is four bytes of the document (`<b/>`, where the
+// sheet makes `b` one). That too comes to fewer bytes for each byte of the
+// document than a pair.
+constexpr std::size_t kEmptyItemBytes = kHead + kPlainStyleBytes + kHead + 1 + kEndBytes;
+static_assert(kEmptyItemBytes * 6 < (kRuleBytes + kCharacterBytes) * 4,
+              "an empty item adds more to the segment for each byte than a rule and a character do");
+// A block's outer markers are the markers of items around its own item, and
+// an item gives its marker to one block, the first that begins inside it. An
+// item that opens in the step takes at least three bytes of the document
+// (`<b>`, where a style sheet makes `b` a list item) for an outer marker,
+// which comes to fewer bytes of the segment for each byte than a pair. The
+// items that opened before the step give their markers to the step's first
+// block only, kMostOuterMarkers of them at most.
+static_assert(kOuterMarkerBytes * 6 < (kRuleBytes + kCharacterBytes) * 3,
+              "an outer marker adds more to the segment for each byte than a rule and a character do");
+constexpr std::size_t kOuterBytes = kMostOuterMarkers * kOuterMarkerBytes;
 // A paragraph continued in another block, which a step does at most once,
 // because a step writes less text than a block holds before the importer
 // continues it: a piece's own text, the marks its tags generate, and what was
 // held of a block's start. Continuing writes the block's end, a link's end,
-// and the next block's head with the longest record and a style item.
+// and the next block's head with the longest record it may have, which has no
+// marker, and a style item.
 static_assert(XmlParser::kChunkBytes + kMostMarksBytes + ChapterImporter::kMostHeld + ChapterImporter::kMostFirst <
                   kSegmentMostBlockCharacters - ChapterImporter::kCarryNear,
               "a step can carry a paragraph on more than once");
-constexpr std::size_t kCarryBytes = kHead + kEndBytes + kHead + kHead + kBlockStyleMostBytes + kHead + kStyleBytes;
+constexpr std::size_t kCarryBytes = kHead + kEndBytes + kHead + kHead + kPlainStyleBytes + kHead + kStyleBytes;
 // The pairs' records in the index, a page at a time; and a page of ids.
 constexpr std::size_t kIndexPageBytes = kHead + (kSegmentBlocksInPage * kIndexRecord);
 constexpr std::size_t kMostIndexPages = (kSegmentBlocksInPage + (2 * kMostPairs)) / kSegmentBlocksInPage;
@@ -99,7 +122,8 @@ constexpr std::size_t kColumnsPageBytes = kHead + (kSegmentTableColumns * kColum
 static_assert(kCharacterBytes + kColumnsPageBytes <= kRuleBytes + kCharacterBytes,
               "a table's block and its columns page can come to more than a pair");
 constexpr std::size_t kMostBytes = (kMostPairs * (kRuleBytes + kCharacterBytes)) + kCarryBytes +
-                                   (kMostIndexPages * kIndexPageBytes) + kAnchorPageBytes + kColumnsPageBytes;
+                                   (kMostIndexPages * kIndexPageBytes) + kAnchorPageBytes + kColumnsPageBytes +
+                                   kOuterBytes;
 // The writer writes a page when the page is full, and the first page includes
 // what the step before left of it.
 static_assert((kPage - 1 + kMostBytes) / kPage <= ChapterImporter::kMostPagesPerStep,
@@ -737,6 +761,13 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
   field(kBlockMarker, record.hasMarker, record.markerFromBook);
   style.marker = std::to_underlying(record.marker);
   style.markerNumber = static_cast<std::uint32_t>(record.number);
+  style.outerMarkers = record.hasMarker ? record.outerMarkers : std::uint8_t{0};
+  for (std::size_t i = 0; i < style.outerMarkers; ++i) {
+    const BlockOuterMarker& outer = record.outer[i];
+    style.outer[i] = {.marker = std::to_underlying(outer.marker),
+                      .number = static_cast<std::uint32_t>(outer.number),
+                      .offset = outer.offset};
+  }
   field(kBlockWidth, record.centred, true);
   style.width = record.width;
   // Where its cell is, which the document determines and none of the book's
@@ -990,6 +1021,8 @@ BlockStyle ChapterImporter::RestStyle(bool carriesOn) const noexcept {
   style.spaceBefore = StyleLength{};
   style.marker = 0;
   style.markerNumber = 0;
+  style.outerMarkers = 0;
+  style.outer = {};
   style.breaking =
       static_cast<std::uint16_t>((std::uint32_t{style.breaking} & ~(std::uint32_t{kBreakPageBefore} | kBreakDropped)) |
                                  (carriesOn ? std::uint32_t{kBreakCarriesOn} : 0U));
@@ -1515,6 +1548,11 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
   if (change.lineEnds && !InRule()) {
     LineEnd();
   }
+  if (change.mayEnd && !InRule() && !hand_.fresh) {
+    // A zero width space (U+200B), at which the paragraph setter may end a
+    // line, and which is on no line.
+    Told("\xE2\x80\x8B");
+  }
   if (IsPicture(name)) {
     const BlockChange picture = blocks_.Picture();
     if (picture.begins) {
@@ -1535,6 +1573,8 @@ void ChapterImporter::OnEndElement(std::string_view name) noexcept {
     return;
   }
   LetGo();
+  // Where the last tag before this one began, for an empty item (below).
+  const std::uint32_t lastTag = hand_.tag;
   hand_.tag = parser_->ByteOffset();
   // What the element generates after its content is its last text.
   const StyleStack& styles = blocks_.Styles();
@@ -1558,6 +1598,21 @@ void ChapterImporter::OnEndElement(std::string_view name) noexcept {
     SettleFloated();
   }
   if (change.ends) {
+    Ended();
+  }
+  if (change.empty) {
+    // An item with nothing in it: a block of one empty line, for its marker.
+    // The block begins at the last tag before the item's end tag, as a block
+    // with text begins at the last tag before its first text. The parser
+    // reports the end of an empty-element tag (`<li/>`) where the tag ends,
+    // which may be the end of the document. The last tag before it is the
+    // same tag, where it begins. A block that begins after the item begins at
+    // the item's end tag.
+    const std::uint32_t endTag = hand_.tag;
+    hand_.tag = lastTag;
+    Began();
+    hand_.tag = endTag;
+    LineEnd();
     Ended();
   }
   if (change.boundary) {

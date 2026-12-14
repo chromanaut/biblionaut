@@ -26,7 +26,9 @@
 // book's own style sheets set it. The names are align, direction, size,
 // line, indent, left, right, before, after, breaking, depths, marker, table,
 // width and height. The values are numbers with commas between them, as the
-// format stores them. A star after a style's FAMILY means that the book
+// format stores them. The marker's are the marker and its number, and then
+// five for each outer item's marker: the marker, its number, and the three
+// amounts of its offset. A star after a style's FAMILY means that the book
 // named the family.
 //
 // Text appears as it is, except that a byte under 0x20 and a backslash are

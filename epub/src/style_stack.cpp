@@ -84,7 +84,9 @@ constexpr Kind Verbatim(std::string_view name) noexcept {
 // inline and gets no defaults. Mathematics and ruby annotations are
 // `display: none` here, although the standard displays them, because a
 // page of text cannot. So are four elements that hold no text (`col`,
-// `colgroup`, `source`, `track`).
+// `colgroup`, `source`, `track`). The options of a `select` and their groups
+// are blocks, so each option is on a line of its own, as a list box shows
+// them: a page cannot open the drop-down box that a browser shows by default.
 constexpr auto kKinds = std::to_array<Kind>({
     {.name = "address", .display = kBlock, .bits = kTextItalic},
     {.name = "area", .display = kNone},
@@ -143,6 +145,8 @@ constexpr auto kKinds = std::to_array<Kind>({
     {.name = "noembed", .display = kNone},
     {.name = "noframes", .display = kNone},
     List("ol", kNumbers),
+    {.name = "optgroup", .display = kBlock},
+    {.name = "option", .display = kBlock},
     {.name = "p", .display = kBlock, .marginEm = 1000},
     {.name = "param", .display = kNone},
     Verbatim("plaintext"),

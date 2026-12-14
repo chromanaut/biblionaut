@@ -160,6 +160,13 @@ std::string Fields(const BlockStyle& style) {
         break;
       case epub::kBlockMarker:
         AddNumbers(out, {style.marker, style.markerNumber});
+        for (std::size_t i = 0; i < std::min<std::size_t>(style.outerMarkers, epub::kMostOuterMarkers); ++i) {
+          const epub::OuterMarker& outer = style.outer.at(i);
+          out.append(",");
+          AddNumbers(out, {outer.marker, outer.number});
+          out.append(",");
+          AddLength(out, outer.offset);
+        }
         break;
       case epub::kBlockTable:
         AddNumbers(out, {style.table, style.row, style.column, style.rowSpan, style.columnSpan, style.tableBits,
@@ -301,7 +308,13 @@ bool ReadField(std::string_view word, BlockStyle& style) {
   }
   std::vector<long long> numbers;
   const std::array<std::size_t, 16> counts = {1, 1, 1, 4, 3, 3, 3, 3, 3, 1, 2, 2, 7, 3, 3, 3};
-  if (!Numbers(value, numbers) || numbers.size() != counts.at(static_cast<std::size_t>(name - kFieldNames.begin()))) {
+  // A marker may be followed by outer markers, of five numbers each.
+  constexpr std::size_t kOuterNumbers = 5;
+  const std::size_t wanted = counts.at(static_cast<std::size_t>(name - kFieldNames.begin()));
+  if (!Numbers(value, numbers) || numbers.size() < wanted ||
+      (bit == epub::kBlockMarker ? (numbers.size() - wanted) % kOuterNumbers != 0 ||
+                                       numbers.size() > wanted + (epub::kMostOuterMarkers * kOuterNumbers)
+                                 : numbers.size() != wanted)) {
     return false;
   }
   style.has |= bit;
@@ -344,6 +357,13 @@ bool ReadField(std::string_view word, BlockStyle& style) {
     case epub::kBlockMarker:
       style.marker = static_cast<std::uint8_t>(numbers[0]);
       style.markerNumber = static_cast<std::uint32_t>(numbers[1]);
+      style.outerMarkers = static_cast<std::uint8_t>((numbers.size() - 2) / kOuterNumbers);
+      for (std::size_t i = 0; i < style.outerMarkers; ++i) {
+        const std::size_t from = 2 + (i * kOuterNumbers);
+        style.outer.at(i) = {.marker = static_cast<std::uint8_t>(numbers.at(from)),
+                             .number = static_cast<std::uint32_t>(numbers.at(from + 1)),
+                             .offset = LengthOf(numbers, from + 2)};
+      }
       break;
     case epub::kBlockTable:
       style.table = static_cast<std::uint16_t>(numbers[0]);

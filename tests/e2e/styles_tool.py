@@ -39,8 +39,8 @@ MAX_LANGUAGE_BYTES = 23
 # ---- HTML's user-agent defaults for its elements, as HTML's own rendering rules state them.
 
 BLOCKS = set("""address article aside blockquote body caption center dd details dir div dl dt fieldset figcaption
-figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr html legend listing main menu nav ol p plaintext pre section
-summary table tbody td tfoot th thead tr ul xmp""".split())
+figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr html legend listing main menu nav ol optgroup option p
+plaintext pre section summary table tbody td tfoot th thead tr ul xmp""".split())
 NOTHING = set("""area base basefont col colgroup datalist head link math meta noembed noframes param rp rt script
 source style template title track""".split())
 NOT_SHOWN = {"math", "rt"}
@@ -360,10 +360,13 @@ class Styles:
     """The computed style of every element of a document, as the lines that the tool prints."""
 
     def __init__(self, sheets: list[bytes], document: bytes, known: list, entity=None,
-                 language: str | None = None) -> None:
+                 language: str | None = None, closed_at: int | None = None) -> None:
         # `entity` returns, from its name, the text for a reference to an entity that the document does not declare;
         # without it, every such reference is "&". Given the book's language, it puts the quotation marks that the
-        # elements generate into their content, as the importer writes them (and as the tool does not).
+        # elements generate into their content, as the importer writes them (and as the tool does not). An element
+        # whose end tag is at `closed_at` or after it generates nothing after its content: those are the end tags
+        # that a test added to close a document that goes wrong there, which the importer never reaches.
+        self.closed_at = closed_at
         # The declarations for each element, from the Python cascade, in the elements' order.
         cascade, _ = css_cascade_tool.cascade_lines(sheets, document, known)
         said: list[tuple[dict, dict, dict]] = []
@@ -452,7 +455,7 @@ class Styles:
                 element.content.insert(0, Generated(mark))
         for child in element.children:
             self.generate(child, language)
-        if generates:
+        if generates and (self.closed_at is None or element.end_at < self.closed_at):
             mark = self.mark(came, came["after"], language)
             if mark:
                 element.content.append(Generated(mark))

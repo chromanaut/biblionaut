@@ -241,6 +241,20 @@ inline constexpr std::uint16_t kBreakDropped = 3U << kBreakDroppedShift;
 // along its top or its bottom shows. A rule without this bit is space.
 inline constexpr std::uint16_t kBreakRuleLine = 1U << 10U;
 
+// The marker of an item around the item whose marker a block carries, where
+// the block is the first block of both (BlockStyle::outer).
+struct OuterMarker {
+  std::uint8_t marker = 0;  // A StyleMarker, as its number.
+  std::uint32_t number = 0;
+  // How far the block's start side is in from the item's: the margins and
+  // paddings of the block elements between them, added up. The marker stands
+  // outside the item's start side, as the block's own marker stands outside
+  // the block's.
+  StyleLength offset;
+
+  bool operator==(const OuterMarker& other) const noexcept = default;
+};
+
 // The contents of a block's style record. The record holds only the fields
 // whose bits are in `has`, and the other fields here keep their defaults. A
 // bit of `fromBook` records that the field came from the book's own style
@@ -264,8 +278,15 @@ struct BlockStyle {
   std::uint16_t breaking = 0;  // kBreakPageBefore and the rest.
   std::uint8_t quoteDepth = 0;
   std::uint8_t listDepth = 0;
-  std::uint8_t marker = 0;  // The marker before an item of a list: a StyleMarker, as its number.
+  // The marker before an item of a list: a StyleMarker, as its number, which
+  // is below 64, as the record keeps only its low six bits.
+  std::uint8_t marker = 0;
   std::uint32_t markerNumber = 0;
+  // With the marker: the markers of the items around that item whose first
+  // block this block also is, from the nearest outward, and how many there
+  // are. The entries after those keep their defaults.
+  std::uint8_t outerMarkers = 0;
+  std::array<OuterMarker, kMostOuterMarkers> outer{};
   // Which of the chapter's tables the cell is in, its row and its column,
   // how many rows and columns it spans, whether it is a header cell (1), and
   // how deeply it is nested in tables.
@@ -297,16 +318,17 @@ struct BlockStyle {
 };
 
 // The most bytes a style record is.
-inline constexpr std::size_t kBlockStyleMostBytes = 82;
+inline constexpr std::size_t kBlockStyleMostBytes = 115;
 
 // Writes a style record and returns its length: no bytes at all for a style
 // that has no field. It does not write the fields whose bits are not in
-// `has`, and drops a bit of `fromBook` for such a field.
+// `has`, and drops a bit of `fromBook` for such a field. It writes at most
+// kMostOuterMarkers outer markers.
 std::size_t StoreBlockStyle(const BlockStyle& style, std::span<std::uint8_t, kBlockStyleMostBytes> out) noexcept;
 // Reads a style record. Returns false if `in` is not a style record from end
 // to end: a length that does not match its fields, a field marked as the
-// book's that the record does not hold, or an alignment or a direction that
-// does not exist.
+// book's that the record does not hold, an alignment or a direction that
+// does not exist, or more than kMostOuterMarkers outer markers.
 [[nodiscard]] bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcept;
 
 // A style item: how the text after it is laid out, until the next style item

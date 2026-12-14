@@ -175,18 +175,18 @@ page chapter 0 from 2+0 to end lines 9 height 100 down
 `lines` prints each block of a chapter, followed by the block's lines in the same form as a page's lines.
 The block's own line shows which block it is, its kind, its level, how many characters it has, how many characters come before it, and how many lines it has.
 For the first block of a list item, it also shows `marker` and the text of the marker before the block, as CSS writes it ([The face setting](face-setting.md), "A list's marker").
-Here are four blocks of a chapter of lists, the last of three nested lists and the first of a numbered one:
+Where the block is also the first block of items around that item, it then shows `outer` and the text of each of their markers, from the nearest outward.
+Here are four blocks of a chapter of lists: a numbered list's first item, a lettered list nested directly in its second item, and an empty third item, which is a block of one empty line:
 
 ```
-block 4 kind 3 level 0 characters 12 before 133 lines 1 marker ◦
-4 0 12 378 20 0 l |and another.
-block 5 kind 3 level 0 characters 23 before 145 lines 2 marker ▪
-5 0 9 296 20 0 - |A square,
-5 10 23 360 20 0 kl |deeper still.
-block 6 kind 3 level 0 characters 27 before 168 lines 1 marker •
-6 0 27 728 20 0 l |The last of the outer list.
-block 7 kind 3 level 0 characters 9 before 195 lines 1 marker 1.
-7 0 9 332 20 16 l |Numbered,
+block 4 kind 3 level 0 characters 9 before 57 lines 1 marker 1.
+4 0 9 332 20 16 l |Numbered,
+block 5 kind 3 level 0 characters 23 before 66 lines 1 marker a. outer 2.
+5 0 23 630 20 0 l |and lettered inside it.
+block 6 kind 3 level 0 characters 20 before 89 lines 1 marker b.
+6 0 20 602 20 0 l |Then another letter.
+block 7 kind 3 level 0 characters 1 before 109 lines 1 marker 3.
+7 0 0 0 20 0 l |
 ```
 
 This is the page that begins with the paragraph's second line (`forward ... 1 62`, the line that holds its 63rd character).

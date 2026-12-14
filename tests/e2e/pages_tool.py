@@ -481,10 +481,12 @@ def lines_printed(tool: str, bundle: Path, chapter: int, geometry: list) -> list
     for printed in ran.stdout.split(b"\n")[:-1]:
         if printed.startswith(b"block "):
             words = printed.split(b" ")
-            marker = words[13].decode() if len(words) > 13 and words[12] == b"marker" else ""
+            # Then the block's marker, and the marker of each outer item, each named.
+            named = [(words[at], words[at + 1].decode()) for at in range(12, len(words) - 1, 2)]
             blocks.append(({"block": int(words[1]), "kind": int(words[3]), "level": int(words[5]),
                             "characters": int(words[7]), "before": int(words[9]), "lines": int(words[11]),
-                            "marker": marker}, []))
+                            "marker": "".join(text for name, text in named if name == b"marker"),
+                            "outer": [text for name, text in named if name == b"outer"]}, []))
         else:
             blocks[-1][1].append(line_of(printed))
     return blocks
@@ -506,12 +508,23 @@ def page_printed(ran: subprocess.CompletedProcess, what: str) -> dict | None:
 # ---- The lines, checked against the chapter ----
 
 def marker_text(style: dict) -> str:
-    """The marker before a block whose record has one, as CSS's predefined counter styles write it: the bullets;
-    decimal digits, at least two of them for a leading zero; letters from 1, with z followed by aa; roman numerals
-    from 1 to 3999; decimal digits where a style cannot write the number; and a period after a number."""
+    """The marker before a block whose record has one."""
     if "marker" not in style:
         return ""
-    kind, number = style["marker"][0]
+    return text_of_marker(*style["marker"][0][:2])
+
+
+def outer_texts(style: dict) -> list[str]:
+    """The markers of the outer items of a block whose record has them, each that has text."""
+    values = style["marker"][0][2:] if "marker" in style else ()
+    texts = [text_of_marker(values[at], values[at + 1]) for at in range(0, len(values), 5)]
+    return [text for text in texts if text]
+
+
+def text_of_marker(kind: int, number: int) -> str:
+    """A marker, as CSS's predefined counter styles write it: the bullets; decimal digits, at least two of them for
+    a leading zero; letters from 1, with z followed by aa; roman numerals from 1 to 3999; decimal digits where a
+    style cannot write the number; and a period after a number."""
     if kind in (1, 2, 3):
         return ["•", "◦", "▪"][kind - 1]
     if kind == 4 or (kind in (6, 7) and number == 0) or (kind in (8, 9) and not 1 <= number <= 3999):
@@ -546,9 +559,9 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
         expect((head["block"], head["kind"], head["level"], head["characters"], head["before"], head["lines"]) ==
                (number, block["kind"], block["level"], block["count"], block["before"], len(lines)),
                f"{where}: bn-pages prints the block as {head}")
-        expect(head["marker"] == marker_text(block["style"]),
-               f"{where}: bn-pages prints the marker {head['marker']!r}, and the block's record has "
-               f"{block['style'].get('marker')}")
+        expect(head["marker"] == marker_text(block["style"]) and head["outer"] == outer_texts(block["style"]),
+               f"{where}: bn-pages prints the marker {head['marker']!r} and the outer markers {head['outer']!r}, "
+               f"and the block's record has {block['style'].get('marker')}")
         expect(lines, f"{where}: bn-pages prints no line")
         characters = block["characters"]
         # A block laid out by rules other than the made-up ones has no entries for a capital, and no drop cap.
@@ -1064,6 +1077,12 @@ def particular_chapter() -> dict:
     # decimal digits, at numbers where CSS writes the marker differently.
     for kind, number in ((8, 1994), (9, 3888), (7, 27), (6, 0), (5, 7), (9, 4000), (2, 1), (3, 9)):
         things += plain(3, 189, b"An item.", {"marker": ((kind, number), False)})
+    # An item nested directly in items: the markers of the outer items too,
+    # with the one that is none left out, and one in an item whose own marker
+    # is none.
+    things += plain(3, 189, b"A nested item.", {"marker": ((2, 1, 4, 3, 0, 320, 0, 0, 7, 0, 0, 0, 8, 12, 0, 640, 0),
+                                                           False)})
+    things += plain(3, 189, b"An item.", {"marker": ((0, 1, 1, 2, 64, 0, 0), True)})
     # Blocks that the book centers, with a width and `auto` for both side
     # margins (bit 0x40 of breaking): one at 75% of the page and one at 50%.
     for share in (4800, 3200):

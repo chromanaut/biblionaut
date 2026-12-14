@@ -675,10 +675,17 @@ int Lines(OpenChapter& chapter, std::uint32_t first, std::uint32_t count) {
     }
     std::array<char, bn::layout::kMostMarkerBytes> room{};
     const std::string_view marker = bn::layout::MarkerText(set->marker, set->markerNumber, room);
-    std::printf("block %u kind %u level %u characters %u before %u lines %zu%s%.*s\n", static_cast<unsigned>(block),
+    // The markers of the items around the block's item, each that has text.
+    std::string outer;
+    for (const auto& [kind, number] : set->outer) {
+      std::array<char, bn::layout::kMostMarkerBytes> outerRoom{};
+      const std::string_view text = bn::layout::MarkerText(kind, number, outerRoom);
+      outer += text.empty() ? std::string() : " outer " + std::string(text);
+    }
+    std::printf("block %u kind %u level %u characters %u before %u lines %zu%s%.*s%s\n", static_cast<unsigned>(block),
                 static_cast<unsigned>(set->kind), static_cast<unsigned>(set->level),
                 static_cast<unsigned>(set->characters), static_cast<unsigned>(set->charactersBefore), set->lines.size(),
-                marker.empty() ? "" : " marker ", static_cast<int>(marker.size()), marker.data());
+                marker.empty() ? "" : " marker ", static_cast<int>(marker.size()), marker.data(), outer.c_str());
     for (const ChapterLine& line : set->lines) {
       PrintLine(block, line);
     }

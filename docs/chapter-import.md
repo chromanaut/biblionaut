@@ -44,6 +44,9 @@ The pager does not read that bit yet, so a note's text appears on the pages wher
   As in CSS, a line feed that ends a block's text ends the block's last line and does not add another.
   So a `br` alone in a block makes one empty line.
   Where line ends are preserved, a line feed written after a `br` is a second line end, so the two make an empty line, as they do in a browser.
+- **`wbr`** becomes a zero width space (U+200B), where the paragraph setter may end a line, and which no line shows ([The paragraph setter](paragraph-setter.md)).
+  The importer writes none at a block's start, where no line can end, nor in a rule.
+- **An empty item of a list** is a block of one line end, whose record has the item's marker, so that the marker shows ([A document's blocks](document-blocks.md)).
 - **A character written as an HTML named reference** (`&nbsp;`, `&mdash;`) becomes that character, where the parser reports the name ([XML](xml.md)).
   The importer knows 253 names: those of HTML 4.01, and `apos` (`epub/html_entities.h`).
   It drops any other name, and counts it.
@@ -260,6 +263,8 @@ A quotation mark here is a single or double quotation mark, a guillemet, or the 
 
 A block's place in the document is where the last tag before its first text began, whether that tag opens or closes an element.
 For a block that an `hr`, a `br` or a picture begins, it is that element's own tag.
+For an empty item's block, it is the last tag before the item's end tag: the item's start tag, or the last tag inside the item.
+The parser reports the end of an empty-element tag (`<li/>`) where the tag ends, which can be the document's end, so the block of an item written that way begins where its one tag begins.
 For a block that a generated quotation mark begins, it is the tag that generated the mark: the element's start tag for the mark before its content, and its end tag for the mark after it.
 The place is the same whatever size of pieces the parser reads the document in, and whatever encoding the document uses.
 
@@ -300,7 +305,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 8, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
+The first is 9, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).
@@ -341,10 +346,12 @@ A step writes at most twelve pages of the bundle.
 The twelve pages are worked out as follows.
 In one step, the parser reports the step's own piece of the document, and the one tag that an earlier piece began and this piece finishes ([XML](xml.md)).
 That text can begin a block every three bytes (`<hr/>a` is two blocks), which makes about 170 pairs of a rule and a one-character block.
-With the longest records a block may have, each pair occupies about 210 bytes of the segment.
+With the longest records the two blocks may have without the markers of outer items (a rule's record has no marker at all), each pair occupies about 210 bytes of the segment.
 The quotation marks that the piece's tags generate, at most one for every two bytes, add fewer bytes of the segment for each byte of the document than those pairs do: an empty quotation (`<q/>`) adds two marks and a style item for four bytes of the document.
 The writer writes the blocks' records in the index into the segment a page at a time, when a page holds 256 of them, and the step can complete two such pages, of 4 KB each.
 An id in the step can complete a page of ids that earlier steps filled, another 4 KB.
+A style sheet can make any element a list item, so an empty item adds a block of one line end for as few as four bytes of the document (`<b/>`), and an item that opens in the step adds at most one outer item's marker, 11 bytes, for as few as three (`<b>`): both add fewer bytes of the segment for each byte of the document than the pairs do.
+The items that were open before the step give their markers only to the step's first block, at most three of them.
 A paragraph continued in another block adds a block end, a link end, a block head and a style item.
 A picture alone on its line writes at most two blocks, its own with its picture item and the one after it that the element goes on in, for at least seven bytes of the document (`<img/>` and a line end that `pre-line` keeps), which is fewer bytes of the segment for each byte of the document than those pairs.
 A table that was open when the step began can end in the step, and its end writes a page of its columns ([Segments](segment.md)) of at most 68 bytes.

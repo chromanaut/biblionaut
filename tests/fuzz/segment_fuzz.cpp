@@ -370,8 +370,16 @@ BlockStyle StyleFrom(std::uint32_t mask, std::uint32_t seed) {
     style.listDepth = static_cast<std::uint8_t>(seed >> 3U);
   }
   if (has(bn::epub::kBlockMarker)) {
-    style.marker = static_cast<std::uint8_t>(seed >> 1U);
+    // A marker is below 64, and the format keeps no more.
+    style.marker = static_cast<std::uint8_t>((seed >> 1U) % 64U);
     style.markerNumber = seed * 40503U;
+    style.outerMarkers = static_cast<std::uint8_t>((seed >> 7U) % (bn::epub::kMostOuterMarkers + 1));
+    for (std::size_t i = 0; i < style.outerMarkers; ++i) {
+      bn::epub::OuterMarker& outer = style.outer.at(i);
+      outer.marker = static_cast<std::uint8_t>((seed + i) % 10U);
+      outer.number = seed * static_cast<std::uint32_t>(i + 3);
+      outer.offset = LengthFrom(seed + 9 + static_cast<std::uint32_t>(i));
+    }
   }
   if (has(bn::epub::kBlockTable)) {
     style.table = static_cast<std::uint16_t>(seed);

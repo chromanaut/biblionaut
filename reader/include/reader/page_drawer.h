@@ -53,9 +53,10 @@ namespace bn::reader {
 // a letter. It does not place one past the page's eighth picture, and Left()
 // counts it.
 //
-// The drawer places the marker before a list item with the item's first line,
-// where that line is on the page, as the face setting lays it out
-// (layout::FaceSetting::Marker()). It places a marker's text with the line's
+// The drawer places the markers before a list item with the item's first line,
+// where that line is on the page, as the face setting lays them out
+// (layout::FaceSetting::Markers()): the item's own, and those of the items
+// around it whose first line it also is. It places a marker's text with the line's
 // glyphs, on its baseline. It paints a circle or a square as a picture
 // (draw::PaintMarker()) in the page's bytes for its own pictures, and does not
 // draw such a marker if no room is left there; Left() counts it. The face
@@ -229,9 +230,10 @@ class PageDrawer final : private layout::GlyphSink {
   // One step of filling the letter.
   void FillStep() noexcept;
   void OpenLine(const layout::ChapterLine& line) noexcept;
-  // Places the marker of a list item before the item's first line, which the
+  // Places the markers of a list item before the item's first line, which the
   // drawer is opening.
-  void PlaceMarker() noexcept;
+  void PlaceMarkers() noexcept;
+  void PlaceMarker(const layout::ListMarker& marker) noexcept;
   // Draws the line of a rule that the book shows as a line, in its `line`,
   // whose top is `top` pixels down the page's text. In a row of a table laid
   // out side by side, it draws the line within its cell's columns.

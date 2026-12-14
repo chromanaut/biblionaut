@@ -39,14 +39,16 @@ The fields are:
 - the space before and after;
 - bits for breaking: a page break before, keep with the next, keep together, white space as written, floated, a note's text, centered, carries on the block before, two bits for how many of the block's first characters are a drop cap, and, for a rule, whether the book shows it as a line rather than as a space;
 - how deep the block is in quotations and in lists;
-- the marker that stands before an item of a list;
+- the marker that stands before an item of a list, with its number, and the markers of the items around that item whose first block the block also is, each with its number and how far the block's start side is in from that item's ([A document's blocks](document-blocks.md));
 - where a cell is in its table;
 - a declared width and height;
 - for a block in a cell, how many blocks back its row and its table begin, and, after its table's first row, how many columns that row reaches.
 
 A **length** is the sum of three amounts: an amount of the reader's text size, an amount of CSS pixels, and an amount of the page's width.
 It is the same length that a document's computed styles use ([Computed element styles](element-styles.md)), and the bits that describe how text is laid out are the same bits too (`epub/style_values.h` defines both), so the chapter importer passes them to the writer unchanged.
-A record with every field is 82 bytes, and the writer writes no record for a block with no fields.
+The marker's first byte holds the marker in its low six bits and how many outer markers follow its number in its high two, and each outer marker takes 11 bytes: its marker, its number and its length.
+A record with every field and no outer markers is 82 bytes, and one with three outer markers, the most it may hold (`kMostOuterMarkers`), is 115 bytes (`kBlockStyleMostBytes`).
+The writer writes no record for a block with no fields.
 
 **Characters** are the unit of a place in a chapter: each byte of text counts as one, each picture counts as one, and a block with neither text nor pictures counts as one.
 A style item or a link counts as nothing.

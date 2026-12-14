@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "epub/segment.h"
@@ -87,6 +88,9 @@ struct SetBlock {
   // an epub::StyleMarker, as its number, and the item's number.
   std::uint8_t marker = 0;
   std::uint32_t markerNumber = 0;
+  // And the markers of the items around that item whose first block it also
+  // is, from the nearest outward, each as a marker and a number.
+  std::vector<std::pair<std::uint8_t, std::uint32_t>> outer;
   std::uint32_t characters = 0;
   std::uint32_t charactersBefore = 0;
   std::vector<ChapterLine> lines;

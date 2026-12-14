@@ -750,6 +750,7 @@ class Blocker final : public bn::epub::XmlHandler {
            " tables_left_out=" + std::to_string(blocks_.TablesLeftOut()) +
            " lists_left_out=" + std::to_string(blocks_.ListsLeftOut()) +
            " drawings_left_out=" + std::to_string(blocks_.DrawingsLeftOut()) +
+           " markers_left_out=" + std::to_string(blocks_.MarkersLeftOut()) +
            " blocks_most_work=" + std::to_string(mostWork) + " work_over=" + std::to_string(workOver);
     return out;
   }
@@ -778,6 +779,14 @@ class Blocker final : public bn::epub::XmlHandler {
     workOver += blocks_.Work() > bn::epub::DocumentBlocks::MostWorkFor(attributes, textBytes, blocks_.Levels()) ? 1 : 0;
     if (change.ends) {
       lines_.Add("E");
+    }
+    if (change.empty) {
+      // A block of one empty line, for an item with nothing in it.
+      Begins(blocks_.Record());
+      lines_.Add("L");
+      lines_.Add("E");
+      ++lineEnds;
+      styled_ = false;
     }
     if (change.begins) {
       Begins(blocks_.Record());
@@ -878,6 +887,12 @@ class Blocker final : public bn::epub::XmlHandler {
       lines_.Add(std::string("R marker: ") + bn::epub::StyleMarkerName(record.marker) + " " +
                  std::to_string(record.number) + Book(record.markerFromBook));
       ++markers;
+      for (std::size_t i = 0; i < record.outerMarkers; ++i) {
+        const bn::epub::BlockOuterMarker& outer = record.outer.at(i);
+        lines_.Add(std::string("R outer-marker: ") + bn::epub::StyleMarkerName(outer.marker) + " " +
+                   std::to_string(outer.number) + " " + LengthText(outer.offset));
+        ++markers;
+      }
     }
     if (record.hasFirstLetter) {
       lines_.Add(std::string(record.firstLetterFloated ? "R first-letter floated: " : "R first-letter: ") +

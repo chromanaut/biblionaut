@@ -651,6 +651,7 @@ They check:
   - a title cut short with an ellipsis, and a title longer than the line reads;
   - which entry of the contents titles each page: with two entries at one id, an id that the chapter does not have, an entry placed at the chapter's start beside entries that the viewer could not place, a chapter with no entry of its own, and a chapter with more entries than the window holds, listed in the contents in the chapter's order and in reverse, read down to its end and back;
 - that a list item whose marker would pass the panel's edge moves in so that its marker begins at the edge, at either margin;
+- that the markers of outer items stand on the item's first line, each outside its own item and the marker inside it;
 - that each run is in the face that its style specifies;
 - a page that begins part of the way down a block;
 - paging forward and back across chapters and over documents with nothing to show;

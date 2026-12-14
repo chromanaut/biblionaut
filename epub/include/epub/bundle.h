@@ -105,7 +105,7 @@ const char* BundleStatusName(BundleStatus status) noexcept;
 inline constexpr std::size_t kBundlePageBytes = 4096;
 inline constexpr std::size_t kBundleSectorBytes = 512;
 // The version of the format that this code reads and writes.
-inline constexpr std::uint16_t kBundleFormat = 6;
+inline constexpr std::uint16_t kBundleFormat = 7;
 // The sizes of a file's record in the spine and pictures tables, of a
 // chapter's record in a slot, and of what a slot holds besides its records.
 inline constexpr std::size_t kBundleFileBytes = 24;

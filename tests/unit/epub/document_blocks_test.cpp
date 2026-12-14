@@ -164,8 +164,15 @@ Parts Record(const BlockRecord& record, const StyleStack& stack) {
     parts.emplace_back("lists", std::to_string(record.listDepth));
   }
   if (record.hasMarker) {
-    parts.emplace_back("marker", Mark(bn::epub::StyleMarkerName(record.marker), record.markerFromBook) + " " +
-                                     std::to_string(record.number));
+    // Then each outer marker, with its offset.
+    std::string marker =
+        Mark(bn::epub::StyleMarkerName(record.marker), record.markerFromBook) + " " + std::to_string(record.number);
+    for (std::size_t i = 0; i < record.outerMarkers; ++i) {
+      const bn::epub::BlockOuterMarker& outer = record.outer.at(i);
+      marker += std::string(", ") + bn::epub::StyleMarkerName(outer.marker) + " " + std::to_string(outer.number) +
+                " out " + Length(outer.offset);
+    }
+    parts.emplace_back("marker", marker);
   }
   if (record.hasFirstLetter) {
     parts.emplace_back("letter",
@@ -199,6 +206,7 @@ struct Walked {
   std::uint32_t tablesLeftOut = 0;
   std::uint32_t listsLeftOut = 0;
   std::uint32_t drawingsLeftOut = 0;
+  std::uint32_t markersLeftOut = 0;
   int walks = 0;  // Walks through the document: 2 where DocumentBlocks needed a second.
 };
 
@@ -239,6 +247,25 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
       return only_ == "  " || only_.find(" " + part + " ") != std::string::npos;
     }
 
+    // The block that began: its kind, and the requested parts of its record.
+    std::string Begun() const {
+      const BlockRecord& record = blocks_.Record();
+      std::string out = bn::epub::BlockKindName(record.kind);
+      if (record.headingLevel != 0) {
+        out += " " + std::to_string(record.headingLevel);
+      }
+      std::string told;
+      for (const auto& [part, what] : Record(record, blocks_.Styles())) {
+        if (Asked(part)) {
+          told += told.empty() ? "" : "; ";
+          told += part;
+          told += ' ';
+          told += what;
+        }
+      }
+      return out + ":" + (told.empty() ? "" : " " + told) + " |";
+    }
+
     void Tell(const BlockChange& change, char content, std::size_t attributes, std::size_t textBytes) {
       walked_.mostWork = std::max(walked_.mostWork, blocks_.Work());
       walked_.withinWork =
@@ -249,32 +276,29 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
         out += ".\n";
         open_ = false;
       }
+      if (change.empty) {
+        // A block of one empty line, which is not open after the call.
+        EXPECT_FALSE(open_);
+        EXPECT_FALSE(blocks_.HasBlock());
+        ++walked_.blocks;
+        out += Begun() + " /.\n";
+      }
       if (change.begins) {
         EXPECT_FALSE(open_);
         EXPECT_TRUE(blocks_.HasBlock());
         open_ = true;
         styled_ = false;
         ++walked_.blocks;
-        const BlockRecord& record = blocks_.Record();
-        out += bn::epub::BlockKindName(record.kind);
-        if (record.headingLevel != 0) {
-          out += " " + std::to_string(record.headingLevel);
-        }
-        std::string told;
-        for (const auto& [part, what] : Record(record, blocks_.Styles())) {
-          if (Asked(part)) {
-            told += told.empty() ? "" : "; ";
-            told += part;
-            told += ' ';
-            told += what;
-          }
-        }
-        out += ":" + (told.empty() ? "" : " " + told) + " |";
+        out += Begun();
       }
       EXPECT_EQ(blocks_.HasBlock(), open_);
       if (change.lineEnds) {
         EXPECT_TRUE(open_);
         out += " /";
+      }
+      if (change.mayEnd) {
+        EXPECT_TRUE(open_);
+        out += " ~";
       }
       if (change.floatEnds) {
         EXPECT_TRUE(open_);
@@ -345,6 +369,7 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
     walked.tablesLeftOut = blocks.TablesLeftOut();
     walked.listsLeftOut = blocks.ListsLeftOut();
     walked.drawingsLeftOut = blocks.DrawingsLeftOut();
+    walked.markersLeftOut = blocks.MarkersLeftOut();
     if (again || !blocks.NeedsAgain()) {
       return walked;
     }
@@ -427,8 +452,9 @@ TEST(DocumentBlocks, MakesTheFirstBlockInsideAnItemAListItemWithTheItemsMarker) 
             // However deep in the item the first block begins.
             "list-item: marker disc 3 |.\n"
             "paragraph: |.\n"
-            // The first block of an item nested in an item is the first of both, and has the nearer item's marker.
-            "list-item: marker circle 1 |.\n"
+            // The first block of an item nested in an item is the first of both: it has the nearer item's marker,
+            // and then the outer item's, whose side is the inner list's padding further out.
+            "list-item: marker circle 1, disc 4 out 40px |.\n"
             "paragraph: |.\n"
             // A heading is nearer than the item that holds it, and has the item's marker.
             "heading 3: marker disc 5 |.\n"
@@ -436,8 +462,61 @@ TEST(DocumentBlocks, MakesTheFirstBlockInsideAnItemAListItemWithTheItemsMarker) 
             // A rule has no marker: the text after it has the marker.
             "rule: |.\n"
             "list-item: marker disc 6 |.\n"
-            // Empty items make no block, and are counted as items.
+            // An empty item is a block of one empty line, with its marker.
+            "list-item: marker disc 7 | /.\n"
+            "list-item: marker disc 8 | /.\n"
             "list-item: marker disc 9 |.\n");
+}
+
+TEST(DocumentBlocks, GivesTheFirstBlockOfNestedItemsTheMarkersOfTheItemsAroundItsOwn) {
+  EXPECT_EQ(Blocks("marker", "ol { padding-left: 2em } li { margin-left: 8px } .none { list-style-type: none }",
+                   "<body><ol><li><ul><li><ol start='4'><li>deep</li></ol></li></ul>after</li>"
+                   "<li class='none'><ul><li>none outside</li></ul></li>"
+                   "<li><ul class='none'><li>none inside</li></ul></li></ol></body>"),
+            // From the nearest outward, each item's side as far out from the block's as the margins and paddings
+            // between them reach.
+            "list-item: marker decimal 4, circle 1 out 2em+8px, decimal 1 out 2em+56px |.\n"
+            "paragraph: |.\n"
+            // An outer marker that is none is left out.
+            "list-item: marker circle 1 |.\n"
+            // The item's own marker is none, and the outer one is still there.
+            "list-item: marker none* 1, decimal 3 out 48px |.\n");
+}
+
+TEST(DocumentBlocks, MeasuresAnOuterItemsSideOnTheRightInABlockReadFromRightToLeft) {
+  EXPECT_EQ(Blocks("marker", "ul { padding-left: 0; padding-right: 40px }",
+                   "<body dir='rtl'><ul><li><ul><li>x</li></ul></li></ul></body>"),
+            "list-item: marker circle 1, disc 1 out 40px |.\n");
+}
+
+TEST(DocumentBlocks, KeepsTheNearestOuterMarkersAndCountsTheOthers) {
+  const Walked walked = Walk("marker", "ul { padding-left: 8px }",
+                             "<body><ul><li><ul><li><ul><li><ul><li><ul><li>deep</li></ul></li></ul></li></ul></li>"
+                             "</ul></li></ul><ul><li><ul><li>two</li></ul></li></ul></body>");
+  EXPECT_EQ(walked.lines,
+            "list-item: marker square 1, square 1 out 8px, square 1 out 16px, circle 1 out 24px |.\n"
+            "list-item: marker circle 1, disc 1 out 8px |.\n");
+  EXPECT_EQ(walked.markersLeftOut, 1U);
+}
+
+TEST(DocumentBlocks, MakesAnItemWithNothingInItABlockOfOneEmptyLine) {
+  EXPECT_EQ(Blocks("marker", ".none { list-style-type: none } .gone { display: none } .item { display: list-item }",
+                   "<body><ul><li>one</li><li/><li><span></span> </li><li class='none'/><li class='gone'/>"
+                   "<li><hr/></li><hr class='item'/><li><ul><li/></ul></li><li>after</li></ul><svg><li/></svg>"
+                   "</body>"),
+            "list-item: marker disc 1 |.\n"
+            "list-item: marker disc 2 | /.\n"
+            // White space and empty inline elements are nothing.
+            "list-item: marker disc 3 | /.\n"
+            // An item whose marker is none makes no block, nor does a hidden one, nor one in a drawing.
+            // A rule in an item is nothing,
+            "rule: |.\n"
+            "list-item: marker disc 5 | /.\n"
+            // but an item that is itself a rule is that rule.
+            "rule: |.\n"
+            // An empty item nested directly in an item has the outer item's marker too.
+            "list-item: marker circle 1, disc 7 out 40px | /.\n"
+            "list-item: marker disc 8 |.\n");
 }
 
 TEST(DocumentBlocks, MakesTheFirstBlockInsideACellATableCell) {
@@ -735,6 +814,18 @@ TEST(DocumentBlocks, EndsALineAtABrAndBeginsABlockAtOneWhereNoneIsOpen) {
             "paragraph: | /.\n"
             // A `br` that the book hides is ignored, and any other ends a line whatever display the book sets for it.
             "paragraph: | /.\n");
+}
+
+TEST(DocumentBlocks, MarksWhereALineMayEndAtAWbrInAnOpenBlockOnly) {
+  EXPECT_EQ(Blocks("none", "wbr.none { display: none } wbr.block { display: block; margin: 1em }",
+                   "<body><p><wbr/>one<wbr/>two <b>three<wbr/></b><wbr class='block'/>four<wbr class='none'/></p>"
+                   "<div><wbr/></div><p>five<svg><text>six<wbr/>seven</text></svg>eight</p>"
+                   "<p style='display: none'>nine<wbr/></p></body>"),
+            // A `wbr` before the block's first text begins no block, and one that the book hides is ignored; any
+            // other is a place where a line may end, whatever display the book sets for it.
+            "paragraph: | ~ ~ ~.\n"
+            // Nor does a `wbr` alone begin one, and in a drawing it is nothing.
+            "paragraph: |.\n");
 }
 
 TEST(DocumentBlocks, SetsABlocksLinesFromTheNearestEnclosingBlockElement) {
@@ -1249,7 +1340,7 @@ TEST(DocumentBlocks, IgnoresClosingAnElementThatIsNotOpen) {
   DocumentBlocks blocks(memory);
   blocks.Begin();
   const BlockChange change = blocks.Close();
-  EXPECT_FALSE(change.ends || change.begins || change.lineEnds || change.floatEnds || change.shown);
+  EXPECT_FALSE(change.ends || change.begins || change.lineEnds || change.mayEnd || change.floatEnds || change.shown);
   EXPECT_EQ(blocks.Depth(), 0U);
   EXPECT_EQ(blocks.TextNow(), TextStyle{});
   // Text where no element is open is a block all the same.

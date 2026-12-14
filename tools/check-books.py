@@ -1661,8 +1661,8 @@ def print_css_report(totals: dict, books: int) -> None:
               f"{counted('blocks')} blocks:")
         print(f"  {counted('paragraphs')} paragraphs, {counted('headings')} headings, {counted('list_items')} list "
               f"items, {counted('cells')} table cells, {counted('rules')} rules")
-        for kind, words in (("markers", "the first block of a list item, with its marker"),
-                            ("line_ends", "a line ended by br"), ("pictures", "a picture"),
+        for kind, words in (("markers", "a list item's marker, on the item's first block"),
+                            ("line_ends", "a line ended by br, or an empty item's line"), ("pictures", "a picture"),
                             ("first_letters", "a first letter with its own style"),
                             ("floated_letters", "of those, floated: a drop cap"),
                             ("begin_floated", "a block that begins in floated text"),
@@ -1673,6 +1673,7 @@ def print_css_report(totals: dict, books: int) -> None:
                             ("tables_left_out", "a table nested deeper than the tracked depth, or a rowspan beyond "
                                                 "the tracked columns"),
                             ("lists_left_out", "a reversed list past those whose items are counted"),
+                            ("markers_left_out", "an outer item's marker past those a block keeps"),
                             ("drawings_left_out", "a drawing (svg) with text, a line end or a rule in it, or no "
                                                   "picture")):
             print(f"  {counted(kind):8}  in {in_books(kind):4} books  {words}")

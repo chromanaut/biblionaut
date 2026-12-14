@@ -43,6 +43,17 @@
 //     marker and number, whatever its kind. An item's number is one more than
 //     the number of the item before it in its list, and the first item's number
 //     is the list's `start`, or 1, unless the item's own `value` sets another.
+//   - Where that block is also the first block of items around the item, as
+//     in a list nested directly in an item, it also has their markers and
+//     numbers, from the nearest outward, and for each how far the block's start
+//     side is in from that item's. A browser draws all of them beside the
+//     block's first line, each outside its own item. The block has at most
+//     kMostOuterMarkers such markers, and leaves out each that is none.
+//     MarkersLeftOut() counts each marker that it leaves out beyond those.
+//   - An item that closes with nothing in it, and whose marker is not none, is
+//     a block of one empty line, so that its marker shows, as it does in a
+//     browser. A rule in it is nothing, but an `hr` that is itself an item is
+//     a rule, and no empty line follows it.
 //   - An `ol` with a `reversed` attribute counts down: each item's number is
 //     one less than the number of the item before it. Its first item's number
 //     is its `start`, or else the number of items in the list, as HTML
@@ -54,6 +65,8 @@
 //     list that is not reversed does, and ListsLeftOut() counts it.
 //   - `br` ends a line of the open block. When no block is open, a `br` begins
 //     one, which produces the empty line that books mean by it.
+//   - `wbr` is a place where a line of the open block may end. It begins no
+//     block.
 //   - A block's lines (their alignment, their size, the spacing between them,
 //     the first line's indent, their direction and their white space) follow
 //     the nearest enclosing block element.
@@ -144,6 +157,16 @@ bool IsDrawing(std::string_view name) noexcept;
 // "paragraph", "heading", "list-item", "rule", "table-cell".
 const char* BlockKindName(BlockKind kind) noexcept;
 
+// The marker of an item around the item whose marker a block has, where the
+// block is the first block of both (BlockRecord::outer).
+struct BlockOuterMarker {
+  StyleMarker marker = StyleMarker::kNone;
+  std::int32_t number = 0;
+  // How far the block's start side is in from the item's: the margins and
+  // paddings of the block elements between them, added up.
+  StyleLength offset;
+};
+
 // What DocumentBlocks reports of a block as it begins: its record, as a bundle
 // keeps one. A "from the book" field beside a value records whether a sheet or
 // the document's own attributes set the value, rather than the element itself.
@@ -200,6 +223,11 @@ struct BlockRecord {
   StyleMarker marker = StyleMarker::kNone;
   bool markerFromBook = false;
   std::int32_t number = 0;
+  // With the marker: the markers of the items around that item whose first
+  // block it also is, from the nearest outward, leaving out each marker that
+  // is none; and how many there are.
+  std::uint8_t outerMarkers = 0;
+  std::array<BlockOuterMarker, kMostOuterMarkers> outer{};
 
   // Whether a rule set the style of its first letter, that style, and whether
   // that rule floats the letter; and whether its first text is inside a floated
@@ -229,9 +257,14 @@ struct BlockRecord {
 
 // What a call changed in the document's blocks, in the order of these fields.
 struct BlockChange {
-  bool ends = false;       // The block that was open ends.
+  bool ends = false;  // The block that was open ends.
+  // A block of one empty line begins and ends: that of an item of a list that
+  // closes with nothing in it, which shows the item's marker. Record() is its
+  // record.
+  bool empty = false;
   bool begins = false;     // A block begins: Record() is its record.
   bool lineEnds = false;   // A line of the open block ends (`br`).
+  bool mayEnd = false;     // A line of the open block may end here (`wbr`).
   bool floatEnds = false;  // The floated text the open block began with ends.
   // A block element opened or closed, whether or not a block was open: nothing
   // met since the last block can be part of the next.
@@ -350,6 +383,9 @@ class DocumentBlocks final {
   // Drawings that closed with text, a line end or a rule inside them, or with
   // no picture, in the document so far.
   std::uint32_t DrawingsLeftOut() const noexcept { return drawingsLeftOut_; }
+  // Markers of outer items that blocks left out, beyond the kMostOuterMarkers
+  // that a block has, in the document so far.
+  std::uint32_t MarkersLeftOut() const noexcept { return markersLeftOut_; }
 
  private:
   struct Level;
@@ -456,6 +492,7 @@ class DocumentBlocks final {
   std::uint32_t counted_ = 0;
   std::uint32_t listsBegun_ = 0;
   std::uint32_t listsLeftOut_ = 0;
+  std::uint32_t markersLeftOut_ = 0;
   bool again_ = false;
   bool needsAgain_ = false;
 };

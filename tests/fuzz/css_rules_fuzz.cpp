@@ -58,7 +58,11 @@
 //     else; DrawingsLeftOut() counts the drawings that had text, a line end
 //     or a rule in them, or no picture. A block's record has a kind that exists. A
 //     heading, and only a heading, has a level, and a horizontal rule has
-//     no marker and no first letter. Floated text ends only in a block that
+//     no marker and no first letter. A block has outer markers only if it
+//     has a marker of its own, at most kMostOuterMarkers of them, and none
+//     that is none. The block of an empty item begins and ends as the item
+//     closes, where no block is open: it is a list item's or a heading's,
+//     with a marker that is not none. Floated text ends only in a block that
 //     began with it. A block in a table cell has spans of 1 to 255 and a
 //     table depth of 1 to kMostOpenTables, and a block outside any cell
 //     records nothing about a cell. A block is a note's text exactly where
@@ -353,6 +357,18 @@ void CheckRecord(const bn::epub::BlockRecord& record, const bn::epub::StyleStack
   BN_FUZZ_CHECK(record.hasMarker ||
                     (record.marker == bn::epub::StyleMarker::kNone && record.number == 0 && !record.markerFromBook),
                 "a marker's number on a block that has no marker");
+  BN_FUZZ_CHECK(record.outerMarkers <= bn::epub::kMostOuterMarkers && (record.hasMarker || record.outerMarkers == 0),
+                "more outer markers than a block keeps, or outer markers on a block with no marker of its own");
+  for (std::size_t i = 0; i < record.outer.size(); ++i) {
+    const bn::epub::BlockOuterMarker& outer = record.outer.at(i);
+    BN_FUZZ_CHECK(
+        i < record.outerMarkers
+            ? outer.marker != bn::epub::StyleMarker::kNone && outer.marker <= bn::epub::StyleMarker::kUpperRoman
+            : outer.marker == bn::epub::StyleMarker::kNone && outer.number == 0 && outer.offset.IsZero(),
+        "an outer marker that is none or that there is not, or one past those the block has");
+    said.Add(std::uint32_t{std::to_underlying(outer.marker)} + (static_cast<std::uint32_t>(outer.number) << 4U));
+    Add(outer.offset, said);
+  }
   BN_FUZZ_CHECK(record.centred || record.width.IsZero(), "a width on a block that is not centred");
   BN_FUZZ_CHECK(record.hasFirstLetter || !record.firstLetterFloated, "a first letter floated that there is not");
   BN_FUZZ_CHECK(
@@ -409,6 +425,15 @@ void CheckChange(const bn::epub::BlockChange& change, const bn::epub::DocumentBl
                 "a block ends where none is open, or where no element opens or closes");
   open = open && !change.ends;
   floated = floated && !change.ends;
+  BN_FUZZ_CHECK(!change.empty || (!open && element && !change.begins),
+                "an empty item's block where a block is open, or where no element closes");
+  if (change.empty) {
+    const bn::epub::BlockRecord& record = blocks.Record();
+    CheckRecord(record, blocks.Styles(), said);
+    BN_FUZZ_CHECK((record.kind == bn::epub::BlockKind::kListItem || record.kind == bn::epub::BlockKind::kHeading) &&
+                      record.hasMarker && record.marker != bn::epub::StyleMarker::kNone,
+                  "an empty item's block that is not an item's, or has no marker");
+  }
   BN_FUZZ_CHECK(!change.begins || !open, "a block begins where one is open");
   if (change.begins) {
     open = true;
@@ -420,7 +445,7 @@ void CheckChange(const bn::epub::BlockChange& change, const bn::epub::DocumentBl
   BN_FUZZ_CHECK(!change.floatEnds || (open && floated), "floated text ends in a block that did not begin with any");
   floated = floated && !change.floatEnds;
   said.Add((change.ends ? 1U : 0U) + (change.begins ? 2U : 0U) + (change.lineEnds ? 4U : 0U) +
-           (change.floatEnds ? 8U : 0U) + (change.shown ? 16U : 0U));
+           (change.floatEnds ? 8U : 0U) + (change.shown ? 16U : 0U) + (change.empty ? 32U : 0U));
 }
 
 void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cascade, bn::epub::StyleStack& stack,
@@ -511,7 +536,7 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
   // Adds the change that a call reported, without the record, to `changes`.
   const auto add = [&changes](const bn::epub::BlockChange& change) {
     changes.Add((change.ends ? 1U : 0U) + (change.begins ? 2U : 0U) + (change.lineEnds ? 4U : 0U) +
-                (change.floatEnds ? 8U : 0U) + (change.shown ? 16U : 0U));
+                (change.floatEnds ? 8U : 0U) + (change.shown ? 16U : 0U) + (change.empty ? 32U : 0U));
   };
   for (const Step& step : steps) {
     if (step.text || step.picture) {

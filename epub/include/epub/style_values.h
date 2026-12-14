@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 
@@ -57,6 +58,13 @@ enum class StyleMarker : std::uint8_t {
   kLowerRoman = 8,
   kUpperRoman = 9,
 };
+
+// The most markers of outer items that a block's record holds. A block that
+// is the first block of an item can also be the first block of the items
+// around that item, as in a list nested directly in an item, and then it
+// carries their markers too. A segment stores at most this many, so a change
+// to it is a change to the format.
+inline constexpr std::size_t kMostOuterMarkers = 3;
 
 // The text style as bits: of TextStyle::bits, and of RunStyle::bits, which
 // a segment's style item stores exactly as they are defined here.

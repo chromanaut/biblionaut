@@ -370,10 +370,12 @@ class BundlePictures final : public BookPictures {
 // and rules inside a drawing (`svg`) were left out (epub/document_blocks.h);
 // 6 when CSS `white-space` decided which text keeps its white space or its
 // line ends (epub/style_stack.h); 7 when a floated picture that stands for a
-// paragraph's first letter became that paragraph's drop cap; and it is 8
-// since a picture that is alone on its line, or alone in a heading, is a
-// block of its own.
-inline constexpr std::uint16_t kImportTextRules = 8;
+// paragraph's first letter became that paragraph's drop cap; 8 when a
+// picture that is alone on its line, or alone in a heading, became a block
+// of its own; and it is 9 since a `wbr` is a place where a line may end,
+// each option of a `select` is a block, and an empty item of a list is a
+// block (epub/document_blocks.h).
+inline constexpr std::uint16_t kImportTextRules = 9;
 inline constexpr std::uint16_t kImportVersion = 13;
 
 // The record of a document of the spine that the importer does not import at
@@ -413,22 +415,29 @@ inline constexpr std::uint16_t kImportVersion = 13;
 // one tag that an earlier piece began and this piece finishes
 // (XmlParser::Step()). A block can begin every three bytes of that text
 // (`<hr/>a` is two blocks), which makes about 170 pairs of a rule and a
-// one-character block. With the longest records a block may have, each pair
-// occupies about 210 bytes of the segment. The writer writes the blocks'
-// records in the index into the segment a page at a time, when a page holds 256
-// of them, and the step can complete two such pages, of 4 KB each. An id in the
-// step can complete a page of ids that earlier steps filled, 4 KB more. A step
-// continues a paragraph in another block at most once, because it writes far
-// less text than a block holds before the importer cuts it; continuing it
-// writes a block end, a link end, a block head and a style item. A table that
-// was open when the step began can end in the step, with a page of its columns
-// of at most 68 bytes. Any other table that the step ends also began in the
-// step, and its block and its page use fewer bytes of the segment than a rule
-// and a character do, from more bytes of the document. In all, the step writes
-// under 48 KB. The writer writes a page when the page is full, so, counting
-// what the step before left of a page, a step writes at most twelve pages.
-// (chapter_import.cpp computes these figures from the sizes of the segment's
-// records, and the build fails if they exceed the bound.)
+// one-character block. With the longest records that a rule and a block
+// without outer markers may have, each pair occupies about 210 bytes of the
+// segment. The items that opened before the step can give the step's first
+// block three outer markers, 33 bytes. Each other outer marker comes from the
+// start tag of an item that opens in the step, at least three bytes of the
+// document (`<b>`, where a style sheet makes `b` a list item), and each empty
+// item from an empty element of at least four (`<b/>`): both add fewer bytes of
+// the segment for each byte of the document than a rule and a character do. The
+// writer writes the blocks' records in the index into the segment a page at a
+// time, when a page holds 256 of them, and the step can complete two such
+// pages, of 4 KB each. An id in the step can complete a page of ids that
+// earlier steps filled, 4 KB more. A step continues a paragraph in another
+// block at most once, because it writes far less text than a block holds before
+// the importer cuts it; continuing it writes a block end, a link end, a block
+// head and a style item. A table that was open when the step began can end in
+// the step, with a page of its columns of at most 68 bytes. Any other table
+// that the step ends also began in the step, and its block and its page use
+// fewer bytes of the segment than a rule and a character do, from more bytes of
+// the document. In all, the step writes under 48 KB. The writer writes a page
+// when the page is full, so, counting what the step before left of a page, a
+// step writes at most twelve pages. (chapter_import.cpp computes these figures
+// from the sizes of the segment's records, and the build fails if they exceed
+// the bound.)
 //
 // A step's processor time depends mostly on the number of elements the
 // parser reports, and much less on the amount of text. So the importer

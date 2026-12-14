@@ -156,6 +156,20 @@ option(BN_DRAWING_TOUR "With BN_DRAWING_VIEWER: go round the drawings twice by i
 option(BN_TEXT_VIEWER "Show the text on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
 option(BN_TEXT_TOUR "With BN_TEXT_VIEWER: go through the text in each face at each size by itself" OFF)
 
+# A firmware that shows a page of two sliders that set nothing, drawn in the
+# faces of the fonts image in the fonts partition, in place of the test
+# pattern, for trying the controls on a panel (reader/controls_viewer.h
+# describes how):
+#
+#   tools/idf -DBN_CONTROLS_VIEWER=ON build flash    (back to normal: -DBN_CONTROLS_VIEWER=OFF)
+#
+# Up and Right raise the marked slider, Down and Left lower it, and Confirm
+# marks the other; on the T5 and the PaperS3, a finger sets a slider where it
+# lands and slides. It does not use the card. It cannot be combined with
+# BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK,
+# BN_IMPORT_CHECK, BN_DRAWING_VIEWER or BN_TEXT_VIEWER.
+option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's faces, in place of the test pattern" OFF)
+
 # A firmware that shows the books in /books on the SD card, from the bundles
 # it makes of them in /.biblionaut/bundles (`bn-bundle import` makes one on
 # a computer), a page at a time, set in the faces of the fonts image in the fonts partition, in
@@ -167,7 +181,8 @@ option(BN_TEXT_TOUR "With BN_TEXT_VIEWER: go through the text in each face at ea
 # chapter, Confirm changes the size and, when held, the face, and Back goes
 # to the next book. It writes nothing to the card. It cannot be combined
 # with BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK,
-# BN_IMPORT_CHECK, BN_DRAWING_VIEWER or BN_TEXT_VIEWER. With BN_BOOK_TOUR as
+# BN_IMPORT_CHECK, BN_DRAWING_VIEWER, BN_TEXT_VIEWER or BN_CONTROLS_VIEWER.
+# With BN_BOOK_TOUR as
 # well, it shows some pages of each book on its own, to time them with
 # nobody at the buttons:
 #

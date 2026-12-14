@@ -380,8 +380,11 @@ TEST(App, StepsThroughTheTestPatternAtATouchAsAtTheButtonItStandsFor) {
   fixture.RunFor(100'000);
   fixture.display.busy = false;
   fixture.RunFor(100'000);
-  // On the right of the page: Down, the next picture.
+  // On the right of the page: Down, the next picture. The finger's moves
+  // and its lift, wherever they are, stand for no button.
   fixture.input.Touch(800, 500, fixture.clock.now);
+  fixture.input.Move(100, 500, fixture.clock.now);
+  fixture.input.Lift(500, 500, fixture.clock.now);
   fixture.RunFor(100'000);
   EXPECT_EQ(fixture.app.Viewer().Picture(), 2);
   fixture.display.busy = false;

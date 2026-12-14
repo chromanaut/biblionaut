@@ -71,8 +71,9 @@ class DeviceLayout {
   std::optional<core::Button> ButtonAt(float x, float y) const noexcept;
   // Where a point on the panel falls on the page in reading orientation, in
   // thousandths across and down the page, whichever way the layout is
-  // turned. Returns nothing if the point is not on the panel.
-  std::optional<PagePlace> PlaceAt(float x, float y) const noexcept;
+  // turned. Returns nothing if the point is not on the panel, or with
+  // `nearest`, the place on the panel nearest to it.
+  std::optional<PagePlace> PlaceAt(float x, float y, bool nearest = false) const noexcept;
 
  private:
   core::DisplaySize size_{};

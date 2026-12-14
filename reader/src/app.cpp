@@ -15,6 +15,7 @@
 #include "reader/actions.h"
 #include "reader/book_check.h"
 #include "reader/book_viewer.h"
+#include "reader/controls_viewer.h"
 #include "reader/drawing_viewer.h"
 #include "reader/import_check.h"
 #include "reader/layout_check.h"
@@ -173,6 +174,13 @@ void App::ViewText(bool tour) noexcept {
   }
 }
 
+void App::ViewControls() noexcept {
+  if (screen_ == nullptr) {
+    controlsViewer_ = new (std::nothrow) ControlsViewer(services_.display, services_.clock, stream_, services_.fonts);
+    screen_ = controlsViewer_;
+  }
+}
+
 bool App::ViewBook(bool tour, std::string_view justify, std::optional<std::uint32_t> margin, bool lines) noexcept {
   layout::Justification justification = layout::Justification::kRagged;
   if (justify == "book") {
@@ -321,14 +329,17 @@ void App::Tick() noexcept {
   for (int count = 0; count < kMaxInputEventsPerTick && services_.input.Next(taken); ++count) {
     // A screen that reads buttons and not touches, the test pattern among
     // them, receives a touch as the press and the release of the button it
-    // stands for.
+    // stands for, and nothing of the finger's moves or its lift.
     std::array<core::InputEvent, 2> events = {taken};
     std::size_t eventCount = 1;
-    if (taken.kind == core::InputEventKind::kTouch && (screen_ == nullptr || !screen_->TakesTouches())) {
-      const core::Button button = TouchButton(taken.across, taken.down);
-      events[0] = {.timeUs = taken.timeUs, .button = button, .kind = core::InputEventKind::kPress};
-      events[1] = {.timeUs = taken.timeUs, .button = button, .kind = core::InputEventKind::kRelease};
-      eventCount = 2;
+    if (core::IsFinger(taken.kind) && (screen_ == nullptr || !screen_->TakesTouches())) {
+      eventCount = 0;
+      if (taken.kind == core::InputEventKind::kTouch) {
+        const core::Button button = TouchButton(taken.across, taken.down);
+        events[0] = {.timeUs = taken.timeUs, .button = button, .kind = core::InputEventKind::kPress};
+        events[1] = {.timeUs = taken.timeUs, .button = button, .kind = core::InputEventKind::kRelease};
+        eventCount = 2;
+      }
     }
     for (std::size_t at = 0; at < eventCount; ++at) {
       const core::InputEvent& event = events[at];

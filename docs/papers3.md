@@ -37,9 +37,10 @@ GPIO45 powers the panel's logic, and GPIO46 switches on the voltages that drive 
 ## Touch
 
 The touch panel reports where a finger lands, and the screen decides what a touch there does (`hw/papers3/input.cpp`).
-When a finger lands, the input queues one touch event with the place on the page, in thousandths of the way across and down (`core::InputEventKind::kTouch`), and nothing more until the finger lifts.
+When a finger lands, the input queues a touch event with the place on the page, in thousandths of the way across and down (`core::InputEventKind::kTouch`).
+As the finger slides, it queues move events, and when the finger lifts, a lift event, as the T5's input does ([The buttons and touch](t5.md#the-buttons-and-touch)).
 A finger counts as lifted when a report shows no finger on the panel, or when no report has come for 100 ms.
-A finger that slides turns no page and chooses nothing more.
+In the book viewer, a finger that slides turns no page and chooses nothing more; on a page of controls, a slider follows it ([Controls](controls.md)).
 A screen that reads buttons, such as the test pattern, receives a touch as a button, as on the T5 ([The buttons and touch](t5.md#the-buttons-and-touch)).
 In the book viewer, a touch on the middle of the page opens the menu, a touch on the rest of the left third shows the page before, and a touch anywhere else shows the next page; in the menu, a touch chooses what it lands on ([The book viewer](book-viewer.md)).
 

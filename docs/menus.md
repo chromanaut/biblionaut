@@ -16,6 +16,7 @@ On an X4 or an X3:
 
 The T5's two buttons act as Right and Left ([The T5](t5.md)).
 On the T5 and the PaperS3, whose touch panels report where a finger lands, a touch on a page of a book produces an action by where it lands (`reader::PageTouchAction()`, [The book viewer](book-viewer.md)), and a touch in a menu acts on what it lands on (below).
+The menu drawer also draws a page of sliders, which the actions and a finger set ([Controls](controls.md)).
 The Power button belongs to the application and produces no action for a screen.
 An action is the press of its button: releasing or holding a button produces no action.
 No button on an X4 produces the menu action; a screen opens its menu with select wherever select has nothing else to do, as the book viewer does on a page.
@@ -105,4 +106,5 @@ It covers moving the mark around a list in either direction, opening a list at t
 It also taps items, Back and the foot, and taps on nothing, on items the list no longer has, on a list that is no longer shown, and on a list too deep to open.
 `tests/unit/reader/menu_drawer_test.cpp` draws lists with and without touch, and checks where a tap lands across a row and in the title bar, that the title stops before Back, and how a long list's foot moves from window to window.
 It also checks that the foot leaves out which window is shown where that would come near Previous or Next.
+It draws pages of controls, and checks where each slider's row and track are, where its knob stands, that the mark stands only before the marked slider's label, and that a slider whose track would not fit on the page is left out.
 The book viewer's tests check how a menu and a note are drawn: they draw the viewer's lists and notes in the glyph panel and count their rows there ([The book viewer](book-viewer.md#tests)).

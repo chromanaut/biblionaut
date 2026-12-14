@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -30,10 +31,11 @@
 // as Left, the previous chapter. The firmware cannot read the T5's reset
 // button or its power key.
 //
-// Its touch panel, a GT911 (hw/touch_turns.h): a finger that lands on the
-// page queues one touch event, with where it landed on the page in reading
-// orientation (core::InputEventKind::kTouch), and nothing more until it
-// lifts. The screen decides what a touch there does (reader/actions.h). The
+// Its touch panel, a GT911 (hw/touch_turns.h): a finger on the page queues
+// a touch event where it lands, move events as it slides, and a lift event
+// where it lifts, each with where it is on the page in reading orientation
+// (core::InputEventKind::kTouch, TouchTrail). The screen decides what they
+// do (reader/actions.h). The
 // panel's own key, below it, turns the front light off and on again
 // (t5/light.h).
 //
@@ -59,6 +61,8 @@ constexpr std::uint64_t kReadPeriodUs = 5'000;
 // The number of events that can wait to be collected. A press and its
 // release are two events.
 constexpr UBaseType_t kQueueLength = 16;
+// A finger's moves leave this many places in the queue free (QueueFinger()).
+constexpr UBaseType_t kRoomForMoves = 4;
 
 // Events lost because nothing collected them in time.
 core::Counter inputDropped{"input_dropped"};
@@ -182,7 +186,7 @@ class T5Input final : public core::Input {
     const TouchReport report = ReadTouch(kTouchReportRegister, bytes) ? ParseTouchReport(bytes) : TouchReport{};
     if (!report.fresh) {
       if (now - lastTouchUs_ > kTouchLostUs) {
-        fingerDown_ = false;
+        QueueFinger(finger_.Lift(now));
         frontKeyDown_ = false;
       }
       return;
@@ -198,23 +202,30 @@ class T5Input final : public core::Input {
     }
     frontKeyDown_ = report.key;
     if (report.points == 0) {
-      fingerDown_ = false;
+      QueueFinger(finger_.Lift(now));
       return;
     }
-    if (fingerDown_) {
-      return;  // The finger is still down, or has slid.
-    }
-    fingerDown_ = true;
     const PagePlace place = PlaceOnPage(report.x, report.y, touchFrame_);
-    esp_rom_printf("touch: x %u, y %u; on the page %u across and %u down, in thousandths\n",
-                   static_cast<unsigned>(report.x), static_cast<unsigned>(report.y),
-                   static_cast<unsigned>(place.across), static_cast<unsigned>(place.down));
-    const core::InputEvent touch = {.timeUs = now,
-                                    .button = core::Button::kConfirm,
-                                    .kind = core::InputEventKind::kTouch,
-                                    .across = place.across,
-                                    .down = place.down};
-    if (xQueueSend(queue_, &touch, 0) != pdTRUE) {
+    if (!finger_.IsDown()) {
+      esp_rom_printf("touch: x %u, y %u; on the page %u across and %u down, in thousandths\n",
+                     static_cast<unsigned>(report.x), static_cast<unsigned>(report.y),
+                     static_cast<unsigned>(place.across), static_cast<unsigned>(place.down));
+    }
+    QueueFinger(finger_.Down(place, now));
+  }
+
+  // Queues one of the finger's events (TouchTrail), if there is one. A move
+  // is left out while fewer than kRoomForMoves places in the queue are free,
+  // so that the lift and the touches after it still fit; the next move says
+  // where the finger is.
+  void QueueFinger(const std::optional<core::InputEvent>& event) noexcept {
+    if (!event) {
+      return;
+    }
+    if (event->kind == core::InputEventKind::kTouchMove && uxQueueSpacesAvailable(queue_) < kRoomForMoves) {
+      return;
+    }
+    if (xQueueSend(queue_, &*event, 0) != pdTRUE) {
       inputDropped.Add();
     }
     WakeLoop();  // The loop has an event to act on.
@@ -276,7 +287,7 @@ class T5Input final : public core::Input {
   // The touch panel, which Start() finds and only the timer's task reads.
   i2c_master_dev_handle_t touch_ = nullptr;
   TouchFrame touchFrame_;
-  bool fingerDown_ = false;  // Whether a finger is down on the touch panel.
+  TouchTrail finger_;  // The finger on the touch panel.
   std::uint64_t lastTouchUs_ = 0;
   bool frontKeyDown_ = false;
   std::uint64_t lastLightUs_ = 0;

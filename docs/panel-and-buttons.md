@@ -58,7 +58,8 @@ open panel-001.png          # one picture per refresh
 - `BN_INPUT` presses buttons: each entry is `milliseconds:button`, with an optional third field for how long the button is held (`5000:power:1500`).
   The buttons are `back`, `confirm`, `left`, `right`, `up`, `down` and `power`.
   On a device with a touch panel, `touch/ACROSS/DOWN` in place of a button is a finger that lands on the page in reading orientation, ACROSS thousandths of the way across the page and DOWN thousandths of the way down it.
-  It is a touch event there, as on the device (`4000:touch/800/500` is the next page in the book viewer, and Down in the test pattern).
+  It is a touch event there, as on the device (`4000:touch/800/500` is the next page in the book viewer, and Down in the test pattern), and a lift event there 80 ms later, or as many milliseconds later as a third field gives.
+  `drag/ACROSS/DOWN/ACROSS/DOWN` is a finger that lands at the first place and slides in a straight line to the second, where it lifts: a move event every 20 ms, the last of them at the second place when the finger lifts, 400 ms after it landed or as many milliseconds as a third field gives (`1000:drag/500/200/1000/200:300`).
 - `BN_DISPLAY_SPEED=20` makes the simulated panel twenty times faster than a real one.
   A real panel's full refresh takes 3.6 s on an X4, 1.4 s on an X3 and 1.1 s on a T5.
 - `BN_DEVICE` names the simulated device: `x4`, which is the default, `x3` or `t5`.
@@ -122,7 +123,8 @@ On an X4 held for reading, Back, Confirm, Left and Right are in a row under the 
 An X3 has the same four buttons under its panel, Power on the top edge at the right, and one button on each side near the top: Up on the left edge, Down on the right.
 A T5 has the two buttons that its firmware reads on its left edge near the bottom: BOOT, which acts as Right, above the user key, which acts as Left.
 Clicking a button presses it, and holding the mouse button down holds it.
-On a device with a touch panel, as the T5 has, pressing the mouse button on the page is a touch there ([The buttons and touch](t5.md#the-buttons-and-touch)).
+On a device with a touch panel, as the T5 has, pressing the mouse button on the page is a finger that lands there, dragging the mouse slides it, and releasing the button lifts it, with the move events a device's finger has ([The buttons and touch](t5.md#the-buttons-and-touch)).
+Dragged off the panel, the finger stays at the nearest place on it.
 The keyboard presses the buttons too, for the buttons the device has:
 
 | Key | Button |

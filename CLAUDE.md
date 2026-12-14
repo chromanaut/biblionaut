@@ -42,7 +42,7 @@ Where to start:
 | Laying out text in lines and pages | `docs/hyphenation.md`, `docs/line-breaker.md`, `docs/paragraph-setter.md`, `docs/page-chooser.md`, `docs/chapter-pager.md`, `docs/face-setting.md`, `docs/line-placer.md`, `docs/pages.md` |
 | Fonts | `docs/fonts.md` |
 | Drawings and pictures | `docs/svg.md`, `docs/pictures.md`, `docs/picture-cache.md`, `docs/drawing-spool.md`, `docs/page-pictures.md` |
-| The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/menus.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
+| The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/menus.md`, `docs/controls.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
 | The parts of the book viewer | `docs/book-shelf.md`, `docs/shelf-importer.md`, `docs/page-finder.md`, `docs/page-drawer.md` |
 | The device checks and their desktop counterparts | `docs/building.md` (Firmwares that check one thing), `docs/book-check.md`, `docs/layout-check.md`, `docs/pages-check.md`, `docs/import-check.md` |
 | Traces, metrics, the diagnostic stream, crash reports | `docs/diagnostics.md` |

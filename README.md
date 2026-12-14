@@ -153,6 +153,7 @@ Laying out text:
 - [Fonts](docs/fonts.md): the fonts image, its presets and its reader, and the partition for it.
 - [Actions and menus](docs/menus.md): the actions that a screen responds to, how each device's buttons map to them, and menus of nested lists.
 - [The text viewer](docs/text-viewer.md): the text viewer.
+- [Controls](docs/controls.md): pages of sliders that buttons and a finger set, and the controls viewer that shows one.
 - [The book viewer](docs/book-viewer.md): the book viewer, which shows the chapters of a bundle a page at a time in an image's faces, and builds a book's bundle from its EPUB and imports a chapter when they are needed.
 - [The book shelf](docs/book-shelf.md): `reader::BookShelf`, which for the book viewer lists the EPUBs in `/books`, opens the one requested from its bundle in the reader's hidden folder, and reads and saves where each book was left.
 - [The page drawer](docs/page-drawer.md): `reader::PageDrawer`, which for the book viewer reads a page's lines again from its chapter, and places their glyphs, capitals, markers, rules, underlines and pictures for the panel.

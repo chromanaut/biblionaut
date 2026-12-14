@@ -143,13 +143,26 @@ elseif(BN_TEXT_TOUR)
   message(FATAL_ERROR "BN_TEXT_TOUR goes through the text viewer's text: configure with BN_TEXT_VIEWER ON.")
 endif()
 
+# A firmware that shows a page of sliders in the fonts partition's faces
+# (see BN_CONTROLS_VIEWER in the project file).
+if(BN_CONTROLS_VIEWER)
+  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_IMPORT_CHECK OR BN_DRAWING_VIEWER OR
+     BN_TEXT_VIEWER)
+    message(FATAL_ERROR "BN_CONTROLS_VIEWER takes the panel: configure with the checks, BN_DRAWING_VIEWER and "
+                        "BN_TEXT_VIEWER OFF.")
+  endif()
+  message(WARNING "This firmware shows a page of sliders that set nothing in place of the test pattern. "
+                  "Configure with -DBN_CONTROLS_VIEWER=OFF for a normal build.")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_CONTROLS_VIEWER=1)
+endif()
+
 # A firmware that shows the books in the bundles on the SD card in the
 # fonts partition's faces (see BN_BOOK_VIEWER in the project file).
 if(BN_BOOK_VIEWER)
   if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_IMPORT_CHECK OR BN_DRAWING_VIEWER OR
-     BN_TEXT_VIEWER)
+     BN_TEXT_VIEWER OR BN_CONTROLS_VIEWER)
     message(FATAL_ERROR "BN_BOOK_VIEWER takes the panel, and the card's time with the checks: configure with the "
-                        "checks, BN_DRAWING_VIEWER and BN_TEXT_VIEWER OFF.")
+                        "checks, BN_DRAWING_VIEWER, BN_TEXT_VIEWER and BN_CONTROLS_VIEWER OFF.")
   endif()
   message(WARNING "This firmware shows the books in /books on the SD card in place of the test pattern. "
                   "Configure with -DBN_BOOK_VIEWER=OFF for a normal build.")
@@ -210,9 +223,10 @@ if(BN_POWER_CHECK)
   if(NOT BN_POWER_CHECK_TURN_S MATCHES "^[0-9]+$")
     message(FATAL_ERROR "BN_POWER_CHECK_TURN_S must be a number of seconds, not '${BN_POWER_CHECK_TURN_S}'")
   endif()
-  if(BN_DRAWING_VIEWER OR BN_TEXT_VIEWER OR BN_BOOK_VIEWER)
+  if(BN_DRAWING_VIEWER OR BN_TEXT_VIEWER OR BN_CONTROLS_VIEWER OR BN_BOOK_VIEWER)
     message(FATAL_ERROR "BN_POWER_CHECK records the test pattern's refreshes, and a viewer takes the test pattern's "
-                        "place: configure with BN_DRAWING_VIEWER, BN_TEXT_VIEWER and BN_BOOK_VIEWER OFF.")
+                        "place: configure with BN_DRAWING_VIEWER, BN_TEXT_VIEWER, BN_CONTROLS_VIEWER and "
+                        "BN_BOOK_VIEWER OFF.")
   endif()
   # The settings that ESP-IDF made for this build directory must be the ones
   # this kind of firmware needs, because ESP-IDF keeps them whatever a later

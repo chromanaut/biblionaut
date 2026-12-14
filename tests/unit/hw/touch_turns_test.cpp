@@ -5,10 +5,13 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <tuple>
 
 namespace {
 
 using bn::core::Button;
+using bn::core::InputEvent;
+using bn::core::InputEventKind;
 using bn::hw::LightAcross;
 using bn::hw::OnConfirmBand;
 using bn::hw::OnLightBand;
@@ -17,6 +20,7 @@ using bn::hw::PlaceOnPage;
 using bn::hw::TouchFinger;
 using bn::hw::TouchFrame;
 using bn::hw::TouchReport;
+using bn::hw::TouchTrail;
 using bn::hw::TouchTurn;
 
 TEST(TouchTurns, ReadsAFreshReportsFirstPointLowByteFirst) {
@@ -150,6 +154,35 @@ TEST(TouchTurns, AFingerOnTheTopBandSetsTheLightAsItSlidesAndHoldsNoButton) {
   // have changed it meanwhile.
   finger.Lift();
   EXPECT_EQ(finger.Down({.across = 600, .down = 10}), std::optional<std::uint16_t>(360));
+}
+
+TEST(TouchTurns, ATrailReportsWhereAFingerLandsSlidesAndLifts) {
+  TouchTrail trail;
+  const auto seen = [](const std::optional<InputEvent>& event) {
+    return event ? std::optional(std::tuple(event->kind, event->timeUs, event->across, event->down)) : std::nullopt;
+  };
+  using Seen = std::optional<std::tuple<InputEventKind, std::uint64_t, std::uint16_t, std::uint16_t>>;
+  EXPECT_EQ(seen(trail.Lift(5)), Seen{});  // Not down: nothing lifts.
+  EXPECT_EQ(seen(trail.Down({.across = 500, .down = 500}, 10)), Seen({InputEventKind::kTouch, 10, 500, 500}));
+  EXPECT_TRUE(trail.IsDown());
+  // Less than kLeastMove from where the last event placed it, either way:
+  // no move, however many such reports come.
+  constexpr std::uint16_t kLess = TouchTrail::kLeastMove - 1;
+  EXPECT_EQ(seen(trail.Down({.across = 500 + kLess, .down = 500 - kLess}, 20)), Seen{});
+  EXPECT_EQ(seen(trail.Down({.across = 500 - kLess, .down = 500}, 30)), Seen{});
+  // kLeastMove across, or down, is a move, and the next is measured from it.
+  EXPECT_EQ(seen(trail.Down({.across = 500 + TouchTrail::kLeastMove, .down = 500}, 40)),
+            Seen({InputEventKind::kTouchMove, 40, 500 + TouchTrail::kLeastMove, 500}));
+  EXPECT_EQ(seen(trail.Down({.across = 500 + TouchTrail::kLeastMove, .down = 500 + kLess}, 50)), Seen{});
+  EXPECT_EQ(seen(trail.Down({.across = 506, .down = 500 - TouchTrail::kLeastMove}, 60)),
+            Seen({InputEventKind::kTouchMove, 60, 506, 500 - TouchTrail::kLeastMove}));
+  // The lift is where the finger was last seen, moved or not.
+  EXPECT_EQ(seen(trail.Down({.across = 508, .down = 496}, 70)), Seen{});
+  EXPECT_EQ(seen(trail.Lift(80)), Seen({InputEventKind::kTouchLift, 80, 508, 496}));
+  EXPECT_FALSE(trail.IsDown());
+  EXPECT_EQ(seen(trail.Lift(90)), Seen{});
+  // Down again is a touch, wherever it is.
+  EXPECT_EQ(seen(trail.Down({.across = 508, .down = 496}, 100)), Seen({InputEventKind::kTouch, 100, 508, 496}));
 }
 
 }  // namespace

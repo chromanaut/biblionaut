@@ -87,7 +87,8 @@ core::Storage& SystemStorage() noexcept;
 // flash partition called `fonts`, and the firmware reads a range of it by
 // mapping that range into the processor's address space. A device whose
 // flash has no such partition has no bytes. On the desktop they are the file
-// that the BN_TEXT environment variable names, or none if it names none. The
+// that the first of the environment variables BN_TEXT, BN_CONTROLS and
+// BN_BOOK that is set names, or none if none names one. The
 // desktop can map as much of the file at once as the simulated device can
 // (hw/desktop/device_profile.h).
 core::ByteMap& SystemFonts() noexcept;

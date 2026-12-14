@@ -46,6 +46,21 @@ class FakeInput final : public core::Input {
                       .across = across,
                       .down = down});
   }
+  // The finger that last landed, slid to `across` and `down`, or lifted there.
+  void Move(std::uint16_t across, std::uint16_t down, std::uint64_t timeUs) {
+    events.push_back({.timeUs = timeUs,
+                      .button = core::Button::kConfirm,
+                      .kind = core::InputEventKind::kTouchMove,
+                      .across = across,
+                      .down = down});
+  }
+  void Lift(std::uint16_t across, std::uint16_t down, std::uint64_t timeUs) {
+    events.push_back({.timeUs = timeUs,
+                      .button = core::Button::kConfirm,
+                      .kind = core::InputEventKind::kTouchLift,
+                      .across = across,
+                      .down = down});
+  }
   void Release(core::Button button, std::uint64_t timeUs) {
     events.push_back({.timeUs = timeUs, .button = button, .kind = core::InputEventKind::kRelease});
   }

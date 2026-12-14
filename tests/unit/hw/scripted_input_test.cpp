@@ -127,31 +127,62 @@ TEST(ScriptedInput, AnEmptyScriptPressesNothing) {
   EXPECT_TRUE(input.Problems().empty());
 }
 
-TEST(ScriptedInput, PlaysATouchWhereItLandsOnADeviceWithATouchPanel) {
+TEST(ScriptedInput, PlaysATouchWhereItLandsAndLiftsOnADeviceWithATouchPanel) {
   bn::test::FakeClock clock;
   ScriptedInput input(clock, "100:touch/800/500,200:touch/100/500:700,1000:touch/500/950,1100:touch/500/20", true);
   EXPECT_TRUE(input.Problems().empty());
   ASSERT_TRUE(input.Start());
   const std::uint64_t start = clock.now;
   clock.now += 10'000'000;
-  // A touch at each place, however long it lasts.
-  std::vector<std::tuple<std::uint64_t, std::uint16_t, std::uint16_t>> touched;
+  using Event = std::tuple<InputEventKind, std::uint64_t, std::uint16_t, std::uint16_t>;
+  std::vector<Event> played;
   for (const InputEvent& event : Drain(input)) {
-    EXPECT_EQ(event.kind, InputEventKind::kTouch);
-    touched.emplace_back(event.timeUs - start, event.across, event.down);
+    played.emplace_back(event.kind, event.timeUs - start, event.across, event.down);
   }
-  EXPECT_EQ(touched, (std::vector<std::tuple<std::uint64_t, std::uint16_t, std::uint16_t>>{
-                         {100'000, 800, 500}, {200'000, 100, 500}, {1'000'000, 500, 950}, {1'100'000, 500, 20}}));
+  const InputEventKind touch = InputEventKind::kTouch;
+  const InputEventKind lift = InputEventKind::kTouchLift;
+  EXPECT_EQ(played, (std::vector<Event>{{touch, 100'000, 800, 500},
+                                        {lift, 180'000, 800, 500},
+                                        {touch, 200'000, 100, 500},
+                                        {lift, 900'000, 100, 500},
+                                        {touch, 1'000'000, 500, 950},
+                                        {lift, 1'080'000, 500, 950},
+                                        {touch, 1'100'000, 500, 20},
+                                        {lift, 1'180'000, 500, 20}}));
+}
+
+TEST(ScriptedInput, PlaysADragAsMovesInAStraightLineThatEndWhereTheFingerLifts) {
+  bn::test::FakeClock clock;
+  ScriptedInput input(clock, "100:drag/100/500/900/300:80", true);
+  EXPECT_TRUE(input.Problems().empty());
+  ASSERT_TRUE(input.Start());
+  const std::uint64_t start = clock.now;
+  clock.now += 10'000'000;
+  using Event = std::tuple<InputEventKind, std::uint64_t, std::uint16_t, std::uint16_t>;
+  std::vector<Event> played;
+  for (const InputEvent& event : Drain(input)) {
+    played.emplace_back(event.kind, event.timeUs - start, event.across, event.down);
+  }
+  const InputEventKind move = InputEventKind::kTouchMove;
+  EXPECT_EQ(played, (std::vector<Event>{{InputEventKind::kTouch, 100'000, 100, 500},
+                                        {move, 120'000, 300, 450},
+                                        {move, 140'000, 500, 400},
+                                        {move, 160'000, 700, 350},
+                                        {move, 180'000, 900, 300},
+                                        {InputEventKind::kTouchLift, 180'000, 900, 300}}));
 }
 
 TEST(ScriptedInput, ReadsNoTouchOnADeviceWithoutATouchPanelOrOffThePage) {
   bn::test::FakeClock clock;
   const ScriptedInput without(clock, "100:touch/800/500");
   EXPECT_EQ(without.Problems(), (std::vector<std::string>{"100:touch/800/500"}));
-  const ScriptedInput with(clock, "1:touch/1001/5,2:touch/5,3:touch/a/b,4:touch//5,5:touch/5/5/5,6:touch/1000/1000",
+  const ScriptedInput with(clock,
+                           "1:touch/1001/5,2:touch/5,3:touch/a/b,4:touch//5,5:touch/5/5/5,6:touch/1000/1000,"
+                           "7:drag/1/2/3,8:drag/1/2/3/4/5,9:drag/1/2/3/1001,10:drag/1/2/3/4/,11:drag/0/0/1000/1000",
                            true);
   EXPECT_EQ(with.Problems(),
-            (std::vector<std::string>{"1:touch/1001/5", "2:touch/5", "3:touch/a/b", "4:touch//5", "5:touch/5/5/5"}));
+            (std::vector<std::string>{"1:touch/1001/5", "2:touch/5", "3:touch/a/b", "4:touch//5", "5:touch/5/5/5",
+                                      "7:drag/1/2/3", "8:drag/1/2/3/4/5", "9:drag/1/2/3/1001", "10:drag/1/2/3/4/"}));
 }
 
 }  // namespace

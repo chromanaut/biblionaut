@@ -14,9 +14,10 @@
 // carries the time the change was first seen, which is where the measurement
 // of how long the device takes to respond to a press begins.
 //
-// A device whose touch panel reports where a finger lands (the T5 and the
-// PaperS3) queues a touch event when the finger lands, with the place on
-// the page, and nothing when it lifts. The Metalio E-Ink 4 Plus's touch
+// A device whose touch panel reports where a finger is (the T5 and the
+// PaperS3) queues a touch event when the finger lands, a move event each
+// time it has slid a little way since the last event, and a lift event when
+// it lifts, each with the place on the page. The Metalio E-Ink 4 Plus's touch
 // panel still stands in for buttons (hw/touch_turns.h), and queues the
 // events of those buttons.
 
@@ -49,20 +50,29 @@ inline constexpr std::uint64_t kHoldUs = 600000;
 enum class InputEventKind : std::uint8_t {
   kPress = 0,
   kRelease = 1,
-  kHold = 2,   // Still down a while after being pressed. Sent once for each press.
-  kTouch = 3,  // A finger landed on the page, at `across` and `down`. Its `button` means nothing.
+  kHold = 2,  // Still down a while after being pressed. Sent once for each press.
+  // The events of a finger on a touch panel, at `across` and `down`. Their
+  // `button` means nothing.
+  kTouch = 3,      // A finger landed on the page.
+  kTouchMove = 4,  // It slid there: sent only while it is down, after kTouch.
+  kTouchLift = 5,  // It lifted, last seen there.
 };
+
+// Whether `kind` is one of a finger's events.
+constexpr bool IsFinger(InputEventKind kind) noexcept {
+  return kind == InputEventKind::kTouch || kind == InputEventKind::kTouchMove || kind == InputEventKind::kTouchLift;
+}
 
 struct InputEvent {
   // On the same clock as core::Clock. For a press or a release, when the
   // change was first seen; for a hold, when the press became a hold; for a
-  // touch, when the finger was first seen down.
+  // finger's event, when the finger was seen down there, or seen lifted.
   std::uint64_t timeUs = 0;
   Button button = Button::kBack;
   InputEventKind kind = InputEventKind::kPress;
-  // For a touch: where the finger landed on the page in reading orientation,
-  // in thousandths of the way across from the left edge and down from the
-  // top.
+  // For a finger's event: where the finger is on the page in reading
+  // orientation, in thousandths of the way across from the left edge and
+  // down from the top.
   std::uint16_t across = 0;
   std::uint16_t down = 0;
 };

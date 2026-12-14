@@ -10,6 +10,7 @@
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "layout/line_placer.h"
+#include "reader/controls.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 
@@ -50,6 +51,16 @@ namespace bn::reader {
 // is shown ("2 of 5"), where that fits between them. Draw() returns where it
 // drew each part (Spots), so the screen can tell what a tap landed on
 // (Spots::At()), as the book viewer does once a touch has come.
+//
+// A page of controls (reader/controls.h) has its title bar as a list does,
+// and then a row for each slider, three rows of a list tall: the slider's
+// label at its left and its value at its right, on a line, and its track
+// below them. The track is a thin line across the page, thick from its
+// start to the knob, a block of ink a line tall that stands where the value
+// lies along the track. A square of ink stands before the marked slider's
+// label where the page has more than one. DrawControls() returns where it
+// drew each row and its track (ControlSpots), so the screen can tell which
+// slider a finger is on and what value lies under it.
 //
 // For a screen that the device shows while it sleeps, the drawer also
 // places a caption at the foot of an empty page, under which the screen
@@ -129,6 +140,21 @@ class MenuDrawer final : private layout::GlyphSink {
   Spots Draw(const Menu& menu, GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin,
              bool touch = false) noexcept;
 
+  // A slider of a page of controls, as the page shows it: its label, its
+  // value as the page writes it, and the slider.
+  struct ControlRow {
+    std::string_view label;
+    std::string_view text;
+    Slider slider;
+  };
+  // Clears `panel` and draws a page of controls, `title` and then a row for
+  // each of `rows` that fits on the page, at most ControlSpots::kMostSliders,
+  // as Draw() does a list: `mark` is the marked row, and with `touch` the
+  // title bar has Back. Returns where it drew each row and its track.
+  ControlSpots DrawControls(std::string_view title, std::span<const ControlRow> rows, std::size_t mark,
+                            GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin,
+                            bool touch = false) noexcept;
+
   // Draws a note, `title` and then `text`, into `panel` as Draw() does a
   // list.
   void DrawNote(std::string_view title, std::string_view text, GlyphPanel& panel, std::span<std::uint8_t> own,
@@ -204,6 +230,9 @@ class MenuDrawer final : private layout::GlyphSink {
   void PlaceCentered(const Look& look, std::string_view text, std::int32_t top, std::uint16_t style) noexcept;
   // Places a line under a title whose last line's top is `top`.
   void PlaceRule(const Look& look, std::int32_t top) noexcept;
+  // Places a title in bold in the title bar, after Back at the bar's right
+  // with `touch`, and a line under it. Returns whether it placed Back.
+  bool PlaceTitleBar(const Look& look, std::string_view title, bool touch) noexcept;
   // Places `text` in `style`, its first glyph's pen at `pen` and its
   // baseline at `baseline`: as much of it as fits before the right margin.
   void PlaceText(std::string_view text, std::int32_t pen, std::int32_t baseline, std::uint16_t style) noexcept;

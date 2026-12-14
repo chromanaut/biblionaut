@@ -49,20 +49,30 @@ TEST(WindowInput, ReportsAPressAndAReleaseAtTheTimesTheyHappened) {
   EXPECT_EQ(events[1].timeUs, 81'000u);
 }
 
-TEST(WindowInput, ReportsATouchAfterWhatTheButtonsHeldBeforeItDid) {
+TEST(WindowInput, ReportsAFingerAfterWhatTheButtonsHeldBeforeItDid) {
   InputFixture f;
-  f.input.Touch(800, 500, 500);  // Before Start(): ignored.
+  const auto finger = [](InputEventKind kind, std::uint16_t across, std::uint64_t timeUs) {
+    return InputEvent{.timeUs = timeUs, .button = Button::kConfirm, .kind = kind, .across = across, .down = 500};
+  };
+  f.input.Finger(finger(InputEventKind::kTouch, 800, 500));  // Before Start(): ignored.
   EXPECT_TRUE(f.input.Start());
   f.input.Hold(ButtonBit(Button::kRight), 1'000);
-  f.input.Touch(800, 500, 2'000);
+  f.input.Finger(finger(InputEventKind::kTouch, 800, 2'000));
+  f.input.Finger(finger(InputEventKind::kTouchMove, 700, 2'500));
+  // Earlier than the latest time given: counts as that time.
+  f.input.Finger(finger(InputEventKind::kTouchLift, 700, 2'400));
   f.clock.now = 10'000;
   const std::vector<InputEvent> events = Drain(f.input);
-  ASSERT_EQ(events.size(), 2u);
+  ASSERT_EQ(events.size(), 4u);
   EXPECT_EQ(events[0].kind, InputEventKind::kPress);
   EXPECT_EQ(events[1].kind, InputEventKind::kTouch);
   EXPECT_EQ(events[1].timeUs, 2'000u);
   EXPECT_EQ(events[1].across, 800);
   EXPECT_EQ(events[1].down, 500);
+  EXPECT_EQ(events[2].kind, InputEventKind::kTouchMove);
+  EXPECT_EQ(events[2].across, 700);
+  EXPECT_EQ(events[3].kind, InputEventKind::kTouchLift);
+  EXPECT_EQ(events[3].timeUs, 2'500u);
 }
 
 TEST(WindowInput, ReportsAHoldOnceAButtonHasBeenDownLongEnough) {

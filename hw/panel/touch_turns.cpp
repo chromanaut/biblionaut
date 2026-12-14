@@ -107,4 +107,37 @@ std::optional<core::Button> TouchFinger::Held() const noexcept {
   return std::nullopt;
 }
 
+std::optional<core::InputEvent> TouchTrail::Down(PagePlace place, std::uint64_t timeUs) noexcept {
+  seen_ = place;
+  core::InputEvent event{.timeUs = timeUs,
+                         .button = core::Button::kConfirm,
+                         .kind = core::InputEventKind::kTouch,
+                         .across = place.across,
+                         .down = place.down};
+  if (!down_) {
+    down_ = true;
+    told_ = place;
+    return event;
+  }
+  const auto apart = [](std::uint16_t a, std::uint16_t b) { return a > b ? a - b : b - a; };
+  if (apart(place.across, told_.across) < kLeastMove && apart(place.down, told_.down) < kLeastMove) {
+    return std::nullopt;
+  }
+  told_ = place;
+  event.kind = core::InputEventKind::kTouchMove;
+  return event;
+}
+
+std::optional<core::InputEvent> TouchTrail::Lift(std::uint64_t timeUs) noexcept {
+  if (!down_) {
+    return std::nullopt;
+  }
+  down_ = false;
+  return core::InputEvent{.timeUs = timeUs,
+                          .button = core::Button::kConfirm,
+                          .kind = core::InputEventKind::kTouchLift,
+                          .across = seen_.across,
+                          .down = seen_.down};
+}
+
 }  // namespace bn::hw

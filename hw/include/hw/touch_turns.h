@@ -12,7 +12,7 @@
 // reading orientation, decides which way a touch there turns the page, and
 // tracks a finger from where it lands until it lifts. The T5's and the
 // PaperS3's inputs parse their reports and place a touch on the page with
-// these, and queue a touch event where a finger lands
+// these, and queue the events of a finger that TouchTrail returns
 // (core::InputEventKind::kTouch, hw/t5/input.cpp). The Metalio E-Ink 4
 // Plus's input still counts a touch as one of its buttons, held while the
 // finger is down (TouchFinger).
@@ -110,6 +110,36 @@ class TouchFinger {
   Kind kind_ = Kind::kUp;
   core::Button button_ = core::Button::kDown;
   std::uint16_t light_ = 0;  // What it last requested on the light's band.
+};
+
+// A finger on a panel that reports where it is, tracked from one report to
+// the next, as the events that a port queues for it: a touch where it lands,
+// a move each time it has slid at least kLeastMove thousandths of the page
+// across or down from where the last event placed it, and a lift where it
+// was last seen. A move that the port drops, because its queue is nearly
+// full, loses nothing that the next move does not carry: each event holds
+// where the finger is, not how far it went.
+//
+// Not for use from two tasks at once.
+class TouchTrail {
+ public:
+  // How far a finger slides, in thousandths of the page, before it is
+  // reported to have moved: enough that a finger held still, whose reports
+  // wander by a few points of the panel, sends none.
+  static constexpr std::uint16_t kLeastMove = 6;
+
+  // Reports that the finger is down at `place` at `timeUs`. Returns a touch
+  // if it was up, a move if it has slid far enough, and nothing otherwise.
+  [[nodiscard]] std::optional<core::InputEvent> Down(PagePlace place, std::uint64_t timeUs) noexcept;
+  // Reports that the finger has lifted, or should be treated as lifted,
+  // at `timeUs`. Returns a lift where it was last seen, if it was down.
+  [[nodiscard]] std::optional<core::InputEvent> Lift(std::uint64_t timeUs) noexcept;
+  bool IsDown() const noexcept { return down_; }
+
+ private:
+  bool down_ = false;
+  PagePlace told_;  // Where the last event placed it.
+  PagePlace seen_;  // Where the last report placed it.
 };
 
 }  // namespace bn::hw

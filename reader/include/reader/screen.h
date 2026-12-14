@@ -30,9 +30,11 @@ class Screen {
   // panel, the clock or a button. If it has, the loop need not pause before
   // the next turn (App::PauseUs()).
   virtual bool WorkWaiting() const noexcept { return false; }
-  // Whether it handles a touch (core::InputEventKind::kTouch) itself. To a
-  // screen that does not, the application passes the press and the release
-  // of the button that the touch stands for (TouchButton(), reader/actions.h).
+  // Whether it handles a finger's events (core::InputEventKind::kTouch and
+  // the moves and the lift after it) itself. To a screen that does not, the
+  // application passes the press and the release of the button that a touch
+  // stands for (TouchButton(), reader/actions.h), and nothing for a move or
+  // a lift.
   virtual bool TakesTouches() const noexcept { return false; }
 
  protected:

@@ -29,6 +29,7 @@ namespace bn::reader {
 
 class BookCheck;
 class BookViewer;
+class ControlsViewer;
 class DrawingViewer;
 class ImportCheck;
 class LayoutCheck;
@@ -210,6 +211,14 @@ class App {
   // The viewer, if ViewText() was called; null otherwise.
   const TextViewer* TextsViewer() const noexcept { return textViewer_; }
 
+  // Shows a page of controls that sets nothing, laid out in the faces of
+  // the fonts image (the services' `fonts`), in place of the test pattern
+  // (reader/controls_viewer.h). Call before Start(). Do not combine it with
+  // the checks or the other viewers.
+  void ViewControls() noexcept;
+  // The viewer, if ViewControls() was called; null otherwise.
+  const ControlsViewer* ControlsShown() const noexcept { return controlsViewer_; }
+
   // Shows the books in the card's /books, a page at a time,
   // laid out in the faces of the fonts image (the services' `fonts`), in
   // place of the test pattern (reader/book_viewer.h). Call before Start().
@@ -276,6 +285,7 @@ class App {
   // which itself uses 94 KB of memory.
   DrawingViewer* drawingViewer_ = nullptr;
   TextViewer* textViewer_ = nullptr;
+  ControlsViewer* controlsViewer_ = nullptr;
   BookViewer* bookViewer_ = nullptr;
   Screen* screen_ = nullptr;
   bool storageReady_ = false;

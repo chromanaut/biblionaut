@@ -99,8 +99,8 @@ std::optional<core::Button> DeviceLayout::ButtonAt(float x, float y) const noexc
   return std::nullopt;
 }
 
-std::optional<PagePlace> DeviceLayout::PlaceAt(float x, float y) const noexcept {
-  if (!panel_.Contains(x, y)) {
+std::optional<PagePlace> DeviceLayout::PlaceAt(float x, float y, bool nearest) const noexcept {
+  if (!nearest && !panel_.Contains(x, y)) {
     return std::nullopt;
   }
   // How far across and down the laid-out panel the point is, from 0 to 1.

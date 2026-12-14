@@ -453,13 +453,11 @@ struct Fixture {
     Press(button);
     Settle();
   }
-  // A finger that lands at `across` and `down`, in thousandths of the page.
-  void Touch(std::uint16_t across, std::uint16_t down) {
-    viewer->OnInput(InputEvent{.timeUs = clock.now,
-                               .button = Button::kConfirm,
-                               .kind = InputEventKind::kTouch,
-                               .across = across,
-                               .down = down});
+  // A finger that lands at `across` and `down`, in thousandths of the page;
+  // or, with `kind`, that slides or lifts there.
+  void Touch(std::uint16_t across, std::uint16_t down, InputEventKind kind = InputEventKind::kTouch) {
+    viewer->OnInput(
+        InputEvent{.timeUs = clock.now, .button = Button::kConfirm, .kind = kind, .across = across, .down = down});
   }
   // A finger that lands in the middle of the row of item `index` of the menu
   // shown, which must show it; or on Back.
@@ -2626,8 +2624,14 @@ TEST(BookViewer, TurnsAPageOrOpensTheMenuWhereATouchLandsOnThePage) {
   fixture.Start();
   fixture.Settle();
   fixture.Touch(900, 100);  // The right of the page: the next page.
+  // The finger slides to the left third, and to the middle, and lifts
+  // there: only where it landed counts.
+  fixture.Touch(100, 500, InputEventKind::kTouchMove);
+  fixture.Touch(500, 500, InputEventKind::kTouchMove);
+  fixture.Touch(500, 500, InputEventKind::kTouchLift);
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
   fixture.Touch(100, 500);  // The left third: the page before.
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");

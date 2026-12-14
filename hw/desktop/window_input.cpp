@@ -30,16 +30,14 @@ void WindowInput::Queue(const core::InputEvent& event) noexcept {
   }
 }
 
-void WindowInput::Touch(std::uint16_t across, std::uint16_t down, std::uint64_t timeUs) noexcept {
+void WindowInput::Finger(const core::InputEvent& event) noexcept {
   if (!started_) {
     return;
   }
-  Read(timeUs);
-  Queue({.timeUs = lastUs_,
-         .button = core::Button::kConfirm,
-         .kind = core::InputEventKind::kTouch,
-         .across = across,
-         .down = down});
+  Read(event.timeUs);
+  core::InputEvent queued = event;
+  queued.timeUs = lastUs_;
+  Queue(queued);
 }
 
 bool WindowInput::Start() noexcept {

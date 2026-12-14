@@ -56,7 +56,7 @@ On an X4 or an X3:
 A button acts when it is pressed; holding it or releasing it does nothing more.
 The T5's two buttons act as Right and Left.
 
-On the T5 and the PaperS3, whose touch panels report where a finger lands, a touch on a page acts by where it lands (`reader::PageTouchAction()`):
+On the T5 and the PaperS3, whose touch panels report where a finger lands, a touch on a page acts by where it lands (`reader::PageTouchAction()`), and the viewer ignores the finger's moves and its lift:
 
 | Where | Action |
 |---|---|

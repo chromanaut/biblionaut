@@ -23,15 +23,23 @@ namespace bn::hw {
 // name is a finger that lands on the page in reading orientation, ACROSS
 // and DOWN thousandths of the way across and down it: "3000:touch/800/500"
 // is a touch event there (core::InputEventKind::kTouch), which the book
-// viewer takes as the next page. A third field means nothing for a touch.
+// viewer takes as the next page, and a lift event there 80 ms later, or as
+// many milliseconds later as a third field gives.
+// "drag/ACROSS/DOWN/ACROSS/DOWN" is a finger that lands at the first place
+// and slides in a straight line to the second, where it lifts: a move event
+// every kDragStepUs along the way, the last of them at the second place
+// when the finger lifts, 400 ms after it landed or as many milliseconds as
+// a third field gives.
 class ScriptedInput final : public core::Input {
  public:
   static constexpr std::uint64_t kDefaultPressUs = 80'000;
+  static constexpr std::uint64_t kDefaultDragUs = 400'000;
+  static constexpr std::uint64_t kDragStepUs = 20'000;
   static constexpr std::uint64_t kHoldUs = core::kHoldUs;
 
   // Skips the entries of `script` that cannot be parsed, which Problems()
-  // lists. Parses a touch only if `touch` is true, for a device with a touch
-  // panel.
+  // lists. Parses a touch or a drag only if `touch` is true, for a device
+  // with a touch panel.
   ScriptedInput(core::Clock& clock, std::string_view script, bool touch = false);
 
   [[nodiscard]] bool Start() noexcept override;

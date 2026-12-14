@@ -153,11 +153,18 @@ class SdlWindow final : public PanelWindow {
           SDL_ConvertEventToRenderCoordinates(renderer_, &event);
           OnClick(event.button, OnClock(event.button.timestamp, ticksNs, nowUs));
           break;
+        case SDL_EVENT_MOUSE_MOTION:
+          SDL_ConvertEventToRenderCoordinates(renderer_, &event);
+          OnDrag(event.motion, OnClock(event.motion.timestamp, ticksNs, nowUs));
+          break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
           // The window does not receive key releases made while it lacks focus.
           keys_ = 0;
           mouse_ = 0;
           input_.Hold(0, nowUs);
+          if (const std::optional<core::InputEvent> lift = finger_.Lift(nowUs)) {
+            input_.Finger(*lift);
+          }
           break;
         case SDL_EVENT_WINDOW_EXPOSED:
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
@@ -260,23 +267,42 @@ class SdlWindow final : public PanelWindow {
 
   // A button drawn in the window stays held while the mouse button is held,
   // wherever the mouse moves meanwhile. On a device with a touch panel, the
-  // mouse button going down on the page is a touch there.
+  // mouse button going down on the page is a finger landing there, which
+  // follows the mouse until the button comes up, as a finger on the device
+  // reports its moves (TouchTrail). Off the panel, it is at the nearest
+  // place on it.
   void OnClick(const SDL_MouseButtonEvent& click, std::uint64_t timeUs) {
     if (click.button != SDL_BUTTON_LEFT) {
       return;
     }
     mouse_ = 0;
-    if (click.down) {
-      if (const std::optional<core::Button> button = layout_.ButtonAt(click.x, click.y)) {
-        mouse_ = core::ButtonBit(*button);
-      } else if (const std::optional<PagePlace> place = layout_.PlaceAt(click.x, click.y);
-                 place && display_.Device().touch) {
-        input_.Hold(static_cast<core::ButtonSet>(keys_ | mouse_), timeUs);
-        input_.Touch(place->across, place->down, timeUs);
+    if (!click.down) {
+      if (const std::optional<core::InputEvent> lift = finger_.Lift(timeUs)) {
+        input_.Finger(*lift);
         return;
       }
+    } else if (const std::optional<core::Button> button = layout_.ButtonAt(click.x, click.y)) {
+      mouse_ = core::ButtonBit(*button);
+    } else if (const std::optional<PagePlace> place = layout_.PlaceAt(click.x, click.y);
+               place && display_.Device().touch) {
+      input_.Hold(static_cast<core::ButtonSet>(keys_ | mouse_), timeUs);
+      if (const std::optional<core::InputEvent> touch = finger_.Down(*place, timeUs)) {
+        input_.Finger(*touch);
+      }
+      return;
     }
     input_.Hold(static_cast<core::ButtonSet>(keys_ | mouse_), timeUs);
+  }
+
+  void OnDrag(const SDL_MouseMotionEvent& motion, std::uint64_t timeUs) {
+    if (!finger_.IsDown()) {
+      return;
+    }
+    if (const std::optional<PagePlace> place = layout_.PlaceAt(motion.x, motion.y, true)) {
+      if (const std::optional<core::InputEvent> move = finger_.Down(*place, timeUs)) {
+        input_.Finger(*move);
+      }
+    }
   }
 
   // Turns the device the other way, and the window with it.
@@ -303,6 +329,7 @@ class SdlWindow final : public PanelWindow {
   SDL_Texture* texture_ = nullptr;
   core::ButtonSet keys_ = 0;       // Held by keys.
   core::ButtonSet mouse_ = 0;      // Held by the mouse.
+  TouchTrail finger_;              // The mouse as a finger on the page.
   core::ButtonSet drawnDown_ = 0;  // Drawn as held.
   bool stale_ = true;              // The window needs redrawing.
   const char* title_ = nullptr;    // The TitleFor() result that the window shows.
@@ -314,7 +341,7 @@ const char* PanelWindow::KeysHelp() noexcept {
   return "Click the buttons, or use the keys: the arrows for Left, Right, Up and Down; Page Up and\n"
          "Page Down for Up and Down too; Return for Confirm; Escape or Backspace for Back; P for Power.\n"
          "R rotates the device. Power held puts it to sleep, and wakes it again.\n"
-         "On a device with a touch panel, clicking the page touches it.\n";
+         "On a device with a touch panel, clicking the page touches it, and dragging slides a finger along it.\n";
 }
 
 std::unique_ptr<PanelWindow> PanelWindow::Open(core::Clock& clock, SimDisplay& display, const SimPower& power,

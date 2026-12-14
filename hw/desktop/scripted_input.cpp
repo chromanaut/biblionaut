@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -61,19 +62,43 @@ std::optional<std::uint16_t> ParseThousandths(std::string_view text) {
   return value;
 }
 
-// A touch, "touch/ACROSS/DOWN": where on the page, in thousandths.
-std::optional<PagePlace> ParseTouch(std::string_view text) {
-  constexpr std::string_view kTouch = "touch/";
-  if (!text.starts_with(kTouch)) {
+// The places that follow `prefix` in `text`, each ACROSS/DOWN in
+// thousandths of the page: "touch/800/500" holds one, "drag/100/500/900/500"
+// two.
+template <std::size_t Count>
+std::optional<std::array<PagePlace, Count>> ParsePlaces(std::string_view text, std::string_view prefix) {
+  if (!text.starts_with(prefix)) {
     return std::nullopt;
   }
-  std::string_view rest = text.substr(kTouch.size());
-  const std::optional<std::uint16_t> across = ParseThousandths(TakeField(rest, '/'));
-  const std::optional<std::uint16_t> down = ParseThousandths(rest);
-  if (!across || !down) {
+  std::string_view rest = text.substr(prefix.size());
+  std::array<PagePlace, Count> places{};
+  for (PagePlace& place : places) {
+    const std::optional<std::uint16_t> across = ParseThousandths(TakeField(rest, '/'));
+    const std::optional<std::uint16_t> down = ParseThousandths(TakeField(rest, '/'));
+    if (!across || !down) {
+      return std::nullopt;
+    }
+    place = PagePlace{.across = *across, .down = *down};
+  }
+  if (!rest.empty() || text.ends_with('/')) {
     return std::nullopt;
   }
-  return PagePlace{.across = *across, .down = *down};
+  return places;
+}
+
+core::InputEvent FingerAt(core::InputEventKind kind, PagePlace place, std::uint64_t timeUs) {
+  return {.timeUs = timeUs, .button = core::Button::kConfirm, .kind = kind, .across = place.across, .down = place.down};
+}
+
+// The point `step` of `steps` along the way from `from` to `to`.
+PagePlace Between(PagePlace from, PagePlace to, std::uint64_t step, std::uint64_t steps) {
+  const auto along = [&](std::uint16_t a, std::uint16_t b) {
+    const auto at =
+        static_cast<std::int64_t>(a) +
+        (((static_cast<std::int64_t>(b) - a) * static_cast<std::int64_t>(step)) / static_cast<std::int64_t>(steps));
+    return static_cast<std::uint16_t>(at);
+  };
+  return {.across = along(from.across, to.across), .down = along(from.down, to.down)};
 }
 
 }  // namespace
@@ -88,19 +113,31 @@ ScriptedInput::ScriptedInput(core::Clock& clock, std::string_view script, bool t
     const std::optional<std::uint64_t> at = ParseMilliseconds(TakeField(fields, ':'));
     const std::string_view what = TakeField(fields, ':');
     const std::optional<core::Button> button = ParseButton(what);
-    const std::optional<PagePlace> place = touch && !button ? ParseTouch(what) : std::nullopt;
+    const std::optional<std::array<PagePlace, 1>> place =
+        touch && !button ? ParsePlaces<1>(what, "touch/") : std::nullopt;
+    const std::optional<std::array<PagePlace, 2>> drag =
+        touch && !button && !place ? ParsePlaces<2>(what, "drag/") : std::nullopt;
     const std::optional<std::uint64_t> held =
-        fields.empty() ? std::optional<std::uint64_t>(kDefaultPressUs) : ParseMilliseconds(fields);
-    if (!at || (!button && !place) || !held) {
+        fields.empty() ? std::optional<std::uint64_t>(drag ? kDefaultDragUs : kDefaultPressUs)
+                       : ParseMilliseconds(fields);
+    if (!at || (!button && !place && !drag) || !held) {
       problems_.emplace_back(entry);
       continue;
     }
     if (place) {
-      events_.push_back({.timeUs = *at,
-                         .button = core::Button::kConfirm,
-                         .kind = core::InputEventKind::kTouch,
-                         .across = place->across,
-                         .down = place->down});
+      events_.push_back(FingerAt(core::InputEventKind::kTouch, (*place)[0], *at));
+      events_.push_back(FingerAt(core::InputEventKind::kTouchLift, (*place)[0], *at + *held));
+      continue;
+    }
+    if (drag) {
+      const auto [from, to] = *drag;
+      const std::uint64_t steps = std::max<std::uint64_t>(*held / kDragStepUs, 1);
+      events_.push_back(FingerAt(core::InputEventKind::kTouch, from, *at));
+      for (std::uint64_t step = 1; step <= steps; ++step) {
+        const std::uint64_t when = step == steps ? *at + *held : *at + (step * kDragStepUs);
+        events_.push_back(FingerAt(core::InputEventKind::kTouchMove, Between(from, to, step, steps), when));
+      }
+      events_.push_back(FingerAt(core::InputEventKind::kTouchLift, to, *at + *held));
       continue;
     }
     events_.push_back({.timeUs = *at, .button = *button, .kind = core::InputEventKind::kPress});

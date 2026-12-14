@@ -85,17 +85,7 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::spa
   // Where the list's text ends.
   const std::int32_t listBottom = look.height - look.edge;
 
-  // The title, after Back at the right of the bar on a touch screen, and a
-  // line under it.
-  if (touch) {
-    const std::int32_t backLeft = look.width - look.edge - Reach(kBackLabel, 0, look.bold);
-    PlaceText(kBackLabel, backLeft, look.edge + look.below, look.bold);
-    clipRight_ = std::max<std::int32_t>(backLeft - look.lineHeight, look.edge);
-    spots.back = true;
-  }
-  PlaceText(source.MenuTitle(list), look.edge, look.edge + look.below, look.bold);
-  clipRight_ = look.width - look.edge;
-  PlaceRule(look, look.edge);
+  spots.back = PlaceTitleBar(look, source.MenuTitle(list), touch);
 
   // As many of the list's items as there is room for: the window of items
   // that holds the mark. On a touch screen, a list longer than that gives
@@ -150,6 +140,77 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::spa
     if (Reach(text, 0, look.plain) <= 2 * half) {
       PlaceMiddle(text, roomLeft, roomRight, baseline, look.plain);
     }
+  }
+  return spots;
+}
+
+bool MenuDrawer::PlaceTitleBar(const Look& look, std::string_view title, bool touch) noexcept {
+  // The title, after Back at the right of the bar on a touch screen, and a
+  // line under it.
+  if (touch) {
+    const std::int32_t backLeft = look.width - look.edge - Reach(kBackLabel, 0, look.bold);
+    PlaceText(kBackLabel, backLeft, look.edge + look.below, look.bold);
+    clipRight_ = std::max<std::int32_t>(backLeft - look.lineHeight, look.edge);
+  }
+  PlaceText(title, look.edge, look.edge + look.below, look.bold);
+  clipRight_ = look.width - look.edge;
+  PlaceRule(look, look.edge);
+  return touch;
+}
+
+ControlSpots MenuDrawer::DrawControls(std::string_view title, std::span<const ControlRow> rows, std::size_t mark,
+                                      GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin,
+                                      bool touch) noexcept {
+  const Look look = Begin(panel, own, margin);
+  ControlSpots spots;
+  spots.width = look.width;
+  spots.back = PlaceTitleBar(look, title, touch);
+  // Half the space between the text of two rows of a list.
+  const std::int32_t halfGap = (look.pitch - look.lineHeight) / 2;
+  const std::int32_t firstTop = look.edge + (2 * look.pitch);
+  spots.barBottom = firstTop - halfGap;
+  // Each slider takes three rows of a list: its line of text, its track,
+  // and the space after them.
+  const std::int32_t rowPitch = 3 * look.pitch;
+  // The track: a thin line, thick up to the knob, which is twice as wide as
+  // the strip is thick and a line tall, centered on the value.
+  const auto thin = static_cast<std::uint8_t>(std::max<std::int32_t>(look.box / 3, 1));
+  const std::int32_t knobHalf = look.box;
+  const std::int32_t from = look.edge + look.lineHeight;
+  const std::int32_t to = std::max<std::int32_t>(look.width - look.edge - knobHalf, from + 1);
+  for (std::size_t index = 0; index < rows.size() && index < ControlSpots::kMostSliders; ++index) {
+    const ControlRow& row = rows[index];
+    const std::int32_t top = firstTop + (static_cast<std::int32_t>(index) * rowPitch);
+    if (top + look.pitch + look.lineHeight > look.height - look.edge) {
+      break;  // The row's track would not be on the page.
+    }
+    const std::int32_t baseline = top + look.below;
+    if (index == mark && rows.size() > 1) {
+      PlaceInk(look.edge, top + ((look.lineHeight - look.box) / 2), look.box, look.box);
+    }
+    // The value at the right, and the label in the room before it.
+    const std::int32_t textLeft = look.width - look.edge - Reach(row.text, 0, look.plain);
+    PlaceText(row.text, textLeft, baseline, look.plain);
+    clipRight_ = std::max<std::int32_t>(textLeft - look.lineHeight, from);
+    PlaceText(row.label, from, baseline, look.plain);
+    clipRight_ = look.width - look.edge;
+
+    const std::int32_t middle = top + look.pitch + (look.lineHeight / 2);
+    const std::int32_t most = std::max<std::int32_t>(row.slider.most, 1);
+    const std::int32_t value = std::clamp<std::int32_t>(row.slider.value, 0, most);
+    const std::int32_t knob = from + static_cast<std::int32_t>((std::int64_t{to - from} * value) / most);
+    PlaceInk(from, middle - (thin / 2), static_cast<std::uint32_t>(to - from), thin);
+    if (knob > from) {
+      PlaceInk(from, middle - (look.box / 2), static_cast<std::uint32_t>(knob - from), look.box);
+    }
+    const std::int32_t knobTop = middle - (look.lineHeight / 2);
+    for (std::int32_t y = knobTop; y < knobTop + look.lineHeight; y += look.box) {
+      // The last piece ends where the knob ends, overlapping the one before.
+      const std::int32_t at = std::min<std::int32_t>(y, knobTop + look.lineHeight - look.box);
+      PlaceInk(knob - knobHalf, at, static_cast<std::uint32_t>(2 * knobHalf), look.box);
+    }
+    spots.rows[index] = {.top = top - halfGap, .bottom = top - halfGap + rowPitch, .from = from, .to = to};
+    spots.count = index + 1;
   }
   return spots;
 }

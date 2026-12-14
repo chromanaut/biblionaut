@@ -244,6 +244,8 @@ bn_add_unit_test(reader_tests
     unit/reader/book_shelf_test.cpp
     unit/reader/book_viewer_test.cpp
     unit/reader/card_paths_test.cpp
+    unit/reader/controls_test.cpp
+    unit/reader/controls_viewer_test.cpp
     unit/reader/drawing_viewer_test.cpp
     unit/reader/glyph_panel_test.cpp
     unit/reader/gray_rows_test.cpp
@@ -720,6 +722,16 @@ if(Python3_Interpreter_FOUND)
         $<TARGET_FILE:biblionaut-desktop> $<TARGET_FILE:bn-font> $<TARGET_FILE:bn-trace> ${BN_COURIER_PRIME_DIR}
         ${BN_FONTS_DIR}/noto ${CMAKE_CURRENT_BINARY_DIR}/text_viewer)
     set_tests_properties(e2e.TextViewer PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
+    # The controls viewer, run by the desktop application with an image of
+    # Courier Prime: the buttons of an X4 and the finger of a T5 set its
+    # sliders, and its last page shows what they set.
+    add_test(
+      NAME e2e.ControlsViewer
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/controls_viewer.py
+        $<TARGET_FILE:biblionaut-desktop> $<TARGET_FILE:bn-font> $<TARGET_FILE:bn-trace> ${BN_COURIER_PRIME_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}/controls_viewer)
+    set_tests_properties(e2e.ControlsViewer PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
     # The book viewer, run by the desktop application with an image of
     # Courier Prime over a bundle bn-bundle makes: its pages against bn-pages'

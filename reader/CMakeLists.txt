@@ -15,6 +15,8 @@ add_library(bn_reader STATIC
   src/book_viewer.cpp
   src/built_in_tables.cpp
   src/chapter_titles.cpp
+  src/controls.cpp
+  src/controls_viewer.cpp
   src/drawing_viewer.cpp
   src/glyph_panel.cpp
   src/gray_rows.cpp

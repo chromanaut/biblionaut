@@ -17,6 +17,7 @@
 #include "reader/app.h"
 #include "reader/book_check.h"
 #include "reader/book_viewer.h"
+#include "reader/controls_viewer.h"
 #include "reader/drawing_viewer.h"
 #include "reader/import_check.h"
 #include "reader/layout_check.h"
@@ -55,6 +56,8 @@ static_assert(sizeof(bn::reader::BookViewer) <= kMostInOnePiece,
               "the book viewer is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::reader::TextViewer) <= kMostInOnePiece,
               "the text viewer is larger than the largest block the heap can allocate");
+static_assert(sizeof(bn::reader::ControlsViewer) <= kMostInOnePiece,
+              "the controls viewer is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::reader::DrawingViewer) <= kMostInOnePiece,
               "the drawing viewer is larger than the largest block the heap can allocate");
 
@@ -187,6 +190,19 @@ extern "C" void app_main() {
 #endif
   if (app.TextsViewer() == nullptr) {
     esp_rom_printf("There is not enough memory for the text viewer, so it will not run.\n");
+  }
+#endif
+#ifdef BN_CONTROLS_VIEWER
+  esp_rom_printf(
+      "Controls viewer build: the viewer shows a page of two sliders that set nothing, in the faces of the fonts "
+      "partition's image. Up and Right raise the marked slider, Down and Left lower it, Confirm marks the other, and "
+      "a finger on a touch panel sets a slider where it lands and slides.\n");
+  if (bn::hw::SystemFonts().Size() == 0) {
+    esp_rom_printf("This device's flash has no fonts partition: flash the firmware's partition table.\n");
+  }
+  app.ViewControls();
+  if (app.ControlsShown() == nullptr) {
+    esp_rom_printf("There is not enough memory for the controls viewer, so it will not run.\n");
   }
 #endif
 #ifdef BN_BOOK_VIEWER

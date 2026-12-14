@@ -33,6 +33,7 @@
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
+#include "reader/page_count.h"
 #include "reader/page_drawer.h"
 #include "reader/page_finder.h"
 #include "reader/page_pictures.h"
@@ -243,7 +244,17 @@ namespace bn::reader {
 // panel writes the page that the viewer then shows as it writes any other.
 //
 // Once the viewer has drawn and written the page after ahead, or where it will
-// not do so, the finder lays out ahead the page before the one shown, in the
+// not do so, it counts the pages of the chapter shown, for the line below a
+// page, where it has not counted them since the chapter was shown or the way
+// pages are laid out changed (PageCount). It borrows the finder's pager, which
+// lays the chapter out page by page from its first line, as Down shows the
+// pages, a turn at a time. The count releases no face, so it holds every face
+// that the chapter uses, and the viewer gives it up where the image cannot
+// hold them all, since it would lay some text out in another face than Down
+// does. A press abandons the page being counted, and the
+// count goes on from that page at the next turn with nothing else to do. Once
+// the count is done, the viewer draws the page after ahead again, with its
+// number. Then the finder lays out ahead the page before the one shown, in the
 // same turns: the page as it was shown, where the viewer has it, and otherwise
 // the page filled up to the top of the page shown. Up then uses that page as
 // Down uses the page after: the viewer only draws and writes it. The finder
@@ -539,6 +550,9 @@ class BookViewer final : public Screen, private MenuSource {
   bool ImportingAhead() const noexcept { return aheadRun_; }
   std::size_t ChaptersImportedAhead() const noexcept { return importedAhead_; }
   std::size_t ImportsAheadAbandoned() const noexcept { return aheadAbandoned_; }
+  // Whether the viewer is counting the pages of the chapter shown now, for
+  // the line below a page.
+  bool Counting() const noexcept { return CountWanted(); }
   // Why the last book that the viewer could not open failed to open.
   NotOpened WhyNotOpened() const noexcept { return whyNotOpened_; }
   // How many pages the panel has fully shown, and how many places the shelf has
@@ -760,6 +774,10 @@ class BookViewer final : public Screen, private MenuSource {
   // Whether the finder should lay out the page before the one shown ahead now,
   // and that page's goal.
   bool BeforeWanted(Goal& goal) const noexcept;
+  // CountWanted() returns whether the viewer should count the pages of the
+  // chapter shown now, and CountStep() counts them for a turn, until `until`.
+  bool CountWanted() const noexcept;
+  void CountStep(std::uint64_t until) noexcept;
   // DrawAheadWanted() returns whether the viewer should draw the page after
   // ahead and has not finished it. DrawAheadReady() returns whether a turn of
   // that work can run now, without waiting for the panel. DrawAheadStep() does
@@ -1129,6 +1147,10 @@ class BookViewer final : public Screen, private MenuSource {
   std::string_view bookTitle_;
   ChapterTitles titles_;
   const BatteryLevel* battery_ = nullptr;
+  // The pages of the chapter shown, for each page's number, and how long
+  // counting them has taken.
+  PageCount count_;
+  std::uint64_t countUs_ = 0;
 
   // How long each part of making the page took.
   std::uint64_t openUs_ = 0;

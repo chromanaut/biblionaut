@@ -147,7 +147,7 @@ Without that last pin, the device would switch itself off the first time it slep
 
 The book viewer lets the device sleep lightly between turns while it waits for nothing but a press (`BookViewer::Idle()`).
 That is while a page, a note or the menu is on the panel and at rest, with no press waiting, nothing left to find or draw ahead, and the place and the settings saved.
-It is not idle while it imports a chapter ahead, or opens the chapter shown again after one ([Importing ahead](book-viewer.md#importing-ahead)).
+It is not idle while it counts the pages of the chapter shown ([The lines above and below a page](book-viewer.md#the-lines-above-and-below-a-page)), imports a chapter ahead, or opens the chapter shown again after one ([Importing ahead](book-viewer.md#importing-ahead)).
 During the two seconds that a page rests before an import ahead, the device may sleep lightly; the loop still wakes every 30 ms, so the import begins on time.
 The viewer saves them half a second after it shows a page ([Where a book was left](book-viewer.md#where-a-book-was-left)), so the device stays awake for that half second, and a restart while it sleeps loses no page turned.
 

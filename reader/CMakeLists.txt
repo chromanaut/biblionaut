@@ -24,6 +24,7 @@ add_library(bn_reader STATIC
   src/layout_check.cpp
   src/menu.cpp
   src/menu_drawer.cpp
+  src/page_count.cpp
   src/page_drawer.cpp
   src/page_finder.cpp
   src/page_pictures.cpp

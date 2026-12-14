@@ -97,6 +97,15 @@ core::ByteMap& SystemFonts() noexcept;
 // the desktop every run begins with power coming on.
 core::StartCause WhyStarted() noexcept;
 
+// What the hardware reports of the start beyond WhyStarted(), to help find
+// out what ended the previous run. On a device it is the chip's own reason
+// for its last reset, by its number and what that means, and whether the
+// chip was in light sleep or awake when the reset came, where a mark kept
+// through the reset records that (`chip reset 0x10: RTC watchdog, the core
+// and the RTC; in light sleep`). It is empty on the desktop. Make the first
+// call at start, from one task.
+const char* StartDetail() noexcept;
+
 // The battery, how the device spends idle time, and putting the device to
 // sleep and switching it off (core/power.h).
 //

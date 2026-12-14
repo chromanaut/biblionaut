@@ -96,7 +96,7 @@ class FilePath {
 
 PowerCheck::PowerCheck(core::Storage& storage, core::Clock& clock, core::Power& power, core::Input& input,
                        PatternViewer& viewer, core::TraceStream& stream, core::StartCause startCause,
-                       const Settings& settings) noexcept
+                       const Settings& settings, std::string_view startDetail) noexcept
     : storage_(storage),
       clock_(clock),
       power_(power),
@@ -104,6 +104,7 @@ PowerCheck::PowerCheck(core::Storage& storage, core::Clock& clock, core::Power& 
       viewer_(viewer),
       stream_(stream),
       startCause_(startCause),
+      startDetail_(startDetail),
       settings_(settings),
       level_(power.Model()) {}
 
@@ -156,6 +157,11 @@ void PowerCheck::Begin() noexcept {
       .Number(settings_.stopMillivolts)
       .Text(" mV");
   Put(line.View());
+  if (!startDetail_.empty()) {
+    line.Clear();
+    line.Text("power check: ").Text(startDetail_);
+    Put(line.View());
+  }
   if (settings_.turnEveryUs != 0) {
     line.Clear();
     line.Text("power check: alternately ");

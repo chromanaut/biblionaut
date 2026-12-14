@@ -28,6 +28,8 @@ namespace bn::reader {
 // charging and, in some modes, does not sleep. The file holds:
 //
 //   - a first line: the firmware, the mode, and why the device started;
+//   - on a device, a second line with what the hardware reports of the
+//     start beyond its cause (hw::StartDetail());
 //   - a line at every interval (a minute, unless the settings say
 //     otherwise) with the seconds since the start, whether USB power is
 //     present, the battery's voltage, how long the device was asleep and
@@ -121,8 +123,12 @@ class PowerCheck final : public DeviceCheck {
   // the device off anyway.
   static constexpr std::uint64_t kClosingAtMostUs = 60'000'000;
 
+  // `startDetail` is what the hardware reports of the start beyond its
+  // cause (hw::StartDetail()), which the check writes in the line after
+  // the first. It must outlive the check.
   PowerCheck(core::Storage& storage, core::Clock& clock, core::Power& power, core::Input& input, PatternViewer& viewer,
-             core::TraceStream& stream, core::StartCause startCause, const Settings& settings) noexcept;
+             core::TraceStream& stream, core::StartCause startCause, const Settings& settings,
+             std::string_view startDetail = {}) noexcept;
 
   PowerCheck(const PowerCheck&) = delete;
   PowerCheck& operator=(const PowerCheck&) = delete;
@@ -174,6 +180,7 @@ class PowerCheck final : public DeviceCheck {
   PatternViewer& viewer_;
   core::TraceStream& stream_;
   core::StartCause startCause_;
+  std::string_view startDetail_;
   Settings settings_;
 
   State state_ = State::kIdle;

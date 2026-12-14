@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "display_fakes.h"
@@ -36,9 +37,9 @@ struct PowerFixture {
     clock.now = 5 * kSecond;  // Some time into the run, as it is when the check begins.
   }
 
-  void Make(const PowerCheck::Settings& settings = {}) {
-    check = std::make_unique<PowerCheck>(storage, clock, power, input, viewer, stream, bn::core::StartCause::kPowerOn,
-                                         settings);
+  void Make(const PowerCheck::Settings& settings = {}, bn::core::StartCause cause = bn::core::StartCause::kPowerOn,
+            std::string_view startDetail = {}) {
+    check = std::make_unique<PowerCheck>(storage, clock, power, input, viewer, stream, cause, settings, startDetail);
   }
 
   // Advances the clock by `us` and runs a turn of the check.
@@ -155,6 +156,19 @@ TEST(PowerCheck, CreatesAFileOfItsOwnAndSetsTheDeviceToTheGivenMode) {
   EXPECT_EQ(fixture.power.starts, 1);
   EXPECT_EQ(fixture.check->FileNumber(), 1U);
   EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").size(), 1U);
+}
+
+TEST(PowerCheck, WritesWhatTheHardwareReportsOfTheStartOnTheLineAfterTheFirst) {
+  PowerFixture fixture;
+  fixture.Make({.mode = PowerMode::kLightSleep}, bn::core::StartCause::kWatchdog,
+               "chip reset 0x10: RTC watchdog, the core and the RTC; in light sleep");
+  fixture.check->Begin();
+  const std::vector<std::string> expected = {
+      "power check: version " + std::string(bn::reader::Version()) +
+          ", build light, started by a watchdog, a line every 60 s, off under 3400 mV",
+      "power check: chip reset 0x10: RTC watchdog, the core and the RTC; in light sleep"};
+  EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log"), expected);
+  EXPECT_EQ(fixture.Said(), expected);
 }
 
 TEST(PowerCheck, PicksTheFirstUnusedNumberHoweverManyFilesThereAre) {

@@ -219,7 +219,8 @@ t=2 the check turns no pages from now
 
 The first line names the firmware and the kind of check, and why the device started.
 That way you can distinguish a start in the night caused by a watchdog, or by the supply falling too low, from a start by the device's owner.
-A check with page turns describes its phases on a second line, and records the start of each phase.
+On a device, the next line reports what the hardware says of the start beyond that: the chip's own reason for its last reset and, on the X4, whether the chip was in light sleep or awake when the reset came, as the stream's `start:` line does ([Diagnostics](diagnostics.md)).
+A check with page turns then describes its phases on a line of its own, and records the start of each phase.
 
 The lines that begin with a time and `usb=` come at the set interval.
 Each one records:

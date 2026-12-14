@@ -67,6 +67,8 @@ PlaneController& SystemPlaneController() noexcept {
 
 core::Power& SystemPower() noexcept { return T5Power(); }
 
+core::Light* SystemLight() noexcept { return T5Light(); }
+
 const char* PortName() noexcept { return IsT5() ? "t5" : "not a t5"; }
 
 void BringUpBoard() noexcept {

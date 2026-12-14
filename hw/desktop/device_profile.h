@@ -73,6 +73,10 @@ struct DeviceProfile {
   // page, or a touch in the script, is then a touch event where it lands
   // (core::InputEventKind::kTouch).
   bool touch = false;
+  // Whether the device has a front light that the firmware drives, as the
+  // T5 does. The desktop's light keeps the level it is set to and lights
+  // nothing (hw::SystemLight()).
+  bool light = false;
   // How many pages of kFontPageBytes of the fonts image can be mapped at
   // once: the room that the processor's address space has left beside the
   // firmware.

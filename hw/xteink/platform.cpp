@@ -11,6 +11,8 @@ namespace bn::hw {
 // two devices this is.
 core::Power& SystemPower() noexcept { return FindBoard() == Board::kX3 ? X3Power() : X4Power(); }
 
+core::Light* SystemLight() noexcept { return nullptr; }
+
 const char* PortName() noexcept { return BoardName(FindBoard()); }
 
 void BringUpBoard() noexcept {

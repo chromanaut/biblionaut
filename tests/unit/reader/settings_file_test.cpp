@@ -7,8 +7,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 
+#include "core/light.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "draw/font.h"
@@ -64,11 +66,12 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   SettingsFixture fixture;
   ReaderSettings settings = Settings(2, FaceRole::kSans, Justification::kJustified, "/books/Dune.epub");
   settings.sleepScreen = SleepScreen::kBand;
+  settings.light = 40;
   ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
   const Bytes& bytes = fixture.OnCard();
   ASSERT_EQ(bytes.size(), 512U);
   EXPECT_EQ(std::string(bytes.begin(), bytes.begin() + 4), "BNST");
-  EXPECT_EQ(U16(bytes, 4), 1U);  // The version of the format.
+  EXPECT_EQ(U16(bytes, 4), 2U);  // The version of the format.
   EXPECT_EQ(U16(bytes, 6), 0U);
   EXPECT_EQ(U32(bytes, 8), 1U);
   EXPECT_EQ(bytes[12], 2);  // The size's position.
@@ -77,8 +80,11 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   EXPECT_EQ(bytes[15], 1);  // A band over the page.
   EXPECT_EQ(U16(bytes, 16), 16U);
   EXPECT_EQ(std::string(bytes.begin() + 18, bytes.begin() + 34), "/books/Dune.epub");
+  EXPECT_EQ(bytes[273], 41);  // The light's position, plus one.
   for (std::size_t i = 34; i < 508; ++i) {
-    ASSERT_EQ(bytes[i], 0) << "byte " << i;
+    if (i != 273) {
+      ASSERT_EQ(bytes[i], 0) << "byte " << i;
+    }
   }
   EXPECT_EQ(U32(bytes, 508), Crc(bytes, 0, 508));
   EXPECT_EQ(fixture.file.Read(kPath), settings);
@@ -107,6 +113,36 @@ TEST(SettingsFile, ReadsBackEachTypefaceAlignmentAndAPathOfTheMostBytes) {
     FAIL() << "no settings read";
   }
   EXPECT_TRUE(read->Book().empty());
+}
+
+TEST(SettingsFile, KeepsTheLightsPositionFromNoneToItsMostAndReadsAnyOtherByteAsNone) {
+  ReaderSettings settings = Settings(0, FaceRole::kSerif, Justification::kRagged, "/books/a.epub");
+  for (const std::optional<std::uint8_t> light :
+       {std::optional<std::uint8_t>(), std::optional<std::uint8_t>(0), std::optional<std::uint8_t>(1),
+        std::optional<std::uint8_t>(bn::core::kLightMost)}) {
+    // A new file each time, whose first slot holds the settings.
+    SettingsFixture fixture;
+    settings.light = light;
+    ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+    EXPECT_EQ(fixture.file.Read(kPath), settings);
+    EXPECT_EQ(fixture.OnCard()[273], light ? *light + 1 : 0);
+  }
+  // A position past the most is kept as the most.
+  SettingsFixture fixture;
+  settings.light = 250;
+  ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+  settings.light = bn::core::kLightMost;
+  EXPECT_EQ(fixture.file.Read(kPath), settings);
+  // A byte past the most read from the card is no light.
+  Bytes bytes = fixture.OnCard();
+  bytes[273] = bn::core::kLightMost + 2;
+  Reseal(bytes, 0);
+  fixture.storage.Put(kPath, bytes);
+  const auto read = fixture.file.Read(kPath);
+  if (!read) {
+    FAIL() << "no settings read";
+  }
+  EXPECT_EQ(read->light, std::nullopt);
 }
 
 TEST(SettingsFile, KeepsNoBookWhosePathIsTooLong) {

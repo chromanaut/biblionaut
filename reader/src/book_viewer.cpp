@@ -327,6 +327,12 @@ std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
   settingsSaved_ = *read;
   choices_.kind = read->kind;
   sleepScreen_ = read->sleepScreen;
+  // The settings keep the light's position even on a device without a
+  // light, for a card that moves between devices.
+  lightKept_ = read->light;
+  if (lightKept_ && light_ != nullptr) {
+    light_->Set(core::LightAt(*lightKept_));
+  }
   if (!justificationGiven_) {
     choices_.justification = read->justification;
   }
@@ -339,6 +345,9 @@ std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
       .Text(layout::JustificationName(read->justification))
       .Text("; asleep, ")
       .Text(SleepScreenName(read->sleepScreen));
+  if (read->light) {
+    line.Text("; the light at ").Number(*read->light);
+  }
   stream_.SendText(line.View());
   return *read;
 }
@@ -394,6 +403,7 @@ ReaderSettings BookViewer::Settings() const {
     settings.justification = settingsSaved_ ? settingsSaved_->justification : layout::Justification::kRagged;
   }
   settings.sleepScreen = sleepScreen_;
+  settings.light = lightKept_;
   if (shelf_.Book() < shelf_.Names().size()) {
     (void)settings.SetBook(shelf_.EpubPath());
   }
@@ -555,6 +565,14 @@ void BookViewer::KeepPlace() noexcept {
 
 void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   if (state_ != State::kReady || sleepAsked_) {
+    return;
+  }
+  // The light's page takes each event as it comes, once the panel has shown
+  // the page and no press waits, so that the light follows a finger while
+  // the panel refreshes.
+  if (lightOpen_ && lightShown_ && phase_ == Phase::kMenu && waitingCount_ == 0 && !panelDown_) {
+    restSinceUs_ = clock_.NowUs();
+    TakeLight(event);
     return;
   }
   const bool touch = event.kind == core::InputEventKind::kTouch;
@@ -1182,7 +1200,7 @@ bool BookViewer::WorkWaiting() const noexcept {
       // The presses that wait go to the menu once the panel has finished showing
       // it (Tick()). Until then they leave the turns nothing to do, and the end
       // of the refresh ends the loop's pause (hw::WaitForTurn()).
-      return panel_.WorkWaiting() || (menuShown_ && waitingCount_ > 0);
+      return panel_.WorkWaiting() || (menuShown_ && (waitingCount_ > 0 || MenuRedrawDue()));
     case Phase::kSleepScreen:
       // Finding and making the cover, and the panel's strips of the screen.
       // While the panel refreshes, the end of the refresh ends the loop's
@@ -1385,9 +1403,10 @@ void BookViewer::Tick() noexcept {
 
     case Phase::kMenu: {
       if (!menuShown_) {
-        switch (panel_.Tick(until, waitingCount_ > 0 || sleepAsked_)) {
+        switch (panel_.Tick(until, waitingCount_ > 0 || sleepAsked_ || menuDirty_)) {
           case GlyphPanel::Turn::kShown:
             menuShown_ = true;
+            lightShown_ = lightShown_ || lightOpen_;
             return;
           case GlyphPanel::Turn::kFailed:
             PanelFailed();
@@ -1415,6 +1434,8 @@ void BookViewer::Tick() noexcept {
       }
       if (waitingCount_ > 0) {
         TakeMenuPresses();
+      } else if (MenuRedrawDue()) {
+        ShowMenu();
       }
       return;
     }
@@ -3066,6 +3087,7 @@ void BookViewer::TourOn() noexcept {
 void BookViewer::OpenMenu() noexcept {
   menu_.Open(kMenuTop);
   menuChanged_ = false;
+  lightOpen_ = false;
   ShowMenu();
 }
 
@@ -3074,8 +3096,14 @@ void BookViewer::ShowMenu() noexcept {
   panel_.Show(GlyphPanel::Change::kTurn, press_);
   press_ = {};
   menuShown_ = false;
+  menuDirty_ = false;
   phase_ = Phase::kMenu;
   LogLine line;
+  if (lightOpen_) {
+    line.Text("book: menu: Light, at ").Number(lightSlider_[0].value);
+    stream_.SendText(line.View());
+    return;
+  }
   line.Text("book: menu: ")
       .Text(MenuTitle(menu_.List()))
       .Text(", ")
@@ -3088,6 +3116,10 @@ void BookViewer::ShowMenu() noexcept {
 void BookViewer::DrawMenu() noexcept {
   // The panel keeps none of the page, including its pictures.
   pictures_->Clear();
+  if (lightOpen_) {
+    DrawLight();
+    return;
+  }
   menuSpots_ = menuDrawer_.Draw(menu_, panel_, {letters_.get(), kLetterBytes}, margin_, touched_);
 }
 
@@ -3103,6 +3135,25 @@ void BookViewer::TakeMenuPresses() noexcept {
       break;
     }
     const Waiting oldest = PopWaiting();
+    if (lightOpen_) {
+      // A touch from the presses that wait is a tap: the finger has lifted
+      // since, and its moves are gone.
+      const core::InputEvent event = {
+          .timeUs = oldest.press.atUs,
+          .button = oldest.press.button,
+          .kind = oldest.touch ? core::InputEventKind::kTouch : core::InputEventKind::kPress,
+          .across = oldest.across,
+          .down = oldest.down};
+      const ControlPage::Result result = LightEvent(event, true);
+      if (result == ControlPage::Result::kLeft) {
+        lightOpen_ = false;
+      }
+      if (result != ControlPage::Result::kNothing) {
+        changed = true;
+        last = oldest.press;
+      }
+      continue;
+    }
     Menu::Result result = Menu::Result::kNothing;
     if (oldest.touch) {
       const MenuTap tap = MenuTapAt(oldest.across, oldest.down);
@@ -3176,6 +3227,7 @@ MenuTap BookViewer::MenuTapAt(std::uint16_t across, std::uint16_t down) const no
 
 void BookViewer::CloseMenu() noexcept {
   phase_ = Phase::kIdle;
+  lightOpen_ = false;
   stream_.SendText("book: the menu is closed");
   // The viewer opens a chosen book. Otherwise the press that closed the menu
   // requests the page shown before the menu again.
@@ -3210,7 +3262,7 @@ std::string BookViewer::MenuTitle(std::uint16_t list) const {
 std::size_t BookViewer::MenuCount(std::uint16_t list) const {
   switch (list) {
     case kMenuTop:
-      return 4;
+      return light_ != nullptr ? 5 : 4;
     case kMenuFont:
     case kMenuTypeface:
       return 2;
@@ -3232,19 +3284,23 @@ std::string BookViewer::MenuLabel(std::uint16_t list, std::size_t index) const {
   const std::string size = std::to_string(setting_.Size()) + " px";
   switch (list) {
     case kMenuTop:
-      if (index == 0) {
-        return std::string("Font: ") + KindName(choices_.kind) + ", " + size;
+      switch (TopItemAt(index)) {
+        case TopItem::kFont:
+          return std::string("Font: ") + KindName(choices_.kind) + ", " + size;
+        case TopItem::kAlignment: {
+          const auto at = static_cast<std::size_t>(
+              std::find(kJustifications.begin(), kJustifications.end(), choices_.justification) -
+              kJustifications.begin());
+          return std::string("Alignment: ") + (at < kJustificationNames.size() ? kJustificationNames[at] : "");
+        }
+        case TopItem::kSleep:
+          return std::string("Sleep screen: ") + SleepScreenName(sleepScreen_);
+        case TopItem::kLight:
+          return "Light: " + std::to_string(light_ != nullptr ? core::LightPosition(light_->Level()) : 0);
+        case TopItem::kBooks:
+          return "Books";
       }
-      if (index == 1) {
-        const auto at =
-            static_cast<std::size_t>(std::find(kJustifications.begin(), kJustifications.end(), choices_.justification) -
-                                     kJustifications.begin());
-        return std::string("Alignment: ") + (at < kJustificationNames.size() ? kJustificationNames[at] : "");
-      }
-      if (index == 2) {
-        return std::string("Sleep screen: ") + SleepScreenName(sleepScreen_);
-      }
-      return "Books";
+      return {};
     case kMenuFont:
       return index == 0 ? "Size: " + size : std::string("Typeface: ") + KindName(choices_.kind);
     case kMenuSize:
@@ -3276,11 +3332,19 @@ std::string BookViewer::MenuLabel(std::uint16_t list, std::size_t index) const {
 MenuItem BookViewer::MenuItemAt(std::uint16_t list, std::size_t index) const {
   switch (list) {
     case kMenuTop:
-      return {.kind = MenuItem::Kind::kList,
-              .list = static_cast<std::uint16_t>(index == 0   ? kMenuFont
-                                                 : index == 1 ? kMenuLines
-                                                 : index == 2 ? kMenuSleep
-                                                              : kMenuBooks)};
+      switch (TopItemAt(index)) {
+        case TopItem::kFont:
+          return {.kind = MenuItem::Kind::kList, .list = kMenuFont};
+        case TopItem::kAlignment:
+          return {.kind = MenuItem::Kind::kList, .list = kMenuLines};
+        case TopItem::kSleep:
+          return {.kind = MenuItem::Kind::kList, .list = kMenuSleep};
+        case TopItem::kLight:
+          return {.kind = MenuItem::Kind::kAction};
+        case TopItem::kBooks:
+          return {.kind = MenuItem::Kind::kList, .list = kMenuBooks};
+      }
+      return {};
     case kMenuFont:
       return {.kind = MenuItem::Kind::kList,
               .list = static_cast<std::uint16_t>(index == 0 ? kMenuSize : kMenuTypeface)};
@@ -3306,6 +3370,12 @@ MenuItem BookViewer::MenuItemAt(std::uint16_t list, std::size_t index) const {
 
 MenuAfter BookViewer::MenuChoose(std::uint16_t list, std::size_t index) {
   switch (list) {
+    case kMenuTop:
+      // Light is the top list's only action.
+      if (TopItemAt(index) == TopItem::kLight) {
+        OpenLight();
+      }
+      return MenuAfter::kStay;
     case kMenuSize:
       if (index < setting_.Steps().size() && setting_.Steps()[index] != setting_.Size()) {
         choices_.size = setting_.Steps()[index];
@@ -3369,6 +3439,99 @@ MenuAfter BookViewer::MenuChoose(std::uint16_t list, std::size_t index) {
       break;
   }
   return MenuAfter::kStay;
+}
+
+BookViewer::TopItem BookViewer::TopItemAt(std::size_t index) const noexcept {
+  constexpr std::array<TopItem, 5> kWithLight = {TopItem::kFont, TopItem::kAlignment, TopItem::kSleep, TopItem::kLight,
+                                                 TopItem::kBooks};
+  constexpr std::array<TopItem, 4> kWithout = {TopItem::kFont, TopItem::kAlignment, TopItem::kSleep, TopItem::kBooks};
+  if (light_ != nullptr) {
+    return kWithLight[std::min(index, kWithLight.size() - 1)];
+  }
+  return kWithout[std::min(index, kWithout.size() - 1)];
+}
+
+// ---- The light's page ----
+
+void BookViewer::OpenLight() noexcept {
+  // The slider starts where the light is now, which the T5's key may have
+  // changed.
+  lightSlider_[0].value = light_ != nullptr ? core::LightPosition(light_->Level()) : 0;
+  lightPage_ = ControlPage(lightSlider_);
+  lightOpen_ = true;
+  lightShown_ = false;
+  lightHeldChange_ = false;
+}
+
+bool BookViewer::MenuRedrawDue() const noexcept { return menuDirty_ && !(lightOpen_ && lightPage_.Held()); }
+
+ControlPage::Result BookViewer::LightEvent(const core::InputEvent& event, bool tap) noexcept {
+  ControlPage::Result result = ControlPage::Result::kNothing;
+  // Whether a finger let the slider go.
+  bool released = false;
+  if (core::IsFinger(event.kind)) {
+    constexpr std::int32_t kWhole = 1000;
+    const std::int32_t x = event.across * std::int32_t{panel_.PageWidth()} / kWhole;
+    const std::int32_t y = event.down * std::int32_t{panel_.PageHeight()} / kWhole;
+    const bool held = lightPage_.Held().has_value();
+    result = lightPage_.Finger(event, x, y, lightSpots_);
+    if (tap && event.kind == core::InputEventKind::kTouch && lightPage_.Held()) {
+      // A lift where the finger landed changes nothing more.
+      core::InputEvent lift = event;
+      lift.kind = core::InputEventKind::kTouchLift;
+      static_cast<void>(lightPage_.Finger(lift, x, y, lightSpots_));
+      released = true;
+    } else {
+      released = held && !lightPage_.Held();
+    }
+  } else {
+    result = lightPage_.Act(ActionOf(event));
+  }
+  const std::uint8_t position = static_cast<std::uint8_t>(lightSlider_[0].value);
+  if (result == ControlPage::Result::kChanged && light_ != nullptr) {
+    light_->Set(core::LightAt(position));
+  }
+  const bool byButton = !core::IsFinger(event.kind) && result == ControlPage::Result::kChanged;
+  if (byButton || released) {
+    // The settings keep where the reader left the light, even over settings
+    // that the viewer could not read.
+    lightKept_ = position;
+    settingsKnown_ = true;
+    LogLine line;
+    line.Text("book: light set to ").Number(position).Text(byButton ? " by a button" : " by a finger");
+    stream_.SendText(line.View());
+  }
+  return result;
+}
+
+void BookViewer::TakeLight(const core::InputEvent& event) noexcept {
+  if (core::IsFinger(event.kind) && !touched_) {
+    // The title bar gains Back.
+    touched_ = true;
+    lightHeldChange_ = true;
+  }
+  const ControlPage::Result result = LightEvent(event, false);
+  if (result == ControlPage::Result::kLeft) {
+    lightOpen_ = false;
+    menuDirty_ = true;
+    return;
+  }
+  if (result != ControlPage::Result::kNothing) {
+    lightHeldChange_ = true;
+  }
+  if (!lightPage_.Held()) {
+    menuDirty_ = menuDirty_ || lightHeldChange_;
+    lightHeldChange_ = false;
+  }
+}
+
+void BookViewer::DrawLight() noexcept {
+  std::array<char, 8> text{};
+  std::snprintf(text.data(), text.size(), "%u", unsigned{lightSlider_[0].value});
+  const std::array<MenuDrawer::ControlRow, 1> rows = {
+      MenuDrawer::ControlRow{.label = "Brightness", .text = text.data(), .slider = lightSlider_[0]}};
+  lightSpots_ = menuDrawer_.DrawControls("Light", rows, lightPage_.Mark(), panel_, {letters_.get(), kLetterBytes},
+                                         margin_, touched_);
 }
 
 bool BookViewer::ChooseSetting() noexcept {

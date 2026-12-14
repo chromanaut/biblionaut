@@ -4,9 +4,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string_view>
 
 #include "core/endian.h"
+#include "core/light.h"
 #include "core/slot_file.h"
 #include "draw/font.h"
 #include "layout/face_setting.h"
@@ -21,7 +23,8 @@ constexpr std::size_t kAtJustification = 14;
 constexpr std::size_t kAtSleepScreen = 15;
 constexpr std::size_t kAtBookLength = 16;
 constexpr std::size_t kAtBook = 18;
-static_assert(kAtBook + ReaderSettings::kMostPathBytes <= core::kSlotAtChecksum);
+constexpr std::size_t kAtLight = kAtBook + ReaderSettings::kMostPathBytes;
+static_assert(kAtLight < core::kSlotAtChecksum);
 
 constexpr std::uint8_t kSerif = 0;
 constexpr std::uint8_t kSans = 1;
@@ -31,6 +34,7 @@ constexpr std::uint8_t kJustified = 2;
 constexpr std::uint8_t kCover = 0;
 constexpr std::uint8_t kBand = 1;
 constexpr std::uint8_t kPlain = 2;
+constexpr std::uint8_t kNoLight = 0;
 
 std::uint8_t KindByte(draw::FaceRole kind) noexcept { return kind == draw::FaceRole::kSans ? kSans : kSerif; }
 
@@ -111,7 +115,7 @@ bool ReaderSettings::SetBook(std::string_view path) noexcept {
 
 bool ReaderSettings::operator==(const ReaderSettings& other) const noexcept {
   return sizeStep == other.sizeStep && kind == other.kind && justification == other.justification &&
-         sleepScreen == other.sleepScreen && Book() == other.Book();
+         sleepScreen == other.sleepScreen && Book() == other.Book() && light == other.light;
 }
 
 void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, core::Slot out) noexcept {
@@ -123,6 +127,9 @@ void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, c
   const std::string_view book = settings.Book();
   core::StoreLe16(out.subspan<kAtBookLength, 2>(), static_cast<std::uint16_t>(book.size()));
   std::transform(book.begin(), book.end(), out.begin() + kAtBook, [](char c) { return static_cast<std::uint8_t>(c); });
+  // The position plus one, so that 0 keeps none.
+  out[kAtLight] =
+      settings.light ? static_cast<std::uint8_t>(std::min(*settings.light, core::kLightMost) + 1) : kNoLight;
   core::SealSlot(kSettingsKind, sequence, out);
 }
 
@@ -141,6 +148,9 @@ bool LoadSettingsSlot(core::ConstSlot in, ReaderSettings& settings, std::uint32_
     std::transform(book.begin(), book.end(), settings.bookBytes.begin(),
                    [](std::uint8_t byte) { return static_cast<char>(byte); });
     settings.bookLength = length;
+  }
+  if (in[kAtLight] != kNoLight && in[kAtLight] <= core::kLightMost + 1) {
+    settings.light = static_cast<std::uint8_t>(in[kAtLight] - 1);
   }
   return true;
 }

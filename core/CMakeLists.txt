@@ -10,6 +10,7 @@ add_library(bn_core STATIC
   src/frame.cpp
   src/inflate.cpp
   src/input.cpp
+  src/light.cpp
   src/metrics.cpp
   src/power.cpp
   src/region_heap.cpp

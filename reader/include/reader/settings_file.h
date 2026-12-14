@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string_view>
 
 #include "core/slot_file.h"
@@ -14,7 +15,8 @@
 // The reader's settings, which the book viewer keeps on the card
 // (kSettingsPath, reader/card_paths.h), so that it starts as it was left:
 // in the book it had open, in the same size, typeface and alignment. They
-// also keep what the screen shows while the device sleeps.
+// also keep what the screen shows while the device sleeps, and the front
+// light's position on a device with a light (core/light.h).
 //
 // The size is kept as its position in the fonts image's list of sizes, not
 // in pixels: an image made for a denser panel scales the same list of
@@ -36,21 +38,24 @@
 //            2 a plain page
 //   16    2  how many bytes the open book's path has, 0 for none
 //   18  255  the open book's path, without a terminator, then zeros
-//   273      zeros
+//   273   1  the light's position (core/light.h) plus one, 1 to 101; 0
+//            for none kept
+//   274      zeros
 //   508   4  a CRC-32 of the 508 bytes before (core/checksum.h)
 //
 // Numbers are little-endian. Whatever bytes a file holds, reading it ends
 // in a status, and settings that it returns hold a typeface, an alignment
 // and a sleep screen that the viewer knows, and a path of at most
 // kMostPathBytes: a slot that names another typeface, alignment or sleep
-// screen reads as the serif, as left or as the cover, and one with a longer
-// path reads as having no book. The code that uses the size's position
-// must clamp it to the sizes that the fonts image has.
+// screen reads as the serif, as left or as the cover, one with a longer
+// path reads as having no book, and one whose light's byte is above 101
+// reads as keeping no light. The code that uses the size's position must clamp
+// it to the sizes that the fonts image has.
 
 namespace bn::reader {
 
 // The version of the format this reads and writes.
-inline constexpr std::uint16_t kSettingsFormat = 1;
+inline constexpr std::uint16_t kSettingsFormat = 2;
 // What marks a slot of the settings file.
 inline constexpr core::SlotKind kSettingsKind = {.magic = {'B', 'N', 'S', 'T'}, .version = kSettingsFormat};
 
@@ -81,6 +86,10 @@ struct ReaderSettings {
   // for none.
   std::array<char, kMostPathBytes> bookBytes{};
   std::uint16_t bookLength = 0;
+  // The front light's position, 0 to core::kLightMost; none until the
+  // reader sets the light, so that the light starts as the device starts
+  // it.
+  std::optional<std::uint8_t> light;
 
   std::string_view Book() const noexcept { return {bookBytes.data(), bookLength}; }
   // Keeps `path` as the open book's. Returns false, and keeps no book, if

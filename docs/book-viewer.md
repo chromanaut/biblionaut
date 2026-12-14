@@ -79,6 +79,7 @@ The menu has these lists (`reader/menu.h` defines the menu, in which any screen 
 - **Font**: Size, the sizes the image has; and Typeface, the serif or the sans.
 - **Alignment**: left, as in the book, or justified.
 - **Sleep screen**: the book's cover, a band over the page, or a plain page ([Going to sleep](#going-to-sleep)).
+- **Light**, on a device with a front light that the firmware drives: a page with a slider ([The light](#the-light)).
 - **Books**: the books on the card, with the open book among them.
   The list names each book as its EPUB is named, without the `.epub` ending.
 
@@ -91,12 +92,30 @@ If the reader opens the menu while the viewer is still preparing a page, the men
 Where the settings keep no alignment, the initial alignment is left: the viewer aligns left a paragraph that the book justifies, as it does one for which the book specifies no alignment ([The face setting](face-setting.md)).
 With "As in the book", the viewer justifies a paragraph that the book justifies; with "Justified", it also justifies a paragraph that the book aligns left.
 On the desktop, setting `BN_BOOK_JUSTIFY` to `ragged`, `book` or `justified` chooses the initial alignment, whatever the settings keep, and the settings go on keeping their own until the reader chooses an alignment in the menu.
-The viewer keeps the chosen alignment, size and typeface, and the book that is open, from one run to the next ([The reader's settings](settings.md)).
+The viewer keeps the chosen alignment, size and typeface, the sleep screen, the light, and the book that is open, from one run to the next ([The reader's settings](settings.md)).
 
 The page's text is inset from each edge of the panel by the margin that the application passes the viewer, the same on all four sides.
 The application passes it 8 pixels (`kBookMargin` in `reader/src/app.cpp`), which reads well on an X4, whose frame matches its paper.
 On the desktop, setting `BN_BOOK_MARGIN` to a number of pixels passes the viewer that margin instead of 8, and the desktop rejects a value that is not a number.
 The viewer limits a margin to a quarter of the panel's narrower side (`BookViewer::MostMargin()`), 120 pixels on an X4.
+
+### The light
+
+On a device with a front light, the top list has Light, with the light's position from 0 to 100, and choosing it opens a page of controls in place of the list ([Controls](controls.md)).
+The application passes the viewer the device's light (`core/light.h`); only the T5's is driven so far, and the desktop's simulated T5 has one that keeps the level it is set to.
+The page has one slider, Brightness, which starts at the position of the light as it is, which the T5's key may have changed.
+The position maps to the light's current by its square, so position 10 gives 1% of the full current and position 50 gives 25%, and the dim end, where the eye tells more levels apart, takes up more of the slider.
+
+The viewer sets the light at each change of the slider, at once: at each move of a finger that holds it, and at each press of Up, Down, Right or Left, which step it by 5.
+It draws the page again only once no finger holds the slider, with a fast refresh, so a drag draws one page, when the finger lifts.
+The light is what the reader watches while sliding, and a refresh during the drag would leave a trace of the old knob and show the position too late to steer by.
+The viewer handles a finger's events on the page as they come, not with the presses that wait for the panel, so the light follows the finger while the panel refreshes; a touch that waited for the panel, from before the page was shown, is a tap.
+Back, or a touch on Back in the title bar, returns to the top list.
+
+The viewer logs each position a button sets, and the position the slider has when the finger that holds it lifts: `book: light set to 55 by a button`, `book: light set to 25 by a finger`.
+It logs each page of the light it shows as it logs a list: `book: menu: Light, at 55`.
+The settings keep the position the reader sets ([The reader's settings](settings.md)), and the viewer sets the light to it as it starts.
+Until the reader sets the light, the settings keep none, and the light stays as the device started it.
 
 ## The lines above and below a page
 
@@ -754,6 +773,9 @@ The tests of the menu check that:
 - a touch on a page shows the next page, the page before or the menu by where it lands, and the menu that a touch opens has Back;
 - a menu opened with a button has no Back until a touch comes, and the list that the touch opens has it;
 - a touch in the menu chooses what it lands on; a touch made before the panel shows the list that the touch before it opened lands on that list; and Back goes up a list, and from the top closes the menu;
+- a device without a light has no Light in the menu; on one with a light, Light shows the light's position, its page opens at the light's position as it is, Up, Down and Left step the light at once and draw the page again, and Back returns to the top list;
+- a finger that slides along the light's slider sets the light at each move, and the viewer logs and draws the page only once the finger lifts; a touch on Light in the menu opens the page, with Back for a touch screen;
+- the settings keep the light's position the reader set, a new start sets the light to it, and a start on a device without a light still keeps it;
 - Back on a page, a held button and a released button request nothing.
 
 The tests of notes in place of a page check that:

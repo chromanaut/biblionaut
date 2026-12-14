@@ -8,7 +8,6 @@
 #include <string>
 #include <vector>
 
-#include "core/metrics.h"
 #include "hyphen_patterns.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"

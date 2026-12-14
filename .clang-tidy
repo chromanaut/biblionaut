@@ -11,9 +11,15 @@
 #
 # The checks this file turns off within the whole groups, and why:
 #   bugprone-easily-swappable-parameters   fires on most functions taking two sizes
-#   misc-include-cleaner                   demands a direct include for every std name
 #   misc-non-private-member-variables-in-classes   plain structs are fine
 #   portability-avoid-pragma-once          '#pragma once' is the project convention
+#
+# misc-include-cleaner reports only an include that its file does not use
+# (MissingIncludes is off, below): its other half demands a direct include for
+# every name of the standard library. It examines the file being compiled, not
+# the headers that file includes. An include that a file needs although it
+# names nothing from it is marked `// IWYU pragma: keep`, with the reason.
+# The firmware's run turns it off for device code (tools/check-firmware-tidy.py).
 #
 # cppcoreguidelines-no-malloc is on so that malloc and free stay inside the
 # operator new / delete replacements, the one file that may call them.
@@ -31,7 +37,6 @@ Checks: >
   -bugprone-easily-swappable-parameters,
   clang-analyzer-*,
   misc-*,
-  -misc-include-cleaner,
   -misc-non-private-member-variables-in-classes,
   performance-*,
   portability-*,
@@ -85,6 +90,8 @@ CheckOptions:
   cppcoreguidelines-special-member-functions.AllowMissingMoveFunctionsWhenCopyIsDeleted: true
   # The code deliberately leaves arena storage uninitialized.
   cppcoreguidelines-pro-type-member-init.IgnoreArrays: true
+  # Report an include that a file does not use, and not one that it lacks.
+  misc-include-cleaner.MissingIncludes: false
   # Flag variables that could be const, but not every pointer whose pointee could be.
   misc-const-correctness.WarnPointersAsPointers: false
   # 'if (pointer)' is the project idiom for a null test.

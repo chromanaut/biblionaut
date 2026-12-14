@@ -1,7 +1,6 @@
 #include "epub/place_file.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>

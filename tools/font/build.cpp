@@ -1,6 +1,6 @@
 #include "font/build.h"
 
-#include <ft2build.h>
+#include <ft2build.h>  // IWYU pragma: keep (it defines FT_FREETYPE_H and the names like it)
 #include FT_FREETYPE_H
 #include FT_OUTLINE_H
 #include FT_TRUETYPE_TABLES_H

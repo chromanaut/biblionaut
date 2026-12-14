@@ -64,7 +64,6 @@
 
 #include "draw/fill.h"
 #include "draw/fixed.h"
-#include "draw/flatten.h"
 #include "draw/spool.h"
 #include "draw/svg_render.h"
 #include "fuzz_support.h"

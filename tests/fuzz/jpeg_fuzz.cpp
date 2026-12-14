@@ -34,7 +34,6 @@
 //     the coded data can be read does not depend on the size it is decoded
 //     to.
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>

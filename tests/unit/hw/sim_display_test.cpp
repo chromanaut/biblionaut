@@ -15,7 +15,6 @@
 
 #include "core/checksum.h"
 #include "core/display.h"
-#include "core/endian.h"
 #include "hw/level_controller.h"
 #include "hw/level_frames.h"
 #include "hw/level_panel.h"

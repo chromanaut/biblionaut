@@ -14,7 +14,6 @@
 #include "core/inflate.h"
 #include "core/storage.h"
 #include "draw/picture_size.h"
-#include "epub/book_bundle.h"
 #include "epub/book_files.h"
 #include "epub/bundle.h"
 #include "epub/chapter_import.h"

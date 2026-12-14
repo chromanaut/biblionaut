@@ -1,6 +1,6 @@
 // The desktop's window, which uses SDL (third_party/sdl). The build compiles
 // this file only when BN_DESKTOP_WINDOW is on.
-#include <SDL3/SDL.h>
+#include <SDL3/SDL.h>  // IWYU pragma: keep (SDL's one header, which includes all the others)
 
 #include <array>
 #include <cstdint>

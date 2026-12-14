@@ -69,8 +69,9 @@ struct DeviceProfile {
   // Up and Down may be on a device with them on both sides, is listed once
   // for each spot, and is the same button whichever spot is pressed.
   std::span<const ButtonSpot> buttons;
-  // Whether a touch panel lies over the panel, where a touch stands for a
-  // button, as on the T5 (hw/touch_turns.h).
+  // Whether a touch panel lies over the panel, as on the T5. A click on the
+  // page, or a touch in the script, is then a touch event where it lands
+  // (core::InputEventKind::kTouch).
   bool touch = false;
   // How many pages of kFontPageBytes of the fonts image can be mapped at
   // once: the room that the processor's address space has left beside the

@@ -2,10 +2,11 @@
 #
 #   1. run the desktop application as a T5 (BN_DEVICE=t5), with the
 #      simulated panel saving its pictures and three scripted touches on the
-#      page: on its right, which is Down; there again a few seconds later;
-#      then on the band across the bottom, which is Confirm and shows the
-#      same picture again with a half refresh;
-#   2. check that the touches reached the application as Down, that the
+#      page: on its right, which the test pattern takes as Down; there again
+#      a few seconds later; then in the middle of the page, which it takes
+#      as Confirm, and which shows the same picture again with a half
+#      refresh;
+#   2. check that the touches reached the test pattern as Down, that the
 #      pictures are the size of the T5's panel, and that the second step,
 #      made with a fast refresh, left the panel showing exactly what the
 #      half refresh then showed. A fast refresh drives only the pixels whose
@@ -25,7 +26,7 @@ file(REMOVE "${capture}" "${panel}-001.png" "${panel}-002.png" "${panel}-003.png
 
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env "BN_DEVICE=t5" "BN_SERIAL_OUT=${capture}" "BN_DISPLAY_OUT=${panel}"
-          "BN_DISPLAY_SPEED=20" "BN_INPUT=400:touch/800/500,3600:touch/800/500,4000:touch/500/960" "${APP}"
+          "BN_DISPLAY_SPEED=20" "BN_INPUT=400:touch/800/500,3600:touch/800/500,4000:touch/500/500" "${APP}"
           --run-ms 4400
   RESULT_VARIABLE app_result)
 if(NOT app_result EQUAL 0)

@@ -20,11 +20,10 @@ namespace bn::hw {
 // also produces a hold event, as on a device.
 //
 // On a device with a touch panel, "touch/ACROSS/DOWN" in place of a button's
-// name is a finger on the page in reading orientation, ACROSS and DOWN
-// thousandths of the way across and down it. The touch presses the button
-// that the touched spot stands for (hw/touch_turns.h): "3000:touch/800/500"
-// is Down, the next page. A touch on the band across the top, which sets the
-// light, presses nothing, because the desktop has no light.
+// name is a finger that lands on the page in reading orientation, ACROSS
+// and DOWN thousandths of the way across and down it: "3000:touch/800/500"
+// is a touch event there (core::InputEventKind::kTouch), which the book
+// viewer takes as the next page. A third field means nothing for a touch.
 class ScriptedInput final : public core::Input {
  public:
   static constexpr std::uint64_t kDefaultPressUs = 80'000;

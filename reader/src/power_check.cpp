@@ -45,6 +45,8 @@ std::string_view KindName(core::InputEventKind kind) noexcept {
       return "release";
     case core::InputEventKind::kHold:
       return "hold";
+    case core::InputEventKind::kTouch:
+      return "touch";
   }
   return "?";
 }

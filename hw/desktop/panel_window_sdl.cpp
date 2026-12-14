@@ -157,7 +157,6 @@ class SdlWindow final : public PanelWindow {
           // The window does not receive key releases made while it lacks focus.
           keys_ = 0;
           mouse_ = 0;
-          finger_.Lift();
           input_.Hold(0, nowUs);
           break;
         case SDL_EVENT_WINDOW_EXPOSED:
@@ -261,24 +260,20 @@ class SdlWindow final : public PanelWindow {
 
   // A button drawn in the window stays held while the mouse button is held,
   // wherever the mouse moves meanwhile. On a device with a touch panel, the
-  // same applies to the button that a finger stands for where the mouse
-  // button goes down on the page. The desktop has no light, so a press on
-  // the light's band holds no button.
+  // mouse button going down on the page is a touch there.
   void OnClick(const SDL_MouseButtonEvent& click, std::uint64_t timeUs) {
     if (click.button != SDL_BUTTON_LEFT) {
       return;
     }
     mouse_ = 0;
-    finger_.Lift();
     if (click.down) {
       if (const std::optional<core::Button> button = layout_.ButtonAt(click.x, click.y)) {
         mouse_ = core::ButtonBit(*button);
       } else if (const std::optional<PagePlace> place = layout_.PlaceAt(click.x, click.y);
                  place && display_.Device().touch) {
-        (void)finger_.Down(*place);
-        if (const std::optional<core::Button> held = finger_.Held()) {
-          mouse_ = core::ButtonBit(*held);
-        }
+        input_.Hold(static_cast<core::ButtonSet>(keys_ | mouse_), timeUs);
+        input_.Touch(place->across, place->down, timeUs);
+        return;
       }
     }
     input_.Hold(static_cast<core::ButtonSet>(keys_ | mouse_), timeUs);
@@ -308,7 +303,6 @@ class SdlWindow final : public PanelWindow {
   SDL_Texture* texture_ = nullptr;
   core::ButtonSet keys_ = 0;       // Held by keys.
   core::ButtonSet mouse_ = 0;      // Held by the mouse.
-  TouchFinger finger_;             // The mouse on the page, on a device with touch.
   core::ButtonSet drawnDown_ = 0;  // Drawn as held.
   bool stale_ = true;              // The window needs redrawing.
   const char* title_ = nullptr;    // The TitleFor() result that the window shows.

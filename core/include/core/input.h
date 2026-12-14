@@ -5,14 +5,20 @@
 #include <cstdint>
 #include <utility>
 
-// Buttons.
+// Buttons, and touches.
 //
-// The devices have seven buttons and no touch screen. Most of the buttons
+// The X4 and the X3 have seven buttons and no touch screen. Most of the buttons
 // cannot trigger an interrupt (they share two analog pins), so the port reads
 // the hardware every few milliseconds, and the code here turns the readings
 // into events: a button went down, came up, or has been held. Every event
 // carries the time the change was first seen, which is where the measurement
 // of how long the device takes to respond to a press begins.
+//
+// A device whose touch panel reports where a finger lands (the T5 and the
+// PaperS3) queues a touch event when the finger lands, with the place on
+// the page, and nothing when it lifts. The Metalio E-Ink 4 Plus's touch
+// panel still stands in for buttons (hw/touch_turns.h), and queues the
+// events of those buttons.
 
 namespace bn::core {
 
@@ -43,15 +49,22 @@ inline constexpr std::uint64_t kHoldUs = 600000;
 enum class InputEventKind : std::uint8_t {
   kPress = 0,
   kRelease = 1,
-  kHold = 2,  // Still down a while after being pressed. Sent once for each press.
+  kHold = 2,   // Still down a while after being pressed. Sent once for each press.
+  kTouch = 3,  // A finger landed on the page, at `across` and `down`. Its `button` means nothing.
 };
 
 struct InputEvent {
   // On the same clock as core::Clock. For a press or a release, when the
-  // change was first seen; for a hold, when the press became a hold.
-  std::uint64_t timeUs;
-  Button button;
-  InputEventKind kind;
+  // change was first seen; for a hold, when the press became a hold; for a
+  // touch, when the finger was first seen down.
+  std::uint64_t timeUs = 0;
+  Button button = Button::kBack;
+  InputEventKind kind = InputEventKind::kPress;
+  // For a touch: where the finger landed on the page in reading orientation,
+  // in thousandths of the way across from the left edge and down from the
+  // top.
+  std::uint16_t across = 0;
+  std::uint16_t down = 0;
 };
 
 // Turns readings of the buttons into events. The sampler accepts a change

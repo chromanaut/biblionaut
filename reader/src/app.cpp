@@ -1,6 +1,8 @@
 #include "reader/app.h"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <new>
 #include <utility>
 
@@ -10,6 +12,7 @@
 #include "hw/platform.h"
 #include "hyphenation/built_in.h"
 #include "log_line.h"
+#include "reader/actions.h"
 #include "reader/book_check.h"
 #include "reader/book_viewer.h"
 #include "reader/drawing_viewer.h"
@@ -314,20 +317,34 @@ void App::Tick() noexcept {
     ReadBattery();
   }
 
-  core::InputEvent event{};
-  for (int taken = 0; taken < kMaxInputEventsPerTick && services_.input.Next(event); ++taken) {
-    if (event.button == core::Button::kPower &&
-        (event.kind == core::InputEventKind::kPress || event.kind == core::InputEventKind::kHold)) {
-      OnPower(event.timeUs, event.kind == core::InputEventKind::kHold);
+  core::InputEvent taken{};
+  for (int count = 0; count < kMaxInputEventsPerTick && services_.input.Next(taken); ++count) {
+    // A screen that reads buttons and not touches, the test pattern among
+    // them, receives a touch as the press and the release of the button it
+    // stands for.
+    std::array<core::InputEvent, 2> events = {taken};
+    std::size_t eventCount = 1;
+    if (taken.kind == core::InputEventKind::kTouch && (screen_ == nullptr || !screen_->TakesTouches())) {
+      const core::Button button = TouchButton(taken.across, taken.down);
+      events[0] = {.timeUs = taken.timeUs, .button = button, .kind = core::InputEventKind::kPress};
+      events[1] = {.timeUs = taken.timeUs, .button = button, .kind = core::InputEventKind::kRelease};
+      eventCount = 2;
     }
-    if (screen_ != nullptr) {
-      screen_->OnInput(event);
-    } else {
-      viewer_.OnInput(event);
-    }
-    for (DeviceCheck* check : checks_) {
-      if (check != nullptr) {
-        check->OnInput(event);
+    for (std::size_t at = 0; at < eventCount; ++at) {
+      const core::InputEvent& event = events[at];
+      if (event.button == core::Button::kPower &&
+          (event.kind == core::InputEventKind::kPress || event.kind == core::InputEventKind::kHold)) {
+        OnPower(event.timeUs, event.kind == core::InputEventKind::kHold);
+      }
+      if (screen_ != nullptr) {
+        screen_->OnInput(event);
+      } else {
+        viewer_.OnInput(event);
+      }
+      for (DeviceCheck* check : checks_) {
+        if (check != nullptr) {
+          check->OnInput(event);
+        }
       }
     }
   }

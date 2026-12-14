@@ -566,10 +566,12 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   if (state_ != State::kReady || sleepAsked_) {
     return;
   }
+  const bool touch = event.kind == core::InputEventKind::kTouch;
   const Action action = ActionOf(event);
-  if (action == Action::kNone) {
+  if (action == Action::kNone && !touch) {
     return;
   }
+  touched_ = touched_ || touch;
   if (panelDown_) {
     // Whatever the press was for, the person reading cannot see it done: it
     // starts the panel again (StartPanelAgain()).
@@ -586,7 +588,10 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   // The viewer decides what the press is for when it handles it: whether
   // the menu is open then, not now.
   waiting_[(waitingAt_ + waitingCount_) % kMostWaiting] = {.action = action,
-                                                           .press = {.atUs = event.timeUs, .button = event.button}};
+                                                           .press = {.atUs = event.timeUs, .button = event.button},
+                                                           .touch = touch,
+                                                           .across = event.across,
+                                                           .down = event.down};
   ++waitingCount_;
   TakeWaiting();
 }
@@ -623,7 +628,12 @@ void BookViewer::TakeWaiting() noexcept {
   // The menu handles its own presses (TakeMenuPresses()).
   while (asked_ == Asked::kNothing && waitingCount_ > 0 && !menu_.IsOpen()) {
     const Waiting oldest = PopWaiting();
-    asked_ = AskedOf(oldest.action);
+    Action action = oldest.action;
+    if (oldest.touch) {
+      action = PageTouchAction(oldest.across, oldest.down);
+      LogTouch(oldest, "on the page", ActionName(action));
+    }
+    asked_ = AskedOf(action);
     if (asked_ != Asked::kNothing) {
       pressAsked_ = oldest.press;
     }
@@ -2755,7 +2765,7 @@ void BookViewer::ShowMenu() noexcept {
 void BookViewer::DrawMenu() noexcept {
   // The panel keeps none of the page, including its pictures.
   pictures_->Clear();
-  menuDrawer_.Draw(menu_, panel_, {letters_.get(), kLetterBytes}, margin_);
+  menuSpots_ = menuDrawer_.Draw(menu_, panel_, {letters_.get(), kLetterBytes}, margin_, touched_);
 }
 
 void BookViewer::TakeMenuPresses() noexcept {
@@ -2764,8 +2774,21 @@ void BookViewer::TakeMenuPresses() noexcept {
   bool changed = false;
   GlyphPanel::Press last;
   while (waitingCount_ > 0) {
+    // A touch lands on the menu that the panel shows, so it waits while
+    // presses before it have changed the menu, until the panel shows it.
+    if (changed && waiting_[waitingAt_].touch) {
+      break;
+    }
     const Waiting oldest = PopWaiting();
-    switch (menu_.Act(oldest.action)) {
+    Menu::Result result = Menu::Result::kNothing;
+    if (oldest.touch) {
+      const MenuTap tap = MenuTapAt(oldest.across, oldest.down);
+      LogTouch(oldest, "in the menu", MenuTapName(tap.kind), tap.kind == MenuTap::Kind::kItem ? tap.index + 1 : 0);
+      result = menu_.Tap(tap);
+    } else {
+      result = menu_.Act(oldest.action);
+    }
+    switch (result) {
       case Menu::Result::kNothing:
         break;
       case Menu::Result::kMoved:
@@ -2787,6 +2810,45 @@ void BookViewer::TakeMenuPresses() noexcept {
     press_ = last;
     ShowMenu();
   }
+}
+
+void BookViewer::LogTouch(const Waiting& touch, std::string_view where, std::string_view what,
+                          std::size_t item) noexcept {
+  LogLine line;
+  line.Text("book: a touch at ")
+      .Number(touch.across)
+      .Text("/")
+      .Number(touch.down)
+      .Text(" ")
+      .Text(where)
+      .Text(": ")
+      .Text(what);
+  if (item != 0) {
+    line.Text(" ").Number(item);
+  }
+  stream_.SendText(line.View());
+}
+
+const char* BookViewer::MenuTapName(MenuTap::Kind kind) noexcept {
+  switch (kind) {
+    case MenuTap::Kind::kNothing:
+      return "nothing";
+    case MenuTap::Kind::kItem:
+      return "item";
+    case MenuTap::Kind::kBack:
+      return "back";
+    case MenuTap::Kind::kEarlier:
+      return "previous items";
+    case MenuTap::Kind::kLater:
+      return "next items";
+  }
+  return "?";
+}
+
+MenuTap BookViewer::MenuTapAt(std::uint16_t across, std::uint16_t down) const noexcept {
+  constexpr std::int32_t kWhole = 1000;
+  return menuSpots_.At(across * std::int32_t{panel_.PageWidth()} / kWhole,
+                       down * std::int32_t{panel_.PageHeight()} / kWhole);
 }
 
 void BookViewer::CloseMenu() noexcept {

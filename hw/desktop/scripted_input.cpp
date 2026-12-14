@@ -87,7 +87,7 @@ ScriptedInput::ScriptedInput(core::Clock& clock, std::string_view script, bool t
     std::string_view fields = entry;
     const std::optional<std::uint64_t> at = ParseMilliseconds(TakeField(fields, ':'));
     const std::string_view what = TakeField(fields, ':');
-    std::optional<core::Button> button = ParseButton(what);
+    const std::optional<core::Button> button = ParseButton(what);
     const std::optional<PagePlace> place = touch && !button ? ParseTouch(what) : std::nullopt;
     const std::optional<std::uint64_t> held =
         fields.empty() ? std::optional<std::uint64_t>(kDefaultPressUs) : ParseMilliseconds(fields);
@@ -96,13 +96,12 @@ ScriptedInput::ScriptedInput(core::Clock& clock, std::string_view script, bool t
       continue;
     }
     if (place) {
-      // The button that a finger at that place stands for, if any.
-      TouchFinger finger;
-      (void)finger.Down(*place);
-      button = finger.Held();
-      if (!button) {
-        continue;
-      }
+      events_.push_back({.timeUs = *at,
+                         .button = core::Button::kConfirm,
+                         .kind = core::InputEventKind::kTouch,
+                         .across = place->across,
+                         .down = place->down});
+      continue;
     }
     events_.push_back({.timeUs = *at, .button = *button, .kind = core::InputEventKind::kPress});
     if (*held >= kHoldUs) {

@@ -453,6 +453,30 @@ struct Fixture {
     Press(button);
     Settle();
   }
+  // A finger that lands at `across` and `down`, in thousandths of the page.
+  void Touch(std::uint16_t across, std::uint16_t down) {
+    viewer->OnInput(InputEvent{.timeUs = clock.now,
+                               .button = Button::kConfirm,
+                               .kind = InputEventKind::kTouch,
+                               .across = across,
+                               .down = down});
+  }
+  // A finger that lands in the middle of the row of item `index` of the menu
+  // shown, which must show it; or on Back.
+  void TouchItem(std::size_t index) {
+    const bn::reader::MenuDrawer::Spots& spots = viewer->ShownMenuSpots();
+    const std::int32_t row = static_cast<std::int32_t>(index - spots.first);
+    TouchAt(viewer->PageWidth() / 2, spots.rowsTop + (row * spots.pitch) + (spots.pitch / 2));
+  }
+  void TouchBack() { TouchAt(viewer->PageWidth() - 1, 1); }
+  // A finger that lands on the pixel at `x` and `y`, rounded up to the next
+  // thousandth of the page.
+  void TouchAt(std::int32_t x, std::int32_t y) {
+    const std::int32_t width = viewer->PageWidth();
+    const std::int32_t height = viewer->PageHeight();
+    Touch(static_cast<std::uint16_t>(((x * 1000) + width - 1) / width),
+          static_cast<std::uint16_t>(((y * 1000) + height - 1) / height));
+  }
   // Opens the menu and, in each list shown in turn, moves the mark down to the
   // item whose text begins with the next string of `path` and chooses it. Then
   // closes the menu with back if it is still open. Returns false if an item was
@@ -2594,6 +2618,73 @@ TEST(BookViewer, HandlesEveryPressInTheMenuInOrderAndShowsTheMenuOnceAfterThem) 
   fixture.Settle();
   EXPECT_FALSE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+}
+
+TEST(BookViewer, TurnsAPageOrOpensTheMenuWhereATouchLandsOnThePage) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Touch(900, 100);  // The right of the page: the next page.
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  fixture.Touch(100, 500);  // The left third: the page before.
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  fixture.Touch(500, 900);  // The middle third across, but below the middle: the next page.
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  fixture.Touch(0, 0);
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  fixture.Touch(500, 500);  // The middle: the menu, drawn for touch.
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().back);
+}
+
+TEST(BookViewer, DrawsTheMenuForATouchScreenOnlyOnceATouchHasCome) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_FALSE(fixture.viewer->ShownMenuSpots().back);
+  // A touch on the first item opens its list, drawn with Back.
+  fixture.TouchItem(0);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Font");
+  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().back);
+}
+
+TEST(BookViewer, ChoosesWhatATouchLandsOnInTheMenuThePanelShows) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // The middle of the page opens the menu.
+  fixture.Touch(500, 500);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  // A touch on the first item opens the list of fonts. A touch made at once
+  // on the second row waits until the panel shows that list, and then lands
+  // on its second item, which opens the list of typefaces.
+  fixture.TouchItem(0);
+  fixture.TouchItem(1);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Typeface");
+  // Back, twice before the panel shows the first: up to the list of fonts,
+  // and then up to the top.
+  fixture.TouchBack();
+  fixture.TouchBack();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+  // Back from the top closes the menu and shows the page again.
+  fixture.TouchBack();
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
 }
 
 TEST(BookViewer, HasNoWorkWaitingWhileAPressInTheMenuWaitsForThePanelToShowTheMenu) {

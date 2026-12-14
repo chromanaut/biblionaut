@@ -447,6 +447,7 @@ class BookViewer final : public Screen, private MenuSource {
 
   void Start() noexcept override;
   void OnInput(const core::InputEvent& event) noexcept override;
+  bool TakesTouches() const noexcept override { return true; }
   void Tick() noexcept override;
   void Sleep() noexcept override;
   bool Resting() const noexcept override { return state_ == State::kAsleep || state_ == State::kFailed; }
@@ -509,6 +510,8 @@ class BookViewer final : public Screen, private MenuSource {
   std::string ShownMenuTitle() const { return MenuTitle(menu_.List()); }
   std::size_t ShownMenuCount() const { return MenuCount(menu_.List()); }
   std::string ShownMenuLabel(std::size_t index) const { return MenuLabel(menu_.List(), index); }
+  // Where the menu last drawn has its parts.
+  const MenuDrawer::Spots& ShownMenuSpots() const noexcept { return menuSpots_; }
 
   // The menu's lists.
   enum MenuList : std::uint8_t {
@@ -637,15 +640,27 @@ class BookViewer final : public Screen, private MenuSource {
   // Moves the oldest press that waits into `asked_`, if no request is pending
   // and the menu is not open.
   void TakeWaiting() noexcept;
-  // Removes the oldest press that waits, and returns it.
+  // A press, or a touch and where it landed (core::InputEvent).
   struct Waiting {
     Action action = Action::kNone;
     GlyphPanel::Press press;
+    bool touch = false;
+    std::uint16_t across = 0;
+    std::uint16_t down = 0;
   };
+  // Removes the oldest press that waits, and returns it.
   Waiting PopWaiting() noexcept;
   // Passes every press that waits to the menu, in order, and shows the menu
   // once after them, unless one of them closed it.
   void TakeMenuPresses() noexcept;
+  // What a touch at `across` and `down`, in thousandths of the page, lands on
+  // in the menu shown.
+  MenuTap MenuTapAt(std::uint16_t across, std::uint16_t down) const noexcept;
+  // Logs where a touch landed, `where` (on the page or in the menu), and
+  // what it meant there: an action's name, or what it landed on in the
+  // menu, with the item's number from 1 if `item` is not 0.
+  void LogTouch(const Waiting& touch, std::string_view where, std::string_view what, std::size_t item = 0) noexcept;
+  static const char* MenuTapName(MenuTap::Kind kind) noexcept;
   // Does what a button requested, if the viewer can do it from the page that is
   // shown or pending. Returns true if the finder is now looking for a page.
   bool TakeAsked() noexcept;
@@ -882,6 +897,11 @@ class BookViewer final : public Screen, private MenuSource {
   Menu menu_{*this};
   bool menuShown_ = false;
   bool menuChanged_ = false;
+  // Whether a touch has come, after which the viewer draws the menu for a
+  // touch screen; and where it drew the menu's parts, which a touch in the
+  // menu lands on.
+  bool touched_ = false;
+  MenuDrawer::Spots menuSpots_;
 
   // The faces, and the reading choices.
   draw::FontImage fonts_;

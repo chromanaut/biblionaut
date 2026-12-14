@@ -36,8 +36,12 @@ GPIO45 powers the panel's logic, and GPIO46 switches on the voltages that drive 
 
 ## Touch
 
-The touch panel acts as buttons, as the T5's does ([The buttons and touch](t5.md#the-buttons-and-touch)): a finger on the left third of the page holds Up, a finger anywhere else holds Down, and a finger that lands on the band across the bottom holds Confirm (`hw/papers3/input.cpp`).
-The band across the top turns no page; on the T5 it sets the front light, which the PaperS3 does not have.
+The touch panel reports where a finger lands, and the screen decides what a touch there does (`hw/papers3/input.cpp`).
+When a finger lands, the input queues one touch event with the place on the page, in thousandths of the way across and down (`core::InputEventKind::kTouch`), and nothing more until the finger lifts.
+A finger counts as lifted when a report shows no finger on the panel, or when no report has come for 100 ms.
+A finger that slides turns no page and chooses nothing more.
+A screen that reads buttons, such as the test pattern, receives a touch as a button, as on the T5 ([The buttons and touch](t5.md#the-buttons-and-touch)).
+In the book viewer, a touch on the middle of the page opens the menu, a touch on the rest of the left third shows the page before, and a touch anywhere else shows the next page; in the menu, a touch chooses what it lands on ([The book viewer](book-viewer.md)).
 
 The PaperS3 is read in portrait, with the USB socket on the bottom edge.
 The touch panel reports in that orientation, x across the page up to 540 and y down it up to 960, so the firmware neither swaps nor flips its axes.

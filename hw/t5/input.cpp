@@ -12,7 +12,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <utility>
 
@@ -31,14 +30,12 @@
 // as Left, the previous chapter. The firmware cannot read the T5's reset
 // button or its power key.
 //
-// Its touch panel, a GT911, also acts as buttons (hw/touch_turns.h): a
-// finger on the left third of the page, in reading orientation, holds Up,
-// and a finger anywhere else holds Down, from where it first lands until it
-// lifts. A touch that lands on the band across the top of the page instead
-// sets the front light as it slides along the band (t5/light.h); a touch
-// that lands on the band across the bottom holds Confirm (the book viewer's
-// menu); and the panel's own key, below it, turns the light off and on
-// again.
+// Its touch panel, a GT911 (hw/touch_turns.h): a finger that lands on the
+// page queues one touch event, with where it landed on the page in reading
+// orientation (core::InputEventKind::kTouch), and nothing more until it
+// lifts. The screen decides what a touch there does (reader/actions.h). The
+// panel's own key, below it, turns the front light off and on again
+// (t5/light.h).
 //
 // None of these can raise an interrupt the way the firmware reads them, so
 // a timer reads them all every few milliseconds, as on the X4
@@ -174,9 +171,9 @@ class T5Input final : public core::Input {
     }
   }
 
-  // Reads the touch panel's report, if it has one. A finger that is down
-  // holds the button that its first position maps to, until a report shows
-  // that it lifted, or no report has come for a while.
+  // Reads the touch panel's report, if it has one, and tracks the finger
+  // from where it lands until a report shows that it lifted, or no report
+  // has come for a while.
   void ReadTouchPanel(std::uint64_t now) noexcept {
     if (touch_ == nullptr) {
       return;
@@ -185,7 +182,7 @@ class T5Input final : public core::Input {
     const TouchReport report = ReadTouch(kTouchReportRegister, bytes) ? ParseTouchReport(bytes) : TouchReport{};
     if (!report.fresh) {
       if (now - lastTouchUs_ > kTouchLostUs) {
-        finger_.Lift();
+        fingerDown_ = false;
         frontKeyDown_ = false;
       }
       return;
@@ -201,18 +198,26 @@ class T5Input final : public core::Input {
     }
     frontKeyDown_ = report.key;
     if (report.points == 0) {
-      finger_.Lift();
+      fingerDown_ = false;
       return;
     }
+    if (fingerDown_) {
+      return;  // The finger is still down, or has slid.
+    }
+    fingerDown_ = true;
     const PagePlace place = PlaceOnPage(report.x, report.y, touchFrame_);
-    if (!finger_.IsDown()) {
-      esp_rom_printf("touch: x %u, y %u; on the page %u across and %u down, in thousandths\n",
-                     static_cast<unsigned>(report.x), static_cast<unsigned>(report.y),
-                     static_cast<unsigned>(place.across), static_cast<unsigned>(place.down));
+    esp_rom_printf("touch: x %u, y %u; on the page %u across and %u down, in thousandths\n",
+                   static_cast<unsigned>(report.x), static_cast<unsigned>(report.y),
+                   static_cast<unsigned>(place.across), static_cast<unsigned>(place.down));
+    const core::InputEvent touch = {.timeUs = now,
+                                    .button = core::Button::kConfirm,
+                                    .kind = core::InputEventKind::kTouch,
+                                    .across = place.across,
+                                    .down = place.down};
+    if (xQueueSend(queue_, &touch, 0) != pdTRUE) {
+      inputDropped.Add();
     }
-    if (const std::optional<std::uint16_t> light = finger_.Down(place)) {
-      SetT5Light(*light);
-    }
+    WakeLoop();  // The loop has an event to act on.
   }
 
   // Runs in the timer's task, every kReadPeriodUs.
@@ -238,9 +243,6 @@ class T5Input final : public core::Input {
       reading |= core::ButtonBit(kKeyButton);
     }
     ReadTouchPanel(now);
-    if (const std::optional<core::Button> held = finger_.Held()) {
-      reading |= core::ButtonBit(*held);
-    }
 
     const bool wasSettled = sampler_.Settled();
     const core::InputSampler::Events events = sampler_.Sample(reading, now);
@@ -274,7 +276,7 @@ class T5Input final : public core::Input {
   // The touch panel, which Start() finds and only the timer's task reads.
   i2c_master_dev_handle_t touch_ = nullptr;
   TouchFrame touchFrame_;
-  TouchFinger finger_;
+  bool fingerDown_ = false;  // Whether a finger is down on the touch panel.
   std::uint64_t lastTouchUs_ = 0;
   bool frontKeyDown_ = false;
   std::uint64_t lastLightUs_ = 0;

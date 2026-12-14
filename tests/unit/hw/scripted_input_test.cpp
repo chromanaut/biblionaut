@@ -2,7 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -125,25 +127,21 @@ TEST(ScriptedInput, AnEmptyScriptPressesNothing) {
   EXPECT_TRUE(input.Problems().empty());
 }
 
-TEST(ScriptedInput, PlaysATouchAsTheButtonItStandsForOnADeviceWithATouchPanel) {
+TEST(ScriptedInput, PlaysATouchWhereItLandsOnADeviceWithATouchPanel) {
   bn::test::FakeClock clock;
   ScriptedInput input(clock, "100:touch/800/500,200:touch/100/500:700,1000:touch/500/950,1100:touch/500/20", true);
   EXPECT_TRUE(input.Problems().empty());
   ASSERT_TRUE(input.Start());
-  clock.now = 10'000'000;
-  std::vector<std::pair<Button, InputEventKind>> told;
+  const std::uint64_t start = clock.now;
+  clock.now += 10'000'000;
+  // A touch at each place, however long it lasts.
+  std::vector<std::tuple<std::uint64_t, std::uint16_t, std::uint16_t>> touched;
   for (const InputEvent& event : Drain(input)) {
-    told.emplace_back(event.button, event.kind);
+    EXPECT_EQ(event.kind, InputEventKind::kTouch);
+    touched.emplace_back(event.timeUs - start, event.across, event.down);
   }
-  // Down on the right, Up on the left third held long enough to be a hold,
-  // Confirm on the band across the bottom, and nothing on the light's band.
-  EXPECT_EQ(told, (std::vector<std::pair<Button, InputEventKind>>{{Button::kDown, InputEventKind::kPress},
-                                                                  {Button::kDown, InputEventKind::kRelease},
-                                                                  {Button::kUp, InputEventKind::kPress},
-                                                                  {Button::kUp, InputEventKind::kHold},
-                                                                  {Button::kUp, InputEventKind::kRelease},
-                                                                  {Button::kConfirm, InputEventKind::kPress},
-                                                                  {Button::kConfirm, InputEventKind::kRelease}}));
+  EXPECT_EQ(touched, (std::vector<std::tuple<std::uint64_t, std::uint16_t, std::uint16_t>>{
+                         {100'000, 800, 500}, {200'000, 100, 500}, {1'000'000, 500, 950}, {1'100'000, 500, 20}}));
 }
 
 TEST(ScriptedInput, ReadsNoTouchOnADeviceWithoutATouchPanelOrOffThePage) {

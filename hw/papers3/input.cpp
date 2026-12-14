@@ -11,29 +11,23 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <span>
-#include <utility>
 
 #include "core/metrics.h"
-#include "core/trace.h"
 #include "esp32/loop.h"
 #include "hw/platform.h"
 #include "hw/touch_turns.h"
-#include "hw/trace_ids.h"
 #include "papers3/board.h"
 
 // The PaperS3's input: its touch panel, a GT911, and nothing else. Its one
 // button belongs to the board's power microcontroller, which the processor
 // cannot read.
 //
-// The touch panel acts as buttons (hw/touch_turns.h), as the T5's does: a
-// finger on the left third of the page, in reading orientation, holds Up,
-// and a finger anywhere else holds Down, from where it first lands until it
-// lifts; a finger that lands on the band across the bottom holds Confirm (the
-// book viewer's menu). A finger that lands on the band across the top turns
-// no page; on the T5 it sets the front light, which the PaperS3 does not
-// have.
+// A finger that lands on the panel queues one touch event, with where it
+// landed on the page in reading orientation (core::InputEventKind::kTouch),
+// and nothing more until it lifts: the screen decides what a touch there
+// does (reader/actions.h). A finger counts as lifted when a report shows no
+// finger, or when no report has come for a while.
 //
 // The panel raises its interrupt line (GPIO48) when it has a report, but a
 // timer reads it every few milliseconds instead, as the T5's input does
@@ -107,7 +101,6 @@ class PaperS3Input final : public core::Input {
 
   [[nodiscard]] core::InputStats Stats() noexcept override {
     return {.readings = readings_.load(std::memory_order_relaxed),
-            .unsettled = unsettled_.load(std::memory_order_relaxed),
             .longestGapUs = longestGapUs_.exchange(0, std::memory_order_relaxed)};
   }
 
@@ -156,9 +149,9 @@ class PaperS3Input final : public core::Input {
     esp_rom_printf("PaperS3: no touch panel answers\n");
   }
 
-  // Reads the touch panel's report, if it has one. A finger that is down
-  // holds the button that its first position maps to, until a report shows
-  // that it lifted, or no report has come for a while.
+  // Reads the touch panel's report, if it has one. Queues a touch where a
+  // finger lands, and notes when it lifts, at a report that shows no finger,
+  // or when no report has come for a while.
   void ReadTouchPanel(std::uint64_t now) noexcept {
     if (touch_ == nullptr) {
       return;
@@ -167,7 +160,7 @@ class PaperS3Input final : public core::Input {
     const TouchReport report = ReadTouch(kTouchReportRegister, bytes) ? ParseTouchReport(bytes) : TouchReport{};
     if (!report.fresh) {
       if (now - lastTouchUs_ > kTouchLostUs) {
-        finger_.Lift();
+        fingerDown_ = false;
       }
       return;
     }
@@ -177,13 +170,23 @@ class PaperS3Input final : public core::Input {
     (void)i2c_master_transmit(touch_, clear.data(), clear.size(), kTouchTimeoutMs);
     lastTouchUs_ = now;
     if (report.points == 0) {
-      finger_.Lift();
+      fingerDown_ = false;
       return;
     }
+    if (fingerDown_) {
+      return;  // The finger is still down, or has slid.
+    }
+    fingerDown_ = true;
     const PagePlace place = PlaceOnPage(report.x, report.y, touchFrame_);
-    // A slide along the top band would set a front light, which this board
-    // does not have.
-    static_cast<void>(finger_.Down(place));
+    const core::InputEvent event = {.timeUs = now,
+                                    .button = core::Button::kConfirm,
+                                    .kind = core::InputEventKind::kTouch,
+                                    .across = place.across,
+                                    .down = place.down};
+    if (xQueueSend(queue_, &event, 0) != pdTRUE) {
+      inputDropped.Add();
+    }
+    WakeLoop();  // The loop has an event to act on.
   }
 
   // Runs in the timer's task, every kReadPeriodUs.
@@ -198,50 +201,22 @@ class PaperS3Input final : public core::Input {
     lastReadUs_ = now;
     readings_.fetch_add(1, std::memory_order_relaxed);
 
-    core::ButtonSet reading = 0;
     ReadTouchPanel(now);
-    if (const std::optional<core::Button> held = finger_.Held()) {
-      reading |= core::ButtonBit(*held);
-    }
-
-    const bool wasSettled = sampler_.Settled();
-    const core::InputSampler::Events events = sampler_.Sample(reading, now);
-    bool changed = false;
-    for (const core::InputEvent& event : events) {
-      changed = changed || event.kind != core::InputEventKind::kHold;
-      if (event.kind == core::InputEventKind::kPress) {
-        BN_TRACE_TOP_SPAN_SINCE(kSpanButtonPress, static_cast<std::uint32_t>(event.timeUs),
-                                std::uint32_t{std::to_underlying(event.button)});
-      } else if (event.kind == core::InputEventKind::kRelease) {
-        BN_TRACE_TOP_SPAN_SINCE(kSpanButtonRelease, static_cast<std::uint32_t>(event.timeUs),
-                                std::uint32_t{std::to_underlying(event.button)});
-      }
-      if (xQueueSend(queue_, &event, 0) != pdTRUE) {
-        inputDropped.Add();
-      }
-    }
-    if (events.count != 0) {
-      WakeLoop();  // The loop has events to act on.
-    }
-    if (!wasSettled && sampler_.Settled() && !changed) {
-      unsettled_.fetch_add(1, std::memory_order_relaxed);
-    }
   }
 
   esp_timer_handle_t timer_ = nullptr;
   QueueHandle_t queue_ = nullptr;
   StaticQueue_t queueControl_ = {};
   std::array<std::uint8_t, kQueueLength * sizeof(core::InputEvent)> queueStorage_{};
-  core::InputSampler sampler_;
-  // The touch panel, which Start() finds and only the timer's task reads.
+  // The touch panel, which Start() finds and only the timer's task reads,
+  // and whether a finger is down on it.
   i2c_master_dev_handle_t touch_ = nullptr;
   TouchFrame touchFrame_;
-  TouchFinger finger_;
+  bool fingerDown_ = false;
   std::uint64_t lastTouchUs_ = 0;
   // Written by the timer's task, and read from the application's.
   std::uint64_t lastReadUs_ = 0;
   std::atomic<std::uint32_t> readings_{0};
-  std::atomic<std::uint32_t> unsettled_{0};
   std::atomic<std::uint32_t> longestGapUs_{0};
   bool started_ = false;
 };

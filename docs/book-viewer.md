@@ -56,6 +56,19 @@ On an X4 or an X3:
 A button acts when it is pressed; holding it or releasing it does nothing more.
 The T5's two buttons act as Right and Left.
 
+On the T5 and the PaperS3, whose touch panels report where a finger lands, a touch on a page acts by where it lands (`reader::PageTouchAction()`):
+
+| Where | Action |
+|---|---|
+| The middle of the page: its middle third across and down | Opens the menu |
+| The rest of the left third | Shows the page before |
+| Anywhere else | Shows the next page |
+
+In the menu, a touch acts on what it lands on: an item, Back in the title bar, or Previous or Next at the foot of a long list ([Actions and menus](menus.md)).
+Once a touch has come, the viewer draws the menu for a touch screen, with Back and the foot; a device whose buttons alone are used keeps the menu as it was.
+A touch acts on the menu that the panel shows: while presses before it have changed the menu, it waits until the panel shows the menu again.
+The viewer logs each touch, where it landed in thousandths of the page across and down, and what it meant there: `book: a touch at 500/500 on the page: menu`, or `book: a touch at 990/20 in the menu: back` (an item, with its number from 1; back; previous items; next items; or nothing).
+
 ## The menu
 
 The menu is a separate page, drawn in the chosen size and face ([Drawing a menu](menus.md#drawing-a-menu)) and shown with a fast refresh.
@@ -665,6 +678,9 @@ The tests of the menu check that:
 
 - the reader can open each of its lists and choose sizes, typefaces, alignments and books in it, and the viewer lays out the page again with each choice;
 - a typeface that the image lacks is marked as not available, and choosing it is rejected;
+- a touch on a page shows the next page, the page before or the menu by where it lands, and the menu that a touch opens has Back;
+- a menu opened with a button has no Back until a touch comes, and the list that the touch opens has it;
+- a touch in the menu chooses what it lands on; a touch made before the panel shows the list that the touch before it opened lands on that list; and Back goes up a list, and from the top closes the menu;
 - Back on a page, a held button and a released button request nothing.
 
 The tests of notes in place of a page check that:
@@ -725,6 +741,7 @@ Those runs leave out the lines above and below each page (`BN_BOOK_LINES=off`), 
 One run shows the lines: its first page has as many lines as `bn-pages` puts on a page as high as the lines leave, and the line above it has ink, all of it below the margin.
 The ink in each picture that the simulated panel saves, added up, is the ink that `bn-font info` reports for every character that `bn-pages` prints for that page, in the regular or the bold as its block is, plus a hyphen for each line that ends with one, and nothing else.
 A heading stands in the middle, a justified paragraph reaches the right margin on every line but its last, and a paragraph with a margin and an indent begins where they put it.
+On a simulated T5, with a copy of the card, the viewer logs four touches as landing where the test put them and meaning what they mean there: the next page, the page before, the menu, and Back in the menu, which closes it.
 Choosing the book again from the Books list opens it where it was left; the next run, with nothing pressed, opens it there; and after Down twice and Power at once, the run woken from sleep opens it at the page last shown before the sleep.
 The test also writes a book of one picture, a PNG of the panel's four grays standing in the middle of its page, and its EPUB; `bn-bundle` makes and imports the book, and the test puts its EPUB in the books folder and the bundle where `bn-bundle card-path` says.
 The viewer shows the picture at the page's top margin, which `BN_BOOK_MARGIN` makes 20 pixels, and in the middle across, with each pixel at the level it was and nothing else on the page, and logs that it made the picture; the next run shows it the same way from the cache, and logs that.

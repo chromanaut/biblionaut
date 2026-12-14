@@ -1,5 +1,7 @@
 #include "reader/actions.h"
 
+#include <cstdint>
+
 #include "core/input.h"
 
 namespace bn::reader {
@@ -47,6 +49,32 @@ Action ActionOf(const core::InputEvent& event) noexcept {
       break;
   }
   return Action::kNone;
+}
+
+Action PageTouchAction(std::uint16_t across, std::uint16_t down) noexcept {
+  constexpr std::uint16_t kThird = 333;
+  constexpr std::uint16_t kTwoThirds = 667;
+  if (across >= kThird && across < kTwoThirds && down >= kThird && down < kTwoThirds) {
+    return Action::kMenu;
+  }
+  return across < kThird ? Action::kPrevious : Action::kNext;
+}
+
+core::Button TouchButton(std::uint16_t across, std::uint16_t down) noexcept {
+  switch (PageTouchAction(across, down)) {
+    case Action::kMenu:
+      return core::Button::kConfirm;
+    case Action::kPrevious:
+      return core::Button::kUp;
+    case Action::kNone:
+    case Action::kNext:
+    case Action::kNextChapter:
+    case Action::kPreviousChapter:
+    case Action::kSelect:
+    case Action::kBack:
+      break;
+  }
+  return core::Button::kDown;
 }
 
 }  // namespace bn::reader

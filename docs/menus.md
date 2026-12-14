@@ -14,8 +14,8 @@ On an X4 or an X3:
 | Confirm | select |
 | Back | back |
 
-On the T5, a touch on the left third of the page acts as Up and a touch elsewhere on the page as Down, except on the bands across its top and bottom.
-A touch on the bottom band acts as Confirm, one on the top band sets the front light, and the T5's two buttons act as Right and Left ([The T5](t5.md)).
+The T5's two buttons act as Right and Left ([The T5](t5.md)).
+On the T5 and the PaperS3, whose touch panels report where a finger lands, a touch on a page of a book produces an action by where it lands (`reader::PageTouchAction()`, [The book viewer](book-viewer.md)), and a touch in a menu acts on what it lands on (below).
 The Power button belongs to the application and produces no action for a screen.
 An action is the press of its button: releasing or holding a button produces no action.
 No button on an X4 produces the menu action; a screen opens its menu with select wherever select has nothing else to do, as the book viewer does on a page.
@@ -43,10 +43,10 @@ So the screen builds a list when the menu or its drawer requests it, from what t
 | Back, at the right of the title bar | Goes up a list, as back does; from the top list, closes the menu |
 | Previous or Next, at the foot of a long list | Moves the mark to the first item of the window before or after the one shown, and chooses nothing |
 
-A device with buttons and a touch screen would have both, and a tap leaves the mark where a press can go on from it.
+A device with buttons and a touch screen has both, and a tap leaves the mark where a press can go on from it.
 A tap names the list it was drawn for, and a tap on a list other than the one shown does nothing.
 The screen may not yet have drawn the list that a press or an earlier tap opened, and the tap was on what the panel still showed.
-No screen calls `Tap()` yet: on the T5, a touch still acts as Up, Down or Confirm (above).
+On the T5 and the PaperS3, the book viewer passes each touch in its menu to `Tap()` ([The book viewer](book-viewer.md)).
 
 - **An opened list** puts its mark on the option in force, if it has one, and otherwise on its first item.
 - **Choosing** an option or an action is up to the screen, which decides whether the menu stays on the list, goes up a list, or closes.
@@ -63,12 +63,10 @@ Below the title and the line, it puts the list's items, a line and a half apart 
 The drawer puts a square of ink before the marked item, and draws the option in force in bold.
 It cuts off a label too long for the page where the label's next glyph would cross the right margin.
 
-For a touch screen, the drawer does three more things, which no screen asks for yet.
+For a touch screen, the drawer does two more things, which the book viewer asks for once a touch has come.
 The drawer puts the word Back in bold at the right of the title bar, and cuts off the title a line height before it.
 On a list longer than the page has room for, it gives up the last row to a foot: Previous at its left where a window of items comes before the one shown, and Next at its right where one comes after it.
 Between them it puts which window is shown ("2 of 5"), a line height from each, and leaves that out where it does not fit.
-And it keeps the whole list clear of the bands across the top and the bottom of the page, where a touch sets the front light or acts as Confirm (`hw/touch_turns.h`).
-Half the space between two rows' text separates the list from each band, so on a touch screen the title begins lower than the margin alone would put it.
 The drawer returns where it drew the list's parts (`MenuDrawer::Spots`), and `Spots::At()` matches a tap to one of them:
 
 - **Each row** runs across the whole page and is a line and a half tall: it begins half the space between two rows' text above its text, and ends as far below it, so every point between two items belongs to one of them.
@@ -101,10 +99,10 @@ The centered title stays in the room around the panel's middle that comes no nea
 
 ## Tests
 
-`tests/unit/reader/actions_test.cpp` checks that each of the X4's buttons produces its action, and that a release and a hold produce none.
+`tests/unit/reader/actions_test.cpp` checks that each of the X4's buttons produces its action, that a release, a hold and a touch produce none, and which action a touch produces on each part of a page.
 `tests/unit/reader/menu_test.cpp` walks a menu of the kind that a reading screen has: a font list containing lists of sizes and typefaces, an action, an empty list, and a list that opens itself.
 It covers moving the mark around a list in either direction, opening a list at the option in force, choosing an option and going up a list, an action that keeps the menu open or closes it, going back up to the top and out, closing the menu from any list, an empty list, lists at the greatest depth, a list that gets shorter, and the window of a long list that holds the mark.
 It also taps items, Back and the foot, and taps on nothing, on items the list no longer has, on a list that is no longer shown, and on a list too deep to open.
 `tests/unit/reader/menu_drawer_test.cpp` draws lists with and without touch, and checks where a tap lands across a row and in the title bar, that the title stops before Back, and how a long list's foot moves from window to window.
-It also checks that a list on a touch screen keeps clear of the bands, and that the foot leaves out which window is shown where that would come near Previous or Next.
+It also checks that the foot leaves out which window is shown where that would come near Previous or Next.
 The book viewer's tests check how a menu and a note are drawn: they draw the viewer's lists and notes in the glyph panel and count their rows there ([The book viewer](book-viewer.md#tests)).

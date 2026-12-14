@@ -45,6 +45,10 @@ What the test checks:
     `bn-pages page` prints it, and choosing the book opens it again where
     it was left, which is that page; the viewer logs each list as it shows
     it, and the menu as it closes it;
+  - on a T5, with a copy of the card: a touch on the right of the page is
+    the next page, one on its left third the page before, one in its
+    middle opens the menu, and one at the right of the menu's title bar is
+    Back, which closes it, as the viewer logs each touch;
   - the viewer saves where the book was left and its settings: the next
     run, with no button pressed, opens the book there, in the size chosen
     in the menu, and logs the settings it read; and after Down twice
@@ -603,6 +607,34 @@ def main() -> int:
         expect(menu_lines.count("book: the menu is closed") == 2, f"the menu was not closed twice: {menu_lines}")
         expect(any(line == f"book: where it was left: chapter 1 at {small['from']}" for line in menu_lines),
                f"the viewer did not open the book chosen in the menu where it was left: {menu_lines}")
+
+        # On a T5, whose touch panel reports where a finger lands: a touch on
+        # the right of the page shows the next page, one on the left third
+        # the page before, one in the middle opens the menu, and one at the
+        # right of the menu's title bar is Back, which closes it. The run has
+        # a copy of the card, so that the page it turns is not where the
+        # runs after it find the book left.
+        shutil.copytree(work / "card", work / "touch-card")
+        touches = ["touch/900/500", "touch/100/500", "touch/500/500", "touch/990/20"]
+        touch_lines: list[str] = []
+        for apart in (1500, 5000, 20000):
+            presses = ",".join(f"{apart * (step + 1)}:{touch}" for step, touch in enumerate(touches))
+            environment = {**os.environ, "BN_STORAGE": str(work / "touch-card"), "BN_BOOK": str(image), "BN_DEVICE": "t5",
+                           "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "touch.bin"), "BN_INPUT": presses}
+            for name in ("BN_DISPLAY_OUT", "BN_TEXT", "BN_BOOK_TOUR", "BN_BOOK_MARGIN", "BN_BOOK_JUSTIFY"):
+                environment.pop(name, None)
+            done = run([app, "--run-ms", str(apart * (len(touches) + 1))], env=environment)
+            expect(done.returncode == 0, f"the run with touches exited with {done.returncode}: {done.stderr!r}")
+            touch_lines = log_lines(bn_trace, work / "touch.bin")
+            if "book: the menu is closed" in touch_lines:
+                break
+        touched = [line for line in touch_lines if line.startswith("book: a touch at ")]
+        expect(touched == ["book: a touch at 900/500 on the page: next", "book: a touch at 100/500 on the page: previous",
+                           "book: a touch at 500/500 on the page: menu", "book: a touch at 990/20 in the menu: back"],
+               f"the touches on a T5 landed as {touched}")
+        expect(any(line.startswith("book: menu: Menu, ") for line in touch_lines),
+               f"a touch in the middle of the page did not open the menu: {touch_lines}")
+        expect("book: the menu is closed" in touch_lines, f"a touch on Back did not close the menu: {touch_lines}")
 
         # The next run, with nothing pressed, opens the book where it was
         # left, in the size chosen in the menu, which the settings keep.

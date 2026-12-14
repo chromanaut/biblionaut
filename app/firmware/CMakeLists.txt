@@ -286,9 +286,8 @@ option(BN_T5_FIRST_LIGHT "T5: first light on the panel, a step at a time, at sta
 #   tools/idf --board t5 -DBN_T5_PANEL=ON build
 option(BN_T5_PANEL "T5: drive the panel, as the display" OFF)
 # The T5's front light at start, a percentage of its full current: 0, the
-# default, is off. A touch sliding along the top of the page sets it
-# afterward, and the key below the panel turns it off and on (docs/t5.md,
-# The light).
+# default, is off. The key below the panel turns it off, and on again at
+# that level (docs/t5.md, The light).
 #
 #   tools/idf --board t5 -DBN_T5_LIGHT=2 build
 set(BN_T5_LIGHT "0" CACHE STRING "T5: the front light at start, a percentage of its full current")

@@ -28,9 +28,9 @@
 // as select does, a tap on the back mark in the title bar acts as back
 // does, and a tap on Previous or Next at the foot of a long list moves the
 // mark to the first item of the window before or after the one shown. A
-// device with buttons and a touch screen would have both. No screen calls
-// Tap() yet: on the T5, a touch still stands for Up, Down or Confirm
-// (hw/touch_turns.h).
+// device with buttons and a touch screen has both. The book viewer
+// passes Tap() each touch in its menu on the T5 and the PaperS3, whose
+// touch panels report where a finger lands (reader/book_viewer.h).
 //
 // An opened list puts its mark on the option in force, if it has one, and
 // otherwise on its first item. Choosing is up to the screen, which decides

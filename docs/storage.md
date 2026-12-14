@@ -29,6 +29,7 @@ Code reaches files through three pieces of `core`:
 
 On a device, ESP-IDF's SD driver and FatFS drive the card, and the firmware calls FatFS directly (`hw/esp32/sd_storage.cpp`).
 The card is on an SPI bus that each board wires in its own way (`hw/esp32/card_bus.h`): the X4 and the X3 share the bus with the panel, the T5 and the PaperS3 each have a bus for the card alone, and the Metalio E-Ink 4 Plus's card is wired for SDMMC, whose wires the firmware drives as an SPI bus.
+`OwnCardBus`, in the same header, sets up a bus that a card has to itself, and the T5, the PaperS3 and the Metalio E-Ink 4 Plus give it their pins.
 The firmware reads only FAT file systems, which cards of up to 32 GB ship with.
 A larger card ships with exFAT and must be formatted as FAT32 first.
 

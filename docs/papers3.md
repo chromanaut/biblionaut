@@ -103,7 +103,7 @@ The bezel shows the whole of the panel, with a margin of unused glass around the
 ## What the firmware does not drive
 
 - The panel, in a firmware built without `-DBN_PAPERS3_PANEL=ON`.
-  In the panel's place, such a firmware has a stand-in controller whose `Start()` fails, so the application runs as it does on a device whose panel did not start (`hw/papers3/platform.cpp`).
+  In the panel's place, such a firmware has a stand-in controller whose `Start()` fails, so the application runs as it does on a device whose panel did not start (`hw/s3panel/absent_panel.h`).
 - Switching the device off ([Power](#power)).
 - The ways of using idle time: the processor stays awake and at full speed.
 - The clock, beyond the startup report, and the motion sensor, beyond detecting the board.
@@ -112,6 +112,7 @@ The bezel shows the whole of the panel, with a margin of unused glass around the
 ## The startup report
 
 After the line that names the firmware, the PaperS3's firmware prints on the console what it found on the board (`SayPaperS3Board()`, `hw/papers3/board.h`).
+The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h`.
 It changes no setting on the board's chips.
 It prints:
 

@@ -18,6 +18,7 @@
 
 #include "core/input.h"
 #include "esp32/battery_gauge.h"
+#include "esp32/bring_up.h"
 #include "metalio4plus/board.h"
 
 // The E-Ink 4 Plus's power.
@@ -50,10 +51,6 @@ namespace {
 constexpr std::uint8_t kCharger = 0x6B;
 constexpr std::uint8_t kChargerStatus = 0x1E;
 constexpr std::uint8_t kChargerPart = 0x38;
-constexpr std::uint32_t kClockHz = 400000;
-// A timeout shorter than FreeRTOS's tick is no time at all (as in
-// t5/board.cpp).
-constexpr int kTimeoutMs = 20;
 
 constexpr unsigned kInputMask = 0x07U;
 constexpr unsigned kInputOtg = 7;
@@ -161,7 +158,7 @@ class Metalio4PlusPowerPort final : public core::Power {
     i2c_device_config_t config = {};
     config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
     config.device_address = kCharger;
-    config.scl_speed_hz = kClockHz;
+    config.scl_speed_hz = kBoardI2cHz;
     if (i2c_master_bus_add_device(bus, &config, &charger_) != ESP_OK) {
       charger_ = nullptr;
     }
@@ -362,7 +359,8 @@ class Metalio4PlusPowerPort final : public core::Power {
   }
 
   bool ReadCharger(std::uint8_t reg, std::uint8_t& value) noexcept {
-    return charger_ != nullptr && i2c_master_transmit_receive(charger_, &reg, 1, &value, 1, kTimeoutMs) == ESP_OK;
+    return charger_ != nullptr &&
+           i2c_master_transmit_receive(charger_, &reg, 1, &value, 1, kBoardI2cTimeoutMs) == ESP_OK;
   }
 
   // Whether the charger reports USB power; false if it does not answer.
@@ -373,7 +371,8 @@ class Metalio4PlusPowerPort final : public core::Power {
 
   bool WriteCharger(std::uint8_t reg, std::uint8_t value) noexcept {
     const std::array<std::uint8_t, 2> bytes = {reg, value};
-    return charger_ != nullptr && i2c_master_transmit(charger_, bytes.data(), bytes.size(), kTimeoutMs) == ESP_OK;
+    return charger_ != nullptr &&
+           i2c_master_transmit(charger_, bytes.data(), bytes.size(), kBoardI2cTimeoutMs) == ESP_OK;
   }
 
   bool SetChargerField(const ChargerField& change) noexcept {

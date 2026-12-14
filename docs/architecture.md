@@ -18,7 +18,8 @@ Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers
 
 - The host build: the root `CMakeLists.txt`, with `hw/desktop` and `hw/panel`.
 - The firmware: `app/firmware`, an ESP-IDF project.
-  It adds `hw/esp32`, `hw/panel` and the board's own code through its component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and the X3, or `hw/t5` for the T5.
+  It adds `hw/esp32`, `hw/panel` and the board's own code through its component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and the X3, `hw/t5` for the T5, `hw/papers3` for the PaperS3, or `hw/metalio4plus` for the Metalio E-Ink 4 Plus.
+  Those three boards share the code that drives their panels (`hw/s3panel`), the bus of a card that has one to itself (`hw/esp32/card_bus.h`), and their I2C bus and the common lines of their startup reports (`hw/esp32/bring_up.h`).
 
 One firmware runs on both the X4 and the X3; it detects which of the two it is running on and drives that device's panel.
 The drawing code sends images to the panel one strip at a time (`core/display.h`), and `hw/panel` writes them into the planes of the panel's controller ([The panel and the buttons](panel-and-buttons.md)).

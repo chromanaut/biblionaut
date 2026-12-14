@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "core/display.h"
+#include "esp32/bring_up.h"
 #include "metalio4plus/board.h"
 #include "s3panel/panel_supply.h"
 
@@ -35,8 +36,6 @@ constexpr gpio_num_t kPinBorder = GPIO_NUM_37;
 
 // The TPS65185 on I2C, and its registers, as on the T5 (t5/panel_power.cpp).
 constexpr std::uint8_t kChip = 0x68;
-constexpr std::uint32_t kClockHz = 400000;
-constexpr int kTimeoutMs = 20;  // As in board.cpp: a timeout under one tick is none.
 constexpr std::uint8_t kEnable = 0x01;
 constexpr std::uint8_t kVcom1 = 0x03;  // VCOM's low eight bits, in 10 mV.
 constexpr std::uint8_t kVcom2 = 0x04;  // VCOM's ninth bit, and the bits the firmware never sets.
@@ -208,7 +207,7 @@ class Metalio4PlusPanelSupply final : public PanelSupply {
     i2c_device_config_t config = {};
     config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
     config.device_address = kChip;
-    config.scl_speed_hz = kClockHz;
+    config.scl_speed_hz = kBoardI2cHz;
     if (i2c_master_bus_add_device(bus, &config, &chip_) != ESP_OK) {
       chip_ = nullptr;
       return false;
@@ -217,12 +216,12 @@ class Metalio4PlusPanelSupply final : public PanelSupply {
   }
 
   bool Read(std::uint8_t reg, std::uint8_t& value) noexcept {
-    return chip_ != nullptr && i2c_master_transmit_receive(chip_, &reg, 1, &value, 1, kTimeoutMs) == ESP_OK;
+    return chip_ != nullptr && i2c_master_transmit_receive(chip_, &reg, 1, &value, 1, kBoardI2cTimeoutMs) == ESP_OK;
   }
 
   bool Write(std::uint8_t reg, std::uint8_t value) noexcept {
     const std::array<std::uint8_t, 2> bytes = {reg, value};
-    return chip_ != nullptr && i2c_master_transmit(chip_, bytes.data(), bytes.size(), kTimeoutMs) == ESP_OK;
+    return chip_ != nullptr && i2c_master_transmit(chip_, bytes.data(), bytes.size(), kBoardI2cTimeoutMs) == ESP_OK;
   }
 
   // Logs the step that failed, with the chip's fault flags, switches

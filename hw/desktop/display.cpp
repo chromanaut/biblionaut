@@ -44,8 +44,8 @@ SimDisplay& SystemSimDisplay() noexcept {
 }
 
 // The simulated panel. On a device whose panel has levels, it rejects every
-// call that a panel of planes accepts, as the stand-in in the T5's firmware
-// does (hw/t5/platform.cpp).
+// call that a panel of planes accepts, as the stand-in in such a device's
+// firmware does (AbsentPlanes, hw/s3panel/absent_panel.h).
 hw::PlaneController& SystemPlaneController() noexcept { return SystemSimDisplay(); }
 
 core::Display& SystemDisplay() noexcept {

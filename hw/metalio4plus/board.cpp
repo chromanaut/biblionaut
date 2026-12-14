@@ -6,6 +6,7 @@
 #include <esp_heap_caps.h>
 #include <esp_rom_sys.h>
 #include <esp_sleep.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <hal/usb_serial_jtag_ll.h>
@@ -38,10 +39,16 @@ constexpr int kTimeoutMs = 20;
 constexpr gpio_num_t kPinExpanderInterrupt = GPIO_NUM_2;
 
 // The lines of the expander's port 0 and port 1 that ParkMetalio4PlusForSleep()
-// switches off: the camera's and the screen's power (P05), and the power of
-// the modem, Bluetooth and the amplifier (P14).
-constexpr unsigned kCameraScreenPower = 0x20U;  // P05.
-constexpr unsigned kRadioPower = 0x10U;         // P14.
+// makes outputs at low (board.h): on port 0, the motor (P03), the amplifier
+// (P04), the camera's and the screen's power (P05) and the audio's route
+// (P06); on port 1, the pulses that switch the board off (P13), the power of
+// the modem, Bluetooth and the amplifier (P14), and the clock's interrupt
+// (P16). Each reads low on the device while it is an input.
+constexpr std::array<unsigned, 2> kParkedLow = {0x78U, 0x58U};
+
+// P12, on port 1, which resets the touch controller, the modem and the
+// camera, low to reset.
+constexpr unsigned kSharedReset = 0x04U;
 
 // The BOOT key, which the maker's firmware reads on GPIO61.
 constexpr gpio_num_t kPinBoot = GPIO_NUM_61;
@@ -99,6 +106,22 @@ constexpr std::uint8_t kTouch = 0x38;
 constexpr std::uint8_t kTouchChipId = 0xA3;
 constexpr std::uint8_t kTouchFirmware = 0xA6;
 constexpr std::uint8_t kFt6336uId = 0x64;
+// Its power mode, which 3 puts into hibernation, from which only a reset
+// wakes it (FocalTech's register map for the FT6x36 series, ID_G_PMODE).
+constexpr std::uint8_t kTouchPowerMode = 0xA5;
+constexpr std::uint8_t kTouchHibernate = 0x03;
+// Its reset must last at least 5 ms (the FT6336U's datasheet, table 3-5).
+// On the device, the controller acknowledged its address at once after a
+// reset, but returned its chip ID only 1.58 s after it, and stopped
+// answering 0.12 s after the command to hibernate. The firmware waits up to
+// kTouchStartMs for the chip ID, and up to kTouchStopMs for the silence.
+constexpr TickType_t kTouchResetTicks = pdMS_TO_TICKS(10);
+constexpr std::int64_t kTouchStartMs = 2500;
+constexpr std::int64_t kTouchStopMs = 300;
+constexpr TickType_t kTouchLookTicks = pdMS_TO_TICKS(10);
+
+// How many times RestorePort() tries to write a port back.
+constexpr int kRestoreTries = 3;
 
 // The expander's eight registers, in pairs: inputs, outputs, polarity,
 // configuration.
@@ -113,9 +136,13 @@ i2c_master_dev_handle_t expander = nullptr;
 // The expander's registers before the firmware changed them.
 ExpanderRegisters expanderFound{};
 bool expanderFoundRead = false;
-// Its two ports' outputs before ParkMetalio4PlusForSleep() changed them.
+// Its two ports' outputs and configuration before
+// ParkMetalio4PlusForSleep() changed them, and what that did.
 std::array<std::uint8_t, 2> outputsBeforeSleep{};
+std::array<std::uint8_t, 2> configurationBeforeSleep{};
+bool savedBeforeSleep = false;  // Both were read.
 bool parked = false;
+ParkedBoard parkedBoard;
 
 bool AddDevice(std::uint8_t address, i2c_master_dev_handle_t& device) noexcept {
   i2c_device_config_t config = {};
@@ -134,6 +161,18 @@ bool Read(std::uint8_t address, std::uint8_t reg, std::uint8_t* out, std::size_t
   const bool read = i2c_master_transmit_receive(device, &reg, 1, out, count, kTimeoutMs) == ESP_OK;
   i2c_master_bus_rm_device(device);
   return read;
+}
+
+// Writes `value` to register `reg` of the device at `address`.
+bool Write(std::uint8_t address, std::uint8_t reg, std::uint8_t value) noexcept {
+  i2c_master_dev_handle_t device = nullptr;
+  if (!AddDevice(address, device)) {
+    return false;
+  }
+  const std::array<std::uint8_t, 2> bytes = {reg, value};
+  const bool written = i2c_master_transmit(device, bytes.data(), bytes.size(), kTimeoutMs) == ESP_OK;
+  i2c_master_bus_rm_device(device);
+  return written;
 }
 
 bool ReadExpander(std::uint8_t reg, std::uint8_t* out, std::size_t count) noexcept {
@@ -179,20 +218,102 @@ bool ClockAnswers() noexcept {
 
 bool LooksLikeMetalio4Plus() noexcept { return ExpanderAnswers() && ClockAnswers(); }
 
-// Makes the lines in `mask` of the expander's port 0 outputs at the levels
-// that `levels` gives them, and leaves its other lines as they are. It
-// writes the outputs before the configuration, so that a line that was an
-// input never drives a level it should not.
-bool SetPortZero(unsigned mask, unsigned levels) noexcept {
+// Makes the lines in `mask` of the expander's port `port` (0 or 1) outputs
+// at the levels that `levels` gives them, and leaves its other lines as they
+// are. It writes the outputs before the configuration, so that a line that
+// was an input never drives a level it should not.
+bool SetPort(unsigned port, unsigned mask, unsigned levels) noexcept {
+  const auto outputsRegister = static_cast<std::uint8_t>(kExpanderOutputs + port);
+  const auto configurationRegister = static_cast<std::uint8_t>(kExpanderConfiguration + port);
   std::uint8_t outputs = 0;
   std::uint8_t configuration = 0;
-  if (!ReadExpander(kExpanderOutputs, &outputs, 1) || !ReadExpander(kExpanderConfiguration, &configuration, 1)) {
+  if (!ReadExpander(outputsRegister, &outputs, 1) || !ReadExpander(configurationRegister, &configuration, 1)) {
     return false;
   }
   const unsigned wanted = (unsigned{outputs} & ~mask) | (levels & mask);
-  return WriteExpander(kExpanderOutputs, static_cast<std::uint8_t>(wanted)) &&
+  return WriteExpander(outputsRegister, static_cast<std::uint8_t>(wanted)) &&
          ((unsigned{configuration} & mask) == 0 ||
-          WriteExpander(kExpanderConfiguration, static_cast<std::uint8_t>(unsigned{configuration} & ~mask)));
+          WriteExpander(configurationRegister, static_cast<std::uint8_t>(unsigned{configuration} & ~mask)));
+}
+
+// Writes back a port's configuration and then its outputs, as they were
+// read before SetPort() changed them, and reads both back. The
+// configuration goes first, so that a line that was an input stops driving
+// before the outputs change, and never drives an output's old level. A
+// write was lost once on the device, as the chip woke, so it tries up to
+// kRestoreTries times.
+bool RestorePort(unsigned port, std::uint8_t outputs, std::uint8_t configuration) noexcept {
+  const auto outputsRegister = static_cast<std::uint8_t>(kExpanderOutputs + port);
+  const auto configurationRegister = static_cast<std::uint8_t>(kExpanderConfiguration + port);
+  for (int tried = 0; tried < kRestoreTries; ++tried) {
+    std::uint8_t outputsNow = 0;
+    std::uint8_t configurationNow = 0;
+    if (WriteExpander(configurationRegister, configuration) && WriteExpander(outputsRegister, outputs) &&
+        ReadExpander(outputsRegister, &outputsNow, 1) && ReadExpander(configurationRegister, &configurationNow, 1) &&
+        outputsNow == outputs && configurationNow == configuration) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Whether the touch controller answers with its chip ID.
+bool TouchAnswers() noexcept {
+  std::uint8_t id = 0;
+  return Read(kTouch, kTouchChipId, &id, 1) && id == kFt6336uId;
+}
+
+std::uint16_t MsSince(std::int64_t fromUs) noexcept {
+  return static_cast<std::uint16_t>((esp_timer_get_time() - fromUs) / 1000);
+}
+
+// Resets the touch controller with a pulse on P12, puts the line back as it
+// was, and waits up to kTouchStartMs for the controller to return its chip
+// ID. Returns whether it did, and sets `upMs` to how long after the pulse.
+bool ResetTouch(std::uint16_t& upMs) noexcept {
+  std::uint8_t outputs = 0;
+  std::uint8_t configuration = 0;
+  if (!ReadExpander(kExpanderOutputs + 1, &outputs, 1) ||
+      !ReadExpander(kExpanderConfiguration + 1, &configuration, 1) || !SetPort(1, kSharedReset, 0)) {
+    return false;
+  }
+  vTaskDelay(kTouchResetTicks);
+  if (!RestorePort(1, outputs, configuration)) {
+    return false;
+  }
+  const std::int64_t released = esp_timer_get_time();
+  while (esp_timer_get_time() - released <= kTouchStartMs * 1000) {
+    if (TouchAnswers()) {
+      upMs = MsSince(released);
+      return true;
+    }
+    vTaskDelay(kTouchLookTicks);
+  }
+  return false;
+}
+
+// Puts the touch controller into hibernation, and records in `park` how
+// that went. A controller that does not return its chip ID, as one in
+// hibernation would not, is reset first.
+void HibernateTouch(ParkedBoard& park) noexcept {
+  if (!TouchAnswers() && !ResetTouch(park.touchUpMs)) {
+    park.touch = TouchPark::kNoAnswer;
+    return;
+  }
+  if (!Write(kTouch, kTouchPowerMode, kTouchHibernate)) {
+    park.touch = TouchPark::kRefused;
+    return;
+  }
+  const std::int64_t commanded = esp_timer_get_time();
+  park.touch = TouchPark::kStillAnswers;
+  while (esp_timer_get_time() - commanded <= kTouchStopMs * 1000) {
+    if (!TouchAnswers()) {
+      park.touch = TouchPark::kAsleep;
+      park.touchDownMs = MsSince(commanded);
+      return;
+    }
+    vTaskDelay(kTouchLookTicks);
+  }
 }
 
 // Puts the TPS65185 to sleep (board.h).
@@ -203,11 +324,11 @@ void HoldPanelOff() noexcept {
   const unsigned outputs = expanderFound[2];
   const unsigned configuration = expanderFound[6];
   const bool awake = !expanderFoundRead || (configuration & kTpsWakeUp) != 0 || (outputs & kTpsWakeUp) != 0;
-  (void)SetPortZero(kTpsVcomControl | kTpsPowerUp, 0);
+  (void)SetPort(0, kTpsVcomControl | kTpsPowerUp, 0);
   if (awake) {
     vTaskDelay(kBeforeSleep);
   }
-  (void)SetPortZero(kTpsWakeUp, 0);
+  (void)SetPort(0, kTpsWakeUp, 0);
 }
 
 // Makes kPinUsbSwitch an output that connects the USB socket to the
@@ -392,6 +513,18 @@ void SayPower() noexcept {
         "woke for causes %08lX\n",
         static_cast<unsigned long>(sleep.tries), static_cast<unsigned long>(sleep.failed),
         static_cast<long>(sleep.lastError), static_cast<unsigned long>(sleep.lastCauses));
+    if (sleep.parked) {
+      const ParkedBoard& park = sleep.park;
+      const char* touch = park.touch == TouchPark::kAsleep         ? "in hibernation"
+                          : park.touch == TouchPark::kNoAnswer     ? "NOT in hibernation: no answer after its reset"
+                          : park.touch == TouchPark::kRefused      ? "NOT in hibernation: the command was refused"
+                          : park.touch == TouchPark::kStillAnswers ? "NOT in hibernation: still answering after it"
+                                                                   : "not tried";
+      esp_rom_printf(
+          "Metalio 4 Plus: in it, the port parked the board: the expander's lines %s; the touch controller %s (chip "
+          "ID %u ms after a reset, 0 where none was needed; silent %u ms after the command)\n",
+          park.linesLow ? "driven low" : "NOT driven low", touch, unsigned{park.touchUpMs}, unsigned{park.touchDownMs});
+    }
   }
   const ChargerReport charger = Metalio4PlusCharger();
   if (!charger.ok) {
@@ -455,31 +588,29 @@ i2c_master_bus_handle_t Metalio4PlusBus() noexcept { return IsMetalio4Plus() ? b
 
 bool SetMetalio4PlusPanelLines(unsigned lines) noexcept {
   constexpr unsigned kLines = kTpsVcomControl | kTpsPowerUp | kTpsWakeUp;
-  return IsMetalio4Plus() && SetPortZero(kLines, lines);
+  return IsMetalio4Plus() && SetPort(0, kLines, lines);
 }
 
 bool ReadMetalio4PlusKeys(std::uint8_t& inputs) noexcept {
   return IsMetalio4Plus() && ReadExpander(kExpanderInputs + 1, &inputs, 1);
 }
 
-bool ParkMetalio4PlusForSleep() noexcept {
-  std::array<std::uint8_t, 2> outputs{};
-  if (!IsMetalio4Plus() || !ReadExpander(kExpanderOutputs, outputs.data(), outputs.size())) {
-    return false;
-  }
+ParkedBoard ParkMetalio4PlusForSleep() noexcept {
   // The sleep parks the board again after each wake that is not for the
-  // power button: only the first park finds the outputs as they were.
-  if (!parked) {
-    outputsBeforeSleep = outputs;
-    parked = true;
+  // power button: only the first park finds the board as it was.
+  if (parked || !IsMetalio4Plus()) {
+    return parkedBoard;
   }
-  // A line that is an input stays as it is: its output register drives
-  // nothing.
-  const bool cut =
-      WriteExpander(kExpanderOutputs, static_cast<std::uint8_t>(unsigned{outputs[0]} & ~kCameraScreenPower)) &&
-      WriteExpander(kExpanderOutputs + 1, static_cast<std::uint8_t>(unsigned{outputs[1]} & ~kRadioPower));
+  parked = true;
+  parkedBoard = {};
+  HibernateTouch(parkedBoard);
+  savedBeforeSleep =
+      ReadExpander(kExpanderOutputs, outputsBeforeSleep.data(), outputsBeforeSleep.size()) &&
+      ReadExpander(kExpanderConfiguration, configurationBeforeSleep.data(), configurationBeforeSleep.size());
+  parkedBoard.linesLow = savedBeforeSleep && SetPort(0, kParkedLow[0], 0) && SetPort(1, kParkedLow[1], 0);
+  HoldMetalio4PlusPanelLow();
   HoldMetalio4PlusCardLow();
-  return cut;
+  return parkedBoard;
 }
 
 bool UnparkMetalio4PlusAfterSleep() noexcept {
@@ -487,8 +618,13 @@ bool UnparkMetalio4PlusAfterSleep() noexcept {
     return true;
   }
   parked = false;
-  return WriteExpander(kExpanderOutputs, outputsBeforeSleep[0]) &&
-         WriteExpander(kExpanderOutputs + 1, outputsBeforeSleep[1]);
+  // Without a reading of the registers, the park changed none of them.
+  const bool restored = !savedBeforeSleep || (RestorePort(0, outputsBeforeSleep[0], configurationBeforeSleep[0]) &&
+                                              RestorePort(1, outputsBeforeSleep[1], configurationBeforeSleep[1]));
+  // Only a reset wakes the touch controller from hibernation.
+  std::uint16_t upMs = 0;
+  const bool touch = ResetTouch(upMs);
+  return touch && restored;
 }
 
 LightSleepTry LightSleepUntilExpanderChanges() noexcept {

@@ -117,16 +117,43 @@ On the device, the firmware's output then resumed, with the lines that the drive
 
 Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)): once the panel is asleep, the port's `Sleep()` waits for the power button and then restarts the chip, so the device wakes with a fresh start.
 On its battery, the port sleeps lightly meanwhile, as the maker's firmware does for standby.
-It switches off the camera's and the screen's power (P05) and the power of the modem, Bluetooth and the amplifier (P14), holds the card's six lines low, and puts the chip into light sleep until the expander's interrupt line (GPIO2) falls, as it does whenever one of the expander's inputs changes.
+Before the first light sleep, the port parks the board (`ParkMetalio4PlusForSleep()`, `hw/metalio4plus/board.h`):
+
+- it makes the expander's P03 to P06, P13, P14 and P16 outputs at low;
+- it puts the touch controller into hibernation, resetting it first (P12) if it does not return its chip ID;
+- it holds the panel's pins and the card's six lines low.
+
+Then it puts the chip into light sleep until the expander's interrupt line (GPIO2) falls, as it does whenever one of the expander's inputs changes.
+
+Each of those expander lines reads low while it is an input, so the board pulls it down, and the expander's own 100 kΩ pull-up on it draws about 30 µA (the TCA9555's datasheet, figure 23).
+As an output at low, a line draws nothing through its pull-up.
+Two of the lines switch power, both active high: P05 the camera's and the screen's, and P14 the modem's, Bluetooth's and the amplifier's.
+While they are inputs, the board's pull-downs keep both off, as on the device after its battery and USB power have both been cut, which leaves every line of the expander an input.
+The maker's firmware drives both high, and they stay high under this firmware, except while the device sleeps, until both power sources are cut.
+P13 carries the pulses that switch the board off, and the park holds it low, as the maker's firmware does while it sends none.
+The touch controller draws 4.3 mA while it scans and 55 µA in hibernation (its datasheet).
+On the device, it stopped answering within 0.12 s of the command to hibernate.
+One of the panel's pins, GPIO39 ([The panel](#the-panel)), is the UART input of the Bluetooth chip, which has no power while P14 is low, and held high it could power that chip through its input's protection.
+The maker's firmware likewise holds the panel's pins low while it sleeps.
 As the chip wakes, the port reads the keys at once, while the key that woke it is still down, and sleeps again unless the power button is down: a volume key, or a key released, does not wake the device.
 The power button must then stay down for 0.6 s, as long as any button takes to count as held, or the port sleeps again, so that a bump of the button, in a bag or as the device is held, does not wake the device; on USB power, the same hold restarts the chip.
 Light sleep, which wakes in milliseconds, makes that possible: after a deep sleep, the chip would take about 0.8 s to reach the firmware's first code, most of it in testing the PSRAM, by which time a short press is over.
 On USB power, the chip stays awake, so that a computer can still reach the console and flash it, and the port looks at the power button every 20 ms.
 
-Before it restarts, the port records what the sleep cost, in memory that a restart keeps, and the startup report logs it ([The startup report](#the-startup-report)): how long the device slept, how many times the chip woke, and the battery's remaining charge before and after, from which it estimates the current.
+Before it restarts, the port puts the expander's lines back as the park found them, and resets the touch controller again, since only a reset wakes it from hibernation.
+It waits up to 2.5 s for the controller's chip ID, since the firmware looks for the controller only once, as it starts.
+On the device, the controller acknowledged its address at once after a reset, but returned its chip ID only 1.58 s after it, so waking takes that much longer.
+The panel's pins and the card's lines stay held until the panel's power and the card bus start again.
+The port also records what the sleep cost, in memory that a restart keeps, and the startup report logs it ([The startup report](#the-startup-report)): how long the device slept, how many times the chip woke, and the battery's remaining charge before and after, from which it estimates the current.
 The gauge counts the charge in whole milliampere-hours, so the estimate means something only after hours of sleep.
+The port records the sleep as partly on USB power if it saw USB power while it waited awake, or finds it present as the chip wakes.
+USB power that arrives during a light sleep changes none of the expander's inputs, so the chip sleeps on until a key wakes it.
+A cable plugged in and pulled out again within one light sleep goes unseen, and the charge it brought makes the estimate too low.
 The record also counts the light sleeps the port tried and those that did not sleep, with what the last returned and what woke the chip from it, and, for each of the expander's inputs, the wakes that found it changed: a key's press and its release are a wake each.
+It also records whether the port parked the board, whether the expander took the change to its lines, and whether the touch controller answered after its reset and stopped answering after the command to hibernate.
 On the device, a volume key pressed and released did not wake the device, and the power button did; in a sleep of 14 minutes in which no key was pressed, the chip woke only for the power button.
+On the device, the parked board drew about 1.4 mA through a sleep of 15.5 hours on its battery (21 mAh by the gauge's count), where the board drew about 17 mA in light sleep without the park.
+At 1.4 mA, a full battery of 2,000 mAh would last about two months asleep.
 
 The port does not switch the device off: the maker's firmware does that with a train of pulses on the expander's P13, which this firmware does not send.
 While it is awake, the device stays at full speed.
@@ -148,6 +175,7 @@ The panel's pins are the maker's: the data on GPIO 8 to 15, the source driver's 
 Its output enable (XOE) is on GPIO18, MODE on 19 and its border on 37, which the firmware holds low, as the maker's does.
 The LCD unit's bus needs a data-or-command line, which the panel lacks, and every pin of the S31 is either the flash's (GPIO 26 to 32), USB's (33 and 34) or wired to a part on this board.
 So the firmware puts the line on GPIO39, the processor's UART line to the board's Bluetooth chip, which only the processor drives: the bus holds it high, as the UART would when idle.
+While the device sleeps, the port holds it low with the panel's other pins ([Power](#power)).
 
 The panel is 1216 pixels wide and 684 rows tall, and the firmware sends its rows as the maker does: at 20 MHz, with ten clocks that drive nothing after each row's data.
 Each row is driven for 40 us, so that a frame of 684 rows lasts about as long as a frame of the T5's panel, 540 rows at 50 us, and the refresh's phases, tuned on that panel, move a pixel about as far.
@@ -162,7 +190,7 @@ A refresh:
 6. lowers VCOM_CTRL and PWRUP, waits until the rails are down, and lowers WAKEUP, which puts the TPS65185 to sleep;
 7. lets the lines go.
 
-Before step 1, it releases any hold on the panel's pins: the maker's firmware holds them low while it sleeps, and a hold outlasts a restart of the processor.
+Before step 1, it releases any hold on the panel's pins: the maker's firmware and this firmware's sleep hold them low, and a hold outlasts a restart of the processor.
 
 On an E-Ink 4 Plus, a fast refresh of the test pattern took 499 to 502 ms, a half refresh 772 ms and a full refresh 1.18 s, close to the T5's, whose power chip is the same.
 Between 1 and 10 of a refresh's rows stayed driven past their time ([The panel](t5.md#the-panel) explains why a row can).
@@ -192,7 +220,7 @@ It prints:
 - the clock's first sixteen registers;
 - the motion sensor's and the touch controller's IDs;
 - the battery as the gauge measures it, the charger's part and status, and whether the port's setup of the charger succeeded;
-- where the port has recorded a sleep since the battery or USB power was last cut: how many starts ago it ended, what it cost, how many light sleeps the port tried in it, how many of them did not sleep, what woke the chip from the last, and which of the expander's inputs had changed at each wake;
+- where the port has recorded a sleep since the battery or USB power was last cut: how many starts ago it ended, what it cost, how many light sleeps the port tried in it, how many of them did not sleep, what woke the chip from the last, which of the expander's inputs had changed at each wake, and, where the port parked the board, what the park did;
 - the level of BOOT;
 - and the PSRAM, of which it writes and reads back a quarter of a megabyte.
 
@@ -214,16 +242,17 @@ Metalio 4 Plus: PSRAM: 16384 KB, 16381 KB free; 256 KB written and read back cor
 ```
 
 In this report the clock has never been set: the top bit of its seconds register (0xA5) reports that its voltage dropped, and its month is 0.
-After a sleep, the report has three more lines, here after a sleep of 14 minutes that began on USB power, in which no key was pressed until the power button:
+After a sleep, the report has three more lines, and a fourth where the port parked the board, here after a sleep of 15.5 hours on the battery, in which no key was pressed until the power button:
 
 ```
-Metalio 4 Plus: the last sleep, which ended 1 starts ago, lasted 838 s partly on USB power, in which the chip woke 1 times; the battery went from 1394 to 1390 mAh
+Metalio 4 Plus: the last sleep, which ended 1 starts ago, lasted 55696 s, in which the chip woke 1 times; the battery went from 1970 to 1949 mAh, about 1357 uA
 Metalio 4 Plus: in it, the inputs that changed as the chip woke: P17 (power) 1; none changed in 0 wakes
-Metalio 4 Plus: in it, 1 light sleeps tried, 0 of them not slept; the last returned 0 and woke for causes 00000008
+Metalio 4 Plus: in it, 2 light sleeps tried, 1 of them not slept; the last returned 0 and woke for causes 00000008
+Metalio 4 Plus: in it, the port parked the board: the expander's lines driven low; the touch controller in hibernation (chip ID 0 ms after a reset, 0 where none was needed; silent 14 ms after the command)
 ```
 
 The causes are ESP-IDF's mask of wake causes (`esp_sleep_get_wakeup_causes()`), in which bit 3, the expander's line, is the only cause the port sets.
-Where USB power was present for any part of the sleep, the battery charged meanwhile, and the first line gives no estimate of the current.
+Where the port found USB power for any part of the sleep ([Power](#power)), the battery charged meanwhile, and the first line gives no estimate of the current.
 
 A firmware built with the panel adds a line at its first refresh, with the TPS65185's revision and VCOM:
 

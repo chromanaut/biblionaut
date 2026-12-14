@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "core/power.h"
+#include "metalio4plus/board.h"
 
 namespace bn::hw {
 
@@ -33,7 +34,10 @@ ChargerReport Metalio4PlusCharger() noexcept;
 // it once a start.
 struct SleepReport {
   bool slept = false;
-  bool onUsb = false;  // It waited awake, on USB power, at least for a while.
+  // USB power was present for part of the sleep: the port saw it while it
+  // waited awake, or found it as the chip woke. A cable plugged in and
+  // pulled out again within one light sleep goes unseen.
+  bool onUsb = false;
   std::uint32_t startsAgo = 0;
   std::uint32_t ms = 0;
   std::uint16_t mahBefore = 0;
@@ -51,6 +55,10 @@ struct SleepReport {
   // many wakes found none changed.
   std::array<std::uint16_t, 16> changes{};
   std::uint32_t unchanged = 0;
+  // Whether the port parked the board, as it does before its first light
+  // sleep, and what the park did.
+  bool parked = false;
+  ParkedBoard park;
 };
 SleepReport Metalio4PlusLastSleep() noexcept;
 

@@ -1573,6 +1573,8 @@ void ChapterImporter::OnEndElement(std::string_view name) noexcept {
     return;
   }
   LetGo();
+  // Where the last tag before this one began, for an empty item (below).
+  const std::uint32_t lastTag = hand_.tag;
   hand_.tag = parser_->ByteOffset();
   // What the element generates after its content is its last text.
   const StyleStack& styles = blocks_.Styles();
@@ -1600,7 +1602,16 @@ void ChapterImporter::OnEndElement(std::string_view name) noexcept {
   }
   if (change.empty) {
     // An item with nothing in it: a block of one empty line, for its marker.
+    // The block begins at the last tag before the item's end tag, as a block
+    // with text begins at the last tag before its first text. The parser
+    // reports the end of an empty-element tag (`<li/>`) where the tag ends,
+    // which may be the end of the document. The last tag before it is the
+    // same tag, where it begins. A block that begins after the item begins at
+    // the item's end tag.
+    const std::uint32_t endTag = hand_.tag;
+    hand_.tag = lastTag;
     Began();
+    hand_.tag = endTag;
     LineEnd();
     Ended();
   }

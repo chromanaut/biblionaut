@@ -262,7 +262,9 @@ A quotation mark here is a single or double quotation mark, a guillemet, or the 
 ## Where a block begins
 
 A block's place in the document is where the last tag before its first text began, whether that tag opens or closes an element.
-For a block that an `hr`, a `br` or a picture begins, it is that element's own tag, and for an empty item's block, the item's end tag.
+For a block that an `hr`, a `br` or a picture begins, it is that element's own tag.
+For an empty item's block, it is the last tag before the item's end tag: the item's start tag, or the last tag inside the item.
+The parser reports the end of an empty-element tag (`<li/>`) where the tag ends, which can be the document's end, so the block of an item written that way begins where its one tag begins.
 For a block that a generated quotation mark begins, it is the tag that generated the mark: the element's start tag for the mark before its content, and its end tag for the mark after it.
 The place is the same whatever size of pieces the parser reads the document in, and whatever encoding the document uses.
 

@@ -558,6 +558,24 @@ TEST(ChapterImport, WritesTheMarkersOfOuterItemsAndABlockForAnEmptyItem) {
   EXPECT_EQ(f.blocks[2].style.markerNumber, 3U);
 }
 
+TEST(ChapterImport, BeginsAnEmptyItemsBlockAtTheLastTagBeforeTheItemsEndTag) {
+  // That is the item's start tag, or the last tag inside it. The parser
+  // reports the end of an empty-element tag (`<li/>`) where the tag ends, so
+  // the block of such an item begins where the tag begins.
+  ImportFixture f;
+  const std::string page = Page("<ol><li></li><li><b></b></li><li/></ol>");
+  ASSERT_EQ(f.Import(page), ImportStatus::kOk);
+  ASSERT_EQ(f.blocks.size(), 3U);
+  EXPECT_EQ(f.blocks[0].source, page.find("<li></li>"));
+  EXPECT_EQ(f.blocks[1].source, page.find("</b>"));
+  EXPECT_EQ(f.blocks[2].source, page.find("<li/>"));
+  // A document that such an item ends: its block begins inside the document.
+  ASSERT_EQ(f.Import("<li/>"), ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"\\n"}));
+  ASSERT_EQ(f.blocks.size(), 1U);
+  EXPECT_EQ(f.blocks[0].source, 0U);
+}
+
 TEST(ChapterImport, KeepsAPresTextAsWrittenExceptWhiteSpaceBeforeItsFirstText) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<pre>\n\n  first line\n    second\tline  \n\n  third\n</pre><pre>one</pre>"

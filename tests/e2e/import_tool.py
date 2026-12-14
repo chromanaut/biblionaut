@@ -346,8 +346,9 @@ class Chapter:
                 if part.came["display"] != "none":
                     at = blocks.closes_at[id(part)] + 1
         if at < len(blocks.places) and blocks.places[at][0] == "empty" and blocks.places[at][1] is element:
-            # An item with nothing in it: at its end tag, a block of one line end.
-            events.append(("tag", element.end_at))
+            # An item with nothing in it: a block of one line end, which begins at the last tag before the item's
+            # end tag. That is the item's own tag where the item is one empty-element tag (`<li/>`), whose end the
+            # parser reports where the tag ends.
             events.append(("begin", blocks.begins[at]))
             events.append(("br",))
             at += 1
@@ -1266,7 +1267,7 @@ picture</a>, <a href="gone.xhtml#x">nothing</a>, <a href="//host/a">another host
     + """">one too long</a>, <a href="https://example.com/#"""
     + "p" * 300
     + """">and out of the book</a>.</p>
-<ol><li><ul><li>Nested, with the outer item's marker</li></ul></li><li></li><li> <hr/> </li><li>After empty items</li></ol>
+<ol><li><ul><li>Nested, with the outer item's marker</li></ul></li><li></li><li/><li> <hr/> </li><li>After empty items</li></ol>
 <h2>What is nothing</h2>
 <p class="gone">Nothing <b>at all</b> &nosuchname; <img src="q.png" alt="q"/><br/></p><p hidden="">Nor this.</p>
 <p>Before <span class="gone"> hidden </span> after.</p>

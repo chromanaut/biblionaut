@@ -173,6 +173,7 @@ std::vector<std::uint8_t> ImageWithDigits() {
       face.glyphs[digit] = bn::test::Block(advance, width, height, 3);
     }
     face.glyphs['%'] = bn::test::Block(advance, width, height, 3);
+    face.glyphs['/'] = bn::test::Block(advance, width, height, 3);
     face.glyphs[0x2026] = bn::test::Block(advance, static_cast<std::uint8_t>(width + 2), height, 3);
   }
   return bn::test::FontImageBytes(faces);
@@ -598,6 +599,23 @@ struct Fixture {
     return "chapter " + std::to_string(viewer->Chapter() + 1) + " at " + std::to_string(viewer->First().block) + "+" +
            std::to_string(viewer->First().into);
   }
+  // Where in the image the pictures of the glyphs whose tops are at `top`
+  // are, from the left: each character has its own.
+  std::vector<std::uint32_t> PicturesAt(int top) const {
+    std::vector<std::pair<int, std::uint32_t>> placed;
+    for (const BookViewer::Placed& glyph : viewer->Glyphs()) {
+      if (glyph.y == top) {
+        placed.emplace_back(glyph.x, glyph.picture);
+      }
+    }
+    std::ranges::sort(placed);
+    std::vector<std::uint32_t> pictures;
+    pictures.reserve(placed.size());
+    for (const auto& [x, picture] : placed) {
+      pictures.push_back(picture);
+    }
+    return pictures;
+  }
   // The left edges of the page's glyphs whose pictures begin `top` pixels
   // down, in the order they were placed.
   std::vector<int> LeftsAt(int top) const {
@@ -897,6 +915,199 @@ TEST(BookViewer, LetsAnEntryPlacedAtTheChaptersStartTitleItBeforeOneItCouldNotPl
     fixture.Settle();
     EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), glyphs) << contents.front().label;
   }
+}
+
+// Where the glyphs of a page's number begin, at the left of the line below
+// the page: "2/3" is three glyphs, 10 pixels apart.
+const std::vector<int> kThreeAtLeft = {kMargin, kMargin + 10, kMargin + 20};
+
+TEST(BookViewer, NumbersEachPageOfAChapterOnceItHasCountedThePages) {
+  // Chapters of three pages and two, of eight paragraphs a page, with no title
+  // and no contents, so that the line below a page holds only its number. The
+  // viewer draws the page after ahead into the list, so the test reads the
+  // list once a page is shown, before the viewer draws ahead. A glyph's
+  // picture tells which character it is.
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.drawAhead = true;
+  fixture.image = ImageWithDigits();
+  fixture.Book("book", {Short(24), Short(12)});
+  fixture.Start();
+  fixture.TickUntilShown();
+  // The viewer counts the chapter's pages after it shows the first, which has
+  // no number.
+  EXPECT_TRUE(fixture.LeftsAt(kFootTop).empty());
+  fixture.Settle();
+  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: 3 pages, counted in").size(), 1U);
+  // It drew the second page ahead before it had counted the pages, and drew it
+  // again with its number once it had: "2/3".
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(fixture.viewer->First().block, 8U);
+  EXPECT_EQ(fixture.LeftsAt(kFootTop), kThreeAtLeft);
+  const std::vector<std::uint32_t> second = fixture.PicturesAt(kFootTop);
+  ASSERT_EQ(second.size(), 3U);
+  EXPECT_NE(second[0], second[2]);
+  // "3/3".
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(fixture.viewer->First().block, 16U);
+  EXPECT_EQ(fixture.PicturesAt(kFootTop), (std::vector<std::uint32_t>{second[2], second[1], second[2]}));
+  fixture.Settle();
+  fixture.Press(Button::kUp);
+  fixture.TickUntilShown();
+  EXPECT_EQ(fixture.PicturesAt(kFootTop), second);
+  // The next chapter: the viewer counts it once its first page is shown.
+  fixture.Settle();
+  fixture.Press(Button::kRight);
+  fixture.TickUntilShown();
+  EXPECT_EQ(fixture.viewer->Chapter(), 1U);
+  EXPECT_TRUE(fixture.LeftsAt(kFootTop).empty());
+  fixture.Settle();
+  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 2: 2 pages, counted in").size(), 1U);
+  // "2/2".
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(fixture.PicturesAt(kFootTop), (std::vector<std::uint32_t>{second[0], second[1], second[0]}));
+  // The viewer counts the pages of a chapter once while it is shown.
+  fixture.Settle();
+  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 2:").size(), 1U);
+}
+
+TEST(BookViewer, NumbersAPageThatBeginsInsideACountedPageAsThePageThatHoldsItsFirstLine) {
+  // A chapter of 20 paragraphs, counted as pages from paragraphs 0, 8 and 16,
+  // read as the test above reads it.
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.drawAhead = true;
+  fixture.image = ImageWithDigits();
+  fixture.Book("book", {Short(20), Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // "2/3".
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  const std::vector<std::uint32_t> second = fixture.PicturesAt(kFootTop);
+  ASSERT_EQ(second.size(), 3U);
+  // Up from the next chapter's first page fills the chapter's last page up
+  // from its end, from paragraph 12, and the page before it from paragraph 4.
+  // The viewer keeps the count of the chapter shown, so the first of these
+  // has no number: the viewer counts the chapter again once it is shown.
+  fixture.Settle();
+  fixture.Go(Button::kRight);
+  fixture.Press(Button::kUp);
+  fixture.TickUntilShown();
+  EXPECT_EQ(fixture.viewer->Chapter(), 0U);
+  EXPECT_EQ(fixture.viewer->First().block, 12U);
+  EXPECT_TRUE(fixture.LeftsAt(kFootTop).empty());
+  fixture.Settle();
+  fixture.Press(Button::kUp);
+  fixture.TickUntilShown();
+  EXPECT_EQ(fixture.viewer->First().block, 4U);
+  // Paragraph 4 is on the first page counted: "1/3".
+  const std::vector<std::uint32_t> first = fixture.PicturesAt(kFootTop);
+  ASSERT_EQ(first.size(), 3U);
+  EXPECT_NE(first[0], second[0]);
+  EXPECT_NE(first[0], second[2]);
+  EXPECT_EQ(first[1], second[1]);
+  EXPECT_EQ(first[2], second[2]);
+  // Paragraph 12 is on the second: "2/3".
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(fixture.viewer->First().block, 12U);
+  EXPECT_EQ(fixture.PicturesAt(kFootTop), second);
+}
+
+TEST(BookViewer, GivesUpCountingAChaptersPagesWhereTheImageCannotHoldAllItsFaces) {
+  // The serif, the sans and the monospace face in four styles each, at 20 and
+  // 30, and the fallback at each size: 26 faces. A chapter of five pages, each
+  // of them after a page break: plain, then the serif's four styles at 30, the
+  // sans's, the monospace face's, and the serif's four at 20.
+  std::vector<ImageFace> faces = TestFaces();
+  for (const std::uint16_t size : {std::uint16_t{20}, std::uint16_t{30}}) {
+    for (std::uint8_t style = 1; style < 4; ++style) {
+      faces.push_back(TestFace(kSans, style, size));
+      faces.push_back(TestFace(kMono, style, size));
+    }
+  }
+  const auto styled = [](bn::epub::CssFamilyClass family, std::uint16_t size) {
+    BookBlock block;
+    block.style.has = bn::epub::kBlockBreaking;
+    block.style.breaking = bn::epub::kBreakPageBefore;
+    if (size != 0) {
+      block.style.has |= bn::epub::kBlockSize;
+      block.style.size = size;
+    }
+    for (std::uint16_t bits = 0; bits < 4; ++bits) {
+      block.pieces.push_back(BookStyle(RunOf(bits, family)));
+      block.pieces.push_back(BookText("x "));
+    }
+    return block;
+  };
+  const std::vector<BookChapter> chapters = {
+      {.imported = true,
+       .blocks = {BookParagraph("xx"), styled(bn::epub::CssFamilyClass::kUnset, 0),
+                  styled(bn::epub::CssFamilyClass::kSans, 0), styled(bn::epub::CssFamilyClass::kMono, 0),
+                  styled(bn::epub::CssFamilyClass::kUnset, 667)}}};
+
+  // Down begins each page with at most eight faces held, so it holds every
+  // face that a page uses.
+  Fixture down;
+  down.image = bn::test::FontImageBytes(faces);
+  down.Book("book", chapters);
+  down.Start();
+  down.Settle();
+  for (int page = 0; page < 4; ++page) {
+    down.Go(Button::kDown);
+  }
+  EXPECT_EQ(down.Where(), "chapter 1 at 4+0");
+  EXPECT_EQ(down.viewer->Setting().RunsNotHeld(), 0U);
+
+  // The count holds every face that the chapter uses, more than the image
+  // holds at once (draw::FontImage::kMostHeld), so it lays some text out in
+  // another face than Down does: the viewer gives it up.
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.drawAhead = true;
+  fixture.image = bn::test::FontImageBytes(faces);
+  fixture.Book("book", chapters);
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said(
+      "book: chapter 1: its pages are not counted, since the fonts image could not hold all of its faces at once"))
+      << fixture.AllLines();
+  EXPECT_TRUE(fixture.LinesThatBegin("book: chapter 1: 5 pages").empty()) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->Counting());
+}
+
+TEST(BookViewer, IsNotIdleWhileItCountsTheChaptersPages) {
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.drawAhead = true;
+  // Five pages of eight paragraphs.
+  fixture.Book("book", {Short(40)});
+  fixture.Start();
+  fixture.TickUntilShown();
+  for (int turn = 0; turn < 200000 && !fixture.viewer->Counting(); ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_TRUE(fixture.viewer->Counting()) << fixture.AllLines();
+  // Once the page's place is saved, the count still keeps the device awake.
+  // The viewer counts at most a page a turn.
+  fixture.clock.now += BookViewer::kSaveAfterUs + 1000;
+  fixture.display.busy = false;
+  fixture.viewer->Tick();
+  ASSERT_EQ(fixture.viewer->PlacesSaved(), 1U);
+  ASSERT_TRUE(fixture.viewer->Counting()) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->Idle());
+  // Once the count is over, it is idle.
+  fixture.Settle();
+  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: 5 pages, counted in").size(), 1U) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->Counting());
+  EXPECT_TRUE(fixture.viewer->Idle());
 }
 
 TEST(BookViewer, CutsATitleTooLongForItsLineShortWithAnEllipsis) {

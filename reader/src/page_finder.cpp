@@ -503,6 +503,7 @@ void PageFinder::BeforeStep(const Goal& goal, std::uint64_t until) noexcept {
       before_ = Before::kDone;
       return;
     }
+    counting_ = false;
     before_ = Before::kSetting;
     beforeGoal_ = goal;
     beforeUs_ = 0;
@@ -517,6 +518,35 @@ void PageFinder::BeforeStep(const Goal& goal, std::uint64_t until) noexcept {
     // the finder lays it out again and reports the result then.
     before_ = pager_->Status() == PagerStatus::kOk ? Before::kSet : Before::kDone;
   }
+}
+
+// ---- Laying out a page to count ----
+
+bool PageFinder::CanCount(std::size_t chapter) const noexcept {
+  return chapterOpen_ && openChapter_ == chapter && pager_ && before_ != Before::kSetting &&
+         (ahead_ == Ahead::kCopied || ahead_ == Ahead::kDone);
+}
+
+PageFinder::Counted PageFinder::CountStep(ChapterPlace from, std::uint64_t until) noexcept {
+  if (!counting_ || countFrom_ != from) {
+    // The pager has the page before no longer.
+    before_ = Before::kNone;
+    pager_->GiveUp();
+    if (pager_->BeginDown(from, choices_.pageHeight) != PagerStatus::kOk) {
+      return Counted::kFailed;
+    }
+    counting_ = true;
+    countFrom_ = from;
+  }
+  bool more = true;
+  do {
+    more = pager_->Step();
+  } while (more && clock_.NowUs() < until);
+  if (more) {
+    return Counted::kMore;
+  }
+  counting_ = false;
+  return pager_->Status() == PagerStatus::kOk ? Counted::kPage : Counted::kFailed;
 }
 
 }  // namespace bn::reader

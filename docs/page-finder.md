@@ -71,6 +71,16 @@ When the viewer requests the page before, the finder returns it as it returns th
 When the viewer requests the page after instead, the finder returns that page from the copy, with the `ChapterPage` it kept, and not from the pager.
 A search for any other page discards both pages laid out ahead, and so does any change to how pages are laid out.
 
+## Laying out a page to count
+
+The viewer counts the pages of the chapter shown, for each page's number ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)), with the finder's pager.
+Once the finder has copied the lines of the page after into the page found, or will not lay that page out, the pager is free (`CanCount()`).
+The finder then lays out, one turn at a time, the page of the open chapter that begins at a place that the viewer passes it, as it lays out the page that Down shows (`CountStep()`), and reports the page once it is laid out (`CountedPage()`).
+Unlike a page that the finder lays out for the viewer to show, a page laid out to count releases no face, because the panel may still draw the page after from the faces held.
+So a count holds every face that the chapter uses, and the viewer gives it up where the image cannot hold them all ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)).
+Counting discards the page before, if the finder laid it out ahead, so the viewer counts first and lays out the page before afterward.
+A search, a page laid out ahead and `Forget()` each abandon the page being counted, and the next call begins it again.
+
 ## A step at a time
 
 Nothing in the finder waits.

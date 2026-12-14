@@ -451,6 +451,8 @@ void BookViewer::SaveWhereLeft() noexcept {
 }
 
 bool BookViewer::Choose() noexcept {
+  // Pages laid out with other choices have other places.
+  count_.Reset();
   if (!setting_.Choose(choices_)) {
     return false;
   }
@@ -476,6 +478,7 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
   bookPending_ = true;
   legs_ = 0;
   drawnAhead_ = DrawnAhead::kNone;
+  count_.Reset();
   pictures_->NoBook();
   epubSaid_ = false;
   finder_.Close();
@@ -1033,13 +1036,80 @@ bool BookViewer::BeforeWanted(Goal& goal) const noexcept {
   // before at the press.
   if (!drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || waitingCount_ > 0 || !hasPage_ ||
       note_ != Note::kNone || needsShow_ || sleepAsked_ || fonts_.Held() > kKeptFaces || AheadWanted() ||
-      DrawAheadWanted()) {
+      DrawAheadWanted() || CountWanted()) {
     return false;
   }
   // The finder lays it out only in the open chapter: not the last page of the
   // chapter before.
   static_cast<void>(PreviousGoal(goal));
   return finder_.CanSetBefore(goal);
+}
+
+// ---- Counting the chapter's pages ----
+
+bool BookViewer::CountWanted() const noexcept {
+  // Only for the line below a page, and once the viewer has laid out, drawn
+  // and written the page after ahead, or will not, as for the page before.
+  if (lineRoom_ == 0 || !drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || waitingCount_ > 0 ||
+      !hasPage_ || note_ != Note::kNone || needsShow_ || sleepAsked_ || AheadWanted() || DrawAheadWanted()) {
+    return false;
+  }
+  if (count_.Chapter() == chapter_ && count_.Over()) {
+    return false;
+  }
+  return finder_.CanCount(chapter_);
+}
+
+void BookViewer::CountStep(std::uint64_t until) noexcept {
+  const std::uint64_t began = clock_.NowUs();
+  if (count_.Chapter() != chapter_) {
+    count_.Begin(chapter_);
+    countUs_ = 0;
+  }
+  // The count releases no face, so it holds every face that the chapter uses,
+  // where a page that Down shows begins with at most kKeptFaces held. Where the
+  // image cannot hold one more, the setting lays a run out in another face, and
+  // the lines may break where they do not on the page shown. The viewer then
+  // gives the count up, rather than number the pages wrongly.
+  const std::uint32_t notHeld = setting_.RunsNotHeld();
+  const PageFinder::Counted counted = finder_.CountStep(count_.Next(), until);
+  countUs_ += clock_.NowUs() - began;
+  const bool unheld = setting_.RunsNotHeld() != notHeld;
+  if (unheld) {
+    count_.Fail();
+  } else {
+    switch (counted) {
+      case PageFinder::Counted::kMore:
+        return;
+      case PageFinder::Counted::kPage:
+        count_.Add(finder_.CountedPage(), finder_.End());
+        break;
+      case PageFinder::Counted::kFailed:
+        count_.Fail();
+        break;
+    }
+  }
+  if (!count_.Over()) {
+    return;
+  }
+  LogLine line;
+  line.Text("book: chapter ").Number(chapter_ + 1);
+  if (count_.Done()) {
+    line.Text(": ").Count(count_.Pages(), " page", " pages").Text(", counted in ").Number(countUs_ / 1000).Text(" ms");
+  } else if (count_.TooLong()) {
+    line.Text(": its pages are not counted, since it has more than ").Number(PageCount::kMostPages).Text(" pages");
+  } else if (unheld) {
+    line.Text(": its pages are not counted, since the fonts image could not hold all of its faces at once");
+  } else {
+    line.Text(": its pages are not counted, since the viewer could not lay out page ").Number(count_.Pages() + 1);
+  }
+  stream_.SendText(line.View());
+  // The viewer drew the page after ahead without its number, so it draws that
+  // page again. Until then, the list holds that page and not the page shown.
+  if (count_.Done() && drawnAhead_ != DrawnAhead::kNone) {
+    listAhead_ = true;
+    drawnAhead_ = DrawnAhead::kNone;
+  }
 }
 
 bool BookViewer::DrawAheadReady() const noexcept {
@@ -1183,7 +1253,7 @@ bool BookViewer::WorkWaiting() const noexcept {
   switch (phase_) {
     case Phase::kIdle: {
       Goal before;
-      return asked_ != Asked::kNothing || waitingCount_ > 0 || AheadWanted() || DrawAheadReady() ||
+      return asked_ != Asked::kNothing || waitingCount_ > 0 || AheadWanted() || DrawAheadReady() || CountWanted() ||
              BeforeWanted(before) || ImportAheadHolds() || ImportAheadWanted(clock_.NowUs(), display_.Busy()) ||
              (tourAsk_ != Asked::kNothing && !display_.Busy());
     }
@@ -1227,8 +1297,8 @@ bool BookViewer::Idle() const noexcept {
   // Work that the viewer does ahead of a press, and the saves that it makes
   // half a second after a page is shown, keep the device awake until done.
   Goal before;
-  return !AheadWanted() && !DrawAheadWanted() && !BeforeWanted(before) && tourAsk_ == Asked::kNothing &&
-         !shelf_.PlaceKept() && !settingsDue_;
+  return !AheadWanted() && !DrawAheadWanted() && !CountWanted() && !BeforeWanted(before) &&
+         tourAsk_ == Asked::kNothing && !shelf_.PlaceKept() && !settingsDue_;
 }
 
 void BookViewer::Tick() noexcept {
@@ -1308,6 +1378,8 @@ void BookViewer::Tick() noexcept {
         finder_.AheadStep(chapter_, page_.next, clock_.NowUs() + kAheadSliceUs);
       } else if (DrawAheadWanted()) {
         DrawAheadStep(clock_.NowUs() + kAheadSliceUs);
+      } else if (CountWanted()) {
+        CountStep(clock_.NowUs() + kAheadSliceUs);
       } else if (BeforeWanted(before)) {
         finder_.BeforeStep(before, clock_.NowUs() + kAheadSliceUs);
       } else if (ImportAheadWanted(clock_.NowUs(), busy)) {
@@ -2302,7 +2374,7 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
   }
   // Once nothing else is left to do ahead for the page shown.
   Goal before;
-  if (AheadWanted() || DrawAheadWanted() || BeforeWanted(before)) {
+  if (AheadWanted() || DrawAheadWanted() || CountWanted() || BeforeWanted(before)) {
     return false;
   }
   return now >= restSinceUs_ + (tour_ && !tourDone_ ? 0 : kImportAheadAfterUs);
@@ -2784,7 +2856,9 @@ void BookViewer::PlacePageLines(layout::ChapterPlace first) noexcept {
                static_cast<std::size_t>(std::clamp<int>(written, 0, static_cast<int>(battery.size()) - 1))};
     }
   }
-  menuDrawer_.DrawPageLines({.head = bookTitle_, .page = {}, .chapter = titles_.TitleAt(first), .battery = level},
+  std::array<char, 24> number{};
+  const std::string_view page = PageCount::Write(count_.NumberOf(chapter_, first), number);
+  menuDrawer_.DrawPageLines({.head = bookTitle_, .page = page, .chapter = titles_.TitleAt(first), .battery = level},
                             panel_, margin_);
 }
 

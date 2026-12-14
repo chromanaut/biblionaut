@@ -257,6 +257,29 @@ class PageFinder final {
   // Lays it out ahead for one turn, until `until`.
   void BeforeStep(const Goal& goal, std::uint64_t until) noexcept;
 
+  // Whether the finder can lay out a page of `chapter` for the viewer to count
+  // (reader/page_count.h): the chapter is open, and the pager is free, because
+  // the finder has copied the page after out or will not lay it out. Counting
+  // discards a page before that the finder laid out ahead, so the viewer
+  // counts first and lays out the page before afterward.
+  bool CanCount(std::size_t chapter) const noexcept;
+  // What a turn of counting did.
+  enum class Counted : std::uint8_t {
+    kMore,    // The pager is laying out the page: call CountStep() again.
+    kPage,    // The page is laid out: CountedPage() returns it.
+    kFailed,  // The pager could not lay out the page.
+  };
+  // Lays out, for one turn until `until`, the page of the open chapter that
+  // begins at `from`, as the finder lays out the page that Down shows. Unlike
+  // a page that the finder finds, it releases no face, because the panel may
+  // still draw the page after from the faces held. A search, a page laid out
+  // ahead and Forget() each abandon the page partway, and the next call
+  // begins it again.
+  Counted CountStep(layout::ChapterPlace from, std::uint64_t until) noexcept;
+  // The page counted, once CountStep() returns kPage, until the pager begins
+  // other work.
+  const layout::ChapterPage& CountedPage() const noexcept { return pager_->Page(); }
+
  private:
   // How far the search for a chapter has progressed.
   enum class Seek : std::uint8_t {
@@ -298,6 +321,7 @@ class PageFinder final {
   void DropAhead() noexcept {
     ahead_ = Ahead::kNone;
     before_ = Before::kNone;
+    counting_ = false;
   }
   // Abandons whatever the pager has under way, the page after laid out ahead or
   // a page that the finder is looking for, so that the pager can begin another.
@@ -348,6 +372,9 @@ class PageFinder final {
   // The page before: its goal, and how long laying it out has taken.
   Goal beforeGoal_;
   std::uint64_t beforeUs_ = 0;
+  // The pager is laying out a page to count, which begins here.
+  bool counting_ = false;
+  layout::ChapterPlace countFrom_;
   // The finder laid out the page found ahead, which took this long.
   bool cameAhead_ = false;
   std::uint64_t cameAheadUs_ = 0;

@@ -4153,10 +4153,12 @@ def place_slot(sequence: int, chapter: int, block: int, into: int, source: int, 
 
 
 def settings_slot(sequence: int, step: int, kind: int, justification: int, book: bytes,
-                  length: int | None = None, sleep: int = 0) -> bytes:
-    """A slot of the reader's settings file, whole."""
+                  length: int | None = None, sleep: int = 0, light: int = 0) -> bytes:
+    """A slot of the reader's settings file, whole. `light` is the byte that
+    holds the light: its position plus one, or 0 for none."""
     head = b"BNST" + struct.pack("<HHIBBBBH", SETTINGS_FORMAT, 0, sequence, step, kind, justification, sleep,
                                  len(book) if length is None else length) + book
+    head = head + bytes(273 - len(head)) + bytes([light])
     body = head + bytes(508 - len(head))
     return body + struct.pack("<I", zlib.crc32(body))
 
@@ -4182,6 +4184,9 @@ def settings_file_seeds() -> None:
     seed("an-unknown-typeface-and-alignment", 0, settings_slot(1, 0, 9, 9, b"/books/a.epub"))
     seed("each-sleep-screen", 0, settings_slot(1, 0, 0, 0, b"/a", sleep=1) + settings_slot(2, 0, 0, 0, b"/a", sleep=2))
     seed("an-unknown-sleep-screen", 0, settings_slot(1, 0, 0, 0, b"/books/a.epub", sleep=7))
+    seed("the-light-at-each-end", 0,
+         settings_slot(1, 0, 0, 0, b"/a", light=1) + settings_slot(2, 0, 0, 0, b"/a", light=101))
+    seed("a-light-past-its-most", 0, settings_slot(1, 0, 0, 0, b"/books/a.epub", light=102))
     seed("the-sequence-numbers-wrapping", 0, settings_slot(0xFFFFFFFF, 0, 0, 0, b"/a") + settings_slot(0, 1, 1, 1, b"/b"))
     seed("a-file-cut-short", 0, first + second[:300])
     seed("other-bytes-repaired", 3, bytes(range(256)) * 4)

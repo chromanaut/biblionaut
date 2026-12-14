@@ -20,9 +20,10 @@
 //     first slot where neither is later, as the format reads them: a
 //     typeface other than the sans reads as the serif, an alignment other
 //     than "as in the book" or "justified" as left, a sleep screen other
-//     than the band or the plain page as the cover, and a path longer than
-//     the most a path holds as no book. Reading returns no settings if
-//     neither slot is whole;
+//     than the band or the plain page as the cover, a path longer than the
+//     most a path holds as no book, and a light's byte of 0 or above 101 as
+//     no light (any other is the position plus one). Reading returns no
+//     settings if neither slot is whole;
 //   - saving settings over the file writes one whole slot where the format
 //     specifies (the one that is not the newer whole one, or the first where
 //     neither is), syncs once, and leaves the other slot unchanged. Reading
@@ -39,6 +40,7 @@
 #include <string>
 #include <vector>
 
+#include "core/light.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "draw/font.h"
@@ -57,6 +59,9 @@ using Bytes = std::vector<std::uint8_t>;
 
 const char* const kPath = "/settings";
 constexpr std::size_t kSlot = 512;
+// The version of the format, and where a slot holds the light.
+constexpr std::uint8_t kVersion = 2;
+constexpr std::size_t kAtLight = 273;
 // The longest file the target uses: two slots, and some bytes after them.
 constexpr std::size_t kMostBytes = 1536;
 
@@ -85,7 +90,7 @@ Slot SlotOf(const Bytes& bytes, std::size_t index) {
     return slot;
   }
   slot.whole = bytes[at] == 'B' && bytes[at + 1] == 'N' && bytes[at + 2] == 'S' && bytes[at + 3] == 'T' &&
-               U16(bytes, at + 4) == 1 && U32(bytes, at + 508) == Crc(bytes, at, 508);
+               U16(bytes, at + 4) == kVersion && U32(bytes, at + 508) == Crc(bytes, at, 508);
   slot.sequence = U32(bytes, at + 8);
   slot.settings.sizeStep = bytes[at + 12];
   slot.settings.kind = bytes[at + 13] == 1 ? bn::draw::FaceRole::kSans : bn::draw::FaceRole::kSerif;
@@ -116,6 +121,10 @@ Slot SlotOf(const Bytes& bytes, std::size_t index) {
     const std::string path(bytes.begin() + static_cast<std::ptrdiff_t>(at + 18),
                            bytes.begin() + static_cast<std::ptrdiff_t>(at + 18 + length));
     (void)slot.settings.SetBook(path);
+  }
+  const std::uint8_t light = bytes[at + kAtLight];
+  if (light >= 1 && light <= bn::core::kLightMost + 1) {
+    slot.settings.light = static_cast<std::uint8_t>(light - 1);
   }
   return slot;
 }
@@ -166,7 +175,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       bytes[at + 1] = 'N';
       bytes[at + 2] = 'S';
       bytes[at + 3] = 'T';
-      bytes[at + 4] = 1;
+      bytes[at + 4] = kVersion;
       bytes[at + 5] = 0;
       Put32(bytes, at + 508, Crc(bytes, at, 508));
     }
@@ -193,6 +202,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   saved.kind = saved.kind == bn::draw::FaceRole::kSans ? bn::draw::FaceRole::kSerif : bn::draw::FaceRole::kSans;
   saved.sleepScreen = saved.sleepScreen == bn::reader::SleepScreen::kPlain ? bn::reader::SleepScreen::kCover
                                                                            : bn::reader::SleepScreen::kPlain;
+  // No light becomes 0, and a position one more, up to the most and then
+  // none again.
+  if (!saved.light) {
+    saved.light = 0;
+  } else if (*saved.light < bn::core::kLightMost) {
+    saved.light = static_cast<std::uint8_t>(*saved.light + 1);
+  } else {
+    saved.light.reset();
+  }
   storage.written.clear();
   const int syncs = storage.syncs;
   BN_FUZZ_CHECK(file.Write(kPath, saved) == SlotStatus::kOk, "saving failed with storage that does not");

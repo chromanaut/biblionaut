@@ -37,10 +37,10 @@ A fuel gauge on I2C measures the X3's battery.
 The two pins on which the X4 reads its battery and USB power are the X3's I2C wires.
 So the firmware chooses which power port to use according to which device it detects (`hw/xteink/platform.cpp`), as it does for the panel's driver.
 The X3's port reports that it has nothing to offer: every reading is "not ok", it accepts no mode but awake, and it does not switch the device off.
-The X3's gauge is the same as the T5's, and the code that reads the T5's gauge (`hw/esp32/battery_gauge.h`) is written for both.
+The X3's gauge is the same as the T5's, and the code that reads the T5's gauge (`hw/parts/bq27220.h`) is written for both.
 The firmware does not use it on the X3, because the firmware releases the X3's I2C bus after it detects the board.
 
-On a T5 (`hw/t5/power.cpp`) the battery has its own gauge, TI's BQ27220, which the firmware reads over I2C (`hw/esp32/battery_gauge.h`).
+On a T5 (`hw/t5/power.cpp`) the battery has its own gauge, TI's BQ27220, which the firmware reads over I2C (`hw/parts/bq27220.h`).
 The gauge reports the battery's voltage as it measures it, the current through the battery, the charge it counts as remaining, the charge it counts a full battery as holding, and the remaining charge as a percentage of the full one.
 It counts those charges against the capacity that its settings give the battery, its design capacity, which is 3,000 mAh in TI's defaults and which a board's maker sets for its own battery.
 The firmware reads the gauge's settings but never changes them, and the T5's startup report shows the design capacity and whether the gauge is sealed ([The startup report](t5.md#the-startup-report)).

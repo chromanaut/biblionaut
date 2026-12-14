@@ -17,13 +17,13 @@
 #include <utility>
 
 #include "core/input.h"
-#include "esp32/battery_gauge.h"
 #include "esp32/bring_up.h"
 #include "metalio4plus/board.h"
+#include "parts/bq27220.h"
 
 // The E-Ink 4 Plus's power.
 //
-// A BQ27220 gauge (esp32/battery_gauge.h) measures its battery, and a
+// A BQ27220 gauge (parts/bq27220.h) measures its battery, and a
 // CX25601N charges it. The charger also reports whether USB power is
 // present. Both are on the board's I2C bus (metalio4plus/board.h). The
 // charger's registers are as the maker's firmware reads and writes them
@@ -461,7 +461,7 @@ class Metalio4PlusPowerPort final : public core::Power {
     }
   }
 
-  BatteryGauge gauge_;
+  Bq27220 gauge_;
   i2c_master_dev_handle_t charger_ = nullptr;
   esp_timer_handle_t timer_ = nullptr;
   // Written by the timer's task and read by the loop's. Nothing else depends

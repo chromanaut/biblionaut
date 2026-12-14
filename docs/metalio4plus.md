@@ -88,7 +88,7 @@ Before it starts the bus, it releases any hold on the six pins, because the make
 
 ## Power
 
-The power port reads the battery through the BQ27220 (`hw/metalio4plus/power.cpp`, `hw/esp32/battery_gauge.h`).
+The power port reads the battery through the BQ27220 (`hw/metalio4plus/power.cpp`, `hw/parts/bq27220.h`).
 The gauge holds TI's default capacity of 3,000 mAh, not that of the board's 2,000 mAh battery, so its remaining charge and percentage are not the battery's.
 
 When the firmware starts, before the startup report, the port sets the CX25601N up as the maker's firmware does at every start, in the same order (`hw/metalio4plus/power.cpp`).

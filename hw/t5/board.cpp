@@ -55,7 +55,7 @@ constexpr std::uint8_t kGaugeRemaining = 0x10;      // Milliamp hours.
 constexpr std::uint8_t kGaugeFull = 0x12;           // Milliamp hours.
 // Milliamp hours counted out of the battery, down while it charges, below
 // zero once more has gone in than came out; cleared when the gauge counts
-// the battery full. Signed (esp32/battery_gauge.h).
+// the battery full. Signed (parts/bq27220.h).
 constexpr std::uint8_t kGaugeCountedOut = 0x22;
 constexpr std::uint8_t kGaugeCycles = 0x2A;
 constexpr std::uint8_t kGaugeCharge = 0x2C;     // Percent of the full charge.

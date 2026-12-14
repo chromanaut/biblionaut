@@ -211,6 +211,22 @@
 // picture would be more than 255 pixels wide or tall, or the lines beside it
 // would be narrower than a tenth of the page's text.
 //
+// A drop cap that is a picture (a decorated initial) stands beside as many of
+// the block's first lines as the size at which the book shows it calls for
+// (DroppedPictureLines()). The setting sizes it as it sizes a letter: as tall
+// as the block's line height times one less than that number of lines, plus
+// the height of the text's capitals, and as wide as that height makes it, in
+// proportion to its own size. So its top is level with the tops of the first
+// line's capitals, it stands on the baseline of the last of those lines, and
+// it is the same size beside the text at every size of the text. In an image
+// with no outline face for the reader's role, the ascent of the text's face
+// takes the place of the height of its capitals. The picture stands at the
+// block's start side, and the lines beside it are narrower by its width and
+// the same gap as a letter's. It is not dropped where its size calls for no
+// line (a picture too small, too wide, or of a size that the chapter does not
+// record), or where the lines beside it would be narrower than a tenth of the
+// page's text.
+//
 // The marker before an item of a list (Marker()) stands outside the item, as a
 // CSS marker does by default: it ends one space of the block's own face before
 // the start of the item's first line, or, in a block read from right to left,
@@ -432,6 +448,22 @@ struct DroppedLetter {
   std::int32_t below = 0;
 };
 
+// A drop cap that is a picture, as it is drawn.
+struct DroppedPicture {
+  // How many of the block's first lines it stands beside; 0 if it is not
+  // dropped.
+  std::uint8_t lines = 0;
+  // How much narrower those lines are, in pixels: the picture plus the gap
+  // between it and them.
+  std::uint16_t width = 0;
+  // The size at which it is drawn, in pixels.
+  std::uint16_t across = 0;
+  std::uint16_t down = 0;
+  // How far above the baseline of the block's first line its top is, in
+  // pixels.
+  std::int32_t above = 0;
+};
+
 class FaceSetting final : public BlockSetting {
  public:
   // The most sizes that text is laid out at.
@@ -505,6 +537,14 @@ class FaceSetting final : public BlockSetting {
   // outline face, and the text's.
   [[nodiscard]] bool Dropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
                              DroppedLetter& letter) noexcept;
+  // Measures a block's drop cap that is a picture: `width` and `height` are
+  // the picture's size as the document declares it, and `picture` is what the
+  // chapter records about its file, or null. Returns false, with the picture
+  // beside no line, if it is not dropped. It queries the image only for the
+  // metrics of the text's faces.
+  [[nodiscard]] bool Dropped(const epub::SegmentBlock& block, const epub::StyleLength& width,
+                             const epub::StyleLength& height, const epub::SegmentPicture* picture,
+                             DroppedPicture& dropped) const noexcept;
 
   // The marker before the first line of a block that is the first block of a
   // list item, and where it goes: `style` is the measure's number for the
@@ -533,6 +573,9 @@ class FaceSetting final : public BlockSetting {
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
   void MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
                       DroppedMeasures& measures) noexcept override;
+  void MeasureDroppedPicture(const epub::SegmentBlock& block, const epub::StyleLength& width,
+                             const epub::StyleLength& height, const epub::SegmentPicture* picture,
+                             DroppedMeasures& measures) noexcept override;
   std::uint16_t PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
                               const epub::StyleLength& height, const epub::SegmentPicture* picture) noexcept override;
 

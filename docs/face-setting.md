@@ -255,13 +255,26 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
 - **It is not dropped** where it has more than three characters or is not valid UTF-8, where a character of it has no outline (a monospace face has none), the setting cannot hold its outline face, its picture would be more than 255 pixels wide or tall, or the lines beside it would be narrower than a tenth of the page's text.
   It is then laid out in its line at the step nearest its size, which for most such capitals is the top step.
 
-`Dropped()` does not use the measure's numbers, so it can be called at any time: by the pager as it lays out the block, and again by the page drawer as it draws the page.
+A drop cap that is a picture, a decorated initial that the block begins with, stands where a letter would, at a letter's height.
+A second `Dropped()` returns its measurements, and `MeasureDroppedPicture()`, which the pager calls, returns the same answer to the pager.
+
+- **How many lines tall it is** depends on the size at which the book shows it (`DroppedPictureLines()`, [The chapter pager](chapter-pager.md)), which the setting reads as a count of lines, as it reads a letter's size.
+  A picture as high as a letter of two lines or three stands beside that many lines.
+  A smaller picture, a picture wider than a drop cap is, and a picture whose size the chapter does not record are not dropped.
+- **How large it is**: as tall as a letter's capitals beside those lines, which is (that number of lines, less one) times the block's line height, plus the height of the text's capitals, and as wide as its own shape makes it at that height, to the nearest pixel.
+  So its top is level with the tops of the first line's capitals, and it stands on the baseline of the last line beside it, at whatever size the reader reads.
+  Where the image has no outline face in the role the reader chose, the setting uses the ascent of the text's face for the height of the text's capitals.
+- **How wide the lines beside it are**: as wide as the block's lines after them, minus the picture's width and the same gap of a third of the block's step.
+- **It is not dropped** where the lines beside it would be narrower than a tenth of the page's text.
+  The pager then lays it out as any other picture.
+
+Neither `Dropped()` uses the measure's numbers, so each can be called at any time: by the pager as it lays out the block, and again by the page drawer as it draws the page.
 
 ## Its limits
 
 - **Memory**: about 270 bytes on the device, 64 of them for the hyphenator of each of the chapter's languages, and none of the caller's.
   The measure whose faces it sets belongs to the caller, and occupies about 0.8 KB on the device.
-- **Flash**: about 10 KB, as compiled for the device, plus about 1 KB for a list marker's text (`layout/list_marker`) and about 0.3 KB for its shapes (`draw/marker`).
+- **Flash**: about 14 KB, as compiled for the device, plus about 1 KB for a list marker's text (`layout/list_marker`) and about 0.3 KB for its shapes (`draw/marker`).
 - **One call's work**: measuring a block or a run looks at each step and each number once, and finding a face looks at each of the image's faces once, at most 1,024.
   Accepting the reader's choices looks at each face once for each step that it keeps.
   Measuring a drop cap reads the outline of each of its characters once: at most three characters, of at most 1,024 points each.
@@ -290,6 +303,7 @@ The tests check each behavior described above:
 - each margin, an indent, a hanging indent, the margins of nested blocks, the spaces and a line's height limited to their limits, or not limited, in a block read from either side, and a line height of zero taken as normal
 
 For a drop cap, they add outlines of boxes to the image, and check the number of lines that its size calls for, the lines that a tail of each depth adds, its height against the lines and the text's capitals, its ink and the space after it, the pen position of each character, its face, each reason for it not to be dropped, and that the measure's numbers stay unchanged.
+For a drop cap that is a picture, they check its lines, its height and width in blocks of two sizes and in an image with no outlines, and each reason for it not to be dropped.
 
 `e2e.PagesInFaces` (`tests/e2e/pages_in_faces.py`) has `bn-pages --fonts` lay out chapters that the test makes up, in an image that `bn-font` builds from three real fonts, and compares the output with an independent calculation in Python of the face each run is in, each block's measurements, and the pages ([A chapter in pages](pages.md)).
 
@@ -297,3 +311,4 @@ Its fuzz target (`fuzz_face_setting`, [Fuzzing](fuzzing.md)) queries the setting
 It passes the setting a chapter's languages and the languages of two hyphenators as tags of arbitrary bytes.
 It uses a page with room beside it for any marker, for none, or for 8 or 24 pixels, and checks every answer against a plain calculation of the rules.
 It also has the setting measure capitals made of arbitrary bytes, in an image with outlines for a few of them, and checks the lines, ink and glyphs that `Dropped()` reports for each drop cap against the rules, and that `MeasureDropped()` returns the same to the pager.
+It asks whether the setting drops each picture that it passes, and checks the lines, the size and the width that `Dropped()` reports for one against the rules.

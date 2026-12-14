@@ -47,6 +47,12 @@ namespace bn::reader {
 // reports its layout and how long filling it took. It does not draw a letter
 // that has no room left, and Left() counts it.
 //
+// Where the capital is a picture, which is one that comes before any of the
+// block's characters, the drawer adds it to the page's pictures at the size
+// that the face setting gives it, and places it beside the lines as it places
+// a letter. It does not place one past the page's eighth picture, and Left()
+// counts it.
+//
 // The drawer places the marker before a list item with the item's first line,
 // where that line is on the page, as the face setting lays it out
 // (layout::FaceSetting::Marker()). It places a marker's text with the line's
@@ -213,6 +219,11 @@ class PageDrawer final : private layout::GlyphSink {
   // it as there is: asks the face setting how to lay it out, and begins filling
   // it if the block's first line is on the page.
   void CapitalSettled() noexcept;
+  // The block's capital is the picture `item`, which comes before any of the
+  // block's characters: asks the face setting how to lay it out, and places it
+  // if the block's first line is on the page. Returns false if the setting does
+  // not drop it.
+  bool DropPicture(const epub::SegmentItem& item) noexcept;
   // Sets what the drawer does next: after the letter, if it is filling one.
   void GoOn(Draw next) noexcept;
   // One step of filling the letter.
@@ -280,7 +291,8 @@ class PageDrawer final : private layout::GlyphSink {
 
   // The capital that the current block begins with, if it is a drop cap.
   layout::CapitalGatherer capital_;
-  bool dropped_ = false;  // It is a drop cap: letter_ holds its layout.
+  bool dropped_ = false;            // It is a drop cap: of letters, whose layout letter_ holds, or a picture.
+  std::uint16_t droppedWidth_ = 0;  // How much narrower it makes the lines beside it, in pixels.
   layout::DroppedLetter letter_;
   Draw afterLetter_ = Draw::kItems;  // What the drawer does next once it has filled the letter.
   std::size_t letterGlyph_ = 0;      // The glyph of it that the drawer is filling,

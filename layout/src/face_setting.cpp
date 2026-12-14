@@ -604,6 +604,63 @@ void FaceSetting::MeasureDropped(const epub::SegmentBlock& block, const epub::Ru
   }
 }
 
+bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::StyleLength& width,
+                          const epub::StyleLength& height, const epub::SegmentPicture* picture,
+                          DroppedPicture& dropped) const noexcept {
+  dropped = DroppedPicture{};
+  const std::uint8_t lines = DroppedPictureLines(BookPictureSize(width, height, picture));
+  if (lines == 0 || picture == nullptr || stepCount_ == 0) {
+    return false;
+  }
+  const epub::BlockStyle& said = block.style;
+  const std::uint16_t step = StepFor(said.size, 1000);
+  const draw::Face ofText = image_.Nearest(choices_.kind, 0, step);
+  if (!ofText.Valid()) {
+    return false;
+  }
+  // As tall as all but one of the lines it stands beside, plus the text's
+  // capitals, as a letter is: those of the regular outline face of the
+  // reader's role at the block's step, or the ascent of the text's face where
+  // the image has no such outline face.
+  const draw::OutlineFace outlines = image_.NearestOutlines(choices_.kind, 0);
+  std::int64_t capitals =
+      outlines.Valid()
+          ? (std::int64_t{draw::LetterPainter::CapitalsAt(outlines, static_cast<draw::Fixed>(step) * draw::kFixedOne)} +
+             32) /
+                64
+          : 0;
+  if (capitals <= 0) {
+    capitals = std::max<std::int64_t>(ofText.Ascent(), 1);
+  }
+  const std::int64_t down = (std::int64_t{lines - 1U} * LineHeightOf(said)) + capitals;
+  const std::int64_t across =
+      std::max<std::int64_t>(((std::int64_t{picture->width} * down) + (picture->height / 2)) / picture->height, 1);
+  const std::int64_t space = (std::int64_t{step} + 1) / 3;
+  const std::int64_t taken = across + space;
+  const Sides sides = SidesOf(said);
+  if (down > UINT16_MAX || sides.rest < (std::int64_t{choices_.pageWidth} / 10) + taken) {
+    return false;
+  }
+  dropped.lines = lines;
+  dropped.width = static_cast<std::uint16_t>(taken);
+  dropped.across = static_cast<std::uint16_t>(across);
+  dropped.down = static_cast<std::uint16_t>(down);
+  dropped.above = static_cast<std::int32_t>(capitals);
+  return true;
+}
+
+void FaceSetting::MeasureDroppedPicture(const epub::SegmentBlock& block, const epub::StyleLength& width,
+                                        const epub::StyleLength& height, const epub::SegmentPicture* picture,
+                                        DroppedMeasures& measures) noexcept {
+  measures = DroppedMeasures{};
+  DroppedPicture dropped;
+  if (Dropped(block, width, height, picture, dropped)) {
+    measures.lines = dropped.lines;
+    measures.width = static_cast<std::uint16_t>(
+        std::min<std::uint32_t>(std::uint32_t{dropped.width} * FaceMeasure::kUnitsToAPixel, 65535));
+  }
+}
+
 bool FaceSetting::Marker(const epub::SegmentBlock& block, std::uint16_t style, ListMarker& marker) noexcept {
   marker = ListMarker{};
   if ((block.style.has & epub::kBlockMarker) == 0 || stepCount_ == 0) {

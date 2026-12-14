@@ -220,6 +220,10 @@ bool PageDrawer::Step() noexcept {
           break;
         }
         case ItemKind::kPicture:
+          if (capital_.TakesPicture() && DropPicture(item)) {
+            blockSeen_ = true;
+            break;
+          }
           if (capital_.Gathering()) {
             CapitalSettled();
           }
@@ -295,6 +299,7 @@ void PageDrawer::BlockBegun() noexcept {
 void PageDrawer::CapitalSettled() noexcept {
   capital_.End();
   dropped_ = capital_.Started() && setting_.Dropped(head_, capital_.Run(), capital_.Capital(), letter_);
+  droppedWidth_ = letter_.width;
   // The drawer draws it only where the block's first line is on the page, as
   // the next line to draw.
   if (!dropped_ || lineAt_ >= lines_.size() || lines_[lineAt_].block != block_ ||
@@ -313,6 +318,38 @@ void PageDrawer::CapitalSettled() noexcept {
   fillUs_ = 0;
   afterLetter_ = draw_;
   draw_ = Draw::kLetter;
+}
+
+bool PageDrawer::DropPicture(const epub::SegmentItem& item) noexcept {
+  capital_.End();
+  epub::SegmentPicture sized;
+  bool found = false;
+  const bool known = item.picture != epub::kSegmentNoPicture &&
+                     reader_->ReadPicture(item.picture, sized, found) == epub::SegmentStatus::kOk && found;
+  layout::DroppedPicture picture;
+  dropped_ = setting_.Dropped(head_, item.width, item.height, known ? &sized : nullptr, picture);
+  if (!dropped_) {
+    return false;
+  }
+  droppedWidth_ = picture.width;
+  ++characters_;  // It is one character of the block, as the pager counted it.
+  // The drawer places it only where the block's first line is on the page, as
+  // the next line to draw.
+  if (lineAt_ >= lines_.size() || lines_[lineAt_].block != block_ || !lines_[lineAt_].Is(layout::kLineFirst) ||
+      lineOpen_) {
+    return true;
+  }
+  // On the side of the block where lines start, as a letter is, with its top
+  // level with the tops of the first line's capitals.
+  const std::int32_t left = margin_ + place_.restLeft;
+  const std::int32_t x = head_.style.direction != 0 ? left + place_.restWidth - picture.across : left;
+  const std::uint32_t top = std::min<std::uint32_t>(lines_[lineAt_].top, height_);
+  const std::int32_t y = top_ + static_cast<std::int32_t>(top) + setting_.Baseline(head_, lineHeight_) - picture.above;
+  const std::uint32_t index = pictures_->Add(item.picture, picture.across, picture.down);
+  if (index == PagePictures::kNone || !panel_->PlacePicture(index, x, y, picture.across, picture.down)) {
+    ++left_.pictures;
+  }
+  return true;
 }
 
 void PageDrawer::GoOn(Draw next) noexcept {
@@ -431,8 +468,8 @@ void PageDrawer::OpenLine(const ChapterLine& line) noexcept {
   // no indent.
   const bool beside = line.beside != 0 && dropped_;
   if (beside) {
-    available = std::max<std::int32_t>(place_.restWidth - letter_.width, 0);
-    pen = margin_ + place_.restLeft + (head_.style.direction != 0 ? 0 : letter_.width);
+    available = std::max<std::int32_t>(place_.restWidth - droppedWidth_, 0);
+    pen = margin_ + place_.restLeft + (head_.style.direction != 0 ? 0 : droppedWidth_);
   }
   if (line.room != 0) {
     // In a row of a table laid out side by side: within its cell's columns,

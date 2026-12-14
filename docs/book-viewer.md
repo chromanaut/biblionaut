@@ -206,7 +206,7 @@ The application passes that level to the viewer, and the line shows nothing at t
 - **The viewer makes a bundle for a book that has no bundle it can use when the book is opened** ([Books without a usable bundle](#books-without-a-usable-bundle)), and then opens the book like any other: at the place where it was left, if one was saved for the same EPUB, and from its start otherwise.
 - **The drawer draws a page by reading the chapter again** ([The page drawer](page-drawer.md)).
   The pager records which lines are on a page but not their text, so the drawer reads the blocks of those lines again and places each line's glyphs where the block and the line's top put them.
-  It also draws a drop cap beside its lines, the marker before a list item, a rule's line, the lines under and through text, and a picture that stands by itself, each as the face setting lays it out.
+  It also draws a drop cap of letters or of a picture beside its lines, the marker before a list item, a rule's line, the lines under and through text, and a picture that stands by itself, each as the face setting lays it out.
   The drawer does not draw a capital, a marker or a line that there is no room left for, and a log line after the page's line reports it.
 - **The viewer makes a page's pictures before it shows the page.**
   Once the drawer has placed the page's glyphs, the viewer makes the page's pictures that the picture cache does not have from the book's EPUB, one step at a time, and then shows the page with them ([Page pictures](page-pictures.md)).
@@ -574,7 +574,7 @@ The pages are the ones the desktop shows for the same bundle.
   - about 16 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
   - about 10 KB for importing chapters and making bundles ([The shelf importer](shelf-importer.md));
   - about 7 KB for finding its pages ([The page finder](page-finder.md));
-  - about 8 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
+  - about 9 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
   - about 2 KB for the menu, its drawing and the actions ([Actions and menus](menus.md));
   - about 4 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.

@@ -159,6 +159,20 @@
 //     alphabets (U+0041 to U+024F, U+0370 to U+052F and U+1E00 to U+1FFF,
 //     excluding the signs among them), and for a first letter's style, a digit
 //     as well.
+//   - A drop cap that is a picture in a floated block of its own, before the
+//     paragraph (`<div class="figleft"><img alt="A"/></div><p>LICE was`). A
+//     picture that stands alone in a block inside a floated block element, and
+//     in no table cell and no link, may be one if its `alt` is one letter, with
+//     or without one or two quotation marks before it: the letter that the
+//     picture stands for. The importer holds such a picture until the next
+//     block begins. If text begins that block, and the block is a paragraph
+//     that is not floated, is in no cell and has no drop cap of its own (no
+//     first-letter style and no floated text at its start), the picture is the
+//     paragraph's first character and its drop cap: the paragraph begins where
+//     the picture's block began, and nothing else of the picture's block is
+//     kept. Otherwise the importer writes the picture as the block it was,
+//     before the next block. An id between the two blocks is at the start of
+//     whichever block the importer writes next.
 //
 // A block's place in the document is where the last tag before its first text
 // began, whether that tag opens or closes an element. For a block that an `hr`,
@@ -344,9 +358,10 @@ class BundlePictures final : public BookPictures {
 // (epub/mark_composer.h); 4 when a quotation (`q`) had the quotation marks
 // that CSS generates for it (epub/quote_marks.h); 5 when the text, line ends
 // and rules inside a drawing (`svg`) were left out (epub/document_blocks.h);
-// and it is 6 since CSS `white-space` decides which text keeps its white
-// space or its line ends (epub/style_stack.h).
-inline constexpr std::uint16_t kImportTextRules = 6;
+// 6 when CSS `white-space` decided which text keeps its white space or its
+// line ends (epub/style_stack.h); and it is 7 since a floated picture that
+// stands for a paragraph's first letter is that paragraph's drop cap.
+inline constexpr std::uint16_t kImportTextRules = 7;
 inline constexpr std::uint16_t kImportVersion = 13;
 
 // The record of a document of the spine that the importer does not import at
@@ -591,6 +606,12 @@ class ChapterImporter final : private XmlHandler {
     RunStyle firstRun;          // and their style;
     bool firstPicture = false;  // or whether it begins with a picture, which is this.
     HeldPicture picture;
+    // A picture that stood alone in a floated block, which the importer holds
+    // in `picture` until the next block begins, because it may be that block's
+    // drop cap: its own block's record, and where that block began.
+    bool floatedPicture = false;
+    std::uint32_t floatedBegan = 0;
+    BlockRecord floatedRecord;
 
     std::uint32_t pictures = 0;         // Pictures written,
     std::uint32_t picturesUnknown = 0;  // of them those that are not the book's,
@@ -645,9 +666,14 @@ class ChapterImporter final : private XmlHandler {
   void OnEntity(std::string_view name) noexcept override;
 
   // Applies to the segment what DocumentBlocks reported for a call: a block
-  // ended, or a block began.
+  // ended, or a block began. `text` is true where text begins the block.
   void Ended() noexcept;
-  void Began() noexcept;
+  void Began(bool text = false) noexcept;
+  // Whether the waiting block, which holds nothing but a picture, may be the
+  // drop cap of the paragraph that follows it.
+  bool MayBeDropped() const noexcept;
+  // Writes the floated picture that the importer holds as the block it was.
+  void WriteFloatedPicture() noexcept;
   // Receives text of the document as the parser reports it, composes it
   // (MarkComposer), and passes it to Told().
   void Tell(std::string_view text) noexcept;

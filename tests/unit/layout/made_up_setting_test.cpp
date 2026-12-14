@@ -480,6 +480,60 @@ TEST(MadeUpSetting, DoesNotDropACapitalThatWouldLeaveALineNarrowerThanATenthOfTh
   EXPECT_EQ(DroppedOf(3000, "T", style).lines, 2);
 }
 
+// The measures of a drop cap that is a picture of the given size, declared as
+// high as `height`, in a block of `style`.
+DroppedMeasures DroppedPictureOf(std::uint16_t width, std::uint16_t height, const StyleLength& declared = {},
+                                 const BlockStyle& style = {}, bool sized = true) {
+  MadeUpSetting setting({}, kNoSpacingLimits);
+  SegmentBlock block;
+  block.style = style;
+  const SegmentPicture picture{.number = 1, .width = width, .height = height, .sized = sized};
+  DroppedMeasures measures{.lines = 9, .width = 9};
+  setting.MeasureDroppedPicture(block, {}, declared, &picture, measures);
+  return measures;
+}
+
+TEST(MadeUpSetting, DropsAPictureAsHighAsTheLinesItsSizeCallsForAndAsWideAsThatMakesIt) {
+  // A picture of 40 by 40 pixels is two and a half times a book's 16: two
+  // lines of 20, so 40 high and 40 wide, which is 160 quarters, and 16 more.
+  EXPECT_EQ(DroppedPictureOf(40, 40).lines, 2);
+  EXPECT_EQ(DroppedPictureOf(40, 40).width, 160 + 16);
+  // One of 71 by 75 stands beside three lines: 60 high, and 56.8 wide.
+  EXPECT_EQ(DroppedPictureOf(71, 75).lines, 3);
+  EXPECT_EQ(DroppedPictureOf(71, 75).width, 227 + 16);
+  // Declared 2 em high, it stands beside two: 40 high, and 37.87 wide.
+  const StyleLength twoEm{.em = 128, .px = 0, .percent = 0};
+  EXPECT_EQ(DroppedPictureOf(71, 75, twoEm).lines, 2);
+  EXPECT_EQ(DroppedPictureOf(71, 75, twoEm).width, 151 + 16);
+  // In a block whose text is twice as large, the lines are 40 apart.
+  BlockStyle large;
+  large.has = bn::epub::kBlockSize;
+  large.size = 2000;
+  EXPECT_EQ(DroppedPictureOf(40, 40, {}, large).lines, 2);
+  EXPECT_EQ(DroppedPictureOf(40, 40, {}, large).width, 320 + 16);
+}
+
+TEST(MadeUpSetting, DropsNoPictureThatCallsForNoLineOrWouldLeaveALineNarrowerThanATenthOfThePage) {
+  // Too small, too wide, and of a size that the chapter does not record.
+  EXPECT_EQ(DroppedPictureOf(20, 28).lines, 0);
+  EXPECT_EQ(DroppedPictureOf(20, 28).width, 0);
+  EXPECT_EQ(DroppedPictureOf(161, 75).lines, 0);
+  EXPECT_EQ(DroppedPictureOf(40, 40, {}, {}, false).lines, 0);
+  MadeUpSetting setting({}, kNoSpacingLimits);
+  DroppedMeasures measures{.lines = 9, .width = 9};
+  setting.MeasureDroppedPicture(SegmentBlock{}, {}, {}, nullptr, measures);
+  EXPECT_EQ(measures.lines, 0);
+  EXPECT_EQ(measures.width, 0);
+  // In a block 352 wide, a picture that takes 176 leaves 176, a tenth of the
+  // page. In a block 348 wide, it leaves less than that.
+  BlockStyle style;
+  style.marginLeft = {.em = 0, .px = 2 * (1760 - 352), .percent = 0};
+  EXPECT_EQ(DroppedPictureOf(40, 40, {}, style).lines, 2);
+  style.marginLeft.px = 2 * (1760 - 348);
+  EXPECT_EQ(DroppedPictureOf(40, 40, {}, style).lines, 0);
+  EXPECT_EQ(DroppedPictureOf(40, 40, {}, style).width, 0);
+}
+
 TEST(MadeUpSetting, FitsAPictureToThePageOrUsesItsDeclaredHeight) {
   MadeUpSetting setting({});  // A page 440 pixels wide and 760 high.
   const SegmentBlock block;

@@ -89,7 +89,8 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   A rowspan beyond those columns holds nothing in the rows below.
   `TablesLeftOut()` counts each such table and rowspan.
   The code that lays out the table decides the widths of the columns.
-- **Drop caps**, in the two ways a book writes one.
+- **Drop caps**, in the two ways a book writes one inside its paragraph.
+  The importer finds a third itself: a picture in a floated block before the paragraph ([Importing a chapter](chapter-import.md)).
   A block's record carries the first-letter style (`p::first-letter`) of the nearest enclosing element that has such a style and whose first block it is, and whether that rule floats the letter.
   A block also records that it begins floated if its first text is inside a floated inline element (`<span class="dropcap">`), and the call that closes that element reports where the floated text ends (`BlockChange::floatEnds`).
   The code that reads the text decides which of these are capitals rather than a bullet or a number.

@@ -2791,6 +2791,20 @@ def face_setting_seeds() -> None:
           + bytes([7]) + capital(b"T") + capital(quote + b"T", 3000, 0, 1))
     write("face_setting", "capitals-in-images-with-no-outlines",
           head(image=2, size=40) + block() + capital(b"T") + capital(b"W", 5000))
+
+    # A picture that may be a drop cap, which the target asks of every picture: its declared width and height, its
+    # own size, and whether the chapter records that size. Pictures that stand beside three lines and two, by their
+    # own size and by a declared one; pictures too small, too wide and of no size; a block too narrow for the lines
+    # beside one; and a block of larger text.
+    def initial(wide: int, high: int, of: int = 3, width: bytes = b"", height: bytes = b"") -> bytes:
+        return bytes([2]) + (width or length()) + (height or length()) + struct.pack("<HH", wide, high) + bytes([of])
+
+    initials = (initial(71, 75) + initial(40, 40) + initial(71, 75, height=length(0, 1))
+                + initial(71, 75, width=length(0, 1)) + initial(20, 28) + initial(161, 75) + initial(40, 40, 1)
+                + initial(40, 40, 2) + initial(0, 40) + block(left=length(0, 0, 40), right=length(0, 0, 40))
+                + initial(71, 75) + block(1500, multiple=2000) + initial(100, 300))
+    write("face_setting", "pictures-dropped", head(size=30) + block() + initials)
+    write("face_setting", "pictures-dropped-in-an-image-with-no-outlines", head(image=2, size=40) + block() + initials)
     def told(tables: tuple[bytes, bytes], fallback: bytes, book: bytes, chapter: list[bytes]) -> bytes:
         """A request that reports a chapter's languages: the tags of the two hyphenators' tables, the reader's
         default language, the book's language, and the chapter's languages."""
@@ -3800,6 +3814,17 @@ def chapter_pager_seeds() -> None:
     written("a-capital-dropped", begin(dropped=1, before=10) + style(4) + said(b"O") + style(0) + said(b"nce ")
             + made(40) + end + begin() + made(20) + end + begin(dropped=1) + said(b"Entered ") + made(30) + end,
             places=0x0102)
+    # A drop cap that is a picture. By the target's rules, a picture with an odd number has a size, and stands
+    # beside as many lines as its height modulo 11: picture 1 beside 4, picture 5 beside 3, and picture 3 beside 9
+    # but wider than the page's text, so it is not dropped. Picture 2 has no size.
+    written("pictures-dropped", begin(dropped=1, before=10) + picture(1) + said(b"lice ") + made(40) + end
+            + begin(dropped=1) + picture(3) + made(20) + end + begin(dropped=1) + picture(2) + made(20) + end
+            + begin(4, dropped=1) + picture(5) + said(b" a caption ") + made(10) + end
+            + begin(4, dropped=1) + picture(3) + end + begin(dropped=2) + style(1) + picture(1, 30) + made(3) + end,
+            places=0x0102)
+    written("pictures-dropped-on-short-pages", b"".join(begin(dropped=1) + picture(1 + (number % 6)) + made(6 + number)
+                                                        + end + begin() + made(4) + end for number in range(10)),
+            height=58, places=0x2468)
     written("capitals-on-short-pages", b"".join(begin(dropped=1) + said(b"E") + style(number & 3) + made(6 + number)
                                                 + end + begin() + made(4) + end for number in range(10)),
             height=58, places=0x2468)
@@ -4610,7 +4635,19 @@ def chapter_import_seeds() -> None:
                 "More.</p><p><span class='d'><img alt='" + "a" * 70 + "'/></span>Long.</p>"
                 "<p><span class='d' id='od'>D<a id='id'/></span>ropped.</p><p><span class='d'>E<br/></span>Line end.</p>"
                 "<p><span class='d'><b>&ldquo;</b>G</span>Apart.</p><div><span class='d'>H<p>A block inside.</p></span>"
-                "</div><p><span class='d'>&#7842;</span> and <span class='d'>&#7944;</span>.</p>")
+                "</div><p><span class='d'>&#7842;</span> and <span class='d'>&#7944;</span>.</p>"
+                # A floated block that holds one picture, before a paragraph that takes it as its drop cap and
+                # before what does not.
+                "<div class='d' id='fb'><img src='a.png' alt='A' id='fp'/></div><a id='be'/><p id='ta'>LICE.</p>"
+                "<div class='d'> <img alt='&#8220;C'/> </div> <div>URIOUSER.</div>"
+                "<div class='d'><img alt='&#8220;&#8216;&#8217;T'/></div><p>Three marks.</p>"
+                "<div class='d'><img alt='Gryphon'/></div><p>A word.</p><div class='d'><img alt='B'/></div>"
+                "<h3 id='ha'>A heading.</h3><div class='d'><img alt='E'/></div><p><img alt='x'/>A picture.</p>"
+                "<div class='d'><img alt='G'/></div><p class='f'>A first letter.</p><div class='d'><img alt='I'/>"
+                "</div><p class='d'>Floated.</p><div class='d'><img alt='J'/></div><table><tr><td>A cell.</td></tr>"
+                "</table><div class='d'><a href='#l'><img alt='L'/></a></div><p>A link.</p>"
+                "<div class='d'><img alt='O'/></div><div class='d'><img alt='P'/></div><p>NLY the second.</p>"
+                "<div class='d'><img alt='R'/>x</div><p>Text beside it.</p><div class='d'><img alt='Z'/></div>")
     blocks = ("<h1>Heading</h1><p class='c'>Centred</p><ol start='4'><li>Four</li><li><p>Five</p><p>Again</p></li></ol>"
               "<ul><li>One<ul><li>Inside</li></ul></li></ul><blockquote><p>Quoted</p></blockquote><hr/>"
               "<table><tr><th>Head</th><td>Cell <p>and a paragraph</p></td></tr></table><p dir='rtl'>Right to left</p>"

@@ -168,6 +168,23 @@ bool IsLetter(std::uint32_t character) noexcept {
          (character >= 0x1E00 && character <= 0x1FFF);
 }
 
+// Whether `alt` is one letter, with or without one or two quotation marks
+// before it, and nothing else: the alternative text of a picture that stands
+// for a paragraph's first letter.
+bool IsOneLetter(std::string_view alt) noexcept {
+  for (unsigned marks = 0; !alt.empty(); ++marks) {
+    const std::uint32_t character = CharacterOf(alt);
+    alt.remove_prefix(std::min(core::CharacterBytes(alt.front()), alt.size()));
+    if (IsLetter(character)) {
+      return alt.empty();
+    }
+    if (!IsMark(character) || marks == 2) {
+      return false;
+    }
+  }
+  return false;
+}
+
 // Finds the value of an `href`, with or without a prefix (`xlink:href`).
 // Returns false if the element has none.
 bool FindHref(const XmlAttributes& attributes, std::string_view& value) noexcept {
@@ -590,6 +607,9 @@ bool ChapterImporter::StepDocument() noexcept {
   if (blocks_.HasBlock()) {
     Ended();
   }
+  if (hand_.floatedPicture) {
+    WriteFloatedPicture();  // No block follows it.
+  }
   if (status_ != ImportStatus::kOk) {
     return End(status_);
   }
@@ -729,9 +749,20 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
   return style;
 }
 
-void ChapterImporter::Began() noexcept {
-  hand_.record = blocks_.Record();
-  hand_.began = hand_.tag;
+void ChapterImporter::Began(bool text) noexcept {
+  // A floated picture that the importer holds is the drop cap of a paragraph
+  // that text begins, unless the paragraph is floated, is in a cell or has a
+  // drop cap of its own. Before any other block, the importer writes the
+  // picture as the block it was.
+  const BlockRecord& next = blocks_.Record();
+  const bool drops = hand_.floatedPicture && text && next.kind == BlockKind::kParagraph && !next.floated &&
+                     !next.inCell && !next.beginsFloated && !next.hasFirstLetter;
+  if (hand_.floatedPicture && !drops) {
+    WriteFloatedPicture();
+  }
+  hand_.floatedPicture = false;
+  hand_.record = next;
+  hand_.began = drops ? hand_.floatedBegan : hand_.tag;
   hand_.size = hand_.record.size;
   hand_.run = {};
   // DocumentBlocks never reports either for a rule.
@@ -739,8 +770,29 @@ void ChapterImporter::Began() noexcept {
                   : hand_.record.hasFirstLetter                ? Waiting::kLetter
                   : hand_.record.kind == BlockKind::kParagraph ? Waiting::kAlone
                                                                : Waiting::kNothing;
-  if (hand_.waiting == Waiting::kNothing) {
+  if (drops) {
+    hand_.firstPicture = true;  // The picture is the block's first character.
+    Settle(1, false);
+  } else if (hand_.waiting == Waiting::kNothing) {
     Settle(0, false);
+  }
+}
+
+bool ChapterImporter::MayBeDropped() const noexcept {
+  return hand_.record.floated && !hand_.record.inCell && hand_.linkFrom == kNotHeld &&
+         IsOneLetter({hand_.picture.alt.data(), hand_.picture.altFill});
+}
+
+void ChapterImporter::WriteFloatedPicture() noexcept {
+  hand_.floatedPicture = false;
+  hand_.record = hand_.floatedRecord;
+  hand_.began = hand_.floatedBegan;
+  hand_.waiting = Waiting::kAlone;
+  hand_.firstPicture = true;
+  Settle(0, false, true);
+  if (hand_.inBlock) {
+    hand_.inBlock = false;
+    static_cast<void>(Wrote(writer_.EndBlock()));
   }
 }
 
@@ -840,7 +892,15 @@ void ChapterImporter::SettleFloated() noexcept {
 }
 
 void ChapterImporter::Ended() noexcept {
-  if (hand_.waiting == Waiting::kAlone && hand_.firstPicture) {
+  if (hand_.waiting == Waiting::kAlone && hand_.firstPicture && MayBeDropped()) {
+    // Nothing but a picture that may be the next paragraph's drop cap: the
+    // importer holds it until the next block begins.
+    hand_.floatedPicture = true;
+    hand_.floatedRecord = hand_.record;
+    hand_.floatedBegan = hand_.began;
+    hand_.waiting = Waiting::kNothing;
+    hand_.firstPicture = false;
+  } else if (hand_.waiting == Waiting::kAlone && hand_.firstPicture) {
     Settle(0, false, true);  // Nothing but its picture.
   } else if (hand_.waiting != Waiting::kNothing) {
     Settle(0, false);
@@ -1124,7 +1184,7 @@ void ChapterImporter::AsWritten(std::string_view text) noexcept {
 void ChapterImporter::Told(std::string_view text) noexcept {
   const BlockChange change = blocks_.Text(text);
   if (change.begins) {
-    Began();
+    Began(true);
   }
   const StyleWhiteSpace whiteSpace = blocks_.WhiteSpaceNow();
   if (!change.shown) {

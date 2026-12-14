@@ -196,7 +196,41 @@ class Chapter:
         self.headed = 0
         self.in_cell: tuple | None = None
         self.row_first = self.table_first = self.first_row = 0
-        written = [self.write(block) for block in self.made]
+        # A floated block that holds nothing but a picture standing for a letter waits for the block after it. If
+        # text begins that block, and it is a plain paragraph, the picture is its first character and its drop cap,
+        # and the picture's block is not written. Otherwise the picture's block is written as it is. Either way,
+        # the ids between the two blocks are at the start of whichever block is written next.
+        blocks, self.made = self.made, []
+        written = []
+        self.pictures_carried = self.pictures_not_carried = 0
+        at = 0
+        while at < len(blocks):
+            block = blocks[at]
+            after = blocks[at + 1] if at + 1 < len(blocks) else None
+            at += 1
+            if not self.may_be_dropped(block):
+                self.made.append(block)
+                written.append(self.write(block))
+            elif after is not None and self.takes_picture(after):
+                picture = next(thing for thing in block["things"] if thing[0] == "picture")
+                inside = [thing[1] for thing in block["things"] if thing[0] == "id"]
+                links = [thing for thing in block["things"] if thing[0] in ("a", "/a")]
+                merged = dict(after, source=block["source"], ids=block["ids"] + inside + after["ids"],
+                              things=links + after["things"], carried=picture)
+                self.made.append(merged)
+                written.append(self.write(merged))
+                self.pictures_carried += 1
+                at += 1
+            else:
+                self.pictures_not_carried += 1
+                late = self.after if after is None else after["ids"]
+                if after is None:
+                    self.after = []
+                else:
+                    after["ids"] = []
+                self.made.append(block)
+                head, items, ids = self.write(block)
+                written.append((head, items, ids + [(0, name) for name in late]))
 
         # The languages, in the order a style item first names each.
         named: list[int] = []
@@ -391,7 +425,7 @@ class Chapter:
         before: list[str] = []   # White space as written since the last block or boundary.
         waiting: list[bytes] = []  # Ids met between blocks: they are at the start of the next.
         links: list[tuple] = []  # `a`s opened and closed between blocks: the first things of the next.
-        for event in self.events:
+        for number, event in enumerate(self.events):
             what = event[0]
             if what == "tag":
                 tag = event[1]
@@ -401,8 +435,10 @@ class Chapter:
                 block = None
                 before = []
             elif what == "begin":
+                # What began the block is the event after this one.
+                by_text = number + 1 < len(self.events) and self.events[number + 1][0] == "text"
                 block = {"fact": self.blocks.facts[event[1]], "source": tag, "before": before, "ids": waiting,
-                         "things": links}
+                         "things": links, "by_text": by_text}
                 self.made.append(block)
                 before, waiting, links = [], [], []
             elif what in ("a", "/a"):
@@ -429,6 +465,49 @@ class Chapter:
                 block["things"].append(event)
         self.after = waiting
         self.trailing = links
+
+    def may_be_dropped(self, block: dict) -> bool:
+        """Whether a block holds nothing but a picture that may be the drop cap of the paragraph after it: a paragraph
+        inside a floated block element, in no cell, with no drop cap of its own, whose only content is one picture
+        that no link is open around, and whose `alt` is one letter with at most two quotation marks before it."""
+        fact = block["fact"]
+        if fact["kind"] != "paragraph" or not fact["floated"] or fact["cell"] is not None or \
+                fact["holder"] is not None or fact["letter"] is not None:
+            return False
+        open_links: list[int] = []
+        pictures = []
+        as_written = list(block["before"])  # White space as written before the picture, which the importer holds.
+        for thing in block["things"]:
+            if thing[0] == "a" and thing[2] is not None:
+                open_links.append(thing[1])
+            elif thing[0] == "/a" and thing[1] in open_links:
+                open_links.remove(thing[1])
+            elif thing[0] == "picture":
+                if open_links or pictures or self.held(as_written)[0]:
+                    return False
+                pictures.append(thing)
+            elif thing[0] in ("br", "line end") or (thing[0] == "character" and thing[1] not in BLANK):
+                return False
+            elif thing[0] == "character" and thing[2]:
+                if pictures:
+                    return False  # White space as written after the picture is text.
+                as_written.append(thing[1])
+        if len(pictures) != 1:
+            return False
+        alt = pictures[0][1].decode("utf-8", "replace")
+        marks = 0
+        while alt and ord(alt[0]) in MARKS and marks < 2:
+            alt = alt[1:]
+            marks += 1
+        return len(alt) == 1 and is_letter(alt)
+
+    @staticmethod
+    def takes_picture(block: dict) -> bool:
+        """Whether a block takes the floated picture before it as its drop cap: a paragraph that text begins, that
+        is not floated, is in no cell, and has no drop cap of its own."""
+        fact = block["fact"]
+        return block["by_text"] and fact["kind"] == "paragraph" and not fact["floated"] and \
+            fact["cell"] is None and fact["holder"] is None and fact["letter"] is None
 
     def run_of(self, text, size: int) -> tuple:
         """Returns the style of text as a style item records it: its size relative to its block's size, and its
@@ -587,6 +666,10 @@ class Chapter:
                             settled, alone = at, False
                             break
                         link = {"element": thing[1], "begun": False}
+        # The floated picture that stood before the block is its first character, and its drop cap.
+        carried = block.get("carried")
+        if carried is not None:
+            dropped = 1
         self.dropped += 1 if dropped else 0
 
         # The items, and where each id stands: at the block's start until the block's first characters are
@@ -596,6 +679,13 @@ class Chapter:
         ids: list[tuple] = [(0, name) for name in block["ids"]]
         into = 0
         run = PLAIN
+        if carried is not None:
+            items.append(("picture", carried[1], carried[3], 1))
+            into = 1
+            self.pictures_written += 1
+            self.pictures_unknown += 1 if carried[3][0] == NO_PICTURE else 0
+            if carried[3][0] != NO_PICTURE:
+                self.numbers.add(carried[3][0])
         for at, thing in enumerate(out):
             if thing[0] in ("a", "/a"):
                 if self.follow_link(thing):
@@ -913,6 +1003,36 @@ x<sup class="level">2</sup>, <b>and bold all the same</b>.</p><h2 class="not">No
 <p><span class="drop gone">X</span><span class="drop">Y</span>After something hidden.</p>
 <p><span class="drop">&Auml;</span>hnlich, <span class="drop">Z</span> not at the start.</p>
 <p><span class="drop">&#7842;</span> and <span class="drop">&#7944;</span>: further alphabets.</p>
+<h2>Capitals that are floated pictures</h2>
+<div class="drop"><img src="a.png" alt="A"/></div><p>LICE: the picture is the paragraph's capital.</p>
+<div class="drop" id="floated-block"> <img src="a.png" alt="&#8220;C" id="floated-picture"/> <a id="in-floated"/></div>
+<a id="between-blocks"/> <div id="takes-it"> URIOUSER: marks, white space and ids.</div>
+<div class="drop"><img src="a.png" alt="&#8220;&#8216;T"/></div><p><b>HEY</b> were two marks.</p>
+<div class="drop"><img src="a.png" alt="&#8220;&#8216;&#8217;T"/></div><p>Three marks are too many.</p>
+<div class="drop"><img src="a.png" alt="Gryphon"/></div><p>A word is no letter.</p>
+<div class="drop"><img src="a.png" alt="7"/></div><p>Nor is a digit.</p>
+<div class="drop"><img src="a.png" alt=""/></div><p>Nor nothing.</p><div class="drop"><img src="a.png"/></div><p>Nor none.</p>
+<div class="drop"><img src="a.png" alt="B"/></div><h3 id="heading-after">A heading takes none.</h3>
+<div class="drop"><img src="a.png" alt="D"/></div><ul><li>Nor a list item.</li></ul>
+<div class="drop"><img src="a.png" alt="E"/></div><a id="before-picture"/><p><img src="b.png" alt="x"/>Nor what a picture begins.</p>
+<div class="drop"><img src="a.png" alt="F"/></div><p><br/>Nor what a line end begins.</p>
+<div class="drop"><img src="a.png" alt="G"/></div><p class="first">Nor what has a first letter.</p>
+<div class="drop"><img src="a.png" alt="H"/></div><p><span class="drop">N</span>or what begins floated.</p>
+<div class="drop"><img src="a.png" alt="I"/></div><p class="drop">Nor a floated paragraph.</p>
+<div class="drop"><img src="a.png" alt="J"/></div><table><tr><td>Nor a cell.</td></tr></table>
+<table><tr><td><div class="drop"><img src="a.png" alt="K"/></div><p>Nor in a cell.</p></td></tr></table>
+<div class="drop"><a href="#one"><img src="a.png" alt="L"/></a></div><p>Nor a picture in a link.</p>
+<a href="#one"><div class="drop"><img src="a.png" alt="M"/></div><p>Nor in a link around both.</p></a>
+<div class="drop"><a id="anchor-only"><img src="a.png" alt="N"/></a></div><p>OT a link: an anchor.</p>
+<div class="drop"><img src="a.png" alt="O"/></div><div class="drop"><img src="a.png" alt="P"/></div><p>NLY the second.</p>
+<div class="drop"><img src="a.png" alt="Q"/></div><p></p><p class="gone">Hidden.</p><p>UIET blocks between.</p>
+<div class="drop"><img src="a.png" alt="R"/>x</div><p>Text beside the picture.</p>
+<div class="drop"><img src="a.png" alt="S"/><br/></div><p>A line end beside it.</p>
+<div class="drop"><img src="a.png" alt="T"/><img src="a.png" alt="U"/></div><p>Two pictures.</p>
+<div class="drop first"><img src="a.png" alt="V"/></div><p>A first letter of its own.</p>
+<pre class="drop">  <img src="a.png" alt="W"/></pre><p>White space as written before it.</p>
+<div class="drop"><img src="absent.png" alt="X"/></div><p>YLEM: a picture the book lacks.</p>
+<div class="drop"><img src="a.png" alt="&#201;"/></div><p>COLE.</p><div class="drop"><img src="a.png" alt="Z"/></div>
 <h2>Links</h2>
 <p>To <a href="blocks.xhtml#b1">another chapter</a>, <a href="#one">this one</a>, <a href="written.xhtml">its start</a>,
 <a href="?q=1">itself</a>, <a href="#">its start again</a>, <a href="../text/no-such-chapter.xhtml#x">a chapter the
@@ -1238,8 +1358,11 @@ def main() -> int:
                 expect({int(words[1]) for words in shown} - {NO_PICTURE} == set(pictures.values()) and
                        {words[2] for words in shown} == {"0", "1"} and len(declared) >= 9 and
                        chapter.figures["pictures_alone"] >= 7 and chapter.figures["pictures_unknown"] >= 20 and
-                       chapter.figures["pictures_sized"] == len(sizes) == 4,
-                       f"the document written for the test has too few pictures: {chapter.figures}, it shows the "
+                       chapter.figures["pictures_sized"] == len(sizes) == 4 and
+                       chapter.pictures_carried >= 8 and chapter.pictures_not_carried >= 10,
+                       f"the document written for the test has too few pictures: {chapter.figures}, "
+                       f"{chapter.pictures_carried} floated pictures that are the next paragraph's drop cap and "
+                       f"{chapter.pictures_not_carried} that could be and are not, it shows the "
                        f"numbers {sorted({int(words[1]) for words in shown})} of {sorted(pictures.values())}, "
                        f"{len(declared)} sizes declared")
                 # It also has links of every kind, some to places and some not, and one to a place whose name is too

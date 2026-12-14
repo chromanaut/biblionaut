@@ -170,6 +170,7 @@ It counts each drawing that had text, a line end or a rule in it, or no picture,
   Text, a line end or a second picture in the block makes it a paragraph with its pictures inline.
   A heading, a list item or a table cell that holds nothing but a picture keeps its kind, because its kind carries information that a picture block would lose, and its picture is inline.
   The same holds for a block whose first letter has its own style, or that begins with floated text, because either may be a drop cap.
+  A picture that stands alone in a floated block and stands for a letter may be the next paragraph's drop cap instead (Drop caps, below).
 
 To know that a paragraph holds nothing but its picture, the importer holds the picture back until what follows settles the question, just as it holds back a block's first characters for a drop cap (below).
 
@@ -181,6 +182,9 @@ Between two blocks, it is at the start of the next block.
 In content that is not shown, the same rules apply.
 The importer places an id before white space that has not yet become a space.
 It places an id at the start of a block whose first characters may still turn out to be a drop cap, and at the start of a paragraph whose first picture may still turn out to be all the paragraph holds.
+While the importer holds a floated picture that may be the next paragraph's drop cap (Drop caps, below), it has written neither block.
+An id in the picture's block, or between the two blocks, is then at the start of the block that the importer writes next: the paragraph that takes the picture, or else the picture's own block.
+So the id of a heading that follows such a picture is at the start of the picture's block, one block before the heading.
 
 ## Links
 
@@ -211,7 +215,8 @@ The importer writes a link's text between a link start and a link end ([Segments
 
 ## Drop caps
 
-A book marks a drop cap in one of two ways, and `DocumentBlocks` reports which blocks may have one.
+A book marks a drop cap in one of three ways.
+`DocumentBlocks` reports which blocks may have one in the first two ways.
 The importer examines a block's first characters, and holds them back until it knows whether they are one:
 
 - **A first letter that a sheet styles separately** (`p::first-letter`).
@@ -220,6 +225,12 @@ The importer examines a block's first characters, and holds them back until it k
 - **Floated text at the start of a block** (`<span class="dropcap">`).
   The block records it if the floated text is at most one letter with one or two quotation marks before it, all styled alike, or one picture whose `alt` is at most 64 bytes.
   When a block has both a first-letter style and floated text, the importer treats it in this second way, and assigns its letter the style of the floated element.
+- **A picture alone in a floated block, before the paragraph** (`<div class="figleft"><img alt="A"/></div><p>LICE was beginning...</p>`), which is how many illustrated books mark a decorated initial.
+  The importer holds a picture that stands alone in its block if the block is inside a floated block element, is in no table cell, the picture is in no link, and its `alt` is one letter, with or without one or two quotation marks before it.
+  The `alt` tells an initial from an illustration that the book floats beside its text, whose `alt` describes it.
+  If text begins the next block, and that block is a paragraph that is not floated, is in no cell and has no drop cap of its own, the picture becomes the paragraph's first character and its drop cap.
+  The paragraph then begins where the picture's block began in the document, and keeps nothing else of that block: its style record is the paragraph's own.
+  Before any other block, and at the document's end, the importer writes the picture as the block it was.
 
 The block records the count in two bits of its "breaking and the rest" field (`kBreakDropped`): zero to three characters, which stay in the block's text like any others.
 A picture counts as one.
@@ -270,7 +281,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 6, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
+The first is 7, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).
@@ -446,6 +457,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
 - `tests/unit/epub/chapter_import_test.cpp` imports documents written for each rule above into a bundle on storage the test owns, and reads each chapter back with `SegmentReader`.
   It covers white space of every kind, `pre` text, text that `white-space` keeps as written or whose line ends it keeps, character names, text styles, languages, ids, pictures, each field of a block's record, where a block began, and every way a block does or does not begin with a drop cap.
   For pictures, it covers which of the book's pictures each one is, for every kind of address, their declared sizes, and each way a picture block stands alone or does not.
+  For a floated picture that stands for a letter, it covers the paragraph that takes it, each block that does not, each picture that the importer does not hold, and where the ids around it are.
   It also covers the sizes that the importer reads after it finishes the document, with no file, an unreadable file, a picture too large, a chapter cut short, and no sizer.
   For links, it covers links to other chapters, to places in their own document, out of the book, and to files that are not chapters, and links when the caller passes no `BookChapters`.
   It covers each way a link is a note reference, some links that are not note references, white space at a link's edges, and a place name too long to keep.

@@ -825,6 +825,61 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   lineHeight = before.lineHeight;
   askRun(RunStyle{});
 
+  // The same picture as a drop cap: what the setting promises of one that it
+  // drops.
+  const auto askDroppedPicture = [&](const StyleLength& width, const StyleLength& height,
+                                     const bn::epub::SegmentPicture* picture) {
+    const std::uint32_t set = setting.FacesSet();
+    const std::uint32_t givenUpBefore = setting.RunsGivenUp();
+    bn::layout::DroppedPicture capital;
+    const bool dropped = setting.Dropped(block, width, height, picture, capital);
+    bn::layout::DroppedMeasures told;
+    setting.MeasureDroppedPicture(block, width, height, picture, told);
+    BN_FUZZ_CHECK(setting.FacesSet() == set && setting.RunsGivenUp() == givenUpBefore,
+                  "asking of a picture that may be dropped changed the measure's numbers");
+    BN_FUZZ_CHECK(
+        told.lines == capital.lines &&
+            told.width == std::min<std::uint32_t>(std::uint32_t{capital.width} * FaceMeasure::kUnitsToAPixel, 65535),
+        "the pager is told otherwise than what the picture comes to");
+    if (!dropped) {
+      BN_FUZZ_CHECK(capital.lines == 0 && capital.width == 0, "a picture that is not dropped stands beside lines");
+      return;
+    }
+    BN_FUZZ_CHECK(picture != nullptr && picture->sized && picture->width != 0 && picture->height != 0,
+                  "a picture of no size was dropped");
+    // The size at which the book shows it, in CSS pixels, worked out again: a
+    // length is 64ths of an em of 16 pixels and 8ths of a pixel.
+    const auto declared = [](const StyleLength& length) {
+      const std::int64_t eighths = (std::int64_t{length.em} * 2) + length.px;
+      return eighths >= 4 ? (eighths + 4) / 8 : std::int64_t{0};
+    };
+    const std::int64_t own = picture->height;
+    const std::int64_t across = picture->width;
+    std::int64_t shownHigh = declared(height) > 0 ? declared(height) : own;
+    if (declared(width) > 0) {
+      const std::int64_t fromWidth = ((own * declared(width)) + (across / 2)) / across;
+      shownHigh = declared(height) > 0 ? std::min(fromWidth, declared(height)) : fromWidth;
+    }
+    shownHigh = std::max<std::int64_t>(shownHigh, 1);
+    const std::int64_t shownWide = std::max<std::int64_t>(((across * shownHigh) + (own / 2)) / own, 1);
+    const std::int64_t asLetter = (shownHigh * 1000) / 16;
+    const int lines = shownWide > 160 || asLetter < 1800 ? 0 : asLetter <= 4000 ? 2 : 3;
+    BN_FUZZ_CHECK(lines != 0 && capital.lines == lines,
+                  "a picture stands beside other lines than its size in the book calls for");
+    BN_FUZZ_CHECK(capital.above >= 1 && capital.down == (std::int64_t{lines - 1} * lineHeight) + capital.above,
+                  "a picture is not as high as all but one of its lines and what stands above the first baseline");
+    BN_FUZZ_CHECK(capital.across == std::max<std::int64_t>(((across * capital.down) + (own / 2)) / own, 1),
+                  "a picture that is dropped does not keep its shape");
+    const std::int64_t step = plain.StepFor(block.style.size, 1000);
+    BN_FUZZ_CHECK(capital.width == capital.across + ((step + 1) / 3),
+                  "the lines beside a picture are not narrower by it and a third of the step");
+    const std::int64_t rest = SidesOf(page, setting.Pixels(block.style.marginLeft),
+                                      setting.Pixels(block.style.marginRight), 0, false, spacing)
+                                  .rest;
+    BN_FUZZ_CHECK(rest >= (page / 10) + capital.width,
+                  "the lines beside a picture are narrower than a tenth of the page");
+  };
+
   const auto askCapital = [&](const RunStyle& run, std::span<const std::uint8_t> bytes) {
     const std::string_view capital(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     const std::uint32_t set = setting.FacesSet();
@@ -1026,6 +1081,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
           BN_FUZZ_CHECK(wide <= std::max<std::uint32_t>(setting.PlaceOf(block).firstWidth, 1),
                         "a picture is wider than its block's first line");
         }
+        askDroppedPicture(width, height, given ? &picture : nullptr);
         break;
       }
       default:

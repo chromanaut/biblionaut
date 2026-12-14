@@ -38,7 +38,6 @@
 //     element that was opened was closed;
 //   - the two readings report the same items and end the same way.
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>

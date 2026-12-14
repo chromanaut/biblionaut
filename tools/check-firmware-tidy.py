@@ -83,7 +83,14 @@ WARNING_POLICY_PREFIXES = ("-Werror", "-Wno-error")
 # structures are designed to be zero-initialized and then filled in. A zero
 # field means "use the default", including for enumerations that have no
 # member equal to zero, which is exactly what this rule objects to.
-DEVICE_CODE_EXEMPTIONS = "-bugprone-invalid-enum-default-initialization"
+#
+# misc-include-cleaner: the rule reports an include that a file does not use
+# in the build it is checked in. Device code is compiled for five boards and
+# under build switches that CI does not build, and an include that only
+# another of those needs reads as unused here; so does a header that ESP-IDF
+# requires before others (freertos/FreeRTOS.h) and the header of a setting
+# that a build leaves undefined (sdkconfig.h).
+DEVICE_CODE_EXEMPTIONS = "-bugprone-invalid-enum-default-initialization,-misc-include-cleaner"
 
 # clang reads this before each source file, so that it accepts the C
 # library's headers. Those headers define __noreturn as [[noreturn]] for C++

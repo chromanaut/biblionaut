@@ -9,7 +9,6 @@
 #include <string_view>
 
 #include "core/endian.h"
-#include "epub/book_bundle.h"
 #include "epub/segment.h"
 
 namespace bn::reader {

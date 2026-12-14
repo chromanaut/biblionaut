@@ -9,7 +9,6 @@
 #include <string_view>
 
 #include "core/text.h"
-#include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/style_stack.h"
 #include "epub/xml.h"

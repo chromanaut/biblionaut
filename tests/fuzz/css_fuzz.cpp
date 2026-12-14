@@ -40,7 +40,6 @@
 #include <string_view>
 #include <utility>
 
-#include "core/byte_source.h"
 #include "epub/css.h"
 #include "fuzz_support.h"
 

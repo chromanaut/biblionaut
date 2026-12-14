@@ -13,7 +13,6 @@
 #include "core/text.h"
 #include "core/utf8.h"
 #include "epub/bundle.h"
-#include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/document_blocks.h"
 #include "epub/document_sheets.h"

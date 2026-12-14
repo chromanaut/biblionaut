@@ -257,6 +257,12 @@ There are two clang-tidy runs because no single build compiles everything.
 The host run covers the portable parts, the desktop port with its window, the tools and the tests, and it leaves out the Clang Static Analyzer for the tests (`tests/.clang-tidy` explains why).
 The firmware run covers the device code under `hw/` and `app/firmware`, which nothing else checks, by translating the firmware's GCC compile commands into ones clang can use.
 
+Both runs report an include that its file does not use (`misc-include-cleaner`), so that includes do not accumulate as code moves between files.
+The check examines the file that is compiled, and not the headers that the file includes: nothing checks a header's own includes.
+The firmware run leaves device code out of this check, because device code is compiled for five boards and under build switches that CI does not build, and an include that only another of those builds needs reads as unused.
+It does not report an include that a file lacks, because that half of the check requires a direct include for every name of the standard library.
+A file that needs an include although it names nothing from it marks the line `// IWYU pragma: keep`, with the reason: `<new>` for placement new, and a header that only defines macros that later includes name.
+
 ## Two tasks at once
 
 `thread_tests` tests code that two tasks share, or that a task shares with an interrupt handler.

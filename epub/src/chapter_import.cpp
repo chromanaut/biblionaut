@@ -41,6 +41,7 @@ using segment_format::kEndBytes;
 using segment_format::kHead;
 using segment_format::kIndexRecord;
 using segment_format::kPage;
+using segment_format::kPictureBytes;
 using segment_format::kStyleBytes;
 
 // A rule and a one-character block after it (`<hr/>a`, six bytes of the
@@ -64,6 +65,16 @@ constexpr std::size_t kMostMarksBytes = ((XmlParser::kChunkBytes / 2) + 2) * kMo
 constexpr std::size_t kQuotationBytes = kHead + kStyleBytes + (2 * (kHead + kMostMarkBytes));
 static_assert(kQuotationBytes * 6 < (kRuleBytes + kCharacterBytes) * 4,
               "an empty quotation adds more to the segment for each byte than a rule and a character do");
+// A picture alone on its line writes at most two blocks, each a head with the
+// longest style record and an end: its own, with its picture item, and the
+// block after it that its element goes on in. That takes at least seven bytes
+// of the document, `<img/>` and a line end that `pre-line` keeps. Its
+// alternative text adds a byte of the segment for each byte of the document,
+// far fewer than a pair adds.
+constexpr std::size_t kPictureAloneBytes =
+    (2 * (kHead + kBlockStyleMostBytes + kHead + kEndBytes)) + kHead + kPictureBytes;
+static_assert(kPictureAloneBytes * 6 < (kRuleBytes + kCharacterBytes) * 7,
+              "a picture alone on its line adds more to the segment for each byte than a rule and a character do");
 // A paragraph continued in another block, which a step does at most once,
 // because a step writes less text than a block holds before the importer
 // continues it: a piece's own text, the marks its tags generate, and what was
@@ -766,10 +777,11 @@ void ChapterImporter::Began(bool text) noexcept {
   hand_.size = hand_.record.size;
   hand_.run = {};
   // DocumentBlocks never reports either for a rule.
-  hand_.waiting = hand_.record.beginsFloated                   ? Waiting::kFloated
-                  : hand_.record.hasFirstLetter                ? Waiting::kLetter
-                  : hand_.record.kind == BlockKind::kParagraph ? Waiting::kAlone
-                                                               : Waiting::kNothing;
+  const bool mayBeAlone = hand_.record.kind == BlockKind::kParagraph || hand_.record.kind == BlockKind::kHeading;
+  hand_.waiting = hand_.record.beginsFloated    ? Waiting::kFloated
+                  : hand_.record.hasFirstLetter ? Waiting::kLetter
+                  : mayBeAlone                  ? Waiting::kAlone
+                                                : Waiting::kNothing;
   if (drops) {
     hand_.firstPicture = true;  // The picture is the block's first character.
     Settle(1, false);
@@ -779,8 +791,54 @@ void ChapterImporter::Began(bool text) noexcept {
 }
 
 bool ChapterImporter::MayBeDropped() const noexcept {
-  return hand_.record.floated && !hand_.record.inCell && hand_.linkFrom == kNotHeld &&
-         IsOneLetter({hand_.picture.alt.data(), hand_.picture.altFill});
+  return hand_.record.kind == BlockKind::kParagraph && !hand_.split && hand_.record.floated && !hand_.record.inCell &&
+         hand_.linkFrom == kNotHeld && IsOneLetter({hand_.picture.alt.data(), hand_.picture.altFill});
+}
+
+bool ChapterImporter::SplitsAtPictures() const noexcept {
+  return (hand_.record.kind == BlockKind::kParagraph || hand_.record.kind == BlockKind::kHeading) &&
+         !hand_.record.inCell;
+}
+
+bool ChapterImporter::HoldsLinePicture() const noexcept {
+  return SplitsAtPictures() && (hand_.linePicture || (hand_.waiting == Waiting::kAlone && hand_.firstPicture));
+}
+
+void ChapterImporter::EndPiece() noexcept {
+  // A link ends with the block it began in, as at any block's end.
+  if (hand_.linkWritten) {
+    WriteLinkEnd();
+    hand_.linkOpen = false;
+  }
+  if (hand_.inBlock) {
+    hand_.inBlock = false;
+    static_cast<void>(Wrote(writer_.EndBlock()));
+  }
+}
+
+void ChapterImporter::WriteLinePicture() noexcept {
+  if (hand_.linePicture) {
+    // The block before it ends with the line end before the picture, and the
+    // picture's block began at the picture's tag.
+    hand_.linePicture = false;
+    EndPiece();
+    hand_.split = true;
+    hand_.began = hand_.lineTag;
+    hand_.waiting = Waiting::kAlone;
+    hand_.firstPicture = true;
+  }
+  Settle(0, false, true);
+  EndPiece();
+  hand_.split = true;
+}
+
+void ChapterImporter::WriteHeldInLine() noexcept {
+  hand_.linePicture = false;
+  if (CarryBefore(0xFFFC, 1, writer_.BlockCharacters())) {
+    Carry();
+  }
+  // No link was open where the picture stood, so it begins none.
+  WritePicture(hand_.picture, kPictureInLine);
 }
 
 void ChapterImporter::WriteFloatedPicture() noexcept {
@@ -828,8 +886,8 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
   hand_.inCell = record.inCell;
   // The block began at the last tag before whatever began it.
   if (!Wrote(writer_.BeginBlock(alone ? SegmentBlockKind::kPicture : KindOf(hand_.record.kind),
-                                alone ? std::uint8_t{0} : hand_.record.headingLevel, StyleOf(hand_.record, said),
-                                hand_.began))) {
+                                alone ? std::uint8_t{0} : hand_.record.headingLevel,
+                                hand_.split ? RestStyle(false) : StyleOf(hand_.record, said), hand_.began))) {
     return;
   }
   hand_.inBlock = true;
@@ -892,7 +950,11 @@ void ChapterImporter::SettleFloated() noexcept {
 }
 
 void ChapterImporter::Ended() noexcept {
-  if (hand_.waiting == Waiting::kAlone && hand_.firstPicture && MayBeDropped()) {
+  if (hand_.linePicture) {
+    WriteLinePicture();  // Alone on the block's last line.
+  } else if (hand_.waiting == Waiting::kAlone && hand_.split && !hand_.firstPicture) {
+    hand_.waiting = Waiting::kNothing;  // Nothing follows a picture that the importer wrote as a block.
+  } else if (hand_.waiting == Waiting::kAlone && hand_.firstPicture && MayBeDropped()) {
     // Nothing but a picture that may be the next paragraph's drop cap: the
     // importer holds it until the next block begins.
     hand_.floatedPicture = true;
@@ -913,14 +975,25 @@ void ChapterImporter::Ended() noexcept {
   // A link ends with the block it began in, even though its element continues.
   // So the importer writes everything for a link once, from the document's
   // bytes, and a step writes no more for it than those bytes bound.
-  if (hand_.linkWritten) {
-    WriteLinkEnd();
-    hand_.linkOpen = false;
-  }
-  if (hand_.inBlock) {
-    hand_.inBlock = false;
-    static_cast<void>(Wrote(writer_.EndBlock()));
-  }
+  EndPiece();
+  hand_.split = false;  // The next block is its element's first.
+}
+
+BlockStyle ChapterImporter::RestStyle(bool carriesOn) const noexcept {
+  // The element's record, except for what only its first block has.
+  BlockStyle style = StyleOf(hand_.record, 0);
+  constexpr std::uint32_t kFirstOnly = std::uint32_t{kBlockSpaceBefore} | kBlockMarker;
+  constexpr std::uint32_t kOwn = std::uint32_t{kBlockIndent} | kBlockBreaking;
+  style.has = static_cast<std::uint16_t>((std::uint32_t{style.has} | kOwn) & ~kFirstOnly);
+  style.fromBook = static_cast<std::uint16_t>(std::uint32_t{style.fromBook} & ~(kFirstOnly | kOwn));
+  style.indent = StyleLength{};
+  style.spaceBefore = StyleLength{};
+  style.marker = 0;
+  style.markerNumber = 0;
+  style.breaking =
+      static_cast<std::uint16_t>((std::uint32_t{style.breaking} & ~(std::uint32_t{kBreakPageBefore} | kBreakDropped)) |
+                                 (carriesOn ? std::uint32_t{kBreakCarriesOn} : 0U));
+  return style;
 }
 
 bool ChapterImporter::CarryBefore(std::uint32_t character, std::size_t bytes, std::uint32_t at) const noexcept {
@@ -984,20 +1057,8 @@ void ChapterImporter::Carry() noexcept {
   if (!Wrote(writer_.EndBlock(true))) {
     return;
   }
-  // The paragraph's record, except for what only its first block has.
-  BlockStyle style = StyleOf(hand_.record, 0);
-  constexpr std::uint32_t kFirstOnly = std::uint32_t{kBlockSpaceBefore} | kBlockMarker;
-  constexpr std::uint32_t kOwn = std::uint32_t{kBlockIndent} | kBlockBreaking;
-  style.has = static_cast<std::uint16_t>((std::uint32_t{style.has} | kOwn) & ~kFirstOnly);
-  style.fromBook = static_cast<std::uint16_t>(std::uint32_t{style.fromBook} & ~(kFirstOnly | kOwn));
-  style.indent = StyleLength{};
-  style.spaceBefore = StyleLength{};
-  style.marker = 0;
-  style.markerNumber = 0;
-  style.breaking = static_cast<std::uint16_t>(
-      (std::uint32_t{style.breaking} & ~(std::uint32_t{kBreakPageBefore} | kBreakDropped)) | kBreakCarriesOn);
   // It began at the last tag before its first text.
-  if (!Wrote(writer_.BeginBlock(KindOf(hand_.record.kind), hand_.record.headingLevel, style, hand_.tag))) {
+  if (!Wrote(writer_.BeginBlock(KindOf(hand_.record.kind), hand_.record.headingLevel, RestStyle(true), hand_.tag))) {
     return;
   }
   hand_.run = RunStyle{};
@@ -1072,7 +1133,10 @@ void ChapterImporter::Put(const RunStyle& run, std::string_view text) noexcept {
   // the space that white space became, in that white space's style, or held
   // white space, in the style of this text. There is never both. Where a
   // paragraph is long enough, the importer continues it in another block in
-  // place of the space.
+  // place of the space. A picture that began the line comes before all of it.
+  if (hand_.linePicture) {
+    WriteHeldInLine();
+  }
   if (hand_.spaced) {
     hand_.spaced = false;
     if (CarryAtSpace() || CarryBefore(' ', 1, writer_.BlockCharacters())) {
@@ -1121,6 +1185,21 @@ void ChapterImporter::Collapsed(std::string_view text) noexcept {
 void ChapterImporter::LineEnd() noexcept {
   // No white space stands before a line end, and after it only white space as
   // written.
+  if (HoldsLinePicture()) {
+    // A picture alone on its line: a block of its own. The line end is not
+    // written, and what follows is another block of the element, which waits
+    // as the element's first block did.
+    WriteLinePicture();
+    hand_.waiting = Waiting::kAlone;
+    hand_.began = hand_.tag;
+    hand_.run = {};
+    hand_.spaced = false;
+    hand_.heldFill = 0;
+    hand_.heldOver = 0;
+    hand_.atStart = true;
+    hand_.fresh = true;
+    return;
+  }
   if (hand_.waiting != Waiting::kNothing) {
     Settle(0, false);
   }
@@ -1264,6 +1343,20 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
     }
     hand_.picture = picture;
     hand_.firstPicture = true;
+    hand_.atStart = false;
+    hand_.fresh = false;
+    return;
+  }
+  // The importer also holds a picture that begins a later line of a paragraph
+  // or a heading, in no link: it is a block of its own if a line end or the
+  // block's end follows it.
+  const bool beginsLine = SplitsAtPictures() && hand_.inBlock && hand_.waiting == Waiting::kNothing &&
+                          !hand_.linePicture && hand_.atStart && hand_.ending == Ending::kLineEnd && !hand_.spaced &&
+                          hand_.heldFill == 0 && !hand_.linkOpen;
+  if (beginsLine) {
+    hand_.picture = picture;
+    hand_.linePicture = true;
+    hand_.lineTag = hand_.tag;
     hand_.atStart = false;
     hand_.fresh = false;
     return;

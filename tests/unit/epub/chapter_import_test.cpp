@@ -875,7 +875,7 @@ TEST(ChapterImport, ReadsAPicturesSizeFromTheBooksStylesOrElseFromItsAttributes)
                                                   {px(4800), px(6400)}}));
 }
 
-TEST(ChapterImport, TurnsAParagraphWithOnlyOnePictureIntoAPictureThatStandsAlone) {
+TEST(ChapterImport, TurnsAParagraphOrAHeadingWithOnlyOnePictureIntoAPictureThatStandsAlone) {
   ImportFixture f;
   FakePictures pictures;
   pictures.numbers = {{"text/a.png", 5}};
@@ -893,10 +893,12 @@ TEST(ChapterImport, TurnsAParagraphWithOnlyOnePictureIntoAPictureThatStandsAlone
                      ".first::first-letter { font-weight: bold } .drop { float: left } .gone { display: none }"),
             ImportStatus::kOk);
   EXPECT_EQ(f.Texts(),
-            Strings({"[=#5 a]", "[=#5 b]", "[=c]", "A caption", "[=d]", "[=#5 ]", "[e], and text", "[f]g", "[h]\\n",
-                     "[i][j]", "[=k]", "[l]", "[m]", "[n]", "{0/0/3/0/1000}  [o]", "[p]", "[q]", "[=r]"}));
+            Strings({"[=#5 a]", "[=#5 b]", "[=c]", "A caption", "[=d]", "[=#5 ]", "[e], and text", "[f]g", "[=h]",
+                     "[i][j]", "[=k]", "[=l]", "[m]", "[n]", "{0/0/3/0/1000}  [o]", "[p]", "[q]", "[=r]"}));
   using bn::epub::SegmentBlockKind;
-  const std::vector<std::size_t> alone = {0, 1, 2, 4, 5, 10, 17};
+  // A line end after the picture, and nothing more, changes nothing; and a
+  // heading that holds nothing but a picture is a picture too.
+  const std::vector<std::size_t> alone = {0, 1, 2, 4, 5, 8, 10, 11, 17};
   for (std::size_t i = 0; i < f.blocks.size(); ++i) {
     const bool isAlone = std::find(alone.begin(), alone.end(), i) != alone.end();
     EXPECT_EQ(f.blocks[i].kind == SegmentBlockKind::kPicture, isAlone) << "block " << i;
@@ -906,15 +908,123 @@ TEST(ChapterImport, TurnsAParagraphWithOnlyOnePictureIntoAPictureThatStandsAlone
   // around a figure, and white space as written in a `pre`.
   EXPECT_NE(f.blocks[2].style.marginLeft, bn::epub::StyleLength{});
   EXPECT_TRUE(Has(f.blocks[4].style.breaking, bn::epub::kBreakSpaceAsWritten));
-  EXPECT_EQ(f.blocks[11].kind, SegmentBlockKind::kHeading);
   EXPECT_EQ(f.blocks[12].kind, SegmentBlockKind::kListItem);
   EXPECT_EQ(f.blocks[13].kind, SegmentBlockKind::kTableCell);
   // An id around a picture that stands by itself is at the block's start, and
   // so is an id after a paragraph's first picture and before what follows it.
   EXPECT_EQ(f.anchors, Strings({"before 1 0", "after 1 0", "between 7 0"}));
   EXPECT_EQ(f.importer.PicturesWritten(), 18U);
-  EXPECT_EQ(f.importer.PicturesAlone(), 7U);
+  EXPECT_EQ(f.importer.PicturesAlone(), 9U);
   EXPECT_EQ(f.importer.PicturesUnknown(), 15U);
+}
+
+TEST(ChapterImport, WritesAPictureThatIsAloneOnItsLineAsABlockOfItsOwn) {
+  ImportFixture f;
+  const std::string page = Page(
+      "<h2 id='h'><img alt='a'/><br/><br/>CHAPTER IV.</h2>"
+      "<p>Before.<br/><img alt='b'/><br/>After.</p>"
+      "<p>Text, then<br/> <img alt='c'/> </p>"
+      "<p><img alt='d'/><br/><img alt='e'/><br/><img alt='f'/></p>"
+      "<h3><img alt='g'/><br/></h3>"
+      "<p><br/><img alt='h'/><br/>x</p>"
+      "<p class='lines'>One\n<img alt='i'/>\nTwo</p>");
+  ASSERT_EQ(f.Import(page, ".lines { white-space: pre-line }"), ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"[=a]", "\\n{1/0/0/0/1000}CHAPTER IV.", "Before.\\n", "[=b]", "After.", "Text, then\\n",
+                                "[=c]", "[=d]", "[=e]", "[=f]", "[=g]", "\\n", "[=h]", "x", "One\\n", "[=i]", "Two"}));
+  using bn::epub::SegmentBlockKind;
+  // What follows the picture is a block of the kind its element has.
+  EXPECT_EQ(f.blocks[1].kind, SegmentBlockKind::kHeading);
+  EXPECT_EQ(f.blocks[1].level, 2);
+  EXPECT_EQ(f.blocks[4].kind, SegmentBlockKind::kParagraph);
+  for (const std::size_t block : {0U, 3U, 6U, 7U, 8U, 9U, 10U, 12U, 15U}) {
+    EXPECT_EQ(f.blocks[block].kind, SegmentBlockKind::kPicture) << block;
+    EXPECT_EQ(f.blocks[block].level, 0) << block;
+  }
+  // No block carries another on: each begins a line of its own.
+  for (std::size_t block = 0; block < f.blocks.size(); ++block) {
+    EXPECT_FALSE(f.blocks[block].carriedOn) << block;
+    EXPECT_FALSE(Has(f.blocks[block].style.breaking, bn::epub::kBreakCarriesOn)) << block;
+  }
+  // The heading's id is at the start of the element's first block, which is
+  // the picture's.
+  EXPECT_EQ(f.anchors, Strings({"h 0 0"}));
+  // The picture's block began at the last tag before the picture, as any
+  // block does at the last tag before what begins it; the block after it
+  // began at the tag of the line end that the importer did not write.
+  EXPECT_EQ(f.blocks[0].source, page.find("<img alt='a'"));
+  EXPECT_EQ(f.blocks[1].source, page.find("<br/><br/>CHAPTER"));
+  EXPECT_EQ(f.blocks[2].source, page.find("<p>Before."));
+  EXPECT_EQ(f.blocks[3].source, page.find("<img alt='b'"));
+  EXPECT_EQ(f.blocks[4].source, page.find("<br/>After."));
+  EXPECT_EQ(f.blocks[6].source, page.find("<img alt='c'"));
+  EXPECT_EQ(f.importer.PicturesWritten(), 9U);
+  EXPECT_EQ(f.importer.PicturesAlone(), 9U);
+}
+
+TEST(ChapterImport, GivesOnlyAnElementsFirstBlockItsSpaceBeforeItsPageBreakAndItsIndent) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<h2><img alt='a'/><br/>A title</h2>"
+                          "<p class='in'>Before.<br/><img alt='b'/><br/>After.</p>"),
+                     "h2 { margin-top: 2em; margin-left: 1em; page-break-before: always; text-align: center }"
+                     " .in { text-indent: 2em; margin-top: 1em; margin-left: 3em }"),
+            ImportStatus::kOk);
+  ASSERT_EQ(f.Texts(), Strings({"[=a]", "{1/0/0/0/1000}A title", "Before.\\n", "[=b]", "After."}));
+  using bn::epub::StyleLength;
+  // The heading's picture is the heading's first block.
+  EXPECT_TRUE(Has(f.blocks[0].style.breaking, bn::epub::kBreakPageBefore));
+  EXPECT_NE(f.blocks[0].style.spaceBefore, StyleLength{});
+  // The heading's text keeps the heading's margins, its alignment and that it
+  // is kept with what follows, and has none of what the first block has.
+  EXPECT_FALSE(Has(f.blocks[1].style.breaking, bn::epub::kBreakPageBefore));
+  EXPECT_TRUE(Has(f.blocks[1].style.breaking, bn::epub::kBreakKeepWithNext));
+  EXPECT_EQ(f.blocks[1].style.spaceBefore, StyleLength{});
+  EXPECT_EQ(f.blocks[1].style.marginLeft, f.blocks[0].style.marginLeft);
+  EXPECT_EQ(f.blocks[1].style.align, f.blocks[0].style.align);
+  // The paragraph's first block has its indent and its space, and the picture
+  // and the text after it have neither.
+  EXPECT_NE(f.blocks[2].style.indent, StyleLength{});
+  EXPECT_NE(f.blocks[2].style.spaceBefore, StyleLength{});
+  for (const std::size_t block : {3U, 4U}) {
+    EXPECT_EQ(f.blocks[block].style.indent, StyleLength{}) << block;
+    EXPECT_TRUE(Has(f.blocks[block].style.has, bn::epub::kBlockIndent)) << block;
+    EXPECT_EQ(f.blocks[block].style.spaceBefore, StyleLength{}) << block;
+    EXPECT_EQ(f.blocks[block].style.marginLeft, f.blocks[2].style.marginLeft) << block;
+  }
+}
+
+TEST(ChapterImport, LeavesAPictureInItsLineWhereSomethingSharesTheLine) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>One<br/><img alt='a'/> and text</p>"
+                          "<p>Two<br/><img alt='b'/><img alt='c'/><br/>x</p>"
+                          "<p>Three <img alt='d'/><br/>x</p>"
+                          "<h2><img alt='e'/> A caption<br/>A title</h2>"
+                          "<p>Four<br/><img alt='f'/><i>x</i></p>"
+                          "<p>Five<br/><i><img alt='g'/></i><br/>x</p>"),
+                     ""),
+            ImportStatus::kOk);
+  // The space between a picture and the text after it is kept, as it is where
+  // the importer does not hold the picture. An inline element around the
+  // picture changes nothing.
+  EXPECT_EQ(f.Texts(),
+            Strings({"One\\n[a] and text", "Two\\n[b][c]\\nx", "Three [d]\\nx", "[e]{1/0/0/0/1000} A caption\\nA title",
+                     "Four\\n[f]{2/0/0/0/1000}x", "Five\\n", "[=g]", "x"}));
+  EXPECT_EQ(f.importer.PicturesAlone(), 1U);
+}
+
+TEST(ChapterImport, LeavesAPictureInItsLineInAListItemACellAndALinkThatItDoesNotBegin) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<ul><li>An item<br/><img alt='a'/><br/>x</li></ul>"
+                          "<table><tr><td><p>A cell<br/><img alt='b'/><br/>x</p></td></tr></table>"
+                          "<p>A link<br/><a href='#x'><img alt='c'/></a><br/>x</p>"
+                          "<p><a href='#x'><img alt='d'/></a><br/>After the link.</p>"
+                          "<p><a href='#x'><img alt='e'/><br/>In the link.</a></p>"),
+                     ""),
+            ImportStatus::kOk);
+  // A picture that begins its block is a block of its own inside its link too,
+  // and the link ends with that block.
+  EXPECT_EQ(f.Texts(), Strings({"An item\\n[a]\\nx", "A cell\\n[b]\\nx", "A link\\n<o0:[c]>\\nx", "<o0:[=d]>",
+                                "After the link.", "<o0:[=e]>", "In the link."}));
+  EXPECT_EQ(f.importer.PicturesAlone(), 2U);
 }
 
 TEST(ChapterImport, ReadsEachPicturesSizeFromItsFileAfterTheDocumentEnds) {
@@ -1765,7 +1875,9 @@ TEST(ChapterImport, HoldsNoFloatedPictureThatSharesItsBlockOrHasADropCapOfItsOwn
                           "<p><span class='d'><img alt='Y'/></span></p><p>An inline element floated.</p>"),
                      kFloatedBlocks),
             ImportStatus::kOk);
-  EXPECT_EQ(f.Texts(), Strings({"[R]x", "Text beside it.", "[S]\\n", "A line end beside it.", "[T][U]", "Two pictures.",
+  // A picture with a line end after it is alone on its line, and so a block
+  // of its own, which the importer does not hold for the next paragraph.
+  EXPECT_EQ(f.Texts(), Strings({"[R]x", "Text beside it.", "[=S]", "A line end beside it.", "[T][U]", "Two pictures.",
                                 "[V]", "A first letter.", "{0/0/3/0/1000}  [W]", "White space as written.", "[=X]",
                                 "Not floated.", "[Y]", "An inline element floated."}));
   for (std::size_t block = 1; block < f.blocks.size(); block += 2) {

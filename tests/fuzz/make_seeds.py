@@ -4679,6 +4679,27 @@ def chapter_import_seeds() -> None:
                 "<pre>  <img src='a.png'/></pre><p class='f'><img src='a.png'/></p>"
                 "<p><span class='d'><img src='a.png'/></span></p><div><img src='a.png'/><span class='gone'>x</span></div>")
 
+    # A picture that is alone on a line of a paragraph or a heading is a
+    # block of its own: where the line is first, between others and last,
+    # with ids and links around the picture, and where something shares the
+    # line or the block is of another kind, which leaves the picture in its
+    # line.
+    on_lines = ("<h2 class='pb' id='h'><a id='i'/><img src='a.png' alt='a headpiece'/><br/><br/>A TITLE</h2>"
+                "<h3><img src='a.png'/> A caption<br/>NOT ALONE</h3><h3> <img src='a.png'/> <br/> </h3>"
+                "<p class='c'>Before.<br/><a id='j'/> <img src='a.png'/> <a id='k'/> <br/><a id='l'/>After.</p>"
+                "<p>Text, then<br/><img src='a.png'/></p><p><img src='a.png'/><br/><img/><br/><img src='a.png'/><br/>"
+                "<a id='m'/></p><p><br/><img src='a.png'/><br/>x</p><p class='pl'>One\n<img src='a.png'/>\nTwo</p>"
+                "<p>One<br/><img src='a.png'/> and text<br/><img src='a.png'/><img src='a.png'/><br/>x <img/><br/>x"
+                "<br/><i><img src='a.png'/></i></p><p>In a link<br/><a href='#h'><img src='a.png'/></a><br/>stays.</p>"
+                "<p><a href='#h'><img src='a.png'/></a><br/>After.</p><p><a href='#h'><img src='a.png'/><br/>On.</a></p>"
+                "<p>Opens after<br/><img src='a.png'/><a href='#h'><br/>and holds this.</a></p>"
+                "<p><img src='a.png'/><br/><a href='#h'></a><a id='n'/></p><p class='f'>First<br/><img/><br/>x</p>"
+                "<p><span class='d'>F</span>loated<br/><img src='a.png'/><br/>on.</p><p class='f'><img/><br/>x</p>"
+                "<ul><li>An item<br/><img src='a.png'/><br/>stays.</li></ul><table><tr><td><p>A cell<br/><img/><br/>"
+                "stays.</p></td></tr></table><pre>As written\n<img src='a.png'/>\nstays.<br/><img/><br/>  goes.</pre>"
+                "<div class='d'><img src='a.png' alt='A'/></div><p>FTER a capital<br/><img src='a.png'/><br/>on.</p>"
+                "<div class='d'><img src='a.png' alt='S'/><br/></div><p>A line end beside it.</p>")
+
     links = ("<p>See <a href='notes.xhtml#n1'>a note</a>, <a href='#one'>this one</a>, <a href='https://example.com/'>"
              "out</a>, <a href='../other.xhtml'>another</a>, <a href=''>none</a>, <a href=' #x '>spaced</a>.</p>"
              "<p>a<a epub:type='noteref' href='#n1'>1</a> b<a role='doc-noteref' href='#n2'>2</a> c<sup><a href='#n3'>"
@@ -4697,6 +4718,9 @@ def chapter_import_seeds() -> None:
     seed("a-link-around-many-blocks", "<a href='#" + "n" * 255 + "'>" + "<hr/>a" * 1200 + "</a>")
     seed("pictures", pictures)
     seed("pictures-a-byte-at-a-time", pictures, choices=3)
+    seed("pictures-alone-on-a-line", on_lines, sheets=sheet + ".pl { white-space: pre-line }\n")
+    seed("pictures-alone-on-a-line-a-byte-at-a-time", on_lines, choices=3,
+         sheets=sheet + ".pl { white-space: pre-line }\n")
     seed("as-written", written)
     seed("as-css-says", "<p class='pw'>  kept  as\nwritten  </p><pre class='n'>  collapsed\n  again </pre>"
          "<p class='nw'>no  wrap\nhere</p><address>\n\n  Line  one, \n  line two.\n\n  After an empty line.\n"

@@ -3,13 +3,37 @@
 #include <driver/gpio.h>
 #include <esp_pm.h>
 
+#include <cstdint>
+
 // The application's loop, as the hardware layer sees it. The loop is the
 // task that waits in hw::WaitForTurn() (hw/platform.h), and other parts of
 // the layer wake it when they have made work for it. This header also
 // provides a way to keep the chip from sleeping, or from lowering its clock,
-// while an operation is in progress.
+// while an operation is in progress, and a mark of whether the chip is in
+// light sleep, which survives a reset.
 
 namespace bn::hw {
+
+// Whether the chip was in light sleep when the previous run ended, as a mark
+// in memory that a restart keeps records it. Only a power port that
+// registers ESP-IDF's light sleep callbacks sets the mark: the X4's.
+enum class SleepMark : std::uint8_t {
+  // No mark: power came on, the previous run set none, or whatever ended
+  // the previous run erased it.
+  kNotKnown,
+  kAsleep,  // The previous run ended inside a light sleep.
+  kAwake,   // It ended with the chip awake, after at least one light sleep.
+};
+
+// Records the chip as asleep on the way into a light sleep (`asleep`), and
+// as awake on the way out. ESP-IDF's light sleep callbacks call it, in the
+// idle task, where a power port registers them. It does not wait.
+void MarkLightSleep(bool asleep) noexcept;
+
+// Returns what the mark said when this run began. The first call reads the
+// mark and then clears it, so make it at start, from one task, before the
+// chip can first sleep.
+SleepMark SleepMarkAtStart() noexcept;
 
 // Keeps a pin's state while the chip is in light sleep. Without this, a
 // firmware built so that the chip can sleep switches every pin off for the

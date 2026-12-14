@@ -170,6 +170,41 @@ TEST(App, StartAnnouncesTheStreamWithItsVersion) {
   EXPECT_EQ(hello[0].payload[1], std::to_underlying(bn::core::StartCause::kWatchdog));
 }
 
+TEST(App, SendsWhatTheHardwareReportsOfTheStartRightAfterTheHello) {
+  // Where the hardware reports nothing more, the application sends nothing more.
+  AppFixture quiet;
+  quiet.app.Start();
+  for (const StreamItem& item : quiet.ItemsOfType(FrameType::kText)) {
+    EXPECT_NE(item.Text().rfind("start: ", 0), 0u) << item.Text();
+  }
+
+  AppFixture fixture;
+  bn::reader::App app{bn::reader::Services{.clock = fixture.clock,
+                                           .traceSync = fixture.sync,
+                                           .serial = fixture.sink,
+                                           .memory = fixture.memory,
+                                           .crash = fixture.crash,
+                                           .display = fixture.panel,
+                                           .input = fixture.input,
+                                           .storage = fixture.storage,
+                                           .fonts = fixture.fonts,
+                                           .power = fixture.power,
+                                           .startCause = bn::core::StartCause::kWatchdog,
+                                           .startDetail = "chip reset 0x10: RTC watchdog; in light sleep",
+                                           .heapPsramBytes = fixture.heapPsramBytes}};
+  app.Start();
+  std::vector<StreamItem> frames;
+  for (StreamItem& item : fixture.Items()) {
+    if (item.isFrame && item.type != FrameType::kTrace) {
+      frames.push_back(std::move(item));
+    }
+  }
+  ASSERT_GE(frames.size(), 2u);
+  EXPECT_EQ(frames[0].type, FrameType::kHello);
+  EXPECT_EQ(frames[1].type, FrameType::kText);
+  EXPECT_EQ(frames[1].Text(), "start: chip reset 0x10: RTC watchdog; in light sleep");
+}
+
 TEST(App, SendsNoCrashFramesWhenNothingCrashed) {
   AppFixture fixture;
   fixture.app.Start();

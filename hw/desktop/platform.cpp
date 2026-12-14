@@ -31,6 +31,8 @@ core::Clock& SystemClock() noexcept {
 
 core::StartCause WhyStarted() noexcept { return core::StartCause::kPowerOn; }
 
+const char* StartDetail() noexcept { return ""; }
+
 // The desktop saves nothing by waiting longer, and nothing here wakes the
 // loop early, so every turn comes after the same short wait: 10 ms, or the
 // number of milliseconds that BN_TURN_PAUSE_MS sets. A pause of zero runs

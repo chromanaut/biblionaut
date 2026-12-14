@@ -1,11 +1,13 @@
 #include "esp32/loop.h"
 
+#include <esp_attr.h>
 #include <esp_err.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <sdkconfig.h>
 
 #include <atomic>
+#include <cstdint>
 
 #include "hw/platform.h"
 
@@ -32,7 +34,42 @@ constexpr TickType_t kIdleTicks = kBusyTicks;
 // The task that waits in WaitForTurn(): null until it first waits there.
 std::atomic<TaskHandle_t> loopTask{nullptr};
 
+// The light sleep mark, in RTC memory, which keeps its contents through a
+// restart and loses them when the power goes: after power comes on it holds
+// noise, which matches neither word. It also survives the reset of the RTC
+// watchdog, which resets the chip's RTC part as well: an X4 that the RTC
+// watchdog reset inside a light sleep reported the mark at its next start.
+// The sleep callbacks write it, in the idle task, and the first call of
+// SleepMarkAtStart() reads it at start, before the chip can first sleep, so
+// no two tasks reach it at once.
+// It is not an atomic, which would be initialized at start and so erase
+// what the previous run left.
+RTC_NOINIT_ATTR std::uint32_t lightSleepMark;
+constexpr std::uint32_t kMarkAsleep = 0x534C4550;  // "SLEP"
+constexpr std::uint32_t kMarkAwake = 0x57414B45;   // "WAKE"
+
+// Reads the mark, then clears it, so that a run in which no light sleep
+// sets it leaves no mark for the next.
+SleepMark ReadSleepMark() noexcept {
+  const std::uint32_t mark = lightSleepMark;
+  lightSleepMark = 0;
+  if (mark == kMarkAsleep) {
+    return SleepMark::kAsleep;
+  }
+  if (mark == kMarkAwake) {
+    return SleepMark::kAwake;
+  }
+  return SleepMark::kNotKnown;
+}
+
 }  // namespace
+
+void MarkLightSleep(bool asleep) noexcept { lightSleepMark = asleep ? kMarkAsleep : kMarkAwake; }
+
+SleepMark SleepMarkAtStart() noexcept {
+  static const SleepMark kAtStart = ReadSleepMark();
+  return kAtStart;
+}
 
 AwakeHold::AwakeHold(const char* name) noexcept {
   // Both fail in a firmware built without power management, and the hold

@@ -99,6 +99,7 @@ class X4PowerPort final : public core::Power {
     }
 #if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
     esp_pm_sleep_cbs_register_config_t callbacks = {};
+    callbacks.enter_cb = &OnSleep;
     callbacks.exit_cb = &OnWake;
     callbacks.exit_cb_user_arg = this;
     (void)esp_pm_light_sleep_register_cbs(&callbacks);
@@ -241,9 +242,18 @@ class X4PowerPort final : public core::Power {
 
  private:
 #if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
+  // Runs in the idle task on the way into each light sleep. The mark that a
+  // reset keeps then records the chip as asleep until OnWake() clears it,
+  // so a reset that comes in between is known to have come during a sleep.
+  static esp_err_t OnSleep(std::int64_t /*expectedUs*/, void* /*unused*/) noexcept {
+    MarkLightSleep(true);
+    return ESP_OK;
+  }
+
   // Runs in the idle task each time the chip has completed its sleep
   // sequence, with how long it slept. Nothing here may wait.
   static esp_err_t OnWake(std::int64_t sleptUs, void* self) noexcept {
+    MarkLightSleep(false);
     auto* power = static_cast<X4PowerPort*>(self);
     if (sleptUs > 0) {
       power->asleepUs_.fetch_add(static_cast<std::uint64_t>(sleptUs), std::memory_order_relaxed);

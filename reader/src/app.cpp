@@ -82,6 +82,7 @@ Services DefaultServices() noexcept {
                   .fonts = hw::SystemFonts(),
                   .power = hw::SystemPower(),
                   .startCause = hw::WhyStarted(),
+                  .startDetail = hw::StartDetail(),
                   .heapPsramBytes = hw::HeapPsramBytes()};
 }
 
@@ -208,8 +209,9 @@ bool App::ViewBook(bool tour, std::string_view justify, std::optional<std::uint3
 
 void App::CheckPower(const PowerCheck::Settings& settings) noexcept {
   if (powerCheck_ == nullptr) {
-    powerCheck_ = new (std::nothrow) PowerCheck(services_.storage, services_.clock, services_.power, services_.input,
-                                                viewer_, stream_, services_.startCause, settings);
+    powerCheck_ = new (std::nothrow)
+        PowerCheck(services_.storage, services_.clock, services_.power, services_.input, viewer_, stream_,
+                   services_.startCause, settings, services_.startDetail != nullptr ? services_.startDetail : "");
     checks_[kPowerCheckSlot] = powerCheck_;
   }
 }
@@ -243,6 +245,11 @@ void App::Start() noexcept {
   {
     BN_TRACE_TOP_SCOPE(kSpanAppStart);
     stream_.SendHello(Version(), services_.startCause);
+    if (services_.startDetail != nullptr && *services_.startDetail != '\0') {
+      LogLine line;
+      line.Text("start: ").Text(services_.startDetail);
+      (void)stream_.SendText(line.View());
+    }
 
     crashReport_ = services_.crash.Saved();
     services_.crash.SetVersion(Version());

@@ -53,6 +53,11 @@ struct Services {
   core::Power& power;
   // Why this run began; Start() sends it at the head of the stream.
   core::StartCause startCause = core::StartCause::kUnknown;
+  // What the hardware reports of the start beyond its cause
+  // (hw::StartDetail()). Start() sends it in a line after the head of the
+  // stream, or sends nothing if it is empty. It must outlive the
+  // application.
+  const char* startDetail = "";
   // How much PSRAM the heap allocates for an ordinary request
   // (hw::HeapPsramBytes()). It sets how much memory an import gets
   // (epub/memory_budget.h).

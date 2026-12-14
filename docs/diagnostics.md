@@ -38,6 +38,14 @@ With the reason in the boot line, you can distinguish a run that was cut short f
 
 `bn-trace` also reads a capture in stream protocol 2, whose hello carries no reason, and leaves the `started by` part out of that capture's boot line.
 
+On a device, the application sends a line of text right after the hello, with what the hardware reports of the start beyond its cause (`hw::StartDetail()`).
+The line begins `start: chip reset`, then gives the chip's own reason for its last reset: its number, as the chip's ROM prints it at start, and what the number means, as ESP-IDF's `soc/reset_reasons.h` describes it for that chip.
+The start cause puts several of the chip's reasons under one name (every watchdog's reset is "a watchdog"), and the chip's reason tells them apart: the RTC watchdog from the main watchdogs, and which part of the chip each reset.
+The line ends `; in light sleep` or `; awake` where the firmware finds a mark that it keeps in RTC memory, which a reset leaves as it was.
+The X4's power port sets the mark on the way into each light sleep and clears it on the way out, so the mark shows whether a reset came while the chip slept.
+Each start clears the mark, so where no light sleep has set it since, as after power comes on or on a board that does not mark its sleeps, the line has neither ending.
+The desktop sends no such line.
+
 In the timeline, each boot of the device is a process and each task is a thread.
 Spans are slices, log lines are markers, and each counter and gauge has its own graph.
 `--save` keeps the raw bytes, so that you can decode a capture again later.

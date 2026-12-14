@@ -57,6 +57,12 @@
 //     16 for the gap between it and them; the first line's indent is not kept.
 //     It is not dropped where that would leave a line narrower than a tenth of
 //     the page's text.
+//   - A drop cap that is a picture stands beside as many lines as the size at
+//     which the book shows it calls for (DroppedPictureLines()). It is as high
+//     as those lines, and those lines are narrower by the width that this
+//     height gives it, in proportion to its own size, plus the same gap of 16.
+//     It is not dropped where that size calls for no line, or where dropping it
+//     would leave a line narrower than a tenth of the page's text.
 
 namespace bn::layout {
 
@@ -76,6 +82,9 @@ class MadeUpSetting final : public BlockSetting {
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
   void MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
                       DroppedMeasures& measures) noexcept override;
+  void MeasureDroppedPicture(const epub::SegmentBlock& block, const epub::StyleLength& width,
+                             const epub::StyleLength& height, const epub::SegmentPicture* picture,
+                             DroppedMeasures& measures) noexcept override;
   std::uint16_t PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
                               const epub::StyleLength& height, const epub::SegmentPicture* picture) noexcept override;
 

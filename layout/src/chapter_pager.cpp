@@ -536,6 +536,42 @@ std::uint8_t DroppedLines(std::uint16_t size) noexcept {
   return size < kDroppedFrom ? 0 : size <= kThreeAbove ? 2 : 3;
 }
 
+BookPicture BookPictureSize(const epub::StyleLength& width, const epub::StyleLength& height,
+                            const epub::SegmentPicture* picture) noexcept {
+  if (picture == nullptr || !picture->sized || picture->width == 0 || picture->height == 0) {
+    return {};
+  }
+  // A length in CSS pixels, rounded to the nearest: an em is 64 parts, and a
+  // pixel is 8. A length that is not positive declares nothing.
+  const auto pixels = [](const epub::StyleLength& length) {
+    const std::int64_t eighths = ((std::int64_t{length.em} * kBookTextPixels * 8) / 64) + length.px;
+    return std::max<std::int64_t>((eighths + 4) / 8, 0);
+  };
+  const std::int64_t declaredWidth = pixels(width);
+  const std::int64_t declaredHeight = pixels(height);
+  const std::int64_t across = picture->width;
+  const std::int64_t down = picture->height;
+  // As high as its declared width makes it, unless its declared height is
+  // less; and as wide as that height makes it.
+  std::int64_t high = declaredHeight > 0 ? declaredHeight : down;
+  if (declaredWidth > 0) {
+    const std::int64_t fromWidth = ((down * declaredWidth) + (across / 2)) / across;
+    high = declaredHeight > 0 ? std::min(fromWidth, declaredHeight) : fromWidth;
+  }
+  high = std::max<std::int64_t>(high, 1);
+  const std::int64_t wide = std::max<std::int64_t>(((across * high) + (down / 2)) / down, 1);
+  return {.width = static_cast<std::uint32_t>(wide), .height = static_cast<std::uint32_t>(high)};
+}
+
+std::uint8_t DroppedPictureLines(const BookPicture& shown) noexcept {
+  if (shown.width == 0 || shown.width > kWidestDroppedPicture) {
+    return 0;
+  }
+  // Its height as a letter's size is stated: in thousandths of the text's size.
+  const std::uint64_t size = (std::uint64_t{shown.height} * 1000) / kBookTextPixels;
+  return DroppedLines(static_cast<std::uint16_t>(std::min<std::uint64_t>(size, 65535)));
+}
+
 namespace {
 
 // A limit's share of `whole`, in thousandths, rounded down to a whole unit;
@@ -611,6 +647,19 @@ void CapitalGatherer::Take(std::string_view& text) noexcept {
   }
 }
 
+bool ChapterPager::ReadPictureSize(epub::SegmentPicture& sized, bool& found) noexcept {
+  found = false;
+  if (pictureNumber_ == epub::kSegmentNoPicture) {
+    return true;
+  }
+  ++step_.readerCalls;
+  if (const SegmentStatus status = reader_.ReadPicture(pictureNumber_, sized, found); status != SegmentStatus::kOk) {
+    FailRead(status);
+    return false;
+  }
+  return true;
+}
+
 bool ChapterPager::SettleCapital() noexcept {
   capital_.End();
   if (capital_.Started()) {
@@ -674,6 +723,16 @@ void ChapterPager::StepItems() noexcept {
       break;
     }
     case ItemKind::kPicture:
+      if (capital_.TakesPicture()) {
+        // The picture is the capital: the pager reads its size next, and then
+        // queries the setting.
+        capital_.End();
+        pictureNumber_ = item.picture;
+        pictureWidth_ = item.width;
+        pictureHeight_ = item.height;
+        feed_ = Feed::kDroppedPicture;
+        break;
+      }
       if (capital_.Gathering() && !SettleCapital()) {
         return;
       }
@@ -740,15 +799,44 @@ void ChapterPager::FeedStep() noexcept {
     case Feed::kPictureSize: {
       epub::SegmentPicture sized;
       bool found = false;
-      if (pictureNumber_ != epub::kSegmentNoPicture) {
-        ++step_.readerCalls;
-        if (const SegmentStatus status = reader_.ReadPicture(pictureNumber_, sized, found);
-            status != SegmentStatus::kOk) {
-          FailRead(status);
-          return;
-        }
+      if (!ReadPictureSize(sized, found)) {
+        return;
       }
       lineHeight_ = AtLeastOne(setting_.PictureHeight(head_, pictureWidth_, pictureHeight_, found ? &sized : nullptr));
+      picture_ = std::string_view(&kPictureByte, 1);
+      feed_ = Feed::kPictureByte;
+      return;
+    }
+    case Feed::kDroppedPicture: {
+      epub::SegmentPicture sized;
+      bool found = false;
+      if (!ReadPictureSize(sized, found)) {
+        return;
+      }
+      DroppedMeasures dropped;
+      setting_.MeasureDroppedPicture(head_, pictureWidth_, pictureHeight_, found ? &sized : nullptr, dropped);
+      const bool drops = dropped.lines != 0 && dropped.width < measures_.restWidth;
+      if (drops) {
+        beside_ = static_cast<std::uint8_t>(std::min<std::size_t>(dropped.lines, kMostBeside));
+        droppedWidth_ = dropped.width;
+        droppedBytes_ = 1;  // The picture is one character of the block.
+        ++capitalsDropped_;
+      }
+      if (!BeginSetter()) {
+        return;
+      }
+      if (drops) {
+        somethingSeen_ = true;
+        feed_ = Feed::kItems;
+        return;
+      }
+      // Not dropped: laid out as any other picture is, as high as the picture
+      // in a block that is a picture, and in its line otherwise.
+      if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture) && !somethingSeen_) {
+        lineHeight_ =
+            AtLeastOne(setting_.PictureHeight(head_, pictureWidth_, pictureHeight_, found ? &sized : nullptr));
+      }
+      somethingSeen_ = true;
       picture_ = std::string_view(&kPictureByte, 1);
       feed_ = Feed::kPictureByte;
       return;

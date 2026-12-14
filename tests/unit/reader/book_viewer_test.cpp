@@ -3918,6 +3918,88 @@ TEST(BookViewer, DrawsADropCapAtTheRightOfABlockReadFromRightToLeft) {
   EXPECT_EQ(third.back() + 15, kMargin + 192);
 }
 
+// A paragraph whose record states a drop cap and which begins with the book's
+// first picture, `width` by `height` pixels, followed by words of two x.
+BookBlock DroppingAPicture(std::uint16_t width, std::uint16_t height, std::size_t words, BlockStyle style = {}) {
+  style.has = static_cast<std::uint16_t>(style.has | bn::epub::kBlockBreaking);
+  style.breaking = static_cast<std::uint16_t>(style.breaking | (1U << bn::epub::kBreakDroppedShift));
+  std::string text;
+  for (std::size_t i = 0; i < words; ++i) {
+    text += i == 0 ? "xx" : " xx";
+  }
+  BookBlock block;
+  block.style = style;
+  block.pieces = {BookPicture(0, width, height), BookText(text)};
+  return block;
+}
+
+// A book whose one chapter is `block`, with a first picture of 40 by 60 pixels.
+void PutBookWithAPicture(Fixture& fixture, const BookBlock& block) {
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(40, 60)}};
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {block}}};
+  ASSERT_TRUE(
+      bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+}
+
+TEST(BookViewer, DrawsAPictureThatIsADropCapBesideItsLinesAndBeginsThemAfterIt) {
+  Fixture fixture;
+  // A picture 60 pixels high in the book stands beside two lines. The lines are
+  // 36 apart and the image has no outlines, so the picture is as high as a line
+  // and the face's ascent of 24: 60, which is its own height, and 40 wide.
+  PutBookWithAPicture(fixture, DroppingAPicture(40, 60, 12));
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 1U);
+  // It begins at the margin, with its top as far above the first line's
+  // baseline, 26 pixels down, as the ascent, and it stands on the second
+  // line's baseline.
+  EXPECT_EQ(PictureTop(fixture, kMargin, 40, 60), kMargin + 26 - 24) << fixture.AllLines();
+  // The two lines beside it begin after it and a third of the text's size, the
+  // first with the words, and the third begins at the margin.
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)).front(), kMargin + 40 + 10);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)).front(), kMargin + 40 + 10);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(2)).front(), kMargin);
+  // Every glyph of the page is a letter of the words: the picture is not in a
+  // line as the mark for a missing glyph.
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 24U);
+  EXPECT_TRUE(fixture.Said("book: 1 picture on the page, ready in ")) << fixture.AllLines();
+}
+
+TEST(BookViewer, DrawsAPictureThatIsADropCapAtTheRightOfABlockReadFromRightToLeft) {
+  Fixture fixture;
+  BlockStyle style;
+  style.has = bn::epub::kBlockDirection;
+  style.direction = 1;
+  PutBookWithAPicture(fixture, DroppingAPicture(40, 60, 12, style));
+  fixture.Start();
+  fixture.Settle();
+  // It ends at the right of the page's text, 192 pixels from the margin, and
+  // the lines beside it end 50 short of that. A line ends where its last
+  // letter advances the pen to, 15 pixels from its picture's left edge.
+  EXPECT_EQ(PictureTop(fixture, kMargin + 192 - 40, 40, 60), kMargin + 26 - 24) << fixture.AllLines();
+  const std::vector<int> first = fixture.LeftsAt(TopOfLine(0));
+  const std::vector<int> third = fixture.LeftsAt(TopOfLine(2));
+  ASSERT_FALSE(first.empty());
+  ASSERT_FALSE(third.empty());
+  EXPECT_EQ(first.back() + 15, kMargin + 192 - 50);
+  EXPECT_EQ(third.back() + 15, kMargin + 192);
+}
+
+TEST(BookViewer, LeavesAPictureThatIsTooWideToBeADropCapInItsLine) {
+  Fixture fixture;
+  // The chapter records the picture as 200 pixels wide.
+  PutBookWithAPicture(fixture, DroppingAPicture(200, 300, 12));
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 1U);
+  // No line is narrower: the second begins at the margin, and the first with
+  // the mark for the picture, which is one glyph more than the words' letters.
+  EXPECT_LT(fixture.LeftsAt(TopOfLine(0)).front(), kMargin + 40);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)).front(), kMargin);
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 25U);
+  EXPECT_EQ(PictureTop(fixture, kMargin, 40, 60), -1);
+}
+
 TEST(BookViewer, SetsTheTextOfAParagraphShorterThanItsDropCapAtTheTopOfItsLine) {
   Fixture fixture;
   fixture.image = ImageWithAW();

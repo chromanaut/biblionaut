@@ -1609,6 +1609,170 @@ TEST(ChapterImport, TreatsAFloatedPictureAsADropCapIfItIsAllThatIsFloated) {
   }
 }
 
+// The style sheet for the tests of a floated block that holds one picture.
+const std::string kFloatedBlocks =
+    std::string(kCapitals) + " .gone { display: none } p { text-indent: 1em } .c { text-align: center }";
+
+TEST(ChapterImport, MakesAFloatedPictureThatStandsForALetterTheDropCapOfTheParagraphAfterIt) {
+  ImportFixture f;
+  FakePictures pictures;
+  pictures.numbers = {{"text/a.png", 3}};
+  f.pictures = &pictures;
+  ASSERT_EQ(f.Import(Page("<div class='d c' id='block'><img src='a.png' alt='A' id='picture' width='71'/></div>"
+                          "<a id='between'/><p id='paragraph'>LICE was beginning.</p>"
+                          "<div class='d'> <img alt='&#8220;C'/> </div> <div> URIOUSER and curiouser.</div>"
+                          "<div class='d'><img alt='&#8220;&#8216;T'/></div><p></p><p class='gone'>Hidden.</p>"
+                          "<p>HEY were.</p>"
+                          "<div class='d'><a id='anchor'><img alt='&#201;'/></a></div><p>COLE.</p>"
+                          "<div class='d'><img alt='&#937;'/></div><p>MEGA.</p>"
+                          "<div class='d'><img alt='&#1046;'/></div><p>IVAGO.</p>"),
+                     kFloatedBlocks),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"[#3 A]LICE was beginning.", "[\u201CC]URIOUSER and curiouser.",
+                                "[\xE2\x80\x9C\xE2\x80\x98T]HEY were.", "[\xC3\x89]COLE.", "[\xCE\xA9]MEGA.",
+                                "[\xD0\x96]IVAGO."}));
+  for (std::size_t block = 0; block < f.blocks.size(); ++block) {
+    EXPECT_EQ(f.Dropped(block), 1U) << block;
+    // The block is the paragraph: nothing of the picture's block is kept.
+    EXPECT_EQ(f.blocks[block].kind, SegmentBlockKind::kParagraph) << block;
+    EXPECT_FALSE(Has(f.blocks[block].style.breaking, bn::epub::kBreakFloated)) << block;
+    EXPECT_NE(f.blocks[block].style.align, 2) << block;
+  }
+  EXPECT_EQ(f.blocks.at(0).style.indent.em, 64);
+  EXPECT_EQ(f.blocks.at(1).style.indent.em, 0);
+  EXPECT_EQ(f.blocks.at(0).sizes.at(0).first.px, 568);
+  // The ids in the picture's block and between the two blocks are at the
+  // start of the paragraph.
+  EXPECT_EQ(f.anchors, Strings({"block 0 0", "picture 0 0", "between 0 0", "paragraph 0 0", "anchor 3 0"}));
+  EXPECT_EQ(f.importer.PicturesWritten(), 6U);
+  EXPECT_EQ(f.importer.PicturesAlone(), 0U);
+}
+
+TEST(ChapterImport, BeginsAParagraphWhereTheFloatedPictureThatIsItsDropCapBegan) {
+  // The same picture before a paragraph, which takes it, and before a
+  // heading, which does not.
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>Before.</p><div class='d'><img alt='A'/></div><p>LICE.</p>"), kFloatedBlocks),
+            ImportStatus::kOk);
+  ImportFixture g;
+  ASSERT_EQ(g.Import(Page("<p>Before.</p><div class='d'><img alt='A'/></div><h3>LICE.</h3>"), kFloatedBlocks),
+            ImportStatus::kOk);
+  ASSERT_EQ(f.blocks.size(), 2U);
+  ASSERT_EQ(g.blocks.size(), 3U);
+  EXPECT_EQ(g.blocks[1].kind, SegmentBlockKind::kPicture);
+  EXPECT_EQ(f.blocks[1].source, g.blocks[1].source);
+  EXPECT_LT(f.blocks[1].source, g.blocks[2].source);
+}
+
+TEST(ChapterImport, WritesAFloatedPictureAsItsOwnBlockUnlessAPlainParagraphOfTextFollowsIt) {
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(Page(
+                         // What follows it is no paragraph, or begins with no text, or has a
+                         // drop cap of its own, or is floated, or is in a cell.
+                         "<div class='d'><img alt='B'/></div><h3 id='heading'>Heading.</h3>"
+                         "<div class='d'><img alt='D'/></div><ul><li>Item.</li></ul>"
+                         "<div class='d'><img alt='E'/></div><p><img alt='x'/>Picture.</p>"
+                         "<div class='d'><img alt='F'/></div><p><br/>Line end.</p>"
+                         "<div class='d'><img alt='G'/></div><p class='f'>First letter.</p>"
+                         "<div class='d'><img alt='H'/></div><p><span class='d'>B</span>egins floated.</p>"
+                         "<div class='d'><img alt='I'/></div><p class='d'>Floated.</p>"
+                         "<div class='d'><img alt='J'/></div><table><tr><td>Cell.</td></tr></table>"
+                         // The picture is in a cell, or in a link.
+                         "<table><tr><td><div class='d'><img alt='K'/></div><p>In a cell.</p></td></tr></table>"
+                         "<div class='d'><a href='#q'><img alt='L'/></a></div><p>In a link.</p>"
+                         // The text that stands for it is not one letter.
+                         "<div class='d'><img alt='Gryphon'/></div><p>A word.</p>"
+                         "<div class='d'><img alt='7'/></div><p>A digit.</p>"
+                         "<div class='d'><img alt=''/></div><p>Nothing.</p>"
+                         "<div class='d'><img alt='&#8220;'/></div><p>A mark.</p>"
+                         "<div class='d'><img alt='&#8220;&#8216;&#8217;T'/></div><p>Three marks.</p>"
+                         "<div class='d'><img alt='&#215;'/></div><p>A sign.</p>"
+                         "<div class='d'><img alt='A '/></div><p>A space.</p>"
+                         // Another floated picture follows it, or nothing does.
+                         "<div class='d'><img alt='O'/></div><div class='d'><img alt='P'/></div><p>NLY the second.</p>"
+                         "<div class='d'><img alt='Z'/></div>"),
+                     kFloatedBlocks),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"[=B]",
+                                "{1/0/0/0/1000}Heading.",
+                                "[=D]",
+                                "Item.",
+                                "[=E]",
+                                "[x]Picture.",
+                                "[=F]",
+                                "\\nLine end.",
+                                "[=G]",
+                                "{1/1/0/0/3000}F{0/0/0/0/1000}irst letter.",
+                                "[=H]",
+                                "{0/0/0/0/3000}B{0/0/0/0/1000}egins floated.",
+                                "[=I]",
+                                "Floated.",
+                                "[=J]",
+                                "Cell.",
+                                "[K]",
+                                "In a cell.",
+                                "<i0#q:[=L]>",
+                                "In a link.",
+                                "[=Gryphon]",
+                                "A word.",
+                                "[=7]",
+                                "A digit.",
+                                "[=]",
+                                "Nothing.",
+                                "[=\xE2\x80\x9C]",
+                                "A mark.",
+                                "[=\xE2\x80\x9C\xE2\x80\x98\xE2\x80\x99T]",
+                                "Three marks.",
+                                "[=\xC3\x97]",
+                                "A sign.",
+                                "[=A ]",
+                                "A space.",
+                                "[=O]",
+                                "[P]NLY the second.",
+                                "[=Z]"}));
+  ASSERT_EQ(f.blocks.size(), 37U);
+  for (std::size_t block = 0; block < f.blocks.size(); block += 2) {
+    if (block == 16) {
+      continue;  // In a cell, a picture does not stand by itself.
+    }
+    EXPECT_EQ(f.blocks[block].kind, SegmentBlockKind::kPicture) << block;
+    EXPECT_TRUE(Has(f.blocks[block].style.breaking, bn::epub::kBreakFloated)) << block;
+    EXPECT_EQ(f.Dropped(block), 0U) << block;
+  }
+  for (const std::size_t block : {1U, 3U, 5U, 7U, 13U, 15U, 17U, 19U, 21U, 23U, 25U, 27U, 29U, 31U, 33U}) {
+    EXPECT_EQ(f.Dropped(block), 0U) << block;
+  }
+  EXPECT_EQ(f.Dropped(9), 1U);
+  EXPECT_EQ(f.Dropped(11), 1U);
+  EXPECT_EQ(f.Dropped(35), 1U);
+  // An id of the block after a picture that the importer held is at the start
+  // of the picture's block, which the importer writes once it knows that
+  // block.
+  EXPECT_EQ(f.anchors, Strings({"heading 0 0"}));
+  EXPECT_EQ(f.importer.PicturesAlone(), 18U);
+}
+
+TEST(ChapterImport, HoldsNoFloatedPictureThatSharesItsBlockOrHasADropCapOfItsOwn) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<div class='d'><img alt='R'/>x</div><p>Text beside it.</p>"
+                          "<div class='d'><img alt='S'/><br/></div><p>A line end beside it.</p>"
+                          "<div class='d'><img alt='T'/><img alt='U'/></div><p>Two pictures.</p>"
+                          "<div class='d f'><img alt='V'/></div><p>A first letter.</p>"
+                          "<pre class='d'>  <img alt='W'/></pre><p>White space as written.</p>"
+                          "<div><img alt='X'/></div><p>Not floated.</p>"
+                          "<p><span class='d'><img alt='Y'/></span></p><p>An inline element floated.</p>"),
+                     kFloatedBlocks),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"[R]x", "Text beside it.", "[S]\\n", "A line end beside it.", "[T][U]", "Two pictures.",
+                                "[V]", "A first letter.", "{0/0/3/0/1000}  [W]", "White space as written.", "[=X]",
+                                "Not floated.", "[Y]", "An inline element floated."}));
+  for (std::size_t block = 1; block < f.blocks.size(); block += 2) {
+    EXPECT_EQ(f.Dropped(block), 0U) << block;
+  }
+}
+
 TEST(ChapterImport, PlacesAnIdAtTheStartOfABlockWhoseFirstCharactersMayYetBeADropCap) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p class='f' id='p'>&ldquo;<a id='a'/>A<a id='b'/> capital.</p>"

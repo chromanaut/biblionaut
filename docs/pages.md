@@ -67,6 +67,9 @@ The pages check lays out pages by the same rules.
   Under 1.8 times, the capital is not dropped and stays in its line; up to four times, it stands beside two of the block's lines; above that, it stands beside three.
   Each of those lines is narrower by the width of the capital's characters in the made-up face, once for each line the capital stands beside, plus 16 quarters.
   The made-up rules do not drop the capital where dropping it would leave a line narrower than a tenth of the page.
+- For a picture that comes first in such a block, the made-up rules read the lines from the size at which the book shows the picture ([The chapter pager](chapter-pager.md)).
+  The picture is as high as the lines it stands beside, and each of those lines is narrower by the width that this height gives the picture, in quarters of a pixel, plus the same 16 quarters.
+  The same tenth of the page applies.
 - The made-up rules charge nothing for a hyphen, so the line breaker breaks a word wherever that leaves the lines more even.
 - The pager lays out a row of a table side by side ([The chapter pager](chapter-pager.md)).
   The table's columns, as many as its first row has, share the page's text width, less 32 quarters (half the reader's text size) between each two columns.
@@ -342,6 +345,7 @@ It compares what `bn-pages` prints with a second calculation in Python of the fo
 - A drop cap, which the script works out from the block's characters and those rules.
   The script works out which of the block's first characters the drop cap is, and the lines beside it, narrower by it, marked and kept together.
   It works out the first of those lines, which begins with the capital and is as wide as the rest of its text, and a block with fewer lines than its capital stands beside, made as high as those lines.
+  For a block that begins with a picture, it works out the size at which the book shows the picture, the lines that size calls for, and the picture's width beside them.
   The test also checks how many drop caps `walk` reports as laid out, out of how many blocks whose records state that they have one.
 - Every page going down, the page above a line, and the page entered at a place (by its block, by a count of characters, by a place in the source, by an id), against pages that the script chooses by adding up the lines' heights over the whole chapter; and the same on a page of another size.
 - The page that an entry of the table of contents leads to, the page above a chapter's first line, and a saved place found again after its chapter is rewritten.

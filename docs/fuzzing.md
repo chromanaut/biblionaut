@@ -410,6 +410,8 @@ For each target, the list below names the code that reads its input, and then wh
   The drop cap stands on the last of the lines that its size requires, beside those lines and one more for each line that its tail reaches into (one of the image's outlines is a capital with a tail).
   The lines beside it are narrower than the block's other lines by its ink and a third of the block's step, but no narrower than a tenth of the page.
   A query about a drop cap changes none of the measure's numbers.
+  A picture is a drop cap only where it has a size, beside the two or three lines that its size in the book calls for.
+  It is then as high as all but one of those lines plus what stands above the first line's baseline, keeps its shape, and makes the lines beside it narrower by its width and a third of the block's step, but no narrower than a tenth of the page.
   In an image that the target reads one face at a time, a number's face is one that the image holds (`FontImage::Hold()`), or none.
 
 - `chapter_pager` feeds its input to `layout::ChapterPager`.
@@ -422,6 +424,7 @@ For each target, the list below names the code that reads its input, and then wh
   - every piece of work ends `kOk`;
   - a block's lines are the lines that the setter produces from the block's whole text, each with the height, the space above and the marks that its block and the previous block assign it;
   - where the target's rules assign a block a drop cap, the lines are those of the rest of its text, and the lines beside the drop cap are narrower, marked, and kept together;
+  - a picture that comes first in a block whose record states a drop cap is that drop cap where the target's rules drop it, and is laid out as any other picture where they do not;
   - the page down from a line, the page up to a line and the page around a position consist of the lines that summing heights over the whole chapter selects, each at the position that the sum yields;
   - a page with more lines than there are records ends, or begins, where the records run out, and reports that it did;
   - paging down from the first line, each page begins where the previous one ended;

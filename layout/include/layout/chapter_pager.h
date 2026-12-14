@@ -109,11 +109,17 @@
 //     as many as the first byte indicates, three at the most. A style item
 //     before the first of them is the style that the capital stands under. A
 //     style item after the first character, a picture, or the block's end ends
-//     the capital early. If no character comes before a picture, there is no
-//     capital: a picture that a book drops stays in the line, as any picture
-//     among the words does. Where the setting reports that the capital stands
+//     the capital early. Where the setting reports that the capital stands
 //     beside no line, or is as wide as the block's lines after the first, the
 //     setter lays it out in the line with the rest, as the block's text has it.
+//
+//     If a picture comes before any character, the picture is the capital (a
+//     decorated initial). The pager reads the picture's size from the chapter
+//     and queries the setting for what the picture needs, as it does for
+//     characters, and lays out the block's lines in the same way. The picture
+//     is one character of the block, the first of its first line, and the
+//     pager does not pass its byte to the setter. Where the setting does not
+//     drop the picture, the pager lays it out as any other picture.
 //   - A line is at least one pixel high, whatever the setting returns.
 //   - The pager lays out a row of a table side by side. A block in a cell
 //     (epub::kBlockTable) records how many blocks back its row of the
@@ -330,6 +336,41 @@ struct DroppedMeasures {
 // reads the size as a count of lines and not as a size.
 std::uint8_t DroppedLines(std::uint16_t size) noexcept;
 
+// The size of a book's text in CSS pixels where the book declares none, which
+// is the text that a book's pictures are made to stand beside.
+inline constexpr std::uint32_t kBookTextPixels = 16;
+
+// How large a book shows a picture, in CSS pixels.
+struct BookPicture {
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+};
+
+// The size at which a book shows a picture. `width` and `height` are the
+// picture's size as the document declares it, and `picture` is what the chapter
+// records about the file, or null. The picture is as large as the document
+// declares it, with the side that the document does not declare in proportion
+// to the picture's own size. Where the document declares both, the picture
+// keeps its shape and fits within both, and where it declares neither, the
+// picture is as large as its own pixels. An em counts as kBookTextPixels, and
+// a percentage counts for nothing. Both sides are 0 for a picture whose own
+// size the chapter does not record.
+BookPicture BookPictureSize(const epub::StyleLength& width, const epub::StyleLength& height,
+                            const epub::SegmentPicture* picture) noexcept;
+
+// The widest picture that is a drop cap, in CSS pixels: ten times a book's
+// text size. A wider picture at the start of a paragraph is an illustration
+// that the book lays text out beside.
+inline constexpr std::uint32_t kWidestDroppedPicture = 10 * kBookTextPixels;
+
+// How many lines a drop cap that is a picture stands beside, by the size at
+// which the book shows it (BookPictureSize()). It is as many as DroppedLines()
+// returns for a letter as large as the picture is high, in a text of
+// kBookTextPixels: none under 1.8 times, which is a small picture in its line;
+// two up to four times; and three above that. It is none for a picture wider
+// than kWidestDroppedPicture, or of no size.
+std::uint8_t DroppedPictureLines(const BookPicture& shown) noexcept;
+
 // A book's spacing is written for screens wider and higher than a reader's
 // page. A setting limits it to what such a page can accommodate, by the
 // limits that it receives. Every setting applies the arithmetic below to a
@@ -459,9 +500,9 @@ struct RunMeasures {
 // It may also first request the record of the first block of a cell of a
 // table, for how wide the table's columns are. For a block whose record
 // states that it begins with a drop cap, the pager requests the capital's
-// measures once it knows the capital's characters: after the run with an
-// empty style and any style item before the capital, and before any run
-// after it.
+// measures once it knows the capital's characters, or that the capital is a
+// picture: after the run with an empty style and any style item before the
+// capital, and before any run after it.
 class BlockSetting {
  public:
   // The measures of the block whose head this is.
@@ -474,6 +515,13 @@ class BlockSetting {
   // `run` is the style item they stand under, or an empty one.
   virtual void MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
                               DroppedMeasures& measures) noexcept = 0;
+  // The measures of a block's drop cap that is a picture. `width` and
+  // `height` are the picture's size as the document declares it, and
+  // `picture` is what the chapter records about the file, or null if it
+  // records nothing.
+  virtual void MeasureDroppedPicture(const epub::SegmentBlock& block, const epub::StyleLength& width,
+                                     const epub::StyleLength& height, const epub::SegmentPicture* picture,
+                                     DroppedMeasures& measures) noexcept = 0;
   // How high the lines of a block that is a picture are. `width` and
   // `height` are the picture's size as the document declares it, and
   // `picture` is what the chapter records about the file, or null if it
@@ -502,9 +550,11 @@ class ChapterLineSink {
 // character is a byte and the bytes after it that continue it, three more
 // at the most. The capital stands under the style item that comes before its
 // first character, and a style item after the first character, a picture or
-// the block's end ends it early. The pager gathers a block's capital with
-// this class, and code that reads the block again to draw it can use one to
-// find the same capital.
+// the block's end ends it early. A picture that comes before the capital's
+// first character is the capital itself (TakesPicture()), and the caller ends
+// the gathering there. The pager gathers a block's capital with this class,
+// and code that reads the block again to draw it can use one to find the same
+// capital.
 class CapitalGatherer {
  public:
   // The most bytes a capital has: three characters of four bytes each.
@@ -517,6 +567,9 @@ class CapitalGatherer {
   bool Gathering() const noexcept { return gathering_; }
   // It has read at least one byte of the capital.
   bool Started() const noexcept { return size_ != 0; }
+  // Whether a picture that arrives now is the capital: the block's record
+  // states a drop cap, and none of the capital's characters has arrived.
+  bool TakesPicture() const noexcept { return gathering_ && size_ == 0; }
   // Consumes the capital's characters from the front of `text`, and leaves
   // `text` with what comes after them.
   void Take(std::string_view& text) noexcept;
@@ -691,11 +744,12 @@ class ChapterPager final : private TextLineSink {
     kText,        // Passing the block's text to the setter.
     kPictureSize,
     kPictureByte,
-    kFinish,      // The setter is returning the last lines.
-    kRowHead,     // The head of a block of a row, for where the row ends and how far its cells reach.
-    kRowGive,     // Going up: passing each of a row's blocks after its first to the chooser with no line.
-    kHeadInHand,  // Using the head of the block after a row, which the pager read to find where the row ended.
-    kColumns,     // Reading the measures of a table's columns, for the row whose first block's head is held.
+    kDroppedPicture,  // Reading the size of a picture that is the block's drop cap.
+    kFinish,          // The setter is returning the last lines.
+    kRowHead,         // The head of a block of a row, for where the row ends and how far its cells reach.
+    kRowGive,         // Going up: passing each of a row's blocks after its first to the chooser with no line.
+    kHeadInHand,      // Using the head of the block after a row, which the pager read to find where the row ended.
+    kColumns,         // Reading the measures of a table's columns, for the row whose first block's head is held.
   };
   // What a block passes to the next block.
   struct Remembered {
@@ -756,6 +810,10 @@ class ChapterPager final : private TextLineSink {
   // its measures from the setting, and begins laying out the block. Returns
   // false if that failed.
   bool SettleCapital() noexcept;
+  // Reads from the chapter what it records about the picture that the pager
+  // is at, if the picture is one of the book's. Returns false if the read
+  // failed.
+  bool ReadPictureSize(epub::SegmentPicture& sized, bool& found) noexcept;
   void Remember(std::uint32_t block, bool keepWithNext, std::uint16_t spaceAfter) noexcept;
   const Remembered* Recall(std::uint32_t block) const noexcept;
   // Keeps where a block is, and looks a block up among those kept.

@@ -175,7 +175,9 @@ BlockStyle StyleThat(const Says& says) {
 // two lowest bits. `hyphenator` breaks the words of a run in one of the
 // chapter's languages. A drop cap stands beside as many lines as its run's size
 // divided by the block's, where that is two or more, and is `droppedWidth` wide
-// plus 20 for each of its bytes.
+// plus 20 for each of its bytes. A drop cap that is a picture stands beside as
+// many lines as hundreds of pixels it is high, and is `droppedWidth` wide plus
+// its own width; one whose size the chapter does not record is not dropped.
 class Rules final : public BlockSetting {
  public:
   static std::uint16_t Pixels(const StyleLength& length) {
@@ -224,6 +226,17 @@ class Rules final : public BlockSetting {
     measures.width = static_cast<std::uint16_t>(droppedWidth + (20 * capital.size()));
   }
 
+  void MeasureDroppedPicture(const SegmentBlock& block, const StyleLength& /*width*/, const StyleLength& /*height*/,
+                             const SegmentPicture* picture, DroppedMeasures& measures) noexcept override {
+    ++droppedPicturesAsked;
+    capitalsOutOfTurn += block.index != lastBlockAsked ? 1 : 0;
+    capitalsAfterRuns.push_back(runsAsked);
+    if (picture != nullptr && picture->sized) {
+      measures.lines = static_cast<std::uint8_t>(std::min(picture->height / 100, 255));
+      measures.width = static_cast<std::uint16_t>(std::min(droppedWidth + picture->width, 65535));
+    }
+  }
+
   std::uint16_t PictureHeight(const SegmentBlock& /*block*/, const StyleLength& /*width*/, const StyleLength& height,
                               const SegmentPicture* picture) noexcept override {
     ++picturesAsked;
@@ -253,6 +266,7 @@ class Rules final : public BlockSetting {
   int blocksAsked = 0;
   int runsAsked = 0;
   int picturesAsked = 0;
+  int droppedPicturesAsked = 0;
   // Where every block of a chapter has this many characters, how many blocks
   // the pager requested that reported some other number of characters before
   // them.
@@ -278,10 +292,12 @@ bool Asks(const BlockStyle& style, std::uint16_t bit) { return (style.breaking &
 // The capital that a block begins with, found by looking at the whole block:
 // the first characters of its text, as many as its record states, taken from
 // the text before any picture and before any style item that has text before
-// it; and the last style item that has no text before it.
+// it; and the last style item that has no text before it. A picture with no
+// text before it is the capital itself.
 struct Capital {
   std::string bytes;
   RunStyle run;
+  const Piece* picture = nullptr;
 };
 
 Capital CapitalOf(const TestBlock& block) {
@@ -290,6 +306,9 @@ Capital CapitalOf(const TestBlock& block) {
       (std::uint32_t{block.style.breaking} & std::uint32_t{bn::epub::kBreakDropped}) >> bn::epub::kBreakDroppedShift;
   std::string before;
   for (const Piece& piece : block.pieces) {
+    if (piece.what == Piece::What::kPicture && before.empty() && wanted != 0) {
+      capital.picture = &piece;
+    }
     if (piece.what == Piece::What::kPicture || (piece.what == Piece::What::kStyle && !before.empty())) {
       break;
     }
@@ -353,12 +372,26 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
     DroppedMeasures dropped;
     if (!capital.bytes.empty()) {
       rules.MeasureDropped(head, capital.run, capital.bytes, dropped);
+    } else if (capital.picture != nullptr) {
+      SegmentPicture sized;
+      const auto found = sizes.find(capital.picture->picture);
+      if (found != sizes.end()) {
+        sized = {.number = capital.picture->picture,
+                 .width = found->second.first,
+                 .height = found->second.second,
+                 .sized = true};
+      }
+      rules.MeasureDroppedPicture(head, capital.picture->width, capital.picture->height,
+                                  found != sizes.end() ? &sized : nullptr, dropped);
     }
     std::size_t beside = 0;
     if (dropped.lines != 0 && dropped.width < measures.restWidth) {
       beside = std::min<std::size_t>(dropped.lines, LineBreaker::kMaxFirstLines);
     }
-    std::size_t notGiven = beside != 0 ? capital.bytes.size() : 0;
+    // A picture that is dropped is one character, which the setter does not
+    // receive, and is not asked for as a picture that stands in its line.
+    const bool pictureDropped = beside != 0 && capital.picture != nullptr;
+    std::size_t notGiven = beside == 0 ? 0 : capital.picture != nullptr ? 1 : capital.bytes.size();
     const std::uint32_t droppedBytes = static_cast<std::uint32_t>(notGiven);
     std::vector<std::uint16_t> first;
     first.reserve(beside + 1);
@@ -392,7 +425,8 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
         give(piece.text);
         somethingSeen = somethingSeen || !piece.text.empty();
       } else if (piece.what == Piece::What::kPicture) {
-        if (block.kind == SegmentBlockKind::kPicture && !somethingSeen) {
+        if (block.kind == SegmentBlockKind::kPicture && !somethingSeen &&
+            (!pictureDropped || &piece != capital.picture)) {
           SegmentPicture sized;
           const auto found = sizes.find(piece.picture);
           if (found != sizes.end()) {
@@ -679,6 +713,12 @@ Chapter MadeUpChapter(std::uint32_t seed, std::size_t blocks) {
           if (i % 3 != 2) {
             front.push_back(InStyle(0));
           }
+        } else {
+          // The others begin with a picture: one that the tests' rules drop
+          // beside two lines, one beside more lines than the pager allows,
+          // one that they do not drop, and one of no size.
+          static const std::array<std::uint16_t, 4> kPictures = {1, 4, 7, 2};
+          front.push_back(Picture(kPictures.at((i / 5) % kPictures.size())));
         }
         block.pieces.insert(block.pieces.begin(), front.begin(), front.end());
       }
@@ -3085,6 +3125,125 @@ TEST(ChapterPager, LeavesACapitalInItsLineWhereItIsNotDropped) {
   EXPECT_EQ(f.pager.CapitalsDropped(), 0U);
 }
 
+TEST(ChapterPager, DropsAPictureThatComesBeforeAnyCharacterOfABlockThatBeginsWithADropCap) {
+  PagerFixture f;
+  const std::string rest = "LICE " + WordsFrom(7, 900);
+  // The tests' rules drop picture 3, which is 60 wide and 300 high, beside
+  // three lines that are 160 narrower.
+  f.Write({Dropping(1, {Picture(3), Words(rest)}), Paragraph("After.")}, {{3, {60, 300}}});
+  f.rules.runsAsked = 0;
+  const Lines lines = f.LinesOf(0);
+  ASSERT_GT(lines.size(), 5U);
+  // The pager asked the setting about the picture once, after the block's
+  // default run and before any other, and about no letter and no picture's
+  // height.
+  EXPECT_EQ(f.rules.droppedPicturesAsked, 1);
+  ASSERT_EQ(f.rules.capitalsAfterRuns.size(), 1U);
+  EXPECT_EQ(f.rules.capitalsAfterRuns[0], 1);
+  EXPECT_TRUE(f.rules.capitals.empty());
+  EXPECT_EQ(f.rules.picturesAsked, 0);
+  EXPECT_EQ(f.rules.capitalsOutOfTurn, 0);
+  EXPECT_EQ(f.pager.CapitalsDropped(), 1U);
+  // The block's first line begins with the picture, which is one character.
+  EXPECT_EQ(lines[0].begin, 0U);
+  EXPECT_GT(lines[0].end, 1U);
+  bool wider = false;
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    const std::string what = "line " + std::to_string(i);
+    EXPECT_EQ(int{lines[i].beside}, i < 3 ? static_cast<int>(3 - i) : 0) << what;
+    EXPECT_LE(lines[i].width, i < 3 ? 1040U : 1200U) << what;
+    EXPECT_EQ(lines[i].height, 20) << what;
+    if (i > 0) {
+      EXPECT_EQ(lines[i].Is(bn::layout::kLineKept), i < 3 || i + 1 == lines.size()) << what;
+    }
+    wider = wider || lines[i].width > 1040U;
+  }
+  EXPECT_TRUE(wider) << "no line below the picture is wider than those beside it may be";
+  // The text after the picture is on them as the setter lays it out by itself:
+  // the picture is not in the first line's width.
+  const Lines all = f.ByHand();
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    ExpectSameLine(lines[i], all[i], "line " + std::to_string(i));
+  }
+  EXPECT_EQ(int{f.LinesOf(1)[0].beside}, 0);
+}
+
+TEST(ChapterPager, DropsAPictureUnderAStyleItemAndInABlockThatIsAPicture) {
+  PagerFixture f;
+  const std::string rest = "LICE " + WordsFrom(7, 400);
+  TestBlock picture = Dropping(1, {Picture(3), Words(rest)});
+  picture.kind = SegmentBlockKind::kPicture;
+  f.Write({Dropping(1, {Sized(3000), Picture(3), InStyle(0), Words(rest)}), picture}, {{3, {60, 200}}});
+  for (const std::uint32_t block : {0U, 1U}) {
+    const Lines lines = f.LinesOf(block);
+    ASSERT_GT(lines.size(), 3U) << block;
+    EXPECT_EQ(int{lines[0].beside}, 2) << block;
+    EXPECT_EQ(int{lines[1].beside}, 1) << block;
+    EXPECT_EQ(int{lines[2].beside}, 0) << block;
+    // The lines of a block that is a picture are as high as text where the
+    // picture is dropped.
+    EXPECT_EQ(lines[0].height, 20) << block;
+  }
+  EXPECT_EQ(f.rules.droppedPicturesAsked, 2);
+  EXPECT_EQ(f.rules.picturesAsked, 0);
+  EXPECT_TRUE(f.rules.capitals.empty());
+  EXPECT_EQ(f.pager.CapitalsDropped(), 2U);
+}
+
+TEST(ChapterPager, LaysOutAPictureThatIsNotDroppedAsAnyOtherPicture) {
+  PagerFixture f;
+  const std::string rest = "LICE " + WordsFrom(9, 600);
+  // The tests' rules drop no picture under 100 high, and none of no size. One
+  // that is 1,100 wide would leave the lines beside it no width.
+  const auto block = [&rest](std::uint16_t number, bool dropping, SegmentBlockKind kind) {
+    TestBlock made = dropping ? Dropping(1, {Picture(number), Words(rest)}) : TestBlock{};
+    if (!dropping) {
+      made.pieces = {Picture(number), Words(rest)};
+    }
+    made.kind = kind;
+    return made;
+  };
+  const SegmentBlockKind paragraph = SegmentBlockKind::kParagraph;
+  const SegmentBlockKind picture = SegmentBlockKind::kPicture;
+  f.Write({block(3, true, paragraph), block(3, false, paragraph), block(4, true, paragraph), block(4, false, paragraph),
+           block(5, true, paragraph), block(5, false, paragraph), block(5, true, picture), block(5, false, picture)},
+          {{3, {60, 90}}, {5, {1100, 300}}});
+  for (const std::uint32_t first : {0U, 2U, 4U, 6U}) {
+    const Lines with = f.LinesOf(first);
+    const Lines without = f.LinesOf(first + 1);
+    ASSERT_EQ(with.size(), without.size()) << first;
+    ASSERT_GT(with.size(), 3U) << first;
+    for (std::size_t i = 0; i < with.size(); ++i) {
+      const std::string what = "block " + std::to_string(first) + ", line " + std::to_string(i);
+      EXPECT_EQ(with[i].begin, without[i].begin) << what;
+      EXPECT_EQ(with[i].end, without[i].end) << what;
+      EXPECT_EQ(with[i].width, without[i].width) << what;
+      EXPECT_EQ(with[i].height, without[i].height) << what;
+      EXPECT_EQ(with[i].Is(bn::layout::kLineKept), without[i].Is(bn::layout::kLineKept)) << what;
+      EXPECT_EQ(int{with[i].beside}, 0) << what;
+    }
+  }
+  // In a block that is a picture, the lines are as high as the picture.
+  EXPECT_EQ(f.LinesOf(6)[0].height, 300);
+  EXPECT_EQ(f.LinesOf(4)[0].height, 20);
+  // The pager asks about a picture only in a block whose record states a drop
+  // cap.
+  EXPECT_EQ(f.rules.droppedPicturesAsked, 6);
+  EXPECT_EQ(f.pager.CapitalsDropped(), 0U);
+}
+
+TEST(ChapterPager, LeavesAPictureThatComesAfterACharacterInItsLine) {
+  PagerFixture f;
+  f.Write({Dropping(1, {Words("T"), Picture(3), Words("he " + WordsFrom(9, 300))}),
+           Dropping(2, {Sized(3000), Words("A"), Picture(3), Words("nd " + WordsFrom(9, 300))})},
+          {{3, {60, 300}}});
+  EXPECT_FALSE(f.LinesOf(0).empty());
+  EXPECT_FALSE(f.LinesOf(1).empty());
+  // The letter is the capital, and the pager does not ask about the picture.
+  EXPECT_EQ(f.rules.capitals, (std::vector<std::string>{"T", "A"}));
+  EXPECT_EQ(f.rules.droppedPicturesAsked, 0);
+}
+
 TEST(ChapterPager, GathersABlocksFirstCharactersAsItsCapitalInAnyItemsTheyArriveIn) {
   PagerFixture f;
   Piece link;
@@ -3103,7 +3262,7 @@ TEST(ChapterPager, GathersABlocksFirstCharactersAsItsCapitalInAnyItemsTheyArrive
       Dropping(1, {Words("Then three.")}),
       // In two pieces of text.
       Dropping(2, {Words("A"), Words("b four.")}),
-      // A picture first: no capital.
+      // A picture first, whose size the chapter does not record: no capital.
       Dropping(1, {Picture(3), Words("five.")}),
       // A picture after one character of two.
       Dropping(2, {Words("S"), Picture(3), Words("ix.")}),
@@ -3563,6 +3722,61 @@ TEST(DroppedLines, AreNoneBelowOnePointEightTimesTheTextSizeThenTwoUpToFourTimes
   EXPECT_EQ(bn::layout::DroppedLines(4000), 2);
   EXPECT_EQ(bn::layout::DroppedLines(4001), 3);
   EXPECT_EQ(bn::layout::DroppedLines(65535), 3);
+}
+
+// The size at which a book shows a picture of 100 by 200 pixels that its
+// document declares as given, as {width, height}.
+std::pair<std::uint32_t, std::uint32_t> ShownAs(const StyleLength& width, const StyleLength& height) {
+  const SegmentPicture picture{.number = 0, .width = 100, .height = 200, .sized = true};
+  const bn::layout::BookPicture shown = bn::layout::BookPictureSize(width, height, &picture);
+  return {shown.width, shown.height};
+}
+
+TEST(BookPictureSize, IsThePicturesOwnUnlessItsDocumentDeclaresOneAndKeepsItsShape) {
+  using Size = std::pair<std::uint32_t, std::uint32_t>;
+  const StyleLength none;
+  EXPECT_EQ(ShownAs(none, none), Size(100, 200));
+  // A length is in 8ths of a pixel, and in 64ths of an em of 16 pixels. The
+  // side that the document does not declare is in proportion.
+  EXPECT_EQ(ShownAs({.em = 0, .px = 400, .percent = 0}, none), Size(50, 100));
+  EXPECT_EQ(ShownAs(none, {.em = 192, .px = 0, .percent = 0}), Size(24, 48));
+  EXPECT_EQ(ShownAs(none, {.em = 64, .px = 80, .percent = 0}), Size(13, 26));
+  // Where it declares both, the picture fits within both.
+  EXPECT_EQ(ShownAs({.em = 0, .px = 400, .percent = 0}, {.em = 0, .px = 480, .percent = 0}), Size(30, 60));
+  EXPECT_EQ(ShownAs({.em = 0, .px = 160, .percent = 0}, {.em = 0, .px = 480, .percent = 0}), Size(20, 40));
+  // A percentage declares nothing, and neither does a length that is not
+  // positive or that rounds to no pixel.
+  EXPECT_EQ(ShownAs({.em = 0, .px = 0, .percent = 3200}, none), Size(100, 200));
+  EXPECT_EQ(ShownAs(none, {.em = -64, .px = 0, .percent = 0}), Size(100, 200));
+  EXPECT_EQ(ShownAs(none, {.em = 0, .px = 3, .percent = 0}), Size(100, 200));
+  EXPECT_EQ(ShownAs(none, {.em = 0, .px = 4, .percent = 0}), Size(1, 1));
+}
+
+TEST(BookPictureSize, IsNothingForAPictureWhoseSizeTheChapterDoesNotRecord) {
+  const StyleLength none;
+  const StyleLength declared{.em = 0, .px = 400, .percent = 0};
+  const std::array<SegmentPicture, 3> pictures = {{{.number = 0, .width = 100, .height = 200, .sized = false},
+                                                   {.number = 0, .width = 0, .height = 200, .sized = true},
+                                                   {.number = 0, .width = 100, .height = 0, .sized = true}}};
+  for (const SegmentPicture& picture : pictures) {
+    const bn::layout::BookPicture shown = bn::layout::BookPictureSize(declared, none, &picture);
+    EXPECT_EQ(shown.width, 0U);
+    EXPECT_EQ(shown.height, 0U);
+  }
+  EXPECT_EQ(bn::layout::BookPictureSize(declared, declared, nullptr).height, 0U);
+}
+
+TEST(DroppedPictureLines, AreALettersForThePicturesHeightAndNoneForAPictureWiderThanTenTimesTheText) {
+  using bn::layout::DroppedPictureLines;
+  // 28 pixels are 1.75 times a book's 16, and 29 are 1.81 times.
+  EXPECT_EQ(DroppedPictureLines({.width = 10, .height = 28}), 0);
+  EXPECT_EQ(DroppedPictureLines({.width = 10, .height = 29}), 2);
+  EXPECT_EQ(DroppedPictureLines({.width = 10, .height = 64}), 2);
+  EXPECT_EQ(DroppedPictureLines({.width = 10, .height = 65}), 3);
+  EXPECT_EQ(DroppedPictureLines({.width = 10, .height = 4000000}), 3);
+  EXPECT_EQ(DroppedPictureLines({.width = 160, .height = 75}), 3);
+  EXPECT_EQ(DroppedPictureLines({.width = 161, .height = 75}), 0);
+  EXPECT_EQ(DroppedPictureLines({.width = 0, .height = 0}), 0);
 }
 
 // Limits for these tests alone, none of them the reader's defaults.

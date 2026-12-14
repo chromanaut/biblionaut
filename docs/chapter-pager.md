@@ -39,7 +39,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   - for a row of a table, the gap between columns, the narrowest a column may be, and how wide a character of its text is;
   - for each run of text, the measure's number for its style and the hyphenator that breaks its words;
   - how high the lines of a block that is a picture are;
-  - and how large the block's drop cap is.
+  - and how large the block's drop cap is, whether it is letters or a picture.
 
   The pager knows the marks that a block's record carries for pages (a page ends before the block, the block is kept with the next, the block's lines are kept together), and nothing about lengths or faces.
   It queries the setting about a block's record before any of the block's runs, and about no other block's record until it has laid out the block.
@@ -74,7 +74,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
     In text with spaces, the importer never cuts a word there, and the line ends where it would anyway.
 - **A picture among the words is one byte to the setter**, in the style of the text around it.
   The setter puts nothing but text in a line, and this byte stands in for the picture there.
-  In a block that is a picture, where the picture comes before any text, the lines are as high as the setting returns for the picture.
+  In a block that is a picture, where the picture comes before any text, the lines are as high as the setting returns for the picture, unless the picture is the block's drop cap (below).
 - **A drop cap stands beside the block's first lines.**
   Where a block's record states that a number of its first characters form one (`kBreakDropped`), the pager sets aside those characters at the start of the block's text and has the setting measure them (`MeasureDropped()`): how many of the block's lines stand beside the capital, and how much narrower the capital makes them.
   - The pager then does not pass the capital to the setter.
@@ -90,7 +90,16 @@ A place in a chapter is a block and a count of characters into it, counted as th
   - The capital is the block's first characters, as many as the record states, and three at the most.
     A character is a byte and the bytes after it that continue it, as many as the first byte specifies.
     If a style item comes before the first of them, the pager reports to the setting that the capital stands under that style.
-    A style item after the first character, a picture, or the block's end ends the capital early.
+    A style item after the first character, a picture after it, or the block's end ends the capital early.
+  - A picture that comes before any character of such a block is the capital: a decorated initial.
+    The pager reads the size that the chapter records for the picture, in a step of its own, and has the setting measure it (`MeasureDroppedPicture()`) from that size and the size that the document declares.
+    The picture is one character of the block, which the pager does not pass to the setter, and the lines beside it are narrower, are kept together and are counted as they are beside letters.
+    A style item before the picture changes nothing.
+    Where the setting does not drop the picture, the pager lays it out as any other picture: among the words, or, in a block that is a picture, in lines as high as the picture.
+  - The settings share one rule for how many lines a picture stands beside (`BookPictureSize()`, `DroppedPictureLines()`).
+    It goes by the size at which the book shows the picture, in CSS pixels: the size that the document declares, with an em counted as a book's usual 16 pixels and a percentage as nothing, or else the picture's own pixels.
+    A picture stands beside as many lines as a letter as large as the picture is high: two from 1.8 times those 16 pixels (29 pixels), three above four times (64 pixels), and none below 1.8 times, which is a small picture in its line.
+    A picture wider than ten times those 16 pixels is an illustration that the book sets text beside, and is not dropped, and neither is a picture whose size the chapter does not record.
   - The pager does not drop the capital where the setting returns no lines beside it, or where the capital is as wide as the block's lines after the first.
     The setter then lays it out in the line with the rest, as the block's text has it.
     No more than eight lines stand beside a capital, which is as many first lines as the breaker accepts widths for.
@@ -162,7 +171,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   It provides three things: the setter with its nodes and records, the entries for the chooser that fills a page up (at least `PageFromBottom::kMinEntries`), and the records for a page's lines (at least eight).
   The pager itself is about 2.1 KB on the device, including four tables' columns.
   With the setter and its usual memory (256 nodes and 768 records, about 12 KB), 128 entries (about 1.5 KB) and records for 64 lines (about 2 KB), the total is about 18 KB, not counting the segment reader and its page.
-- **Flash**: about 17 KB, as compiled for the device.
+- **Flash**: about 19 KB, as compiled for the device.
 - **What a page lays out but does not show** is bounded, however long a paragraph is.
   The pager lays out a block from its start and only as far as a page needs, and a block has 8,192 characters at the most (`epub::kSegmentMostBlockCharacters`), a limit that the segment reader enforces on every segment.
   When filling a page down, what it lays out and does not show is the text above the page's first line in that line's block, and the text laid out below its last line, in that line's block or, where the last line ends its block, in the next block.
@@ -198,7 +207,9 @@ A place in a chapter is a block and a count of characters into it, counted as th
   A cell that spans rows is in its first row only, and the cells below it leave its column empty.
   The pager keeps no row with the rows after it, and does not keep a row of header cells with the first row below it.
 - **What a drop cap lacks.**
-  A picture that a book uses as a drop cap (a decorated initial) stays in its line, as any picture among the words does, because the setter puts nothing but text in a line.
+  A picture that is not dropped at the start of a paragraph stays in its line, as any picture among the words does, because the setter puts nothing but text in a line.
+  This includes a floated picture that the importer made a paragraph's first character ([Importing a chapter](chapter-import.md#drop-caps)), because the importer does so before it reads the picture's size.
+  Where the setting does not drop such a picture, because it is too small, too wide, or leaves too little room beside it, the page drawer leaves its place empty except for the mark a face has for a character it lacks ([The page drawer](page-drawer.md)), and does not draw it as a picture in a block of its own.
   The hyphenator receives the word that a capital is cut from without the capital, so if a line ends inside such a word, the word breaks where the rest of it would break on its own.
   The pager reports which lines stand beside a capital and nothing more.
   The code that draws the page, such as the book viewer's page drawer, decides with the setting how large to draw the capital and where.
@@ -223,6 +234,8 @@ Other tests check the pager against the behavior described above:
 - a page with more lines than there are records, going down and going up;
 - a capital dropped beside three lines, beside more lines than its block has, and beside more lines than the limit allows;
 - a capital left in its line;
+- a picture dropped beside its block's first lines, under a style item and in a block that is a picture, and a picture that the setting does not drop, laid out as any other picture;
+- the size at which a book shows a picture, and the lines that size calls for;
 - which of a block's first characters the pager treats as its capital, in whatever items they arrive;
 - a block that has a capital and cannot be read to its end, or that the setter rejects;
 - a chapter of 65,576 blocks, past the end of the index;

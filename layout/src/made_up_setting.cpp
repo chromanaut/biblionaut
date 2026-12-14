@@ -119,6 +119,28 @@ void MadeUpSetting::MeasureDropped(const SegmentBlock& block, const epub::RunSty
   measures.width = static_cast<std::uint16_t>(width);
 }
 
+void MadeUpSetting::MeasureDroppedPicture(const SegmentBlock& block, const StyleLength& width,
+                                          const StyleLength& height, const epub::SegmentPicture* picture,
+                                          DroppedMeasures& measures) noexcept {
+  measures = DroppedMeasures{};
+  const std::uint32_t lines = DroppedPictureLines(BookPictureSize(width, height, picture));
+  if (lines == 0 || picture == nullptr) {
+    return;
+  }
+  BlockMeasures of;
+  MeasureBlock(block, of);
+  // As high as the lines it stands beside, and as wide as that makes it, in
+  // quarters of a pixel, truncated.
+  const std::uint64_t across = (std::uint64_t{picture->width} * lines * of.lineHeight * 4U) / picture->height;
+  const std::uint64_t taken = across + kDroppedSpace;
+  const std::uint32_t narrowest = geometry_.width / 10U;
+  if (std::uint64_t{of.restWidth} < narrowest + taken) {
+    return;
+  }
+  measures.lines = static_cast<std::uint8_t>(lines);
+  measures.width = static_cast<std::uint16_t>(taken);
+}
+
 std::uint16_t MadeUpSetting::PictureHeight(const SegmentBlock& /*block*/, const StyleLength& /*width*/,
                                            const StyleLength& height, const epub::SegmentPicture* picture) noexcept {
   // As high as the picture, scaled to fit the page's width; or its declared

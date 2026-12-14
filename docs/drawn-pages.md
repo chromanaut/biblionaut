@@ -25,7 +25,7 @@ The pages:
 
 | Page | Book and page | Drawn with | Purpose |
 |---|---|---|---|
-| `rackham-picture` | *Alice's Adventures in Wonderland*, illustrated by Arthur Rackham: chapter I, its first page | X4, margin 8, ragged, size 30 | A picture, a heading, italic, and words broken at a line's end |
+| `rackham-picture` | *Alice's Adventures in Wonderland*, illustrated by Arthur Rackham: chapter I, its first page | X4, margin 8, ragged, size 30 | A picture that is a drop cap, a heading, italic, and words broken at a line's end |
 | `kafka-dropped-capital` | *Die Verwandlung*: part I, its first page | X4, margin 8, justified, size 30 | A drop cap beside two lines, filled from its outline; German, in justified lines |
 | `hamlet-persons` | *Hamlet*: the dramatis personae, its first page | X4, margin 8, ragged, size 30 | Centered lines in italic |
 | `hamlet-table` | *Hamlet*: act I, a page of its first scene | X4, margin 8, ragged, size 30 | A table's rows, with their cells laid out side by side |

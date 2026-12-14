@@ -46,6 +46,7 @@ using bn::layout::BodyClass;
 using bn::layout::BodyClassOf;
 using bn::layout::ChapterHyphenators;
 using bn::layout::DroppedLetter;
+using bn::layout::DroppedPicture;
 using bn::layout::FaceMeasure;
 using bn::layout::FaceSetting;
 using bn::layout::Hyphenator;
@@ -1637,6 +1638,108 @@ TEST_F(DroppedCapitalTest, LeavesTheMeasuresNumbersUnchanged) {
   RunMeasures again;
   setting_.MeasureRun(block_, RunStyle{}, again);
   EXPECT_EQ(again.style, run.style);
+}
+
+// ---- A picture that is dropped ----
+
+// A picture of a book whose size the chapter records.
+SegmentPicture PictureOf(std::uint16_t width, std::uint16_t height) {
+  return {.number = 0, .width = width, .height = height, .sized = true};
+}
+
+TEST_F(DroppedCapitalTest, SizesAPictureAsALetterBesideTheLinesThatItsSizeInTheBookCallsFor) {
+  // The lines are 30 apart, the text's capitals are 14 pixels high, and a
+  // third of the step of 20 is 7. A picture of 71 by 75 is more than four
+  // times a book's 16 pixels high: three lines, so 74 high and 70 wide.
+  const SegmentPicture large = PictureOf(71, 75);
+  DroppedPicture dropped;
+  ASSERT_TRUE(setting_.Dropped(block_, {}, {}, &large, dropped));
+  EXPECT_EQ(dropped.lines, 3);
+  EXPECT_EQ(dropped.down, 74);
+  EXPECT_EQ(dropped.across, 70);
+  EXPECT_EQ(dropped.width, 77);
+  EXPECT_EQ(dropped.above, 14);
+  // One of 40 by 40 is two and a half times: two lines, so 44 each way.
+  const SegmentPicture small = PictureOf(40, 40);
+  ASSERT_TRUE(setting_.Dropped(block_, {}, {}, &small, dropped));
+  EXPECT_EQ(dropped.lines, 2);
+  EXPECT_EQ(dropped.down, 44);
+  EXPECT_EQ(dropped.across, 44);
+  EXPECT_EQ(dropped.width, 51);
+  EXPECT_EQ(dropped.above, 14);
+  // The size that the document declares decides the lines, and the picture's
+  // own shape decides its width: 2 em high is two lines.
+  ASSERT_TRUE(setting_.Dropped(block_, {}, {.em = 128, .px = 0, .percent = 0}, &large, dropped));
+  EXPECT_EQ(dropped.lines, 2);
+  EXPECT_EQ(dropped.down, 44);
+  EXPECT_EQ(dropped.across, 42);
+  // The pager's measures are the same, in the measure's units.
+  bn::layout::DroppedMeasures measures;
+  setting_.MeasureDroppedPicture(block_, {}, {}, &large, measures);
+  EXPECT_EQ(measures.lines, 3);
+  EXPECT_EQ(measures.width, 77 * FaceMeasure::kUnitsToAPixel);
+}
+
+TEST_F(DroppedCapitalTest, SizesAPictureByItsBlocksTextAndLineHeight) {
+  // A block of larger text has lines further apart and higher capitals. The
+  // picture is as high as one of those lines and those capitals, whatever the
+  // size of the block of 20 before it.
+  const SegmentBlock larger = BlockOfSize(1500);
+  BlockMeasures of;
+  setting_.MeasureBlock(larger, of);
+  ASSERT_GT(of.lineHeight, 30);
+  const SegmentPicture picture = PictureOf(40, 40);
+  DroppedPicture dropped;
+  ASSERT_TRUE(setting_.Dropped(larger, {}, {}, &picture, dropped));
+  EXPECT_EQ(dropped.lines, 2);
+  EXPECT_GT(dropped.above, 14);
+  EXPECT_LT(dropped.above, of.lineHeight);
+  EXPECT_EQ(dropped.down, of.lineHeight + dropped.above);
+  EXPECT_EQ(dropped.across, dropped.down);
+  EXPECT_GT(dropped.width, dropped.across + 7);
+}
+
+TEST_F(DroppedCapitalTest, DropsNoPictureThatIsTooSmallOrTooWideOrOfNoSizeOrHasNoRoomBesideIt) {
+  DroppedPicture dropped;
+  const SegmentPicture small = PictureOf(20, 28);
+  const SegmentPicture wide = PictureOf(161, 75);
+  SegmentPicture unread = PictureOf(71, 75);
+  unread.sized = false;
+  EXPECT_FALSE(setting_.Dropped(block_, {}, {}, &small, dropped));
+  EXPECT_FALSE(setting_.Dropped(block_, {}, {}, &wide, dropped));
+  EXPECT_FALSE(setting_.Dropped(block_, {}, {}, &unread, dropped));
+  EXPECT_FALSE(setting_.Dropped(block_, {}, {}, nullptr, dropped));
+  EXPECT_EQ(dropped.lines, 0);
+  bn::layout::DroppedMeasures measures{.lines = 3, .width = 77};
+  setting_.MeasureDroppedPicture(block_, {}, {}, &wide, measures);
+  EXPECT_EQ(measures.lines, 0);
+  EXPECT_EQ(measures.width, 0);
+  // The lines beside it must not be narrower than a tenth of the page's text,
+  // 40 pixels. The picture is 70 wide, and 77 with its gap.
+  const SegmentPicture picture = PictureOf(71, 75);
+  const std::int32_t room = 400 - 40 - 77;
+  SegmentBlock narrow = block_;
+  narrow.style.has = static_cast<std::uint16_t>(narrow.style.has | bn::epub::kBlockMarginLeft);
+  narrow.style.marginLeft = MarginOf(room - 2);
+  EXPECT_TRUE(setting_.Dropped(narrow, {}, {}, &picture, dropped));
+  narrow.style.marginLeft = MarginOf(room + 2);
+  EXPECT_FALSE(setting_.Dropped(narrow, {}, {}, &picture, dropped));
+}
+
+TEST_F(FaceSettingTest, DropsAPictureInAnImageWithNoOutlinesByTheAscentOfTheTextsFace) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockMeasures of;
+  setting_.MeasureBlock(block, of);
+  const bn::draw::Face face = fonts_.Nearest(FaceRole::kSerif, 0, 20);
+  ASSERT_TRUE(face.Valid());
+  const SegmentPicture picture = PictureOf(40, 40);
+  DroppedPicture dropped;
+  ASSERT_TRUE(setting_.Dropped(block, {}, {}, &picture, dropped));
+  EXPECT_EQ(dropped.lines, 2);
+  EXPECT_EQ(dropped.above, face.Ascent());
+  EXPECT_EQ(dropped.down, of.lineHeight + face.Ascent());
+  EXPECT_EQ(dropped.across, dropped.down);
 }
 
 // Hyphenators for two languages, each with a table that names its language.

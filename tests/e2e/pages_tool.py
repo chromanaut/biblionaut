@@ -28,6 +28,9 @@ that the script makes up and `bn-bundle write-chapter` writes:
     them begins with it and is as wide as the rest of its characters, and
     that a block with fewer lines than its capital stands beside is as
     high as the capital;
+  - a drop cap that is a picture, where a picture comes first in such a
+    block: how many lines stand beside it by the size at which the book
+    shows it, and how much narrower its own size makes them;
   - every page of a chapter, going down from its first line, against the
     pages that this script chooses among those lines by adding up their
     heights over the whole chapter;
@@ -114,6 +117,32 @@ def quarters(length: tuple, width: int) -> int:
 
 def pixels(length: tuple, width: int) -> int:
     return whole(quarters(length, width), 4)
+
+
+def book_picture(declared_width: tuple, declared_height: tuple, size: tuple | None) -> tuple[int, int]:
+    """How wide and how high a book shows a picture, in CSS pixels: as its document declares it, with the side that
+    the document does not declare in proportion to the picture's own size, and within both where it declares both.
+    An em is 16 pixels and a percentage declares nothing. Both are 0 where the chapter records no size."""
+    if size is None or 0 in size:
+        return 0, 0
+    across, down = size
+    wide, high = (max((length[0] * 2 + length[1] + 4) // 8, 0) for length in (declared_width, declared_height))
+    shown = high if high > 0 else down
+    if wide > 0:
+        from_width = (down * wide + across // 2) // across
+        shown = min(from_width, high) if high > 0 else from_width
+    shown = max(shown, 1)
+    return max((across * shown + down // 2) // down, 1), shown
+
+
+def picture_lines(shown: tuple[int, int]) -> int:
+    """How many lines a picture that is a drop cap stands beside: as many as a letter as large as the picture is
+    high, in a text of 16 pixels, and none for a picture wider than 160 pixels or of no size."""
+    wide, high = shown
+    if wide == 0 or wide > 160:
+        return 0
+    size = min(high * 1000 // 16, 65535)
+    return 0 if size < 1800 else 2 if size <= 4000 else 3
 
 
 def character_width(first: int, style: int) -> int:
@@ -299,7 +328,22 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
             multiple, *amounts = said["line"][0]
             line = of_size(multiple) if multiple else pixels(tuple(amounts), width)
             line = max(line if most_line is None else min(line, of_size(most_line)), of_size(least_line or 0))
-        # A block that is a picture, where the picture comes before any text.
+        # A picture that comes before any character of a block whose record states a drop cap is the capital. It
+        # stands beside as many lines as the size at which the book shows it calls for, is as high as those lines,
+        # and is as wide as that makes it, in quarters of a pixel. It is not dropped where its size calls for no line,
+        # or where it would leave a line narrower than a tenth of the page.
+        made["picture_beside"] = made["picture_narrower"] = 0
+        states = (said["breaking"][0][0] >> 8) & 3 if "breaking" in said else 0
+        if states and made["pictures"] and made["pictures"][0][2] == 0:
+            picture, declared, _, declared_width = made["pictures"][0]
+            own = chapter["sizes"].get(picture)
+            beside = picture_lines(book_picture(declared_width, declared, own))
+            if beside:
+                narrower = own[0] * beside * held(line, 1, 65535) * 4 // own[1] + 16
+                if made["rest"] >= width // 10 + narrower:
+                    made["picture_beside"], made["picture_narrower"] = beside, narrower
+        # A block that is a picture, where the picture comes before any text and is not dropped.
+        made["text_line"] = held(line, 1, 65535)
         if made["kind"] == 4 and made["pictures"] and made["pictures"][0][2] == 0:
             picture, declared, _, _ = made["pictures"][0]
             line = pixels(declared, width)
@@ -308,7 +352,8 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
                 wide, high = chapter["sizes"][picture]
                 line = whole(high * (width // 4), wide) if wide > width // 4 else high
             line = min(line, height)
-        made["line"] = held(line, 1, 65535)
+        made["picture_line"] = held(line, 1, 65535)
+        made["line"] = made["text_line"] if made["picture_beside"] else made["picture_line"]
         most_space = min(share(most_space, height, 65535), 65535)
         space = held(pixels(said["before"][0], width), 0, most_space) if "before" in said else 0
         breaking = said["breaking"][0][0] if "breaking" in said else 0
@@ -347,6 +392,9 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         made["beside"] = beside
         made["capital"] = capital if beside else 0
         made["narrower"] = narrower if beside else 0
+        if made["picture_beside"]:
+            # The picture is one character of the block.
+            made["beside"], made["capital"], made["narrower"] = made["picture_beside"], 1, made["picture_narrower"]
     gap = TEXT_SIZE * 2
     # What the writer measures of each table's columns for its columns page.
     said = {table["first"]: table["columns"] for table in segment_tool.facts_of(chapter)["tables"]}
@@ -380,6 +428,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
             block["rest"] = room
             block["first"] = room - indent if indent < room else room
             block["beside"] = block["capital"] = block["narrower"] = 0
+            block["line"] = block["picture_line"]
     return blocks
 
 
@@ -921,6 +970,22 @@ def with_capitals(chapter: dict, seed: int) -> dict:
         if (thing[0] == "block" and "breaking" in thing[4] and (thing[4]["breaking"][0][0] >> 8) & 3 and
                 after[0] == "style" and rng.random() < 0.8):
             things[index + 1] = after[:6] + (rng.choice([1800, 2500, 4000, 4001, 6000]),)
+    # Some of those blocks begin with a picture instead, of every size and declared in every way: its own size or
+    # none, a declared height or width that makes it a small picture in its line, a capital beside two lines or
+    # three, or wider than a capital is.
+    index = 0
+    while index < len(things) - 1:
+        thing, after = things[index], things[index + 1]
+        index += 1
+        if (thing[0] == "block" and "breaking" in thing[4] and (thing[4]["breaking"][0][0] >> 8) & 3 and
+                after[0] in ("style", "text") and rng.random() < 0.3):
+            number = rng.randrange(40)
+            if number % 3 != 0:
+                chapter["sizes"].setdefault(number, (100 + number, 200 + number))
+            nothing = (0, 0, 0)
+            width = rng.choice([nothing, nothing, (0, rng.randrange(2000), 0), segment_tool.length(rng)])
+            height = rng.choice([nothing, nothing, (rng.randrange(400), 0, 0), segment_tool.length(rng)])
+            things.insert(index, ("picture", number, 1, width, height, b"A"))
     return chapter
 
 
@@ -1003,10 +1068,34 @@ def particular_chapter() -> dict:
     # margins (bit 0x40 of breaking): one at 75% of the page and one at 50%.
     for share in (4800, 3200):
         things += plain(1, 189, even[:900], {"breaking": ((64,), True), "width": ((0, 0, share), True)})
+    # A drop cap that is a picture. Picture 11 is 40 pixels wide and high, two and a half times a book's text
+    # size, so it stands beside two lines and is as high as both: 40 pixels, and as wide, which is 160 quarters.
+    # With the 16 between it and the text, the two lines are 176 narrower and hold nine words.
+    nothing = (0, 0, 0)
+    things += [("block", 1, 0, 189, dropped), ("picture", 11, 1, nothing, nothing, b"A"), ("text", even[:1600]),
+               ("end",)]
+    # The same in a block that is a picture: its lines are as high as text.
+    things += [("block", 4, 0, 189, dropped), ("picture", 11, 1, nothing, nothing, b"A"), ("text", even[:1600]),
+               ("end",)]
+    # Declared 5 em high, it stands beside three lines, 60 pixels high and wide: 256 narrower.
+    things += [("block", 1, 0, 189, dropped), ("picture", 11, 1, nothing, (320, 0, 0), b"A"), ("text", even[:1600]),
+               ("end",)]
+    # Not dropped: declared 16 pixels wide, a small picture in its line; picture 7, wider than a capital; a picture
+    # whose size the chapter does not record; and one in a block whose record states no drop cap.
+    things += [("block", 1, 0, 189, dropped), ("picture", 11, 1, (0, 128, 0), nothing, b"A"), ("text", even[:900]),
+               ("end",)]
+    things += [("block", 1, 0, 189, dropped), ("picture", 7, 1, nothing, nothing, b"A"), ("text", even[:900]), ("end",)]
+    things += [("block", 1, 0, 189, dropped), ("picture", 12, 1, nothing, nothing, b"A"), ("text", even[:900]),
+               ("end",)]
+    things += [("block", 1, 0, 189, {}), ("picture", 11, 1, nothing, nothing, b"A"), ("text", even[:900]), ("end",)]
+    # A block that is a picture, whose record states a drop cap and whose picture is too wide to be one: its first
+    # line is as high as the picture.
+    things += [("block", 4, 0, 189, dropped), ("picture", 7, 0, nothing, nothing, b"wide"), ("end",)]
     things += [("id", b"the-last-block")]
     things += plain(1, 190, b"The last block.")
     return {"state": "whole", "reason": 0, "source_bytes": 500, "languages": [], "sizes": {7: (2000, 1000),
-                                                                                           9: (100, 5000)},
+                                                                                           9: (100, 5000),
+                                                                                           11: (40, 40)},
             "things": things}
 
 
@@ -1081,6 +1170,24 @@ def check_particular(lines: list[dict], blocks: list[dict]) -> None:
            f"centered blocks: {[(blocks[number]['left'], blocks[number]['rest']) for number in centered]}")
     expect([sorted({len(line["text"].split()) for line in by_block(number)[:-1]}) for number in centered] == [[8], [6]],
            f"the lines of centered blocks: {[[line['text'] for line in by_block(number)] for number in centered]}")
+    # A picture that is a drop cap: beside two lines of nine words, the first of which begins with it, and three
+    # where the book shows it larger; and the pictures that are not dropped.
+    first = centered[-1] + 1
+    for number, beside in ((first, 2), (first + 1, 2), (first + 2, 3)):
+        beside_it = by_block(number)
+        expect([line["beside"] for line in beside_it[:beside + 1]] == list(range(beside, -1, -1)) and
+               [len(line["text"].split()) for line in beside_it[:beside + 1]] == [9] * beside + [10] and
+               beside_it[0]["text"].startswith(bytes([PICTURE]) + b"abcd abcd") and beside_it[0]["width"] == 9 * 144 + 8 * 18 and
+               all(line["height"] == 20 for line in beside_it) and blocks[number]["capital"] == 1 and
+               blocks[number]["narrower"] == 40 * beside * 2 + 16,
+               f"the lines beside a drop cap that is a picture, in block {number}: "
+               f"{[(line['beside'], line['width'], line['height'], line['text'][:12]) for line in beside_it[:4]]}")
+    for number in range(first + 3, first + 7):
+        expect(all(line["beside"] == 0 for line in by_block(number)) and
+               by_block(number)[0]["text"].startswith(bytes([PICTURE]) + b"abcd") and by_block(number)[0]["height"] == 20,
+               f"a picture that is not a drop cap stays in its line, in block {number}: {by_block(number)[0]}")
+    expect((by_block(first + 7)[0]["height"], by_block(first + 7)[0]["beside"]) == (220, 0),
+           f"a picture too wide to be a drop cap, in a block that is a picture: {by_block(first + 7)[0]}")
 
 
 def main() -> int:
@@ -1132,7 +1239,9 @@ def main() -> int:
 
         checked = set_lines = 0
         figures = [[0, 0], [0, 0], [0, 0]]
-        capitals = [0, 0]  # Blocks marked as beginning with a drop cap, and those whose capital is dropped.
+        # Blocks marked as beginning with a drop cap, those whose capital is dropped, and those whose capital is
+        # a picture.
+        capitals = [0, 0, 0]
         rows = [0, 0]  # Rows laid out side by side, and those of more than one line.
         for number, chapter in chapters.items():
             # On the smaller page, no limit applies to a book's spacing.
@@ -1164,10 +1273,12 @@ def main() -> int:
                         figures[way][1] += on_them
                     capitals[0] += sum(1 for block in blocks if block["says"])
                     capitals[1] += sum(1 for block in blocks if block["beside"])
+                    capitals[2] += sum(1 for block in blocks if block["picture_beside"] and block["beside"])
 
         # The whole book: every chapter that was imported, and no other.
         ran = run(tool, "walk", bundle, *spacing(LIMITS))
-        expect(capitals[1] >= 6, f"only {capitals[1]} capitals are dropped in the chapters that this test writes")
+        expect(capitals[1] >= 6 and capitals[2] >= 6, f"only {capitals[1]} capitals are dropped in the chapters that "
+               f"this test writes, {capitals[2]} of them pictures")
         expect(ran.returncode == 0 and ran.stdout.startswith(
             b"drop caps laid out %d, of %d blocks whose records state that they begin with one\nchapters 4, pages "
             % (capitals[1], capitals[0])),

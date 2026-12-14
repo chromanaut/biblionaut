@@ -174,7 +174,9 @@ void Put32(Bytes& to, std::size_t at, std::uint32_t value) {
 // to ten lines, chosen by its first byte and its style's bits, and is five
 // times its last byte wide. So some drop caps stand beside no line, some
 // beside more lines than are allowed, and some are as wide as their block's
-// lines.
+// lines. A drop cap that is a picture stands beside zero to ten lines, chosen
+// by the height that the chapter records for its file, and is five times the
+// low byte of that file's width wide; one with no recorded size is not dropped.
 class Rules final : public BlockSetting {
  public:
   static std::uint16_t Pixels(const StyleLength& length) {
@@ -209,6 +211,14 @@ class Rules final : public BlockSetting {
     measures.width = static_cast<std::uint16_t>(static_cast<std::uint8_t>(capital.back()) * 5U);
   }
 
+  void MeasureDroppedPicture(const SegmentBlock& /*block*/, const StyleLength& /*width*/, const StyleLength& /*height*/,
+                             const SegmentPicture* picture, DroppedMeasures& measures) noexcept override {
+    if (picture != nullptr && picture->sized) {
+      measures.lines = static_cast<std::uint8_t>(picture->height % 11U);
+      measures.width = static_cast<std::uint16_t>((picture->width % 256U) * 5U);
+    }
+  }
+
   std::uint16_t PictureHeight(const SegmentBlock& /*block*/, const StyleLength& /*width*/, const StyleLength& height,
                               const SegmentPicture* picture) noexcept override {
     if (picture != nullptr && picture->sized) {
@@ -236,7 +246,7 @@ struct Block {
   // run of them ends, with the bits of its style.
   std::string characters;
   std::vector<std::pair<std::size_t, std::uint16_t>> runs;
-  // The picture that comes before any text, in a block that is a picture.
+  // The picture that comes before any text, if one does.
   bool pictureFirst = false;
   std::uint16_t picture = 0;
   StyleLength pictureHeight;
@@ -279,14 +289,10 @@ Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& 
     BlockMeasures measures;
     rules.MeasureBlock(head, measures);
     std::uint16_t lineHeight = measures.lineHeight;
-    if (block.pictureFirst) {
-      SegmentPicture sized;
-      const auto found = sizes.find(block.picture);
-      if (found != sizes.end()) {
-        sized = {.number = block.picture, .width = found->second.first, .height = found->second.second, .sized = true};
-      }
-      lineHeight =
-          rules.PictureHeight(head, StyleLength{}, block.pictureHeight, found != sizes.end() ? &sized : nullptr);
+    SegmentPicture sized;
+    const auto found = block.pictureFirst ? sizes.find(block.picture) : sizes.end();
+    if (found != sizes.end()) {
+      sized = {.number = block.picture, .width = found->second.first, .height = found->second.second, .sized = true};
     }
     // The drop cap: as many of the block's first characters as its record
     // specifies, from what comes before `capitalEnd`. Where the rules drop
@@ -312,11 +318,24 @@ Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& 
       under.bits = block.capitalBits;
       rules.MeasureDropped(head, under, before.substr(0, capital), dropped);
     }
+    // A picture that comes before any character is the drop cap itself, and
+    // is one character.
+    const bool pictureCapital = wanted != 0 && block.pictureFirst;
+    if (pictureCapital) {
+      rules.MeasureDroppedPicture(head, StyleLength{}, block.pictureHeight, found != sizes.end() ? &sized : nullptr,
+                                  dropped);
+    }
     std::size_t beside = 0;
     if (dropped.lines != 0 && dropped.width < measures.restWidth) {
       beside = std::min<std::size_t>(dropped.lines, LineBreaker::kMaxFirstLines);
     }
-    const std::uint32_t droppedBytes = beside != 0 ? static_cast<std::uint32_t>(capital) : 0U;
+    const std::uint32_t droppedBytes = beside == 0 ? 0U : pictureCapital ? 1U : static_cast<std::uint32_t>(capital);
+    // A block that is a picture has lines as high as its picture, unless the
+    // picture is dropped.
+    if (block.pictureFirst && block.kind == SegmentBlockKind::kPicture && (!pictureCapital || beside == 0)) {
+      lineHeight =
+          rules.PictureHeight(head, StyleLength{}, block.pictureHeight, found != sizes.end() ? &sized : nullptr);
+    }
     std::vector<std::uint16_t> first;
     first.reserve(beside + 1);
     for (std::size_t i = 0; i < beside; ++i) {
@@ -811,7 +830,7 @@ class Giver {
     }
     Ok(writer_.Picture(number, 0, StyleLength{}, InPixels(height), "alt"));
     Block& block = chapter_.back();
-    if (block.kind == SegmentBlockKind::kPicture && block.characters.empty()) {
+    if (block.characters.empty()) {
       block.pictureFirst = true;
       block.picture = number;
       block.pictureHeight = InPixels(height);

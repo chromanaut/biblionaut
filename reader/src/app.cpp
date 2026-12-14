@@ -229,7 +229,11 @@ bool App::Idle() const noexcept {
   if (!started_ || asleep_) {
     return true;
   }
-  if (screen_ != nullptr || !viewer_.Idle()) {
+  if (screen_ != nullptr) {
+    if (!screen_->Idle() || (lightSleep_ && awakeForUsb_)) {
+      return false;
+    }
+  } else if (!viewer_.Idle()) {
     return false;
   }
   return std::none_of(checks_.begin(), checks_.end(),
@@ -266,7 +270,14 @@ void App::Start() noexcept {
     // power, for no use.
     battery_ = BatteryLevel(model);
     batteryStarted_ = services_.power.Start();
+    powerStarted_ = true;
     nextBatteryUs_ = startedAtUs_;
+  }
+  if (bookViewer_ != nullptr) {
+    // Before the viewer starts and allocates the rest of its memory, since a
+    // port may allocate some for light sleep: ESP-IDF on the X4 allocates
+    // room to keep the processor's state while it sleeps.
+    StartLightSleep();
   }
   if (screen_ != nullptr) {
     // What it shows comes from storage, which has to be ready first.
@@ -323,6 +334,13 @@ void App::Tick() noexcept {
   if (batteryStarted_ && now >= nextBatteryUs_) {
     nextBatteryUs_ = now + kBatteryIntervalUs;
     ReadBattery();
+  }
+  if (lightSleep_) {
+    // A computer cannot reach a sleeping device over USB.
+    awakeForUsb_ = now - startedAtUs_ < kAwakeAtStartUs || services_.power.ExternalPower();
+    if (now - sleepLoggedAtUs_ >= kSleepLogIntervalUs) {
+      LogLightSleep(now);
+    }
   }
 
   core::InputEvent taken{};
@@ -465,6 +483,43 @@ void App::ReadBattery() noexcept {
   line.Text("; a count of ").Signed(current.countedOutMah).Text(" mAh, ").Number(voltage.millivolts).Text(" mV");
   line.Text("; the gauge reports ").Number(current.percent).Text(" percent");
   (void)stream_.SendText(line.View());
+}
+
+void App::StartLightSleep() noexcept {
+  // A port that cannot sleep lightly refuses, and the device stays awake.
+  if (!services_.power.SetMode(core::PowerMode::kLightSleep)) {
+    (void)stream_.SendText("power: the device stays awake while the book viewer waits for a press");
+    return;
+  }
+  // The port reads USB power once it has started, whatever its battery
+  // reading does.
+  if (!powerStarted_) {
+    (void)services_.power.Start();
+    powerStarted_ = true;
+  }
+  lightSleep_ = true;
+  sleepLogged_ = services_.power.Sleeping();
+  sleepLoggedAtUs_ = startedAtUs_;
+  (void)stream_.SendText(
+      "power: the device sleeps lightly while the book viewer waits for a press, except on USB power and in the "
+      "first minute");
+}
+
+void App::LogLightSleep(std::uint64_t now) noexcept {
+  const core::SleepStats stats = services_.power.Sleeping();
+  // Nothing for a minute without sleep, such as every minute on USB power.
+  if (stats.sleeps != sleepLogged_.sleeps) {
+    LogLine line;
+    line.Text("power: asleep ")
+        .Number((stats.asleepUs - sleepLogged_.asleepUs) / 1'000'000)
+        .Text(" s of the last ")
+        .Number((now - sleepLoggedAtUs_) / 1'000'000)
+        .Text(" s, in ")
+        .Count(stats.sleeps - sleepLogged_.sleeps, " light sleep", " light sleeps");
+    (void)stream_.SendText(line.View());
+  }
+  sleepLogged_ = stats;
+  sleepLoggedAtUs_ = now;
 }
 
 void App::SampleMemory() noexcept {

@@ -231,6 +231,8 @@ A page's place is where the page begins, and the viewer saves it:
   The viewer does not save each of the pages turned one after another, only the page the reader stops at; losing power loses at most the page shown in the last half second;
 - **before the panel goes to sleep**, and **before another book opens**, if the page shown has not been saved by then.
 
+The viewer reports that it waits for nothing but a press (`Idle()`) only once the place and the settings are saved, so a device that sleeps lightly meanwhile stays awake for that half second, and a restart while it sleeps loses no page turned ([Light sleep while reading](power.md#light-sleep-while-reading)).
+
 A note is not a place in the book, and the viewer saves no place on one: the saved place stays that of the page shown before the note.
 A page that stays on the panel because the card failed to read another keeps its saved place too.
 
@@ -692,6 +694,7 @@ The tests of chapters imported ahead turn the import ahead on, which the other t
 - where a commit ahead fails, a press waits until the shelf has opened the bundle again, the viewer imports the chapter at that press, and it imports the next chapter ahead at the next rest;
 - after an import ahead fails because the book is too large for the importer's memory, the viewer tries no other chapter ahead;
 - sleep abandons an import ahead and leaves only the bundle open;
+- the viewer is idle while a page rests before an import ahead, is not idle while it imports ahead, and is idle again once every chapter is imported, with the importer beside its memory and without PSRAM ([Light sleep while reading](power.md#light-sleep-while-reading));
 - with the importer beside the viewer's memory, choosing another book in the menu abandons an import ahead, and the first book's bundle counts nothing that the importer wrote;
 - with the importer beside the viewer's memory, a press that reaches another chapter that has not been imported abandons the import ahead and imports that chapter at the press, and the viewer imports the abandoned chapter ahead again from its start at the next rest;
 - on a tour, the viewer imports the rest of the book before the tour's first page turn, with the EPUB opened once.

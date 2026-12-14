@@ -122,11 +122,24 @@ class App {
   // do not affect the answer: a port wakes its caller when it has an event.
   // Neither does output that waits for the serial line, which never drains
   // on a device with nothing listening: the application sends it at
-  // whatever rate the turns come. While a drawing or text viewer replaces
-  // the test pattern, the application is never idle: a Screen reports when
-  // the device can sleep for good, not when the panel is at rest between
-  // two pictures.
+  // whatever rate the turns come. Where a screen replaces the test pattern,
+  // the application is idle only while the screen waits for nothing but a
+  // press (Screen::Idle()), which only the book viewer does. Where the
+  // device sleeps lightly while the book viewer waits, the application is
+  // also not idle while USB power is present or for kAwakeAtStartUs after
+  // the start, so that a computer can reach the device.
   bool Idle() const noexcept;
+
+  // How long after its start the application keeps the device awake, where
+  // it would otherwise sleep lightly while the book viewer waits for a
+  // press: long enough for a computer to reach it after a restart.
+  static constexpr std::uint64_t kAwakeAtStartUs = 60'000'000;
+  // How often the application logs the light sleep done, where the device
+  // sleeps lightly and has slept since it last looked.
+  static constexpr std::uint64_t kSleepLogIntervalUs = 60'000'000;
+  // Whether the device sleeps lightly while the book viewer waits for a
+  // press: the application asked its port at the start, and the port can.
+  bool SleepsLightly() const noexcept { return lightSleep_; }
 
   // Sends whatever trace is still buffered, for an orderly exit.
   void Flush() noexcept;
@@ -259,6 +272,12 @@ class App {
   void GoToSleep() noexcept;
   // Reads the battery, updates its level and logs the level if it changed.
   void ReadBattery() noexcept;
+  // Asks the device's port to sleep lightly when the application is idle,
+  // and starts the port, which then reads USB power; logs whether it can.
+  void StartLightSleep() noexcept;
+  // Logs how long the device slept lightly since it last looked, and in how
+  // many sleeps, if it slept at all.
+  void LogLightSleep(std::uint64_t now) noexcept;
 
   Services services_;
   std::array<core::TraceRecord, kTraceRecordCount> traceStorage_{};
@@ -303,7 +322,15 @@ class App {
   // The battery's level, and the reading of it: started only on a device
   // whose port knows its battery.
   BatteryLevel battery_;
+  bool powerStarted_ = false;  // The power port's Start() has been called, whatever it returned.
   bool batteryStarted_ = false;
+  // Whether the device sleeps lightly when the application is idle; whether
+  // it must stay awake now, for USB power or the first minute; and what the
+  // log of the light sleep last counted, and when.
+  bool lightSleep_ = false;
+  bool awakeForUsb_ = true;
+  core::SleepStats sleepLogged_;
+  std::uint64_t sleepLoggedAtUs_ = 0;
   std::uint64_t nextBatteryUs_ = 0;
   // What the log last said of the level.
   bool batteryLogged_ = false;

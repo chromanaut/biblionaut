@@ -499,6 +499,11 @@ class BookViewer final : public Screen, private MenuSource {
   void Sleep() noexcept override;
   bool Resting() const noexcept override { return state_ == State::kAsleep || state_ == State::kFailed; }
   bool WorkWaiting() const noexcept override;
+  // Idle while a page, a note or the menu is on the panel and at rest, with
+  // nothing waiting, nothing to find or draw ahead, and the place and the
+  // settings saved: a restart then loses no page turned. Always idle once
+  // the viewer has failed, since it can do nothing more.
+  bool Idle() const noexcept override;
 
   State CurrentState() const noexcept { return state_; }
   // The names of the books, in the order the viewer lists them, and which book

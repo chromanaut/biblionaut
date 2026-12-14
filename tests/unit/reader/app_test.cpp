@@ -99,6 +99,17 @@ struct AppFixture {
 
   std::vector<StreamItem> Items() const { return bn::test::ParseStream(sink.received); }
 
+  // Every line of text sent so far that begins with `prefix`.
+  std::vector<std::string> Texts(std::string_view prefix) const {
+    std::vector<std::string> found;
+    for (const StreamItem& item : ItemsOfType(FrameType::kText)) {
+      if (std::string text = item.Text(); text.starts_with(prefix)) {
+        found.push_back(std::move(text));
+      }
+    }
+    return found;
+  }
+
   std::vector<StreamItem> ItemsOfType(FrameType type) const {
     std::vector<StreamItem> matching;
     for (StreamItem& item : Items()) {
@@ -812,6 +823,78 @@ TEST(App, StaysAwakeWhereTheDeviceCannotSleep) {
   fixture.input.Press(bn::core::Button::kDown, fixture.clock.now);
   fixture.RunFor(100'000);
   EXPECT_EQ(fixture.app.Viewer().Picture(), 2);
+}
+
+// In these tests the book viewer has no panel, so it fails at its start and
+// from then on waits for nothing (BookViewer::Idle()): whether the
+// application is idle then depends on the application alone.
+
+TEST(App, AsksTheDeviceToSleepLightlyWhileTheBookViewerWaits) {
+  AppFixture fixture;
+  ASSERT_TRUE(fixture.app.ViewBook());
+  fixture.app.Start();
+  EXPECT_EQ(fixture.power.modesAsked, std::vector<bn::core::PowerMode>{bn::core::PowerMode::kLightSleep});
+  EXPECT_TRUE(fixture.app.SleepsLightly());
+  EXPECT_EQ(fixture.power.starts, 1) << "the port reads USB power once it has started";
+  EXPECT_EQ(fixture.Texts("power: "),
+            std::vector<std::string>{"power: the device sleeps lightly while the book viewer waits for a press, "
+                                     "except on USB power and in the first minute"});
+}
+
+TEST(App, KeepsTheDeviceAwakeOnUsbPowerAndInTheFirstMinute) {
+  AppFixture fixture;
+  fixture.power.external = false;
+  ASSERT_TRUE(fixture.app.ViewBook());
+  fixture.app.Start();
+  fixture.RunFor(bn::reader::App::kAwakeAtStartUs - 100'000);
+  EXPECT_FALSE(fixture.app.Idle()) << "the first minute";
+  fixture.RunFor(200'000);
+  EXPECT_TRUE(fixture.app.Idle());
+
+  fixture.power.external = true;
+  fixture.RunFor(50'000);
+  EXPECT_FALSE(fixture.app.Idle()) << "USB power";
+  fixture.power.external = false;
+  fixture.RunFor(50'000);
+  EXPECT_TRUE(fixture.app.Idle());
+}
+
+TEST(App, LeavesTheDeviceAwakeWhereItsPortCannotSleepLightly) {
+  AppFixture fixture;
+  fixture.power.external = false;
+  fixture.power.modesWork = false;
+  ASSERT_TRUE(fixture.app.ViewBook());
+  fixture.app.Start();
+  EXPECT_FALSE(fixture.app.SleepsLightly());
+  EXPECT_EQ(fixture.power.starts, 0) << "nothing needs the port";
+  fixture.RunFor(bn::reader::App::kSleepLogIntervalUs + 1'000'000);
+  EXPECT_EQ(fixture.Texts("power: "),
+            std::vector<std::string>{"power: the device stays awake while the book viewer waits for a press"});
+}
+
+TEST(App, LogsTheLightSleepDoneEachMinute) {
+  AppFixture fixture;
+  ASSERT_TRUE(fixture.app.ViewBook());
+  fixture.app.Start();
+  fixture.power.sleeping = {.asleepUs = 45'500'000, .sleeps = 1500};
+  fixture.RunFor(bn::reader::App::kSleepLogIntervalUs);
+  fixture.power.sleeping = {.asleepUs = 46'600'000, .sleeps = 1501};
+  fixture.RunFor(bn::reader::App::kSleepLogIntervalUs);
+  // A minute with no sleep, as on USB power, logs nothing.
+  fixture.RunFor(bn::reader::App::kSleepLogIntervalUs);
+  const std::vector<std::string> lines = fixture.Texts("power: asleep");
+  EXPECT_EQ(lines, (std::vector<std::string>{"power: asleep 45 s of the last 60 s, in 1500 light sleeps",
+                                             "power: asleep 1 s of the last 60 s, in 1 light sleep"}));
+}
+
+TEST(App, AsksTheTestPatternsDeviceForNoPowerMode) {
+  AppFixture fixture;
+  fixture.power.external = false;
+  fixture.app.Start();
+  fixture.RunFor(bn::reader::App::kAwakeAtStartUs + 1'000'000);
+  EXPECT_TRUE(fixture.power.modesAsked.empty());
+  EXPECT_FALSE(fixture.app.SleepsLightly());
+  EXPECT_TRUE(fixture.Texts("power: ").empty());
 }
 
 TEST(App, LeavesThePowerButtonToTheChecksWhenThereAreAny) {

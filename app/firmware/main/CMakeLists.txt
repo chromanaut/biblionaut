@@ -230,8 +230,9 @@ if(BN_POWER_CHECK)
   endif()
   # The settings that ESP-IDF made for this build directory must be the ones
   # this kind of firmware needs, because ESP-IDF keeps them whatever a later
-  # configuration requests.
-  if(BN_POWER_CHECK STREQUAL "awake" AND CONFIG_PM_ENABLE)
+  # configuration requests. Every firmware of the X4 and the X3 has power
+  # management (app/firmware/CMakeLists.txt), and so may an `awake` check.
+  if(BN_POWER_CHECK STREQUAL "awake" AND CONFIG_PM_ENABLE AND NOT BN_BOARD STREQUAL "xteink")
     message(FATAL_ERROR "BN_POWER_CHECK=awake is the firmware without power management, and this build "
                         "directory's settings have it. Build in a directory of its own (see BN_POWER_CHECK in "
                         "app/firmware/CMakeLists.txt).")
@@ -247,8 +248,8 @@ if(BN_POWER_CHECK)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE
     BN_POWER_CHECK=${bn_power_kind} "BN_POWER_CHECK_NAME=\"${BN_POWER_CHECK}\""
     BN_POWER_CHECK_STOP_MV=${BN_POWER_CHECK_STOP_MV} BN_POWER_CHECK_TURN_S=${BN_POWER_CHECK_TURN_S})
-elseif(CONFIG_PM_ENABLE)
-  message(FATAL_ERROR "This build directory's settings have power management, which only the power check's "
-                      "builds use. Build the ordinary firmware in its own directory, or delete the settings "
-                      "file this one keeps.")
+elseif(CONFIG_PM_ENABLE AND NOT BN_BOARD STREQUAL "xteink")
+  message(FATAL_ERROR "This build directory's settings have power management, which on this board only the "
+                      "power check's builds use. Build the ordinary firmware in its own directory, or delete the "
+                      "settings file this one keeps.")
 endif()

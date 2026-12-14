@@ -118,16 +118,19 @@ The level has these limits:
 
 ## Idle time
 
-A firmware in its ordinary build never sleeps and never lowers its clock: ESP-IDF's power management is compiled out of it, and the only mode it supports is awake.
-Even so, it does two things that serve a firmware that can sleep:
+Every firmware of the X4 and the X3 has ESP-IDF's power management compiled in (`app/firmware/sdkconfig.power`), so that one build directory serves all of them.
+On the other boards, only the power checks that need it have it ([Keeping a record of the battery](#keeping-a-record-of-the-battery)).
+Two kinds of firmware set a mode other than awake: the book viewer, which lets the device sleep lightly while it waits for a press ([Light sleep while reading](#light-sleep-while-reading)), and the power checks.
+Every other firmware stays awake and at full speed.
+Even so, every firmware does two things that serve a firmware that can sleep:
 
 - **The hardware layer makes the loop's pause.**
   When the application requests a pause before its next turn (`App::PauseUs()`, [Diagnostics](diagnostics.md)), the loop waits in `hw::WaitForTurn()`.
   That wait ends early when the hardware layer has something for the loop: a button event, or the panel coming to rest.
   The loop reports to the hardware layer whether the application has work in progress (`App::Idle()`: the panel is busy, or a check is working).
   If it does, the hardware layer keeps the chip awake and at full speed, and the wait is 10 ms.
-  If not, the wait is 10 ms in an ordinary firmware and 30 ms in one that can sleep, which is the shortest wait that always lets the chip sleep.
-  When the firmware runs a viewer instead of the test pattern, the application never reports that it is idle.
+  If not, the wait is 10 ms in a firmware without power management and 30 ms in one with it, which is the shortest wait that always lets the chip sleep.
+  When the firmware runs a viewer instead of the test pattern, the application reports that it is idle only while the book viewer waits for a press; the drawing and text viewers never do.
 - **The buttons keep the chip awake while anything is happening with them.**
   The buttons' timer does not wake a sleeping chip, so while the chip sleeps the firmware reads the buttons once at each wakeup, every 30 ms.
   A reading that shows a change keeps the chip awake for the readings after it, which are 5 ms apart as always.
@@ -140,13 +143,37 @@ The firmware keeps the pins that drive something outside the chip as they are in
 These are the bus's clock and data-out wires, the card's and the panel's select lines, the panel's reset and data-or-command lines, and the pin that keeps the battery connected.
 Without that last pin, the device would switch itself off the first time it slept.
 
+### Light sleep while reading
+
+The book viewer lets the device sleep lightly between turns while it waits for nothing but a press (`BookViewer::Idle()`).
+That is while a page, a note or the menu is on the panel and at rest, with no press waiting, nothing left to find or draw ahead, and the place and the settings saved.
+It is not idle while it imports a chapter ahead, or opens the chapter shown again after one ([Importing ahead](book-viewer.md#importing-ahead)).
+During the two seconds that a page rests before an import ahead, the device may sleep lightly; the loop still wakes every 30 ms, so the import begins on time.
+The viewer saves them half a second after it shows a page ([Where a book was left](book-viewer.md#where-a-book-was-left)), so the device stays awake for that half second, and a restart while it sleeps loses no page turned.
+
+At its start the application asks the device's port for light sleep (`App::StartLightSleep()`).
+It asks before the viewer starts and allocates its memory, because ESP-IDF on the X4 allocates room to keep the processor's state while the chip sleeps.
+The X4's port accepts.
+Every other port refuses, and its device stays awake while it shows a book.
+The X3's port does not read USB power, so it could not keep the rule below.
+The ports of the T5, the PaperS3 and the Metalio E-Ink 4 Plus have not worked out which of their pins must be held through light sleep, and among those pins are the ones that keep their panels' high voltages off.
+
+As the power check does, the application keeps the device awake while USB power is present and for the first minute after each start (`App::kAwakeAtStartUs`), because a computer cannot reach a chip that sleeps.
+For that it starts the port, which then reads USB power.
+The application logs which way the device spends the time, and, at the end of each minute in which the chip slept, how long it slept and in how many sleeps.
+
+Plugging a computer into an X4 while the chip sleeps lightly restarts the firmware, and leaves no crash report: the chip's RTC watchdog resets it inside the sleep.
+The book viewer then opens the book where it was left.
+Plugging the X4 into a wall charger did not restart it when this was tried.
+This project has not found the cause.
+
 ## Keeping a record of the battery
 
 A firmware built with `-DBN_POWER_CHECK=awake`, `light` or `clock` puts the device in that mode and records what happens to its battery (`reader/power_check.h`), so that one mode can be compared with another.
 For each mode, you charge the device, unplug it, and leave it.
 `awake` leaves the firmware's power settings as they are in a build without the check.
-`light` and `clock` have ESP-IDF's power management compiled in.
-That is a change to ESP-IDF's settings (`app/firmware/sdkconfig.power`, added to `sdkconfig.defaults`), and ESP-IDF keeps the settings that a build directory was created with.
+`light` and `clock` need ESP-IDF's power management, which every firmware of the X4 and the X3 has.
+On another board they change ESP-IDF's settings (`app/firmware/sdkconfig.power`, added to `sdkconfig.defaults`), and ESP-IDF keeps the settings that a build directory was created with.
 So you build each kind in its own directory, and leave the ordinary firmware's directory as it is.
 A build stops if its directory's settings are not the ones it needs:
 
@@ -240,9 +267,8 @@ With both built in, Power runs the other check again, as it does without the pow
 It cannot be combined with the viewers of drawings, text or books, because the refreshes it records are the test pattern's.
 With the power check built in, Power does not put the device to sleep.
 
-On an X4 built with `light`, plugging in USB power while the chip sleeps restarts the firmware and leaves no crash report.
+On an X4 built with `light`, plugging in a computer while the chip sleeps restarts the firmware, as it does while reading ([Light sleep while reading](#light-sleep-while-reading)).
 The record ends there, and the next start begins another file.
-This project has not found the cause.
 
 `e2e.PowerCheck` runs the check on the desktop over a folder that stands for the card, with a battery and a gauge that report the values the test sets.
 It tests the record the check keeps, which part of the previous record the check sends, and how it switches the device off.

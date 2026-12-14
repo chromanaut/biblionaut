@@ -130,6 +130,14 @@ class PageFinder final {
     kCardFailed,   // Storage failed to read the bundle: the goal is unchanged, and Again() tries again.
   };
 
+  // What a chapter's record gives a search that reaches the chapter.
+  enum class Holds : std::uint8_t {
+    kSomething,    // A page to show, or a note: the search stops there.
+    kNotImported,  // The chapter has not been imported yet: the search stops there too.
+    kNothing,      // A document that is not a chapter, or an empty one: the search skips it.
+  };
+  static Holds HoldsOf(const epub::BundleChapter& record) noexcept;
+
   // `fonts`, `measure` and `setting` are the faces that the pages are laid out
   // in, as `choices` chose them; the finder reads the page's height from
   // `choices`. `defaultLanguage` is the tag of the application's default
@@ -203,6 +211,10 @@ class PageFinder final {
   const epub::BundleChapter& Record() const noexcept { return record_; }
   const epub::BundleChapter& OpenRecord() const noexcept { return openRecord_; }
   layout::ChapterPlace End() const noexcept { return pager_->End(); }
+  // Whether `chapter` is the open chapter, so that OpenRecord() and End() are
+  // its. Never true between Stop() and the next Start(), when the finder has
+  // no pager.
+  bool HasOpen(std::size_t chapter) const noexcept { return chapterOpen_ && openChapter_ == chapter && pager_; }
 
   // Whether the finder can lay out ahead now the page after the one shown, in
   // `chapter` and beginning at `from`: the chapter is open and nothing else is
@@ -223,6 +235,11 @@ class PageFinder final {
   // as before.
   bool AheadSet(std::size_t chapter, layout::ChapterPlace from) const noexcept;
   void CopyAhead() noexcept;
+  // The page after laid out ahead: where it begins and ends. Call it only
+  // while AheadSet() is true.
+  const layout::ChapterPage& AheadPage() const noexcept {
+    return ahead_ == Ahead::kCopied ? aheadPage_ : pager_->Page();
+  }
   Found TakeAhead(const Goal& goal) noexcept;
   // Whether the finder laid out the page found ahead, in part or in full, and
   // how long that took before the viewer requested it. Both hold until

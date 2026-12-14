@@ -10,17 +10,21 @@ The viewer decides when to import, frees and allocates its own memory around the
   Where the shelf has computed that checksum since the book was chosen, the importer compares only the length.
   That is safe only if the caller has not started storage again since the shelf's check: a card that someone takes out and puts back answers nothing until storage starts again ([Storage](storage.md)), and the viewer starts storage again only before it opens a book.
   The importer then adds the chapter to the bundle that the shelf has open, through the shelf's own file, which the shelf opens for update meanwhile, so that neither of them reads the bundle's header and its chapters' records again.
-  The step before the shelf lends the file returns `kLending`, and the viewer has the [page finder](page-finder.md) stop reading the bundle.
+  The step before the shelf lends the file returns `kLending`, and for an import at the press the viewer has the [page finder](page-finder.md) stop reading the bundle.
+- **Reading the bundle meanwhile**: the importer changes the bundle's records only while it commits a chapter (`Committing()`), and nothing else may read the bundle then.
+  Before the commit, it writes the chapter's segment after everything committed, which the bundle does not count until the commit, so whatever else reads the bundle through the shelf's file between the importer's steps reads nothing that the importer writes.
+  The viewer's finder does this while the viewer imports chapters ahead ([Importing ahead](book-viewer.md#importing-ahead)).
 - **A run of chapters**: once a chapter is imported, `ImportNext()` imports another with the same EPUB open and the same file lent, so that a run of chapters opens the EPUB and reads the book's package once.
-  The viewer imports one chapter at a time, and does not use it yet.
+  The viewer imports its chapters ahead in such runs, and imports one chapter at a time at the press.
 - **A bundle**: for a book whose bundle the viewer cannot use (`BookShelf::ToBeMade()`), the importer finds the EPUB that the shelf listed, opens it, reads its package, and makes the bundle at the shelf's path for it, in `/.biblionaut/bundles`, which it creates if it is missing ([Books without a usable bundle](book-viewer.md#books-without-a-usable-bundle)).
   The bundle records the viewer as its maker, and the time that the card records for the EPUB.
 - **The importer's memory**: the viewer allocates the importer (`Allocate()`), because it may have to free memory of its own first ([The book viewer](book-viewer.md#its-limits)).
   A chapter's import needs the importer from its first step.
   Making a bundle needs it once the EPUB has been found, and a step returns `kNeedsImporter` until the viewer has allocated it.
 - **The end of the work** (`End()`): it frees the importer and gives the shelf its file back.
-  Where the bundle is as the shelf read it, before the importer began to commit a chapter or after the commit finished, the shelf opens the file for reading again and reads the bundle as before.
-  After a failure, or an import that the viewer abandoned partway, the bundle may be in the middle of a commit, so the shelf closes it, and `End()` returns true: the viewer has the shelf open the bundle again.
+  The bundle is as the shelf read it unless a commit is under way or failed, since the bundle does not count a segment until the commit.
+  So after a chapter's import, or an import that failed or was abandoned before its commit, the shelf opens the file for reading again and reads the bundle as before.
+  After a commit that failed, which closes the bundle ([The bundle](bundle.md)), or one that the viewer abandoned partway, the bundle may be in the middle of a commit, so the shelf closes it, and `End()` returns true: the viewer has the shelf open the bundle again.
   `End()` also removes a bundle that the importer began to make and did not finish, so that nothing mistakes it for a finished one.
 - **Why it failed** (`Why()`): the EPUB is not on the card, there is no memory for the importer, the card failed to read the book twice during a chapter, the card is full, the book is too large for the importer's memory, or the import failed for another reason.
   The importer finds a full card and a book too large for its memory from what the book importer reports where the import failed.
@@ -43,8 +47,9 @@ Its unit tests make a bundle with the book importer from an EPUB that they write
 They check that:
 
 - it imports a chapter into the shelf's bundle, which the shelf then reads through its own file, as before;
-- it imports a run of chapters with the EPUB opened once;
-- the shelf closes the bundle, and opens it again, where an import is abandoned partway;
+- it imports a run of chapters with the EPUB opened once, and the shelf reads the bundle through the file it lent between the chapters;
+- the shelf reads the bundle as before where an import is abandoned after the importer wrote part of the chapter and before its commit, and the chapter can then be imported again;
+- nothing can read the bundle while the importer commits a chapter, and the shelf closes the bundle, and opens it again, where a commit is abandoned partway;
 - it fails for an EPUB that is no longer on the card, and for the viewer's own reason, and logs why;
 - it makes the bundle of a book that has none once the importer is allocated, and the shelf then opens the book;
 - it removes a bundle that it began to make and did not finish.

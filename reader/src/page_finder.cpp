@@ -117,6 +117,24 @@ void PageFinder::Again() noexcept {
   seek_ = Seek::kRecord;
 }
 
+PageFinder::Holds PageFinder::HoldsOf(const epub::BundleChapter& record) noexcept {
+  switch (record.state) {
+    case ChapterState::kRefused:
+      // Its note.
+      return Holds::kSomething;
+    case ChapterState::kNotImported:
+      return Holds::kNotImported;
+    case ChapterState::kWhole:
+    case ChapterState::kCutShort:
+      // Unless it is empty.
+      return record.segmentBytes == 0 || record.blocks == 0 ? Holds::kNothing : Holds::kSomething;
+    case ChapterState::kNotDocument:
+      break;
+  }
+  // A document that is not a chapter.
+  return Holds::kNothing;
+}
+
 PageFinder::Found PageFinder::SeekStep() noexcept {
   switch (seek_) {
     case Seek::kRecord: {
@@ -140,20 +158,18 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
         stream_.SendText(line.View());
         return status == epub::BundleStatus::kStoreFailed ? CardFailed() : Advance();
       }
+      switch (HoldsOf(record_)) {
+        case Holds::kSomething:
+          break;
+        case Holds::kNotImported:
+          // The viewer imports the chapter, and searches for it again.
+          return Found::kNotImported;
+        case Holds::kNothing:
+          return Advance();
+      }
       // A refused chapter is its note, whichever way the goal enters it.
       if (record_.state == ChapterState::kRefused) {
         return NoteFound(Found::kRefused);
-      }
-      // The viewer imports a chapter that has not been imported yet, and
-      // searches for it again.
-      if (record_.state == ChapterState::kNotImported) {
-        return Found::kNotImported;
-      }
-      // A document that is not a chapter, or that is empty, has nothing to
-      // show.
-      if ((record_.state != ChapterState::kWhole && record_.state != ChapterState::kCutShort) ||
-          record_.segmentBytes == 0 || record_.blocks == 0) {
-        return Advance();
       }
       chapterOpen_ = false;
       if (const SegmentStatus status = reader_.BeginOpen(*file_, record_); status != SegmentStatus::kOk) {

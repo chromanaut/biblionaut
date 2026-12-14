@@ -56,6 +56,16 @@
 // page, with the checksum, which the commit computes from the changes alone
 // (core::Crc32Change). Either way, the slot ends up with the same bytes.
 //
+// A card can return wrong bytes from a read without reporting an error, and
+// a commit must not make them a slot that passes its checksum. A commit
+// that copies every page computes the new slot's checksum from the bytes it
+// reads, so it also computes the checksum of the slot in force as it reads
+// it. Before it writes the last page, it compares that with the checksum
+// that opening found or the last commit wrote, and fails if they differ. A
+// commit that copies only the pages that change computes the checksum from
+// the changes, so wrong bytes in a page it copies leave a slot that fails
+// its checksum, and opening the bundle again uses the other slot.
+//
 // Nothing that has been committed shares a sector of 512 bytes with
 // anything written after it: a card rewrites whole sectors, and a write
 // that is cut short may leave any part of them. So the slots begin on page
@@ -447,7 +457,10 @@ class Bundle {
   //
   // If the commit ends in anything but kOk, the bundle is no longer open.
   // The file then holds whatever opening it again finds: every chapter
-  // committed earlier, and perhaps this one.
+  // committed earlier, and perhaps this one. A commit that copies every page
+  // ends in kStoreFailed, without writing the page with the new slot's
+  // checksum, if what it reads of the slot in force does not match that
+  // slot's checksum.
   [[nodiscard]] BundleStatus BeginCommit(std::size_t chapter, const BundleChapter& record) noexcept;
   [[nodiscard]] BundleStatus Commit(std::size_t chapter, const BundleChapter& record) noexcept;
 
@@ -520,13 +533,14 @@ class Bundle {
   std::uint32_t sequence_ = 0;
   std::uint32_t dataEnd_ = 0;
   BundleTotals totals_;
+  // The checksum of the slot in force: opening computes it, and each commit
+  // changes it.
+  std::uint32_t inForceChecksum_ = 0;
   // Whether the other slot is known to be the slot in force as it was
   // before the last commit, which changed the record of `lastChapter_`: so
-  // after a commit that this object made since it opened the bundle. That
-  // commit also leaves the checksum of the slot in force.
+  // after a commit that this object made since it opened the bundle.
   bool otherIsBefore_ = false;
   std::size_t lastChapter_ = 0;
-  std::uint32_t inForceChecksum_ = 0;
 
   // The current piece of work: how far through a slot or a table it is,
   // and the checksum of the bytes it has processed so far.
@@ -547,13 +561,16 @@ class Bundle {
   // Committing: which chapter, its old and new records, and where the
   // segments will end. And whether the commit writes only the pages in
   // which the two slots differ, with the checksum of the slot it writes,
-  // computed from the changes, in `checksum_`.
+  // computed from the changes, in `checksum_`. A commit that copies every
+  // page adds the bytes it writes to `checksum_`, and the bytes it reads
+  // from the slot in force to `readChecksum_`.
   std::size_t chapter_ = 0;
   BundleChapter before_;
   BundleChapter after_;
   std::array<std::uint8_t, kBundleChapterBytes> changed_{};
   std::uint32_t newDataEnd_ = 0;
   bool partial_ = false;
+  std::uint32_t readChecksum_ = 0;
   std::uint32_t commitBegan_ = 0;  // When BeginCommit() was called, for the trace.
 };
 

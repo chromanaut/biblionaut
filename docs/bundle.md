@@ -48,6 +48,18 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
   The commit computes the new checksum from the old one and the bytes that change (`core::Crc32Change`), without reading the rest of the slot, since a CRC is linear in the bytes it covers.
   Either way, the slot ends up with the same bytes.
   A commit takes the older slot to be as the bundle's own last commit left it, so nothing else may write the file while a bundle has it open.
+- **A read that returns wrong bytes never becomes a slot that passes its checksum.**
+  A card can return wrong bytes from a read without reporting an error.
+  A commit that copies every page computes the new slot's checksum from the bytes it reads, so it also computes the checksum of the slot in force as it reads it.
+  Before it writes the last page, which holds the new checksum, it compares the two: the slot in force must have the checksum that opening found or that the last commit wrote.
+  If they differ, the commit ends in `kStoreFailed` and the bundle closes, as after any other failed read.
+  The commit does not write the page that holds the new checksum, so the other slot does not match its checksum, or, where a slot is a single page (a book of up to 46 documents), keeps its older bytes and the checksum that matches them.
+  Either way, opening the bundle again finds the slot in force as it was.
+  The check costs no card I/O, only the checksum of each page the commit reads, which is the work opening does for each page.
+  A commit that copies only the pages that change computes the checksum from the changes, so wrong bytes in a page that it copies leave a slot that does not match its checksum.
+  Such a commit cannot detect them, and ends in `kOk`.
+  Opening the bundle again uses the other slot, without that commit's chapter.
+  Until then the bundle takes the damaged slot to be the one in force, and if the next commit copies the wrong bytes into the other slot as well, both slots fail and the bundle must be rebuilt.
   The book viewer adds each chapter it imports to the bundle that its shelf keeps open while the book is open ([The book viewer](book-viewer.md)), and `bn-bundle import` and the import check keep one bundle open for all the chapters they import, so each copies the whole slot only at its first commit after opening the bundle.
 - **Nothing committed shares a sector with anything written later.**
   A card writes whole sectors of 512 bytes, and a write that is interrupted may leave any part of them.
@@ -101,6 +113,7 @@ Beside the power-loss tests, `tests/unit/epub/bundle_test.cpp` checks:
 - headers and slots that pass their checksums but contain values none should;
 - records that lie across two pages of a slot;
 - which pages of a slot each commit writes, and that a commit that writes only the pages that change leaves the same bytes as one that copies the whole slot;
+- a read of the slot in force that returns one byte wrong, which fails a commit that copies the whole slot, without writing any of the other slot where a slot is a single page, and leaves a commit that copies only the pages that change with a slot that opening passes over (the fake storage inverts the byte in what it returns);
 - and that a step stays within one page of work for a book of 2,014 documents.
 
 The fuzz target `bundle` opens a file, reads its records and the book's strings, checks its tables, commits two chapters to it, the second writing only the pages that change, and opens it again ([Fuzzing](fuzzing.md)).

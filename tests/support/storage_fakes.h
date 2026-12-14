@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -236,6 +237,10 @@ class FakeStorage final : public core::Storage {
       read = std::min(dst.size(), data.size() - offset);
       std::memcpy(dst.data(), data.data() + offset, read);
     }
+    if (spoiledByte && *spoiledByte >= offset && *spoiledByte - offset < read) {
+      dst[*spoiledByte - offset] ^= 0xFFU;
+      ++readsSpoiled;
+    }
     return core::StorageStatus::kOk;
   }
 
@@ -464,6 +469,12 @@ class FakeStorage final : public core::Storage {
   int failReadAfter = -1;
   int failReadCount = 1;
   int readsFailed = 0;
+  // A read that covers this offset of any file returns the byte there with
+  // every bit inverted, and reports success, while the file keeps the byte:
+  // a card can return wrong bytes without reporting an error. Empty: no read
+  // does. `readsSpoiled` counts the reads that did.
+  std::optional<std::uint32_t> spoiledByte;
+  int readsSpoiled = 0;
   // This many more writes succeed, and then the next write fails, and writes
   // nothing. -1: none fails. `writesFailed` counts the writes that failed
   // this way.

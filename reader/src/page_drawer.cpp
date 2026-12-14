@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "draw/marker.h"
+#include "layout/picture_shape.h"
 #include "log_line.h"
 
 namespace bn::reader {
@@ -644,9 +645,10 @@ void PageDrawer::PlacePicture(const epub::SegmentItem& item) noexcept {
   // as wide as that makes it.
   epub::SegmentPicture sized;
   bool found = false;
-  const bool known = item.picture != epub::kSegmentNoPicture &&
-                     reader_->ReadPicture(item.picture, sized, found) == epub::SegmentStatus::kOk && found &&
-                     sized.sized && sized.width != 0 && sized.height != 0;
+  const bool read = item.picture != epub::kSegmentNoPicture &&
+                    reader_->ReadPicture(item.picture, sized, found) == epub::SegmentStatus::kOk && found;
+  const layout::PictureShape shape = layout::PictureShape::Of(read ? &sized : nullptr);
+  const bool known = shape.Known();
   const bool first = line.Is(layout::kLineFirst);
   std::int32_t available = std::max<std::int32_t>(first ? place_.firstWidth : place_.restWidth, 1);
   std::int32_t left = margin_ + (first ? place_.firstLeft : place_.restLeft);
@@ -659,13 +661,12 @@ void PageDrawer::PlacePicture(const epub::SegmentItem& item) noexcept {
   std::uint32_t height = line.height;
   std::uint32_t width = 0;
   if (known) {
-    width = static_cast<std::uint32_t>(((std::uint64_t{sized.width} * height) + (sized.height / 2U)) / sized.height);
+    width = static_cast<std::uint32_t>(shape.WidthAt(height));
     if (line.room != 0 && width > static_cast<std::uint32_t>(available)) {
       // Wider than its cell: as wide as the cell, with its height reduced in
       // proportion, at the top of its line.
       width = static_cast<std::uint32_t>(available);
-      height = std::max<std::uint32_t>(
-          static_cast<std::uint32_t>(((std::uint64_t{sized.height} * width) + (sized.width / 2U)) / sized.width), 1);
+      height = static_cast<std::uint32_t>(shape.HeightAt(width));
     }
     width = std::clamp<std::uint32_t>(width, 1, static_cast<std::uint32_t>(available));
   }

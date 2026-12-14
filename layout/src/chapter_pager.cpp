@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "core/utf8.h"
+#include "layout/picture_shape.h"
 
 namespace bn::layout {
 
@@ -538,7 +539,8 @@ std::uint8_t DroppedLines(std::uint16_t size) noexcept {
 
 BookPicture BookPictureSize(const epub::StyleLength& width, const epub::StyleLength& height,
                             const epub::SegmentPicture* picture) noexcept {
-  if (picture == nullptr || !picture->sized || picture->width == 0 || picture->height == 0) {
+  const PictureShape shape = PictureShape::Of(picture);
+  if (!shape.Known()) {
     return {};
   }
   // A length in CSS pixels, rounded to the nearest: an em is 64 parts, and a
@@ -547,20 +549,8 @@ BookPicture BookPictureSize(const epub::StyleLength& width, const epub::StyleLen
     const std::int64_t eighths = ((std::int64_t{length.em} * kBookTextPixels * 8) / 64) + length.px;
     return std::max<std::int64_t>((eighths + 4) / 8, 0);
   };
-  const std::int64_t declaredWidth = pixels(width);
-  const std::int64_t declaredHeight = pixels(height);
-  const std::int64_t across = picture->width;
-  const std::int64_t down = picture->height;
-  // As high as its declared width makes it, unless its declared height is
-  // less; and as wide as that height makes it.
-  std::int64_t high = declaredHeight > 0 ? declaredHeight : down;
-  if (declaredWidth > 0) {
-    const std::int64_t fromWidth = ((down * declaredWidth) + (across / 2)) / across;
-    high = declaredHeight > 0 ? std::min(fromWidth, declaredHeight) : fromWidth;
-  }
-  high = std::max<std::int64_t>(high, 1);
-  const std::int64_t wide = std::max<std::int64_t>(((across * high) + (down / 2)) / down, 1);
-  return {.width = static_cast<std::uint32_t>(wide), .height = static_cast<std::uint32_t>(high)};
+  const std::int64_t high = shape.HeightAsDeclared(pixels(width), pixels(height));
+  return {.width = static_cast<std::uint32_t>(shape.WidthAt(high)), .height = static_cast<std::uint32_t>(high)};
 }
 
 std::uint8_t DroppedPictureLines(const BookPicture& shown) noexcept {

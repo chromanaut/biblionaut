@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "layout/made_up_face.h"
+#include "layout/picture_shape.h"
 
 namespace bn::layout {
 
@@ -124,14 +125,15 @@ void MadeUpSetting::MeasureDroppedPicture(const SegmentBlock& block, const Style
                                           DroppedMeasures& measures) noexcept {
   measures = DroppedMeasures{};
   const std::uint32_t lines = DroppedPictureLines(BookPictureSize(width, height, picture));
-  if (lines == 0 || picture == nullptr) {
+  const PictureShape shape = PictureShape::Of(picture);
+  if (lines == 0 || !shape.Known()) {
     return;
   }
   BlockMeasures of;
   MeasureBlock(block, of);
   // As high as the lines it stands beside, and as wide as that makes it, in
   // quarters of a pixel, truncated.
-  const std::uint64_t across = (std::uint64_t{picture->width} * lines * of.lineHeight * 4U) / picture->height;
+  const std::uint64_t across = (std::uint64_t{shape.across} * lines * of.lineHeight * 4U) / shape.down;
   const std::uint64_t taken = across + kDroppedSpace;
   const std::uint32_t narrowest = geometry_.width / 10U;
   if (std::uint64_t{of.restWidth} < narrowest + taken) {
@@ -148,10 +150,10 @@ std::uint16_t MadeUpSetting::PictureHeight(const SegmentBlock& /*block*/, const 
   const std::int64_t pageWidth = geometry_.width;
   std::int64_t lineHeight = Pixels(height, pageWidth);
   lineHeight = lineHeight > 0 ? lineHeight : kUnknownPicture;
-  if (picture != nullptr && picture->sized && picture->width != 0 && picture->height != 0) {
+  if (const PictureShape shape = PictureShape::Of(picture); shape.Known()) {
     const std::int64_t widthInPixels = pageWidth / 4;
-    lineHeight = picture->width > widthInPixels ? (std::int64_t{picture->height} * widthInPixels) / picture->width
-                                                : std::int64_t{picture->height};
+    lineHeight = shape.across > widthInPixels ? (std::int64_t{shape.down} * widthInPixels) / shape.across
+                                              : std::int64_t{shape.down};
   }
   return Held(std::min<std::int64_t>(lineHeight, geometry_.height), 1, 65535);
 }

@@ -203,24 +203,41 @@ class Chapter:
         blocks, self.made = self.made, []
         written = []
         self.pictures_carried = self.pictures_not_carried = 0
+        self.pictures_on_lines = 0
         at = 0
+
+        def put(block: dict) -> None:
+            # A block of the document is one block of the chapter, or several where a picture is alone on a line
+            # of it.
+            parts, late_ids, late_links = self.pieces(block)
+            self.pictures_on_lines += len(parts) - 1
+            for piece in parts:
+                self.made.append(piece)
+                written.append(self.write(piece))
+            if at < len(blocks):
+                blocks[at]["ids"] = late_ids + blocks[at]["ids"]
+                blocks[at]["things"] = late_links + blocks[at]["things"]
+                blocks[at]["tags"] = [0] * len(late_links) + blocks[at]["tags"]
+            else:
+                self.after = late_ids + self.after
+                self.trailing = late_links + self.trailing
+
         while at < len(blocks):
             block = blocks[at]
             after = blocks[at + 1] if at + 1 < len(blocks) else None
             at += 1
             if not self.may_be_dropped(block):
-                self.made.append(block)
-                written.append(self.write(block))
+                put(block)
             elif after is not None and self.takes_picture(after):
                 picture = next(thing for thing in block["things"] if thing[0] == "picture")
                 inside = [thing[1] for thing in block["things"] if thing[0] == "id"]
                 links = [thing for thing in block["things"] if thing[0] in ("a", "/a")]
                 merged = dict(after, source=block["source"], ids=block["ids"] + inside + after["ids"],
-                              things=links + after["things"], carried=picture)
-                self.made.append(merged)
-                written.append(self.write(merged))
+                              things=links + after["things"], tags=[0] * len(links) + after["tags"],
+                              carried=picture)
                 self.pictures_carried += 1
                 at += 1
+                put(merged)
             else:
                 self.pictures_not_carried += 1
                 late = self.after if after is None else after["ids"]
@@ -438,11 +455,13 @@ class Chapter:
                 # What began the block is the event after this one.
                 by_text = number + 1 < len(self.events) and self.events[number + 1][0] == "text"
                 block = {"fact": self.blocks.facts[event[1]], "source": tag, "before": before, "ids": waiting,
-                         "things": links, "by_text": by_text}
+                         "things": links, "tags": [tag] * len(links), "by_text": by_text}
                 self.made.append(block)
                 before, waiting, links = [], [], []
             elif what in ("a", "/a"):
                 (links if block is None else block["things"]).append(event)
+                if block is not None:
+                    block["tags"].append(tag)
             elif what == "id":
                 if len(event[1]) > MOST_NAME:
                     self.ids_left_out += 1
@@ -450,6 +469,7 @@ class Chapter:
                     waiting.append(event[1])
                 else:
                     block["things"].append(event)
+                    block["tags"].append(tag)
             elif block is not None and block["fact"]["kind"] == "rule":
                 continue  # A rule has nothing in it.
             elif what == "text":
@@ -459,12 +479,132 @@ class Chapter:
                 if block is not None:
                     block["things"] += [("line end",) if ch == "\n" and white_space == "line ends" else
                                         ("character", ch, as_written, element) for ch in text]
+                    block["tags"] += [tag] * len(text)
                 elif as_written:
                     before += list(text)
             elif block is not None:
                 block["things"].append(event)
+                block["tags"].append(tag)
         self.after = waiting
         self.trailing = links
+
+    def pieces(self, block: dict) -> tuple[list[dict], list[bytes], list[tuple]]:
+        """Returns the blocks that the importer writes for a block of the document, with the ids and the links of a
+        last part that it does not write. A picture that is alone on a line of a paragraph or a heading, in no cell,
+        is a block of its own: one with the block's start or a line end before it, and a line end or the block's end
+        after it. The line end after it is not written. What comes before it is one block, which ends with its line
+        end, and what comes after it is another, which is written if it has anything in it."""
+        fact = block["fact"]
+        things, tags = block["things"], block["tags"]
+        if fact["kind"] not in ("paragraph", "heading") or fact["cell"] is not None:
+            return [block], [], []
+        made: list[dict] = []
+        link = None if self.link is None else dict(self.link)
+        start = 0
+        source = block["source"]
+        wrote = after_end = False  # Something is written of this part; and the last of it is a line end.
+        blanks: list[str] = []     # White space as written before this part's first text.
+
+        def part(some: list[tuple], some_tags: list[int], began: int) -> dict:
+            first = not made
+            piece = dict(block, things=some, tags=some_tags, source=began, rest=not first)
+            if not first:
+                piece.update(ids=[], before=[])
+                piece.pop("carried", None)
+            return piece
+
+        at = 0
+        while at < len(things):
+            thing = things[at]
+            what = thing[0]
+            if what == "a":
+                if link is None and thing[2] is not None:
+                    link = {"element": thing[1], "begun": False}
+            elif what == "/a":
+                if link is not None and link["element"] == thing[1]:
+                    link = None
+            elif what in ("id", "float ends") or (what == "line end" and not wrote):
+                pass  # A line end that `pre-line` keeps is dropped before a block's first text.
+            elif what in ("br", "line end"):
+                wrote = after_end = True
+            elif what == "character" and thing[1] in BLANK and not thing[2]:
+                pass  # White space that collapses.
+            elif what == "character" and thing[1] in BLANK and not wrote:
+                blanks.append(thing[1])  # White space as written, which the importer holds.
+            elif what == "character":
+                wrote, after_end = True, False
+                if link is not None:
+                    link["begun"] = True
+            else:
+                # A picture. The importer holds it if it is the first thing of a part that waits to learn whether it
+                # holds nothing else, or if it begins a later line and no link is open.
+                whole = not made
+                waits = "carried" not in block and (fact["holder"] is None and fact["letter"] is None) if whole \
+                    else True
+                kept = self.held((block["before"] if whole else []) + blanks)[0]
+                begins_part = not wrote and waits and not kept
+                begins_line = wrote and after_end and link is None
+                alone = False
+                end = at + 1
+                ahead = None if link is None else dict(link)
+                if begins_part or begins_line:
+                    held_link = begins_part and ahead is not None and not ahead["begun"]
+                    if held_link:
+                        ahead["begun"] = True
+                    alone = True
+                    while end < len(things):
+                        next_thing = things[end]
+                        if next_thing[0] == "a":
+                            if ahead is None and next_thing[2] is not None:
+                                if held_link:
+                                    alone = False  # A second link settles the block that holds the first.
+                                    break
+                                ahead = {"element": next_thing[1], "begun": False}
+                        elif next_thing[0] == "/a":
+                            if ahead is not None and ahead["element"] == next_thing[1]:
+                                ahead = None
+                        elif next_thing[0] in ("br", "line end"):
+                            break
+                        elif next_thing[0] not in ("id", "float ends") and \
+                                not (next_thing[0] == "character" and next_thing[1] in BLANK and not next_thing[2]):
+                            alone = False
+                            break
+                        end += 1
+                if alone:
+                    if begins_line:
+                        # The block before it, which has the ids that stand between the picture and the line's end:
+                        # the importer has not ended that block when it meets them.
+                        late = [index for index in range(at + 1, end) if things[index][0] == "id"]
+                        made.append(part(things[start:at] + [things[index] for index in late],
+                                         tags[start:at] + [tags[index] for index in late], source))
+                        rest = [index for index in range(at, end) if index not in late]
+                        made.append(part([things[index] for index in rest], [tags[index] for index in rest],
+                                         tags[at]))
+                    else:
+                        made.append(part(things[start:end], tags[start:end], source))
+                    # A link ends with the block it began in.
+                    link = None if ahead is None or ahead["begun"] else ahead
+                    if end < len(things):
+                        source = tags[end]
+                    start = at = end + 1
+                    wrote = after_end = False
+                    blanks = []
+                    continue
+                wrote, after_end = True, False
+                if link is not None:
+                    link["begun"] = True
+            at += 1
+        last = things[start:]
+        solid = any(thing[0] in ("picture", "br") or (thing[0] == "character" and thing[1] not in BLANK)
+                    for thing in last)
+        if not made or solid:
+            made.append(part(last, tags[start:], source))
+            return made, [], []
+        # Nothing follows the last picture: the ids there are at the start of the next block that is written, and
+        # a link that opens there is still open in that block.
+        return made, [thing[1] for thing in last if thing[0] == "id"], \
+            [thing for thing in last if thing[0] in ("a", "/a")]
+
 
     def may_be_dropped(self, block: dict) -> bool:
         """Whether a block holds nothing but a picture that may be the drop cap of the paragraph after it: a paragraph
@@ -596,7 +736,8 @@ class Chapter:
         # then settles the block before it begins.
         link = None if self.link is None else dict(self.link)
         held_link = held_link_ended = False
-        if fact["kind"] != "rule" and (fact["holder"] is not None or fact["letter"] is not None):
+        rest = block.get("rest", False)
+        if fact["kind"] != "rule" and not rest and (fact["holder"] is not None or fact["letter"] is not None):
             floated = fact["holder"] is not None
             settled = len(out)
             picture = letter = False
@@ -646,9 +787,9 @@ class Chapter:
                     dropped = len(marks) if rule_floats else 0
                     settled = at + 1
                     break
-        elif fact["kind"] == "paragraph":
-            # A paragraph that begins with a picture waits for what comes after the picture, and is a picture that
-            # stands alone if nothing does; until then, an id goes at the paragraph's start.
+        elif fact["kind"] in ("paragraph", "heading") and "carried" not in block:
+            # A paragraph or a heading that begins with a picture waits for what comes after the picture, and is a
+            # picture that stands alone if nothing does; until then, an id goes at the block's start.
             things_written = [at for at in written if out[at][0] not in ("float ends", "a", "/a")]
             if things_written and out[things_written[0]][0] == "picture":
                 settled = things_written[1] if len(things_written) > 1 else len(out)
@@ -720,9 +861,12 @@ class Chapter:
         return self.head(block, dropped, alone), items, ids
 
     def head(self, block: dict, dropped: int, alone: bool = False) -> str:
-        """The line a block begins with: its kind, a heading's level, where it began, and its style's fields."""
+        """The line a block begins with: its kind, a heading's level, where it began, and its style's fields. A block
+        that is not the first of its element (`rest`) has none of what only the first has: the space before it, the
+        page break before it, its marker and its indent."""
         fact = block["fact"]
         container = fact["container"]
+        rest = block.get("rest", False)
         fields = []
         breaking = (1 if fact["breaks"] else 0) | (16 if fact["floated"] else 0) | (32 if fact["note"] else 0) | \
             (64 if fact["centred"] else 0) | (min(dropped, 3) << 8)
@@ -743,7 +887,7 @@ class Chapter:
                               star(lines.line_height_from_book))
             elif lines.line_height_from_book:
                 fields.append("line=0,0,0,0*")
-            if lines.indent is not None:
+            if lines.indent is not None and not rest:
                 fields.append(f"indent={numbers(lines.indent)}{star(lines.indent_from_book)}")
             breaking |= (2 if came["keep"] else 0) | (4 if came["keep_together"] else 0) | \
                 (8 if lines.spaces_as_written else 0)
@@ -755,18 +899,22 @@ class Chapter:
                 (top, top_book), (bottom, bottom_book) = came["borders"]["top"], came["borders"]["bottom"]
                 breaking |= 1024 if top or bottom else 0
                 own = own or ((top or bottom) and not (top_book or bottom_book))
+        if rest:
+            fields.append("indent=0,0,0")
         for side in ("left", "right"):
             total, from_book = fact["sides"][side]
             if any(total) or from_book:
                 fields.append(f"{side}={numbers(total)}{star(from_book)}")
         space = fact["space"]
-        if any(space.total) or space.from_book:
+        if (any(space.total) or space.from_book) and not rest:
             fields.append(f"before={numbers(space.total)}{star(space.from_book)}")
-        if breaking or keep_from_book:
+        if rest:
+            fields.append(f"breaking={breaking & ~(1 | (3 << 8))}")
+        elif breaking or keep_from_book:
             fields.append(f"breaking={breaking}{star(not own)}")
         if fact["quotes"] or fact["lists"]:
             fields.append(f"depths={fact['quotes']},{fact['lists']}")
-        if fact["item"] is not None:
+        if fact["item"] is not None and not rest:
             lines = fact["item"].came["lines"]
             fields.append(f"marker={MARKERS.index(lines.marker)},{fact['number'] & 0xFFFFFFFF}"
                           f"{star(lines.marker_from_book)}")
@@ -853,6 +1001,7 @@ code { font-family: monospace } h2 { font-size: 2em } .u { text-decoration: unde
 .opens::before { content: open-quote } .closes::after { content: close-quote } .deeper::before { content: no-open-quote }
 .pw { white-space: pre-wrap } .pl { white-space: pre-line } .nw { white-space: nowrap } .norm { white-space: normal }
 .bs { white-space: break-spaces } .inh { white-space: inherit } address { white-space: pre-line }
+.spaced { margin-top: 2em; text-indent: 3em; page-break-before: always }
 """
 
 LONG_ID = "i" * 255
@@ -1033,6 +1182,37 @@ x<sup class="level">2</sup>, <b>and bold all the same</b>.</p><h2 class="not">No
 <pre class="drop">  <img src="a.png" alt="W"/></pre><p>White space as written before it.</p>
 <div class="drop"><img src="absent.png" alt="X"/></div><p>YLEM: a picture the book lacks.</p>
 <div class="drop"><img src="a.png" alt="&#201;"/></div><p>COLE.</p><div class="drop"><img src="a.png" alt="Z"/></div>
+<h2>Pictures alone on a line</h2>
+<h3 id="headpiece" class="spaced"><a id="in-heading"/><img src="a.png" alt="a headpiece"/><br/><br/>A TITLE</h3>
+<h3><img src="a.png" alt="with a caption"/> A caption<br/><br/>NOT ALONE</h3>
+<h3><img src="a.png" alt="all of its heading"/></h3><h3> <img src="b.png" alt="and a line end"/> <br/> </h3>
+<p class="spaced">Before.<br/><a id="before-it"/> <img src="a.png" alt="between two lines"/> <a id="after-it"/> <br/>
+<a id="at-rest"/>After.</p>
+<p>Text, then<br/><img src="a.png" alt="the last line"/></p>
+<p><img src="a.png" alt="one"/><br/><img src="b.png" alt="two"/><br/><img src="a.png" alt="three"/><br/>
+<a id="nothing-follows"/></p><p>The block after has that id.</p>
+<p><br/><img src="a.png" alt="after an empty line"/><br/>x</p>
+<p class="pl">One
+<img src="a.png" alt="lines kept"/>
+Two</p>
+<p>One<br/><img src="a.png" alt="text beside"/> and text<br/><img src="a.png" alt="two"/><img src="a.png"
+alt="together"/><br/>x <img src="a.png" alt="ends a line"/><br/>x<br/><i><img src="a.png" alt="in italic"/></i></p>
+<p>In a link<br/><a href="#one"><img src="a.png" alt="linked"/></a><br/>stays in its line.</p>
+<p><a href="#one"><img src="a.png" alt="begins its block in a link"/></a><br/>After the link.</p>
+<p><a href="#one"><img src="a.png" alt="and the link goes on"/><br/>In the link no more.</a></p>
+<p>A link opens after<br/><img src="a.png" alt="before a link"/><a href="#one"><br/>and holds this.</a></p>
+<p><a href="#one"><img src="a.png" alt="one link"/></a><a href="#one"><br/>A second link settles it.</a></p>
+<p><img src="a.png" alt="alone"/><br/><a href="#one"></a><a id="in-nothing"/></p><p>After a link that held nothing.</p>
+<p class="first">First letter<br/><img src="a.png" alt="later, where a first letter is"/><br/>and none here.</p>
+<p><span class="drop">F</span>loated start<br/><img src="a.png" alt="later"/><br/>goes on.</p>
+<p class="first"><img src="a.png" alt="first where a first letter is"/><br/>x</p>
+<ul><li>An item<br/><img src="a.png" alt="in an item"/><br/>stays.</li></ul>
+<table><tr><td><p>A cell<br/><img src="a.png" alt="in a cell"/><br/>stays.</p></td></tr></table>
+<pre>As written
+<img src="a.png" alt="in a pre"/>
+stays.<br/><img src="a.png" alt="after a br in a pre"/><br/>  goes.</pre>
+<div class="drop"><img src="a.png" alt="A"/></div><p>FTER a capital<br/><img src="a.png" alt="later"/><br/>goes on.</p>
+<blockquote><p class="spaced"><img src="a.png" alt="margins kept"/><br/>In a quotation.</p></blockquote>
 <h2>Links</h2>
 <p>To <a href="blocks.xhtml#b1">another chapter</a>, <a href="#one">this one</a>, <a href="written.xhtml">its start</a>,
 <a href="?q=1">itself</a>, <a href="#">its start again</a>, <a href="../text/no-such-chapter.xhtml#x">a chapter the
@@ -1096,6 +1276,13 @@ def random_document(rng: random.Random) -> bytes:
 
     def element(depth: int) -> str:
         nonlocal count
+        if rng.random() < 0.06:
+            # A picture with a line end before it or after it, or both: alone on its line, or not.
+            count += 1
+            return (rng.choice(["<br/>", "<br/>", "", "x<br/>", "<br/> "]) +
+                    rng.choice(["<img src='a.png' alt='A'/>", "<img alt='on a line'/>", f"<img id='line{count}'/>",
+                                "<a href='#n1'><img src='a.png'/></a>", "<i><img alt=''/></i>"]) +
+                    rng.choice(["<br/>", "<br/>", "", " <br/>x", f"<a id='after{count}'/><br/><br/>", " x"]))
         name = rng.choice(names)
         text = "<" + name
         if rng.random() < 0.5:
@@ -1301,6 +1488,7 @@ def main() -> int:
         finder = sheets_tool.Book(lambda name: name in files, lambda name: files[name])
         lines = dropped = left_out = 0
         states: dict[str, int] = {}
+        on_lines = 0  # Pictures alone on their lines, in the documents made at random.
         for number, name in enumerate(spine):
             which, state, figures = figures_of(said[number])
             expect(which == number, f"chapter {number}: bn-bundle import printed the line for chapter {which}")
@@ -1321,6 +1509,7 @@ def main() -> int:
             listed, _, own = finder.sheets_of(name)
             sheets = [files[sheet] for sheet in listed if sheet != sheets_tool.OWN_STYLE] + own
             chapter = Chapter(sheets, document, known, b"en-GB", name, pictures, sizes, chapters)
+            on_lines += chapter.pictures_on_lines if name.startswith(b"text/random-") else 0
             expected = chapter.lines
             if where is not None and not chapter.made:
                 # The importer read none of it before it failed.
@@ -1359,8 +1548,10 @@ def main() -> int:
                        {words[2] for words in shown} == {"0", "1"} and len(declared) >= 9 and
                        chapter.figures["pictures_alone"] >= 7 and chapter.figures["pictures_unknown"] >= 20 and
                        chapter.figures["pictures_sized"] == len(sizes) == 4 and
-                       chapter.pictures_carried >= 8 and chapter.pictures_not_carried >= 10,
+                       chapter.pictures_carried >= 8 and chapter.pictures_not_carried >= 10 and
+                       chapter.pictures_on_lines >= 20,
                        f"the document written for the test has too few pictures: {chapter.figures}, "
+                       f"{chapter.pictures_on_lines} more blocks for pictures alone on their lines, "
                        f"{chapter.pictures_carried} floated pictures that are the next paragraph's drop cap and "
                        f"{chapter.pictures_not_carried} that could be and are not, it shows the "
                        f"numbers {sorted({int(words[1]) for words in shown})} of {sorted(pictures.values())}, "
@@ -1388,6 +1579,8 @@ def main() -> int:
                f"{left_out} left out")
 
         # A chapter imported by itself is the same as when it was imported among the others, and so is a second import.
+        # The documents made at random have pictures alone on their lines too, among elements of every kind.
+        expect(on_lines >= 40, f"the documents made at random have {on_lines} pictures alone on their lines")
         alone = work / "alone.bundle"
         run(tool, "make", str(book), str(alone), "--written", "1795000000")
         number = spine.index(b"text/written.xhtml")

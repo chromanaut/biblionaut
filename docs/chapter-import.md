@@ -167,12 +167,28 @@ It counts each drawing that had text, a line end or a rule in it, or no picture,
 - **Whether it stands alone.**
   A paragraph block that has nothing in it but one picture becomes a block of the picture kind, and its picture is not inline.
   Examples are `<div><img/></div>`, a figure's picture above its caption, and a picture with white space and ids around it.
-  Text, a line end or a second picture in the block makes it a paragraph with its pictures inline.
-  A heading, a list item or a table cell that holds nothing but a picture keeps its kind, because its kind carries information that a picture block would lose, and its picture is inline.
+  A heading that has nothing in it but one picture becomes such a block too: a chapter's ornament, or its number drawn as a picture.
+  Text or a second picture in the block makes it a paragraph or a heading with its pictures inline.
+  A list item or a table cell that holds nothing but a picture keeps its kind, because its kind carries information that a picture block would lose, and its picture is inline.
   The same holds for a block whose first letter has its own style, or that begins with floated text, because either may be a drop cap.
   A picture that stands alone in a floated block and stands for a letter may be the next paragraph's drop cap instead (Drop caps, below).
+- **Whether it is alone on its line.**
+  A picture that is alone on a line of a paragraph or a heading stands alone too, in a block of its own, as in `<h2><img/><br/><br/>CHAPTER IV.</h2>`, where a chapter's headpiece is inside its heading.
+  It is alone on its line if the block's start or a line end comes before it, and a line end or the block's end after it, with nothing but white space and ids between.
+  A line end here is a `br`, or a line end that `white-space: pre-line` keeps, and not a line feed in text whose white space is kept as written.
+  The importer writes what comes before the picture as one block, which ends with its line end, then the picture's block, and then what comes after as another block of the element's kind.
+  It does not write the line end after the picture, and it writes any line ends after that one, so `<br/><br/>` after a headpiece leaves one empty line above the title.
+  Only the first of an element's blocks has the element's space before it, its page break before it and its indent.
+  All of them have its margins at the left and right, its alignment and its other marks.
+  No block records space after it: the element's bottom margin is space before the block after the element ([Document blocks](document-blocks.md)), so no space separates a picture alone on its line from the lines above and below it.
+  A headpiece is kept on the page with its heading's text, as that text is kept with the paragraph after it.
+  None of them records that it carries on the block before, as the parts of a long paragraph do: each begins a line of its own.
+  The importer does this in no list item and no table cell.
+  It leaves a picture that a link holds in its line, unless the picture begins its block.
+  It leaves a picture that shares its line with anything in that line: with text, such as a caption, or with another picture.
+  The importer does not know a picture's size while it reads the text, so it cannot tell a large picture that shares its line from a small one that belongs there.
 
-To know that a paragraph holds nothing but its picture, the importer holds the picture back until what follows settles the question, just as it holds back a block's first characters for a drop cap (below).
+To know that a block holds nothing but its picture, or that a picture is alone on its line, the importer holds the picture back until what follows settles the question, just as it holds back a block's first characters for a drop cap (below).
 
 ## Ids
 
@@ -185,6 +201,9 @@ It places an id at the start of a block whose first characters may still turn ou
 While the importer holds a floated picture that may be the next paragraph's drop cap (Drop caps, below), it has written neither block.
 An id in the picture's block, or between the two blocks, is then at the start of the block that the importer writes next: the paragraph that takes the picture, or else the picture's own block.
 So the id of a heading that follows such a picture is at the start of the picture's block, one block before the heading.
+The id of an element whose first block is a picture alone on its line is at the start of that picture's block, as the element begins there.
+An id on a picture that is alone on a line after text, or anywhere else on that line, is at the end of the block of that text, which the importer has not ended when it meets the id.
+That includes an id on the picture itself (`<img id="fig"/>`), which the importer meets before it knows that the picture is alone.
 
 ## Links
 
@@ -281,7 +300,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 7, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
+The first is 8, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).
@@ -327,6 +346,7 @@ The quotation marks that the piece's tags generate, at most one for every two by
 The writer writes the blocks' records in the index into the segment a page at a time, when a page holds 256 of them, and the step can complete two such pages, of 4 KB each.
 An id in the step can complete a page of ids that earlier steps filled, another 4 KB.
 A paragraph continued in another block adds a block end, a link end, a block head and a style item.
+A picture alone on its line writes at most two blocks, its own with its picture item and the one after it that the element goes on in, for at least seven bytes of the document (`<img/>` and a line end that `pre-line` keeps), which is fewer bytes of the segment for each byte of the document than those pairs.
 A table that was open when the step began can end in the step, and its end writes a page of its columns ([Segments](segment.md)) of at most 68 bytes.
 Any other table that the step ends also began in the step.
 The block and the page of such a table occupy fewer bytes of the segment than a rule and a one-character block do, and more of the document: its block and the end of its cell occupy at least eight bytes, where `<hr/>a` occupies six.
@@ -457,6 +477,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
 - `tests/unit/epub/chapter_import_test.cpp` imports documents written for each rule above into a bundle on storage the test owns, and reads each chapter back with `SegmentReader`.
   It covers white space of every kind, `pre` text, text that `white-space` keeps as written or whose line ends it keeps, character names, text styles, languages, ids, pictures, each field of a block's record, where a block began, and every way a block does or does not begin with a drop cap.
   For pictures, it covers which of the book's pictures each one is, for every kind of address, their declared sizes, and each way a picture block stands alone or does not.
+  For a picture alone on its line, it covers each place such a line can be in its block, the blocks before and after it and their styles, each thing that can share the line, and the ids and links around the picture.
   For a floated picture that stands for a letter, it covers the paragraph that takes it, each block that does not, each picture that the importer does not hold, and where the ids around it are.
   It also covers the sizes that the importer reads after it finishes the document, with no file, an unreadable file, a picture too large, a chapter cut short, and no sizer.
   For links, it covers links to other chapters, to places in their own document, out of the book, and to files that are not chapters, and links when the caller passes no `BookChapters`.

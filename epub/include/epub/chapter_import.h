@@ -122,10 +122,20 @@
 //   - A paragraph block that has nothing in it but one picture is a picture
 //     that stands alone: the block is of the picture kind, and its picture is
 //     not inline. White space and ids before and after the picture do not
-//     change that; text, a line end or a second picture do. A heading, a list
-//     item or a table cell that holds nothing but a picture keeps its kind, and
-//     its picture is inline. An id after the picture in such a block is at the
-//     block's start.
+//     change that; text or a second picture do. A heading that holds nothing
+//     but a picture is such a block too. A list item or a table cell that
+//     holds nothing but a picture keeps its kind, and its picture is inline.
+//     An id after the picture in such a block is at the block's start.
+//   - A picture that is alone on a line of a paragraph or a heading is a
+//     picture that stands alone too, in a block of its own: one with the
+//     block's start or a line end before it, and a line end or the block's
+//     end after it, in no table cell. The text before it ends its block with
+//     its line end, and the line end after the picture is not written. What
+//     follows is a block of the kind the element has, without what only an
+//     element's first block has: the space before it, the page break before
+//     it, its marker and its indent. The picture's block is without them too,
+//     unless it is the element's first. A picture that a link holds is left
+//     in its line, unless it begins its block.
 //   - A link is an `a` with an `href`, with or without a prefix (`xlink:href`).
 //     The importer writes its text between a link start and a link end
 //     (segment.h). The link begins at the first text or picture in the element,
@@ -359,9 +369,11 @@ class BundlePictures final : public BookPictures {
 // that CSS generates for it (epub/quote_marks.h); 5 when the text, line ends
 // and rules inside a drawing (`svg`) were left out (epub/document_blocks.h);
 // 6 when CSS `white-space` decided which text keeps its white space or its
-// line ends (epub/style_stack.h); and it is 7 since a floated picture that
-// stands for a paragraph's first letter is that paragraph's drop cap.
-inline constexpr std::uint16_t kImportTextRules = 7;
+// line ends (epub/style_stack.h); 7 when a floated picture that stands for a
+// paragraph's first letter became that paragraph's drop cap; and it is 8
+// since a picture that is alone on its line, or alone in a heading, is a
+// block of its own.
+inline constexpr std::uint16_t kImportTextRules = 8;
 inline constexpr std::uint16_t kImportVersion = 13;
 
 // The record of a document of the spine that the importer does not import at
@@ -544,7 +556,7 @@ class ChapterImporter final : private XmlHandler {
     kNothing,
     kLetter,   // For the first letter, which has its own style.
     kFloated,  // For the end of the floated text it begins with.
-    kAlone,    // For whether it holds nothing but one picture: a paragraph.
+    kAlone,    // For whether it holds nothing but one picture: a paragraph or a heading.
   };
 
   // The value of a link's position among the first characters of a waiting
@@ -612,6 +624,15 @@ class ChapterImporter final : private XmlHandler {
     bool floatedPicture = false;
     std::uint32_t floatedBegan = 0;
     BlockRecord floatedRecord;
+    // A picture that began a line of the current block, after the block's
+    // first: the importer holds it in `picture` until what follows shows
+    // whether it is alone on its line, and this is where its tag began.
+    bool linePicture = false;
+    std::uint32_t lineTag = 0;
+    // The importer has written a block for the current block's element and
+    // ended it at a picture, so what it writes next of the element is not the
+    // element's first block.
+    bool split = false;
 
     std::uint32_t pictures = 0;         // Pictures written,
     std::uint32_t picturesUnknown = 0;  // of them those that are not the book's,
@@ -674,6 +695,19 @@ class ChapterImporter final : private XmlHandler {
   bool MayBeDropped() const noexcept;
   // Writes the floated picture that the importer holds as the block it was.
   void WriteFloatedPicture() noexcept;
+  // Whether a picture that is alone on a line of the current block is written
+  // as a block of its own: in a paragraph or a heading that is in no cell.
+  bool SplitsAtPictures() const noexcept;
+  // Whether the importer holds a picture that begins a line of such a block.
+  bool HoldsLinePicture() const noexcept;
+  // Writes the picture that begins a line, which turned out to be alone on
+  // it, as a block of its own, after ending the block before it.
+  void WriteLinePicture() noexcept;
+  // Writes the picture that began a line in that line, because something
+  // follows it there.
+  void WriteHeldInLine() noexcept;
+  // Ends the block that the writer has begun, and a link written in it.
+  void EndPiece() noexcept;
   // Receives text of the document as the parser reports it, composes it
   // (MarkComposer), and passes it to Told().
   void Tell(std::string_view text) noexcept;
@@ -739,6 +773,10 @@ class ChapterImporter final : private XmlHandler {
   void Settle(unsigned dropped, bool letter, bool alone = false) noexcept;
   void SettleFloated() noexcept;
   BlockStyle StyleOf(const BlockRecord& record, unsigned dropped) const noexcept;
+  // The style of a block that is not the first of the current block's
+  // element: one that carries a paragraph on (`carriesOn`), or one after a
+  // picture that the importer wrote as a block of its own.
+  BlockStyle RestStyle(bool carriesOn) const noexcept;
   // The style of text, with the StyleStack's number for its language (RunOf());
   // and writes a style item for it, with the writer's number (Emit()).
   RunStyle RunOf(const TextStyle& text) const noexcept;

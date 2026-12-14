@@ -482,7 +482,7 @@ gutenberg/pg4300-images-3.epub: import: chapter 6: whole, 152 blocks, 35611 char
 gutenberg/pg4300-images-3.epub: import: chapter 7: whole, 403 blocks, 61298 characters, 88627 bytes, 0 left out, directory 1ad7edc8; 0 dropped, 128 steps.
 gutenberg/pg4300-images-3.epub: import: chapter 8: whole, 540 blocks, 57245 characters, 96935 bytes, 0 left out, directory 631f702d; 0 dropped, 158 steps.
 gutenberg/pg4300-images-3.epub: import: chapter 9: whole, 386 blocks, 71320 characters, 97458 bytes, 0 left out, directory 20c856d8; 0 dropped, 133 steps.
-gutenberg/pg4300-images-3.epub: import: chapter 10: whole, 481 blocks, 67338 characters, 102678 bytes, 0 left out, directory 7b757ce8; 0 dropped, 175 steps.
+gutenberg/pg4300-images-3.epub: import: chapter 10: whole, 482 blocks, 67337 characters, 102740 bytes, 0 left out, directory 9db9c42c; 0 dropped, 175 steps.
 gutenberg/pg4300-images-3.epub: import: chapter 11: whole, 547 blocks, 72799 characters, 110772 bytes, 0 left out, directory 76558b92; 0 dropped, 160 steps.
 gutenberg/pg4300-images-3.epub: import: chapter 12: whole, 635 blocks, 70176 characters, 113855 bytes, 0 left out, directory f541a9c0; 0 dropped, 162 steps.
 gutenberg/pg4300-images-3.epub: import: chapter 13: whole, 567 blocks, 120305 characters, 160420 bytes, 0 left out, directory 92f07952; 0 dropped, 196 steps.
@@ -490,33 +490,33 @@ gutenberg/pg4300-images-3.epub: import: chapter 14: whole, 135 blocks, 90470 cha
 gutenberg/pg4300-images-3.epub: import: chapter 15: whole, 66 blocks, 114079 characters, 120879 bytes, 0 left out, directory e1fbbae1; 0 dropped, 149 steps.
 gutenberg/pg4300-images-3.epub: import: chapter 16: whole, 1438 blocks, 228635 characters, 356167 bytes, 0 left out, directory 60aae918; 0 dropped, 521 steps.
 gutenberg/pg4300-images-3.epub: import: chapter 17: whole, 292 blocks, 128856 characters, 153527 bytes, 0 left out, directory 882c0011; 0 dropped, 178 steps.
-gutenberg/pg4300-images-3.epub: import: chapter 18: whole, 651 blocks, 145066 characters, 190241 bytes, 0 left out, directory 06f29c0f; 0 dropped, 244 steps.
+gutenberg/pg4300-images-3.epub: import: chapter 18: whole, 653 blocks, 145064 characters, 190365 bytes, 0 left out, directory 501c4901; 0 dropped, 244 steps.
 gutenberg/pg4300-images-3.epub: import: chapter 19: whole, 23 blocks, 118695 characters, 120976 bytes, 0 left out, directory 7b42093e; 0 dropped, 152 steps.
 gutenberg/pg4300-images-3.epub: import: chapter 20: whole, 51 blocks, 18201 characters, 21737 bytes, 0 left out, directory 99038c79; 0 dropped, 55 steps.
-gutenberg/pg4300-images-3.epub: import: chapters: 21 whole, 0 cut short, 0 refused, 0 no document; 7254 blocks, 1532000 characters, 0 left out; segments of 2076815 bytes.
-gutenberg/pg4300-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 3082 steps; 4 pictures, 0 of them none of the book's, 1 standing by themselves; 4 sizes read.
+gutenberg/pg4300-images-3.epub: import: chapters: 21 whole, 0 cut short, 0 refused, 0 no document; 7257 blocks, 1531997 characters, 0 left out; segments of 2077001 bytes.
+gutenberg/pg4300-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 3082 steps; 4 pictures, 0 of them none of the book's, 4 standing by themselves; 4 sizes read.
 gutenberg/pg4300-images-3.epub: import: imported: 254 reads of 1016 KB, 561 writes of 2118 KB, 42 syncs.
 gutenberg/pg4300-images-3.epub: import: memory: the table of rules 2356 (0 rules left out), the names of its sheets 38.
-gutenberg/pg4300-images-3.epub: import: read back: 2103296 bytes; records 1ebb5099, bundle 864f43b4.
+gutenberg/pg4300-images-3.epub: import: read back: 2103296 bytes; records 21586521, bundle cd05dd3c.
 gutenberg/pg4300-images-3.epub: import: read back: 563 reads of 2248 KB.
 gutenberg/pg4300-images-3.epub: import: characters: 124 in 6 rows.
-gutenberg/pg4300-images-3.epub: pages: 21 chapters of 21 documents, 7254 blocks, 1532000 characters.
+gutenberg/pg4300-images-3.epub: pages: 21 chapters of 21 documents, 7257 blocks, 1531997 characters.
 gutenberg/pg4300-images-3.epub: pages: opened: 5 reads; its chapters: 42 reads.
-gutenberg/pg4300-images-3.epub: pages: down: 911 pages, 31682 lines, 0 cut short, 38 lines at the most; checksum 1bc64f89.
+gutenberg/pg4300-images-3.epub: pages: down: 912 pages, 31682 lines, 0 cut short, 38 lines at the most; checksum ccb5598c.
 gutenberg/pg4300-images-3.epub: pages: down: 990 reads of 3958 KB.
-gutenberg/pg4300-images-3.epub: pages: down: 8150 blocks set, 0 heads read, 21 found by the index, 892 by a place kept, 1 read through.
-gutenberg/pg4300-images-3.epub: pages: down: 2348632 characters set for 1512324 shown, 1939537 bytes measured.
-gutenberg/pg4300-images-3.epub: pages: down: 2350673 steps, 35328 calls of the reader and 2315325 of the setter, 45078 lines taken in.
-gutenberg/pg4300-images-3.epub: pages: up: 911 pages, 31988 lines, 0 cut short, 38 lines at the most; checksum 8b571a2c.
-gutenberg/pg4300-images-3.epub: pages: up: 4616 reads of 18458 KB.
-gutenberg/pg4300-images-3.epub: pages: up: 15995 blocks set, 7809 heads read, 226 found by the index, 16254 by a place kept, 1 read through.
-gutenberg/pg4300-images-3.epub: pages: up: 4651489 characters set for 1526508 shown, 3840527 bytes measured.
-gutenberg/pg4300-images-3.epub: pages: up: 4666076 steps, 77748 calls of the reader and 4588308 of the setter, 89527 lines taken in.
-gutenberg/pg4300-images-3.epub: pages: entered: 911 pages, 31682 lines, 0 cut short, 38 lines at the most; checksum 1bc64f89.
-gutenberg/pg4300-images-3.epub: pages: entered: 3747 reads of 14962 KB.
-gutenberg/pg4300-images-3.epub: pages: entered: 9061 blocks set, 890 heads read, 914 found by the index, 1800 by a place kept, 1 read through.
-gutenberg/pg4300-images-3.epub: pages: entered: 3170902 characters set for 1512324 shown, 2613099 bytes measured.
-gutenberg/pg4300-images-3.epub: pages: entered: 3186133 steps, 43322 calls of the reader and 3142791 of the setter, 58672 lines taken in.
+gutenberg/pg4300-images-3.epub: pages: down: 8154 blocks set, 0 heads read, 21 found by the index, 893 by a place kept, 1 read through.
+gutenberg/pg4300-images-3.epub: pages: down: 2343011 characters set for 1512324 shown, 1934832 bytes measured.
+gutenberg/pg4300-images-3.epub: pages: down: 2345442 steps, 35310 calls of the reader and 2310112 of the setter, 44927 lines taken in.
+gutenberg/pg4300-images-3.epub: pages: up: 912 pages, 31990 lines, 0 cut short, 38 lines at the most; checksum 88dec0c0.
+gutenberg/pg4300-images-3.epub: pages: up: 4611 reads of 18438 KB.
+gutenberg/pg4300-images-3.epub: pages: up: 16000 blocks set, 7814 heads read, 223 found by the index, 16263 by a place kept, 1 read through.
+gutenberg/pg4300-images-3.epub: pages: up: 4650961 characters set for 1526595 shown, 3840095 bytes measured.
+gutenberg/pg4300-images-3.epub: pages: up: 4665487 steps, 77628 calls of the reader and 4587839 of the setter, 89539 lines taken in.
+gutenberg/pg4300-images-3.epub: pages: entered: 912 pages, 31682 lines, 0 cut short, 38 lines at the most; checksum ccb5598c.
+gutenberg/pg4300-images-3.epub: pages: entered: 3750 reads of 14974 KB.
+gutenberg/pg4300-images-3.epub: pages: entered: 9066 blocks set, 891 heads read, 914 found by the index, 1803 by a place kept, 1 read through.
+gutenberg/pg4300-images-3.epub: pages: entered: 3160167 characters set for 1512324 shown, 2604114 bytes measured.
+gutenberg/pg4300-images-3.epub: pages: entered: 3176140 steps, 43285 calls of the reader and 3132835 of the setter, 58399 lines taken in.
 
 gutenberg/pg4650-images-3.epub: import: bundle: 36 documents, 1 picture, 37 entries of the contents; package 7451b59d, directory 38d873aa.
 gutenberg/pg4650-images-3.epub: import: opened: 7 reads of 23 KB.
@@ -652,41 +652,41 @@ idpf-epub3-samples/israelsailing.epub: import: bundle: 12 documents, 7 pictures,
 idpf-epub3-samples/israelsailing.epub: import: opened: 3 reads of 10 KB.
 idpf-epub3-samples/israelsailing.epub: import: made: 3 reads of 8 KB, 5 writes of 20 KB, 1 sync; 7 of its pictures in the book, found in 1 pass.
 idpf-epub3-samples/israelsailing.epub: import: chapter 0: whole, 1 block, 1 character, 132 bytes, 0 left out, directory 2400ca67; 0 dropped, 49 steps.
-idpf-epub3-samples/israelsailing.epub: import: chapter 1: whole, 1 block, 500 characters, 758 bytes, 0 left out, directory 9b269e4d; 0 dropped, 35 steps.
-idpf-epub3-samples/israelsailing.epub: import: chapter 2: whole, 16 blocks, 11842 characters, 13184 bytes, 0 left out, directory 6c4b2f49; 0 dropped, 61 steps.
-idpf-epub3-samples/israelsailing.epub: import: chapter 3: whole, 10 blocks, 8085 characters, 8981 bytes, 0 left out, directory 9c8e1f7e; 0 dropped, 60 steps.
+idpf-epub3-samples/israelsailing.epub: import: chapter 1: whole, 3 blocks, 499 characters, 875 bytes, 0 left out, directory 297c6d77; 0 dropped, 35 steps.
+idpf-epub3-samples/israelsailing.epub: import: chapter 2: whole, 16 blocks, 11841 characters, 13179 bytes, 0 left out, directory ed73b659; 0 dropped, 61 steps.
+idpf-epub3-samples/israelsailing.epub: import: chapter 3: whole, 10 blocks, 8084 characters, 8976 bytes, 0 left out, directory 9510dcaf; 0 dropped, 60 steps.
 idpf-epub3-samples/israelsailing.epub: import: chapter 4: whole, 9 blocks, 8905 characters, 9695 bytes, 0 left out, directory a01b785f; 0 dropped, 38 steps.
 idpf-epub3-samples/israelsailing.epub: import: chapter 5: whole, 11 blocks, 8275 characters, 9185 bytes, 0 left out, directory e1e09e0e; 0 dropped, 39 steps.
-idpf-epub3-samples/israelsailing.epub: import: chapter 6: whole, 16 blocks, 9365 characters, 10693 bytes, 0 left out, directory aac903a3; 0 dropped, 64 steps.
-idpf-epub3-samples/israelsailing.epub: import: chapter 7: whole, 11 blocks, 9832 characters, 10802 bytes, 0 left out, directory 5953e487; 0 dropped, 70 steps.
+idpf-epub3-samples/israelsailing.epub: import: chapter 6: whole, 16 blocks, 9364 characters, 10688 bytes, 0 left out, directory 47d5fcd1; 0 dropped, 64 steps.
+idpf-epub3-samples/israelsailing.epub: import: chapter 7: whole, 11 blocks, 9831 characters, 10797 bytes, 0 left out, directory ffd740d7; 0 dropped, 70 steps.
 idpf-epub3-samples/israelsailing.epub: import: chapter 8: whole, 11 blocks, 9184 characters, 10122 bytes, 0 left out, directory 64b3b686; 0 dropped, 38 steps.
 idpf-epub3-samples/israelsailing.epub: import: chapter 9: whole, 14 blocks, 10152 characters, 11304 bytes, 0 left out, directory fd9fb9fe; 0 dropped, 42 steps.
 idpf-epub3-samples/israelsailing.epub: import: chapter 10: whole, 17 blocks, 9264 characters, 10598 bytes, 0 left out, directory 8d0951de; 0 dropped, 43 steps.
-idpf-epub3-samples/israelsailing.epub: import: chapter 11: whole, 15 blocks, 12507 characters, 13786 bytes, 0 left out, directory 492ad96a; 0 dropped, 63 steps.
-idpf-epub3-samples/israelsailing.epub: import: chapters: 12 whole, 0 cut short, 0 refused, 0 no document; 132 blocks, 97912 characters, 0 left out; segments of 109240 bytes.
-idpf-epub3-samples/israelsailing.epub: import: 0 blocks begin with a drop cap; the importer took 602 steps; 7 pictures, 0 of them none of the book's, 1 standing by themselves; 7 sizes read.
+idpf-epub3-samples/israelsailing.epub: import: chapter 11: whole, 15 blocks, 12506 characters, 13781 bytes, 0 left out, directory f7e3a5b0; 0 dropped, 63 steps.
+idpf-epub3-samples/israelsailing.epub: import: chapters: 12 whole, 0 cut short, 0 refused, 0 no document; 134 blocks, 97906 characters, 0 left out; segments of 109332 bytes.
+idpf-epub3-samples/israelsailing.epub: import: 0 blocks begin with a drop cap; the importer took 602 steps; 7 pictures, 0 of them none of the book's, 7 standing by themselves; 7 sizes read.
 idpf-epub3-samples/israelsailing.epub: import: imported: 83 reads of 332 KB, 58 writes of 157 KB, 24 syncs.
 idpf-epub3-samples/israelsailing.epub: import: memory: the table of rules 1549 (0 rules left out), the names of its sheets 17.
-idpf-epub3-samples/israelsailing.epub: import: read back: 128000 bytes; records 4b003633, bundle 7208b51e.
+idpf-epub3-samples/israelsailing.epub: import: read back: 128000 bytes; records 692d86ff, bundle d6f3998b.
 idpf-epub3-samples/israelsailing.epub: import: read back: 60 reads of 234 KB.
 idpf-epub3-samples/israelsailing.epub: import: characters: 74 in 2 rows.
-idpf-epub3-samples/israelsailing.epub: pages: 12 chapters of 12 documents, 132 blocks, 97912 characters.
+idpf-epub3-samples/israelsailing.epub: pages: 12 chapters of 12 documents, 134 blocks, 97906 characters.
 idpf-epub3-samples/israelsailing.epub: pages: opened: 5 reads; its chapters: 24 reads.
-idpf-epub3-samples/israelsailing.epub: pages: down: 48 pages, 1449 lines, 0 cut short, 37 lines at the most; checksum f9649ad9.
-idpf-epub3-samples/israelsailing.epub: pages: down: 63 reads of 249 KB.
-idpf-epub3-samples/israelsailing.epub: pages: down: 168 blocks set, 0 heads read, 12 found by the index, 36 by a place kept, 0 read through.
-idpf-epub3-samples/israelsailing.epub: pages: down: 145707 characters set for 96484 shown, 130123 bytes measured.
-idpf-epub3-samples/israelsailing.epub: pages: down: 79042 steps, 776 calls of the reader and 78266 of the setter, 2127 lines taken in.
-idpf-epub3-samples/israelsailing.epub: pages: up: 48 pages, 1630 lines, 0 cut short, 38 lines at the most; checksum 4f9c74aa.
-idpf-epub3-samples/israelsailing.epub: pages: up: 216 reads of 855 KB.
-idpf-epub3-samples/israelsailing.epub: pages: up: 347 blocks set, 120 heads read, 12 found by the index, 321 by a place kept, 0 read through.
-idpf-epub3-samples/israelsailing.epub: pages: up: 297792 characters set for 108344 shown, 265953 bytes measured.
-idpf-epub3-samples/israelsailing.epub: pages: up: 161629 steps, 1698 calls of the reader and 159931 of the setter, 4349 lines taken in.
-idpf-epub3-samples/israelsailing.epub: pages: entered: 48 pages, 1449 lines, 0 cut short, 37 lines at the most; checksum f9649ad9.
-idpf-epub3-samples/israelsailing.epub: pages: entered: 153 reads of 591 KB.
-idpf-epub3-samples/israelsailing.epub: pages: entered: 216 blocks set, 36 heads read, 48 found by the index, 84 by a place kept, 0 read through.
-idpf-epub3-samples/israelsailing.epub: pages: entered: 194167 characters set for 96484 shown, 173396 bytes measured.
-idpf-epub3-samples/israelsailing.epub: pages: entered: 105443 steps, 1113 calls of the reader and 104330 of the setter, 2830 lines taken in.
+idpf-epub3-samples/israelsailing.epub: pages: down: 51 pages, 1449 lines, 0 cut short, 37 lines at the most; checksum f0f555f7.
+idpf-epub3-samples/israelsailing.epub: pages: down: 81 reads of 315 KB.
+idpf-epub3-samples/israelsailing.epub: pages: down: 173 blocks set, 0 heads read, 12 found by the index, 39 by a place kept, 0 read through.
+idpf-epub3-samples/israelsailing.epub: pages: down: 146954 characters set for 96484 shown, 131251 bytes measured.
+idpf-epub3-samples/israelsailing.epub: pages: down: 79695 steps, 792 calls of the reader and 78903 of the setter, 2112 lines taken in.
+idpf-epub3-samples/israelsailing.epub: pages: up: 51 pages, 1662 lines, 0 cut short, 38 lines at the most; checksum d903bdcb.
+idpf-epub3-samples/israelsailing.epub: pages: up: 249 reads of 978 KB.
+idpf-epub3-samples/israelsailing.epub: pages: up: 358 blocks set, 122 heads read, 12 found by the index, 327 by a place kept, 0 read through.
+idpf-epub3-samples/israelsailing.epub: pages: up: 306945 characters set for 110593 shown, 274140 bytes measured.
+idpf-epub3-samples/israelsailing.epub: pages: up: 166561 steps, 1745 calls of the reader and 164816 of the setter, 4488 lines taken in.
+idpf-epub3-samples/israelsailing.epub: pages: entered: 51 pages, 1449 lines, 0 cut short, 37 lines at the most; checksum f0f555f7.
+idpf-epub3-samples/israelsailing.epub: pages: entered: 187 reads of 721 KB.
+idpf-epub3-samples/israelsailing.epub: pages: entered: 224 blocks set, 39 heads read, 51 found by the index, 90 by a place kept, 0 read through.
+idpf-epub3-samples/israelsailing.epub: pages: entered: 196169 characters set for 96484 shown, 175206 bytes measured.
+idpf-epub3-samples/israelsailing.epub: pages: entered: 106482 steps, 1139 calls of the reader and 105343 of the setter, 2788 lines taken in.
 
 idpf-epub3-samples/linear-algebra.epub: import: bundle: 94 documents, 0 pictures, 94 entries of the contents; package f2faf1a3, directory df282a3f.
 idpf-epub3-samples/linear-algebra.epub: import: opened: 10 reads of 34 KB.

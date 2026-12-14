@@ -771,6 +771,7 @@ void Bundle::OpenSlot() noexcept {
     current_ = slot_;
     sequence_ = heads_[slot_].sequence;
     dataEnd_ = heads_[slot_].dataEnd;
+    inForceChecksum_ = checksum_;
     totals_ = counted_;
     open_ = true;
     End(BundleStatus::kOk);
@@ -950,6 +951,7 @@ BundleStatus Bundle::BeginCommit(std::size_t chapter, const BundleChapter& recor
   // end. Otherwise it copies every page, and adds each to the checksum.
   partial_ = otherIsBefore_;
   checksum_ = 0;
+  readChecksum_ = 0;
   if (partial_) {
     std::array<std::uint8_t, kBundleChapterBytes> difference{};
     for (std::size_t i = 0; i < difference.size(); ++i) {
@@ -1002,6 +1004,21 @@ void Bundle::Copy() noexcept {
     open_ = false;
     End(BundleStatus::kStoreFailed);
     return;
+  }
+  if (!partial_) {
+    // This copy computes the new slot's checksum from the bytes it reads.
+    // So before it writes the page that holds that checksum, the last, it
+    // checks that the bytes it read are those of the slot in force. If a
+    // read returned wrong bytes without failing, the commit fails as the
+    // read should have, without writing that page: the other slot then does
+    // not match its checksum, or, where a slot is a single page, keeps its
+    // older bytes and their checksum.
+    readChecksum_ = Sum(page_, done_, slotUsed_, readChecksum_);
+    if (done_ + kPage >= slotUsed_ && readChecksum_ != inForceChecksum_) {
+      open_ = false;
+      End(BundleStatus::kStoreFailed);
+      return;
+    }
   }
   std::array<std::uint8_t, 4> number{};
   core::StoreLe32(number, sequence_ + 1);

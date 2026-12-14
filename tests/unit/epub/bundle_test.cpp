@@ -854,6 +854,114 @@ TEST(Bundle, UsesTheOlderSlotWhenTheNewerIsDamaged) {
   EXPECT_FALSE(fixture.bundle.IsOpen());
 }
 
+TEST(Bundle, FailsACommitThatCopiesEveryPageIfAReadReturnsWrongBytes) {
+  // A book of 279 documents, whose slots fill six pages. The first commit
+  // after opening copies all six, and computes the new slot's checksum from
+  // what it reads. Its read of the fourth page returns one byte wrong, among
+  // the counts of characters of chapter 140, whose record the commit does
+  // not change.
+  BundleFixture fixture;
+  ASSERT_EQ(fixture.Make(279, 0), BundleStatus::kOk);
+  ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  const std::uint32_t inForce = fixture.bundle.DataBegin() - (2 * 24576);
+  const std::uint32_t sequence = fixture.bundle.Sequence();
+  BundleChapter record;
+  ASSERT_TRUE(fixture.WriteSegment(10, Pattern(700, 10), record));
+  fixture.storage.written.clear();
+  fixture.storage.spoiledByte = inForce + 20 + (140 * 88) + 48;
+  EXPECT_EQ(fixture.bundle.Commit(10, record), BundleStatus::kStoreFailed);
+  EXPECT_EQ(fixture.storage.readsSpoiled, 1);
+  EXPECT_FALSE(fixture.bundle.IsOpen());
+  EXPECT_EQ(SlotPagesWritten(fixture, inForce + 24576), (std::vector<std::size_t>{0, 1, 2, 3, 4}))
+      << "it does not write the last page, which would hold a checksum of what it read";
+
+  // Opening again finds the slot in force as it was, without the chapter.
+  fixture.storage.spoiledByte.reset();
+  ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  EXPECT_EQ(fixture.bundle.Sequence(), sequence);
+  for (const std::size_t chapter : {10U, 140U}) {
+    BundleChapter read;
+    ASSERT_EQ(fixture.bundle.ReadChapter(chapter, read), BundleStatus::kOk);
+    EXPECT_EQ(read, BundleChapter{}) << chapter;
+  }
+  // Once the reads return the card's bytes, the same commit succeeds.
+  ASSERT_TRUE(fixture.WriteSegment(10, Pattern(700, 10), record));
+  ASSERT_EQ(fixture.bundle.Commit(10, record), BundleStatus::kOk);
+  ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  EXPECT_EQ(fixture.bundle.Sequence(), sequence + 1);
+  BundleChapter read;
+  ASSERT_EQ(fixture.bundle.ReadChapter(10, read), BundleStatus::kOk);
+  EXPECT_EQ(read, record);
+}
+
+TEST(Bundle, FailsACommitOfASlotOfOnePageWithoutWritingItIfAReadReturnsWrongBytes) {
+  // A book of 40 documents, whose slots fit in one page, which is both the
+  // first and the last. The first commit after opening reads it with one
+  // byte wrong, among the counts of characters of chapter 30, and fails
+  // before it writes anything of the other slot.
+  BundleFixture fixture;
+  ASSERT_EQ(fixture.Make(40, 0), BundleStatus::kOk);
+  ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  const std::uint32_t inForce = fixture.bundle.DataBegin() - (2 * 4096);
+  const std::uint32_t sequence = fixture.bundle.Sequence();
+  BundleChapter record;
+  ASSERT_TRUE(fixture.WriteSegment(10, Pattern(700, 10), record));
+  fixture.storage.written.clear();
+  fixture.storage.spoiledByte = inForce + 20 + (30 * 88) + 48;
+  EXPECT_EQ(fixture.bundle.Commit(10, record), BundleStatus::kStoreFailed);
+  // The read of chapter 10's current record covers the byte too, because the
+  // file reads the whole block that holds the record; the record itself has
+  // the right bytes.
+  EXPECT_EQ(fixture.storage.readsSpoiled, 2);
+  EXPECT_FALSE(fixture.bundle.IsOpen());
+  EXPECT_EQ(SlotPagesWritten(fixture, inForce + 4096), std::vector<std::size_t>{})
+      << "it writes nothing of the other slot";
+
+  // So the other slot keeps its older bytes and the checksum that matches
+  // them: with the slot in force spoiled on the card, opening uses it.
+  fixture.storage.spoiledByte.reset();
+  Bytes& bytes = fixture.storage.entries.at(kPath).data;
+  bytes[inForce + 300] ^= 0x01U;
+  ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  EXPECT_EQ(fixture.bundle.Sequence(), sequence - 1);
+}
+
+TEST(Bundle, LeavesASlotThatFailsItsChecksumIfAReadOfAPageThatChangesReturnsWrongBytes) {
+  // After the first commit since opening, a commit copies only the pages that
+  // change, and computes the new slot's checksum from the changes. Its read
+  // of a page that it copies returns one byte wrong, so the slot it writes
+  // does not match its checksum, and opening the bundle again uses the slot
+  // that the first commit wrote.
+  BundleFixture fixture;
+  ASSERT_EQ(fixture.Make(279, 0), BundleStatus::kOk);
+  ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  BundleChapter first;
+  ASSERT_TRUE(fixture.WriteSegment(10, Pattern(700, 10), first));
+  ASSERT_EQ(fixture.bundle.Commit(10, first), BundleStatus::kOk);
+  const std::uint32_t sequence = fixture.bundle.Sequence();
+  // The first commit wrote the second slot. Chapter 100's record is on its
+  // third page, which the next commit copies, and so is chapter 94's, whose
+  // count of characters the read spoils: a count can hold any value, so only
+  // the checksum shows the change.
+  const std::uint32_t inForce = fixture.bundle.DataBegin() - 24576;
+  BundleChapter second;
+  ASSERT_TRUE(fixture.WriteSegment(100, Pattern(512, 100), second));
+  fixture.storage.spoiledByte = inForce + 20 + (94 * 88) + 28;
+  EXPECT_EQ(fixture.bundle.Commit(100, second), BundleStatus::kOk);
+  EXPECT_GT(fixture.storage.readsSpoiled, 0);
+
+  fixture.storage.spoiledByte.reset();
+  ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  EXPECT_EQ(fixture.bundle.Sequence(), sequence);
+  BundleChapter read;
+  ASSERT_EQ(fixture.bundle.ReadChapter(10, read), BundleStatus::kOk);
+  EXPECT_EQ(read, first);
+  for (const std::size_t chapter : {94U, 100U}) {
+    ASSERT_EQ(fixture.bundle.ReadChapter(chapter, read), BundleStatus::kOk);
+    EXPECT_EQ(read, BundleChapter{}) << chapter;
+  }
+}
+
 TEST(Bundle, DetectsAChangeToAnyByteOfItsHeaderOrOfTheSlotInForce) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(60, 2), BundleStatus::kOk);

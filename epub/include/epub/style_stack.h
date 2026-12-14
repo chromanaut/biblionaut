@@ -73,6 +73,14 @@
 //     element nested deeper than the stack stores generates nothing,
 //     because the stack could not recall at the element's end what it
 //     generates there.
+//   - `white-space` decides what becomes of the white space in an
+//     element's text, and the elements inside it inherit it. `pre`,
+//     `listing`, `plaintext` and `xmp` keep their white space as written,
+//     as HTML specifies, until the book declares otherwise. `pre-wrap`
+//     and `break-spaces` keep it as `pre` does, and `pre-line` keeps only
+//     the line ends. The stack treats `nowrap` as `normal`: a line of a
+//     page may still end at its spaces, because a page is too narrow to
+//     hold a long line that may not end anywhere.
 //   - The stack reports a line along an element's top or bottom where its
 //     border on that side has a style that shows and a width greater than
 //     zero, as in CSS. An `hr` has one along both, as HTML specifies, until
@@ -107,6 +115,13 @@ enum class StyleQuote : std::uint8_t {
   kClose,    // `close-quote`
   kNoOpen,   // `no-open-quote`
   kNoClose,  // `no-close-quote`
+};
+
+// What becomes of an element's white space (CSS `white-space`).
+enum class StyleWhiteSpace : std::uint8_t {
+  kCollapsed,  // Each run becomes one space: `normal`, and `nowrap`, whose lines still wrap.
+  kLineEnds,   // Line ends are kept, and each run of other white space becomes one space: `pre-line`.
+  kAsWritten,  // All of it is kept as written: `pre`, `pre-wrap` and `break-spaces`, whose lines all wrap.
 };
 
 // The text style of an element, as a document's styles declare it. A run
@@ -166,7 +181,7 @@ struct ElementStyle {
   StyleMarker marker = StyleMarker::kDisc;
   bool markerFromBook = false;
   bool rightToLeft = false;
-  bool spacesAsWritten = false;  // Its white space is preserved as written (`pre`).
+  StyleWhiteSpace whiteSpace = StyleWhiteSpace::kCollapsed;
 
   // What the elements inside it do not inherit: the space around it, in
   // CssProperty's order of sides; a margin that is `auto`; its width and
@@ -223,9 +238,10 @@ enum class StyleLeftOut : std::uint8_t {
   kLanguage,          // A language tag that there was no room to keep, or that is longer than a tag may be.
   kBreakAvoidBefore,  // "No page may end before this": nothing implements that.
   kNotShown,          // Mathematics, or a ruby annotation: `display: none` by its element type, with all inside it.
+  kNowrap,            // `white-space: nowrap`: its lines still wrap, as they do with `normal`.
 };
 
-inline constexpr std::size_t kStyleLeftOutKinds = 6;
+inline constexpr std::size_t kStyleLeftOutKinds = std::size_t{std::to_underlying(StyleLeftOut::kNowrap)} + 1;
 
 // "element nested too deep", "page margin or padding", ...
 const char* StyleLeftOutName(StyleLeftOut kind) noexcept;
@@ -236,6 +252,7 @@ const char* StyleDisplayName(StyleDisplay display) noexcept;
 const char* StyleAlignName(StyleAlign align) noexcept;
 const char* StyleMarkerName(StyleMarker marker) noexcept;
 const char* StyleQuoteName(StyleQuote quote) noexcept;
+const char* StyleWhiteSpaceName(StyleWhiteSpace whiteSpace) noexcept;
 
 // Walks a document's elements and computes the style of each.
 //

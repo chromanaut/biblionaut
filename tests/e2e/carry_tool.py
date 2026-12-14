@@ -5,8 +5,9 @@ A block holds at most a fixed number of characters (kSegmentMostBlockCharacters)
 longer paragraph in the blocks after it (docs/chapter-import.md, "Paragraphs longer than a block"). This test makes
 a book whose chapter has paragraphs longer than that limit, of every kind that the rules cover: prose with
 sentences, prose with none, Chinese with no space, Chinese with no stop, text whose white space is as written with
-line ends and without, lines ended by `br`, a paragraph with a link and an id where it would be cut, one with a link
-longer than the stretch within kCarryNear of the limit, and one in a table cell; and short paragraphs among them. It
+line ends and without, lines ended by `br`, lines ended by line feeds that `white-space: pre-line` keeps, a
+paragraph with a link and an id where it would be cut, one with a link longer than the stretch within kCarryNear of
+the limit, and one in a table cell; and short paragraphs among them. It
 has `bn-bundle` make the bundle and import the chapter, reads the segment with segment_tool.py's reading of the
 format, and checks what it finds against what the rules promise, using the document's own text and none of the
 importer's code:
@@ -71,15 +72,16 @@ HAN = [chr(code) for code in range(0x4E00, 0x4E00 + 300)]
 
 class Paragraph:
     """A paragraph of the document: its markup, the text that the markup produces, where its links and its ids are
-    in the text, and whether its white space is as written."""
+    in the text, whether its white space is as written, and whether only its line ends are."""
 
-    def __init__(self, written: bool = False, cell: bool = False) -> None:
+    def __init__(self, written: bool = False, cell: bool = False, line_ends: bool = False) -> None:
         self.markup = ""
         self.text = ""
         self.links: list[tuple[int, int]] = []
         self.ids: dict[str, int] = {}
         self.written = written
         self.cell = cell
+        self.line_ends = line_ends
 
     def add(self, text: str) -> Paragraph:
         self.markup += escape(text)
@@ -112,6 +114,8 @@ class Paragraph:
             return "<pre>" + self.markup + "</pre>"
         if self.cell:
             return "<table><tr><td>" + self.markup + "</td><td>Beside.</td></tr></table>"
+        if self.line_ends:
+            return "<p style='white-space: pre-line'>" + self.markup + "</p>"
         return "<p>" + self.markup + "</p>"
 
 
@@ -159,6 +163,10 @@ def made_paragraphs(rng: random.Random) -> list[Paragraph]:
             verse.line_end()
         verse.add(" ".join(rng.choice(WORDS) for _ in range(rng.randrange(1, 8))))
     paragraphs.append(verse)
+    kept = Paragraph(line_ends=True)
+    for line in range(900):
+        kept.add(("\n" if line else "") + " ".join(rng.choice(WORDS) for _ in range(rng.randrange(1, 8))))
+    paragraphs.append(kept)
     # A link whose full stops are the first within kCarryNear of the limit, and an id after the next one.
     near = Paragraph().add(sentences(rng, MOST - NEAR - 200, stops=False) + " ")
     while len(near.text.encode()) + 7 < MOST - NEAR:

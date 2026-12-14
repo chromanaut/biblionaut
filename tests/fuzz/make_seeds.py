@@ -993,6 +993,10 @@ def css_seeds() -> None:
          b".kept { quotes: none } .back { quotes: auto } .list { quotes: \"<\" \">\" }\n"
          b".text::before { content: \"(\" } .two::after { content: open-quote \"x\" } .what::after { content: attr(x) }\n"
          b"p::before::after { content: none } p::after .x { content: none } .misplaced { content: open-quote }\n")
+    seed("how-white-space-is-laid-out", 0,
+         b"pre { white-space: pre } .w { white-space: Pre-Wrap } .l { white-space: pre-line } .n { white-space: nowrap }\n"
+         b".b { white-space: break-spaces } .i { white-space: inherit } .x { white-space: initial; white-space: normal }\n"
+         b".moz { white-space: -moz-pre-wrap } .two { white-space: collapse wrap } .none { white-space: }\n")
     seed("a-list-of-families", 0, b'"AGaramondPro-Italic-0855", Monotype Sorts, "Shift Light", Arial-R, sans-serif')
     seed("a-family-with-a-long-name", 0,
          b"x " * 70 + b"garamond, " + b"q" * 70 + b"courier, " + b"1 2 3 " * 30 + b"script")
@@ -1497,6 +1501,7 @@ STYLES_WORDS = [
     (b"break-before", b"auto always avoid left right page initial inherit"),
     (b"break-after", b"auto always avoid page initial inherit"),
     (b"break-inside", b"auto avoid initial inherit"),
+    (b"white-space", b"normal nowrap pre pre-wrap pre-line break-spaces initial inherit"),
 ]
 
 
@@ -4656,6 +4661,12 @@ def chapter_import_seeds() -> None:
     seed("pictures", pictures)
     seed("pictures-a-byte-at-a-time", pictures, choices=3)
     seed("as-written", written)
+    seed("as-css-says", "<p class='pw'>  kept  as\nwritten  </p><pre class='n'>  collapsed\n  again </pre>"
+         "<p class='nw'>no  wrap\nhere</p><address>\n\n  Line  one, \n  line two.\n\n  After an empty line.\n"
+         "</address><p class='pl'>a <i>\n</i> b<span class='n'>\nc</span>\n<b class='pw'> d </b><br/>\ne</p>"
+         "<div class='pl'>\n<p>\ninside\n</p>\n</div>",
+         sheets=sheet + ".pw { white-space: pre-wrap } .pl { white-space: pre-line } .n { white-space: normal }\n"
+         ".nw { white-space: nowrap } address { white-space: pre-line }\n")
     seed("ids-and-pictures", ids)
     seed("how-text-is-set", set_as, choices=1 << 6)
     seed("what-text-is-not", is_not, sheets=not_sheet)

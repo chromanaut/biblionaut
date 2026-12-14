@@ -172,6 +172,13 @@ constexpr std::array<Word, 12> kListStyleTypes = {{{"none", CssKeyword::kNone},
 constexpr std::array<std::string_view, 2> kListStylePositions = {"inside", "outside"};
 // Which quotation marks quotes show. CssReader drops a list of marks.
 constexpr std::array<Word, 2> kQuotes = {{{"none", CssKeyword::kNone}, {"auto", CssKeyword::kAuto}}};
+// How white space is laid out.
+constexpr std::array<Word, 6> kWhiteSpaces = {{{"normal", CssKeyword::kNormal},
+                                               {"nowrap", CssKeyword::kNowrap},
+                                               {"pre", CssKeyword::kPre},
+                                               {"pre-wrap", CssKeyword::kPreWrap},
+                                               {"pre-line", CssKeyword::kPreLine},
+                                               {"break-spaces", CssKeyword::kBreakSpaces}}};
 // What a `::before` or `::after` generates: CssReader keeps only the
 // quotation marks, and reports an empty string as none.
 constexpr std::array<Word, 6> kContents = {{{"none", CssKeyword::kNone},
@@ -893,6 +900,8 @@ void Declare(const Sink& sink, std::string_view text) noexcept {
     understood = declaring.BorderWidth(CssProperty::kBorderBottomWidth, value);
   } else if (is("quotes")) {
     understood = declaring.Words(CssProperty::kQuotes, kQuotes, value);
+  } else if (is("white-space")) {
+    understood = declaring.Words(CssProperty::kWhiteSpace, kWhiteSpaces, value);
   } else if (is("content")) {
     understood = declaring.Content(value);
   } else {
@@ -1530,6 +1539,8 @@ const char* CssPropertyName(CssProperty property) noexcept {
       return "font-variant-numeric";
     case CssProperty::kQuotes:
       return "quotes";
+    case CssProperty::kWhiteSpace:
+      return "white-space";
     case CssProperty::kContent:
       return "content";
     case CssProperty::kBeforeContent:
@@ -1674,6 +1685,16 @@ const char* CssKeywordName(CssKeyword keyword) noexcept {
       return "no-open-quote";
     case CssKeyword::kNoCloseQuote:
       return "no-close-quote";
+    case CssKeyword::kNowrap:
+      return "nowrap";
+    case CssKeyword::kPre:
+      return "pre";
+    case CssKeyword::kPreWrap:
+      return "pre-wrap";
+    case CssKeyword::kPreLine:
+      return "pre-line";
+    case CssKeyword::kBreakSpaces:
+      return "break-spaces";
   }
   return "unknown";
 }

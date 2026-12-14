@@ -102,6 +102,9 @@ enum class CssProperty : std::uint8_t {
   // auto for those of the element's language. CssReader drops a value that
   // lists the marks.
   kQuotes,
+  // How the element's white space is laid out: normal, nowrap, pre,
+  // pre-wrap, pre-line or break-spaces.
+  kWhiteSpace,
   // What a `::before` or `::after` rule generates: none, normal,
   // open-quote, close-quote, no-open-quote or no-close-quote. CssReader
   // reports an empty string as none, which generates nothing either, and
@@ -191,10 +194,15 @@ enum class CssKeyword : std::uint8_t {
   kCloseQuote,
   kNoOpenQuote,
   kNoCloseQuote,
+  kNowrap,
+  kPre,
+  kPreWrap,
+  kPreLine,
+  kBreakSpaces,
 };
 
 // How many keywords there are.
-inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kNoCloseQuote)} + 1;
+inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kBreakSpaces)} + 1;
 
 // The keyword in CSS: "inherit", "small-caps", ... ("none" for kNone).
 const char* CssKeywordName(CssKeyword keyword) noexcept;

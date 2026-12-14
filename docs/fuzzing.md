@@ -69,6 +69,7 @@ For each target, the list below names the code that reads its input, and then wh
   A list item's marker type is one of the keywords for marker types, and those keywords mean nothing else.
   The same holds for a border's line style, and a border's width is a length that is not a percentage.
   `content` is a quote, `none` or `normal`, the words for quotes mean nothing else, and `quotes` is `none` or `auto`.
+  `white-space` is one of its keywords, and those keywords, apart from `normal`, mean nothing else.
   No declaration sets a property that only a cascade sets.
   A list of font families receives the family class of the first name in it that has one; the target finds that name by classifying each name separately.
   `CssReader`'s counts match what it reported.

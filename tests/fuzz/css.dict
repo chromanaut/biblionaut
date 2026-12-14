@@ -72,6 +72,7 @@
 "height:"
 "content:"
 "quotes:"
+"white-space:"
 
 # Values
 "inherit"
@@ -115,4 +116,8 @@
 "close-quote"
 "no-open-quote"
 "no-close-quote"
+"pre-wrap"
+"pre-line"
+"nowrap"
+"break-spaces"
 "calc("

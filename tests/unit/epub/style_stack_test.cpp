@@ -144,8 +144,8 @@ Parts ComesTo(const ElementStyle& said, const StyleStack& stack) {
   if (said.rightToLeft) {
     parts.emplace_back("direction", "right-to-left");
   }
-  if (said.spacesAsWritten) {
-    parts.emplace_back("spaces", "as written");
+  if (said.whiteSpace != bn::epub::StyleWhiteSpace::kCollapsed) {
+    parts.emplace_back("spaces", bn::epub::StyleWhiteSpaceName(said.whiteSpace));
   }
   if (const std::string margin = Sides(said.margin, said.marginFromBook, said.marginLeftAuto, said.marginRightAuto);
       !margin.empty()) {
@@ -966,6 +966,52 @@ TEST(StyleStack, SetsRightToLeftTextAndPreservedWhiteSpaceWhereTheDocumentDeclar
             " code\n");
 }
 
+TEST(StyleStack, KeepsWhiteSpaceOrLineEndsAsTheBooksWhiteSpaceDeclares) {
+  // `pre-wrap` and `break-spaces` keep white space as `pre` does, and
+  // `pre-line` keeps only line ends; children inherit what their parent keeps.
+  EXPECT_EQ(Styles("spaces",
+                   ".pw { white-space: pre-wrap } .bs { white-space: break-spaces } .pl { white-space: pre-line } "
+                   ".n { white-space: normal } .i { white-space: inherit } .x { white-space: initial } "
+                   ".nw { white-space: nowrap } .pre { white-space: pre }",
+                   "<d><p class='pw'><i/><b class='pl'><i/><u class='i'/></b></p><p class='bs'/><p class='pre'/>"
+                   "<pre class='n'><i/><b class='i'/></pre><pre class='x'/><pre class='pl'/><pre class='nw'/>"
+                   "<p class='pl'><i class='n'/><b class='pw'/></p></d>"),
+            "d\n"
+            " p: spaces as written\n"
+            "  i: spaces as written\n"
+            "  b: spaces line ends as written\n"
+            "   i: spaces line ends as written\n"
+            "   u: spaces line ends as written\n"
+            " p: spaces as written\n"
+            " p: spaces as written\n"
+            // A `pre` keeps white space until the book declares otherwise.
+            " pre\n"
+            "  i\n"
+            "  b\n"
+            " pre\n"
+            " pre: spaces line ends as written\n"
+            " pre\n"
+            " p: spaces line ends as written\n"
+            "  i\n"
+            "  b: spaces as written\n");
+}
+
+TEST(StyleStack, CollapsesTheWhiteSpaceOfNowrapAndCountsIt) {
+  // A page is too narrow for lines that do not wrap: `nowrap` collapses white
+  // space as `normal` does, and its lines wrap.
+  const Walked walked = Walk("spaces", ".nw { white-space: nowrap } .pw { white-space: pre-wrap }",
+                             "<d><p class='nw'><i/><b class='pw'/></p><pre class='nw'/><i class='nw'/></d>");
+  EXPECT_EQ(walked.lines,
+            "d\n"
+            " p\n"
+            "  i\n"
+            "  b: spaces as written\n"
+            " pre\n"
+            " i\n");
+  EXPECT_EQ(LeftOut(walked, StyleLeftOut::kNowrap), 3U);
+  EXPECT_EQ(LeftOut(Walk("", "", "<pre/>"), StyleLeftOut::kNowrap), 0U);
+}
+
 TEST(StyleStack, SetsEachElementTypesDefaultMarginsAndPadding) {
   EXPECT_EQ(Styles("margin padding", "",
                    "<d><p/><blockquote/><figure/><dl><dt/><dd><ul/><dl/></dd></dl><pre/><hr/>"
@@ -1480,7 +1526,7 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
     EXPECT_EQ(passes.marker, was.marker) << index;
     EXPECT_EQ(passes.markerFromBook, was.markerFromBook) << index;
     EXPECT_EQ(passes.rightToLeft, was.rightToLeft) << index;
-    EXPECT_EQ(passes.spacesAsWritten, was.spacesAsWritten) << index;
+    EXPECT_EQ(passes.whiteSpace, was.whiteSpace) << index;
     EXPECT_EQ(passes.noQuotes, was.noQuotes) << index;
     // Passes() leaves the rest unchanged.
     EXPECT_EQ(passes.display, StyleDisplay::kNone);
@@ -1492,7 +1538,7 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   EXPECT_EQ(said.at(0).marker, bn::epub::StyleMarker::kDecimal);
   EXPECT_TRUE(said.at(0).rightToLeft);
   EXPECT_EQ(said.at(1).align, bn::epub::StyleAlign::kCenter);
-  EXPECT_TRUE(said.at(1).spacesAsWritten);
+  EXPECT_EQ(said.at(1).whiteSpace, bn::epub::StyleWhiteSpace::kAsWritten);
   EXPECT_EQ(said.at(2).text.bits, bn::epub::kTextBold);
   EXPECT_TRUE(said.at(2).hasIndent);
   EXPECT_EQ(stack.Lists(0), 1);
@@ -1507,7 +1553,7 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   EXPECT_EQ(passes.align, bn::epub::StyleAlign::kUnset);
   EXPECT_FALSE(passes.hasIndent);
   EXPECT_FALSE(passes.rightToLeft);
-  EXPECT_FALSE(passes.spacesAsWritten);
+  EXPECT_EQ(passes.whiteSpace, bn::epub::StyleWhiteSpace::kCollapsed);
   EXPECT_EQ(passes.marker, bn::epub::StyleMarker::kDisc);
   EXPECT_EQ(stack.Lists(5), 0);
   for (int i = 0; i < 5; ++i) {

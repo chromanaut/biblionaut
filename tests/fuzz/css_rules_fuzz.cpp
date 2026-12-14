@@ -319,7 +319,7 @@ void CheckElement(const bn::epub::ElementStyle& element, const CssStyle& firstLe
            (std::uint32_t{element.lineHeight.multiple} << 16U));
   said.Add((element.alignFromBook ? 1U : 0U) + (element.hasIndent ? 2U : 0U) + (element.indentFromBook ? 4U : 0U) +
            (element.lineHeightFromBook ? 8U : 0U) + (element.markerFromBook ? 16U : 0U) +
-           (element.rightToLeft ? 32U : 0U) + (element.spacesAsWritten ? 64U : 0U) +
+           (element.rightToLeft ? 32U : 0U) + (std::uint32_t{std::to_underlying(element.whiteSpace)} << 20U) +
            (element.marginLeftAuto ? 128U : 0U) + (element.marginRightAuto ? 256U : 0U) +
            (element.hasWidth ? 512U : 0U) + (element.hasHeight ? 1024U : 0U) + (element.breakBefore ? 2048U : 0U) +
            (element.breakAfter ? 4096U : 0U) + (element.keepWithNext ? 8192U : 0U) +
@@ -656,8 +656,8 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
                           passes.lineHeight == element.lineHeight &&
                           passes.lineHeightFromBook == element.lineHeightFromBook && passes.marker == element.marker &&
                           passes.markerFromBook == element.markerFromBook &&
-                          passes.rightToLeft == element.rightToLeft &&
-                          passes.spacesAsWritten == element.spacesAsWritten && passes.noQuotes == element.noQuotes,
+                          passes.rightToLeft == element.rightToLeft && passes.whiteSpace == element.whiteSpace &&
+                          passes.noQuotes == element.noQuotes,
                       "what an open element is said to pass on is not what was said of it as it opened");
         BN_FUZZ_CHECK(stack.After(deep) == element.after,
                       "what an open element generates after its content is not what was said of it as it opened");

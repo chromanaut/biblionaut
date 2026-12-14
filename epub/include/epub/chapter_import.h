@@ -342,10 +342,11 @@ class BundlePictures final : public BookPictures {
 // was 2 when a paragraph longer than a block may be was continued in blocks
 // after it; 3 when a letter and the marks after it were composed
 // (epub/mark_composer.h); 4 when a quotation (`q`) had the quotation marks
-// that CSS generates for it (epub/quote_marks.h); and it is 5 since the
-// text, line ends and rules inside a drawing (`svg`) are left out
-// (epub/document_blocks.h).
-inline constexpr std::uint16_t kImportTextRules = 5;
+// that CSS generates for it (epub/quote_marks.h); 5 when the text, line ends
+// and rules inside a drawing (`svg`) were left out (epub/document_blocks.h);
+// and it is 6 since CSS `white-space` decides which text keeps its white
+// space or its line ends (epub/style_stack.h).
+inline constexpr std::uint16_t kImportTextRules = 6;
 inline constexpr std::uint16_t kImportVersion = 13;
 
 // The record of a document of the spine that the importer does not import at
@@ -660,10 +661,14 @@ class ChapterImporter final : private XmlHandler {
   // the mark of the language numbered `language` (0 for the book's own) as
   // the element's text.
   void Quote(StyleQuote quote, bool noMarks, std::uint8_t language) noexcept;
-  // Text that is part of a block, where white space collapses and where it is
-  // preserved.
+  // Text that is part of a block: where white space collapses, where it is
+  // preserved, and where only its line ends are preserved.
   void Collapsed(std::string_view text) noexcept;
   void AsWritten(std::string_view text) noexcept;
+  void LineEnds(std::string_view text) noexcept;
+  // Ends the block's current line: at a `br`, or at a line end that is
+  // preserved where other white space collapses.
+  void LineEnd() noexcept;
   // Holds preserved white space before a block's first text.
   void Hold(char blank) noexcept;
   // Writes text of the current block in the style `run`, after what waited to

@@ -594,8 +594,10 @@ class Styler final : public bn::epub::XmlHandler {
     if (said.rightToLeft) {
       lines_.Add("C right-to-left");
     }
-    if (said.spacesAsWritten) {
+    if (said.whiteSpace == bn::epub::StyleWhiteSpace::kAsWritten) {
       lines_.Add("C spaces-as-written");
+    } else if (said.whiteSpace == bn::epub::StyleWhiteSpace::kLineEnds) {
+      lines_.Add("C line-ends-as-written");
     }
     constexpr std::array<const char*, 4> kSides = {"top", "right", "bottom", "left"};
     for (const bool margin : {true, false}) {
@@ -668,7 +670,8 @@ constexpr std::size_t kStyleBytes = bn::epub::StyleStack::kLanguagesBytes + (32 
 // summary line.
 std::string StylesLeftOut(const bn::epub::StyleStack& stack) {
   constexpr std::array<const char*, bn::epub::kStyleLeftOutKinds> kNames = {
-      "styles_too_deep", "page_margins", "inherits_of_own", "languages_left_out", "breaks_avoided_before", "not_shown"};
+      "styles_too_deep",       "page_margins", "inherits_of_own", "languages_left_out",
+      "breaks_avoided_before", "not_shown",    "nowraps_wrapped"};
   std::string out = " languages=" + std::to_string(stack.Languages());
   for (std::size_t kind = 0; kind < kNames.size(); ++kind) {
     out += std::string(" ") + kNames.at(kind) + "=" +

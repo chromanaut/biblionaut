@@ -158,6 +158,8 @@ class Listener final : public bn::epub::CssHandler {
     Add(std::uint32_t{std::to_underlying(declaration.property)} + (declaration.important ? 100U : 0U));
     BN_FUZZ_CHECK(declaration.property != CssProperty::kListStyleType || value.kind == CssValue::Kind::kKeyword,
                   "what stands before an item of a list is not a word");
+    BN_FUZZ_CHECK(declaration.property != CssProperty::kWhiteSpace || value.kind == CssValue::Kind::kKeyword,
+                  "what becomes of white space is not a word");
     switch (value.kind) {
       case CssValue::Kind::kKeyword: {
         BN_FUZZ_CHECK(std::size_t{std::to_underlying(value.keyword)} < bn::epub::kCssKeywords,
@@ -194,6 +196,13 @@ class Listener final : public bn::epub::CssHandler {
         if (declaration.property == CssProperty::kQuotes) {
           BN_FUZZ_CHECK(value.keyword == CssKeyword::kNone || value.keyword == CssKeyword::kAuto || everywhere,
                         "quotation marks that are not `none` or `auto`");
+        }
+        const bool spaces = value.keyword >= CssKeyword::kNowrap && value.keyword <= CssKeyword::kBreakSpaces;
+        if (declaration.property == CssProperty::kWhiteSpace) {
+          BN_FUZZ_CHECK(spaces || value.keyword == CssKeyword::kNormal || everywhere,
+                        "white space that is not a word for what becomes of it");
+        } else {
+          BN_FUZZ_CHECK(!spaces, "a word for what becomes of white space, for another property");
         }
         BN_FUZZ_CHECK(
             declaration.property != CssProperty::kBeforeContent && declaration.property != CssProperty::kAfterContent,

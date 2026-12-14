@@ -42,6 +42,17 @@ namespace bn::reader {
 // there is no room for the strip there, the drawer draws neither the line
 // nor the square.
 //
+// For a touch screen, the drawer also puts the word Back in bold at the
+// right of the title bar, and cuts off the title before it. On a list
+// longer than the page has room for, it gives up the last row to a foot:
+// Previous at its left where a window of items comes before the one shown,
+// Next at its right where one comes after it, and between them which window
+// is shown ("2 of 5"), where that fits between them. It keeps the whole list
+// clear of the bands across the top and the bottom of the page, where a
+// touch sets the light or stands for Confirm instead (hw/touch_turns.h).
+// Draw() returns where it drew each part (Spots), so the screen can tell
+// what a tap landed on (Spots::At()). No screen asks for touch yet.
+//
 // For a screen that the device shows while it sleeps, the drawer also
 // places a caption at the foot of an empty page, under which the screen
 // places a picture, and a band across the foot of the page the panel holds.
@@ -76,11 +87,50 @@ class MenuDrawer final : private layout::GlyphSink {
   // `measure` measures; both must outlast the drawer.
   MenuDrawer(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept;
 
+  // Where Draw() drew the parts of a list, in the page's pixels. Each row is
+  // a line and a half tall and runs across the whole page: it begins half
+  // the space between two rows' text above its text, and ends as far below
+  // it. The title bar runs from the top of the page to the top of the first
+  // row. The foot of a long list runs from half that space above its text
+  // to the bottom of the page.
+  struct Spots {
+    // The list drawn, and how deep the menu was, which At() puts in each tap.
+    std::uint16_t list = 0;
+    std::size_t depth = 0;
+    // The page's width.
+    std::int32_t width = 0;
+    // The top of the first row, how tall each row is, which item the first
+    // row shows, and how many rows there are.
+    std::int32_t rowsTop = 0;
+    std::int32_t pitch = 1;
+    std::size_t first = 0;
+    std::size_t shown = 0;
+    // Whether Back is in the title bar.
+    bool back = false;
+    // The top of the foot, where it has Previous, which shows the window
+    // that begins at `earlierFirst`, or Next, which shows the one that begins
+    // at `laterFirst`.
+    std::int32_t footTop = 0;
+    bool earlier = false;
+    std::size_t earlierFirst = 0;
+    bool later = false;
+    std::size_t laterFirst = 0;
+
+    // What a tap at `x` across and `y` down landed on: the right half of the
+    // title bar where it has Back, a row, or the left or the right half of
+    // the foot where it has Previous or Next there. The tap names the list
+    // drawn (MenuTap).
+    MenuTap At(std::int32_t x, std::int32_t y) const noexcept;
+  };
+
   // Clears `panel` and draws the list that `menu` shows into it, `margin` in
   // from each edge of its page. Makes the strip of ink in `own`, which must
-  // stay unchanged until the panel has shown the page or discarded it. The
-  // menu must be open.
-  void Draw(const Menu& menu, GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin) noexcept;
+  // stay unchanged until the panel has shown the page or discarded it. With
+  // `touch`, draws Back and the foot of a long list, clear of the touch
+  // bands (above). The menu must be open. Returns where it drew the list's
+  // parts.
+  Spots Draw(const Menu& menu, GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin,
+             bool touch = false) noexcept;
 
   // Draws a note, `title` and then `text`, into `panel` as Draw() does a
   // list.

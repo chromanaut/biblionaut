@@ -2,10 +2,8 @@
 
 #include <driver/gpio.h>
 #include <driver/spi_master.h>
-#include <esp_err.h>
 
 #include <array>
-#include <atomic>
 
 #include "metalio4plus/board.h"
 
@@ -39,10 +37,8 @@ constexpr gpio_num_t kPinSelect = GPIO_NUM_23;   // D3.
 
 constexpr std::array kCardPins = {kPinClock, kPinDataOut, kPinDataIn, kPinData1, kPinData2, kPinSelect};
 
-// The most one transfer carries: a few of the card's blocks.
-constexpr int kMaxTransferBytes = 4096;
-
-std::atomic<bool> busReady{false};
+constinit OwnCardBus cardBus{kHost,
+                             {.dataOut = kPinDataOut, .dataIn = kPinDataIn, .clock = kPinClock, .select = kPinSelect}};
 
 }  // namespace
 
@@ -60,7 +56,8 @@ bool StartCardBus(CardBus& bus) noexcept {
   if (!IsMetalio4Plus()) {
     return false;
   }
-  if (!busReady.load(std::memory_order_acquire)) {
+  const bool first = !cardBus.Ready();
+  if (first) {
     // The maker's firmware holds the card's lines low while the board
     // sleeps, and on the S31 a hold outlasts a restart of the processor.
     for (const gpio_num_t pin : kCardPins) {
@@ -69,21 +66,13 @@ bool StartCardBus(CardBus& bus) noexcept {
     // Pulled up, and neither driven nor read.
     gpio_reset_pin(kPinData1);
     gpio_reset_pin(kPinData2);
-
-    spi_bus_config_t config = {};
-    config.mosi_io_num = kPinDataOut;
-    config.miso_io_num = kPinDataIn;
-    config.sclk_io_num = kPinClock;
-    config.quadwp_io_num = -1;
-    config.quadhd_io_num = -1;
-    config.max_transfer_sz = kMaxTransferBytes;
-    if (spi_bus_initialize(kHost, &config, SPI_DMA_CH_AUTO) != ESP_OK) {
-      return false;
-    }
-    gpio_pullup_en(kPinDataIn);
-    busReady.store(true, std::memory_order_release);
   }
-  bus = CardBus{.host = kHost, .select = kPinSelect};
+  if (!cardBus.Start(bus)) {
+    return false;
+  }
+  if (first) {
+    gpio_pullup_en(kPinDataIn);
+  }
   return true;
 }
 

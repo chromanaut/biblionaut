@@ -3,7 +3,6 @@
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
 #include <esp_err.h>
-#include <esp_heap_caps.h>
 #include <esp_rom_sys.h>
 #include <esp_sleep.h>
 #include <esp_timer.h>
@@ -20,6 +19,7 @@
 #include <utility>
 
 #include "core/power.h"
+#include "esp32/bring_up.h"
 #include "hw/platform.h"
 #include "metalio4plus/power.h"
 
@@ -29,10 +29,9 @@ namespace {
 
 constexpr gpio_num_t kPinData = GPIO_NUM_0;
 constexpr gpio_num_t kPinClock = GPIO_NUM_1;
-constexpr std::uint32_t kClockHz = 400000;
-// As on the T5 (t5/board.cpp): a timeout shorter than FreeRTOS's tick is no
-// time at all.
-constexpr int kTimeoutMs = 20;
+// The board's name, which the shared functions put at the start of each
+// line they log (esp32/bring_up.h).
+constexpr const char* kBoard = "Metalio 4 Plus";
 
 // The expander's interrupt line, which it pulls low when any of its inputs
 // changes until its inputs are read, as the maker's firmware has it.
@@ -145,22 +144,12 @@ bool parked = false;
 ParkedBoard parkedBoard;
 
 bool AddDevice(std::uint8_t address, i2c_master_dev_handle_t& device) noexcept {
-  i2c_device_config_t config = {};
-  config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-  config.device_address = address;
-  config.scl_speed_hz = kClockHz;
-  return i2c_master_bus_add_device(bus, &config, &device) == ESP_OK;
+  return AddI2cPart(bus, address, device);
 }
 
 // Reads `count` bytes from register `reg` of the device at `address`.
 bool Read(std::uint8_t address, std::uint8_t reg, std::uint8_t* out, std::size_t count) noexcept {
-  i2c_master_dev_handle_t device = nullptr;
-  if (!AddDevice(address, device)) {
-    return false;
-  }
-  const bool read = i2c_master_transmit_receive(device, &reg, 1, out, count, kTimeoutMs) == ESP_OK;
-  i2c_master_bus_rm_device(device);
-  return read;
+  return ReadI2cPart(bus, address, reg, out, count);
 }
 
 // Writes `value` to register `reg` of the device at `address`.
@@ -170,18 +159,19 @@ bool Write(std::uint8_t address, std::uint8_t reg, std::uint8_t value) noexcept 
     return false;
   }
   const std::array<std::uint8_t, 2> bytes = {reg, value};
-  const bool written = i2c_master_transmit(device, bytes.data(), bytes.size(), kTimeoutMs) == ESP_OK;
+  const bool written = i2c_master_transmit(device, bytes.data(), bytes.size(), kBoardI2cTimeoutMs) == ESP_OK;
   i2c_master_bus_rm_device(device);
   return written;
 }
 
 bool ReadExpander(std::uint8_t reg, std::uint8_t* out, std::size_t count) noexcept {
-  return expander != nullptr && i2c_master_transmit_receive(expander, &reg, 1, out, count, kTimeoutMs) == ESP_OK;
+  return expander != nullptr &&
+         i2c_master_transmit_receive(expander, &reg, 1, out, count, kBoardI2cTimeoutMs) == ESP_OK;
 }
 
 bool WriteExpander(std::uint8_t reg, std::uint8_t value) noexcept {
   const std::array<std::uint8_t, 2> bytes = {reg, value};
-  return expander != nullptr && i2c_master_transmit(expander, bytes.data(), bytes.size(), kTimeoutMs) == ESP_OK;
+  return expander != nullptr && i2c_master_transmit(expander, bytes.data(), bytes.size(), kBoardI2cTimeoutMs) == ESP_OK;
 }
 
 bool ReadExpander(ExpanderRegisters& registers) noexcept {
@@ -349,15 +339,8 @@ void Look() noexcept {
   // outlasts a restart of the processor.
   gpio_hold_dis(kPinData);
   gpio_hold_dis(kPinClock);
-  i2c_master_bus_config_t config = {};
-  config.i2c_port = I2C_NUM_0;
-  config.sda_io_num = kPinData;
-  config.scl_io_num = kPinClock;
-  config.clk_source = I2C_CLK_SRC_DEFAULT;
-  config.glitch_ignore_cnt = 7;
-  config.flags.enable_internal_pullup = true;
-  if (i2c_new_master_bus(&config, &bus) != ESP_OK) {
-    bus = nullptr;
+  bus = NewBoardI2cBus(kPinData, kPinClock);
+  if (bus == nullptr) {
     return;
   }
   bool metalio = LooksLikeMetalio4Plus();
@@ -373,18 +356,6 @@ void Look() noexcept {
   HoldPanelOff();
   SelectUsbSerialJtag();
   found = true;
-}
-
-void SayAnswering() noexcept {
-  char line[160];
-  std::size_t length = 0;
-  for (std::uint8_t address = 0x08; address < 0x78; ++address) {
-    if (i2c_master_probe(bus, address, kTimeoutMs) == ESP_OK && length + 6 < sizeof(line)) {
-      length += static_cast<std::size_t>(std::snprintf(line + length, sizeof(line) - length, " 0x%02X", address));
-    }
-  }
-  line[length] = '\0';
-  esp_rom_printf("Metalio 4 Plus: devices answer on I2C at%s\n", length == 0 ? " no address" : line);
 }
 
 void SayExpanderRegisters(const char* when, const ExpanderRegisters& registers) noexcept {
@@ -422,20 +393,6 @@ void SayExpander() noexcept {
                  LineState(now, kTpsWakeUp), LineState(now, kTpsPowerUp), LineState(now, kTpsVcomControl),
                  (unsigned{now[0]} & kPowerGood) != 0 ? "high" : "low",
                  asleep ? ", and the TPS65185 sleeps" : ", and the TPS65185 may be AWAKE");
-}
-
-void SayClock() noexcept {
-  std::array<std::uint8_t, 16> registers{};
-  if (!Read(kClock, 0x00, registers.data(), registers.size())) {
-    esp_rom_printf("Metalio 4 Plus: clock: the read failed\n");
-    return;
-  }
-  char line[64];
-  std::size_t length = 0;
-  for (const std::uint8_t value : registers) {
-    length += static_cast<std::size_t>(std::snprintf(line + length, sizeof(line) - length, " %02X", value));
-  }
-  esp_rom_printf("Metalio 4 Plus: clock: registers 00 to 0F:%s\n", line);
 }
 
 void SayMotion() noexcept {
@@ -547,31 +504,6 @@ void SayBoot() noexcept {
     return;
   }
   esp_rom_printf("Metalio 4 Plus: BOOT key (GPIO61) reads %s\n", gpio_get_level(kPinBoot) == 0 ? "low" : "high");
-}
-
-void SayPsram() noexcept {
-  const std::size_t total = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
-  if (total == 0) {
-    esp_rom_printf("Metalio 4 Plus: PSRAM: none\n");
-    return;
-  }
-  // A quarter of a megabyte written with a pattern and read back.
-  constexpr std::size_t kTried = 262144;
-  auto* bytes = static_cast<std::uint8_t*>(heap_caps_malloc(kTried, MALLOC_CAP_SPIRAM));
-  bool right = bytes != nullptr;
-  if (right) {
-    for (std::size_t i = 0; i < kTried; ++i) {
-      bytes[i] = static_cast<std::uint8_t>((i * 31U) ^ (i >> 8U));
-    }
-    for (std::size_t i = 0; i < kTried && right; ++i) {
-      right = bytes[i] == static_cast<std::uint8_t>((i * 31U) ^ (i >> 8U));
-    }
-    heap_caps_free(bytes);
-  }
-  esp_rom_printf("Metalio 4 Plus: PSRAM: %u KB, %u KB free; 256 KB written and read back %s\n",
-                 static_cast<unsigned>(total / 1024),
-                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
-                 right ? "correctly" : "WRONG");
 }
 
 }  // namespace
@@ -689,14 +621,14 @@ void SayMetalio4PlusBoard() noexcept {
     esp_rom_printf("Metalio 4 Plus: this is not an E-Ink 4 Plus (no TCA9555 and PCF8563 on GPIO 0 and 1)\n");
     return;
   }
-  SayAnswering();
+  SayI2cAnswering(kBoard, bus);
   SayExpander();
-  SayClock();
+  SayI2cClock(kBoard, bus, kClock);
   SayMotion();
   SayTouch();
   SayPower();
   SayBoot();
-  SayPsram();
+  SayPsram(kBoard);
 }
 
 const char* DeviceFound() noexcept { return IsMetalio4Plus() ? "metalio4plus" : "not a metalio4plus"; }

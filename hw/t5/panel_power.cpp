@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 
+#include "esp32/bring_up.h"
 #include "t5/board.h"
 
 namespace bn::hw {
@@ -15,8 +16,6 @@ namespace bn::hw {
 namespace {
 
 constexpr std::uint8_t kChip = 0x68;
-constexpr std::uint32_t kClockHz = 400000;
-constexpr int kTimeoutMs = 20;  // As in t5/board.cpp: a timeout under one tick is none.
 
 constexpr std::uint8_t kTemperature = 0x00;  // TMST_VALUE, degrees, signed.
 constexpr std::uint8_t kEnable = 0x01;
@@ -57,12 +56,12 @@ std::uint64_t Now() noexcept { return static_cast<std::uint64_t>(esp_timer_get_t
 }  // namespace
 
 bool T5PanelPower::Read(std::uint8_t reg, std::uint8_t& value) noexcept {
-  return chip_ != nullptr && i2c_master_transmit_receive(chip_, &reg, 1, &value, 1, kTimeoutMs) == ESP_OK;
+  return chip_ != nullptr && i2c_master_transmit_receive(chip_, &reg, 1, &value, 1, kBoardI2cTimeoutMs) == ESP_OK;
 }
 
 bool T5PanelPower::Write(std::uint8_t reg, std::uint8_t value) noexcept {
   const std::array<std::uint8_t, 2> bytes = {reg, value};
-  return chip_ != nullptr && i2c_master_transmit(chip_, bytes.data(), bytes.size(), kTimeoutMs) == ESP_OK;
+  return chip_ != nullptr && i2c_master_transmit(chip_, bytes.data(), bytes.size(), kBoardI2cTimeoutMs) == ESP_OK;
 }
 
 bool T5PanelPower::SetOutputs(unsigned outputs) noexcept {
@@ -141,7 +140,7 @@ bool T5PanelPower::Up(PanelPowerReport& report, bool driveVcom) noexcept {
     i2c_device_config_t config = {};
     config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
     config.device_address = kChip;
-    config.scl_speed_hz = kClockHz;
+    config.scl_speed_hz = kBoardI2cHz;
     if (i2c_master_bus_add_device(bus, &config, &chip_) != ESP_OK) {
       chip_ = nullptr;
       report.failed = "adding the chip to the bus";

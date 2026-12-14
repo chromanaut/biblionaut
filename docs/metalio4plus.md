@@ -202,7 +202,7 @@ The panel lies in the board as in the T5 and the PaperS3, turned a quarter clock
 ## What the firmware does not drive
 
 - The panel, in a firmware built without `-DBN_METALIO4PLUS_PANEL=ON`.
-  In the panel's place, such a firmware has a stand-in controller whose `Start()` fails (`hw/metalio4plus/platform.cpp`).
+  In the panel's place, such a firmware has a stand-in controller whose `Start()` fails (`hw/s3panel/absent_panel.h`).
 - The card on four data lines: the firmware uses one ([The card](#the-card)).
 - Switching the device off ([Power](#power)), and the ways of using idle time.
 - The front light, on GPIO 6 (cool) and 7 (warm).
@@ -212,6 +212,7 @@ The panel lies in the board as in the T5 and the PaperS3, turned a quarter clock
 ## The startup report
 
 After the line that names the firmware, the E-Ink 4 Plus's firmware prints on the console what it found on the board (`SayMetalio4PlusBoard()`, `hw/metalio4plus/board.h`).
+The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h`.
 The report itself changes no setting on the board's chips; the power port, which starts just before it, sets up the charger ([Power](#power)).
 It prints:
 

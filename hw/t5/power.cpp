@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "esp32/battery_gauge.h"
+#include "esp32/bring_up.h"
 #include "t5/board.h"
 
 // The T5's power.
@@ -35,10 +36,6 @@ namespace bn::hw {
 namespace {
 
 constexpr std::uint8_t kCharger = 0x6B;
-constexpr std::uint32_t kClockHz = 400000;
-// A timeout shorter than FreeRTOS's tick is no time at all (as in
-// t5/board.cpp).
-constexpr int kTimeoutMs = 20;
 
 // REG0B, the charger's status. Bit 2, PG_STAT: the input is present and
 // good. Bits 4 and 3, CHRG_STAT: 11 when the charge has terminated, the
@@ -86,7 +83,7 @@ class T5PowerPort final : public core::Power {
     i2c_device_config_t config = {};
     config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
     config.device_address = kCharger;
-    config.scl_speed_hz = kClockHz;
+    config.scl_speed_hz = kBoardI2cHz;
     if (i2c_master_bus_add_device(bus, &config, &charger_) != ESP_OK) {
       charger_ = nullptr;
     }
@@ -163,7 +160,7 @@ class T5PowerPort final : public core::Power {
     if (ReadCharger(kChargerControl, control)) {
       const unsigned off = (unsigned{control} | kBatteryOff) & ~kBatteryOffLater;
       const std::array<std::uint8_t, 2> bytes = {kChargerControl, static_cast<std::uint8_t>(off)};
-      (void)i2c_master_transmit(charger_, bytes.data(), bytes.size(), kTimeoutMs);
+      (void)i2c_master_transmit(charger_, bytes.data(), bytes.size(), kBoardI2cTimeoutMs);
       vTaskDelay(kAfterOff);
     }
     // Still running: the charger did not accept the write, and the device
@@ -174,7 +171,8 @@ class T5PowerPort final : public core::Power {
 
  private:
   bool ReadCharger(std::uint8_t reg, std::uint8_t& value) noexcept {
-    return charger_ != nullptr && i2c_master_transmit_receive(charger_, &reg, 1, &value, 1, kTimeoutMs) == ESP_OK;
+    return charger_ != nullptr &&
+           i2c_master_transmit_receive(charger_, &reg, 1, &value, 1, kBoardI2cTimeoutMs) == ESP_OK;
   }
 
   BatteryGauge gauge_;

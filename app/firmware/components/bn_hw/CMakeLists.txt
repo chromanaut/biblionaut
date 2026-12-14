@@ -20,15 +20,23 @@ set(bn_hw_sources
 set(bn_hw_requires
   esp_adc esp_app_format esp_driver_gpio esp_driver_i2c esp_driver_sdspi esp_driver_spi esp_driver_usb_serial_jtag
   esp_hw_support esp_partition esp_pm esp_rom esp_system esp_timer fatfs freertos sdmmc soc spi_flash)
+# What the T5, the PaperS3 and the Metalio E-Ink 4 Plus share: a panel with
+# no controller, whose frames the processor generates (hw/panel's LevelPanel
+# over hw/s3panel), touch, a card with a bus of its own, and parts on one I2C
+# bus.
+set(bn_hw_level_sources
+  "${bn_root}/hw/esp32/bring_up.cpp"
+  "${bn_root}/hw/esp32/card_bus.cpp"
+  "${bn_root}/hw/panel/drive_codes.cpp"
+  "${bn_root}/hw/panel/frame_clock.cpp"
+  "${bn_root}/hw/panel/level_frames.cpp"
+  "${bn_root}/hw/panel/level_panel.cpp"
+  "${bn_root}/hw/panel/touch_turns.cpp"
+  "${bn_root}/hw/s3panel/panel_bus.cpp"
+  "${bn_root}/hw/s3panel/panel_controller.cpp")
 if(BN_BOARD STREQUAL "t5")
   list(APPEND bn_hw_sources
-    "${bn_root}/hw/panel/drive_codes.cpp"
-    "${bn_root}/hw/panel/frame_clock.cpp"
-    "${bn_root}/hw/panel/level_frames.cpp"
-    "${bn_root}/hw/panel/level_panel.cpp"
-    "${bn_root}/hw/panel/touch_turns.cpp"
-    "${bn_root}/hw/s3panel/panel_bus.cpp"
-    "${bn_root}/hw/s3panel/panel_controller.cpp"
+    ${bn_hw_level_sources}
     "${bn_root}/hw/t5/board.cpp"
     "${bn_root}/hw/t5/card_bus.cpp"
     "${bn_root}/hw/t5/first_light.cpp"
@@ -40,34 +48,22 @@ if(BN_BOARD STREQUAL "t5")
     "${bn_root}/hw/t5/power.cpp")
 elseif(BN_BOARD STREQUAL "papers3")
   list(APPEND bn_hw_sources
-    "${bn_root}/hw/panel/drive_codes.cpp"
-    "${bn_root}/hw/panel/frame_clock.cpp"
-    "${bn_root}/hw/panel/level_frames.cpp"
-    "${bn_root}/hw/panel/level_panel.cpp"
-    "${bn_root}/hw/panel/touch_turns.cpp"
+    ${bn_hw_level_sources}
     "${bn_root}/hw/papers3/board.cpp"
     "${bn_root}/hw/papers3/card_bus.cpp"
     "${bn_root}/hw/papers3/input.cpp"
     "${bn_root}/hw/papers3/panel.cpp"
     "${bn_root}/hw/papers3/platform.cpp"
-    "${bn_root}/hw/s3panel/panel_bus.cpp"
-    "${bn_root}/hw/s3panel/panel_controller.cpp"
     "${bn_root}/hw/papers3/power.cpp")
 elseif(BN_BOARD STREQUAL "metalio4plus")
   list(APPEND bn_hw_sources
-    "${bn_root}/hw/panel/drive_codes.cpp"
-    "${bn_root}/hw/panel/frame_clock.cpp"
-    "${bn_root}/hw/panel/level_frames.cpp"
-    "${bn_root}/hw/panel/level_panel.cpp"
-    "${bn_root}/hw/panel/touch_turns.cpp"
+    ${bn_hw_level_sources}
     "${bn_root}/hw/metalio4plus/board.cpp"
     "${bn_root}/hw/metalio4plus/card_bus.cpp"
     "${bn_root}/hw/metalio4plus/input.cpp"
     "${bn_root}/hw/metalio4plus/panel.cpp"
     "${bn_root}/hw/metalio4plus/platform.cpp"
-    "${bn_root}/hw/metalio4plus/power.cpp"
-    "${bn_root}/hw/s3panel/panel_bus.cpp"
-    "${bn_root}/hw/s3panel/panel_controller.cpp")
+    "${bn_root}/hw/metalio4plus/power.cpp")
 else()
   # The X4 and the X3: one image for both, with their panels under PlanePanel.
   list(APPEND bn_hw_sources

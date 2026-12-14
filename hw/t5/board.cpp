@@ -3,15 +3,14 @@
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
 #include <esp_err.h>
-#include <esp_heap_caps.h>
 #include <esp_rom_sys.h>
 
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 
+#include "esp32/bring_up.h"
 #include "hw/platform.h"
 
 namespace bn::hw {
@@ -20,10 +19,9 @@ namespace {
 
 constexpr gpio_num_t kPinData = GPIO_NUM_39;
 constexpr gpio_num_t kPinClock = GPIO_NUM_40;
-constexpr std::uint32_t kClockHz = 400000;
-// As on the X3 (xteink/board.cpp): a timeout shorter than FreeRTOS's tick
-// is no time at all.
-constexpr int kTimeoutMs = 20;
+// The board's name, which the shared functions put at the start of each
+// line they log (esp32/bring_up.h).
+constexpr const char* kBoard = "T5";
 
 // The expander (TI's PCA9535): its registers, each a pair, for port 0 and
 // port 1.
@@ -88,22 +86,12 @@ i2c_master_bus_handle_t bus = nullptr;
 i2c_master_dev_handle_t expander = nullptr;
 
 bool AddDevice(std::uint8_t address, i2c_master_dev_handle_t& device) noexcept {
-  i2c_device_config_t config = {};
-  config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-  config.device_address = address;
-  config.scl_speed_hz = kClockHz;
-  return i2c_master_bus_add_device(bus, &config, &device) == ESP_OK;
+  return AddI2cPart(bus, address, device);
 }
 
 // Reads `count` bytes from register `reg` of the device at `address`.
 bool Read(std::uint8_t address, std::uint8_t reg, std::uint8_t* out, std::size_t count) noexcept {
-  i2c_master_dev_handle_t device = nullptr;
-  if (!AddDevice(address, device)) {
-    return false;
-  }
-  const bool read = i2c_master_transmit_receive(device, &reg, 1, out, count, kTimeoutMs) == ESP_OK;
-  i2c_master_bus_rm_device(device);
-  return read;
+  return ReadI2cPart(bus, address, reg, out, count);
 }
 
 bool ReadWord(std::uint8_t address, std::uint8_t reg, std::uint16_t& value) noexcept {
@@ -118,7 +106,7 @@ bool ReadWord(std::uint8_t address, std::uint8_t reg, std::uint16_t& value) noex
 
 bool WriteExpander(std::uint8_t reg, std::uint8_t value) noexcept {
   const std::array<std::uint8_t, 2> bytes = {reg, value};
-  return i2c_master_transmit(expander, bytes.data(), bytes.size(), kTimeoutMs) == ESP_OK;
+  return i2c_master_transmit(expander, bytes.data(), bytes.size(), kBoardI2cTimeoutMs) == ESP_OK;
 }
 
 // Whether the expander answers and its configuration registers can be read.
@@ -153,15 +141,8 @@ bool HoldPanelOff() noexcept {
 }
 
 void Look() noexcept {
-  i2c_master_bus_config_t config = {};
-  config.i2c_port = I2C_NUM_0;
-  config.sda_io_num = kPinData;
-  config.scl_io_num = kPinClock;
-  config.clk_source = I2C_CLK_SRC_DEFAULT;
-  config.glitch_ignore_cnt = 7;
-  config.flags.enable_internal_pullup = true;
-  if (i2c_new_master_bus(&config, &bus) != ESP_OK) {
-    bus = nullptr;
+  bus = NewBoardI2cBus(kPinData, kPinClock);
+  if (bus == nullptr) {
     return;
   }
   bool t5 = LooksLikeT5();
@@ -177,18 +158,6 @@ void Look() noexcept {
     esp_rom_printf("T5: the expander rejected the settings for the panel's power chip\n");
   }
   found = true;
-}
-
-void SayAnswering() noexcept {
-  char line[160];
-  std::size_t length = 0;
-  for (std::uint8_t address = 0x08; address < 0x78; ++address) {
-    if (i2c_master_probe(bus, address, kTimeoutMs) == ESP_OK && length + 6 < sizeof(line)) {
-      length += static_cast<std::size_t>(std::snprintf(line + length, sizeof(line) - length, " 0x%02X", address));
-    }
-  }
-  line[length] = '\0';
-  esp_rom_printf("T5: devices answer on I2C at%s\n", length == 0 ? " no address" : line);
 }
 
 void SayExpander() noexcept {
@@ -274,20 +243,6 @@ void SayCharger() noexcept {
                  kCharging[(unsigned{status} >> 3U) & 0x3U]);
 }
 
-void SayClock() noexcept {
-  std::array<std::uint8_t, 16> registers{};
-  if (!Read(kClock, 0x00, registers.data(), registers.size())) {
-    esp_rom_printf("T5: clock: the read failed\n");
-    return;
-  }
-  char line[64];
-  std::size_t length = 0;
-  for (const std::uint8_t value : registers) {
-    length += static_cast<std::size_t>(std::snprintf(line + length, sizeof(line) - length, " %02X", value));
-  }
-  esp_rom_printf("T5: clock: registers 00 to 0F:%s\n", line);
-}
-
 void SayTouch() noexcept {
   for (const std::uint8_t address : kTouch) {
     i2c_master_dev_handle_t device = nullptr;
@@ -298,7 +253,7 @@ void SayTouch() noexcept {
                                              static_cast<std::uint8_t>(kTouchProduct & 0xFFU)};
     std::array<std::uint8_t, 4> product{};
     const bool read = i2c_master_transmit_receive(device, reg.data(), reg.size(), product.data(), product.size(),
-                                                  kTimeoutMs) == ESP_OK;
+                                                  kBoardI2cTimeoutMs) == ESP_OK;
     i2c_master_bus_rm_device(device);
     if (read) {
       esp_rom_printf("T5: touch: at 0x%02X, product %02X %02X %02X %02X\n", address, product[0], product[1], product[2],
@@ -307,30 +262,6 @@ void SayTouch() noexcept {
     }
   }
   esp_rom_printf("T5: touch: no answer at 0x5D or 0x14\n");
-}
-
-void SayPsram() noexcept {
-  const std::size_t total = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
-  if (total == 0) {
-    esp_rom_printf("T5: PSRAM: none\n");
-    return;
-  }
-  // A quarter of a megabyte written with a pattern and read back.
-  constexpr std::size_t kTried = 256 * 1024;
-  auto* bytes = static_cast<std::uint8_t*>(heap_caps_malloc(kTried, MALLOC_CAP_SPIRAM));
-  bool right = bytes != nullptr;
-  if (right) {
-    for (std::size_t i = 0; i < kTried; ++i) {
-      bytes[i] = static_cast<std::uint8_t>((i * 31U) ^ (i >> 8U));
-    }
-    for (std::size_t i = 0; i < kTried && right; ++i) {
-      right = bytes[i] == static_cast<std::uint8_t>((i * 31U) ^ (i >> 8U));
-    }
-    heap_caps_free(bytes);
-  }
-  esp_rom_printf("T5: PSRAM: %u KB, %u KB free; 256 KB written and read back %s\n", static_cast<unsigned>(total / 1024),
-                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
-                 right ? "correctly" : "WRONG");
 }
 
 }  // namespace
@@ -350,7 +281,7 @@ bool ReadT5Keys(std::uint8_t& port1) noexcept {
     return false;
   }
   const std::uint8_t reg = kExpanderInput0 + 1;
-  return i2c_master_transmit_receive(expander, &reg, 1, &port1, 1, kTimeoutMs) == ESP_OK;
+  return i2c_master_transmit_receive(expander, &reg, 1, &port1, 1, kBoardI2cTimeoutMs) == ESP_OK;
 }
 
 bool SetT5PanelOutputs(unsigned outputs) noexcept {
@@ -365,7 +296,7 @@ void SayT5Board() noexcept {
     esp_rom_printf("T5: this is not a T5 (no expander at 0x20 with a gauge or charger beside it)\n");
     return;
   }
-  SayAnswering();
+  SayI2cAnswering(kBoard, bus);
   SayExpander();
   SayGauge();
   SayGaugeSetup();
@@ -373,9 +304,9 @@ void SayT5Board() noexcept {
   std::uint8_t ignored = 0;
   esp_rom_printf("T5: panel's power chip at 0x68: %s\n",
                  Read(kPowerChip, 0x00, &ignored, 1) ? "answers (it should be asleep)" : "asleep, as it should be");
-  SayClock();
+  SayI2cClock(kBoard, bus, kClock);
   SayTouch();
-  SayPsram();
+  SayPsram(kBoard);
 }
 
 const char* DeviceFound() noexcept { return IsT5() ? "t5" : "not a t5"; }

@@ -135,6 +135,9 @@ bool Pager::Read(std::uint32_t block, SetBlock& set, std::string& characters) {
     if ((head.style.has & epub::kBlockMarker) != 0) {
       set.marker = head.style.marker;
       set.markerNumber = head.style.markerNumber;
+      for (std::size_t i = 0; i < std::min<std::size_t>(head.style.outerMarkers, epub::kMostOuterMarkers); ++i) {
+        set.outer.emplace_back(head.style.outer.at(i).marker, head.style.outer.at(i).number);
+      }
     }
   }
   return true;

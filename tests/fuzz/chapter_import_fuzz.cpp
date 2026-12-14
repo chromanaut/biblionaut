@@ -288,7 +288,8 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
     told += "block " + std::to_string(block.kind) + " " + std::to_string(block.level) + " " +
             std::to_string(lengths.size() < sources.size() ? sources[lengths.size()] : 0) + " " +
             std::to_string(block.style.has) + " " + std::to_string(block.style.fromBook) + " " +
-            std::to_string(block.style.breaking) + " " + std::to_string(block.style.size) + "\n";
+            std::to_string(block.style.breaking) + " " + std::to_string(block.style.size) + " " +
+            std::to_string(block.style.markerNumber) + " " + std::to_string(block.style.outerMarkers) + "\n";
 
     std::uint32_t counted = 0;
     std::uint32_t items = 0;

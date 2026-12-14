@@ -50,6 +50,15 @@ inline constexpr std::size_t kColumnBytes = 4;
 // The entry of the page of characters: where it is, and its checksum.
 inline constexpr std::size_t kCharactersEntry = 8;
 
+// The field of a block's style record that holds its marker: a byte with the
+// marker in its low six bits and the count of outer markers in its high two,
+// and the item's number; then each outer marker, as its marker, its number
+// and its offset.
+inline constexpr std::size_t kMarkerBytes = 5;
+inline constexpr unsigned kOuterCountShift = 6;
+inline constexpr std::uint8_t kMarkerMask = (1U << kOuterCountShift) - 1U;
+inline constexpr std::size_t kOuterMarkerBytes = 11;
+
 // The lengths of the items whose length is fixed, and of what the other
 // items hold before their text.
 inline constexpr std::size_t kEndBytes = 8;

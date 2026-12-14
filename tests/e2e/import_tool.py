@@ -149,7 +149,8 @@ class Chapter:
 
     def __init__(self, sheets: list[bytes], document: bytes, known: list, language: bytes, path: bytes = b"",
                  pictures: dict[bytes, int] | None = None, sizes: dict[int, tuple[int, int]] | None = None,
-                 chapters: dict[bytes, tuple[int, bool]] | None = None) -> None:
+                 chapters: dict[bytes, tuple[int, bool]] | None = None, closed_at: int | None = None) -> None:
+        # `closed_at` is where the end tags begin that the test added to a document that goes wrong there.
         self.entities_left_out = 0
         # The document's path and folder, the book's pictures by their paths, and the book's chapters by their
         # paths, each chapter with whether the spine sets it aside.
@@ -176,7 +177,8 @@ class Chapter:
         # The importer writes the quotation marks that elements generate, in the marks of the text's language, or of
         # the book's: a tag too long to be a tag names no language.
         own = language.decode("utf-8") if len(language) <= MOST_LANGUAGE else ""
-        self.blocks = blocks_tool.Blocks(sheets, document, known, entity, css_cascade_tool.bytes_as_text(own))
+        self.blocks = blocks_tool.Blocks(sheets, document, known, entity, css_cascade_tool.bytes_as_text(own),
+                                         closed_at)
         self.styles = self.blocks.styles
         self.own = css_tool.lower(css_cascade_tool.bytes_as_text(language.decode("utf-8")))
         self.held_left_out = self.ids_left_out = self.dropped = self.characters = 0
@@ -318,6 +320,8 @@ class Chapter:
             if name_of(element) == "br":
                 events.append(("br",))
             at += 1
+        if name_of(element) == "wbr" and not drawing:
+            events.append(("wbr", element))
         if blocks_tool.is_picture(element):
             if at in blocks.begins:
                 events.append(("begin", blocks.begins[at]))
@@ -341,6 +345,12 @@ class Chapter:
                 self.go(part, False, inside_drawing)
                 if part.came["display"] != "none":
                     at = blocks.closes_at[id(part)] + 1
+        if at < len(blocks.places) and blocks.places[at][0] == "empty" and blocks.places[at][1] is element:
+            # An item with nothing in it: at its end tag, a block of one line end.
+            events.append(("tag", element.end_at))
+            events.append(("begin", blocks.begins[at]))
+            events.append(("br",))
+            at += 1
         expect(at == blocks.closes_at[id(element)], "the places that the two computations reach differ")
         events.append(("tag", element.end_at))
         if link:
@@ -705,12 +715,14 @@ class Chapter:
                 space, begun, kept, over = None, False, [], 0
                 continue
             if at < first:
-                continue  # White space before the block's first text: held() has worked out what is kept of it.
+                # White space before the block's first text: held() has worked out what is kept of it. A `wbr` there
+                # is nothing, as nothing has been written of the block.
+                continue
             if what == "character" and thing[1] in BLANK and not thing[2]:
                 if begun and space is None:
                     space = self.run_of(thing[3].came["text"], size)
                 continue
-            run = self.run_of(thing[2 if what == "picture" else 3].came["text"], size)
+            run = self.run_of(thing[1 if what == "wbr" else 2 if what == "picture" else 3].came["text"], size)
             if space is not None:
                 out.append(("text", space, b" ", False))
                 space = None
@@ -719,7 +731,9 @@ class Chapter:
             out += [("text", run, blank.encode(), False) for blank in kept]
             self.held_left_out += over
             kept, over = [], 0
+            # A `wbr` is a zero width space, where the setter may end a line.
             out.append(("picture", thing[1], thing[3]) if what == "picture" else
+                       ("text", run, "\u200b".encode("utf-8"), True) if what == "wbr" else
                        ("text", run, thing[1].encode("utf-8"), True))
             begun = True
         # Each thing before a first letter has the style that its rule assigns. This first style decides whether a
@@ -916,7 +930,9 @@ class Chapter:
             fields.append(f"depths={fact['quotes']},{fact['lists']}")
         if fact["item"] is not None and not rest:
             lines = fact["item"].came["lines"]
-            fields.append(f"marker={MARKERS.index(lines.marker)},{fact['number'] & 0xFFFFFFFF}"
+            outer = "".join(f",{MARKERS.index(marker)},{number & 0xFFFFFFFF},{numbers(offset)}"
+                            for marker, number, offset in fact["outer_markers"])
+            fields.append(f"marker={MARKERS.index(lines.marker)},{fact['number'] & 0xFFFFFFFF}{outer}"
                           f"{star(lines.marker_from_book)}")
         if fact["cell"] is not None:
             table, row, column, rows, columns, header, depth = fact["cell"]
@@ -1250,6 +1266,7 @@ picture</a>, <a href="gone.xhtml#x">nothing</a>, <a href="//host/a">another host
     + """">one too long</a>, <a href="https://example.com/#"""
     + "p" * 300
     + """">and out of the book</a>.</p>
+<ol><li><ul><li>Nested, with the outer item's marker</li></ul></li><li></li><li> <hr/> </li><li>After empty items</li></ol>
 <h2>What is nothing</h2>
 <p class="gone">Nothing <b>at all</b> &nosuchname; <img src="q.png" alt="q"/><br/></p><p hidden="">Nor this.</p>
 <p>Before <span class="gone"> hidden </span> after.</p>
@@ -1266,7 +1283,8 @@ def random_document(rng: random.Random) -> bytes:
     """Makes a document for the sheets that styles_tool.random_sheet() makes, with text that exercises the
     importer's rules."""
     names = ["div", "p", "span", "h1", "h3", "ul", "ol", "li", "blockquote", "i", "b", "sup", "small", "u", "code",
-             "pre", "pre", "td", "center", "dd", "hr", "br", "br", "img", "img", "a", "DIV", "section", "BR", "IMG",
+             "pre", "pre", "td", "center", "dd", "hr", "br", "br", "wbr", "img", "img", "a", "DIV", "section", "BR",
+             "IMG",
              "image", "table", "tr", "th", "tbody", "q", "q", "Q", "svg"]
     words = ["", "", " ", "\n", " words ", "x", " and more\tof them ", "&#160;", "&amp;", "\n  \n", "&nbsp;",
              "&ldquo;", "&ldquo;T", "A", " B", "&Eacute;", "9", "&nosuch;", "  indented\n   lines\n", "&mdash;",
@@ -1332,6 +1350,10 @@ def random_document(rng: random.Random) -> bytes:
             "</body></html>").encode()
 
 
+# What closes a document that cut_short() cuts short: the body and the html, the two elements open there.
+CLOSING = b"</body></html>"
+
+
 def cut_short(document: bytes, rng: random.Random) -> tuple[bytes, bytes, int]:
     """Returns a document that goes wrong where one of the body's direct children begins, in the document's second
     half; the same document with the two elements that are open there closed instead; and where a parser finds that
@@ -1360,7 +1382,7 @@ def cut_short(document: bytes, rng: random.Random) -> tuple[bytes, bytes, int]:
         pass
     else:
         raise Failure("Python's expat reads a document that was cut short to its end")
-    return wrong, document[:at] + b"</body></html>", parser.ErrorByteIndex
+    return wrong, document[:at] + CLOSING, parser.ErrorByteIndex
 
 
 def run(*command: str) -> list[str]:
@@ -1508,7 +1530,10 @@ def main() -> int:
             document, where = wrong.get(name, (files[name], None))
             listed, _, own = finder.sheets_of(name)
             sheets = [files[sheet] for sheet in listed if sheet != sheets_tool.OWN_STYLE] + own
-            chapter = Chapter(sheets, document, known, b"en-GB", name, pictures, sizes, chapters)
+            # The importer never reaches the end tags that close a document cut short, so the elements they close
+            # generate nothing after their content.
+            closed_at = None if where is None else len(document) - len(CLOSING)
+            chapter = Chapter(sheets, document, known, b"en-GB", name, pictures, sizes, chapters, closed_at)
             on_lines += chapter.pictures_on_lines if name.startswith(b"text/random-") else 0
             expected = chapter.lines
             if where is not None and not chapter.made:

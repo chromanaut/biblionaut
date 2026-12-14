@@ -36,12 +36,16 @@ from css_tool import Failure, expect  # noqa: E402
 from styles_tool import BITS, BULLETED, NUMBERED, as_part, book, length_text  # noqa: E402
 
 BLANK = " \t\n\r\f"
+# The elements that end a line or mark where one may end: whatever display a book sets for them, they are neither
+# blocks, list items nor floated.
+BREAKS = {"br", "wbr"}
 KINDS = ("paragraphs", "headings", "list_items", "rules", "cells")
 KIND_NAMES = ("paragraph", "heading", "list-item", "rule", "table-cell")
 WHOLE_NUMBER = re.compile(r"^[+-]?[0-9]{1,9}$")
 MOST_OPEN_TABLES = 4      # Nested tables that are tracked,
 MOST_TABLE_COLUMNS = 64   # and the columns of each over which rowspans are tracked.
 MOST_COUNTED_LISTS = 16   # Reversed lists with no `start` whose items are counted.
+MOST_OUTER_MARKERS = 3    # The markers of outer items that a block keeps.
 NOTHING = (0, 0, 0)
 
 
@@ -72,13 +76,17 @@ def is_note(element) -> bool:
 
 
 def blockish(element) -> bool:
-    """Whether an element begins and ends blocks: a `br` never does, and an `hr` always."""
+    """Whether an element begins and ends blocks: a `br` or a `wbr` never does, and an `hr` always."""
     name = name_of(element)
-    return name != "br" and (element.came["display"] != "inline" or name == "hr")
+    return name not in BREAKS and (element.came["display"] != "inline" or name == "hr")
 
 
 def plus(a: tuple, b: tuple) -> tuple:
     return tuple(as_part(x + y) for x, y in zip(a, b))
+
+
+def minus(a: tuple, b: tuple) -> tuple:
+    return tuple(as_part(x - y) for x, y in zip(a, b))
 
 
 def measure(length: tuple) -> int:
@@ -143,14 +151,15 @@ class Blocks:
     """The blocks of a document, as the lines the tool prints."""
 
     def __init__(self, sheets: list[bytes], document: bytes, known: list, entity=None,
-                 language: str | None = None) -> None:
+                 language: str | None = None, closed_at: int | None = None) -> None:
         # Given the book's language, the quotation marks that elements generate are text (styles_tool.Styles).
-        self.styles = styles_tool.Styles(sheets, document, known, entity, language)
+        self.styles = styles_tool.Styles(sheets, document, known, entity, language, closed_at)
         # Each block's record as values, in the blocks' order, for the tests that build on them.
         self.facts: list[dict] = []
         # Every position in the document, in order: (its kind, the element or None, the elements open there from the
         # outermost in, the text or None). An element whose display is none, and everything inside it, is left out,
-        # and so are the text, the line ends and the rules inside a drawing.
+        # and so are the text, the line ends and the rules inside a drawing. An item with nothing in it has an
+        # `empty` place just before it closes, unless its marker is none or it is inside a drawing.
         self.places: list[tuple] = []
         self.opens_at: dict[int, int] = {}
         self.closes_at: dict[int, int] = {}
@@ -161,7 +170,7 @@ class Blocks:
         places = self.places
         self.bounds = [at for at, place in enumerate(places) if place[0] in ("open", "close") and blockish(place[1])]
         leaves = [at for at, place in enumerate(places)
-                  if place[0] in ("br", "rule", "picture") or (place[0] == "text" and place[3].strip(BLANK))]
+                  if place[0] in ("br", "rule", "picture", "empty") or (place[0] == "text" and place[3].strip(BLANK))]
         self.leaves = leaves
         # The blocks, each as the positions of its content: two are in one block if no bound lies between them.
         self.blocks: list[list[int]] = []
@@ -177,11 +186,12 @@ class Blocks:
         self.number_items()
         self.place_cells()
         self.counts = {"blocks": len(self.blocks), **{kind: 0 for kind in KINDS},
-                       "line_ends": sum(1 for place in places if place[0] == "br"),
+                       "line_ends": sum(1 for place in places if place[0] in ("br", "empty")),
                        "pictures": sum(1 for place in places if place[0] == "picture"), "markers": 0,
                        "first_letters": 0, "floated_letters": 0, "begin_floated": 0, "floated": 0, "notes": 0,
                        "centered": 0, "in_cells": 0, "tables_left_out": self.tables_left_out,
-                       "lists_left_out": self.lists_left_out, "drawings_left_out": self.drawings_left_out}
+                       "lists_left_out": self.lists_left_out, "drawings_left_out": self.drawings_left_out,
+                       "markers_left_out": 0}
         self.lines = self.tell()
 
     def lay_out(self, element, around: tuple, drawing: dict | None = None) -> None:
@@ -214,10 +224,29 @@ class Blocks:
                     own["left out"] = True
             else:
                 self.lay_out(part, inside, own)
+        # An item in which no block other than a rule began is a block of one empty line, to show its marker; but an
+        # `hr` that is itself an item is a rule. A drawing that is itself an item has ended where it closes.
+        if drawing is None and self.is_item(element) and name_of(element) != "hr" and \
+                element.came["lines"].marker != "none" and not self.text_begins_after(self.opens_at[id(element)]):
+            self.places.append(("empty", element, inside, None))
         self.closes_at[id(element)] = len(self.places)
         self.places.append(("close", element, around, None))
         if drawing is None and own is not None and (own["left out"] or not own["pictured"]):
             self.drawings_left_out += 1
+
+    def text_begins_after(self, opened: int) -> bool:
+        """Whether a block other than a rule begins among the places after `opened`: whether the first of them in
+        some stretch between bounds is not a rule. What follows a rule in its stretch is part of the rule."""
+        first = None
+        for what, element, _, text in self.places[opened + 1:]:
+            if what in ("open", "close") and blockish(element):
+                first = None
+            elif first is None and (what in ("br", "rule", "picture", "empty") or
+                                    (what == "text" and text.strip(BLANK))):
+                first = what
+                if what != "rule":
+                    return True
+        return False
 
     def stretch(self, at: int) -> int:
         """Which stretch between bounds a place is in."""
@@ -353,8 +382,9 @@ class Blocks:
                                            name == "th", len(tables))
 
     def is_item(self, element) -> bool:
-        """Whether an element is a list item: by its display, whatever its name, but neither a list nor a `br`."""
-        return element.came["display"] == "list-item" and name_of(element) not in BULLETED | NUMBERED | {"br"}
+        """Whether an element is a list item: by its display, whatever its name, but neither a list, a `br` nor a
+        `wbr`."""
+        return element.came["display"] == "list-item" and name_of(element) not in BULLETED | NUMBERED | BREAKS
 
     def is_cell(self, element) -> bool:
         return name_of(element) in ("td", "th") and blockish(element)
@@ -397,8 +427,9 @@ class Blocks:
         blocks_around = [element for element in around if blockish(element)]
         container = blocks_around[-1] if blocks_around else None
 
-        # Its kind, and the item whose marker it carries, from every item and cell whose first block it is.
-        kind, level, item = "paragraph", 0, None
+        # Its kind, and the item whose marker it carries, from every item and cell whose first block it is; and,
+        # from the nearest outward, the other such items whose marker is not none.
+        kind, level, item, outer_items = "paragraph", 0, None, []
         if rule:
             kind = "rule"
         else:
@@ -411,7 +442,10 @@ class Blocks:
                 if self.is_item(element) and awaits:
                     if not named:
                         kind, named = "list-item", True
-                    item = item or element
+                    if item is None:
+                        item = element
+                    elif element.came["lines"].marker != "none":
+                        outer_items.append(element)
                 if self.is_cell(element) and awaits and not named:
                     kind, named = "table-cell", True
         counts[KINDS[KIND_NAMES.index(kind)]] += 1
@@ -487,10 +521,27 @@ class Blocks:
             out.append(f"R quote-depth: {quotes}")
         if around and around[-1].came["lines"].lists:
             out.append(f"R list-depth: {around[-1].came['lines'].lists}")
+        outer_markers = []
         if item is not None:
             lines = item.came["lines"]
             out.append(f"R marker: {lines.marker} {self.numbers[id(item)]}{book(lines.marker_from_book)}")
             counts["markers"] += 1
+            # Each outer item's start side is as far out from the block's as the margins and paddings of the block
+            # elements inside that item reach: the right side where the block's lines run from right to left.
+            side = 1 if container.came["lines"].right_to_left else 3
+            for outer in outer_items[:MOST_OUTER_MARKERS]:
+                reach = NOTHING
+                for element in blocks_around:
+                    came = element.came
+                    reach = plus(plus(reach, came["space"]["margin"][side]), came["space"]["padding"][side])
+                    if element is outer:
+                        break
+                offset = minus(sides["right" if side == 1 else "left"][0], reach)
+                outer_markers.append((outer.came["lines"].marker, self.numbers[id(outer)], offset))
+                out.append(f"R outer-marker: {outer.came['lines'].marker} {self.numbers[id(outer)]} "
+                           f"{length_text(offset)}")
+                counts["markers"] += 1
+            counts["markers_left_out"] += max(0, len(outer_items) - MOST_OUTER_MARKERS)
 
         holder = None
         letter = None
@@ -509,7 +560,7 @@ class Blocks:
             # It begins floated if it begins inside an inline element that is floated and that opened where no block
             # was open.
             floats = [element for element in around
-                      if not blockish(element) and name_of(element) != "br" and element.came["floated"] and
+                      if not blockish(element) and name_of(element) not in BREAKS and element.came["floated"] and
                       not self.block_open_at(self.opens_at[id(element)])]
             if floats:
                 out.append("R begins-floated")
@@ -527,7 +578,8 @@ class Blocks:
         self.facts.append({"kind": kind, "level": level, "container": container, "sides": sides, "space": space,
                            "breaks": breaks, "floated": floated, "note": note, "centred": centred, "quotes": quotes,
                            "lists": around[-1].came["lines"].lists if around else 0, "item": item,
-                           "number": self.numbers[id(item)] if item is not None else 0, "letter": letter,
+                           "number": self.numbers[id(item)] if item is not None else 0,
+                           "outer_markers": outer_markers, "letter": letter,
                            "holder": holder, "cell": cell, "outer": outer})
         return out, holder
 
@@ -566,7 +618,7 @@ class Blocks:
                 if holder is not None and self.stretch(self.closes_at[id(holder)]) == self.stretch(at):
                     float_ends.add(self.closes_at[id(holder)])
                 style = None
-            if what == "br":
+            if what in ("br", "empty"):
                 out.append("L")
             elif what == "picture":
                 out.append("P")
@@ -602,6 +654,7 @@ p.first::first-letter { float: left; font-size: 3em; font-weight: bold }
 blockquote { margin: 1em 40px; font-style: italic } blockquote p { margin: 0.5em 0 }
 ol.roman { list-style-type: upper-roman } li.plain { list-style-type: none } .item { display: list-item }
 td, th { padding: 2px 4px } hr { margin: 1em 25%; height: 1px } .big { font-size: 150% }
+ol.nest { padding-left: 1em } .nest li { margin-left: 3px; padding-right: 2px }
 .rtl { text-align: right } pre { margin: 1em 0 1em 2em } .inl { display: inline } .pad { padding: 1em 0 }
 """
 
@@ -628,6 +681,11 @@ DOCUMENT = b"""<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head><t
 <ol reversed="reversed"><li>Three</li><li value="9">Nine</li><li><ol reversed=""><li>One of its own</li></ol></li></ol>
 <ol start="1" reversed=""><li>One</li><li>Zero</li></ol><ul reversed=""><li>Not reversed</li></ul>
 <p class="item">An item by its display</p><li>An item in no list</li><li value="7">With a value</li>
+<ul><li></li><li> <span></span> </li><li class="plain"></li><li><hr/></li><hr class="item"/><li><svg><text>x</text></svg></li></ul>
+<ol class="nest"><li><ul><li><ol><li><ul><li><ol><li>Five deep</li></ol></li></ul></li></ol></li></ul></li></ol>
+<div dir="rtl"><ol class="nest"><li><ul><li>Right to left, nested</li></ul></li></ol></div>
+<ul><li class="plain"><ul><li>Outer none</li></ul></li><li><ul><li class="plain">Inner none</li></ul></li>
+<li><ul><li/></ul></li></ul>
 <table><caption>A table</caption><tr><th>Head</th><td>Cell <p>and a paragraph</p> and more</td></tr>
 <tr><td><ul><li>An item in a cell</li></ul></td><td></td><td class="inl">In line</td></tr></table>
 <table><td>Outside a row</td><thead><tr><th colspan="2">Two wide</th><th rowspan="3">Three high</th></tr></thead>
@@ -672,7 +730,8 @@ DOCUMENT = DOCUMENT.replace(b"</body>", b'<ol reversed=""><li>Two</li><li>One</l
 
 def random_document(rng: random.Random) -> bytes:
     names = ["div", "p", "span", "h1", "h3", "ul", "ol", "li", "blockquote", "i", "b", "sup", "small", "u", "code",
-             "pre", "table", "tr", "td", "th", "center", "dl", "dd", "hr", "br", "img", "a", "DIV", "menu", "rt",
+             "pre", "table", "tr", "td", "th", "center", "dl", "dd", "hr", "br", "wbr", "img", "a", "DIV", "menu",
+             "rt", "option",
              "section", "nobody", "caption", "BR", "IMG", "H2", "tbody", "thead", "tfoot", "TABLE", "td", "tr",
              "svg", "svg:svg", "image"]
     words = ["", "", " ", "\n", " words ", "x", " and more\tof them ", "&#160;", "&amp;", "\n  \n"]
@@ -702,11 +761,14 @@ def random_document(rng: random.Random) -> bytes:
                                                                                 "+2", " 2"]) + "'"
         if rng.random() < 0.03:
             text += " hidden=''"
+        if rng.random() < 0.04:
+            text += " dir='" + rng.choice(["rtl", "ltr"]) + "'"
         if rng.random() < 0.12:
             text += " style='" + rng.choice(["font-size: 2em; margin: 1em", "display: block", "float: left",
                                              "display: inline", "height: 1em", "margin: -1em 0 2px",
                                              "padding: 3px 0", "width: 10em; margin: 0 auto",
-                                             "page-break-after: always", "display: list-item"]) + "'"
+                                             "page-break-after: always", "display: list-item",
+                                             "list-style-type: none", "padding-right: 1em"]) + "'"
         text += ">" + rng.choice(words)
         for _ in range(rng.choice([0, 0, 1, 2, 3]) if depth < 7 else 0):
             text += element(depth + 1) + rng.choice(words)
@@ -783,9 +845,10 @@ def main() -> int:
             rounds += 1
             for key, value in counted.items():
                 seen[key] += value
-        # The random documents need not have tables nested five deep, a rowspan past column 64 or more reversed
-        # lists than are counted: the document written for the test has them.
-        expect(all(value for key, value in seen.items() if key not in ("tables_left_out", "lists_left_out")),
+        # The random documents need not have tables nested five deep, a rowspan past column 64, more reversed
+        # lists than are counted or items nested five deep: the document written for the test has them.
+        expect(all(value for key, value in seen.items()
+                   if key not in ("tables_left_out", "lists_left_out", "markers_left_out")),
                f"the random documents lack some kind of block: {seen}")
 
         expect(subprocess.run([tool, "cascade", "--blocks", str(work / "no-such-file.xhtml")], capture_output=True,

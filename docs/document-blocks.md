@@ -17,7 +17,7 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   Text directly inside a `div`, an `li` or a `td` is a block.
   Text beside blocks in one element makes one block before them and another after them.
   A line of verse written as a `span` that the book makes a block element is a block.
-  An empty element makes no block.
+  An empty element makes no block, except an item of a list (below).
 - **Its kind** comes from the nearest enclosing element that names one.
   A block inside `h1` to `h6` is a heading, with its level.
   The first block that begins inside an item of a list, however deeply nested, is a list item.
@@ -30,6 +30,15 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   An item's number is its own `value`, if it has one.
   Otherwise it is one more than the number of the item before it in its list, and the first item's number is the list's `start`, or 1.
   A rule has no marker.
+- **The markers of outer items.**
+  Where an item's first block is also the first block of the items around it, as in a list nested directly in an item (`<li><ul><li>`), the block's record also holds their markers and numbers, from the nearest outward.
+  For each, the record holds how far the block's start side is in from that item's start side: the margins and paddings of the block elements between them, on the right in a block read from right to left.
+  A browser draws all of those markers beside the block's first line, each outside its own item, and so does the book viewer ([The face setting](face-setting.md#a-lists-marker)).
+  The record leaves out each outer marker that is none, and holds at most three (`kMostOuterMarkers`), the nearest.
+  `MarkersLeftOut()` counts each marker that it leaves out beyond those three.
+- **An empty item** of a list, one in which no block began by the time it closes, is a block of one empty line, so that its marker shows, as it does in a browser.
+  An item whose marker is none makes no block, and neither does an item inside a drawing (below), whose line ends are not shown.
+  A rule in an item is not something in it, but an `hr` that a book makes a list item is a rule, and no empty line follows it.
 - **A reversed list** (`<ol reversed>`) counts down: each item's number is one less than the number of the item before it, or its own `value`.
   Its first item's number is its `start`, or else the number of items in the list, as HTML specifies.
   `DocumentBlocks` reads a document once, so it learns that number only at the list's end.
@@ -43,6 +52,8 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
 - **`br`** ends a line of the open block.
   When no block is open, a `br` begins one, which produces the empty line that books mean by it.
   A `br` does this whatever display the book sets for it, unless the book hides it (`display: none`).
+- **`wbr`** is a place where a line of the open block may end (`BlockChange::mayEnd`), whatever display the book sets for it.
+  It begins no block, and in a drawing it is nothing.
 - **Its lines** (their alignment, their size, the spacing between them, the first line's indent, their direction and their white-space handling) follow the nearest enclosing block element.
   What an inline element sets for them does not apply to the block.
 - **Each side** of a block has the sum of the margins and the paddings of every block element that contains it, kept in their three units.
@@ -118,7 +129,7 @@ The caller recognizes which elements are pictures, and calls `Picture()` for eac
 **How much memory.**
 In memory that the caller provides, `DocumentBlocks` uses 360 bytes for the language tags and then 76 bytes for each open element, 28 of them for the `StyleStack`: 2,792 bytes for 32 open elements.
 Tracking tables and where each cell is uses 672 bytes in the object itself, whatever memory the caller provides.
-Counting the items of reversed lists uses 80 more, and following drawings 8 more, which makes a `DocumentBlocks` 1,008 bytes on the device.
+Counting the items of reversed lists uses 80 more, following drawings 8 more, and the markers of outer items that a block's record holds 64 more, which makes a `DocumentBlocks` 1,072 bytes on the device.
 `DocumentBlocks` keeps as many open elements as its memory has room for, and never more than 255 (`kMaxLevels`).
 The `StyleStack` counts an element nested deeper than that, and the element inherits the values of the deepest kept element.
 Such an element, if it is a block element, still ends the open block when it opens.
@@ -182,13 +193,15 @@ E
 `S` is the style of the text from that point on, and `E` ends the block.
 `L` ends a line, `P` is a picture, and `F` marks where the floated text that began the block ends.
 A block in a cell has a line `R cell: table 0 row 1 column 2 spans 1x2 header depth 1`, with `header` only for a `th`, and a note's text has a line `R note`.
+The first block of an item has a line `R marker: circle 1`, and then a line `R outer-marker: decimal 4 2em+8px` for each outer item, with how far the block's start side is in from that item's.
+An empty item's block is `B`, its record, `L` and `E`.
 The heading has 3 em of space above it, which is its own `margin-top: 2em` at one and a half times the reader's text size.
 The paragraph after it has 1.5 em, which is the heading's bottom margin, because the paragraph's own top margin is zero.
 The last paragraph's first letter is three times the text's size, and floated.
 With `--sum` it prints one line, with the checksum of those lines and the counts:
 
 ```
-blocks b58446c6 elements=8 lines=35 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 blocks=4 paragraphs=3 headings=1 list_items=0 rules=0 cells=0 line_ends=0 pictures=0 markers=0 first_letters=1 floated_letters=1 begin_floated=0 floated=0 notes=0 centered=0 in_cells=0 tables_left_out=0 lists_left_out=0 drawings_left_out=0 blocks_most_work=5 work_over=0 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0
+blocks b58446c6 elements=8 lines=35 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 blocks=4 paragraphs=3 headings=1 list_items=0 rules=0 cells=0 line_ends=0 pictures=0 markers=0 first_letters=1 floated_letters=1 begin_floated=0 floated=0 notes=0 centered=0 in_cells=0 tables_left_out=0 lists_left_out=0 drawings_left_out=0 markers_left_out=0 blocks_most_work=5 work_over=0 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0 nowraps_wrapped=0
 ```
 
 `tools/check-books.py --css-report` totals the blocks over the first documents of each book in a folder.
@@ -197,8 +210,8 @@ Over `corpus/`:
 ```
 The blocks of the 141 documents that the script compared: 6895 blocks:
   5368 paragraphs, 243 headings, 332 list items, 905 table cells, 47 rules
-       332  in   12 books  the first block of a list item, with its marker
-      2876  in   17 books  a line ended by br
+       332  in   12 books  a list item's marker, on the item's first block
+      2876  in   17 books  a line ended by br, or an empty item's line
         40  in   15 books  a picture
          1  in    1 books  a first letter with its own style
          1  in    1 books  of those, floated: a drop cap
@@ -209,6 +222,7 @@ The blocks of the 141 documents that the script compared: 6895 blocks:
        930  in   11 books  a block in a table cell, which records where the cell is
          0  in    0 books  a table nested deeper than the tracked depth, or a rowspan beyond the tracked columns
          0  in    0 books  a reversed list past those whose items are counted
+         0  in    0 books  an outer item's marker past those a block keeps
          0  in    0 books  a drawing (svg) with text, a line end or a rule in it, or no picture
   the most work for one call: 18 at the median, 64 for nine in ten, 64 at the most
 ```

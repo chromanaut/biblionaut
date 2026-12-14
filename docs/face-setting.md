@@ -179,8 +179,9 @@ The setting uses a width that a book specifies for text only to center a block, 
 ## A list's marker
 
 The record of the first block of a list item holds the item's number and the marker that stands before the item, which the importer reads from the book's `list-style-type` or an `ol`'s `type`.
-`Marker()` returns what the marker is and where it goes, and the book viewer draws it ([The book viewer](book-viewer.md)).
-`bn-pages lines` prints its text ([A chapter in pages](pages.md)).
+Where the block is also the first block of items around the item, as in a list nested directly in an item, the record holds their markers and numbers too ([A document's blocks](document-blocks.md)).
+`Markers()` returns what each of the block's markers is and where it goes, and the book viewer draws them ([The book viewer](book-viewer.md)).
+`bn-pages lines` prints their text ([A chapter in pages](pages.md)).
 
 - **Its text** (`layout/list_marker.h`, `MarkerText()`) is what CSS's predefined counter styles write (CSS Counter Styles Level 3):
   - `disc`, `circle` and `square` write the characters •, ◦ and ▪.
@@ -193,9 +194,15 @@ The record of the first block of a list item holds the item's number and the mar
   The setting returns no marker for a record with no marker, or with a marker that is none of these.
 - **It stands outside the item**, as a CSS marker does by default: it ends one space of the block's own face before the start of the item's first line, or, in a block read from right to left, it begins one space after the end of that line.
   So numbers of different lengths line up on their periods.
-  A marker wider than the room the block leaves to its left extends past the page's text into the room that the panel has beside it (`ReadingChoices::pageMargin`), and no further.
-  Where that room is too small, the setting moves all of the lines of the item's first block in by the shortfall, from the left, or from the right in a block read from right to left, but not so far that they are narrower than a tenth of the page's text.
+- **The markers of outer items stand on the same line**, as a browser draws them, each outside its own item.
+  Each ends one space before its item's start side, which is as far out from the block's start side as the record says, with the item's margin limited as the block's is ([A book's spacing on a small page](#a-books-spacing-on-a-small-page)).
+  Where the marker inside it reaches further out than that, it ends one space before that marker instead, so that no two markers overlap.
+  In a block read from right to left, each begins one space after its item's end side, or after the marker inside it.
+- **A marker wider than the room the block leaves to its left** extends past the page's text into the room that the panel has beside it (`ReadingChoices::pageMargin`), and no further.
+  Where that room is too small for the marker that reaches furthest, the setting moves all of the lines of the item's first block in by the shortfall, from the left, or from the right in a block read from right to left, but not so far that they are narrower than a tenth of the page's text.
   So on a panel with a narrow margin, the item's text moves in and its marker begins at the panel's edge.
+  Only that block moves: the item's other blocks and the items beside it keep their places.
+  So the first item of a list nested directly in an item with a long number can begin further in than the items after it.
   The setting works this out when the pager requests the block's record (`MeasureBlock()`).
   It measures the marker in the block's own face, and assigns that face its number at that point, one step before the run whose style specifies nothing would.
   The block's line positions (`PlaceOf()`), its drop cap and its marker then reflect the move.
@@ -292,6 +299,7 @@ The tests check each behavior described above:
 
 - the steps, and choosing the nearest one
 - an item whose marker would reach past the room beside the page, moved in by the shortfall, from the left and from the right, and not so far that its lines are narrower than a tenth of the page
+- the markers of outer items on the item's first line, each a space outside its own item or outside the marker inside it, with an outer item's margin limited as a block's is, from the left and from the right, and the item moved in for the marker that reaches furthest
 - each row of the table of family classes, and the body class from a book's counts
 - the nearest style, and the role the reader chose in place of a role that the image does not have at a step
 - a number kept from block to block, the least recently used number given up, and a ninth face in a block

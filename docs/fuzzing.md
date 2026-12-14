@@ -107,6 +107,8 @@ For each target, the list below names the code that reads its input, and then wh
   - ends a block only where one is open and an element opens or closes, and begins one only where none is open;
   - begins no block for white space, and always makes other text and a picture part of a block, unless they are inside an element whose display is `none`;
   - assigns each block a record of a kind that exists, assigns every heading a level from 1 to 6 and no other block a level, and assigns no marker or first letter to a horizontal rule;
+  - assigns outer items' markers only to a block with a marker of its own, at most three of them, and none that is none;
+  - begins and ends an empty item's block as the item closes, where no block is open, as a list item's or a heading's block with a marker that is not none;
   - ends floated text only in a block that began with it;
   - assigns a block in a table cell spans of 1 to 255 and a table depth of 1 to 4, and assigns a block outside any cell no cell information;
   - shows no text inside a drawing (an `svg`), and lets no line end or rule inside one begin a block or end a line, while it shows a picture there as anywhere else;
@@ -393,9 +395,13 @@ For each target, the list below names the code that reads its input, and then wh
   The number is in small capitals and has old-style figures as the run's style specifies.
   `FaceSetting` counts the runs that fell back to the block's own face this way (`RunsGivenUp()`), and the target checks the count.
 
-  A block has a marker where its record specifies a known marker.
+  A block has a marker where its record specifies a known marker, and one for each of its outer items' markers that is known, in the record's order.
   The marker is either text or a shape.
-  Marker text is set in the number that its own run received, with a space of that face before the first line, and is as wide as its text measures.
+  Marker text is set in the number that its own run received, and is as wide as its text measures.
+  The block's own marker ends a space of that face before the first line.
+  Each outer marker ends a space before its item's start side, with the item's margin limited as the block's is, or a space before the marker inside it, whichever is further out.
+  In a block read from right to left, each begins a space after them.
+  The setting moves the block in for whichever marker reaches furthest past the room beside the page.
   A marker is a shape's picture exactly where the face itself has no glyph for the marker, whatever the fallback face has.
   A block that is not a horizontal rule has no rule line.
   When the target queries a block again as a rule shown as a line, between its sides and in any columns of a table row, the block has one.

@@ -63,11 +63,15 @@ MOST_ROWS, ROWS_LEFT_OUT = 120, 0x8000
 NO_PICTURE = 0xFFFF
 MOST_TABLES, MOST_COLUMNS = 64, 16
 # A block's fields, in the order of their bits: the name that bn-bundle
-# prints for each, and how its values are packed.
+# prints for each, and how its values are packed. The marker's first byte
+# holds the marker in its low six bits, and in its high two how many outer
+# markers follow the number: each a marker, a number and an offset, packed as
+# OUTER_MARKER, and bn-bundle prints their values after the number's.
 FIELDS = [("align", "<B"), ("direction", "<B"), ("size", "<H"), ("line", "<Hhhh"), ("indent", "<hhh"),
           ("left", "<hhh"), ("right", "<hhh"), ("before", "<hhh"), ("after", "<hhh"), ("breaking", "<H"),
           ("depths", "<BB"), ("marker", "<BI"), ("table", "<HHHBBBB"), ("width", "<hhh"), ("height", "<hhh"),
           ("starts", "<HHB")]
+OUTER_MARKER, MOST_OUTER_MARKERS = "<BIhhh", 3
 RECORD = "<BBHIIIIIII6I32s"  # A chapter's record in a slot.
 WORDS = ["the ", "quick ", "brown ", "fox ", "café ", "naïve ", "— ", "漢字 ", "\U0001f600 ",
          "jumps ", "αβγ ", "over ", "back\\slash ", "a\ttab "]
@@ -113,6 +117,12 @@ def style_of(rng: random.Random) -> dict:
                 values = (rng.choice([0, 1200, 1500]),) + length(rng)
             elif name == "marker":
                 values = (rng.randrange(10), rng.randrange(1 << 32))
+                # The outer markers come from a generator of their own, seeded from the marker's values, so that
+                # every value drawn after them is the one it would be without them, and the chapters that other
+                # tests generate keep the cases they were written to have.
+                own = random.Random((values[0] << 32) | values[1])
+                for _ in range(own.randrange(MOST_OUTER_MARKERS + 1)):
+                    values += (own.randrange(10), own.randrange(1 << 32)) + length(own)
             elif name == "table":
                 values = (rng.randrange(9), rng.randrange(700), rng.randrange(30), 1 + rng.randrange(3),
                           1 + rng.randrange(4), rng.randrange(2), 1 + rng.randrange(3))
@@ -443,7 +453,12 @@ def pack_style(style: dict) -> bytes:
             values, from_book = style[name]
             has |= 1 << bit
             book |= (1 << bit) if from_book else 0
-            fields += struct.pack(packing, *values)
+            if name == "marker":
+                outer = values[2:]
+                fields += struct.pack(packing, values[0] | (len(outer) // 5) << 6, values[1])
+                fields += b"".join(struct.pack(OUTER_MARKER, *outer[at:at + 5]) for at in range(0, len(outer), 5))
+            else:
+                fields += struct.pack(packing, *values)
     return struct.pack("<HH", has, book) + fields
 
 
@@ -634,7 +649,16 @@ def unpack_style(data: bytes) -> dict:
     style = {}
     at = 4
     for bit, (name, packing) in enumerate(FIELDS):
-        if has & (1 << bit):
+        if has & (1 << bit) and name == "marker":
+            first, number = struct.unpack_from(packing, data, at)
+            at += struct.calcsize(packing)
+            values = (first & 63, number)
+            expect(first >> 6 <= MOST_OUTER_MARKERS, f"a style record has {first >> 6} outer markers")
+            for _ in range(first >> 6):
+                values += struct.unpack_from(OUTER_MARKER, data, at)
+                at += struct.calcsize(OUTER_MARKER)
+            style[name] = (values, bool(book & (1 << bit)))
+        elif has & (1 << bit):
             style[name] = (struct.unpack_from(packing, data, at), bool(book & (1 << bit)))
             at += struct.calcsize(packing)
     expect(at == len(data), f"a style record is {len(data)} bytes, and its fields total {at}")

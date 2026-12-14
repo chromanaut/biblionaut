@@ -21,7 +21,7 @@
 // or in roman numerals, and 4000 or more in roman numerals. A period follows
 // a number. The text has no space after the period, or after a disc, a
 // circle or a square: the face setting places the marker one space away
-// from the item's text (layout/face_setting.h, Marker()). A record whose
+// from the item's text (layout/face_setting.h, Markers()). A record whose
 // marker is none, or is a number that is not a marker, has no text.
 //
 // The text is at most kMostMarkerBytes long: the largest number,

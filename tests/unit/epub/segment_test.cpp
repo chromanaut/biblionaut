@@ -487,6 +487,13 @@ BlockStyle SomeStyle(Random& random) {
   if (has(bn::epub::kBlockMarker)) {
     style.marker = static_cast<std::uint8_t>(random.Below(10));
     style.markerNumber = random.Next();
+    style.outerMarkers = static_cast<std::uint8_t>(random.Below(bn::epub::kMostOuterMarkers + 1));
+    for (std::size_t i = 0; i < style.outerMarkers; ++i) {
+      bn::epub::OuterMarker& outer = style.outer.at(i);
+      outer.marker = static_cast<std::uint8_t>(random.Below(10));
+      outer.number = random.Next();
+      outer.offset = Length(random);
+    }
   }
   if (has(bn::epub::kBlockTable)) {
     style.table = static_cast<std::uint16_t>(random.Below(9));
@@ -886,9 +893,19 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
           style.listDepth = bytes.at(in++);
         }
         if (has(1U << 11U)) {
-          style.marker = bytes.at(in);
+          // The marker in the first byte's low six bits, and how many outer
+          // markers follow the number in its high two.
+          style.marker = static_cast<std::uint8_t>(bytes.at(in) & 63U);
+          style.outerMarkers = static_cast<std::uint8_t>(bytes.at(in) >> 6U);
           style.markerNumber = U32(bytes, in + 1);
           in += 5;
+          for (std::size_t i = 0; i < style.outerMarkers; ++i) {
+            bn::epub::OuterMarker& outer = style.outer.at(i);
+            outer.marker = bytes.at(in);
+            outer.number = U32(bytes, in + 1);
+            in += 5;
+            outer.offset = length6();
+          }
         }
         if (has(1U << 12U)) {
           style.table = static_cast<std::uint16_t>(U16(bytes, in));
@@ -1328,12 +1345,14 @@ TEST(BlockStyle, StoresOnlyItsPresentFieldsAndLoadsBackUnchanged) {
   ASSERT_TRUE(bn::epub::LoadBlockStyle({}, read));
   EXPECT_TRUE(read == BlockStyle{});
 
-  // Each field alone is as long as the format specifies, after the two masks.
+  // Each field alone is as long as the format specifies, after the two masks:
+  // the marker's with no outer markers.
   const std::array<std::size_t, 16> lengths = {1, 1, 2, 8, 6, 6, 6, 6, 6, 2, 2, 5, 10, 6, 6, 5};
   Random random(7);
   for (std::size_t field = 0; field < lengths.size(); ++field) {
     BlockStyle style = SomeStyle(random);
     style.has = static_cast<std::uint16_t>(1U << field);
+    style.outerMarkers = 0;
     style.fromBook = 0xFFFF;  // And a field that is not there cannot be the book's.
     const std::size_t length = bn::epub::StoreBlockStyle(style, bytes);
     EXPECT_EQ(length, 4 + lengths.at(field)) << field;
@@ -1366,6 +1385,10 @@ TEST(BlockStyle, StoresOnlyItsPresentFieldsAndLoadsBackUnchanged) {
   all.listDepth = 3;
   all.marker = 4;
   all.markerNumber = 0x12345678;
+  all.outerMarkers = 3;
+  all.outer = {bn::epub::OuterMarker{.marker = 2, .number = 7, .offset = {.em = 0, .px = 320, .percent = 0}},
+               bn::epub::OuterMarker{.marker = 9, .number = 0xFFFFFFFF, .offset = {.em = -64, .px = 8, .percent = 1}},
+               bn::epub::OuterMarker{.marker = 1, .number = 1, .offset = {}}};
   all.table = 2;
   all.row = 300;
   all.column = 4;
@@ -1387,10 +1410,13 @@ TEST(BlockStyle, StoresOnlyItsPresentFieldsAndLoadsBackUnchanged) {
   EXPECT_EQ(bytes[5], 1);
   EXPECT_EQ(Pair(bytes, 6), 1234U);
   EXPECT_EQ(Pair(bytes, 8), 1500U);
-  EXPECT_EQ(Pair(bytes, 71), 640U) << "the height's first amount";
-  EXPECT_EQ(Pair(bytes, 77), 3U) << "where the row begins";
-  EXPECT_EQ(Pair(bytes, 79), 700U) << "where the table begins";
-  EXPECT_EQ(bytes[81], 9) << "how many columns its first row reaches";
+  EXPECT_EQ(bytes[50], 4U | (3U << 6U)) << "the marker, and how many outer markers follow its number";
+  EXPECT_EQ(bytes[55], 2) << "the first outer marker";
+  EXPECT_EQ(Pair(bytes, 62), 320U) << "the first outer marker's offset in pixels";
+  EXPECT_EQ(Pair(bytes, 104), 640U) << "the height's first amount";
+  EXPECT_EQ(Pair(bytes, 110), 3U) << "where the row begins";
+  EXPECT_EQ(Pair(bytes, 112), 700U) << "where the table begins";
+  EXPECT_EQ(bytes[114], 9) << "how many columns its first row reaches";
   for (int i = 0; i < 400; ++i) {
     BlockStyle style = SomeStyle(random);
     const std::size_t length = bn::epub::StoreBlockStyle(style, bytes);
@@ -1411,6 +1437,17 @@ TEST(BlockStyle, StoresOnlyItsPresentFieldsAndLoadsBackUnchanged) {
   };
   EXPECT_TRUE(spoiled(4, 6, bn::epub::kBlockStyleMostBytes)) << "an alignment that does not exist";
   EXPECT_TRUE(spoiled(5, 2, bn::epub::kBlockStyleMostBytes)) << "a direction that does not exist";
+  EXPECT_TRUE(spoiled(50, 4U | (2U << 6U), bn::epub::kBlockStyleMostBytes)) << "fewer outer markers than it holds";
+  EXPECT_TRUE(spoiled(50, 4, bn::epub::kBlockStyleMostBytes)) << "outer markers that it does not count";
+  // The marker's byte keeps only a marker below 64: a record cannot hold
+  // more outer markers than it counts.
+  BlockStyle large;
+  large.has = bn::epub::kBlockMarker;
+  large.marker = 0xC4;
+  ASSERT_EQ(bn::epub::StoreBlockStyle(large, bytes), 4U + 5U);
+  ASSERT_TRUE(bn::epub::LoadBlockStyle(std::span(bytes).first(9), read));
+  EXPECT_EQ(read.marker, 4);
+  EXPECT_EQ(read.outerMarkers, 0);
   BlockStyle one;
   one.has = bn::epub::kBlockSize;
   ASSERT_EQ(bn::epub::StoreBlockStyle(one, bytes), 6U);

@@ -1275,6 +1275,29 @@ TEST(BookViewer, PlacesAnItemsMarkerASpaceBeforeItsFirstLineOnItsBaseline) {
   }
 }
 
+TEST(BookViewer, PlacesTheMarkersOfOuterItemsOnTheSameLineEachOutsideItsOwnItem) {
+  // An item nested directly in an item, on a page of 160 with a margin of 40:
+  // its margin of 40 of a book's pixels is held at 24, and the outer item's,
+  // 40 further out, is none. "3." ends a space before the line, which begins at
+  // 64, and "1." a space before "3.", which reaches further out than the outer
+  // item's side at 40. Each mark is 10 wide, and a space is 8.
+  BlockStyle item = ItemStyle(bn::epub::StyleMarker::kDecimal, 3);
+  item.outerMarkers = 1;
+  item.outer[0] = {.marker = std::to_underlying(bn::epub::StyleMarker::kDecimal),
+                   .number = 1,
+                   .offset = {.em = 0, .px = 320, .percent = 0}};
+  Fixture fixture;
+  fixture.margin = 40;
+  fixture.Book("book", {{.imported = true, .blocks = {BookParagraph("xx", item)}}});
+  fixture.Start();
+  fixture.Settle();
+  std::vector<int> lefts;
+  for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
+    lefts.push_back(placed.x);
+  }
+  EXPECT_EQ(lefts, (std::vector<int>{36, 46, 8, 18, 64, 79}));
+}
+
 TEST(BookViewer, MovesAnItemInWhereItsMarkerWouldOtherwisePassThePanelsEdge) {
   // "12.", three marks of 10, and a space of 8, before an item that the book
   // assigns no margin: 38 pixels to the left of its lines, more than either

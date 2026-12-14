@@ -56,6 +56,13 @@ constexpr StyleLength Plus(const StyleLength& a, const StyleLength& b) noexcept 
   return {.em = Sum(a.em, b.em), .px = Sum(a.px, b.px), .percent = Sum(a.percent, b.percent)};
 }
 
+// The difference of two lengths, each amount clamped the same way.
+constexpr StyleLength Minus(const StyleLength& a, const StyleLength& b) noexcept {
+  return {.em = Sum(a.em, -std::int32_t{b.em}),
+          .px = Sum(a.px, -std::int32_t{b.px}),
+          .percent = Sum(a.percent, -std::int32_t{b.percent})};
+}
+
 // A length's value at 16 pixels to the em and a page 30 em wide, in 320ths of a
 // pixel: for deciding which of two margins is larger, and for nothing else.
 constexpr std::int32_t Measure(const StyleLength& length) noexcept {
@@ -209,6 +216,7 @@ void DocumentBlocks::BeginWalk() noexcept {
   tablesBegun_ = 0;
   tablesLeftOut_ = 0;
   drawingsLeftOut_ = 0;
+  markersLeftOut_ = 0;
 }
 
 void DocumentBlocks::BeginRow(OpenTable& table) noexcept {
@@ -378,6 +386,11 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
   const std::size_t depth = stack_.Depth();
   const std::size_t kept = std::min(depth, levels_);
   const Level inner = kept == 0 ? Level{} : Load(kept - 1);
+  // Its lines follow the nearest enclosing block element.
+  ElementStyle lines;
+  if (inner.container != 0) {
+    stack_.Passes(inner.container - 1U, lines);
+  }
 
   if (rule) {
     record_.kind = BlockKind::kRule;
@@ -398,13 +411,23 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
           record_.kind = BlockKind::kListItem;
           named = true;
         }
+        ElementStyle item;
+        stack_.Passes(i, item);
         if (!record_.hasMarker) {
-          ElementStyle item;
-          stack_.Passes(i, item);
           record_.hasMarker = true;
           record_.marker = item.marker;
           record_.markerFromBook = item.markerFromBook;
           record_.number = level.number;
+        } else if (item.marker != StyleMarker::kNone && record_.outerMarkers == kMostOuterMarkers) {
+          markersLeftOut_ += markersLeftOut_ != std::numeric_limits<std::uint32_t>::max() ? 1U : 0U;
+        } else if (item.marker != StyleMarker::kNone) {
+          // The item's marker stands outside the item's start side, which is
+          // as far out from the block's as the block elements between reach.
+          BlockOuterMarker& outer = record_.outer[record_.outerMarkers];
+          ++record_.outerMarkers;
+          outer.marker = item.marker;
+          outer.number = level.number;
+          outer.offset = lines.rightToLeft ? Minus(inner.right, level.right) : Minus(inner.left, level.left);
         }
       }
       if ((level.flags & kAwaitsCell) != 0 && !named) {
@@ -440,11 +463,6 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
     record_.outerRow = table.row;
   }
 
-  // Its lines follow the nearest enclosing block element.
-  ElementStyle lines;
-  if (inner.container != 0) {
-    stack_.Passes(inner.container - 1U, lines);
-  }
   record_.align = lines.align;
   record_.alignFromBook = lines.alignFromBook;
   record_.rightToLeft = lines.rightToLeft;
@@ -622,6 +640,17 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
     return change;
   }
 
+  if (SameButForCase(name, "wbr")) {
+    // A place where a line of the open block may end, whatever display the
+    // book sets for a `wbr`. It begins no block, and in a drawing it is
+    // nothing.
+    if (kept) {
+      Store(index, level);
+    }
+    change.mayEnd = open_ && !inDrawing;
+    return change;
+  }
+
   // An `hr` is a block element, and a rule unless it is in a drawing.
   const bool hr = SameButForCase(name, "hr");
   const bool rule = hr && !inDrawing;
@@ -731,8 +760,23 @@ BlockChange DocumentBlocks::Close() noexcept {
     const Level level = Load(index);
     if ((level.flags & kBlock) != 0) {
       change.boundary = true;
+      // A block open where an item that awaits its first block closes is the
+      // rule that the item itself is: such an item is not empty.
+      const bool rule = open_;
       if (open_) {
         EndBlock(change);
+      }
+      if ((level.flags & kAwaitsItem) != 0 && !rule && drawingFrom_ == kNone) {
+        // An item with nothing in it: a block of one empty line, which shows
+        // the item's marker unless that is none.
+        ElementStyle item;
+        stack_.Passes(index, item);
+        if (item.marker != StyleMarker::kNone) {
+          BeginBlock(false);
+          open_ = false;
+          floatOpen_ = false;
+          change.empty = true;
+        }
       }
       if (index >= filled_ && (level.flags & kHasHeight) != 0) {
         // It is empty, and the book gave it a height: a space.

@@ -36,13 +36,15 @@
 //        the marker's), and whether it is read from right to left (1); the
 //        multiple (2); six lengths of three bytes each (the line height, the
 //        indent, the two margins, the spaces before and after); and, for a
-//        block with a marker, the item's number (4). When the query byte's
-//        third bit is set, the book centers the block at the width of its
-//        space after, and when its fourth bit is set, the book justifies the
-//        block. Right after the record, the target queries the run
-//        whose style specifies nothing, as the pager does, and then the
-//        block's marker. Before the first record, the target queries a
-//        block whose record specifies nothing.
+//        block with a marker, the item's number (4), and the outer markers:
+//        how many, in the low two bits of a byte (1), and for each its marker
+//        in the low four bits of a byte (1), its number (2) and its offset
+//        (3). When the query byte's third bit is set, the book centers the
+//        block at the width of its space after, and when its fourth bit is
+//        set, the book justifies the block. Right after the record, the
+//        target queries the run whose style specifies nothing, as the pager
+//        does, and then the block's markers. Before the first record, the
+//        target queries a block whose record specifies nothing.
 //     1  a run of the block: its bits (1), its class (1), its size (2); and
 //        its language, the number in the query byte's upper six bits
 //     2  a picture: its declared height (3), the picture's width and height
@@ -83,10 +85,11 @@
 //       - for a block that the book centers, with the room that its width
 //         leaves divided between its margins before the setting clamps
 //         them;
-//       - and, for a list item whose marker would reach further past the
-//         page's text than the room beside it, narrower by the shortfall,
-//         but no narrower than a tenth of the page, with the marker measured
-//         in the number that the block's own run received;
+//       - and, for a list item whose markers would reach further past the
+//         page's text than the room beside it, narrower by the shortfall of
+//         the marker that reaches furthest, but no narrower than a tenth of
+//         the page, with the markers measured in the number that the block's
+//         own run received;
 //   - a block's lines are at least a pixel high, and as high as the block's
 //     multiple of its step or its length, clamped to their limits, which
 //     are multiples of the step. Where the record specifies nothing, or a
@@ -125,16 +128,19 @@
 //   - the setting counts the runs that fall back to the block's own face
 //     this way;
 //   - a picture is at least a pixel high and no higher than the page;
-//   - a block has a marker where its record specifies a known marker and
-//     the image has steps. The marker is its text, in the number that the
-//     block's own run received, ending a space of that face before the
-//     start of the first line, or, in a block read from right to left,
-//     beginning a space after the line's end. It is as wide as its text
-//     measures, or it is a picture with a box, of a disc, a circle or a
-//     square, exactly where the face itself has no glyph for the marker,
-//     whatever the face's fallback has. It reaches past the page's text no
-//     further than the room beside it, unless its lines are as narrow as
-//     they may be;
+//   - a block has a marker for each known marker that its record specifies,
+//     its item's own and then its outer ones, where the image has steps. A
+//     marker is its text, in the number that the block's own run received.
+//     The item's own ends a space of that face before the start of the
+//     first line, and an outer one a space before the start of its item, as
+//     a simple reference computation holds the item's margin, or of the
+//     marker before it, whichever is further out; or each begins a space
+//     after the same ends in a block read from right to left. A marker is as
+//     wide as its text measures, or it is a picture with a box, of a disc, a
+//     circle or a square, exactly where the face itself has no glyph for
+//     the marker, whatever the face's fallback has. No marker reaches past
+//     the page's text further than the room beside it, unless its lines are
+//     as narrow as they may be;
 //   - a block that is not a rule has no rule line. The target queries each
 //     block again as a rule shown as a line, which the book centers at the
 //     length of its space after where the block is read from right to
@@ -704,74 +710,137 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "the face a run is said to be wanted in is not the rules'");
   };
 
-  // How far the setting moves the current block's lines in for its marker,
-  // where `sides` holds the widths (`rest` and `first`) that its margins and
-  // indent leave them: by as much as the room beside the page falls short
-  // of the marker (measured in the number that the block's run whose style
-  // specifies nothing received), but no further than leaves the lines a
-  // tenth of the page.
-  const auto movedIn = [&](const PlainSides& sides) -> std::int64_t {
-    ListMarker marker;
-    if (margin == bn::layout::kAnyMargin || (block.style.has & bn::epub::kBlockMarker) == 0 ||
-        !setting.Marker(block, lastStyle, marker)) {
-      return 0;
+  // The current block's markers that have text, from its item's own outward:
+  // each with its marker, its text, and, for an outer one, the start side of
+  // its item before the lines are moved in, from the block's margins
+  // `marginLeft` and `marginRight` before they are held.
+  struct WantedMarker {
+    bn::epub::StyleMarker kind = bn::epub::StyleMarker::kNone;
+    std::string text;
+    bool own = false;
+    std::int64_t side = 0;
+  };
+  const auto wantedMarkers = [&](std::int64_t marginLeft, std::int64_t marginRight) {
+    std::vector<WantedMarker> wanted;
+    if ((block.style.has & bn::epub::kBlockMarker) == 0 || !any) {
+      return wanted;
     }
-    const std::int64_t space = measure.SpaceWidth(lastStyle) / FaceMeasure::kUnitsToAPixel;
     const bool fromRight = block.style.direction != 0;
-    const std::int64_t lacks = fromRight ? sides.firstLeft + sides.first + space + marker.advance - page - margin
-                                         : marker.advance + space - sides.firstLeft - margin;
+    const std::size_t outer = std::min<std::size_t>(block.style.outerMarkers, bn::epub::kMostOuterMarkers);
+    for (std::size_t entry = 0; entry <= outer; ++entry) {
+      const bool own = entry == 0;
+      const std::uint8_t kind = own ? block.style.marker : block.style.outer.at(entry - 1).marker;
+      std::array<char, bn::layout::kMostMarkerBytes> textRoom{};
+      const std::string_view text = bn::layout::MarkerText(
+          kind, own ? block.style.markerNumber : block.style.outer.at(entry - 1).number, textRoom);
+      if (text.empty()) {
+        continue;
+      }
+      WantedMarker one{.kind = static_cast<bn::epub::StyleMarker>(kind), .text = std::string(text), .own = own};
+      if (!own) {
+        const std::int64_t out = setting.Pixels(block.style.outer.at(entry - 1).offset);
+        const PlainSides item = SidesOf(page, marginLeft - (fromRight ? 0 : out), marginRight - (fromRight ? out : 0),
+                                        0, fromRight, spacing);
+        one.side = fromRight ? item.restLeft + item.rest : item.restLeft;
+      }
+      wanted.push_back(one);
+    }
+    return wanted;
+  };
+
+  // Where the setting places those markers, as wide as `got` says each is,
+  // with the lines moved in by `in` from `sides`: each a space beyond the
+  // start of the first line, of the marker before it, or of its item,
+  // whichever is furthest out.
+  const auto plainPens = [&](const std::vector<WantedMarker>& wanted, std::span<const ListMarker> got,
+                             const PlainSides& sides, std::int64_t in) {
+    const bool fromRight = block.style.direction != 0;
+    const std::int64_t space = measure.SpaceWidth(lastStyle) / FaceMeasure::kUnitsToAPixel;
+    std::int64_t side = fromRight ? sides.firstLeft + sides.first - in : sides.firstLeft + in;
+    std::vector<std::int64_t> pens;
+    for (std::size_t i = 0; i < wanted.size() && i < got.size(); ++i) {
+      if (!wanted[i].own) {
+        const std::int64_t item = wanted[i].side + (fromRight ? -in : in);
+        side = fromRight ? std::max(side, item) : std::min(side, item);
+      }
+      const std::int64_t pen = fromRight ? side + space : side - space - got[i].advance;
+      pens.push_back(pen);
+      side = fromRight ? pen + got[i].advance : pen;
+    }
+    return pens;
+  };
+
+  // How far the setting moves the current block's lines in for its markers,
+  // where `sides` holds the widths (`rest` and `first`) that its margins and
+  // indent leave them: by as much as the room beside the page falls short of
+  // the marker that reaches furthest (measured in the number that the
+  // block's run whose style specifies nothing received), but no further than
+  // leaves the lines a tenth of the page.
+  const auto movedIn = [&](const PlainSides& sides, std::int64_t marginLeft, std::int64_t marginRight) {
+    std::array<ListMarker, bn::layout::kMostMarkers> got;
+    const std::size_t count = setting.Markers(block, lastStyle, got);
+    const std::vector<WantedMarker> wanted = wantedMarkers(marginLeft, marginRight);
+    if (margin == bn::layout::kAnyMargin || count == 0 || count != wanted.size()) {
+      return std::int64_t{0};
+    }
+    const std::vector<std::int64_t> pens = plainPens(wanted, std::span<const ListMarker>(got).first(count), sides, 0);
+    const bool fromRight = block.style.direction != 0;
+    std::int64_t lacks = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+      lacks = std::max(lacks, fromRight ? pens[i] + got.at(i).advance - page - margin : -pens[i] - margin);
+    }
     return std::clamp<std::int64_t>(std::min(lacks, std::min(sides.rest, sides.first) - (page / 10)), 0, page);
   };
 
-  // Queries the current block's marker, in the number that the block's run
-  // whose style specifies nothing received.
-  const auto askMarker = [&]() {
-    ListMarker marker;
-    const bool shown = setting.Marker(block, lastStyle, marker);
-    std::array<char, bn::layout::kMostMarkerBytes> textRoom{};
-    const std::string_view text = bn::layout::MarkerText(block.style.marker, block.style.markerNumber, textRoom);
-    BN_FUZZ_CHECK(shown == ((block.style.has & bn::epub::kBlockMarker) != 0 && !text.empty() && any),
-                  "a block has a marker otherwise than its record and the image say");
-    if (!shown) {
+  // Queries the current block's markers, in the number that the block's run
+  // whose style specifies nothing received, where its lines were moved in by
+  // `in` from `sides`.
+  const auto askMarkers = [&](const PlainSides& sides, std::int64_t marginLeft, std::int64_t marginRight,
+                              std::int64_t in) {
+    std::array<ListMarker, bn::layout::kMostMarkers> got;
+    const std::size_t count = setting.Markers(block, lastStyle, got);
+    const std::vector<WantedMarker> wanted = wantedMarkers(marginLeft, marginRight);
+    BN_FUZZ_CHECK(count == wanted.size(), "a block has markers otherwise than its record and the image say");
+    if (count == 0 || count != wanted.size()) {
       return;
     }
-    BN_FUZZ_CHECK(marker.Text() == text && marker.style == lastStyle,
-                  "a marker is not its record's, or not in the block's own face");
-    // It ends a space of that face before the start of the first line, or
-    // begins a space after the line's end.
-    const std::int32_t space = measure.SpaceWidth(lastStyle) / FaceMeasure::kUnitsToAPixel;
+    const std::vector<std::int64_t> pens = plainPens(wanted, std::span<const ListMarker>(got).first(count), sides, in);
     const bn::layout::BlockPlace place = setting.PlaceOf(block);
-    BN_FUZZ_CHECK(block.style.direction != 0 ? marker.pen == std::int32_t{place.firstLeft} + place.firstWidth + space
-                                             : marker.pen + marker.advance + space == std::int32_t{place.firstLeft},
-                  "a marker does not stand a space from the block's first line");
-    if (margin != bn::layout::kAnyMargin) {
-      const std::int64_t past =
-          block.style.direction != 0 ? std::int64_t{marker.pen} + marker.advance - page : -std::int64_t{marker.pen};
-      BN_FUZZ_CHECK(past <= margin || std::min(place.firstWidth, place.restWidth) == page / 10,
-                    "a marker reaches past the room beside the page, and its lines could be moved further in");
+    for (std::size_t i = 0; i < count; ++i) {
+      const ListMarker& marker = got.at(i);
+      BN_FUZZ_CHECK(marker.Text() == wanted[i].text && marker.style == lastStyle,
+                    "a marker is not its record's, or not in the block's own face");
+      BN_FUZZ_CHECK(marker.pen == pens[i],
+                    "a marker does not stand a space beyond the first line, the marker before it or its item");
+      if (margin != bn::layout::kAnyMargin) {
+        const std::int64_t past =
+            block.style.direction != 0 ? std::int64_t{marker.pen} + marker.advance - page : -std::int64_t{marker.pen};
+        BN_FUZZ_CHECK(past <= margin || std::min(place.firstWidth, place.restWidth) == page / 10,
+                      "a marker reaches past the room beside the page, and its lines could be moved further in");
+      }
+      // A shape is text where the block's own face has a glyph for it,
+      // whatever the fallback face has, and a picture with a box where the
+      // face has none.
+      const bn::epub::StyleMarker kind = wanted[i].kind;
+      const std::uint32_t symbol = kind == bn::epub::StyleMarker::kDisc     ? 0x2022U
+                                   : kind == bn::epub::StyleMarker::kCircle ? 0x25E6U
+                                   : kind == bn::epub::StyleMarker::kSquare ? 0x25AAU
+                                                                            : 0U;
+      bn::draw::Glyph glyph;
+      const bool hasGlyph = measure.FaceOf(lastStyle).Find(symbol, glyph) && glyph.index != 0 && glyph.width != 0;
+      if (!marker.picture) {
+        BN_FUZZ_CHECK(symbol == 0 || hasGlyph, "a marker's shape is text that its face has no glyph for");
+        // As wide as its text measures.
+        const std::array<std::uint8_t, 1> ends{marker.size};
+        std::array<std::uint16_t, 1> widths{};
+        std::array<std::uint16_t, 1> hyphens{};
+        measure.Measure(wanted[i].text, lastStyle, ends, widths, hyphens);
+        BN_FUZZ_CHECK(marker.advance == widths[0] / FaceMeasure::kUnitsToAPixel, "a marker's text is not its width");
+        continue;
+      }
+      BN_FUZZ_CHECK(symbol != 0 && !hasGlyph && marker.width != 0 && marker.height != 0,
+                    "a marker is drawn as a picture that should not be, or of nothing");
     }
-    // A shape is text where the block's own face has a glyph for it,
-    // whatever the fallback face has, and a picture with a box where the
-    // face has none.
-    const auto kind = static_cast<bn::epub::StyleMarker>(block.style.marker);
-    const std::uint32_t symbol = kind == bn::epub::StyleMarker::kDisc     ? 0x2022U
-                                 : kind == bn::epub::StyleMarker::kCircle ? 0x25E6U
-                                 : kind == bn::epub::StyleMarker::kSquare ? 0x25AAU
-                                                                          : 0U;
-    bn::draw::Glyph glyph;
-    const bool hasGlyph = measure.FaceOf(lastStyle).Find(symbol, glyph) && glyph.index != 0 && glyph.width != 0;
-    if (!marker.picture) {
-      BN_FUZZ_CHECK(symbol == 0 || hasGlyph, "a marker's shape is text that its face has no glyph for");
-      // As wide as its text measures.
-      const std::array<std::uint8_t, 1> ends{marker.size};
-      std::array<std::uint16_t, 1> widths{};
-      std::array<std::uint16_t, 1> hyphens{};
-      measure.Measure(text, lastStyle, ends, widths, hyphens);
-      BN_FUZZ_CHECK(marker.advance == widths[0] / FaceMeasure::kUnitsToAPixel, "a marker's text is not its width");
-      return;
-    }
-    BN_FUZZ_CHECK(symbol != 0 && !hasGlyph && marker.width != 0 && marker.height != 0,
-                  "a marker is drawn as a picture that should not be, or of nothing");
   };
 
   // Queries the rule line of the current block, which is never a rule, and
@@ -981,6 +1050,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
           block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockMarker);
           block.style.marker = static_cast<std::uint8_t>(((formBits >> 3U) & 15U) - 1U);
           block.style.markerNumber = input.Number16() | (input.Number16() << 16U);
+          block.style.outerMarkers =
+              static_cast<std::uint8_t>(std::min<std::size_t>(input.Byte() & 3U, bn::epub::kMostOuterMarkers));
+          for (std::size_t i = 0; i < block.style.outerMarkers; ++i) {
+            bn::epub::OuterMarker& outer = block.style.outer.at(i);
+            outer.marker = static_cast<std::uint8_t>(input.Byte() & 15U);
+            outer.number = input.Number16();
+            outer.offset = LengthFrom(input);
+          }
         }
         BlockMeasures measures;
         setting.MeasureBlock(block, measures);
@@ -1026,7 +1103,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 measures.spaceAfter == std::clamp<std::int64_t>(setting.Pixels(block.style.spaceAfter), 0, mostSpace),
             "the space above or below a block is not its length, held to its limit");
         askRun(RunStyle{});
-        const std::int64_t in = movedIn(sides);
+        const std::int64_t in = movedIn(sides, marginLeft, marginRight);
         const std::int64_t leftIn = block.style.direction != 0 ? 0 : in;
         BN_FUZZ_CHECK(measures.restWidth == (sides.rest - in) * 4 && measures.firstWidth == (sides.first - in) * 4 &&
                           measures.left == (sides.restLeft + leftIn) * 4,
@@ -1048,7 +1125,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                           measures.hyphenCosts.beforeLastLine == SquareOfGap(gaps.beforeLastLine, step),
                       "a block's costs of hyphens are not the squares of the gaps chosen for its alignment, at its "
                       "step");
-        askMarker();
+        askMarkers(sides, marginLeft, marginRight, in);
         askRule();
         break;
       }

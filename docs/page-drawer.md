@@ -42,6 +42,7 @@ For each page, the viewer passes it the segment reader with the chapter open, th
   It is one of the page's eight pictures, and the drawer counts it as not placed where the page has eight already.
 - **The drawer places the marker before a list item** with the item's first line, if that line is on the page, as the face setting lays it out and positions it ([The face setting](face-setting.md#a-lists-marker)).
   It sits one space before the start of the line, on the line's baseline.
+  Where the block is also the first block of items around the item, the drawer places those items' markers on the same line, each outside its own item.
   It may reach into the margin as far as the panel's edge, and no further.
   The face setting knows the margin, and where an item's marker would reach past the panel's edge, it moves the item's lines inward by as far as the marker would reach past that edge.
   `bn-pages` lays out a page with no panel around it and leaves such an item's lines where the book puts them, so a page that holds such an item may end at a different place in `bn-pages`.

@@ -227,10 +227,17 @@
 // record), or where the lines beside it would be narrower than a tenth of the
 // page's text.
 //
-// The marker before an item of a list (Marker()) stands outside the item, as a
+// The marker before an item of a list (Markers()) stands outside the item, as a
 // CSS marker does by default: it ends one space of the block's own face before
 // the start of the item's first line, or, in a block read from right to left,
-// begins one space after the end of that line. A marker is its text
+// begins one space after the end of that line. Where the block is also the
+// first block of items around the item (epub::OuterMarker), each of their
+// markers stands on the same line, outside its own item: it ends one space
+// before the item's start side, where the setting holds the item's margin as
+// it holds the block's (HeldSides()), or one space before the marker inside it
+// if that marker reaches further out, so that no two markers overlap. In a
+// block read from right to left, each begins one space after its item's end
+// side, or after the marker inside it. A marker is its text
 // (layout/list_marker.h) in the block's own face: a number or letters, and a
 // disc, a circle or a square where the face itself has the character, U+2022,
 // U+25E6 or U+25AA. A shape that the face has no character for is drawn
@@ -243,13 +250,14 @@
 // baseline, with a quarter of the disc's width on either side. A marker whose
 // block leaves less room to its left than the marker takes reaches past the
 // page's text into the room that the panel has beside it
-// (ReadingChoices::pageMargin), and no further. Where that room is too small,
-// the setting moves the lines of the item's block in by the shortfall, from the
-// left, or from the right in a block read from right to left, but not so far
-// that they are narrower than a tenth of the page's text. MeasureBlock() works
-// this out, measuring the marker in the block's own face and assigning that
-// face its number at that point; and PlaceOf(), Dropped() and Marker() report
-// the block's lines where it moved them.
+// (ReadingChoices::pageMargin), and no further. Where that room is too small
+// for the marker that reaches furthest, the setting moves the lines of the
+// item's block, and the markers with them, in by the shortfall, from the left,
+// or from the right in a block read from right to left, but not so far that
+// they are narrower than a tenth of the page's text. MeasureBlock() works this
+// out, measuring the markers in the block's own face and assigning that face
+// its number at that point; and PlaceOf(), Dropped() and Markers() report the
+// block's lines where it moved them.
 //
 // A rule that the book shows as a line (epub::kBreakRuleLine) is drawn (Rule())
 // as a scene break is: a line one CSS pixel thick, which is a sixteenth of the
@@ -412,6 +420,10 @@ struct ListMarker {
   std::string_view Text() const noexcept { return {bytes.data(), size}; }
 };
 
+// The most markers before a block's first line: its item's, and those of the
+// items around that item whose first block it also is (epub::OuterMarker).
+inline constexpr std::size_t kMostMarkers = 1 + epub::kMostOuterMarkers;
+
 // The line a rule is drawn as (Rule()), in pixels: from the left edge of
 // the page's text, and down from the top of the rule's line.
 struct RuleLine {
@@ -546,13 +558,16 @@ class FaceSetting final : public BlockSetting {
                              const epub::StyleLength& height, const epub::SegmentPicture* picture,
                              DroppedPicture& dropped) const noexcept;
 
-  // The marker before the first line of a block that is the first block of a
-  // list item, and where it goes: `style` is the measure's number for the
-  // block's own face, which the pager gave the run whose style specifies
-  // nothing. Returns false, with no marker, for a block whose record has no
-  // marker or none that is known, or when there are no steps. It assigns the
-  // measure no face, and measures the marker's text.
-  [[nodiscard]] bool Marker(const epub::SegmentBlock& block, std::uint16_t style, ListMarker& marker) noexcept;
+  // The markers before the first line of a block that is the first block of a
+  // list item, and where each goes: the item's own, then those of the items
+  // around it whose first block the block also is, from the nearest outward.
+  // `style` is the measure's number for the block's own face, which the pager
+  // gave the run whose style specifies nothing. Fills `markers` and returns how
+  // many it filled, leaving out each marker that is none or not known: none
+  // for a block whose record has no marker, or when there are no steps. It
+  // assigns the measure no face, and measures the markers' text.
+  std::size_t Markers(const epub::SegmentBlock& block, std::uint16_t style,
+                      std::span<ListMarker, kMostMarkers> markers) noexcept;
 
   // The line that a rule is drawn as, in the rule's line, which is `lineHeight`
   // high and whose `left` and `room` are its ChapterLine's: in a row of a table
@@ -606,8 +621,14 @@ class FaceSetting final : public BlockSetting {
     std::int64_t rest = 0;
   };
   // A block's sides, with the lines of a block with a marker moved in by
-  // itemIn_.
-  Sides SidesOf(const epub::BlockStyle& said) const noexcept;
+  // itemIn_; or with the start side `out` pixels further out before the
+  // margins are held, which is where an outer item's start side is.
+  Sides SidesOf(const epub::BlockStyle& said, std::int64_t out = 0) const noexcept;
+  // The shape and the text of the marker `kind` (an epub::StyleMarker, as its
+  // number) of the item numbered `number`, in the measure's number `style`,
+  // with its pen at 0. Returns false, with no marker, for a marker that is
+  // none or not known.
+  bool Shape(std::uint8_t kind, std::uint32_t number, std::uint16_t style, ListMarker& marker) noexcept;
   // How far the lines of a block are to be moved in for its marker to stay
   // within the page's margin, in pixels: 0 for a block with no marker. Assigns
   // the block's own face its number.

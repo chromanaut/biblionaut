@@ -2284,17 +2284,33 @@ class MarkerTest : public testing::Test {
     return block;
   }
 
-  // The marker of a block, as the viewer requests it: in the number of the
+  // The markers of a block, as the viewer requests them: in the number of the
   // block's own face, which the setting assigns a run that specifies nothing.
-  ListMarker MarkerOf(const SegmentBlock& block, bool expected = true) {
+  std::vector<ListMarker> MarkersOf(const SegmentBlock& block) {
     BlockMeasures measures;
     setting_.MeasureBlock(block, measures);
     RunMeasures run;
     setting_.MeasureRun(block, RunStyle{}, run);
     own_ = run.style;
-    ListMarker marker;
-    EXPECT_EQ(setting_.Marker(block, own_, marker), expected);
-    return marker;
+    std::array<ListMarker, bn::layout::kMostMarkers> markers;
+    const std::size_t count = setting_.Markers(block, own_, markers);
+    return {markers.begin(), markers.begin() + static_cast<std::ptrdiff_t>(count)};
+  }
+
+  // The marker of a block with one marker at most.
+  ListMarker MarkerOf(const SegmentBlock& block, bool expected = true) {
+    const std::vector<ListMarker> markers = MarkersOf(block);
+    EXPECT_EQ(markers.size(), expected ? 1U : 0U);
+    return markers.empty() ? ListMarker{} : markers.front();
+  }
+
+  // Gives a block the marker of an item around its own: `marker`, numbered
+  // `number`, whose start side is `out` of a book's pixels out from the
+  // block's.
+  static void AddOuter(SegmentBlock& block, StyleMarker marker, std::uint32_t number, std::int16_t out) {
+    block.style.outer.at(block.style.outerMarkers) = {
+        .marker = std::to_underlying(marker), .number = number, .offset = {.em = 0, .px = out, .percent = 0}};
+    ++block.style.outerMarkers;
   }
 
   std::vector<std::uint8_t> image_;
@@ -2508,8 +2524,113 @@ TEST_F(MarkerTest, ReturnsNoMarkerWithoutSteps) {
                                 .spacing = bn::layout::kNoSpacingLimits,
                                 .raggedHyphens = bn::layout::kRaggedHyphens,
                                 .justifiedHyphens = bn::layout::kJustifiedHyphens}));
-  ListMarker marker;
-  EXPECT_FALSE(setting_.Marker(Item(StyleMarker::kDecimal, 3), 0, marker));
+  std::array<ListMarker, bn::layout::kMostMarkers> markers;
+  EXPECT_EQ(setting_.Markers(Item(StyleMarker::kDecimal, 3), 0, markers), 0U);
+}
+
+TEST_F(MarkerTest, PlacesTheMarkerOfAnOuterItemOnTheSameLineASpaceOutsideThatItem) {
+  Open(true);
+  // A disc ends a space before the line, at 37. The outer item's side is 40
+  // of a book's pixels further out, at 0, and its "3." ends a space before it.
+  SegmentBlock block = Item(StyleMarker::kDisc, 1);
+  AddOuter(block, StyleMarker::kDecimal, 3, 320);
+  const std::vector<ListMarker> markers = MarkersOf(block);
+  ASSERT_EQ(markers.size(), 2U);
+  EXPECT_EQ(markers[0].Text(), "\xE2\x80\xA2");
+  EXPECT_EQ(markers[0].pen, 50 - 5 - 8);
+  EXPECT_EQ(markers[1].Text(), "3.");
+  EXPECT_EQ(markers[1].style, own_);
+  EXPECT_EQ(markers[1].advance, 13);
+  EXPECT_EQ(markers[1].pen, 0 - 5 - 13);
+  // The side of an item further out would be left of the page's text, where
+  // no margin reaches, so its marker ends a space before the "3.".
+  AddOuter(block, StyleMarker::kUpperAlpha, 2, 480);
+  const std::vector<ListMarker> three = MarkersOf(block);
+  ASSERT_EQ(three.size(), 3U);
+  EXPECT_EQ(three[2].Text(), "B.");
+  EXPECT_EQ(three[2].pen, -18 - 5 - three[2].advance);
+}
+
+TEST_F(MarkerTest, KeepsAnOuterMarkerASpaceOutsideTheMarkerInsideIt) {
+  Open(true);
+  // The outer item's side, at 40, is inside the disc, which begins at 37: the
+  // "3." ends a space before the disc instead, so that they do not overlap.
+  SegmentBlock block = Item(StyleMarker::kDisc, 1);
+  AddOuter(block, StyleMarker::kDecimal, 3, 64);
+  const std::vector<ListMarker> markers = MarkersOf(block);
+  ASSERT_EQ(markers.size(), 2U);
+  EXPECT_EQ(markers[1].pen, 37 - 5 - 13);
+  // Where the item's own marker is none, the outer one ends a space before
+  // the line or its item, whichever is further out.
+  SegmentBlock none = Item(StyleMarker::kNone, 1);
+  AddOuter(none, StyleMarker::kDecimal, 3, 64);
+  const std::vector<ListMarker> alone = MarkersOf(none);
+  ASSERT_EQ(alone.size(), 1U);
+  EXPECT_EQ(alone[0].Text(), "3.");
+  EXPECT_EQ(alone[0].pen, 40 - 5 - 13);
+  // An outer marker that is none is left out.
+  SegmentBlock blank = Item(StyleMarker::kDisc, 1);
+  AddOuter(blank, StyleMarker::kNone, 3, 320);
+  EXPECT_EQ(MarkersOf(blank).size(), 1U);
+}
+
+TEST_F(MarkerTest, HoldsAnOuterItemsMarginAsItHoldsTheBlocks) {
+  Open(true);
+  ASSERT_TRUE(setting_.Choose({.kind = FaceRole::kSerif,
+                               .size = 20,
+                               .body = BodyClass::kSerif,
+                               .pageWidth = 400,
+                               .pageHeight = 600,
+                               .spacing = bn::layout::SpacingLimits{},
+                               .raggedHyphens = bn::layout::kRaggedHyphens,
+                               .justifiedHyphens = bn::layout::kJustifiedHyphens}));
+  // The block's 250 pixels are held at 60, 15% of the page. The outer item's
+  // side, 245 further out, is at 5, which needs no holding.
+  SegmentBlock block = Item(StyleMarker::kDisc, 1);
+  block.style.marginLeft = {.em = 0, .px = 1600, .percent = 0};
+  AddOuter(block, StyleMarker::kDecimal, 3, 1568);
+  ASSERT_EQ(setting_.PlaceOf(block).firstLeft, 60);
+  const std::vector<ListMarker> markers = MarkersOf(block);
+  ASSERT_EQ(markers.size(), 2U);
+  EXPECT_EQ(markers[0].pen, 60 - 5 - 8);
+  EXPECT_EQ(markers[1].pen, 5 - 5 - 13);
+}
+
+TEST_F(MarkerTest, MovesTheItemInForTheMarkerThatReachesFurthest) {
+  Open(true);
+  ASSERT_TRUE(setting_.Choose({.kind = FaceRole::kSerif,
+                               .size = 20,
+                               .body = BodyClass::kSerif,
+                               .pageWidth = 400,
+                               .pageHeight = 600,
+                               .pageMargin = 8,
+                               .spacing = bn::layout::kNoSpacingLimits,
+                               .raggedHyphens = bn::layout::kRaggedHyphens,
+                               .justifiedHyphens = bn::layout::kJustifiedHyphens}));
+  // The "3." would begin 18 left of the page's text, 10 past the 8 beside it:
+  // the lines move in by 10, and both markers with them.
+  SegmentBlock block = Item(StyleMarker::kDisc, 1);
+  AddOuter(block, StyleMarker::kDecimal, 3, 320);
+  const std::vector<ListMarker> markers = MarkersOf(block);
+  ASSERT_EQ(markers.size(), 2U);
+  EXPECT_EQ(setting_.PlaceOf(block).firstLeft, 60);
+  EXPECT_EQ(markers[0].pen, 60 - 5 - 8);
+  EXPECT_EQ(markers[1].pen, -8);
+}
+
+TEST_F(MarkerTest, PlacesAnOuterMarkerASpaceAfterItsItemInABlockReadFromRightToLeft) {
+  Open(true);
+  // The block's right side is 50 in from the page's, at 350, and the outer
+  // item's is 40 of a book's pixels further right, at the page's.
+  SegmentBlock block = Item(StyleMarker::kDisc, 1, true);
+  block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockMarginRight);
+  block.style.marginLeft = {};
+  block.style.marginRight = {.em = 0, .px = 320, .percent = 0};
+  AddOuter(block, StyleMarker::kDecimal, 3, 320);
+  const std::vector<ListMarker> markers = MarkersOf(block);
+  ASSERT_EQ(markers.size(), 2U);
+  EXPECT_EQ(markers[0].pen, 350 + 5);
+  EXPECT_EQ(markers[1].pen, 400 + 5);
 }
 
 }  // namespace

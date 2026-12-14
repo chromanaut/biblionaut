@@ -511,6 +511,53 @@ TEST(ChapterImport, WritesALineFeedForABrAndNoWhiteSpaceBesideIt) {
   EXPECT_EQ(f.blocks.at(2).characters, 1U);
 }
 
+TEST(ChapterImport, WritesAZeroWidthSpaceForAWbrAfterTheBlocksFirstText) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p><wbr/>super<wbr/>cali <wbr/>fragi<b><wbr/>listic</b><wbr/></p><div><wbr/></div>"
+                          "<pre>  <wbr/>as<wbr/> written</pre><p>a<br/><wbr/>b<span style='display: none'><wbr/></span>"
+                          "c</p>")),
+            ImportStatus::kOk);
+  // Not before the block's first text, nor in a hidden element; anywhere else, with the space that white space
+  // before it became, and in the style of the text where it stands.
+  EXPECT_EQ(f.Texts(), Strings({"super\xE2\x80\x8B"
+                                "cali \xE2\x80\x8B"
+                                "fragi{1/0/0/0/1000}\xE2\x80\x8Blistic{0/0/0/0/1000}\xE2\x80\x8B",
+                                "{0/0/3/0/1000}  as\xE2\x80\x8B written",
+                                "a\\n\xE2\x80\x8B"
+                                "bc"}));
+}
+
+TEST(ChapterImport, WritesEachOptionOfASelectAsABlockOfItsOwn) {
+  ImportFixture f;
+  ASSERT_EQ(
+      f.Import(Page("<p>Pick <select><option>one</option><optgroup label='more'><option>two</option>"
+                    "<option>three</option></optgroup></select> now.</p><datalist><option>none</option></datalist>")),
+      ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"Pick", "one", "two", "three", "now."}));
+}
+
+TEST(ChapterImport, WritesTheMarkersOfOuterItemsAndABlockForAnEmptyItem) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<ol><li><ul><li>one</li></ul></li><li></li><li>three</li></ol>")), ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"one", "\\n", "three"}));
+  ASSERT_EQ(f.blocks.size(), 3U);
+  // The first block of both items has both markers: a circle, and the outer
+  // item's "1.", whose side is the inner list's padding further out.
+  const BlockStyle& first = f.blocks[0].style;
+  EXPECT_EQ(first.marker, 2);  // Circle.
+  EXPECT_EQ(first.markerNumber, 1U);
+  ASSERT_EQ(first.outerMarkers, 1);
+  EXPECT_EQ(first.outer[0].marker, 4);  // Decimal.
+  EXPECT_EQ(first.outer[0].number, 1U);
+  EXPECT_TRUE(first.outer[0].offset == (StyleLength{.em = 0, .px = 320, .percent = 0}));
+  // The empty item is a list item of one empty line, with its marker.
+  EXPECT_EQ(f.blocks[1].kind, SegmentBlockKind::kListItem);
+  EXPECT_EQ(f.blocks[1].style.marker, 4);
+  EXPECT_EQ(f.blocks[1].style.markerNumber, 2U);
+  EXPECT_EQ(f.blocks[1].style.outerMarkers, 0);
+  EXPECT_EQ(f.blocks[2].style.markerNumber, 3U);
+}
+
 TEST(ChapterImport, KeepsAPresTextAsWrittenExceptWhiteSpaceBeforeItsFirstText) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<pre>\n\n  first line\n    second\tline  \n\n  third\n</pre><pre>one</pre>"

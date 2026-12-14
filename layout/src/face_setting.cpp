@@ -230,12 +230,13 @@ std::int32_t FaceSetting::Pixels(const epub::StyleLength& length) const noexcept
   return static_cast<std::int32_t>((halfUp >= 0 ? halfUp : halfUp - (kPartsToAPixel - 1)) / kPartsToAPixel);
 }
 
-FaceSetting::Sides FaceSetting::SidesOf(const epub::BlockStyle& said) const noexcept {
+FaceSetting::Sides FaceSetting::SidesOf(const epub::BlockStyle& said, std::int64_t out) const noexcept {
   const std::int64_t page = choices_.pageWidth;
   SideMargins margins{.left = Pixels(said.marginLeft), .right = Pixels(said.marginRight)};
   if (IsCentered(said)) {
     margins = CenteredMargins(margins.left, margins.right, Pixels(said.width), page);
   }
+  (said.direction != 0 ? margins.right : margins.left) -= out;
   // The indent moves the first line in from the start side, which leaves its
   // left edge in place in a block read from right to left.
   const BlockSides held =
@@ -264,14 +265,17 @@ std::uint16_t FaceSetting::ItemIn(const epub::SegmentBlock& block) noexcept {
   if ((block.style.has & epub::kBlockMarker) == 0 || choices_.pageMargin == kAnyMargin || stepCount_ == 0) {
     return 0;
   }
-  ListMarker marker;
-  if (!Marker(block, OwnNumber(block), marker)) {
-    return 0;
+  std::array<ListMarker, kMostMarkers> markers;
+  const std::size_t count = Markers(block, OwnNumber(block), markers);
+  // How far the marker that reaches furthest would reach past the room beside
+  // the page's text.
+  std::int64_t past = 0;
+  for (std::size_t i = 0; i < count; ++i) {
+    const ListMarker& marker = markers[i];
+    past = std::max(past, block.style.direction != 0
+                              ? std::int64_t{marker.pen} + marker.advance - choices_.pageWidth - choices_.pageMargin
+                              : -std::int64_t{marker.pen} - choices_.pageMargin);
   }
-  // How far the marker would reach past the room beside the page's text.
-  const std::int64_t past = block.style.direction != 0
-                                ? std::int64_t{marker.pen} + marker.advance - choices_.pageWidth - choices_.pageMargin
-                                : -std::int64_t{marker.pen} - choices_.pageMargin;
   const Sides sides = SidesOf(block.style);
   const std::int64_t most = std::min(sides.rest, sides.first) - (std::int64_t{choices_.pageWidth} / 10);
   return static_cast<std::uint16_t>(std::clamp<std::int64_t>(std::min(past, most), 0, 65535));
@@ -661,22 +665,55 @@ void FaceSetting::MeasureDroppedPicture(const epub::SegmentBlock& block, const e
   }
 }
 
-bool FaceSetting::Marker(const epub::SegmentBlock& block, std::uint16_t style, ListMarker& marker) noexcept {
-  marker = ListMarker{};
-  if ((block.style.has & epub::kBlockMarker) == 0 || stepCount_ == 0) {
-    return false;
+std::size_t FaceSetting::Markers(const epub::SegmentBlock& block, std::uint16_t style,
+                                 std::span<ListMarker, kMostMarkers> markers) noexcept {
+  const epub::BlockStyle& said = block.style;
+  if ((said.has & epub::kBlockMarker) == 0 || stepCount_ == 0) {
+    return 0;
   }
-  const std::string_view text = MarkerText(block.style.marker, block.style.markerNumber, marker.bytes);
+  const bool fromRight = said.direction != 0;
+  const std::int32_t space = measure_.SpaceWidth(style) / FaceMeasure::kUnitsToAPixel;
+  const BlockPlace place = PlaceOf(block);
+  // The side that the next marker stands a space beyond: the start of the
+  // first line, and then the start of the last marker placed.
+  std::int32_t side = fromRight ? std::int32_t{place.firstLeft} + place.firstWidth : std::int32_t{place.firstLeft};
+  const std::size_t outer = std::min<std::size_t>(said.outerMarkers, epub::kMostOuterMarkers);
+  std::size_t count = 0;
+  for (std::size_t which = 0; which <= outer; ++which) {
+    ListMarker& marker = markers[count];
+    const bool own = which == 0;
+    if (!Shape(own ? said.marker : said.outer[which - 1].marker, own ? said.markerNumber : said.outer[which - 1].number,
+               style, marker)) {
+      continue;
+    }
+    if (!own) {
+      // The item's start side, with the item's margin held as the block's
+      // margins are; or the start of the marker inside it, if that is
+      // further out.
+      const Sides item = SidesOf(said, Pixels(said.outer[which - 1].offset));
+      side = fromRight ? std::max<std::int32_t>(side, static_cast<std::int32_t>(item.restLeft + item.rest))
+                       : std::min<std::int32_t>(side, static_cast<std::int32_t>(item.restLeft));
+    }
+    marker.pen = fromRight ? side + space : side - space - marker.advance;
+    side = fromRight ? marker.pen + marker.advance : marker.pen;
+    ++count;
+  }
+  return count;
+}
+
+bool FaceSetting::Shape(std::uint8_t kind, std::uint32_t number, std::uint16_t style, ListMarker& marker) noexcept {
+  marker = ListMarker{};
+  const std::string_view text = MarkerText(kind, number, marker.bytes);
   if (text.empty()) {
     return false;
   }
   marker.size = static_cast<std::uint8_t>(text.size());
   marker.style = style;
-  const auto kind = static_cast<epub::StyleMarker>(block.style.marker);
-  const std::uint32_t symbol = kind == epub::StyleMarker::kDisc     ? 0x2022U
-                               : kind == epub::StyleMarker::kCircle ? 0x25E6U
-                               : kind == epub::StyleMarker::kSquare ? 0x25AAU
-                                                                    : 0U;
+  const auto which = static_cast<epub::StyleMarker>(kind);
+  const std::uint32_t symbol = which == epub::StyleMarker::kDisc     ? 0x2022U
+                               : which == epub::StyleMarker::kCircle ? 0x25E6U
+                               : which == epub::StyleMarker::kSquare ? 0x25AAU
+                                                                     : 0U;
   // Whether the block's own face has a glyph for a character, which is never
   // glyph 0, the face's glyph for a missing character. The setting does not
   // consult the fallback face: it draws a shape that the face has no glyph for
@@ -698,9 +735,9 @@ bool FaceSetting::Marker(const epub::SegmentBlock& block, std::uint16_t style, L
     marker.advance = static_cast<std::uint16_t>(widths[0] / FaceMeasure::kUnitsToAPixel);
   } else {
     marker.picture = true;
-    marker.shape = kind == epub::StyleMarker::kCircle   ? draw::MarkerShape::kCircle
-                   : kind == epub::StyleMarker::kSquare ? draw::MarkerShape::kSquare
-                                                        : draw::MarkerShape::kDisc;
+    marker.shape = which == epub::StyleMarker::kCircle   ? draw::MarkerShape::kCircle
+                   : which == epub::StyleMarker::kSquare ? draw::MarkerShape::kSquare
+                                                         : draw::MarkerShape::kDisc;
     if (hasBullet) {
       marker.width = bullet.width;
       marker.height = bullet.height;
@@ -728,10 +765,6 @@ bool FaceSetting::Marker(const epub::SegmentBlock& block, std::uint16_t style, L
       marker.height = static_cast<std::uint8_t>(across);
     }
   }
-  const std::int32_t space = measure_.SpaceWidth(style) / FaceMeasure::kUnitsToAPixel;
-  const BlockPlace place = PlaceOf(block);
-  marker.pen = block.style.direction != 0 ? std::int32_t{place.firstLeft} + place.firstWidth + space
-                                          : std::int32_t{place.firstLeft} - space - marker.advance;
   return true;
 }
 

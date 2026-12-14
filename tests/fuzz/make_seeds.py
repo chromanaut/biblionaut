@@ -1825,6 +1825,16 @@ def css_rules_seeds() -> None:
     seed("more-classes-than-are-looked-at", 0, b".c0 { float: left } .c15 { width: 1px } .late { height: 1px }",
          b"<p|class|" + b" ".join(b"c%d" % n for n in range(16)) + b" late\n>\n<p|class|late c0 c0\n")
     seed("what-is-asked-and-is-not-so", 0, RULES_SHEET, RULES_ASKING_SHEET, RULES_DOCUMENT)
+    # Items nested directly in items, more deeply than a block keeps the
+    # markers of, and from right to left; empty items, one of them a rule's
+    # and one whose marker is none; and places where a line may end, and the
+    # options of a `select`.
+    seed("nested-and-empty-items", 0, b"ul { padding-left: 2em } li { margin-left: 3px } .n { list-style-type: none }",
+         b"<ol\n<li\n<ul\n<li\n<ol\n<li\n<ul\n<li\n<ol\n<li\n\"five deep\n>\n>\n>\n>\n>\n>\n>\n>\n>\n>\n"
+         b"<div|dir|rtl\n<ul\n<li\n<ol\n<li\n\"right to left\n>\n>\n>\n>\n>\n"
+         b"<ul\n<li\n>\n<li\n\" \n<span\n>\n>\n<li\n<hr\n>\n>\n<hr|style|display: list-item\n>\n<li|class|n\n>\n"
+         b"<li\n<ul\n<li\n>\n>\n>\n>\n"
+         b"<p\n\"a long\n<wbr\n>\n\"word\n<select\n<option\n\"one\n>\n<optgroup\n<option\n\"two\n>\n>\n>\n>\n")
     # A selector part of a higher kind outranks any number of a lower kind:
     # a class outranks eight element names, and an id outranks every class
     # that a selector can have.
@@ -2666,8 +2676,10 @@ def face_setting_seeds() -> None:
 
     def block(size: int = 1000, *, multiple: int | None = None, line: bytes | None = None, indent: bytes = b"",
               left: bytes = b"", right: bytes = b"", before: bytes = b"", after: bytes = b"",
-              heading: bool = False, marker: int | None = None, number: int = 1, from_right: bool = False) -> bytes:
-        """`marker` is the marker as a record stores it, or None for no marker."""
+              heading: bool = False, marker: int | None = None, number: int = 1, from_right: bool = False,
+              outer: tuple = ()) -> bytes:
+        """`marker` is the marker as a record stores it, or None for no marker. `outer` holds the markers of the
+        items around the block's own, nearest first, each as its marker, its number and its length."""
         form = ((1 if multiple is not None or line is not None else 0) | (2 if multiple is not None else 0)
                 | (4 if heading else 0) | ((marker + 1) << 3 if marker is not None else 0)
                 | (0x80 if from_right else 0))
@@ -2675,7 +2687,10 @@ def face_setting_seeds() -> None:
         written += struct.pack("<H", multiple) if multiple is not None else b""
         for one in (line or b"", indent, left, right, before, after):
             written += one or length()
-        written += struct.pack("<I", number) if marker is not None else b""
+        if marker is not None:
+            written += struct.pack("<I", number) + bytes([len(outer)])
+            for kind, outer_number, offset in outer:
+                written += bytes([kind]) + struct.pack("<H", outer_number) + offset
         return written
 
     def run(bits: int = 0, family: int = 0, size: int = 1000) -> bytes:
@@ -2732,6 +2747,23 @@ def face_setting_seeds() -> None:
                                                               (b"", b"", 1, 1), (b"", b"", 2, 1)))
               + block(marker=8, number=1994, from_right=True) + run(0)
               + block(right=length(0, 0, 95), marker=8, number=3888) + run(0))
+    # The first blocks of nested items, with the markers of the items around them: an outer item whose start side
+    # is further out than the marker inside it, and one whose start side is not; three outer items; outer markers
+    # that are none or unknown; lengths in em and percent, and one that is negative; and the same read from right
+    # to left. With as much room beside the page as any marker needs, and with 8 pixels.
+    nested = ((length(0, 80), 1, 1, ((4, 3, length(0, 40)),)),
+              (length(0, 50), 4, 12, ((6, 2, length(0, 4)),)),
+              (length(0, 120), 2, 1, ((4, 12, length(0, 40)), (8, 1994, length(0, 80)), (1, 1, length(0, 120)))),
+              (length(0, 80), 0, 1, ((0, 3, length(0, 40)), (14, 3, length(0, 60)), (7, 26, length(0, 80)))),
+              (length(2, 0, 5), 3, 4, ((4, 7, length(1)), (5, 9, length(0, 0, 5)))),
+              (length(0, 40), 4, 1, ((4, 2, length(0, -20)),)))
+    for beside, name in ((0, "any-room"), (2, "8-pixels")):
+        write("face_setting", f"markers-of-outer-items-with-{name}-beside-the-page",
+              head(size=30, beside=beside)
+              + b"".join(block(left=side, marker=marker, number=number, outer=outer) + run(0)
+                         for side, marker, number, outer in nested)
+              + b"".join(block(right=side, marker=marker, number=number, outer=outer, from_right=True) + run(0)
+                         for side, marker, number, outer in nested))
     write("face_setting", "margins-and-an-indent",
           head() + block(left=length(1), right=length(0, 2), indent=length(0, 0, 3))
           + block(indent=length(-2)) + block(left=length(-9), right=length(0, 0, -90))
@@ -4733,6 +4765,12 @@ def chapter_import_seeds() -> None:
     seed("what-text-is-not", is_not, sheets=not_sheet)
     seed("capitals", capitals)
     seed("blocks", blocks)
+    seed("nested-and-empty-items-and-places-to-break",
+         "<ol><li><ul><li><ol><li><ul><li><ol><li>Five deep</li></ol></li></ul></li></ol></li></ul></li><li></li>"
+         "<li> <span></span> </li><li><hr/></li><hr style='display: list-item'/><li style='list-style-type: none'/>"
+         "</ol><div dir='rtl'><ul><li><ol><li>Right to left</li></ol></li></ul></div>"
+         "<p>A long<wbr/>word<wbr/>with places<wbr>to</wbr> break.</p><p>Pick <select><option>one</option>"
+         "<optgroup label='more'><option>two</option></optgroup></select> now.</p>")
     seed("tables", "<table><td>Outside a row</td><thead><tr><th colspan='2'>Two wide</th><th rowspan='3'>High</th></tr>"
          "</thead><tbody><tr><td rowspan='2'>Two high<p>A paragraph</p></td><td>Beside</td></tr><tr><td colspan='x'>"
          "No number<td>in a cell</td></td></tr></tbody><tr><td><table><tr><td>Inner</td></tr></table>After</td></tr>"

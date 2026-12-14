@@ -15,6 +15,7 @@ One firmware runs on both the X4 and the X3: at startup it detects which of the 
 The X4 and the X3 have seven buttons, wired the same way on both.
 Six of them share two analog pins and cannot raise an interrupt, so `hw/xteink` reads them every 5 ms, debounces the readings and turns them into events: pressed, released, held (`core/input.h`).
 An event carries the time at which the hardware layer first saw the change.
+Every board's input shares the timer, the queue of events and the counts that the metrics report (`hw/esp32/polled_input.h`), and adds only what it reads.
 A button that is already down when the first readings settle produces no event, not even its release, until it has been released: the Power button that starts or wakes the device is usually still down then, and its hold would otherwise put the device straight back to sleep.
 
 Until there are pages to show, the application shows a test pattern, and the buttons step through its four pictures (`reader/pattern_viewer.h`):

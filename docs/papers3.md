@@ -36,7 +36,7 @@ GPIO45 powers the panel's logic, and GPIO46 switches on the voltages that drive 
 
 ## Touch
 
-The touch panel reports where a finger lands, and the screen decides what a touch there does (`hw/papers3/input.cpp`).
+The touch panel reports where a finger lands, and the screen decides what a touch there does (`hw/papers3/input.cpp`, and `hw/parts/gt911.h` for the controller).
 When a finger lands, the input queues a touch event with the place on the page, in thousandths of the way across and down (`core::InputEventKind::kTouch`).
 As the finger slides, it queues move events, and when the finger lifts, a lift event, as the T5's input does ([The buttons and touch](t5.md#the-buttons-and-touch)).
 A finger counts as lifted when a report shows no finger on the panel, or when no report has come for 100 ms.

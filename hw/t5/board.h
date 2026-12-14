@@ -2,6 +2,7 @@
 
 #include <driver/i2c_master.h>
 
+#include <array>
 #include <cstdint>
 
 // LilyGo's T5 S3 Pro Lite (board H752-01): the parts of the board that the
@@ -36,6 +37,10 @@ bool IsT5() noexcept;
 
 // The I2C bus, once IsT5() has detected a T5; null if it has not.
 i2c_master_bus_handle_t T5Bus() noexcept;
+
+// The addresses at which the touch controller may answer, in the order in
+// which the input and the startup report try them (parts/gt911.h).
+inline constexpr std::array<std::uint8_t, 2> kT5TouchAddresses = {0x5D, 0x14};
 
 // Reads the expander's input port 1 now: the user key is bit 2, low while it
 // is down. Returns false if the port could not be read.

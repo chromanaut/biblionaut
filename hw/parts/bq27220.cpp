@@ -1,4 +1,4 @@
-#include "esp32/battery_gauge.h"
+#include "parts/bq27220.h"
 
 #include <driver/i2c_master.h>
 #include <esp_err.h>
@@ -6,14 +6,13 @@
 #include <array>
 #include <cstdint>
 
+#include "esp32/bring_up.h"
+
 namespace bn::hw {
 
 namespace {
 
 constexpr std::uint8_t kAddress = 0x55;
-constexpr std::uint32_t kClockHz = 400000;
-// A timeout shorter than FreeRTOS's tick counts as none.
-constexpr int kTimeoutMs = 20;
 
 // The gauge's standard commands, each two bytes (SLUUBD4A, table 2-1).
 constexpr std::uint8_t kTemperature = 0x06;  // Tenths of a kelvin.
@@ -28,7 +27,7 @@ constexpr std::int32_t kZeroCelsiusInTenthsOfKelvin = 2732;
 
 }  // namespace
 
-bool BatteryGauge::Start(i2c_master_bus_handle_t bus) noexcept {
+bool Bq27220::Start(i2c_master_bus_handle_t bus) noexcept {
   if (device_ != nullptr) {
     return true;
   }
@@ -38,7 +37,7 @@ bool BatteryGauge::Start(i2c_master_bus_handle_t bus) noexcept {
   i2c_device_config_t config = {};
   config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
   config.device_address = kAddress;
-  config.scl_speed_hz = kClockHz;
+  config.scl_speed_hz = kBoardI2cHz;
   if (i2c_master_bus_add_device(bus, &config, &device_) != ESP_OK) {
     device_ = nullptr;
     return false;
@@ -46,21 +45,21 @@ bool BatteryGauge::Start(i2c_master_bus_handle_t bus) noexcept {
   return true;
 }
 
-bool BatteryGauge::Word(std::uint8_t command, std::uint16_t& value) noexcept {
+bool Bq27220::Word(std::uint8_t command, std::uint16_t& value) noexcept {
   if (device_ == nullptr) {
     return false;
   }
   std::array<std::uint8_t, 2> bytes{};
-  if (i2c_master_transmit_receive(device_, &command, 1, bytes.data(), bytes.size(), kTimeoutMs) != ESP_OK) {
+  if (i2c_master_transmit_receive(device_, &command, 1, bytes.data(), bytes.size(), kBoardI2cTimeoutMs) != ESP_OK) {
     return false;
   }
   value = static_cast<std::uint16_t>(unsigned{bytes[0]} | (unsigned{bytes[1]} << 8U));
   return true;
 }
 
-bool BatteryGauge::Millivolts(std::uint16_t& millivolts) noexcept { return Word(kVoltage, millivolts); }
+bool Bq27220::Millivolts(std::uint16_t& millivolts) noexcept { return Word(kVoltage, millivolts); }
 
-bool BatteryGauge::Milliamps(std::int16_t& milliamps) noexcept {
+bool Bq27220::Milliamps(std::int16_t& milliamps) noexcept {
   std::uint16_t word = 0;
   if (!Word(kCurrent, word)) {
     return false;
@@ -69,11 +68,11 @@ bool BatteryGauge::Milliamps(std::int16_t& milliamps) noexcept {
   return true;
 }
 
-bool BatteryGauge::RemainingMah(std::uint16_t& mah) noexcept { return Word(kRemaining, mah); }
+bool Bq27220::RemainingMah(std::uint16_t& mah) noexcept { return Word(kRemaining, mah); }
 
-bool BatteryGauge::FullMah(std::uint16_t& mah) noexcept { return Word(kFull, mah); }
+bool Bq27220::FullMah(std::uint16_t& mah) noexcept { return Word(kFull, mah); }
 
-bool BatteryGauge::CountedOutMah(std::int16_t& mah) noexcept {
+bool Bq27220::CountedOutMah(std::int16_t& mah) noexcept {
   std::uint16_t word = 0;
   if (!Word(kCountedOut, word)) {
     return false;
@@ -82,9 +81,9 @@ bool BatteryGauge::CountedOutMah(std::int16_t& mah) noexcept {
   return true;
 }
 
-bool BatteryGauge::Percent(std::uint16_t& percent) noexcept { return Word(kCharge, percent); }
+bool Bq27220::Percent(std::uint16_t& percent) noexcept { return Word(kCharge, percent); }
 
-bool BatteryGauge::TenthsCelsius(std::int32_t& tenths) noexcept {
+bool Bq27220::TenthsCelsius(std::int32_t& tenths) noexcept {
   std::uint16_t tenthsKelvin = 0;
   if (!Word(kTemperature, tenthsKelvin)) {
     return false;

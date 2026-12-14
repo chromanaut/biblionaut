@@ -1,18 +1,19 @@
 # ESP-IDF component wrapper for the device hardware layer. The sources live
 # under hw/ (esp32 for what every supported chip provides through ESP-IDF,
-# xteink for what the X4 and the X3 share beyond it, then one directory per
-# device or board). This file is the only place where they meet ESP-IDF's
+# parts for the drivers of parts that more than one board has, xteink for
+# what the X4 and the X3 share beyond it, then one directory per device or
+# board). This file is the only place where they meet ESP-IDF's
 # build system. The board a firmware is built for (BN_BOARD,
 # app/firmware/CMakeLists.txt) decides which of them the firmware includes.
 get_filename_component(bn_root "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 
 set(bn_hw_sources
-  "${bn_root}/hw/esp32/battery_gauge.cpp"
   "${bn_root}/hw/esp32/clock.cpp"
   "${bn_root}/hw/esp32/crash.cpp"
   "${bn_root}/hw/esp32/fonts.cpp"
   "${bn_root}/hw/esp32/loop.cpp"
   "${bn_root}/hw/esp32/memory_probe.cpp"
+  "${bn_root}/hw/esp32/polled_input.cpp"
   "${bn_root}/hw/esp32/sd_storage.cpp"
   "${bn_root}/hw/esp32/serial.cpp"
   "${bn_root}/hw/esp32/start.cpp"
@@ -80,6 +81,16 @@ else()
     "${bn_root}/hw/xteink/input.cpp"
     "${bn_root}/hw/xteink/platform.cpp"
     "${bn_root}/hw/xteink/spi_bus.cpp")
+endif()
+
+# Drivers of parts that more than one board has (hw/parts), each built only
+# for the boards whose firmware reads the part: the BQ27220 battery gauge and
+# the GT911 touch controller.
+if(BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "metalio4plus")
+  list(APPEND bn_hw_sources "${bn_root}/hw/parts/bq27220.cpp")
+endif()
+if(BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "papers3")
+  list(APPEND bn_hw_sources "${bn_root}/hw/parts/gt911.cpp")
 endif()
 
 # The crash handler reads the processor's own exception frame, and the

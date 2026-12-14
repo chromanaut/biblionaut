@@ -2,7 +2,7 @@
 
 // The Xteink X3's power port. Nothing about the X3's power has been worked
 // out yet. A fuel gauge on I2C measures its battery, not an analog pin as on
-// the X4. It is the T5's gauge, which esp32/battery_gauge.h reads, but this
+// the X4. It is the T5's gauge, which parts/bq27220.h reads, but this
 // port does not read it yet, because the firmware releases the X3's I2C bus
 // once it has detected the board. Nobody has looked yet for the pin that
 // reports whether USB power is present, or for the pins that can wake the

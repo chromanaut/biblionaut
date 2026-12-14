@@ -4,23 +4,17 @@
 #include <driver/i2c_master.h>
 #include <esp_err.h>
 #include <esp_rom_sys.h>
-#include <esp_timer.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/queue.h>
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <utility>
 
-#include "core/metrics.h"
-#include "core/trace.h"
-#include "esp32/loop.h"
+#include "esp32/bring_up.h"
+#include "esp32/polled_input.h"
 #include "hw/platform.h"
 #include "hw/touch_turns.h"
-#include "hw/trace_ids.h"
 #include "metalio4plus/board.h"
 
 // The E-Ink 4 Plus's input: its keys and its touch panel.
@@ -45,21 +39,12 @@
 // finger holds the key or the button where it lands until it lifts.
 //
 // A timer reads the keys and the touch panel every few milliseconds, as on
-// the T5 and the PaperS3, and queues what the readings show as events.
+// every board (esp32/polled_input.h), and queues what the readings show as
+// events.
 
 namespace bn::hw {
 
 namespace {
-
-// How often the timer reads: two readings must agree.
-constexpr std::uint64_t kReadPeriodUs = 5'000;
-
-// The number of events that can wait to be collected. A press and its
-// release are two events.
-constexpr UBaseType_t kQueueLength = 16;
-
-// Events lost because nothing collected them in time.
-core::Counter inputDropped{"input_dropped"};
 
 constexpr gpio_num_t kPinBoot = GPIO_NUM_61;
 
@@ -72,8 +57,6 @@ constexpr std::uint8_t kTouchChipId = 0xA3;
 constexpr std::uint8_t kFt6336uId = 0x64;
 constexpr std::uint8_t kTouchReport = 0x02;
 constexpr std::size_t kTouchReportBytes = 5;
-constexpr std::uint32_t kTouchClockHz = 400'000;
-constexpr int kTouchTimeoutMs = 20;
 // A point's event: 1 is a lift.
 constexpr unsigned kTouchLifted = 1;
 constexpr TouchFrame kTouchFrame{.xMax = 684, .yMax = 1216, .swap = false, .flipAcross = false, .flipDown = false};
@@ -111,17 +94,14 @@ std::optional<core::Button> DrawnKeyAt(std::uint16_t x, std::uint16_t y) noexcep
   return std::nullopt;
 }
 
-class Metalio4PlusInput final : public core::Input {
+class Metalio4PlusInput final : public PolledInput {
  public:
   [[nodiscard]] bool Start() noexcept override {
-    if (started_) {
+    if (Started()) {
       return true;
     }
     if (!IsMetalio4Plus()) {
       return false;  // On another board, the I2C pins serve other purposes.
-    }
-    if (queue_ == nullptr) {
-      queue_ = xQueueCreateStatic(kQueueLength, sizeof(core::InputEvent), queueStorage_.data(), &queueControl_);
     }
     gpio_config_t boot = {};
     boot.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinBoot)};
@@ -131,35 +111,12 @@ class Metalio4PlusInput final : public core::Input {
     boot.pull_up_en = GPIO_PULLUP_ENABLE;
     (void)gpio_config(&boot);
     FindTouch();
-    esp_timer_create_args_t timer = {};
-    timer.callback = &OnTimer;
-    timer.arg = this;
-    timer.dispatch_method = ESP_TIMER_TASK;
-    timer.name = "input";
-    timer.skip_unhandled_events = true;
-    if (queue_ == nullptr || (timer_ == nullptr && esp_timer_create(&timer, &timer_) != ESP_OK) ||
-        esp_timer_start_periodic(timer_, kReadPeriodUs) != ESP_OK) {
-      return false;
-    }
-    started_ = true;
-    return true;
-  }
-
-  [[nodiscard]] bool Next(core::InputEvent& event) noexcept override {
-    return queue_ != nullptr && xQueueReceive(queue_, &event, 0) == pdTRUE;
-  }
-
-  [[nodiscard]] core::InputStats Stats() noexcept override {
-    return {.readings = readings_.load(std::memory_order_relaxed),
-            .unsettled = unsettled_.load(std::memory_order_relaxed),
-            .longestGapUs = longestGapUs_.exchange(0, std::memory_order_relaxed)};
+    return StartReading("input");
   }
 
  private:
-  static void OnTimer(void* self) noexcept { static_cast<Metalio4PlusInput*>(self)->Read(); }
-
   bool ReadTouch(std::uint8_t reg, std::uint8_t* bytes, std::size_t count) noexcept {
-    return i2c_master_transmit_receive(touch_, &reg, 1, bytes, count, kTouchTimeoutMs) == ESP_OK;
+    return i2c_master_transmit_receive(touch_, &reg, 1, bytes, count, kBoardI2cTimeoutMs) == ESP_OK;
   }
 
   void FindTouch() noexcept {
@@ -170,7 +127,7 @@ class Metalio4PlusInput final : public core::Input {
     i2c_device_config_t config = {};
     config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
     config.device_address = kTouchAddress;
-    config.scl_speed_hz = kTouchClockHz;
+    config.scl_speed_hz = kBoardI2cHz;
     if (i2c_master_bus_add_device(bus, &config, &touch_) != ESP_OK) {
       touch_ = nullptr;
       esp_rom_printf("Metalio 4 Plus: the touch panel cannot be added to the bus\n");
@@ -245,18 +202,7 @@ class Metalio4PlusInput final : public core::Input {
     return reading;
   }
 
-  // Runs in the timer's task, every kReadPeriodUs.
-  void Read() noexcept {
-    const auto now = static_cast<std::uint64_t>(esp_timer_get_time());
-    if (lastReadUs_ != 0) {
-      const auto gap = static_cast<std::uint32_t>(now - lastReadUs_);
-      if (gap > longestGapUs_.load(std::memory_order_relaxed)) {
-        longestGapUs_.store(gap, std::memory_order_relaxed);
-      }
-    }
-    lastReadUs_ = now;
-    readings_.fetch_add(1, std::memory_order_relaxed);
-
+  void Read(std::uint64_t now) noexcept override {
     core::ButtonSet reading = ReadKeys();
     ReadTouchPanel(now);
     if (drawnKey_) {
@@ -264,48 +210,15 @@ class Metalio4PlusInput final : public core::Input {
     } else if (const std::optional<core::Button> held = finger_.Held()) {
       reading |= core::ButtonBit(*held);
     }
-
-    const bool wasSettled = sampler_.Settled();
-    const core::InputSampler::Events events = sampler_.Sample(reading, now);
-    bool changed = false;
-    for (const core::InputEvent& event : events) {
-      changed = changed || event.kind != core::InputEventKind::kHold;
-      if (event.kind == core::InputEventKind::kPress) {
-        BN_TRACE_TOP_SPAN_SINCE(kSpanButtonPress, static_cast<std::uint32_t>(event.timeUs),
-                                std::uint32_t{std::to_underlying(event.button)});
-      } else if (event.kind == core::InputEventKind::kRelease) {
-        BN_TRACE_TOP_SPAN_SINCE(kSpanButtonRelease, static_cast<std::uint32_t>(event.timeUs),
-                                std::uint32_t{std::to_underlying(event.button)});
-      }
-      if (xQueueSend(queue_, &event, 0) != pdTRUE) {
-        inputDropped.Add();
-      }
-    }
-    if (events.count != 0) {
-      WakeLoop();  // The loop has events to act on.
-    }
-    if (!wasSettled && sampler_.Settled() && !changed) {
-      unsettled_.fetch_add(1, std::memory_order_relaxed);
-    }
+    SampleButtons(reading, now);
   }
 
-  esp_timer_handle_t timer_ = nullptr;
-  QueueHandle_t queue_ = nullptr;
-  StaticQueue_t queueControl_ = {};
-  std::array<std::uint8_t, kQueueLength * sizeof(core::InputEvent)> queueStorage_{};
-  core::InputSampler sampler_;
   // The touch panel, which Start() finds and only the timer's task reads.
   i2c_master_dev_handle_t touch_ = nullptr;
   TouchFinger finger_;
   bool down_ = false;
   std::optional<core::Button> drawnKey_;
   std::uint64_t lastTouchUs_ = 0;
-  // Written by the timer's task, and read from the application's.
-  std::uint64_t lastReadUs_ = 0;
-  std::atomic<std::uint32_t> readings_{0};
-  std::atomic<std::uint32_t> unsettled_{0};
-  std::atomic<std::uint32_t> longestGapUs_{0};
-  bool started_ = false;
 };
 
 }  // namespace

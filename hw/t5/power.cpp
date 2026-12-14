@@ -9,13 +9,13 @@
 #include <array>
 #include <cstdint>
 
-#include "esp32/battery_gauge.h"
 #include "esp32/bring_up.h"
+#include "parts/bq27220.h"
 #include "t5/board.h"
 
 // The T5's power.
 //
-// A BQ27220 gauge (esp32/battery_gauge.h) measures its battery, and a
+// A BQ27220 gauge (parts/bq27220.h) measures its battery, and a
 // BQ25896 charges it. The charger also reports whether USB power is present
 // and can disconnect the battery. Both are on the board's I2C bus
 // (t5/board.h). The charger's registers are as in TI's datasheet (SLUSC76C,
@@ -175,7 +175,7 @@ class T5PowerPort final : public core::Power {
            i2c_master_transmit_receive(charger_, &reg, 1, &value, 1, kBoardI2cTimeoutMs) == ESP_OK;
   }
 
-  BatteryGauge gauge_;
+  Bq27220 gauge_;
   i2c_master_dev_handle_t charger_ = nullptr;
   std::int64_t askedUs_ = 0;
   bool asked_ = false;

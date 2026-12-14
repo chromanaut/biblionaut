@@ -2,6 +2,9 @@
 
 #include <driver/i2c_master.h>
 
+#include <array>
+#include <cstdint>
+
 // M5Stack's PaperS3: the parts of the board that the rest of the PaperS3's
 // code shares. Its pins and parts follow M5Stack's schematic for the board,
 // "sch_papers3_V1.0".
@@ -34,6 +37,10 @@ bool IsPaperS3() noexcept;
 
 // The I2C bus, once IsPaperS3() has detected a PaperS3; null if it has not.
 i2c_master_bus_handle_t PaperS3Bus() noexcept;
+
+// The addresses at which the touch controller may answer, in the order in
+// which the input and the startup report try them (parts/gt911.h).
+inline constexpr std::array<std::uint8_t, 2> kPaperS3TouchAddresses = {0x14, 0x5D};
 
 // Logs to the console what the board has, by reading only and changing
 // nothing: which addresses answer on I2C, the clock's registers, the motion

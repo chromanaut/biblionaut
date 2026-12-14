@@ -62,7 +62,7 @@ The book viewer imports the books it shows: it builds a book's bundle the first 
 | Directory | Contents |
 |---|---|
 | `core/` | Shared foundation: arenas, a heap inside a fixed block of memory, the timing trace, counters and gauges, the framed diagnostic stream, checksums, the inflater, the heap-failure hook, and the interfaces the portable parts use to reach the outside world |
-| `hw/` | Hardware layer: the interface (`hw/include`), the desktop's code (`hw/desktop`), every ESP32's (`hw/esp32`), each board's own (`hw/xteink`, `hw/x4`, `hw/x3`, `hw/t5`, `hw/papers3`, `hw/metalio4plus`), panels with no controller (`hw/s3panel`), every panel (`hw/panel`) |
+| `hw/` | Hardware layer: the interface (`hw/include`), the desktop (`hw/desktop`), every ESP32 (`hw/esp32`), shared parts (`hw/parts`), each board (`hw/xteink`, `hw/x4`, `hw/x3`, `hw/t5`, `hw/papers3`, `hw/metalio4plus`), panels with no controller (`hw/s3panel`), every panel (`hw/panel`) |
 | `epub/` | Book parsing: zip, XML, OPF / TOC, CSS, the importer and the intermediate format |
 | `draw/` | Fonts and drawing: the fonts image's faces, glyphs, metrics, kerning, ligatures and outlines; SVG drawings, and PNG, JPEG and GIF pictures, scaled and dithered |
 | `layout/` | Book layout: hyphenation, line breaking, the lines of a paragraph, the pages of a chapter, and the position of each glyph in a line. It produces lines and glyphs, never pixels |

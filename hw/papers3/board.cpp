@@ -15,6 +15,7 @@
 #include "esp32/bring_up.h"
 #include "hw/platform.h"
 #include "papers3/power.h"
+#include "parts/gt911.h"
 
 namespace bn::hw {
 
@@ -38,9 +39,6 @@ constexpr std::uint8_t kClockSeconds = 0x02;
 constexpr std::uint8_t kMotion = 0x68;
 constexpr std::uint8_t kMotionChipId = 0x00;
 constexpr std::uint8_t kBmi270Id = 0x24;
-// Goodix's GT911, at either address, with four bytes of its name at 0x8140.
-constexpr std::array<std::uint8_t, 2> kTouch = {0x14, 0x5D};
-constexpr std::uint16_t kTouchProduct = 0x8140;
 
 std::atomic<bool> looked{false};
 bool found = false;
@@ -115,13 +113,13 @@ void SayMotion() noexcept {
 }
 
 void SayTouch() noexcept {
-  for (const std::uint8_t address : kTouch) {
+  for (const std::uint8_t address : kPaperS3TouchAddresses) {
     i2c_master_dev_handle_t device = nullptr;
     if (!AddDevice(address, device)) {
       continue;
     }
-    const std::array<std::uint8_t, 2> reg = {static_cast<std::uint8_t>(kTouchProduct >> 8U),
-                                             static_cast<std::uint8_t>(kTouchProduct & 0xFFU)};
+    const std::array<std::uint8_t, 2> reg = {static_cast<std::uint8_t>(Gt911::kProductRegister >> 8U),
+                                             static_cast<std::uint8_t>(Gt911::kProductRegister & 0xFFU)};
     std::array<std::uint8_t, 4> product{};
     const bool read = i2c_master_transmit_receive(device, reg.data(), reg.size(), product.data(), product.size(),
                                                   kBoardI2cTimeoutMs) == ESP_OK;

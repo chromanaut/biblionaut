@@ -17,9 +17,10 @@
 // doing, and queues what the readings show as events.
 //
 // A board's input derives from PolledInput. Its Start() sets up what it
-// reads and then calls StartReading(); its Read() takes one reading, gives
-// the buttons it shows to SampleButtons(), and gives a finger's events to
-// QueueFinger().
+// reads and then calls StartReading(); its Read() takes one reading. A board
+// with buttons gives the buttons that the reading shows to SampleButtons(),
+// and a board that follows a finger on its touch panel gives the finger's
+// events to QueueFinger().
 //
 // Two tasks use an input. ESP-IDF's timer task calls Read(), and with it
 // SampleButtons() and QueueFinger(). The application's task calls Start(),
@@ -61,8 +62,8 @@ class PolledInput : public core::Input {
 
   // Gives the sampler the buttons that a reading at `nowUs` showed down.
   // Queues the events that the sampler returns, records a trace span for each
-  // press and release, and wakes the loop if there are any. Call it once in
-  // each Read().
+  // press and release, and wakes the loop if there are any. A board with
+  // buttons calls it once in each Read().
   void SampleButtons(core::ButtonSet reading, std::uint64_t nowUs) noexcept;
 
   // The sampler, for a board that acts on whether a button is down or

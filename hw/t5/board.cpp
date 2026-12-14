@@ -12,6 +12,7 @@
 
 #include "esp32/bring_up.h"
 #include "hw/platform.h"
+#include "parts/gt911.h"
 
 namespace bn::hw {
 
@@ -75,10 +76,8 @@ constexpr std::uint8_t kCharger = 0x6B;  // TI's BQ25896.
 constexpr std::uint8_t kChargerStatus = 0x0B;
 constexpr std::uint8_t kChargerPart = 0x14;  // Bits 5 to 3: the part, 000 for a BQ25896.
 
-constexpr std::uint8_t kPowerChip = 0x68;                     // TI's TPS65185: no answer while asleep.
-constexpr std::uint8_t kClock = 0x51;                         // A PCF8563, or a PCF85063.
-constexpr std::array<std::uint8_t, 2> kTouch = {0x5D, 0x14};  // Goodix's GT911, at either.
-constexpr std::uint16_t kTouchProduct = 0x8140;               // Four bytes of its name, in ASCII.
+constexpr std::uint8_t kPowerChip = 0x68;  // TI's TPS65185: no answer while asleep.
+constexpr std::uint8_t kClock = 0x51;      // A PCF8563, or a PCF85063.
 
 std::atomic<bool> looked{false};
 bool found = false;
@@ -244,13 +243,13 @@ void SayCharger() noexcept {
 }
 
 void SayTouch() noexcept {
-  for (const std::uint8_t address : kTouch) {
+  for (const std::uint8_t address : kT5TouchAddresses) {
     i2c_master_dev_handle_t device = nullptr;
     if (!AddDevice(address, device)) {
       continue;
     }
-    const std::array<std::uint8_t, 2> reg = {static_cast<std::uint8_t>(kTouchProduct >> 8U),
-                                             static_cast<std::uint8_t>(kTouchProduct & 0xFFU)};
+    const std::array<std::uint8_t, 2> reg = {static_cast<std::uint8_t>(Gt911::kProductRegister >> 8U),
+                                             static_cast<std::uint8_t>(Gt911::kProductRegister & 0xFFU)};
     std::array<std::uint8_t, 4> product{};
     const bool read = i2c_master_transmit_receive(device, reg.data(), reg.size(), product.data(), product.size(),
                                                   kBoardI2cTimeoutMs) == ESP_OK;

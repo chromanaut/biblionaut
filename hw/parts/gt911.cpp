@@ -12,13 +12,6 @@
 
 namespace bn::hw {
 
-namespace {
-
-constexpr std::uint16_t kProduct = 0x8140;
-constexpr std::uint16_t kResolution = 0x8048;
-
-}  // namespace
-
 bool Gt911::ReadRegister(std::uint16_t reg, std::span<std::uint8_t> bytes) noexcept {
   const std::array<std::uint8_t, 2> address = {static_cast<std::uint8_t>(reg >> 8U),
                                                static_cast<std::uint8_t>(reg & 0xFFU)};
@@ -38,8 +31,8 @@ bool Gt911::Find(i2c_master_bus_handle_t bus, std::span<const std::uint8_t> addr
     }
     std::array<std::uint8_t, 4> name{};
     std::array<std::uint8_t, 4> most{};
-    if (ReadRegister(kProduct, name) && name[0] == '9' && name[1] == '1' && name[2] == '1' &&
-        ReadRegister(kResolution, most)) {
+    if (ReadRegister(kProductRegister, name) && name[0] == '9' && name[1] == '1' && name[2] == '1' &&
+        ReadRegister(kResolutionRegister, most)) {
       address_ = address;
       xMax_ = static_cast<std::uint16_t>(unsigned{most[0]} | (unsigned{most[1]} << 8U));
       yMax_ = static_cast<std::uint16_t>(unsigned{most[2]} | (unsigned{most[3]} << 8U));

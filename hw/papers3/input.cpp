@@ -2,7 +2,6 @@
 
 #include <esp_rom_sys.h>
 
-#include <array>
 #include <cstdint>
 
 #include "esp32/polled_input.h"
@@ -23,8 +22,8 @@
 // finger, or when no report has come for a while.
 //
 // The panel raises its interrupt line (GPIO48) when it has a report, but a
-// timer reads it every few milliseconds instead, as the T5's input does
-// (t5/input.cpp), and queues what the readings show as events.
+// timer reads it every few milliseconds instead, as on every board
+// (esp32/polled_input.h), and queues what the readings show as events.
 //
 // The page's reading orientation on the PaperS3 is portrait, with the USB
 // socket on the bottom edge. The touch panel reports in that orientation:
@@ -36,9 +35,6 @@ namespace bn::hw {
 
 namespace {
 
-// The touch panel: Goodix's GT911 (parts/gt911.h), at either address, in
-// the order the firmware tries them (papers3/board.h).
-constexpr std::array<std::uint8_t, 2> kTouchAddresses = {0x14, 0x5D};
 constexpr bool kTouchSwap = false;
 constexpr bool kTouchFlipAcross = false;
 constexpr bool kTouchFlipDown = false;
@@ -65,7 +61,7 @@ class PaperS3Input final : public PolledInput {
     if (touch_.Found() || bus == nullptr) {
       return;
     }
-    if (!touch_.Find(bus, kTouchAddresses)) {
+    if (!touch_.Find(bus, kPaperS3TouchAddresses)) {
       esp_rom_printf("PaperS3: no touch panel answers\n");
       return;
     }

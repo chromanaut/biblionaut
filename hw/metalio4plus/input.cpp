@@ -39,7 +39,8 @@
 // finger holds the key or the button where it lands until it lifts.
 //
 // A timer reads the keys and the touch panel every few milliseconds, as on
-// the T5 and the PaperS3, and queues what the readings show as events.
+// every board (esp32/polled_input.h), and queues what the readings show as
+// events.
 
 namespace bn::hw {
 

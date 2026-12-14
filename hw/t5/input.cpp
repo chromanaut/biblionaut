@@ -3,7 +3,6 @@
 #include <driver/gpio.h>
 #include <esp_rom_sys.h>
 
-#include <array>
 #include <cstdint>
 #include <utility>
 
@@ -29,8 +28,8 @@
 // (t5/light.h).
 //
 // None of these can raise an interrupt the way the firmware reads them, so
-// a timer reads them all every few milliseconds, as on the X4
-// (xteink/input.cpp): BOOT from its pin, the key over I2C, which takes
+// a timer reads them all every few milliseconds, as on every board
+// (esp32/polled_input.h): BOOT from its pin, the key over I2C, which takes
 // about a tenth of a millisecond, and then the touch panel's report over
 // I2C. The timer queues what the readings show as events.
 
@@ -44,9 +43,6 @@ constexpr std::uint8_t kKeyBit = 0x04;  // In the expander's input port 1.
 constexpr core::Button kBootButton = core::Button::kRight;
 constexpr core::Button kKeyButton = core::Button::kLeft;
 
-// The touch panel: Goodix's GT911 (parts/gt911.h), at either address, in
-// the order the firmware tries them (t5/board.h).
-constexpr std::array<std::uint8_t, 2> kTouchAddresses = {0x5D, 0x14};
 // How the T5's touch panel lies against the page in reading orientation,
 // found by tapping its corners (docs/t5.md, The buttons and touch).
 constexpr bool kTouchSwap = false;
@@ -82,7 +78,7 @@ class T5Input final : public PolledInput {
   // panel, the timer reads only the buttons.
   void FindTouch() noexcept {
     i2c_master_bus_handle_t bus = T5Bus();
-    if (touch_.Found() || bus == nullptr || !touch_.Find(bus, kTouchAddresses)) {
+    if (touch_.Found() || bus == nullptr || !touch_.Find(bus, kT5TouchAddresses)) {
       return;
     }
     touchFrame_ = {.xMax = touch_.XMax(),

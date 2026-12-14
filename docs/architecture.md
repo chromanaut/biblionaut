@@ -6,7 +6,8 @@ Each part is a library with its own include directory (`<part>/include/<part>/`,
 The build enforces these rules:
 
 ```
-reader  ->  layout, draw, epub, hw
+app     ->  reader, hw            (the entry points)
+reader  ->  layout, draw, epub    (never hw)
 layout  ->  draw, epub
 epub, layout, draw  ->  core        (never hw)
 hw                  ->  core
@@ -27,7 +28,8 @@ The drawing code sends images to the panel one strip at a time (`core/display.h`
 
 `core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, the front light, a source and a sink of bytes, the store that keeps a crash report, and how much memory the system has left.
 `reader::App` receives them all in one `Services` struct.
-`DefaultServices()` supplies the implementations of the port that the application is linked with, and the tests pass their own (`tests/support/`).
+The entry points link both the reader and a hardware layer, and pass the application that layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`); the tests pass their own (`tests/support/`).
+The reader links no hardware layer, so its code reaches the hardware only through the interfaces it was given.
 `core` also holds the small helpers that the other parts share, so that each is written once: UTF-8 read a character at a time, cut between two characters, and written (`core/utf8.h`); ASCII's classes of characters, its case and its white space, and text seen as bytes (`core/text.h`); and little-endian integers in buffers (`core/endian.h`).
 
 ## The rules of the portable parts

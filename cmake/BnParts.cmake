@@ -4,7 +4,8 @@
 # Dependency rules. Each part can only include headers
 # from the parts it links, because every part has its own include directory:
 #
-#   reader  ->  layout, draw, epub, hw
+#   app     ->  reader, hw         (the entry points)
+#   reader  ->  layout, draw, epub (never hw)
 #   layout  ->  draw, epub
 #   epub, layout, draw  ->  core   (never hw)
 #   hw      ->  core

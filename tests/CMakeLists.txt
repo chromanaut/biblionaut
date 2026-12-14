@@ -239,6 +239,7 @@ target_include_directories(hw_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw)
 
 bn_add_unit_test(reader_tests
   SOURCES
+    unit/app/default_services_test.cpp
     unit/reader/actions_test.cpp
     unit/reader/app_test.cpp
     unit/reader/battery_level_test.cpp
@@ -268,8 +269,11 @@ bn_add_unit_test(reader_tests
     unit/reader/text_viewer_test.cpp
   LIBS bn_reader bn_hw)
 # The screens' tests show what they draw through the hardware layer's panel
-# of two planes (hw::PlanePanel), over the fake controller, which bn_reader
-# links but does not pass on. The pattern viewer's tests compare what
+# of two planes (hw::PlanePanel), over the fake controller; bn_reader does
+# not link the hardware layer, so the tests link it themselves. The test of
+# the services that the entry points pass the application includes the
+# header that the entry points share (app/include), and needs the hardware
+# layer too. The pattern viewer's tests compare what
 # reaches the panel with the picture from draw, which bn_reader links but
 # does not pass on. The book check's tests use the ZIP reader from epub,
 # which bn_reader does not pass on either, and make their ZIP files with
@@ -279,6 +283,7 @@ bn_add_unit_test(reader_tests
 # from epub, which bn_reader does not pass on either. The pages check's
 # tests pass it tables in the same form as the built-in tables.
 target_include_directories(reader_tests PRIVATE
+  ${PROJECT_SOURCE_DIR}/app/include
   $<TARGET_PROPERTY:bn_draw,INTERFACE_INCLUDE_DIRECTORIES>
   $<TARGET_PROPERTY:bn_epub,INTERFACE_INCLUDE_DIRECTORIES>
   $<TARGET_PROPERTY:bn_layout,INTERFACE_INCLUDE_DIRECTORIES>

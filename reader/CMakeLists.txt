@@ -2,8 +2,10 @@
 # that a build requests; the screens (the test pattern, and the viewers of
 # drawings, text and books); the books a viewer shows, and the code that
 # finds and draws a book's page; the code that shows a page from the list
-# of its glyphs and its pictures; and the device checks. It is the only
-# part that knows about all the others and wires them together.
+# of its glyphs and its pictures; and the device checks. It uses every other
+# portable part. It does not link the hardware layer: it reaches the hardware
+# through the interfaces of core that an entry point passes it
+# (reader::Services, app/include/app/default_services.h).
 add_library(bn_reader STATIC
   src/actions.cpp
   src/app.cpp
@@ -39,4 +41,4 @@ target_include_directories(bn_reader PUBLIC include)
 target_compile_definitions(bn_reader PRIVATE BN_VERSION_STRING="${BN_VERSION_STRING}")
 target_link_libraries(bn_reader
   PUBLIC bn_core bn_draw
-  PRIVATE bn_layout bn_epub bn_hw bn_hyph_en_us bn_options)
+  PRIVATE bn_layout bn_epub bn_hyph_en_us bn_options)

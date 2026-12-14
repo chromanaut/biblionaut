@@ -226,7 +226,8 @@ The check requires every setting that a defaults file names to have that file's 
 ### Parts and their dependencies
 
 ```
-reader  ->  layout, draw, epub, hw
+app     ->  reader, hw            (the entry points)
+reader  ->  layout, draw, epub    (never hw)
 layout  ->  draw, epub
 epub, layout, draw  ->  core        (never hw)
 hw                  ->  core
@@ -242,7 +243,8 @@ Drawing code sends the panel images one strip at a time (`core/display.h`).
 Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 
 `core` defines the interfaces through which everything else reaches the outside world (`Clock`, `Storage`, `Display`, `Input`, `Power`, `Light`, `ByteSource`, `ByteSink`, `ByteMap`, `CrashStore`, `MemoryProbe`).
-`reader::App` receives them in a `Services` struct: `DefaultServices()` supplies the linked platform's implementations, and tests pass the fakes in `tests/support/`.
+`reader::App` receives them in a `Services` struct: the entry points pass the linked hardware layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`), and tests pass the fakes in `tests/support/`.
+`reader` does not link `hw`: its code reaches the hardware only through that struct.
 
 ### Rules for the portable parts
 

@@ -2,16 +2,14 @@
 
 #include <utility>
 
+#include "core/text.h"
+
 namespace bn::core {
 
 namespace {
 
 // Frames sent by one Pump() call, so a long backlog cannot hold the caller.
 constexpr int kMaxFramesPerPump = 4;
-
-std::span<const std::uint8_t> AsBytes(std::string_view text) noexcept {
-  return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
-}
 
 }  // namespace
 
@@ -33,7 +31,7 @@ bool TraceStream::SendTextFrame(FrameType type, std::uint32_t timeUs, std::strin
   std::array<std::uint8_t, MaxEncodedFrameSize(4 + kMaxTextLength)> buffer{};
   FrameWriter writer(type, buffer);
   writer.PutU32(timeUs);
-  writer.Put(AsBytes(text));
+  writer.Put(BytesOf(text));
   return SendFrame(writer);
 }
 
@@ -45,7 +43,7 @@ bool TraceStream::SendHello(std::string_view version, StartCause cause) noexcept
   FrameWriter writer(FrameType::kHello, buffer);
   writer.Put(kStreamProtocolVersion);
   writer.Put(std::to_underlying(cause));
-  writer.Put(AsBytes(version));
+  writer.Put(BytesOf(version));
   return SendFrame(writer);
 }
 

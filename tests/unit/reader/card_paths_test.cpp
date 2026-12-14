@@ -11,6 +11,16 @@ namespace {
 using bn::reader::BundleName;
 
 // The checksums are Python's zlib.crc32 of each path in lower case.
+TEST(CardPaths, TakesAFileForABookByItsEndingInAnyCaseUnlessItIsHidden) {
+  EXPECT_TRUE(bn::reader::IsBookName("Dune.epub"));
+  EXPECT_TRUE(bn::reader::IsBookName("Dune.EPUB"));
+  EXPECT_FALSE(bn::reader::IsBookName("Dune.epub.txt"));
+  EXPECT_FALSE(bn::reader::IsBookName("._Dune.epub"));
+  EXPECT_FALSE(bn::reader::IsBookName(".epub"));
+  EXPECT_FALSE(bn::reader::IsBookName("epub"));
+  EXPECT_FALSE(bn::reader::IsBookName(""));
+}
+
 TEST(BundleName, IsTheEpubsNameAndTheChecksumOfItsPath) {
   EXPECT_EQ(BundleName("/books/Dune.epub"), "Dune~5dc9a6b3.bundle");
   EXPECT_EQ(BundleName("/books/a.b.epub"), "a.b~37581491.bundle");

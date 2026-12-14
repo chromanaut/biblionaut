@@ -26,6 +26,7 @@ The drawing code sends images to the panel one strip at a time (`core/display.h`
 `core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, a source and a sink of bytes, the store that keeps a crash report, and how much memory the system has left.
 `reader::App` receives them all in one `Services` struct.
 `DefaultServices()` supplies the implementations of the port that the application is linked with, and the tests pass their own (`tests/support/`).
+`core` also holds the small helpers that the other parts share, so that each is written once: UTF-8 read a character at a time, cut between two characters, and written (`core/utf8.h`); ASCII's classes of characters, its case and its white space, and text seen as bytes (`core/text.h`); and little-endian integers in buffers (`core/endian.h`).
 
 ## The rules of the portable parts
 

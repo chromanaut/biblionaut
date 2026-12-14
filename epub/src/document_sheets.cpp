@@ -4,6 +4,7 @@
 #include <cstring>
 #include <utility>
 
+#include "core/text.h"
 #include "core/trace.h"
 #include "epub/trace_ids.h"
 
@@ -11,41 +12,21 @@ namespace bn::epub {
 
 namespace {
 
-// HTML's whitespace characters, which separate the words of an attribute.
-constexpr bool IsSpace(char c) noexcept { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; }
-
-constexpr char Lower(char c) noexcept { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
-
-// Whether `text` equals `word`, ignoring case. `word` is in lowercase.
-bool Is(std::string_view text, std::string_view word) noexcept {
-  return text.size() == word.size() &&
-         std::equal(text.begin(), text.end(), word.begin(), [](char a, char b) { return Lower(a) == b; });
-}
-
-std::string_view Trimmed(std::string_view text) noexcept {
-  while (!text.empty() && IsSpace(text.front())) {
-    text.remove_prefix(1);
-  }
-  while (!text.empty() && IsSpace(text.back())) {
-    text.remove_suffix(1);
-  }
-  return text;
-}
-
-// Whether `word` is one of the space-separated words of `list`.
+// Whether `word` is one of the words of `list`, which HTML white space
+// separates, regardless of case.
 bool HasWord(std::string_view list, std::string_view word) noexcept {
   while (true) {
-    list = Trimmed(list);
+    list = core::TrimAsciiSpace(list);
     if (list.empty()) {
       return false;
     }
     std::size_t length = 0;
-    while (length < list.size() && !IsSpace(list[length])) {
+    while (length < list.size() && !core::IsAsciiSpace(list[length])) {
       ++length;
     }
     std::string_view first = list;
     first.remove_suffix(list.size() - length);
-    if (Is(first, word)) {
+    if (core::SameButForCase(first, word)) {
       return true;
     }
     list.remove_prefix(length);
@@ -54,8 +35,8 @@ bool HasWord(std::string_view list, std::string_view word) noexcept {
 
 // Whether a `type` names CSS, or is empty.
 bool IsCss(std::string_view type) noexcept {
-  type = Trimmed(type);
-  return type.empty() || Is(type, "text/css");
+  type = core::TrimAsciiSpace(type);
+  return type.empty() || core::SameButForCase(type, "text/css");
 }
 
 }  // namespace
@@ -268,20 +249,20 @@ void DocumentSheets::OnStartElement(std::string_view name, const XmlAttributes& 
   if (!rootSeen_) {
     rootSeen_ = true;
     // A document that is not HTML has no head to read.
-    if (!Is(local, "html")) {
+    if (!core::SameButForCase(local, "html")) {
       parser_.Stop();
     }
     return;
   }
-  if (Is(local, "body")) {
+  if (core::SameButForCase(local, "body")) {
     parser_.Stop();
     return;
   }
-  if (Is(local, "link")) {
+  if (core::SameButForCase(local, "link")) {
     Link(attributes);
     return;
   }
-  if (!Is(local, "style")) {
+  if (!core::SameButForCase(local, "style")) {
     return;
   }
   styleDepth_ = 1;

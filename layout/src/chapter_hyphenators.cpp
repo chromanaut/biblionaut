@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <string_view>
 
+#include "core/text.h"
+
 namespace bn::layout {
 
 namespace {
@@ -40,21 +42,14 @@ std::string_view PrimarySubtag(std::string_view tag) noexcept {
   return tag;
 }
 
-char Small(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
-
-// Whether the two have the same letters, ignoring case.
-bool SameLetters(std::string_view one, std::string_view other) noexcept {
-  return one.size() == other.size() &&
-         std::equal(one.begin(), one.end(), other.begin(), [](char x, char y) { return Small(x) == Small(y); });
-}
-
 // A primary subtag, or its two-letter code if it is a three-letter code that
 // has one.
 std::string_view CodeOf(std::string_view primary) noexcept {
   if (primary.size() != 3) {
     return primary;
   }
-  const std::array<char, 3> small = {Small(primary[0]), Small(primary[1]), Small(primary[2])};
+  const std::array<char, 3> small = {core::AsciiLower(primary[0]), core::AsciiLower(primary[1]),
+                                     core::AsciiLower(primary[2])};
   const std::string_view three(small.data(), small.size());
   std::size_t low = 0;
   std::size_t high = LanguageCodeCount();
@@ -87,7 +82,7 @@ LanguageCode LanguageCodeAt(std::size_t index) noexcept {
 
 bool SameLanguage(std::string_view tag, std::string_view language) noexcept {
   const std::string_view one = CodeOf(PrimarySubtag(tag));
-  return !one.empty() && SameLetters(one, CodeOf(PrimarySubtag(language)));
+  return !one.empty() && core::SameButForCase(one, CodeOf(PrimarySubtag(language)));
 }
 
 ChapterHyphenators::ChapterHyphenators(std::span<Hyphenator> hyphenators, std::string_view fallback,

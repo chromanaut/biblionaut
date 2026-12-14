@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <string_view>
 
+#include "core/endian.h"
+#include "core/text.h"
 #include "core/utf8.h"
 
 namespace bn::layout {
@@ -25,9 +27,7 @@ constexpr std::uint8_t kNoLetter = 0xFF;  // not a letter in this language.
 
 // Numbers in the table, low byte first. The caller has checked that the
 // bytes are there.
-std::uint32_t Read16(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
-  return std::uint32_t{bytes[at]} | (std::uint32_t{bytes[at + 1]} << 8U);
-}
+std::uint32_t Read16(std::span<const std::uint8_t> bytes, std::size_t at) noexcept { return core::LoadLe16(bytes, at); }
 std::uint32_t Read24(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
   return Read16(bytes, at) | (std::uint32_t{bytes[at + 2]} << 16U);
 }
@@ -131,8 +131,7 @@ std::string_view Hyphenator::Language() const noexcept {
   if (status_ != HyphenStatus::kOk) {
     return {};
   }
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes, as the characters they are.
-  return {reinterpret_cast<const char*>(language_.data()), language_.size()};
+  return core::TextOf(language_);
 }
 
 std::uint32_t Hyphenator::MostWorkFor(std::size_t letters) const noexcept {

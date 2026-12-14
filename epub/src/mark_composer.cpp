@@ -6,6 +6,7 @@
 #include <span>
 #include <string_view>
 
+#include "core/text.h"
 #include "core/utf8.h"
 #include "unicode/composition.h"
 
@@ -19,36 +20,6 @@ constexpr std::size_t kNone = static_cast<std::size_t>(-1);
 // 0xCC 0x80, so a byte below this begins a character below U+0300, is inside a
 // character, or is not part of one.
 constexpr std::uint8_t kFirstMayCompose = 0xCC;
-
-// Part of some text, which must lie inside it: as substr() returns it, but
-// without anything that can throw.
-std::string_view Mid(std::string_view text, std::size_t at, std::size_t count) noexcept {
-  return {text.data() + at, count};
-}
-
-std::size_t Encode(std::uint32_t c, std::span<char> out) noexcept {
-  const auto byte = [](std::uint32_t value) { return static_cast<char>(static_cast<std::uint8_t>(value)); };
-  if (c < 0x80) {
-    out[0] = byte(c);
-    return 1;
-  }
-  if (c < 0x800) {
-    out[0] = byte(0xC0U | (c >> 6U));
-    out[1] = byte(0x80U | (c & 0x3FU));
-    return 2;
-  }
-  if (c < 0x10000) {
-    out[0] = byte(0xE0U | (c >> 12U));
-    out[1] = byte(0x80U | ((c >> 6U) & 0x3FU));
-    out[2] = byte(0x80U | (c & 0x3FU));
-    return 3;
-  }
-  out[0] = byte(0xF0U | (c >> 18U));
-  out[1] = byte(0x80U | ((c >> 12U) & 0x3FU));
-  out[2] = byte(0x80U | ((c >> 6U) & 0x3FU));
-  out[3] = byte(0x80U | (c & 0x3FU));
-  return 4;
-}
 
 }  // namespace
 
@@ -110,7 +81,8 @@ std::string_view MarkComposer::Emit() noexcept {
   Compose();
   std::size_t length = 0;
   for (std::size_t i = 0; i < count_; ++i) {
-    length += Encode(held_[i], std::span<char>(out_).subspan(length));
+    // out_ has room for the most bytes that each character held can take.
+    length += core::EncodeCharacter(held_[i], std::span<char>(out_).subspan(length).first<core::kMostCharacterBytes>());
   }
   count_ = 0;
   composed_ = false;
@@ -182,7 +154,7 @@ std::string_view MarkComposer::Onward() noexcept {
       const std::uint32_t lead = static_cast<std::uint8_t>(text[i]);
       if (lead >= 0xC2 && lead <= 0xDF && size - i >= 2) {
         const std::uint32_t next = static_cast<std::uint8_t>(text[i + 1]);
-        if ((next & 0xC0U) == 0x80U &&
+        if (core::ContinuesCharacter(text[i + 1]) &&
             (lead < kFirstMayCompose || !unicode::RunMayCompose(((lead & 0x1FU) << 1U) | ((next >> 5U) & 1U)))) {
           previous = i;
           i += 2;
@@ -191,7 +163,7 @@ std::string_view MarkComposer::Onward() noexcept {
       } else if (lead >= 0xE1 && lead <= 0xEF && lead != 0xED && size - i >= 3) {
         const std::uint32_t second = static_cast<std::uint8_t>(text[i + 1]);
         const std::uint32_t third = static_cast<std::uint8_t>(text[i + 2]);
-        if ((second & 0xC0U) == 0x80U && (third & 0xC0U) == 0x80U &&
+        if (core::ContinuesCharacter(text[i + 1]) && core::ContinuesCharacter(text[i + 2]) &&
             !unicode::RunMayCompose(((lead & 0x0FU) << 7U) | ((second & 0x3FU) << 1U) | ((third >> 5U) & 1U))) {
           previous = i;
           i += 3;
@@ -215,13 +187,13 @@ std::string_view MarkComposer::Onward() noexcept {
         Hold(starter.codePoint, true);
         at_ = i;
         if (previous > from) {
-          return Mid(text, from, previous - from);
+          return core::Part(text, from, previous);
         }
       } else {
         Hold(c.codePoint, unicode::CombiningClass(c.codePoint) == 0);
         at_ = i + c.bytes;
         if (i > from) {
-          return Mid(text, from, i - from);
+          return core::Part(text, from, i);
         }
       }
       break;
@@ -240,13 +212,13 @@ std::string_view MarkComposer::Onward() noexcept {
       if (unicode::MayBeginComposition(last.codePoint)) {
         Hold(last.codePoint, true);
         if (previous > from) {
-          return Mid(text_, from, previous - from);
+          return core::Part(text_, from, previous);
         }
         continue;
       }
     }
     if (text_.size() > from) {
-      return Mid(text_, from, text_.size() - from);
+      return core::Part(text_, from, text_.size());
     }
   }
   return {};

@@ -40,6 +40,7 @@
 #include "core/checksum.h"
 #include "core/inflate.h"
 #include "core/storage.h"
+#include "core/text.h"
 #include "draw/gif.h"
 #include "draw/scale.h"
 #include "epub/zip.h"
@@ -361,9 +362,7 @@ int Header(const std::string& path) {
 
 bool HasGifEnding(std::string_view name) {
   constexpr std::string_view kEnding = ".gif";
-  return name.size() > kEnding.size() &&
-         std::equal(kEnding.begin(), kEnding.end(), name.end() - static_cast<std::ptrdiff_t>(kEnding.size()),
-                    [](char a, char b) { return a == (b >= 'A' && b <= 'Z' ? static_cast<char>(b - 'A' + 'a') : b); });
+  return name.size() > kEnding.size() && bn::core::EndsWithButForCase(name, kEnding);
 }
 
 int Book(const std::string& path, std::size_t rowLimit) {

@@ -4,12 +4,11 @@
 #include <array>
 #include <cstddef>
 
+#include "core/text.h"
+
 namespace bn::draw {
 
 namespace {
-
-constexpr bool IsLetter(char c) noexcept { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
-constexpr char Lowered(char c) noexcept { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 
 // The part of `text` from `at` on.
 std::string_view From(std::string_view text, std::size_t at) noexcept {
@@ -21,21 +20,6 @@ std::string_view From(std::string_view text, std::size_t at) noexcept {
 std::string_view First(std::string_view text, std::size_t count) noexcept {
   text.remove_suffix(text.size() - count);
   return text;
-}
-
-void SkipSpace(std::string_view text, std::size_t& at) noexcept {
-  while (at < text.size() && IsSvgSpace(text[at])) {
-    ++at;
-  }
-}
-
-// Skips whitespace, and one comma if there is one.
-void SkipSeparator(std::string_view text, std::size_t& at) noexcept {
-  SkipSpace(text, at);
-  if (at < text.size() && text[at] == ',') {
-    ++at;
-    SkipSpace(text, at);
-  }
 }
 
 // A number as a whole number of 4096ths, however large.
@@ -139,22 +123,22 @@ bool ParseParts(std::string_view text, std::uint8_t& gray, std::uint8_t& alpha) 
   std::array<std::uint8_t, 3> parts{};
   std::size_t at = 0;
   for (std::uint8_t& part : parts) {
-    SkipSeparator(text, at);
+    SkipSvgSeparator(text, at);
     if (!ScanPart(text, at, false, part)) {
       return false;
     }
   }
-  SkipSeparator(text, at);
+  SkipSvgSeparator(text, at);
   std::uint8_t solid = 255;
   if (at < text.size() && text[at] != ')') {
     if (text[at] == '/') {
       ++at;
-      SkipSpace(text, at);
+      SkipSvgSpace(text, at);
     }
     if (!ScanPart(text, at, true, solid)) {
       return false;
     }
-    SkipSpace(text, at);
+    SkipSvgSpace(text, at);
   }
   if (at + 1 != text.size() || text[at] != ')') {
     return false;
@@ -166,36 +150,12 @@ bool ParseParts(std::string_view text, std::uint8_t& gray, std::uint8_t& alpha) 
 
 }  // namespace
 
-std::string_view WithoutSpace(std::string_view text) noexcept {
-  std::size_t from = 0;
-  std::size_t to = text.size();
-  while (from < to && IsSvgSpace(text[from])) {
-    ++from;
-  }
-  while (to > from && IsSvgSpace(text[to - 1])) {
-    --to;
-  }
-  return {text.data() + from, to - from};
-}
-
-bool IsWord(std::string_view text, std::string_view word) noexcept {
-  if (text.size() != word.size()) {
-    return false;
-  }
-  for (std::size_t at = 0; at < text.size(); ++at) {
-    if (Lowered(text[at]) != word[at]) {
-      return false;
-    }
-  }
-  return true;
-}
-
 bool ParseSvgLength(std::string_view text, SvgLength& length, bool& clamped) noexcept {
-  text = WithoutSpace(text);
+  text = core::TrimAsciiSpace(text);
   // The unit is the letters at the end, or a percent sign. The parser removes
   // it first, so that it does not read the "e" of "em" as an exponent.
   std::size_t split = text.size();
-  while (split > 0 && (IsLetter(text[split - 1]) || text[split - 1] == '%')) {
+  while (split > 0 && (core::IsAsciiLetter(text[split - 1]) || text[split - 1] == '%')) {
     --split;
   }
   const std::string_view unit = From(text, split);
@@ -204,21 +164,21 @@ bool ParseSvgLength(std::string_view text, SvgLength& length, bool& clamped) noe
     kind = SvgUnit::kNone;
   } else if (unit == "%") {
     kind = SvgUnit::kPercent;
-  } else if (IsWord(unit, "px")) {
+  } else if (core::SameButForCase(unit, "px")) {
     kind = SvgUnit::kPx;
-  } else if (IsWord(unit, "pt")) {
+  } else if (core::SameButForCase(unit, "pt")) {
     kind = SvgUnit::kPt;
-  } else if (IsWord(unit, "pc")) {
+  } else if (core::SameButForCase(unit, "pc")) {
     kind = SvgUnit::kPc;
-  } else if (IsWord(unit, "mm")) {
+  } else if (core::SameButForCase(unit, "mm")) {
     kind = SvgUnit::kMm;
-  } else if (IsWord(unit, "cm")) {
+  } else if (core::SameButForCase(unit, "cm")) {
     kind = SvgUnit::kCm;
-  } else if (IsWord(unit, "in")) {
+  } else if (core::SameButForCase(unit, "in")) {
     kind = SvgUnit::kIn;
-  } else if (IsWord(unit, "em")) {
+  } else if (core::SameButForCase(unit, "em")) {
     kind = SvgUnit::kEm;
-  } else if (IsWord(unit, "ex")) {
+  } else if (core::SameButForCase(unit, "ex")) {
     kind = SvgUnit::kEx;
   } else {
     return false;
@@ -299,26 +259,26 @@ Fixed LengthIn(const SvgLength& length, Fixed whole, bool& clamped) noexcept {
 }
 
 bool ParseSvgColour(std::string_view text, std::uint8_t& gray, std::uint8_t& alpha) noexcept {
-  text = WithoutSpace(text);
+  text = core::TrimAsciiSpace(text);
   if (text.empty()) {
     return false;
   }
   if (text[0] == '#') {
     return ParseHex(From(text, 1), gray, alpha);
   }
-  if (text.size() > 4 && IsWord(First(text, 4), "rgb(")) {
+  if (text.size() > 4 && core::SameButForCase(First(text, 4), "rgb(")) {
     return ParseParts(From(text, 4), gray, alpha);
   }
-  if (text.size() > 5 && IsWord(First(text, 5), "rgba(")) {
+  if (text.size() > 5 && core::SameButForCase(First(text, 5), "rgba(")) {
     return ParseParts(From(text, 5), gray, alpha);
   }
-  if (IsWord(text, "transparent")) {
+  if (core::SameButForCase(text, "transparent")) {
     gray = 0;
     alpha = 0;
     return true;
   }
   for (const NamedColour& colour : kNamedColours) {
-    if (IsWord(text, colour.name)) {
+    if (core::SameButForCase(text, colour.name)) {
       gray = GrayOf(colour.red, colour.green, colour.blue);
       alpha = 255;
       return true;
@@ -328,9 +288,9 @@ bool ParseSvgColour(std::string_view text, std::uint8_t& gray, std::uint8_t& alp
 }
 
 bool ParseSvgPaint(std::string_view text, SvgPaint& paint) noexcept {
-  text = WithoutSpace(text);
+  text = core::TrimAsciiSpace(text);
   SvgPaint read;
-  if (text.size() > 4 && IsWord(First(text, 4), "url(")) {
+  if (text.size() > 4 && core::SameButForCase(First(text, 4), "url(")) {
     // A reference, and after its closing parenthesis, the fallback to use if
     // the reference refers to nothing.
     std::size_t at = 4;
@@ -342,17 +302,17 @@ bool ParseSvgPaint(std::string_view text, SvgPaint& paint) noexcept {
     }
     read.server = true;
     read.kind = SvgPaint::Kind::kNone;
-    text = WithoutSpace(From(text, at + 1));
+    text = core::TrimAsciiSpace(From(text, at + 1));
     if (text.empty()) {
       paint = read;
       return true;
     }
   }
-  if (IsWord(text, "none")) {
+  if (core::SameButForCase(text, "none")) {
     read.kind = SvgPaint::Kind::kNone;
-  } else if (IsWord(text, "currentcolor")) {
+  } else if (core::SameButForCase(text, "currentcolor")) {
     read.kind = SvgPaint::Kind::kCurrent;
-  } else if (IsWord(text, "inherit") && !read.server) {
+  } else if (core::SameButForCase(text, "inherit") && !read.server) {
     read.kind = SvgPaint::Kind::kInherit;
   } else if (ParseSvgColour(text, read.gray, read.alpha)) {
     read.kind = SvgPaint::Kind::kGray;
@@ -364,7 +324,7 @@ bool ParseSvgPaint(std::string_view text, SvgPaint& paint) noexcept {
 }
 
 bool ParseSvgOpacity(std::string_view text, std::uint8_t& opacity) noexcept {
-  text = WithoutSpace(text);
+  text = core::TrimAsciiSpace(text);
   std::size_t at = 0;
   Number number = 0;
   bool clamped = false;
@@ -383,12 +343,12 @@ bool ParseSvgOpacity(std::string_view text, std::uint8_t& opacity) noexcept {
 }
 
 bool ParseSvgViewBox(std::string_view text, SvgBox& box, bool& clamped) noexcept {
-  text = WithoutSpace(text);
+  text = core::TrimAsciiSpace(text);
   std::array<Fixed, 4> numbers{};
   std::size_t at = 0;
   for (std::size_t index = 0; index < numbers.size(); ++index) {
     if (index > 0) {
-      SkipSeparator(text, at);
+      SkipSvgSeparator(text, at);
     }
     Number number = 0;
     if (!ScanNumber(text, at, number, clamped)) {
@@ -404,7 +364,7 @@ bool ParseSvgViewBox(std::string_view text, SvgBox& box, bool& clamped) noexcept
 }
 
 bool ParseSvgFit(std::string_view text, SvgFit& fit) noexcept {
-  text = WithoutSpace(text);
+  text = core::TrimAsciiSpace(text);
   // Up to three words: "defer", which applies to pictures and changes
   // nothing here, then where the box goes, then "meet" or "slice".
   std::array<std::string_view, 3> words{};
@@ -420,7 +380,7 @@ bool ParseSvgFit(std::string_view text, SvgFit& fit) noexcept {
     }
     words[count] = {text.data() + from, at - from};
     ++count;
-    SkipSpace(text, at);
+    SkipSvgSpace(text, at);
   }
   std::size_t next = 0;
   if (count > 0 && words[0] == "defer") {

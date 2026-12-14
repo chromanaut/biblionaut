@@ -134,11 +134,4 @@ struct SvgFit {
 // have a width and a height greater than zero.
 Matrix FitBox(const SvgBox& box, const SvgBox& space, const SvgFit& fit, bool& clamped) noexcept;
 
-// `text` without the whitespace at either end.
-std::string_view WithoutSpace(std::string_view text) noexcept;
-
-// Whether `text` is `word`, in uppercase or lowercase. `word` is written in
-// lowercase.
-bool IsWord(std::string_view text, std::string_view word) noexcept;
-
 }  // namespace bn::draw

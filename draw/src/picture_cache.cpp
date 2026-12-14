@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "core/checksum.h"
+#include "core/endian.h"
 
 namespace bn::draw {
 
@@ -26,24 +27,6 @@ constexpr std::size_t kHeaderSaid = kHeaderChecked + 4;
 // They choose its home file, and so its places.
 constexpr std::size_t kKeyBytes = 32;
 
-void Put16(std::span<std::uint8_t> to, std::size_t at, std::uint32_t value) noexcept {
-  to[at] = static_cast<std::uint8_t>(value);
-  to[at + 1] = static_cast<std::uint8_t>(value >> 8U);
-}
-
-void Put32(std::span<std::uint8_t> to, std::size_t at, std::uint32_t value) noexcept {
-  Put16(to, at, value & 0xFFFFU);
-  Put16(to, at + 2, value >> 16U);
-}
-
-std::uint32_t Get16(std::span<const std::uint8_t> from, std::size_t at) noexcept {
-  return std::uint32_t{from[at]} | (std::uint32_t{from[at + 1]} << 8U);
-}
-
-std::uint32_t Get32(std::span<const std::uint8_t> from, std::size_t at) noexcept {
-  return Get16(from, at) | (Get16(from, at + 2) << 16U);
-}
-
 // The header for `key`, with `crc` the checksum of its rows and `order` the
 // time when the cache stored it. The rest of the header's sector is 0.
 //
@@ -57,18 +40,18 @@ std::uint32_t Get32(std::span<const std::uint8_t> from, std::size_t at) noexcept
 std::array<std::uint8_t, kHeaderSaid> Header(const PictureKey& key, std::uint32_t crc, std::uint32_t order) noexcept {
   std::array<std::uint8_t, kHeaderSaid> header{};
   std::copy(kMagic.begin(), kMagic.end(), header.begin());
-  Put16(header, 4, kVersion);
-  Put16(header, 6, key.levels);
-  Put16(header, 8, key.width);
-  Put16(header, 10, key.height);
+  core::StoreLe16(header, 4, kVersion);
+  core::StoreLe16(header, 6, key.levels);
+  core::StoreLe16(header, 8, key.width);
+  core::StoreLe16(header, 10, key.height);
   header[12] = key.turn;
-  Put32(header, 16, static_cast<std::uint32_t>(key.source));
-  Put32(header, 20, static_cast<std::uint32_t>(key.source >> 32U));
-  Put32(header, 24, key.sourceSize);
-  Put32(header, 28, key.sourceModified);
-  Put32(header, 32, crc);
-  Put32(header, 36, order);
-  Put32(header, kHeaderChecked, core::Crc32(std::span(header).first(kHeaderChecked)));
+  core::StoreLe32(header, 16, static_cast<std::uint32_t>(key.source));
+  core::StoreLe32(header, 20, static_cast<std::uint32_t>(key.source >> 32U));
+  core::StoreLe32(header, 24, key.sourceSize);
+  core::StoreLe32(header, 28, key.sourceModified);
+  core::StoreLe32(header, 32, crc);
+  core::StoreLe32(header, 36, order);
+  core::StoreLe32(header, kHeaderChecked, core::Crc32(std::span(header).first(kHeaderChecked)));
   return header;
 }
 
@@ -180,24 +163,25 @@ PictureCache::Held PictureCache::Look(std::string_view path) noexcept {
     return held;
   }
   const std::span<const std::uint8_t> got(header);
-  if (read != kHeaderBytes || !std::equal(kMagic.begin(), kMagic.end(), got.begin()) || Get16(got, 4) != kVersion ||
-      Get32(got, kHeaderChecked) != core::Crc32(got.first(kHeaderChecked))) {
+  if (read != kHeaderBytes || !std::equal(kMagic.begin(), kMagic.end(), got.begin()) ||
+      core::LoadLe16(got, 4) != kVersion ||
+      core::LoadLe32(got, kHeaderChecked) != core::Crc32(got.first(kHeaderChecked))) {
     Close();
     held.status = PictureCacheStatus::kDamaged;
     return held;
   }
   held.status = PictureCacheStatus::kOk;
   held.key = {
-      .source = std::uint64_t{Get32(got, 16)} | (std::uint64_t{Get32(got, 20)} << 32U),
-      .sourceSize = Get32(got, 24),
-      .sourceModified = Get32(got, 28),
-      .width = static_cast<std::uint16_t>(Get16(got, 8)),
-      .height = static_cast<std::uint16_t>(Get16(got, 10)),
-      .levels = static_cast<std::uint16_t>(Get16(got, 6)),
+      .source = std::uint64_t{core::LoadLe32(got, 16)} | (std::uint64_t{core::LoadLe32(got, 20)} << 32U),
+      .sourceSize = core::LoadLe32(got, 24),
+      .sourceModified = core::LoadLe32(got, 28),
+      .width = core::LoadLe16(got, 8),
+      .height = core::LoadLe16(got, 10),
+      .levels = core::LoadLe16(got, 6),
       .turn = got[12],
   };
-  held.rowsCrc = Get32(got, 32);
-  held.order = Get32(got, 36);
+  held.rowsCrc = core::LoadLe32(got, 32);
+  held.order = core::LoadLe32(got, 36);
   if (!seen_ || Later(held.order, latest_)) {
     latest_ = held.order;
     seen_ = true;

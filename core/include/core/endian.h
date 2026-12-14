@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -28,6 +29,24 @@ constexpr std::uint16_t LoadLe16(std::span<const std::uint8_t, 2> in) noexcept {
 constexpr std::uint32_t LoadLe32(std::span<const std::uint8_t, 4> in) noexcept {
   return static_cast<std::uint32_t>(in[0]) | (static_cast<std::uint32_t>(in[1]) << 8U) |
          (static_cast<std::uint32_t>(in[2]) << 16U) | (static_cast<std::uint32_t>(in[3]) << 24U);
+}
+
+// The same, `at` bytes into a buffer, which must hold the integer's bytes
+// there.
+constexpr void StoreLe16(std::span<std::uint8_t> out, std::size_t at, std::uint16_t value) noexcept {
+  StoreLe16(out.subspan(at).first<2>(), value);
+}
+
+constexpr void StoreLe32(std::span<std::uint8_t> out, std::size_t at, std::uint32_t value) noexcept {
+  StoreLe32(out.subspan(at).first<4>(), value);
+}
+
+constexpr std::uint16_t LoadLe16(std::span<const std::uint8_t> in, std::size_t at) noexcept {
+  return LoadLe16(in.subspan(at).first<2>());
+}
+
+constexpr std::uint32_t LoadLe32(std::span<const std::uint8_t> in, std::size_t at) noexcept {
+  return LoadLe32(in.subspan(at).first<4>());
 }
 
 }  // namespace bn::core

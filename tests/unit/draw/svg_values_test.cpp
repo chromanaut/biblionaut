@@ -389,15 +389,4 @@ TEST(SvgValues, FitsABoxIntoASpaceAsTheFitSpecifies) {
                0.02);
 }
 
-TEST(SvgValues, TrimsWhitespaceAndMatchesAWordInAnyCase) {
-  EXPECT_EQ(bn::draw::WithoutSpace("  a b \t\r\n"), "a b");
-  EXPECT_EQ(bn::draw::WithoutSpace(""), "");
-  EXPECT_EQ(bn::draw::WithoutSpace(" \n "), "");
-  EXPECT_TRUE(bn::draw::IsWord("None", "none"));
-  EXPECT_TRUE(bn::draw::IsWord("currentColor", "currentcolor"));
-  EXPECT_FALSE(bn::draw::IsWord("non", "none"));
-  EXPECT_FALSE(bn::draw::IsWord("nonee", "none"));
-  EXPECT_FALSE(bn::draw::IsWord("n0ne", "none"));
-}
-
 }  // namespace

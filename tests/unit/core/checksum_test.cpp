@@ -168,4 +168,13 @@ TEST(Endian, WorksAtCompileTime) {
   static_assert(bn::core::LoadLe16(std::span(kBytes).first<2>()) == 0x0201u);
 }
 
+TEST(Endian, ReadsAndWritesIntegersAtAnOffsetIntoABuffer) {
+  std::array<std::uint8_t, 8> bytes{};
+  bn::core::StoreLe16(bytes, 1, 0x1234);
+  bn::core::StoreLe32(bytes, 3, 0x89ABCDEF);
+  EXPECT_EQ(bytes, (std::array<std::uint8_t, 8>{0, 0x34, 0x12, 0xEF, 0xCD, 0xAB, 0x89, 0}));
+  EXPECT_EQ(bn::core::LoadLe16(bytes, 1), 0x1234);
+  EXPECT_EQ(bn::core::LoadLe32(bytes, 3), 0x89ABCDEFU);
+}
+
 }  // namespace

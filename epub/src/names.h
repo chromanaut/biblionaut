@@ -1,9 +1,9 @@
 #pragma once
 
-#include <algorithm>
 #include <cstddef>
 #include <string_view>
 
+#include "core/text.h"
 #include "epub/xml.h"
 
 // Helpers for the names and the lists of words in a book's XML, used only by
@@ -11,13 +11,9 @@
 
 namespace bn::epub {
 
-constexpr char AsciiLower(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
-
-// Whether two names are the same except for the case of ASCII letters.
-inline bool SameButForCase(std::string_view a, std::string_view b) noexcept {
-  return a.size() == b.size() &&
-         std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return AsciiLower(x) == AsciiLower(y); });
-}
+// Names compared regardless of the case of their ASCII letters (core/text.h).
+using core::AsciiLower;
+using core::SameButForCase;
 
 // Whether an attribute is a `type` with a prefix, as `epub:type` is. A `type`
 // with none is something else: the kind of file a link leads to, or how an
@@ -28,7 +24,7 @@ inline bool IsPrefixedType(std::string_view name) noexcept { return name.size() 
 inline bool HasWord(std::string_view list, std::string_view word) noexcept {
   std::size_t start = 0;
   for (std::size_t i = 0; i <= list.size(); ++i) {
-    if (i == list.size() || list[i] == ' ' || list[i] == '\t' || list[i] == '\n' || list[i] == '\r') {
+    if (i == list.size() || core::IsXmlSpace(list[i])) {
       if (std::string_view(list.data() + start, i - start) == word) {
         return true;
       }

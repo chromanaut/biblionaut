@@ -2,14 +2,9 @@
 
 #include <algorithm>
 
+#include "core/utf8.h"
+
 namespace bn::layout {
-
-namespace {
-
-// Whether a byte continues a UTF-8 character that began before it.
-constexpr bool GoesOn(char ch) noexcept { return (static_cast<unsigned char>(ch) & 0xC0U) == 0x80U; }
-
-}  // namespace
 
 void LinePlacer::Begin(GlyphSink& sink, std::int32_t pen, std::uint32_t spread, std::uint16_t spaces) noexcept {
   sink_ = &sink;
@@ -65,7 +60,7 @@ void LinePlacer::Add(std::string_view text, std::uint16_t style, std::uint8_t ma
     inSpace_ = false;
     // A byte that continues a character is in the style the character began
     // in, as in the setter.
-    const bool goesOn = GoesOn(ch) && stretchSize_ != 0;
+    const bool goesOn = core::ContinuesCharacter(ch) && stretchSize_ != 0;
     if (!goesOn && stretchSize_ != 0 && style != style_) {
       Flush(true);
     }

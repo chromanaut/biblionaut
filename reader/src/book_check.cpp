@@ -15,6 +15,7 @@
 #include "epub/package_digest.h"
 #include "epub/sheets_digest.h"
 #include "log_line.h"
+#include "reader/card_paths.h"
 #include "reader/trace_ids.h"
 
 namespace bn::reader {
@@ -42,34 +43,12 @@ core::Gauge xmlKbPerSecond{"xml_kb_per_s"};
 // check, in bytes.
 core::Gauge cssTableBytes{"css_table_bytes"};
 
-constexpr std::string_view kBooksDirectory = "/books";
 constexpr std::string_view kTopDirectory = "/";
 
 // The check times the checksum over the chunk, this many times in each
 // step.
 constexpr std::size_t kChecksumRoundsPerStep = 16;
 constexpr std::size_t kChecksumRounds = BookCheck::kChecksumBytes / BookCheck::kChunkBytes;
-
-// Whether the check treats a file of this name as a book: the name ends in
-// ".epub", in capitals or not, and does not begin with a dot, as the names
-// of the files that some computers leave beside the real ones do.
-bool IsBookName(std::string_view name) noexcept {
-  constexpr std::string_view kEnding = ".epub";
-  if (name.size() <= kEnding.size() || name.front() == '.') {
-    return false;
-  }
-  const std::size_t start = name.size() - kEnding.size();
-  for (std::size_t i = 0; i < kEnding.size(); ++i) {
-    char ch = name[start + i];
-    if (ch >= 'A' && ch <= 'Z') {
-      ch = static_cast<char>(ch - 'A' + 'a');
-    }
-    if (ch != kEnding[i]) {
-      return false;
-    }
-  }
-  return true;
-}
 
 // Adds "card ... ; inflating ... ; total ... ms.", the times for one book or
 // for all of them, to `line`.
@@ -574,7 +553,7 @@ void BookCheck::TimeChecksum() noexcept {
 }
 
 void BookCheck::OpenDirectory() noexcept {
-  const std::string_view directory = inTopDirectory_ ? kTopDirectory : kBooksDirectory;
+  const std::string_view directory = inTopDirectory_ ? kTopDirectory : kBooksFolder;
   const StorageStatus status = meter_.OpenDirectory(directory, listings_[0]);
   if (status == StorageStatus::kNotFound && !inTopDirectory_) {
     (void)stream_.SendText("book check: there is no /books. Looking in the top directory.");
@@ -675,7 +654,7 @@ void BookCheck::NextBook() noexcept {
   }
   // A file whose name begins with a dot is hidden, like the `._` files
   // that a Mac writes beside each file it copies to a card.
-  if (found.front() == '.' || !IsBookName(found)) {
+  if (!IsBookName(found)) {
     return;
   }
   pathLength_ = prefixLength + length;

@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "core/endian.h"
+#include "core/text.h"
 #include "epub/book_path.h"
 #include "epub/package_digest.h"
 
@@ -20,11 +21,6 @@ namespace {
 // label of the contents: what the readers that provide them keep.
 constexpr std::size_t kMostString = 256;
 constexpr std::size_t kContentsEntryBytes = 6;
-
-std::span<const std::uint8_t> BytesOf(std::string_view text) noexcept {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters as the bytes they are.
-  return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
-}
 
 // The first `most` bytes of `text`, or all of it.
 std::string_view First(std::string_view text, std::size_t most) noexcept {
@@ -174,7 +170,7 @@ void BookBundler::WriteStrings() noexcept {
     const std::string_view kept = First(text, kMostString);
     std::array<std::uint8_t, 2> length{};
     core::StoreLe16(length, static_cast<std::uint16_t>(kept.size()));
-    if (!Wrote(maker_.Write(length)) || !Wrote(maker_.Write(BytesOf(kept)))) {
+    if (!Wrote(maker_.Write(length)) || !Wrote(maker_.Write(core::BytesOf(kept)))) {
       return;
     }
   }
@@ -310,8 +306,8 @@ bool BookBundler::OnEntry(const TocEntry& entry) noexcept {
       entry.document < kBundleNoChapter ? static_cast<std::uint16_t>(entry.document) : kBundleNoChapter;
   core::StoreLe16(std::span(start).subspan<2, 2>(), chapter);
   core::StoreLe16(std::span(start).subspan<4, 2>(), static_cast<std::uint16_t>(label.size()));
-  if (maker_.Write(start) != BundleStatus::kOk || maker_.Write(BytesOf(fragment)) != BundleStatus::kOk ||
-      maker_.Write(BytesOf(label)) != BundleStatus::kOk) {
+  if (maker_.Write(start) != BundleStatus::kOk || maker_.Write(core::BytesOf(fragment)) != BundleStatus::kOk ||
+      maker_.Write(core::BytesOf(label)) != BundleStatus::kOk) {
     writeFailed_ = true;
     return false;
   }

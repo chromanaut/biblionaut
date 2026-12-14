@@ -1,6 +1,10 @@
 #include "draw/svg_tags.h"
 
 #include <algorithm>
+#include <span>
+
+#include "core/text.h"
+#include "core/utf8.h"
 
 namespace bn::draw {
 
@@ -8,23 +12,18 @@ namespace {
 
 using Kind = SvgTagToken::Kind;
 
-constexpr bool IsSpace(char c) noexcept { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
-constexpr bool IsDigit(char c) noexcept { return c >= '0' && c <= '9'; }
-constexpr bool IsLetter(char c) noexcept { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
-
 // A name begins with a letter, `_` or `:`, or with any character beyond
 // ASCII, and continues with those, digits, `-` and `.`.
 constexpr bool BeginsName(char c) noexcept {
-  return IsLetter(c) || c == '_' || c == ':' || static_cast<unsigned char>(c) >= 0x80;
+  return core::IsAsciiLetter(c) || c == '_' || c == ':' || static_cast<unsigned char>(c) >= 0x80;
 }
-constexpr bool CarriesName(char c) noexcept { return BeginsName(c) || IsDigit(c) || c == '-' || c == '.'; }
+constexpr bool CarriesName(char c) noexcept { return BeginsName(c) || core::IsAsciiDigit(c) || c == '-' || c == '.'; }
 
 // What follows `<!` at the start of a CDATA section.
 constexpr std::string_view kCDataStart = "[CDATA[";
 
-// The largest Unicode character, and the range reserved for encoding the
-// larger ones in UTF-16, which are not characters themselves.
-constexpr std::uint32_t kLastCharacter = 0x10FFFF;
+// The range reserved for encoding the larger characters in UTF-16, which are
+// not characters themselves.
 constexpr std::uint32_t kFirstSurrogate = 0xD800;
 constexpr std::uint32_t kLastSurrogate = 0xDFFF;
 
@@ -96,7 +95,7 @@ std::size_t SvgTagReader::Decoded() noexcept {
   for (std::size_t at = sixteens ? 2 : 1; at < name.size(); ++at) {
     const char c = name[at];
     std::uint32_t digit = 0;
-    if (IsDigit(c)) {
+    if (core::IsAsciiDigit(c)) {
       digit = static_cast<std::uint32_t>(c - '0');
     } else if (sixteens && c >= 'a' && c <= 'f') {
       digit = static_cast<std::uint32_t>(c - 'a') + 10;
@@ -106,7 +105,7 @@ std::size_t SvgTagReader::Decoded() noexcept {
       return 0;
     }
     character = (character * (sixteens ? 16U : 10U)) + digit;
-    if (character > kLastCharacter) {
+    if (character > core::kLargestCodePoint) {
       return 0;
     }
     ++digits;
@@ -115,27 +114,7 @@ std::size_t SvgTagReader::Decoded() noexcept {
     return 0;
   }
 
-  // As UTF-8: one byte for ASCII, and up to four beyond it.
-  if (character < 0x80) {
-    entity_[0] = static_cast<char>(character);
-    return 1;
-  }
-  if (character < 0x800) {
-    entity_[0] = static_cast<char>(0xC0U | (character >> 6U));
-    entity_[1] = static_cast<char>(0x80U | (character & 0x3FU));
-    return 2;
-  }
-  if (character < 0x10000) {
-    entity_[0] = static_cast<char>(0xE0U | (character >> 12U));
-    entity_[1] = static_cast<char>(0x80U | ((character >> 6U) & 0x3FU));
-    entity_[2] = static_cast<char>(0x80U | (character & 0x3FU));
-    return 3;
-  }
-  entity_[0] = static_cast<char>(0xF0U | (character >> 18U));
-  entity_[1] = static_cast<char>(0x80U | ((character >> 12U) & 0x3FU));
-  entity_[2] = static_cast<char>(0x80U | ((character >> 6U) & 0x3FU));
-  entity_[3] = static_cast<char>(0x80U | (character & 0x3FU));
-  return 4;
+  return core::EncodeCharacter(character, std::span(entity_).first<core::kMostCharacterBytes>());
 }
 
 std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexcept {
@@ -202,7 +181,7 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
         break;
 
       case State::kInTag:
-        if (IsSpace(c)) {
+        if (core::IsXmlSpace(c)) {
           ++at;
         } else if (c == '/') {
           ++at;
@@ -241,7 +220,7 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
         break;
 
       case State::kAfterAttributeName:
-        if (IsSpace(c)) {
+        if (core::IsXmlSpace(c)) {
           ++at;
         } else if (c == '=') {
           ++at;
@@ -254,7 +233,7 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
         break;
 
       case State::kBeforeValue:
-        if (IsSpace(c)) {
+        if (core::IsXmlSpace(c)) {
           ++at;
         } else if (c == '"' || c == '\'') {
           ++at;
@@ -321,7 +300,7 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
         break;
 
       case State::kAfterCloseName:
-        if (IsSpace(c)) {
+        if (core::IsXmlSpace(c)) {
           ++at;
         } else if (c == '>') {
           if (depth_ == 0) {

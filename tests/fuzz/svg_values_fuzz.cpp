@@ -38,6 +38,7 @@
 #include <string>
 #include <string_view>
 
+#include "core/text.h"
 #include "draw/fixed.h"
 #include "draw/svg_transform.h"
 #include "draw/svg_values.h"
@@ -272,7 +273,7 @@ void ReadTransform(std::string_view text) {
   BN_FUZZ_CHECK(bn::draw::ParseSvgTransform(Spaced(text), spaced, spacedClamped) == read && spaced == matrix &&
                     spacedClamped == clamped,
                 "space round a transform changed how it was read");
-  if (bn::draw::WithoutSpace(text).empty()) {
+  if (bn::core::TrimAsciiSpace(text).empty()) {
     BN_FUZZ_CHECK(read && matrix == Matrix() && !clamped, "a transform of nothing does something");
   }
 }

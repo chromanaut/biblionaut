@@ -20,8 +20,6 @@ constexpr std::array<std::uint64_t, 12> kPlaces = {28147497671066, 2814749767107
 
 constexpr std::uint16_t kExponentLimit = 1000;
 
-bool IsDigit(char c) noexcept { return c >= '0' && c <= '9'; }
-
 }  // namespace
 
 bool SvgNumber::TakeExponentMark(char c) noexcept {
@@ -33,7 +31,7 @@ bool SvgNumber::TakeExponentMark(char c) noexcept {
 }
 
 bool SvgNumber::Take(char c) noexcept {
-  const bool digit = IsDigit(c);
+  const bool digit = core::IsAsciiDigit(c);
   const auto value = static_cast<std::uint32_t>(digit ? c - '0' : 0);
   const auto addWhole = [this, value]() noexcept {
     const std::uint64_t next = (std::uint64_t{whole_} * 10) + value;

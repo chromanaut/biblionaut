@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "core/checksum.h"
+#include "core/text.h"
 #include "core/utf8.h"
 #include "epub/segment.h"
 #include "segment_format.h"
@@ -50,17 +51,8 @@ constexpr std::uint32_t kMostLeftOut = 65535;
 constexpr std::uint8_t kMostFamilyClass = 7;
 constexpr std::uint8_t kFamilyFromBook = 8;
 
-std::span<const std::uint8_t> BytesOf(std::string_view text) noexcept {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters as the bytes they are.
-  return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
-}
-
-// A byte that is neither a character of one byte nor the first of a
-// longer one.
-bool IsInsideCharacter(char byte) noexcept { return (static_cast<std::uint8_t>(byte) & 0xC0U) == 0x80U; }
-
 // What ends a word, for a table's columns.
-bool EndsWord(char byte) noexcept { return byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r'; }
+bool EndsWord(char byte) noexcept { return core::IsXmlSpace(byte); }
 
 std::uint16_t Held(std::uint32_t count) noexcept {
   return static_cast<std::uint16_t>(std::min<std::uint32_t>(count, 65535));
@@ -274,7 +266,7 @@ SegmentStatus SegmentWriter::Text(std::string_view text) noexcept {
   blockCharacters_ += static_cast<std::uint32_t>(text.size());
   if (blockMeasured_) {
     for (const char byte : text) {
-      if (IsInsideCharacter(byte)) {
+      if (core::ContinuesCharacter(byte)) {
         continue;
       }
       ++blockLetters_;
@@ -294,10 +286,10 @@ SegmentStatus SegmentWriter::Text(std::string_view text) noexcept {
       // of a character. Text that is not made of characters is cut where the
       // item is full.
       std::size_t cut = take;
-      for (int back = 0; back < 3 && cut > 0 && IsInsideCharacter(text[cut]); ++back) {
+      for (int back = 0; back < 3 && cut > 0 && core::ContinuesCharacter(text[cut]); ++back) {
         --cut;
       }
-      if (!IsInsideCharacter(text[cut]) && (cut > 0 || textFill_ > 0)) {
+      if (!core::ContinuesCharacter(text[cut]) && (cut > 0 || textFill_ > 0)) {
         take = cut;
       }
     }
@@ -346,7 +338,7 @@ SegmentStatus SegmentWriter::LinkStart(LinkKind kind, std::uint16_t chapter, std
   if (!EmitText() ||
       !AppendToBlock(
           HeadOf(std::to_underlying(ItemKind::kLinkStart), std::to_underlying(kind), start.size() + fragment.size())) ||
-      !AppendToBlock(start) || !AppendToBlock(BytesOf(fragment))) {
+      !AppendToBlock(start) || !AppendToBlock(core::BytesOf(fragment))) {
     return status_;
   }
   return SegmentStatus::kOk;
@@ -419,7 +411,7 @@ SegmentStatus SegmentWriter::Picture(std::uint16_t number, std::uint16_t bits, c
     ++wordRun_;
   }
   if (!EmitText() || !AppendToBlock(HeadOf(std::to_underlying(ItemKind::kPicture), 0, start.size() + alt.size())) ||
-      !AppendToBlock(start) || !AppendToBlock(BytesOf(alt))) {
+      !AppendToBlock(start) || !AppendToBlock(core::BytesOf(alt))) {
     return status_;
   }
   return SegmentStatus::kOk;

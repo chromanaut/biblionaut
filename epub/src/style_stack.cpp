@@ -9,6 +9,7 @@
 #include <string_view>
 #include <utility>
 
+#include "core/text.h"
 #include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/xml.h"
@@ -198,13 +199,6 @@ constexpr std::size_t LongestName() noexcept {
 }
 constexpr std::size_t kLongestName = LongestName();
 
-char Small(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
-
-bool SameButForCase(std::string_view a, std::string_view b) noexcept {
-  return a.size() == b.size() &&
-         std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return Small(x) == y; });
-}
-
 // What the element type of this name supplies, in any letter case.
 const Kind& KindOf(std::string_view name) noexcept {
   static constexpr Kind kPlain{};
@@ -212,7 +206,7 @@ const Kind& KindOf(std::string_view name) noexcept {
     return kPlain;
   }
   std::array<char, kLongestName> small{};
-  std::transform(name.begin(), name.end(), small.begin(), Small);
+  std::transform(name.begin(), name.end(), small.begin(), core::AsciiLower);
   const std::string_view wanted(small.data(), name.size());
   const auto found = std::lower_bound(kKinds.begin(), kKinds.end(), wanted,
                                       [](const Kind& kind, std::string_view want) { return kind.name < want; });
@@ -753,8 +747,7 @@ std::uint8_t StyleStack::LanguageOf(std::string_view tag, std::uint8_t outside) 
   for (std::size_t i = 1; i <= languages_; ++i) {
     ++work_;
     const std::string_view known = Language(static_cast<std::uint8_t>(i));
-    if (known.size() == tag.size() &&
-        std::equal(known.begin(), known.end(), tag.begin(), [](char a, char b) { return Small(a) == Small(b); })) {
+    if (core::SameButForCase(known, tag)) {
       return static_cast<std::uint8_t>(i);
     }
   }
@@ -899,7 +892,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
   }
   if (!inLine && (kind.flags & kNoAlign) == 0 && asked.Has(kAskAlign)) {
     for (const AlignWord& known : kAlignWords) {
-      if (SameButForCase(asked.values[kAskAlign], known.word)) {
+      if (core::SameButForCase(asked.values[kAskAlign], known.word)) {
         said.align = known.align;
         said.alignFromBook = true;
       }
@@ -973,7 +966,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
       }
     }
     for (const MarkerWord& known : kBulletTypes) {
-      if (SameButForCase(type, known.word)) {
+      if (core::SameButForCase(type, known.word)) {
         said.marker = known.marker;
         said.markerFromBook = true;
       }
@@ -987,9 +980,9 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
 
   said.rightToLeft = (outside.flags & kRightToLeft) != 0;
   if (asked.Has(kAskDir)) {
-    if (SameButForCase(asked.values[kAskDir], "rtl")) {
+    if (core::SameButForCase(asked.values[kAskDir], "rtl")) {
       said.rightToLeft = true;
-    } else if (SameButForCase(asked.values[kAskDir], "ltr")) {
+    } else if (core::SameButForCase(asked.values[kAskDir], "ltr")) {
       said.rightToLeft = false;
     }
   }

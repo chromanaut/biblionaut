@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "core/text.h"
 #include "draw/fixed.h"
 
 namespace bn::draw {
@@ -75,7 +76,24 @@ Angle AngleOfDegrees(Number number) noexcept;
 // Returns false, and leaves `at` unchanged, if no number begins there.
 [[nodiscard]] bool ScanNumber(std::string_view text, std::size_t& at, Number& number, bool& clamped) noexcept;
 
-// The characters SVG counts as whitespace between tokens.
-constexpr bool IsSvgSpace(char c) noexcept { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; }
+// The characters SVG counts as whitespace between tokens: ASCII's.
+constexpr bool IsSvgSpace(char c) noexcept { return core::IsAsciiSpace(c); }
+
+// Moves `at` past the whitespace at `text[at]`.
+constexpr void SkipSvgSpace(std::string_view text, std::size_t& at) noexcept {
+  while (at < text.size() && IsSvgSpace(text[at])) {
+    ++at;
+  }
+}
+
+// Moves `at` past the whitespace at `text[at]`, and past one comma and the
+// whitespace after it, if a comma follows: what separates SVG's numbers.
+constexpr void SkipSvgSeparator(std::string_view text, std::size_t& at) noexcept {
+  SkipSvgSpace(text, at);
+  if (at < text.size() && text[at] == ',') {
+    ++at;
+    SkipSvgSpace(text, at);
+  }
+}
 
 }  // namespace bn::draw

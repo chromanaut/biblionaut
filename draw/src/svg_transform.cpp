@@ -9,21 +9,6 @@ namespace bn::draw {
 
 namespace {
 
-void SkipSpace(std::string_view text, std::size_t& at) noexcept {
-  while (at < text.size() && IsSvgSpace(text[at])) {
-    ++at;
-  }
-}
-
-// Skips whitespace, and one comma if there is one.
-void SkipSeparator(std::string_view text, std::size_t& at) noexcept {
-  SkipSpace(text, at);
-  if (at < text.size() && text[at] == ',') {
-    ++at;
-    SkipSpace(text, at);
-  }
-}
-
 // Parses one item of the list: its name and the numbers in its parentheses.
 // Returns false if the text at `at` is not such an item.
 bool ReadOne(std::string_view text, std::size_t& at, Matrix& one, bool& clamped) noexcept {
@@ -32,7 +17,7 @@ bool ReadOne(std::string_view text, std::size_t& at, Matrix& one, bool& clamped)
     ++at;
   }
   const std::string_view name(text.data() + nameStart, at - nameStart);
-  SkipSpace(text, at);
+  SkipSvgSpace(text, at);
   if (at >= text.size() || text[at] != '(') {
     return false;
   }
@@ -41,13 +26,13 @@ bool ReadOne(std::string_view text, std::size_t& at, Matrix& one, bool& clamped)
   std::array<Number, 6> numbers{};
   std::size_t count = 0;
   while (true) {
-    SkipSpace(text, at);
+    SkipSvgSpace(text, at);
     if (at < text.size() && text[at] == ')') {
       ++at;
       break;
     }
     if (count > 0) {
-      SkipSeparator(text, at);
+      SkipSvgSeparator(text, at);
     }
     if (count == numbers.size() || !ScanNumber(text, at, numbers[count], clamped)) {
       return false;
@@ -104,14 +89,14 @@ bool ParseSvgTransform(std::string_view text, Matrix& matrix, bool& clamped) noe
   Matrix all;
   bool held = false;
   std::size_t at = 0;
-  SkipSpace(text, at);
+  SkipSvgSpace(text, at);
   while (at < text.size()) {
     Matrix one;
     if (!ReadOne(text, at, one, held)) {
       return false;
     }
     all = Multiply(all, one, held);
-    SkipSeparator(text, at);
+    SkipSvgSeparator(text, at);
   }
   matrix = all;
   clamped = clamped || held;

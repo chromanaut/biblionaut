@@ -1,16 +1,17 @@
 #include "epub/xml_digest.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <span>
 
 #include "core/checksum.h"
+#include "core/text.h"
 
 namespace bn::epub {
 
 void XmlEventDigest::Add(std::string_view bytes) noexcept {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters as the bytes they are.
-  checksum_ = core::Crc32({reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()}, checksum_);
+  checksum_ = core::Crc32(core::BytesOf(bytes), checksum_);
   bytes_ += bytes.size();
 }
 
@@ -104,24 +105,8 @@ void XmlEventDigest::Reset() noexcept {
 
 bool HasXmlFileEnding(std::string_view name) noexcept {
   constexpr std::array<std::string_view, 6> kEndings = {".xhtml", ".html", ".htm", ".xml", ".opf", ".ncx"};
-  for (const std::string_view ending : kEndings) {
-    if (name.size() < ending.size()) {
-      continue;
-    }
-    const std::size_t start = name.size() - ending.size();
-    bool same = true;
-    for (std::size_t i = 0; i < ending.size() && same; ++i) {
-      char ch = name[start + i];
-      if (ch >= 'A' && ch <= 'Z') {
-        ch = static_cast<char>(ch - 'A' + 'a');
-      }
-      same = ch == ending[i];
-    }
-    if (same) {
-      return true;
-    }
-  }
-  return false;
+  return std::ranges::any_of(kEndings,
+                             [name](std::string_view ending) { return core::EndsWithButForCase(name, ending); });
 }
 
 }  // namespace bn::epub

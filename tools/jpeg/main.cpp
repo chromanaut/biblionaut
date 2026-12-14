@@ -43,6 +43,7 @@
 #include "core/checksum.h"
 #include "core/inflate.h"
 #include "core/storage.h"
+#include "core/text.h"
 #include "draw/jpeg.h"
 #include "draw/scale.h"
 #include "epub/zip.h"
@@ -392,9 +393,7 @@ int Header(const std::string& path) {
 }
 
 bool HasEnding(std::string_view name, std::string_view ending) {
-  return name.size() > ending.size() &&
-         std::equal(ending.begin(), ending.end(), name.end() - static_cast<std::ptrdiff_t>(ending.size()),
-                    [](char a, char b) { return a == (b >= 'A' && b <= 'Z' ? static_cast<char>(b - 'A' + 'a') : b); });
+  return name.size() > ending.size() && bn::core::EndsWithButForCase(name, ending);
 }
 
 bool HasJpegEnding(std::string_view name) { return HasEnding(name, ".jpg") || HasEnding(name, ".jpeg"); }

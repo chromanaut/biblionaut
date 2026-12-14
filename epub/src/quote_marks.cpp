@@ -7,6 +7,8 @@
 #include <optional>
 #include <string_view>
 
+#include "core/text.h"
+
 namespace bn::epub {
 
 namespace {
@@ -197,8 +199,8 @@ bool LowerLetters(std::string_view text, std::array<char, N>& out) noexcept {
   }
   for (std::size_t i = 0; i < N; ++i) {
     const char ch = text[i];
-    const char lower = ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch;
-    if (lower < 'a' || lower > 'z') {
+    const char lower = core::AsciiLower(ch);
+    if (!core::IsAsciiSmall(lower)) {
       return false;
     }
     out[i] = lower;

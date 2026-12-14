@@ -8,6 +8,7 @@
 #include <span>
 #include <string_view>
 
+#include "core/text.h"
 #include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/style_stack.h"
@@ -61,24 +62,13 @@ constexpr std::int32_t Measure(const StyleLength& length) noexcept {
   return (std::int32_t{length.em} * 80) + (std::int32_t{length.px} * 40) + (std::int32_t{length.percent} * 24);
 }
 
-char Small(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
-
-// Whether an element's name is `small`, which is in lowercase, ignoring the
-// case of the name's letters.
-bool Is(std::string_view name, std::string_view small) noexcept {
-  return name.size() == small.size() &&
-         std::equal(name.begin(), name.end(), small.begin(), [](char a, char b) { return Small(a) == b; });
-}
-
 // The level of a heading's name, `h1` to `h6`, or 0 for any other name.
 std::uint8_t HeadingLevel(std::string_view name) noexcept {
-  if (name.size() != 2 || Small(name[0]) != 'h' || name[1] < '1' || name[1] > '6') {
+  if (name.size() != 2 || AsciiLower(name[0]) != 'h' || name[1] < '1' || name[1] > '6') {
     return 0;
   }
   return static_cast<std::uint8_t>(name[1] - '0');
 }
-
-bool IsBlank(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f'; }
 
 // Reads a whole number as an attribute writes one: an optional sign, and one to
 // nine digits.
@@ -231,7 +221,7 @@ void DocumentBlocks::OpenTablePart(std::string_view name, const XmlAttributes& a
   if (untrackedFrom_ != kNone) {
     return;  // Inside a table nested deeper than DocumentBlocks tracks.
   }
-  if (Is(name, "table")) {
+  if (SameButForCase(name, "table")) {
     if (openTables_ == kMostOpenTables) {
       untrackedFrom_ = index;
       ++tablesLeftOut_;
@@ -248,19 +238,19 @@ void DocumentBlocks::OpenTablePart(std::string_view name, const XmlAttributes& a
     return;
   }
   OpenTable& table = tables_[openTables_ - 1];
-  if (Is(name, "thead") || Is(name, "tbody") || Is(name, "tfoot")) {
+  if (SameButForCase(name, "thead") || SameButForCase(name, "tbody") || SameButForCase(name, "tfoot")) {
     // The rowspans of the rows before end here.
     table.heldThrough.fill(0);
     work_ += kMostTableColumns;
     table.groupAt = index;
     return;
   }
-  if (Is(name, "tr")) {
+  if (SameButForCase(name, "tr")) {
     BeginRow(table);
     return;
   }
-  const bool header = Is(name, "th");
-  if (!block || !(header || Is(name, "td")) || table.cellAt != kNone) {
+  const bool header = SameButForCase(name, "th");
+  if (!block || !(header || SameButForCase(name, "td")) || table.cellAt != kNone) {
     return;  // Not a cell; or a cell inside a cell of the same table, which is part of the outer cell.
   }
   if (table.rows == 0) {
@@ -519,7 +509,7 @@ bool DocumentBlocks::BeginIfNone() noexcept {
 void DocumentBlocks::SetNumbers(std::string_view name, const XmlAttributes& attributes, bool list,
                                 Level& level) noexcept {
   const std::string_view wanted = list ? "start" : "value";
-  const bool ordered = list && Is(name, "ol");
+  const bool ordered = list && SameButForCase(name, "ol");
   std::int32_t asked = 0;
   bool has = false;
   bool reversed = false;
@@ -617,7 +607,7 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
     }
   }
 
-  if (Is(name, "br")) {
+  if (SameButForCase(name, "br")) {
     // A line end, whatever display the book sets for a `br`, except in a
     // drawing.
     if (kept) {
@@ -633,7 +623,7 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
   }
 
   // An `hr` is a block element, and a rule unless it is in a drawing.
-  const bool hr = Is(name, "hr");
+  const bool hr = SameButForCase(name, "hr");
   const bool rule = hr && !inDrawing;
   drawingDropped_ = drawingDropped_ || (hr && inDrawing);
   const bool block = said.display != StyleDisplay::kInline || hr;
@@ -677,9 +667,9 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
     flags |= said.keepTogether ? kKeepTogether : 0U;
     flags |= said.floated != StyleFloat::kNone ? kFloated : 0U;
     flags |= said.breakAfter ? kBreakAfter : 0U;
-    flags |= Is(name, "td") || Is(name, "th") ? kAwaitsCell : 0U;
+    flags |= SameButForCase(name, "td") || SameButForCase(name, "th") ? kAwaitsCell : 0U;
     level.flags = static_cast<std::uint16_t>(flags);
-    if (Is(name, "blockquote") && level.quotes != 255) {
+    if (SameButForCase(name, "blockquote") && level.quotes != 255) {
       ++level.quotes;
     }
     if (said.hasFirstLetter) {
@@ -787,7 +777,7 @@ BlockChange DocumentBlocks::Text(std::string_view text) noexcept {
   bool blank = true;
   for (std::size_t i = 0; i < text.size() && blank; ++i) {
     ++work_;
-    blank = IsBlank(text[i]);
+    blank = core::IsAsciiSpace(text[i]);
   }
   if (drawingFrom_ != kNone) {
     // A drawing's text is part of the drawing, which nothing draws.
@@ -806,20 +796,12 @@ BlockChange DocumentBlocks::Text(std::string_view text) noexcept {
 
 bool IsPicture(std::string_view name) noexcept {
   const std::string_view unprefixed = XmlLocalName(name);
-  const auto is = [](std::string_view written, std::string_view small) {
-    return written.size() == small.size() &&
-           std::equal(written.begin(), written.end(), small.begin(), [](char a, char b) {
-             return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b;
-           });
-  };
-  return is(name, "img") || is(unprefixed, "image");
+  return SameButForCase(name, "img") || SameButForCase(unprefixed, "image");
 }
 
 bool IsDrawing(std::string_view name) noexcept {
   const std::string_view unprefixed = XmlLocalName(name);
-  return unprefixed.size() == 3 && std::equal(unprefixed.begin(), unprefixed.end(), "svg", [](char a, char b) {
-           return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b;
-         });
+  return SameButForCase(unprefixed, "svg");
 }
 
 BlockChange DocumentBlocks::Picture() noexcept {

@@ -13,6 +13,7 @@
 #include <span>
 #include <utility>
 
+#include "core/endian.h"
 #include "draw/outline.h"
 #include "font/kerning.h"
 #include "font/ligatures.h"
@@ -34,14 +35,11 @@ constexpr std::size_t kOutlineGlyphBytes = 8;
 constexpr std::size_t kLinesBytes = 8;
 constexpr std::uint8_t kVersion = 2;
 
+// Writes the low 16 bits of `value`, or all 32, at `at` in `out`.
 void Put16(std::vector<std::uint8_t>& out, std::size_t at, std::uint32_t value) {
-  out[at] = static_cast<std::uint8_t>(value);
-  out[at + 1] = static_cast<std::uint8_t>(value >> 8U);
+  core::StoreLe16(out, at, static_cast<std::uint16_t>(value));
 }
-void Put32(std::vector<std::uint8_t>& out, std::size_t at, std::uint32_t value) {
-  Put16(out, at, value & 0xFFFFU);
-  Put16(out, at + 2, value >> 16U);
-}
+void Put32(std::vector<std::uint8_t>& out, std::size_t at, std::uint32_t value) { core::StoreLe32(out, at, value); }
 // Pads `out` with zeros to a multiple of four bytes, and returns its new size.
 std::size_t Aligned(std::vector<std::uint8_t>& out) {
   out.resize((out.size() + 3) & ~std::size_t{3}, 0);

@@ -426,7 +426,7 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
         somethingSeen = somethingSeen || !piece.text.empty();
       } else if (piece.what == Piece::What::kPicture) {
         if (block.kind == SegmentBlockKind::kPicture && !somethingSeen &&
-            !(pictureDropped && &piece == capital.picture)) {
+            (!pictureDropped || &piece != capital.picture)) {
           SegmentPicture sized;
           const auto found = sizes.find(piece.picture);
           if (found != sizes.end()) {

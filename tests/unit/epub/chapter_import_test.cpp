@@ -1628,9 +1628,7 @@ TEST(ChapterImport, MakesAFloatedPictureThatStandsForALetterTheDropCapOfTheParag
                           "<div class='d'><img alt='&#1046;'/></div><p>IVAGO.</p>"),
                      kFloatedBlocks),
             ImportStatus::kOk);
-  EXPECT_EQ(f.Texts(), Strings({"[#3 A]LICE was beginning.",
-                                "[\xE2\x80\x9C"
-                                "C]URIOUSER and curiouser.",
+  EXPECT_EQ(f.Texts(), Strings({"[#3 A]LICE was beginning.", "[\u201CC]URIOUSER and curiouser.",
                                 "[\xE2\x80\x9C\xE2\x80\x98T]HEY were.", "[\xC3\x89]COLE.", "[\xCE\xA9]MEGA.",
                                 "[\xD0\x96]IVAGO."}));
   for (std::size_t block = 0; block < f.blocks.size(); ++block) {

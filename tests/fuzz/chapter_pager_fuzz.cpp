@@ -332,7 +332,7 @@ Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& 
     const std::uint32_t droppedBytes = beside == 0 ? 0U : pictureCapital ? 1U : static_cast<std::uint32_t>(capital);
     // A block that is a picture has lines as high as its picture, unless the
     // picture is dropped.
-    if (block.pictureFirst && block.kind == SegmentBlockKind::kPicture && !(pictureCapital && beside != 0)) {
+    if (block.pictureFirst && block.kind == SegmentBlockKind::kPicture && (!pictureCapital || beside == 0)) {
       lineHeight =
           rules.PictureHeight(head, StyleLength{}, block.pictureHeight, found != sizes.end() ? &sized : nullptr);
     }

@@ -49,6 +49,22 @@ TEST(WindowInput, ReportsAPressAndAReleaseAtTheTimesTheyHappened) {
   EXPECT_EQ(events[1].timeUs, 81'000u);
 }
 
+TEST(WindowInput, ReportsATouchAfterWhatTheButtonsHeldBeforeItDid) {
+  InputFixture f;
+  f.input.Touch(800, 500, 500);  // Before Start(): ignored.
+  EXPECT_TRUE(f.input.Start());
+  f.input.Hold(ButtonBit(Button::kRight), 1'000);
+  f.input.Touch(800, 500, 2'000);
+  f.clock.now = 10'000;
+  const std::vector<InputEvent> events = Drain(f.input);
+  ASSERT_EQ(events.size(), 2u);
+  EXPECT_EQ(events[0].kind, InputEventKind::kPress);
+  EXPECT_EQ(events[1].kind, InputEventKind::kTouch);
+  EXPECT_EQ(events[1].timeUs, 2'000u);
+  EXPECT_EQ(events[1].across, 800);
+  EXPECT_EQ(events[1].down, 500);
+}
+
 TEST(WindowInput, ReportsAHoldOnceAButtonHasBeenDownLongEnough) {
   InputFixture f;
   ASSERT_TRUE(f.input.Start());

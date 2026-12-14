@@ -35,6 +35,26 @@ TEST(Actions, MapAReleasedOrHeldButtonToNoAction) {
   }
 }
 
+TEST(Actions, MapATouchToNoButtonsAction) {
+  EXPECT_EQ(ActionOf(Event(Button::kConfirm, InputEventKind::kTouch)), Action::kNone);
+}
+
+TEST(Actions, MapATouchOnAPageToTheMenuInItsMiddleAndToAPageElsewhere) {
+  using bn::reader::PageTouchAction;
+  EXPECT_EQ(PageTouchAction(500, 500), Action::kMenu);
+  EXPECT_EQ(PageTouchAction(333, 333), Action::kMenu);
+  EXPECT_EQ(PageTouchAction(666, 666), Action::kMenu);
+  // The left third, above, below and beside the middle.
+  EXPECT_EQ(PageTouchAction(0, 0), Action::kPrevious);
+  EXPECT_EQ(PageTouchAction(332, 500), Action::kPrevious);
+  EXPECT_EQ(PageTouchAction(100, 1000), Action::kPrevious);
+  // The rest: above and below the middle, and the right third.
+  EXPECT_EQ(PageTouchAction(500, 332), Action::kNext);
+  EXPECT_EQ(PageTouchAction(500, 667), Action::kNext);
+  EXPECT_EQ(PageTouchAction(667, 500), Action::kNext);
+  EXPECT_EQ(PageTouchAction(1000, 0), Action::kNext);
+}
+
 TEST(Actions, AreEachNamed) {
   EXPECT_EQ(std::string(bn::reader::ActionName(Action::kNone)), "none");
   EXPECT_EQ(std::string(bn::reader::ActionName(Action::kNext)), "next");

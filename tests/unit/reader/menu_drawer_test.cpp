@@ -63,24 +63,18 @@ class ListSource final : public bn::reader::MenuSource {
 // rows below the title's top, at 82, so its row begins halfway between the
 // two texts above it, at 76; and 14 rows fit on the page.
 //
-// On a touch screen, the list keeps 6 pixels, half the space between two
-// rows' text, clear of the bands across the top and the bottom of the page,
-// where a touch acts on something else: the band above 48, and the one from
-// 552 on. So the title's top is at 54, the first row begins at 120, 11 rows
-// fit, and a long list's foot has its text from 522 to 546 and its tap area
-// from 516.
+// On a touch screen, the same 14 rows fit. A long list gives up the last of
+// them to its foot, whose text runs from 566 to the bottom margin, at 590,
+// and whose tap area begins half the space between two rows' text above
+// that, at 560.
 struct Fixture {
   static constexpr std::uint16_t kMargin = 10;
+  static constexpr std::uint16_t kHeight = 600;
   static constexpr std::int32_t kRowsTop = 76;
   static constexpr std::int32_t kPitch = 36;
   static constexpr std::int32_t kTitleBottom = 34;  // The title's top, 10, and a line.
-  static constexpr std::int32_t kLightBandEnd = 48;
-  static constexpr std::int32_t kConfirmBandFrom = 552;
-  static constexpr std::int32_t kTouchTitleTop = 54;
-  static constexpr std::int32_t kTouchTitleBottom = 78;
-  static constexpr std::int32_t kTouchRowsTop = 120;
-  static constexpr std::int32_t kTouchFootText = 522;
-  static constexpr std::int32_t kTouchFootTop = 516;
+  static constexpr std::int32_t kFootText = 566;
+  static constexpr std::int32_t kFootTop = 560;
 
   // A page `width` pixels wide.
   explicit Fixture(std::uint16_t width = 400) {
@@ -98,12 +92,12 @@ struct Fixture {
     bn::layout::ReadingChoices choices;
     choices.size = 20;
     choices.pageWidth = width;
-    choices.pageHeight = 600;
+    choices.pageHeight = kHeight;
     choices.pageMargin = kMargin;
     EXPECT_TRUE(setting.Choose(choices));
     display.present = true;
     display.levels = 4;
-    display.Resize({.width = width, .height = 600});
+    display.Resize({.width = width, .height = kHeight});
     EXPECT_TRUE(panel.Start());
     panel.UseOwnPictures(own);
   }
@@ -178,15 +172,14 @@ TEST(MenuDrawer, PutsBackAtTheRightOfTheTitleBarOnATouchScreen) {
   const MenuDrawer::Spots spots = fixture.Draw(menu, true);
   EXPECT_TRUE(spots.back);
   // Back's last glyph ends at the right margin.
-  EXPECT_EQ(RightmostOf(fixture.TextBetween(Fixture::kTouchTitleTop, Fixture::kTouchTitleBottom)), 390);
+  EXPECT_EQ(RightmostOf(fixture.TextBetween(0, Fixture::kTitleBottom)), 390);
   // A tap on the right half of the bar is on Back; on the left half, on nothing.
-  EXPECT_EQ(spots.At(300, 60).kind, MenuTap::Kind::kBack);
-  EXPECT_EQ(spots.At(200, Fixture::kTouchRowsTop - 1).kind, MenuTap::Kind::kBack);
-  EXPECT_EQ(spots.At(100, 60).kind, MenuTap::Kind::kNothing);
-  // The rows begin below the title, which keeps clear of the band across the
-  // top.
-  EXPECT_EQ(spots.rowsTop, Fixture::kTouchRowsTop);
-  EXPECT_EQ(spots.At(300, Fixture::kTouchRowsTop).kind, MenuTap::Kind::kItem);
+  EXPECT_EQ(spots.At(300, 20).kind, MenuTap::Kind::kBack);
+  EXPECT_EQ(spots.At(200, Fixture::kRowsTop - 1).kind, MenuTap::Kind::kBack);
+  EXPECT_EQ(spots.At(100, 20).kind, MenuTap::Kind::kNothing);
+  // The rows begin where they do without touch.
+  EXPECT_EQ(spots.rowsTop, Fixture::kRowsTop);
+  EXPECT_EQ(spots.At(300, Fixture::kRowsTop).kind, MenuTap::Kind::kItem);
 }
 
 TEST(MenuDrawer, CutsOffATitleBeforeBack) {
@@ -196,7 +189,7 @@ TEST(MenuDrawer, CutsOffATitleBeforeBack) {
   menu.Open(0);
   static_cast<void>(fixture.Draw(menu, true));
   // Back is 4 glyphs, from 352 to 390; the title stops a line height, 24, before.
-  const std::vector<Placed> bar = fixture.TextBetween(Fixture::kTouchTitleTop, Fixture::kTouchTitleBottom);
+  const std::vector<Placed> bar = fixture.TextBetween(0, Fixture::kTitleBottom);
   std::size_t back = 0;
   for (const Placed& glyph : bar) {
     if (glyph.x >= 352) {
@@ -213,62 +206,44 @@ TEST(MenuDrawer, ShowsALongListAWindowAtATimeWithPreviousAndNextAtItsFootOnATouc
   ListSource source("Books", 30);
   Menu menu(source);
   menu.Open(0);
-  // Of the 11 rows that fit, the foot takes the last: 10 items a window.
+  // Of the 14 rows that fit, the foot takes the last: 13 items a window.
   MenuDrawer::Spots spots = fixture.Draw(menu, true);
   EXPECT_EQ(spots.first, 0U);
-  EXPECT_EQ(spots.shown, 10U);
+  EXPECT_EQ(spots.shown, 13U);
   EXPECT_FALSE(spots.earlier);
   EXPECT_TRUE(spots.later);
-  // The foot's text ends half the space between two rows' text above the
-  // band across the bottom, and its tap area begins as far above the text.
-  EXPECT_EQ(spots.footTop, Fixture::kTouchFootTop);
-  const std::vector<Placed> foot = fixture.TextBetween(Fixture::kTouchFootText, Fixture::kConfirmBandFrom);
+  // The foot's text ends at the bottom margin, and its tap area begins half
+  // the space between two rows' text above the text.
+  EXPECT_EQ(spots.footTop, Fixture::kFootTop);
+  const std::vector<Placed> foot = fixture.TextBetween(Fixture::kFootText, Fixture::kHeight);
   EXPECT_EQ(RightmostOf(foot), 390);  // Next ends at the right margin.
   EXPECT_EQ(foot.size(), 4U + 4U);    // "Next" and "1 of 3", whose spaces place no glyph.
-  EXPECT_EQ(spots.At(100, 530).kind, MenuTap::Kind::kNothing);
-  const MenuTap later = spots.At(300, 530);
+  EXPECT_EQ(spots.At(100, 570).kind, MenuTap::Kind::kNothing);
+  const MenuTap later = spots.At(300, 570);
   EXPECT_EQ(later.kind, MenuTap::Kind::kLater);
-  EXPECT_EQ(later.index, 10U);
+  EXPECT_EQ(later.index, 13U);
 
   EXPECT_EQ(menu.Tap(later), Menu::Result::kMoved);
   spots = fixture.Draw(menu, true);
-  EXPECT_EQ(spots.first, 10U);
-  EXPECT_EQ(spots.shown, 10U);
+  EXPECT_EQ(spots.first, 13U);
+  EXPECT_EQ(spots.shown, 13U);
   EXPECT_TRUE(spots.earlier);
   EXPECT_EQ(spots.earlierFirst, 0U);
-  EXPECT_EQ(spots.laterFirst, 20U);
+  EXPECT_EQ(spots.laterFirst, 26U);
   // "Previous", "2 of 3" and "Next".
-  EXPECT_EQ(fixture.TextBetween(Fixture::kTouchFootText, Fixture::kConfirmBandFrom).size(), 8U + 4U + 4U);
-  const MenuTap first = spots.At(Fixture::kMargin, Fixture::kTouchRowsTop);
+  EXPECT_EQ(fixture.TextBetween(Fixture::kFootText, Fixture::kHeight).size(), 8U + 4U + 4U);
+  const MenuTap first = spots.At(Fixture::kMargin, Fixture::kRowsTop);
   EXPECT_EQ(first.kind, MenuTap::Kind::kItem);
-  EXPECT_EQ(first.index, 10U);
+  EXPECT_EQ(first.index, 13U);
 
-  EXPECT_EQ(menu.Tap(spots.At(300, 530)), Menu::Result::kMoved);
+  EXPECT_EQ(menu.Tap(spots.At(300, 570)), Menu::Result::kMoved);
   spots = fixture.Draw(menu, true);
-  EXPECT_EQ(spots.first, 20U);
-  EXPECT_EQ(spots.shown, 10U);
+  EXPECT_EQ(spots.first, 26U);
+  EXPECT_EQ(spots.shown, 4U);
   EXPECT_FALSE(spots.later);
-  EXPECT_EQ(spots.At(300, 530).kind, MenuTap::Kind::kNothing);
-  EXPECT_EQ(menu.Tap(spots.At(100, 530)), Menu::Result::kMoved);
-  EXPECT_EQ(menu.Mark(), 10U);
-}
-
-TEST(MenuDrawer, KeepsAListClearOfTheTouchBandsAcrossTheTopAndTheBottomOfThePage) {
-  Fixture fixture;
-  ListSource source("Books", 30);
-  Menu menu(source);
-  menu.Open(0);
-  MenuDrawer::Spots spots = fixture.Draw(menu, true);
-  ASSERT_EQ(menu.Tap(spots.At(300, 530)), Menu::Result::kMoved);  // The second window, with Previous and Next.
-  spots = fixture.Draw(menu, true);
-  ASSERT_TRUE(spots.earlier && spots.later);
-  // Every glyph and every stroke of ink: the title and Back, the line under
-  // them, the square, the items and the foot.
-  ASSERT_FALSE(fixture.panel.Glyphs().empty());
-  for (const Placed& glyph : fixture.panel.Glyphs()) {
-    EXPECT_GE(glyph.y, Fixture::kLightBandEnd);
-    EXPECT_LE(glyph.y + glyph.height, Fixture::kConfirmBandFrom);
-  }
+  EXPECT_EQ(spots.At(300, 570).kind, MenuTap::Kind::kNothing);
+  EXPECT_EQ(menu.Tap(spots.At(100, 570)), Menu::Result::kMoved);
+  EXPECT_EQ(menu.Mark(), 13U);
 }
 
 TEST(MenuDrawer, LeavesOutWhichWindowIsShownWhereItWouldComeNearPreviousOrNext) {
@@ -277,13 +252,13 @@ TEST(MenuDrawer, LeavesOutWhichWindowIsShownWhereItWouldComeNearPreviousOrNext) 
   Menu menu(source);
   menu.Open(0);
   MenuDrawer::Spots spots = fixture.Draw(menu, true);
-  ASSERT_EQ(menu.Tap(spots.At(250, 530)), Menu::Result::kMoved);
+  ASSERT_EQ(menu.Tap(spots.At(250, 570)), Menu::Result::kMoved);
   spots = fixture.Draw(menu, true);
   ASSERT_TRUE(spots.earlier && spots.later);
   // Previous runs from 10 to 88 and Next from 212 to 250. Kept a line height,
   // 24, from each, "2 of 3", 48 pixels wide, has only 36 around the page's
   // middle, at 130: from 112 to 148.
-  const std::vector<Placed> foot = fixture.TextBetween(Fixture::kTouchFootText, Fixture::kConfirmBandFrom);
+  const std::vector<Placed> foot = fixture.TextBetween(Fixture::kFootText, Fixture::kHeight);
   EXPECT_EQ(foot.size(), 8U + 4U);
   for (const Placed& glyph : foot) {
     EXPECT_TRUE(glyph.x + glyph.width <= 88 || glyph.x >= 212) << glyph.x;
@@ -292,13 +267,14 @@ TEST(MenuDrawer, LeavesOutWhichWindowIsShownWhereItWouldComeNearPreviousOrNext) 
 
 TEST(MenuDrawer, GivesNoFootToAListThatFitsOrToAScreenWithoutTouch) {
   Fixture fixture;
-  ListSource fits("Books", 11);
+  ListSource fits("Books", 14);
   Menu menu(fits);
   menu.Open(0);
   MenuDrawer::Spots spots = fixture.Draw(menu, true);
-  EXPECT_EQ(spots.shown, 11U);
+  EXPECT_EQ(spots.shown, 14U);
   EXPECT_FALSE(spots.earlier || spots.later);
-  EXPECT_EQ(spots.At(300, 530).kind, MenuTap::Kind::kNothing);
+  // Below the last row, a tap lands on nothing.
+  EXPECT_EQ(spots.At(300, 590).kind, MenuTap::Kind::kNothing);
 
   ListSource longer("Books", 30);
   Menu buttons(longer);

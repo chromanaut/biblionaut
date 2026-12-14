@@ -8,8 +8,9 @@
 #include "core/clock.h"
 #include "core/input.h"
 
-// The desktop's buttons when it has a window: keys on the keyboard, and
-// clicks on the buttons drawn in the window.
+// The desktop's buttons when it has a window: keys on the keyboard, clicks
+// on the buttons drawn in the window, and, on a device with a touch panel,
+// clicks on the page.
 
 namespace bn::hw {
 
@@ -40,6 +41,10 @@ class WindowInput final : public core::Input {
   // time. A time earlier than the latest time given counts as that latest
   // time, so events never go back in time. Ignores calls before Start().
   void Hold(core::ButtonSet down, std::uint64_t timeUs) noexcept;
+  // Records a touch at `across` and `down`, in thousandths of the page, at
+  // `timeUs`, after whatever the buttons held before it did, as a
+  // core::InputEventKind::kTouch. Ignores calls before Start().
+  void Touch(std::uint16_t across, std::uint16_t down, std::uint64_t timeUs) noexcept;
 
   // Starts the script as well. Each call begins a new run of the
   // application, as a device's start does: the events the last run did not
@@ -57,6 +62,7 @@ class WindowInput final : public core::Input {
 
  private:
   void Read(std::uint64_t timeUs) noexcept;
+  void Queue(const core::InputEvent& event) noexcept;
   void Tell(const core::InputEvent& event) noexcept;
 
   core::Clock& clock_;

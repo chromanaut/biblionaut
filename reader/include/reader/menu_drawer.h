@@ -47,11 +47,9 @@ namespace bn::reader {
 // longer than the page has room for, it gives up the last row to a foot:
 // Previous at its left where a window of items comes before the one shown,
 // Next at its right where one comes after it, and between them which window
-// is shown ("2 of 5"), where that fits between them. It keeps the whole list
-// clear of the bands across the top and the bottom of the page, where a
-// touch sets the light or stands for Confirm instead (hw/touch_turns.h).
-// Draw() returns where it drew each part (Spots), so the screen can tell
-// what a tap landed on (Spots::At()). No screen asks for touch yet.
+// is shown ("2 of 5"), where that fits between them. Draw() returns where it
+// drew each part (Spots), so the screen can tell what a tap landed on
+// (Spots::At()), as the book viewer does once a touch has come.
 //
 // For a screen that the device shows while it sleeps, the drawer also
 // places a caption at the foot of an empty page, under which the screen
@@ -126,9 +124,8 @@ class MenuDrawer final : private layout::GlyphSink {
   // Clears `panel` and draws the list that `menu` shows into it, `margin` in
   // from each edge of its page. Makes the strip of ink in `own`, which must
   // stay unchanged until the panel has shown the page or discarded it. With
-  // `touch`, draws Back and the foot of a long list, clear of the touch
-  // bands (above). The menu must be open. Returns where it drew the list's
-  // parts.
+  // `touch`, draws Back and the foot of a long list. The menu must be open.
+  // Returns where it drew the list's parts.
   Spots Draw(const Menu& menu, GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin,
              bool touch = false) noexcept;
 

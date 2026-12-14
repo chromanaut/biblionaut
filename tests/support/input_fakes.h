@@ -38,6 +38,14 @@ class FakeInput final : public core::Input {
     Press(button, timeUs);
     events.push_back({.timeUs = timeUs, .button = button, .kind = core::InputEventKind::kHold});
   }
+  // A finger that lands at `across` and `down`, in thousandths of the page.
+  void Touch(std::uint16_t across, std::uint16_t down, std::uint64_t timeUs) {
+    events.push_back({.timeUs = timeUs,
+                      .button = core::Button::kConfirm,
+                      .kind = core::InputEventKind::kTouch,
+                      .across = across,
+                      .down = down});
+  }
   void Release(core::Button button, std::uint64_t timeUs) {
     events.push_back({.timeUs = timeUs, .button = button, .kind = core::InputEventKind::kRelease});
   }

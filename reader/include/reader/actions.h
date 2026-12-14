@@ -16,6 +16,11 @@
 // action for a screen.
 // An action is the press of its button: a release, and a held button,
 // produce no action.
+//
+// On a touch screen that reports where a finger lands (the T5 and the
+// PaperS3), a touch on a page of a book produces an action by where it lands
+// (PageTouchAction()), and a touch in a menu acts on what it lands on
+// (Menu::Tap()).
 
 namespace bn::reader {
 
@@ -34,7 +39,20 @@ enum class Action : std::uint8_t {
 // "select", "back".
 const char* ActionName(Action action) noexcept;
 
-// The action that an event of the device's buttons produces.
+// The action that an event of the device's buttons produces. A touch
+// produces none.
 Action ActionOf(const core::InputEvent& event) noexcept;
+
+// The action that a touch on a page produces, where it lands in thousandths
+// of the page across and down (core::InputEvent): the menu in the middle of
+// the page (its middle third across and down), previous on the rest of its
+// left third, and next everywhere else.
+Action PageTouchAction(std::uint16_t across, std::uint16_t down) noexcept;
+
+// The X4's button that a touch at `across` and `down` stands for, for a
+// screen that reads buttons and not touches: the button of the action that
+// PageTouchAction() returns there (Confirm in the middle of the page, Up on
+// the rest of its left third, and Down everywhere else).
+core::Button TouchButton(std::uint16_t across, std::uint16_t down) noexcept;
 
 }  // namespace bn::reader

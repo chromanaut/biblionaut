@@ -5,9 +5,8 @@
 // The T5's warm front light: a PT4103 LED driver with its enable on GPIO 11,
 // dimmed by a PWM at or below about 1 kHz, as LilyGo's pin map specifies
 // (THIRD_PARTY.md). It starts at the level the firmware was built with,
-// -DBN_T5_LIGHT=PERCENT. A touch that slides along the top of the page sets
-// the level, and the key below the panel turns the light off and on again
-// (hw/t5/input.cpp, docs/t5.md, The light).
+// -DBN_T5_LIGHT=PERCENT, and the key below the panel turns it off and on
+// again (hw/t5/input.cpp, docs/t5.md, The light).
 
 namespace bn::hw {
 

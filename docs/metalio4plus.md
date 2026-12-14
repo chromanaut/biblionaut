@@ -62,8 +62,9 @@ The keys and the touch panel act as buttons (`hw/metalio4plus/input.cpp`):
 | A finger anywhere else on the page | Down | The next page |
 | A finger that lands on the band across the bottom | Confirm | The menu |
 
-The band across the top of the page turns no page: on the T5 it sets the front light, which the firmware does not drive on this board yet.
-A finger holds the button where it lands until it lifts, as on the T5 and the PaperS3 ([The buttons and touch](t5.md#the-buttons-and-touch)).
+The band across the top of the page turns no page, and holds no button (`hw/touch_turns.h`).
+A finger holds the button where it lands until it lifts.
+The T5 and the PaperS3 report a touch as a place on the page instead, which the book viewer acts on as its menu needs ([The buttons and touch](t5.md#the-buttons-and-touch)); the Metalio's touch has not been moved to that yet.
 BOOT (GPIO61) is Confirm as well, but it is not one of the keys on the case.
 The board has no pull-up of its own on BOOT, so the firmware turns on the chip's; without it, the pin floats low within a second.
 

@@ -10,11 +10,12 @@
 // Page turns from a touch panel. This file parses a GT911's report as
 // Goodix's programming guide lays it out, places a point on the page in
 // reading orientation, decides which way a touch there turns the page, and
-// tracks a finger from where it lands until it lifts. The T5's input reads
-// its touch panel with these (hw/t5/input.cpp), so that a touch counts as
-// one of its buttons, held while the finger is down. The desktop, when it
-// simulates a T5, treats a click on the page, or a touch in its script, as a
-// finger (hw/desktop/panel_window_sdl.cpp, hw/desktop/scripted_input.h).
+// tracks a finger from where it lands until it lifts. The T5's and the
+// PaperS3's inputs parse their reports and place a touch on the page with
+// these, and queue a touch event where a finger lands
+// (core::InputEventKind::kTouch, hw/t5/input.cpp). The Metalio E-Ink 4
+// Plus's input still counts a touch as one of its buttons, held while the
+// finger is down (TouchFinger).
 
 namespace bn::hw {
 
@@ -62,20 +63,12 @@ PagePlace PlaceOnPage(std::uint16_t x, std::uint16_t y, const TouchFrame& frame)
 // the left third of the page, and Down (the next page) on the rest.
 core::Button TouchTurn(PagePlace place) noexcept;
 
-// The bands across the top and the bottom of the page, in thousandths of its
-// height from the top: a touch above kLightBandUnder sets the light, and one
-// from kConfirmBandFrom on stands for Confirm. A screen that places what a
-// touch acts on itself keeps it clear of both, as a menu does
-// (reader/menu_drawer.h).
-inline constexpr std::uint16_t kLightBandUnder = 80;
-inline constexpr std::uint16_t kConfirmBandFrom = 920;
-
 // Whether a touch that begins at `place` is on the band across the top of
-// the page (above kLightBandUnder), which sets the light and turns no page.
+// the page (its top 80 thousandths), which sets the light and turns no page.
 bool OnLightBand(PagePlace place) noexcept;
 
 // Whether a touch that begins at `place` is on the band across the bottom
-// of the page (from kConfirmBandFrom on), which stands for Confirm and
+// of the page (its bottom 80 thousandths), which stands for Confirm and
 // turns no page: in the book viewer, the menu.
 bool OnConfirmBand(PagePlace place) noexcept;
 

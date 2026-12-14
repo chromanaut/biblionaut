@@ -373,6 +373,26 @@ TEST(App, ShowsTheTestPatternAndLetsTheButtonsStepThroughIt) {
   EXPECT_EQ(passes, 3);
 }
 
+TEST(App, StepsThroughTheTestPatternAtATouchAsAtTheButtonItStandsFor) {
+  AppFixture fixture;
+  fixture.display.present = true;
+  fixture.app.Start();
+  fixture.RunFor(100'000);
+  fixture.display.busy = false;
+  fixture.RunFor(100'000);
+  // On the right of the page: Down, the next picture.
+  fixture.input.Touch(800, 500, fixture.clock.now);
+  fixture.RunFor(100'000);
+  EXPECT_EQ(fixture.app.Viewer().Picture(), 2);
+  fixture.display.busy = false;
+  fixture.RunFor(100'000);
+  // On the left third: Up, the picture before.
+  fixture.input.Touch(100, 500, fixture.clock.now);
+  fixture.RunFor(100'000);
+  EXPECT_EQ(fixture.app.Viewer().Picture(), 1);
+  EXPECT_TRUE(fixture.input.events.empty());
+}
+
 TEST(App, ThePanelsPlanesCanBeCheckedAsItRuns) {
   AppFixture fixture;
   fixture.display.present = true;

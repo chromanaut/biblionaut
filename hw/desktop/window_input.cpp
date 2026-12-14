@@ -19,11 +19,27 @@ void WindowInput::Read(std::uint64_t timeUs) noexcept {
   // from the time of the press.
   lastUs_ = std::max(lastUs_, timeUs);
   for (const core::InputEvent& event : sampler_.Sample(down_, lastUs_)) {
-    if (count_ < queue_.size()) {
-      queue_[(first_ + count_) % queue_.size()] = event;
-      ++count_;
-    }
+    Queue(event);
   }
+}
+
+void WindowInput::Queue(const core::InputEvent& event) noexcept {
+  if (count_ < queue_.size()) {
+    queue_[(first_ + count_) % queue_.size()] = event;
+    ++count_;
+  }
+}
+
+void WindowInput::Touch(std::uint16_t across, std::uint16_t down, std::uint64_t timeUs) noexcept {
+  if (!started_) {
+    return;
+  }
+  Read(timeUs);
+  Queue({.timeUs = lastUs_,
+         .button = core::Button::kConfirm,
+         .kind = core::InputEventKind::kTouch,
+         .across = across,
+         .down = down});
 }
 
 bool WindowInput::Start() noexcept {

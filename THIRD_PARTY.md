@@ -340,6 +340,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 - **Used for**: How the E-Ink 4 Plus is wired, for the board's hardware version 1.4 (`main/boards/metalio-e-ink4-plus/config.h`): the I2C bus on GPIO 0 and 1 and the addresses on it; the TCA9555's lines (the TPS65185's VCOM_CTRL, PWRUP, WAKEUP and PWR_GOOD, the keys, and the rest); the panel's pins; the BOOT key on GPIO61; the touch panel's drawn keys, reported at y 1600 and x 100, 200 and 300; and the card's pins.
   How it drives the panel (`main/boards/common/display/epdiy/`): the E0470A14-AF's size, its 20 MHz clock, ten clocks after each row's data, VCOM at 1200 mV, the order in which it raises and lowers the expander's lines, XOE and MODE, and XOE low at least 12 us before the rails go down.
   How it reads the CX25601N charger's part and status registers (`main/boards/common/power/cx25601n/`).
+  How it parks the board for standby (`main/boards/common/display/epdiy/panel/epd_board_adapter.c`, and `main/sysmgmt/power/policy/README.md`): the expander's lines made outputs at low, and the panel's pins held low, while the chip sleeps.
 - **License**: MIT.
   Copyright (c) 2025 Shenzhen Xinzhi Future Technology Co., Ltd. and the project's contributors.
 - **How it is obtained**: Nothing is downloaded or copied.

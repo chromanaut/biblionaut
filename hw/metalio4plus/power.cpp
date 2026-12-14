@@ -14,6 +14,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <utility>
 
 #include "core/input.h"
 #include "esp32/battery_gauge.h"
@@ -75,7 +76,7 @@ constexpr TickType_t kKeyLookTicks = pdMS_TO_TICKS(20);
 
 // The record of the last sleep, in memory that a restart keeps (SleepReport,
 // power.h). `magic` marks it as written.
-constexpr std::uint32_t kSleepMagic = 0x534C5045;  // "SLPE".
+constexpr std::uint32_t kSleepMagic = 0x534C5047;  // "SLPG".
 struct SleepRecord {
   std::uint32_t magic;
   std::uint32_t ms;
@@ -90,6 +91,14 @@ struct SleepRecord {
   std::uint32_t lastCauses;               // and what woke it.
   std::array<std::uint16_t, 16> changes;  // Wakes that found each input changed,
   std::uint32_t unchanged;                // and none.
+  // Whether the board was parked, and what the park did (ParkedBoard, whose
+  // own default values would give this record a constructor, which would
+  // clear it at every start).
+  std::uint8_t parked;
+  std::uint8_t linesLow;
+  std::uint8_t touch;
+  std::uint16_t touchUpMs;
+  std::uint16_t touchDownMs;
 };
 RTC_NOINIT_ATTR SleepRecord sleepRecord;
 
@@ -229,8 +238,7 @@ class Metalio4PlusPowerPort final : public core::Power {
       vTaskDelay(kKeyLookTicks);
     }
     for (;;) {
-      std::uint8_t flags = kNoInput;
-      if (ReadCharger(kChargerInputFlags, flags) && (unsigned{flags} & kNoInput) == 0) {
+      if (UsbPowerPresent()) {
         usbSeen = true;
         if (ReadMetalio4PlusKeys(keys) && (unsigned{keys} & kKeyPower) == 0 && PowerHeld()) {
           Wake(began, mahBefore, wakes, usbSeen);
@@ -238,7 +246,8 @@ class Metalio4PlusPowerPort final : public core::Power {
         vTaskDelay(kKeyLookTicks);
         continue;
       }
-      (void)ParkMetalio4PlusForSleep();
+      park_ = ParkMetalio4PlusForSleep();
+      parked_ = true;
       const LightSleepTry tried = LightSleepUntilExpanderChanges();
       ++tries_;
       lastError_ = tried.error;
@@ -294,7 +303,12 @@ class Metalio4PlusPowerPort final : public core::Power {
                            .lastError = sleepRecord.lastError,
                            .lastCauses = sleepRecord.lastCauses,
                            .changes = sleepRecord.changes,
-                           .unchanged = sleepRecord.unchanged};
+                           .unchanged = sleepRecord.unchanged,
+                           .parked = sleepRecord.parked != 0,
+                           .park = {.linesLow = sleepRecord.linesLow != 0,
+                                    .touch = static_cast<TouchPark>(sleepRecord.touch),
+                                    .touchUpMs = sleepRecord.touchUpMs,
+                                    .touchDownMs = sleepRecord.touchDownMs}};
       ++sleepRecord.starts;
     }
     return report;
@@ -317,9 +331,14 @@ class Metalio4PlusPowerPort final : public core::Power {
   }
 
   // Records what the sleep cost, restores the board, and restarts the chip.
-  [[noreturn]] void Wake(std::int64_t began, std::uint16_t mahBefore, std::uint32_t wakes, bool onUsb) noexcept {
+  // The sleep counts as partly on USB power if the port saw USB power while
+  // it waited awake (`usbSeen`) or finds it now: USB power that arrives
+  // during a light sleep changes none of the expander's inputs, so the chip
+  // sleeps on until a key wakes it.
+  [[noreturn]] void Wake(std::int64_t began, std::uint16_t mahBefore, std::uint32_t wakes, bool usbSeen) noexcept {
     std::uint16_t mahAfter = 0;
     (void)gauge_.RemainingMah(mahAfter);
+    const bool onUsb = usbSeen || UsbPowerPresent();
     sleepRecord = SleepRecord{.magic = kSleepMagic,
                               .ms = static_cast<std::uint32_t>((esp_timer_get_time() - began) / 1000),
                               .wakes = wakes,
@@ -332,13 +351,24 @@ class Metalio4PlusPowerPort final : public core::Power {
                               .lastError = lastError_,
                               .lastCauses = lastCauses_,
                               .changes = changes_,
-                              .unchanged = unchanged_};
+                              .unchanged = unchanged_,
+                              .parked = static_cast<std::uint8_t>(parked_ ? 1 : 0),
+                              .linesLow = static_cast<std::uint8_t>(park_.linesLow ? 1 : 0),
+                              .touch = std::to_underlying(park_.touch),
+                              .touchUpMs = park_.touchUpMs,
+                              .touchDownMs = park_.touchDownMs};
     (void)UnparkMetalio4PlusAfterSleep();
     esp_restart();
   }
 
   bool ReadCharger(std::uint8_t reg, std::uint8_t& value) noexcept {
     return charger_ != nullptr && i2c_master_transmit_receive(charger_, &reg, 1, &value, 1, kTimeoutMs) == ESP_OK;
+  }
+
+  // Whether the charger reports USB power; false if it does not answer.
+  bool UsbPowerPresent() noexcept {
+    std::uint8_t flags = kNoInput;
+    return ReadCharger(kChargerInputFlags, flags) && (unsigned{flags} & kNoInput) == 0;
   }
 
   bool WriteCharger(std::uint8_t reg, std::uint8_t value) noexcept {
@@ -456,6 +486,9 @@ class Metalio4PlusPowerPort final : public core::Power {
   std::uint32_t lastCauses_ = 0;
   std::array<std::uint16_t, 16> changes_{};
   std::uint32_t unchanged_ = 0;
+  // Whether Sleep() parked the board, and what the park did.
+  bool parked_ = false;
+  ParkedBoard park_;
 };
 
 Metalio4PlusPowerPort& Port() noexcept {

@@ -21,10 +21,10 @@
 // panel has no voltages to drive its pixels. The port's other lines drive
 // the vibration motor (P03), the amplifier (P04), the camera's and screen's
 // power (P05) and the audio's route (P06). Port 1 reads the volume keys
-// (P10, P11) and the power key (P17), resets the touch controller and the
-// modem together (P12, low to reset), switches the power of the modem,
-// Bluetooth and the amplifier (P14), and carries the pulses that switch the
-// board off (P13).
+// (P10, P11) and the power key (P17), resets the touch controller, the modem
+// and the camera together (P12, low to reset), switches the power of the
+// modem, Bluetooth and the amplifier (P14), carries the pulses that switch
+// the board off (P13), and carries the clock's interrupt (P16).
 //
 // The expander keeps its registers while the processor restarts, so the
 // TPS65185 may still be awake when this firmware starts, as the maker's
@@ -84,20 +84,54 @@ void ConnectMetalio4PlusUsb(bool connect) noexcept;
 
 // For the device's sleep (metalio4plus/power.cpp).
 //
-// ParkMetalio4PlusForSleep() switches off what the maker's firmware switches
-// off for standby: the camera's and the screen's power (P05) and the power
-// of the modem, Bluetooth and the amplifier (P14), where the expander drives
-// them high, and holds the card's six lines low (HoldMetalio4PlusCardLow()),
-// so that nothing reaches the card through them. It may be called again
-// while parked. It remembers the expander's outputs as the first call found
-// them, which UnparkMetalio4PlusAfterSleep() restores; the
-// card's lines stay held until the card bus starts again, as it does after a
-// restart. Each returns false if the expander did not take the change.
-[[nodiscard]] bool ParkMetalio4PlusForSleep() noexcept;
+// ParkMetalio4PlusForSleep() parks the board, so that as little as possible
+// draws on the battery while the chip sleeps, much as the maker's firmware
+// parks it for standby:
+// - It makes the expander's P03 to P06, P13, P14 and P16 outputs at low.
+//   Each of them reads low while it is an input, so the board pulls it down,
+//   and the expander's own pull-up on it draws about 30 uA. The maker's
+//   firmware may have left two of them high: P05, the camera's and the
+//   screen's power, and P14, the power of the modem, Bluetooth and the
+//   amplifier.
+// - It puts the touch controller into hibernation, in which its datasheet
+//   gives it 55 uA instead of the 4.3 mA it draws while it scans. It resets
+//   the controller first (P12) if the controller does not return its chip
+//   ID.
+// - It holds the panel's pins (HoldMetalio4PlusPanelLow()) and the card's
+//   six lines (HoldMetalio4PlusCardLow()) low, so that nothing reaches a part
+//   without power through them.
+// Only the first call parks the board; a call while it is parked, as after a
+// wake that is not for the power button, returns what the first call did.
+// UnparkMetalio4PlusAfterSleep() restores the expander's lines as the first
+// call found them, then wakes the touch controller with a reset and waits up
+// to 2.5 s for its chip ID, since the firmware looks for the controller only
+// once, as it starts. On the device the controller returned it 1.58 s after
+// a reset. It returns false if the expander did not take the change or the
+// touch controller did not answer. The pins stay held until the panel's
+// power and the card bus start again, as they do after a restart.
+enum class TouchPark : std::uint8_t {
+  kNotTried,
+  kNoAnswer,      // It returned no chip ID, before a reset or within 2.5 s of one.
+  kRefused,       // It did not take the command to hibernate.
+  kStillAnswers,  // It still answered 0.3 s after the command.
+  kAsleep,        // It stopped answering after the command.
+};
+struct ParkedBoard {
+  bool linesLow = false;  // The expander took the change to its lines.
+  TouchPark touch = TouchPark::kNotTried;
+  // How long after a reset it returned its chip ID, where it needed one.
+  std::uint16_t touchUpMs = 0;
+  std::uint16_t touchDownMs = 0;  // How long after the command it stopped answering.
+};
+[[nodiscard]] ParkedBoard ParkMetalio4PlusForSleep() noexcept;
 [[nodiscard]] bool UnparkMetalio4PlusAfterSleep() noexcept;
 // Holds the card's lines low, through any sleep and restart, until the card
 // bus starts (metalio4plus/card_bus.cpp).
 void HoldMetalio4PlusCardLow() noexcept;
+// Holds the panel's pins low, through any sleep and restart, until its power
+// next comes up (metalio4plus/panel.cpp). One of them, GPIO39, is the UART
+// input of the Bluetooth chip, which has no power while P14 is low.
+void HoldMetalio4PlusPanelLow() noexcept;
 
 // Puts the chip into light sleep until the expander's interrupt line (GPIO2)
 // goes low, as it does when any of the expander's inputs changes, such as a

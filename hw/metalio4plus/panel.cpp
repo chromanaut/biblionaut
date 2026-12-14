@@ -57,6 +57,19 @@ constexpr std::uint32_t kPollUs = 1'000;
 // XOE falls at least 12 us before the rails go down (panel.h).
 constexpr std::uint32_t kDriversOffUs = 20;
 
+// Calls `each` with every pin of the panel's, those of its bus and those the
+// processor sets directly.
+template <typename Each>
+void ForEachPin(Each each) noexcept {
+  for (const gpio_num_t pin : kPins.data) {
+    each(pin);
+  }
+  for (const gpio_num_t pin : {kPins.sourceClock, kPins.sourceStart, kPins.dataOrCommand, kPins.latch, kPins.gateClock,
+                               kPins.gateStart, kPinOutputEnable, kPinMode, kPinBorder}) {
+    each(pin);
+  }
+}
+
 std::uint64_t Now() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 
 constexpr unsigned Bits(std::uint8_t value) noexcept { return value; }
@@ -160,17 +173,12 @@ class Metalio4PlusPanelSupply final : public PanelSupply {
   }
 
  private:
-  // The maker's firmware holds the panel's pins low while it sleeps, and a
-  // hold outlasts a restart of the processor: a held pin keeps its level
-  // whatever the bus drives.
+  // The maker's firmware and this firmware's sleep (board.h,
+  // HoldMetalio4PlusPanelLow()) hold the panel's pins low, and a hold
+  // outlasts a restart of the processor: a held pin keeps its level whatever
+  // the bus drives.
   static void ReleaseHolds() noexcept {
-    for (const gpio_num_t pin : kPins.data) {
-      gpio_hold_dis(pin);
-    }
-    for (const gpio_num_t pin : {kPins.sourceClock, kPins.sourceStart, kPins.dataOrCommand, kPins.latch,
-                                 kPins.gateClock, kPins.gateStart, kPinOutputEnable, kPinMode, kPinBorder}) {
-      gpio_hold_dis(pin);
-    }
+    ForEachPin([](gpio_num_t pin) { gpio_hold_dis(pin); });
   }
 
   // XOE, MODE and the border, as outputs held low.
@@ -234,6 +242,17 @@ class Metalio4PlusPanelSupply final : public PanelSupply {
 };
 
 }  // namespace
+
+void HoldMetalio4PlusPanelLow() noexcept {
+  // Each pin becomes an ordinary output, which takes it from the bus, at
+  // low before it drives.
+  ForEachPin([](gpio_num_t pin) {
+    gpio_set_level(pin, 0);
+    gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+    gpio_set_level(pin, 0);
+    gpio_hold_en(pin);
+  });
+}
 
 S3PanelController& Metalio4PlusPanel() noexcept {
   static Metalio4PlusPanelSupply supply;

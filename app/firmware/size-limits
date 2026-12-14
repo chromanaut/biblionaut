@@ -38,6 +38,6 @@ dram 73728 -DBN_BOARD=papers3
 
 # The Metalio E-Ink 4 Plus's firmware (tools/idf --board metalio4plus), for
 # the ESP32-S31, which lays out its RAM differently.
-image 393216 -DBN_BOARD=metalio4plus
+image 458752 -DBN_BOARD=metalio4plus
 
 dram 102400 -DBN_BOARD=metalio4plus

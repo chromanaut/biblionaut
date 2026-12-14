@@ -10,8 +10,9 @@ Three of these are easy to confuse:
 - **Light sleep** is a way of spending idle time.
   The chip enters and leaves it by itself, many times a second, and everything in memory stays as it was.
 - **Sleep** is what the Power button requests, and waking from it is a new start ([Sleep](panel-and-buttons.md#sleep)).
-  No device supports it.
-- **Switching off** disconnects the battery, for when the battery has too little charge left.
+  The X4, the Metalio E-Ink 4 Plus and the desktop's simulated devices support it, and the X3, the T5 and the PaperS3 do not.
+  The X4 sleeps by switching off (below), and the Metalio sleeps lightly with its board parked ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
+- **Switching off** disconnects the battery, for when the battery has too little charge left, and on the X4 for sleep.
 
 ## The battery, and switching off
 

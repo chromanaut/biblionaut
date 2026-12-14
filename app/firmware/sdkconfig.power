@@ -1,6 +1,8 @@
-# Settings added to sdkconfig.defaults for the two kinds of power check that
-# need ESP-IDF's power management: BN_POWER_CHECK=light and clock (see the
-# project file). No other firmware uses these settings.
+# Settings added to sdkconfig.defaults for every firmware of the X4 and the
+# X3, and for the two kinds of power check that need ESP-IDF's power
+# management, BN_POWER_CHECK=light and clock, on any board (see the project
+# file). The X4's book viewer and those power checks request a mode; every
+# other firmware stays awake.
 
 # Power management itself: when the firmware requests it (hw/x4/power.cpp),
 # ESP-IDF can lower the chip's clock and, with the next setting, put the chip

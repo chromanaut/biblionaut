@@ -1193,6 +1193,26 @@ bool BookViewer::WorkWaiting() const noexcept {
   return false;
 }
 
+bool BookViewer::Idle() const noexcept {
+  if (state_ == State::kFailed || state_ == State::kAsleep) {
+    return true;  // Nothing will ever be done.
+  }
+  if (state_ != State::kReady || panelDown_ || sleepAsked_ || needsShow_ || display_.Busy() || !panel_.Idle() ||
+      WorkWaiting()) {
+    return false;
+  }
+  // A page or a note, or the menu once it is shown.
+  const bool waits = phase_ == Phase::kIdle || (phase_ == Phase::kMenu && menuShown_);
+  if (!waits) {
+    return false;
+  }
+  // Work that the viewer does ahead of a press, and the saves that it makes
+  // half a second after a page is shown, keep the device awake until done.
+  Goal before;
+  return !AheadWanted() && !DrawAheadWanted() && !BeforeWanted(before) && tourAsk_ == Asked::kNothing &&
+         !shelf_.PlaceKept() && !settingsDue_;
+}
+
 void BookViewer::Tick() noexcept {
   if (state_ != State::kReady) {
     return;

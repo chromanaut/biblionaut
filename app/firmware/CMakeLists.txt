@@ -228,11 +228,12 @@ option(BN_PARTITION_CHECK "Fill the fonts partition with a pattern when flashing
 #   tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/sdkconfig" \
 #     -DBN_POWER_CHECK=light build flash
 #
-# `light` and `clock` need power management compiled in, which changes
-# ESP-IDF's settings (sdkconfig.power is added to sdkconfig.defaults), and
-# ESP-IDF keeps a build directory's settings once it has made them. So
-# build each kind in its own directory, as above, and leave the ordinary
-# firmware's directory alone.
+# `light` and `clock` need power management compiled in. Every firmware of
+# the X4 and the X3 has it (below). On another board it changes ESP-IDF's
+# settings (sdkconfig.power is added to sdkconfig.defaults), and ESP-IDF
+# keeps a build directory's settings once it has made them. So build each
+# kind in its own directory, as above, and leave the ordinary firmware's
+# directory alone.
 #
 # The check switches the device off when the battery has read under
 # BN_POWER_CHECK_STOP_MV millivolts for three minutes in a row. With
@@ -342,12 +343,16 @@ if(NOT BN_T5_VCOM_MV MATCHES "^[0-9]+$" OR BN_T5_VCOM_MV GREATER 5110)
   message(FATAL_ERROR "BN_T5_VCOM_MV is millivolts below 0, from 0 to 5110, not '${BN_T5_VCOM_MV}'")
 endif()
 
-# The settings: those for every chip, plus power management's settings for a
-# power check that sleeps. After each file it is given, ESP-IDF reads the
-# chip's own settings from the file of the same name with the chip's name
-# appended, such as sdkconfig.defaults.esp32s3, where one exists.
+# The settings: those for every chip, plus power management's settings for
+# every firmware of the X4 and the X3, whose book viewer lets the X4 sleep
+# lightly while it waits for a press, and for a power check that sleeps on
+# any board. Every firmware of the X4 and the X3 has them, not only the book
+# viewer's, so that one build directory serves all of them. After each file
+# it is given, ESP-IDF reads the chip's own settings from the file of the
+# same name with the chip's name appended, such as
+# sdkconfig.defaults.esp32s3, where one exists.
 set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
-if(BN_POWER_CHECK STREQUAL "light" OR BN_POWER_CHECK STREQUAL "clock")
+if(BN_BOARD STREQUAL "xteink" OR BN_POWER_CHECK STREQUAL "light" OR BN_POWER_CHECK STREQUAL "clock")
   list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.power")
 endif()
 

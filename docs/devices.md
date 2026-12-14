@@ -31,7 +31,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | The battery | Its voltage | Not read | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge |
 | Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage | Yes, from its charger |
 | Switching off (the power check, and sleep on the X4) | Yes | No | Yes, on its battery | No | No |
-| Light sleep, or a lowered clock, when idle | Only in the power check's firmware | No | No | No | No |
+| Light sleep, or a lowered clock, when idle | Light sleep while the book viewer waits for a press; either in the power check | No | No | No | No |
 | Sleep when Power is held | Yes: it switches off on its battery, and stays awake on USB power | No | No | No | Yes: light sleep on its battery, awake on USB power |
 | Crash reports | Yes | Yes | Yes | Yes | Not tried |
 | The memory budget for an import | The budget without PSRAM | The budget without PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM |
@@ -43,8 +43,8 @@ The budgets are in [Import memory budgets](memory-budgets.md).
 ### The X4
 
 The X4 sleeps by switching off when Power is held, and Power held again starts it ([Power](power.md)): this project has not found which of its parts the firmware must switch off for the chip itself to sleep and draw little current.
-Light sleep works only in the power check's firmware.
-There, plugging in USB power while the chip sleeps restarts the chip, and this project has not found the cause ([Power](power.md)).
+The X4 sleeps lightly while the book viewer waits for a press, and in the power check's firmware ([Light sleep while reading](power.md#light-sleep-while-reading)).
+Plugging a computer into it while the chip sleeps lightly restarts the chip, and this project has not found the cause.
 
 Reports say that the X4 is no longer sold.
 The X4 Classic, sold in its place, is a different device with an ESP32-S3 (below), and this firmware does not run on it.

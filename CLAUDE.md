@@ -330,9 +330,10 @@ The switches are the checks (`-DBN_BOOK_CHECK=ON` and the others) and the drawin
 `docs/building.md` (Firmwares that check one thing) lists them all, with what each does and which document describes it.
 The five checks that are `reader::DeviceCheck`s (book, storage, layout, pages, import) cannot be combined, and none of them is in a normal firmware.
 The power check (`-DBN_POWER_CHECK=awake`, `light` or `clock`, which records the battery on the card) is also a `reader::DeviceCheck`, and combines with any of them.
-`light` and `clock` need ESP-IDF's power management (`app/firmware/sdkconfig.power`), so build each kind of power check in its own directory: `tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/sdkconfig" -DBN_POWER_CHECK=light build`.
+`light` and `clock` need ESP-IDF's power management (`app/firmware/sdkconfig.power`), which every firmware of the X4 and the X3 has; on another board, build each kind of power check in its own directory: `tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/sdkconfig" -DBN_POWER_CHECK=light build`.
+The X4 also sleeps lightly while the book viewer waits for a press (`docs/power.md`, Light sleep while reading).
 A computer cannot reach a sleeping firmware over USB.
-The power check keeps the device awake while USB power is present and for a minute after each start, and any other code that lets the chip sleep must do the same.
+The power check and the application keep the device awake while USB power is present and for a minute after each start, and any other code that lets the chip sleep must do the same.
 Flashing `-DBN_PARTITION_CHECK=ON` overwrites the fonts partition with a fixed pattern, so flash the fonts image again afterward.
 The desktop application runs the same checks and viewers when the environment variable of the same name is set; `BN_STORAGE` names a folder that stands in for the card, and `BN_SERIAL_OUT` names a file to capture the stream in.
 

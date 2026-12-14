@@ -30,6 +30,11 @@ class Screen {
   // panel, the clock or a button. If it has, the loop need not pause before
   // the next turn (App::PauseUs()).
   virtual bool WorkWaiting() const noexcept { return false; }
+  // Whether the screen waits for nothing but a press: the panel is at rest,
+  // and the screen has nothing to do now or soon that it must not leave
+  // half done. The device may then sleep lightly between turns (App::Idle()).
+  // A screen that does not say so keeps the device awake while it runs.
+  virtual bool Idle() const noexcept { return false; }
   // Whether it handles a finger's events (core::InputEventKind::kTouch and
   // the moves and the lift after it) itself. To a screen that does not, the
   // application passes the press and the release of the button that a touch

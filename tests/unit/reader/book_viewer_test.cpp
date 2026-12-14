@@ -1901,6 +1901,39 @@ TEST(BookViewer, SavesNoPlaceOnANoteAndKeepsThePlaceOfThePageBefore) {
   EXPECT_EQ(fixture.viewer->PlacesSaved(), 1U);
 }
 
+TEST(BookViewer, IsIdleOnlyOnceThePageShownIsAtRestAndItsPlaceIsSaved) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  EXPECT_FALSE(fixture.viewer->Idle()) << "the first page is on its way";
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->Idle()) << "the place of the page shown is not saved yet";
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.viewer->Idle());
+
+  fixture.Press(Button::kDown);
+  EXPECT_FALSE(fixture.viewer->Idle()) << "a press waits";
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  EXPECT_FALSE(fixture.viewer->Idle()) << "the place of the next page is not saved yet";
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.viewer->Idle());
+  EXPECT_EQ(fixture.viewer->PlacesSaved(), 2U);
+
+  // The menu, once shown, waits for a press as a page does.
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_TRUE(fixture.viewer->Idle());
+}
+
+TEST(BookViewer, IsIdleOnceItHasFailed) {
+  Fixture fixture;
+  fixture.image.clear();  // No fonts image, so the viewer cannot start.
+  fixture.Start();
+  ASSERT_EQ(fixture.viewer->CurrentState(), State::kFailed);
+  EXPECT_TRUE(fixture.viewer->Idle());
+}
+
 TEST(BookViewer, BreaksANotesWordsIntoLinesBetweenTheMargins) {
   Fixture fixture;
   fixture.Book("book", {Refused(ImportReason::kNotXml)});
@@ -6296,6 +6329,36 @@ TEST(BookViewer, AbandonsAnImportAheadToSleep) {
     EXPECT_EQ(fixture.viewer->ImportsAheadAbandoned(), 1U);
     EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kNotImported);
     EXPECT_EQ(fixture.storage.OpenCount(), 1);  // The bundle, read.
+  }
+}
+
+TEST(BookViewer, IsIdleWhileAPageRestsBeforeAnImportAheadAndNotWhileItImports) {
+  for (const bool giveUp : {false, true}) {
+    Fixture fixture;
+    fixture.importAhead = ImportReach::kRestOfBook;
+    fixture.giveUpMemory = giveUp;
+    // A first chapter, imported, and a second that is not, long enough that
+    // its import takes many steps.
+    fixture.EpubBook("book", "/books/book.epub", 2, 600, {0});
+    fixture.Start();
+    fixture.Settle();
+    // Once the page's place is saved, the page rests: the device may sleep
+    // lightly until the viewer begins to import ahead.
+    fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+    ASSERT_FALSE(fixture.viewer->ImportingAhead());
+    EXPECT_TRUE(fixture.viewer->Idle()) << "giveUp " << giveUp;
+    // While the viewer imports ahead, it is not idle.
+    RestUntilImportingAhead(fixture);
+    ASSERT_TRUE(fixture.viewer->ImportingAhead()) << fixture.AllLines();
+    EXPECT_FALSE(fixture.viewer->Idle()) << "giveUp " << giveUp;
+    TickSlowly(fixture, 5);
+    ASSERT_TRUE(fixture.viewer->ImportingAhead()) << fixture.AllLines();
+    EXPECT_FALSE(fixture.viewer->Idle()) << "giveUp " << giveUp;
+    // Once every chapter is imported, and without PSRAM the finder has opened
+    // the chapter shown again, it is idle again.
+    fixture.Settle();
+    EXPECT_EQ(fixture.viewer->ChaptersImportedAhead(), 1U) << fixture.AllLines();
+    EXPECT_TRUE(fixture.viewer->Idle()) << "giveUp " << giveUp;
   }
 }
 

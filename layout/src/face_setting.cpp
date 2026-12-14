@@ -11,6 +11,7 @@
 #include "draw/letter.h"
 #include "epub/css.h"
 #include "epub/style_values.h"
+#include "layout/picture_shape.h"
 
 namespace bn::layout {
 
@@ -609,7 +610,8 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::StyleLeng
                           DroppedPicture& dropped) const noexcept {
   dropped = DroppedPicture{};
   const std::uint8_t lines = DroppedPictureLines(BookPictureSize(width, height, picture));
-  if (lines == 0 || picture == nullptr || stepCount_ == 0) {
+  const PictureShape shape = PictureShape::Of(picture);
+  if (lines == 0 || !shape.Known() || stepCount_ == 0) {
     return false;
   }
   const epub::BlockStyle& said = block.style;
@@ -633,8 +635,7 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::StyleLeng
     capitals = std::max<std::int64_t>(ofText.Ascent(), 1);
   }
   const std::int64_t down = (std::int64_t{lines - 1U} * LineHeightOf(said)) + capitals;
-  const std::int64_t across =
-      std::max<std::int64_t>(((std::int64_t{picture->width} * down) + (picture->height / 2)) / picture->height, 1);
+  const std::int64_t across = shape.WidthAt(down);
   const std::int64_t space = (std::int64_t{step} + 1) / 3;
   const std::int64_t taken = across + space;
   const Sides sides = SidesOf(said);
@@ -805,20 +806,15 @@ std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& block, const 
   // that holds the picture has no height of its own.
   const std::int64_t declaredHeight = pixels(height, 0);
   std::int64_t lineHeight = declaredHeight > 0 ? declaredHeight : kUnknownPicture;
-  if (picture != nullptr && picture->sized && picture->width != 0 && picture->height != 0) {
-    const std::int64_t across = picture->width;
-    const std::int64_t down = picture->height;
+  if (const PictureShape shape = PictureShape::Of(picture); shape.Known()) {
     // As high as the book declares it, or as its declared width makes it,
     // keeping its shape; within both where the book declares both; and as
     // high as its own pixels where the book declares neither.
-    lineHeight = declaredHeight > 0 ? declaredHeight : down;
-    if (declaredWidth > 0) {
-      const std::int64_t fromWidth = ((down * declaredWidth) + (across / 2)) / across;
-      lineHeight = declaredHeight > 0 ? std::min(fromWidth, declaredHeight) : fromWidth;
-    }
-    // Scaled down to the width of the block's first line where it is wider.
-    if (lineHeight * across > room * down) {
-      lineHeight = (down * room) / across;
+    lineHeight = shape.HeightAsDeclared(declaredWidth, declaredHeight);
+    // Scaled down to the width of the block's first line where it is wider,
+    // and rounded down, so that it is never wider than the line.
+    if (lineHeight * shape.across > room * shape.down) {
+      lineHeight = (room * shape.down) / shape.across;
     }
   }
   return Held(std::min<std::int64_t>(lineHeight, choices_.pageHeight), 1, 65535);

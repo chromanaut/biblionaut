@@ -97,6 +97,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
     A style item before the picture changes nothing.
     Where the setting does not drop the picture, the pager lays it out as any other picture: among the words, or, in a block that is a picture, in lines as high as the picture.
   - The settings share one rule for how many lines a picture stands beside (`BookPictureSize()`, `DroppedPictureLines()`).
+    They also share the arithmetic that scales a picture and keeps its shape, with the page drawer (`layout/picture_shape.h`, `PictureShape`): the width for a height, the height for a width, each rounded to the nearest pixel and at least 1, and the height that a declared width and height give.
     It goes by the size at which the book shows the picture, in CSS pixels: the size that the document declares, with an em counted as a book's usual 16 pixels and a percentage as nothing, or else the picture's own pixels.
     A picture stands beside as many lines as a letter as large as the picture is high: two from 1.8 times those 16 pixels (29 pixels), three above four times (64 pixels), and none below 1.8 times, which is a small picture in its line.
     A picture wider than ten times those 16 pixels is an illustration that the book sets text beside, and is not dropped, and neither is a picture whose size the chapter does not record.

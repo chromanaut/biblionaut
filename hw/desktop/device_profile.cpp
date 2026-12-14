@@ -120,6 +120,7 @@ constexpr std::array<DeviceProfile, 3> kDevices = {{
                .powerOffUs = 0},
      .buttons = kT5Buttons,
      .touch = true,
+     .light = true,
      // The 512 pages in which an ESP32-S3 maps its flash and its PSRAM
      // together, minus the 128 that its 8 MB of PSRAM occupies and the 8
      // that a firmware with the book viewer occupies. Computed from that

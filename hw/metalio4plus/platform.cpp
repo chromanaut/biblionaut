@@ -60,6 +60,8 @@ PlaneController& SystemPlaneController() noexcept {
 
 core::Power& SystemPower() noexcept { return Metalio4PlusPower(); }
 
+core::Light* SystemLight() noexcept { return nullptr; }
+
 const char* PortName() noexcept { return IsMetalio4Plus() ? "metalio4plus" : "not a metalio4plus"; }
 
 // The power port starts first, so that the report finds the charger set up

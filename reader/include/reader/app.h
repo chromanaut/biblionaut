@@ -13,6 +13,7 @@
 #include "core/crash.h"
 #include "core/display.h"
 #include "core/input.h"
+#include "core/light.h"
 #include "core/memory_probe.h"
 #include "core/power.h"
 #include "core/start.h"
@@ -52,6 +53,8 @@ struct Services {
   // The bytes of the fonts image (draw/font.h); empty if there is no image.
   core::ByteMap& fonts;
   core::Power& power;
+  // The front light (core/light.h); null on a device without one.
+  core::Light* light = nullptr;
   // Why this run began; Start() sends it at the head of the stream.
   core::StartCause startCause = core::StartCause::kUnknown;
   // What the hardware reports of the start beyond its cause

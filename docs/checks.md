@@ -262,7 +262,7 @@ The firmware run covers the device code under `hw/` and `app/firmware`, which no
 `thread_tests` tests code that two tasks share, or that a task shares with an interrupt handler.
 Examples are the firmware's loop and a task on the other core, a panel's driver and the handler of its BUSY line, and the tasks that record traces or update metrics while the loop sends them out.
 `thread_tests` is a separate test program whose tests start threads.
-One thread plays each task or interrupt handler, and the threads exercise what they share thousands of times, using the same code the firmware uses (`hw/handoff.h`, `hw/busy_watch.h`, `hw/task_numbers.h`, `core/trace.h`, `core/metrics.h`).
+One thread plays each task or interrupt handler, and the threads exercise what they share thousands of times, using the same code the firmware uses (`hw/handoff.h`, `hw/busy_watch.h`, `hw/light_level.h`, `hw/task_numbers.h`, `core/trace.h`, `core/metrics.h`).
 Every build runs these tests, but in an ordinary build a test passes whenever the work comes back right.
 On a computer whose cores happen to see each other's writes in time, which is most of the time, a fault in how two tasks share memory goes unnoticed.
 The `threads` preset builds these tests alone with ThreadSanitizer (`BN_THREAD_SANITIZER`).

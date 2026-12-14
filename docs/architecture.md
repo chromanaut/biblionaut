@@ -24,7 +24,7 @@ Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers
 One firmware runs on both the X4 and the X3; it detects which of the two it is running on and drives that device's panel.
 The drawing code sends images to the panel one strip at a time (`core/display.h`), and `hw/panel` writes them into the planes of the panel's controller ([The panel and the buttons](panel-and-buttons.md)).
 
-`core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, a source and a sink of bytes, the store that keeps a crash report, and how much memory the system has left.
+`core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, the front light, a source and a sink of bytes, the store that keeps a crash report, and how much memory the system has left.
 `reader::App` receives them all in one `Services` struct.
 `DefaultServices()` supplies the implementations of the port that the application is linked with, and the tests pass their own (`tests/support/`).
 `core` also holds the small helpers that the other parts share, so that each is written once: UTF-8 read a character at a time, cut between two characters, and written (`core/utf8.h`); ASCII's classes of characters, its case and its white space, and text seen as bytes (`core/text.h`); and little-endian integers in buffers (`core/endian.h`).
@@ -101,9 +101,11 @@ Every task, and an interrupt handler too, records trace spans into one ring (`co
 Each record names the task that made it by a small number.
 A task looks its number up without the lock in `hw::TaskNumbers` (`hw/task_numbers.h`), and acquires the lock only the first time, to add itself.
 Any task may add to a counter or set a gauge while the loop formats the metrics line (`core/metrics.h`); all of their values are atomics.
+On the T5, the loop sets the front light from the book viewer's menu while the task that reads the buttons toggles it from the key below the panel.
+Both go through one `hw::LightLevel` (`hw/light_level.h`), which holds a FreeRTOS mutex while it drives the light and records the level.
 
 The desktop runs on one thread, so its tests cannot see what two cores do.
-`thread_tests` runs `hw::Handoff` and `hw::BusyWatch` on two threads, and the tracer, `hw::TaskNumbers`, a counter and a gauge on several threads, thousands of times each.
+`thread_tests` runs `hw::Handoff`, `hw::BusyWatch` and `hw::LightLevel` on two threads, and the tracer, `hw::TaskNumbers`, a counter and a gauge on several threads, thousands of times each.
 ThreadSanitizer reports any access to shared memory that nothing orders ([Two tasks at once](checks.md#two-tasks-at-once)).
 
 A portable object is used by one task at a time.

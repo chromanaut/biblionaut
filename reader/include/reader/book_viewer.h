@@ -15,6 +15,7 @@
 #include "core/clock.h"
 #include "core/display.h"
 #include "core/input.h"
+#include "core/light.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
@@ -30,6 +31,7 @@
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
 #include "reader/chapter_titles.h"
+#include "reader/controls.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
@@ -66,10 +68,21 @@ namespace bn::reader {
 //   Font                Size, the image's sizes; Typeface, serif or sans
 //   Alignment           left, as in the book, justified
 //   Sleep screen        the book's cover, a band over the page, a plain page
+//   Light               a page with a slider, on a device with a front light
 //   Books               the books, with the open book among them
 //
 // The viewer applies a chosen option at once, and shows the menu again with the
 // new choice. Choosing a book opens it where it was left and closes the menu.
+//
+// Light opens a page of controls (reader/controls.h) in place of the menu's
+// list, with one slider for the light's position from 0 to 100
+// (core/light.h). The viewer sets the light at each change of the slider, as
+// the finger slides, at once, and draws the page again only once no finger
+// holds the slider: the light is what the reader watches while sliding. Up
+// and Down, and Right and Left, step the slider by 5, and Back returns to the
+// menu's list. The viewer handles a finger's events on the page as they
+// come, not with the presses that wait, so that the light follows the finger
+// while the panel refreshes.
 // Once the menu is closed, the viewer shows again the page that was shown
 // before it: the same page, or, where a choice changes how pages are laid out,
 // the page about the place where that page began.
@@ -84,7 +97,8 @@ namespace bn::reader {
 // if its place belongs to the same book's EPUB, and from its start otherwise.
 //
 // The viewer also keeps its settings on the card (reader/settings_file.h): the
-// open book, and the size, typeface and alignment. It reads them as it starts,
+// open book, the size, typeface and alignment, the sleep screen, and the
+// light's position once the reader has set it. It reads them as it starts,
 // opens the book they name if the card still has it, and lays out text as they
 // say, except for an alignment that Justify() chose, which it does not keep. It
 // saves them whenever it saves a place, if they changed. If it could not read
@@ -487,6 +501,10 @@ class BookViewer final : public Screen, private MenuSource {
   // this, or while the level has no percentage. `level` must outlive the
   // viewer.
   void ShowBattery(const BatteryLevel* level) noexcept { battery_ = level; }
+  // The front light that the menu's Light sets (core/light.h); none without
+  // this, and the menu then has no Light. `light` must outlive the viewer.
+  // Call before Start().
+  void UseLight(core::Light* light) noexcept { light_ = light; }
   // How far the line above a book's page and the line below it each take
   // from the page's text (MenuDrawer::PageLineRoom()); 0 where the page has
   // no such lines.
@@ -570,6 +588,11 @@ class BookViewer final : public Screen, private MenuSource {
   std::string ShownMenuLabel(std::size_t index) const { return MenuLabel(menu_.List(), index); }
   // Where the menu last drawn has its parts.
   const MenuDrawer::Spots& ShownMenuSpots() const noexcept { return menuSpots_; }
+  // Whether the menu shows the light's page, its slider's position, and
+  // where the page last drawn has its slider.
+  bool LightOpen() const noexcept { return lightOpen_; }
+  std::uint8_t LightShown() const noexcept { return static_cast<std::uint8_t>(lightSlider_[0].value); }
+  const ControlSpots& LightSpots() const noexcept { return lightSpots_; }
 
   // The menu's lists.
   enum MenuList : std::uint8_t {
@@ -942,6 +965,23 @@ class BookViewer final : public Screen, private MenuSource {
   // Passes a chosen size, kind of face or justification to the face setting,
   // and logs it. Returns false if the image has no face to lay out text in.
   bool ChooseSetting() noexcept;
+  // What each item of the top list is, where the device may have no light.
+  enum class TopItem : std::uint8_t { kFont, kAlignment, kSleep, kLight, kBooks };
+  TopItem TopItemAt(std::size_t index) const noexcept;
+  // The light's page. OpenLight() opens it in place of the menu's list, at
+  // the light's position now. LightEvent() passes a press or a finger's
+  // event to the page, sets the light if the slider changed, and returns
+  // what the page did; a finger's touch from the presses that wait is a tap
+  // (`tap`), which lifts where it landed. TakeLight() handles an event that
+  // comes while the page is shown and no press waits. DrawLight() draws the
+  // page.
+  void OpenLight() noexcept;
+  ControlPage::Result LightEvent(const core::InputEvent& event, bool tap) noexcept;
+  void TakeLight(const core::InputEvent& event) noexcept;
+  void DrawLight() noexcept;
+  // Whether the menu has changed since the panel was given it, and no finger
+  // holds the light's slider.
+  bool MenuRedrawDue() const noexcept;
 
   core::Display& display_;
   core::Clock& clock_;
@@ -1013,6 +1053,22 @@ class BookViewer final : public Screen, private MenuSource {
   // menu lands on.
   bool touched_ = false;
   MenuDrawer::Spots menuSpots_;
+  // The menu has changed since the viewer gave it to the panel, which shows
+  // it again once at rest; on the light's page, once no finger holds the
+  // slider.
+  bool menuDirty_ = false;
+
+  // The front light, the position that the settings keep for it, and its
+  // page: whether the menu shows the page, whether the panel has shown it
+  // since it opened, and whether the slider changed while a finger held it.
+  core::Light* light_ = nullptr;
+  std::optional<std::uint8_t> lightKept_;
+  bool lightOpen_ = false;
+  bool lightShown_ = false;
+  bool lightHeldChange_ = false;
+  std::array<Slider, 1> lightSlider_{Slider{.value = 0, .most = core::kLightMost, .step = 5}};
+  ControlPage lightPage_{lightSlider_};
+  ControlSpots lightSpots_;
 
   // The faces, and the reading choices.
   draw::FontImage fonts_;

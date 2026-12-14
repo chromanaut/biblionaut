@@ -241,7 +241,7 @@ Drawing code sends the panel images one strip at a time (`core/display.h`).
 `hw::PlanePanel` (`hw/panel`) writes them into a controller that keeps two image planes (`hw/plane_controller.h`), as the X4's, the X3's and the desktop's simulated controller do, and keeps the planes consistent with the controller's rules.
 Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 
-`core` defines the interfaces through which everything else reaches the outside world (`Clock`, `Storage`, `Display`, `Input`, `Power`, `ByteSource`, `ByteSink`, `ByteMap`, `CrashStore`, `MemoryProbe`).
+`core` defines the interfaces through which everything else reaches the outside world (`Clock`, `Storage`, `Display`, `Input`, `Power`, `Light`, `ByteSource`, `ByteSink`, `ByteMap`, `CrashStore`, `MemoryProbe`).
 `reader::App` receives them in a `Services` struct: `DefaultServices()` supplies the linked platform's implementations, and tests pass the fakes in `tests/support/`.
 
 ### Rules for the portable parts

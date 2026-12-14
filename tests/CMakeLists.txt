@@ -86,6 +86,7 @@ bn_add_unit_test(core_tests
     unit/core/heap_test.cpp
     unit/core/inflate_test.cpp
     unit/core/input_sampler_test.cpp
+    unit/core/light_test.cpp
     unit/core/metrics_test.cpp
     unit/core/region_heap_test.cpp
     unit/core/slot_file_test.cpp
@@ -230,6 +231,7 @@ bn_add_unit_test(thread_tests
     unit/core/trace_threads_test.cpp
     unit/hw/busy_watch_test.cpp
     unit/hw/handoff_test.cpp
+    unit/hw/light_level_test.cpp
     unit/hw/task_numbers_test.cpp
   LIBS bn_hw
   LABELS threads)

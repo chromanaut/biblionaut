@@ -1,0 +1,50 @@
+#pragma once
+
+#include <cstdint>
+
+// The device's front light, and the curve from a slider's position to the
+// light's current.
+//
+// A port sets its light in thousandths of the light's full current. A screen
+// sets it by a position from 0 to kLightMost, which LightAt() maps to
+// thousandths by the square of the position: position 10 gives 10
+// thousandths (1%), and position 50 gives 250 (25%). The eye tells more
+// levels apart where the light is dim, so the dim end takes up more of a
+// slider. The curve belongs to the light, so every screen that sets the
+// light sets it the same way.
+
+namespace bn::core {
+
+// The most a light's position can be.
+inline constexpr std::uint8_t kLightMost = 100;
+// The thousandths of a light's full current.
+inline constexpr std::uint16_t kLightWhole = 1000;
+
+// The thousandths of the light's full current at `position`, on the curve
+// above: 0 at 0, kLightWhole at kLightMost or beyond, and at least 1 at any
+// position above 0, so that a position above 0 never leaves the light off.
+std::uint16_t LightAt(std::uint8_t position) noexcept;
+
+// The position whose light (LightAt()) is nearest `thousandths`, the lowest
+// such position where several are equally near.
+std::uint8_t LightPosition(std::uint16_t thousandths) noexcept;
+
+// The device's front light, which a port implements. Two tasks may use it at
+// once: on the T5, the key below the panel turns the light off and on in the
+// task that reads the buttons, while a screen sets it in the application's.
+// The port provides the lock.
+class Light {
+ public:
+  // The light's level, in thousandths of its full current; 0 is off. Another
+  // task may have changed it since the last call.
+  [[nodiscard]] virtual std::uint16_t Level() noexcept = 0;
+
+  // Sets the light to `thousandths` of its full current, at most
+  // kLightWhole; 0 is off.
+  virtual void Set(std::uint16_t thousandths) noexcept = 0;
+
+ protected:
+  ~Light() = default;  // Never destroyed through the interface.
+};
+
+}  // namespace bn::core

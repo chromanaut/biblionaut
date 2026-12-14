@@ -85,6 +85,7 @@ Services DefaultServices() noexcept {
                   .storage = hw::SystemStorage(),
                   .fonts = hw::SystemFonts(),
                   .power = hw::SystemPower(),
+                  .light = hw::SystemLight(),
                   .startCause = hw::WhyStarted(),
                   .startDetail = hw::StartDetail(),
                   .heapPsramBytes = hw::HeapPsramBytes()};
@@ -202,6 +203,7 @@ bool App::ViewBook(bool tour, std::string_view justify, std::optional<std::uint3
     if (bookViewer_ != nullptr) {
       bookViewer_->PageLines(lines);
       bookViewer_->ShowBattery(&battery_);
+      bookViewer_->UseLight(services_.light);
     }
     if (bookViewer_ != nullptr) {
       // An alignment asked for wins over the one the settings keep.

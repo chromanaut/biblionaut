@@ -8,6 +8,7 @@
 #include "core/crash.h"
 #include "core/display.h"
 #include "core/input.h"
+#include "core/light.h"
 #include "core/memory_probe.h"
 #include "core/power.h"
 #include "core/start.h"
@@ -122,6 +123,12 @@ const char* StartDetail() noexcept;
 // BN_ON_BATTERY, if set, makes it report that no USB power is present.
 // Switching the device off ends the program.
 core::Power& SystemPower() noexcept;
+
+// The front light (core/light.h); null on a device without one that the
+// firmware drives. On a device only the T5's is driven so far. On the
+// desktop, a device that has a light (hw/desktop/device_profile.h) has one
+// that keeps the level it is set to and lights nothing.
+core::Light* SystemLight() noexcept;
 
 // Waits for the next turn of the application's loop, which runs in the task
 // that calls this. The wait is short, or shorter if the port has work for

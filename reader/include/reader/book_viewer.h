@@ -27,7 +27,6 @@
 #include "layout/hyphenator.h"
 #include "reader/actions.h"
 #include "reader/battery_level.h"
-#include "reader/book_importer.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
 #include "reader/chapter_titles.h"
@@ -39,6 +38,7 @@
 #include "reader/page_pictures.h"
 #include "reader/screen.h"
 #include "reader/settings_file.h"
+#include "reader/shelf_importer.h"
 
 namespace bn::reader {
 
@@ -99,8 +99,9 @@ namespace bn::reader {
 // after a chapter's last page is the first page of the next chapter, and the
 // page before its first page is the last page of the previous chapter.
 //
-// When a book has no bundle that the viewer can use, reader::BookImporter makes
-// one from its EPUB as the book is opened, with none of its chapters imported
+// When a book has no bundle that the viewer can use, the shelf importer
+// (reader/shelf_importer.h) makes one from its EPUB with reader::BookImporter
+// as the book is opened, with none of its chapters imported
 // yet, and the viewer then opens the book like any other. This happens for an
 // EPUB with no bundle yet; for a bundle of another version of the format, or a
 // damaged one; and for a bundle made from the EPUB before it changed
@@ -113,14 +114,14 @@ namespace bn::reader {
 // shows a note that states this and why, with no page of the book; closing the
 // menu on that note makes the viewer try again.
 //
-// When the viewer reaches a document that has not been imported yet,
-// reader::BookImporter (reader/book_importer.h) imports it, starting with the
-// chapter that holds the place where a book was left, and the finder then looks
-// for its page again. The importer reads the chapter from the book's EPUB, if
-// the EPUB has the length that the bundle records and its ZIP directory has the
-// checksum that the bundle records. The viewer closes the bundle while the importer adds
-// the chapter to it, and opens it again afterward. The viewer allocates the
-// importer for the chapter and frees it afterward.
+// When the viewer reaches a document that has not been imported yet, the shelf
+// importer (reader/shelf_importer.h) imports it, starting with the chapter
+// that holds the place where a book was left, and the finder then looks for
+// its page again. The importer reads the chapter from the book's EPUB, if the
+// EPUB has the length that the bundle records and its ZIP directory has the
+// checksum that the bundle records. The finder stops reading the bundle while
+// the importer adds the chapter to it, and opens the chapter again afterward.
+// The viewer allocates the importer for the chapter and frees it afterward.
 //
 // On a device with PSRAM, the importer's memory fits beside the viewer's.
 // The viewer shows a note that it is preparing the chapter once the import
@@ -315,14 +316,7 @@ class BookViewer final : public Screen, private MenuSource {
   };
 
   // Why the viewer could not import a chapter, or a book's bundle, now.
-  enum class NotImported : std::uint8_t {
-    kNoEpub,      // The book's EPUB is not on the card.
-    kNoMemory,    // There is not enough free memory.
-    kFailed,      // Importing it failed.
-    kCardFailed,  // The card failed to read the book twice while the importer imported the chapter.
-    kCardFull,    // The card had no room for what the importer wrote.
-    kTooLarge,    // The book needs more memory than the importer has (BookImporter::OutOfMemory()).
-  };
+  using NotImported = ShelfImporter::NotImported;
 
   // What a bundle that the viewer makes records as its maker.
   static constexpr std::string_view kMadeBy = "book viewer";
@@ -475,12 +469,12 @@ class BookViewer final : public Screen, private MenuSource {
   // it shows while it imports; and why the last import that failed did not
   // succeed.
   bool Importing() const noexcept { return phase_ == Phase::kImporting; }
-  std::size_t ChaptersImported() const noexcept { return imported_; }
-  std::size_t BooksMade() const noexcept { return booksMade_; }
+  std::size_t ChaptersImported() const noexcept { return importer_.ChaptersImported(); }
+  std::size_t BooksMade() const noexcept { return importer_.BooksMade(); }
   std::size_t MemoryGivenUp() const noexcept { return memoryGivenUp_; }
   std::size_t PagesGivenUp() const noexcept { return pagesGivenUp_; }
   const std::string& ImportTitle() const noexcept { return importTitle_; }
-  NotImported WhyNotImported() const noexcept { return whyNot_; }
+  NotImported WhyNotImported() const noexcept { return importer_.Why(); }
   // Why the last book that the viewer could not open failed to open.
   NotOpened WhyNotOpened() const noexcept { return whyNotOpened_; }
   // How many pages the panel has fully shown, and how many places the shelf has
@@ -548,14 +542,9 @@ class BookViewer final : public Screen, private MenuSource {
 
   // How far importing a chapter, or making a book's bundle, has progressed.
   enum class Import : std::uint8_t {
-    kLooking,    // The viewer looks for the book's EPUB, one name at a time,
-    kOpening,    // and the importer opens a file of its length and checks that it is the bundle's EPUB.
-    kChapter,    // The importer imports the chapter into the shelf's bundle.
-    kReopening,  // The viewer opens the book again.
+    kImporting,  // The shelf importer imports the chapter, or makes the bundle.
     kRoom,       // The viewer shows the note, then frees its memory for the importer.
-    kFinding,    // The viewer looks for the EPUB to make a bundle from, one name at a time,
-    kReading,    // the importer opens it and reads its package,
-    kMaking,     // and the importer makes the bundle.
+    kReopening,  // The viewer opens the book again.
   };
 
   // What was requested, which the viewer does when it can.
@@ -744,22 +733,22 @@ class BookViewer final : public Screen, private MenuSource {
   // The viewer allocates the importer, frees the memory of the pages for it if
   // it cannot allocate the importer beside them, and allocates that memory
   // again afterward (below). ImportStep() does a step of the import, and
-  // ImportFailed() handles what it could not do. FinishImport() frees the
-  // importer and opens the book again. AfterImport() acts once the book is open
-  // again: the finder looks for the page again, or the viewer handles an import
-  // that was canceled or failed. GiveUpImport() cancels the import for a press
-  // or for sleep. ShowImportNote() and ShowNotImported() show the notes that
-  // the viewer is importing the chapter, and that it could not.
+  // AfterStep() acts on what a step of the shelf importer came to.
+  // ImportFailed() handles what the importer could not do. FinishImport()
+  // frees the importer and opens the book again where the importer left it
+  // closed. AfterImport() acts once the book is open again: the finder looks
+  // for the page again, or the viewer handles an import that was canceled or
+  // failed. GiveUpImport() cancels the import for a press or for sleep.
+  // ShowImportNote() and ShowNotImported() show the notes that the viewer is
+  // importing the chapter, and that it could not.
   void BeginImport() noexcept;
   // Making the bundle of the book being opened, which has no bundle that the
-  // viewer can use. BeginMaking() begins it. FindStep() does a step of it,
-  // until the viewer has allocated the importer and the importer has opened the
-  // EPUB. AfterMaking() acts once the importer is freed: the viewer opens the
-  // book, or handles an attempt to make the bundle that was canceled or failed.
-  // ShowBookNotImported() shows the note that the viewer could not make the
-  // bundle.
+  // viewer can use. BeginMaking() begins it, and the shelf importer makes it,
+  // a step at a time, as it imports a chapter. AfterMaking() acts once the
+  // importer is freed: the viewer opens the book, or handles an attempt to
+  // make the bundle that was canceled or failed. ShowBookNotImported() shows
+  // the note that the viewer could not make the bundle.
   void BeginMaking() noexcept;
-  void FindStep() noexcept;
   void AfterMaking() noexcept;
   void ShowBookNotImported() noexcept;
   // TakeImporterBeside() allocates the importer beside the viewer's memory,
@@ -777,7 +766,8 @@ class BookViewer final : public Screen, private MenuSource {
   void GiveUpMemory() noexcept;
   bool TakeMemoryBack() noexcept;
   void ImportStep() noexcept;
-  void ImportFailed(NotImported why) noexcept;
+  void AfterStep(ShelfImporter::Result result) noexcept;
+  void ImportFailed() noexcept;
   void FinishImport() noexcept;
   void AfterImport() noexcept;
   void GiveUpImport() noexcept;
@@ -1025,20 +1015,13 @@ class BookViewer final : public Screen, private MenuSource {
   std::uint64_t drawnUs_ = 0;
   std::uint64_t picturedUs_ = 0;
 
-  // The state of a chapter's import: the budget and the importer, and how far
-  // the import has progressed; which chapter, and what the bundle records of
-  // the book, which the EPUB must match; the EPUB that the viewer is looking
-  // for, by the names it may have, and which name is next; when the import
-  // began; whether the note is on its way to the panel, and whether the viewer
-  // has drawn it; whether the import was canceled, or failed and why; whether
-  // the book's bundle is closed; and whether the viewer has freed its memory
-  // for the import.
-  epub::MemoryBudget budget_;
-  std::unique_ptr<BookImporter> importer_;
-  Import import_ = Import::kLooking;
-  std::size_t importChapter_ = 0;
-  epub::BundleBook importOf_;
-  std::string epubPath_;  // The book's EPUB, once the viewer has looked for it.
+  // The state of a chapter's import: what imports it, and how far the import
+  // has progressed; when the import began; whether the note is on its way to
+  // the panel, and whether the viewer has drawn it; whether the import was
+  // canceled, or failed; and whether the viewer has freed its memory for the
+  // import.
+  ShelfImporter importer_;
+  Import import_ = Import::kImporting;
   std::uint64_t importBeganUs_ = 0;
   bool importNoteOn_ = false;
   bool importNoteDrawn_ = false;
@@ -1048,33 +1031,19 @@ class BookViewer final : public Screen, private MenuSource {
   // The search under way began where the book was left, and no other search
   // has begun since.
   bool fromWhereLeft_ = false;
-  NotImported whyNot_ = NotImported::kNoEpub;
-  bool notZip_ = false;  // The import failed because the EPUB is not a ZIP file.
   NotOpened whyNotOpened_ = NotOpened::kUnreadable;
   std::string notOpenedWhy_;  // What the log states about it.
   std::string importTitle_;
-  // The shelf has closed the book's bundle, and opens it again once the
-  // import is over.
-  bool bundleClosed_ = false;
-  // The importer adds to the shelf's bundle, whose file the shelf has opened
-  // for update.
-  bool bundleLent_ = false;
   bool memoryOut_ = false;
   bool giveUpMemory_ = false;
-  std::size_t imported_ = 0;
   std::size_t memoryGivenUp_ = 0;
   std::size_t pagesGivenUp_ = 0;
   // Making a book's bundle: whether the viewer is making a bundle, and not
-  // importing a chapter; when the EPUB it is made from was last written;
-  // whether the importer has written any of it, which the viewer removes if it
-  // is not finished; whether the importer made one when the book was last
-  // chosen, which the viewer does not make again if it still cannot use it; and
-  // how many bundles the viewer has made.
+  // importing a chapter; and whether the importer made one when the book was
+  // last chosen, which the viewer does not make again if it still cannot use
+  // it.
   bool making_ = false;
-  std::uint32_t epubModified_ = 0;
-  bool bundleBegun_ = false;
   bool madeBook_ = false;
-  std::size_t booksMade_ = 0;
 };
 
 }  // namespace bn::reader

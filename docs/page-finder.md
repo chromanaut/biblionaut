@@ -14,6 +14,8 @@ While the viewer shows a page, the finder also lays out the page after it, and t
   When the finder reaches a document that has not been imported yet, it stops and reports that, so that the viewer can import the document.
   Once the viewer has imported the document, the viewer repeats its request (`Again()`), and the finder finds the page as it would have found it if the document had been imported already; this holds for the page where the book was left, too.
   When there is no further chapter in that direction, the finder reports that, and the viewer keeps the current page on the screen.
+  `PageFinder::HoldsOf()` states this rule for one chapter's record: something to show, not imported, or nothing to show.
+  The viewer applies the same rule to find the chapter that Down from the current chapter reaches, for its import ahead ([The book viewer](book-viewer.md#importing-ahead)).
 - **The finder does not skip a chapter because the card failed to read it.**
   It logs and skips a chapter whose bytes in the bundle are damaged, so that one damaged chapter does not keep the rest of the book from being read.
   A read that the card fails may succeed the next time, and a page of another chapter would become the place where the book was left.
@@ -83,6 +85,8 @@ The viewer steps the finder for a turn's worth of time, about 20 ms, and times o
 - **Memory**: the finder occupies about 6 KB on the device, as part of the viewer, most of it the 4 KB page that a chapter is read through.
   It allocates about 24 KB from the heap at `Start()`: the line breaker's nodes, the paragraph setter's records, the pager's entries, and records for 128 lines twice, once for the pager and once for the page found.
   It frees them at `Stop()`, so that the viewer can import a chapter in that memory, and allocates them again at the next `Start()`.
+  `Stop()` also closes the open chapter and forgets what was laid out ahead, so the viewer keeps what it needs of the page after itself (`AheadPage()`), and of the chapter's end, before it stops the finder for an import ahead.
+  `HasOpen()` tells the viewer whether the finder has a chapter open, which is never the case between `Stop()` and the next search.
 - **Flash**: about 7 KB, as compiled for the device.
 - **What a book can do to it**: cause a page to be laid out wrong, and nothing worse.
   The finder logs and skips a chapter that it cannot open or lay out, unless the reason is that the card failed a read.

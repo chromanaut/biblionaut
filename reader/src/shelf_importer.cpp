@@ -318,16 +318,21 @@ ShelfImporter::Result ShelfImporter::Failed(NotImported why) noexcept {
   return Result::kFailed;
 }
 
+bool ShelfImporter::Committing() const noexcept {
+  return importer_ && importer_->CurrentState() == BookImporter::State::kCommitting;
+}
+
 bool ShelfImporter::End() noexcept {
-  // While the importer adds to the shelf's bundle, the bundle is up to date
-  // only between commits: once a chapter is committed, or before any commit
-  // begins. After a failure, or an import given up partway, the shelf opens
-  // the bundle again.
-  const bool between = importer_ && importer_->CurrentState() == BookImporter::State::kAdding;
+  // The importer changes the bundle's records only in a commit. Before a
+  // commit, it writes the chapter's segment after everything committed, which
+  // the bundle does not count until the commit. So the bundle is as the shelf
+  // read it unless a commit is under way, or a commit failed, which closes the
+  // bundle (epub/bundle.h). Then the shelf opens the bundle again.
+  const bool intact = !Committing() && shelf_.Bundle().IsOpen();
   importer_.reset();
   if (lent_) {
     lent_ = false;
-    if (!between || shelf_.OpenFileAgain(core::OpenMode::kRead) != core::StorageStatus::kOk) {
+    if (!intact || shelf_.OpenFileAgain(core::OpenMode::kRead) != core::StorageStatus::kOk) {
       shelf_.CloseBundle();
       closed_ = true;
     }

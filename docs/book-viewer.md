@@ -188,9 +188,9 @@ The application passes that level to the viewer, and the line shows nothing at t
   The importer reads the chapter from the book's EPUB, if the EPUB has the length the bundle records and its ZIP directory has the checksum the bundle records.
   The [book shelf](book-shelf.md) computes that checksum when it opens the book, and where it could, the importer compares only the length, and does not compute the checksum again for each chapter.
   The importer adds the chapter to the bundle that the shelf has open, whose file the shelf opens for update meanwhile, so that neither of them reads the bundle's header and its chapters' records again.
-  Once the chapter is committed, the shelf reads the bundle as before; if the import fails or is canceled partway, the shelf opens the bundle again.
-  Each import still opens the EPUB and reads the book's package and the chapter's style sheets, which an importer kept for the whole book would do once: for the books in `corpus/`, about 10 more reads of the card for each chapter (counted on the desktop), or about 50 ms on an X4 at the 5 ms a read measured there as it reads a package ([The package](package.md); calculated).
-  The viewer does not keep the importer between chapters, because on a device without PSRAM the importer's memory does not fit beside the memory the viewer lays out and draws pages in (below).
+  Once the chapter is committed, or where the import fails or is canceled before its commit, the shelf reads the bundle as before; where a commit fails or is canceled partway, the shelf opens the bundle again.
+  Each import at the press opens the EPUB and reads the book's package and the chapter's style sheets, which an importer kept for the whole book would do once: for the books in `corpus/`, about 10 more reads of the card for each chapter (counted on the desktop), or about 50 ms on an X4 at the 5 ms a read measured there as it reads a package ([The package](package.md); calculated).
+  The viewer does not keep the importer after an import at the press, because on a device without PSRAM the importer's memory does not fit beside the memory the viewer lays out and draws pages in (below); the import ahead keeps it from one chapter to the next.
   A note shows the reader that the chapter is being prepared ("Preparing chapter 2 of 3") until its page appears.
   On a device with PSRAM, the importer's memory fits beside the viewer's, and the viewer shows the note only once the import has lasted a second.
   On a device without PSRAM, the viewer first frees the memory it lays out and draws pages in, and keeps the panel's, so that it too shows the note only once the import has lasted a second (below).
@@ -203,6 +203,7 @@ The application passes that level to the viewer, and the line shows nothing at t
   If the card fails another read, the bundle records nothing about the chapter, and the note states that the device could not read the book's EPUB file from the memory card, and that opening and closing the menu tries again.
   While the importer imports a chapter, a press in the other direction cancels the import, just as it abandons a pending page, and putting the panel to sleep also cancels it.
   Any other request waits for its page.
+- **The viewer imports chapters ahead** while the reader reads the page shown, every chapter that has not been imported, so that the reader seldom waits for an import ([Importing ahead](#importing-ahead)).
 - **The viewer makes a bundle for a book that has no bundle it can use when the book is opened** ([Books without a usable bundle](#books-without-a-usable-bundle)), and then opens the book like any other: at the place where it was left, if one was saved for the same EPUB, and from its start otherwise.
 - **The drawer draws a page by reading the chapter again** ([The page drawer](page-drawer.md)).
   The pager records which lines are on a page but not their text, so the drawer reads the blocks of those lines again and places each line's glyphs where the block and the line's top put them.
@@ -290,6 +291,49 @@ The notes call importing "preparing": a reader should not have to know what impo
 On this note, the buttons that move through a book do nothing, and closing the menu on it tries again.
 A file named as an EPUB that is not a ZIP file is not a book, and shows a note that states this (above).
 
+## Importing ahead
+
+An import at the press makes the reader wait at a chapter's start for as long as the import takes.
+So the viewer imports chapters while the reader reads:
+
+- **When**: once the page shown has rested.
+  The panel is at rest, the menu is closed, nothing else is left to do ahead for the page (the page after is laid out, drawn and written, and the page before laid out), and no press has come for two seconds since the last press or the last page shown (`kImportAheadAfterUs`).
+  The wait keeps a reader who turns pages quickly from setting off imports that the next press would abandon.
+  A tour does not wait: it presses nothing until the import is over, and requests its next page only then.
+- **Which chapters**: every chapter that has not been imported, outward from the chapter shown (`kImportAheadReach`).
+  The viewer reads the records of the chapters after the chapter shown, nearest first, and then those before it, nearest first, so the chapter that Down reaches comes first.
+  The other reach that `ImportAhead()` can choose, `ImportReach::kNextChapter`, imports only the chapter that Down from the chapter shown reaches, which the viewer finds by skipping chapters with nothing to show as the finder does ([The page finder](page-finder.md)).
+  Once every chapter is imported, or the viewer could not import the rest, it does nothing more ahead.
+- **How**: as an import at the press does (above), a step at a time between the viewer's other work, and with no note.
+  The viewer keeps the importer from one chapter to the next, with the EPUB open, so the importer opens the EPUB and reads the book's package once for all the chapters it imports in a row ([The shelf importer](shelf-importer.md)).
+  The viewer logs each chapter that it imports ahead (`book: chapter 2 has not been imported: the viewer imports it ahead`), and the shelf importer logs how long the chapter took, pauses included (`book: chapter 2 imported in`, then the milliseconds and the result).
+  With PSRAM, the importer fits beside the viewer's memory, and the viewer frees nothing.
+  Without PSRAM, the viewer frees its pages' memory first, as for an import at the press, and so stops the finder.
+  It keeps what Down needs without the finder: the page after, which the panel wrote ahead into its spare plane, and where the chapter shown ends.
+  After the import, it allocates its pages' memory again, and the finder opens the chapter shown again and lays out its page, so that the viewer can lay out, draw and write the pages around it ahead as before.
+- **A press during the import pauses it, continues it, or abandons it.**
+  - With PSRAM, any press pauses it: the viewer handles the press as usual, and continues the import at the next rest.
+    The finder then reads the bundle through the file that the importer has opened for update, between the importer's steps.
+    The importer writes a chapter after every chapter committed, so the finder reads nothing that the importer writes.
+    The viewer lets nothing read the bundle while the importer commits a chapter, so a press made then waits for the commit, which takes a few steps.
+  - Without PSRAM, Down onto the page after pauses it too, where the panel wrote that page ahead and the page has no picture.
+    The panel shows that page from its spare plane with the memory that the viewer kept, and the viewer continues the import at the next rest.
+    Once that chapter is imported, the viewer frees the importer, allocates its pages' memory again and lays out the pages around the page shown ahead, and imports the next chapter at the next rest.
+    The panel draws a page's pictures from the memory that the viewer freed, so Down onto a page with a picture does not pause the import.
+  - Down from the chapter's last page or its note, or Right, where it reaches the chapter being imported, continues the import at the press, as an import at the press.
+    The reader waits only for what is left of it, and sees the note that the chapter is being prepared once the wait has lasted a second.
+  - Without PSRAM, any other press abandons the import: Up, another chapter, the menu, a second Down before the import is over, or Down onto a page with a picture.
+    The viewer frees the importer, commits nothing of the chapter, allocates its pages' memory again, and handles the press as a request with nothing laid out ahead.
+  - With PSRAM, a search that reaches another chapter that has not been imported abandons the import, since the viewer has one importer.
+  - On every device, another book and sleep abandon it.
+  - The viewer begins an abandoned import again at the next rest, from the chapter's start; the chapters that it imported before stay imported.
+    It logs what each press did to the import (`book: chapter 2: a press abandons its import ahead`).
+- **A failure ahead shows nothing**: a note would interrupt a page that has nothing to do with it.
+  The shelf importer logs the failure (`book: chapter 2: the viewer could not import it`, then the reason), and the viewer imports the chapter when the reader reaches it, where any note appears.
+  The viewer does not import ahead a chapter that it could not import since the book was opened, ahead or at the press, and goes on with the other chapters.
+  Where the reason holds for every chapter, it imports nothing more ahead in the book: the EPUB is not on the card, the card is full, the importer does not fit in the memory, or the book is too large for the importer's memory.
+  It also imports nothing more ahead in a book where more than eight chapters failed (`kMostFailedAhead`), which is as many as it keeps a record of.
+
 ## How it works a turn at a time
 
 Nothing in the viewer waits.
@@ -313,7 +357,8 @@ The viewer shows the fifteenth page turned with a half refresh, which writes bot
 Any other request, and any change to how pages are laid out, discards what was laid out or drawn ahead.
 The viewer draws the list again for the request, and if the panel is still writing the page after, the panel stops writing it and writes the requested page like any other.
 The viewer does not lay out ahead the first page of the next chapter, or any page after a note.
-A tour requests its next page once nothing more is left to do ahead, as a person reading would turn it.
+Once nothing else is left to do ahead, it imports chapters ahead, if any has not been imported ([Importing ahead](#importing-ahead)).
+A tour requests its next page once nothing more is left to do ahead, imports ahead included, as a person reading would turn it.
 `DrawAhead(false)` keeps the list holding the page shown, for the tests that inspect it.
 
 **The viewer lays out the page before ahead too.**
@@ -377,6 +422,7 @@ For each chapter it imports, the viewer logs that the chapter is not imported, w
 It logs that the importer began a chapter again after the card failed a read (`book: chapter 2: the card failed a read, and the importer began the chapter again`).
 It logs that the panel failed (`book: the panel failed: the next press starts it again`), whether a press then started it again (`book: the panel started again`) or it did not start, and that the device went to sleep while the panel was down.
 It also logs whether it freed all the memory it could for the import, and whether a press or sleep canceled the import.
+For the import ahead, it logs each chapter that it imports ahead, and what a press, another book or sleep did to the import ([Importing ahead](#importing-ahead)).
 For each book whose bundle it makes, the viewer logs why (`book: book.epub: no bundle yet: the viewer makes a bundle from its EPUB`), which EPUB it makes the bundle from, and how long making it took and from how many documents (`its bundle made in`, the milliseconds, `of 3 documents, none imported yet`), or why it could not make the bundle, and that it removed a bundle it had begun.
 
 For each page shown, the viewer logs two lines, since the two together would be more than a line of log text holds (192 bytes):
@@ -532,6 +578,9 @@ The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits
 
+- **The first page of the next chapter**: the viewer imports chapters ahead, but does not lay out, draw or write the next chapter's first page ahead, and shows that page with a half refresh.
+  On an X4 a half refresh takes about three times as long as a fast refresh (below), so a chapter's start stays slower than a page turn even where the chapter was imported ahead.
+- **A long chapter imported ahead without PSRAM**: a press other than Down onto the page written ahead abandons the chapter's import, so a chapter whose import takes longer than the reader's pauses may never be imported ahead, and the viewer imports it when the reader reaches it.
 - **The cover while the device sleeps**: the viewer reads the cover's size from its file each time, so it allocates the memory for making a picture, about 106 KB ([Page pictures](page-pictures.md)), even where the cache has the cover at that size.
 - **The band while the device sleeps** draws no line above itself, since the line would be drawn from the bytes of the page's own pictures, which the page above the band may still use.
 - **The lines above and below a page**:
@@ -555,7 +604,7 @@ The pages are the ones the desktop shows for the same bundle.
   - under 2 KB for a page's pictures and a row of one.
 
   It also allocates about 0.5 KB for the hyphenator of each built-in table.
-  The viewer allocates the importer that imports a chapter or makes a book's bundle only for that job, and frees it afterward: 148 KB on a device without PSRAM, plus a small copy of the book's package and 20 KB for the code that reads pictures' sizes ([Importing a book](book-importer.md)).
+  The viewer allocates the importer that imports a chapter or makes a book's bundle only for that job, or for the chapters it imports ahead in a row, and frees it afterward: 148 KB on a device without PSRAM, plus a small copy of the book's package and 20 KB for the code that reads pictures' sizes ([Importing a book](book-importer.md)).
   On a device without PSRAM, such as the X4 and the X3, the importer's memory does not fit beside all of the viewer's, and the application reports that to the viewer by calling `GiveUpMemoryToImport()`.
   Before each import, the viewer then frees the memory it lays out and draws pages in: the finder's 24 KB, the painter's 12 KB and the memory for a page's pictures.
   It keeps the glyph list and the band, and the 16 KB for a page's own pictures, so that it can still draw a note, and it allocates the importer beside them.
@@ -563,6 +612,7 @@ The pages are the ones the desktop shows for the same bundle.
   If the panel is busy, or the importer does not fit even so, the viewer shows the note that it is preparing the chapter or the book at once, and waits until the panel has started that note's refresh.
   It then frees all the memory it holds except its own object, and allocates the importer again.
   After the import, the viewer allocates the memory it freed again, and lays out and draws the page as usual.
+  It frees its pages' memory in the same way for an import ahead, and keeps the record of the page after and the place where the chapter shown ends; it never frees all its memory for an import ahead, and imports nothing more ahead where the importer does not fit beside the panel's memory.
   On an X4, the importer fitted beside the panel's memory for each chapter of a small test book, and for its bundle, with at least 31,824 bytes of the heap free at the importer's peak (measured on the device).
   The heap had the same free total and the same largest free block before each import.
   The refresh of each imported chapter's first page began 284 to 459 ms after the tour requested the page, and the viewer showed no note, since each import took under 0.2 s (measured on the device).
@@ -570,7 +620,7 @@ The pages are the ones the desktop shows for the same bundle.
   If the viewer still cannot allocate the importer, it shows a note that there is not enough memory.
   The shelf briefly allocates about 8 KB more each time a book is chosen, to check the book's EPUB.
   A page's pictures need about 4.5 KB more the first time the viewer shows one, and about 106 KB more the first time it makes one, and the viewer keeps both ([Page pictures](page-pictures.md)).
-- **Flash**: about 70 KB of the viewer's own code, as compiled for the device, of which about 6 KB is the menu's lists; and besides that:
+- **Flash**: about 81 KB of the viewer's own code, as compiled for the device, of which about 6 KB is the menu's lists and about 9 KB the import ahead; and besides that:
   - about 16 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
   - about 10 KB for importing chapters and making bundles ([The shelf importer](shelf-importer.md));
   - about 7 KB for finding its pages ([The page finder](page-finder.md));
@@ -579,7 +629,7 @@ The pages are the ones the desktop shows for the same bundle.
   - about 4 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.
 
-  A firmware built with the viewer is about 930 KB.
+  A firmware built with the viewer is about 940 KB.
 - **What a book can do to it**: make it show the book wrongly, and nothing worse.
   A chapter that the importer refused or cut short has a note on the panel that states this (above).
   The viewer logs a chapter that it cannot open or lay out, and skips it.
@@ -627,6 +677,24 @@ They check that:
 - where the importer does not fit beside the panel's memory, the viewer shows the note at once, then frees all the memory it can, and shows the note that there is not enough memory where the importer does not fit even then;
 - the viewer shows the note that it is preparing a chapter once the import has lasted a second;
 - a press in the other direction cancels a chapter's import, and the viewer draws the current page again; sleep also cancels the import.
+
+The tests of chapters imported ahead turn the import ahead on, which the other tests turn off (`ImportAhead()`), and check that:
+
+- the viewer imports nothing ahead, and has no work waiting, until the page has rested for two seconds; going as far as the next chapter, it then imports the chapter that Down reaches, and only that one, with the importer beside its memory, Down shows that chapter's first page with no import at the press, and from a book's last chapter the viewer imports nothing ahead;
+- going through the rest of the book from a chapter in its middle, the viewer imports the chapters after it and then those before it, nearest first, with the EPUB opened once, then has nothing more to do, and Down and Up reach those chapters with no import at the press;
+- without PSRAM, Down while the importer has written part of the chapter into the bundle shows the page written ahead, the import continues at the next rest, and the pages and the panel after each press, through the chapter imported ahead and back, are the same as with no import ahead;
+- without PSRAM, after that Down, the viewer frees the importer and allocates its pages' memory again before the next chapter, imports that chapter with its pages' memory freed again, and then shows the next page laid out and drawn ahead;
+- with the importer beside the viewer's memory, the presses that pause an import ahead that has written part of the chapter turn pages in the chapter shown, and the pages and the panel after each press, through the chapter imported ahead and back, are the same as with no import ahead;
+- without PSRAM, Up abandons the import, commits nothing and leaves only the bundle open, and the viewer begins the import again at the next rest;
+- Down from a chapter's last page continues the import at the press, with the importer beside the viewer's memory and without PSRAM, and shows the chapter with a half refresh;
+- a failure ahead shows nothing, the import at the press shows the chapter's note, and without the book's EPUB the viewer tries no other chapter ahead;
+- where a write to the card fails during a chapter's import ahead, the viewer shows nothing, imports the next chapter ahead, does not try that chapter ahead again, and imports it at the press;
+- where a commit ahead fails, a press waits until the shelf has opened the bundle again, the viewer imports the chapter at that press, and it imports the next chapter ahead at the next rest;
+- after an import ahead fails because the book is too large for the importer's memory, the viewer tries no other chapter ahead;
+- sleep abandons an import ahead and leaves only the bundle open;
+- with the importer beside the viewer's memory, choosing another book in the menu abandons an import ahead, and the first book's bundle counts nothing that the importer wrote;
+- with the importer beside the viewer's memory, a press that reaches another chapter that has not been imported abandons the import ahead and imports that chapter at the press, and the viewer imports the abandoned chapter ahead again from its start at the next rest;
+- on a tour, the viewer imports the rest of the book before the tour's first page turn, with the EPUB opened once.
 
 The tests of pages up check that:
 

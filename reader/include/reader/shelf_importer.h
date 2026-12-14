@@ -43,14 +43,21 @@ namespace bn::reader {
 // package, and makes the bundle at the shelf's path for it, in the reader's
 // folder, which it creates if it is missing.
 //
+// The importer changes the bundle's records only while it commits a chapter
+// (Committing()), and nothing else may read the bundle then. Before the
+// commit, it writes the chapter's segment after everything committed, so
+// whatever else reads the bundle between its steps reads nothing that it
+// writes.
+//
 // End() frees the importer and gives the file back to the shelf, which then
-// reads the bundle as before, where the bundle is as the shelf read it: before
-// the importer began to commit a chapter, or after the commit finished.
-// Otherwise, after a failure or an import abandoned in the middle of a commit,
-// End() closes the bundle and returns true, and the caller has the shelf open
-// it again (BookShelf::BeginReopen()). End() also removes a bundle that the
-// importer began to make and did not finish, so that nothing mistakes it for a
-// finished one.
+// reads the bundle as before, where the bundle is as the shelf read it: no
+// commit is under way, and none failed, which would have closed the bundle.
+// That holds after an import abandoned before its commit, too: the bundle
+// does not count a segment until the commit. Otherwise, after a commit that
+// failed or was abandoned partway, End() closes the bundle and returns true,
+// and the caller has the shelf open it again (BookShelf::BeginReopen()). End()
+// also removes a bundle that the importer began to make and did not finish, so
+// that nothing mistakes it for a finished one.
 //
 // The caller decides when the importer is allocated (Allocate()), since it may
 // have to free memory of its own first. A chapter's import needs the importer
@@ -122,6 +129,9 @@ class ShelfImporter final {
   // shelf has closed the bundle, and must open it again.
   [[nodiscard]] bool End() noexcept;
 
+  // Whether the importer is committing a chapter, while nothing else may read
+  // the bundle.
+  bool Committing() const noexcept;
   // The chapter being imported, and how many documents the book's spine has.
   std::size_t Chapter() const noexcept { return chapter_; }
   std::size_t Documents() const noexcept { return book_.documents; }

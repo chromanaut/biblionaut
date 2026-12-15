@@ -67,7 +67,7 @@ SETTINGS_FORMAT = declared("reader/include/reader/settings_file.h", "kSettingsFo
 # The code that opens a bundle only returns them, so they are numbers of the
 # seeds' own: with the importer's, each change to its rules would rewrite
 # every seed that holds a bundle.
-TEXT_RULES = 11
+TEXT_RULES = 12
 IMPORT_VERSION = 13
 
 TEXT = (

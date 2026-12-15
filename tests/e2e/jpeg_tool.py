@@ -722,8 +722,12 @@ STANDARD_CODES = {
         "a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5f6f7f8f9fa")),
 }
 
-FORWARD = [[(math.sqrt(0.5) if u == 0 else 1.0) / 2 * math.cos((2 * x + 1) * u * math.pi / 16) for x in range(8)]
-           for u in range(8)]
+# The forward transform's table, in whole numbers: FORWARD_ONE stands for 1. The encoder then computes in whole
+# numbers only, so it writes the same file with every version of Python and on every system. In floating point it
+# does not: a coefficient halfway between two steps goes either way with the last bit of a sum or a cosine.
+FORWARD_ONE = 1 << 40
+FORWARD = [[round((math.sqrt(0.5) if u == 0 else 1.0) / 2 * math.cos((2 * x + 1) * u * math.pi / 16) * FORWARD_ONE)
+            for x in range(8)] for u in range(8)]
 
 
 def segment(marker: int, body: bytes) -> bytes:
@@ -854,7 +858,7 @@ def block_of(plan: Plan, cache: list[dict], index: int, bx: int, by: int) -> lis
               for y in range(8)]
     if all(value == pixels[0][0] for row in pixels for value in row):
         # A single gray: only its average, which is what the transform would produce.
-        natural = [8.0 * pixels[0][0]] + [0.0] * 63
+        natural = [8 * pixels[0][0] * FORWARD_ONE * FORWARD_ONE] + [0] * 63
     else:
         # Across each row, then down each column.
         rows = [[sum(FORWARD[u][x] * row[x] for x in range(8)) for u in range(8)] for row in pixels]
@@ -862,8 +866,9 @@ def block_of(plan: Plan, cache: list[dict], index: int, bx: int, by: int) -> lis
     steps = plan.steps[plan.components[index][3]]
     out = []
     for k in range(64):
-        value = natural[NATURAL[k]] / steps[NATURAL[k]]
-        out.append(int(math.floor(abs(value) + 0.5)) * (1 if value >= 0 else -1))
+        # Rounded to the nearest step, and from halfway between two, away from zero.
+        value, step = natural[NATURAL[k]], steps[NATURAL[k]] * FORWARD_ONE * FORWARD_ONE
+        out.append((2 * abs(value) + step) // (2 * step) * (1 if value >= 0 else -1))
     cache[index][(bx, by)] = out
     return out
 

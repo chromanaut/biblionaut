@@ -229,9 +229,11 @@ A place in a chapter is a block and a count of characters into it, counted as th
 
 ## Tests
 
-The tests write chapters into a bundle with `SegmentWriter`, and compare what the pager returns with a second implementation that shares none of its code.
+The tests write chapters into a bundle with `SegmentWriter`, and compare what the pager returns with a second implementation that shares none of its code (`tests/support/pager_reference.h`).
 That implementation passes the setter each block's whole text, reports to it where the paragraph continues in the next block, and reads the block's lines from it.
 It chooses pages by adding up the lines' heights over the whole chapter.
+The pager's fuzz target compares the pager with the same implementation ([Fuzzing](fuzzing.md)), so a rule that the pager gains is written a second time in one place.
+The implementation leaves a table's rows laid out side by side to the unit tests, which work them out from the lines that it returns for each cell.
 The tests compare the two in this way on four made-up chapters, with pages from 33 to 760 pixels high, and on two more that have some of their paragraphs cut into blocks that continue them.
 For each, they compare every page going down from the first line, the page above each of those pages and above sixty other places (where a line begins, inside a line, past its block's end), and the page about 120 places.
 Other tests check the pager against the behavior described above:
@@ -252,8 +254,9 @@ Other tests check the pager against the behavior described above:
 - and, in all of these, every step limited to one call of the segment reader or the setter and to two reads of storage.
 
 For rows of tables, the tests mark each block in a cell with where its row and its table begin, as the importer does.
-The second implementation finds the rows by those marks over the whole chapter, and each table's columns by its first row.
-It lays out each block of a row side by side as wide as its cell, makes each such row one line as high as its highest cell, and lays out a row in order in the four cases listed above.
+The unit tests find the rows by those marks over the whole chapter, and each table's columns by its first row.
+They work out where each cell of a row laid out side by side goes, and take the lines of the cell's blocks, as wide as the cell, from the second implementation.
+They make each such row one line as high as its highest cell, and lay out a row in order in the four cases listed above.
 The tests compare three made-up chapters with tables in them (rows of up to four columns, cells spanning two columns, cells of two blocks, blocks in a table inside a cell, and rows higher than the page) in this way.
 The tests compare every block's lines, every page going down, the page above each of those and above eighty places inside and outside rows, and the page about 120 places together with the page going down from each.
 Other tests check the pager on:

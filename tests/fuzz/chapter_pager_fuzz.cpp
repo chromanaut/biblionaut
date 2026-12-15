@@ -78,7 +78,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -96,6 +95,7 @@
 #include "layout/made_up_face.h"
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
+#include "pager_reference.h"
 #include "storage_fakes.h"
 
 namespace {
@@ -128,12 +128,15 @@ using bn::layout::MadeUpFace;
 using bn::layout::PageFromBottom;
 using bn::layout::PagerStatus;
 using bn::layout::ParagraphSetter;
-using bn::layout::ParagraphSettings;
-using bn::layout::ParagraphStatus;
 using bn::layout::RunMeasures;
-using bn::layout::TextLine;
-using bn::layout::TextLineSink;
+using bn::test::DownByHand;
 using bn::test::FakeStorage;
+using bn::test::HandBlock;
+using bn::test::HoldingByHand;
+using bn::test::LineHolding;
+using bn::test::LinesAbove;
+using bn::test::Starts;
+using bn::test::UpByHand;
 using Bytes = std::vector<std::uint8_t>;
 using Lines = std::vector<ChapterLine>;
 
@@ -239,282 +242,18 @@ class Rules final : public BlockSetting {
 
 // ---- A chapter as the target passed it to the writer ----
 
-struct Block {
-  SegmentBlockKind kind = SegmentBlockKind::kParagraph;
-  BlockStyle style;
-  // Its characters, with the pager's byte for each picture, and where each
-  // run of them ends, with the bits of its style.
-  std::string characters;
-  std::vector<std::pair<std::size_t, std::uint16_t>> runs;
-  // The picture that comes before any text, if one does.
-  bool pictureFirst = false;
-  std::uint16_t picture = 0;
-  StyleLength pictureHeight;
-  // Where a drop cap at the block's start can extend no further: the first
-  // picture, or the first style item that has characters before it. And the
-  // bits of the last style item that has no characters before it.
-  std::size_t capitalEnd = std::string::npos;
-  std::uint16_t capitalBits = 0;
-  // Its end records that the next block continues it.
-  bool carriedOn = false;
-};
+// The target keeps each block as the reference takes one. The reference
+// (tests/support/pager_reference.h) computes every line of the chapter
+// without the pager, and each page by summing heights over all of the
+// chapter's lines.
 
-using Sizes = std::map<std::uint16_t, std::pair<std::uint16_t, std::uint16_t>>;
+using Sizes = bn::test::HandSizes;
 
-class Gathered final : public TextLineSink, public ChapterLineSink {
+class Gathered final : public ChapterLineSink {
  public:
-  void OnLine(const TextLine& line) noexcept override { text.push_back(line); }
   void OnChapterLine(const ChapterLine& line) noexcept override { lines.push_back(line); }
-  std::vector<TextLine> text;
   Lines lines;
 };
-
-bool Asks(const BlockStyle& style, std::uint16_t bit) { return (style.breaking & bit) != 0; }
-
-// Every line of the chapter, computed one block at a time by passing the
-// setter the block's whole text, without the pager.
-Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& rules, std::size_t nodeCount) {
-  Lines all;
-  std::vector<LineBreaker::Node> nodes(nodeCount);
-  std::vector<ParagraphSetter::Record> records(ParagraphSetter::kUsualRecords);
-  ParagraphSetter setter(nodes, records);
-  MadeUpFace face;
-  bool keptWithBefore = false;
-  std::uint32_t spaceAbove = 0;
-  for (std::uint32_t number = 0; number < chapter.size(); ++number) {
-    const Block& block = chapter[number];
-    SegmentBlock head;
-    head.kind = std::to_underlying(block.kind);
-    head.style = block.style;
-    BlockMeasures measures;
-    rules.MeasureBlock(head, measures);
-    std::uint16_t lineHeight = measures.lineHeight;
-    SegmentPicture sized;
-    const auto found = block.pictureFirst ? sizes.find(block.picture) : sizes.end();
-    if (found != sizes.end()) {
-      sized = {.number = block.picture, .width = found->second.first, .height = found->second.second, .sized = true};
-    }
-    // The drop cap: as many of the block's first characters as its record
-    // specifies, from what comes before `capitalEnd`. Where the rules drop
-    // it, the lines beside it are narrower and the setter does not receive
-    // its bytes.
-    const unsigned wanted =
-        (std::uint32_t{block.style.breaking} & std::uint32_t{bn::epub::kBreakDropped}) >> bn::epub::kBreakDroppedShift;
-    const std::string_view before =
-        std::string_view(block.characters).substr(0, std::min(block.capitalEnd, block.characters.size()));
-    std::size_t capital = 0;
-    for (unsigned taken = 0; taken < wanted && capital < before.size(); ++taken) {
-      const auto lead = static_cast<std::uint8_t>(before[capital]);
-      std::size_t more = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : lead >= 0xC0 ? 1 : 0;
-      ++capital;
-      for (; more != 0 && capital < before.size() && (static_cast<std::uint8_t>(before[capital]) & 0xC0U) == 0x80U;
-           --more) {
-        ++capital;
-      }
-    }
-    DroppedMeasures dropped;
-    if (capital != 0) {
-      RunStyle under;
-      under.bits = block.capitalBits;
-      rules.MeasureDropped(head, under, before.substr(0, capital), dropped);
-    }
-    // A picture that comes before any character is the drop cap itself, and
-    // is one character.
-    const bool pictureCapital = wanted != 0 && block.pictureFirst;
-    if (pictureCapital) {
-      rules.MeasureDroppedPicture(head, StyleLength{}, block.pictureHeight, found != sizes.end() ? &sized : nullptr,
-                                  dropped);
-    }
-    std::size_t beside = 0;
-    if (dropped.lines != 0 && dropped.width < measures.restWidth) {
-      beside = std::min<std::size_t>(dropped.lines, LineBreaker::kMaxFirstLines);
-    }
-    const std::uint32_t droppedBytes = beside == 0 ? 0U : pictureCapital ? 1U : static_cast<std::uint32_t>(capital);
-    // A block that is a picture has lines as high as its picture, unless the
-    // picture is dropped.
-    if (block.pictureFirst && block.kind == SegmentBlockKind::kPicture && (!pictureCapital || beside == 0)) {
-      lineHeight =
-          rules.PictureHeight(head, StyleLength{}, block.pictureHeight, found != sizes.end() ? &sized : nullptr);
-    }
-    std::vector<std::uint16_t> first;
-    first.reserve(beside + 1);
-    for (std::size_t i = 0; i < beside; ++i) {
-      first.push_back(static_cast<std::uint16_t>(measures.restWidth - dropped.width));
-    }
-    if (beside == 0 && measures.firstWidth != measures.restWidth) {
-      first.push_back(measures.firstWidth);
-    }
-    const ParagraphSettings settings{
-        .widths = {.first = first, .rest = measures.restWidth}, .hyphenPenalty = 0, .hyphenCosts = {}};
-    Gathered gathered;
-    BN_FUZZ_CHECK(setter.Begin(settings, face, gathered) == ParagraphStatus::kOk, "the setter would not begin a block");
-    setter.UseHyphenator(nullptr);
-    std::size_t from = droppedBytes;
-    for (const auto& [end, bits] : block.runs) {
-      if (end <= from) {
-        continue;
-      }
-      std::string_view text = std::string_view(block.characters).substr(from, end - from);
-      while (!text.empty()) {
-        text.remove_prefix(setter.AddText(text, static_cast<std::uint16_t>(bits & 3U)));
-      }
-      from = end;
-    }
-    // A block that the next block continues ends no paragraph.
-    while (!setter.Finish(block.carriedOn)) {
-    }
-    if (gathered.text.empty()) {
-      gathered.text.push_back(TextLine{.last = !block.carriedOn});
-    }
-    const bool carries = Asks(block.style, bn::epub::kBreakCarriesOn);
-    for (std::size_t i = 0; i < gathered.text.size(); ++i) {
-      const TextLine& line = gathered.text[i];
-      const bool last = i + 1 == gathered.text.size();
-      ChapterLine made;
-      made.block = number;
-      made.begin = i == 0 && beside != 0 ? 0 : line.begin + droppedBytes;
-      made.end = line.end + droppedBytes;
-      made.width = line.width;
-      made.height = std::max<std::uint16_t>(lineHeight, 1);
-      made.spaces = line.spaces;
-      std::uint32_t flags = (line.hyphen ? std::uint32_t{bn::layout::kLineHyphen} : 0U) |
-                            (line.last ? std::uint32_t{bn::layout::kLineLast} : 0U) |
-                            (line.overfull ? std::uint32_t{bn::layout::kLineOverfull} : 0U);
-      if (i == 0) {
-        // A block that continues another has no space above it, and its
-        // first line is kept with the line before, as a paragraph's lines
-        // are kept with each other.
-        made.gap = carries
-                       ? std::uint16_t{0}
-                       : static_cast<std::uint16_t>(std::min<std::uint32_t>(measures.spaceBefore + spaceAbove, 65535));
-        flags |= std::uint32_t{bn::layout::kLineFirst};
-        const bool kept = carries ? Asks(block.style, bn::epub::kBreakKeepTogether) : keptWithBefore;
-        flags |= kept || (last && carries && !block.carriedOn) ? std::uint32_t{bn::layout::kLineKept} : 0U;
-        flags |=
-            number == 0 || Asks(block.style, bn::epub::kBreakPageBefore) ? std::uint32_t{bn::layout::kLineStarts} : 0U;
-      } else {
-        // The block's second line and its last are kept with the line
-        // before, so that no page ends after its first line or begins with
-        // its last. Where the block continues the block before, or the next
-        // block continues it, these first and last lines are its
-        // paragraph's, not the block's.
-        flags |= Asks(block.style, bn::epub::kBreakKeepTogether) || i < beside || (i == 1 && !carries) ||
-                         (last && !block.carriedOn)
-                     ? std::uint32_t{bn::layout::kLineKept}
-                     : 0U;
-      }
-      if (i < beside) {
-        made.beside = static_cast<std::uint8_t>(beside - i);
-        if (i + 1 == gathered.text.size()) {
-          // The last line of a block with fewer lines than its drop cap
-          // stands beside is also as high as the lines it lacks.
-          made.height =
-              static_cast<std::uint16_t>(std::min<std::size_t>(std::size_t{made.height} * (beside - i), 65535));
-        }
-      }
-      made.flags = static_cast<std::uint8_t>(flags);
-      all.push_back(made);
-    }
-    keptWithBefore = Asks(block.style, bn::epub::kBreakKeepWithNext);
-    spaceAbove = measures.spaceAfter;
-  }
-  return all;
-}
-
-// ---- Pages, by summing heights over the whole chapter ----
-
-bool Starts(const ChapterLine& line) { return line.Is(bn::layout::kLineStarts); }
-bool Kept(const ChapterLine& line) { return line.Is(bn::layout::kLineKept); }
-bool MayBegin(const ChapterLine& line) { return Starts(line) || !Kept(line); }
-
-std::uint32_t HeightOf(const Lines& lines, std::size_t first, std::size_t end) {
-  std::uint32_t height = lines[first].height;
-  if (Starts(lines[first])) {
-    height += lines[first].gap;
-  }
-  for (std::size_t i = first + 1; i < end; ++i) {
-    height += std::uint32_t{lines[i].gap} + lines[i].height;
-  }
-  return height;
-}
-
-// Where a page that begins with `first` ends, with records for `most`
-// lines. Sets `cutShort` to whether it would have held more lines with more
-// records.
-std::size_t DownByHand(const Lines& lines, std::size_t first, std::uint32_t pageHeight, std::size_t most,
-                       bool& cutShort) {
-  cutShort = false;
-  std::size_t end = first + 1;
-  std::uint32_t height = HeightOf(lines, first, end);
-  bool forced = false;
-  while (end < lines.size() && !Starts(lines[end])) {
-    const std::uint32_t with = height + lines[end].gap + lines[end].height;
-    if (with > pageHeight) {
-      break;
-    }
-    if (end - first == most) {
-      forced = true;
-      break;
-    }
-    height = with;
-    ++end;
-  }
-  cutShort = forced;
-  // The page stopped at a line that does not fit, or that has no record. If
-  // that line is kept with the one above, the page ends at the last place
-  // where it may end.
-  if (end < lines.size() && !Starts(lines[end]) && Kept(lines[end])) {
-    for (std::size_t place = end - 1; place > first; --place) {
-      if (!Kept(lines[place])) {
-        return place;
-      }
-    }
-  }
-  return end;
-}
-
-std::size_t UpByHand(const Lines& lines, std::size_t end, std::uint32_t pageHeight) {
-  std::size_t highest = end - 1;
-  while (highest > 0 && !Starts(lines[highest]) && HeightOf(lines, highest - 1, end) <= pageHeight) {
-    --highest;
-  }
-  for (std::size_t place = highest; place < end; ++place) {
-    if (MayBegin(lines[place])) {
-      return place;
-    }
-  }
-  return highest;
-}
-
-std::size_t HoldingByHand(const Lines& lines, std::size_t asked, std::uint32_t pageHeight) {
-  for (std::size_t place = asked;; --place) {
-    if (place != asked && HeightOf(lines, place, asked + 1) > pageHeight) {
-      return asked;
-    }
-    if (MayBegin(lines[place]) || place == 0) {
-      return place;
-    }
-  }
-}
-
-std::size_t LinesAbove(const Lines& lines, ChapterPlace place) {
-  std::size_t above = 0;
-  while (above < lines.size() &&
-         (lines[above].block < place.block || (lines[above].block == place.block && lines[above].begin < place.into))) {
-    ++above;
-  }
-  return above;
-}
-
-std::size_t LineHolding(const Lines& lines, ChapterPlace place) {
-  std::size_t holding = lines.size();
-  for (std::size_t i = 0; i < lines.size(); ++i) {
-    if (lines[i].block == place.block && (holding == lines.size() || lines[i].begin <= place.into)) {
-      holding = i;
-    }
-  }
-  return holding;
-}
 
 bool SameLine(const ChapterLine& got, const ChapterLine& want) {
   return got.block == want.block && got.begin == want.begin && got.end == want.end && got.width == want.width &&
@@ -692,7 +431,7 @@ std::string MadeText(std::size_t bytes, std::uint32_t seed) {
 // passed.
 class Giver {
  public:
-  Giver(SegmentWriter& writer, std::vector<Block>& chapter) : writer_(writer), chapter_(chapter) {}
+  Giver(SegmentWriter& writer, std::vector<HandBlock>& chapter) : writer_(writer), chapter_(chapter) {}
 
   void Give(bn::fuzz::Input& input) {
     while (!input.Empty() && chapter_.size() < kMostBlocks && characters_ < kMostCharacters) {
@@ -778,7 +517,7 @@ class Giver {
   void BeginWith(SegmentBlockKind kind, const BlockStyle& style) {
     source_ += 10;
     Ok(writer_.BeginBlock(kind, kind == SegmentBlockKind::kHeading ? 2 : 0, style, source_));
-    Block block;
+    HandBlock block;
     block.kind = kind;
     block.style = style;
     chapter_.push_back(std::move(block));
@@ -788,13 +527,15 @@ class Giver {
   }
 
   void Add(std::string_view characters) {
-    Block& block = chapter_.back();
+    HandBlock& block = chapter_.back();
     block.characters += characters;
     characters_ += characters.size();
-    if (!block.runs.empty() && block.runs.back().second == bits_) {
+    if (!block.runs.empty() && block.runs.back().second.bits == bits_) {
       block.runs.back().first = block.characters.size();
     } else {
-      block.runs.emplace_back(block.characters.size(), bits_);
+      RunStyle run;
+      run.bits = bits_;
+      block.runs.emplace_back(block.characters.size(), run);
     }
   }
 
@@ -815,9 +556,9 @@ class Giver {
     RunStyle run;
     run.bits = static_cast<std::uint16_t>(bits & 7U);
     Ok(writer_.Style(run));
-    Block& block = chapter_.back();
+    HandBlock& block = chapter_.back();
     if (block.characters.empty()) {
-      block.capitalBits = run.bits;
+      block.capitalRun = run;
     } else if (block.capitalEnd == std::string::npos) {
       block.capitalEnd = block.characters.size();
     }
@@ -829,7 +570,7 @@ class Giver {
       return;
     }
     Ok(writer_.Picture(number, 0, StyleLength{}, InPixels(height), "alt"));
-    Block& block = chapter_.back();
+    HandBlock& block = chapter_.back();
     if (block.characters.empty()) {
       block.pictureFirst = true;
       block.picture = number;
@@ -862,7 +603,7 @@ class Giver {
   }
 
   SegmentWriter& writer_;
-  std::vector<Block>& chapter_;
+  std::vector<HandBlock>& chapter_;
   bool inBlock_ = false;
   bool inLink_ = false;
   std::uint16_t bits_ = 0;
@@ -896,7 +637,7 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
   desk.Open(OpenMode::kCreate);
   std::vector<std::uint8_t> memory(bn::epub::kSegmentWriterBytes);
   SegmentWriter writer(memory);
-  std::vector<Block> chapter;
+  std::vector<HandBlock> chapter;
   BN_FUZZ_CHECK(writer.Begin(desk.file, 0) == SegmentStatus::kOk, "the writer would not begin");
   Giver(writer, chapter).Give(input);
   BN_FUZZ_CHECK(writer.BeginEndBlocks() == SegmentStatus::kOk, "the blocks would not end");
@@ -933,7 +674,9 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
     return;
   }
 
-  const Lines all = LinesByHand(chapter, sizes, desk.rules, choices.nodes);
+  Lines all;
+  BN_FUZZ_CHECK(bn::test::LinesByHand(chapter, sizes, desk.rules, choices.nodes, {}, all),
+                "the setter would not begin a block");
   const std::size_t most = desk.records.size();
   const std::uint32_t pageHeight = desk.pageHeight;
   const ChapterPlace chapterEnd = desk.pager.End();

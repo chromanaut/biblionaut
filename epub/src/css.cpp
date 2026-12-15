@@ -179,6 +179,12 @@ constexpr std::array<Word, 6> kWhiteSpaces = {{{"normal", CssKeyword::kNormal},
                                                {"pre-wrap", CssKeyword::kPreWrap},
                                                {"pre-line", CssKeyword::kPreLine},
                                                {"break-spaces", CssKeyword::kBreakSpaces}}};
+// How an element is placed.
+constexpr std::array<Word, 5> kPositions = {{{"static", CssKeyword::kStatic},
+                                             {"relative", CssKeyword::kRelative},
+                                             {"absolute", CssKeyword::kAbsolute},
+                                             {"fixed", CssKeyword::kFixed},
+                                             {"sticky", CssKeyword::kSticky}}};
 // What a `::before` or `::after` generates: CssReader keeps only the
 // quotation marks, and reports an empty string as none.
 constexpr std::array<Word, 6> kContents = {{{"none", CssKeyword::kNone},
@@ -902,6 +908,12 @@ void Declare(const Sink& sink, std::string_view text) noexcept {
     understood = declaring.Words(CssProperty::kQuotes, kQuotes, value);
   } else if (is("white-space")) {
     understood = declaring.Words(CssProperty::kWhiteSpace, kWhiteSpaces, value);
+  } else if (is("position")) {
+    understood = declaring.Words(CssProperty::kPosition, kPositions, value);
+  } else if (is("top")) {
+    understood = declaring.Length(CssProperty::kTop, anyLength, kAutoOnly, value);
+  } else if (is("bottom")) {
+    understood = declaring.Length(CssProperty::kBottom, anyLength, kAutoOnly, value);
   } else if (is("content")) {
     understood = declaring.Content(value);
   } else {
@@ -1541,6 +1553,12 @@ const char* CssPropertyName(CssProperty property) noexcept {
       return "quotes";
     case CssProperty::kWhiteSpace:
       return "white-space";
+    case CssProperty::kPosition:
+      return "position";
+    case CssProperty::kTop:
+      return "top";
+    case CssProperty::kBottom:
+      return "bottom";
     case CssProperty::kContent:
       return "content";
     case CssProperty::kBeforeContent:
@@ -1695,6 +1713,16 @@ const char* CssKeywordName(CssKeyword keyword) noexcept {
       return "pre-line";
     case CssKeyword::kBreakSpaces:
       return "break-spaces";
+    case CssKeyword::kStatic:
+      return "static";
+    case CssKeyword::kRelative:
+      return "relative";
+    case CssKeyword::kAbsolute:
+      return "absolute";
+    case CssKeyword::kFixed:
+      return "fixed";
+    case CssKeyword::kSticky:
+      return "sticky";
   }
   return "unknown";
 }

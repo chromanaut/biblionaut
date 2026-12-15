@@ -37,6 +37,10 @@ It decides which elements' text goes into which paragraph, and the space between
   Descendants inherit old-style figures until another declaration overrides them.
   `font` and `font-variant` override them, as in CSS.
   `vertical-align` on an inline element raises or lowers its text: `super`, `top`, `text-top` or a positive length raise it, and `sub`, `bottom`, `text-bottom` or a negative length lower it.
+  `position: relative` on an inline element then moves its text a step, as its `top` says, or its `bottom` where `top` is `auto`: up raises text that is not lowered, and brings lowered text back to the baseline, and down does the reverse.
+  That is how normalize.css, which some books include, raises a `sup` and lowers a `sub`: it sets their `vertical-align` to `baseline` and moves them with `top` and `bottom`.
+  A percentage of `top` or `bottom` counts as `auto`, as in a browser, because it is of the height of the block that holds the line, which the block's content decides.
+  So with `top: 10%; bottom: 1em`, `bottom` moves the text up.
   The text inside stays raised or lowered up to the next block.
   The font family class is the book's ([Font family classes](css-families.md)) or the element type's: `pre`, `code`, `kbd`, `samp` and `tt` are monospace.
 - **Language.**
@@ -79,7 +83,7 @@ It decides which elements' text goes into which paragraph, and the space between
   A `::before` or an `::after` generates only quotation marks, never text, a counter or a picture, because the CSS reader drops every other value of `content` ([Style sheets](css.md)).
   So a `q` for which a book declares its own marks as a string (`q::before { content: "\00AB" }`) shows the marks of its language instead.
 - **`inherit`** uses the parent's value for the properties that are inherited.
-  For a property that is not inherited (margins and padding, width and height, borders, `display`, `float`, page breaks, what a `::before` or an `::after` generates), the stack treats `inherit` as if nothing were declared, and counts it.
+  For a property that is not inherited (margins and padding, width and height, borders, `display`, `float`, page breaks, `position`, `top` and `bottom`, what a `::before` or an `::after` generates), the stack treats `inherit` as if nothing were declared, and counts it.
   `initial` is the property's initial value.
 
 **Where this differs from a browser.**
@@ -93,6 +97,9 @@ Besides the treatment of mathematics, ruby annotations and `inherit` described a
 - The stack keeps a heading with the element that follows it.
 - A line height given in em or as a percentage stays a multiple of the font size for descendants, as a plain number does.
   A browser instead computes it to a length at the element and passes that length down.
+- Text is raised, lowered or on the baseline, and nowhere in between, because its style records only whether it is raised or lowered.
+  So only the direction of a `vertical-align` length or of a `position: relative` move counts.
+  A move of a pixel raises text as far as `super` does, and a `sub` moved up half an em comes to the baseline, not above it.
 
 **The stack counts what it does not apply as written**, by kind:
 

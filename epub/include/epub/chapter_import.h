@@ -372,10 +372,12 @@ class BundlePictures final : public BookPictures {
 // line ends (epub/style_stack.h); 7 when a floated picture that stands for a
 // paragraph's first letter became that paragraph's drop cap; 8 when a
 // picture that is alone on its line, or alone in a heading, became a block
-// of its own; and it is 9 since a `wbr` is a place where a line may end,
-// each option of a `select` is a block, and an empty item of a list is a
-// block (epub/document_blocks.h).
-inline constexpr std::uint16_t kImportTextRules = 9;
+// of its own; 9 when a `wbr` was a place where a line may end, each option
+// of a `select` a block, and an empty item of a list a block
+// (epub/document_blocks.h); and it is 10 since `position: relative` raises
+// or lowers text, as normalize.css does a `sup` and a `sub`
+// (epub/style_stack.h).
+inline constexpr std::uint16_t kImportTextRules = 10;
 inline constexpr std::uint16_t kImportVersion = 13;
 
 // The record of a document of the spine that the importer does not import at

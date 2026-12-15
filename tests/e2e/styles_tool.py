@@ -305,6 +305,21 @@ def set_text(said: dict[str, str], outside: Text, in_line: bool, root: int, text
             raised, lowered = where in ("super", "top", "text-top"), where in ("sub", "bottom", "text-bottom")
         text.set_bit("raised", raised, True)
         text.set_bit("lowered", lowered, True)
+    # `position: relative` moves the text a step: `top` down, or where it is `auto`, `bottom` up. A percentage, and
+    # `inherit` and `initial`, count as `auto`.
+    up = 0
+    if said.get("position") == "relative":
+        for side, sign in (("top", -1), ("bottom", 1)):
+            found = amount(said.get(side, "auto"))
+            if found and found[1] != "%":
+                up = sign * found[0]
+                break
+    if in_line and up != 0:
+        toward, away = ("raised", "lowered") if up > 0 else ("lowered", "raised")
+        if away in text.bits:
+            text.set_bit(away, False, True)
+        else:
+            text.set_bit(toward, True, True)
     family = said.get("font-family")
     if family is not None:
         text.family = outside.family if family == "inherit" else "unset" if family == "initial" else family
@@ -548,6 +563,7 @@ class Styles:
         if name in MONO:
             text.family, text.family_from_book = "mono", False
         set_text(said, outside.text, in_line, 1000 if depth == 0 else self.root_size, text)
+        self.left_out["inherits_of_own"] += sum(said.get(side) == "inherit" for side in ("position", "top", "bottom"))
         tag = attributes.get("xml:lang", attributes.get("lang"))
         if tag is not None:
             text.language = self.language(tag, outside.text.language) if tag else 0
@@ -799,6 +815,11 @@ p.plain::first-letter { font-variant: small-caps }
   vertical-align: inherit; text-decoration: inherit }
 .up { vertical-align: super } .top { vertical-align: text-top } .down { vertical-align: -0.2em }
 .raise { vertical-align: 30% } .base { vertical-align: baseline } .mid { vertical-align: middle }
+sub.n, sup.n { vertical-align: baseline; position: relative } sup.n { top: -0.5em } sub.n { bottom: -0.25em }
+.nudge { position: relative; top: -2px } .sink { position: relative; bottom: -0.25em } .pct { top: -50% }
+.both { position: relative; top: 0.2em; bottom: 1em } .static { position: static; top: -1em }
+.rel { position: relative }
+.zero { position: relative; top: 0; bottom: 1em } .pos { position: inherit; top: inherit; bottom: inherit }
 .block { display: block } .inline { display: inline } .item { display: list-item } .gone { display: none }
 .ib { display: inline-block } .own { margin: inherit; padding-left: inherit; width: inherit; float: inherit;
   display: inherit; break-before: inherit; break-after: inherit; break-inside: inherit; height: inherit }
@@ -834,7 +855,12 @@ written <span>inside</span></pre><pre class="wsn">collapsed <span class="wsi">in
 <span class="s">through</span><span class="nou">none takes nothing away</span></p>
 <p>e=mc<sup>2</sup> H<sub>2</sub>O <span class="up">up <span>still <i class="base">base</i></span></span>
 <span class="top">top</span><span class="down">down</span><span class="raise">raise</span><span class="mid">mid</span>
-<sup class="base">not raised</sup><sub class="up">raised sub</sub><span class="up block">a block is not raised</span></p>
+<sup class="base">not raised</sup><sub class="up">raised sub</sub><span class="up block">a block is not raised</span>
+x<sup class="n">2</sup> x<sub class="n">2</sub>
+<span class="nudge">up <span class="sink">back <i class="sink">down</i></span></span>
+<sub class="nudge">sub up</sub> <span class="both">down</span> <span class="rel pct">percent</span>
+<span class="static">static</span> <span class="zero">zero</span> <span class="rel pos">own</span>
+<span class="nudge block">a block is not moved</span></p>
 <blockquote class="center"><p>Quoted.</p><p class="end same">End.</p><address>An address</address></blockquote>
 <ul><li>disc<ul><li>circle<ul><li>square<ul><li>square still</li></ul></li></ul></li></ul></li>
 <li type="CIRCLE">typed</li></ul>
@@ -895,6 +921,9 @@ def random_sheet(rng: random.Random) -> bytes:
         "border-bottom-width": ["0", "1px", "inherit", "initial", "0.1em"],
         "quotes": ["none", "auto", "inherit", "initial"],
         "white-space": ["normal", "nowrap", "pre", "pre-wrap", "pre-line", "break-spaces", "inherit", "initial"],
+        "position": ["relative", "relative", "static", "absolute", "sticky", "inherit", "initial"],
+        "top": ["-0.5em", "0.3em", "-2px", "0", "auto", "-10%", "inherit", "initial"],
+        "bottom": ["-0.25em", "0.4em", "1px", "0", "auto", "50%", "inherit"],
         "content": ["open-quote", "close-quote", "no-open-quote", "no-close-quote", "none", "''", "inherit", "normal"],
     }
     selectors = ["html", "body", "p", "div", "span", "h1", "h3", "li", "ul", "ol", "i", "b", "sup", "td", "pre", "u",
@@ -939,7 +968,8 @@ def random_document(rng: random.Random, deep: bool = False) -> bytes:
             text += " style='" + rng.choice(["font-size: 2em; margin: 1em", "display: block", "float: left",
                                              "text-indent: inherit", "font-weight: 700 !important",
                                              "list-style: none", "vertical-align: super; font-size: smaller",
-                                             "font-variant-numeric: oldstyle-nums"]) + "'"
+                                             "font-variant-numeric: oldstyle-nums",
+                                             "position: relative; top: -0.4em", "bottom: 1px"]) + "'"
         text += ">"
         for _ in range((1 if deep else rng.choice([0, 0, 1, 2, 3])) if depth < (40 if deep else 6) else 0):
             text += element(depth + 1) + rng.choice(["", "", " words "])
@@ -1016,10 +1046,14 @@ def main() -> int:
                "C language: en-GB\nC align: justify book\nC indent: 1.65625em book\nC line-height: x1200 book\n"
                "< b\n" in text and "C line-height: 20px book\nC margin-top: 1.09375em\n" in text,
                "white-space did not apply as expected")
+        # normalize.css puts `sup` and `sub` on the baseline and moves them with `position: relative`.
+        expect("< sup\nC size: 917 book\nC text: raised\nC text-book: raised lowered\n" in text and
+               "< sub\nC size: 917 book\nC text: lowered\nC text-book: raised lowered\n" in text,
+               "position: relative did not raise or lower the text as expected")
         expect("< small\nC size: 2292 book\nC text: bold\n" in text and
                "< dd\nC display: block\nC size: 1100 book\nC language: en-GB\nC line-height: x1400 book\n"
                "C margin-left: 40px\n>" in text, "the small or the dd does not have the expected styles")
-        expect(left_out == {"styles_too_deep": 0, "page_margins": 11, "inherits_of_own": 12, "languages_left_out": 1,
+        expect(left_out == {"styles_too_deep": 0, "page_margins": 11, "inherits_of_own": 15, "languages_left_out": 1,
                             "breaks_avoided_before": 1, "not_shown": 2, "nowraps_wrapped": 1} and languages == 3,
                f"the second computation leaves out {left_out} of the document written for it, "
                f"with {languages} languages")

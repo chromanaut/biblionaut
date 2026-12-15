@@ -105,6 +105,12 @@ enum class CssProperty : std::uint8_t {
   // How the element's white space is laid out: normal, nowrap, pre,
   // pre-wrap, pre-line or break-spaces.
   kWhiteSpace,
+  // How the element is placed: static, relative, absolute, fixed or
+  // sticky. With relative, `top` and `bottom` move it up or down from where
+  // it would be: a length, or auto.
+  kPosition,
+  kTop,
+  kBottom,
   // What a `::before` or `::after` rule generates: none, normal,
   // open-quote, close-quote, no-open-quote or no-close-quote. CssReader
   // reports an empty string as none, which generates nothing either, and
@@ -199,10 +205,15 @@ enum class CssKeyword : std::uint8_t {
   kPreWrap,
   kPreLine,
   kBreakSpaces,
+  kStatic,
+  kRelative,
+  kAbsolute,
+  kFixed,
+  kSticky,
 };
 
 // How many keywords there are.
-inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kBreakSpaces)} + 1;
+inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kSticky)} + 1;
 
 // The keyword in CSS: "inherit", "small-caps", ... ("none" for kNone).
 const char* CssKeywordName(CssKeyword keyword) noexcept;

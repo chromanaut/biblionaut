@@ -564,6 +564,19 @@ TEST(CssReader, ReadsEachPropertyItSupports) {
       {"white-space: pre-line", "D white-space: pre-line\n"},
       {"white-space: break-spaces", "D white-space: break-spaces\n"},
       {"white-space: inherit", "D white-space: inherit\n"},
+      // How an element is placed, and how far `position: relative` moves it.
+      {"position: static", "D position: static\n"},
+      {"position: Relative", "D position: relative\n"},
+      {"position: absolute", "D position: absolute\n"},
+      {"position: fixed", "D position: fixed\n"},
+      {"position: sticky", "D position: sticky\n"},
+      {"position: initial", "D position: initial\n"},
+      {"top: -0.5em", "D top: -0.5em\n"},
+      {"top: auto", "D top: auto\n"},
+      {"top: 10%", "D top: 10%\n"},
+      {"bottom: -0.25em", "D bottom: -0.25em\n"},
+      {"bottom: 1px", "D bottom: 1px\n"},
+      {"bottom: inherit", "D bottom: inherit\n"},
   };
   for (const auto& [declaration, lines] : cases) {
     EXPECT_EQ(Declared(declaration), lines) << declaration;
@@ -596,6 +609,11 @@ TEST(CssReader, ExpandsMarginAndPaddingIntoTheFourSides) {
   // A browser's own name for a value, and the two-part form of CSS Text 4.
   EXPECT_EQ(Declared("white-space: -moz-pre-wrap"), "X value: white-space: -moz-pre-wrap\n");
   EXPECT_EQ(Declared("white-space: collapse wrap"), "X value: white-space: collapse wrap\n");
+  EXPECT_EQ(Declared("position: -webkit-sticky"), "X value: position: -webkit-sticky\n");
+  EXPECT_EQ(Declared("top: 1px 2px"), "X value: top: 1px 2px\n");
+  EXPECT_EQ(Declared("bottom: none"), "X value: bottom: none\n");
+  // Nothing reads where an element is moved across the line.
+  EXPECT_EQ(Declared("left: 1em"), "X property: left\n");
 }
 
 TEST(CssReader, KeepsOnlyTheMarkerTypeOfListStyle) {

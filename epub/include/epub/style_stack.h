@@ -49,8 +49,12 @@
 //     line-through accumulate through the elements that contain a piece of
 //     text. `vertical-align` on an inline element raises or lowers its
 //     text: `super`, `top`, `text-top` or a positive length raise it, and
-//     `sub`, `bottom`, `text-bottom` or a negative length lower it. The
-//     text inside stays raised or lowered up to the next block.
+//     `sub`, `bottom`, `text-bottom` or a negative length lower it.
+//     `position: relative` then moves the text a step up or down, as its
+//     `top` (or, where `top` is `auto`, its `bottom`) says: text moved up
+//     is raised, unless it was lowered, which brings it back to the
+//     baseline, and the other way round. A percentage counts as `auto`.
+//     The text inside stays raised or lowered up to the next block.
 //   - What the element type supplies counts as the element's. What a rule
 //     or a `style` attribute declares counts as the book's, and so do the
 //     values of `align`, and of `type` on a list. Each value records which
@@ -58,9 +62,10 @@
 //     override the book's styles without reading the book again.
 //   - `inherit` takes the parent's value for the properties that are
 //     inherited. For a property that is not inherited (margins and
-//     padding, width and height, `display`, `float`, page breaks), the
-//     stack treats `inherit` as if nothing were declared, and counts it.
-//     `initial` is the property's initial value.
+//     padding, width and height, `display`, `float`, page breaks,
+//     `position`, `top` and `bottom`), the stack treats `inherit` as if
+//     nothing were declared, and counts it. `initial` is the property's
+//     initial value.
 //   - The stack ignores the margins and padding of `html` and `body`, and
 //     counts them: they are the book's page margins, and the reader sets a
 //     page's margins.

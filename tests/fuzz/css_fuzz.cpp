@@ -159,6 +159,8 @@ class Listener final : public bn::epub::CssHandler {
                   "what stands before an item of a list is not a word");
     BN_FUZZ_CHECK(declaration.property != CssProperty::kWhiteSpace || value.kind == CssValue::Kind::kKeyword,
                   "what becomes of white space is not a word");
+    BN_FUZZ_CHECK(declaration.property != CssProperty::kPosition || value.kind == CssValue::Kind::kKeyword,
+                  "how an element is placed is not a word");
     switch (value.kind) {
       case CssValue::Kind::kKeyword: {
         BN_FUZZ_CHECK(std::size_t{std::to_underlying(value.keyword)} < bn::epub::kCssKeywords,
@@ -203,6 +205,15 @@ class Listener final : public bn::epub::CssHandler {
         } else {
           BN_FUZZ_CHECK(!spaces, "a word for what becomes of white space, for another property");
         }
+        const bool placed = value.keyword >= CssKeyword::kStatic && value.keyword <= CssKeyword::kSticky;
+        if (declaration.property == CssProperty::kPosition) {
+          BN_FUZZ_CHECK(placed || everywhere, "a position that is not a word for one");
+        } else {
+          BN_FUZZ_CHECK(!placed, "a word for a position, for another property");
+        }
+        if (declaration.property == CssProperty::kTop || declaration.property == CssProperty::kBottom) {
+          BN_FUZZ_CHECK(value.keyword == CssKeyword::kAuto || everywhere, "an offset that is a word other than `auto`");
+        }
         BN_FUZZ_CHECK(
             declaration.property != CssProperty::kBeforeContent && declaration.property != CssProperty::kAfterContent,
             "a declaration of a property that only a cascade sets");
@@ -215,6 +226,7 @@ class Listener final : public bn::epub::CssHandler {
                       "a number further from zero than a number can be");
         const CssProperty property = declaration.property;
         const bool mayBeBelow = property == CssProperty::kTextIndent || property == CssProperty::kVerticalAlign ||
+                                property == CssProperty::kTop || property == CssProperty::kBottom ||
                                 (property >= CssProperty::kMarginTop && property <= CssProperty::kMarginLeft);
         BN_FUZZ_CHECK(mayBeBelow || value.number >= 0, "a number below zero for a property that cannot be");
         if (property == CssProperty::kBorderTopWidth || property == CssProperty::kBorderBottomWidth) {

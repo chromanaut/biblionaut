@@ -685,6 +685,54 @@ TEST(StyleStack, RaisesOrLowersTextOnlyWithinALine) {
       " sup: display block\n");
 }
 
+TEST(StyleStack, RaisesOrLowersTextThatPositionRelativeMovesWithinALine) {
+  const Walked walked = Walk(
+      "display text book",
+      ".rel { position: relative } .up { top: -0.5em } .down { top: 2px } .bup { bottom: 0.25em } "
+      ".bdown { bottom: -1px } .both { top: 1em; bottom: 1em } .zero { top: 0; bottom: 1em } .pc { top: -50% } "
+      ".pcb { top: 10%; bottom: 1em } .auto { top: auto; bottom: 1em } .static { position: static } "
+      ".abs { position: absolute } .same { position: inherit; top: inherit; bottom: inherit } .b { display: block } "
+      // As normalize.css has them.
+      "sub.n, sup.n { vertical-align: baseline; position: relative } sup.n { top: -0.5em } sub.n { bottom: -0.25em }",
+      "<d><a class='rel up'/><a class='rel down'/><a class='rel bup'/><a class='rel bdown'/><a class='rel both'/>"
+      "<a class='rel zero'/><a class='rel pc'/><a class='rel pcb'/><a class='rel auto'/><a class='static up'/>"
+      "<a class='abs up'/><a class='up'/><a class='rel same up'/><sup class='n'/><sub class='n'/>"
+      "<sup class='rel down'/><sub class='rel up'/>"
+      "<sup class='rel up'><i class='rel down'><a class='rel down'/></i></sup>"
+      "<a class='rel up'><a class='b'/></a><p class='rel up'/></d>");
+  EXPECT_EQ(walked.lines,
+            "d\n"
+            // `top` moves the text down, and `bottom` up.
+            " a: text raised; book raised\n"
+            " a: text lowered; book lowered\n"
+            " a: text raised; book raised\n"
+            " a: text lowered; book lowered\n"
+            // `top` decides where it is not `auto`, and a percentage counts as `auto`.
+            " a: text lowered; book lowered\n"
+            " a\n"
+            " a\n"
+            " a: text raised; book raised\n"
+            " a: text raised; book raised\n"
+            // Only `relative` moves the text, and `inherit` is the initial value.
+            " a\n"
+            " a\n"
+            " a\n"
+            " a\n"
+            " sup: text raised; book raised lowered\n"
+            " sub: text lowered; book raised lowered\n"
+            // A move down brings raised text back to the baseline, and a move up lowered text.
+            " sup: book raised\n"
+            " sub: book lowered\n"
+            " sup: text raised; book raised\n"
+            "  i: text italic; book raised\n"
+            "   a: text italic lowered; book raised lowered\n"
+            // The move ends at a block, and moves no block's text.
+            " a: text raised; book raised\n"
+            "  a: display block\n"
+            " p: display block\n");
+  EXPECT_EQ(LeftOut(walked, StyleLeftOut::kInheritOfOwn), 3U);
+}
+
 TEST(StyleStack, ResolvesTheFontFamilyClassFromTheBookOrTheElementType) {
   EXPECT_EQ(Styles("family",
                    ".sans { font-family: Arial } .serif { font-family: Georgia, sans-serif } "

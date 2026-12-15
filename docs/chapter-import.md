@@ -232,7 +232,7 @@ The importer writes a link's text between a link start and a link end ([Segments
   A link that points outside the book (`https:`, `mailto:`), a link to a file that is not a chapter of the book, and every link when the caller passes no `BookChapters` lead out of the book, and the importer does not keep their targets.
 - **Whether it is a note reference.**
   A link is a note reference if its prefixed `type` (`epub:type`) contains the word `noteref` or its `role` contains the word `doc-noteref`.
-  It is also one if the first of its text is raised, as in a `sup` or by a sheet's `vertical-align`, or if the chapter it leads to is one that the spine marks as not linear (`linear="no"`).
+  It is also one if the first of its text is raised, as in a `sup` or by a sheet's `vertical-align` or `position: relative`, or if the chapter it leads to is one that the spine marks as not linear (`linear="no"`).
   The rule for raised text exists for the many books that mark a note reference only by putting it in a `sup`.
 
 ## Drop caps
@@ -305,7 +305,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 9, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
+The first is 10, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).

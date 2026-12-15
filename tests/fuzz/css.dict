@@ -73,6 +73,9 @@
 "content:"
 "quotes:"
 "white-space:"
+"position:"
+"top:"
+"bottom:"
 
 # Values
 "inherit"
@@ -120,4 +123,8 @@
 "pre-line"
 "nowrap"
 "break-spaces"
+"relative"
+"static"
+"absolute"
+"sticky"
 "calc("

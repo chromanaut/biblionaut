@@ -354,8 +354,8 @@ CTest's `e2e.CheckFirmwareSize` passes the script builds, reports and limits tha
 
 Within its limit, static RAM leaves the heap enough memory, but not as a single block of any size.
 On the ESP32-C3 the heap's largest region is what static RAM leaves of the first 256 KiB of RAM, 183 KiB with the firmware's static RAM as it is now, and the hardware layer allocates some of that before the application starts.
-The application allocates a check or a viewer whole at start, as one block, so each must fit in a block that region can still provide.
-`app/firmware/main/app_main.cpp` limits every class that the application can allocate this way to 128 KiB (`kMostInOnePiece`) with a `static_assert`, which the firmware's own compiler evaluates.
+The function that sets up a check or a viewer (`reader/checks.h`, `reader/viewers.h`) allocates it whole at start, as one block, so each must fit in a block that region can still provide.
+`app/firmware/main/app_main.cpp` limits every class that those functions allocate this way to 128 KiB (`kMostInOnePiece`) with a `static_assert`, which the firmware's own compiler evaluates.
 Every firmware that CI builds compiles the bound, whichever build switch creates the class, so a class that grows past it fails the build before any device has to reject it.
 A check or a viewer that needs more allocates the rest from the heap in separate blocks.
 The book viewer allocates its glyphs, its paragraph setter's memory and the rest this way.

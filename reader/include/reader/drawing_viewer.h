@@ -28,10 +28,10 @@
 namespace bn::reader {
 
 // What the application shows in place of the test pattern when it is given a
-// folder of drawings (App::ViewDrawings()): the SVG, PNG, JPEG and GIF files in
-// it, one at a time. The viewer draws a drawing with the SVG renderer
-// (draw/svg_render.h), and reads, scales and dithers a picture with the picture
-// maker (draw/picture_maker.h), as the book viewer does.
+// folder of drawings (ViewDrawings(), reader/viewers.h): the SVG, PNG, JPEG
+// and GIF files in it, one at a time. The viewer draws a drawing with the SVG
+// renderer (draw/svg_render.h), and reads, scales and dithers a picture with
+// the picture maker (draw/picture_maker.h), as the book viewer does.
 //
 //   at start         the first, with a full refresh
 //   Down or Right    the next, with a half refresh

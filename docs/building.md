@@ -292,6 +292,9 @@ No two of them can be combined, and the build rejects a pair, because each would
 The power check is a `reader::DeviceCheck` too, and can be combined with any of them.
 None of them is in a normal firmware.
 The viewers are each a `reader::Screen` (`reader/screen.h`), which the firmware shows in place of the test pattern.
+An entry point sets up a check with its function in `reader/checks.h`, and a viewer with its function in `reader/viewers.h`.
+The function allocates the check or the viewer and gives it to the application (`App::Add()`, `App::Show()`), which owns it from then on and calls it only through its interface.
+So the application names no check and no viewer, and a firmware built without a switch contains none of that switch's code.
 
 The desktop application runs a check or a viewer when an environment variable is set, and the check's or viewer's document names that variable; for a check, it has the same name as the option.
 The window, gray and partition checks have no such variable, and run only on a device.

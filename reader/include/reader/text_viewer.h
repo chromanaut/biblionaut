@@ -29,9 +29,9 @@
 namespace bn::reader {
 
 // What the application shows in place of the test pattern when it is given a
-// fonts image (App::ViewText()): the text of the card's /layout/paragraphs.txt,
-// laid out in the image's faces a page at a time, for trying faces and sizes on
-// the panel.
+// fonts image (ViewText(), reader/viewers.h): the text of the card's
+// /layout/paragraphs.txt, laid out in the image's faces a page at a time, for
+// trying faces and sizes on the panel.
 //
 //   at start           the first page, with a full refresh
 //   Right or Down      the next page, with a fast refresh

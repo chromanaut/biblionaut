@@ -489,6 +489,22 @@ def package_seeds() -> None:
     made("container-that-names-nothing", 0x00, b"<container><rootfiles/></container>", PACKAGE_2)
     made("package-cut-short", 0x10, usual, PACKAGE_3[: PACKAGE_3.index(b"</spine>") + 8])
     made("package-with-no-spine", 0x00, usual, PACKAGE_3[: PACKAGE_3.index(b"<spine")] + b"</package>")
+    # One file under a hundred ids, the first of them the nav, and a spine
+    # that lists each id twice: two hundred documents that are one entry.
+    ids = [b"id%d" % i for i in range(100)]
+    items = b"".join(
+        b'<item id="%s" href="ch1.xhtml" media-type="application/xhtml+xml"%s/>\n'
+        % (name, b' properties="nav"' if i == 0 else b"")
+        for i, name in enumerate(ids)
+    )
+    refs = b"".join(b'<itemref idref="%s"/>' % name for name in ids)
+    manifest = PACKAGE_3[PACKAGE_3.index(b"<manifest>") : PACKAGE_3.index(b"</spine>") + 8]
+    made(
+        "one-file-under-a-hundred-ids",
+        0x00,
+        usual,
+        PACKAGE_3.replace(manifest, b"<manifest>\n" + items + b"</manifest>\n<spine>\n" + refs + refs + b"\n</spine>"),
+    )
 
     # The same kind of book, given as the bytes of a whole ZIP file.
     book = Zip()

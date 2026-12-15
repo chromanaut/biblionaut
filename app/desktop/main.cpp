@@ -16,7 +16,10 @@
 #include "desktop/sim_power.h"
 #include "hw/platform.h"
 #include "reader/app.h"
+#include "reader/checks.h"
 #include "reader/drawing_viewer.h"
+#include "reader/power_check.h"
+#include "reader/viewers.h"
 
 namespace {
 
@@ -217,36 +220,36 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
     bn::hw::CheckPanelPlanes();
   }
   if (checks.storage) {
-    app.CheckStorage();
+    bn::reader::CheckStorage(app);
   }
   if (checks.books) {
-    app.CheckBooks(checks.booksBrief);
+    bn::reader::CheckBooks(app, checks.booksBrief);
   }
   if (checks.layout) {
-    app.CheckLayout();
+    bn::reader::CheckLayout(app);
   }
   if (checks.pages) {
-    app.CheckPages();
+    bn::reader::CheckPages(app);
   }
   if (checks.import) {
-    app.CheckImport(checks.importFolder);
+    bn::reader::CheckImport(app, checks.importFolder);
   }
   if (checks.drawings) {
-    app.ViewDrawings(bn::reader::DrawingViewer::kFolder, checks.drawingTour);
+    bn::reader::ViewDrawings(app, bn::reader::DrawingViewer::kFolder, checks.drawingTour);
   }
   if (checks.text) {
-    app.ViewText(checks.textTour);
+    bn::reader::ViewText(app, checks.textTour);
   }
   if (checks.controls) {
-    app.ViewControls();
+    bn::reader::ViewControls(app);
   }
   if (checks.book) {
     // main() checked the name before the run.
-    static_cast<void>(
-        app.ViewBook(checks.bookTour, checks.justify != nullptr ? checks.justify : "", checks.margin, checks.lines));
+    bn::reader::ViewBook(app, checks.bookTour, checks.justify != nullptr ? checks.justify : "", checks.margin,
+                         checks.lines);
   }
   if (checks.power) {
-    app.CheckPower(checks.powerSettings);
+    bn::reader::CheckPower(app, checks.powerSettings);
   }
   app.Start();
   while (!limit.Over()) {

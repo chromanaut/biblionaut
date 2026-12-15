@@ -105,7 +105,7 @@ On the desktop, setting `BN_BOOK_JUSTIFY` to `ragged`, `book` or `justified` cho
 The viewer keeps the chosen alignment, size and typeface, the sleep screen, the light, and the book that is open, from one run to the next ([The reader's settings](settings.md)).
 
 The page's text is inset from each edge of the panel by the margin that the application passes the viewer, the same on all four sides.
-The application passes it 8 pixels (`kBookMargin` in `reader/src/app.cpp`), which reads well on an X4, whose frame matches its paper.
+The application passes it 8 pixels (`kBookMargin` in `reader/viewers.h`), which reads well on an X4, whose frame matches its paper.
 On the desktop, setting `BN_BOOK_MARGIN` to a number of pixels passes the viewer that margin instead of 8, and the desktop rejects a value that is not a number.
 The viewer limits a margin to a quarter of the panel's narrower side (`BookViewer::MostMargin()`), 120 pixels on an X4.
 

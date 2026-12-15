@@ -32,6 +32,7 @@ How it works:
   So `Package` reads a book of 800 files and 400 documents in 22 KB, whatever the length of its names.
 - **It reads the ZIP directory once.**
   After it has read the package, it reads every entry of the ZIP file in the file's own order, hashes the entry's name in the same way, and looks the hash up among the files it wants: the documents of the spine, the cover and the tables of contents.
+  For each entry, it compares the hash with the path of each document of the spine, and with those of the cover and the tables of contents, so an entry costs one walk of the spine, however many ids the manifest gives a file and however often the spine lists it.
   It stops when it has found them all.
   Looking each file up by name instead would read the directory again for every file, because a ZIP file's order is seldom the package's.
 - **It works a piece at a time.**
@@ -41,10 +42,13 @@ How it works:
 
   - looks at 16 entries of the ZIP directory, or at as many as lie in 4 KB of it;
   - parses 1 KB of a file;
-  - makes about 16,000 comparisons among the files of the manifest;
+  - makes at most 16,384 comparisons among the files of the manifest or the documents of the spine;
   - or walks the manifest a few times, which the block's size bounds.
 
   Because `BlockFile` reads files 4 KB at a time, a step makes at most five reads from storage, and usually one or none.
+  A step stops before the document or the entry whose comparisons would take it past the limit, and `Compares()` returns how many the last step made.
+  Only where one document or one entry needs more than the limit by itself, which takes a block of more than 256 KB, does a step make more.
+  The tests check every step of every reading against the limit.
   `Package` also finds `container.xml` and the package file by walking the directory in such steps, and the second search starts where the first one stopped.
   It does not use the ZIP reader's `Find`, which keeps going until it has an answer.
   Until the last step, the book's documents, cover and tables of contents are not available: the spine is empty.

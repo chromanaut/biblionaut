@@ -10,7 +10,7 @@
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "draw/font.h"
-#include "layout/face_setting.h"
+#include "layout/reading_choices.h"
 
 // The reader's settings, which the book viewer keeps on the card
 // (kSettingsPath, reader/card_paths.h), so that it starts as it was left:

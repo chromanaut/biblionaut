@@ -264,7 +264,7 @@ Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 
 `reader`, `hw`, the tools and the tests may use the heap and the allocating standard types where that is simpler.
 `new (std::nothrow)` behaves as documented (see `core/heap.h`).
-`reader::App` allocates each check or viewer as one block of the device's heap, which a `static_assert` in `app/firmware/main/app_main.cpp` limits to 128 KiB; the check or viewer allocates anything more it needs separately (`docs/checks.md`, The largest block the heap can allocate).
+The function that sets up a check or a viewer for `reader::App` (`reader/checks.h`, `reader/viewers.h`) allocates it as one block of the device's heap, which a `static_assert` in `app/firmware/main/app_main.cpp` limits to 128 KiB; the check or viewer allocates anything more it needs separately (`docs/checks.md`, The largest block the heap can allocate).
 
 ### How a book is read
 

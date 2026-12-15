@@ -44,10 +44,10 @@
 namespace bn::reader {
 
 // What the application shows in place of the test pattern when it is asked to
-// show a book (App::ViewBook()): the EPUBs in the card's /books, from the
-// bundles that it makes of them (epub/bundle.h, reader/book_shelf.h), one page
-// at a time, laid out in the faces of the fonts image as a book's styles
-// request (layout/face_setting.h).
+// show a book (ViewBook(), reader/viewers.h): the EPUBs in the card's /books,
+// from the bundles that it makes of them (epub/bundle.h,
+// reader/book_shelf.h), one page at a time, laid out in the faces of the
+// fonts image as a book's styles request (layout/face_setting.h).
 //
 // The actions (reader/actions.h) move through it:
 //
@@ -139,7 +139,7 @@ namespace bn::reader {
 // On a device with PSRAM, the importer's memory fits beside the viewer's.
 // The viewer shows a note that it is preparing the chapter once the import
 // has taken kImportNoteAfterUs, and the note stays until the page appears.
-// On a device without PSRAM, the application calls GiveUpMemoryToImport(),
+// On a device without PSRAM, ViewBook() calls GiveUpMemoryToImport(),
 // and the importer does not fit beside all of the viewer's memory. The
 // viewer then frees the memory it lays out and draws pages in (the
 // finder's, the painter's and the pictures'), which no note needs, and
@@ -531,6 +531,9 @@ class BookViewer final : public Screen, private MenuSource {
   // settings saved: a restart then loses no page turned. Always idle once
   // the viewer has failed, since it can do nothing more.
   bool Idle() const noexcept override;
+  // The device may sleep lightly while the viewer waits for a press
+  // (docs/power.md, Light sleep while reading).
+  bool WantsLightSleep() const noexcept override { return true; }
 
   State CurrentState() const noexcept { return state_; }
   // The names of the books, in the order the viewer lists them, and which book

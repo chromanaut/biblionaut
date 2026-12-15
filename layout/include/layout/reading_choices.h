@@ -1,0 +1,107 @@
+#pragma once
+
+#include <cstdint>
+
+#include "draw/font.h"
+#include "layout/spacing_limits.h"
+
+namespace bn::epub {
+struct BundleTotals;
+}  // namespace bn::epub
+
+namespace bn::layout {
+
+// What the reader chooses about how a book's text is laid out: the face and
+// its size, how lines are aligned, what a hyphen costs, and the limits on a
+// book's spacing. layout::FaceSetting lays text out by them
+// (layout/face_setting.h), and the reader's settings keep some of them on the
+// card (reader/settings_file.h). This header does not include
+// layout/face_setting.h, so code that only records a choice does not include
+// the setting.
+
+// The family class that most of a book's text is in.
+enum class BodyClass : std::uint8_t {
+  kUndetermined = 0,  // Some chapter has not been imported yet.
+  kSerif,
+  kSans,
+};
+
+// "undetermined", "serif" or "sans".
+const char* BodyClassName(BodyClass body) noexcept;
+
+// The body class of a book whose chapters add up to `totals`: sans where more
+// of its text is in a sans face than in a serif face and in no named face
+// together, and otherwise serif, as for a book with no text. Undetermined while
+// any chapter has not been imported.
+BodyClass BodyClassOf(const epub::BundleTotals& totals) noexcept;
+
+// How the reader wants lines aligned where a book aligns them to the start side
+// or justifies them.
+enum class Justification : std::uint8_t {
+  kRagged = 0,  // Aligned to the start side, including a block the book justifies.
+  kAsTheBook,   // As in the book.
+  kJustified,   // Justified, including a block the book aligns to the start side or sets no alignment.
+};
+
+// "ragged", "as in the book" or "justified".
+const char* JustificationName(Justification justification) noexcept;
+
+// What a setting charges the line breaker for ending lines with hyphens. The
+// breaker charges each line the square of the gap at its end
+// (layout/line_breaker.h), so each charge here is the gap that costs as much,
+// in thousandths of the size at which the block's text is laid out. A charge
+// stated so weighs the same against the gaps it saves at every size of text.
+// 0 charges nothing.
+struct HyphenGaps {
+  // Ending a line with a hyphen, or inside an address
+  // (ParagraphSettings::hyphenPenalty).
+  std::uint16_t hyphen = 0;
+  // Ending a line with a hyphen where the line before it ends with one too,
+  // in addition (HyphenCosts::inARow).
+  std::uint16_t inARow = 0;
+  // Ending with a hyphen the line before a paragraph's last line, in addition
+  // (HyphenCosts::beforeLastLine).
+  std::uint16_t beforeLastLine = 0;
+
+  bool operator==(const HyphenGaps&) const noexcept = default;
+};
+
+// The reader's costs of hyphens. A hyphen costs as much as a gap of about
+// 0.92 em in ragged and justified lines alike: 27.5 pixels at the initial
+// size of 30 pixels. Nothing more is charged for a hyphen in a row or for one
+// before a paragraph's last line.
+inline constexpr HyphenGaps kRaggedHyphens{.hyphen = 917, .inARow = 0, .beforeLastLine = 0};
+inline constexpr HyphenGaps kJustifiedHyphens{.hyphen = 917, .inARow = 0, .beforeLastLine = 0};
+
+// Room beside a page's text for any list's marker, for a page that is not shown
+// on a panel (ReadingChoices::pageMargin).
+inline constexpr std::uint16_t kAnyMargin = 65535;
+
+// What the reader chose, the page, and what the book's text is mostly set in.
+struct ReadingChoices {
+  // Serif or sans. FaceSetting::Choose() treats anything else as serif.
+  draw::FaceRole kind = draw::FaceRole::kSerif;
+  // The size that text is read at, in pixels. FaceSetting::Choose() uses the
+  // nearest step.
+  std::uint16_t size = 30;
+  BodyClass body = BodyClass::kUndetermined;
+  // The width and height of a page's text, in pixels. FaceSetting::Choose()
+  // limits the width to FaceMeasure::kMostPixels.
+  std::uint16_t pageWidth = 0;
+  std::uint16_t pageHeight = 0;
+  // How much room the panel has beside the page's text, on its left and on its
+  // right, in pixels. A list's marker reaches no further than this past the
+  // page's text, and the setting moves in the lines of an item whose marker
+  // would reach further.
+  std::uint16_t pageMargin = kAnyMargin;
+  // How to align lines that the book aligns to the start side or justifies.
+  Justification justification = Justification::kAsTheBook;
+  // The limits on a book's spacing on the page.
+  SpacingLimits spacing;
+  // What ending lines with hyphens costs in a block whose lines are not
+  // justified, and in one whose lines are (FaceSetting::PlaceOf()).
+  HyphenGaps raggedHyphens = kRaggedHyphens;
+  HyphenGaps justifiedHyphens = kJustifiedHyphens;
+};
+
+}  // namespace bn::layout

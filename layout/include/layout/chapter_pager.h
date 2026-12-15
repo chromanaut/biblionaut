@@ -10,6 +10,7 @@
 #include "layout/hyphenator.h"
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
+#include "layout/spacing_limits.h"
 
 // A chapter of a bundle in pages.
 //
@@ -373,44 +374,9 @@ std::uint8_t DroppedPictureLines(const BookPicture& shown) noexcept;
 
 // A book's spacing is written for screens wider and higher than a reader's
 // page. A setting limits it to what such a page can accommodate, by the
-// limits that it receives. Every setting applies the arithmetic below to a
-// book's spacing, each in whatever unit it uses for widths and heights.
-
-// A limit that limits nothing.
-inline constexpr std::uint16_t kNoSpacingLimit = 65535;
-
-// The limits on a book's spacing on a page. Each default is a choice that
-// the reader can change, and not a rule of the code: no code assumes it.
-struct SpacingLimits {
-  // The furthest in that a block's margin on either side may reach, however
-  // many blocks the block is inside, in thousandths of the page's text
-  // width; kNoSpacingLimit for no limit. By default 15%.
-  std::uint16_t mostMargin = 150;
-  // The furthest that the first line's indent may move it in from the
-  // margin, or out from it, in thousandths of the page's text width;
-  // kNoSpacingLimit for no limit. By default 10%.
-  std::uint16_t mostIndent = 100;
-  // The most space above a block, and the most below it, in thousandths of
-  // the page's text height; kNoSpacingLimit for no limit. By default a
-  // quarter.
-  std::uint16_t mostSpace = 250;
-  // The closest and the furthest apart a block's lines may be, where the
-  // book specifies how far, in thousandths of the size at which the block's
-  // text is laid out; 0 and kNoSpacingLimit for no limit. By default the size
-  // itself, so that lines do not overlap, and twice the size.
-  std::uint16_t leastLineHeight = 1000;
-  std::uint16_t mostLineHeight = 2000;
-
-  bool operator==(const SpacingLimits&) const noexcept = default;
-};
-
-// Limits that limit nothing: they keep a book's spacing as it is written,
-// except for what no page can show (HeldSides()).
-inline constexpr SpacingLimits kNoSpacingLimits{.mostMargin = kNoSpacingLimit,
-                                                .mostIndent = kNoSpacingLimit,
-                                                .mostSpace = kNoSpacingLimit,
-                                                .leastLineHeight = 0,
-                                                .mostLineHeight = kNoSpacingLimit};
+// limits that it receives (layout/spacing_limits.h). Every setting applies the
+// arithmetic below to a book's spacing, each in whatever unit it uses for
+// widths and heights.
 
 // How far in from each side of the page's text a block's lines stand.
 struct BlockSides {

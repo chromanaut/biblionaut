@@ -7,7 +7,7 @@
 #include <span>
 #include <string_view>
 
-#include "layout/chapter_pager.h"
+#include "layout/chapter_lines.h"
 
 namespace bn::reader {
 

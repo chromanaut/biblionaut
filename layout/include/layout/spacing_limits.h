@@ -7,7 +7,7 @@ namespace bn::layout {
 // The limits that hold a book's spacing to what a small page can accommodate.
 // The reader's choices carry them (layout/reading_choices.h), a setting
 // receives them, and every setting applies them with the same arithmetic
-// (HeldSides(), HeldSpace() and HeldLineHeight() in layout/chapter_pager.h).
+// (HeldSides(), HeldSpace() and HeldLineHeight() in layout/block_setting.h).
 
 // A limit that limits nothing.
 inline constexpr std::uint16_t kNoSpacingLimit = 65535;
@@ -38,7 +38,7 @@ struct SpacingLimits {
 };
 
 // Limits that limit nothing: they keep a book's spacing as it is written,
-// except for what no page can show (HeldSides() in layout/chapter_pager.h).
+// except for what no page can show (HeldSides() in layout/block_setting.h).
 inline constexpr SpacingLimits kNoSpacingLimits{.mostMargin = kNoSpacingLimit,
                                                 .mostIndent = kNoSpacingLimit,
                                                 .mostSpace = kNoSpacingLimit,

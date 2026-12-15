@@ -5,8 +5,8 @@
 
 #include "epub/segment.h"
 #include "epub/style_values.h"
+#include "layout/block_setting.h"
 #include "layout/chapter_hyphenators.h"
-#include "layout/chapter_pager.h"
 
 // The measurements of a block's record on a page, by rules made up for the
 // purpose: the answers that a ChapterPager requests (BlockSetting) where there

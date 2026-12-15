@@ -7,10 +7,10 @@
 #include <string_view>
 
 #include "epub/segment.h"
-#include "layout/hyphenator.h"
+#include "layout/block_setting.h"
+#include "layout/chapter_lines.h"
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
-#include "layout/spacing_limits.h"
 
 // A chapter of a bundle in pages.
 //
@@ -29,7 +29,8 @@
 // The pager does not know what a block's record means on a page: how wide
 // its lines are, how high they are, what space is above and below it, which
 // face a run is in. The code that creates a pager passes it a BlockSetting
-// to query, and the TextMeasure that the setter measures text with.
+// to query (layout/block_setting.h), and the TextMeasure that the setter
+// measures text with.
 //
 // How the pager reads a chapter:
 //
@@ -163,11 +164,11 @@
 //     goes to that block the same way as before.
 //
 // The pager returns a page as its lines, in records that the caller
-// provides, and not as their text: the code that draws the page reads the
-// text again. A page has no more lines than there are records. A page
-// filled down ends where the records run out, as it would where the page
-// was full. A page filled up begins with the first line that there is a
-// record for. Both report this (ChapterPage::cutShort).
+// provides (layout/chapter_lines.h), and not as their text: the code that
+// draws the page reads the text again. A page has no more lines than there
+// are records. A page filled down ends where the records run out, as it
+// would where the page was full. A page filled up begins with the first line
+// that there is a record for. Both report this (ChapterPage::cutShort).
 //
 // A page of more than one line never exceeds the page's height, whatever
 // bytes the chapter holds. The pager lays out a page filled up in two
@@ -205,300 +206,6 @@ enum class PagerStatus : std::uint8_t {
 
 // The name of a status, for diagnostics: "ok", "misused", ...
 const char* PagerStatusName(PagerStatus status) noexcept;
-
-// A place in a chapter: a block, and a count of characters into it. A
-// line's place is where it begins. The block after a chapter's last block,
-// with no characters, is the chapter's end.
-struct ChapterPlace {
-  std::uint32_t block = 0;
-  std::uint32_t into = 0;
-
-  bool operator==(const ChapterPlace&) const noexcept = default;
-};
-
-// The flags of a line (ChapterLine::flags).
-inline constexpr std::uint8_t kLineKept = 1U << 0U;      // It is kept with the line before it.
-inline constexpr std::uint8_t kLineStarts = 1U << 1U;    // It starts a page, whatever is above it.
-inline constexpr std::uint8_t kLineHyphen = 1U << 2U;    // A hyphen is shown at its end.
-inline constexpr std::uint8_t kLineLast = 1U << 3U;      // It ends its paragraph, or at a forced break.
-inline constexpr std::uint8_t kLineOverfull = 1U << 4U;  // It is wider than its block's lines may be.
-inline constexpr std::uint8_t kLineFirst = 1U << 5U;     // It is its block's first line.
-// It is in the same row of a table as the line before it, and the page
-// chooser counts the two as one line. Its `top` is still its own.
-inline constexpr std::uint8_t kLineSameRow = 1U << 6U;
-
-// One line of a chapter. 32 bytes.
-struct ChapterLine {
-  std::uint32_t block = 0;
-  // The characters of the block that are on it: from `begin` up to, and
-  // not including, `end`, as TextLine has them.
-  std::uint32_t begin = 0;
-  std::uint32_t end = 0;
-  // How wide they are, in the measure's unit.
-  std::uint32_t width = 0;
-  // On a page: where the line begins, down from the top of the page.
-  std::uint32_t top = 0;
-  std::uint16_t height = 0;
-  // The space that belongs above it, whether or not the page has it there.
-  std::uint16_t gap = 0;
-  // How many spaces between words it has.
-  std::uint16_t spaces = 0;
-  std::uint8_t flags = 0;
-  // On a line that stands beside its block's drop cap: how many such lines
-  // there are from this one down, including this one, which on the block's
-  // first line is all of them. 0 on any other line. The first line's
-  // characters begin with the capital's, and its width covers only the
-  // text after the capital. The setter leaves out any spaces between the
-  // capital and the next word (ParagraphSetter::IsSpace), so the width does
-  // not count them, and code that draws the line skips them. The last of
-  // these lines may be higher than the others, by one line for each line
-  // that the block lacks, with its text at the top.
-  std::uint8_t beside = 0;
-  // In a row of a table laid out side by side: where its block's lines begin
-  // in its cell, measured from the side of the page that lines are measured
-  // from, and how wide they may be, in the measure's unit. A room of 0 marks
-  // a line in no such row, which is as wide as its block's lines may be.
-  std::uint16_t left = 0;
-  std::uint16_t room = 0;
-
-  ChapterPlace Place() const noexcept { return {.block = block, .into = begin}; }
-  bool Is(std::uint8_t flag) const noexcept { return (flags & flag) != 0; }
-};
-
-// A page.
-struct ChapterPage {
-  // The page exists. There is no page above a chapter's first line, and
-  // none that begins at a chapter's end.
-  bool found = false;
-  // True if it was filled down from its first line; false if it was filled
-  // up from its last.
-  bool filledDown = true;
-  // It holds fewer lines than it could. Either the records or entries ran
-  // out, or the pager dropped lines from the top of a page filled up because
-  // the lines it read exceeded the page's height, which only a damaged
-  // chapter causes.
-  bool cutShort = false;
-  // Its first line, and the line after its last.
-  ChapterPlace first;
-  ChapterPlace next;
-  // How far down its lines reach, from the top of the page to the bottom of
-  // the last line; and how many lines there are in the records.
-  std::uint32_t height = 0;
-  std::uint32_t lines = 0;
-};
-
-// What a block's record means on a page. Widths are in the measure's unit,
-// and heights and spaces are in the unit of the page's height.
-struct BlockMeasures {
-  // How wide the block's first line may be, and every line after it.
-  std::uint16_t firstWidth = 0;
-  std::uint16_t restWidth = 0;
-  std::uint16_t lineHeight = 0;
-  // The space above the block's first line, and below its last.
-  std::uint16_t spaceBefore = 0;
-  std::uint16_t spaceAfter = 0;
-  // What ending a line inside a word costs, and what lines that end with
-  // hyphens cost besides (ParagraphSettings).
-  std::uint32_t hyphenPenalty = 0;
-  HyphenCosts hyphenCosts;
-  // Where the block's lines after its first begin, measured from the side
-  // of the page that lines are measured from, in the measure's unit; and,
-  // for the first block of a row of a table, the gap between the row's
-  // columns and how narrow a column may be before the pager lays out the
-  // row in order.
-  std::uint16_t left = 0;
-  std::uint16_t columnGap = 0;
-  std::uint16_t narrowestColumn = 0;
-  // The width of the page's text, which is the width of the lines of a
-  // block with no margins. A table's columns share this width.
-  std::uint16_t pageWidth = 0;
-  // For the first block of a row of a table: the approximate width of a
-  // character of the text, in the measure's unit. The table's columns are
-  // measured in characters (epub::SegmentColumn). 0 shares them evenly.
-  std::uint16_t characterWidth = 0;
-};
-
-// What a block's drop cap needs on a page.
-struct DroppedMeasures {
-  // How many of the block's first lines stand beside it. With none, the
-  // pager does not drop it, and the setter lays it out in the line. The
-  // pager uses no more than ChapterPager::kMostBeside.
-  std::uint8_t lines = 0;
-  // How much narrower the capital makes those lines: the capital and the
-  // space between it and them, in the measure's unit.
-  std::uint16_t width = 0;
-};
-
-// How many lines a drop cap stands beside, by its size, which a run's style
-// states in thousandths of its block's size: none under 1.8 times, which is a
-// first letter set larger and not dropped; two up to four times; and three
-// above that. A book chose the size for its own face and its own line
-// spacing, which the reader's face and spacing replace, so this function
-// reads the size as a count of lines and not as a size.
-std::uint8_t DroppedLines(std::uint16_t size) noexcept;
-
-// The size of a book's text in CSS pixels where the book declares none, which
-// is the text that a book's pictures are made to stand beside.
-inline constexpr std::uint32_t kBookTextPixels = 16;
-
-// How large a book shows a picture, in CSS pixels.
-struct BookPicture {
-  std::uint32_t width = 0;
-  std::uint32_t height = 0;
-};
-
-// The size at which a book shows a picture. `width` and `height` are the
-// picture's size as the document declares it, and `picture` is what the chapter
-// records about the file, or null. The picture is as large as the document
-// declares it, with the side that the document does not declare in proportion
-// to the picture's own size. Where the document declares both, the picture
-// keeps its shape and fits within both, and where it declares neither, the
-// picture is as large as its own pixels. An em counts as kBookTextPixels, and
-// a percentage counts for nothing. Both sides are 0 for a picture whose own
-// size the chapter does not record.
-BookPicture BookPictureSize(const epub::StyleLength& width, const epub::StyleLength& height,
-                            const epub::SegmentPicture* picture) noexcept;
-
-// The widest picture that is a drop cap, in CSS pixels: ten times a book's
-// text size. A wider picture at the start of a paragraph is an illustration
-// that the book lays text out beside.
-inline constexpr std::uint32_t kWidestDroppedPicture = 10 * kBookTextPixels;
-
-// How many lines a drop cap that is a picture stands beside, by the size at
-// which the book shows it (BookPictureSize()). It is as many as DroppedLines()
-// returns for a letter as large as the picture is high, in a text of
-// kBookTextPixels: none under 1.8 times, which is a small picture in its line;
-// two up to four times; and three above that. It is none for a picture wider
-// than kWidestDroppedPicture, or of no size.
-std::uint8_t DroppedPictureLines(const BookPicture& shown) noexcept;
-
-// A book's spacing is written for screens wider and higher than a reader's
-// page. A setting limits it to what such a page can accommodate, by the
-// limits that it receives (layout/spacing_limits.h). Every setting applies the
-// arithmetic below to a book's spacing, each in whatever unit it uses for
-// widths and heights.
-
-// How far in from each side of the page's text a block's lines stand.
-struct BlockSides {
-  // Every line after the first, at the left and at the right.
-  std::int64_t left = 0;
-  std::int64_t right = 0;
-  // The first line.
-  std::int64_t firstLeft = 0;
-  std::int64_t firstRight = 0;
-};
-
-// Whether the book centers a block: its element has a width and `auto` for
-// both side margins, which the importer records as kBreakCentred and the
-// width.
-bool IsCentered(const epub::BlockStyle& said) noexcept;
-
-// A block's margins to the left and to the right.
-struct SideMargins {
-  std::int64_t left = 0;
-  std::int64_t right = 0;
-};
-
-// The margins of a block that the book centers, given the margins of the
-// blocks it is inside (`left` and `right`) and its own `width`, on a page
-// whose text is `pageWidth` wide, all in one unit. Each side receives half
-// of the room that the margins and the width leave, and the right side also
-// receives the odd unit. A block at least as wide as that room keeps its
-// margins. HeldSides() then limits these margins as it limits any others,
-// so the spacing limits also decide how narrow a centered block can get.
-SideMargins CenteredMargins(std::int64_t left, std::int64_t right, std::int64_t width, std::int64_t pageWidth) noexcept;
-
-// Where a block's lines stand, given its left and right margins and its
-// first line's indent as the book sets them, on a page whose text is
-// `pageWidth` wide, all in one unit. Each margin is limited to between zero
-// and the limit's share of the page, whatever the margins of the blocks it
-// is inside add up to, since a record's margins are the sum of theirs. The
-// indent is limited separately to its limit's share in either direction,
-// and measured from the limited margin on the side that lines start from:
-// the left, or the right with `fromRight`. A hanging indent reaches back at
-// most to the edge of the page's text. Whatever the limits, no line is
-// narrower than a tenth of the page's text: the function keeps the left
-// margin, and the first line's margin on the side that lines start from, as
-// far as that allows.
-BlockSides HeldSides(std::int64_t left, std::int64_t right, std::int64_t indent, bool fromRight, std::int64_t pageWidth,
-                     const SpacingLimits& limits) noexcept;
-
-// The space above or below a block, where the book specifies `space`, on a
-// page whose text is `pageHeight` high: between zero and the limit's share
-// of the page, and 65535 at the most.
-std::int64_t HeldSpace(std::int64_t space, std::int64_t pageHeight, const SpacingLimits& limits) noexcept;
-
-// Whether a block's record specifies how far apart its lines are. A zero
-// multiple and a zero length in a record mean `line-height: normal`, which
-// is how the importer writes it: lines as far apart as the face spaces
-// them. That is not a height that the book specifies.
-bool SaysLineHeight(const epub::BlockStyle& said) noexcept;
-
-// How far apart a block's lines are, where the book specifies `said`,
-// within the limits. `ofSize(thousandths)` returns that many thousandths of
-// the size at which the block's text is laid out, in the unit of `said`,
-// computed as the setting computes a book's multiple of the size. Where the
-// least is further apart than the most, the result is the least.
-template <typename OfSize>
-constexpr std::int64_t HeldLineHeight(std::int64_t said, const SpacingLimits& limits, OfSize ofSize) noexcept {
-  std::int64_t held = said;
-  if (limits.mostLineHeight != kNoSpacingLimit) {
-    const std::int64_t most = ofSize(limits.mostLineHeight);
-    held = held < most ? held : most;
-  }
-  const std::int64_t least = ofSize(limits.leastLineHeight);
-  return held > least ? held : least;
-}
-
-// What a run's style means: the measure's number for it, and the
-// hyphenator that breaks its words, or null.
-struct RunMeasures {
-  std::uint16_t style = 0;
-  Hyphenator* hyphenator = nullptr;
-};
-
-// What the pager requests from the code that knows how a book should look.
-//
-// The pager requests the measures of a block's record before those of any of
-// the block's runs, and requests no other block's record until it has laid
-// out the block. It may first request the record of the block before, for
-// the space after that block, and then requests none of that block's runs.
-// It may also first request the record of the first block of a cell of a
-// table, for how wide the table's columns are. For a block whose record
-// states that it begins with a drop cap, the pager requests the capital's
-// measures once it knows the capital's characters, or that the capital is a
-// picture: after the run with an empty style and any style item before the
-// capital, and before any run after it.
-class BlockSetting {
- public:
-  // The measures of the block whose head this is.
-  virtual void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept = 0;
-  // The measures of a run of the block's text. The pager requests them where
-  // a block's text begins, with an empty style, and at every style item.
-  virtual void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run,
-                          RunMeasures& measures) noexcept = 0;
-  // The measures of a block's drop cap: `capital` is its characters, and
-  // `run` is the style item they stand under, or an empty one.
-  virtual void MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
-                              DroppedMeasures& measures) noexcept = 0;
-  // The measures of a block's drop cap that is a picture. `width` and
-  // `height` are the picture's size as the document declares it, and
-  // `picture` is what the chapter records about the file, or null if it
-  // records nothing.
-  virtual void MeasureDroppedPicture(const epub::SegmentBlock& block, const epub::StyleLength& width,
-                                     const epub::StyleLength& height, const epub::SegmentPicture* picture,
-                                     DroppedMeasures& measures) noexcept = 0;
-  // How high the lines of a block that is a picture are. `width` and
-  // `height` are the picture's size as the document declares it, and
-  // `picture` is what the chapter records about the file, or null if it
-  // records nothing.
-  virtual std::uint16_t PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
-                                      const epub::StyleLength& height,
-                                      const epub::SegmentPicture* picture) noexcept = 0;
-
- protected:
-  ~BlockSetting() = default;  // Never destroyed through the interface.
-};
 
 // Receives a block's lines (ChapterPager::BeginLines()).
 class ChapterLineSink {

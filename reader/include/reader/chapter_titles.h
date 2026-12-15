@@ -8,7 +8,7 @@
 
 #include "core/block_file.h"
 #include "epub/bundle.h"
-#include "layout/chapter_pager.h"
+#include "layout/chapter_lines.h"
 #include "reader/menu_drawer.h"
 
 namespace bn::reader {

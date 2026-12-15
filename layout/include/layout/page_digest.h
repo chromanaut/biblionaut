@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <span>
 
-#include "layout/chapter_pager.h"
+#include "layout/chapter_lines.h"
 
 // A checksum of pages, as the chapter pager returns them, so that a device's
 // pages can be shown to match the desktop's without either side keeping all

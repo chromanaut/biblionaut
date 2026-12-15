@@ -77,6 +77,7 @@
 "top:"
 "bottom:"
 "text-transform:"
+"letter-spacing:"
 
 # Values
 "inherit"

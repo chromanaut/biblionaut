@@ -25,7 +25,8 @@ A style item holds:
 - the same bits again, recording which of them the book's own style sheets specified;
 - the class of the font family, and whether the book named the family;
 - which of the chapter's languages the text is in;
-- the size, relative to the block's size.
+- the size, relative to the block's size;
+- the letter spacing that the book declares, positive or negative, in thousandths of the reader's text size.
 
 A style record holds only the fields that the block has, and two masks.
 One mask records which fields are present.
@@ -242,13 +243,13 @@ text One
 end
 block paragraph 0 180
 text It was a 
-style 2 2 2* 1 900
+style 2 2 2* 1 900 0
 link note 7 n1
 text note
 id mid
 endlink
 picture 9 1 64 0 0 0 80 0 a small picture
-style 0 0 0 0 1000
+style 0 0 0 0 1000 0
 text , and then no more.
 end
 block rule 0 260

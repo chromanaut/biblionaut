@@ -20,12 +20,12 @@ page chapter 2 from 23+131 to end lines 25 height 784 up
 24 423 450 1220 30 0 kl |to go on in the common way.
 25 0 42 1748 30 6 - |So she set to work, and very soon finished
 25 43 56 516 30 0 kl |off the cake.
-26 0 79 1200 30 22 l |*      *      *      *      *      *      *
+26 0 79 1356 30 22 l |*      *      *      *      *      *      *
 26 80 80 0 30 0 kl |
-26 81 155 1104 30 0 l |    *      *      *      *      *      *
+26 81 155 1248 30 0 l |    *      *      *      *      *      *
 26 156 156 0 30 0 l |
-26 157 236 1200 30 0 kl |*      *      *      *      *      *      *
-image alice-last-page.png: 480x800, x4, margin 8, 4 levels: glyphs 649, pictures 0 of 0, checksum 447888c3
+26 157 236 1356 30 0 kl |*      *      *      *      *      *      *
+image alice-last-page.png: 480x800, x4, margin 8, 4 levels: glyphs 649, pictures 0 of 0, checksum 03c6ca94
 glyph 8 16 8 15 serif regular 22 U+0074
 glyph 18 15 10 16 serif regular 22 U+0068
 glyph 31 19 11 12 serif regular 22 U+0065
@@ -656,22 +656,22 @@ glyph 108 597 10 16 serif regular 22 U+006B
 glyph 119 601 11 12 serif regular 22 U+0065
 glyph 132 610 4 3 serif regular 22 U+002E
 glyph 77 649 12 10 serif regular 22 U+002A
-glyph 125 649 12 10 serif regular 22 U+002A
-glyph 173 649 12 10 serif regular 22 U+002A
-glyph 221 649 12 10 serif regular 22 U+002A
-glyph 269 649 12 10 serif regular 22 U+002A
-glyph 317 649 12 10 serif regular 22 U+002A
-glyph 365 649 12 10 serif regular 22 U+002A
-glyph 101 709 12 10 serif regular 22 U+002A
-glyph 149 709 12 10 serif regular 22 U+002A
-glyph 197 709 12 10 serif regular 22 U+002A
-glyph 245 709 12 10 serif regular 22 U+002A
-glyph 293 709 12 10 serif regular 22 U+002A
-glyph 341 709 12 10 serif regular 22 U+002A
+glyph 131 649 12 10 serif regular 22 U+002A
+glyph 185 649 12 10 serif regular 22 U+002A
+glyph 239 649 12 10 serif regular 22 U+002A
+glyph 293 649 12 10 serif regular 22 U+002A
+glyph 347 649 12 10 serif regular 22 U+002A
+glyph 401 649 12 10 serif regular 22 U+002A
+glyph 104 709 12 10 serif regular 22 U+002A
+glyph 158 709 12 10 serif regular 22 U+002A
+glyph 212 709 12 10 serif regular 22 U+002A
+glyph 266 709 12 10 serif regular 22 U+002A
+glyph 320 709 12 10 serif regular 22 U+002A
+glyph 374 709 12 10 serif regular 22 U+002A
 glyph 77 769 12 10 serif regular 22 U+002A
-glyph 125 769 12 10 serif regular 22 U+002A
-glyph 173 769 12 10 serif regular 22 U+002A
-glyph 221 769 12 10 serif regular 22 U+002A
-glyph 269 769 12 10 serif regular 22 U+002A
-glyph 317 769 12 10 serif regular 22 U+002A
-glyph 365 769 12 10 serif regular 22 U+002A
+glyph 131 769 12 10 serif regular 22 U+002A
+glyph 185 769 12 10 serif regular 22 U+002A
+glyph 239 769 12 10 serif regular 22 U+002A
+glyph 293 769 12 10 serif regular 22 U+002A
+glyph 347 769 12 10 serif regular 22 U+002A
+glyph 401 769 12 10 serif regular 22 U+002A

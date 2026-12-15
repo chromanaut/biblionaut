@@ -72,6 +72,7 @@ For each target, the list below names the code that reads its input, and then wh
   `content` is a quote, `none` or `normal`, the words for quotes mean nothing else, and `quotes` is `none` or `auto`.
   `white-space` is one of its keywords, and those keywords, apart from `normal`, mean nothing else.
   `text-transform` is `none` or one of its keywords, and those keywords mean nothing else.
+  `letter-spacing` is `normal` or a length that is not a percentage.
   No declaration sets a property that only a cascade sets.
   A list of font families receives the family class of the first name in it that has one; the target finds that name by classifying each name separately.
   `CssReader`'s counts match what it reported.
@@ -328,11 +329,11 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `face_measure` feeds its input to `layout::FaceMeasure` and `layout::GlyphRun`, in faces built for the target that kern and form ligatures.
   The input is a stretch of text in one of four styles, and the target cuts it into pieces at each zero byte in the input.
-  The style is in small capitals or not and has old-style figures or not, and the faces include the fallback face or not.
+  The style is in small capitals or not, has old-style figures or not, and has no letter spacing or one of seven amounts, and the faces include the fallback face or not.
 
   Walking the text one glyph at a time produces the glyphs of a simple second layout of the text, which the target computes from its own description of the faces.
   Each glyph stands for the same bytes, and every byte is covered once.
-  No ligature spans something that is not drawn, or two faces.
+  No ligature spans something that is not drawn, or two faces, and text with letter spacing has none.
   A character that is never drawn has no glyph, even if a face has one for it.
   In small capitals, a lowercase letter is the small capital from the style's own face where that face has one, kerned as that face kerns it.
   Where that face has none of that letter, the letter stays as it is written, even if the fallback face has a small capital for it.
@@ -345,12 +346,13 @@ For each target, the list below names the code that reads its input, and then wh
   - the text up to a cut, followed by nothing;
   - after a cut inside a ligature, the glyphs followed for as many glyphs as the header specifies and no further.
 
+  The layout adds the letter spacing after each glyph and after the hyphen, except before a mark and between two blank glyphs, and never moves the pen back.
   Every width is a whole number of pixels, and nothing is written past the pieces that were requested.
   A caller that requests no line ends receives the same widths and hyphens, and the last piece's line end is 0.
   The widths of a stretch's pieces add up to the whole when the stretch is cut only between its glyphs.
 
 - `line_placer` feeds its input to `layout::LinePlacer`, in faces built for the target that kern and form ligatures.
-  The input is a line's text in three styles, which the target passes to the placer in pieces, with marks that change every few bytes.
+  The input is a line's text in three styles, each with or without letter spacing, which the target passes to the placer in pieces, with marks that change every few bytes.
   The input also decides whether the line is justified, whether it shows a hyphen, and whether the faces include the fallback face.
 
   The line ends where the widths that the measure finds for its parts add up to:
@@ -405,8 +407,9 @@ For each target, the list below names the code that reads its input, and then wh
   Each run receives a number that identifies a face.
   The number stands for the face that a simple reference computation of the rules assigns the run, or for the block's own face where the run would need a ninth face in the block, with the fallback face of the same size.
   The number's vertical position is where the rules place raised and lowered text.
-  A face at two heights counts as two of the block's faces, and so does a face that the block uses both in small capitals and not, or both with old-style figures and not.
+  A face at two heights counts as two of the block's faces, and so does a face that the block uses both in small capitals and not, both with old-style figures and not, or with two amounts of letter spacing.
   The number is in small capitals and has old-style figures as the run's style specifies.
+  Its letter spacing is the run's, in proportion to the step that the run is laid out at, clamped to its limits and rounded to a whole pixel.
   `FaceSetting` counts the runs that fell back to the block's own face this way (`RunsGivenUp()`), and the target checks the count.
 
   A block has a marker where its record specifies a known marker, and one for each of its outer items' markers that is known, in the record's order.

@@ -997,6 +997,7 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
         item.style.familyFromBook = (bytes[4] & kFamilyFromBook) != 0;
         item.style.language = bytes[5];
         item.style.size = Get16(bytes, 6);
+        item.style.letterSpacing = static_cast<std::int16_t>(Get16(bytes, 8));
         sound = item.style.language <= languages_;
       }
       break;

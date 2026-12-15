@@ -13,11 +13,13 @@ The book viewer draws its pages and its menus with it ([The book viewer](book-vi
   The placer reads the text one stretch at a time.
   A stretch is the text between two spaces in one style, which the paragraph setter measured as one unit ([the measure](fonts.md#reading-the-image)).
   The placer draws a stretch in the glyphs the measure counted it in, with the measure's own `GlyphRun`.
-  The stretch's letters form ligatures where its face has them, each glyph is drawn at the pen position, and the pen moves on by the step that the measure computes for the glyph (`FaceMeasure::PenStep()`): the glyph's advance and its kerning with the next glyph in the stretch, added together and then rounded once to a whole pixel.
+  The stretch's letters form ligatures where its face has them, each glyph is drawn at the pen position, and the pen moves on by the step that the measure computes for the glyph (`FaceMeasure::PenStep()`): the glyph's advance and its kerning with the next glyph in the stretch, added together and then rounded once to a whole pixel, plus the style's letter spacing.
   Everything is in whole pixels.
   So two letters are the same distance apart here as anywhere else, and a line of words ends where the measure told the setter it would end.
 - **Nothing is kerned across** a space, a change of style, or a character that is not drawn, just as the measure kerns nothing across them.
 - **A space, a tab or a carriage return** advances the pen by the width of a space in its own style, and a run of them is one place between words, as the setter counts it.
+- **Text with letter spacing** (`FaceMeasure::SetLetterSpacing()`) has it after each character, each space and the hyphen, as the measure counts it ([The face setting](face-setting.md#letter-spacing)).
+  The last character of a line has it too, so a justified line of such text ends that far short of the right edge.
 - **The extra width that justifies a line goes to those places.**
   Each place receives the same amount, and as many places as there are pixels still left over receive one more pixel each.
   The placer spreads those extra pixels evenly along the line, so that a single leftover pixel goes to the middle of the line and not to one end.
@@ -49,7 +51,7 @@ The book viewer draws its pages and its menus with it ([The book viewer](book-vi
   The setter also splits such a long word into parts, and measures a word wider than a line one character at a time, with no kerning.
   So such a word may be drawn a few pixels narrower or wider than the setter counted it.
 - **Memory**: 396 bytes on the device, most of it the stretch being collected and the marks of its bytes, and none of the caller's memory.
-- **Flash**: 1.4 KB, as compiled for the device.
+- **Flash**: 1.5 KB, as compiled for the device.
 - **One call's work**: a call reads the bytes passed to it once, and looks up a glyph for each of their characters at most once more.
 
 ## Tests
@@ -61,9 +63,10 @@ They check that the pen goes where the faces put it:
 - with the text in pieces;
 - with a hyphen;
 - with every amount of justification spread over every number of places;
+- in text with letter spacing, positive and negative;
 - in a stretch too long to be one.
 
 They also check that the movements the placer reports match where the pen goes, with their styles, rises and marks, including a ligature's movements and the hyphen's.
-One test lays out two hundred paragraphs of words that are kerned, form ligatures and are hyphenated, in two styles, with the paragraph setter, and checks that every line's glyphs end where the setter computed that the line would end.
+One test lays out four hundred paragraphs of words that are kerned, form ligatures and are hyphenated, in two styles, half of them with letter spacing, with the paragraph setter, and checks that every line's glyphs end where the setter computed that the line would end.
 Some of the words have a hyphen-minus that the face kerns with the letter after it, so that some lines end after it with nothing shown.
 The fuzz target `line_placer` ([Fuzzing](fuzzing.md)) checks the placer against the measure for any bytes at all.

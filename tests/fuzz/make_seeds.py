@@ -1098,6 +1098,11 @@ def css_seeds() -> None:
          b".u { text-transform: Uppercase } .l { text-transform: lowercase } .c { text-transform: capitalize }\n"
          b".n { text-transform: none } .i { text-transform: inherit } .x { text-transform: initial }\n"
          b".w { text-transform: full-width } .two { text-transform: uppercase full-width } .e { text-transform: }\n")
+    seed("how-far-apart-letters-are", 0,
+         b"h1 { letter-spacing: 0.12em } .p { letter-spacing: -1PX } .r { letter-spacing: .1rem } .z { letter-spacing: 0 }\n"
+         b".n { letter-spacing: Normal } .i { letter-spacing: inherit } .x { letter-spacing: initial }\n"
+         b".c { letter-spacing: 10% } .u { letter-spacing: 2 } .a { letter-spacing: auto } .e { letter-spacing: }\n"
+         b".two { letter-spacing: 1px 2px } .far { letter-spacing: 99999999999em }\n")
     seed("a-list-of-families", 0, b'"AGaramondPro-Italic-0855", Monotype Sorts, "Shift Light", Arial-R, sans-serif')
     seed("a-family-with-a-long-name", 0,
          b"x " * 70 + b"garamond, " + b"q" * 70 + b"courier, " + b"1 2 3 " * 30 + b"script")
@@ -1616,6 +1621,7 @@ STYLES_WORDS = [
     (b"top", b"auto 0 -0.5em 2px 50% initial inherit"),
     (b"bottom", b"auto 0 -0.25em -2px 10% initial inherit"),
     (b"text-transform", b"none uppercase lowercase capitalize full-width initial inherit"),
+    (b"letter-spacing", b"normal 0 0.12em -0.05em 2px 0.1rem 99em initial inherit"),
 ]
 
 
@@ -2621,11 +2627,13 @@ def paragraph_seeds() -> None:
 def face_measure_seeds() -> None:
 
     def seed(name: str, written: bytes, *, style: int = 0, fallback: bool = True, small: bool = False,
-             oldstyle: bool = False) -> None:
+             oldstyle: bool = False, spacing: int = 0) -> None:
         """`style` is which of the target's four styles the text is in; `small`, whether it is in small capitals;
-        `oldstyle`, whether it has old-style figures."""
+        `oldstyle`, whether it has old-style figures; `spacing`, which of the target's amounts of letter spacing
+        it has."""
         write("face_measure", name,
-              bytes([style | (0 if fallback else 4) | (8 if small else 0) | (16 if oldstyle else 0)]) + written)
+              bytes([style | (0 if fallback else 4) | (8 if small else 0) | (16 if oldstyle else 0) | (spacing << 5)]) +
+              written)
 
     seed("a-word", b"hyphenation")
     seed("a-word-cut-in-pieces", b"hy\0phen\0ation")
@@ -2678,6 +2686,17 @@ def face_measure_seeds() -> None:
     seed("with-oldstyle-figures-and-small-capitals", b"ab12\0cd34\0" + b"9h", small=True, oldstyle=True)
     seed("with-oldstyle-figures-in-italic", b"1911\0" + b"20", style=1, oldstyle=True)
     seed("with-oldstyle-figures-with-no-face-of-its-own", b"11\0" + b"34", style=2, oldstyle=True)
+    # With letter spacing, letters are not joined; with less than none, the
+    # pen stops where it would go back. A mark follows its letter with no
+    # spacing between them, and a run of blanks is one gap.
+    for which, of in ((1, "a-pixel"), (2, "four-pixels"), (4, "less-a-pixel"), (6, "less-more-than-a-letter"),
+                      (7, "less-far-more")):
+        seed(f"letters-apart-by-{of}", b"of\0f\0ice\0kz\0kk\0f-a", spacing=which)
+    seed("letters-apart-in-italic", b"of\0fice\0kz\0k", style=1, spacing=3)
+    seed("letters-apart-past-the-last", b"of\0fice", style=3, spacing=3)
+    seed("marks-and-blanks-apart", "e\u0301\0\u0301a\u00a0\u00a0\0\u2002\u00a0a\u00a0\0b\u00ad\u00a0".encode(), spacing=2)
+    seed("marks-and-blanks-closer", "e\u0301\0\u0301a\u00a0\u00a0\0\u2002\u00a0a\u00a0\0b\u00ad\u00a0".encode(), spacing=5)
+    seed("marks-and-blanks", "e\u0301a\u00a0\u00a0\0\u2002\u00a0a".encode())
     seed("from-the-fallback", "αγ\0δε\0f\0δ\0ε\0a".encode())
     seed("without-the-fallback", "αγ\0δ\0ε".encode(), fallback=False)
     seed("from-the-fallback-in-italic", "fi\0δ\0εf\0i".encode(), style=1)
@@ -2702,7 +2721,8 @@ def face_measure_seeds() -> None:
 
 
 # ---- line_placer: byte 0 (a hyphen, the fallback face, the spread), then a line's text ----
-# In the text a byte of 1, 2 or 3 is a change of style, and a byte of 0 a cut between pieces.
+# In the text a byte of 1, 2 or 3 is a change of style, a byte of 4, 5 or 6 letter spacing for that style, and a byte of
+# 0 a cut between pieces.
 
 
 # ---- list_marker: the marker, the item's number, a shape, its box, and how much room it is given ----
@@ -2760,6 +2780,11 @@ def line_placer_seeds() -> None:
     seed("runs-of-spaces", b"a  b \t c\r\rd \n e", spread=9)
     seed("begins-with-spaces", b"   a b", spread=4)
     seed("nothing-but-spaces", b"  \t  ", spread=11, hyphen=True)
+    seed("letters-apart", b"\x04office quo \x02\x05fife kz\x01 so of", hyphen=True, spread=9)
+    seed("letters-apart-across-pieces", b"\x04of\0f\0ice q\0uo \x02k\0z\x01k", spread=2)
+    seed("letters-on-one-another", b"\x06quick \x03fox \x02\x06jumps", hyphen=True, spread=4)
+    seed("a-long-stretch-apart", b"\x04" + b"b" * 251 + b"quiz" + b"k" * 300, hyphen=True)
+    seed("marks-and-blanks-apart", "\x04e\u0301 a\u00a0\0\u00a0b\u00a0 \x02\x05e\0\u0301\u00a0\u00a0".encode(), hyphen=True)
     seed("from-the-fallback", "αγ α\0γ f\x02α\x01γ".encode())
     seed("without-the-fallback", "αγ a".encode(), fallback=False)
     seed("not-drawn", "q\u00adu f\u200bi k\u2060z of\u00ad".encode(), hyphen=True)
@@ -2809,8 +2834,9 @@ def face_setting_seeds() -> None:
                 written += bytes([kind]) + struct.pack("<H", outer_number) + offset
         return written
 
-    def run(bits: int = 0, family: int = 0, size: int = 1000) -> bytes:
-        return bytes([1, bits, family]) + struct.pack("<H", size)
+    def run(bits: int = 0, family: int = 0, size: int = 1000, spacing: int = 0) -> bytes:
+        """`spacing`, from -16 to 15, stands for eight times its cube, in thousandths of the reader's size."""
+        return bytes([1, bits, family | ((spacing & 31) << 3)]) + struct.pack("<H", size)
 
     def picture(declared: bytes, wide: int, high: int, of: int) -> bytes:
         return bytes([2]) + declared + struct.pack("<HH", wide, high) + bytes([of])
@@ -2839,6 +2865,12 @@ def face_setting_seeds() -> None:
     # whole number of thirds or fifths; and at the smallest step, where raised text uses the face of the text
     # around it.
     moved = b"".join(run(bits, 0, size) for size in (800, 1000) for bits in (32, 64, 96, 33, 66))
+    amounts = b"".join(run(0, 0, 1000, spacing) for spacing in (2, 3, 15, -2, -3, -16))
+    write("face_setting", "letters-apart",
+          head(size=24) + block() + amounts + block(3000) + amounts + run(2, 2, 500, 3) + run(0, 0, 0, 1))
+    for limits in (1, 2, 3):
+        write("face_setting", f"letters-apart-with-other-limits-{limits}",
+              head(size=24) + bytes([0xE3, limits]) + block() + amounts + block(1500) + amounts)
     write("face_setting", "raised-and-lowered",
           head(size=30) + block() + run(0) + moved + block(1500) + moved + block(800) + moved)
     write("face_setting", "raised-at-the-smallest-step",
@@ -3811,7 +3843,7 @@ def segment_seeds() -> None:
     # A style in a language that the chapter does not name: the segment
     # reader returns the item before it checks the block's checksum.
     styled = {"state": "whole", "reason": 0, "source_bytes": 9, "languages": [b"fr"], "sizes": {},
-              "things": [("block", 1, 0, 0, {}), ("style", 1, 1, 2, False, 1, 900), ("text", b"x"), ("end",)]}
+              "things": [("block", 1, 0, 0, {}), ("style", 1, 1, 2, False, 1, 900, -20), ("text", b"x"), ("end",)]}
     segment, record = segment_tool.write_segment(styled, 3)
     given("a-style-of-a-language-the-chapter-has-not", 3, changed(segment, 13, b"\x09"), record["directory_bytes"])
 
@@ -4895,6 +4927,11 @@ def chapter_import_seeds() -> None:
          "lines <span class='g'>hidden </span>x<span class='n'> no</span>t</p><p class='c f'>first letter</p>",
          sheets=sheet + ".u { text-transform: uppercase } .l { text-transform: lowercase } .g { display: none }\n"
          ".c { text-transform: capitalize } .n { text-transform: none } .f::first-letter { float: left }\n")
+    seed("letters-apart", "<p class='s'>one <i>two</i> <span class='n'>three</span> <span class='t'>four</span></p>"
+         "<h1>A heading</h1><p class='s f'>first letter</p><p class='w'>thought</p>",
+         sheets=sheet + ".s { letter-spacing: 0.2em } .n { letter-spacing: normal } .t { letter-spacing: -1px }\n"
+         "h1 { font-size: 2em; letter-spacing: 0.12em } .w { letter-spacing: 4em }\n"
+         ".f::first-letter { float: left; font-size: 3em; letter-spacing: 0.1em }\n")
     seed("ids-and-pictures", ids)
     seed("how-text-is-set", set_as, choices=1 << 6)
     seed("what-text-is-not", is_not, sheets=not_sheet)

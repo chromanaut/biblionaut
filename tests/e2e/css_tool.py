@@ -611,6 +611,8 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         understood = words(prop, AUTO, any_length)
     elif prop == "text-transform":
         understood = words("text-transform", TRANSFORMS)
+    elif prop == "letter-spacing":
+        understood = words("letter-spacing", {"normal": "normal"}, lambda v: length(v, negative=True, percent=False))
     elif prop == "content":
         # An empty string generates no more than `none` does; any other string is not read.
         if value in ('""', "''"):
@@ -1304,7 +1306,7 @@ p[a=b, b { margin: 0 }
                   "height", "vertical-align", "font-weight", "font-style", "font-variant", "font-variant-numeric",
                   "font-family", "font",
                   "text-align", "text-decoration", "display", "float", "page-break-before", "break-inside", "color",
-                  "text-transform", "list-style-type", "list-style", "list-style-position", "border", "border-top",
+                  "text-transform", "letter-spacing", "list-style-type", "list-style", "list-style-position", "border", "border-top",
                   "border-bottom", "border-style", "border-width", "border-top-style", "border-bottom-width",
                   "border-left", "border-color", "content", "quotes", "white-space", "position", "top", "bottom",
                   "left"]

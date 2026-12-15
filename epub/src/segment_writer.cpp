@@ -316,6 +316,7 @@ SegmentStatus SegmentWriter::Style(const RunStyle& style) noexcept {
   bytes[4] = static_cast<std::uint8_t>(style.familyClass | (style.familyFromBook ? kFamilyFromBook : 0U));
   bytes[5] = style.language;
   Put16(bytes, 6, style.size);
+  Put16(bytes, 8, static_cast<std::uint16_t>(style.letterSpacing));
   runClass_ = style.familyClass;
   if (!EmitText() || !EmitItem(std::to_underlying(ItemKind::kStyle), 0, bytes)) {
     return status_;

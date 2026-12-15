@@ -586,6 +586,7 @@ std::vector<Op> MakeChapter(std::uint32_t seed, std::size_t blocks, std::uint8_t
           style.familyFromBook = random.OneIn(2);
           style.language = languages == 0 ? std::uint8_t{0} : static_cast<std::uint8_t>(random.Below(languages + 1U));
           style.size = static_cast<std::uint16_t>(600 + random.Below(900));
+          style.letterSpacing = static_cast<std::int16_t>(static_cast<int>(random.Below(65536)) - 32768);
           ops.push_back(StyleOp(style));
         }
         const bool link = random.OneIn(5);
@@ -961,10 +962,11 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
         run.familyFromBook = (bytes.at(in + 4) & 8U) != 0;
         run.language = bytes.at(in + 5);
         run.size = static_cast<std::uint16_t>(U16(bytes, in + 6));
+        run.letterSpacing = static_cast<std::int16_t>(U16(bytes, in + 8));
         WantItem item = ItemOf(ItemKind::kStyle);
         item.run = run;
         block.items.push_back(item);
-        if (length != 8 || (bytes.at(in + 4) & 0xF0U) != 0) {
+        if (length != 10 || (bytes.at(in + 4) & 0xF0U) != 0) {
           wrong("a style item");
         }
         break;
@@ -1471,6 +1473,7 @@ TEST(Segment, IsLaidOutAsTheFormatDefines) {
   run.familyClass = 2;
   run.familyFromBook = true;
   run.size = 900;
+  run.letterSpacing = -20;
   const std::vector<Op> ops = {
       AnchorOp("top"),
       Begin(SegmentBlockKind::kHeading, 100, style, 2),
@@ -1507,14 +1510,78 @@ TEST(Segment, IsLaidOutAsTheFormatDefines) {
   at += 4;
   const std::size_t second = at;
   const Bytes paragraph = {
-      1, 0, 0,  0,                                               // No style record.
-      1, 0, 2,  0, 'a',  'b',                                    //
-      2, 0, 8,  0, 0x02, 0x00, 0x02, 0x00, 0x0A, 0, 0x84, 0x03,  // Italic, the book's; sans, the book's; 900.
-      3, 1, 5,  0, 7,    0,    2,    'n',  '1',                  // A note's link, to chapter 7.
-      1, 0, 1,  0, 'c',                                          //
-      4, 0, 0,  0,                                               //
-      5, 0, 17, 0, 9,    0,    1,    0,    64,   0, 0,    0,    0, 0, 0, 0, 80, 0, 0, 0, 'x',  //
-      6, 0, 8,  0, 4,    0,    0,    0,
+      1,
+      0,
+      0,
+      0,  // No style record.
+      1,
+      0,
+      2,
+      0,
+      'a',
+      'b',  //
+      // Italic, the book's; sans, the book's; 900; closer together by 20.
+      2,
+      0,
+      10,
+      0,
+      0x02,
+      0x00,
+      0x02,
+      0x00,
+      0x0A,
+      0,
+      0x84,
+      0x03,
+      0xEC,
+      0xFF,  //
+      3,
+      1,
+      5,
+      0,
+      7,
+      0,
+      2,
+      'n',
+      '1',  // A note's link, to chapter 7.
+      1,
+      0,
+      1,
+      0,
+      'c',  //
+      4,
+      0,
+      0,
+      0,  //
+      5,
+      0,
+      17,
+      0,
+      9,
+      0,
+      1,
+      0,
+      64,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      80,
+      0,
+      0,
+      0,
+      'x',  //
+      6,
+      0,
+      8,
+      0,
+      4,
+      0,
+      0,
+      0,
   };
   EXPECT_EQ(Bytes(bytes.begin() + static_cast<std::ptrdiff_t>(at),
                   bytes.begin() + static_cast<std::ptrdiff_t>(at + paragraph.size())),
@@ -2871,21 +2938,26 @@ TEST(SegmentReader, ReportsABlockWithInvalidValuesAsDamaged) {
        SegmentStatus::kDamaged},
       {"a picture's text longer than a name", longAlt, 1, 0, SegmentStatus::kDamaged},
       {"a style of the book's own language",
-       {1, 0, 0, 0, 2, 0, 8, 0, 1, 0, 1, 0, 2, 0, 0x84, 3},
+       {1, 0, 0, 0, 2, 0, 10, 0, 1, 0, 1, 0, 2, 0, 0x84, 3, 120, 0},
        1,
        0,
        SegmentStatus::kOk},
       {"a style of a language the chapter has",
-       {1, 0, 0, 0, 2, 0, 8, 0, 1, 0, 1, 0, 2, 2, 0x84, 3},
+       {1, 0, 0, 0, 2, 0, 10, 0, 1, 0, 1, 0, 2, 2, 0x84, 3, 120, 0},
        1,
        2,
        SegmentStatus::kOk},
       {"a style of a language it has not",
-       {1, 0, 0, 0, 2, 0, 8, 0, 1, 0, 1, 0, 2, 3, 0x84, 3},
+       {1, 0, 0, 0, 2, 0, 10, 0, 1, 0, 1, 0, 2, 3, 0x84, 3, 120, 0},
        1,
        2,
        SegmentStatus::kDamaged},
-      {"a style a byte short", {1, 0, 0, 0, 2, 0, 7, 0, 1, 0, 1, 0, 2, 0, 0x84}, 1, 0, SegmentStatus::kDamaged},
+      {"a style a byte short", {1, 0, 0, 0, 2, 0, 9, 0, 1, 0, 1, 0, 2, 0, 0x84, 3, 120}, 1, 0, SegmentStatus::kDamaged},
+      {"a style with no letter spacing in it, as the format once had",
+       {1, 0, 0, 0, 2, 0, 8, 0, 1, 0, 1, 0, 2, 0, 0x84, 3},
+       1,
+       0,
+       SegmentStatus::kDamaged},
       {"a link of no kind", {1, 0, 0, 0, 3, 3, 3, 0, 7, 0, 0, 4, 0, 0, 0}, 1, 0, SegmentStatus::kDamaged},
       {"a link whose name is not as long as it says",
        {1, 0, 0, 0, 3, 0, 5, 0, 7, 0, 4, 'a', 'b'},

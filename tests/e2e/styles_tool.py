@@ -239,6 +239,7 @@ class Text:
         self.size = other.size if other else 1000
         self.size_from_book = other.size_from_book if other else False
         self.transform = other.transform if other else "none"
+        self.letter_spacing = other.letter_spacing if other else 0  # In thousandths of the reader's text size.
 
     def set_bit(self, bit: str, on: bool, by_book: bool) -> None:
         (self.bits.add if on else self.bits.discard)(bit)
@@ -258,6 +259,8 @@ class Text:
             out.append(f"{mark} language: {languages[self.language - 1]}")
         if self.transform != "none":
             out.append(f"{mark} transform: {self.transform}")
+        if self.letter_spacing:
+            out.append(f"{mark} letter-spacing: {self.letter_spacing}")
         return out
 
 
@@ -284,6 +287,16 @@ def set_text(said: dict[str, str], outside: Text, in_line: bool, root: int, text
         else:
             text.size = NAMED_SIZES.get(size, 1000)
         text.size_from_book = True
+    spacing = said.get("letter-spacing")
+    if spacing is not None:
+        # An em is of the element's own size, which is now known; a word is `inherit`, or one that adds nothing.
+        found = amount(spacing)
+        if found:
+            number, unit = found
+            text.letter_spacing = as_part(over(number * text.size, 1000) if unit == "em" else
+                                          over(number * root, 1000) if unit == "rem" else over(number, 16))
+        else:
+            text.letter_spacing = outside.letter_spacing if spacing == "inherit" else 0
     weight = said.get("font-weight")
     if weight is not None:
         found = amount(weight)
@@ -844,6 +857,10 @@ q.no::before { content: no-open-quote } q.no::after { content: normal; content: 
 .tu { text-transform: uppercase } .tl { text-transform: Lowercase } .tc { text-transform: capitalize }
 .tn { text-transform: none } .ti { text-transform: inherit } .tx { text-transform: initial }
 .tc::first-letter { text-transform: lowercase }
+.ls { letter-spacing: 0.12em } .lsb { font-size: 2em; letter-spacing: 0.1em } .lsp { letter-spacing: -1.5px }
+.lsr { letter-spacing: .25rem } .lsn { letter-spacing: normal } .lsi { letter-spacing: inherit; font-size: 50% }
+.lsx { letter-spacing: initial } .lsh { letter-spacing: 999999em } .lst { letter-spacing: -99999px }
+.ls::first-letter { letter-spacing: 3pt; font-size: 3em } .lsb::first-letter { font-size: 2em }
 """
 
 DOCUMENT = """<?xml version="1.0" encoding="utf-8"?>
@@ -860,7 +877,10 @@ written <span>inside</span></pre><pre class="wsn">collapsed <span class="wsi">in
 <p class="pw">kept <span class="pl">line ends <i class="nw">no wrap <b class="wsi">inherited</b></i></span>
 <span class="wsx">initial</span> <span class="bs">break spaces</span></p>
 <p class="tu">upper <span class="tl">lower <i class="ti">inherited</i> <b class="tn">none</b></span>
-<span class="tx">initial</span></p><p class="tc">capitalized</p><p><tt>tt</tt><samp>s</samp><var>v</var><cite>c</cite><dfn>d</dfn></p></div>
+<span class="tx">initial</span></p><p class="tc">capitalized</p>
+<p class="ls">spaced <b class="big">inherits <i class="lsi">inherit</i> <i class="lsn">normal</i></b> <i class="lsb">of its own
+size <b class="lsx">initial</b></i> <i class="lsp">closer</i> <i class="lsr">rem</i></p>
+<p class="lsh">widest</p><p class="lst">closest</p><p class="lsb">A letter larger</p><p><tt>tt</tt><samp>s</samp><var>v</var><cite>c</cite><dfn>d</dfn></p></div>
 <p class="b6">six <span class="b5">five <span class="bolder">er <span class="lighter">light <strong>strong</strong>
 </span></span></span><span class="oblique caps">oc</span></p>
 <div class="osf"><p>78 <span class="lining">12 <span class="figures">34</span></span> <span class="caps">56</span></p></div>
@@ -936,6 +956,7 @@ def random_sheet(rng: random.Random) -> bytes:
         "white-space": ["normal", "nowrap", "pre", "pre-wrap", "pre-line", "break-spaces", "inherit", "initial"],
         "position": ["relative", "relative", "static", "absolute", "sticky", "inherit", "initial"],
         "text-transform": ["uppercase", "lowercase", "capitalize", "none", "inherit", "initial", "full-width"],
+        "letter-spacing": ["0.12em", "2px", "-0.05em", "0.1rem", "normal", "0", "inherit", "initial", "10%", "-0.5pt"],
         "top": ["-0.5em", "0.3em", "-2px", "0", "auto", "-10%", "inherit", "initial"],
         "bottom": ["-0.25em", "0.4em", "1px", "0", "auto", "50%", "inherit"],
         "content": ["open-quote", "close-quote", "no-open-quote", "no-close-quote", "none", "''", "inherit", "normal"],

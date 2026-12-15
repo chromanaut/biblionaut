@@ -100,6 +100,9 @@ void TextParts(const TextStyle& text, const StyleStack& stack, Parts& parts) {
   if (text.transform != bn::epub::StyleTransform::kNone) {
     parts.emplace_back("transform", bn::epub::StyleTransformName(text.transform));
   }
+  if (text.letterSpacing != 0) {
+    parts.emplace_back("spacing", std::to_string(text.letterSpacing));
+  }
 }
 
 // The four sides of a margin or a padding, top, right, bottom and left, with a
@@ -1069,6 +1072,40 @@ TEST(StyleStack, CasesLettersAsTheBooksTextTransformDeclaresAndChildrenInheritIt
             " p: transform capitalize; letter set, transform lowercase\n");
 }
 
+TEST(StyleStack, SpacesLettersByAnAmountThatChildrenInheritWhateverTheirOwnSize) {
+  // An em is of the element's own size, whichever of the two its rule declares
+  // first, and what the elements inside inherit is the amount. A pixel is a
+  // sixteenth of the reader's size, and a rem is of the root's size.
+  EXPECT_EQ(
+      Styles("text spacing letter",
+             "d { font-size: 1.5em } .e { letter-spacing: 0.1em; font-size: 2em } .s { font-size: 0.5em } "
+             ".p { letter-spacing: 2px } .t { letter-spacing: -0.04em } .r { letter-spacing: 0.2rem; font-size: 2em } "
+             ".n { letter-spacing: normal } .i { letter-spacing: inherit } .x { letter-spacing: initial }",
+             "<d><p class='e'><i class='s'/><b class='i s'/><span class='n'/><span class='x'/></p>"
+             "<p class='p'/><p class='t'/><p class='r'/></d>"),
+      "d\n"
+      " p: spacing 300\n"
+      "  i: text italic; spacing 300\n"
+      "  b: text bold; spacing 300\n"
+      "  span\n"
+      "  span\n"
+      " p: spacing 125\n"
+      " p: spacing -60\n"
+      " p: spacing 300\n");
+  // A first letter has its element's amount until its own rule declares
+  // another. An amount too large for the record is the largest that fits.
+  EXPECT_EQ(Styles("spacing letter",
+                   "p { letter-spacing: 0.1em } .a::first-letter { font-size: 3em } "
+                   ".b::first-letter { font-size: 3em; letter-spacing: 0.1em } .w { letter-spacing: 999em } "
+                   ".c { letter-spacing: -999em }",
+                   "<d><p class='a'/><p class='b'/><p class='w'/><p class='c'/></d>"),
+            "d\n"
+            " p: spacing 100; letter set, size 3000 book, spacing 100\n"
+            " p: spacing 100; letter set, size 3000 book, spacing 300\n"
+            " p: spacing 32767\n"
+            " p: spacing -32768\n");
+}
+
 TEST(StyleStack, CollapsesTheWhiteSpaceOfNowrapAndCountsIt) {
   // A page is too narrow for lines that do not wrap: `nowrap` collapses white
   // space as `normal` does, and its lines wrap.
@@ -1568,12 +1605,16 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   stack.Begin();
   const bn::epub::CssStyle nothing;
   const bn::epub::CssStyle twice = Setting(bn::epub::CssProperty::kFontSize, 2000, bn::epub::CssUnit::kEm);
-  // The pre is centered, and its letters are in uppercase.
+  // The pre is centered, and its letters are in uppercase and spaced.
   bn::epub::CssStyle centred = Setting(bn::epub::CssProperty::kTextAlign, bn::epub::CssKeyword::kCenter);
   const auto transform = std::size_t{std::to_underlying(bn::epub::CssProperty::kTextTransform)};
   centred.values.at(transform) =
       Setting(bn::epub::CssProperty::kTextTransform, bn::epub::CssKeyword::kUppercase).values.at(transform);
   centred.set |= std::uint64_t{1} << transform;
+  const auto spacing = std::size_t{std::to_underlying(bn::epub::CssProperty::kLetterSpacing)};
+  centred.values.at(spacing) =
+      Setting(bn::epub::CssProperty::kLetterSpacing, -50, bn::epub::CssUnit::kEm).values.at(spacing);
+  centred.set |= std::uint64_t{1} << spacing;
   const bn::epub::CssStyle indent = Setting(bn::epub::CssProperty::kTextIndent, 1500, bn::epub::CssUnit::kEm);
   const bn::epub::CssStyle lines = Setting(bn::epub::CssProperty::kLineHeight, 20000, bn::epub::CssUnit::kPx);
   const std::array<const char*, 5> pairs = {"lang", "en", "dir", "rtl", nullptr};
@@ -1618,6 +1659,7 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   EXPECT_EQ(said.at(1).align, bn::epub::StyleAlign::kCenter);
   EXPECT_EQ(said.at(1).whiteSpace, bn::epub::StyleWhiteSpace::kAsWritten);
   EXPECT_EQ(said.at(1).text.transform, bn::epub::StyleTransform::kUppercase);
+  EXPECT_EQ(said.at(1).text.letterSpacing, -100);
   EXPECT_EQ(said.at(2).text.bits, bn::epub::kTextBold);
   EXPECT_TRUE(said.at(2).hasIndent);
   EXPECT_EQ(stack.Lists(0), 1);

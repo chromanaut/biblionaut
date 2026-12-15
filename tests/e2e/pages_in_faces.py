@@ -16,9 +16,11 @@ style and the role the reader chose in their place. The script compares:
   - the face each run of a block is in: the role that the book's body
     class, the reader's choice and the run's class amount to, upright or
     italic, at the step nearest the run's size; and the block's own face
-    for a run that would be the block's ninth face. The face shows in a
+    for a run that would be the block's ninth face, as a run in a face of
+    the block with letter spacing of its own also counts. The face shows in a
     line's width: its characters added up, each by how far `bn-font info`
-    says its face moves the pen, to the nearest pixel. The text uses only
+    says its face moves the pen, to the nearest pixel, and the run's letter
+    spacing. The text uses only
     letters that no face of the image kerns or joins, which the script
     checks first;
   - what a block's record amounts to: how wide its lines may be, how high
@@ -51,11 +53,13 @@ usage: pages_in_faces.py BN_PAGES BN_BUNDLE BN_FONT NOTO_DIR COURIER_DIR TABLE W
 
 from __future__ import annotations
 
+import math
 import random
 import re
 import shutil
 import sys
 import zlib
+from fractions import Fraction
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -192,26 +196,31 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
             block["size"] = said["size"][0][0] if "size" in said else 1000
             block["faces"] = []
             block["small"] = []
+            block["spacing"] = []
             # The face setting first asks about the run whose style
             # specifies nothing, and that run's face is the block's own.
             face = face_for(faces, reader, body, UNSET, 0, step_for(size, block["size"], 1000))
-            taken = [face]
+            taken = [(face, 0)]
             small = False
+            spacing = 0
         elif what == "style":
-            _, bits, _, family, _, _, own = thing
+            _, bits, _, family, _, _, own, spacing = thing
             small = bool(bits & SMALL_CAPITALS)
             face = face_for(faces, reader, body, family & 7, bits, step_for(size, block["size"], own))
-            if face not in taken:
+            spacing = spacing_for(spacing, block["size"], own, face[2], limits)
+            if (face, spacing) not in taken:
                 if len(taken) < MOST_FACES:
-                    taken.append(face)
+                    taken.append((face, spacing))
                 else:
-                    face = taken[0]
+                    face, spacing = taken[0]
         elif what == "text":
             block["faces"] += [face] * len(thing[1])
             block["small"] += [small] * len(thing[1])
+            block["spacing"] += [spacing] * len(thing[1])
         elif what == "picture":
             block["faces"].append(face)
             block["small"].append(False)
+            block["spacing"].append(0)
 
     after_before = 0
     for block in blocks:
@@ -220,7 +229,7 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
         # Each margin is held between zero and its limit. The indent is held to its own limit and added to the margin
         # on the side where lines start, reaching back at most to the page's edge. No line may be narrower than a
         # tenth of the page.
-        most_margin, most_indent, most_space, least_line, most_line = limits
+        most_margin, most_indent, most_space, least_line, most_line, _, _ = limits
         room = page - page // 10
         most = min(pages_tool.share(most_margin, page, page), room)
         margin_left, margin_right = pages_tool.centered(said, length("left"), length("right"), length("width"), page)
@@ -267,15 +276,25 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
     return blocks
 
 
-def step(face: dict, character: int, following: int | None) -> int:
+def spacing_for(spacing: int, block: int, own: int, step: int, limits: tuple) -> int:
+    """The pixels that letter spacing adds after each character of a run laid out at `step`, or takes away where they
+    are negative. The spacing and the run's wanted size are both in thousandths of the reader's size, and the run's
+    size is its block's scaled by `own`; the spacing is in the same proportion to the step as to the wanted size. It is
+    held to the limits in terms of the step, and each is rounded to the nearest pixel."""
+    widest, tightest = ((limit * step + 500) // 1000 if limit is not None else 32767 for limit in limits[5:])
+    return held(math.floor(Fraction(spacing * 1000 * step, max(block * own, 1)) + Fraction(1, 2)), -tightest, widest)
+
+
+def step(face: dict, character: int, following: int | None, spacing: int) -> int:
     """How far the pen moves after `character` in `face`, in quarters of a pixel but always a whole number of
     pixels. It is the character's advance, less how much nearer `bn-font` moved its right side and the left side
     of `following` (the character after it in the same stretch of a word, or None), in 64ths of a pixel. The result
-    is rounded to the nearest pixel, with a half rounding up, and is never below zero."""
+    is rounded to the nearest pixel, with a half rounding up, and is never below zero; nor is its sum with the run's
+    letter spacing, in pixels."""
     sixty_fourths = face["advance"][character] * 16 + face["right"][character]
     if following is not None:
         sixty_fourths -= face["left"][following]
-    return (max(sixty_fourths, 0) + 32) // 64 * 4
+    return max((max(sixty_fourths, 0) + 32) // 64 + spacing, 0) * 4
 
 
 def width_in(faces: dict):
@@ -291,7 +310,8 @@ def width_in(faces: dict):
         narrowest = min(block["first"], block["rest"])
 
         def in_word(at: int, nearby: int) -> bool:
-            return (0 <= nearby < len(characters) and of[nearby] == of[at] and characters[nearby] != ord(" ") and
+            return (0 <= nearby < len(characters) and of[nearby] == of[at] and
+                    block["spacing"][nearby] == block["spacing"][at] and characters[nearby] != ord(" ") and
                     characters[nearby] in faces[of[at]]["advance"])
 
         width = 0
@@ -300,8 +320,9 @@ def width_in(faces: dict):
             if character == pages_tool.PICTURE:
                 return None
             face = faces[of[offset]]
+            spacing = block["spacing"][offset]
             if character == ord(" "):
-                width += step(face, character, None)
+                width += step(face, character, None, spacing)
                 continue
             begin, end = offset, offset + 1
             while in_word(offset, begin - 1):
@@ -309,9 +330,9 @@ def width_in(faces: dict):
             while in_word(offset, end):
                 end += 1
             word = list(characters[begin:end])
-            whole = sum(step(face, c, after) for c, after in zip(word, word[1:] + [None]))
+            whole = sum(step(face, c, after, spacing) for c, after in zip(word, word[1:] + [None]))
             alone = whole > narrowest or offset + 1 >= line["end"] or offset + 1 >= end
-            width += step(face, character, None if alone else characters[offset + 1])
+            width += step(face, character, None if alone else characters[offset + 1], spacing)
         return width
     return width_of
 
@@ -351,6 +372,7 @@ def make_chapter(seed: int, blocks: int, sans: bool, letters: str) -> dict:
     nor joins, no picture among its words, no block in a cell, and sizes near the reader's. In a book whose body is
     to be sans, most of the text is in a style that names a sans face."""
     rng = random.Random(seed)
+    spacings = random.Random(seed)
     chapter = segment_tool.make_chapter(seed, blocks, [], False)
     things: list[tuple] = []
     # A run in small capitals is written in the letters whose capitals the faces do not kern.
@@ -367,7 +389,7 @@ def make_chapter(seed: int, blocks: int, sans: bool, letters: str) -> dict:
                 style["size"] = ((wanted,), style["size"][1])
             things.append((*thing[:4], style))
             if sans and rng.random() < 0.9 and thing[1] not in (PICTURE_BLOCK, 5):
-                things.append(("style", 0, 0, SANS, True, 0, 1000))
+                things.append(("style", 0, 0, SANS, True, 0, 1000, 0))
         elif what == "text":
             text = some_words(rng, len(thing[1]), capitals if small else letters)
             if things[-1][0] == "text":
@@ -380,7 +402,9 @@ def make_chapter(seed: int, blocks: int, sans: bool, letters: str) -> dict:
                 family = SANS
             # Now and then, more faces in a block than the measure has
             # numbers for: style bits and sizes that amount to many faces.
-            things.append((what, thing[1], thing[2], family, *thing[4:]))
+            # And letter spacing of every kind: none, some that comes to less than a pixel, and some past each limit.
+            spacing = spacings.choice([0, 0, 0, 10, 50, 120, 200, 600, 4000, -20, -50, -100, -300])
+            things.append((what, thing[1], thing[2], family, *thing[4:7], spacing))
             small = bool(thing[1] & SMALL_CAPITALS)
         elif what == "picture" and thing[2] & 1:
             continue  # A picture among the words.
@@ -399,18 +423,23 @@ def many_faces_chapter(letters: str) -> dict:
     runs = [(bits, family, size) for size in (600, 770, 1000, 1300, 1700) for family in (UNSET, SANS)
             for bits in (0, 2)]
     for bits, family, size in runs:
-        things += [("style", bits, 0, family, True, 0, size),
+        things += [("style", bits, 0, family, True, 0, size, 0),
                    ("text", some_words(random.Random(size + bits), 30, letters))]
     things += [("end",), ("block", 1, 0, 20, {})]
     for bits, family, size in reversed(runs):
-        things += [("style", bits, 0, family, True, 0, size),
+        things += [("style", bits, 0, family, True, 0, size, 0),
                    ("text", some_words(random.Random(size + family), 30, letters))]
+    things += [("end",), ("block", 1, 0, 30, {})]
+    # And a block of one face in more amounts of letter spacing than there are numbers.
+    for spacing in (60, 120, 180, 240, 300, 360, 420, 480, 540, 0, -60, 120):
+        things += [("style", 0, 0, 0, False, 0, 1000, spacing),
+                   ("text", some_words(random.Random(spacing), 30, letters))]
     things += [("end",)]
     return {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [], "sizes": {}, "things": things}
 
 
 def tiny_chapter(sans: bool) -> dict:
-    things = [("block", 1, 0, 10, {})] + ([("style", 0, 0, SANS, True, 0, 1000)] if sans else []) + \
+    things = [("block", 1, 0, 10, {})] + ([("style", 0, 0, SANS, True, 0, 1000, 0)] if sans else []) + \
              [("text", b"one line and no more"), ("end",)]
     return {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [], "sizes": {}, "things": things}
 
@@ -551,19 +580,23 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
 
 
 def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image: Path, table: str, faces: dict,
-                  work: Path) -> int:
-    """A chapter of long words in the sans, which kerns nothing, on a narrow page. With a table, the tool breaks
-    words, and a line that ends inside a word is as wide as its letters plus the hyphen; without a table, the tool
-    breaks no word. Returns how many lines ended inside a word."""
+                  work: Path, spacing: int) -> int:
+    """A chapter of long words in the sans, which kerns nothing, on a narrow page, with `spacing` thousandths of the
+    reader's size after each letter. With a table, the tool breaks words, and a line that ends inside a word is as wide
+    as its letters plus the hyphen; without a table, the tool breaks no word. Returns how many lines ended inside a
+    word."""
     words = b"international understanding representation hyphenation characteristically considerable " * 12
     chapter = {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [], "sizes": {},
-               "things": [("block", 1, 0, 10, {}), ("text", words), ("end",)]}
+               "things": [("block", 1, 0, 10, {}), ("style", 0, 0, 0, False, 0, 1000, spacing), ("text", words),
+                          ("end",)]}
     described = work / "hyphens.txt"
     described.write_bytes(segment_tool.to_text(chapter))
     wrote = run(bundle_tool, "write-chapter", bundle, number, described)
     expect(wrote.returncode == 0, f"write-chapter {number} exited with {wrote.returncode}: {wrote.stderr.decode()!r}")
     face = faces[("sans", "regular", 26)]
-    geometry = ["--fonts", image, "--face", "sans", "--size", 26, "--width", 800, "--height", PAGE[1]]
+    apart = spacing_for(spacing, 1000, 1000, 26, pages_tool.LIMITS)
+    geometry = ["--fonts", image, "--face", "sans", "--size", 26, "--width", 800, "--height", PAGE[1],
+                *pages_tool.spacing(pages_tool.LIMITS)]
     broken = 0
     for with_table in (False, True):
         printed = pages_tool.lines_printed(tool, bundle, number, geometry + (["--table", table] if with_table else []))
@@ -574,7 +607,7 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
         # themselves; with the table, every piece between the places where a line may end fits on a line.
         narrowest = 800 if not with_table else 0xFFFF
         block = {"characters": words, "faces": [("sans", "regular", 26)] * len(words), "small": [False] * len(words),
-                 "first": narrowest, "rest": narrowest}
+                 "spacing": [apart] * len(words), "first": narrowest, "rest": narrowest}
         for index, line in enumerate(lines):
             expect(words[line["begin"]:line["end"]] == line["text"],
                    f"line {index} of the long words does not match its text")
@@ -582,7 +615,8 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
             if line["hyphen"]:
                 # The last letter is measured with the hyphen after it, and the hyphen by itself.
                 last = words[line["end"] - 1]
-                width += step(face, last, ord("-")) - step(face, last, None) + step(face, ord("-"), None)
+                width += step(face, last, ord("-"), apart) - step(face, last, None, apart) + \
+                    step(face, ord("-"), None, apart)
             expect(line["width"] == width, f"line {index} of the long words is {line['width']} wide, but its glyphs "
                    f"add up to {width}")
             expect(line["width"] <= 800, f"line {index} of the long words is {line['width']} wide")
@@ -594,7 +628,7 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
     # where that is the table's language, whichever tag names it.
     for tag, wanted in ((b"de", False), (b"EN-gb", True), (b"enm", False), (b"eng", True)):
         chapter = {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [tag], "sizes": {},
-                   "things": [("block", 1, 0, 10, {}), ("style", 0, 0, 0, False, 1, 1000), ("text", words), ("end",)]}
+                   "things": [("block", 1, 0, 10, {}), ("style", 0, 0, 0, False, 1, 1000, 0), ("text", words), ("end",)]}
         described.write_bytes(segment_tool.to_text(chapter))
         wrote = run(bundle_tool, "write-chapter", bundle, number, described)
         expect(wrote.returncode == 0,
@@ -681,7 +715,8 @@ def main() -> int:
                        f"walking the {name} book printed {said[1]!r}")
                 given_up += int(second.group(1))
 
-        broken = check_hyphens(tool, bundle_tool, work / "serif.bundle", 4, image, table, faces, work)
+        broken = sum(check_hyphens(tool, bundle_tool, work / "serif.bundle", 4, image, table, faces, work, spacing)
+                     for spacing in (0, 120))
 
         plain = work / "plain.bundle"
         ran = run(bundle_tool, "make", book, plain, "--written", 1_795_000_000)

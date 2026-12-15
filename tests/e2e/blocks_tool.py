@@ -96,7 +96,7 @@ def measure(length: tuple) -> int:
 
 def style_key(text) -> tuple:
     return (text.size, text.size_from_book, frozenset(text.bits), frozenset(text.from_book), text.family,
-            text.family_from_book, text.language, text.transform)
+            text.family_from_book, text.language, text.transform, text.letter_spacing)
 
 
 def style_text(text, languages: list[str]) -> str:
@@ -113,6 +113,8 @@ def style_text(text, languages: list[str]) -> str:
         parts.append("language " + languages[text.language - 1])
     if text.transform != "none":
         parts.append("transform " + text.transform)
+    if text.letter_spacing:
+        parts.append(f"letter-spacing {text.letter_spacing}")
     return "; ".join(parts) or "plain"
 
 

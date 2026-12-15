@@ -379,7 +379,8 @@ struct ImportFixture {
           case ItemKind::kStyle:
             read.items += "{" + std::to_string(item.style.bits) + "/" + std::to_string(item.style.fromBook) + "/" +
                           std::to_string(item.style.familyClass) + (item.style.familyFromBook ? "*" : "") + "/" +
-                          std::to_string(item.style.language) + "/" + std::to_string(item.style.size) + "}";
+                          std::to_string(item.style.language) + "/" + std::to_string(item.style.size) +
+                          (item.style.letterSpacing != 0 ? "/" + std::to_string(item.style.letterSpacing) : "") + "}";
             break;
           case ItemKind::kPicture:
             read.items += '[';
@@ -786,6 +787,19 @@ TEST(ChapterImport, CapitalizesTheFirstLetterOfEachWord) {
 }
 
 // ---- How text is set.
+
+TEST(ChapterImport, WritesTheSpaceThatTheBookAddsAfterEachCharacter) {
+  ImportFixture f;
+  // The amount is of the reader's text size, and text with another amount
+  // begins a style item, as text in another style does.
+  ASSERT_EQ(f.Import(Page("<p class='s'>one <i>two</i> <span class='n'>three</span></p>"
+                          "<p>four<span class='t'>five</span><span class='t'>six</span></p>"),
+                     "p { font-size: 1.5em } .s { letter-spacing: 0.1em } .n { letter-spacing: normal } "
+                     ".t { letter-spacing: -1px; font-size: 2em }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"{0/0/0/0/1000/150}one {2/0/0/0/1000/150}two{0/0/0/0/1000/150} {0/0/0/0/1000}three",
+                                "four{0/0/0/0/2000/-63}fivesix"}));
+}
 
 TEST(ChapterImport, WritesAStyleItemWhereTheStyleOfTheTextChanges) {
   ImportFixture f;

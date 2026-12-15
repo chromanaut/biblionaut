@@ -279,6 +279,26 @@ StyleLength AsLength(const CssValue& value, std::uint16_t size, std::uint16_t ro
   return length;
 }
 
+// The space that `letter-spacing` adds after each character, in thousandths
+// of the reader's text size: an em is relative to `size` and a rem to `root`.
+// A CSS pixel is a sixteenth of the reader's text size. CssReader reports no
+// percentage.
+std::int16_t AsLetterSpacing(const CssValue& value, std::uint16_t size, std::uint16_t root) noexcept {
+  const std::int64_t number = value.number;
+  switch (value.unit) {
+    case CssUnit::kEm:
+      return AsPart(Over(number * size, 1000));
+    case CssUnit::kRem:
+      return AsPart(Over(number * root, 1000));
+    case CssUnit::kPx:
+    case CssUnit::kNumber:  // Only ever zero, which is zero in any unit.
+      return AsPart(Over(number, 16));
+    case CssUnit::kPercent:
+      break;
+  }
+  return 0;
+}
+
 constexpr StyleLength Pixels(std::int64_t pixels) noexcept { return {.em = 0, .px = AsPart(pixels * 8), .percent = 0}; }
 
 // A number of thousandths of an em, for text of this size.
@@ -550,6 +570,16 @@ void SetText(const CssStyle& style, const TextStyle& outside, bool inLine, std::
     const CssKeyword keyword = style[CssProperty::kTextTransform].keyword;
     text.transform = keyword == CssKeyword::kInherit ? outside.transform : TransformDeclared(keyword);
   }
+  if (style.Has(CssProperty::kLetterSpacing)) {
+    const CssValue& value = style[CssProperty::kLetterSpacing];
+    if (value.kind == CssValue::Kind::kLength) {
+      // Of the element's own size, which is set above.
+      text.letterSpacing = AsLetterSpacing(value, text.size, root);
+    } else {
+      // `normal` and `initial` add none.
+      text.letterSpacing = value.keyword == CssKeyword::kInherit ? outside.letterSpacing : std::int16_t{0};
+    }
+  }
   if (style.Has(CssProperty::kFontFamily)) {
     const CssValue& value = style[CssProperty::kFontFamily];
     if (value.kind == CssValue::Kind::kFamilies) {
@@ -677,6 +707,7 @@ struct StyleStack::Level {
   std::uint8_t lineKind = 0;
   std::uint8_t lists = 0;  // How many lists it is inside, counting itself; clamped to 255.
   std::uint16_t flags = 0;
+  std::int16_t letterSpacing = 0;
 };
 
 const char* StyleLeftOutName(StyleLeftOut kind) noexcept {
@@ -846,6 +877,7 @@ void StyleStack::Passes(std::size_t index, ElementStyle& said) const noexcept {
   said.text.family = static_cast<CssFamilyClass>(level.family);
   said.text.familyFromBook = (level.flags & kFamilyFromBook) != 0;
   said.text.language = level.language;
+  said.text.letterSpacing = level.letterSpacing;
   said.text.size = level.size;
   said.text.sizeFromBook = (level.flags & kSizeFromBook) != 0;
   said.align = static_cast<StyleAlign>(level.align);
@@ -976,6 +1008,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
   before.family = static_cast<CssFamilyClass>(outside.family);
   before.familyFromBook = (outside.flags & kFamilyFromBook) != 0;
   before.language = outside.language;
+  before.letterSpacing = outside.letterSpacing;
   before.size = outside.size;
   before.sizeFromBook = (outside.flags & kSizeFromBook) != 0;
   TextStyle text = before;
@@ -1311,6 +1344,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
     level.size = text.size;
     level.bits = LevelBits(text);
     level.fromBook = text.fromBook;
+    level.letterSpacing = text.letterSpacing;
     level.lineMultiple = said.lineHeight.multiple;
     level.lineLength = said.lineHeight.length;
     level.indent = said.indent;

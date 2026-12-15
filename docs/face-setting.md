@@ -49,8 +49,9 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   So the run's lines and pages are laid out with the widths of its small capitals, which are wider than its lowercase letters.
 - **A run that the book sets with old-style figures uses its face's old-style figures**, where the fonts image has them.
   `FaceMeasure` measures the run's figures 0 to 9 as the face's old-style figures and supplies those glyphs for drawing, as it does for small capitals, and leaves them as they are written in a face without them, such as a monospace face.
+- **A run whose letters the book spaces** (`letter-spacing`) has the space after each of its characters, in whole pixels, as described [below](#letter-spacing).
 - **A block uses at most eight faces**, because the measure has eight numbers and one word may be in at most eight styles.
-  A run receives the number of a face that already has one only where everything about the face matches the run: its role, style and size, how far it is raised or lowered (see below), and whether it uses small capitals and old-style figures.
+  A run receives the number of a face that already has one only where everything about the face matches the run: its role, style and size, how far it is raised or lowered (see below), its letter spacing in pixels, and whether it uses small capitals and old-style figures.
   The setting assigns any other run a number that no run of the block holds yet, the least recently used one, so that the faces most of a book uses keep their numbers from block to block.
   A run that would be the block's ninth face is laid out in the block's own face, which is the face of the block's text whose style specifies nothing, and the setting counts it (`RunsGivenUp()`).
 - **The setting holds a face when it first assigns the face a number** (`draw::FontImage::Hold()`), as an image that is read one face at a time requires.
@@ -110,14 +111,43 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   Blink, Chromium's engine, moves `vertical-align: super` and `sub` by these amounts of the size of the text that contains the run.
   Here they are amounts of the block's step, because a run's record does not record which text contains the run.
   The run is laid out at the step nearest its own size.
-  Its number stands for its face, how far it is raised or lowered (`FaceMeasure::SetRise()`), whether it is in small capitals (`FaceMeasure::SetSmallCapitals()`) and whether it has old-style figures (`FaceMeasure::SetOldstyleFigures()`).
-  So raised text, and text in small capitals or with old-style figures, has its own number even where it uses the same face as the text beside it, and is never kerned against that text or joined with it.
+  Its number stands for its face, how far it is raised or lowered (`FaceMeasure::SetRise()`), whether it is in small capitals (`FaceMeasure::SetSmallCapitals()`), whether it has old-style figures (`FaceMeasure::SetOldstyleFigures()`) and its letter spacing (`FaceMeasure::SetLetterSpacing()`).
+  So raised text, and text in small capitals, with old-style figures or with letter spacing, has its own number even where it uses the same face as the text beside it, and is never kerned against that text or joined with it.
   Raised and lowered text leaves the height and spacing of lines as they would be without it.
   The line placer reports to its caller how far up each glyph stands ([The line placer](line-placer.md)).
 
 The setting does not make up small capitals that the fonts image does not have from a smaller size's capitals, as a browser does: it draws full-size capitals instead.
 It does not center a block that is narrower than the space it is placed in, and it does not reorder text that is read from right to left.
 The setting assigns a heading's runs no hyphenator: a line of a heading ends only where a word ends, except for a word wider than the line, which is broken as any such word is.
+
+## Letter spacing
+
+A book spaces the letters of a title or of text in capitals (`letter-spacing: 0.12em`), or moves letters closer together (`letter-spacing: -0.02em`).
+A run's record holds the amount as a proportion of the reader's size ([Segments](segment.md)).
+
+- **The amount is in proportion to the step that the run is laid out at**, not to the size that the book asks for.
+  A heading at three times the reader's size is laid out at the top step, which may be half of that, and its letters then have half the space between them.
+- **The amount is a whole number of pixels**, rounded to the nearest, with halves rounded up.
+  So any two letters are the same distance apart wherever they appear in the run.
+  An amount of less than half a pixel comes to nothing, and the run then has the number, the kerning and the ligatures of text with no letter spacing.
+- **The amount is limited** by two of the reader's limits ([below](#a-books-spacing-on-a-small-page)), because a book may space a few words by several ems, and letters moved closer together by more than a few hundredths of an em touch.
+- **The space comes after each character**, the last one of a word, of a run and of a line included, as in browsers, and after each space and a hyphen at a line's end (`FaceMeasure::PenStep()`).
+  So the paragraph setter can measure a word in parts, and the parts add up to the word.
+  A centered line therefore stands half of the space to the left of the center, and a line aligned to the right, or justified, ends that space short of the edge.
+- **A letter and the mark drawn on it have no space between them.**
+  The space comes after the mark, which is any character whose glyph has no advance width of its own.
+- **A run of blank characters is one gap**, such as the no-break spaces with which a book sets a row of asterisks apart.
+  The space after the run's last character is the only one added.
+  A browser adds one after each, and a row that a book fills out to the width of a wide page would then break over two lines of a small one.
+- **Letters with space between them form no ligatures**, as CSS specifies, because the letters of a ligature cannot be spaced.
+  Such letters are kerned as any others are.
+- **The pen never moves back**, however far a book moves letters together.
+- **A word that its letter spacing makes wider than the line** is broken as any word wider than the line is, with no hyphen in a heading.
+  A browser would let it run past the edge.
+
+A list item's marker, and a drop cap of several characters, have no letter spacing.
+The marker is in the number of the block's own face, and the setting places each character of a drop cap by the previous character's advance width.
+The made-up rules ([A chapter in pages](pages.md)) ignore letter spacing.
 
 ## What hyphens cost
 
@@ -164,6 +194,7 @@ Every setting, including the made-up rules ([A chapter in pages](pages.md)), lim
 - **A line** is no closer to the next line than its lower limit and no further from it than its upper limit, both multiples of the step at which the block's text is laid out; where the lower limit is greater than the upper limit, the lower limit applies.
   A record that specifies a line height of zero means `line-height: normal`, which is how the importer writes it, and its lines are as far apart as the reader's face spaces them, as when the record specifies nothing; neither case is limited.
   A picture's line is as high as the picture, as described above, and is not limited.
+- **[Letter spacing](#letter-spacing)** has one limit on how far it moves letters apart and another on how far it moves them together, both fractions of the step at which the run is laid out.
 - **Whatever the limits**, no line is narrower than a tenth of the page's text: the setting keeps the left margin, and the first line's margin on its start side, as far as that allows.
 
 The reader can change the limits and can switch each one off (`kNoSpacingLimit`, or 0 for the lower limit on how close lines are; `kNoSpacingLimits` switches them all off).
@@ -176,6 +207,8 @@ The defaults are choices, and no code depends on them:
 | The space above a block, and below it | a quarter of the page's text height |
 | How close lines are | the size their text is laid out at, so that they do not overlap |
 | How far apart | twice that size |
+| How far `letter-spacing` moves letters apart | half the size their text is laid out at |
+| How far it moves them together | a twentieth of it, beyond which letters run into one another |
 
 The setting limits nothing else in a book: text is laid out at the image's sizes, a picture is limited to the page, a table too narrow for its columns is laid out in order, and the importer drops the book's own page margins ([Computed element styles](element-styles.md)).
 The setting uses a width that a book specifies for text only to center a block, as described above.
@@ -283,9 +316,9 @@ Neither `Dropped()` uses the measure's numbers, so each can be called at any tim
 
 ## Its limits
 
-- **Memory**: about 300 bytes on the device, 64 of them for the hyphenator of each of the chapter's languages, and none of the caller's.
+- **Memory**: about 340 bytes on the device, 64 of them for the hyphenator of each of the chapter's languages, and none of the caller's.
   The measure whose faces it sets belongs to the caller, and occupies about 0.9 KB on the device.
-- **Flash**: about 14 KB, as compiled for the device, plus about 1 KB for a list marker's text (`layout/list_marker`) and about 0.3 KB for its shapes (`draw/marker`).
+- **Flash**: about 15 KB, as compiled for the device, plus about 1 KB for a list marker's text (`layout/list_marker`) and about 0.3 KB for its shapes (`draw/marker`).
 - **One call's work**: measuring a block or a run looks at each step and each number once, and finding a face looks at each of the image's faces once, at most 1,024.
   Accepting the reader's choices looks at each face once for each step that it keeps.
   Measuring a drop cap reads the outline of each of its characters once: at most three characters, of at most 1,024 points each.
@@ -313,6 +346,7 @@ The tests check each behavior described above:
 - the widths, heights, spaces and pictures of blocks
 - a picture's declared width and height in each unit, alone and together, larger and smaller than the picture, and in a block with margins and an indent
 - each margin, an indent, a hanging indent, the margins of nested blocks, the spaces and a line's height limited to their limits, or not limited, in a block read from either side, and a line height of zero taken as normal
+- letter spacing in proportion to a run's step, rounded, limited, and with a number of its own only where it comes to a pixel
 
 For a drop cap, they add outlines of boxes to the image, and check the number of lines that its size calls for, the lines that a tail of each depth adds, its height against the lines and the text's capitals, its ink and the space after it, the pen position of each character, its face, each reason for it not to be dropped, and that the measure's numbers stay unchanged.
 For a drop cap that is a picture, they check its lines, its height and width in blocks of two sizes and in an image with no outlines, and each reason for it not to be dropped.

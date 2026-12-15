@@ -103,7 +103,7 @@ def in_case(text: str, transform: str, word: str) -> tuple[str, str]:
         word = word_after(word, role)
     # The importer composes the text after it cases it: a letter that becomes a letter and marks may compose again.
     return styles_tool.composed("".join(out)) if transform != "none" else text, word
-PLAIN = (0, 0, 0, False, 0, 1000)  # The style of a block's text before any style item.
+PLAIN = (0, 0, 0, False, 0, 1000, 0)  # The style of a block's text before any style item.
 MARKS = {0x22, 0x27, 0xA1, 0xAB, 0xBB, 0xBF, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A}
 REASONS = ("none", "no-file", "unreadable", "not-XML", "no-memory")
 
@@ -721,7 +721,7 @@ class Chapter:
         return (sum(1 << BITS.index(bit) for bit in text.bits),
                 sum(1 << BITS.index(bit) for bit in text.from_book if bit in text.bits),
                 FAMILIES.index(text.family), text.family_from_book, language,
-                min(65535, (text.size * 1000 + size // 2) // size) if size else 1000)
+                min(65535, (text.size * 1000 + size // 2) // size) if size else 1000, text.letter_spacing)
 
     @staticmethod
     def held(blanks: list[str]) -> tuple[list[str], int]:
@@ -1038,9 +1038,9 @@ class Chapter:
                     into += piece
                     tell_ids(into)
             elif item[0] == "style":
-                bits, from_book, family, family_from_book, language, size = item[1]
+                bits, from_book, family, family_from_book, language, size, spacing = item[1]
                 number = named.index(language) + 1 if language else 0
-                out.append(f"style {bits} {from_book} {family}{star(family_from_book)} {number} {size}")
+                out.append(f"style {bits} {from_book} {family}{star(family_from_book)} {number} {size} {spacing}")
             elif item[0] == "link":
                 _, kind, chapter, place = item
                 out.append(f"link {kind} {chapter}" + (" " + printable(place) if place else ""))
@@ -1071,6 +1071,8 @@ code { font-family: monospace } h2 { font-size: 2em } .u { text-decoration: unde
 .spaced { margin-top: 2em; text-indent: 3em; page-break-before: always }
 .tu { text-transform: uppercase } .tl { text-transform: lowercase } .tc { text-transform: capitalize }
 .tn { text-transform: none }
+.ls { letter-spacing: 0.12em } .lsb { letter-spacing: 2px; font-size: 1.5em } .lsn { letter-spacing: normal }
+.lst { letter-spacing: -0.05em }
 """
 
 LONG_ID = "i" * 255
@@ -1098,6 +1100,8 @@ one already: \u2329x\u232a \u1f77 \u00ea&#x323;; marks out of order, \u064a\u065
 <p class="tu">stra\u00dfe <span class="tn">as written</span> \u01c6 \u0390</p><p class="tl">\u0391\u03a3 HELLO \u0130</p>
 <p class="tc">don't jean-paul 3rd (hello) l\u00b7l\u00ed <i>wor</i>ld two<br/>lines <span class="gone">hidden </span>x<span
 class="tn"> no</span>t, mid<span class="tu">dle</span></p><p class="first tc">first letter</p>
+<h2 class="ls">Spaced <span class="lsb">more</span> <span class="lsn">not <i class="lst">less</i></span></h2>
+<p class="lst">closer together<span class="lst"> and the same</span></p>
 <h2>As written</h2>
 <pre>
   first line, indented

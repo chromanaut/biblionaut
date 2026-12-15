@@ -68,6 +68,13 @@
 // achieve it either: half a pixel of kerning would become a whole pixel or
 // nothing.
 //
+// A style may have letter spacing (SetLetterSpacing()), which the book declares
+// as `letter-spacing`: a whole number of pixels that the pen moves further
+// after each character, or less far, the last one of a stretch, a space and a
+// hyphen included. It is added after the rounding, so it keeps two letters the
+// same distance apart everywhere too. Letters with letter spacing are never
+// joined, because a ligature would leave no place to put it.
+//
 // `bn-font` moves a glyph's bitmap horizontally to align its stems with the
 // pixels, by less than two pixels either way, and the image records how far it
 // moved the glyph's two sides (draw/font.h). Before rounding, the pen step
@@ -173,6 +180,14 @@ class FaceMeasure final : public TextMeasure {
   void SetOldstyleFigures(std::uint16_t style, bool oldstyle) noexcept;
   bool OldstyleFiguresOf(std::uint16_t style) const noexcept;
 
+  // How many pixels of space follow each character of text in `style`, besides
+  // its own advance, in the same way; a negative number means that characters
+  // stand that much closer together. 0 until it is set.
+  void SetLetterSpacing(std::uint16_t style, std::int16_t pixels) noexcept;
+  std::int16_t LetterSpacingOf(std::uint16_t style) const noexcept {
+    return style < kMostStyles ? letterSpacings_[style] : std::int16_t{0};
+  }
+
   // Writes to `glyph` the glyph that `codePoint` is drawn with in `style` when
   // it is joined with nothing. Returns false for a character that is not drawn,
   // or when there is no glyph to draw at all.
@@ -186,7 +201,11 @@ class FaceMeasure final : public TextMeasure {
   // A bitmask of the glyphs that may begin a ligature in `style`, as
   // draw::Face::LigatureFirsts() returns it, for the style's face and its
   // fallback together: no ligature begins with a glyph whose bit is not set.
-  std::uint64_t JoinMarks(std::uint16_t style) const noexcept { return KeptFor(style).firsts; }
+  // No bit is set for a style with letter spacing, whose letters are never
+  // joined.
+  std::uint64_t JoinMarks(std::uint16_t style) const noexcept {
+    return LetterSpacingOf(style) != 0 ? 0 : KeptFor(style).firsts;
+  }
   // Whether anything in `style` is ever joined.
   bool Joins(std::uint16_t style) const noexcept { return JoinMarks(style) != 0; }
 
@@ -196,20 +215,31 @@ class FaceMeasure final : public TextMeasure {
   static constexpr std::uint16_t kMostPixels = 0xFFFF / kUnitsToAPixel;
   // The unit of the image's moves of a glyph's sides: this many to a pixel.
   static constexpr std::int32_t kMovesToAPixel = 64;
-  // How many pixels the pen moves after `glyph`: its advance, less how far its
-  // right side was moved back, rounded to the nearest pixel, with halves
-  // rounded up, and never negative. Code that draws what was measured moves the
-  // pen by this and by nothing else.
+  // How many pixels the pen moves after `glyph` in a style with no letter
+  // spacing: its advance, less how far its right side was moved back, rounded
+  // to the nearest pixel, with halves rounded up, and never negative.
   static constexpr std::uint16_t PenStep(const draw::Glyph& glyph) noexcept {
     return Rounded((std::int32_t{glyph.advance} * (kMovesToAPixel / kUnitsToAPixel)) + glyph.rightMoved);
+  }
+  // How many pixels the pen moves after `glyph` in `style` where no glyph
+  // follows it in its stretch: the step above plus the style's letter spacing,
+  // and never negative. Code that draws what was measured moves the pen by
+  // this and the step below, and by nothing else.
+  std::uint16_t PenStep(std::uint16_t style, const draw::Glyph& glyph) const noexcept {
+    return Spaced(PenStep(glyph), LetterSpacingOf(style));
   }
   // How many pixels the pen moves after `glyph` when `next` is drawn
   // immediately after it, both in `style`: the glyph's advance plus their
   // face's kerning for the pair, less how much closer the glyph's right side
   // and the next glyph's left side were moved, added in 64ths of a pixel and
-  // then rounded to the nearest pixel, with halves rounded up, and never
-  // negative. Glyphs of two different faces are not kerned, but their sides'
-  // moves still count.
+  // then rounded to the nearest pixel, with halves rounded up, plus the
+  // style's letter spacing, and never negative. Glyphs of two different faces
+  // are not kerned, but their sides' moves still count. A glyph that a mark
+  // with no advance of its own follows has no letter spacing after it: the mark
+  // is drawn on that glyph, and the spacing comes after the mark. Nor has a
+  // blank glyph that another follows, as in a run of no-break spaces, which is
+  // one gap however many characters a book made it with: the spacing after the
+  // gap's last glyph widens it once.
   std::uint16_t PenStep(std::uint16_t style, const draw::Glyph& glyph, const draw::Glyph& next) const noexcept;
 
   using TextMeasure::Measure;
@@ -232,6 +262,12 @@ class FaceMeasure final : public TextMeasure {
     return static_cast<std::uint16_t>((std::max<std::int32_t>(sixtyFourths, 0) + (kMovesToAPixel / 2)) /
                                       kMovesToAPixel);
   }
+  // Whether a glyph is drawn as nothing, as a space is.
+  static constexpr bool Blank(const draw::Glyph& glyph) noexcept { return glyph.width == 0 || glyph.height == 0; }
+  // A step of the pen with `spacing` pixels added to it, and never less than 0.
+  static constexpr std::uint16_t Spaced(std::uint16_t step, std::int16_t spacing) noexcept {
+    return static_cast<std::uint16_t>(std::max<std::int32_t>(std::int32_t{step} + spacing, 0));
+  }
 
   // A pen's position along some glyphs: the pixels before the last of them,
   // whose step is not known until the glyph that follows it is known.
@@ -244,7 +280,7 @@ class FaceMeasure final : public TextMeasure {
   // Moves the pen past its last glyph, which `glyph` follows.
   void Put(Pen& pen, std::uint16_t style, const draw::Glyph& glyph) const noexcept;
   // Moves the pen past its last glyph, which nothing drawn follows.
-  static void PutNothing(Pen& pen) noexcept;
+  void PutNothing(Pen& pen, std::uint16_t style) const noexcept;
   // The pen's position after its last glyph if `next` follows that glyph;
   // `next` is null when nothing follows.
   std::uint32_t PenAfter(const Pen& pen, std::uint16_t style, const draw::Glyph* next) const noexcept;
@@ -278,6 +314,7 @@ class FaceMeasure final : public TextMeasure {
   std::array<draw::Face, kMostStyles> faces_{};
   std::array<draw::Face, kMostStyles> fallbacks_{};
   std::array<std::int16_t, kMostStyles> rises_{};
+  std::array<std::int16_t, kMostStyles> letterSpacings_{};
   // Each style's kSmallCapitals and kOldstyleFigures bits; and the functions
   // that set and test one of them.
   static constexpr std::uint8_t kSmallCapitals = 1;

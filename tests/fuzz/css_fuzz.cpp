@@ -223,6 +223,9 @@ class Listener final : public bn::epub::CssHandler {
         } else {
           BN_FUZZ_CHECK(!cased, "a word for how letters are cased, for another property");
         }
+        if (declaration.property == CssProperty::kLetterSpacing) {
+          BN_FUZZ_CHECK(value.keyword == CssKeyword::kNormal || everywhere, "a space between letters that is a word");
+        }
         BN_FUZZ_CHECK(
             declaration.property != CssProperty::kBeforeContent && declaration.property != CssProperty::kAfterContent,
             "a declaration of a property that only a cascade sets");
@@ -236,11 +239,16 @@ class Listener final : public bn::epub::CssHandler {
         const CssProperty property = declaration.property;
         const bool mayBeBelow = property == CssProperty::kTextIndent || property == CssProperty::kVerticalAlign ||
                                 property == CssProperty::kTop || property == CssProperty::kBottom ||
+                                property == CssProperty::kLetterSpacing ||
                                 (property >= CssProperty::kMarginTop && property <= CssProperty::kMarginLeft);
         BN_FUZZ_CHECK(mayBeBelow || value.number >= 0, "a number below zero for a property that cannot be");
         if (property == CssProperty::kBorderTopWidth || property == CssProperty::kBorderBottomWidth) {
           BN_FUZZ_CHECK(value.unit != CssUnit::kPercent && value.unit != CssUnit::kNumber,
                         "a border's width that is a percentage or a plain number");
+        }
+        if (property == CssProperty::kLetterSpacing) {
+          BN_FUZZ_CHECK(value.unit != CssUnit::kPercent && value.unit != CssUnit::kNumber,
+                        "a space between letters that is a percentage or a plain number");
         }
         BN_FUZZ_CHECK(property != CssProperty::kBorderTopStyle && property != CssProperty::kBorderBottomStyle,
                       "a border's line that is a length");

@@ -810,6 +810,66 @@ TEST_F(FaceMeasureTest, KeepsAStylesRiseAsSetAndMeasuresTheStyleAsOnTheBaseline)
   EXPECT_EQ(measure_.RiseOf(static_cast<std::uint16_t>(FaceMeasure::kMostStyles)), -4);
 }
 
+TEST_F(FaceMeasureTest, AddsAStylesLetterSpacingAfterEachCharacterTheLastIncluded) {
+  EXPECT_EQ(measure_.LetterSpacingOf(0), 0);
+  measure_.SetLetterSpacing(0, 3);
+  EXPECT_EQ(measure_.LetterSpacingOf(0), 3);
+  // An h is 12 pixels wide, a y 16 and a p 14; a k is 13 by itself and 12
+  // before a z, which is 16.
+  EXPECT_EQ(Width("hyph"), 4 * (12 + 16 + 14 + 12 + (4 * 3)));
+  EXPECT_EQ(Width("kz"), 4 * (12 + 16 + (2 * 3)));
+  const Measured measured = Pieces("hyph", {2});
+  EXPECT_EQ(measured.widths, (std::vector<std::uint32_t>{12 + 16 + 6, 14 + 12 + 6}));
+  // A hyphen of 7 pixels has the spacing after it too, and so has a space of 5.
+  EXPECT_EQ(measured.hyphens, (std::vector<std::uint32_t>{7 + 3, 7 + 3}));
+  EXPECT_EQ(measure_.SpaceWidth(0), 4 * (5 + 3));
+  // The other style has none, and one that does not exist has none to set.
+  EXPECT_EQ(measure_.LetterSpacingOf(1), 0);
+  EXPECT_EQ(Width("abc", 1), 4 * (13 + 13 + 13));
+  measure_.SetLetterSpacing(FaceMeasure::kMostStyles, 3);
+  EXPECT_EQ(measure_.LetterSpacingOf(FaceMeasure::kMostStyles), 0);
+  // Characters may stand closer together, but the pen never goes back.
+  measure_.SetLetterSpacing(0, -2);
+  EXPECT_EQ(Width("hyph"), 4 * (10 + 14 + 12 + 10));
+  EXPECT_EQ(Width("kk"), 4 * (0 + 11));
+  measure_.SetLetterSpacing(0, -14);
+  EXPECT_EQ(Width("hyph"), 4 * (0 + 2 + 0 + 0));
+  EXPECT_EQ(measure_.SpaceWidth(0), 0);
+}
+
+TEST_F(FaceMeasureTest, JoinsNoLettersInAStyleWithLetterSpacing) {
+  using Run = std::vector<std::pair<std::uint16_t, std::size_t>>;
+  EXPECT_EQ(Glyphs("office"), (Run{{54, 1}, {110, 4}, {42, 5}, {44, 6}}));
+  for (const std::int16_t spacing : {std::int16_t{1}, std::int16_t{-1}}) {
+    measure_.SetLetterSpacing(0, spacing);
+    EXPECT_FALSE(measure_.Joins(0)) << spacing;
+    EXPECT_TRUE(measure_.Joins(1)) << spacing;
+    EXPECT_EQ(Glyphs("office"), (Run{{54, 1}, {45, 2}, {45, 3}, {48, 4}, {42, 5}, {44, 6}})) << spacing;
+  }
+  measure_.SetLetterSpacing(0, 0);
+  EXPECT_EQ(Glyphs("fi"), (Run{{80, 2}}));
+}
+
+TEST_F(FaceMeasureTest, PutsNoLetterSpacingBetweenALetterAndItsMarkNorInsideAGap) {
+  measure_.SetLetterSpacing(0, 4);
+  Glyph letter;
+  ASSERT_TRUE(measure_.GlyphFor(0, 'h', letter));
+  Glyph mark = letter;
+  mark.advance = 0;
+  EXPECT_EQ(measure_.PenStep(0, letter, letter), 12 + 4);
+  EXPECT_EQ(measure_.PenStep(0, letter, mark), 12);
+  EXPECT_EQ(measure_.PenStep(0, mark, letter), 0 + 4);
+  EXPECT_EQ(measure_.PenStep(0, mark), 0 + 4);
+  // A gap of several blank characters is wider by the spacing once, after its
+  // last, and the letter before it has its own.
+  Glyph blank;
+  ASSERT_TRUE(measure_.GlyphFor(0, ' ', blank));
+  EXPECT_EQ(measure_.PenStep(0, letter, blank), 12 + 4);
+  EXPECT_EQ(measure_.PenStep(0, blank, blank), 5);
+  EXPECT_EQ(measure_.PenStep(0, blank, letter), 5 + 4);
+  EXPECT_EQ(measure_.PenStep(0, blank), 5 + 4);
+}
+
 TEST_F(FaceMeasureTest, MeasuresNothingWithNoFaces) {
   FaceMeasure none;
   const std::array<std::uint8_t, 1> ends = {3};
@@ -1165,18 +1225,19 @@ int PlainKerning(std::uint32_t first, std::uint32_t second) {
 
 // The glyphs of `text` from byte `from` up to `end`, with that text laid out by
 // itself.
-std::vector<PlainGlyph> PlainGlyphs(std::string_view text, std::size_t from, std::size_t end) {
+std::vector<PlainGlyph> PlainGlyphs(std::string_view text, std::size_t from, std::size_t end, bool joins = true) {
   std::vector<PlainGlyph> glyphs;
   std::size_t at = from;
   while (at < end) {
     const std::string_view rest = text.substr(at, end - at);
-    if (rest.starts_with("ffi")) {
+    const auto joined = [&](std::string_view letters) { return joins && rest.starts_with(letters); };
+    if (joined("ffi")) {
       glyphs.push_back({kPlainFfi, at, at + 3});
-    } else if (rest.starts_with("fi")) {
+    } else if (joined("fi")) {
       glyphs.push_back({kPlainFi, at, at + 2});
-    } else if (rest.starts_with("ff")) {
+    } else if (joined("ff")) {
       glyphs.push_back({kPlainFf, at, at + 2});
-    } else if (rest.starts_with("fl")) {
+    } else if (joined("fl")) {
       glyphs.push_back({kPlainFl, at, at + 2});
     } else {
       glyphs.push_back({static_cast<std::uint32_t>(rest[0]), at, at + 1});
@@ -1188,8 +1249,11 @@ std::vector<PlainGlyph> PlainGlyphs(std::string_view text, std::size_t from, std
 
 // The width of `glyphs` in pixels, with or without a hyphen after them: each
 // glyph's advance plus its kerning with what follows it, rounded to the nearest
-// pixel and never negative.
-std::uint32_t PlainWidth(const std::vector<PlainGlyph>& glyphs, bool hyphen) {
+// pixel, plus the letter spacing, and never negative.
+std::uint32_t PlainWidth(const std::vector<PlainGlyph>& glyphs, bool hyphen, int spacing = 0) {
+  const auto step = [spacing](int quarters) {
+    return static_cast<std::uint32_t>(std::max(((std::max(quarters, 0) + 2) / 4) + spacing, 0));
+  };
   std::uint32_t pixels = 0;
   for (std::size_t i = 0; i < glyphs.size(); ++i) {
     int quarters = static_cast<int>(PlainAdvance(glyphs[i].glyph));
@@ -1198,22 +1262,26 @@ std::uint32_t PlainWidth(const std::vector<PlainGlyph>& glyphs, bool hyphen) {
     } else if (hyphen) {
       quarters += PlainKerning(glyphs[i].glyph, kPlainHyphen);
     }
-    pixels += static_cast<std::uint32_t>(std::max(quarters, 0) + 2) / 4U;
+    pixels += step(quarters);
   }
-  return pixels + (hyphen ? (PlainAdvance(kPlainHyphen) + 2U) / 4U : 0U);
+  return pixels + (hyphen ? step(static_cast<int>(PlainAdvance(kPlainHyphen))) : 0U);
 }
 
 TEST_F(FaceMeasureTest, CountsEveryLineAWordCanBeBrokenIntoAsItIsDrawn) {
   // Words made of the letters that the serif joins and kerns and a few that it
-  // does not, cut at random places. The test checks each line against the
-  // simple layout of the text that the line would have.
+  // does not, cut at random places, with no letter spacing, with some, and
+  // with less than none, which join nothing. The test checks each line against
+  // the simple layout of the text that the line would have.
   // NOLINTNEXTLINE(bugprone-random-generator-seed): the same words every run, so that a failure can be found again.
   std::mt19937 random(20261127);
   const std::string_view letters = "fffiilkzoc";
   int middles = 0;
   int insideLigatures = 0;
   int lineEnds = 0;
-  for (int round = 0; round < 3000; ++round) {
+  for (int round = 0; round < 9000; ++round) {
+    const int spacing = round % 3 == 0 ? 0 : (round % 3 == 1 ? 3 : -11);
+    const bool joins = spacing == 0;
+    measure_.SetLetterSpacing(0, static_cast<std::int16_t>(spacing));
     const std::size_t length = 2 + (random() % 8);
     std::string word;
     for (std::size_t i = 0; i < length; ++i) {
@@ -1233,7 +1301,7 @@ TEST_F(FaceMeasureTest, CountsEveryLineAWordCanBeBrokenIntoAsItIsDrawn) {
     edges.insert(edges.end(), cuts.begin(), cuts.end());
     edges.push_back(length);
     const std::size_t pieces = edges.size() - 1;
-    const std::vector<PlainGlyph> whole = PlainGlyphs(word, 0, length);
+    const std::vector<PlainGlyph> whole = PlainGlyphs(word, 0, length, joins);
     for (const PlainGlyph& glyph : whole) {
       for (const std::size_t cut : cuts) {
         insideLigatures += cut > glyph.begin && cut < glyph.end ? 1 : 0;
@@ -1243,26 +1311,26 @@ TEST_F(FaceMeasureTest, CountsEveryLineAWordCanBeBrokenIntoAsItIsDrawn) {
       std::uint32_t sum = 0;
       for (std::size_t last = first; last < pieces; ++last) {
         sum += measured.widths[last];
-        const std::vector<PlainGlyph> line = PlainGlyphs(word, edges[first], edges[last + 1]);
+        const std::vector<PlainGlyph> line = PlainGlyphs(word, edges[first], edges[last + 1], joins);
         const std::string what =
             word + " from " + std::to_string(edges[first]) + " to " + std::to_string(edges[last + 1]);
         if (last + 1 == pieces) {
           // From any cut to the end of the word: the sum of the pieces alone.
-          EXPECT_EQ(sum, PlainWidth(line, false)) << what;
+          EXPECT_EQ(sum, PlainWidth(line, false, spacing)) << what;
         }
         if (first == 0) {
           // From the start of the word to any cut, with a hyphen, and with
           // nothing shown, where that is no narrower than the pieces.
-          EXPECT_EQ(sum + measured.hyphens[last], PlainWidth(line, true)) << what;
-          EXPECT_EQ(sum + measured.lineEnds[last], std::max(sum, PlainWidth(line, false))) << what;
+          EXPECT_EQ(sum + measured.hyphens[last], std::max(sum, PlainWidth(line, true, spacing))) << what;
+          EXPECT_EQ(sum + measured.lineEnds[last], std::max(sum, PlainWidth(line, false, spacing))) << what;
           lineEnds += measured.lineEnds[last] != 0 ? 1 : 0;
           continue;
         }
         // A line from the middle of the word: exact where it has a glyph that
         // is the same in the whole word, in the text from its first cut onward,
         // and in the text up to its second cut.
-        const std::vector<PlainGlyph> fromFirst = PlainGlyphs(word, edges[first], length);
-        const std::vector<PlainGlyph> toLast = PlainGlyphs(word, 0, edges[last + 1]);
+        const std::vector<PlainGlyph> fromFirst = PlainGlyphs(word, edges[first], length, joins);
+        const std::vector<PlainGlyph> toLast = PlainGlyphs(word, 0, edges[last + 1], joins);
         bool unchanged = false;
         for (const PlainGlyph& glyph : whole) {
           unchanged = unchanged || (glyph.begin >= edges[first] && glyph.end <= edges[last + 1] &&
@@ -1271,8 +1339,8 @@ TEST_F(FaceMeasureTest, CountsEveryLineAWordCanBeBrokenIntoAsItIsDrawn) {
         }
         if (unchanged) {
           ++middles;
-          EXPECT_EQ(sum + measured.hyphens[last], PlainWidth(line, true)) << what;
-          EXPECT_EQ(sum + measured.lineEnds[last], std::max(sum, PlainWidth(line, false))) << what;
+          EXPECT_EQ(sum + measured.hyphens[last], std::max(sum, PlainWidth(line, true, spacing))) << what;
+          EXPECT_EQ(sum + measured.lineEnds[last], std::max(sum, PlainWidth(line, false, spacing))) << what;
         }
       }
     }

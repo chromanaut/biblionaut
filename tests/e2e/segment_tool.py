@@ -85,7 +85,7 @@ WORDS = ["the ", "quick ", "brown ", "fox ", "café ", "naïve ", "— ", "漢�
 #
 #   ("block", kind, level, source, {field: (values, from_book)})
 #   ("text", bytes)
-#   ("style", bits, book_bits, family, family_from_book, language, size)
+#   ("style", bits, book_bits, family, family_from_book, language, size, letter_spacing)
 #   ("link", kind, chapter, fragment)        ("endlink",)
 #   ("picture", number, bits, width, height, alt)
 #   ("id", name)                             ("end",), or ("end", "carried-on") where the next block carries
@@ -205,6 +205,7 @@ def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool
     """Makes a chapter of `blocks` blocks, the same for the same seed, in the form that bn-bundle prints: an id comes
     between two blocks or after text or a picture, and text never follows text directly."""
     rng = random.Random(seed)
+    spacings = random.Random(seed)  # Draws the letter spacing, so that the rest of the chapter does not depend on it.
     things: list[tuple] = []
     shown: set[int] = set()
     source = 40
@@ -239,7 +240,8 @@ def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool
             for _ in range(1 + rng.randrange(4)):
                 if rng.random() < 0.5:
                     things.append(("style", rng.randrange(128), rng.randrange(128), rng.randrange(6),
-                                   rng.random() < 0.5, rng.randrange(len(languages) + 1), 600 + rng.randrange(900)))
+                                   rng.random() < 0.5, rng.randrange(len(languages) + 1), 600 + rng.randrange(900),
+                                   spacings.choice((0, spacings.randrange(-32768, 32768)))))
                 link = rng.random() < 0.2
                 if link:
                     things.append(("link", rng.randrange(3), rng.randrange(60),
@@ -296,8 +298,9 @@ def to_text(chapter: dict) -> bytes:
         elif what == "text":
             lines.append(b"text " + printable(thing[1]))
         elif what == "style":
-            _, bits, book, family, family_book, language, size = thing
-            lines.append(b"style %d %d %d%s %d %d" % (bits, book, family, b"*" if family_book else b"", language, size))
+            _, bits, book, family, family_book, language, size, spacing = thing
+            lines.append(b"style %d %d %d%s %d %d %d" % (bits, book, family, b"*" if family_book else b"", language,
+                                                         size, spacing))
         elif what == "link":
             lines.append(b"link %s %d" % (LINKS[thing[1]].encode(), thing[2])
                          + (b" " + printable(thing[3]) if thing[3] else b""))
@@ -527,8 +530,9 @@ def write_segment(chapter: dict, seed: int) -> tuple[bytes, dict]:
             for piece in cut_text(thing[1], rng):
                 record(TEXT, 0, piece)
         elif what == "style":
-            _, bits, book, family, family_book, language, size = thing
-            record(STYLE, 0, struct.pack("<HHBBH", bits, book, family | (8 if family_book else 0), language, size))
+            _, bits, book, family, family_book, language, size, spacing = thing
+            record(STYLE, 0, struct.pack("<HHBBHh", bits, book, family | (8 if family_book else 0), language, size,
+                                         spacing))
         elif what == "link":
             record(LINK, thing[1], struct.pack("<HB", thing[2], len(thing[3])) + thing[3])
         elif what == "endlink":
@@ -825,9 +829,9 @@ def read_segment(data: bytes, record: dict) -> dict:
                 block["items"].append(("text", body))
             block["characters"] += size
         elif kind == STYLE:
-            bits, book, family, language, run_size = struct.unpack("<HHBBH", body)
+            bits, book, family, language, run_size, spacing = struct.unpack("<HHBBHh", body)
             expect(family < 16 and language <= languages, "a style item is malformed")
-            block["items"].append(("style", bits, book, family & 7, bool(family & 8), language, run_size))
+            block["items"].append(("style", bits, book, family & 7, bool(family & 8), language, run_size, spacing))
         elif kind == LINK:
             chapter, name_size = struct.unpack_from("<HB", body, 0)
             expect(size == 3 + name_size and byte < 3, "a link item is malformed")

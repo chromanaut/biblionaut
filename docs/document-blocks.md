@@ -127,7 +127,7 @@ The caller recognizes which elements are pictures, and calls `Picture()` for eac
 `IsDrawing()` does the same for an `svg`.
 
 **How much memory.**
-In memory that the caller provides, `DocumentBlocks` uses 360 bytes for the language tags and then 76 bytes for each open element, 28 of them for the `StyleStack`: 2,792 bytes for 32 open elements.
+In memory that the caller provides, `DocumentBlocks` uses 360 bytes for the language tags and then 78 bytes for each open element, 30 of them for the `StyleStack`: 2,856 bytes for 32 open elements.
 Tracking tables and where each cell is uses 672 bytes in the object itself, whatever memory the caller provides.
 Counting the items of reversed lists uses 80 more, following drawings 8 more, and the markers of outer items that a block's record holds 64 more, which makes a `DocumentBlocks` 1,072 bytes on the device.
 `DocumentBlocks` keeps as many open elements as its memory has room for, and never more than 255 (`kMaxLevels`).
@@ -192,6 +192,7 @@ E
 `R` is one value of the block's record: there is a line for each value that differs from the record of a block for which the book sets nothing, with `book` after a value that the book set.
 `S` is the style of the text from that point on, and `E` ends the block.
 An `S` line includes `transform uppercase`, `lowercase` or `capitalize` for text whose letters the book's `text-transform` puts in another case, which the importer applies ([Casing text](text-caser.md)).
+It includes `letter-spacing 120` for text whose letters the book spaces by 120 thousandths of the reader's text size.
 `L` ends a line, `P` is a picture, and `F` marks where the floated text that began the block ends.
 A block in a cell has a line `R cell: table 0 row 1 column 2 spans 1x2 header depth 1`, with `header` only for a `th`, and a note's text has a line `R note`.
 The first block of an item has a line `R marker: circle 1`, and then a line `R outer-marker: decimal 4 2em+8px` for each outer item, with how far the block's start side is in from that item's.

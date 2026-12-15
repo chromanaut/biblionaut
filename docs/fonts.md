@@ -515,6 +515,8 @@ Looking up such a letter takes one search of the face's ranges, for the small ca
 The measure examines a face for small capitals once, the first time it needs to, and again only after a face is set: at most 26 searches.
 Looking up a letter that is not in small capitals costs one check of its style besides the usual search.
 A style may use old-style figures (`SetOldstyleFigures()`), and its figures 0 to 9 are then drawn and measured as its face's old-style figures (U+F730 to U+F739) in the same way.
+A style may have letter spacing (`SetLetterSpacing()`), a whole number of pixels, positive or negative, which the measure adds after each character ([The face setting](face-setting.md#letter-spacing)).
+The letters of such a style form no ligatures.
 For a character, the measure uses the glyph of its style's face if that face has one, otherwise the glyph of the style's fallback face if that face has one, and otherwise the style's face's glyph 0.
 A byte that is not valid UTF-8 is drawn as U+FFFD, which the measure finds as it finds any other character (among the presets' typefaces, Noto and IBM Plex have a glyph for it, and Source and Courier Prime do not).
 
@@ -541,6 +543,7 @@ With an `o` of 17 and a quarter pixels, two of them are 17 pixels apart three ti
 That unevenness is visible on a page, so the measure rounds each step, not the pen position.
 It adds the kerning before rounding, because half a pixel of kerning rounded by itself would become either a whole pixel or nothing.
 So a kerning of less than half a pixel moves a letter either a whole pixel or not at all, depending on how far the preceding advance width exceeds a whole number of pixels, and it does the same for that pair everywhere.
+A style's letter spacing is added after the rounding, and is a whole number of pixels itself.
 
 The builder moves a glyph's stems horizontally to align them with the pixels (above), and the pen step takes that into account.
 `FaceMeasure::PenStep()` adds how far the first glyph's right side moved and subtracts how far the second glyph's left side moved, in 64ths of a pixel, before rounding.

@@ -563,6 +563,9 @@ class Styler final : public bn::epub::XmlHandler {
     if (text.transform != bn::epub::StyleTransform::kNone) {
       lines_.Add(start + " transform: " + bn::epub::StyleTransformName(text.transform));
     }
+    if (text.letterSpacing != 0) {
+      lines_.Add(start + " letter-spacing: " + std::to_string(text.letterSpacing));
+    }
   }
 
   // What an element resolves to: a line for each value that differs from
@@ -710,6 +713,9 @@ std::string StyleText(const bn::epub::TextStyle& text, const bn::epub::StyleStac
   }
   if (text.transform != bn::epub::StyleTransform::kNone) {
     add(std::string("transform ") + bn::epub::StyleTransformName(text.transform));
+  }
+  if (text.letterSpacing != 0) {
+    add("letter-spacing " + std::to_string(text.letterSpacing));
   }
   return out.empty() ? "plain" : out;
 }

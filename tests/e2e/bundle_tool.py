@@ -53,7 +53,7 @@ from epub_tool import Failure, expect, kind_of_file, local, tidy  # noqa: E402
 
 PAGE = 4096
 # The version of the format this reads.
-FORMAT = 7
+FORMAT = 8
 # A file's kind, as a bundle stores it: the number that the package reader assigns it.
 KIND_NUMBERS = {"other": 0, "xhtml": 1, "css": 2, "ncx": 3, "jpeg": 4, "png": 5, "gif": 6, "svg": 7, "font": 8}
 KIND_NAMES = {number: name for name, number in KIND_NUMBERS.items()}

@@ -116,6 +116,10 @@ enum class CssProperty : std::uint8_t {
   // which change the width of characters, not their case, and drops a value
   // of more than one word.
   kTextTransform,
+  // How much space is added after each character: a length, which may be
+  // below zero, or normal, which adds none. CssReader drops a percentage,
+  // which few browsers accept.
+  kLetterSpacing,
   // What a `::before` or `::after` rule generates: none, normal,
   // open-quote, close-quote, no-open-quote or no-close-quote. CssReader
   // reports an empty string as none, which generates nothing either, and

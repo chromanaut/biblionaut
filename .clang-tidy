@@ -17,8 +17,9 @@
 # misc-include-cleaner reports only an include that its file does not use
 # (MissingIncludes is off, below): its other half demands a direct include for
 # every name of the standard library. It examines the file being compiled, not
-# the headers that file includes. An include that a file needs although it
-# names nothing from it is marked `// IWYU pragma: keep`, with the reason.
+# the headers that file includes: tools/check-header-includes.py gives each
+# header the same check. An include that a file needs although it names
+# nothing from it is marked `// IWYU pragma: keep`, with the reason.
 # The firmware's run turns it off for device code (tools/check-firmware-tidy.py).
 #
 # cppcoreguidelines-no-malloc is on so that malloc and free stay inside the

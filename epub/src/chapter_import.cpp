@@ -12,6 +12,7 @@
 #include "core/byte_source.h"
 #include "core/text.h"
 #include "core/utf8.h"
+#include "epub/book_bundle.h"
 #include "epub/bundle.h"
 #include "epub/css_rules.h"
 #include "epub/document_blocks.h"

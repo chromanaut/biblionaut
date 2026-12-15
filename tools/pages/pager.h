@@ -9,7 +9,6 @@
 
 #include "epub/segment.h"
 #include "layout/chapter_pager.h"
-#include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
 #include "layout/made_up_setting.h"
 #include "layout/page_chooser.h"

@@ -5,6 +5,7 @@
 #include <cstddef>
 
 #include "core/text.h"
+#include "draw/gray.h"
 
 namespace bn::draw {
 

@@ -55,6 +55,7 @@
       "binaryDir": "${sourceDir}/build/tidy",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "BN_SANITIZE": "OFF",
         "BN_CLANG_TIDY": "ON",
         "BN_DESKTOP_WINDOW": "ON"

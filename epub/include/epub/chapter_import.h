@@ -10,7 +10,6 @@
 #include "core/block_file.h"
 #include "core/byte_source.h"
 #include "core/picture_size.h"
-#include "epub/book_bundle.h"
 #include "epub/book_files.h"
 #include "epub/book_path.h"
 #include "epub/bundle.h"

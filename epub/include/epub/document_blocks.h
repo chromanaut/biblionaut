@@ -6,7 +6,6 @@
 #include <span>
 #include <string_view>
 
-#include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/style_stack.h"
 #include "epub/xml.h"

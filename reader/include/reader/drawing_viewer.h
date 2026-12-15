@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -18,12 +17,9 @@
 #include "core/trace_stream.h"
 #include "draw/dither.h"
 #include "draw/fill.h"
-#include "draw/jpeg.h"
 #include "draw/picture_cache.h"
 #include "draw/picture_maker.h"
-#include "draw/png.h"
 #include "draw/row_sink.h"
-#include "draw/scale.h"
 #include "draw/spool.h"
 #include "draw/svg_render.h"
 #include "reader/card_paths.h"

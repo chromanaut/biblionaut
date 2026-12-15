@@ -10,7 +10,6 @@
 #include <string_view>
 #include <vector>
 
-#include "core/block_file.h"
 #include "core/byte_map.h"
 #include "core/clock.h"
 #include "core/display.h"
@@ -21,7 +20,6 @@
 #include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/memory_budget.h"
-#include "epub/place_file.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"

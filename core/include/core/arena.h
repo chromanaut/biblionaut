@@ -2,7 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <new>
+#include <new>  // IWYU pragma: keep (placement new)
 #include <span>
 #include <type_traits>
 #include <utility>

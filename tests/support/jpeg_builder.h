@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <numbers>
-#include <span>
 #include <vector>
 
 // Builds JPEG files in memory for tests from the coefficients of each block

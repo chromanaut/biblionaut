@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Runs clang-tidy over the host build: the build runs clang-tidy on every
 # source file of the project as it compiles it, and any finding is an error
-# (.clang-tidy lists the checks). CI runs this.
+# (.clang-tidy lists the checks). It then reports the includes that a header
+# does not use (tools/check-header-includes.py), which the build's run does
+# not examine. CI runs this.
 #
 #   tools/check-tidy.sh                 # configure and build the `tidy` preset
 #   tools/check-tidy.sh -DNAME=VALUE    # arguments go to the configure step
@@ -23,3 +25,4 @@ fi
 cd "$root"
 cmake --preset tidy "$@"
 cmake --build --preset tidy
+tools/check-header-includes.py build/tidy

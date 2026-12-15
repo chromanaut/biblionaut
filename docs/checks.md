@@ -27,7 +27,7 @@ To run the checks locally:
 | Constructs the portable parts may not use ([Banned constructs](#banned-constructs)) | `tools/check-banned.py` |
 | Every Markdown file has one sentence per line and no table row over 300 characters, so that changes to different sentences of a paragraph merge without conflict | `tools/check-docs.py` (`--fix` rewrites files) |
 | Every document in `docs/` has a line in the README's list and a place in the table after "Where to start:" in `CLAUDE.md`, and neither names a document that does not exist | `tools/check-docs.py`, given no file |
-| clang-tidy (rules in `.clang-tidy`) on everything the host build compiles | `tools/check-tidy.sh` |
+| clang-tidy (rules in `.clang-tidy`) on everything the host build compiles, and the includes that a header does not use | `tools/check-tidy.sh` |
 | clang-tidy on what the firmware build compiles: the device code, and the portable parts as built for the device | `tools/check-firmware-tidy.py` (after a firmware build) |
 | Firmware builds | `tools/idf build` |
 | The portable parts (`core`, `epub`, `draw`, `layout`) call nothing that can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
@@ -258,7 +258,12 @@ The host run covers the portable parts, the desktop port with its window, the to
 The firmware run covers the device code under `hw/` and `app/firmware`, which nothing else checks, by translating the firmware's GCC compile commands into ones clang can use.
 
 Both runs report an include that its file does not use (`misc-include-cleaner`), so that includes do not accumulate as code moves between files.
-The check examines the file that is compiled, and not the headers that the file includes: nothing checks a header's own includes.
+The check examines the file that is compiled, and not the headers that the file includes.
+So `tools/check-header-includes.py` has clang-tidy read each header as a file of its own, with the options of a source file that includes it, and `tools/check-tidy.sh` runs it after its build.
+It checks every header that a source file of the build reads, and names the folders of the headers that it does not check: those of the device code, which only the firmware build compiles.
+A header is read alone, so the script also reports a header that does not compile unless another is included before it.
+On the `host` or `window` preset's build, once built, `tools/check-header-includes.py build/host` (or `build/window`) runs the same check in about 20 seconds.
+The builds of the other presets, apart from `tidy`, write no compile commands, which the script needs.
 The firmware run leaves device code out of this check, because device code is compiled for five boards and under build switches that CI does not build, and an include that only another of those builds needs reads as unused.
 It does not report an include that a file lacks, because that half of the check requires a direct include for every name of the standard library.
 A file that needs an include although it names nothing from it marks the line `// IWYU pragma: keep`, with the reason: `<new>` for placement new, and a header that only defines macros that later includes name.

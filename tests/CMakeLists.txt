@@ -274,21 +274,15 @@ bn_add_unit_test(reader_tests
 # not link the hardware layer, so the tests link it themselves. The test of
 # the services that the entry points pass the application includes the
 # header that the entry points share (app/include), and needs the hardware
-# layer too. The pattern viewer's tests compare what
-# reaches the panel with the picture from draw, which bn_reader links but
-# does not pass on. The book check's tests use the ZIP reader from epub,
-# which bn_reader does not pass on either, and make their ZIP files with
-# zlib. The layout check's tests use the paragraph setter from layout, which
-# bn_reader does not pass on either, to lay out the text a second time. The
-# book viewer's tests use the writers of a bundle and of a chapter's segment
-# from epub, which bn_reader does not pass on either. The pages check's
-# tests pass it tables in the same form as the built-in tables.
-target_include_directories(reader_tests PRIVATE
-  ${PROJECT_SOURCE_DIR}/app/include
-  $<TARGET_PROPERTY:bn_draw,INTERFACE_INCLUDE_DIRECTORIES>
-  $<TARGET_PROPERTY:bn_epub,INTERFACE_INCLUDE_DIRECTORIES>
-  $<TARGET_PROPERTY:bn_layout,INTERFACE_INCLUDE_DIRECTORIES>
-  $<TARGET_PROPERTY:bn_hyph_en_us,INTERFACE_INCLUDE_DIRECTORIES>)
+# layer too. The tests also use draw, epub, layout and the built-in
+# hyphenation tables directly, all of which bn_reader passes on: the pattern
+# viewer's tests compare what reaches the panel with the picture from draw,
+# the book check's tests use epub's ZIP reader, the layout check's tests lay
+# out the text a second time with layout's paragraph setter, the book
+# viewer's tests use epub's writers of a bundle and of a chapter's segment,
+# and the pages check's tests pass it tables in the form of the built-in
+# tables. The book check's tests make their ZIP files with zlib.
+target_include_directories(reader_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/include)
 target_link_libraries(reader_tests PRIVATE ZLIB::ZLIB)
 
 bn_add_unit_test(tools_tests

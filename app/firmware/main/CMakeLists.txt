@@ -10,10 +10,10 @@ idf_component_register(
 
 # The project defines bn_reader, bn_core and bn_core_runtime after it
 # registers the components. CMake resolves the names when it generates the
-# build. The libraries whose headers the checks and the viewers include are
-# listed too, for app_main.cpp's limit on the objects that the application
-# allocates whole.
-target_link_libraries(${COMPONENT_LIB} PRIVATE bn_reader bn_core bn_epub bn_layout bn_hyph_en_us)
+# build. bn_reader passes on the libraries whose headers the checks and the
+# viewers include, which app_main.cpp needs for its limit on the objects that
+# the application allocates whole.
+target_link_libraries(${COMPONENT_LIB} PRIVATE bn_reader bn_core)
 # What both entry points share (app/include), included as "app/<file>.h".
 target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/app/include")
 

@@ -40,6 +40,10 @@ add_library(bn_reader STATIC
   src/text_viewer.cpp)
 target_include_directories(bn_reader PUBLIC include)
 target_compile_definitions(bn_reader PRIVATE BN_VERSION_STRING="${BN_VERSION_STRING}")
+# The reader's headers include headers of every part listed as PUBLIC: many
+# of them include epub and layout headers, and pages_check.h includes the
+# built-in hyphenation tables' header. So whatever includes a reader header
+# gets those parts' include directories with it.
 target_link_libraries(bn_reader
-  PUBLIC bn_core bn_draw
-  PRIVATE bn_layout bn_epub bn_hyph_en_us bn_options)
+  PUBLIC bn_core bn_draw bn_layout bn_epub bn_hyph_en_us
+  PRIVATE bn_options)

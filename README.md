@@ -1,6 +1,7 @@
 # Biblionaut
 
-Biblionaut is EPUB reader firmware for Xteink's X4 and X3 (ESP32-C3, e-ink, SD card), and a separate firmware drives most of LilyGo's T5 S3 Pro Lite (ESP32-S3).
+Biblionaut is EPUB reader firmware for Xteink's X4 and X3 (ESP32-C3, e-ink, SD card).
+Separate firmwares drive most of LilyGo's T5 S3 Pro Lite (ESP32-S3), part of M5Stack's PaperS3, which has the same panel, and part of Metalio's E-Ink 4 Plus (ESP32-S31).
 It is written so that everything except the hardware layer also builds and runs on a desktop.
 
 ## What it is for
@@ -67,7 +68,7 @@ The book viewer imports the books it shows: it builds a book's bundle the first 
 | `draw/` | Fonts and drawing: the fonts image's faces, glyphs, metrics, kerning, ligatures and outlines; SVG drawings, and PNG, JPEG and GIF pictures, scaled and dithered |
 | `layout/` | Book layout: hyphenation, line breaking, the lines of a paragraph, the pages of a chapter, and the position of each glyph in a line. It produces lines and glyphs, never pixels |
 | `reader/` | The application: its screens (the test pattern, and the viewers of drawings, text and books), the code that shows a page from its list of glyphs and pictures, and the device checks. It uses every other portable part, and reaches the hardware only through `core`'s interfaces |
-| `app/` | Entry points, which join the application to a hardware layer: `app/desktop` for the host, and `app/firmware`, the ESP-IDF project that builds one firmware for the X4 and the X3 and another for the T5; `app/include` holds what both share |
+| `app/` | Entry points, which join the application to a hardware layer: `app/desktop` for the host, and `app/firmware`, the ESP-IDF project that builds one firmware for the X4 and the X3 and one each for the T5, the PaperS3 and the Metalio E-Ink 4 Plus; `app/include` holds what both share |
 | `cmake/` | The CMake code both builds share: the portable parts, defined once (`BnParts.cmake`), the compiler's rules and warnings, the version, every download (`BnDownload.cmake`), and what a Windows build needs |
 | `tools/` | Host programs that run the firmware's code on one file (`bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-svg` and others), and developer scripts ([Tools](docs/tools.md)) |
 | `third_party/` | How third-party code is fetched and built: a CMake file and its settings for each dependency, and for some the project's own code that uses it. The build downloads the code and fonts, mostly at configure time, and none of it is in this repository (`THIRD_PARTY.md` lists it) |

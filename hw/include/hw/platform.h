@@ -19,11 +19,15 @@
 namespace bn::hw {
 
 // The desktop port (hw/desktop) and the device hardware layer implement
-// these functions. In the device layer, hw/esp32 holds the code that every
-// supported device shares through ESP-IDF, hw/xteink the further code that
-// the X4 and the X3 share, hw/x4 and hw/x3 the code specific to each, and
-// hw/t5 the code for LilyGo's T5 S3 Pro Lite, which is built as a separate
-// firmware. Only code under hw/ may include ESP-IDF or FreeRTOS headers. All
+// these functions, and hw/panel holds the panel code that both use. In the
+// device layer, hw/esp32 holds the code that every supported device shares
+// through ESP-IDF, and hw/parts the drivers of parts that more than one board
+// has. hw/xteink holds the further code that the X4 and the X3 share, and
+// hw/x4 and hw/x3 the code specific to each. hw/t5, hw/papers3 and
+// hw/metalio4plus hold the code for LilyGo's T5 S3 Pro Lite, M5Stack's
+// PaperS3 and Metalio's E-Ink 4 Plus, each of which is built as a separate
+// firmware, and hw/s3panel the panel code that those three share. Only code
+// under hw/ and app/firmware may include ESP-IDF or FreeRTOS headers. All
 // other code reaches the hardware through interfaces that core declares and
 // these functions return.
 
@@ -49,9 +53,9 @@ core::MemoryProbe& SystemMemoryProbe() noexcept;
 core::CrashStore& SystemCrashStore() noexcept;
 
 // The e-ink panel, which shows pictures (core/display.h). It is a PlanePanel
-// over the controller below (hw/plane_panel.h), or on the T5 a LevelPanel
-// over the T5's controller of four levels (hw/level_panel.h). All drawing
-// code uses this.
+// over the controller below (hw/plane_panel.h). On the T5, the PaperS3 and
+// the Metalio E-Ink 4 Plus it is a LevelPanel over the board's controller of
+// four levels (hw/level_panel.h). All drawing code uses this.
 core::Display& SystemDisplay() noexcept;
 
 // Makes the panel read its planes back and check them whenever it is idle
@@ -61,15 +65,17 @@ void CheckPanelPlanes() noexcept;
 
 // The panel's controller, with its two planes. On a device, it is the
 // controller of the device that the firmware is running on: the X4's or the
-// X3's. On the desktop it is a simulation that keeps the two planes in
-// memory and computes what a real panel would show. When the BN_DISPLAY_OUT
-// environment variable is set, the simulation saves that picture at every
-// refresh as BN_DISPLAY_OUT-001.png, -002.png and so on. It simulates the
-// panel of the device that BN_DEVICE names, an X4 by default
-// (hw/desktop/device_profile.h), and takes as long over a refresh as that
-// device's panel does; BN_DISPLAY_SPEED=20 makes it twenty times faster. Only
-// code that checks the controller itself drives it directly. No code may use
-// both this and SystemDisplay().
+// X3's. The T5, the PaperS3 and the Metalio E-Ink 4 Plus have no such
+// controller, and there it is a stand-in that fails to start and accepts
+// nothing (hw/s3panel/absent_panel.h). On the desktop it is a simulation
+// that keeps the two planes in memory and computes what a real panel would
+// show. When the BN_DISPLAY_OUT environment variable is set, the simulation
+// saves that picture at every refresh as BN_DISPLAY_OUT-001.png, -002.png
+// and so on. It simulates the panel of the device that BN_DEVICE names, an
+// X4 by default (hw/desktop/device_profile.h), and takes as long over a
+// refresh as that device's panel does; BN_DISPLAY_SPEED=20 makes it twenty
+// times faster. Only code that checks the controller itself drives it
+// directly. No code may use both this and SystemDisplay().
 hw::PlaneController& SystemPlaneController() noexcept;
 
 // The buttons. The desktop has none, but the BN_INPUT environment variable
@@ -111,12 +117,12 @@ const char* StartDetail() noexcept;
 // sleep and switching it off (core/power.h).
 //
 // On a device it is the implementation for the device that the firmware is
-// running on: the X4 reads its battery and USB power, and the X3 reads
-// nothing yet. No device can be put to sleep yet, and only the X4 spends
-// idle time in a state other than awake. On the desktop, sleep is
-// simulated: Sleep() records that the device is asleep, and the desktop
-// application ends the run. When Power is held, the application begins a
-// new run as if after a deep sleep (app/desktop/main.cpp).
+// running on. What each device reads of its battery and its USB power, which
+// devices can be put to sleep, and how each spends idle time are in
+// docs/power.md. On the desktop, sleep is simulated: Sleep() records that
+// the device is asleep, and the desktop application ends the run. When
+// Power is held, the application begins a new run as if after a deep sleep
+// (app/desktop/main.cpp).
 //
 // The desktop has no battery. There the BN_BATTERY_MV environment variable
 // sets the voltage that the battery reads (4000 if not set), and
@@ -138,11 +144,14 @@ core::Light* SystemLight() noexcept;
 void WaitForTurn(bool idle) noexcept;
 
 // Short name of the port, for the boot banner and diagnostics: on a device,
-// the device found ("x4", "x3" or "t5").
+// the device found (DeviceFound()).
 const char* PortName() noexcept;
 
-// The device this is running on, as detected on the first call: "x4", "x3"
-// or "t5" on a device; on the desktop, the device it simulates (BN_DEVICE).
+// The device this is running on, as detected on the first call: on a
+// device, "x4", "x3", "t5", "papers3" or "metalio4plus". A firmware built
+// for one board that finds itself on another returns "not a t5", "not a
+// papers3" or "not a metalio4plus". On the desktop it is the device that the
+// desktop simulates (BN_DEVICE).
 const char* DeviceFound() noexcept;
 
 // How much PSRAM the heap makes available to an ordinary request (`new`,

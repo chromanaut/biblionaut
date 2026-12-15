@@ -6,9 +6,10 @@ namespace bn::reader {
 
 // A test that a build switch makes the firmware run on its device, to find
 // out how the device behaves. The storage check and the book check are two
-// of them. The application begins a check when it starts, and again at each
-// press of the Power button, and the check does a little of its work each
-// time the application gives it a turn.
+// of them. The application is given a check with App::Add(). It begins the
+// check when it starts, and again at each press of the Power button, and
+// the check does a little of its work each time the application gives it
+// a turn.
 //
 // The application begins, runs and destroys its checks only through this
 // interface, so that a firmware built without a check's switch does not
@@ -31,6 +32,11 @@ class DeviceCheck {
   // between its turns short, and the device does not sleep.
   virtual bool Working() const noexcept = 0;
 
+  // Whether the application begins the check at start even where storage
+  // is not ready, as it does for a check that still has something to
+  // report without a card. A press of Power begins every check, whatever
+  // storage answers.
+  virtual bool BeginsWithoutStorage() const noexcept { return false; }
   // Receives every button event that the application receives.
   virtual void OnInput(const core::InputEvent& /*event*/) noexcept {}
 };

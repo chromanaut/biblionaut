@@ -151,7 +151,7 @@ It is not idle while it counts the pages of the chapter shown ([The lines above 
 During the two seconds that a page rests before an import ahead, the device may sleep lightly; the loop still wakes every 30 ms, so the import begins on time.
 The viewer saves them half a second after it shows a page ([Where a book was left](book-viewer.md#where-a-book-was-left)), so the device stays awake for that half second, and a restart while it sleeps loses no page turned.
 
-At its start the application asks the device's port for light sleep (`App::StartLightSleep()`).
+At its start the application asks the device's port for light sleep (`App::StartLightSleep()`) if the screen it shows wants it (`Screen::WantsLightSleep()`), which only the book viewer does.
 It asks before the viewer starts and allocates its memory, because ESP-IDF on the X4 allocates room to keep the processor's state while the chip sleeps.
 The X4's port accepts.
 Every other port refuses, and its device stays awake while it shows a book.

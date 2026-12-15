@@ -117,7 +117,7 @@ So the paragraph setter hyphenates the words of a run of text with the table of 
   So a table added for another language needs no change here.
   A code that has no two-letter equivalent, such as `enm`, stays as it is.
 - **Each run of a chapter's text** is in one of the chapter's languages, given by its number, or in the book's own language ([Segments](segment.md)).
-  Where the book names no language, text in the book's own language counts as being in the application's default language, which the code that reads the book supplies (the application defines one where it assembles its parts, in `reader/src/app.cpp`).
+  Where the book names no language, text in the book's own language counts as being in the application's default language, which the code that reads the book supplies (the application defines one, `kDefaultLanguage` in `reader/src/built_in_tables.h`).
   Plain text, which names no language, is in the default language too.
 - **Text whose tag the importer did not keep** (a tag of more than 23 bytes, or a sixteenth language in one document) is in the language of the element it is inside ([Computed element styles](element-styles.md)), and is hyphenated in that language: nothing in the chapter records that a tag was dropped there.
 - **`ChapterHyphenators` decides once for each chapter** which hyphenator each of the chapter's 16 language numbers has: the first hyphenator whose table is of that language, or none.

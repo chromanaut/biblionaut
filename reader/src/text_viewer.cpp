@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <new>
 
-#include "built_in_tables.h"
-#include "log_line.h"
+#include "reader/built_in_tables.h"
+#include "reader/log_line.h"
 
 namespace bn::reader {
 

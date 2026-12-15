@@ -1,7 +1,7 @@
 // bn-bundle: builds a book's bundle, the file that the firmware imports a
 // book into, with the code that the firmware builds it with. It prints what
 // a bundle holds, and what the import check reports about one
-// (reader/import_check.h). It prints a chapter of a bundle as text, writes
+// (checks/import_check.h). It prints a chapter of a bundle as text, writes
 // a chapter from that text, and finds a place in a chapter (chapter.h). It
 // also prints which characters a book's chapters use, for bn-font
 // (characters.h).

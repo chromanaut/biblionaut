@@ -15,7 +15,7 @@
 #include "reader/device_check.h"
 #include "reader/pattern_viewer.h"
 
-namespace bn::reader {
+namespace bn::checks {
 
 // Records what the device does with its battery, to find out on a device
 // what one way of spending idle time costs compared with another. The
@@ -82,7 +82,7 @@ namespace bn::reader {
 //
 // It writes to the card only in /biblionaut-power, and removes nothing.
 // Used by one task. It is 1.6 KB.
-class PowerCheck final : public DeviceCheck {
+class PowerCheck final : public reader::DeviceCheck {
  public:
   struct Settings {
     core::PowerMode mode = core::PowerMode::kAwake;
@@ -126,9 +126,9 @@ class PowerCheck final : public DeviceCheck {
   // `startDetail` is what the hardware reports of the start beyond its
   // cause (hw::StartDetail()), which the check writes in the line after
   // the first. It must outlive the check.
-  PowerCheck(core::Storage& storage, core::Clock& clock, core::Power& power, core::Input& input, PatternViewer& viewer,
-             core::TraceStream& stream, core::StartCause startCause, const Settings& settings,
-             std::string_view startDetail = {}) noexcept;
+  PowerCheck(core::Storage& storage, core::Clock& clock, core::Power& power, core::Input& input,
+             reader::PatternViewer& viewer, core::TraceStream& stream, core::StartCause startCause,
+             const Settings& settings, std::string_view startDetail = {}) noexcept;
 
   PowerCheck(const PowerCheck&) = delete;
   PowerCheck& operator=(const PowerCheck&) = delete;
@@ -181,7 +181,7 @@ class PowerCheck final : public DeviceCheck {
   core::Clock& clock_;
   core::Power& power_;
   core::Input& input_;
-  PatternViewer& viewer_;
+  reader::PatternViewer& viewer_;
   core::TraceStream& stream_;
   core::StartCause startCause_;
   std::string_view startDetail_;
@@ -221,7 +221,7 @@ class PowerCheck final : public DeviceCheck {
   std::uint16_t percent_ = 0;
   std::int16_t countedOutMah_ = 0;
   // The level, as the application works it out.
-  BatteryLevel level_;
+  reader::BatteryLevel level_;
   bool hasGauge_ = false;  // The gauge has returned a reading since the start.
   std::uint64_t nextCurrentUs_ = 0;
   // Their values at the last line, or when the check last looked.
@@ -244,4 +244,4 @@ class PowerCheck final : public DeviceCheck {
   std::uint32_t tailNumber_ = 0;
 };
 
-}  // namespace bn::reader
+}  // namespace bn::checks

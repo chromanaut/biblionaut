@@ -1,16 +1,20 @@
-#include "reader/storage_check.h"
+#include "checks/storage_check.h"
 
 #include <algorithm>
 #include <array>
+#include <new>
 #include <span>
 #include <string_view>
 #include <utility>
 
+#include "added.h"
+#include "checks/setup.h"
 #include "core/metrics.h"
 #include "core/trace.h"
+#include "reader/app.h"
 #include "reader/trace_ids.h"
 
-namespace bn::reader {
+namespace bn::checks {
 
 namespace {
 
@@ -412,13 +416,13 @@ void StorageCheck::Finish(bool passed) noexcept {
   state_ = passed ? State::kPassed : State::kFailed;
   step_ = Step::kNone;
   storageCheck.Set(passed ? 1 : 0);
-  BN_TRACE_TOP_SPAN_SINCE(kSpanStorageCheck, beganTrace_, passed ? 1 : 0);
+  BN_TRACE_TOP_SPAN_SINCE(reader::kSpanStorageCheck, beganTrace_, passed ? 1 : 0);
 }
 
 void StorageCheck::Fail(StorageStatus status) noexcept {
   failedStep_ = step_;
   failedStatus_ = status;
-  BN_TRACE_INSTANT(kInstantStorageCheckFailed,
+  BN_TRACE_INSTANT(reader::kInstantStorageCheckFailed,
                    (std::uint32_t{std::to_underlying(step_)} * 100U) + std::uint32_t{std::to_underlying(status)});
   // Leaves as little behind as possible, and checks none of the results.
   file_.Close();
@@ -435,4 +439,8 @@ void StorageCheck::Fail(StorageStatus status) noexcept {
   Finish(false);
 }
 
-}  // namespace bn::reader
+const StorageCheck* CheckStorage(reader::App& app) noexcept {
+  return Added(app, new (std::nothrow) StorageCheck(app.Device().storage));
+}
+
+}  // namespace bn::checks

@@ -9,7 +9,7 @@
 #include "core/storage.h"
 #include "reader/device_check.h"
 
-namespace bn::reader {
+namespace bn::checks {
 
 // Exercises storage, to find out on a device whether the card is reliable
 // and how fast it is:
@@ -36,7 +36,7 @@ namespace bn::reader {
 // of each read and write of the card in the trace.
 //
 // Used by one task. It is about 9 KB, most of it buffers.
-class StorageCheck final : public DeviceCheck {
+class StorageCheck final : public reader::DeviceCheck {
  public:
   enum class State : std::uint8_t {
     kIdle,  // Never run.
@@ -133,4 +133,4 @@ class StorageCheck final : public DeviceCheck {
   core::FileReplacement replacement_;
 };
 
-}  // namespace bn::reader
+}  // namespace bn::checks

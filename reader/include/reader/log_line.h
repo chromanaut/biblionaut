@@ -8,7 +8,8 @@
 
 #include "core/trace_stream.h"
 
-// The device checks write their lines of log text with this.
+// The application, its screens and the device checks (checks/) write their
+// lines of log text with this.
 
 namespace bn::reader {
 

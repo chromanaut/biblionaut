@@ -7,7 +7,7 @@
 
 #include "core/storage.h"
 #include "epub/bundle.h"
-#include "log_line.h"
+#include "reader/log_line.h"
 
 namespace bn::reader {
 

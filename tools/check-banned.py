@@ -30,8 +30,8 @@ The compiler cannot enforce that, so this script does:
     std:: that this script looks for.
 
 The script ignores comments and string literals, so code may still mention
-these names. It does not check the reader application, the hardware layer,
-the tools or the tests.
+these names. It does not check the reader application, the device checks,
+the hardware layer, the tools or the tests.
 
 Usage: tools/check-banned.py [ROOT]    (ROOT defaults to the repository)
 """

@@ -916,7 +916,7 @@ bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& wal
 }
 
 // The results of walking chapters in each way, as the pages check reports them
-// (reader/pages_check.h): down, up and entered.
+// (checks/pages_check.h): down, up and entered.
 struct Figured {
   std::size_t chapters = 0;
   std::uint64_t blocks = 0;

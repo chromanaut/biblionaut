@@ -169,7 +169,7 @@ This project has not found the cause.
 
 ## Keeping a record of the battery
 
-A firmware built with `-DBN_POWER_CHECK=awake`, `light` or `clock` puts the device in that mode and records what happens to its battery (`reader/power_check.h`), so that one mode can be compared with another.
+A firmware built with `-DBN_POWER_CHECK=awake`, `light` or `clock` puts the device in that mode and records what happens to its battery (`checks/power_check.h`), so that one mode can be compared with another.
 For each mode, you charge the device, unplug it, and leave it.
 `awake` leaves the firmware's power settings as they are in a build without the check.
 `light` and `clock` need ESP-IDF's power management, which every firmware of the X4 and the X3 has.

@@ -154,11 +154,11 @@ class App {
   std::uint64_t UptimeUs() const noexcept;
 
   const PatternViewer& Viewer() const noexcept { return viewer_; }
-  // The same viewer, for a check that drives it (reader/power_check.h).
+  // The same viewer, for a check that drives it (checks/power_check.h).
   PatternViewer& Viewer() noexcept { return viewer_; }
 
   // The services the application was given, for whatever sets up a check or
-  // a screen for it (reader/checks.h, reader/viewers.h).
+  // a screen for it (checks/setup.h, reader/viewers.h).
   const Services& Device() const noexcept { return services_; }
   // The stream that carries trace, log text and metrics to the serial line.
   // The checks and the screens log through it.
@@ -176,7 +176,7 @@ class App {
   // this call on, and destroys the check when it is destroyed itself.
   // Returns false if `check` is null. Returns false, and destroys the check,
   // if the application already has kMostChecks checks. Call before Start().
-  // reader/checks.h sets up each of the checks this way.
+  // checks/setup.h sets up each of the checks this way.
   [[nodiscard]] bool Add(DeviceCheck* check) noexcept;
 
   // Gives the application a screen to show in place of the test pattern

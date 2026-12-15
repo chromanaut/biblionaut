@@ -21,7 +21,7 @@
 #include "reader/device_check.h"
 #include "reader/storage_meter.h"
 
-namespace bn::reader {
+namespace bn::checks {
 
 // Reads every book on the card from end to end, to find out on a device
 // whether the ZIP reader, the inflater, the XML parser and the package
@@ -96,7 +96,7 @@ namespace bn::reader {
 // the names of its sheets, a document's `<style>` text, and the CSS
 // reader. If the check cannot allocate the block, it logs that and finds
 // no document's sheets.
-class BookCheck final : public DeviceCheck {
+class BookCheck final : public reader::DeviceCheck {
  public:
   enum class State : std::uint8_t {
     kIdle,  // Never run.
@@ -264,7 +264,7 @@ class BookCheck final : public DeviceCheck {
   bool FindsStyles() const noexcept { return styles_ != nullptr; }
 
  private:
-  using Meter = StorageMeter;
+  using Meter = reader::StorageMeter;
 
   // Feeds the XML parser the entry that the check is reading. It reads the
   // entry a chunk at a time, exactly as reading the entry out does, and
@@ -442,4 +442,4 @@ class BookCheck final : public DeviceCheck {
   std::uint32_t stylesChecksum_ = 0;
 };
 
-}  // namespace bn::reader
+}  // namespace bn::checks

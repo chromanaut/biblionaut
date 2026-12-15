@@ -1,4 +1,4 @@
-#include "reader/power_check.h"
+#include "checks/power_check.h"
 
 #include <gtest/gtest.h>
 
@@ -21,12 +21,12 @@
 
 namespace {
 
+using bn::checks::PowerCheck;
 using bn::core::Button;
 using bn::core::InputEventKind;
 using bn::core::PowerMode;
 using bn::core::StorageStatus;
-using bn::reader::PowerCheck;
-using State = bn::reader::PowerCheck::State;
+using State = bn::checks::PowerCheck::State;
 
 constexpr std::uint64_t kSecond = 1'000'000;
 constexpr std::uint64_t kMinute = 60 * kSecond;

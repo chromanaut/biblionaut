@@ -1,4 +1,4 @@
-#include "reader/import_check.h"
+#include "checks/import_check.h"
 
 #include <gtest/gtest.h>
 
@@ -51,6 +51,7 @@ std::string Imported(const std::string& epub, const std::string& folder = "/impo
   return folder + "/" + bn::reader::BundleName(epub);
 }
 
+using bn::checks::ImportCheck;
 using bn::core::BlockFile;
 using bn::core::OpenMode;
 using bn::core::StorageStatus;
@@ -59,7 +60,6 @@ using bn::epub::BundleChapter;
 using bn::epub::BundleStatus;
 using bn::epub::ChapterState;
 using bn::epub::kBudgetWithoutPsram;
-using bn::reader::ImportCheck;
 using bn::test::BookOfEveryKind;
 using bn::test::Epub;
 using bn::test::FakeStorage;

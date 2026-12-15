@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the paragraphs of EPUB books to a file, for the layout check.
 
-The layout check (reader/layout_check.h) lays out the text at
+The layout check (checks/layout_check.h) lays out the text at
 /layout/paragraphs.txt on a device's card in lines, and `bn-lines` lays out
 the same file on a computer, so that the two can be compared. This script
 builds that file from books: every document of each book's spine, in

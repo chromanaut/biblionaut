@@ -20,8 +20,10 @@
 #include "reader/storage_meter.h"
 
 namespace bn::reader {
-
 class LogLine;
+}  // namespace bn::reader
+
+namespace bn::checks {
 
 // Imports the books on a device's card, to find out on the device what
 // importing costs there and whether it produces what the desktop's
@@ -100,7 +102,7 @@ class LogLine;
 //
 // Used by one task. It is the importer and 4 KB more: 177 KB on a device
 // without PSRAM, and more with a larger budget; too big for a stack.
-class ImportCheck final : public DeviceCheck {
+class ImportCheck final : public reader::DeviceCheck {
  public:
   enum class State : std::uint8_t {
     kIdle,  // Never run.
@@ -290,7 +292,7 @@ class ImportCheck final : public DeviceCheck {
   void TakeChapter() noexcept;
   // Puts line `index` of the current book's figures into `line`. Returns
   // false if there is no such line.
-  bool BookLine(std::size_t index, LogLine& line) const noexcept;
+  bool BookLine(std::size_t index, reader::LogLine& line) const noexcept;
   // Looks in the top directory next, if that is not where it has just
   // looked; otherwise ends the run.
   void LookInTopDirectoryOrFinish() noexcept;
@@ -307,7 +309,7 @@ class ImportCheck final : public DeviceCheck {
   std::string_view Path() const noexcept { return {path_.data(), pathLength_}; }
   std::string_view BundlePath() const noexcept { return {bundlePath_.data(), bundlePathLength_}; }
 
-  StorageMeter meter_;
+  reader::StorageMeter meter_;
   core::Clock& clock_;
   core::TraceStream& stream_;
   std::array<char, kMostFolder> folder_{};
@@ -376,7 +378,7 @@ class ImportCheck final : public DeviceCheck {
 
   // What imports the books, through the meter, and opens each bundle again
   // so that the check can read it back.
-  BookImporter importer_;
+  reader::BookImporter importer_;
   // The device's fonts image, if it has one that opens; the book's
   // characters, in the importer's memory for a chapter's characters; the
   // SegmentReader that reads them from a chapter's segment (in the
@@ -390,4 +392,4 @@ class ImportCheck final : public DeviceCheck {
   layout::FontCoverage coverage_;
 };
 
-}  // namespace bn::reader
+}  // namespace bn::checks

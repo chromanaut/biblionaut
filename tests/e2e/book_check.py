@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the book check, run by CTest.
 
-The book check (reader/book_check.h) is what a device runs to find out
+The book check (checks/book_check.h) is what a device runs to find out
 whether it can read the books on its card. Here the desktop application
 runs it over a folder that stands for the card, and the test compares what
 it reports with tools that share none of its code path: `bn-zip check`,

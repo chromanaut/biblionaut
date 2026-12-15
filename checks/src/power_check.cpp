@@ -1,12 +1,15 @@
-#include "reader/power_check.h"
+#include "checks/power_check.h"
 
 #include <algorithm>
+#include <new>
 #include <span>
 
-#include "log_line.h"
+#include "added.h"
+#include "checks/setup.h"
 #include "reader/app.h"
+#include "reader/log_line.h"
 
-namespace bn::reader {
+namespace bn::checks {
 
 namespace {
 
@@ -57,7 +60,7 @@ std::string_view KindName(core::InputEventKind kind) noexcept {
 
 // Adds a length of time to `line`: in seconds if it is a whole number of
 // them, as on a device, and otherwise in milliseconds.
-void AddDuration(LogLine& line, std::uint64_t us) noexcept {
+void AddDuration(reader::LogLine& line, std::uint64_t us) noexcept {
   if (us % 1'000'000 == 0) {
     line.Number(us / 1'000'000).Text(" s");
   } else {
@@ -95,7 +98,7 @@ class FilePath {
 }  // namespace
 
 PowerCheck::PowerCheck(core::Storage& storage, core::Clock& clock, core::Power& power, core::Input& input,
-                       PatternViewer& viewer, core::TraceStream& stream, core::StartCause startCause,
+                       reader::PatternViewer& viewer, core::TraceStream& stream, core::StartCause startCause,
                        const Settings& settings, std::string_view startDetail) noexcept
     : storage_(storage),
       clock_(clock),
@@ -144,9 +147,9 @@ void PowerCheck::Begin() noexcept {
     return;  // Still no card: the check has already logged that.
   }
 
-  LogLine line;
+  reader::LogLine line;
   line.Text("power check: version ")
-      .Text(Version())
+      .Text(reader::Version())
       .Text(", build ")
       .Text(core::PowerModeName(settings_.mode))
       .Text(", started by ")
@@ -186,7 +189,7 @@ void PowerCheck::Begin() noexcept {
 
 void PowerCheck::OpenFile() noexcept {
   const auto complain = [this](std::string_view what, core::StorageStatus status) {
-    LogLine line;
+    reader::LogLine line;
     line.Text("power check: the check has no file on the card: ")
         .Text(what)
         .Text(" (")
@@ -279,7 +282,7 @@ void PowerCheck::KeepTailOf(std::uint32_t number) noexcept {
 
 void PowerCheck::SendSomeOfTheTail() noexcept {
   for (int sent = 0; sent < kTailLinesPerTick && tailSent_ < tailLength_; ++sent) {
-    LogLine line;
+    reader::LogLine line;
     if (sent == 0 && tailNumber_ != 0) {
       line.Text("power check: the last lines of ").Text(FilePath(tailNumber_).View()).Text(":");
       Say(line.View());
@@ -311,7 +314,7 @@ void PowerCheck::Tick() noexcept {
   if (state_ == State::kClosing) {
     // The viewer is asleep once the panel has shown the screen, or has
     // failed; either way the panel has nothing more to do.
-    if (viewer_.CurrentState() != PatternViewer::State::kReady ||
+    if (viewer_.CurrentState() != reader::PatternViewer::State::kReady ||
         clock_.NowUs() - closingSinceUs_ >= kClosingAtMostUs) {
       state_ = State::kSwitchedOff;
       power_.SwitchOff();
@@ -327,7 +330,7 @@ void PowerCheck::Tick() noexcept {
   }
   ++turns_;
 
-  LogLine line;
+  reader::LogLine line;
   const bool external = power_.ExternalPower();
   if (external != external_) {
     external_ = external;
@@ -399,7 +402,7 @@ void PowerCheck::TurnPages(std::uint64_t now) noexcept {
   if (turning != turning_) {
     turning_ = turning;
     nextTurnUs_ = now;
-    LogLine line;
+    reader::LogLine line;
     line.Text("t=").Number(Seconds(now));
     if (turning) {
       line.Text(" the check turns a page every ");
@@ -426,7 +429,7 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
   const std::uint64_t interval = now - lastLineUs_;
   const std::uint64_t asleep = std::min(sleeping.asleepUs - sleepBefore_.asleepUs, interval);
 
-  LogLine line;
+  reader::LogLine line;
   line.Text("t=").Number(Seconds(now)).Text(" usb=").Number(external_ ? 1 : 0);
   line.Text(" mv=").Number(battery.millivolts).Text(" lo=").Number(battery.least).Text(" hi=").Number(battery.most);
   line.Text(" asleep_ms=").Number(asleep / 1000).Text(" awake_ms=").Number((interval - asleep) / 1000);
@@ -466,7 +469,7 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
     return;
   }
   // A panel that works shows the screen all black first.
-  const bool closing = viewer_.CurrentState() == PatternViewer::State::kReady;
+  const bool closing = viewer_.CurrentState() == reader::PatternViewer::State::kReady;
   line.Clear();
   line.Text("t=").Number(Seconds(now)).Text(" the battery has read too low on ").Number(kStopAfterLines);
   line.Text(closing ? " lines in a row: the check shows a black screen and switches the device off"
@@ -508,7 +511,7 @@ void PowerCheck::WriteGaugeLine(std::uint64_t now, const core::BatteryReading& b
   if (!hasGauge_ || currentAsks_ == 0) {
     return;  // No gauge, none that has answered yet, or no request to it since the last line.
   }
-  LogLine line;
+  reader::LogLine line;
   line.Text("t=").Number(Seconds(now)).Text(" gauge");
   if (currentReadings_ == 0) {
     line.Text(" unread");
@@ -554,7 +557,7 @@ void PowerCheck::Put(std::string_view line) noexcept {
     } else {
       storage_.Close(file_);
       file_ = core::kNoFile;
-      LogLine lost;
+      reader::LogLine lost;
       lost.Text("power check: the check cannot write its file (")
           .Text(core::StorageStatusName(status))
           .Text("). It sends its lines only on the stream.");
@@ -568,7 +571,7 @@ void PowerCheck::Say(std::string_view line) noexcept {
   // Lines of the record begin "t=". On the stream, the check marks them as
   // its own, as its other lines already are.
   if (line.starts_with("t=") || line.starts_with("| ")) {
-    LogLine marked;
+    reader::LogLine marked;
     marked.Text("power: ").Text(line);
     (void)stream_.SendText(marked.View());
     return;
@@ -576,4 +579,11 @@ void PowerCheck::Say(std::string_view line) noexcept {
   (void)stream_.SendText(line);
 }
 
-}  // namespace bn::reader
+const PowerCheck* CheckPower(reader::App& app, const PowerCheck::Settings& settings) noexcept {
+  const reader::Services& device = app.Device();
+  return Added(app, new (std::nothrow) PowerCheck(device.storage, device.clock, device.power, device.input,
+                                                  app.Viewer(), app.Stream(), device.startCause, settings,
+                                                  device.startDetail != nullptr ? device.startDetail : ""));
+}
+
+}  // namespace bn::checks

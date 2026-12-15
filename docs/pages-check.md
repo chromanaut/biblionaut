@@ -18,7 +18,7 @@ tools/idf --device x4 -DBN_PAGES_CHECK=ON build flash
 tools/idf --device x4 -DBN_PAGES_CHECK=OFF build flash     # back to the normal firmware
 ```
 
-For each bundle, in the order the card lists them, the check opens the bundle and then each chapter that has been imported, and lays out the chapter's pages four times (`reader/pages_check.h`).
+For each bundle, in the order the card lists them, the check opens the bundle and then each chapter that has been imported, and lays out the chapter's pages four times (`checks/pages_check.h`).
 
 1. **Down**, from the chapter's first line.
    Each page starts where the one before it ended, as it does when someone turns to the next page.

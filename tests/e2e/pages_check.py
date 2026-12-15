@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the pages check, run by CTest.
 
-A device runs the pages check (reader/pages_check.h) to measure how long
+A device runs the pages check (checks/pages_check.h) to measure how long
 it takes to lay out the pages of a book: the check lays out every
 chapter of the bundles in the book viewer's folder of bundles on the
 card in pages, in each of the ways that someone reading can reach a page. This test runs it in the

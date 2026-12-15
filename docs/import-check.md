@@ -19,7 +19,7 @@ In `/.biblionaut/bundles` they are the bundles the [book viewer](book-viewer.md)
 If the folder already holds a bundle of the same name, the check rebuilds it from scratch.
 The check touches nothing else in the folder, and no book.
 
-The check works as follows (`reader/import_check.h`).
+The check works as follows (`checks/import_check.h`).
 It finds the books as the [book check](book-check.md) finds them: every file whose name ends in `.epub` in `/books` and in each folder inside it, one level down and no further.
 If there is no `/books`, or `/books` holds no book, it searches the top directory and its folders instead.
 For each book:

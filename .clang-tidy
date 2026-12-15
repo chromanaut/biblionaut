@@ -83,7 +83,7 @@ Checks: >
   readability-static-accessed-through-instance,
   readability-suspicious-call-argument
 WarningsAsErrors: '*'
-HeaderFilterRegex: '.*/(core|hw|epub|draw|layout|reader|app|tools|tests)/.*'
+HeaderFilterRegex: '.*/(core|hw|epub|draw|layout|reader|checks|app|tools|tests)/.*'
 CheckOptions:
   # Interfaces declare a protected destructor and nothing else.
   cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true

@@ -27,8 +27,10 @@
 #include "reader/storage_meter.h"
 
 namespace bn::reader {
-
 class LogLine;
+}  // namespace bn::reader
+
+namespace bn::checks {
 
 // Times the pages of books on a device. The chapter pager
 // (layout/chapter_pager.h) lays out every chapter of every bundle in the
@@ -84,7 +86,7 @@ class LogLine;
 //
 // Used by one task. It is 64 KB, most of it the records of a page's lines
 // and the memory the setter works in: too big for a stack.
-class PagesCheck final : public DeviceCheck {
+class PagesCheck final : public reader::DeviceCheck {
  public:
   enum class State : std::uint8_t {
     kIdle,  // Never run.
@@ -99,7 +101,7 @@ class PagesCheck final : public DeviceCheck {
 
   // Where the bundles are on the card: the book viewer's bundles
   // (reader/card_paths.h).
-  static constexpr std::string_view kFolder = kBundleFolder;
+  static constexpr std::string_view kFolder = reader::kBundleFolder;
   // How the check lays out a page: as `bn-pages` does by default.
   static constexpr std::uint16_t kWidth = 1760;
   static constexpr std::uint16_t kHeight = 760;
@@ -241,7 +243,7 @@ class PagesCheck final : public DeviceCheck {
   // The counts when the check began a page, to subtract from the counts
   // when the page ends.
   struct Mark {
-    StorageMeter::Counts card;
+    reader::StorageMeter::Counts card;
     std::uint32_t blocksSet = 0;
     std::uint32_t headsRead = 0;
     std::uint32_t blocksFound = 0;
@@ -273,7 +275,7 @@ class PagesCheck final : public DeviceCheck {
   Mark Now() const noexcept;
   // Puts line `index` of the current bundle's figures into `line`. Returns
   // false if there is no such line.
-  bool BundleLine(std::size_t index, LogLine& line) const noexcept;
+  bool BundleLine(std::size_t index, reader::LogLine& line) const noexcept;
   // When the check cannot walk the current bundle: logs that, and
   // moves on to the next.
   void FailBundle(std::string_view why, std::string_view status) noexcept;
@@ -284,7 +286,7 @@ class PagesCheck final : public DeviceCheck {
   void Finish() noexcept;
   WayFigures& Current() noexcept { return bundle_.ways[way_]; }
 
-  StorageMeter meter_;
+  reader::StorageMeter meter_;
   core::Clock& clock_;
   core::TraceStream& stream_;
   std::span<const hyphenation::Patterns> tables_;
@@ -321,7 +323,7 @@ class PagesCheck final : public DeviceCheck {
   // What the check is opening, the card's counts when the opening began,
   // and how long it has taken.
   Opened opened_ = Opened::kNothing;
-  StorageMeter::Counts opening_;
+  reader::StorageMeter::Counts opening_;
   std::uint64_t openingUs_ = 0;
 
   // The current page.
@@ -355,4 +357,4 @@ class PagesCheck final : public DeviceCheck {
   layout::ChapterPager pager_;
 };
 
-}  // namespace bn::reader
+}  // namespace bn::checks

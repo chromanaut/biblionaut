@@ -6,11 +6,11 @@
 #include <optional>
 #include <string_view>
 
-#include "built_in_tables.h"
 #include "epub/memory_budget.h"
 #include "layout/reading_choices.h"
 #include "reader/app.h"
 #include "reader/book_viewer.h"
+#include "reader/built_in_tables.h"
 #include "reader/controls_viewer.h"
 #include "reader/drawing_viewer.h"
 #include "reader/text_viewer.h"

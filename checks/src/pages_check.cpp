@@ -1,15 +1,20 @@
-#include "reader/pages_check.h"
+#include "checks/pages_check.h"
 
 #include <algorithm>
 #include <new>
 #include <utility>
 
+#include "added.h"
+#include "checks/setup.h"
 #include "core/metrics.h"
 #include "core/trace.h"
-#include "log_line.h"
+#include "hyphenation/built_in.h"
+#include "reader/app.h"
+#include "reader/built_in_tables.h"
+#include "reader/log_line.h"
 #include "reader/trace_ids.h"
 
-namespace bn::reader {
+namespace bn::checks {
 
 namespace {
 
@@ -264,7 +269,7 @@ PagesCheck::Mark PagesCheck::Now() const noexcept {
 // ---- The table and the folder ----
 
 void PagesCheck::OpenTable() noexcept {
-  LogLine line;
+  reader::LogLine line;
   line.Text("pages check: pages ")
       .Number(kWidth)
       .Text(" quarter pixels wide and ")
@@ -307,7 +312,7 @@ void PagesCheck::OpenFolder() noexcept {
   const StorageStatus status = meter_.OpenDirectory(kFolder, listing_);
   if (status != StorageStatus::kOk) {
     listing_ = core::kNoDirectory;
-    LogLine why;
+    reader::LogLine why;
     why.Text("The check cannot list ").Text(kFolder);
     Fail(why.View(), core::StorageStatusName(status));
     return;
@@ -332,7 +337,7 @@ void PagesCheck::NextBundle() noexcept {
   core::FileInfo info;
   const StorageStatus status = meter_.NextInDirectory(listing_, name, length, info);
   if (status != StorageStatus::kOk) {
-    LogLine why;
+    reader::LogLine why;
     why.Text("The listing of ").Text(kFolder).Text(" stopped");
     Fail(why.View(), core::StorageStatusName(status));
     return;
@@ -341,7 +346,7 @@ void PagesCheck::NextBundle() noexcept {
     meter_.CloseDirectory(listing_);
     listing_ = core::kNoDirectory;
     if (bundles_ == 0) {
-      LogLine why;
+      reader::LogLine why;
       why.Text(kFolder).Text(" holds no bundle");
       Fail(why.View(), {});
       return;
@@ -427,7 +432,7 @@ void PagesCheck::NextChapter() noexcept {
   opening_ = meter_.Now();
   openingUs_ = 0;
   opened_ = Opened::kChapter;
-  LogLine what;
+  reader::LogLine what;
   if (const BundleStatus status = book_.ReadChapter(chapter_, record_); status != BundleStatus::kOk) {
     what.Text("The check cannot read the record of chapter ").Number(chapter_);
     FailBundle(what.View(), epub::BundleStatusName(status));
@@ -450,7 +455,7 @@ void PagesCheck::OpenChapter() noexcept {
     return;
   }
   if (reader_.Status() != SegmentStatus::kOk) {
-    LogLine what;
+    reader::LogLine what;
     what.Text("The check cannot open chapter ").Number(chapter_);
     FailBundle(what.View(), epub::SegmentStatusName(reader_.Status()));
     return;
@@ -547,7 +552,7 @@ void PagesCheck::Page() noexcept {
 void PagesCheck::TakePage() noexcept {
   pageBegun_ = false;
   if (pager_.Status() != PagerStatus::kOk) {
-    LogLine what;
+    reader::LogLine what;
     what.Text("chapter ")
         .Number(chapter_)
         .Text(", ")
@@ -614,7 +619,7 @@ void PagesCheck::TakePage() noexcept {
     return;
   }
   if (way_ == kUp ? !Before(next, place_) : !Before(place_, next)) {
-    LogLine what;
+    reader::LogLine what;
     what.Text("chapter ")
         .Number(chapter_)
         .Text(", ")
@@ -632,7 +637,7 @@ void PagesCheck::TakePage() noexcept {
 
 // ---- What the check logs ----
 
-bool PagesCheck::BundleLine(std::size_t index, LogLine& line) const noexcept {
+bool PagesCheck::BundleLine(std::size_t index, reader::LogLine& line) const noexcept {
   line.Clear();
   if (index == 0) {
     line.Text("pages check: bundle ")
@@ -780,7 +785,7 @@ bool PagesCheck::BundleLine(std::size_t index, LogLine& line) const noexcept {
 }
 
 void PagesCheck::SayBundle() noexcept {
-  LogLine line;
+  reader::LogLine line;
   if (BundleLine(count_, line)) {
     (void)stream_.SendText(line.View());
     ++count_;
@@ -806,12 +811,12 @@ void PagesCheck::EndBundle() noexcept {
   bundlesFailed_ += bundleAgrees_ ? 0U : 1U;
   book_.Close();
   file_.Close();
-  BN_TRACE_TOP_SPAN_SINCE(kSpanPagesCheckBundle, bundleBeganTrace_, bundleAgrees_ ? 1 : 0);
+  BN_TRACE_TOP_SPAN_SINCE(reader::kSpanPagesCheckBundle, bundleBeganTrace_, bundleAgrees_ ? 1 : 0);
   MoveTo(Step::kNextBundle);
 }
 
 void PagesCheck::FailBundle(std::string_view why, std::string_view status) noexcept {
-  LogLine line;
+  reader::LogLine line;
   line.Text("pages check: bundle ").Number(bundles_).Text(": FAILED. ");
   if (step_ == Step::kOpenBundle) {
     // The check has logged nothing about it yet, not even its name.
@@ -825,13 +830,13 @@ void PagesCheck::FailBundle(std::string_view why, std::string_view status) noexc
   reader_.Close();
   book_.Close();
   file_.Close();
-  BN_TRACE_TOP_SPAN_SINCE(kSpanPagesCheckBundle, bundleBeganTrace_, 0);
+  BN_TRACE_TOP_SPAN_SINCE(reader::kSpanPagesCheckBundle, bundleBeganTrace_, 0);
   yield_ = true;
   MoveTo(Step::kNextBundle);
 }
 
 void PagesCheck::Fail(std::string_view why, std::string_view status) noexcept {
-  LogLine line;
+  reader::LogLine line;
   line.Text("pages check: FAILED. ").Text(why);
   if (!status.empty()) {
     line.Text(": ").Text(status);
@@ -848,7 +853,7 @@ void PagesCheck::Finish() noexcept {
     listing_ = core::kNoDirectory;
   }
   const bool passed = bundlesFailed_ == 0;
-  LogLine line;
+  reader::LogLine line;
   if (bundles_ != 0) {
     line.Text("pages check: ")
         .Count(bundles_, " bundle, ", " bundles, ")
@@ -901,13 +906,19 @@ void PagesCheck::Finish() noexcept {
     longest = std::max(longest, totals_.ways[way].longestUs);
   }
   pagesCheck.Set(passed ? 1 : 0);
-  pagesDownUs.Set(Clamped(Each(totals_.ways[kDown].us, totals_.ways[kDown].pages)));
-  pagesUpUs.Set(Clamped(Each(totals_.ways[kUp].us, totals_.ways[kUp].pages)));
-  pagesEnteredUs.Set(Clamped(Each(totals_.ways[kEntered].us, totals_.ways[kEntered].pages)));
-  pagesLongestUs.Set(Clamped(longest));
-  BN_TRACE_TOP_SPAN_SINCE(kSpanPagesCheck, beganTrace_, passed ? 1 : 0);
+  pagesDownUs.Set(reader::Clamped(Each(totals_.ways[kDown].us, totals_.ways[kDown].pages)));
+  pagesUpUs.Set(reader::Clamped(Each(totals_.ways[kUp].us, totals_.ways[kUp].pages)));
+  pagesEnteredUs.Set(reader::Clamped(Each(totals_.ways[kEntered].us, totals_.ways[kEntered].pages)));
+  pagesLongestUs.Set(reader::Clamped(longest));
+  BN_TRACE_TOP_SPAN_SINCE(reader::kSpanPagesCheck, beganTrace_, passed ? 1 : 0);
   state_ = passed ? State::kPassed : State::kFailed;
   step_ = Step::kNone;
 }
 
-}  // namespace bn::reader
+const PagesCheck* CheckPages(reader::App& app) noexcept {
+  const reader::Services& device = app.Device();
+  return Added(app, new (std::nothrow) PagesCheck(device.storage, device.clock, app.Stream(), hyphenation::BuiltIn(),
+                                                  reader::kDefaultLanguage));
+}
+
+}  // namespace bn::checks

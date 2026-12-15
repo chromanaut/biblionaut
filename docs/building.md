@@ -287,12 +287,12 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_BOOK_VIEWER=ON`, plus `-DBN_BOOK_TOUR=ON` to step through them automatically | Shows the books in the bundles on the card, a page at a time, in the faces of the fonts image in the fonts partition | [The book viewer](book-viewer.md) |
 | `-DBN_CRASH_TEST=fault`, `abort`, `oom`, `stack` or `hang` | Crashes on purpose, to produce a crash report | [Diagnostics](diagnostics.md#crash-reports) |
 
-The book, storage, layout, pages and import checks are each a `reader::DeviceCheck` (`reader/device_check.h`).
+The book, storage, layout, pages and import checks are each a `reader::DeviceCheck` (`reader/device_check.h`), in a part of their own (`checks/`).
 No two of them can be combined, and the build rejects a pair, because each would interfere with the other on the card or in its timings.
 The power check is a `reader::DeviceCheck` too, and can be combined with any of them.
 None of them is in a normal firmware.
 The viewers are each a `reader::Screen` (`reader/screen.h`), which the firmware shows in place of the test pattern.
-An entry point sets up a check with its function in `reader/checks.h`, and a viewer with its function in `reader/viewers.h`.
+An entry point sets up a check with its function in `checks/setup.h`, and a viewer with its function in `reader/viewers.h`.
 The function allocates the check or the viewer and gives it to the application (`App::Add()`, `App::Show()`), which owns it from then on and calls it only through its interface.
 So the application names no check and no viewer, and a firmware built without a switch contains none of that switch's code.
 

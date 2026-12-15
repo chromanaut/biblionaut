@@ -3,8 +3,8 @@
 
 The desktop application runs two device checks over a folder that stands
 in for the card and holds the books of corpus/. First the import check
-(reader/import_check.h) builds each book's bundle and imports every chapter
-into it. Then the pages check (reader/pages_check.h) lays out the chapters
+(checks/import_check.h) builds each book's bundle and imports every chapter
+into it. Then the pages check (checks/pages_check.h) lays out the chapters
 of those bundles in pages, in each way that a reader can reach a page. The
 checks are the device's own code, and the application runs it as the
 device runs it, so what the checks count is what a device counts. Of the

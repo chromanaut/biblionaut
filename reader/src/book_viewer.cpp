@@ -19,8 +19,8 @@
 #include "epub/chapter_import.h"
 #include "hyphenation/built_in.h"
 #include "layout/reading_choices.h"
-#include "log_line.h"
 #include "reader/card_paths.h"
+#include "reader/log_line.h"
 #include "reader/settings_file.h"
 
 namespace bn::reader {

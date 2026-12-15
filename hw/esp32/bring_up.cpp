@@ -4,6 +4,7 @@
 #include <driver/i2c_master.h>
 #include <esp_err.h>
 #include <esp_heap_caps.h>
+#include <esp_private/esp_gpio_reserve.h>
 #include <esp_rom_sys.h>
 
 #include <array>
@@ -42,6 +43,11 @@ bool ReadI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, std::uint8_t
   const bool read = i2c_master_transmit_receive(device, &reg, 1, out, count, kBoardI2cTimeoutMs) == ESP_OK;
   i2c_master_bus_rm_device(device);
   return read;
+}
+
+esp_err_t ConfigurePinsAgain(const gpio_config_t& config) noexcept {
+  (void)esp_gpio_revoke(config.pin_bit_mask);
+  return gpio_config(&config);
 }
 
 void SayI2cAnswering(const char* board, i2c_master_bus_handle_t bus) noexcept {

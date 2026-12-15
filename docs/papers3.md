@@ -92,8 +92,8 @@ A refresh therefore:
 
 While GPIO46 is low, the lines that float for a moment before step 2 cannot move a pixel.
 
-On a PaperS3, a fast refresh of the test pattern took 274 to 280 ms and a full refresh 909 ms, where the T5 takes about 495 ms and 1,130 ms.
-Most of the difference is the voltages: the T5's power chip takes about 33 ms to bring them up and 180 ms to take them down, at every refresh.
+On a PaperS3, a fast refresh of the test pattern took 274 to 280 ms and a full refresh 909 ms, where the T5 takes about 495 ms and 1,130 ms until its voltages are down.
+Most of the difference is the voltages: the T5's power chip takes about 33 ms to bring them up and 180 ms to take them down, and only the first delays a page ([The panel](t5.md#the-panel)).
 Between 2 and 7 of a fast refresh's 4,320 rows stayed driven past their time ([The panel](t5.md#the-panel) explains why a row can).
 
 The panel is wider than it is tall, and the PaperS3 is read in portrait.

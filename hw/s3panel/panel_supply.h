@@ -9,7 +9,9 @@
 // Drive(), sends its frames, calls StopDriving(), stops the bus, and calls
 // Down(). So the lines are driven from just after Up() until just after
 // StopDriving(), and a board's implementation puts each of its steps on the
-// side of the bus that its circuit needs. Only the refresh task calls them.
+// side of the bus that its circuit needs. Between stopping the bus and
+// Down(), the refresh task copies an image and hands the refresh back to
+// the loop. Only the refresh task calls them.
 
 namespace bn::hw {
 

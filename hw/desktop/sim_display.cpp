@@ -318,7 +318,8 @@ bool SimDisplay::StartRefresh(core::RefreshMode mode) noexcept {
     durationUs = device_.times.halfRefreshUs;
     span = kSpanRefreshHalf;
   }
-  // Every refresh lowers the voltages at its end, as part of the refresh.
+  // On the device, the voltages go down after every refresh, once it has been
+  // reported finished. The simulation leaves that time out.
   Finish(durationUs, span, hw::AfterRefresh::kPowerOff, Refresh{.mode = mode});
   return true;
 }

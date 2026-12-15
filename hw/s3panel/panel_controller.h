@@ -10,6 +10,7 @@
 
 #include "core/display.h"
 #include "core/trace.h"
+#include "esp32/loop.h"
 #include "hw/handoff.h"
 #include "hw/level_controller.h"
 #include "hw/level_frames.h"
@@ -26,14 +27,22 @@
 // itself (s3panel/panel_bus.h, hw/frame_clock.h). So this class keeps the
 // image the panel shows and the next one in PSRAM, at two bits per pixel,
 // and a dedicated task on the second core sends a refresh from them. The
-// task brings the panel's power up (s3panel/panel_supply.h), sends the
-// frames of the refresh's phases, and switches the power off. In each
-// frame, a table drives each pixel from its level in one image to its level
-// in the other (hw/level_frames.h, LevelPhasesFor()). The task then copies
-// the next image over the one shown. Busy() is true until the task has
-// finished, and nothing writes to the images meanwhile: a Handoff
-// (hw/handoff.h) passes the refresh to the task and back, and while the task
-// holds the refresh, the images belong to the task.
+// task brings the panel's power up (s3panel/panel_supply.h) and sends the
+// frames of the refresh's phases. In each frame, a table drives each pixel
+// from its level in one image to its level in the other
+// (hw/level_frames.h, LevelPhasesFor()). The task then copies the next
+// image over the one shown. Busy() is true until then, and nothing writes
+// to the images meanwhile: a Handoff (hw/handoff.h) passes the refresh to
+// the task and back, and while the task holds the refresh, the images
+// belong to the task.
+//
+// The task takes the power down after it has handed the refresh back, so
+// Busy() does not wait for the voltages to fall. A refresh that is passed to
+// the task meanwhile begins when they have. The task never keeps the power
+// up for the next refresh: on the E-Ink 4 Plus, that left the picture grainy
+// (docs/metalio4plus.md). The power and the bus belong to the task at all
+// times, and nothing else uses them. Sleep() waits until the task has taken
+// the power down.
 //
 // It works only on the board it was made for: Start() fails on any other.
 
@@ -74,6 +83,15 @@ class S3PanelController final : public LevelController {
   std::uint32_t LastLateRows() const noexcept { return refresh_.LastResult().lateRows; }
 
  private:
+  // What the loop hands the refresh task: a refresh of `mode`, or a request
+  // that does nothing. The task takes a request only once the power of the
+  // refresh before it is down, so Sleep() passes one that does nothing and
+  // waits until it comes back.
+  struct Request {
+    bool refresh = false;
+    core::RefreshMode mode = core::RefreshMode::kFull;
+  };
+
   // The result of a refresh: whether it was sent, and how many of its rows
   // were driven past their time.
   struct RefreshResult {
@@ -82,9 +100,12 @@ class S3PanelController final : public LevelController {
   };
 
   static void Work(void* self) noexcept;
-  // Runs on the refresh task: one refresh of `mode`, bringing the power up
-  // and down.
+  // The next two run on the refresh task.
+  // One refresh of `mode`. It brings the power up, and leaves it up for
+  // PowerDown(), whether or not the refresh was sent.
   RefreshResult Refresh(core::RefreshMode mode) noexcept;
+  // Takes the power down, if Refresh() left it up.
+  void PowerDown() noexcept;
   // Returns the number of rows driven past their time.
   std::uint32_t SendPhases(std::span<const LevelPhase> phases) noexcept;
 
@@ -103,10 +124,20 @@ class S3PanelController final : public LevelController {
   TaskHandle_t task_ = nullptr;
   bool started_ = false;
 
-  // The refresh, which StartRefresh() passes to the task and the task passes
-  // back when it is over. The images and the rows of codes go with it: they
-  // belong to the task while it holds the refresh.
-  Handoff<core::RefreshMode, RefreshResult> refresh_;
+  // The request, which StartRefresh() or Sleep() passes to the task and the
+  // task passes back when it is over. The images and the rows of codes go
+  // with it: they belong to the task while it holds the request.
+  Handoff<Request, RefreshResult> refresh_;
+
+  // The refresh task's own: whether the panel's power is up, and the last
+  // refresh's result, which the task hands back again with a request that
+  // does nothing.
+  bool powerUp_ = false;
+  RefreshResult lastResult_;
+  // Keeps the chip awake while the power is up: once the refresh is handed
+  // back, the loop may become idle before the voltages have fallen, and a
+  // firmware with power management could sleep then.
+  AwakeHold awake_{"panel"};
 
   // The refresh in progress, for its trace span when Busy() detects its end.
   bool spanOpen_ = false;

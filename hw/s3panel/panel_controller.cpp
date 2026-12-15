@@ -94,7 +94,7 @@ bool S3PanelController::StartRefresh(core::RefreshMode mode) noexcept {
   if (!started_ || Busy()) {
     return false;
   }
-  if (!refresh_.Give(mode)) {
+  if (!refresh_.Give({.refresh = true, .mode = mode})) {
     return false;
   }
   busySpan_ = SpanFor(mode);
@@ -111,7 +111,7 @@ bool S3PanelController::Busy() noexcept {
   if (spanOpen_) {
     spanOpen_ = false;
     // The power goes down after every refresh, and the span's argument
-    // records that.
+    // records that. The span itself ends before the power goes down.
     BN_TRACE_TOP_SPAN_SINCE(busySpan_, busySince_, 1);
     BN_TRACE_INSTANT(kInstantPanelLateRows, refresh_.LastResult().lateRows);
   }
@@ -122,8 +122,15 @@ bool S3PanelController::Sleep() noexcept {
   if (Busy()) {
     return false;
   }
-  // The panel's power is off after every refresh. The images are abandoned,
-  // and Start() fills them with white again.
+  // The task may still be taking the power down after the last refresh:
+  // waits until it has, which takes half a second at most.
+  if (started_ && refresh_.Give({.refresh = false, .mode = core::RefreshMode::kFull})) {
+    xTaskNotifyGive(task_);
+    while (refresh_.Busy()) {
+      vTaskDelay(1);
+    }
+  }
+  // The images are abandoned, and Start() fills them with white again.
   started_ = false;
   return true;
 }
@@ -132,23 +139,36 @@ void S3PanelController::Work(void* self) noexcept {
   auto* panel = static_cast<S3PanelController*>(self);
   for (;;) {
     (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    // Takes the refresh, if one was passed: the refresh and the images
-    // belong to this task until it finishes.
-    if (const std::optional<core::RefreshMode> mode = panel->refresh_.Take()) {
-      panel->refresh_.Done(panel->Refresh(*mode));
-      // The loop learns that the refresh has finished when its wait ends.
-      // Waking the loop lets it continue with the panel at once, not after
-      // the rest of its pause.
-      WakeLoop();
+    // Takes the request, if one was passed: the request and the images
+    // belong to this task until it hands the request back.
+    const std::optional<Request> request = panel->refresh_.Take();
+    if (!request.has_value()) {
+      continue;
     }
+    if (request->refresh) {
+      panel->lastResult_ = panel->Refresh(request->mode);
+    }
+    panel->refresh_.Done(panel->lastResult_);
+    // The loop learns that the refresh has finished when its wait ends.
+    // Waking the loop lets it continue with the panel at once, not after
+    // the rest of its pause.
+    WakeLoop();
+    // Taking the power down needs neither the images nor the rows of codes,
+    // which the loop may be using again by now.
+    panel->PowerDown();
   }
 }
 
 S3PanelController::RefreshResult S3PanelController::Refresh(core::RefreshMode mode) noexcept {
   RefreshResult result;
-  if (!supply_.Up()) {
+  const std::uint32_t upSince = BN_TRACE_NOW();
+  const bool up = supply_.Up();
+  BN_TRACE_TOP_SPAN_SINCE(kSpanPanelPowerOn, upSince, 0);
+  if (!up) {
     return result;  // Up() switches everything off again when it fails.
   }
+  powerUp_ = true;
+  awake_.Hold();
   // Puts the bus's interrupt on the other core, so that it never holds the
   // gate clock high past a row's time (docs/t5.md).
   const bool sent = bus_.Start(shape_.clockHz, S3PanelBus::InterruptCore::kOther) && supply_.Drive();
@@ -157,7 +177,6 @@ S3PanelController::RefreshResult S3PanelController::Refresh(core::RefreshMode mo
   }
   supply_.StopDriving();
   bus_.Stop();
-  supply_.Down();
   if (sent) {
     // The panel now shows the next image. A refresh that was not sent
     // leaves both images unchanged.
@@ -165,6 +184,17 @@ S3PanelController::RefreshResult S3PanelController::Refresh(core::RefreshMode mo
   }
   result.sent = sent;
   return result;
+}
+
+void S3PanelController::PowerDown() noexcept {
+  if (!powerUp_) {
+    return;
+  }
+  const std::uint32_t downSince = BN_TRACE_NOW();
+  supply_.Down();
+  BN_TRACE_TOP_SPAN_SINCE(kSpanPanelPowerOff, downSince, 0);
+  powerUp_ = false;
+  awake_.Release();
 }
 
 std::uint32_t S3PanelController::SendPhases(std::span<const LevelPhase> phases) noexcept {

@@ -2,6 +2,7 @@
 
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
+#include <esp_err.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -44,6 +45,17 @@ bool AddI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, i2c_master_de
 // answer.
 bool ReadI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, std::uint8_t reg, std::uint8_t* out,
                  std::size_t count) noexcept;
+
+// Configures pins as gpio_config() does, for pins that the firmware has
+// configured before. ESP-IDF's GPIO driver records every pin that
+// gpio_config() makes an output, keeps the record when the pin becomes an
+// input again, and logs a warning for each recorded pin at every later
+// gpio_config(). A panel's bus configures its pins at every refresh, from
+// the refresh task, and the warnings would reach the console in the middle
+// of the frames that the loop sends in the diagnostic stream. This function
+// clears the driver's record of the pins first, so the driver logs nothing.
+// Only for pins that no other driver uses.
+esp_err_t ConfigurePinsAgain(const gpio_config_t& config) noexcept;
 
 // Logs which addresses answer on `bus`.
 void SayI2cAnswering(const char* board, i2c_master_bus_handle_t bus) noexcept;

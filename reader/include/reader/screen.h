@@ -6,8 +6,9 @@ namespace bn::reader {
 
 // Something that has the panel and the buttons in place of the test
 // pattern, such as the drawing viewer (reader/drawing_viewer.h). The
-// application calls a screen only through this interface, so that a build
-// that requests no screen contains none of its code.
+// application is given one with App::Show(), and calls it only through
+// this interface, so that a build that requests no screen contains none
+// of its code.
 class Screen {
  public:
   virtual ~Screen() = default;
@@ -35,6 +36,11 @@ class Screen {
   // half done. The device may then sleep lightly between turns (App::Idle()).
   // A screen that does not say so keeps the device awake while it runs.
   virtual bool Idle() const noexcept { return false; }
+  // Whether the application should ask the device to sleep lightly while
+  // the screen is idle (core::PowerMode::kLightSleep). The application asks
+  // once, before Start(): a port may allocate memory for light sleep, and
+  // gets it before the screen allocates the rest of its own.
+  virtual bool WantsLightSleep() const noexcept { return false; }
   // Whether it handles a finger's events (core::InputEventKind::kTouch and
   // the moves and the lift after it) itself. To a screen that does not, the
   // application passes the press and the release of the button that a touch

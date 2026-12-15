@@ -1,5 +1,6 @@
-# reader: the application. It holds App, which runs the screen or the check
-# that a build requests; the screens (the test pattern, and the viewers of
+# reader: the application. It holds App, which runs the screen or the checks
+# that it is given; the functions that set up each check and each viewer in
+# it (checks.h, viewers.h); the screens (the test pattern, and the viewers of
 # drawings, text and books); the books a viewer shows, and the code that
 # finds and draws a book's page; the code that shows a page from the list
 # of its glyphs and its pictures; and the device checks. It uses every other
@@ -17,6 +18,7 @@ add_library(bn_reader STATIC
   src/book_viewer.cpp
   src/built_in_tables.cpp
   src/chapter_titles.cpp
+  src/checks.cpp
   src/controls.cpp
   src/controls_viewer.cpp
   src/drawing_viewer.cpp
@@ -37,7 +39,8 @@ add_library(bn_reader STATIC
   src/shelf_importer.cpp
   src/storage_check.cpp
   src/storage_meter.cpp
-  src/text_viewer.cpp)
+  src/text_viewer.cpp
+  src/viewers.cpp)
 target_include_directories(bn_reader PUBLIC include)
 target_compile_definitions(bn_reader PRIVATE BN_VERSION_STRING="${BN_VERSION_STRING}")
 # The reader's headers include headers of every part listed as PUBLIC: many

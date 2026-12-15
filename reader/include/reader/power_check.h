@@ -146,6 +146,10 @@ class PowerCheck final : public DeviceCheck {
     return (state_ == State::kRunning && holdingAwake_) || state_ == State::kClosing;
   }
 
+  // The check begins without a card: it still reports what it finds on the
+  // stream.
+  bool BeginsWithoutStorage() const noexcept override { return true; }
+
   void OnInput(const core::InputEvent& event) noexcept override;
 
   State CurrentState() const noexcept { return state_; }

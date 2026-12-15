@@ -22,9 +22,9 @@
 namespace bn::reader {
 
 // What the application shows in place of the test pattern when it is asked to
-// (App::ViewControls()): a page of controls (reader/controls.h) that sets
-// nothing, for trying the controls on a panel, with the buttons and with a
-// finger, apart from the screens that use them. It has two sliders:
+// (ViewControls(), reader/viewers.h): a page of controls (reader/controls.h)
+// that sets nothing, for trying the controls on a panel, with the buttons and
+// with a finger, apart from the screens that use them. It has two sliders:
 //
 //   Light     0 to 100, in steps of 5
 //   Warmth    0 to 10, in steps of 1

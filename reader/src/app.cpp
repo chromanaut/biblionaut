@@ -3,23 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <new>
 #include <utility>
 
-#include "built_in_tables.h"
 #include "core/metrics.h"
-#include "epub/memory_budget.h"
-#include "hyphenation/built_in.h"
 #include "log_line.h"
 #include "reader/actions.h"
-#include "reader/book_check.h"
-#include "reader/book_viewer.h"
-#include "reader/controls_viewer.h"
-#include "reader/drawing_viewer.h"
-#include "reader/import_check.h"
-#include "reader/layout_check.h"
-#include "reader/pages_check.h"
-#include "reader/text_viewer.h"
+#include "reader/screen.h"
 #include "reader/trace_ids.h"
 
 namespace bn::reader {
@@ -35,17 +24,6 @@ constexpr int kMaxFlushRounds = 64;
 constexpr int kMaxCrashPiecesPerTick = 4;
 // Most button events that one Tick() reads.
 constexpr int kMaxInputEventsPerTick = 16;
-// The power check's slot in checks_.
-constexpr std::size_t kPowerCheckSlot = 5;
-
-// The application's default language: the language it assumes for a book
-// that names none, and for plain text, which has none. A built-in table of
-// the same language, where there is one, hyphenates its text.
-constexpr std::string_view kDefaultLanguage = "en";
-
-// The margin the book viewer leaves around a page of a book's text, in
-// pixels, on every side: narrow, since the X4's frame matches its paper.
-constexpr std::uint16_t kBookMargin = 8;
 
 core::Counter appTicks{"app_ticks"};
 // Trace records overwritten in the ring before they could be sent.
@@ -90,125 +68,30 @@ App::~App() {
   }
 }
 
-void App::CheckStorage() noexcept {
-  if (storageCheck_ == nullptr) {
-    storageCheck_ = new (std::nothrow) StorageCheck(services_.storage);
-    checks_[0] = storageCheck_;
-  }
-}
-
-void App::CheckBooks(bool brief) noexcept {
-  if (bookCheck_ == nullptr) {
-    bookCheck_ = new (std::nothrow) BookCheck(services_.storage, services_.clock, stream_, brief);
-    checks_[1] = bookCheck_;
-  }
-}
-
-void App::CheckLayout() noexcept {
-  if (layoutCheck_ == nullptr) {
-    // Without a table on the card, the check uses the built-in table of the
-    // default language, since its text names no language of its own.
-    layoutCheck_ =
-        new (std::nothrow) LayoutCheck(services_.storage, services_.clock, stream_, BuiltInTableOf(kDefaultLanguage));
-    checks_[2] = layoutCheck_;
-  }
-}
-
-void App::CheckPages() noexcept {
-  if (pagesCheck_ == nullptr) {
-    // The built-in tables hyphenate words.
-    pagesCheck_ = new (std::nothrow)
-        PagesCheck(services_.storage, services_.clock, stream_, hyphenation::BuiltIn(), kDefaultLanguage);
-    checks_[3] = pagesCheck_;
-  }
-}
-
-void App::CheckImport(std::string_view folder) noexcept {
-  if (importCheck_ == nullptr) {
-    importCheck_ = new (std::nothrow) ImportCheck(services_.storage, services_.clock, stream_, folder,
-                                                  epub::BudgetForPsram(services_.heapPsramBytes), &services_.fonts);
-    // The check does not run without the memory it allocates beside itself.
-    if (importCheck_ != nullptr && !importCheck_->HasMemory()) {
-      delete importCheck_;
-      importCheck_ = nullptr;
-    }
-    checks_[4] = importCheck_;
-  }
-}
-
-void App::ViewDrawings(std::string_view folder, bool tour) noexcept {
-  if (screen_ == nullptr) {
-    drawingViewer_ =
-        new (std::nothrow) DrawingViewer(services_.display, services_.clock, services_.storage, stream_, folder);
-    if (drawingViewer_ != nullptr && tour) {
-      drawingViewer_->Tour();
-    }
-    screen_ = drawingViewer_;
-  }
-}
-
-void App::ViewText(bool tour) noexcept {
-  if (screen_ == nullptr) {
-    textViewer_ = new (std::nothrow)
-        TextViewer(services_.display, services_.clock, services_.storage, stream_, services_.fonts, kDefaultLanguage);
-    if (textViewer_ != nullptr && tour) {
-      textViewer_->Tour();
-    }
-    screen_ = textViewer_;
-  }
-}
-
-void App::ViewControls() noexcept {
-  if (screen_ == nullptr) {
-    controlsViewer_ = new (std::nothrow) ControlsViewer(services_.display, services_.clock, stream_, services_.fonts);
-    screen_ = controlsViewer_;
-  }
-}
-
-bool App::ViewBook(bool tour, std::string_view justify, std::optional<std::uint32_t> margin, bool lines) noexcept {
-  layout::Justification justification = layout::Justification::kRagged;
-  if (justify == "book") {
-    justification = layout::Justification::kAsTheBook;
-  } else if (justify == "justified") {
-    justification = layout::Justification::kJustified;
-  } else if (!justify.empty() && justify != "ragged") {
+bool App::Add(DeviceCheck* check) noexcept {
+  if (check == nullptr) {
     return false;
   }
-  if (screen_ == nullptr) {
-    const auto pixels = static_cast<std::uint16_t>(std::min<std::uint32_t>(margin.value_or(kBookMargin), 65535));
-    bookViewer_ =
-        new (std::nothrow) BookViewer(services_.display, services_.clock, services_.storage, stream_, services_.fonts,
-                                      kDefaultLanguage, pixels, epub::BudgetForPsram(services_.heapPsramBytes));
-    if (bookViewer_ != nullptr && tour) {
-      bookViewer_->Tour();
+  for (DeviceCheck*& slot : checks_) {
+    if (slot == nullptr) {
+      slot = check;
+      return true;
     }
-    if (bookViewer_ != nullptr) {
-      bookViewer_->PageLines(lines);
-      bookViewer_->ShowBattery(&battery_);
-      bookViewer_->UseLight(services_.light);
-    }
-    if (bookViewer_ != nullptr) {
-      // An alignment asked for wins over the one the settings keep.
-      if (!justify.empty()) {
-        bookViewer_->Justify(justification);
-      }
-      // Without PSRAM, the importer does not fit beside the viewer.
-      if (services_.heapPsramBytes < epub::kLeastPsramBytes) {
-        bookViewer_->GiveUpMemoryToImport();
-      }
-    }
-    screen_ = bookViewer_;
   }
-  return true;
+  delete check;
+  return false;
 }
 
-void App::CheckPower(const PowerCheck::Settings& settings) noexcept {
-  if (powerCheck_ == nullptr) {
-    powerCheck_ = new (std::nothrow)
-        PowerCheck(services_.storage, services_.clock, services_.power, services_.input, viewer_, stream_,
-                   services_.startCause, settings, services_.startDetail != nullptr ? services_.startDetail : "");
-    checks_[kPowerCheckSlot] = powerCheck_;
+bool App::Show(Screen* screen) noexcept {
+  if (screen == nullptr) {
+    return false;
   }
+  if (screen_ != nullptr) {
+    delete screen;
+    return false;
+  }
+  screen_ = screen;
+  return true;
 }
 
 bool App::Idle() const noexcept {
@@ -264,8 +147,8 @@ void App::Start() noexcept {
     powerStarted_ = true;
     nextBatteryUs_ = startedAtUs_;
   }
-  if (bookViewer_ != nullptr) {
-    // Before the viewer starts and allocates the rest of its memory, since a
+  if (screen_ != nullptr && screen_->WantsLightSleep()) {
+    // Before the screen starts and allocates the rest of its memory, since a
     // port may allocate some for light sleep: ESP-IDF on the X4 allocates
     // room to keep the processor's state while it sleeps.
     StartLightSleep();
@@ -281,18 +164,14 @@ void App::Start() noexcept {
   // the panel takes seconds to show: finding the card then delays nothing
   // that anyone can see.
   StartStorage();
-  if (storageReady_) {
-    BeginChecks();
-  } else if (checks_[kPowerCheckSlot] != nullptr) {
-    // The power check begins whether or not there is a card: without one
-    // it still reports what it finds on the stream.
-    checks_[kPowerCheckSlot]->Begin();
-  }
+  // Without a card, only a check that begins without storage, as the power
+  // check does: it still reports what it finds on the stream.
+  BeginChecks(!storageReady_);
 }
 
-void App::BeginChecks() noexcept {
+void App::BeginChecks(bool withoutStorage) noexcept {
   for (DeviceCheck* check : checks_) {
-    if (check != nullptr) {
+    if (check != nullptr && (!withoutStorage || check->BeginsWithoutStorage())) {
       check->Begin();
     }
   }

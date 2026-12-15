@@ -14,7 +14,6 @@
 #include "epub/bundle.h"
 #include "epub/segment.h"
 #include "hyphenation/built_in.h"
-#include "layout/chapter_hyphenators.h"
 #include "layout/chapter_pager.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"

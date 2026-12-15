@@ -403,7 +403,7 @@ A preset that names fonts from someone's own computer stays out of the repositor
   No book from anyone's personal library goes into the repository, and no captures from a device either: a capture names the books on its owner's card.
 - **clang-tidy findings are errors.**
   Two common ones: write a size as a literal (`32768`, not `32 * 1024`), and search for a character as a character (`find('.')`).
-  An include that its file does not use is a finding too: remove it, or, where the file needs it although it names nothing from it (`<new>` for placement new), mark the line `// IWYU pragma: keep` with the reason.
+  An include that its file does not use is a finding too, in a header as well (`tools/check-header-includes.py`, which `tools/check-tidy.sh` runs): remove it, or, where the file needs it although it names nothing from it (`<new>` for placement new), mark the line `// IWYU pragma: keep` with the reason.
   GoogleTest's `ASSERT_TRUE` hides from clang-tidy that an `optional` has a value, so `*x` after `ASSERT_TRUE(x.has_value())` is a finding.
   Compare with the optional itself (`EXPECT_EQ(cost, x)`), or end the test with `if (!x) { FAIL() << ...; }`, which clang-tidy can see.
 - **Errors that only one build reports.**

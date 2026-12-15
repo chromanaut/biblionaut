@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <span>
 
-#include "draw/fixed.h"
 #include "draw/svg_path.h"
 
 // A glyph's outline, as a fonts image stores it (draw/font.h): the shape that a

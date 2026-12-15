@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
 #include <string_view>
 
 // The quotation marks that a quote shows in each language, as Unicode's CLDR

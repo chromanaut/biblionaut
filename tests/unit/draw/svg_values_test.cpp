@@ -8,6 +8,8 @@
 #include <string>
 #include <string_view>
 
+#include "draw/gray.h"
+
 namespace {
 
 using bn::draw::FitBox;

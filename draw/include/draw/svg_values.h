@@ -6,7 +6,6 @@
 #include <string_view>
 
 #include "draw/fixed.h"
-#include "draw/gray.h"
 #include "draw/svg_number.h"
 
 // Parsers for the small values that an SVG file's attributes hold, other

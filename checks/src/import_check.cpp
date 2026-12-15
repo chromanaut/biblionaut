@@ -37,7 +37,6 @@ core::Gauge importLongestStepUs{"import_longest_step_us"};
 
 // A row's bits before the check reads any.
 constexpr std::array<std::uint8_t, epub::kCharacterRowBits> kNoBits{};
-constexpr std::string_view kTopDirectory = "/";
 
 // The lines the check logs for a book once it has built the book's
 // bundle, and once it has read the bundle back.
@@ -141,10 +140,8 @@ void ImportCheck::Begin() noexcept {
   state_ = State::kRunning;
   longestStepUs_ = 0;
   longestStep_ = Step::kNone;
-  CloseListings();
+  walk_.Begin();
   CloseBook();
-  inTopDirectory_ = false;
-  foldersPassedOver_ = 0;
   books_ = 0;
   failedBooks_ = 0;
   book_ = {};
@@ -163,7 +160,6 @@ const char* ImportCheck::LongestStepName() const noexcept {
     case Step::kMakeFolder:
       return "creating the folder";
     case Step::kOpenDirectory:
-    case Step::kOpenFolder:
       return "opening a directory";
     case Step::kNextBook:
       return "listing a directory";
@@ -266,11 +262,6 @@ void ImportCheck::DoStep() noexcept {
       MakeFolder();
       break;
     case Step::kOpenDirectory:
-      OpenDirectory();
-      break;
-    case Step::kOpenFolder:
-      OpenFolder();
-      break;
     case Step::kNextBook:
       NextBook();
       break;
@@ -361,103 +352,38 @@ void ImportCheck::MakeFolder() noexcept {
     Fail("The check cannot create the folder for the bundles", core::StorageStatusName(status));
     return;
   }
-  MoveTo(Step::kOpenDirectory);
+  LookForBook();
 }
 
-void ImportCheck::OpenDirectory() noexcept {
-  const std::string_view directory = inTopDirectory_ ? kTopDirectory : reader::kBooksFolder;
-  const StorageStatus status = meter_.OpenDirectory(directory, listings_[0]);
-  if (status == StorageStatus::kNotFound && !inTopDirectory_) {
-    (void)stream_.SendText("import check: there is no /books. Looking in the top directory.");
-    listings_[0] = core::kNoDirectory;
-    inTopDirectory_ = true;
-    return;
-  }
-  if (status != StorageStatus::kOk) {
-    listings_[0] = core::kNoDirectory;
-    reader::LogLine why;
-    why.Text("The check cannot list ").Text(directory);
-    Fail(why.View(), core::StorageStatusName(status));
-    return;
-  }
-  // The path of anything the check finds there starts with the
-  // directory's path.
-  std::size_t length = 0;
-  if (!inTopDirectory_) {
-    for (const char ch : directory) {
-      path_[length++] = ch;
-    }
-  }
-  path_[length++] = '/';
-  prefixLengths_[0] = length;
-  depth_ = 0;
-  booksHere_ = 0;
-  MoveTo(Step::kNextBook);
-}
-
-void ImportCheck::OpenFolder() noexcept {
-  // The folder's path is already in place, followed by its '/'.
-  const std::string_view folder(path_.data(), prefixLengths_[1] - 1);
-  const StorageStatus status = meter_.OpenDirectory(folder, listings_[1]);
-  if (status != StorageStatus::kOk) {
-    listings_[1] = core::kNoDirectory;
-    reader::LogLine why;
-    why.Text("The check cannot list ").Text(folder);
-    Fail(why.View(), core::StorageStatusName(status));
-    return;
-  }
-  depth_ = 1;
-  MoveTo(Step::kNextBook);
+void ImportCheck::LookForBook() noexcept {
+  MoveTo(walk_.Next() == BookWalk::Work::kList ? Step::kNextBook : Step::kOpenDirectory);
 }
 
 void ImportCheck::NextBook() noexcept {
-  // Storage writes the next name where the path needs it, and skips any
-  // entry whose name does not fit there, which is any name that would make
-  // the path too long.
-  const std::size_t prefixLength = prefixLengths_[depth_];
-  const std::span<char> name = std::span(path_).subspan(prefixLength);
-  std::size_t length = 0;
-  core::FileInfo info;
-  const StorageStatus status = meter_.NextInDirectory(listings_[depth_], name, length, info);
-  if (status != StorageStatus::kOk) {
-    Fail("The listing stopped", core::StorageStatusName(status));
-    return;
-  }
-  if (length == 0) {
-    meter_.CloseDirectory(listings_[depth_]);
-    listings_[depth_] = core::kNoDirectory;
-    if (depth_ == 1) {
-      depth_ = 0;  // Back to the directory the folder is in.
+  switch (walk_.Step()) {
+    case BookWalk::Found::kNothing:
+      LookForBook();
+      return;
+    case BookWalk::Found::kNoMore:
+      if (books_ == 0) {
+        Fail("No book found", "put a file ending in .epub in /books");
+        return;
+      }
+      Finish();
+      return;
+    case BookWalk::Found::kFailed: {
+      reader::LogLine line;
+      line.Text("import check: FAILED. ");
+      walk_.AddFailure(line);
+      line.Text(".");
+      (void)stream_.SendText(line.View());
+      ++failedBooks_;
+      Finish();
       return;
     }
-    LookInTopDirectoryOrFinish();
-    return;
+    case BookWalk::Found::kBook:
+      break;
   }
-  const std::string_view found(name.data(), length);
-  if (info.isDirectory) {
-    // The check looks in a folder unless one of three things holds: its
-    // name begins with a dot; it is itself inside a folder; or its name
-    // leaves no room in a path for the shortest name a book could have.
-    constexpr std::size_t kShortestBookName = 6;
-    if (found.front() == '.' || prefixLength + length + 1 + kShortestBookName > path_.size()) {
-      return;
-    }
-    if (depth_ == 1) {
-      ++foldersPassedOver_;
-      return;
-    }
-    path_[prefixLength + length] = '/';
-    prefixLengths_[1] = prefixLength + length + 1;
-    MoveTo(Step::kOpenFolder);
-    return;
-  }
-  if (!reader::IsBookName(found)) {
-    return;
-  }
-  pathLength_ = prefixLength + length;
-  bookSize_ = info.size;
-  bookModified_ = info.modified;
-  ++booksHere_;
   ++books_;
   book_ = {};
   bundleMade_ = false;
@@ -467,31 +393,10 @@ void ImportCheck::NextBook() noexcept {
   committedChecksum_ = 0;
   bookBeganTrace_ = BN_TRACE_NOW();
   reader::LogLine line;
-  line.Text("book ").Number(books_).Text(": ").Number(bookSize_).Text(" bytes, ").Text(Path());
+  line.Text("book ").Number(books_).Text(": ").Number(walk_.Size()).Text(" bytes, ").Text(Path());
   (void)stream_.SendText(line.View());
   yield_ = true;
   MoveTo(Step::kOpenBook);
-}
-
-void ImportCheck::LookInTopDirectoryOrFinish() noexcept {
-  if (booksHere_ == 0 && !inTopDirectory_) {
-    (void)stream_.SendText("import check: no book in /books. Looking in the top directory.");
-    inTopDirectory_ = true;
-    MoveTo(Step::kOpenDirectory);
-    return;
-  }
-  if (foldersPassedOver_ != 0) {
-    reader::LogLine passedOver;
-    passedOver.Text("import check: skipped ")
-        .Count(foldersPassedOver_, " folder", " folders")
-        .Text(" inside a folder: the check looks only one level down.");
-    (void)stream_.SendText(passedOver.View());
-  }
-  if (books_ == 0) {
-    Fail("No book found", "put a file ending in .epub in /books");
-    return;
-  }
-  Finish();
 }
 
 // ---- A book: its package, and building its bundle ----
@@ -539,7 +444,7 @@ void ImportCheck::BeginBundle() noexcept {
     FailBook("its bundle's name would be too long", core::StorageStatusName(StorageStatus::kBadPath));
     return;
   }
-  const bool began = importer_.BeginBundle(BundlePath(), bookModified_, kMadeBy);
+  const bool began = importer_.BeginBundle(BundlePath(), walk_.Modified(), kMadeBy);
   // The importer has created the bundle's file, unless creating it is
   // what failed.
   bundleMade_ = began || importer_.Failed() != reader::BookImporter::Failure::kBundleNotCreated;
@@ -1054,15 +959,6 @@ void ImportCheck::EndBook() noexcept {
 
 void ImportCheck::CloseBook() noexcept { importer_.Close(); }
 
-void ImportCheck::CloseListings() noexcept {
-  for (core::DirectoryHandle& listing : listings_) {
-    if (listing != core::kNoDirectory) {
-      meter_.CloseDirectory(listing);
-      listing = core::kNoDirectory;
-    }
-  }
-}
-
 void ImportCheck::FailBook(std::string_view why, std::string_view status) noexcept {
   reader::LogLine line;
   line.Text("book ").Number(books_).Text(": FAILED. ");
@@ -1097,7 +993,7 @@ void ImportCheck::Fail(std::string_view why, std::string_view status) noexcept {
 }
 
 void ImportCheck::Finish() noexcept {
-  CloseListings();
+  walk_.Close();
   CloseBook();
   // With no book at all, the check failed the run before it got here.
   const bool passed = failedBooks_ == 0;

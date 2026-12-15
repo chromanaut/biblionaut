@@ -17,7 +17,6 @@
 #include "epub/package_digest.h"
 #include "epub/sheets_digest.h"
 #include "reader/app.h"
-#include "reader/card_paths.h"
 #include "reader/log_line.h"
 #include "reader/trace_ids.h"
 
@@ -45,8 +44,6 @@ core::Gauge xmlKbPerSecond{"xml_kb_per_s"};
 // The most memory that the table of one book's rules used in the last
 // check, in bytes.
 core::Gauge cssTableBytes{"css_table_bytes"};
-
-constexpr std::string_view kTopDirectory = "/";
 
 // The check times the checksum over the chunk, this many times in each
 // step.
@@ -368,7 +365,6 @@ BookCheck::BookCheck(core::Storage& storage, core::Clock& clock, core::TraceStre
 
 BookCheck::~BookCheck() {
   CloseBook();
-  CloseListings();
   // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): see where it is made.
   delete styles_;
 }
@@ -383,8 +379,6 @@ void BookCheck::Begin() noexcept {
   totals_ = {};
   checksum_ = 0;
   checksumUs_ = 0;
-  inTopDirectory_ = false;
-  foldersPassedOver_ = 0;
   longestStepUs_ = 0;
   longestStep_ = Step::kNone;
   beganTrace_ = BN_TRACE_NOW();
@@ -483,11 +477,7 @@ void BookCheck::DoStep() noexcept {
       TimeChecksum();
       break;
     case Step::kOpenDirectory:
-      OpenDirectory();
-      break;
     case Step::kOpenFolder:
-      OpenFolder();
-      break;
     case Step::kNextBook:
       NextBook();
       break;
@@ -552,122 +542,47 @@ void BookCheck::TimeChecksum() noexcept {
       .Number(rate)
       .Text(" KB/s).");
   (void)stream_.SendText(line.View());
-  MoveTo(Step::kOpenDirectory);
+  walk_.Begin();
+  LookForBook();
 }
 
-void BookCheck::OpenDirectory() noexcept {
-  const std::string_view directory = inTopDirectory_ ? kTopDirectory : reader::kBooksFolder;
-  const StorageStatus status = meter_.OpenDirectory(directory, listings_[0]);
-  if (status == StorageStatus::kNotFound && !inTopDirectory_) {
-    (void)stream_.SendText("book check: there is no /books. Looking in the top directory.");
-    inTopDirectory_ = true;
-    return;
+void BookCheck::LookForBook() noexcept {
+  switch (walk_.Next()) {
+    case BookWalk::Work::kOpenDirectory:
+      MoveTo(Step::kOpenDirectory);
+      break;
+    case BookWalk::Work::kOpenFolder:
+      MoveTo(Step::kOpenFolder);
+      break;
+    case BookWalk::Work::kList:
+      MoveTo(Step::kNextBook);
+      break;
   }
-  if (status != StorageStatus::kOk) {
-    reader::LogLine line;
-    line.Text("book check: FAILED. The check cannot list ")
-        .Text(directory)
-        .Text(": ")
-        .Text(core::StorageStatusName(status));
-    (void)stream_.SendText(line.View());
-    Finish(false);
-    return;
-  }
-  // The path of anything the check finds there starts with the
-  // directory's path.
-  std::size_t length = 0;
-  if (!inTopDirectory_) {
-    for (const char ch : directory) {
-      path_[length++] = ch;
-    }
-  }
-  path_[length++] = '/';
-  prefixLengths_[0] = length;
-  depth_ = 0;
-  booksHere_ = 0;
-  listed_[0] = 0;
-  MoveTo(Step::kNextBook);
-}
-
-void BookCheck::OpenFolder() noexcept {
-  // The folder's path is already in place, followed by its '/'.
-  const std::string_view folder(path_.data(), prefixLengths_[1] - 1);
-  const StorageStatus status = meter_.OpenDirectory(folder, listings_[1]);
-  if (status != StorageStatus::kOk) {
-    reader::LogLine line;
-    line.Text("book check: FAILED. The check cannot list ")
-        .Text(folder)
-        .Text(": ")
-        .Text(core::StorageStatusName(status));
-    (void)stream_.SendText(line.View());
-    Finish(false);
-    return;
-  }
-  depth_ = 1;
-  listed_[1] = 0;
-  MoveTo(Step::kNextBook);
 }
 
 void BookCheck::NextBook() noexcept {
-  // Storage writes the next name where the path needs it, and skips any
-  // entry whose name does not fit there, which is any name that would make
-  // the path too long.
-  const std::size_t prefixLength = prefixLengths_[depth_];
-  const std::span<char> name = std::span(path_).subspan(prefixLength);
-  std::size_t length = 0;
-  core::FileInfo info;
-  const StorageStatus status = meter_.NextInDirectory(listings_[depth_], name, length, info);
-  if (status != StorageStatus::kOk) {
-    reader::LogLine line;
-    line.Text("book check: FAILED. The listing stopped: ").Text(core::StorageStatusName(status));
-    (void)stream_.SendText(line.View());
-    Finish(false);
-    return;
-  }
-  if (length == 0) {
-    meter_.CloseDirectory(listings_[depth_]);
-    listings_[depth_] = core::kNoDirectory;
-    if (depth_ == 1) {
-      depth_ = 0;  // Back to the directory the folder is in.
+  switch (walk_.Step()) {
+    case BookWalk::Found::kNothing:
+      LookForBook();
+      return;
+    case BookWalk::Found::kNoMore:
+      EndRun();
+      return;
+    case BookWalk::Found::kFailed: {
+      reader::LogLine line;
+      line.Text("book check: FAILED. ");
+      walk_.AddFailure(line);
+      (void)stream_.SendText(line.View());
+      Finish(false);
       return;
     }
-    LookInTopDirectoryOrFinish();
-    return;
+    case BookWalk::Found::kBook:
+      break;
   }
-  ++listed_[depth_];
-  const std::string_view found(name.data(), length);
-  if (info.isDirectory) {
-    // The check looks in a folder unless one of three things holds: its
-    // name begins with a dot, as do the names of folders that computers
-    // and other firmware keep for themselves; it is itself inside a
-    // folder; or its name leaves no room in a path for the shortest name a
-    // book could have.
-    constexpr std::size_t kShortestBookName = 6;
-    if (found.front() == '.' || prefixLength + length + 1 + kShortestBookName > path_.size()) {
-      return;
-    }
-    if (depth_ == 1) {
-      ++foldersPassedOver_;
-      return;
-    }
-    path_[prefixLength + length] = '/';
-    prefixLengths_[1] = prefixLength + length + 1;
-    MoveTo(Step::kOpenFolder);
-    return;
-  }
-  // A file whose name begins with a dot is hidden, like the `._` files
-  // that a Mac writes beside each file it copies to a card.
-  if (!reader::IsBookName(found)) {
-    return;
-  }
-  pathLength_ = prefixLength + length;
-  bookSize_ = info.size;
-  ++booksHere_;
   ++books_;
   book_ = {};
   openReads_ = 0;
   openUs_ = 0;
-  bookListedAt_ = listed_[depth_];
   bookBegan_ = meter_.Now();
   (void)meter_.TakeLongestOpenUs();
   firstFailedEntry_ = 0;
@@ -678,25 +593,12 @@ void BookCheck::NextBook() noexcept {
   stylesChecksum_ = 0;
   bookBeganTrace_ = BN_TRACE_NOW();
   reader::LogLine line;
-  line.Text("book ").Number(books_).Text(": ").Number(bookSize_).Text(" bytes, ").Text(Path());
+  line.Text("book ").Number(books_).Text(": ").Number(walk_.Size()).Text(" bytes, ").Text(Path());
   (void)stream_.SendText(line.View());
   MoveTo(Step::kReadPackage);
 }
 
-void BookCheck::LookInTopDirectoryOrFinish() noexcept {
-  if (booksHere_ == 0 && !inTopDirectory_) {
-    (void)stream_.SendText("book check: no book in /books. Looking in the top directory.");
-    inTopDirectory_ = true;
-    MoveTo(Step::kOpenDirectory);
-    return;
-  }
-  if (foldersPassedOver_ != 0) {
-    reader::LogLine passedOver;
-    passedOver.Text("book check: skipped ")
-        .Count(foldersPassedOver_, " folder", " folders")
-        .Text(" inside a folder: the check looks only one level down.");
-    (void)stream_.SendText(passedOver.View());
-  }
+void BookCheck::EndRun() noexcept {
   if (books_ == 0) {
     (void)stream_.SendText("book check: FAILED. No book found: put a file ending in .epub in /books.");
     Finish(false);
@@ -1316,7 +1218,7 @@ void BookCheck::EndBook() noexcept {
       .Text(" us, the longest ")
       .Number(book_.openLongestUs)
       .Text(" us; position ")
-      .Number(bookListedAt_)
+      .Number(walk_.Position())
       .Text(" in the listing of its folder.");
   (void)stream_.SendText(opening.View());
   book_.xmlEvents = digest_.Events();
@@ -1361,13 +1263,6 @@ void BookCheck::CloseBook() noexcept {
   entriesFile_.Close();
 }
 
-void BookCheck::CloseListings() noexcept {
-  for (core::DirectoryHandle& listing : listings_) {
-    meter_.CloseDirectory(listing);
-    listing = core::kNoDirectory;
-  }
-}
-
 void BookCheck::MoveTo(Step step) noexcept {
   step_ = step;
   count_ = 0;
@@ -1375,7 +1270,7 @@ void BookCheck::MoveTo(Step step) noexcept {
 
 void BookCheck::Finish(bool passed) noexcept {
   CloseBook();
-  CloseListings();
+  walk_.Close();
   state_ = passed ? State::kPassed : State::kFailed;
   step_ = Step::kNone;
   bookCheck.Set(passed ? 1 : 0);

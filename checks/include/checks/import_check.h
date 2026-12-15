@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "checks/book_walk.h"
 #include "core/byte_map.h"
 #include "core/clock.h"
 #include "core/storage.h"
@@ -32,10 +33,8 @@ namespace bn::checks {
 // (epub/chapter_import.h). It is the only check that writes books' worth
 // of data to the card.
 //
-// The check finds the books as the book check finds them: in /books and in
-// each folder in it, one level down and no further, or in the top
-// directory and its folders if there is no /books or no book in it. For
-// each book, the check:
+// The check finds the books as the book check finds them
+// (checks/book_walk.h). For each book, the check:
 //
 //   1. opens the file as a reader would open it, and reads its package
 //      (epub/package.h);
@@ -237,7 +236,6 @@ class ImportCheck final : public reader::DeviceCheck {
     kNone,
     kMakeFolder,
     kOpenDirectory,
-    kOpenFolder,
     kNextBook,
     kOpenBook,
     kReadPackage,
@@ -260,8 +258,6 @@ class ImportCheck final : public reader::DeviceCheck {
 
   void DoStep() noexcept;
   void MakeFolder() noexcept;
-  void OpenDirectory() noexcept;
-  void OpenFolder() noexcept;
   void NextBook() noexcept;
   void OpenBook() noexcept;
   void ReadPackage() noexcept;
@@ -293,9 +289,8 @@ class ImportCheck final : public reader::DeviceCheck {
   // Puts line `index` of the current book's figures into `line`. Returns
   // false if there is no such line.
   bool BookLine(std::size_t index, reader::LogLine& line) const noexcept;
-  // Looks in the top directory next, if that is not where it has just
-  // looked; otherwise ends the run.
-  void LookInTopDirectoryOrFinish() noexcept;
+  // Moves to the step that looks for the next book.
+  void LookForBook() noexcept;
   // When the current book cannot be imported: logs that, removes whatever
   // the check has written of its bundle, and moves on to the next.
   void FailBook(std::string_view why, std::string_view status) noexcept;
@@ -303,10 +298,9 @@ class ImportCheck final : public reader::DeviceCheck {
   void Fail(std::string_view why, std::string_view status) noexcept;
   void EndBook() noexcept;
   void CloseBook() noexcept;
-  void CloseListings() noexcept;
   void MoveTo(Step step) noexcept;
   void Finish() noexcept;
-  std::string_view Path() const noexcept { return {path_.data(), pathLength_}; }
+  std::string_view Path() const noexcept { return walk_.Path(); }
   std::string_view BundlePath() const noexcept { return {bundlePath_.data(), bundlePathLength_}; }
 
   reader::StorageMeter meter_;
@@ -324,23 +318,10 @@ class ImportCheck final : public reader::DeviceCheck {
   std::uint32_t beganTrace_ = 0;
   std::uint32_t bookBeganTrace_ = 0;
 
-  // The directories that the check is listing: the one it looks for books
-  // in, and one folder in it at a time.
-  std::array<core::DirectoryHandle, 2> listings_{core::kNoDirectory, core::kNoDirectory};
-  std::size_t depth_ = 0;  // Which of the two the check is listing.
-  bool inTopDirectory_ = false;
-  std::uint32_t foldersPassedOver_ = 0;  // Folders inside a folder, which the check does not look in.
-  // The path of the current book is its directory's path, a '/', and its
-  // name. These are the lengths of the part before a name found in each of
-  // the two directories.
-  std::array<std::size_t, 2> prefixLengths_{};
-  std::array<char, core::Storage::kMaxPath> path_{};
-  std::size_t pathLength_ = 0;
+  // Finds the books, through the meter.
+  BookWalk walk_{meter_, stream_, "import check"};
   std::array<char, core::Storage::kMaxPath> bundlePath_{};
   std::size_t bundlePathLength_ = 0;
-  std::uint32_t booksHere_ = 0;
-  std::uint32_t bookSize_ = 0;
-  std::uint32_t bookModified_ = 0;
 
   std::uint32_t books_ = 0;
   std::uint32_t failedBooks_ = 0;

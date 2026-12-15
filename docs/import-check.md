@@ -20,8 +20,7 @@ If the folder already holds a bundle of the same name, the check rebuilds it fro
 The check touches nothing else in the folder, and no book.
 
 The check works as follows (`checks/import_check.h`).
-It finds the books as the [book check](book-check.md) finds them: every file whose name ends in `.epub` in `/books` and in each folder inside it, one level down and no further.
-If there is no `/books`, or `/books` holds no book, it searches the top directory and its folders instead.
+It finds the books as the [book check](book-check.md) does, with [the walk over the books](book-walk.md).
 For each book:
 
 1. **Open.**

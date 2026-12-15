@@ -482,7 +482,7 @@ The code that reads the image does not trust it, even though the firmware's own 
   So that a caller need not search the list for every glyph of a text, `Face::LigatureFirsts()` returns a bitmask of the glyphs that begin a ligature (64 bits, one for each remainder of a glyph's number divided by 64), which it computes by reading the list once.
   A glyph whose bit is not set begins no ligature.
 - **RAM**: none beyond the objects themselves: under 300 bytes for an image, most of it the list of faces it holds (below), and about 0.6 KB in the device's hardware layer for the list of what it has mapped.
-  **Flash**: about 5 KB for the code that reads the image, about 5 KB for the measure below, and under 1 KB for mapping the partition, as compiled for the device, besides the image itself.
+  **Flash**: about 5 KB for the code that reads the image, about 6 KB for the measure below, and under 1 KB for mapping the partition, as compiled for the device, besides the image itself.
 
 There are two ways to open an image.
 When code opens an image from a span of bytes, the whole image is readable and every face has its glyphs from the start.

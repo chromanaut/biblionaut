@@ -8,7 +8,7 @@ It is the project's own code, the same on the desktop and the device.
 - **Memory**: the caller provides the 32 KB window that the format needs.
   The object itself is 2.6 KB on the device.
   It allocates nothing.
-- **Flash**: 4.7 KB, as compiled for the device.
+- **Flash**: 5.1 KB, as compiled for the device.
 - **Speed**: on an X4, it outputs about 2,920 KB a second including the ZIP checksum (which takes a quarter of that time), and consumes about 1,450 KB a second of input, where the SD card delivers about 970 (measured on the device).
   Three things make it that fast.
   The loop that decodes a compressed block keeps the input's state in local variables rather than in the object.

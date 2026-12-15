@@ -60,7 +60,7 @@ A slot holds:
 | 508 | 4 | a CRC-32 of the 508 bytes before it |
 
 Numbers are little-endian.
-`SettingsFile` occupies 1,156 bytes on the device, which hold the slot of the settings it reads or saves and the slot file's own slot and small buffer, and allocates no other memory; its code occupies 928 bytes of flash (both measured with the firmware compiler).
+`SettingsFile` occupies 1,156 bytes on the device, which hold the slot of the settings it reads or saves and the slot file's own slot and small buffer, and allocates no other memory; its code occupies 1,076 bytes of flash (both measured with the firmware compiler).
 Whatever bytes the file holds, reading it ends in a status: `kOk` with the settings, `kNone` when there is no file or neither slot is whole, and `kStoreFailed` with the storage error.
 A whole slot that names another typeface reads as the serif, another alignment as left, another sleep screen as the cover, a path longer than 255 bytes as no book, and a light's byte above 101 as no light.
 

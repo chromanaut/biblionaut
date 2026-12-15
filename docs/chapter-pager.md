@@ -176,9 +176,9 @@ A place in a chapter is a block and a count of characters into it, counted as th
 
 - **Memory**: the caller provides all of it.
   It provides three things: the setter with its nodes and records, the entries for the chooser that fills a page up (at least `PageFromBottom::kMinEntries`), and the records for a page's lines (at least eight).
-  The pager itself is about 2.1 KB on the device, including four tables' columns.
+  The pager itself is about 2.2 KB on the device, including four tables' columns.
   With the setter and its usual memory (256 nodes and 768 records, about 12 KB), 128 entries (about 1.5 KB) and records for 64 lines (about 2 KB), the total is about 18 KB, not counting the segment reader and its page.
-- **Flash**: about 19 KB, as compiled for the device.
+- **Flash**: about 17.5 KB, as compiled for the device.
 - **What a page lays out but does not show** is bounded, however long a paragraph is.
   The pager lays out a block from its start and only as far as a page needs, and a block has 8,192 characters at the most (`epub::kSegmentMostBlockCharacters`), a limit that the segment reader enforces on every segment.
   When filling a page down, what it lays out and does not show is the text above the page's first line in that line's block, and the text laid out below its last line, in that line's block or, where the last line ends its block, in the next block.

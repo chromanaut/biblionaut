@@ -52,7 +52,7 @@ Making a picture that the cache does not have allocates about 106 KB more:
 - the EPUB's 4 KB block and the ZIP reader's 32 KB window;
 - PNG's 32 KB window, which for a GIF holds the tables that the GIF reader decodes the compressed data with;
 - 16 KB for a picture's rows as they are read;
-- the picture maker, 13,344 bytes;
+- the picture maker, 13,352 bytes;
 - the scaler's and the ditherer's rows for a picture as wide as the page.
 
 `PagePictures` allocates each of these the first time it needs it, and keeps it.
@@ -66,7 +66,7 @@ A step does one of these:
 - reading one record from the bundle and looking for its picture in the cache;
 - one step of the picture maker, together with storing the row that step produces.
 
-The object occupies 1,760 bytes on the device, and its code 6.5 KB.
+The object occupies 1,760 bytes on the device, and its code 6.9 KB.
 
 ## Tests
 

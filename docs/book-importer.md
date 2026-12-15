@@ -64,7 +64,7 @@ The importer closes neither the caller's bundle nor its file.
 The importer provides the parser, the package reader and the table of a book's rules with the memory that the device's budget sets ([Import memory budgets](memory-budgets.md)).
 It does all its reading and writing of the card through the storage that the caller passes; for the import check, that storage is the meter that counts what the card did.
 
-The importer occupies 39 KB on the device.
+The importer occupies 40 KB on the device.
 Most of that is the pages through which it reads and writes a book's files and its bundle, and the memory in which it gathers a book's style sheets.
 Without PSRAM, it allocates 109 KB more from the heap in separate pieces, none larger than 32 KB:
 

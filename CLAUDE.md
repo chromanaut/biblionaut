@@ -79,7 +79,7 @@ ctest --preset host                # every unit and end-to-end test
 
 On Windows, build the host presets with MSVC from the Native Tools Command Prompt for VS that matches the processor: x64 or ARM64 (an x64 build on ARM runs emulated, and AddressSanitizer does not work there).
 CI's Windows job runs `host-release`; MSVC has no undefined-behavior sanitizer.
-The firmware, flashing, `tools/device-port`, `bn-symbolize`, `tools/queued` and the heavy checks run on macOS and Linux.
+The firmware, flashing, `tools/device-port`, `tools/measure-size.py`, `bn-symbolize`, `tools/queued` and the heavy checks run on macOS and Linux.
 On Windows, run them in WSL's Ubuntu 24.04 with GCC 14 (`CC=gcc-14 CXX=g++-14`; `tools/setup-ubuntu.sh` installs everything), from a clone in Ubuntu's own file system, never from a Windows checkout through `/mnt/c`; the tests there are the ones CI's Linux jobs run (`docs/building.md`, On Windows).
 
 To run one test, run its test program directly, or name it to CTest:
@@ -391,7 +391,7 @@ A preset that names fonts from someone's own computer stays out of the repositor
   Apart from trimming, the only change allowed is replacing a name that would identify a real book with a made-up one.
   Never show a run of `tools/fuzz.py` in a document: its figures differ on every run, and every change to a reader would rewrite them.
 - **A size in a document** (the RAM a class uses, the flash a piece uses) is measured with the firmware compiler, not the desktop's: the desktop is 64-bit and the device is 32-bit.
-  `app/firmware/build/compile_commands.json` lists the command each file is compiled with, and the toolchain's `riscv32-esp-elf-size -A` reports the size of an object.
+  After `tools/idf reconfigure`, `tools/measure-size.py layout::ChapterPager` prints what a class occupies, and `tools/measure-size.py layout/src/chapter_pager.cpp` what a file's code does (`docs/checks.md`, The size of a class or a file's code).
 - **Third-party code** is never copied into the repository.
   The build downloads each dependency at configure time through `cmake/BnDownload.cmake` (which shares it across builds and retries a failed download), pinned by hash (see `third_party/expat/`).
   Each dependency gets an entry in `THIRD_PARTY.md`, with its license checked against its own license file, before it is merged.

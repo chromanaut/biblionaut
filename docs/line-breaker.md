@@ -29,7 +29,7 @@ The breaker passes the lines to the caller's `LineSink`, each as a range of thos
 - **Memory**: the caller provides an array of nodes, 32 bytes each, one for each break point that has not been settled yet: a place where a line could end that is still in play, and up to nine for one near the start of a paragraph whose first lines have their own widths.
   The breaker allocates nothing.
   256 nodes (8 KB) hold a whole paragraph of about 250 such break points.
-- **Flash**: 4.1 KB as compiled for the device.
+- **Flash**: 4.3 KB as compiled for the device.
 - **A paragraph longer than its memory.**
   How even the lines can be depends on the whole paragraph: one more word at the end can shift a little of every line before it.
   So the breaker passes on no lines before the paragraph ends, unless something forces it to.

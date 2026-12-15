@@ -283,8 +283,8 @@ Neither `Dropped()` uses the measure's numbers, so each can be called at any tim
 
 ## Its limits
 
-- **Memory**: about 270 bytes on the device, 64 of them for the hyphenator of each of the chapter's languages, and none of the caller's.
-  The measure whose faces it sets belongs to the caller, and occupies about 0.8 KB on the device.
+- **Memory**: about 300 bytes on the device, 64 of them for the hyphenator of each of the chapter's languages, and none of the caller's.
+  The measure whose faces it sets belongs to the caller, and occupies about 0.9 KB on the device.
 - **Flash**: about 14 KB, as compiled for the device, plus about 1 KB for a list marker's text (`layout/list_marker`) and about 0.3 KB for its shapes (`draw/marker`).
 - **One call's work**: measuring a block or a run looks at each step and each number once, and finding a face looks at each of the image's faces once, at most 1,024.
   Accepting the reader's choices looks at each face once for each step that it keeps.

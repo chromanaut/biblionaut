@@ -997,6 +997,11 @@ def css_seeds() -> None:
          b"pre { white-space: pre } .w { white-space: Pre-Wrap } .l { white-space: pre-line } .n { white-space: nowrap }\n"
          b".b { white-space: break-spaces } .i { white-space: inherit } .x { white-space: initial; white-space: normal }\n"
          b".moz { white-space: -moz-pre-wrap } .two { white-space: collapse wrap } .none { white-space: }\n")
+    seed("how-an-element-is-placed", 0,
+         b"sub, sup { vertical-align: baseline; position: relative } sup { top: -0.5em } sub { bottom: -0.25em }\n"
+         b".s { position: Static } .a { position: absolute; top: 10% } .f { position: fixed } .k { position: sticky }\n"
+         b".i { position: inherit; top: inherit; bottom: initial } .w { position: -webkit-sticky }\n"
+         b".t { top: 1px 2px } .b { bottom: auto; top: none } .l { left: 0 }\n")
     seed("a-list-of-families", 0, b'"AGaramondPro-Italic-0855", Monotype Sorts, "Shift Light", Arial-R, sans-serif')
     seed("a-family-with-a-long-name", 0,
          b"x " * 70 + b"garamond, " + b"q" * 70 + b"courier, " + b"1 2 3 " * 30 + b"script")
@@ -1502,6 +1507,9 @@ STYLES_WORDS = [
     (b"break-after", b"auto always avoid page initial inherit"),
     (b"break-inside", b"auto avoid initial inherit"),
     (b"white-space", b"normal nowrap pre pre-wrap pre-line break-spaces initial inherit"),
+    (b"position", b"static relative absolute fixed sticky initial inherit"),
+    (b"top", b"auto 0 -0.5em 2px 50% initial inherit"),
+    (b"bottom", b"auto 0 -0.25em -2px 10% initial inherit"),
 ]
 
 
@@ -1868,6 +1876,14 @@ def css_rules_seeds() -> None:
     seed("elements-deeper-than-three-kept", 1 << 6, STYLES_SHEET, STYLES_DEEP_DOCUMENT)
     for part, kept in enumerate((0, 0, 2 << 6)):
         seed(f"the-words-the-stack-of-styles-reads-{part + 1}-of-3", kept, *styles_words(part))
+    # Text that `position: relative` moves up and down, as normalize.css
+    # moves `sup` and `sub`, inside text moved the other way, and a block.
+    seed("text-moved-up-and-down", 0,
+         b"sub, sup { vertical-align: baseline; position: relative } sup { top: -0.5em } sub { bottom: -0.25em }\n"
+         b".u { position: relative; top: -2px } .d { position: relative; bottom: -10%; top: 0.2em }\n"
+         b".i { position: inherit; top: inherit }",
+         b"<p\n<sup\n\"2\n>\n<sub\n\"2\n>\n<span|class|u\n<span|class|d\n<i|class|d\n\"down\n>\n>\n>\n"
+         b"<sub|class|u\n>\n<sup|class|d i\n>\n>\n<p|class|u\n<span|class|u\n>\n>\n")
     # The blocks of a document, which the target finds while keeping as
     # many open elements as the style stack keeps.
     seed("the-blocks-of-a-document", 0, BLOCKS_SHEET, BLOCKS_DOCUMENT)
@@ -4765,6 +4781,12 @@ def chapter_import_seeds() -> None:
          "<div class='pl'>\n<p>\ninside\n</p>\n</div>",
          sheets=sheet + ".pw { white-space: pre-wrap } .pl { white-space: pre-line } .n { white-space: normal }\n"
          ".nw { white-space: nowrap } address { white-space: pre-line }\n")
+    seed("moved-up-and-down", "<p>x<sup>2</sup> H<sub>2</sub>O<sup><a href='#n1'>1</a></sup> <span class='u'>up "
+         "<span class='d'>back <i class='d'>down</i></span></span> <sub class='u'>back</sub></p>"
+         "<p class='u'><span class='u'>a block is not moved</span></p>",
+         sheets=sheet + "sub, sup { vertical-align: baseline; position: relative } sup { top: -0.5em }\n"
+         "sub { bottom: -0.25em } .u { position: relative; top: -2px } .d { position: relative; bottom: -10% ; "
+         "top: 0.2em }\n")
     seed("ids-and-pictures", ids)
     seed("how-text-is-set", set_as, choices=1 << 6)
     seed("what-text-is-not", is_not, sheets=not_sheet)

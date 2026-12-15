@@ -402,11 +402,37 @@ void SetBit(TextStyle& text, std::uint16_t bit, bool on, bool book) noexcept {
   text.fromBook = static_cast<std::uint16_t>(book ? text.fromBook | bit : text.fromBook & others);
 }
 
+// Which way `position: relative` moves an element: 1 up, -1 down, 0 not at
+// all. `top` moves it down by its length; where `top` is `auto`, `bottom`
+// moves it up by its length. A percentage counts as `auto`, as browsers
+// treat it, because it is of the height of the block that holds the line,
+// which the block's content decides. `inherit` counts as the initial value,
+// `static` or `auto`, since the stack keeps no element's position
+// (StyleStack::Open() counts it).
+int OffsetOf(const CssStyle& style) noexcept {
+  if (!Is(style, CssProperty::kPosition, CssKeyword::kRelative)) {
+    return 0;
+  }
+  const auto isLength = [&style](CssProperty side) {
+    return IsLength(style, side) && style[side].unit != CssUnit::kPercent;
+  };
+  std::int32_t up = 0;
+  if (isLength(CssProperty::kTop)) {
+    up = -style[CssProperty::kTop].number;
+  } else if (isLength(CssProperty::kBottom)) {
+    up = style[CssProperty::kBottom].number;
+  }
+  if (up > 0) {
+    return 1;
+  }
+  return up < 0 ? -1 : 0;
+}
+
 // Applies a sheet's declarations for the text style to `text`, which
 // starts as the style of the text around it: for an element, or for its
 // first letter. `outside` is what `inherit` takes; `inLine` is whether
-// `vertical-align` can raise or lower the text; `root` is the size that a
-// rem is relative to.
+// `vertical-align` and `position: relative` can raise or lower the text;
+// `root` is the size that a rem is relative to.
 void SetText(const CssStyle& style, const TextStyle& outside, bool inLine, std::uint16_t root,
              TextStyle& text) noexcept {
   if (style.Has(CssProperty::kFontSize)) {
@@ -492,6 +518,18 @@ void SetText(const CssStyle& style, const TextStyle& outside, bool inLine, std::
     }
     SetBit(text, kTextRaised, raised, true);
     SetBit(text, kTextLowered, lowered, true);
+  }
+  if (const int moved = inLine ? OffsetOf(style) : 0; moved != 0) {
+    // The offset moves the text a step from where it stands: text moved up
+    // is raised, unless it was lowered, which brings it back to the
+    // baseline; and the other way round for text moved down.
+    const std::uint16_t toward = moved > 0 ? kTextRaised : kTextLowered;
+    const std::uint16_t away = moved > 0 ? kTextLowered : kTextRaised;
+    if ((text.bits & away) != 0) {
+      SetBit(text, away, false, true);
+    } else {
+      SetBit(text, toward, true, true);
+    }
   }
   if (style.Has(CssProperty::kFontFamily)) {
     const CssValue& value = style[CssProperty::kFontFamily];
@@ -929,6 +967,11 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
     text.familyFromBook = false;
   }
   SetText(style, before, inLine, depth_ == 0 ? std::uint16_t{1000} : rootSize_, text);
+  for (const CssProperty placing : {CssProperty::kPosition, CssProperty::kTop, CssProperty::kBottom}) {
+    if (Is(style, placing, CssKeyword::kInherit)) {
+      Count(StyleLeftOut::kInheritOfOwn);  // OffsetOf() reads it as the initial value.
+    }
+  }
   if (asked.Has(kAskXmlLang) || asked.Has(kAskLang)) {
     const std::string_view tag = asked.values[asked.Has(kAskXmlLang) ? kAskXmlLang : kAskLang];
     text.language = tag.empty() ? std::uint8_t{0} : LanguageOf(tag, outside.language);

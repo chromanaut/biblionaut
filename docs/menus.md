@@ -47,7 +47,7 @@ So the screen builds a list when the menu or its drawer requests it, from what t
 A device with buttons and a touch screen has both, and a tap leaves the mark where a press can go on from it.
 A tap names the list it was drawn for, and a tap on a list other than the one shown does nothing.
 The screen may not yet have drawn the list that a press or an earlier tap opened, and the tap was on what the panel still showed.
-On the T5 and the PaperS3, the book viewer passes each touch in its menu to `Tap()` ([The book viewer](book-viewer.md)).
+On the T5 and the PaperS3, the book viewer's menu passes each touch on it to `Tap()` ([The book viewer's menu](book-menu.md)).
 
 - **An opened list** puts its mark on the option in force, if it has one, and otherwise on its first item.
 - **Choosing** an option or an action is up to the screen, which decides whether the menu stays on the list, goes up a list, or closes.
@@ -57,7 +57,7 @@ On the T5 and the PaperS3, the book viewer passes each touch in its menu to `Tap
 
 ## Drawing a menu
 
-`reader::MenuDrawer` (`reader/menu_drawer.h`) draws the list that a menu shows as a separate page, in a [glyph panel](text-viewer.md), for any screen with a menu; [The book viewer](book-viewer.md#the-menu) describes the book viewer's.
+`reader::MenuDrawer` (`reader/menu_drawer.h`) draws the list that a menu shows as a separate page, in a [glyph panel](text-viewer.md), for any screen with a menu; [The book viewer's menu](book-menu.md) describes the book viewer's.
 It lays out the text in the faces the screen reads in, as an unstyled paragraph.
 The drawer puts the list's title at the top in bold, with a line under it.
 Below the title and the line, it puts the list's items, a line and a half apart and indented by one line height: as many as the page has room for, from the window of items that holds the mark.

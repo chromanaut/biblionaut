@@ -253,6 +253,7 @@ bn_add_unit_test(reader_tests
     unit/reader/app_test.cpp
     unit/reader/battery_level_test.cpp
     unit/reader/book_importer_test.cpp
+    unit/reader/book_menu_test.cpp
     unit/reader/book_shelf_test.cpp
     unit/reader/book_viewer_test.cpp
     unit/reader/card_paths_test.cpp

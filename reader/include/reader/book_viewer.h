@@ -26,6 +26,7 @@
 #include "layout/hyphenator.h"
 #include "reader/actions.h"
 #include "reader/battery_level.h"
+#include "reader/book_menu.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
 #include "reader/chapter_titles.h"
@@ -59,29 +60,18 @@ namespace bn::reader {
 //   previous chapter    the previous chapter, from its start
 //   select, menu        the menu, from the page shown
 //
-// The menu (reader/menu.h) is a separate page, drawn as a page of text is and
-// shown with a fast refresh: a line for each item of the list shown, with the
-// list's title above them. The marked item has a square before it, and the
-// option in force is in bold. Its lists:
+// The menu (reader/book_menu.h) is a separate page, drawn as a page of text is
+// and shown with a fast refresh: a line for each item of the list shown, with
+// the list's title above them. The marked item has a square before it, and the
+// option in force is in bold. reader::BookMenu holds its lists (Font,
+// Alignment, Sleep screen, Light and Books) and the light's page, and passes
+// each choice to the viewer (BookMenu::Owner). The viewer applies a chosen
+// option at once, and shows the menu again with the new choice. Choosing a
+// book opens it where it was left and closes the menu.
 //
-//   Font                Size, the image's sizes; Typeface, serif or sans
-//   Alignment           left, as in the book, justified
-//   Sleep screen        the book's cover, a band over the page, a plain page
-//   Light               a page with a slider, on a device with a front light
-//   Books               the books, with the open book among them
-//
-// The viewer applies a chosen option at once, and shows the menu again with the
-// new choice. Choosing a book opens it where it was left and closes the menu.
-//
-// Light opens a page of controls (reader/controls.h) in place of the menu's
-// list, with one slider for the light's position from 0 to 100
-// (core/light.h). The viewer sets the light at each change of the slider, as
-// the finger slides, at once, and draws the page again only once no finger
-// holds the slider: the light is what the reader watches while sliding. Up
-// and Down, and Right and Left, step the slider by 5, and Back returns to the
-// menu's list. The viewer handles a finger's events on the page as they
-// come, not with the presses that wait, so that the light follows the finger
-// while the panel refreshes.
+// The viewer passes a finger's events on the light's page to the menu as
+// they come, not with the presses that wait, so that the light follows the
+// finger while the panel refreshes.
 // Once the menu is closed, the viewer shows again the page that was shown
 // before it: the same page, or, where a choice changes how pages are laid out,
 // the page about the place where that page began.
@@ -325,7 +315,7 @@ namespace bn::reader {
 // page's pictures need the first time a page needs it, and keeps it: about 4.5
 // KB to show a picture that the cache has, and about 106 KB more to make one
 // (reader/page_pictures.h).
-class BookViewer final : public Screen, private MenuSource {
+class BookViewer final : public Screen, private BookMenu::Owner {
  public:
   static constexpr std::string_view kFolder = BookShelf::kFolder;
   // The folder where the viewer saves the books' places, a file for each book,
@@ -513,7 +503,10 @@ class BookViewer final : public Screen, private MenuSource {
   // The front light that the menu's Light sets (core/light.h); none without
   // this, and the menu then has no Light. `light` must outlive the viewer.
   // Call before Start().
-  void UseLight(core::Light* light) noexcept { light_ = light; }
+  void UseLight(core::Light* light) noexcept {
+    light_ = light;
+    menu_.UseLight(light);
+  }
   // How far the line above a book's page and the line below it each take
   // from the page's text (MenuDrawer::PageLineRoom()); 0 where the page has
   // no such lines.
@@ -597,28 +590,17 @@ class BookViewer final : public Screen, private MenuSource {
   // Whether the menu is open; and if it is, which list it shows, and of
   // that list its title, how many items it has, and each one's text.
   bool MenuOpen() const noexcept { return menu_.IsOpen(); }
-  const Menu& TheMenu() const noexcept { return menu_; }
-  std::string ShownMenuTitle() const { return MenuTitle(menu_.List()); }
-  std::size_t ShownMenuCount() const { return MenuCount(menu_.List()); }
-  std::string ShownMenuLabel(std::size_t index) const { return MenuLabel(menu_.List(), index); }
+  const Menu& TheMenu() const noexcept { return menu_.TheMenu(); }
+  std::string ShownMenuTitle() const { return menu_.ShownTitle(); }
+  std::size_t ShownMenuCount() const { return menu_.ShownCount(); }
+  std::string ShownMenuLabel(std::size_t index) const { return menu_.ShownLabel(index); }
   // Where the menu last drawn has its parts.
-  const MenuDrawer::Spots& ShownMenuSpots() const noexcept { return menuSpots_; }
+  const MenuDrawer::Spots& ShownMenuSpots() const noexcept { return menu_.Spots(); }
   // Whether the menu shows the light's page, its slider's position, and
   // where the page last drawn has its slider.
-  bool LightOpen() const noexcept { return lightOpen_; }
-  std::uint8_t LightShown() const noexcept { return static_cast<std::uint8_t>(lightSlider_[0].value); }
-  const ControlSpots& LightSpots() const noexcept { return lightSpots_; }
-
-  // The menu's lists.
-  enum MenuList : std::uint8_t {
-    kMenuTop,
-    kMenuFont,
-    kMenuSize,
-    kMenuTypeface,
-    kMenuLines,
-    kMenuSleep,
-    kMenuBooks,
-  };
+  bool LightOpen() const noexcept { return menu_.LightOpen(); }
+  std::uint8_t LightShown() const noexcept { return menu_.LightAt(); }
+  const ControlSpots& LightSpots() const noexcept { return menu_.LightSpots(); }
 
  private:
   enum class Phase : std::uint8_t {
@@ -740,17 +722,8 @@ class BookViewer final : public Screen, private MenuSource {
   // Moves the oldest press that waits into `asked_`, if no request is pending
   // and the menu is not open.
   void TakeWaiting() noexcept;
-  // A press, or a touch and where it landed (core::InputEvent). A swipe down
-  // from the top of a page is a touch that opens the menu from a page, and
-  // does nothing in the menu, which is already open.
-  struct Waiting {
-    Action action = Action::kNone;
-    GlyphPanel::Press press;
-    bool touch = false;
-    bool swipe = false;
-    std::uint16_t across = 0;
-    std::uint16_t down = 0;
-  };
+  // A press, or a touch and where it landed, until the viewer can handle it.
+  using Waiting = BookPress;
   // Adds a press to those that wait, and handles it if nothing is pending.
   void AddWaiting(const Waiting& waiting) noexcept;
   // Takes an event of a finger that landed on the top edge of a page while
@@ -763,14 +736,6 @@ class BookViewer final : public Screen, private MenuSource {
   // Passes every press that waits to the menu, in order, and shows the menu
   // once after them, unless one of them closed it.
   void TakeMenuPresses() noexcept;
-  // What a touch at `across` and `down`, in thousandths of the page, lands on
-  // in the menu shown.
-  MenuTap MenuTapAt(std::uint16_t across, std::uint16_t down) const noexcept;
-  // Logs where a touch landed, `where` (on the page or in the menu), and
-  // what it meant there: an action's name, or what it landed on in the
-  // menu, with the item's number from 1 if `item` is not 0.
-  void LogTouch(const Waiting& touch, std::string_view where, std::string_view what, std::size_t item = 0) noexcept;
-  static const char* MenuTapName(MenuTap::Kind kind) noexcept;
   // Does what a button requested, if the viewer can do it from the page that is
   // shown or pending. Returns true if the finder is now looking for a page.
   bool TakeAsked() noexcept;
@@ -978,39 +943,24 @@ class BookViewer final : public Screen, private MenuSource {
   // the press shows.
   void StartPanelAgain() noexcept;
 
-  // The menu. OpenMenu() opens it from the page shown. ShowMenu() and
-  // DrawMenu() draw it as the list it shows and pass it to the panel.
-  // CloseMenu() closes it, and requests the page shown before it again.
+  // The menu. OpenMenu() opens it from the page shown. ShowMenu() draws it
+  // as it is and passes it to the panel. CloseMenu() closes it, and requests
+  // the page shown before it again.
   void OpenMenu() noexcept;
   void ShowMenu() noexcept;
-  void DrawMenu() noexcept;
   void CloseMenu() noexcept;
-  // What the menu's lists hold (MenuSource).
-  std::string MenuTitle(std::uint16_t list) const override;
-  std::size_t MenuCount(std::uint16_t list) const override;
-  std::string MenuLabel(std::uint16_t list, std::size_t index) const override;
-  MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
-  MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
+  // What the menu shows, and what choosing in it does (BookMenu::Owner).
+  BookMenu::Chosen MenuChosen() const noexcept override;
+  bool MenuHasKind(draw::FaceRole kind) const noexcept override;
+  void MenuChooseSize(std::uint16_t size) noexcept override;
+  bool MenuChooseKind(draw::FaceRole kind) noexcept override;
+  void MenuChooseJustification(layout::Justification justification) noexcept override;
+  void MenuChooseSleepScreen(SleepScreen screen) noexcept override;
+  void MenuChooseBook(std::size_t index) noexcept override;
+  void MenuKeepLight(std::uint8_t position) noexcept override;
   // Passes a chosen size, kind of face or justification to the face setting,
   // and logs it. Returns false if the image has no face to lay out text in.
   bool ChooseSetting() noexcept;
-  // What each item of the top list is, where the device may have no light.
-  enum class TopItem : std::uint8_t { kFont, kAlignment, kSleep, kLight, kBooks };
-  TopItem TopItemAt(std::size_t index) const noexcept;
-  // The light's page. OpenLight() opens it in place of the menu's list, at
-  // the light's position now. LightEvent() passes a press or a finger's
-  // event to the page, sets the light if the slider changed, and returns
-  // what the page did; a finger's touch from the presses that wait is a tap
-  // (`tap`), which lifts where it landed. TakeLight() handles an event that
-  // comes while the page is shown and no press waits. DrawLight() draws the
-  // page.
-  void OpenLight() noexcept;
-  ControlPage::Result LightEvent(const core::InputEvent& event, bool tap) noexcept;
-  void TakeLight(const core::InputEvent& event) noexcept;
-  void DrawLight() noexcept;
-  // Whether the menu has changed since the panel was given it, and no finger
-  // holds the light's slider.
-  bool MenuRedrawDue() const noexcept;
 
   core::Display& display_;
   core::Clock& clock_;
@@ -1074,14 +1024,9 @@ class BookViewer final : public Screen, private MenuSource {
 
   // The menu, whether the panel has shown it as it is, and whether a choice in
   // it changes how pages are laid out.
-  Menu menu_{*this};
+  BookMenu menu_{*this, stream_};
   bool menuShown_ = false;
   bool menuChanged_ = false;
-  // Whether a touch has come, after which the viewer draws the menu for a
-  // touch screen; and where it drew the menu's parts, which a touch in the
-  // menu lands on.
-  bool touched_ = false;
-  MenuDrawer::Spots menuSpots_;
   // A finger that landed on the top edge of a page (TakeEdgeFinger()): none,
   // one that may yet swipe down, and one that has swiped, whose moves and
   // lift do nothing more.
@@ -1089,22 +1034,11 @@ class BookViewer final : public Screen, private MenuSource {
   EdgeFinger edgeFinger_ = EdgeFinger::kNone;
   Waiting edgeTouch_;
   SwipeChoices swipe_;
-  // The menu has changed since the viewer gave it to the panel, which shows
-  // it again once at rest; on the light's page, once no finger holds the
-  // slider.
-  bool menuDirty_ = false;
 
-  // The front light, the position that the settings keep for it, and its
-  // page: whether the menu shows the page, whether the panel has shown it
-  // since it opened, and whether the slider changed while a finger held it.
+  // The front light, which the viewer sets as it starts, and the position
+  // that the settings keep for it.
   core::Light* light_ = nullptr;
   std::optional<std::uint8_t> lightKept_;
-  bool lightOpen_ = false;
-  bool lightShown_ = false;
-  bool lightHeldChange_ = false;
-  std::array<Slider, 1> lightSlider_{Slider{.value = 0, .most = core::kLightMost, .step = 5}};
-  ControlPage lightPage_{lightSlider_};
-  ControlSpots lightSpots_;
 
   // The faces, and the reading choices.
   draw::FontImage fonts_;

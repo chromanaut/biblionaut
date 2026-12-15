@@ -62,7 +62,7 @@ The viewer draws the page again after each press that changes it, once the panel
 While a page's refresh has not begun, the viewer abandons it for one with the newer values.
 While a finger holds a slider, the viewer draws nothing, and draws the page once when the finger lifts.
 A refresh during a drag would leave a trace of the old knob, could fall on the fifteenth and flash the whole page, and on a real panel would show the value too late to steer by.
-A screen whose slider sets something the person sees or feels at once sets it at each move instead, and draws the page when the finger lifts, as the book viewer's page for the front light does ([The book viewer](book-viewer.md#the-light)).
+A screen whose slider sets something the person sees or feels at once sets it at each move instead, and draws the page when the finger lifts, as the book viewer's page for the front light does ([The light](book-menu.md#the-light)).
 
 The viewer logs each value that a button sets, and the value a slider has when the finger that holds it lifts.
 For each page shown, it logs the values drawn on it and the refresh that showed it; after the first page, it logs where the sliders' rows run down the page, for whoever aims a finger at them.

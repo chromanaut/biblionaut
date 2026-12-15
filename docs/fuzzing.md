@@ -47,7 +47,7 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `package` feeds its input to `epub::Package` one step at a time, twice.
 
-  No step reads more than five blocks from storage.
+  No step reads more than five blocks from storage, or makes more comparisons than `Package::kComparesPerStep`.
   The package reports nothing about the book until the reading has finished.
   A book that was read has documents, and each document can be found again by its entry's name.
   Once the package moves its records into memory of exactly the size it reports, it answers as before, even after the target overwrites the memory it left.

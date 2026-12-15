@@ -140,10 +140,10 @@ static_assert(sizeof(SpineItem) == sizeof(ZipEntry));
 // step takes. A step does one of these and no more: looks at
 // kEntriesPerStep entries of the ZIP file's directory, or at as many as lie
 // in kDirectoryBytesPerStep bytes of it; parses 1 KB of a file; makes
-// kComparesPerStep comparisons among the manifest's files; or walks the
-// manifest a few times, which the block's size bounds. Where files are
-// read 4 KB at a time, a step reads at most five blocks from storage, and
-// usually one or none.
+// kComparesPerStep comparisons among the manifest's files or the spine's
+// documents; or walks the manifest a few times, which the block's size
+// bounds. Where files are read 4 KB at a time, a step reads at most five
+// blocks from storage, and usually one or none.
 //
 // Used by one task.
 class Package final : private XmlHandler {
@@ -275,6 +275,13 @@ class Package final : private XmlHandler {
   bool CutShort() const noexcept { return cutShort_; }
   // The most of the block that was in use at once, in bytes.
   std::size_t MemoryUsed() const noexcept { return memoryUsed_; }
+  // The comparisons that the last Step() made among the manifest's files or
+  // the spine's documents. That is at most kComparesPerStep, except where one
+  // document of the spine, or one entry of the directory, needs more by
+  // itself, which takes a block of more than 256 KB. A step that walks the
+  // manifest a few times instead, the last kind of step in the class
+  // comment, counts none.
+  std::uint32_t Compares() const noexcept { return compares_; }
 
  private:
   // A file the manifest lists.
@@ -383,6 +390,7 @@ class Package final : private XmlHandler {
   std::size_t spineCount_ = 0;
   std::uint32_t itemCount_ = 0;
   std::size_t memoryUsed_ = 0;
+  std::uint32_t compares_ = 0;  // Compares().
 
   PackageStatus status_ = PackageStatus::kNoContainer;
   bool cutShort_ = false;

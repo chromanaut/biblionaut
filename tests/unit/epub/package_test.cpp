@@ -101,11 +101,13 @@ struct PackageFixture {
 
   // Reads the package of the book that is open, a step at a time, as the
   // device does. ReadInSteps() holds every step of every reading in these
-  // tests to what one step may read from storage, whatever the book is.
+  // tests to what one step may read from storage and to the comparisons it
+  // may make, whatever the book is.
   PackageStatus ReadInSteps() {
     steps = 0;
     mostReadByAStep = 0;
     mostRecordsByAStep = 0;
+    mostComparesByAStep = 0;
     bool more = package->Begin(archive, entries, reader, xml) == PackageStatus::kOk;
     while (more) {
       const std::size_t readsBefore = storage.reads.size();
@@ -117,6 +119,7 @@ struct PackageFixture {
         read += storage.reads[i].size;
       }
       mostReadByAStep = std::max(mostReadByAStep, read);
+      mostComparesByAStep = std::max(mostComparesByAStep, package->Compares());
       if (countRecords) {
         mostRecordsByAStep = std::max(mostRecordsByAStep, CounterNow("zip_records") - recordsBefore);
       }
@@ -131,6 +134,11 @@ struct PackageFixture {
       }
     }
     EXPECT_LE(mostReadByAStep, kMostReadByAStep) << "of " << steps << " steps";
+    // A step makes at most kComparesPerStep comparisons, or those for one
+    // document of the spine (a walk of the manifest) or for one entry of the
+    // directory (a walk of the spine) where that alone is more.
+    const std::size_t one = std::max<std::size_t>(package->ManifestItems() + 1, package->Spine().size() + 3);
+    EXPECT_LE(mostComparesByAStep, std::max<std::size_t>(Package::kComparesPerStep, one)) << "of " << steps << " steps";
     return package->Status();
   }
 
@@ -161,10 +169,11 @@ struct PackageFixture {
   // that these tests read the files in.
   static constexpr std::size_t kMostReadByAStep = 20480;
 
-  std::size_t steps = 0;                 // How many steps the last reading took,
-  std::size_t mostReadByAStep = 0;       // the most bytes any of them read from storage,
-  std::uint32_t mostRecordsByAStep = 0;  // and the most directory records any of them read, if counted:
-  bool countRecords = false;             // counting is slow, so it happens only where a test requests it.
+  std::size_t steps = 0;                  // How many steps the last reading took,
+  std::size_t mostReadByAStep = 0;        // the most bytes any of them read from storage,
+  std::uint32_t mostComparesByAStep = 0;  // the most comparisons any of them made,
+  std::uint32_t mostRecordsByAStep = 0;   // and the most directory records any of them read, if counted:
+  bool countRecords = false;              // counting is slow, so it happens only where a test requests it.
 
   FakeStorage storage;
   std::array<std::uint8_t, 4096> directoryBuffer{};
@@ -1610,6 +1619,62 @@ TEST(Package, MatchesALongSpineToALongManifestInManySteps) {
   const std::size_t matching = kFiles * kFiles / Package::kComparesPerStep;
   EXPECT_GT(matching, 100u);
   EXPECT_GE(f.steps, parsing + finding + matching);
+}
+
+TEST(Package, FindsAFileThatHundredsOfIdsNameInOneWalkOfTheSpine) {
+  // A manifest that gives one file six hundred ids, the first of them marked
+  // as the nav, and a spine that lists each id twice: twelve hundred
+  // documents that are all one entry of the ZIP file. Package finds them all
+  // in one walk of the spine, not in one walk for each id, so the step that
+  // reaches the entry makes no more comparisons than a step may
+  // (ReadInSteps() checks every step).
+  constexpr int kIds = 600;
+  std::string manifest;
+  std::string spine;
+  for (int i = 0; i < kIds; ++i) {
+    const std::string id = "id" + std::to_string(i);
+    manifest += "<item id=\"" + id + "\" href=\"text/same.xhtml\" media-type=\"application/xhtml+xml\"" +
+                (i == 0 ? " properties=\"nav\"" : "") + "/>\n";
+    spine += "<itemref idref=\"" + id + "\"/>";
+  }
+  PackageFixture f;
+  ASSERT_EQ(f.Read({{"META-INF/container.xml", Container("OEBPS/content.opf")},
+                    {"OEBPS/content.opf", Opf(kMetadata, manifest, spine + spine)},
+                    {"OEBPS/text/same.xhtml", "the one file"}}),
+            PackageStatus::kOk);
+  ASSERT_EQ(f.package->Spine().size(), 2u * kIds);
+  for (const bn::epub::SpineItem& document : f.package->Spine()) {
+    EXPECT_TRUE(document.present);
+    EXPECT_EQ(document.size, 12u);
+  }
+  EXPECT_EQ(f.PathOf(f.package->Spine().back().Entry()), "OEBPS/text/same.xhtml");
+  EXPECT_EQ(f.PathOf(f.package->Nav()), "OEBPS/text/same.xhtml");
+}
+
+TEST(Package, LooksOnForTheRestOfTheBookAfterAFileThatThePackageNamesTwice) {
+  // In the first book the spine lists a.xhtml twice; in the second the nav,
+  // toc.xhtml, is also in the spine. Either way it is one file to find. Had
+  // Package counted it as found once for each time the package names it, it
+  // would end its search early, before b.xhtml, which comes later in the
+  // ZIP file.
+  const std::string manifest =
+      "<item id=\"toc\" href=\"toc.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n"
+      "<item id=\"a\" href=\"a.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
+      "<item id=\"b\" href=\"b.xhtml\" media-type=\"application/xhtml+xml\"/>\n";
+  for (const std::string spine : {"<itemref idref=\"a\"/><itemref idref=\"a\"/><itemref idref=\"b\"/>",
+                                  "<itemref idref=\"toc\"/><itemref idref=\"b\"/>"}) {
+    PackageFixture f;
+    ASSERT_EQ(f.Read({{"META-INF/container.xml", Container("content.opf")},
+                      {"content.opf", Opf(kMetadata, manifest, spine)},
+                      {"toc.xhtml", "t"},
+                      {"a.xhtml", "a"},
+                      {"b.xhtml", "b"}}),
+              PackageStatus::kOk)
+        << spine;
+    ASSERT_FALSE(f.package->Spine().empty()) << spine;
+    EXPECT_EQ(f.Spine().back(), "+ xhtml b.xhtml") << spine;
+    EXPECT_EQ(f.PathOf(f.package->Nav()), "toc.xhtml") << spine;
+  }
 }
 
 TEST(Package, TakesShortStepsThroughAPackageFileOfAMegabyte) {

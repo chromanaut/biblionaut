@@ -629,6 +629,7 @@ PackageStatus Package::Begin(ZipArchive& archive, core::BlockFile& entries, ZipE
 }
 
 bool Package::Step() noexcept {
+  compares_ = 0;
   switch (stage_) {
     case Stage::kIdle:
       break;
@@ -830,10 +831,10 @@ void Package::ReadPackageFile() noexcept {
 void Package::ResolveSpine() noexcept {
   // Replace each document's id with the item it names, and drop a document
   // that names no item. Each lookup walks the manifest, so a step looks up
-  // only a limited number of ids.
-  std::uint32_t compares = 0;
-  for (; resolved_ < spineCount_ && compares < kComparesPerStep; ++resolved_) {
-    compares += itemCount_ + 1;
+  // only as many ids as kComparesPerStep allows, and at least one.
+  const std::uint32_t perDocument = itemCount_ + 1;
+  for (; resolved_ < spineCount_ && (compares_ == 0 || compares_ + perDocument <= kComparesPerStep); ++resolved_) {
+    compares_ += perDocument;
     const SpineItem& in = spine_[resolved_];
     const std::uint64_t id = in.headerOffset | (std::uint64_t{in.compressedSize} << 32U);
     const std::uint32_t index = ItemWithId(id);
@@ -914,14 +915,26 @@ void Package::ResolveRest() noexcept {
 
 void Package::FindFiles() noexcept {
   // Walk the directory once, in its own order, some entries at each step.
-  // Hash each entry's name and look for the hash among the manifest's path
-  // hashes.
+  // Hash each entry's name and look for the hash among the files wanted: the
+  // documents of the spine, then the cover and the tables of contents. One
+  // walk of the spine finds every document that is the entry's file, however
+  // many ids the manifest gives the file and however often the spine lists
+  // it. Each document and each of the three counts as a comparison, so a
+  // step looks at only as many entries as kComparesPerStep allows, and at
+  // least one. If the ZIP file has a name twice, the first entry counts.
+  const std::array<Found*, 3> named = {&cover_, &nav_, &ncx_};
+  const auto perEntry = static_cast<std::uint32_t>(spineCount_ + named.size());
+  const auto markFound = [this](Item& item) {
+    if (Has(item.flags, kWanted)) {
+      item.flags = Without(item.flags, kWanted);
+      --wanted_;
+    }
+  };
   std::array<char, kMaxBookPath> name{};
   std::uint32_t gone = 0;
-  std::uint32_t compares = 0;
   bool ended = false;
-  for (std::uint32_t entries = 0;
-       wanted_ > 0 && entries < kEntriesPerStep && gone < kDirectoryBytesPerStep && compares < kComparesPerStep;
+  for (std::uint32_t entries = 0; wanted_ > 0 && entries < kEntriesPerStep && gone < kDirectoryBytesPerStep &&
+                                  (compares_ == 0 || compares_ + perEntry <= kComparesPerStep);
        ++entries) {
     ZipEntry entry;
     const ZipStatus status = NextEntry(entry, name, gone);
@@ -936,31 +949,28 @@ void Package::FindFiles() noexcept {
       (void)End(PackageStatus::kUnreadable);
       return;
     }
-    compares += itemCount_;
+    compares_ += perEntry;
     const std::uint64_t hash = NameHash(std::string_view(name.data(), entry.nameLength));
     const auto low = static_cast<std::uint32_t>(hash);
     const auto high = static_cast<std::uint16_t>(hash >> 32U);
-    for (std::uint32_t index = 0; index < itemCount_; ++index) {
-      Item& item = ItemAt(index);
-      if (item.pathLow != low || item.pathHigh != high || !Has(item.flags, kWanted)) {
+    const auto isThisFile = [low, high](const Item& item) { return item.pathLow == low && item.pathHigh == high; };
+    for (std::size_t i = 0; i < spineCount_; ++i) {
+      SpineItem& document = spine_[i];
+      // Until a document is found, its `headerOffset` is its item's index.
+      if (document.present || !isThisFile(ItemAt(document.headerOffset))) {
         continue;
       }
-      // Wanted, and not found before: if the ZIP file has the name twice,
-      // the first entry counts.
-      item.flags = Without(item.flags, kWanted);
-      --wanted_;
-      for (std::size_t i = 0; i < spineCount_; ++i) {
-        if (!spine_[i].present && spine_[i].headerOffset == index) {
-          spine_[i].SetEntry(entry);
-          spine_[i].present = true;
-        }
+      markFound(ItemAt(document.headerOffset));
+      document.SetEntry(entry);
+      document.present = true;
+    }
+    for (Found* file : named) {
+      if (file->item == kNoItem || file->present || !isThisFile(ItemAt(file->item))) {
+        continue;
       }
-      for (Found* found : {&cover_, &nav_, &ncx_}) {
-        if (found->item == index) {
-          found->entry = entry;
-          found->present = true;
-        }
-      }
+      markFound(ItemAt(file->item));
+      file->entry = entry;
+      file->present = true;
     }
   }
   if (wanted_ > 0 && !ended) {

@@ -26,7 +26,9 @@
 //
 //   - the reading ends, with a status it can return, and the package never
 //     reports a sound ZIP file as unreadable;
-//   - no step reads more from storage than a step may (five blocks);
+//   - no step reads more from storage than a step may (five blocks), or
+//     makes more comparisons than kComparesPerStep: the blocks here are too
+//     small for one document or one entry of the directory to need more;
 //   - the package reports nothing about the book until the reading has
 //     finished;
 //   - a book that was read has documents. They and its manifest fit in the
@@ -134,6 +136,8 @@ Said ReadPackage(Reading& reading, std::size_t bookBytes) {
     ++steps;
     BN_FUZZ_CHECK(reading.book.BytesSince(mark) <= bn::fuzz::kMostStorageForAStep,
                   "one step of reading a package read more from storage than a step may");
+    BN_FUZZ_CHECK(package.Compares() <= Package::kComparesPerStep,
+                  "one step of reading a package made more comparisons than a step may");
     BN_FUZZ_CHECK(steps <= MostSteps(bookBytes), "the reading of a package does not end");
     if (more) {
       BN_FUZZ_CHECK(package.Status() == PackageStatus::kOk && package.Spine().empty() && package.Cover() == nullptr &&

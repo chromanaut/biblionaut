@@ -8,7 +8,7 @@
 
 #include "built_in_tables.h"
 #include "epub/memory_budget.h"
-#include "layout/face_setting.h"
+#include "layout/reading_choices.h"
 #include "reader/app.h"
 #include "reader/book_viewer.h"
 #include "reader/controls_viewer.h"

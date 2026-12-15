@@ -9,7 +9,7 @@
 #include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
-#include "layout/chapter_pager.h"
+#include "layout/chapter_lines.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "reader/glyph_panel.h"

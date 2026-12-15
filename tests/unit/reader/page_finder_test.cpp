@@ -18,7 +18,7 @@
 #include "epub/chapter_import.h"
 #include "epub/place_file.h"
 #include "font_image.h"
-#include "layout/chapter_pager.h"
+#include "layout/chapter_lines.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "storage_fakes.h"

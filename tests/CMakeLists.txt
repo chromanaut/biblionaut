@@ -190,6 +190,7 @@ bn_add_unit_test(layout_tests
   SOURCES
     unit/layout/american_english_test.cpp
     unit/layout/chapter_hyphenators_test.cpp
+    unit/layout/block_setting_test.cpp
     unit/layout/chapter_pager_test.cpp
     unit/layout/face_measure_test.cpp
     unit/layout/font_coverage_test.cpp

@@ -15,7 +15,7 @@
 #include "epub/bundle.h"
 #include "epub/place_file.h"
 #include "epub/segment.h"
-#include "layout/chapter_pager.h"
+#include "layout/chapter_lines.h"
 #include "reader/card_paths.h"
 
 namespace bn::reader {

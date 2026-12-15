@@ -153,7 +153,7 @@ With text of 30 pixels, a quotation that a browser indents by 40 pixels on each 
 A chapter that begins 10 ems down the page begins 300 pixels down at that size, two fifths of the X4's page.
 And a book that spaces lines three times their text size apart, or closer together than their letters are high, chose that spacing for a face that the book itself chose.
 So the setting limits a block's record to what a small page can accommodate, by limits that the reader chooses (`ReadingChoices::spacing`, a `layout::SpacingLimits` in `layout/spacing_limits.h`).
-Every setting, including the made-up rules ([A chapter in pages](pages.md)), limits a book's spacing with the same arithmetic in that header (`CenteredMargins()`, `HeldSides()`, `HeldSpace()`, `HeldLineHeight()`), and each setting receives its limits when its caller creates it or passes it the reader's choices.
+Every setting, including the made-up rules ([A chapter in pages](pages.md)), limits a book's spacing with the same arithmetic (`CenteredMargins()`, `HeldSides()`, `HeldSpace()`, `HeldLineHeight()` in `layout/block_setting.h`), and each setting receives its limits when its caller creates it or passes it the reader's choices.
 
 - **Each margin** is between zero and its limit, which is a fraction of the page's text width.
   A block's margins are the sums of the margins of every block that contains it, so the limit applies to nested blocks together: a list nested three deep is indented no further than one list whose margin is at the limit.

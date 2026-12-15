@@ -110,7 +110,7 @@ void StorePlaceSlot(const SavedPlace& place, std::uint32_t sequence,
 
 // Where a saved place is in its chapter, once the chapter is open: a block
 // and a number of characters into it, in the pager's terms
-// (layout/chapter_pager.h). The block after the chapter's last block is
+// (layout/chapter_lines.h). The block after the chapter's last block is
 // the chapter's end, and nothing follows it. The characters may run past
 // the block's end, and the code that goes to the place must clamp them to
 // the block's last line.

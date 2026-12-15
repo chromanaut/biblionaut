@@ -10,15 +10,15 @@
 #include "draw/font.h"
 #include "draw/marker.h"
 #include "epub/segment.h"
+#include "layout/block_setting.h"
 #include "layout/chapter_hyphenators.h"
-#include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/list_marker.h"
 #include "layout/reading_choices.h"
 
 // The measurements of a chapter's blocks on a page laid out in the faces of a
 // fonts image (draw/font.h): the answers that the pager requests
-// (layout/chapter_pager.h), by the rules for reading a book. It assigns each
+// (layout/block_setting.h), by the rules for reading a book. It assigns each
 // run of a block's text one of the measure's style numbers
 // (layout/face_measure.h), and assigns that number the run's face.
 //

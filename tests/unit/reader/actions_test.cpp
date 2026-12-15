@@ -55,6 +55,30 @@ TEST(Actions, MapATouchOnAPageToTheMenuInItsMiddleAndToAPageElsewhere) {
   EXPECT_EQ(PageTouchAction(1000, 0), Action::kNext);
 }
 
+TEST(Actions, BeginASwipeOnTheTopEdgeAndCountOneThatSlidesDownFarEnoughAndMoreThanAcross) {
+  using bn::reader::kSwipeEdge;
+  using bn::reader::kSwipeLength;
+  using bn::reader::OnSwipeEdge;
+  using bn::reader::SwipedDown;
+  EXPECT_TRUE(OnSwipeEdge(0));
+  EXPECT_TRUE(OnSwipeEdge(kSwipeEdge - 1));
+  EXPECT_FALSE(OnSwipeEdge(kSwipeEdge));
+  // Down by the swipe's length, straight or slanting less than halfway.
+  EXPECT_TRUE(SwipedDown(500, 20, 500, 20 + kSwipeLength));
+  EXPECT_TRUE(SwipedDown(500, 20, 500 + kSwipeLength - 1, 20 + kSwipeLength));
+  EXPECT_TRUE(SwipedDown(500, 20, 500 - kSwipeLength + 1, 20 + kSwipeLength));
+  // Short of the length, as far across as down, up, or not at all.
+  EXPECT_FALSE(SwipedDown(500, 20, 500, 20 + kSwipeLength - 1));
+  EXPECT_FALSE(SwipedDown(500, 20, 500 + kSwipeLength, 20 + kSwipeLength));
+  EXPECT_FALSE(SwipedDown(500, 20 + kSwipeLength, 500, 20));
+  EXPECT_FALSE(SwipedDown(500, 20, 500, 20));
+  // Other choices move the edge and the length.
+  const bn::reader::SwipeChoices longer = {.edge = 50, .length = 300};
+  EXPECT_FALSE(OnSwipeEdge(50, longer));
+  EXPECT_FALSE(SwipedDown(500, 20, 500, 319, longer));
+  EXPECT_TRUE(SwipedDown(500, 20, 500, 320, longer));
+}
+
 TEST(Actions, AreEachNamed) {
   EXPECT_EQ(std::string(bn::reader::ActionName(Action::kNone)), "none");
   EXPECT_EQ(std::string(bn::reader::ActionName(Action::kNext)), "next");

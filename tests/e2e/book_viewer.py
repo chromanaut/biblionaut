@@ -611,11 +611,15 @@ def main() -> int:
         # On a T5, whose touch panel reports where a finger lands: a touch on
         # the right of the page shows the next page, one on the left third
         # the page before, one in the middle opens the menu, and one at the
-        # right of the menu's title bar is Back, which closes it. The run has
+        # right of the menu's title bar is Back, which closes it. A finger
+        # that slides down from the top of the page opens the menu again, and
+        # Back closes it again. The run has
         # a copy of the card, so that the page it turns is not where the
         # runs after it find the book left.
         shutil.copytree(work / "card", work / "touch-card")
-        touches = ["touch/900/500", "touch/100/500", "touch/500/500", "touch/990/20"]
+        touches = [
+            "touch/900/500", "touch/100/500", "touch/500/500", "touch/990/20", "drag/500/30/500/400", "touch/990/20"
+        ]
         touch_lines: list[str] = []
         for apart in (1500, 5000, 20000):
             presses = ",".join(f"{apart * (step + 1)}:{touch}" for step, touch in enumerate(touches))
@@ -626,15 +630,17 @@ def main() -> int:
             done = run([app, "--run-ms", str(apart * (len(touches) + 1))], env=environment)
             expect(done.returncode == 0, f"the run with touches exited with {done.returncode}: {done.stderr!r}")
             touch_lines = log_lines(bn_trace, work / "touch.bin")
-            if "book: the menu is closed" in touch_lines:
+            if touch_lines.count("book: the menu is closed") == 2:
                 break
-        touched = [line for line in touch_lines if line.startswith("book: a touch at ")]
+        touched = [line for line in touch_lines if line.startswith(("book: a touch at ", "book: a swipe down from "))]
         expect(touched == ["book: a touch at 900/500 on the page: next", "book: a touch at 100/500 on the page: previous",
-                           "book: a touch at 500/500 on the page: menu", "book: a touch at 990/20 in the menu: back"],
+                           "book: a touch at 500/500 on the page: menu", "book: a touch at 990/20 in the menu: back",
+                           "book: a swipe down from 500/30 on the page: menu", "book: a touch at 990/20 in the menu: back"],
                f"the touches on a T5 landed as {touched}")
         expect(any(line.startswith("book: menu: Menu, ") for line in touch_lines),
                f"a touch in the middle of the page did not open the menu: {touch_lines}")
-        expect("book: the menu is closed" in touch_lines, f"a touch on Back did not close the menu: {touch_lines}")
+        expect(touch_lines.count("book: the menu is closed") == 2,
+               f"a touch on Back did not close the menu each time: {touch_lines}")
 
         # The next run, with nothing pressed, opens the book where it was
         # left, in the size chosen in the menu, which the settings keep.

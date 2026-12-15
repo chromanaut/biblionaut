@@ -43,6 +43,7 @@ A finger counts as lifted when a report shows no finger on the panel, or when no
 In the book viewer, a finger that slides turns no page and chooses nothing more; on a page of controls, a slider follows it ([Controls](controls.md)).
 A screen that reads buttons, such as the test pattern, receives a touch as a button, as on the T5 ([The buttons and touch](t5.md#the-buttons-and-touch)).
 In the book viewer, a touch on the middle of the page opens the menu, a touch on the rest of the left third shows the page before, and a touch anywhere else shows the next page; in the menu, a touch chooses what it lands on ([The book viewer](book-viewer.md)).
+A finger that slides down from the top edge of the page also opens the menu, and a touch on that edge acts when the finger lifts.
 
 The PaperS3 is read in portrait, with the USB socket on the bottom edge.
 The touch panel reports in that orientation, x across the page up to 540 and y down it up to 960, so the firmware neither swaps nor flips its axes.

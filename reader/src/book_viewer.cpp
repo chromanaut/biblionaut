@@ -568,6 +568,10 @@ void BookViewer::KeepPlace() noexcept {
 
 void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   if (state_ != State::kReady || sleepAsked_) {
+    edgeFinger_ = EdgeFinger::kNone;
+    return;
+  }
+  if (TakeEdgeFinger(event)) {
     return;
   }
   // The light's page takes each event as it comes, once the panel has shown
@@ -584,11 +588,65 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
     return;
   }
   touched_ = touched_ || touch;
+  const Waiting waiting = {.action = action,
+                           .press = {.atUs = event.timeUs, .button = event.button},
+                           .touch = touch,
+                           .across = event.across,
+                           .down = event.down};
+  // A touch on the top edge of a page may be the start of a swipe down, so
+  // it waits for the finger's moves and its lift. A touch on the menu acts
+  // where it lands, and a touch while the panel is down starts it again at
+  // once (AddWaiting()).
+  if (touch && !panelDown_ && !menu_.IsOpen() && OnSwipeEdge(event.down, swipe_)) {
+    restSinceUs_ = clock_.NowUs();
+    edgeFinger_ = EdgeFinger::kLanded;
+    edgeTouch_ = waiting;
+    return;
+  }
+  AddWaiting(waiting);
+}
+
+bool BookViewer::TakeEdgeFinger(const core::InputEvent& event) noexcept {
+  if (edgeFinger_ == EdgeFinger::kNone || !core::IsFinger(event.kind)) {
+    return false;
+  }
+  if (event.kind == core::InputEventKind::kTouch) {
+    // Another finger landed, and the panel never reported that the one on
+    // the edge lifted: that one was a touch.
+    if (edgeFinger_ == EdgeFinger::kLanded) {
+      AddWaiting(edgeTouch_);
+    }
+    edgeFinger_ = EdgeFinger::kNone;
+    return false;
+  }
+  if (edgeFinger_ == EdgeFinger::kSwiped) {
+    if (event.kind == core::InputEventKind::kTouchLift) {
+      edgeFinger_ = EdgeFinger::kNone;
+    }
+    return true;
+  }
+  if (SwipedDown(edgeTouch_.across, edgeTouch_.down, event.across, event.down, swipe_)) {
+    Waiting swiped = edgeTouch_;
+    swiped.action = Action::kMenu;
+    swiped.swipe = true;
+    edgeFinger_ = event.kind == core::InputEventKind::kTouchLift ? EdgeFinger::kNone : EdgeFinger::kSwiped;
+    AddWaiting(swiped);
+    return true;
+  }
+  if (event.kind == core::InputEventKind::kTouchLift) {
+    edgeFinger_ = EdgeFinger::kNone;
+    AddWaiting(edgeTouch_);
+  }
+  return true;
+}
+
+void BookViewer::AddWaiting(const Waiting& waiting) noexcept {
   if (panelDown_) {
     // Whatever the press was for, the person reading cannot see it done: it
-    // starts the panel again (StartPanelAgain()).
+    // starts the panel again (StartPanelAgain()). So does a touch on the top
+    // edge of a page whose finger lifts or swipes after the panel failed.
     restartAsked_ = true;
-    restartPress_ = {.atUs = event.timeUs, .button = event.button};
+    restartPress_ = waiting.press;
     return;
   }
   // The viewer imports nothing ahead until no press has come for a while.
@@ -601,11 +659,7 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   }
   // The viewer decides what the press is for when it handles it: whether
   // the menu is open then, not now.
-  waiting_[(waitingAt_ + waitingCount_) % kMostWaiting] = {.action = action,
-                                                           .press = {.atUs = event.timeUs, .button = event.button},
-                                                           .touch = touch,
-                                                           .across = event.across,
-                                                           .down = event.down};
+  waiting_[(waitingAt_ + waitingCount_) % kMostWaiting] = waiting;
   ++waitingCount_;
   TakeWaiting();
 }
@@ -644,7 +698,9 @@ void BookViewer::TakeWaiting() noexcept {
     const Waiting oldest = PopWaiting();
     Action action = oldest.action;
     if (oldest.touch) {
-      action = PageTouchAction(oldest.across, oldest.down);
+      if (!oldest.swipe) {
+        action = PageTouchAction(oldest.across, oldest.down);
+      }
       LogTouch(oldest, "on the page", ActionName(action));
     }
     asked_ = AskedOf(action);
@@ -3209,6 +3265,13 @@ void BookViewer::TakeMenuPresses() noexcept {
       break;
     }
     const Waiting oldest = PopWaiting();
+    if (oldest.swipe) {
+      // A swipe asked for the menu, which is open, so it does nothing more:
+      // a second swipe made before the panel showed the menu does not land
+      // on Back and close it.
+      LogTouch(oldest, "in the menu", MenuTapName(MenuTap::Kind::kNothing));
+      continue;
+    }
     if (lightOpen_) {
       // A touch from the presses that wait is a tap: the finger has lifted
       // since, and its moves are gone.
@@ -3263,7 +3326,7 @@ void BookViewer::TakeMenuPresses() noexcept {
 void BookViewer::LogTouch(const Waiting& touch, std::string_view where, std::string_view what,
                           std::size_t item) noexcept {
   LogLine line;
-  line.Text("book: a touch at ")
+  line.Text(touch.swipe ? "book: a swipe down from " : "book: a touch at ")
       .Number(touch.across)
       .Text("/")
       .Number(touch.down)

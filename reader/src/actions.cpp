@@ -60,6 +60,18 @@ Action PageTouchAction(std::uint16_t across, std::uint16_t down) noexcept {
   return across < kThird ? Action::kPrevious : Action::kNext;
 }
 
+bool OnSwipeEdge(std::uint16_t down, const SwipeChoices& choices) noexcept { return down < choices.edge; }
+
+bool SwipedDown(std::uint16_t fromAcross, std::uint16_t fromDown, std::uint16_t across, std::uint16_t down,
+                const SwipeChoices& choices) noexcept {
+  if (down < fromDown) {
+    return false;
+  }
+  const int slidDown = down - fromDown;
+  const int slidAcross = across > fromAcross ? across - fromAcross : fromAcross - across;
+  return slidDown >= choices.length && slidDown > slidAcross;
+}
+
 core::Button TouchButton(std::uint16_t across, std::uint16_t down) noexcept {
   switch (PageTouchAction(across, down)) {
     case Action::kMenu:

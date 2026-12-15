@@ -2913,13 +2913,96 @@ TEST(BookViewer, TurnsAPageOrOpensTheMenuWhereATouchLandsOnThePage) {
   fixture.Touch(500, 900);  // The middle third across, but below the middle: the next page.
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  // The top left corner: on the top edge, a touch acts once the finger lifts.
   fixture.Touch(0, 0);
+  fixture.Touch(0, 0, InputEventKind::kTouchLift);
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   fixture.Touch(500, 500);  // The middle: the menu, drawn for touch.
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_TRUE(fixture.viewer->ShownMenuSpots().back);
+}
+
+TEST(BookViewer, OpensTheMenuOnceAFingerSwipesDownFromTheTopOfThePage) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // The finger lands on the top edge, on the right, where a touch shows the
+  // next page, and slides down less than a swipe's length: nothing yet.
+  const std::uint16_t top = bn::reader::kSwipeEdge / 2;
+  fixture.Touch(900, top);
+  fixture.Touch(910, top + (bn::reader::kSwipeLength / 2), InputEventKind::kTouchMove);
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  // Once it has slid a swipe's length, the menu opens, drawn for touch,
+  // before the finger lifts; its further moves and its lift do nothing more.
+  fixture.Touch(920, top + bn::reader::kSwipeLength, InputEventKind::kTouchMove);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().back);
+  fixture.Touch(500, 600, InputEventKind::kTouchMove);
+  fixture.Touch(500, 600, InputEventKind::kTouchLift);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_TRUE(fixture.Said("book: a swipe down from 900/50 on the page: menu")) << fixture.AllLines();
+}
+
+TEST(BookViewer, TakesAFingerOnTheTopEdgeThatDoesNotSwipeDownAsATouchWhereItLanded) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // A tap on the top edge, on the right: the next page, once it lifts.
+  fixture.Touch(900, 20);
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  fixture.Touch(900, 20, InputEventKind::kTouchLift);
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  // A finger that slides further across than down, from the left: the page
+  // before, where it landed.
+  fixture.Touch(100, 20);
+  fixture.Touch(400, 20 + bn::reader::kSwipeLength, InputEventKind::kTouchMove);
+  fixture.Touch(400, 20 + bn::reader::kSwipeLength, InputEventKind::kTouchLift);
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  // A finger whose lift the panel never reported is a touch when the next
+  // one lands: the next page, and then the menu from the middle.
+  fixture.Touch(900, 20);
+  fixture.Touch(500, 500);
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  EXPECT_TRUE(fixture.viewer->MenuOpen());
+}
+
+TEST(BookViewer, DoesNothingWithASwipeThatReachesTheMenuThatASwipeBeforeItOpened) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // Two swipes down before the panel shows the menu: the second from the top
+  // right, where Back stands in the menu's title bar.
+  const auto swipe = [&fixture](std::uint16_t across) {
+    const std::uint16_t top = 20;
+    fixture.Touch(across, top);
+    fixture.Touch(across, top + bn::reader::kSwipeLength, InputEventKind::kTouchMove);
+    fixture.Touch(across, top + bn::reader::kSwipeLength, InputEventKind::kTouchLift);
+  };
+  swipe(500);
+  swipe(990);
+  fixture.Settle();
+  // The first opened the menu, and the second leaves it open.
+  ASSERT_TRUE(fixture.viewer->MenuOpen()) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+  EXPECT_TRUE(fixture.Said("book: a swipe down from 500/20 on the page: menu")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: a swipe down from 990/20 in the menu: nothing")) << fixture.AllLines();
+  EXPECT_FALSE(fixture.Said("book: the menu is closed")) << fixture.AllLines();
 }
 
 TEST(BookViewer, DrawsTheMenuForATouchScreenOnlyOnceATouchHasCome) {
@@ -5884,6 +5967,39 @@ TEST(BookViewer, StartsThePanelAgainAtOnceForAPressMadeWhileARefreshNeverEnded) 
   EXPECT_EQ(fixture.viewer->Shown(), 2U);
   EXPECT_EQ(fixture.Where(), reference.Where());
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFull);
+}
+
+TEST(BookViewer, StartsThePanelAgainWhenAFingerOnTheTopEdgeLiftsAfterThePanelFailed) {
+  Fixture reference;
+  reference.Book("book", {LongChapter(), LongChapter()});
+  reference.Start();
+  reference.Settle();
+  reference.Go(Button::kDown);
+
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  // The refresh of the page after begins, and a finger lands on the top edge
+  // while it is on its way.
+  fixture.Press(Button::kDown);
+  fixture.TickUntilRefreshing();
+  ASSERT_TRUE(fixture.display.busy);
+  fixture.Touch(900, 20);
+  // The panel never reports the refresh's end, and gives up.
+  fixture.TickWhileBusy();
+  fixture.clock.now += bn::hw::PlanePanel::kGiveUpUs;
+  fixture.TickWhileBusy();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Said("book: the panel failed: the next press starts it again")) << fixture.AllLines();
+  EXPECT_FALSE(fixture.Said("book: the panel started again")) << fixture.AllLines();
+  // The finger lifts: it starts the panel again, which shows the page that
+  // was on its way, and turns no page more.
+  fixture.Touch(900, 20, InputEventKind::kTouchLift);
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("book: the panel started again")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Shown(), 2U);
+  EXPECT_EQ(fixture.Where(), reference.Where());
 }
 
 TEST(BookViewer, LaysThePageOutAgainAtTheSizeChosenWhenThePanelFailsWithTheMenuOpen) {

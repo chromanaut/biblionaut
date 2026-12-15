@@ -37,7 +37,7 @@ namespace bn::reader {
 // again. The page after a chapter's last page is the first page of the next
 // chapter, and the page before its first page is the last page of the chapter
 // before. Where the importer could not import all of a chapter, as the
-// chapter's record in the bundle states (epub/chapter_import.h), the viewer
+// chapter's record in the bundle states (epub/import_reason.h), the viewer
 // shows a note. The finder returns a refused chapter as its note, whichever way
 // the goal enters it. A chapter that was cut short has its note as the page
 // after its last page. The finder returns that note when the goal enters the

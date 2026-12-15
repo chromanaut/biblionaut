@@ -199,8 +199,8 @@ const char* ChapterStateName(ChapterState state) noexcept;
 // A chapter's record.
 struct BundleChapter {
   ChapterState state = ChapterState::kNotImported;
-  // For a chapter cut short or refused, the reason: a number whose meaning
-  // the importer defines.
+  // For a chapter cut short or refused, the reason: an ImportReason as a
+  // number (epub/import_reason.h).
   std::uint8_t reason = 0;
   // How many things the importer left out of it, because of a limit or
   // because they were in a drawing, which nothing draws, up to 65,535.

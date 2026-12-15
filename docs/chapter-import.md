@@ -2,6 +2,8 @@
 
 The importer turns each document of a book's spine into a chapter of the book's bundle once, and from then on everything that reads the chapter reads it from the bundle ([The bundle](bundle.md)).
 `epub/chapter_import.h` holds the importer.
+`epub/import_sources.h` holds what a caller passes the importer for a book: the document to import, which chapter of the book a file is, and which of the book's pictures a file is.
+Each is an interface, with what implements it for a book that is a ZIP file with a package and a bundle.
 A `ChapterImporter` reads the document twice from the start.
 The first pass reads only the document's head, to find the style sheets the document references ([A document's style sheets](document-sheets.md)).
 The second pass reads the whole document with a cascade over those sheets ([The rules table and the cascade](css-cascade.md)) and a `DocumentBlocks`, which reports where each block of text begins and ends and what record it has ([A document's blocks](document-blocks.md)).
@@ -280,7 +282,9 @@ If the importer cannot open the document or find its sheets, or the document fai
 The chapter importer cannot distinguish a damaged file from a read that the card failed, so the [book importer](book-importer.md) watches for failed reads, begins such a chapter again, and commits nothing for a chapter that had a failed read both times.
 Exactly how much of the text before the failure the importer keeps depends on the parser, which reads a document a piece at a time: with pieces of another size, it can be a few characters more or fewer.
 A device always reads pieces of 1,024 bytes, so a book always produces the same chapter.
-The chapter's record holds the reason as a number:
+The chapter's record holds the reason as a number, an `ImportReason`.
+`epub/import_reason.h` declares it apart from the importer, so that code which only reports a record's reason, as the book viewer's notes do, includes nothing else of the importer.
+The reasons are:
 
 | Reason | | |
 |---|---|---|
@@ -502,6 +506,8 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   For failures, it covers a document that is not XML from some point on, one that cannot be read to its end, one that fails before the importer writes any block, a parser with too little memory, and storage failing at each of a chapter's first writes.
   The fixture holds every step of every import to the most a step may read and write, and the tests build one document so that a step writes as much as importing can.
   A document that the parser reads a byte at a time produces the same chapter as when the parser reads it whole.
+- `tests/unit/epub/import_reason_test.cpp` checks each reason's name.
+- `tests/unit/epub/package_test.cpp` checks the numbers that `PackagePictures` and `PackageChapters` return, and `tests/unit/reader/import_check_test.cpp` checks that `BundlePictures` opens each picture by the number that the bundle records.
 - `e2e.ImportTool` (`tests/e2e/import_tool.py`) works out each chapter of a book a second time in Python, by a different method.
   The firmware's code reads a document once, and holds back only a space, a few bytes of white space, a block's first characters, a paragraph's first picture, and a letter with the marks after it.
   The test instead keeps the whole document, gathers everything in a block into one list, and derives its answers from the list.

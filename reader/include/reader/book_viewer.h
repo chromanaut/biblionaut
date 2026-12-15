@@ -191,7 +191,7 @@ namespace bn::reader {
 // kMostFailedAhead chapters failed.
 //
 // Where the importer could not import all of a chapter, a note reports this and
-// why, as the chapter's record in the bundle states (epub/chapter_import.h).
+// why, as the chapter's record in the bundle states (epub/import_reason.h).
 // The note is a page of the viewer's own words, drawn as the menu is. A refused
 // chapter, of which the importer could import nothing, is that note and nothing
 // else. A chapter that was cut short has the note as the page after its last

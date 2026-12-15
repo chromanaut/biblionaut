@@ -70,6 +70,7 @@ For each target, the list below names the code that reads its input, and then wh
   The same holds for a border's line style, and a border's width is a length that is not a percentage.
   `content` is a quote, `none` or `normal`, the words for quotes mean nothing else, and `quotes` is `none` or `auto`.
   `white-space` is one of its keywords, and those keywords, apart from `normal`, mean nothing else.
+  `text-transform` is `none` or one of its keywords, and those keywords mean nothing else.
   No declaration sets a property that only a cascade sets.
   A list of font families receives the family class of the first name in it that has one; the target finds that name by classifying each name separately.
   `CssReader`'s counts match what it reported.
@@ -186,6 +187,16 @@ For each target, the list below names the code that reads its input, and then wh
 
   Nothing comes out longer than it went in.
   The composer finishes each piece in no more calls than the piece's byte count plus two, and after a flush it holds nothing.
+
+- `text_caser` feeds its input to `epub::TextCaser`.
+  The input chooses the transform, how much room each call has to write in, and how much of the text the caser passes before it cases the rest.
+
+  Each call reads at least one character, writes no more than its room, and writes at most three times the bytes it reads.
+  The text cased a few bytes at a time comes out as the text cased in one call.
+  With no transform, the text comes out as it went in.
+  In uppercase and lowercase, each character comes out as `unicode::MapCase()` maps it, and each byte that is not UTF-8 comes out as it is.
+  With `capitalize`, each character comes out as itself or, if it changes in uppercase, as its titlecase mapping.
+  A caser that passes text follows its words as one that copies the same text does, so the two make the same of the text after it.
 
 - `bundle` feeds its input to `epub::Bundle`.
   The target opens a file one step at a time, reads its records and the book's strings, checks its tables, commits two chapters to it, and opens the file again.
@@ -322,7 +333,8 @@ For each target, the list below names the code that reads its input, and then wh
   No ligature spans something that is not drawn, or two faces.
   A character that is never drawn has no glyph, even if a face has one for it.
   In small capitals, a lowercase letter is the small capital from the style's own face where that face has one, kerned as that face kerns it.
-  Where that face has none, the letter stays as it is written, even if the fallback face has a small capital for it.
+  Where that face has none of that letter, the letter stays as it is written, even if the fallback face has a small capital for it.
+  Where that face has no small capitals at all, the letter is its capital, from that face or else the fallback, and otherwise stays as it is written.
   With old-style figures, a figure is the face's old-style figure in the same way.
   Each piece's width, the width of each piece's hyphen, and what ending a line after each piece with nothing shown adds, match that layout, which the target computes in four ways:
 

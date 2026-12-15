@@ -161,6 +161,8 @@ class Listener final : public bn::epub::CssHandler {
                   "what becomes of white space is not a word");
     BN_FUZZ_CHECK(declaration.property != CssProperty::kPosition || value.kind == CssValue::Kind::kKeyword,
                   "how an element is placed is not a word");
+    BN_FUZZ_CHECK(declaration.property != CssProperty::kTextTransform || value.kind == CssValue::Kind::kKeyword,
+                  "how letters are cased is not a word");
     switch (value.kind) {
       case CssValue::Kind::kKeyword: {
         BN_FUZZ_CHECK(std::size_t{std::to_underlying(value.keyword)} < bn::epub::kCssKeywords,
@@ -213,6 +215,13 @@ class Listener final : public bn::epub::CssHandler {
         }
         if (declaration.property == CssProperty::kTop || declaration.property == CssProperty::kBottom) {
           BN_FUZZ_CHECK(value.keyword == CssKeyword::kAuto || everywhere, "an offset that is a word other than `auto`");
+        }
+        const bool cased = value.keyword >= CssKeyword::kCapitalize && value.keyword <= CssKeyword::kLowercase;
+        if (declaration.property == CssProperty::kTextTransform) {
+          BN_FUZZ_CHECK(cased || value.keyword == CssKeyword::kNone || everywhere,
+                        "a casing of letters that is not a word for one");
+        } else {
+          BN_FUZZ_CHECK(!cased, "a word for how letters are cased, for another property");
         }
         BN_FUZZ_CHECK(
             declaration.property != CssProperty::kBeforeContent && declaration.property != CssProperty::kAfterContent,

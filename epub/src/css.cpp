@@ -185,6 +185,11 @@ constexpr std::array<Word, 5> kPositions = {{{"static", CssKeyword::kStatic},
                                              {"absolute", CssKeyword::kAbsolute},
                                              {"fixed", CssKeyword::kFixed},
                                              {"sticky", CssKeyword::kSticky}}};
+// How an element's letters are cased.
+constexpr std::array<Word, 4> kTransforms = {{{"none", CssKeyword::kNone},
+                                              {"capitalize", CssKeyword::kCapitalize},
+                                              {"uppercase", CssKeyword::kUppercase},
+                                              {"lowercase", CssKeyword::kLowercase}}};
 // What a `::before` or `::after` generates: CssReader keeps only the
 // quotation marks, and reports an empty string as none.
 constexpr std::array<Word, 6> kContents = {{{"none", CssKeyword::kNone},
@@ -914,6 +919,8 @@ void Declare(const Sink& sink, std::string_view text) noexcept {
     understood = declaring.Length(CssProperty::kTop, anyLength, kAutoOnly, value);
   } else if (is("bottom")) {
     understood = declaring.Length(CssProperty::kBottom, anyLength, kAutoOnly, value);
+  } else if (is("text-transform")) {
+    understood = declaring.Words(CssProperty::kTextTransform, kTransforms, value);
   } else if (is("content")) {
     understood = declaring.Content(value);
   } else {
@@ -1559,6 +1566,8 @@ const char* CssPropertyName(CssProperty property) noexcept {
       return "top";
     case CssProperty::kBottom:
       return "bottom";
+    case CssProperty::kTextTransform:
+      return "text-transform";
     case CssProperty::kContent:
       return "content";
     case CssProperty::kBeforeContent:
@@ -1723,6 +1732,12 @@ const char* CssKeywordName(CssKeyword keyword) noexcept {
       return "fixed";
     case CssKeyword::kSticky:
       return "sticky";
+    case CssKeyword::kCapitalize:
+      return "capitalize";
+    case CssKeyword::kUppercase:
+      return "uppercase";
+    case CssKeyword::kLowercase:
+      return "lowercase";
   }
   return "unknown";
 }

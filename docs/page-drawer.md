@@ -77,7 +77,7 @@ The drawer does not draw:
 - a drawing (SVG), whose place it leaves empty;
 - a line under or through a drop cap: it draws the capital as its picture alone.
 
-The drawer draws small capitals where the fonts image has them, as the face setting specifies ([The face setting](face-setting.md)); in a face that has none, it draws the text as it is written.
+The drawer draws small capitals where the fonts image has them, as the face setting specifies ([The face setting](face-setting.md)); in a face that has none, it draws the lowercase letters a to z as capitals.
 
 ## A step at a time
 

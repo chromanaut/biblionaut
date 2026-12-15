@@ -70,6 +70,10 @@ from pages_tool import run  # noqa: E402
 SIZES = (20, 26, 34)
 LETTERS = "abdehimnou"
 MARKS = ".,"
+SMALL_CAPITALS = 16  # The style bit of text in small capitals.
+# The letters of a run in small capitals: the faces, which have no small
+# capitals, draw them as capitals, and kern none of these capitals.
+CAPITAL_LETTERS = "ehim"
 PAGE = (1600, 600)  # How wide a page's text is, in quarters of a pixel, and how high, in pixels.
 MOST_FACES = 8
 UNSET, SERIF, SANS, MONO, SCRIPT, OTHER = range(6)
@@ -92,9 +96,11 @@ def make_image(bn_font: str, noto: Path, courier: Path, work: Path) -> tuple[Pat
     image = work / "faces.bnfn"
     done = run(bn_font, "build", preset, "--out", image)
     expect(done.returncode == 0, f"bn-font build exited with {done.returncode}: {done.stderr!r}")
-    asked = [f"U+{ord(character):04X}" for character in " " + LETTERS + MARKS]
+    asked = [f"U+{ord(character):04X}" for character in " " + LETTERS + CAPITAL_LETTERS.upper() + MARKS]
     # The second calculation adds up a line's characters one at a time, so
-    # the text must use only characters that are neither kerned nor joined.
+    # the text must use only characters that are neither kerned nor joined:
+    # its letters, and the capitals that the faces, having no small
+    # capitals, draw for the letters of a run in small capitals.
     for what in ("--kerning", "--ligatures"):
         done = run(bn_font, "info", image, what, *asked)
         expect(done.returncode == 0, f"bn-font info {what} exited with {done.returncode}: {done.stderr!r}")
@@ -185,12 +191,15 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
             said = block["style"]
             block["size"] = said["size"][0][0] if "size" in said else 1000
             block["faces"] = []
+            block["small"] = []
             # The face setting first asks about the run whose style
             # specifies nothing, and that run's face is the block's own.
             face = face_for(faces, reader, body, UNSET, 0, step_for(size, block["size"], 1000))
             taken = [face]
+            small = False
         elif what == "style":
             _, bits, _, family, _, _, own = thing
+            small = bool(bits & SMALL_CAPITALS)
             face = face_for(faces, reader, body, family & 7, bits, step_for(size, block["size"], own))
             if face not in taken:
                 if len(taken) < MOST_FACES:
@@ -199,8 +208,10 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
                     face = taken[0]
         elif what == "text":
             block["faces"] += [face] * len(thing[1])
+            block["small"] += [small] * len(thing[1])
         elif what == "picture":
             block["faces"].append(face)
+            block["small"].append(False)
 
     after_before = 0
     for block in blocks:
@@ -273,7 +284,10 @@ def width_in(faces: dict):
     laid out a character at a time, so each of its characters is then measured by itself. The function returns
     None for a line with a picture on it, which is drawn as a character that the face lacks."""
     def width_of(block: dict, line: dict) -> int | None:
-        characters, of = block["characters"], block["faces"]
+        # A lowercase letter in small capitals is drawn as its capital, since no face has small capitals.
+        characters = [c - 32 if small and ord("a") <= c <= ord("z") else c
+                      for c, small in zip(block["characters"], block["small"])]
+        of = block["faces"]
         narrowest = min(block["first"], block["rest"])
 
         def in_word(at: int, nearby: int) -> bool:
@@ -339,9 +353,13 @@ def make_chapter(seed: int, blocks: int, sans: bool, letters: str) -> dict:
     rng = random.Random(seed)
     chapter = segment_tool.make_chapter(seed, blocks, [], False)
     things: list[tuple] = []
+    # A run in small capitals is written in the letters whose capitals the faces do not kern.
+    capitals = "".join(letter for letter in letters if letter in CAPITAL_LETTERS) or CAPITAL_LETTERS
+    small = False
     for thing in chapter["things"]:
         what = thing[0]
         if what == "block":
+            small = False
             # No block is in a cell: e2e.PagesTool checks rows laid out side by side, in the made-up face.
             style = {name: value for name, value in thing[4].items() if name not in ("table", "starts")}
             if "size" in style:
@@ -351,7 +369,7 @@ def make_chapter(seed: int, blocks: int, sans: bool, letters: str) -> dict:
             if sans and rng.random() < 0.9 and thing[1] not in (PICTURE_BLOCK, 5):
                 things.append(("style", 0, 0, SANS, True, 0, 1000))
         elif what == "text":
-            text = some_words(rng, len(thing[1]), letters)
+            text = some_words(rng, len(thing[1]), capitals if small else letters)
             if things[-1][0] == "text":
                 things[-1] = ("text", things[-1][1] + text)
             else:
@@ -363,6 +381,7 @@ def make_chapter(seed: int, blocks: int, sans: bool, letters: str) -> dict:
             # Now and then, more faces in a block than the measure has
             # numbers for: style bits and sizes that amount to many faces.
             things.append((what, thing[1], thing[2], family, *thing[4:]))
+            small = bool(thing[1] & SMALL_CAPITALS)
         elif what == "picture" and thing[2] & 1:
             continue  # A picture among the words.
         else:
@@ -554,8 +573,8 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
         # Without the table, the tool cuts a word wider than the line anywhere, and lays out its characters by
         # themselves; with the table, every piece between the places where a line may end fits on a line.
         narrowest = 800 if not with_table else 0xFFFF
-        block = {"characters": words, "faces": [("sans", "regular", 26)] * len(words), "first": narrowest,
-                 "rest": narrowest}
+        block = {"characters": words, "faces": [("sans", "regular", 26)] * len(words), "small": [False] * len(words),
+                 "first": narrowest, "rest": narrowest}
         for index, line in enumerate(lines):
             expect(words[line["begin"]:line["end"]] == line["text"],
                    f"line {index} of the long words does not match its text")

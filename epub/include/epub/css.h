@@ -111,6 +111,11 @@ enum class CssProperty : std::uint8_t {
   kPosition,
   kTop,
   kBottom,
+  // How the element's letters are cased: none, capitalize, uppercase or
+  // lowercase. CssReader drops full-width, full-size-kana and math-auto,
+  // which change the width of characters, not their case, and drops a value
+  // of more than one word.
+  kTextTransform,
   // What a `::before` or `::after` rule generates: none, normal,
   // open-quote, close-quote, no-open-quote or no-close-quote. CssReader
   // reports an empty string as none, which generates nothing either, and
@@ -210,10 +215,13 @@ enum class CssKeyword : std::uint8_t {
   kAbsolute,
   kFixed,
   kSticky,
+  kCapitalize,
+  kUppercase,
+  kLowercase,
 };
 
 // How many keywords there are.
-inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kSticky)} + 1;
+inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kLowercase)} + 1;
 
 // The keyword in CSS: "inherit", "small-caps", ... ("none" for kNone).
 const char* CssKeywordName(CssKeyword keyword) noexcept;

@@ -76,6 +76,7 @@
 "position:"
 "top:"
 "bottom:"
+"text-transform:"
 
 # Values
 "inherit"
@@ -126,5 +127,8 @@
 "relative"
 "static"
 "absolute"
+"uppercase"
+"lowercase"
+"capitalize"
 "sticky"
 "calc("

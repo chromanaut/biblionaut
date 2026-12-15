@@ -159,16 +159,22 @@ bn_add_unit_test(epub_tests
     unit/epub/segment_test.cpp
     unit/epub/sheets_digest_test.cpp
     unit/epub/style_stack_test.cpp
+    unit/epub/text_caser_test.cpp
     unit/epub/toc_test.cpp
     unit/epub/xml_test.cpp
     unit/epub/xml_token_limit_test.cpp
     unit/epub/zip_test.cpp
-  LIBS bn_epub)
+  LIBS bn_epub bn_unicode)
 target_link_libraries(epub_tests PRIVATE ZLIB::ZLIB)
 # Unicode's own tests of normalization, against which the tests check the
 # composer (third_party/unicode).
 target_compile_definitions(epub_tests
   PRIVATE "BN_TEST_NORMALIZATION_FILE=\"$<TARGET_PROPERTY:bn_unicode,BN_NORMALIZATION_TEST>\"")
+# The files that Unicode's case mappings are made from, against which the
+# tests check the case tables (third_party/unicode).
+target_compile_definitions(epub_tests
+  PRIVATE "BN_TEST_UNICODE_DATA_FILE=\"$<TARGET_PROPERTY:bn_unicode,BN_UNICODE_DATA>\""
+          "BN_TEST_SPECIAL_CASING_FILE=\"$<TARGET_PROPERTY:bn_unicode,BN_SPECIAL_CASING>\"")
 
 # The tests pass paragraphs that they make up to the line breaker, and check
 # it against trying every way of breaking them. They pass tables that they

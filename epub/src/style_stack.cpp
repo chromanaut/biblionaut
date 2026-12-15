@@ -402,6 +402,21 @@ void SetBit(TextStyle& text, std::uint16_t bit, bool on, bool book) noexcept {
   text.fromBook = static_cast<std::uint16_t>(book ? text.fromBook | bit : text.fromBook & others);
 }
 
+// The transform that a keyword of `text-transform` declares, other than
+// `inherit`: none for `none` and `initial`.
+StyleTransform TransformDeclared(CssKeyword keyword) noexcept {
+  switch (keyword) {
+    case CssKeyword::kUppercase:
+      return StyleTransform::kUppercase;
+    case CssKeyword::kLowercase:
+      return StyleTransform::kLowercase;
+    case CssKeyword::kCapitalize:
+      return StyleTransform::kCapitalize;
+    default:
+      return StyleTransform::kNone;
+  }
+}
+
 // Which way `position: relative` moves an element: 1 up, -1 down, 0 not at
 // all. `top` moves it down by its length; where `top` is `auto`, `bottom`
 // moves it up by its length. A percentage counts as `auto`, as browsers
@@ -531,6 +546,10 @@ void SetText(const CssStyle& style, const TextStyle& outside, bool inLine, std::
       SetBit(text, toward, true, true);
     }
   }
+  if (style.Has(CssProperty::kTextTransform)) {
+    const CssKeyword keyword = style[CssProperty::kTextTransform].keyword;
+    text.transform = keyword == CssKeyword::kInherit ? outside.transform : TransformDeclared(keyword);
+  }
   if (style.Has(CssProperty::kFontFamily)) {
     const CssValue& value = style[CssProperty::kFontFamily];
     if (value.kind == CssValue::Kind::kFamilies) {
@@ -589,6 +608,20 @@ constexpr unsigned kAfterShift = 12;
 constexpr std::uint16_t kAfterMask = 7U << kAfterShift;
 static_assert(std::to_underlying(StyleQuote::kNoClose) <= 7);
 constexpr std::uint16_t kLineEndsAsWritten = 1U << 15U;  // StyleWhiteSpace::kLineEnds.
+
+// A level's `bits` holds the text style's bits (kTextBits) and, above them,
+// the text's transform, in two bits.
+constexpr unsigned kTransformShift = 8;
+constexpr std::uint16_t kTransformMask = 3U << kTransformShift;
+static_assert(kTextBits < (1U << kTransformShift) && std::to_underlying(StyleTransform::kCapitalize) <= 3);
+
+std::uint16_t LevelBits(const TextStyle& text) noexcept {
+  return static_cast<std::uint16_t>(text.bits | (unsigned{std::to_underlying(text.transform)} << kTransformShift));
+}
+
+StyleTransform TransformOf(std::uint16_t levelBits) noexcept {
+  return static_cast<StyleTransform>((unsigned{levelBits} & kTransformMask) >> kTransformShift);
+}
 
 // The flag that records a white-space setting, and the setting a level's
 // flags record.
@@ -674,6 +707,20 @@ const char* StyleWhiteSpaceName(StyleWhiteSpace whiteSpace) noexcept {
       return "line ends as written";
     case StyleWhiteSpace::kAsWritten:
       return "as written";
+  }
+  return "?";
+}
+
+const char* StyleTransformName(StyleTransform transform) noexcept {
+  switch (transform) {
+    case StyleTransform::kNone:
+      return "none";
+    case StyleTransform::kUppercase:
+      return "uppercase";
+    case StyleTransform::kLowercase:
+      return "lowercase";
+    case StyleTransform::kCapitalize:
+      return "capitalize";
   }
   return "?";
 }
@@ -793,7 +840,8 @@ StyleStack::Level StyleStack::At(std::size_t index) const noexcept {
 
 void StyleStack::Passes(std::size_t index, ElementStyle& said) const noexcept {
   const Level level = At(index);
-  said.text.bits = level.bits;
+  said.text.bits = static_cast<std::uint16_t>(level.bits & kTextBits);
+  said.text.transform = TransformOf(level.bits);
   said.text.fromBook = level.fromBook;
   said.text.family = static_cast<CssFamilyClass>(level.family);
   said.text.familyFromBook = (level.flags & kFamilyFromBook) != 0;
@@ -922,7 +970,8 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
   // Its text style: the parent's, then what the element type supplies,
   // then what the book declares.
   TextStyle before;
-  before.bits = outside.bits;
+  before.bits = static_cast<std::uint16_t>(outside.bits & kTextBits);
+  before.transform = TransformOf(outside.bits);
   before.fromBook = outside.fromBook;
   before.family = static_cast<CssFamilyClass>(outside.family);
   before.familyFromBook = (outside.flags & kFamilyFromBook) != 0;
@@ -1260,7 +1309,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
   if (kept) {
     Level level;
     level.size = text.size;
-    level.bits = text.bits;
+    level.bits = LevelBits(text);
     level.fromBook = text.fromBook;
     level.lineMultiple = said.lineHeight.multiple;
     level.lineLength = said.lineHeight.length;

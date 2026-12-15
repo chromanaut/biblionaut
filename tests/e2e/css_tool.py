@@ -239,6 +239,8 @@ CONTENTS = {word: word for word in ("none", "normal", "open-quote", "close-quote
 QUOTES = {"none": "none", "auto": "auto"}
 WHITE_SPACES = {word: word for word in ("normal", "nowrap", "pre", "pre-wrap", "pre-line", "break-spaces")}
 POSITIONS = {word: word for word in ("static", "relative", "absolute", "fixed", "sticky")}
+# How letters are cased (`text-transform`): the values that change the width of characters are not read.
+TRANSFORMS = {word: word for word in ("none", "capitalize", "uppercase", "lowercase")}
 FAMILY_KEYWORDS = {"serif": "serif", "ui-serif": "serif", "math": "serif", "sans-serif": "sans", "system-ui": "sans",
                    "ui-sans-serif": "sans", "monospace": "mono", "ui-monospace": "mono", "cursive": "script",
                    "fantasy": "other"}
@@ -607,6 +609,8 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         understood = words("position", POSITIONS)
     elif prop in ("top", "bottom"):
         understood = words(prop, AUTO, any_length)
+    elif prop == "text-transform":
+        understood = words("text-transform", TRANSFORMS)
     elif prop == "content":
         # An empty string generates no more than `none` does; any other string is not read.
         if value in ('""', "''"):
@@ -1318,7 +1322,8 @@ p[a=b, b { margin: 0 }
               "open-quote", "Close-Quote", "no-open-quote", "no-close-quote", "\"\"", "''", "\"x\"", "' '",
               "open-quote close-quote", "\"«\" \"»\"", "pre", "Pre-Wrap", "pre-line", "nowrap", "break-spaces",
               "-moz-pre-wrap", "pre nowrap", "relative", "Static", "absolute", "fixed", "sticky", "-webkit-sticky",
-              "relative absolute", "-0.5em", "-25%"]
+              "relative absolute", "-0.5em", "-25%", "uppercase", "Lowercase", "capitalize", "full-width",
+              "uppercase full-width", "full-size-kana"]
     lines = []
     for _ in range(400):
         selector = rng.choice(["p", "div.a", ".b > i", "h1, h2", "a:link", "p::first-letter", "td[x]", "u + s", "*",

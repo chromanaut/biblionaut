@@ -20,6 +20,7 @@
 #include "epub/package.h"
 #include "epub/segment.h"
 #include "epub/style_stack.h"
+#include "epub/text_caser.h"
 #include "epub/xml.h"
 #include "epub/zip.h"
 
@@ -373,10 +374,11 @@ class BundlePictures final : public BookPictures {
 // picture that is alone on its line, or alone in a heading, became a block
 // of its own; 9 when a `wbr` was a place where a line may end, each option
 // of a `select` a block, and an empty item of a list a block
-// (epub/document_blocks.h); and it is 10 since `position: relative` raises
-// or lowers text, as normalize.css does a `sup` and a `sub`
-// (epub/style_stack.h).
-inline constexpr std::uint16_t kImportTextRules = 10;
+// (epub/document_blocks.h); 10 when `position: relative` raised or lowered
+// text, as normalize.css does a `sup` and a `sub` (epub/style_stack.h); and
+// it is 11 since the importer writes text in the case that CSS
+// `text-transform` asks for (epub/text_caser.h).
+inline constexpr std::uint16_t kImportTextRules = 11;
 inline constexpr std::uint16_t kImportVersion = 13;
 
 // The record of a document of the spine that the importer does not import at
@@ -718,9 +720,12 @@ class ChapterImporter final : private XmlHandler {
   void WriteHeldInLine() noexcept;
   // Ends the block that the writer has begun, and a link written in it.
   void EndPiece() noexcept;
-  // Receives text of the document as the parser reports it, composes it
+  // Receives text of the document as the parser reports it, puts it in the
+  // case that its element's style asks for (TextCaser), composes it
   // (MarkComposer), and passes it to Told().
   void Tell(std::string_view text) noexcept;
+  // Composes text and passes it to Told().
+  void Compose(std::string_view text) noexcept;
   // Passes on what the composer holds back: before an element begins or ends,
   // and at the document's end, so that nothing is composed across them.
   void LetGo() noexcept;
@@ -814,6 +819,7 @@ class ChapterImporter final : private XmlHandler {
   CssCascade cascade_;
   DocumentBlocks blocks_;
   MarkComposer composer_;
+  TextCaser caser_;
   SegmentWriter writer_;
 
   ChapterDocument* document_ = nullptr;

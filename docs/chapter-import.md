@@ -53,6 +53,11 @@ The pager does not read that bit yet, so a note's text appears on the pages wher
 - **A letter and the combining marks written after it** become the single character they compose to, where Unicode composes them: `e` followed by a combining acute becomes `é`.
   The importer also puts the marks after a letter into canonical order ([Composing combining marks](mark-composer.md)).
   It decomposes nothing first, so a character that is already precomposed stays as it is, and it never composes across a tag.
+- **Letters in the case that the book's `text-transform` asks for.**
+  The importer writes the text of an element whose `text-transform` is `uppercase`, `lowercase` or `capitalize` in that case, and composes the text after it cases it ([Casing text](text-caser.md)).
+  For `capitalize`, a word goes on across the elements of a block and through the text that is not shown, and ends where a block element begins or ends, and at a line end.
+  A quotation mark that the book generates counts as the character it is: `“` ends a word, and `’` between two letters does not.
+  A `::first-letter` rule's own `text-transform` changes nothing: the importer cases a first letter as the text of its element.
 - **Nothing else changes.**
   A soft hyphen stays, and a no-break space is not white space.
 - **A rule** (`hr`) has no content: the importer drops anything a document writes inside one.
@@ -305,7 +310,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 10, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
+The first is 11, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).
@@ -482,7 +487,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
 ## Tests
 
 - `tests/unit/epub/chapter_import_test.cpp` imports documents written for each rule above into a bundle on storage the test owns, and reads each chapter back with `SegmentReader`.
-  It covers white space of every kind, `pre` text, text that `white-space` keeps as written or whose line ends it keeps, character names, text styles, languages, ids, pictures, each field of a block's record, where a block began, and every way a block does or does not begin with a drop cap.
+  It covers white space of every kind, `pre` text, text that `white-space` keeps as written or whose line ends it keeps, character names, text styles, text in each case that `text-transform` asks for, languages, ids, pictures, each field of a block's record, where a block began, and every way a block does or does not begin with a drop cap.
   For pictures, it covers which of the book's pictures each one is, for every kind of address, their declared sizes, and each way a picture block stands alone or does not.
   For a picture alone on its line, it covers each place such a line can be in its block, the blocks before and after it and their styles, each thing that can share the line, and the ids and links around the picture.
   For a floated picture that stands for a letter, it covers the paragraph that takes it, each block that does not, each picture that the importer does not hold, and where the ids around it are.
@@ -501,6 +506,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   The firmware's code reads a document once, and holds back only a space, a few bytes of white space, a block's first characters, a paragraph's first picture, and a letter with the marks after it.
   The test instead keeps the whole document, gathers everything in a block into one list, and derives its answers from the list.
   It composes each run of text between two tags as the sample code of UAX #15 does, with Python's own Unicode data.
+  It cases text as `text-transform` asks, with Python's own case mapping of each character, and tells the words for `capitalize` by Unicode's categories of characters.
   Its documents have letters with marks written after them, in and out of canonical order, and on both sides of a tag.
   `bn-bundle chapter` must print the same result, line for line, and `bn-bundle import` must report the same counts.
   The test does this for a document written to bring up every rule, the document the blocks test was written for, 60 randomly generated documents and their sheets, documents cut short partway, and documents whose chapters the importer refuses.

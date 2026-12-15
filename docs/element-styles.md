@@ -57,6 +57,9 @@ It decides which elements' text goes into which paragraph, and the space between
   `pre`, `pre-wrap` and `break-spaces` keep white space as written, and `pre-line` keeps only line ends and collapses each run of other white space.
   `normal` collapses all of it, and so does `nowrap`, which the stack counts: a page is too narrow for lines that do not wrap, so the lines of every value wrap.
   The importer applies this to the text ([Importing a chapter](chapter-import.md)).
+- **The case of letters** (`text-transform`) is inherited, and `none` stops it.
+  The importer writes the text in the case that it names: `uppercase`, `lowercase`, or `capitalize` for the first letter of each word ([Casing text](text-caser.md)).
+  The stack computes a first letter's own `text-transform`, but the importer cases a first letter as the text of its element.
 - **Lists.**
   The list sets the marker before each item: a disc, a circle or a square for a `ul`, according to how deeply it is nested among lists, and a number for an `ol`.
   The `type` attribute overrides that, and the book's `list-style-type` overrides both.
@@ -175,6 +178,7 @@ The stack ignores the `body`'s own side margins, 5% each.
 `F` lines describe a first letter: here, three times its paragraph's font size.
 `C before` and `C after` lines name what an element generates before and after its content, and `C quotes: none` marks an element whose quotes show no marks.
 `C spaces-as-written` marks an element whose white space is kept as written, and `C line-ends-as-written` one whose line ends are kept.
+`C transform: uppercase` names the case that an element's letters are written in, and so do `lowercase` and `capitalize`.
 For `<p>She said <q>go</q>.</p>`, the `q` prints:
 
 ```

@@ -669,12 +669,18 @@ TEST(ChapterImport, ImportsTheSameChapterFromPiecesOfAnySize) {
   const std::string document = Page(
       "<p>Runs  of   white <b> space </b> and <i>more</i>.</p><pre>\n   as\n  written  \n</pre>"
       "<p class='f'>&ldquo;A capital, and&nbsp;a name.</p><p><span class='d'>T</span>he end. <br/> </p>"
-      "<address>\n  One  line,\n\n  another. \n</address>");
+      "<address>\n  One  line,\n\n  another. \n</address>"
+      "<p class='u'>stra\xC3\x9F"
+      "e \xCE\x90 <span class='c'>don't jean-paul \xC7\x86</span></p>");
   const std::string_view sheet =
-      ".f::first-letter { float: left; font-size: 3em } .d { float: left } address { white-space: pre-line }";
+      ".f::first-letter { float: left; font-size: 3em } .d { float: left } address { white-space: pre-line } "
+      ".u { text-transform: uppercase } .c { text-transform: capitalize }";
   ImportFixture whole;
   ASSERT_EQ(whole.Import(document, sheet), ImportStatus::kOk);
-  ASSERT_EQ(whole.blocks.size(), 5U);
+  ASSERT_EQ(whole.blocks.size(), 6U);
+  // In uppercase, the iota with a diaeresis and an acute becomes three
+  // characters, of which the composer makes two.
+  EXPECT_EQ(whole.Texts().back(), "STRASSE \xCE\xAA\xCC\x81 Don't Jean-Paul \xC7\x85");
   for (const std::size_t piece : {1U, 2U, 3U, 7U, 64U}) {
     ImportFixture f;
     f.book.pieceBytes = piece;
@@ -738,6 +744,45 @@ TEST(ChapterImport, ComposesNothingAcrossAnElementAndComposesTheSameFromPiecesOf
     ASSERT_EQ(f.Import(document), ImportStatus::kOk) << piece;
     EXPECT_EQ(f.Texts(), expected) << piece;
   }
+}
+
+TEST(ChapterImport, WritesTextInTheCaseThatTheBookDeclares) {
+  ImportFixture f;
+  // In uppercase, the sharp s becomes two letters, and the dz with a caron
+  // its capital. An element that declares none keeps its text as written. In
+  // lowercase, a capital sigma becomes the sigma that is not final, wherever
+  // it is, and the capital I with a dot above becomes an i and a combining
+  // dot above.
+  ASSERT_EQ(f.Import(Page("<p class='u'>stra\xC3\x9F"
+                          "e and \xC7\x86<span class='n'> none</span></p>"
+                          "<p class='l'>\xCE\x91\xCE\xA3 HELLO \xC4\xB0</p><h2>title</h2>"),
+                     ".u { text-transform: uppercase } .n { text-transform: none } .l { text-transform: lowercase } "
+                     "h2 { text-transform: uppercase }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(),
+            Strings({"STRASSE AND \xC7\x84 none", "\xCE\xB1\xCF\x83 hello i\xCC\x87", "{1/0/0/0/1000}TITLE"}));
+}
+
+TEST(ChapterImport, CapitalizesTheFirstLetterOfEachWord) {
+  ImportFixture f;
+  // An apostrophe and a middle dot between letters stay inside a word, and a
+  // hyphen and a parenthesis do not. A word that begins with a digit has no
+  // first letter to capitalize, a letter in uppercase stays as it is, and the
+  // dz with a caron becomes its titlecase form. A word goes on across the
+  // elements of a block, but not across a line end or into another block.
+  // A quotation mark that the book generates ends a word, and so does a space
+  // that is not cased; text that is not shown does not.
+  ASSERT_EQ(f.Import(Page("<p class='c'>don't jean-paul 3rd (hello) l\xC2\xB7l\xC3\xAD \xC7\x86ungla ABC</p>"
+                          "<p class='c'><i>wor</i>ld two<br/>lines<span class='n'> no</span>t</p>"
+                          "<div class='c'>a<p>b</p>c</div>"
+                          "<p>plain <span class='c'>cap</span>, mid<span class='c'>dle</span></p>"
+                          "<p class='c'><q>hello</q>world x<span class='h'>hidden </span>y</p>"
+                          "<p><span class='c'>one</span> <span class='c'>two</span></p>"),
+                     ".c { text-transform: capitalize } .n { text-transform: none } .h { display: none }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"Don't Jean-Paul 3rd (Hello) L\xC2\xB7l\xC3\xAD \xC7\x85ungla ABC",
+                                "{2/0/0/0/1000}Wor{0/0/0/0/1000}ld Two\\nLines not", "A", "B", "C", "plain Cap, middle",
+                                "\xE2\x80\x9CHello\xE2\x80\x9DWorld Xy", "One Two"}));
 }
 
 // ---- How text is set.

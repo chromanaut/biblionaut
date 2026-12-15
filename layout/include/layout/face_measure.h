@@ -24,8 +24,14 @@
 //
 // A style may use small capitals (SetSmallCapitals()): each of its lowercase
 // letters a to z is then drawn and measured as its face's small capital of that
-// letter, where the face has one (draw::kFirstSmallCapital), and as written
-// where it does not; never as the fallback face's small capital. Text in small
+// letter, where the face has one (draw::kFirstSmallCapital), and never as the
+// fallback face's small capital. In a face that has small capitals of other
+// letters, a letter without one is drawn as written, since a font leaves out
+// the small capital of a letter that its small capitals do not change. In a
+// face that has no small capitals at all, the letter is drawn as its capital,
+// from the face or else the fallback, which is the nearest form there is: so a
+// book that lowercases a name to set it in small capitals (CSS
+// `text-transform`) shows the name in capitals, not in lowercase. Text in small
 // capitals is laid out in a style of its own too, so a small capital is kerned
 // only with what is beside it in that text, as its face kerns them, and is
 // joined with nothing outside that text.
@@ -263,6 +269,11 @@ class FaceMeasure final : public TextMeasure {
   // The style whose face, fallback and kept values `style` uses: `style`
   // itself, or style 0 if `style` has no face.
   std::size_t Own(std::uint16_t style) const noexcept;
+  // Whether the face of the style numbered `own` has a small capital of any
+  // letter, which the measure finds the first time it needs to know, in at
+  // most 26 searches, and keeps until that style's face is set.
+  bool HasSmallCapitals(std::size_t own) const noexcept;
+  enum class Known : std::uint8_t { kUnknown, kNo, kYes };
 
   std::array<draw::Face, kMostStyles> faces_{};
   std::array<draw::Face, kMostStyles> fallbacks_{};
@@ -275,6 +286,7 @@ class FaceMeasure final : public TextMeasure {
   bool HasForm(std::uint16_t style, std::uint8_t form) const noexcept;
   std::array<std::uint8_t, kMostStyles> forms_{};
   mutable std::array<Kept, kMostStyles> kept_{};
+  mutable std::array<Known, kMostStyles> smallCapitals_{};
   std::uint64_t bytesMeasured_ = 0;
 };
 

@@ -26,6 +26,7 @@ add_library(bn_epub STATIC
   src/segment_writer.cpp
   src/sheets_digest.cpp
   src/style_stack.cpp
+  src/text_caser.cpp
   src/toc.cpp
   src/toc_digest.cpp
   src/xml.cpp

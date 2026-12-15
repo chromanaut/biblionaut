@@ -96,7 +96,7 @@ def measure(length: tuple) -> int:
 
 def style_key(text) -> tuple:
     return (text.size, text.size_from_book, frozenset(text.bits), frozenset(text.from_book), text.family,
-            text.family_from_book, text.language)
+            text.family_from_book, text.language, text.transform)
 
 
 def style_text(text, languages: list[str]) -> str:
@@ -111,6 +111,8 @@ def style_text(text, languages: list[str]) -> str:
         parts.append(f"family {text.family}{book(text.family_from_book)}")
     if text.language:
         parts.append("language " + languages[text.language - 1])
+    if text.transform != "none":
+        parts.append("transform " + text.transform)
     return "; ".join(parts) or "plain"
 
 

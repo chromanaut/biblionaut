@@ -43,7 +43,9 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   Each number's fallback is the image's fallback face at the same step, where the image has one and the setting can hold it.
 - **A run that the book sets in small capitals uses its face's small capitals**, where the fonts image has them ([Fonts](fonts.md)).
   `FaceMeasure` measures the run's lowercase letters a to z as the face's small capitals and supplies those glyphs for drawing, and leaves its capitals, figures and other letters as they are written.
-  In a face without small capitals, such as a monospace face or IBM Plex, the run's lowercase letters stay as they are written, and `FaceMeasure` never uses the fallback face's small capitals instead.
+  In a face that has small capitals of other letters, a letter without one stays as it is written, because a font leaves out the small capital of a letter that its small capitals do not change.
+  In a face with no small capitals at all, such as a monospace face or IBM Plex, `FaceMeasure` draws the run's lowercase letters a to z as their capitals, from the face or else from its fallback, and never uses the fallback face's small capitals.
+  Capitals are the nearest form to small capitals that such a face has, and a book that lowercases a name to set it in small capitals (CSS `text-transform`, [Element styles](element-styles.md)) then shows the name in capitals, not in lowercase.
   So the run's lines and pages are laid out with the widths of its small capitals, which are wider than its lowercase letters.
 - **A run that the book sets with old-style figures uses its face's old-style figures**, where the fonts image has them.
   `FaceMeasure` measures the run's figures 0 to 9 as the face's old-style figures and supplies those glyphs for drawing, as it does for small capitals, and leaves them as they are written in a face without them, such as a monospace face.
@@ -113,7 +115,7 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   Raised and lowered text leaves the height and spacing of lines as they would be without it.
   The line placer reports to its caller how far up each glyph stands ([The line placer](line-placer.md)).
 
-The setting does not make up small capitals that the fonts image does not have from a smaller size's capitals, as a browser does.
+The setting does not make up small capitals that the fonts image does not have from a smaller size's capitals, as a browser does: it draws full-size capitals instead.
 It does not center a block that is narrower than the space it is placed in, and it does not reorder text that is read from right to left.
 The setting assigns a heading's runs no hyphenator: a line of a heading ends only where a word ends, except for a word wider than the line, which is broken as any such word is.
 
@@ -316,6 +318,7 @@ For a drop cap, they add outlines of boxes to the image, and check the number of
 For a drop cap that is a picture, they check its lines, its height and width in blocks of two sizes and in an image with no outlines, and each reason for it not to be dropped.
 
 `e2e.PagesInFaces` (`tests/e2e/pages_in_faces.py`) has `bn-pages --fonts` lay out chapters that the test makes up, in an image that `bn-font` builds from three real fonts, and compares the output with an independent calculation in Python of the face each run is in, each block's measurements, and the pages ([A chapter in pages](pages.md)).
+The image has no small capitals, so the calculation measures the letters of a run in small capitals as their capitals; such a run is written in letters whose capitals the image does not kern, because the calculation adds up characters one at a time.
 
 Its fuzz target (`fuzz_face_setting`, [Fuzzing](fuzzing.md)) queries the setting with records and styles of arbitrary contents, in the pager's order, in four images.
 It passes the setting a chapter's languages and the languages of two hyphenators as tags of arbitrary bytes.

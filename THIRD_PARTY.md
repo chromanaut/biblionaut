@@ -55,15 +55,18 @@ Before a new dependency lands, add an entry for it here, and check its license a
 
 ### The Unicode Character Database
 
-[The Unicode Character Database](https://www.unicode.org/ucd/), version 17.0.0: each character's canonical combining class, which characters decompose into which, and which are excluded from composition.
+[The Unicode Character Database](https://www.unicode.org/ucd/), version 17.0.0: each character's canonical combining class, which characters decompose into which, which are excluded from composition, and each character's case mappings.
 
 - **Used for**: Composing a letter with the combining marks that follow it when a book's text is imported (`epub/mark_composer.h`).
   As part of the build, `third_party/unicode/composition.cmake` extracts from `UnicodeData.txt` each character's class and each pair of characters that composes, leaving out each pair whose composite `CompositionExclusions.txt` names.
   `third_party/unicode/composition.cpp` then packs them into the tables that it compiles in.
   The tests check the composer against Unicode's own normalization test, `NormalizationTest.txt`.
+  Also used for putting a book's text in the case that CSS `text-transform` asks for (`epub/text_caser.h`).
+  As part of the build, `third_party/unicode/case.cmake` extracts from `UnicodeData.txt` each character's simple case mappings, and from `SpecialCasing.txt` the mappings to more than one character that hold in every language.
+  `third_party/unicode/case.cpp` then packs them into the tables that it compiles in, and the tests check the tables against both files.
 - **License**: The Unicode License v3, read from <https://www.unicode.org/license.txt>: Copyright © 1991-2026 Unicode, Inc.
   It lets the data files be used, copied, modified and distributed, so long as the copyright and permission notice go with every copy or are in the documentation that goes with it.
-- **How it is obtained**: When a build is configured, CMake downloads `UnicodeData.txt` and `CompositionExclusions.txt` from `https://www.unicode.org/Public/17.0.0/ucd/`, and `NormalizationTest.txt` as well for a build with tests, and checks each against the SHA-256 in `third_party/unicode/CMakeLists.txt`.
+- **How it is obtained**: When a build is configured, CMake downloads `UnicodeData.txt`, `CompositionExclusions.txt` and `SpecialCasing.txt` from `https://www.unicode.org/Public/17.0.0/ucd/`, and `NormalizationTest.txt` as well for a build with tests, and checks each against the SHA-256 in `third_party/unicode/CMakeLists.txt`.
   Not in this repository.
 - **Shipped in firmware**: Yes (as the tables), in a firmware that imports books: one built with the book viewer or the import check.
   Its license asks that the notice go with every copy, or in the documentation that goes with it, so it has to go with a firmware that is distributed.

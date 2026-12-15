@@ -56,6 +56,7 @@ void FaceMeasure::SetFace(std::uint16_t style, draw::Face face) noexcept {
     // stale.
     faces_[style] = face;
     kept_[style].known = false;
+    smallCapitals_[style] = Known::kUnknown;
   }
 }
 
@@ -82,6 +83,18 @@ const FaceMeasure::Kept& FaceMeasure::KeptFor(std::uint16_t style) const noexcep
     kept.known = true;
   }
   return kept;
+}
+
+bool FaceMeasure::HasSmallCapitals(std::size_t own) const noexcept {
+  if (smallCapitals_[own] == Known::kUnknown) {
+    bool found = false;
+    draw::Glyph small;
+    for (std::uint32_t letter = 0; letter <= 'z' - 'a' && !found; ++letter) {
+      found = faces_[own].Find(draw::kFirstSmallCapital + letter, small);
+    }
+    smallCapitals_[own] = found ? Known::kYes : Known::kNo;
+  }
+  return smallCapitals_[own] == Known::kYes;
 }
 
 std::size_t FaceMeasure::Own(std::uint16_t style) const noexcept {
@@ -138,10 +151,17 @@ bool FaceMeasure::GlyphFor(std::uint16_t style, std::uint32_t codePoint, draw::G
   }
   const std::size_t own = Own(style);
   // A lowercase letter in small capitals uses its face's small capital, where
-  // the face has one, and never the fallback's.
-  if (codePoint >= 'a' && codePoint <= 'z' && SmallCapitalsOf(style) &&
-      faces_[own].Find(draw::kFirstSmallCapital + (codePoint - 'a'), glyph)) {
-    return true;
+  // the face has one, and never the fallback's. In a face with no small
+  // capitals at all, the letter's capital is the nearest form to a small
+  // capital there is.
+  if (codePoint >= 'a' && codePoint <= 'z' && SmallCapitalsOf(style)) {
+    if (faces_[own].Find(draw::kFirstSmallCapital + (codePoint - 'a'), glyph)) {
+      return true;
+    }
+    const std::uint32_t capital = codePoint - 'a' + 'A';
+    if (!HasSmallCapitals(own) && (faces_[own].Find(capital, glyph) || fallbacks_[own].Find(capital, glyph))) {
+      return true;
+    }
   }
   // A figure with old-style figures does the same.
   if (codePoint >= '0' && codePoint <= '9' && OldstyleFiguresOf(style) &&

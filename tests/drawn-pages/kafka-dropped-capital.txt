@@ -1,7 +1,7 @@
 gutenberg/pg22367-images-3.epub: page 1 block 16 --device x4 --margin 8 --justify justified --size 30
 page chapter 1 from 16+0 to 17+300 lines 12 height 767 down
 16 0 2 92 52 196 sl |I.
-17 0 22 1248 41 68 k2 |Als Gregor Samsa eines
+17 0 22 1288 41 68 k2 |ALS Gregor Samsa eines
 17 23 44 1368 41 0 k1 |Morgens aus unruhigen
 17 45 71 1532 41 0 - |Träumen erwachte, fand er
 17 72 100 1620 41 0 - |sich in seinem Bett zu einem
@@ -12,23 +12,23 @@ page chapter 1 from 16+0 to 17+300 lines 12 height 767 down
 17 211 240 1712 41 0 - |wenig hob, seinen gewölbten,
 17 241 268 1684 41 0 - |braunen, von bogenförmigen
 17 269 299 1744 41 0 - |Versteifungen geteilten Bauch,
-image kafka-dropped-capital.png: 480x800, x4, margin 8, 4 levels: glyphs 254, pictures 0 of 0, checksum 1f09eba0
+image kafka-dropped-capital.png: 480x800, x4, margin 8, 4 levels: glyphs 254, pictures 0 of 0, checksum 97e1d14d
 glyph 229 217 11 27 serif regular 38 U+0049
 glyph 243 238 6 6 serif regular 38 U+002E
 glyph 8 334 56 63 own
-glyph 77 333 3 23 serif regular 30 U+006C
-glyph 83 339 13 17 serif regular 30 U+0073
-glyph 134 334 19 22 serif regular 30 U+0047
-glyph 157 339 10 17 serif regular 30 U+0072
-glyph 167 339 15 17 serif regular 30 U+0065
-glyph 184 339 15 24 serif regular 30 U+0067
-glyph 202 339 16 17 serif regular 30 U+006F
-glyph 222 339 10 17 serif regular 30 U+0072
-glyph 269 334 15 22 serif regular 30 U+0053
-glyph 285 339 14 17 serif regular 30 U+0061
-glyph 304 339 23 17 serif regular 30 U+006D
-glyph 330 339 13 17 serif regular 30 U+0073
-glyph 344 339 14 17 serif regular 30 U+0061
+glyph 76 334 13 22 serif regular 30 U+004C
+glyph 90 334 15 22 serif regular 30 U+0053
+glyph 140 334 19 22 serif regular 30 U+0047
+glyph 163 339 10 17 serif regular 30 U+0072
+glyph 173 339 15 17 serif regular 30 U+0065
+glyph 190 339 15 24 serif regular 30 U+0067
+glyph 208 339 16 17 serif regular 30 U+006F
+glyph 228 339 10 17 serif regular 30 U+0072
+glyph 273 334 15 22 serif regular 30 U+0053
+glyph 289 339 14 17 serif regular 30 U+0061
+glyph 308 339 23 17 serif regular 30 U+006D
+glyph 334 339 13 17 serif regular 30 U+0073
+glyph 348 339 14 17 serif regular 30 U+0061
 glyph 398 339 15 17 serif regular 30 U+0065
 glyph 416 333 4 23 serif regular 30 U+0069
 glyph 425 339 14 17 serif regular 30 U+006E

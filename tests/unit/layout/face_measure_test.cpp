@@ -669,6 +669,60 @@ TEST(FaceMeasure, DrawsLowercaseLettersInSmallCapitalsAsTheFacesSmallCapitalsWhe
   EXPECT_EQ(WidthIn(measure, "abd", 1), 30U);
 }
 
+TEST(FaceMeasure, DrawsLowercaseLettersInSmallCapitalsAsCapitalsInAFaceThatHasNoSmallCapitals) {
+  // A serif with the letters a to c of 10 pixels, a small capital of a of 11
+  // and a C of 13; an italic with the same letters, no small capitals and an A
+  // of 12; and a fallback with a small capital of a and a B of 11.
+  ImageFace serif = bn::test::EmptyFace(0, 0);
+  ImageFace italic = bn::test::EmptyFace(0, bn::draw::kItalic);
+  for (std::uint32_t letter = 'a'; letter <= 'c'; ++letter) {
+    serif.glyphs[letter] = Block(40, 8, 10);
+    italic.glyphs[letter] = Block(40, 8, 10);
+  }
+  serif.glyphs[bn::draw::kFirstSmallCapital] = Block(44, 9, 9);
+  serif.glyphs['C'] = Block(52, 10, 13);
+  italic.glyphs['A'] = Block(48, 10, 13);
+  ImageFace fallback = bn::test::EmptyFace(3, 0);
+  fallback.glyphs[bn::draw::kFirstSmallCapital] = Block(36, 9, 9);
+  fallback.glyphs['B'] = Block(44, 10, 13);
+  const std::vector<std::uint8_t> image = FontImageBytes({serif, italic, fallback});
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
+  FaceMeasure measure;
+  measure.SetFace(0, fonts.Find(FaceRole::kSerif, 0, 20));
+  measure.SetFace(1, fonts.Find(FaceRole::kSerif, bn::draw::kItalic, 20));
+  measure.SetFallback(fonts.Find(FaceRole::kFallback, 0, 20));
+  measure.SetSmallCapitals(0, true);
+  measure.SetSmallCapitals(1, true);
+
+  // The serif has small capitals, so its c, which has none, stays as it is
+  // written, although the serif has a C.
+  Glyph glyph;
+  ASSERT_TRUE(measure.GlyphFor(0, 'a', glyph));
+  EXPECT_EQ(glyph.advance, 44);
+  ASSERT_TRUE(measure.GlyphFor(0, 'c', glyph));
+  EXPECT_EQ(glyph.advance, 40);
+  // The italic has none: its a is its own A, its b the fallback's B, never the
+  // fallback's small capital, and its c, which neither face has a capital of,
+  // stays as it is written.
+  ASSERT_TRUE(measure.GlyphFor(1, 'a', glyph));
+  EXPECT_EQ(glyph.advance, 48);
+  ASSERT_TRUE(measure.GlyphFor(1, 'b', glyph));
+  EXPECT_EQ(glyph.advance, 44);
+  ASSERT_TRUE(measure.GlyphFor(1, 'c', glyph));
+  EXPECT_EQ(glyph.advance, 40);
+  // The measure measures them that way, 12, 11 and 10 pixels, and outside
+  // small capitals as they are written.
+  EXPECT_EQ(WidthIn(measure, "abc", 1), 33U);
+  measure.SetSmallCapitals(1, false);
+  EXPECT_EQ(WidthIn(measure, "abc", 1), 30U);
+  // A face set again is examined again.
+  measure.SetSmallCapitals(0, true);
+  measure.SetFace(0, fonts.Find(FaceRole::kSerif, bn::draw::kItalic, 20));
+  ASSERT_TRUE(measure.GlyphFor(0, 'a', glyph));
+  EXPECT_EQ(glyph.advance, 48);
+}
+
 // ---- Old-style figures ----
 
 TEST(FaceMeasure, DrawsFiguresWithOldStyleFiguresAsTheFacesOldStyleFiguresWhereItHasThem) {

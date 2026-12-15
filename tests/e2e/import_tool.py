@@ -31,6 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import xml.parsers.expat
 from pathlib import Path
 from urllib.parse import quote
@@ -58,6 +59,50 @@ MOST_LANGUAGE = 23   # The longest language tag that a segment keeps.
 NO_PICTURE = 65535
 PICTURE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/svg+xml")
 NO_SIZE = (0, 0, 0)
+# Characters that stay inside a word between two of its characters, for `capitalize`: apostrophes, periods and
+# middle dots. Between anything else, each ends the word.
+JOINERS = set("'.\u00b7\u2018\u2019\u2024\u2027\uff07\uff0e")
+
+
+def word_role(ch: str) -> str:
+    """What a character is to a word, by its Unicode category: part of one (a letter, a digit or a spacing mark), a
+    joiner, a separator (white space, punctuation, a symbol, and the zero width space, where a line may end), or
+    nothing (a combining mark, and the soft hyphen and other characters that format text)."""
+    category = unicodedata.category(ch)
+    if ch in JOINERS:
+        return "joiner"
+    if ch == "\u200b":
+        return "separator"
+    if category in ("Mn", "Me", "Cf"):
+        return "nothing"
+    return "word" if category[0] in "LNM" else "separator"
+
+
+def word_after(word: str, role: str) -> str:
+    """Where text is with respect to words after a character: outside one, inside one, or after a word's character
+    and a joiner."""
+    return {"word": "inside", "separator": "outside", "nothing": word,
+            "joiner": "joined" if word == "inside" else "outside"}[role]
+
+
+def in_case(text: str, transform: str, word: str) -> tuple[str, str]:
+    """Text in the case that `text-transform` asks for, by Python's own case mappings of each character alone, and
+    where the text ends with respect to words. `capitalize` puts in titlecase each letter that begins a word and
+    changes in uppercase."""
+    out = []
+    for ch in text:
+        role = word_role(ch)
+        if transform == "uppercase":
+            out.append(ch.upper())
+        elif transform == "lowercase":
+            out.append(ch.lower())
+        elif transform == "capitalize" and role == "word" and word == "outside" and ch.upper() != ch:
+            out.append(ch.title())
+        else:
+            out.append(ch)
+        word = word_after(word, role)
+    # The importer composes the text after it cases it: a letter that becomes a letter and marks may compose again.
+    return styles_tool.composed("".join(out)) if transform != "none" else text, word
 PLAIN = (0, 0, 0, False, 0, 1000)  # The style of a block's text before any style item.
 MARKS = {0x22, 0x27, 0xA1, 0xAB, 0xBB, 0xBF, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A}
 REASONS = ("none", "no-file", "unreadable", "not-XML", "no-memory")
@@ -451,6 +496,7 @@ class Chapter:
         block = None
         tag = 0
         before: list[str] = []   # White space as written since the last block or boundary.
+        word = "outside"         # Where the text is with respect to words, for `capitalize`.
         waiting: list[bytes] = []  # Ids met between blocks: they are at the start of the next.
         links: list[tuple] = []  # `a`s opened and closed between blocks: the first things of the next.
         for number, event in enumerate(self.events):
@@ -459,6 +505,7 @@ class Chapter:
                 tag = event[1]
             elif what == "bound":
                 before = []
+                word = "outside"
             elif what == "end":
                 block = None
                 before = []
@@ -485,6 +532,7 @@ class Chapter:
                 continue  # A rule has nothing in it.
             elif what == "text":
                 _, text, element = event
+                text, word = in_case(text, element.came["text"].transform, word)
                 white_space = element.came["lines"].white_space
                 as_written = white_space == "as written"
                 if block is not None:
@@ -496,6 +544,8 @@ class Chapter:
             elif block is not None:
                 block["things"].append(event)
                 block["tags"].append(tag)
+            if what == "br":
+                word = "outside"  # A word ends with its line.
         self.after = waiting
         self.trailing = links
 
@@ -1019,6 +1069,8 @@ code { font-family: monospace } h2 { font-size: 2em } .u { text-decoration: unde
 .pw { white-space: pre-wrap } .pl { white-space: pre-line } .nw { white-space: nowrap } .norm { white-space: normal }
 .bs { white-space: break-spaces } .inh { white-space: inherit } address { white-space: pre-line }
 .spaced { margin-top: 2em; text-indent: 3em; page-break-before: always }
+.tu { text-transform: uppercase } .tl { text-transform: lowercase } .tc { text-transform: capitalize }
+.tn { text-transform: none }
 """
 
 LONG_ID = "i" * 255
@@ -1042,6 +1094,10 @@ and&#32;a numbered space is, a&#13;return &#13;&#13; and&#9;a tab.</p><p>&nbsp;<
 <p>&nosuchname;</p><div>&nbsp;<p>&copy; 1900</p>&euro;</div>
 <p>Composed: cafe\u0301, a&#x301;, e&#x302;&#x323;, A&#x30a;&#x301;, q\u0301; not across a tag: o<i>&#x308;</i>;
 one already: \u2329x\u232a \u1f77 \u00ea&#x323;; marks out of order, \u064a\u0651\u064b.</p>
+<h2>Case</h2>
+<p class="tu">stra\u00dfe <span class="tn">as written</span> \u01c6 \u0390</p><p class="tl">\u0391\u03a3 HELLO \u0130</p>
+<p class="tc">don't jean-paul 3rd (hello) l\u00b7l\u00ed <i>wor</i>ld two<br/>lines <span class="gone">hidden </span>x<span
+class="tn"> no</span>t, mid<span class="tu">dle</span></p><p class="first tc">first letter</p>
 <h2>As written</h2>
 <pre>
   first line, indented
@@ -1290,7 +1346,8 @@ def random_document(rng: random.Random) -> bytes:
     words = ["", "", " ", "\n", " words ", "x", " and more\tof them ", "&#160;", "&amp;", "\n  \n", "&nbsp;",
              "&ldquo;", "&ldquo;T", "A", " B", "&Eacute;", "9", "&nosuch;", "  indented\n   lines\n", "&mdash;",
              "&#937;", " \t ", "The quick brown fox", "caf&eacute;", "x" * 40, " " * 70 + "y",
-             "e\u0301", "&#x301;", "\u0308", "o\u0308\u0323", "\u2329"]
+             "e\u0301", "&#x301;", "\u0308", "o\u0308\u0323", "\u2329", "stra\u00dfe", " \u01c6", "don't ", "-x",
+             "\u0130", "\u03a3", "\u00ad"]
     count = 0
 
     def element(depth: int) -> str:

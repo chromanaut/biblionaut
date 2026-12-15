@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <optional>
 
+#include "app/default_services.h"
 #include "core/crash.h"
 #include "core/heap.h"
 #include "crash_test.h"
@@ -112,7 +113,7 @@ extern "C" void app_main() {
   bn::firmware::RunWindowCheck();
   bn::firmware::RunGrayCheck();
 
-  static bn::reader::App app(bn::reader::DefaultServices());
+  static bn::reader::App app(bn::app::DefaultServices());
 #ifdef BN_PLANE_CHECK
   esp_rom_printf("Plane check build: the firmware reads back the panel's planes whenever the panel becomes idle.\n");
   bn::hw::CheckPanelPlanes();

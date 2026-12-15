@@ -9,7 +9,6 @@
 #include "built_in_tables.h"
 #include "core/metrics.h"
 #include "epub/memory_budget.h"
-#include "hw/platform.h"
 #include "hyphenation/built_in.h"
 #include "log_line.h"
 #include "reader/actions.h"
@@ -73,23 +72,6 @@ core::Gauge inputOk{"input_ok"};
 core::Gauge storageOk{"storage_ok"};
 
 }  // namespace
-
-Services DefaultServices() noexcept {
-  return Services{.clock = hw::SystemClock(),
-                  .traceSync = hw::SystemTraceSync(),
-                  .serial = hw::SystemSerial(),
-                  .memory = hw::SystemMemoryProbe(),
-                  .crash = hw::SystemCrashStore(),
-                  .display = hw::SystemDisplay(),
-                  .input = hw::SystemInput(),
-                  .storage = hw::SystemStorage(),
-                  .fonts = hw::SystemFonts(),
-                  .power = hw::SystemPower(),
-                  .light = hw::SystemLight(),
-                  .startCause = hw::WhyStarted(),
-                  .startDetail = hw::StartDetail(),
-                  .heapPsramBytes = hw::HeapPsramBytes()};
-}
 
 App::App(const Services& services) noexcept
     : services_(services),

@@ -9,6 +9,7 @@
 #include <string_view>
 #include <thread>
 
+#include "app/default_services.h"
 #include "core/heap.h"
 #include "desktop/panel_window.h"
 #include "desktop/sim_display.h"
@@ -400,7 +401,7 @@ int main(int argc, char** argv) {
       return 1;
     }
   }
-  const bn::reader::Services defaults = bn::reader::DefaultServices();
+  const bn::reader::Services defaults = bn::app::DefaultServices();
   bn::core::Input& buttons = window != nullptr ? window->Buttons() : defaults.input;
   std::printf("Biblionaut %s (%s)\n", bn::reader::Version(), bn::hw::PortName());
   if (window != nullptr) {

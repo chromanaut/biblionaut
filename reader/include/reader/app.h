@@ -39,7 +39,9 @@ class Screen;
 class TextViewer;
 
 // Everything the application needs from the device, as interfaces. Tests
-// pass fakes; the real set comes from DefaultServices().
+// pass fakes. An entry point passes the services of the hardware layer that
+// it links (app::DefaultServices(), app/default_services.h); the reader
+// links no hardware layer.
 struct Services {
   core::Clock& clock;
   core::TraceSync& traceSync;
@@ -67,9 +69,6 @@ struct Services {
   // (epub/memory_budget.h).
   std::size_t heapPsramBytes = 0;
 };
-
-// The services of the hardware port this build was linked with.
-Services DefaultServices() noexcept;
 
 // Trace records the application's ring holds: 4 KB.
 inline constexpr std::size_t kTraceRecordCount = 256;

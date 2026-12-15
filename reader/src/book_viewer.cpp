@@ -480,9 +480,7 @@ void BookViewer::BookOpened() noexcept {
   }
   pictures_->Book(shelf_.Bundle(), shelf_.EpubPath());
   titles_.Forget();
-  failedAheadCount_ = 0;
-  noMoreAhead_ = false;
-  nothingAhead_.reset();
+  aheadChooser_.BookOpened();
   bookTitle_ = {};
   if (shelf_.Bundle().ReadString(epub::BundleString::kTitle, bookTitleRoom_, bookTitle_) != epub::BundleStatus::kOk) {
     bookTitle_ = {};
@@ -965,9 +963,10 @@ void BookViewer::RememberShown() noexcept {
   // The finder knows the chapter's end while the chapter is open, which it is
   // while its page is shown. Without PSRAM, the finder closes the chapter while
   // the viewer imports ahead, and the viewer keeps that end.
-  const bool endsChapter = finder_.HasOpen(chapter_)
-                               ? page_.next == finder_.End() && finder_.OpenRecord().state == epub::ChapterState::kWhole
-                               : aheadRun_ && chapter_ == aheadOf_ && aheadWhole_ && page_.next == aheadEnd_;
+  const bool endsChapter =
+      finder_.HasOpen(chapter_)
+          ? page_.next == finder_.End() && finder_.OpenRecord().state == epub::ChapterState::kWhole
+          : aheadRun_ && chapter_ == aheadChooser_.From() && aheadWhole_ && page_.next == aheadEnd_;
   history_[historyAt_] = PageShown{.chapter = chapter_,
                                    .first = page_.first,
                                    .next = page_.next,
@@ -2233,7 +2232,7 @@ void BookViewer::ImportFailed() noexcept {
   // The shelf importer has logged why (ShelfImporter::Why()).
   importFailed_ = true;
   if (!making_) {
-    NotImportedAhead(importer_.Chapter(), importer_.Why());
+    aheadChooser_.Failed(importer_.Chapter(), importer_.Why());
   }
   FinishImport();
 }
@@ -2398,25 +2397,6 @@ void BookViewer::ShowNotImported() noexcept {
   DrawAndShowNote();
 }
 
-void BookViewer::NotImportedAhead(std::size_t chapter, NotImported why) noexcept {
-  if (FailedAhead(chapter)) {
-    return;
-  }
-  // These fail the same way for every chapter of the book, and the viewer
-  // stops, too, in a book where too many chapters failed.
-  if (why == NotImported::kNoEpub || why == NotImported::kNoMemory || why == NotImported::kCardFull ||
-      why == NotImported::kTooLarge || failedAheadCount_ == kMostFailedAhead) {
-    noMoreAhead_ = true;
-    return;
-  }
-  failedAhead_[failedAheadCount_++] = chapter;
-}
-
-bool BookViewer::FailedAhead(std::size_t chapter) const noexcept {
-  const std::span<const std::size_t> failed = std::span(failedAhead_).first(failedAheadCount_);
-  return std::ranges::find(failed, chapter) != failed.end();
-}
-
 // ---- Importing ahead ----
 
 bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept {
@@ -2429,9 +2409,9 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
   }
   // From a page of the book, or from a chapter's note, while a chapter that
   // the viewer may import ahead has not been imported.
-  if (importReach_ == ImportReach::kNothing || !hasPage_ || needsShow_ || making_ || noMoreAhead_ ||
-      !shelf_.Bundle().IsOpen() || (note_ != Note::kNone && note_ != Note::kRefused && note_ != Note::kCutShort) ||
-      (!aheadRun_ && (nothingAhead_ == chapter_ || shelf_.Bundle().Totals().notImported == 0))) {
+  if (!aheadChooser_.MayImport() || !hasPage_ || needsShow_ || making_ || !shelf_.Bundle().IsOpen() ||
+      (note_ != Note::kNone && note_ != Note::kRefused && note_ != Note::kCutShort) ||
+      (!aheadRun_ && (aheadChooser_.FinishedFrom(chapter_) || shelf_.Bundle().Totals().notImported == 0))) {
     return false;
   }
   // Once nothing else is left to do ahead for the page shown.
@@ -2481,54 +2461,31 @@ void BookViewer::ImportAheadStep(std::uint64_t until) noexcept {
 }
 
 void BookViewer::CheckAheadStep(std::uint64_t until) noexcept {
-  // Outward from the chapter shown: the chapters after it, nearest first, and
-  // then, for the rest of the book, those before it, nearest first. The viewer
-  // reads the records from the chapter shown again once that chapter changes.
-  if (aheadImport_ != AheadImport::kChecking || aheadOf_ != chapter_) {
+  // The viewer reads the records from the chapter shown again once that
+  // chapter changes.
+  if (aheadImport_ != AheadImport::kChecking || aheadChooser_.From() != chapter_) {
     aheadImport_ = AheadImport::kChecking;
-    aheadOf_ = chapter_;
-    aheadLook_ = 1;
-    aheadBack_ = false;
-    downTo_.reset();
+    aheadChooser_.Begin(chapter_, shelf_.Bundle().Book().documents);
   }
-  const std::size_t chapters = shelf_.Bundle().Book().documents;
-  for (;;) {
-    if (!aheadBack_ && aheadOf_ + aheadLook_ >= chapters) {
-      if (importReach_ != ImportReach::kRestOfBook) {
-        break;
-      }
-      aheadBack_ = true;
-      aheadLook_ = 1;
-    }
-    if (aheadBack_ && aheadLook_ > aheadOf_) {
-      break;
-    }
-    const std::size_t chapter = aheadBack_ ? aheadOf_ - aheadLook_ : aheadOf_ + aheadLook_;
+  while (const std::optional<std::size_t> chapter = aheadChooser_.Next()) {
     epub::BundleChapter record;
-    if (shelf_.Bundle().ReadChapter(chapter, record) != epub::BundleStatus::kOk) {
+    if (shelf_.Bundle().ReadChapter(*chapter, record) != epub::BundleStatus::kOk) {
       break;
     }
-    // Down from the chapter shown reaches the first chapter after it that has
-    // something to show, or that has not been imported, as the finder skips
-    // chapters with nothing to show (PageFinder::HoldsOf()).
-    const PageFinder::Holds holds = PageFinder::HoldsOf(record);
-    if (!aheadBack_ && !downTo_ && holds != PageFinder::Holds::kNothing) {
-      downTo_ = chapter;
-    }
-    if (holds == PageFinder::Holds::kNotImported && !FailedAhead(chapter)) {
-      ImportAheadOf(chapter);
+    const ImportAheadChooser::Finding finding = aheadChooser_.Add(PageFinder::HoldsOf(record));
+    if (finding == ImportAheadChooser::Finding::kImport) {
+      ImportAheadOf(*chapter);
       return;
     }
-    if (importReach_ == ImportReach::kNextChapter && downTo_) {
+    if (finding == ImportAheadChooser::Finding::kNothing) {
       break;
     }
-    ++aheadLook_;
     if (clock_.NowUs() >= until) {
       return;
     }
   }
   // The viewer imports nothing ahead from this chapter.
-  nothingAhead_ = aheadOf_;
+  aheadChooser_.Finish();
   if (aheadRun_) {
     EndImportAhead();
     return;
@@ -2666,7 +2623,8 @@ bool BookViewer::TakeAskedAhead() noexcept {
     return true;
   }
   // A press that needs the chapter being imported goes on with the import.
-  if (aheadImport_ == AheadImport::kImporting && chapter_ == aheadOf_ && downTo_ == importer_.Chapter() &&
+  if (aheadImport_ == AheadImport::kImporting && chapter_ == aheadChooser_.From() &&
+      aheadChooser_.DownTo() == importer_.Chapter() &&
       (asked_ == Asked::kNextChapter || (asked_ == Asked::kNextPage && DownReachesAhead()))) {
     ContinueAheadAtPress();
     return true;
@@ -2770,7 +2728,7 @@ void BookViewer::ImportAheadFailed() noexcept {
   // The shelf importer has logged why. The viewer shows nothing: the reader is
   // reading the page shown. It imports the chapter when the reader reaches it,
   // and shows the note there if that import fails too.
-  NotImportedAhead(importer_.Chapter(), importer_.Why());
+  aheadChooser_.Failed(importer_.Chapter(), importer_.Why());
   EndImportAhead();
 }
 

@@ -15,7 +15,7 @@ While the viewer shows a page, the finder also lays out the page after it, and t
   Once the viewer has imported the document, the viewer repeats its request (`Again()`), and the finder finds the page as it would have found it if the document had been imported already; this holds for the page where the book was left, too.
   When there is no further chapter in that direction, the finder reports that, and the viewer keeps the current page on the screen.
   `PageFinder::HoldsOf()` states this rule for one chapter's record: something to show, not imported, or nothing to show.
-  The viewer applies the same rule to find the chapter that Down from the current chapter reaches, for its import ahead ([The book viewer](book-viewer.md#importing-ahead)).
+  `reader::ImportAheadChooser` applies the same rule to find the chapter that Down from the current chapter reaches, for the viewer's import ahead ([The chooser of chapters to import ahead](import-ahead-chooser.md#which-chapter)).
 - **The finder does not skip a chapter because the card failed to read it.**
   It logs and skips a chapter whose bytes in the bundle are damaged, so that one damaged chapter does not keep the rest of the book from being read.
   A read that the card fails may succeed the next time, and a page of another chapter would become the place where the book was left.

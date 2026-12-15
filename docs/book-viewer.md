@@ -326,9 +326,8 @@ So the viewer imports chapters while the reader reads:
   The panel is at rest, the menu is closed, nothing else is left to do ahead for the page (the page after is laid out, drawn and written, and the page before laid out), and no press has come for two seconds since the last press or the last page shown (`kImportAheadAfterUs`).
   The wait keeps a reader who turns pages quickly from setting off imports that the next press would abandon.
   A tour does not wait: it presses nothing until the import is over, and requests its next page only then.
-- **Which chapters**: every chapter that has not been imported, outward from the chapter shown (`kImportAheadReach`).
-  The viewer reads the records of the chapters after the chapter shown, nearest first, and then those before it, nearest first, so the chapter that Down reaches comes first.
-  The other reach that `ImportAhead()` can choose, `ImportReach::kNextChapter`, imports only the chapter that Down from the chapter shown reaches, which the viewer finds by skipping chapters with nothing to show as the finder does ([The page finder](page-finder.md)).
+- **Which chapters**: every chapter that has not been imported, outward from the chapter shown: those after it, nearest first, and then those before it (`kImportAheadReach`).
+  `reader::ImportAheadChooser` chooses each chapter from the chapters' records, which the viewer reads for it, and `ImportAhead()` can set a shorter reach ([The chooser of chapters to import ahead](import-ahead-chooser.md)).
   Once every chapter is imported, or the viewer could not import the rest, it does nothing more ahead.
 - **How**: as an import at the press does (above), a step at a time between the viewer's other work, and with no note.
   The viewer keeps the importer from one chapter to the next, with the EPUB open, so the importer opens the EPUB and reads the book's package once for all the chapters it imports in a row ([The shelf importer](shelf-importer.md)).
@@ -356,9 +355,8 @@ So the viewer imports chapters while the reader reads:
     It logs what each press did to the import (`book: chapter 2: a press abandons its import ahead`).
 - **A failure ahead shows nothing**: a note would interrupt a page that has nothing to do with it.
   The shelf importer logs the failure (`book: chapter 2: the viewer could not import it`, then the reason), and the viewer imports the chapter when the reader reaches it, where any note appears.
-  The viewer does not import ahead a chapter that it could not import since the book was opened, ahead or at the press, and goes on with the other chapters.
-  Where the reason holds for every chapter, it imports nothing more ahead in the book: the EPUB is not on the card, the card is full, the importer does not fit in the memory, or the book is too large for the importer's memory.
-  It also imports nothing more ahead in a book where more than eight chapters failed (`kMostFailedAhead`), which is as many as it keeps a record of.
+  The chooser does not choose that chapter again until a book is opened, and goes on with the other chapters.
+  Where the reason holds for every chapter, or more than eight chapters failed, the viewer imports nothing more ahead in the book ([Chapters that could not be imported](import-ahead-chooser.md#chapters-that-could-not-be-imported)).
 
 ## How it works a turn at a time
 
@@ -672,7 +670,7 @@ The pages are the ones the desktop shows for the same bundle.
   - about 4 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.
 
-  A firmware built with the viewer is about 940 KB.
+  A firmware built with the viewer is about 955 KB.
 - **What a book can do to it**: make it show the book wrongly, and nothing worse.
   A chapter that the importer refused or cut short has a note on the panel that states this (above).
   The viewer logs a chapter that it cannot open or lay out, and skips it.

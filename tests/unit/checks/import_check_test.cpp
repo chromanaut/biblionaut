@@ -1187,6 +1187,21 @@ TEST(ImportCheck, EndsWithItsFilesClosedWhereverTheCardStopsRespondingAndPassesO
   EXPECT_GT(failed, 20);
 }
 
+TEST(ImportCheck, ClosesItsFilesAndDirectoriesWhenDestroyedPartway) {
+  CheckFixture fixture;
+  fixture.clock.step = 5'000;  // A step or two per turn.
+  fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind(30)));
+  fixture.check->Begin();
+  while (fixture.storage.OpenCount() == 0 && fixture.check->CurrentState() == State::kRunning) {
+    fixture.check->Tick();
+  }
+  ASSERT_EQ(fixture.check->CurrentState(), State::kRunning) << fixture.AllLines();
+  EXPECT_GT(fixture.storage.ListedCount(), 0);
+  fixture.check.reset();
+  EXPECT_EQ(fixture.storage.OpenCount(), 0);
+  EXPECT_EQ(fixture.storage.ListedCount(), 0);
+}
+
 TEST(ImportCheck, StopsATurnOnceItHasWorkedASliceAndLogsNoMoreThanTheSerialLineHolds) {
   CheckFixture fixture;
   fixture.clock.step = 400;

@@ -5,10 +5,7 @@ A firmware built with `-DBN_BOOK_CHECK=ON` reads every book on the SD card from 
 It shows whether a device reads books correctly, and how fast.
 It writes nothing to the card.
 
-It treats every file whose name ends in `.epub` as a book, in `/books` and in each folder in `/books`, one level down and no further.
-If there is no `/books`, or no book in it, the check looks in the top directory and its folders instead (`checks/book_check.h`).
-It skips every file or folder whose name begins with a dot, as everything that lists the card does.
-Computers and other firmware keep such folders for themselves, and a Mac writes a `._` file beside each file it copies to a card.
+It reads every book that [the walk over the books](book-walk.md) finds, in `/books` or, where that has none, in the top directory (`checks/book_check.h`).
 The check does two things with each book.
 First it opens the book as a reading application would:
 

@@ -7,6 +7,7 @@
 # the checks that its entry point sets up.
 add_library(bn_checks STATIC
   src/book_check.cpp
+  src/book_walk.cpp
   src/import_check.cpp
   src/layout_check.cpp
   src/pages_check.cpp

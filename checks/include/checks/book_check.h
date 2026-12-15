@@ -6,6 +6,7 @@
 #include <span>
 #include <string_view>
 
+#include "checks/book_walk.h"
 #include "core/block_file.h"
 #include "core/clock.h"
 #include "core/inflate.h"
@@ -28,21 +29,19 @@ namespace bn::checks {
 // reader work there, and how fast they are. It writes nothing to the card.
 //
 //   1. times the checksum alone, over 256 KB held in memory;
-//   2. lists /books and each folder in it, one level down and no
-//      further, or the top directory and its folders if there is no
-//      /books or no book in it;
-//   3. treats each file it finds whose name ends in ".epub" as a book, and
-//      first opens it as an EPUB reader would. It finds the book's directory
-//      and reads its package (epub/package.h), which states the book's title
-//      and where its documents are, and then reads its table of contents
-//      (epub/toc.h). Next it finds the style sheets that each document of the
-//      spine requests (epub/document_sheets.h), in reading order. It opens each
-//      document at the position the package records for it and reads the
-//      document's head: the sheets it links, the sheets those import, and its
-//      own `<style>` rules, all into one table of the book's rules. Last,
-//      before it closes the book, it reads a little at sixteen places far apart
-//      in the file, jumping back and forth, to measure what seeking to a place
-//      in a file costs on this card;
+//   2. looks for books in /books and each folder in it, or in the top
+//      directory and its folders (checks/book_walk.h);
+//   3. first opens each book it finds as an EPUB reader would. It finds the
+//      book's directory and reads its package (epub/package.h), which states
+//      the book's title and where its documents are, and then reads its table
+//      of contents (epub/toc.h). Next it finds the style sheets that each
+//      document of the spine requests (epub/document_sheets.h), in reading
+//      order. It opens each document at the position the package records for
+//      it and reads the document's head: the sheets it links, the sheets those
+//      import, and its own `<style>` rules, all into one table of the book's
+//      rules. Last, before it closes the book, it reads a little at sixteen
+//      places far apart in the file, jumping back and forth, to measure what
+//      seeking to a place in a file costs on this card;
 //   4. opens the book again, reads every entry to its end, which checks
 //      the entry's size and checksum, and looks up each entry by name;
 //   5. parses each entry with an XML file's name as it reads the entry,
@@ -313,8 +312,6 @@ class BookCheck final : public reader::DeviceCheck {
 
   void DoStep() noexcept;
   void TimeChecksum() noexcept;
-  void OpenDirectory() noexcept;
-  void OpenFolder() noexcept;
   void NextBook() noexcept;
   void ReadPackage() noexcept;
   void ReadToc() noexcept;
@@ -336,19 +333,19 @@ class BookCheck final : public reader::DeviceCheck {
   // ended and moves on.
   void EndEntryRead() noexcept;
 
-  // Looks in the top directory next, if that is not where it has just
-  // looked; otherwise ends the run.
-  void LookInTopDirectoryOrFinish() noexcept;
+  // Moves to the step that looks for the next book.
+  void LookForBook() noexcept;
+  // Ends the run once there are no more books.
+  void EndRun() noexcept;
   // Records that an entry is not sound: its number, counted from 1, and
   // how it failed.
   void EntryFailed(std::uint32_t number, epub::ZipStatus status) noexcept;
   // Ends a book that could not be read at all.
   void BookFailed(std::string_view why) noexcept;
   void CloseBook() noexcept;
-  void CloseListings() noexcept;
   void MoveTo(Step step) noexcept;
   void Finish(bool passed) noexcept;
-  std::string_view Path() const noexcept { return {path_.data(), pathLength_}; }
+  std::string_view Path() const noexcept { return walk_.Path(); }
 
   core::Clock& clock_;
   core::TraceStream& stream_;
@@ -365,20 +362,9 @@ class BookCheck final : public reader::DeviceCheck {
   std::uint32_t checksum_ = 0;
   std::uint64_t checksumUs_ = 0;
 
-  // The directories that the check is listing: the one it looks for books
-  // in, and one folder in it at a time. With the book open twice, that is
-  // as many as storage allows open at once.
-  std::array<core::DirectoryHandle, 2> listings_{core::kNoDirectory, core::kNoDirectory};
-  std::size_t depth_ = 0;  // Which of the two the check is listing.
-  bool inTopDirectory_ = false;
-  std::uint32_t foldersPassedOver_ = 0;  // Folders inside a folder, which the check does not look in.
-  // The path of the current book is its directory's path, a '/', and its
-  // name. These are the lengths of the part before a name found in each of
-  // the two directories.
-  std::array<std::size_t, 2> prefixLengths_{};
-  std::size_t pathLength_ = 0;
-  std::uint32_t booksHere_ = 0;
-  std::uint32_t bookSize_ = 0;
+  // Finds the books, through the meter. With the book open twice, the two
+  // directories that it lists at once are as many as storage allows open.
+  BookWalk walk_{meter_, stream_, "book check"};
 
   std::uint32_t books_ = 0;
   std::uint32_t failedBooks_ = 0;
@@ -387,11 +373,6 @@ class BookCheck final : public reader::DeviceCheck {
   // What finding the book's directory cost, included in book_.
   std::uint32_t openReads_ = 0;
   std::uint64_t openUs_ = 0;
-  // How many entries the listing of each directory has returned so far,
-  // and which of them was the current book: opening a file means going
-  // past the names listed before it.
-  std::array<std::uint32_t, 2> listed_{};
-  std::uint32_t bookListedAt_ = 0;
   Meter::Counts bookBegan_;  // The meter's counts when the check began the current book.
   // The first of its entries that failed, counted from 1, and how.
   std::uint32_t firstFailedEntry_ = 0;
@@ -401,7 +382,6 @@ class BookCheck final : public reader::DeviceCheck {
   epub::ZipArchive::Cursor cursor_;
   epub::ZipEntry entry_;
 
-  std::array<char, core::Storage::kMaxPath> path_{};
   std::array<char, 256> entryName_{};
   // Aligned, and a multiple of four bytes long, so that a device's card
   // driver uses them as they are.

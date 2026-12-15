@@ -290,6 +290,7 @@ target_link_libraries(reader_tests PRIVATE ZLIB::ZLIB)
 bn_add_unit_test(checks_tests
   SOURCES
     unit/checks/book_check_test.cpp
+    unit/checks/book_walk_test.cpp
     unit/checks/import_check_test.cpp
     unit/checks/layout_check_test.cpp
     unit/checks/pages_check_test.cpp

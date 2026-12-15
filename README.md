@@ -137,6 +137,7 @@ Reading a book:
 - [Composing combining marks](docs/mark-composer.md): how the importer combines a letter and the marks written after it into the single character that Unicode composes them to.
 - [Casing text](docs/text-caser.md): how the importer writes text in the case that a book's `text-transform` asks for, and the tables of Unicode's case mappings it uses.
 - [Importing a book](docs/book-importer.md): the book importer, which builds a book's bundle and imports its chapters a step at a time, in any order.
+- [The walk over the books on a card](docs/book-walk.md): how the book check and the import check find the books.
 - [Reading the books on a card](docs/book-check.md): the book check.
 - [Importing books on a device](docs/import-check.md): the import check.
 - [Import memory budgets](docs/memory-budgets.md): how much memory an import provides to each reader that a book can outgrow, on a device with PSRAM and on one without it.

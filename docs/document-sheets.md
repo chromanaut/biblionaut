@@ -187,6 +187,7 @@ With them, a test verifies that `DocumentSheets` read a sheet once, read none of
 A book in memory can take several steps to open a file, and a test abandons a search in such a book after each possible number of steps, including every step of finding the document and each sheet.
 A test with a ZIP file of 3,000 entries checks that no step of finding a document and its sheets makes more than five reads of storage.
 The tests compare `DocumentSheets` with a simple reference implementation of the same thing (`tests/support/sheets_reference.h`), which reads a whole head into lists, calls itself for each import, and reads a sheet again every time it reaches it.
+The reference gives its XML parser as much memory as the parser that `DocumentSheets` uses, because a parser's memory sets the length to which it shortens a long attribute's value ([XML](xml.md)).
 For documents picked at random from each of 300 randomly generated books, the two must return the same list, leave out the same things, and find the same number of rules in the document's own `<style>` elements.
 The test passes every other document in already open.
 `e2e.SheetsTool` compares `bn-css sheets` with a third implementation, in Python (`tests/e2e/sheets_tool.py`), on books that the test generates.

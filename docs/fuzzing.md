@@ -642,10 +642,15 @@ Each target is built in two ways.
   The kept inputs are the seeds and the inputs that found faults.
   `tests/fuzz/make_seeds.py` generates the seeds from text written for the purpose: a stream of each kind, a book of each kind, a table of contents with entries in it, a language's table and words for it, paragraphs of text, and a drawing that uses a little of everything.
   A developer reduces an input that ever found a fault to the smallest input that shows the fault (`tools/fuzz.py --shrink`), and names it `found-` followed by what it found.
-  Where a seed carries a version (of a bundle's format, of the importer's text rules, or of a place file), `tests/fuzz/make_seeds.py` reads that version from the header that declares it (`kBundleFormat`, `kImportTextRules`, `kImportVersion`, `kPlaceFormat`).
+  Where a seed must carry the current version of a format for the code to read it (of a bundle, of a place file, or of the settings), `tests/fuzz/make_seeds.py` reads that version from the header that declares it (`kBundleFormat`, `kPlaceFormat`, `kSettingsFormat`).
   So once someone runs the script again, a change to the format leaves no seed rejected for its version.
   A seed that is meant to have another version carries the version after the current one.
-  Run the script again after such a change, and after a change to what a target reads, and commit what it writes.
+  A bundle also carries the versions of the importer's rules, which the code that opens a bundle only returns, so the seeds have numbers of their own there, and a change to those rules changes no seed.
+  Run the script again after a change to a format, or to what a target reads, and commit what it writes.
+  CTest's `e2e.FuzzSeeds` runs it with `--check`, which fails while the kept seeds are not the ones the script makes, and names each that differs.
+  For that, the script makes the same bytes with every version of Python and on every system, except where Python's zlib is another implementation, such as zlib-ng, that compresses the same data to other bytes.
+  With such a zlib, the check compares only the names of the seeds of the targets that have compressed seeds, and CTest lists `e2e.FuzzSeeds` as skipped if it finds nothing wrong.
+  The script then does not write those targets' seeds; the comment on `SAMPLE` in the script says how to move the seeds to another zlib.
 - **For fuzzing**, the target is linked with LLVM's fuzzing engine, libFuzzer.
   The engine generates new inputs by mutating the ones it has, keeps each input that reaches code that no input reached before, and continues from those.
   `tools/fuzz.py` builds the targets that way and runs them:

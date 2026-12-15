@@ -14,19 +14,31 @@ seed contains anything from a book. Each target's file describes the
 layout of its input. The first byte or two hold the target's choices, and
 the helpers below put them there.
 
-Run it after changing how a target reads its input, and commit what it
-writes. The files named found-* beside the seeds are inputs that once found
-a fault: this script leaves them alone.
+Run it after changing how a target reads its input, or a version that the
+seeds carry, and commit what it writes. The files named found-* beside the
+seeds are inputs that once found a fault: this script leaves them alone.
 
-This script compresses seeds with Python's zlib, whose output can differ
-from one version of zlib to the next. Nothing depends on the bytes being
-the same: any sound stream is as good a seed as another.
+With --check it writes nothing, and fails if the kept seeds are not the ones
+it would write: a seed missing, one that it no longer makes, or one with
+other bytes. CTest runs that as e2e.FuzzSeeds. So the script must make the
+same bytes on every system and with every version of Python: use no floating
+point whose last bit can decide a byte, no order of a set, and no clock.
 
-Usage: tests/fuzz/make_seeds.py
+Python's zlib, which compresses some seeds, is the exception: another
+implementation of it, such as zlib-ng, writes other streams for the same
+data. The script recognizes one by a sample. It then leaves the targets with
+compressed seeds as they are, and with --check compares only the names of
+their seeds.
+
+Usage: tests/fuzz/make_seeds.py [--check] [--inputs FOLDER]
+  --inputs names the folder of the kept inputs (default: inputs/ beside this
+  script).
 """
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import random
 import re
 import struct
@@ -42,17 +54,21 @@ def declared(header: str, name: str) -> int:
     """The value that a header in the repository declares for a constant
     (`inline constexpr std::uint16_t kName = 3;`), so that a seed carries
     the version that the code currently reads, not an older one."""
-    match = re.search(r"\b" + name + r"\s*=\s*(\d+)\s*;", (REPOSITORY / header).read_text())
+    match = re.search(r"\b" + name + r"\s*=\s*(\d+)\s*;", (REPOSITORY / header).read_text(encoding="utf-8"))
     assert match, f"{header} declares no {name}"
     return int(match.group(1))
 
 
-# The versions a bundle's header page and a place's slot carry.
+# The versions that a seed must carry for the code to read it.
 BUNDLE_FORMAT = declared("epub/include/epub/bundle.h", "kBundleFormat")
-TEXT_RULES = declared("epub/include/epub/chapter_import.h", "kImportTextRules")
-IMPORT_VERSION = declared("epub/include/epub/chapter_import.h", "kImportVersion")
 PLACE_FORMAT = declared("epub/include/epub/place_file.h", "kPlaceFormat")
 SETTINGS_FORMAT = declared("reader/include/reader/settings_file.h", "kSettingsFormat")
+# The versions of the import rules that a bundle's header page also carries.
+# The code that opens a bundle only returns them, so they are numbers of the
+# seeds' own: with the importer's, each change to its rules would rewrite
+# every seed that holds a bundle.
+TEXT_RULES = 11
+IMPORT_VERSION = 13
 
 TEXT = (
     "The lamp was lit before anyone had asked for it, and the harbour went on with its evening. "
@@ -60,23 +76,62 @@ TEXT = (
 ) * 3
 
 
-def deflate(data: bytes, level: int = 9, strategy: int = zlib.Z_DEFAULT_STRATEGY) -> bytes:
+# Every seed made so far: target, then name, then bytes.
+SEEDS: dict[str, dict[str, bytes]] = {}
+# The targets with a seed that zlib compressed, or that was made from such a
+# seed, and whether the target whose seeds are being made is one.
+COMPRESSED: set[str] = set()
+usesZlib = False
+
+
+def compressor(level: int = 9, strategy: int = zlib.Z_DEFAULT_STRATEGY, window: int = -15):
+    """A compressor of zlib's: of a raw DEFLATE stream, or, with a window of 15, of one with zlib's header and
+    trailer. Seeds are compressed with this and nothing else, so that the script knows which are."""
+    global usesZlib
+    usesZlib = True
+    return zlib.compressobj(level, zlib.DEFLATED, window, 8, strategy)
+
+
+def deflate(data: bytes, level: int = 9, strategy: int = zlib.Z_DEFAULT_STRATEGY, window: int = -15) -> bytes:
     """`data` as a raw DEFLATE stream, with no header or trailer."""
-    compressor = zlib.compressobj(level, zlib.DEFLATED, -15, 8, strategy)
-    return compressor.compress(data) + compressor.flush()
+    made = compressor(level, strategy, window)
+    return made.compress(data) + made.flush()
+
+
+# What sample_streams() returns with the zlib that the kept seeds were
+# compressed with, which is version 1.2.12 as macOS has it. To move the seeds
+# to another zlib, for example once macOS has a newer one that compresses in
+# another way, set this to what sample_streams() returns with that zlib, run
+# the script with it, and commit the seeds that it writes.
+SAMPLE = "909487a53e31720528cdaf8e9e1c5a06e8de309e7dc67047c60208da489d60fa"
+
+
+def sample_streams() -> str:
+    """A checksum of what this Python's zlib compresses a few samples to: text, runs of one byte, and bytes that do
+    not compress, with each way of compressing that the seeds use."""
+    noise = random.Random(1).randbytes(40000)
+    samples = [TEXT.encode() * 20, b"".join(bytes([i % 7]) * (i % 300) for i in range(400)), noise,
+               bytes(byte & 15 for byte in noise)]
+    digest = hashlib.sha256()
+    for sample in samples:
+        for level, strategy in ((9, zlib.Z_DEFAULT_STRATEGY), (9, zlib.Z_FIXED), (0, zlib.Z_DEFAULT_STRATEGY)):
+            digest.update(deflate(sample, level, strategy))
+    return digest.hexdigest()
 
 
 def write(target: str, name: str, data: bytes) -> None:
-    directory = INPUTS / target
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / f"seed-{name}").write_bytes(data)
+    seeds = SEEDS.setdefault(target, {})
+    assert name not in seeds, f"two seeds of {target} have the name {name}"
+    seeds[name] = data
+    if usesZlib:
+        COMPRESSED.add(target)
 
 
-def clear(target: str) -> None:
-    directory = INPUTS / target
-    if directory.is_dir():
-        for old in directory.glob("seed-*"):
-            old.unlink()
+def made_for(target: str) -> list[tuple[str, bytes]]:
+    """The seeds made for a target so far, in the order of their names, to make another target's from."""
+    global usesZlib
+    usesZlib = usesZlib or target in COMPRESSED
+    return sorted(SEEDS[target].items())
 
 
 class DeflateWriter:
@@ -130,7 +185,6 @@ def patterns_of(lengths: list[int]) -> list[int]:
 
 
 def inflate_seeds() -> None:
-    clear("inflate")
     text = TEXT.encode()
 
     def seed(name: str, output_piece: int, source_piece: int, stream: bytes) -> None:
@@ -145,10 +199,10 @@ def inflate_seeds() -> None:
     # Three blocks, and between them the empty stored block that a
     # compressor writes when a flush tells it to align its output to a byte
     # boundary.
-    compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
-    blocks = compressor.compress(text[:150]) + compressor.flush(zlib.Z_FULL_FLUSH)
-    blocks += compressor.compress(text[150:300]) + compressor.flush(zlib.Z_SYNC_FLUSH)
-    blocks += compressor.compress(text[300:]) + compressor.flush()
+    stream = compressor()
+    blocks = stream.compress(text[:150]) + stream.flush(zlib.Z_FULL_FLUSH)
+    blocks += stream.compress(text[150:300]) + stream.flush(zlib.Z_SYNC_FLUSH)
+    blocks += stream.compress(text[300:]) + stream.flush()
     seed("three-blocks", 5, 4, blocks)
 
     # A repeat from a long distance back: some random bytes, then the first
@@ -174,8 +228,8 @@ def inflate_seeds() -> None:
     # at the window's end and continue from its start. The target requests
     # 257 bytes at a time: with a size that divides the window's, such as
     # 1 KB, every run would end at the window's end anyway.
-    compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
-    across = compressor.compress((text * 80)[:32700]) + compressor.flush(zlib.Z_FULL_FLUSH)
+    stream = compressor()
+    across = stream.compress((text * 80)[:32700]) + stream.flush(zlib.Z_FULL_FLUSH)
     kept = bytes(chooser.randrange(256) for _ in range(200))
     across += bytes([0x01]) + struct.pack("<HH", len(kept), len(kept) ^ 0xFFFF) + kept
     seed("stored-across-the-windows-end", 5, 6, across)
@@ -300,7 +354,6 @@ class Zip:
 
 
 def zip_seeds() -> None:
-    clear("zip")
     text = TEXT.encode()
 
     def seed(name: str, piece: int, file: bytes) -> None:
@@ -387,7 +440,6 @@ XHTML = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 
 def xml_seeds() -> None:
-    clear("xml")
 
     def seed(name: str, memory: int, source: int, behaviour: int, document: bytes) -> None:
         write("xml", name, bytes([memory | (source << 2) | (behaviour << 5)]) + document)
@@ -487,7 +539,6 @@ PACKAGE_2 = b"""<?xml version="1.0"?>
 
 
 def package_seeds() -> None:
-    clear("package")
 
     def made(name: str, choices: int, container: bytes, package: bytes) -> None:
         write("package", name, bytes([choices]) + struct.pack("<H", len(container)) + container + package)
@@ -591,7 +642,6 @@ NCX = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 
 def toc_seeds() -> None:
-    clear("toc")
 
     def seed(name: str, tables: int, kind: int, stop: int, *files: bytes, deflated: bool = False, parser: int = 0) -> None:
         choices = tables | (kind << 2) | (0x10 if deflated else 0) | (stop << 5)
@@ -621,7 +671,6 @@ def toc_seeds() -> None:
 
 
 def region_heap_seeds() -> None:
-    clear("region_heap")
 
     def seed(name: str, block: int, offset: int, requests: list[tuple[int, int]]) -> None:
         body = b"".join(bytes([what]) + struct.pack("<H", number) for what, number in requests)
@@ -750,7 +799,6 @@ class HyphenTable:
 
 
 def hyphenator_seeds() -> None:
-    clear("hyphenator")
     words = "\n".join(WORDS).encode()
 
     def table(name: str, room: int, language: HyphenTable, asked: bytes = words) -> None:
@@ -1011,7 +1059,6 @@ h2 { border-bottom-style: Groove; border-bottom-width: 0.1em; border-top-width: 
 
 
 def css_seeds() -> None:
-    clear("css")
 
     def seed(name: str, source: int, sheet: bytes) -> None:
         write("css", name, bytes([source]) + sheet)
@@ -1220,7 +1267,6 @@ def sheets_link(href: str, more: str = "") -> str:
 
 
 def document_sheets_seeds() -> None:
-    clear("document_sheets")
     rule = "p { text-indent: 1em; margin: 0 } h1 + p, p.first { text-indent: 0 }\n"
 
     def seed(name: str, files: dict[str, str], choices: int = 0, failing: int = 7, given_up: int = 0) -> None:
@@ -1869,7 +1915,6 @@ BLOCKS_DEEP_DOCUMENT = (b"".join(b"<div|class|%s\n\"at %d\n" % (b"note" if n % 3
 
 
 def css_rules_seeds() -> None:
-    clear("css_rules")
 
     def seed(name: str, choices: int, *parts: bytes) -> None:
         write("css_rules", name, bytes([choices]) + b"\0".join(parts))
@@ -2056,7 +2101,6 @@ LONG_DATA = b"M2 20" + b"l.3-.1 .05.2" * 120 + b"L38 22 2 22z"
 
 
 def svg_tags_seeds() -> None:
-    clear("svg_tags")
 
     def seed(name: str, piece: int, taken: int, file: bytes) -> None:
         write("svg_tags", name, bytes([piece | (taken << 3)]) + file)
@@ -2089,7 +2133,6 @@ INKSCAPE_SHEET = (b"\n\t.st0{fill:#1D1D1B;}\n\t.st1{fill:none;stroke:#1D1D1B;str
 
 
 def svg_sheet_seeds() -> None:
-    clear("svg_sheet")
 
     def seed(name: str, piece: int, sheet: bytes) -> None:
         write("svg_sheet", name, bytes([piece]) + sheet)
@@ -2110,7 +2153,6 @@ def svg_sheet_seeds() -> None:
 
 
 def svg_values_seeds() -> None:
-    clear("svg_values")
     # A box of 100 by 50 units beginning at (75, -37.5), into a space of 600 by 300 pixels beginning at (6, 9).
     numbers = struct.pack("<bbBBbbBB", 2, -1, 99, 49, 2, 3, 199, 99)
 
@@ -2149,7 +2191,6 @@ def svg_values_seeds() -> None:
 
 
 def svg_path_seeds() -> None:
-    clear("svg_path")
 
     def seed(name: str, data: bytes, piece: int = 0, commands: int = 0, matrix: int = 0, even_odd: bool = False,
              tolerance: int = 0, rows: int = 0, keep: bool = False) -> None:
@@ -2183,7 +2224,6 @@ def svg_path_seeds() -> None:
 
 
 def svg_seeds() -> None:
-    clear("svg")
 
     def seed(name: str, file: bytes, piece: int = 0, rows: int = 0, size: int = 0, tolerance: int = 0,
              room: int = 0, turn: int = 0, thinnest: int = 0) -> None:
@@ -2416,7 +2456,6 @@ def svg_seeds() -> None:
 
 
 def paragraph_seeds() -> None:
-    clear("paragraph")
     text = TEXT.encode()
 
     def seed(
@@ -2580,7 +2619,6 @@ def paragraph_seeds() -> None:
 
 
 def face_measure_seeds() -> None:
-    clear("face_measure")
 
     def seed(name: str, written: bytes, *, style: int = 0, fallback: bool = True, small: bool = False,
              oldstyle: bool = False) -> None:
@@ -2671,7 +2709,6 @@ def face_measure_seeds() -> None:
 
 
 def list_marker_seeds() -> None:
-    clear("list_marker")
 
     def seed(name: str, marker: int, number: int, shape: int = 0, width: int = 0, height: int = 0,
              more: int = 0) -> None:
@@ -2698,7 +2735,6 @@ def list_marker_seeds() -> None:
 
 
 def line_placer_seeds() -> None:
-    clear("line_placer")
 
     def seed(name: str, written: bytes, *, hyphen: bool = False, fallback: bool = True, spread: int = 0) -> None:
         write("line_placer", name, bytes([(1 if hyphen else 0) | (0 if fallback else 2) | (spread << 2)]) + written)
@@ -2741,7 +2777,6 @@ def line_placer_seeds() -> None:
 
 
 def face_setting_seeds() -> None:
-    clear("face_setting")
 
     def head(*, sans: bool = False, body: int = 1, image: int = 0, at_a_time: bool = False, size: int = 20,
              width: int = 400, height: int = 75, room: int = 255, beside: int = 0) -> bytes:
@@ -2975,7 +3010,6 @@ def png_rows(width: int, height: int, colour: int, depth: int, filters: list[int
 
 
 def png_seeds() -> None:
-    clear("png")
 
     def seed(name: str, file: bytes, *, piece: int = 6, room: int = 0, as_is: bool = False, plain: bool = True,
              data_piece: int = 7, empty: int = 0, level: int = 3) -> None:
@@ -3007,7 +3041,7 @@ def png_seeds() -> None:
     # A file as an encoder writes it, used as it is: compressed, with chunks
     # to skip before the data and after.
     rows = png_rows(40, 30, 2, 8, [1, 4, 2], 100)
-    stream = zlib.compress(rows, 9)
+    stream = deflate(rows, window=15)
     sound = (PNG_SIGNATURE + header(40, 30, 8, 2) + png_chunk(b"gAMA", struct.pack(">I", 45455)) +
              png_chunk(b"tEXt", b"Comment\x00the harbour") + png_chunk(b"IDAT", stream[:200]) +
              png_chunk(b"IDAT", stream[200:]) + png_chunk(b"tIME", bytes(7)) + end)
@@ -3127,7 +3161,6 @@ def gif_indices(count: int, colours: int, seed: int) -> bytes:
 
 
 def gif_seeds() -> None:
-    clear("gif")
 
     def seed(name: str, file: bytes, *, piece: int = 6, room: int = 0, as_is: bool = False, blocks: int = 7,
              full: bool = False, clears: int = 0, no_end: bool = False, no_first: bool = False) -> None:
@@ -3198,16 +3231,15 @@ def picture_size_seeds() -> None:
     """Pictures of each kind whose size the target reads: the PNG and JPEG seeds' own files (written just before
     this), GIFs of both versions, and SVGs that state their size in every way; each read as its own kind, as
     another kind, and in pieces."""
-    clear("picture_size")
     kinds = {"other": 0, "jpeg": 1, "png": 2, "gif": 3, "svg": 4}
 
     def seed(name: str, file: bytes, kind: str, piece: int = 0) -> None:
         write("picture_size", name, bytes([kinds[kind] | (piece << 3)]) + file)
 
     for target, kind in (("png", "png"), ("jpeg", "jpeg")):
-        for path in sorted((INPUTS / target).glob("seed-*"))[:6]:
-            seed(f"{target}-{path.name[5:]}", path.read_bytes()[2:], kind, piece=len(path.name) % 8)
-    png = sorted((INPUTS / "png").glob("seed-*"))[0].read_bytes()[2:]
+        for name, data in made_for(target)[:6]:
+            seed(f"{target}-{name}", data[2:], kind, piece=(5 + len(name)) % 8)
+    png = made_for("png")[0][1][2:]
     seed("png-read-as-jpeg", png, "jpeg")
     seed("png-read-as-nothing", png, "other")
     seed("png-cut-in-its-header", png[:20], "png", piece=0)
@@ -3242,7 +3274,6 @@ def jpeg_seeds() -> None:
     sys.dont_write_bytecode = True  # Otherwise Python writes a compiled copy of jpeg_tool beside it.
     import jpeg_tool  # noqa: E402  (found through the path set just above)
 
-    clear("jpeg")
     reductions = {1: 0, 2: 1, 4: 2, 8: 3}
 
     def seed(name: str, file: bytes, *, piece: int = 0, reduction: int = 1, header: bool = False,
@@ -3388,7 +3419,6 @@ def jpeg_seeds() -> None:
 
 
 def scale_seeds() -> None:
-    clear("scale")
 
     def seed(name: str, old: tuple[int, int], new: tuple[int, int], pixels: bytes, *, out_of_turn: int | None = None,
              one_gray: bool = False) -> None:
@@ -3465,7 +3495,6 @@ def picture_maker_seeds() -> None:
     """The PNG, JPEG and GIF targets' seeds, each made at a size of its own:
     larger and smaller, in levels from two to all of them, through pieces of
     one byte and of everything, and with too little room for their rows."""
-    clear("picture_maker")
     levels = {2: 0, 3: 1, 4: 2, 5: 3, 8: 4, 16: 5, 255: 6, 256: 7}
     rooms = {16384: 0, 4096: 1, 512: 2, 0: 3}
 
@@ -3477,24 +3506,24 @@ def picture_maker_seeds() -> None:
         header = bytes([first]) + struct.pack("<2H", width, height) + bytes([rooms[room] | (4 if gif else 0)])
         write("picture_maker", name, header + file)
 
-    pngs = sorted((INPUTS / "png").glob("seed-*"))
-    jpegs = sorted((INPUTS / "jpeg").glob("seed-*"))
+    pngs = made_for("png")
+    jpegs = made_for("jpeg")
     gifs = picture_maker_gifs()
     shapes = [(29, 19, 4), (95, 63, 2), (5, 80, 16), (0, 9, 4), (63, 0, 256), (40, 30, 3), (95, 95, 255), (11, 11, 5),
               (1, 1, 8)]
-    for number, path in enumerate(pngs[:24]):
+    for number, (name, data) in enumerate(pngs[:24]):
         width, height, level = shapes[number % len(shapes)]
-        seed(f"png-{path.name[5:]}", path.read_bytes()[2:], jpeg=False, width=width, height=height, level=level,
+        seed(f"png-{name}", data[2:], jpeg=False, width=width, height=height, level=level,
              piece=(0 if number % 5 == 0 else 15))
-    for number, path in enumerate(jpegs[:24]):
+    for number, (name, data) in enumerate(jpegs[:24]):
         width, height, level = shapes[(number + 3) % len(shapes)]
-        seed(f"jpeg-{path.name[5:]}", path.read_bytes()[2:], jpeg=True, width=width, height=height, level=level,
+        seed(f"jpeg-{name}", data[2:], jpeg=True, width=width, height=height, level=level,
              piece=(0 if number % 5 == 0 else 15))
     for number, (name, file) in enumerate(gifs):
         width, height, level = shapes[(number + 6) % len(shapes)]
         seed(f"gif-{name}", file, jpeg=False, width=width, height=height, level=level,
              piece=(0 if number % 5 == 0 else 15), gif=True)
-    png = pngs[0].read_bytes()[2:]
+    png = pngs[0][1][2:]
     seed("png-too-little-room", png, jpeg=False, width=29, height=29, room=0)
     seed("png-a-little-room", png, jpeg=False, width=29, height=29, room=512)
     seed("png-read-as-jpeg", png, jpeg=True, width=29, height=29)
@@ -3519,7 +3548,6 @@ def picture_cache_file(width: int, height: int, levels: int, turn: int, rows: by
 
 
 def picture_cache_seeds() -> None:
-    clear("picture_cache")
     random.seed(64)
     for name, width, height, levels in (("two-levels", 20, 10, 2), ("four-levels", 13, 7, 4),
                                         ("sixteen-levels", 9, 4, 16), ("gray", 5, 3, 256), ("one-row", 300, 1, 2)):
@@ -3599,7 +3627,6 @@ BUNDLE_NCX = b"""<?xml version="1.0"?>
 
 
 def book_bundle_seeds() -> None:
-    clear("book_bundle")
 
     def made(name: str, choices: int, package: bytes, ncx: bytes, nav: bytes = b"") -> None:
         write("book_bundle", name, bytes([choices]) + struct.pack("<H", len(package)) + package
@@ -3676,7 +3703,6 @@ def book_bundle_seeds() -> None:
 # writer, or a segment ----
 
 def segment_seeds() -> None:
-    clear("segment")
     # The end-to-end test's own writer writes the segments that are given as
     # bytes. That writer follows the format's description and shares none of
     # the code under test.
@@ -3834,7 +3860,6 @@ def segment_seeds() -> None:
 # requests; then things to pass to the writer, or a segment ----
 
 def chapter_pager_seeds() -> None:
-    clear("chapter_pager")
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "e2e"))
     sys.dont_write_bytecode = True
     import segment_tool
@@ -4144,7 +4169,6 @@ def bundle_file(documents: int, pictures: int, strings: bytes, contents: bytes,
 
 
 def bundle_seeds() -> None:
-    clear("bundle")
     random.seed(81)
 
     def some(count: int) -> bytes:
@@ -4248,7 +4272,6 @@ def settings_slot(sequence: int, step: int, kind: int, justification: int, book:
 # file ----
 
 def settings_file_seeds() -> None:
-    clear("settings_file")
 
     # Byte 0: 1 repairs the first slot and 2 the second.
     def seed(name: str, choices: int, file: bytes) -> None:
@@ -4275,7 +4298,6 @@ def settings_file_seeds() -> None:
 
 
 def place_file_seeds() -> None:
-    clear("place_file")
 
     # Byte 0: 1 repairs the first slot and 2 the second; 4 makes the block
     # found begin where the place's block did, and 8 makes the search find
@@ -4410,7 +4432,6 @@ def outline_bytes(contours: list[list[tuple[int, int, int]]]) -> bytes:
 
 
 def font_seeds() -> None:
-    clear("font")
 
     def seed(name: str, image: bytes, mended: bool = False, asked: tuple[int, ...] = (0x61, 0x20, 0xE9, 0x2010),
              choices: int = 0) -> None:
@@ -4675,7 +4696,6 @@ def import_page(body: str, html: str = "") -> str:
 # ---- mark_composer: byte 0 (a piece's length minus one, pieces of whole characters, how often to flush), then text ----
 
 def mark_composer_seeds() -> None:
-    clear("mark_composer")
 
     def text(name: str, written: str | bytes, piece: int = 4, whole: bool = True, let_go: int = 0) -> None:
         choices = (piece - 1) | (0x10 if whole else 0) | (let_go << 5)
@@ -4700,7 +4720,6 @@ def mark_composer_seeds() -> None:
 # ---- text_caser: byte 0 (the transform, the room of each call beyond the least), byte 1 (bytes passed), then text ----
 
 def text_caser_seeds() -> None:
-    clear("text_caser")
 
     def text(name: str, written: str | bytes, transform: int, room: int = 0, passed: int = 0) -> None:
         write("text_caser", name, bytes([transform | (room << 2), passed]) +
@@ -4718,7 +4737,6 @@ def text_caser_seeds() -> None:
 
 
 def chapter_import_seeds() -> None:
-    clear("chapter_import")
     sheet = ("p { margin: 0; text-indent: 1em } .f::first-letter { float: left; font-size: 3em; font-weight: bold }\n"
              ".r::first-letter { font-size: 2em } .d { float: left; font-size: 3em } .gone { display: none }\n"
              ".in { display: inline } .sc { font-variant: small-caps } .big { font-size: 1.5em }\n"
@@ -4953,7 +4971,6 @@ def chapter_import_seeds() -> None:
 # ---- outline ----
 
 def outline_seeds() -> None:
-    clear("outline")
 
     def seed(name: str, outline: bytes, size: float = 87.5, units: int = 1000, rows: int = 16) -> None:
         write("outline", name, bytes([rows - 1]) + struct.pack("<HH", round(size * 16), units) + outline)
@@ -5015,49 +5032,71 @@ def outline_seeds() -> None:
     seed("a-second-contour-that-is-none", outline_bytes([box(0, 0, 300, 300), [(400, 0, 0), (500, 0, 2)]]), rows=4)
 
 
-def main() -> None:
-    font_seeds()
-    outline_seeds()
-    inflate_seeds()
-    zip_seeds()
-    xml_seeds()
-    package_seeds()
-    toc_seeds()
-    region_heap_seeds()
-    hyphenator_seeds()
-    css_seeds()
-    svg_sheet_seeds()
-    css_rules_seeds()
-    document_sheets_seeds()
-    chapter_import_seeds()
-    mark_composer_seeds()
-    text_caser_seeds()
-    svg_tags_seeds()
-    svg_values_seeds()
-    svg_path_seeds()
-    svg_seeds()
-    paragraph_seeds()
-    face_measure_seeds()
-    face_setting_seeds()
-    line_placer_seeds()
-    list_marker_seeds()
-    png_seeds()
-    gif_seeds()
-    jpeg_seeds()
-    picture_size_seeds()
-    scale_seeds()
-    picture_cache_seeds()
-    picture_maker_seeds()
-    bundle_seeds()
-    book_bundle_seeds()
-    place_file_seeds()
-    settings_file_seeds()
-    segment_seeds()
-    chapter_pager_seeds()
-    for directory in sorted(INPUTS.iterdir()):
-        seeds = sorted(directory.glob("seed-*"))
-        print(f"{directory.name}: {len(seeds)} seeds, {sum(seed.stat().st_size for seed in seeds)} bytes")
+# In this order: some make their target's seeds from an earlier target's.
+MAKERS = (
+    font_seeds, outline_seeds, inflate_seeds, zip_seeds, xml_seeds, package_seeds, toc_seeds, region_heap_seeds,
+    hyphenator_seeds, css_seeds, svg_sheet_seeds, css_rules_seeds, document_sheets_seeds, chapter_import_seeds,
+    mark_composer_seeds, text_caser_seeds, svg_tags_seeds, svg_values_seeds, svg_path_seeds, svg_seeds,
+    paragraph_seeds, face_measure_seeds, face_setting_seeds, line_placer_seeds, list_marker_seeds, png_seeds,
+    gif_seeds, jpeg_seeds, picture_size_seeds, scale_seeds, picture_cache_seeds, picture_maker_seeds, bundle_seeds,
+    book_bundle_seeds, place_file_seeds, settings_file_seeds, segment_seeds, chapter_pager_seeds,
+)
+
+
+def differences(folder: Path, names_only: set[str]) -> list[str]:
+    """How the kept seeds differ from the ones made, one line for each seed, or for the targets in `names_only`
+    only how their names differ."""
+    found = []
+    kept = {path.relative_to(folder).as_posix(): path for path in folder.glob("*/seed-*")}
+    for target, seeds in sorted(SEEDS.items()):
+        for name, data in sorted(seeds.items()):
+            path = kept.pop(f"{target}/seed-{name}", None)
+            if path is None:
+                found.append(f"{target}/seed-{name} is missing")
+            elif target not in names_only and path.read_bytes() != data:
+                found.append(f"{target}/seed-{name} has other bytes")
+    found += [f"{name} is no longer made" for name in sorted(kept)]
+    return found
+
+
+def main() -> int:
+    global usesZlib
+    parser = argparse.ArgumentParser(description="Writes the seed inputs of the fuzz targets.")
+    parser.add_argument("--check", action="store_true", help="write nothing, and fail if the kept seeds are not these")
+    parser.add_argument("--inputs", type=Path, default=INPUTS, help="the folder of the kept inputs")
+    options = parser.parse_args()
+    other_zlib = sample_streams() != SAMPLE
+    for make in MAKERS:
+        usesZlib = False
+        make()
+    not_compared = COMPRESSED if other_zlib else set()
+    if other_zlib:
+        print(f"This Python's zlib ({zlib.ZLIB_RUNTIME_VERSION}) does not compress as the one that the kept seeds were "
+              f"made with. {'Compared only by name' if options.check else 'Not written'}: {', '.join(sorted(not_compared))}.")
+    if options.check:
+        found = differences(options.inputs, not_compared)
+        if found:
+            print(f"The kept seeds in {options.inputs} are not the ones that tests/fuzz/make_seeds.py makes. Run it, and "
+                  "commit what it writes:", file=sys.stderr)
+            for line in found:
+                print(f"  {line}", file=sys.stderr)
+            return 1
+        print(f"{sum(map(len, SEEDS.values()))} seeds of {len(SEEDS)} targets are as tests/fuzz/make_seeds.py makes them.")
+        return 0
+    for old in options.inputs.glob("*/seed-*"):
+        if old.parent.name not in not_compared:
+            old.unlink()
+    for target, seeds in sorted(SEEDS.items()):
+        if target in not_compared:
+            continue
+        directory = options.inputs / target
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, data in seeds.items():
+            (directory / f"seed-{name}").write_bytes(data)
+        print(f"{target}: {len(seeds)} seeds, {sum(map(len, seeds.values()))} bytes")
+    # A target whose seeds were not written leaves the kept ones out of date.
+    return 1 if not_compared else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

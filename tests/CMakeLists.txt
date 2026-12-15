@@ -461,6 +461,15 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_banned.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_banned)
 
+  # tests/fuzz/make_seeds.py, which makes the fuzz targets' seed inputs: the
+  # kept ones must be the ones it makes. CTest lists the test as skipped where
+  # this Python's zlib let it compare some of them only by name.
+  add_test(
+    NAME e2e.FuzzSeeds
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/fuzz_seeds.py
+      ${CMAKE_CURRENT_SOURCE_DIR}/fuzz ${CMAKE_CURRENT_BINARY_DIR}/fuzz_seeds)
+  set_tests_properties(e2e.FuzzSeeds PROPERTIES SKIP_RETURN_CODE 77)
+
   # tools/check-deps.py, which reports which pinned dependency has a newer
   # release. The test passes it the newest versions instead of letting it
   # query GitHub.

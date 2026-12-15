@@ -45,7 +45,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   It queries the setting about a block's record before any of the block's runs, and about no other block's record until it has laid out the block.
   There are two exceptions: it may first query the previous block's record, for the space after that block, and about the record of a row's first block, for the row's width.
   `layout::FaceSetting` provides the answers for a page laid out in a fonts image's faces ([The face setting](face-setting.md)).
-  The limits that hold a book's spacing on a small page, `SpacingLimits`, are declared beside `BlockSetting`, together with the arithmetic that applies them (`HeldSides()`, `HeldSpace()`, `HeldLineHeight()`), so that every setting applies them the same way ([The face setting](face-setting.md), "A book's spacing on a small page").
+  The limits that hold a book's spacing on a small page, `SpacingLimits`, are declared in `layout/spacing_limits.h`, and the arithmetic that applies them (`HeldSides()`, `HeldSpace()`, `HeldLineHeight()`) beside `BlockSetting`, so that every setting applies them the same way ([The face setting](face-setting.md), "A book's spacing on a small page").
 - **What the pager makes of the answers.**
   The space above a block's first line is the block's space before, plus the space after of the block before it.
   That line starts a page if the block requests a page break before it, and so does the chapter's first line.

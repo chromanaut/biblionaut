@@ -9,12 +9,12 @@
 #include "draw/fixed.h"
 #include "draw/font.h"
 #include "draw/marker.h"
-#include "epub/bundle.h"
 #include "epub/segment.h"
 #include "layout/chapter_hyphenators.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/list_marker.h"
+#include "layout/reading_choices.h"
 
 // The measurements of a chapter's blocks on a page laid out in the faces of a
 // fonts image (draw/font.h): the answers that the pager requests
@@ -109,7 +109,7 @@
 //
 // A book's spacing was written for screens wider and taller than a reader's
 // page. The setting holds it to what such a page can accommodate, by the limits
-// that the reader chose (ReadingChoices::spacing, layout/chapter_pager.h:
+// that the reader chose (ReadingChoices::spacing, layout/spacing_limits.h:
 // SpacingLimits), with the arithmetic that every setting shares
 // (CenteredMargins(), HeldSides(), HeldSpace(), HeldLineHeight()).
 //
@@ -291,94 +291,10 @@
 
 namespace bn::layout {
 
-// The family class that most of a book's text is in.
-enum class BodyClass : std::uint8_t {
-  kUndetermined = 0,  // Some chapter has not been imported yet.
-  kSerif,
-  kSans,
-};
-
-// "undetermined", "serif" or "sans".
-const char* BodyClassName(BodyClass body) noexcept;
-
-// The body class of a book whose chapters add up to `totals`: sans where more
-// of its text is in a sans face than in a serif face and in no named face
-// together, and otherwise serif, as for a book with no text. Undetermined while
-// any chapter has not been imported.
-BodyClass BodyClassOf(const epub::BundleTotals& totals) noexcept;
-
-// What the reader chose, and the page.
-// How the reader wants lines aligned where a book aligns them to the start side
-// or justifies them.
-enum class Justification : std::uint8_t {
-  kRagged = 0,  // Aligned to the start side, including a block the book justifies.
-  kAsTheBook,   // As in the book.
-  kJustified,   // Justified, including a block the book aligns to the start side or sets no alignment.
-};
-
-// "ragged", "as in the book" or "justified".
-const char* JustificationName(Justification justification) noexcept;
-
-// What the setting charges the line breaker for ending lines with hyphens. The
-// breaker charges each line the square of the gap at its end
-// (layout/line_breaker.h), so each charge here is the gap that costs as much,
-// in thousandths of the size at which the block's text is laid out. A charge
-// stated so weighs the same against the gaps it saves at every size of text.
-// 0 charges nothing.
-struct HyphenGaps {
-  // Ending a line with a hyphen, or inside an address
-  // (ParagraphSettings::hyphenPenalty).
-  std::uint16_t hyphen = 0;
-  // Ending a line with a hyphen where the line before it ends with one too,
-  // in addition (HyphenCosts::inARow).
-  std::uint16_t inARow = 0;
-  // Ending with a hyphen the line before a paragraph's last line, in addition
-  // (HyphenCosts::beforeLastLine).
-  std::uint16_t beforeLastLine = 0;
-
-  bool operator==(const HyphenGaps&) const noexcept = default;
-};
-
-// The reader's costs of hyphens. A hyphen costs as much as a gap of about
-// 0.92 em in ragged and justified lines alike: 27.5 pixels at the initial
-// size of 30 pixels. Nothing more is charged for a hyphen in a row or for one
-// before a paragraph's last line.
-inline constexpr HyphenGaps kRaggedHyphens{.hyphen = 917, .inARow = 0, .beforeLastLine = 0};
-inline constexpr HyphenGaps kJustifiedHyphens{.hyphen = 917, .inARow = 0, .beforeLastLine = 0};
-
 // What a gap of `thousandths` of `size` pixels costs the breaker: its square, in
 // the unit that the setting measures text in, quarters of a pixel. At most the
 // largest number 32 bits hold.
 std::uint32_t GapCost(std::uint16_t thousandths, std::uint16_t size) noexcept;
-
-// Room beside a page's text for any list's marker, for a page that is not shown
-// on a panel (ReadingChoices::pageMargin).
-inline constexpr std::uint16_t kAnyMargin = 65535;
-
-struct ReadingChoices {
-  // Serif or sans. Choose() treats anything else as serif.
-  draw::FaceRole kind = draw::FaceRole::kSerif;
-  // The size that text is read at, in pixels. Choose() uses the nearest step.
-  std::uint16_t size = 30;
-  BodyClass body = BodyClass::kUndetermined;
-  // The width and height of a page's text, in pixels. Choose() limits the width
-  // to FaceMeasure::kMostPixels.
-  std::uint16_t pageWidth = 0;
-  std::uint16_t pageHeight = 0;
-  // How much room the panel has beside the page's text, on its left and on its
-  // right, in pixels. A list's marker reaches no further than this past the
-  // page's text, and the setting moves in the lines of an item whose marker
-  // would reach further.
-  std::uint16_t pageMargin = kAnyMargin;
-  // How to align lines that the book aligns to the start side or justifies.
-  Justification justification = Justification::kAsTheBook;
-  // The limits on a book's spacing on the page.
-  SpacingLimits spacing;
-  // What ending lines with hyphens costs in a block whose lines are not
-  // justified, and in one whose lines are (PlaceOf()).
-  HyphenGaps raggedHyphens = kRaggedHyphens;
-  HyphenGaps justifiedHyphens = kJustifiedHyphens;
-};
 
 // How a block's lines are aligned between its sides.
 enum class LineAlign : std::uint8_t { kLeft = 0, kRight, kCentre, kJustified };

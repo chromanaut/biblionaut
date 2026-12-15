@@ -34,7 +34,7 @@
 #include "epub/style_values.h"
 #include "font_image.h"
 #include "hw/plane_panel.h"
-#include "layout/face_setting.h"
+#include "layout/reading_choices.h"
 #include "light_fakes.h"
 #include "outline_image.h"
 #include "picture_books.h"

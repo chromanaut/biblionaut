@@ -22,7 +22,8 @@ add_library(bn_layout STATIC
   src/made_up_setting.cpp
   src/page_chooser.cpp
   src/page_digest.cpp
-  src/paragraph_setter.cpp)
+  src/paragraph_setter.cpp
+  src/reading_choices.cpp)
 target_include_directories(bn_layout PUBLIC include)
 target_link_libraries(bn_layout
   PUBLIC bn_core bn_draw bn_epub

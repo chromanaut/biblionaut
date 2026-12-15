@@ -508,9 +508,11 @@ The face setting assigns a book's styles their faces ([The face setting](face-se
 The caller may also set a style's rise (`SetRise()`), which is how far above or below its line's baseline the style's text is drawn.
 The rise changes nothing that the measure measures.
 A style may use small capitals (`SetSmallCapitals()`).
-Its lowercase letters a to z are then drawn and measured as its face's small capitals of them (U+F761 to U+F77A) where the face has them, and as written where it does not.
+Its lowercase letters a to z are then drawn and measured as its face's small capitals of them (U+F761 to U+F77A) where the face has them.
+A letter that the face has no small capital of is drawn as written where the face has small capitals of other letters, and as its capital, from the face or else the fallback, where the face has none at all.
 The measure never uses the fallback face's small capitals.
-Looking up such a letter takes one search of the face's ranges, for the small capital instead of the letter, or two searches where the face has no small capital of it.
+Looking up such a letter takes one search of the face's ranges, for the small capital instead of the letter, or two searches where the face has no small capital of it but has the letter or, in a face without small capitals, the capital.
+The measure examines a face for small capitals once, the first time it needs to, and again only after a face is set: at most 26 searches.
 Looking up a letter that is not in small capitals costs one check of its style besides the usual search.
 A style may use old-style figures (`SetOldstyleFigures()`), and its figures 0 to 9 are then drawn and measured as its face's old-style figures (U+F730 to U+F739) in the same way.
 For a character, the measure uses the glyph of its style's face if that face has one, otherwise the glyph of the style's fallback face if that face has one, and otherwise the style's face's glyph 0.

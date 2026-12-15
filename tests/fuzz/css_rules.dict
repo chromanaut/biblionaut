@@ -68,6 +68,8 @@
 "white-space: nowrap;"
 "position: relative;"
 "top: -0.5em;"
+"text-transform: uppercase;"
+"text-transform: capitalize;"
 "bottom: 2px;"
 " !important"
 "@media not amzn-mobi {"

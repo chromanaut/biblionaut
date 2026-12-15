@@ -238,6 +238,7 @@ class Text:
         self.language = other.language if other else 0
         self.size = other.size if other else 1000
         self.size_from_book = other.size_from_book if other else False
+        self.transform = other.transform if other else "none"
 
     def set_bit(self, bit: str, on: bool, by_book: bool) -> None:
         (self.bits.add if on else self.bits.discard)(bit)
@@ -255,11 +256,18 @@ class Text:
             out.append(f"{mark} family: {self.family}{book(self.family_from_book)}")
         if self.language:
             out.append(f"{mark} language: {languages[self.language - 1]}")
+        if self.transform != "none":
+            out.append(f"{mark} transform: {self.transform}")
         return out
 
 
 def set_text(said: dict[str, str], outside: Text, in_line: bool, root: int, text: Text) -> None:
     """Applies what a sheet declared about how text is styled to `text`; `outside` is what `inherit` takes."""
+    transform = said.get("text-transform")
+    if transform is not None:
+        # `initial` and `none` leave the letters as the book writes them.
+        text.transform = outside.transform if transform == "inherit" else (
+            transform if transform in ("uppercase", "lowercase", "capitalize") else "none")
     size = said.get("font-size")
     if size is not None:
         found = amount(size)
@@ -833,6 +841,9 @@ ol.toc { list-style-type: none } ul.sq { list-style: square inside } .roman { li
 q.no::before { content: no-open-quote } q.no::after { content: normal; content: no-close-quote }
 .pw { white-space: pre-wrap } .pl { white-space: PRE-LINE } .nw { white-space: nowrap } .wsn { white-space: normal }
 .wsi { white-space: inherit } .wsx { white-space: initial } .bs { white-space: break-spaces }
+.tu { text-transform: uppercase } .tl { text-transform: Lowercase } .tc { text-transform: capitalize }
+.tn { text-transform: none } .ti { text-transform: inherit } .tx { text-transform: initial }
+.tc::first-letter { text-transform: lowercase }
 """
 
 DOCUMENT = """<?xml version="1.0" encoding="utf-8"?>
@@ -847,7 +858,9 @@ DOCUMENT = """<?xml version="1.0" encoding="utf-8"?>
 <pre class="mono">  as
 written <span>inside</span></pre><pre class="wsn">collapsed <span class="wsi">inherited</span></pre>
 <p class="pw">kept <span class="pl">line ends <i class="nw">no wrap <b class="wsi">inherited</b></i></span>
-<span class="wsx">initial</span> <span class="bs">break spaces</span></p><p><tt>tt</tt><samp>s</samp><var>v</var><cite>c</cite><dfn>d</dfn></p></div>
+<span class="wsx">initial</span> <span class="bs">break spaces</span></p>
+<p class="tu">upper <span class="tl">lower <i class="ti">inherited</i> <b class="tn">none</b></span>
+<span class="tx">initial</span></p><p class="tc">capitalized</p><p><tt>tt</tt><samp>s</samp><var>v</var><cite>c</cite><dfn>d</dfn></p></div>
 <p class="b6">six <span class="b5">five <span class="bolder">er <span class="lighter">light <strong>strong</strong>
 </span></span></span><span class="oblique caps">oc</span></p>
 <div class="osf"><p>78 <span class="lining">12 <span class="figures">34</span></span> <span class="caps">56</span></p></div>
@@ -922,6 +935,7 @@ def random_sheet(rng: random.Random) -> bytes:
         "quotes": ["none", "auto", "inherit", "initial"],
         "white-space": ["normal", "nowrap", "pre", "pre-wrap", "pre-line", "break-spaces", "inherit", "initial"],
         "position": ["relative", "relative", "static", "absolute", "sticky", "inherit", "initial"],
+        "text-transform": ["uppercase", "lowercase", "capitalize", "none", "inherit", "initial", "full-width"],
         "top": ["-0.5em", "0.3em", "-2px", "0", "auto", "-10%", "inherit", "initial"],
         "bottom": ["-0.25em", "0.4em", "1px", "0", "auto", "50%", "inherit"],
         "content": ["open-quote", "close-quote", "no-open-quote", "no-close-quote", "none", "''", "inherit", "normal"],

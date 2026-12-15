@@ -577,6 +577,15 @@ TEST(CssReader, ReadsEachPropertyItSupports) {
       {"bottom: -0.25em", "D bottom: -0.25em\n"},
       {"bottom: 1px", "D bottom: 1px\n"},
       {"bottom: inherit", "D bottom: inherit\n"},
+      // How letters are cased. The values that change the width of
+      // characters are dropped.
+      {"text-transform: none", "D text-transform: none\n"},
+      {"text-transform: Uppercase", "D text-transform: uppercase\n"},
+      {"text-transform: lowercase", "D text-transform: lowercase\n"},
+      {"text-transform: capitalize", "D text-transform: capitalize\n"},
+      {"text-transform: inherit", "D text-transform: inherit\n"},
+      {"text-transform: full-width", "X value: text-transform: full-width\n"},
+      {"text-transform: uppercase full-width", "X value: text-transform: uppercase full-width\n"},
   };
   for (const auto& [declaration, lines] : cases) {
     EXPECT_EQ(Declared(declaration), lines) << declaration;
@@ -822,8 +831,8 @@ TEST(CssReader, DropsAValueItDoesNotUnderstand) {
 }
 
 TEST(CssReader, DropsAnUnsupportedPropertyAndReportsItsName) {
-  EXPECT_EQ(Declared("color: #333; -webkit-hyphens: auto; Text-Transform: uppercase; _height: 1px"),
-            "X property: color\nX property: -webkit-hyphens\nX property: Text-Transform\nX property: _height\n");
+  EXPECT_EQ(Declared("color: #333; -webkit-hyphens: auto; Text-Shadow: none; _height: 1px"),
+            "X property: color\nX property: -webkit-hyphens\nX property: Text-Shadow\nX property: _height\n");
   // And text that is not a declaration.
   EXPECT_EQ(Declared("margin; : 1em; *zoom: 1; a b: c; ok"),
             "X declaration: margin\nX declaration: : 1em\nX declaration: *zoom: 1\nX declaration: a b: c\n"

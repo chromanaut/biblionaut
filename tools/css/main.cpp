@@ -560,6 +560,9 @@ class Styler final : public bn::epub::XmlHandler {
     if (text.language != 0) {
       lines_.Add(start + " language: " + Escaped(stack_->Language(text.language)));
     }
+    if (text.transform != bn::epub::StyleTransform::kNone) {
+      lines_.Add(start + " transform: " + bn::epub::StyleTransformName(text.transform));
+    }
   }
 
   // What an element resolves to: a line for each value that differs from
@@ -704,6 +707,9 @@ std::string StyleText(const bn::epub::TextStyle& text, const bn::epub::StyleStac
   }
   if (text.language != 0) {
     add("language " + Escaped(stack.Language(text.language)));
+  }
+  if (text.transform != bn::epub::StyleTransform::kNone) {
+    add(std::string("transform ") + bn::epub::StyleTransformName(text.transform));
   }
   return out.empty() ? "plain" : out;
 }

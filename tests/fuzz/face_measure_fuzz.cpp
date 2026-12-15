@@ -23,9 +23,11 @@
 // a glyph for a character that is never drawn. The serif has small capitals
 // of a to h, some of them kerned with each other; the fallback has a small
 // capital of i, which the measure never draws for an i in small capitals;
-// the italic has none. Likewise the serif has old-style figures of 0 to 4,
-// two of them kerned, and the fallback has one of 5, which the measure never
-// draws for a 5.
+// the italic has none. The italic has one capital, a J, and the fallback
+// another, a K, which the measure draws for a j and a k in small capitals in
+// the italic, and never in the serif, which has small capitals. Likewise
+// the serif has old-style figures of 0 to 4, two of them kerned, and the
+// fallback has one of 5, which the measure never draws for a 5.
 //
 // What must hold for any input:
 //
@@ -38,9 +40,11 @@
 //       - a character that is never drawn has no glyph, even if a face has
 //         one for it;
 //       - in small capitals, a lowercase letter is the small capital from
-//         the style's own face where that face has one, and the letter as
-//         it is written where it has none; with old-style figures, a figure
-//         is the face's old-style figure in the same way;
+//         the style's own face where that face has one; where that face
+//         has no small capitals at all, its capital from that face or the
+//         fallback; and otherwise the letter as it is written; with
+//         old-style figures, a figure is the face's old-style figure, or
+//         the figure as it is written;
 //   - each piece's width, and the width of each piece's hyphen, match that
 //     layout, which computes them from:
 //       - the text from a cut onward, laid out by itself;
@@ -133,6 +137,8 @@ std::vector<ImageFace> Faces() {
   italic.ligatures = {{.letters = {'f', 'i'}, .extra = 0}};
   italic.kerning[{'k', 'z'}] = -9;
   italic.kerning[{'f', '-'}] = -7;
+  italic.glyphs['J'] = Block(46, 8, 11);
+  italic.kerning[{'J', 'a'}] = -3;
   ImageFace fallback = bn::test::EmptyFace(3, 0);
   fallback.glyphs['a'] = Block(99, 8, 10);  // Never used: the others have one.
   fallback.glyphs[0x3B1] = Block(45, 8, 10);
@@ -141,6 +147,7 @@ std::vector<ImageFace> Faces() {
   fallback.glyphs[0x3B5] = Block(44, 8, 10);
   fallback.glyphs[0xFE0E] = Block(37, 4, 4);
   fallback.glyphs[bn::draw::kFirstSmallCapital + ('i' - 'a')] = Block(64, 9, 9);
+  fallback.glyphs['K'] = Block(52, 9, 11);
   fallback.glyphs[bn::draw::kFirstOldstyleFigure + 5] = Block(33, 7, 7);
   fallback.extras = {Block(70, 14, 10)};
   fallback.ligatures = {{.letters = {0x3B4, 0x3B5}, .extra = 0}};
@@ -206,18 +213,36 @@ struct Setting {
   // Returns a character's own glyph: the glyph from its style's face, from
   // the fallback face, or the style's face's glyph for a missing character.
   // In small capitals, a lowercase letter's glyph is the style's face's
-  // small capital of it, where that face has one, and with old-style
-  // figures a figure's glyph is the face's old-style figure in the same way.
+  // small capital of it, where that face has one, or else, where that face
+  // has no small capitals at all, its capital, from that face or the
+  // fallback. With old-style figures, a figure's glyph is the face's
+  // old-style figure, where the face has one.
   Plain GlyphOf(std::uint32_t codePoint) const {
     Plain glyph;
     if (NeverDrawn(codePoint)) {
       return glyph;
     }
-    if (smallCapitals && codePoint >= 'a' && codePoint <= 'z' &&
-        own->glyphs.contains(bn::draw::kFirstSmallCapital + (codePoint - 'a'))) {
-      glyph.code = bn::draw::kFirstSmallCapital + (codePoint - 'a');
-      glyph.face = own;
-      return glyph;
+    if (smallCapitals && codePoint >= 'a' && codePoint <= 'z') {
+      const std::uint32_t capital = codePoint - 'a' + 'A';
+      if (own->glyphs.contains(bn::draw::kFirstSmallCapital + (codePoint - 'a'))) {
+        glyph.code = bn::draw::kFirstSmallCapital + (codePoint - 'a');
+        glyph.face = own;
+        return glyph;
+      }
+      bool small = false;
+      for (std::uint32_t letter = 0; letter < 26; ++letter) {
+        small = small || own->glyphs.contains(bn::draw::kFirstSmallCapital + letter);
+      }
+      if (!small && own->glyphs.contains(capital)) {
+        glyph.code = capital;
+        glyph.face = own;
+        return glyph;
+      }
+      if (!small && fallback != nullptr && fallback->glyphs.contains(capital)) {
+        glyph.code = capital;
+        glyph.face = fallback;
+        return glyph;
+      }
     }
     if (oldstyleFigures && codePoint >= '0' && codePoint <= '9' &&
         own->glyphs.contains(bn::draw::kFirstOldstyleFigure + (codePoint - '0'))) {

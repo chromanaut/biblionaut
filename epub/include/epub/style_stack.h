@@ -86,6 +86,13 @@
 //     the line ends. The stack treats `nowrap` as `normal`: a line of a
 //     page may still end at its spaces, because a page is too narrow to
 //     hold a long line that may not end anywhere.
+//   - `text-transform` decides the case of an element's letters, and the
+//     elements inside it inherit it: `uppercase`, `lowercase`, or
+//     `capitalize` for the first letter of each word. `none` and `initial`
+//     leave the letters as the book writes them. The importer writes the
+//     text in that case (epub/chapter_import.h). A rule for an element's
+//     first letter can declare its own, which the stack computes and the
+//     importer does not apply: it cases a first letter as its element's text.
 //   - The stack reports a line along an element's top or bottom where its
 //     border on that side has a style that shows and a width greater than
 //     zero, as in CSS. An `hr` has one along both, as HTML specifies, until
@@ -129,6 +136,14 @@ enum class StyleWhiteSpace : std::uint8_t {
   kAsWritten,  // All of it is kept as written: `pre`, `pre-wrap` and `break-spaces`, whose lines all wrap.
 };
 
+// How an element's letters are cased (CSS `text-transform`).
+enum class StyleTransform : std::uint8_t {
+  kNone,        // As the book writes them.
+  kUppercase,   // Each letter in uppercase.
+  kLowercase,   // Each letter in lowercase.
+  kCapitalize,  // The first letter of each word in titlecase, and the rest as the book writes them.
+};
+
 // The text style of an element, as a document's styles declare it. A run
 // of a chapter's segment has its own style (RunStyle, epub/segment.h): its
 // size is relative to its block's, not to the reader's text size; its
@@ -142,6 +157,7 @@ struct TextStyle {
   // The language: a number that StyleStack::Language() turns into its tag;
   // 0 when none is declared.
   std::uint8_t language = 0;
+  StyleTransform transform = StyleTransform::kNone;
   // Thousandths of the reader's text size, from 0 to 65535.
   std::uint16_t size = 1000;
   bool sizeFromBook = false;
@@ -258,6 +274,7 @@ const char* StyleAlignName(StyleAlign align) noexcept;
 const char* StyleMarkerName(StyleMarker marker) noexcept;
 const char* StyleQuoteName(StyleQuote quote) noexcept;
 const char* StyleWhiteSpaceName(StyleWhiteSpace whiteSpace) noexcept;
+const char* StyleTransformName(StyleTransform transform) noexcept;
 
 // Walks a document's elements and computes the style of each.
 //

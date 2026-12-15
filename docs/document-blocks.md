@@ -191,6 +191,7 @@ E
 `B` begins a block and names its kind.
 `R` is one value of the block's record: there is a line for each value that differs from the record of a block for which the book sets nothing, with `book` after a value that the book set.
 `S` is the style of the text from that point on, and `E` ends the block.
+An `S` line includes `transform uppercase`, `lowercase` or `capitalize` for text whose letters the book's `text-transform` puts in another case, which the importer applies ([Casing text](text-caser.md)).
 `L` ends a line, `P` is a picture, and `F` marks where the floated text that began the block ends.
 A block in a cell has a line `R cell: table 0 row 1 column 2 spans 1x2 header depth 1`, with `header` only for a `th`, and a note's text has a line `R note`.
 The first block of an item has a line `R marker: circle 1`, and then a line `R outer-marker: decimal 4 2em+8px` for each outer item, with how far the block's start side is in from that item's.

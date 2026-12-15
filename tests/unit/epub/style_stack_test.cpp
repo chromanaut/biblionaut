@@ -97,6 +97,9 @@ void TextParts(const TextStyle& text, const StyleStack& stack, Parts& parts) {
   if (text.language != 0) {
     parts.emplace_back("language", std::string(stack.Language(text.language)));
   }
+  if (text.transform != bn::epub::StyleTransform::kNone) {
+    parts.emplace_back("transform", bn::epub::StyleTransformName(text.transform));
+  }
 }
 
 // The four sides of a margin or a padding, top, right, bottom and left, with a
@@ -1044,6 +1047,28 @@ TEST(StyleStack, KeepsWhiteSpaceOrLineEndsAsTheBooksWhiteSpaceDeclares) {
             "  b: spaces as written\n");
 }
 
+TEST(StyleStack, CasesLettersAsTheBooksTextTransformDeclaresAndChildrenInheritIt) {
+  EXPECT_EQ(Styles("text transform letter",
+                   ".u { text-transform: uppercase; font-weight: bold } .l { text-transform: lowercase } "
+                   ".c { text-transform: capitalize } .n { text-transform: none } .i { text-transform: inherit } "
+                   ".x { text-transform: initial } .f::first-letter { text-transform: lowercase } "
+                   ".g::first-letter { font-weight: bold }",
+                   "<d><p class='u'><i/><span class='l'><span class='i'/></span><span class='n'/><span class='x'/></p>"
+                   "<p class='c g'><span/></p><p class='c f'/></d>"),
+            "d\n"
+            " p: text bold; transform uppercase\n"
+            "  i: text bold italic; transform uppercase\n"
+            "  span: text bold; transform lowercase\n"
+            "   span: text bold; transform lowercase\n"
+            "  span: text bold\n"
+            "  span: text bold\n"
+            // A first letter has the transform of its element until its own
+            // rule declares another.
+            " p: transform capitalize; letter set, text bold, book bold, transform capitalize\n"
+            "  span: transform capitalize\n"
+            " p: transform capitalize; letter set, transform lowercase\n");
+}
+
 TEST(StyleStack, CollapsesTheWhiteSpaceOfNowrapAndCountsIt) {
   // A page is too narrow for lines that do not wrap: `nowrap` collapses white
   // space as `normal` does, and its lines wrap.
@@ -1543,7 +1568,12 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   stack.Begin();
   const bn::epub::CssStyle nothing;
   const bn::epub::CssStyle twice = Setting(bn::epub::CssProperty::kFontSize, 2000, bn::epub::CssUnit::kEm);
-  const bn::epub::CssStyle centred = Setting(bn::epub::CssProperty::kTextAlign, bn::epub::CssKeyword::kCenter);
+  // The pre is centered, and its letters are in uppercase.
+  bn::epub::CssStyle centred = Setting(bn::epub::CssProperty::kTextAlign, bn::epub::CssKeyword::kCenter);
+  const auto transform = std::size_t{std::to_underlying(bn::epub::CssProperty::kTextTransform)};
+  centred.values.at(transform) =
+      Setting(bn::epub::CssProperty::kTextTransform, bn::epub::CssKeyword::kUppercase).values.at(transform);
+  centred.set |= std::uint64_t{1} << transform;
   const bn::epub::CssStyle indent = Setting(bn::epub::CssProperty::kTextIndent, 1500, bn::epub::CssUnit::kEm);
   const bn::epub::CssStyle lines = Setting(bn::epub::CssProperty::kLineHeight, 20000, bn::epub::CssUnit::kPx);
   const std::array<const char*, 5> pairs = {"lang", "en", "dir", "rtl", nullptr};
@@ -1587,6 +1617,7 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   EXPECT_TRUE(said.at(0).rightToLeft);
   EXPECT_EQ(said.at(1).align, bn::epub::StyleAlign::kCenter);
   EXPECT_EQ(said.at(1).whiteSpace, bn::epub::StyleWhiteSpace::kAsWritten);
+  EXPECT_EQ(said.at(1).text.transform, bn::epub::StyleTransform::kUppercase);
   EXPECT_EQ(said.at(2).text.bits, bn::epub::kTextBold);
   EXPECT_TRUE(said.at(2).hasIndent);
   EXPECT_EQ(stack.Lists(0), 1);

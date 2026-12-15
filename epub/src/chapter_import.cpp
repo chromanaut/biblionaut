@@ -22,6 +22,7 @@
 #include "epub/quote_marks.h"
 #include "epub/segment.h"
 #include "epub/style_stack.h"
+#include "epub/text_caser.h"
 #include "epub/trace_ids.h"
 #include "epub/xml.h"
 #include "names.h"
@@ -422,6 +423,7 @@ ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& s
   chapter_ = {};
   hand_ = {};
   composer_.Reset();
+  caser_.Reset();
   sheetsBegun_ = false;
   readAgain_ = false;
   stage_ = Stage::kSheets;
@@ -618,6 +620,7 @@ bool ChapterImporter::StepDocument() noexcept {
     readAgain_ = true;
     hand_ = {};
     composer_.Reset();
+    caser_.Reset();
     stage_ = Stage::kOpen;
     return true;
   }
@@ -1525,6 +1528,9 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
   if (change.ends) {
     Ended();
   }
+  if (change.boundary || change.lineEnds) {
+    caser_.Reset();  // A word ends with its block, and with its line.
+  }
   if (change.boundary) {
     hand_.heldFill = 0;
     hand_.heldOver = 0;
@@ -1618,6 +1624,7 @@ void ChapterImporter::OnEndElement(std::string_view name) noexcept {
   if (change.boundary) {
     hand_.heldFill = 0;
     hand_.heldOver = 0;
+    caser_.Reset();
   }
 }
 
@@ -1643,6 +1650,7 @@ void ChapterImporter::Quote(StyleQuote quote, bool noMarks, std::uint8_t languag
   const char16_t mark = opens ? (inner ? marks.innerOpen : marks.open) : (inner ? marks.innerClose : marks.close);
   std::array<char, core::kMostCharacterBytes> bytes{};
   const std::size_t count = core::EncodeCharacter(mark, bytes);
+  caser_.Pass({bytes.data(), count});
   Told({bytes.data(), count});
 }
 
@@ -1653,6 +1661,28 @@ void ChapterImporter::OnText(std::string_view text) noexcept {
 }
 
 void ChapterImporter::Tell(std::string_view text) noexcept {
+  // Text that is shown nowhere is not cased, and is part of no word.
+  const bool shown = !blocks_.InNothing();
+  const StyleTransform transform = shown ? blocks_.TextNow().transform : StyleTransform::kNone;
+  if (transform == StyleTransform::kNone) {
+    if (shown) {
+      caser_.Pass(text);
+    }
+    Compose(text);
+    return;
+  }
+  // The text in its case, a part at a time: the composer reads each part
+  // before the next is written over it.
+  std::array<char, 128> cased{};
+  static_assert(cased.size() >= TextCaser::kMostCasedBytes, "each call cases at least one character");
+  while (!text.empty() && status_ == ImportStatus::kOk) {
+    const TextCaser::Cased done = caser_.Case(text, transform, cased);
+    Compose({cased.data(), done.written});
+    text.remove_prefix(done.read);
+  }
+}
+
+void ChapterImporter::Compose(std::string_view text) noexcept {
   composer_.Give(text);
   for (std::string_view piece = composer_.Next(); !piece.empty(); piece = composer_.Next()) {
     if (status_ == ImportStatus::kOk) {

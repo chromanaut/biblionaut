@@ -1018,6 +1018,10 @@ def css_seeds() -> None:
          b".s { position: Static } .a { position: absolute; top: 10% } .f { position: fixed } .k { position: sticky }\n"
          b".i { position: inherit; top: inherit; bottom: initial } .w { position: -webkit-sticky }\n"
          b".t { top: 1px 2px } .b { bottom: auto; top: none } .l { left: 0 }\n")
+    seed("how-letters-are-cased", 0,
+         b".u { text-transform: Uppercase } .l { text-transform: lowercase } .c { text-transform: capitalize }\n"
+         b".n { text-transform: none } .i { text-transform: inherit } .x { text-transform: initial }\n"
+         b".w { text-transform: full-width } .two { text-transform: uppercase full-width } .e { text-transform: }\n")
     seed("a-list-of-families", 0, b'"AGaramondPro-Italic-0855", Monotype Sorts, "Shift Light", Arial-R, sans-serif')
     seed("a-family-with-a-long-name", 0,
          b"x " * 70 + b"garamond, " + b"q" * 70 + b"courier, " + b"1 2 3 " * 30 + b"script")
@@ -1526,6 +1530,7 @@ STYLES_WORDS = [
     (b"position", b"static relative absolute fixed sticky initial inherit"),
     (b"top", b"auto 0 -0.5em 2px 50% initial inherit"),
     (b"bottom", b"auto 0 -0.25em -2px 10% initial inherit"),
+    (b"text-transform", b"none uppercase lowercase capitalize full-width initial inherit"),
 ]
 
 
@@ -2581,6 +2586,11 @@ def face_measure_seeds() -> None:
     # has no face at all.
     seed("in-small-capitals", b"abba\0ccfi\0hij\0Ab", small=True)
     seed("in-small-capitals-in-italic", b"abba\0fi", style=1, small=True)
+    # In the italic, which has no small capitals: a j, which the italic draws as
+    # its capital J, kerned against an a; a k, which the fallback draws as its
+    # K; and a J and a K as written. In the serif, a j and a k as written.
+    seed("capitals-for-small-capitals-the-face-lacks", b"ja\0kz\0Ja\0K", style=1, small=True)
+    seed("no-capitals-in-a-face-with-small-capitals", b"ja\0kz", small=True)
     seed("in-small-capitals-with-no-face-of-its-own", b"ab\0ba", style=2, small=True)
     seed("in-small-capitals-past-the-last", b"ab\0ba", style=3, small=True)
     # With old-style figures: the serif's old-style figures of 0 to 4, two
@@ -4648,6 +4658,26 @@ def mark_composer_seeds() -> None:
     text("nothing", b"")
 
 
+# ---- text_caser: byte 0 (the transform, the room of each call beyond the least), byte 1 (bytes passed), then text ----
+
+def text_caser_seeds() -> None:
+    clear("text_caser")
+
+    def text(name: str, written: str | bytes, transform: int, room: int = 0, passed: int = 0) -> None:
+        write("text_caser", name, bytes([transform | (room << 2), passed]) +
+              (written.encode() if isinstance(written, str) else written))
+
+    words = "don't jean-paul 3rd (hello) l\u00b7l\u00ed \u201cquoted\u201d it\u2019s e.g. hy\u00adphen e\u0301t\u00e9"
+    text("uppercase-with-letters-that-grow", "stra\u00dfe \u01c6ungla \u0390 \u1fb7 \ufb03 \u0149 \u0250", 1)
+    text("lowercase-with-a-dotted-capital", "\u0130STANBUL \u03a3\u039f\u03a6\u039f\u03a3 \u1e9e \u2c6f \u023a", 2)
+    text("capitalize-words", words, 3, room=3)
+    text("capitalize-after-passed-text", "it' s" + words, 3, passed=3)
+    text("none-copies-the-text", words, 0, room=15)
+    text("bytes-that-are-not-utf8", b"a\xffb \xc3 c \xed\xa0\x80d \xf0\x9f\x98", 3, passed=4)
+    text("georgian-and-cherokee", "\u10d0\u10d1 \u13a0\u13a1 \uab70 \U0001e922 \U00010428", 1, room=1)
+    text("nothing", b"", 1)
+
+
 def chapter_import_seeds() -> None:
     clear("chapter_import")
     sheet = ("p { margin: 0; text-indent: 1em } .f::first-letter { float: left; font-size: 3em; font-weight: bold }\n"
@@ -4803,6 +4833,11 @@ def chapter_import_seeds() -> None:
          sheets=sheet + "sub, sup { vertical-align: baseline; position: relative } sup { top: -0.5em }\n"
          "sub { bottom: -0.25em } .u { position: relative; top: -2px } .d { position: relative; bottom: -10% ; "
          "top: 0.2em }\n")
+    seed("cased", "<p class='u'>stra\u00dfe <span class='n'>as written</span> \u01c6 \u0390</p>"
+         "<p class='l'>\u0391\u03a3 HELLO \u0130</p><p class='c'>don't jean-paul 3rd (hello) <i>wor</i>ld two<br/>"
+         "lines <span class='g'>hidden </span>x<span class='n'> no</span>t</p><p class='c f'>first letter</p>",
+         sheets=sheet + ".u { text-transform: uppercase } .l { text-transform: lowercase } .g { display: none }\n"
+         ".c { text-transform: capitalize } .n { text-transform: none } .f::first-letter { float: left }\n")
     seed("ids-and-pictures", ids)
     seed("how-text-is-set", set_as, choices=1 << 6)
     seed("what-text-is-not", is_not, sheets=not_sheet)
@@ -4957,6 +4992,7 @@ def main() -> None:
     document_sheets_seeds()
     chapter_import_seeds()
     mark_composer_seeds()
+    text_caser_seeds()
     svg_tags_seeds()
     svg_values_seeds()
     svg_path_seeds()

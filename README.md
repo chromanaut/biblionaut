@@ -134,6 +134,7 @@ Reading a book:
 - [The reader's settings](docs/settings.md): the book open, and the size, typeface and alignment it is shown in, kept on the card so that the viewer starts as it was left.
 - [Importing a chapter](docs/chapter-import.md): how the importer turns a document into a chapter of the bundle, and what happens to its text.
 - [Composing combining marks](docs/mark-composer.md): how the importer combines a letter and the marks written after it into the single character that Unicode composes them to.
+- [Casing text](docs/text-caser.md): how the importer writes text in the case that a book's `text-transform` asks for, and the tables of Unicode's case mappings it uses.
 - [Importing a book](docs/book-importer.md): the book importer, which builds a book's bundle and imports its chapters a step at a time, in any order.
 - [Reading the books on a card](docs/book-check.md): the book check.
 - [Importing books on a device](docs/import-check.md): the import check.

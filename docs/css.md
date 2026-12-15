@@ -25,7 +25,7 @@ It does not decide which rules apply to which element; the cascade does that ([T
   Each attribute test counts toward specificity as a class does.
   A selector may contain up to 8 attribute tests.
   The selectors of real books contain fewer.
-- **Properties**: `CssReader` handles `font-style`, `font-weight`, `font-variant`, `font-variant-numeric`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width`, `height`, `content`, `quotes`, `white-space`, `position`, `top` and `bottom`.
+- **Properties**: `CssReader` handles `font-style`, `font-weight`, `font-variant`, `font-variant-numeric`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width`, `height`, `content`, `quotes`, `white-space`, `text-transform`, `position`, `top` and `bottom`.
   It also handles page breaks (`break-before`, `break-after` and `break-inside`), and treats each `page-break-*` property as the matching `break-*` property.
   It handles the list item marker (`list-style-type`): none, a disc, a circle, a square, decimal numbers with or without a leading zero on the first nine, or letters or Roman numerals in lowercase or uppercase.
   It handles the top and bottom borders (`border-top-style` and `border-bottom-style`, `border-top-width` and `border-bottom-width`), where the named widths are 1, 3 and 5 pixels.
@@ -39,6 +39,8 @@ It does not decide which rules apply to which element; the cascade does that ([T
   It reads an empty string as `none`, which generates nothing either, and drops any other value, such as a string with text in it or a counter.
   It handles `quotes` as `none` or `auto`, and drops a value that lists the marks.
   It handles the single keywords of `white-space` (`normal`, `nowrap`, `pre`, `pre-wrap`, `pre-line` and `break-spaces`), and drops the two-part values of CSS Text 4 (`collapse wrap`) and a browser's own names (`-moz-pre-wrap`).
+  It handles `text-transform` as `none`, `capitalize`, `uppercase` or `lowercase`.
+  It drops `full-width`, `full-size-kana` and `math-auto`, which change the width or the form of characters rather than their case, and any value of more than one keyword.
   It drops any other property, and any value that it does not understand.
   It reports `!important` to the handler with the declaration.
 - **A `font-family`**: `CssReader` reports the value to the handler with its names as written and with the family class they map to: `serif`, `sans`, `mono`, `script` or `other` ([Font family classes](css-families.md)).

@@ -1326,8 +1326,7 @@ bool BookViewer::WorkWaiting() const noexcept {
       // Finding and making the cover, and the panel's strips of the screen.
       // While the panel refreshes, the end of the refresh ends the loop's
       // pause.
-      return sleepStage_ == SleepStage::kFindingCover || sleepStage_ == SleepStage::kPicturing ||
-             sleepStage_ == SleepStage::kSleeping || panel_.WorkWaiting();
+      return sleepStage_ == SleepStage::kDrawingCover || sleepStage_ == SleepStage::kSleeping || panel_.WorkWaiting();
   }
   return false;
 }
@@ -1656,66 +1655,33 @@ void BookViewer::BeginSleep() noexcept {
               .direction = 0});
       return;
     case SleepScreen::kCover:
-      if (shelf_.Bundle().IsOpen() && shelf_.Bundle().Book().pictures > 0) {
-        coverLook_ = 0;
+      if (sleepDrawer_.BeginCover(shelf_.Bundle())) {
         phase_ = Phase::kSleepScreen;
-        sleepStage_ = SleepStage::kFindingCover;
+        sleepStage_ = SleepStage::kDrawingCover;
         return;
       }
-      stream_.SendText("book: asleep: no book with pictures is open, so the screen shows a plain page");
       break;
     case SleepScreen::kPlain:
       break;
   }
-  DrawPlainSleep();
-  ShowSleepScreen(GlyphPanel::Change::kAnew, SleepScreenName(SleepScreen::kPlain));
+  ShowPlainSleep();
 }
 
 void BookViewer::SleepStep(std::uint64_t until) noexcept {
   switch (sleepStage_) {
-    case SleepStage::kFindingCover: {
-      epub::Bundle& bundle = shelf_.Bundle();
-      const std::size_t pictures = bundle.Book().pictures;
-      for (std::size_t read = 0; read < kCoverRecordsPerStep && coverLook_ < pictures; ++read, ++coverLook_) {
-        epub::BundleFile file;
-        if (bundle.ReadPicture(coverLook_, file) == epub::BundleStatus::kOk &&
-            (file.flags & epub::kBundleFileCover) != 0) {
-          BeginCover(static_cast<std::uint16_t>(coverLook_));
+    case SleepStage::kDrawingCover:
+      switch (sleepDrawer_.Step(SleepPage(), until)) {
+        case SleepDrawer::Drawn::kWorking:
           return;
-        }
-      }
-      if (coverLook_ >= pictures) {
-        stream_.SendText("book: asleep: the book has no cover, so the screen shows a plain page");
-        DrawPlainSleep();
-        ShowSleepScreen(GlyphPanel::Change::kAnew, SleepScreenName(SleepScreen::kPlain));
+        case SleepDrawer::Drawn::kMade:
+          SayPictures();
+          ShowSleepScreen(sleepDrawer_.PlaceCover(SleepPage()) ? SleepScreen::kCover : SleepScreen::kPlain);
+          return;
+        case SleepDrawer::Drawn::kPlain:
+          ShowSleepScreen(SleepScreen::kPlain);
+          return;
       }
       return;
-    }
-    case SleepStage::kPicturing: {
-      bool more = true;
-      do {
-        more = pictures_->Step();
-      } while (more && clock_.NowUs() < until);
-      if (more) {
-        return;
-      }
-      SayPictures();
-      if (pictures_->StateOf(coverIndex_) != PagePictures::State::kKept) {
-        stream_.SendText("book: asleep: the cover cannot be shown, so the screen shows a plain page");
-        DrawPlainSleep();
-        ShowSleepScreen(GlyphPanel::Change::kAnew, SleepScreenName(SleepScreen::kPlain));
-        return;
-      }
-      // Centered in the room above the line.
-      const std::int32_t width = pictures_->Width(coverIndex_);
-      const std::int32_t height = pictures_->Height(coverIndex_);
-      const std::int32_t room = captionTop_ - margin_;
-      static_cast<void>(panel_.PlacePicture(coverIndex_, (panel_.PageWidth() - width) / 2,
-                                            margin_ + std::max<std::int32_t>((room - height) / 2, 0),
-                                            static_cast<std::uint16_t>(width), static_cast<std::uint16_t>(height)));
-      ShowSleepScreen(GlyphPanel::Change::kAnew, SleepScreenName(SleepScreen::kCover));
-      return;
-    }
     case SleepStage::kShowing:
       // With its grays: the screen stays on the panel while the device
       // sleeps, and nothing else is wanted.
@@ -1739,57 +1705,30 @@ void BookViewer::SleepStep(std::uint64_t until) noexcept {
   }
 }
 
-void BookViewer::BeginCover(std::uint16_t number) noexcept {
-  captionTop_ = menuDrawer_.DrawCaption(kAsleepLine, panel_, {letters_.get(), kLetterBytes}, margin_);
-  // A gap of a thirty-second of the room above the line keeps the cover off
-  // the line under it.
-  const std::int32_t gap = std::max<std::int32_t>(captionTop_ / 32, 1);
-  captionTop_ -= gap;
-  pictures_->Clear();
-  const std::int32_t width = panel_.PageWidth() - (2 * margin_);
-  const std::int32_t height = captionTop_ - margin_;
-  coverIndex_ = width > 0 && height > 0 ? pictures_->AddFitted(number, static_cast<std::uint16_t>(width),
-                                                               static_cast<std::uint16_t>(height))
-                                        : PagePictures::kNone;
-  if (coverIndex_ == PagePictures::kNone) {
-    stream_.SendText("book: asleep: the page has no room for the cover, so the screen shows a plain page");
-    DrawPlainSleep();
-    ShowSleepScreen(GlyphPanel::Change::kAnew, SleepScreenName(SleepScreen::kPlain));
-    return;
-  }
-  pictures_->BeginMaking();
-  sleepStage_ = SleepStage::kPicturing;
+SleepDrawer::Page BookViewer::SleepPage() noexcept {
+  return {.bundle = shelf_.Bundle(),
+          .chapter = hasPage_ ? std::optional(chapter_) : std::nullopt,
+          .pictures = *pictures_,
+          .own = {letters_.get(), kLetterBytes},
+          .margin = margin_};
 }
 
-void BookViewer::DrawPlainSleep() noexcept {
-  std::string text;
-  epub::Bundle& bundle = shelf_.Bundle();
-  if (bundle.IsOpen()) {
-    std::array<std::uint8_t, 160> room{};
-    std::string_view title;
-    if (bundle.ReadString(epub::BundleString::kTitle, room, title) == epub::BundleStatus::kOk && !title.empty()) {
-      text += title;
-      text += ". ";
-    }
-    if (hasPage_ && shelf_.Chapters() > 0) {
-      text += "Chapter " + std::to_string(chapter_ + 1) + " of " + std::to_string(shelf_.Chapters()) + ". ";
-    }
-  }
-  text += kHowToWake;
-  pictures_->Clear();
-  menuDrawer_.DrawNote("Asleep", text, panel_, {letters_.get(), kLetterBytes}, margin_);
+void BookViewer::ShowPlainSleep() noexcept {
+  sleepDrawer_.DrawPlain(SleepPage());
+  ShowSleepScreen(SleepScreen::kPlain);
 }
 
 void BookViewer::ShowBand() noexcept {
-  menuDrawer_.DrawBand(kAsleepLine, panel_, margin_);
-  ShowSleepScreen(GlyphPanel::Change::kTurn, SleepScreenName(SleepScreen::kBand));
+  sleepDrawer_.DrawBand(margin_);
+  ShowSleepScreen(SleepScreen::kBand);
 }
 
-void BookViewer::ShowSleepScreen(GlyphPanel::Change change, const char* what) noexcept {
+void BookViewer::ShowSleepScreen(SleepScreen screen) noexcept {
   LogLine line;
-  line.Text("book: asleep, the screen shows ").Text(what);
+  line.Text("book: asleep, the screen shows ").Text(SleepScreenName(screen));
   stream_.SendText(line.View());
-  panel_.Show(change);
+  // The band goes over the page that the panel shows.
+  panel_.Show(screen == SleepScreen::kBand ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew);
   phase_ = Phase::kSleepScreen;
   sleepStage_ = SleepStage::kShowing;
 }
@@ -2900,8 +2839,7 @@ void BookViewer::ShowDrawn() noexcept {
     bandRedrawing_ = false;
     if (note_ != Note::kNone) {
       stream_.SendText(kBandNotRedrawn);
-      DrawPlainSleep();
-      ShowSleepScreen(GlyphPanel::Change::kAnew, SleepScreenName(SleepScreen::kPlain));
+      ShowPlainSleep();
       return;
     }
     ShowBand();

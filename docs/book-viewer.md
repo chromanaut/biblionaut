@@ -137,8 +137,13 @@ It releases no face as it counts, where the finder releases the faces held when 
 A page's number is how many of the counted pages begin at or before its first line.
 So a page that begins inside a counted page, such as the page where a book was left in another size, or a page that Up filled anew from its end, has that page's number.
 The viewer counts the pages of the chapter shown once, and counts again only once it shows another chapter, opens another book, or applies a choice from the menu.
-The line shows a number only once the whole chapter is counted, so the page from which the viewer counts has none: the first page shown in a chapter, such as the page where a book opens.
-The viewer drew the page after that one ahead before it had counted, so once the count is done, it draws that page again, with its number.
+The line shows a number only once the whole chapter is counted, so the page from which the viewer counts has none at first: the first page shown in a chapter, such as the page where a book opens.
+Once the count is done, the viewer lays that page out again as it was laid out, draws it with its number, and shows it as a page turned, with a fast refresh: `book: chapter 2: the page shown again, with its number`.
+On a panel that shows grays with a gray pass, as the X4's and the X3's do, the gray pass follows, as after any page turned.
+It counts as a page turned, so it brings the next half refresh, every fifteenth page turned, one page nearer.
+The viewer does not keep the page's place again, and a tour does not count it as one of its pages.
+Where the card fails to read the page again, or the finder cannot lay it out again, the page shown stays, without its number: `book: the viewer could not read the card: the page shown stays, without its number`.
+The viewer drew the page after ahead before it had counted too, so it then draws that page again, with its number.
 It keeps where each page begins for at most 1,024 pages (`PageCount::kMostPages`), 4 bytes a page.
 The viewer logs the count and how long it took, the time of its turns added up: `book: chapter 2: 7 pages, counted in 9 ms`.
 Where the chapter has more pages, the pager could not lay out a page, or the fonts image could not hold every face that the chapter uses at once, the viewer logs that it did not count the pages, and the chapter's pages have no number.
@@ -385,6 +390,7 @@ A tour requests its next page once nothing more is left to do ahead, imports ahe
 **The viewer counts the chapter's pages next** ([The lines above and below a page](#the-lines-above-and-below-a-page)).
 Once it has laid out, drawn and written the page after ahead, or where there is no page after, the finder lays out the chapter's pages one after another in its pager, in the same turns, unless the viewer has counted the chapter's pages already.
 A press abandons the page being counted, and the count goes on from that page once nothing else is left to do ahead.
+Once the count is done, where the page shown has no number, the viewer lays it out, draws it and shows it again with its number, and then draws the page after ahead again.
 The viewer imports nothing ahead, and a tour requests no page, until the count is over.
 The loop does not pause between the turns of a count, so a device stays awake, and does not sleep lightly, until the count is over ([Light sleep while reading](power.md#light-sleep-while-reading)).
 
@@ -611,8 +617,9 @@ The pages are the ones the desktop shows for the same bundle.
 - **The cover while the device sleeps**: the viewer reads the cover's size from its file each time, so it allocates the memory for making a picture, about 106 KB ([Page pictures](page-pictures.md)), even where the cache has the cover at that size.
 - **The band while the device sleeps** draws no line above itself, since the line would be drawn from the bytes of the page's own pictures, which the page above the band may still use.
 - **The lines above and below a page**:
-  - The first page that the viewer shows in a chapter has no number, because the viewer counts the chapter's pages only once it has shown that page, and does not draw it again.
-  - The viewer keeps the count of one chapter: going back to the chapter before counts that chapter again, and the first page shown there has no number.
+  - The first page that the viewer shows in a chapter has no number until the viewer has counted the chapter's pages, because the viewer counts them only once it has shown that page.
+    The viewer then lays that page out, draws it and shows it a second time.
+  - The viewer keeps the count of one chapter: going back to the chapter before counts that chapter again, and shows the first page shown there a second time.
   - Counting costs as much of the processor as laying out every page of the chapter going down ([Timing pages on a device](pages-check.md)).
     On the desktop, in a build with the sanitizers, counting a chapter of 393 pages, of a book in `corpus/` in the image of the `noto` preset, took 622 ms.
     Up pressed during a count lays out the page before after the press.
@@ -684,9 +691,10 @@ They check:
   - nothing where the book has no title or contents and the battery no level;
   - a title cut short with an ellipsis, and a title longer than the line reads;
   - which entry of the contents titles each page: with two entries at one id, an id that the chapter does not have, an entry placed at the chapter's start beside entries that the viewer could not place, a chapter with no entry of its own, and a chapter with more entries than the window holds, listed in the contents in the chapter's order and in reverse, read down to its end and back;
-  - each page's number and its chapter's page count once the viewer has counted the chapter's pages, once for each chapter shown: none on the first page shown in a chapter, the page after it drawn again with its number, and a page that begins inside a counted page numbered as that page;
+  - each page's number and its chapter's page count once the viewer has counted the chapter's pages, once for each chapter shown: none on the first page shown in a chapter until then, that page shown again with its number with a fast refresh, the page after it drawn again with its number, and a page that begins inside a counted page numbered as that page;
   - no count of a chapter that uses more faces than the image holds at once, though Down shows each of its pages with all of that page's faces held;
-  - that the viewer is not idle while it counts a chapter's pages, after the place of the page shown is saved, and is idle once the count is over;
+  - that the viewer is not idle while it counts a chapter's pages, after the place of the page shown is saved, and is idle once the count is over and it has shown that page again;
+  - that the page shown stays, without its number, where the card fails to read it again;
 - the count of a chapter's pages: a page's number from where the counted pages begin, no number before the count is done or for another chapter, and no count for a page that does not move on, for more pages than the count keeps, or for a page that begins too far into the chapter to keep;
 - that a list item whose marker would pass the panel's edge moves in so that its marker begins at the edge, at either margin;
 - that the markers of outer items stand on the item's first line, each outside its own item and the marker inside it;

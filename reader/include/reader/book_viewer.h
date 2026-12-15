@@ -253,19 +253,23 @@ namespace bn::reader {
 // pages, a turn at a time. The count releases no face, so it holds every face
 // that the chapter uses, and the viewer gives it up where the image cannot
 // hold them all, since it would lay some text out in another face than Down
-// does. A press abandons the page being counted, and the
-// count goes on from that page at the next turn with nothing else to do. Once
-// the count is done, the viewer draws the page after ahead again, with its
-// number. Then the finder lays out ahead the page before the one shown, in the
-// same turns: the page as it was shown, where the viewer has it, and otherwise
-// the page filled up to the top of the page shown. Up then uses that page as
-// Down uses the page after: the viewer only draws and writes it. The finder
-// lays it out only in the chapter of the page shown, and only while no more
-// than kKeptFaces faces are held, so that it releases no face that the page
-// after was drawn in. The viewer does not lay out the page before ahead while
-// drawing ahead is off (DrawAhead()). A tour requests its next page only once
-// there is nothing more to do ahead, as a person reading turns a page once it
-// is read.
+// does. A press abandons the page being counted, and the count goes on from
+// that page at the next turn with nothing else to do. Once the count is done,
+// where the page shown has no number because the viewer drew it before the
+// count was done, the viewer lays that page out again as it was laid out,
+// draws it with its number, and shows it as a page turned, with a fast
+// refresh. Where the card fails a read meanwhile, or the finder cannot lay the
+// page out again, the page shown stays, without its number. The viewer then
+// draws the page after ahead again, with its number. Then the finder lays out
+// ahead the page before the one shown, in the same turns: the page as it was
+// shown, where the viewer has it, and otherwise the page filled up to the top
+// of the page shown. Up then uses that page as Down uses the page after: the
+// viewer only draws and writes it. The finder lays it out only in the chapter
+// of the page shown, and only while no more than kKeptFaces faces are held, so
+// that it releases no face that the page after was drawn in. The viewer does
+// not lay out the page before ahead while drawing ahead is off (DrawAhead()).
+// A tour requests its next page only once there is nothing more to do ahead,
+// as a person reading turns a page once it is read.
 //
 // Every press counts. The viewer handles presses in the order they arrive, and
 // keeps up to kMostWaiting of them while it cannot handle them yet. It drops a
@@ -777,6 +781,12 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // chapter shown now, and CountStep() counts them for a turn, until `until`.
   bool CountWanted() const noexcept;
   void CountStep(std::uint64_t until) noexcept;
+  // Lays out the page shown again as it was laid out, to draw and show it with
+  // its number, once the count is done.
+  void NumberShown() noexcept;
+  // Keeps the page shown, without its number, where the viewer could not lay
+  // it out again to number it.
+  void NotNumbered(std::string_view why) noexcept;
   // DrawAheadWanted() returns whether the viewer should draw the page after
   // ahead and has not finished it. DrawAheadReady() returns whether a turn of
   // that work can run now, without waiting for the panel. DrawAheadStep() does
@@ -1159,6 +1169,11 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // counting them has taken.
   PageCount count_;
   std::uint64_t countUs_ = 0;
+  // Whether the page shown has its number, or has none to have: a note, or no
+  // line below the page. And whether the viewer is laying the page shown out
+  // again, to show it with its number.
+  bool shownNumbered_ = true;
+  bool numbering_ = false;
 
   // How long each part of making the page took.
   std::uint64_t openUs_ = 0;

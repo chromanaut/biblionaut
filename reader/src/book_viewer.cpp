@@ -835,6 +835,7 @@ void BookViewer::BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhe
   cameWrittenAhead_ = false;
   asShown_ = asShown;
   flight_ = asked;
+  numbering_ = false;
   // The finder may have laid out the page after or the page before ahead; the
   // viewer draws only the page after ahead.
   if ((asked == Asked::kNextPage || asked == Asked::kPreviousPage) && finder_.CanTakeAhead(goal)) {
@@ -1133,6 +1134,34 @@ void BookViewer::CountStep(std::uint64_t until) noexcept {
     listAhead_ = true;
     drawnAhead_ = DrawnAhead::kNone;
   }
+  if (count_.Done() && !shownNumbered_) {
+    NumberShown();
+  }
+}
+
+void BookViewer::NumberShown() noexcept {
+  // The count runs only while the page shown is the current page.
+  if (!hasShown_ || shownBook_ != shelf_.Book() || shownChapter_ != chapter_ || shownNote_ != Note::kNone ||
+      shownPage_.first != page_.first || shownPage_.next != page_.next) {
+    return;
+  }
+  LogLine line;
+  line.Text("book: chapter ").Number(chapter_ + 1).Text(": the page shown again, with its number");
+  stream_.SendText(line.View());
+  // Laid out again the way it was laid out, which produces the same lines, as
+  // for the page before (ShownBefore()). The panel shows it as a page turned.
+  asShown_ = false;
+  Go(page_.filledDown ? Goal{.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0}
+                      : Goal{.chapter = chapter_, .entry = Entry::kUp, .place = page_.next, .direction = 0});
+  numbering_ = true;
+}
+
+void BookViewer::NotNumbered(std::string_view why) noexcept {
+  numbering_ = false;
+  BackToShown();
+  LogLine line;
+  line.Text("book: ").Text(why).Text(": the page shown stays, without its number");
+  stream_.SendText(line.View());
 }
 
 bool BookViewer::DrawAheadReady() const noexcept {
@@ -1785,6 +1814,7 @@ void BookViewer::Go(const Goal& goal) noexcept {
     aheadImport_ = AheadImport::kNone;
   }
   finder_.Go(goal);
+  numbering_ = false;
   fromWhereLeft_ = false;
   cardRetried_ = false;
   phase_ = Phase::kSeeking;
@@ -1820,6 +1850,10 @@ void BookViewer::Looked(PageFinder::Found found) noexcept {
       return;
     case PageFinder::Found::kNotAgain:
       // The finder cannot lay out again the page that was shown.
+      if (numbering_) {
+        NotNumbered("the finder could not lay out the page again");
+        return;
+      }
       NotOpenedNote(NotOpened::kPageNotSet, "the finder could not lay out the page again");
       return;
     case PageFinder::Found::kCardFailed:
@@ -1839,6 +1873,11 @@ void BookViewer::CardFailed() noexcept {
     return;
   }
   cardRetried_ = false;
+  if (numbering_) {
+    // The panel still shows the page, which the viewer keeps.
+    NotNumbered("the viewer could not read the card");
+    return;
+  }
   if (!FromShown()) {
     // The panel shows no page of the book that the viewer could keep.
     NotOpenedNote(NotOpened::kUnreadable, "the viewer could not read the card");
@@ -2702,6 +2741,7 @@ void BookViewer::ContinueAheadAtPress() noexcept {
   cameWrittenAhead_ = false;
   drawnAhead_ = DrawnAhead::kNone;
   finder_.Go(goal);
+  numbering_ = false;
   fromWhereLeft_ = false;
   cardRetried_ = false;
   GoOnAtPress();
@@ -3131,10 +3171,21 @@ void BookViewer::Finished() noexcept {
   cameDrawnAhead_ = false;
   cameMadeAhead_ = false;
   cameWrittenAhead_ = false;
+  // Drawn while the count was not done, it has no number; a note, or a page
+  // with no line below it, has none to have.
+  shownNumbered_ =
+      !hasPage_ || note_ != Note::kNone || lineRoom_ == 0 || count_.NumberOf(chapter_, page_.first).has_value();
   SayFaces();
-  KeepPlace();
+  // The page shown again with its number is at the place already kept, and is
+  // not a step of the tour, which requested its next page when it was first
+  // shown.
+  const bool renumbered = numbering_;
+  numbering_ = false;
+  if (!renumbered) {
+    KeepPlace();
+  }
   phase_ = Phase::kIdle;
-  if (tour_ && !tourDone_) {
+  if (tour_ && !tourDone_ && !renumbered) {
     TourOn();
   }
 }

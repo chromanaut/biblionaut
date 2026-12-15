@@ -27,7 +27,8 @@
 // link by calling itself. It reads a sheet again for its imports every time it
 // reaches the sheet, and keeps every name as a string. It shares with
 // DocumentSheets the XmlParser and the CssReader that report the files'
-// contents to both, the resolution of a path, and the rule for a medium. It
+// contents to both, the resolution of a path, and the rule for a medium. Its
+// XmlParser has as much memory as the one that DocumentSheets uses. It
 // shares none of the code that judges the links, builds the list, or keeps what
 // carries from one document to the next. It reads a file in the pieces that the
 // book returns, as DocumentSheets does. To count the rules in a document's own
@@ -58,7 +59,14 @@ class SheetsReference {
   static constexpr std::string_view kOwnStyle = "<style>";
 
   // `styleBytes` is how much room the document's `<style>` text has.
-  SheetsReference(const FakeBook& book, std::size_t styleBytes) : book_(book), styleBytes_(styleBytes) {}
+  // `parserBytes` is how much memory the XML parser of the DocumentSheets under
+  // comparison has. The reference gives its own parser as much, because a
+  // parser's memory sets the length to which it shortens a long tag or a long
+  // attribute's value (XmlParser::MostTokenBytesFor()). A parser with more
+  // memory reads a value whole that the other shortens, and so fails at a
+  // mistake in the part that the other removed.
+  SheetsReference(const FakeBook& book, std::size_t styleBytes, std::size_t parserBytes)
+      : book_(book), styleBytes_(styleBytes), memory_(parserBytes) {}
 
   // Starts a book, in which no sheet has been read yet.
   void BeginBook() { read_.clear(); }
@@ -363,8 +371,8 @@ class SheetsReference {
 
   const FakeBook& book_;
   std::size_t styleBytes_;
-  // The parser's memory: far more than a head needs.
-  std::vector<std::uint8_t> memory_ = std::vector<std::uint8_t>(262144);
+  // The parser's memory: as much as the parser under comparison has.
+  std::vector<std::uint8_t> memory_;
   std::set<std::string> read_;
   SheetsExpected expected_;
 };

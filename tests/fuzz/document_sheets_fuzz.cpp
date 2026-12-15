@@ -208,7 +208,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   Told told;
   sheets.SetListener(&told);
   sheets.BeginBook();
-  bn::test::SheetsReference reference(book, styleBytes);
+  bn::test::SheetsReference reference(book, styleBytes, parserMemory.size());
 
   // A document that the book does not have gets no list, and DocumentSheets
   // counts nothing for it. (If the input made a file of that name, it is a

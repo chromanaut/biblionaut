@@ -1041,7 +1041,7 @@ TEST(DocumentSheets, AgreesWithTheReferenceImplementationOnRandomBooks) {
       }
       f.book.Put("d" + std::to_string(document) + ".xhtml", page);
     }
-    bn::test::SheetsReference reference(f.book, 160);
+    bn::test::SheetsReference reference(f.book, 160, f.parserMemory.size());
     for (int turn = 0; turn < documents + 2; ++turn) {
       const std::string name = "d" + std::to_string(pick(documents)) + ".xhtml";
       std::array<std::uint32_t, bn::epub::kSheetLeftOutKinds> before{};

@@ -675,6 +675,22 @@ The pages are the ones the desktop shows for the same bundle.
 ## Tests
 
 The unit tests pass the viewer images and bundles written for them, on a simulated panel.
+They are in `tests/unit/reader/`, a file for each area, and share the viewer, the books and the faces of `tests/support/viewer_fixture.h`:
+
+- `book_viewer_test.cpp`: turning pages, notes, books and chapters, the size and the typeface, and a tour;
+- `book_viewer_page_lines_test.cpp`: the lines above and below a page, and counting a chapter's pages;
+- `book_viewer_text_test.cpp`: placing a page's text, with its markers, rules and underlines;
+- `book_viewer_pictures_test.cpp`: pictures and drop caps;
+- `book_viewer_presses_test.cpp`: presses, touches and the menu;
+- `book_viewer_places_test.cpp`: the place where a book was left, and the pages shown before;
+- `book_viewer_draw_ahead_test.cpp`: pages laid out, drawn and written ahead;
+- `book_viewer_import_test.cpp`: chapters imported at the press, and making bundles;
+- `book_viewer_import_ahead_test.cpp`: chapters imported ahead;
+- `book_viewer_failures_test.cpp`: a card or a panel that fails;
+- `book_viewer_settings_test.cpp`: the settings and the light;
+- `book_viewer_sleep_test.cpp`: the screen for sleep.
+
+Every one of them belongs to the suite `BookViewer`, so `--gtest_filter='BookViewer.*'` runs them all.
 They check:
 
 - that each line's glyphs are where its block's margin, indent and alignment and the line's top put them, at pen positions that the test works out;

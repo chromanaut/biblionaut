@@ -184,7 +184,7 @@ So the stroke has the width SVG specifies in the outline's own coordinate system
   At such corners, and where a stroke crosses itself, the pixels where edges cross come out darker than they should, and never lighter.
 - **A closed subpath with dashes**: the stroker draws it as if it were open where it begins and ends, with caps and no join there.
 - **Memory**: the stroker keeps only the first and last segments of the current subpath, until it knows how the subpath begins and ends.
-  The object is 336 bytes on the device, and its code 8 KB.
+  The object is 336 bytes on the device, and its code 9 KB.
 - **What a call can cost**: one segment passed to the stroker becomes at most 40 segments (`kMostLinesPerLine`), and the end of a subpath or of a dash at most 78 (`kMostLinesPerEnd`).
   The stroker begins at most 4,096 dashes in one outline (`kMostDashesPerOutline`).
   Beyond that the stroke is solid, and the stroker reports it, so that a dash pattern too fine to see cannot demand endless work.
@@ -283,7 +283,7 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   - A twentieth is the four tag readers, 80 bytes each, that read elements used inside other used elements.
 
   The renderer allocates nothing, and nothing grows with the file except its definitions, its style sheet's rules and its gradients, which the renderer keeps in the memory that the caller provides for them.
-- **Flash**: as compiled for the device, the renderer is 32 KB, the stroker 8 KB and the style sheet reader 3 KB.
+- **Flash**: as compiled for the device, the renderer is 38 KB, the stroker 9 KB and the style sheet reader 3 KB.
   The code that lays out a gradient occupies 4.7 KB of the renderer's flash.
 - **Thinnest stroke**: `SetThinnestStroke()` sets the minimum stroke width, in pixels.
   The renderer draws a stroke that would come out thinner, measured in the direction in which its shape's matrix scales things down most, at that width, and the report counts it (`widened`).

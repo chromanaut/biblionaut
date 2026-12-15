@@ -350,6 +350,36 @@ If the change needs more, raise the limit there, in the same pull request, so th
 `--report FILE` reads an existing report, and `--limits FILE` reads other limits.
 CTest's `e2e.CheckFirmwareSize` passes the script builds, reports and limits that the test makes itself, and needs no ESP-IDF.
 
+### The size of a class or a file's code
+
+`tools/measure-size.py` measures one class, or the code of one source file, as the device has them.
+It uses the firmware's own compiler and options, because the desktop is 64-bit and the devices are 32-bit.
+Use it for any size that a document states for the device.
+
+```
+$ tools/measure-size.py core::SlotFile layout::LineBreaker::Node core/src/slot_file.cpp
+core::SlotFile: 644 bytes, aligned to 4 (core/include/core/slot_file.h)
+layout::LineBreaker::Node: 32 bytes, aligned to 4 (layout/include/layout/line_breaker.h)
+core/src/slot_file.cpp:
+  flash 958 bytes: 928 of code, 30 of constants
+  RAM   0 bytes
+```
+
+It needs a firmware build that has been configured, not one that has been built: `tools/idf reconfigure` is enough.
+It compiles what it measures itself, from the sources as they are now, so after a change it needs no new build.
+`--build app/firmware/build-t5` measures for another board.
+
+- **A type** is named from its namespace inside `bn`, and may be a type inside a class, private or not.
+  The script finds the header that defines it.
+  `--in FILE` names the file instead, for a type that a `.cpp` file defines or one that is not the project's own.
+- **A source file's** flash is its code and its constants, with the initial values of its variables and any code that it runs from RAM, which count as RAM too.
+  This is the file as compiled, before the firmware is linked.
+  The linker leaves out what nothing uses, shortens some instructions, and keeps one copy of an inline function that several files hold, so the file usually adds less to the firmware than the script prints.
+  To learn what a change adds to the whole image, compare the figures of `tools/check-firmware-size.py` for two builds.
+
+CTest's `e2e.MeasureSize` runs the script with stand-ins for the compiler and needs no ESP-IDF.
+CI runs the script itself after each firmware it builds, so with the compiler of each kind of processor.
+
 ### The largest block the heap can allocate
 
 Within its limit, static RAM leaves the heap enough memory, but not as a single block of any size.

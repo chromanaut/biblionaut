@@ -69,7 +69,7 @@ Programs reach the computer's files through `hw/desktop/host_files.h`, which has
 `bn-trace` reads a device from its COM port (`bn-trace COM5`), and when the command names no port, it finds the device as it does elsewhere.
 Windows cannot hold any of the file names that a card cannot hold, and it creates links only for an administrator or in its developer mode, so the card's tests cover less there.
 
-Everything for the device runs only on macOS and Linux: the firmware build (`tools/idf`) and flashing, `tools/device-port`, `bn-symbolize`, and the heavy checks with `tools/queued`, which are scripts for those systems' shells.
+Everything for the device runs only on macOS and Linux: the firmware build (`tools/idf`) and flashing, `tools/device-port`, `tools/measure-size.py`, `bn-symbolize`, and the heavy checks with `tools/queued`, which are scripts for those systems' shells.
 Their tests run only there too.
 On Windows, run them in WSL 2, the Linux that Windows runs alongside itself, where you can also make the host build.
 [Checks](checks.md#on-windows) lists which check runs where.
@@ -243,7 +243,7 @@ tools/check-firmware-size.py app/firmware/build-t5
 ```
 
 The board selects the build, and the device selects the port.
-Pass the build's directory to the checks that read a build (`tools/check-firmware-symbols.sh`, `tools/check-firmware-tidy.py`, `tools/check-firmware-size.py`).
+Pass the build's directory to the checks that read a build (`tools/check-firmware-symbols.sh`, `tools/check-firmware-tidy.py`, `tools/check-firmware-size.py`), and to `tools/measure-size.py` with `--build`.
 Build switches go after `--board`, as they go after `tools/idf` without it.
 `tools/setup-idf.sh` installs the compilers and tools for every chip.
 On the ESP32-S31 the bootloader goes at 0x2000 in flash, not at 0x0, and `tools/idf flash` puts it there.

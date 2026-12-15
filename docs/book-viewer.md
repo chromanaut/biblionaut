@@ -659,10 +659,10 @@ The pages are the ones the desktop shows for the same bundle.
   - about 11 KB for its menu's lists and the light's page ([The book viewer's menu](book-menu.md));
   - about 16 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
   - about 10 KB for importing chapters and making bundles ([The shelf importer](shelf-importer.md));
-  - about 7 KB for finding its pages ([The page finder](page-finder.md));
+  - about 8 KB for finding its pages ([The page finder](page-finder.md));
   - about 9 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
   - about 8 KB for the menu, its drawing and the actions ([Actions and menus](menus.md));
-  - about 4 KB for the glyph panel, which the text viewer shares;
+  - about 5 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.
 
   A firmware built with the viewer is about 940 KB.

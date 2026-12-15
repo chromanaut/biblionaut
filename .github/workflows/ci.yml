@@ -476,6 +476,12 @@ jobs:
       - name: Size within its limits
         run: tools/check-firmware-size.py "$BUILD"
 
+      # The tool that measures a class or a file's code with the firmware's
+      # compiler. Its own test uses stand-ins for the compiler; this runs it
+      # with the real one, for each board's processor.
+      - name: Sizes measured with this compiler
+        run: tools/measure-size.py --build "$BUILD" layout::ChapterPager layout/src/chapter_pager.cpp
+
       # Saved for later runs if this one downloaded anything (the key is the
       # files' own hash), whether or not the job passed.
       - name: Cache downloads

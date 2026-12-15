@@ -403,9 +403,10 @@ endif()
 find_package(Python3 COMPONENTS Interpreter)
 # The scripts for the device and the heavy checks, which run on macOS and
 # Linux: bn-symbolize runs ESP-IDF's tools, tools/queued makes those checks
-# take turns with a computer's processors, and tools/device-port finds a
-# device where macOS and Linux list devices. On Windows, developers run all
-# of them in WSL, where they build the firmware (docs/building.md).
+# take turns with a computer's processors, tools/device-port finds a device
+# where macOS and Linux list devices, and tools/measure-size.py runs the
+# firmware's compiler. On Windows, developers run all of them in WSL, where
+# they build the firmware (docs/building.md).
 if(Python3_Interpreter_FOUND AND NOT WIN32)
   # tools/bn-symbolize against a stand-in ELF archive and addr2line.
   add_test(
@@ -433,6 +434,14 @@ if(Python3_Interpreter_FOUND AND NOT WIN32)
     NAME e2e.DevicePort
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/device_port.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/device_port)
+
+  # tools/measure-size.py, which measures a class or a source file's code
+  # with a firmware build's compiler, in a project that the test writes with
+  # stand-ins for the compiler, nm and readelf.
+  add_test(
+    NAME e2e.MeasureSize
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/measure_size.py
+      ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/measure_size)
 endif()
 
 if(Python3_Interpreter_FOUND)

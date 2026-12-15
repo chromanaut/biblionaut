@@ -149,7 +149,7 @@ One step of the check is one of these:
 - reading a chapter's characters, or looking for a row of them in a face;
 - logging one line of what the check found.
 
-The check occupies 43 KB on the device, of which its importer occupies 39 KB.
+The check occupies 44 KB on the device, of which its importer occupies 40 KB.
 Most of that is the pages through which the importer reads and writes a book's files and its bundle, and the memory in which it gathers a book's style sheets.
 Without PSRAM, the check's importer allocates 109 KB more from the heap in separate pieces, none larger than 32 KB:
 

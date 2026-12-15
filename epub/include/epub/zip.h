@@ -109,9 +109,11 @@ class ZipArchive {
   // the file lists them: they are empty entries whose names end in '/'.
   std::uint32_t EntryCount() const noexcept { return entryCount_; }
 
-  // Finds the entry whose name is exactly `name`, byte for byte: upper and
-  // lower case differ, and so do two ways of writing the same accented
-  // letter.
+  // Finds the entry whose name is `name`, byte for byte but for the case of
+  // ASCII letters: "Text/Chapter.xhtml" finds "text/chapter.xhtml", as a
+  // book's path names a file (epub/book_path.h, PathHash()). Letters beyond
+  // ASCII must be in the same case, and two ways of writing the same
+  // accented letter differ.
   //
   // The search reads the directory from the entry after the last one
   // found, and wraps around to where it started. So a request for entries
@@ -122,8 +124,8 @@ class ZipArchive {
   // thousand entries). The counter zip_finds counts the searches, and
   // zip_records counts every directory record that ZipArchive reads.
   //
-  // If two entries have the same name, which of them Find() returns depends
-  // on where the search started.
+  // If two entries have the same name, or the same name in two cases, which
+  // of them Find() returns depends on where the search started.
   //
   // The file decides how long Find() takes, and a file can be built to make
   // it long: a directory of tens of thousands of entries. Code that works in
@@ -168,7 +170,8 @@ class ZipArchive {
   struct Record;
 
   ZipStatus ReadRecord(std::uint32_t offset, Record& record) noexcept;
-  // Whether the name of the record at `offset` is `name`: kOk or kNotFound.
+  // Whether the name of the record at `offset` is `name`, but for the case
+  // of ASCII letters: kOk or kNotFound.
   ZipStatus NameIs(std::uint32_t offset, std::string_view name) noexcept;
 
   core::BlockFile* file_ = nullptr;

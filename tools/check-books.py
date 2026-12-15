@@ -256,13 +256,12 @@ def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None
     they are rather than as bn-epub prints them.
     """
     with zipfile.ZipFile(path) as archive:
-        # The first entry of each name, with the names read as UTF-8 whatever the ZIP file states about them.
-        names: dict[str, zipfile.ZipInfo] = {}
-        for info in archive.infolist():
-            names.setdefault(epub_tool.entry_name(info), info)
-        container = ET.fromstring(archive.read("META-INF/container.xml"))
+        # The first entry of each name in any case of ASCII letters, as the package reader finds a book's files,
+        # with the names read as UTF-8 whatever the ZIP file states about them.
+        names = epub_tool.first_entries(archive)
+        container = ET.fromstring(archive.read(names[epub_tool.folded("META-INF/container.xml")]))
         package_path = next(e.get("full-path") for e in container.iter() if local(e.tag) == "rootfile")
-        package = parsed(archive.read(package_path))
+        package = parsed(archive.read(names[epub_tool.folded(package_path)]))
         base = posixpath.dirname(package_path).encode()
         items = [e for e in package.iter() if local(e.tag) == "item" and resolved(base, e.get("href") or "")]
         by_id: dict[str, ET.Element] = {}
@@ -274,7 +273,7 @@ def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None
             return resolved(base, item.get("href"))
 
         spine_element = next(e for e in package if local(e.tag) == "spine")
-        spine = [where(by_id[e.get("idref")]) for e in spine_element
+        spine = [epub_tool.folded(where(by_id[e.get("idref")])) for e in spine_element
                  if local(e.tag) == "itemref" and e.get("idref") in by_id]
         nav = next((e for e in items if "nav" in (e.get("properties") or "").split()), None)
         ncx = by_id.get(spine_element.get("toc")) if spine_element.get("toc") else None
@@ -283,11 +282,11 @@ def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None
 
         tables: dict[str, list[tuple[bytes, bytes]] | None] = {}
         for kind, item in (("nav", nav), ("ncx", ncx)):
-            if item is None or where(item).decode("utf-8", "surrogateescape") not in names:
+            if item is None or epub_tool.folded(where(item)) not in names:
                 continue
             own = where(item)
             folder = own.rsplit(b"/", 1)[0] if b"/" in own else b""
-            root = parsed(archive.read(names[own.decode("utf-8", "surrogateescape")]))
+            root = parsed(archive.read(names[epub_tool.folded(own)]))
             entries: list[tuple[bytes, bytes]] = []
 
             def entry(depth: int, text: ET.Element, reference: str | None) -> None:
@@ -296,8 +295,8 @@ def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None
                     file = resolved(folder, reference)
                     if file is None and reference.startswith("#"):
                         file = own
-                    if file is not None and file in spine:
-                        document = spine.index(file)
+                    if file is not None and epub_tool.folded(file) in spine:
+                        document = spine.index(epub_tool.folded(file))
                         if "#" in reference:
                             place = unquote_to_bytes(reference.split("#", 1)[1])
                             fragment = place if 0 < len(place) <= MAX_FRAGMENT else None
@@ -611,8 +610,10 @@ def check_sheets(tool: str, path: Path, figures: dict) -> list[str]:
     problems = []
     with zipfile.ZipFile(path) as archive:
         by_name = {zip_tool.name_bytes(info): info for info in archive.infolist()}
-        if len(by_name) != len(archive.infolist()):
-            return []  # Two entries with one name: this check cannot determine which one the tool should find.
+        if len({epub_tool.folded(name) for name in by_name}) != len(archive.infolist()):
+            # Two entries with one name, in some case of its ASCII letters: this check cannot determine which one
+            # the tool should find.
+            return []
         documents = [name for name in by_name if name.lower().endswith((b".xhtml", b".html", b".htm"))]
         if list(lists) != documents:
             return [f"bn-css sheets: the {len(lists)} documents it processed are not the {len(documents)} that Python "
@@ -630,7 +631,7 @@ def check_sheets(tool: str, path: Path, figures: dict) -> list[str]:
         if any(left[kind] for kind in sheets_tool.NOT_WORKED_OUT):
             figures["sheets_not_compared"] = 1
             return []
-        book = sheets_tool.Book(lambda name: name in by_name, lambda name: archive.read(by_name[name]))
+        book = sheets_tool.Book(by_name, lambda name: archive.read(by_name[name]))
         expected_left: Counter = Counter()
         most_links = 0
         for name in documents:
@@ -685,7 +686,7 @@ def check_spine_sheets(tool: str, path: Path, archive: zipfile.ZipFile, by_name:
     if any(left[kind] for kind in sheets_tool.NOT_WORKED_OUT) or took["sheets_unopened"]:
         figures["spine_not_compared"] = 1
         return problems
-    book = sheets_tool.Book(lambda name: name in by_name, lambda name: archive.read(by_name[name]))
+    book = sheets_tool.Book(by_name, lambda name: archive.read(by_name[name]))
     found = []
     absent = 0
     for name in spine:
@@ -712,10 +713,12 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
     problems = []
     with zipfile.ZipFile(path) as archive:
         by_name = {zip_tool.name_bytes(info): info for info in archive.infolist()}
-        if len(by_name) != len(archive.infolist()):
-            return []  # Two entries with one name: this check cannot determine which one the tool should find.
+        if len({epub_tool.folded(name) for name in by_name}) != len(archive.infolist()):
+            # Two entries with one name, in some case of its ASCII letters: this check cannot determine which one
+            # the tool should find.
+            return []
         documents = [(name, info) for name, info in by_name.items() if name.lower().endswith((b".xhtml", b".html", b".htm"))]
-        book = sheets_tool.Book(lambda name: name in by_name, lambda name: archive.read(by_name[name]))
+        book = sheets_tool.Book(by_name, lambda name: archive.read(by_name[name]))
         left = MAX_CASCADE_ELEMENTS
         done = 0
         for name, info in documents[:MAX_CASCADE_LOOKED_AT]:
@@ -730,7 +733,7 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
             # those it links, each after the sheets it imports, and then its
             # own.
             listed, _, own = book.sheets_of(name)
-            sheets = [archive.read(by_name[sheet]) for sheet in listed if sheet != sheets_tool.OWN_STYLE] + own
+            sheets = [book.contents(sheet) for sheet in listed if sheet != sheets_tool.OWN_STYLE] + own
 
             result = run(tool, "document", "--sum", str(path), name)
             said = result.stdout.decode("utf-8", "replace").split()
@@ -1085,7 +1088,7 @@ def expected_chapters(path: Path) -> list[tuple[str, tuple[str, ...], str]]:
 def pictures_in(document: bytes, base: bytes, numbers: dict[bytes, int]) -> list[int]:
     """The pictures of a document, in document order, by Python's expat: each `img` by its `src` and each `image`
     by its `href` with or without a prefix, as the number among the book's pictures of the file that its address
-    points to."""
+    points to, in any case of ASCII letters (`numbers` is keyed by epub_tool.folded())."""
     found: list[int] = []
 
     def start(name: str, attributes: list[str]) -> None:
@@ -1099,7 +1102,7 @@ def pictures_in(document: bytes, base: bytes, numbers: dict[bytes, int]) -> list
                 source = next((value for key, value in pairs if key.rpartition(":")[2] == "href"), "")
         if source is not None:
             file = sheets_tool.resolved(base, source)
-            found.append(numbers.get(file, NO_PICTURE) if file is not None else NO_PICTURE)
+            found.append(numbers.get(epub_tool.folded(file), NO_PICTURE) if file is not None else NO_PICTURE)
 
     parser = xml.parsers.expat.ParserCreate()
     parser.ordered_attributes = True

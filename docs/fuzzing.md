@@ -29,6 +29,7 @@ For each target, the list below names the code that reads its input, and then wh
 
   Each call reads no more from storage than it is allowed: 19 reads to open a file, 2 for an entry of the directory, and, for a call on an entry, the inflater's bound converted to blocks.
   A search in steps ends as a whole search does, in no more steps than the directory has entries, plus one; a step of it makes at most 3 reads, and a step of opening a book's file by its name at most 5.
+  A search finds only an entry that the directory gives the name searched for, in some case of its ASCII letters, and a name that the directory has, with the case of each ASCII letter swapped, is never "not found".
   An entry that `ZipEntryReader` reports as sound produced as many bytes as the directory records for it, with the directory's checksum.
   A file that the target opens by its place has the path that its own header records, truncated to the room available, and it opens if and only if that path was read in full and the entry can be opened.
 
@@ -49,7 +50,7 @@ For each target, the list below names the code that reads its input, and then wh
 
   No step reads more than five blocks from storage, or makes more comparisons than `Package::kComparesPerStep`.
   The package reports nothing about the book until the reading has finished.
-  A book that was read has documents, and each document can be found again by its entry's name.
+  A book that was read has documents, and each document can be found again by its entry's name, and by that name with the case of each ASCII letter swapped.
   Once the package moves its records into memory of exactly the size it reports, it answers as before, even after the target overwrites the memory it left.
   The second reading reports what the first reported.
 
@@ -125,6 +126,7 @@ For each target, the list below names the code that reads its input, and then wh
   The input is a book of up to eight files held in memory.
   The target provides one of four amounts of memory each to the sheets' names, to a document's `<style>` text and to the rule table, and reads files in pieces of one of four sizes.
   One file may fail part way through.
+  Of the files whose paths differ only in the case of ASCII letters, the book has the first.
   The target finds the sheets of each document, and hands every other document over already open.
   It may abandon the first document part way through and start it again, and at the end it finds the first document's sheets again.
   The book takes from one to four steps to open a file, as the input chooses.
@@ -138,7 +140,7 @@ For each target, the list below names the code that reads its input, and then wh
   Until something is left out for lack of room, the list and the counts match a simple reference computation (`tests/support/sheets_reference.h`).
   Until something is left out for lack of room, and where the table kept every rule it was given, the document's own rules are as many as its `<style>` texts contain, each read to its own end.
   Where nothing was left out for lack of room, a document found a second time has the same list, and `DocumentSheets` opens nothing for it except the document itself.
-  No file except a document is opened twice for the book, apart from the sheet that was being read when a document was abandoned.
+  No file except a document is opened twice for the book, in whatever case the book names it, apart from the sheet that was being read when a document was abandoned.
   The digest of what the documents received (`epub/sheets_digest.h`) counts what was found; unless something was left out for lack of room, or the first document was abandoned part way, it also equals the checksum of the lines that the reference computation produces.
 
 - `chapter_import` feeds its input to `epub::ChapterImporter`.

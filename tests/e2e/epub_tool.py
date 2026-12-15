@@ -76,6 +76,24 @@ def entry_name(info: zipfile.ZipInfo) -> str:
     return info.orig_filename.encode("utf-8" if info.flag_bits & 0x800 else "cp437").decode("utf-8", "surrogateescape")
 
 
+def folded(name: str | bytes) -> bytes:
+    """A name as the package reader compares it with another: its bytes, with each ASCII capital as its small letter.
+
+    A book made where file names ignore case can name a file in another
+    case than its ZIP file does, and the package reader finds it. bytes'
+    lower() changes ASCII letters only.
+    """
+    return (name if isinstance(name, bytes) else name.encode("utf-8", "surrogateescape")).lower()
+
+
+def first_entries(archive: zipfile.ZipFile) -> dict[bytes, zipfile.ZipInfo]:
+    """The first entry of each name, in any case of ASCII letters, by its name folded()."""
+    entries: dict[bytes, zipfile.ZipInfo] = {}
+    for info in archive.infolist():
+        entries.setdefault(folded(entry_name(info)), info)
+    return entries
+
+
 def tidy(element: ET.Element | None) -> str:
     return " ".join("".join(element.itertext()).split()) if element is not None else ""
 
@@ -89,18 +107,14 @@ def reference(path: Path) -> list[str]:
     zipfile reports them (epub/package_digest.h).
     """
     with zipfile.ZipFile(path) as archive:
-        names = {entry_name(info) for info in archive.infolist()}
-        # The first entry of each name, as three numbers.
-        entries: dict[str, str] = {}
-        for info in archive.infolist():
-            entries.setdefault(entry_name(info), f"{info.header_offset} {info.file_size} {info.CRC:08x}")
-        container = ET.fromstring(archive.read("META-INF/container.xml"))
+        by_name = first_entries(archive)
+        container = ET.fromstring(archive.read(by_name[folded("META-INF/container.xml")]))
         package_path = next(e.get("full-path") for e in container.iter() if local(e.tag) == "rootfile")
         # Declare to the parser the one HTML entity that occurs in titles,
         # at which it would otherwise stop.
         parser = ET.XMLParser()
         parser.entity["nbsp"] = " "
-        parser.feed(archive.read(package_path))
+        parser.feed(archive.read(by_name[folded(package_path)]))
         package = parser.close()
     base = posixpath.dirname(package_path)
 
@@ -110,8 +124,12 @@ def reference(path: Path) -> list[str]:
             return posixpath.normpath(path.lstrip("/"))
         return posixpath.normpath(posixpath.join(base, path))
 
+    def found(item: ET.Element | None) -> zipfile.ZipInfo | None:
+        return by_name.get(folded(full(item.get("href")))) if item is not None else None
+
     def where(item: ET.Element | None) -> str | None:
-        return full(item.get("href")) if item is not None and full(item.get("href")) in names else None
+        """The name of the item's file, as the ZIP file has it."""
+        return entry_name(found(item)) if found(item) else None
 
     metadata = next(e for e in package if local(e.tag) == "metadata")
 
@@ -128,7 +146,9 @@ def reference(path: Path) -> list[str]:
     summed = list(lines)
 
     def entry(item: ET.Element | None) -> str | None:
-        return entries[where(item)] if where(item) else None
+        """The item's file as three numbers."""
+        info = found(item)
+        return f"{info.header_offset} {info.file_size} {info.CRC:08x}" if info else None
 
     cover = next((e for e in items if "cover-image" in (e.get("properties") or "").split()), None)
     if cover is None:
@@ -192,15 +212,12 @@ def toc_reference(path: Path, kind: str | None) -> list[str] | str:
 def toc_of_kind(path: Path, kind: str | None) -> list[str] | str:
     """toc_reference() for one kind: for None, the nav if the book has one, and the NCX if not."""
     with zipfile.ZipFile(path) as archive:
-        # The first entry of each name.
-        names: dict[str, zipfile.ZipInfo] = {}
-        for info in archive.infolist():
-            names.setdefault(entry_name(info), info)
-        root = ET.fromstring(archive.read("META-INF/container.xml"))
+        names = first_entries(archive)
+        root = ET.fromstring(archive.read(names[folded("META-INF/container.xml")]))
         package_path = next(e.get("full-path") for e in root.iter() if local(e.tag) == "rootfile")
         parser = ET.XMLParser()
         parser.entity["nbsp"] = " "
-        parser.feed(archive.read(package_path))
+        parser.feed(archive.read(names[folded(package_path)]))
         package = parser.close()
 
         def full(base: str, href: str) -> str:
@@ -214,21 +231,21 @@ def toc_of_kind(path: Path, kind: str | None) -> list[str] | str:
             if item.get("id"):
                 by_id.setdefault(item.get("id"), item)
         spine_element = next(e for e in package if local(e.tag) == "spine")
-        spine = [full(base, by_id[e.get("idref")].get("href")) for e in spine_element
+        spine = [folded(full(base, by_id[e.get("idref")].get("href"))) for e in spine_element
                  if local(e.tag) == "itemref" and e.get("idref") in by_id]
         nav = next((e for e in items if "nav" in (e.get("properties") or "").split()), None)
         ncx = by_id.get(spine_element.get("toc")) if spine_element.get("toc") else None
         if ncx is None:
             ncx = next((e for e in items if kind_of_file(e) == "ncx"), None)
         files = {name: full(base, item.get("href")) for name, item in (("nav", nav), ("ncx", ncx))
-                 if item is not None and full(base, item.get("href")) in names}
+                 if item is not None and folded(full(base, item.get("href"))) in names}
         if kind is None:
             kind = "nav" if "nav" in files else "ncx"
         if kind not in files:
             return "no table of contents"
         own = files[kind]
         try:
-            table = ET.fromstring(archive.read(names[own]))
+            table = ET.fromstring(archive.read(names[folded(own)]))
         except ET.ParseError:
             return "not a table of contents"
 
@@ -239,8 +256,8 @@ def toc_of_kind(path: Path, kind: str | None) -> list[str] | str:
         if reference is not None and not urlsplit(reference).scheme:
             parts = urlsplit(reference)
             file = full(posixpath.dirname(own), reference) if parts.path else own if parts.fragment else None
-            if file in spine:
-                document = str(spine.index(file))
+            if file is not None and folded(file) in spine:
+                document = str(spine.index(folded(file)))
                 fragment = unquote(parts.fragment) or "-"
         lines.append(f"{depth}\t{document}\t{fragment}\t{label(text)}")
 
@@ -288,9 +305,15 @@ def container(package_path: str) -> str:
             "</rootfiles></container>\n")
 
 
-def write_book(path: Path, package_path: str, package: str, files: dict[str, bytes], order: random.Random | None) -> None:
-    """A ZIP file of the book, its files in the order given, or shuffled by `order`."""
-    entries = [("META-INF/container.xml", container(package_path).encode()), (package_path, package.encode())]
+def write_book(path: Path, package_path: str, package: str, files: dict[str, bytes], order: random.Random | None,
+               container_name: str = "META-INF/container.xml", package_name: str | None = None) -> None:
+    """A ZIP file of the book, its files in the order given, or shuffled by `order`.
+
+    The container is `container_name` in the ZIP file, and the package
+    `package_name`, which is the path that the container gives unless it is
+    named.
+    """
+    entries = [(container_name, container(package_path).encode()), (package_name or package_path, package.encode())]
     entries += list(files.items())
     if order is not None:
         order.shuffle(entries)
@@ -384,8 +407,9 @@ def books(work: Path) -> list[Path]:
     made = []
     shuffle = random.Random(7)
 
-    def add(name: str, package_path: str, package: str, files: dict[str, bytes], shuffled: bool = True) -> None:
-        write_book(work / name, package_path, package, files, shuffle if shuffled else None)
+    def add(name: str, package_path: str, package: str, files: dict[str, bytes], shuffled: bool = True,
+            **names: str) -> None:
+        write_book(work / name, package_path, package, files, shuffle if shuffled else None, **names)
         made.append(work / name)
 
     for version in ("2.0", "3.0"):
@@ -491,6 +515,28 @@ def books(work: Path) -> list[Path]:
         {"OEBPS/本文/第一章.xhtml": b"<html/>", "OEBPS/本文/ライセンス.xhtml": b"<html/>",
          "OEBPS/目次.ncx": contents.encode()})
     unmark_names(made[-1])
+
+    # A book made where file names ignore case: its container, its package
+    # and its table of contents name files in other cases than the ZIP file
+    # does. A letter beyond ASCII must be in its own case, so the last
+    # document is not found.
+    package = ('<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata><title>Cases</title>'
+               "</metadata>\n<manifest>\n"
+               '<item id="nav" href="Text/NAV.xhtml" media-type="application/xhtml+xml" properties="nav"/>\n'
+               '<item id="pic" href="images/Cover.JPG" media-type="image/jpeg" properties="cover-image"/>\n'
+               '<item id="one" href="text/Chapter1.xhtml" media-type="application/xhtml+xml"/>\n'
+               '<item id="two" href="TEXT/chapter%202.XHTML" media-type="application/xhtml+xml"/>\n'
+               '<item id="three" href="text/\u00c9t\u00e9.xhtml" media-type="application/xhtml+xml"/>\n'
+               '</manifest>\n<spine><itemref idref="one"/><itemref idref="two"/><itemref idref="three"/>'
+               "</spine></package>\n")
+    nav = ('<html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>'
+           '<li><a href="CHAPTER1.xhtml#Start">One</a></li><li><a href="../Text/Chapter%202.xhtml">Two</a></li>'
+           '<li><a href="\u00e9t\u00e9.xhtml">Three</a></li></ol></nav></body></html>')
+    add("other-cases.epub", "oebps/Package.OPF", package,
+        {"OEBPS/text/nav.xhtml": nav.encode(), "OEBPS/images/cover.jpg": b"jpeg",
+         "OEBPS/text/chapter1.xhtml": b"<html/>", "OEBPS/text/chapter 2.xhtml": b"<html/>",
+         "OEBPS/text/\u00e9t\u00e9.xhtml": b"<html/>"},
+        container_name="Meta-Inf/Container.XML", package_name="OEBPS/package.opf")
     return made
 
 
@@ -611,14 +657,27 @@ def main() -> int:
             result = info(tool, work / name)
             expect(result.returncode == 1 and why in result.stderr and result.stdout == b"",
                    f"{name}: bn-epub exited with {result.returncode} and printed {result.stderr!r}")
-        # Nineteen tables read: each novel's table by default and by its kind,
-        # where the EPUB 3 novels have two kinds, which differ; the two
-        # of the book whose names are not marked as UTF-8; and, of the three
-        # books whose nav gives no entry, the NCX by default and by its kind,
-        # and the one nav that is a table with nothing in it. In the other
-        # books, the files in their place are not tables of contents at all.
-        expect(tables_read == 19 and entries > 2_000,
+        # Twenty-one tables read: each novel's table by default and by its
+        # kind, where the EPUB 3 novels have two kinds, which differ; the two
+        # of the book whose names are not marked as UTF-8; the nav of the book
+        # that names its files in other cases, by default and by its kind;
+        # and, of the three books whose nav gives no entry, the NCX by default
+        # and by its kind, and the one nav that is a table with nothing in it.
+        # In the other books, the files in their place are not tables of
+        # contents at all.
+        expect(tables_read == 21 and entries > 2_000,
                f"{tables_read} tables of contents were read, with {entries} entries")
+        # The book that names its files in other cases has each of them but
+        # the one whose name differs in a letter beyond ASCII, and its nav
+        # leads to them, whichever case its links use.
+        cases = reference(work / "other-cases.epub")
+        expect(cases[3:12] == ["package: oebps/Package.OPF", "manifest: 5", "cover: jpeg OEBPS/images/cover.jpg",
+                               "nav: OEBPS/text/nav.xhtml", "ncx: -", "spine: 3", "+ xhtml OEBPS/text/chapter1.xhtml",
+                               "+ xhtml OEBPS/text/chapter 2.xhtml", "+ xhtml ?"],
+               f"other-cases.epub: Python's reading is {cases!r}")
+        expect(toc_reference(work / "other-cases.epub", None)[1:4] == ["0\t0\tStart\tOne", "0\t1\t-\tTwo",
+                                                                        "0\t-\t-\tThree"],
+               "other-cases.epub: the nav's entries do not lead where they should")
         both = [toc_reference(work / "novel-3.0.epub", option) for option in ("nav", "ncx")]
         expect(both[0][1] == "0\t-\t-\tPart 1" and both[1][1] == "0\t0\t-\tPart 1"
                and both[0][2] == "1\t0\ts0\tChapter 0: The Tale"

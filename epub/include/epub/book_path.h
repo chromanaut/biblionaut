@@ -44,10 +44,22 @@ std::size_t ReferenceFragment(std::string_view reference, std::span<char> fragme
 // "OEBPS/text/ch1.xhtml", and an empty string for a file at the top.
 std::string_view BookDirectory(std::string_view path) noexcept;
 
-// A number that stands for a path, or for any other name: the same for the
-// same bytes, and in practice different for different bytes. NameHash()
-// keeps 48 bits, so among the few thousand names that a book can have, the
-// chance that two share a number is about one in a hundred million.
+// A number that stands for a name, such as an id: the same for the same
+// bytes, and in practice different for different bytes. NameHash() keeps 48
+// bits, so among the few thousand names that a book can have, the chance
+// that two share a number is about one in a hundred million.
 std::uint64_t NameHash(std::string_view name) noexcept;
+
+// A number that stands for a path of the book: NameHash() of the path with
+// each ASCII capital letter read as its small letter.
+//
+// A path names a file of the book whose name in the ZIP file is the same
+// but for the case of ASCII letters, as ZipArchive::Find() matches names. A
+// book made on a computer whose file system ignores case can refer to a
+// file in another case than its ZIP file names it, and the book still works
+// there. The EPUB standard forbids two names in one folder that differ only
+// in case, so in a book that keeps to it, no path can name two files. Other
+// letters must be in the same case: "Ä" does not name "ä".
+std::uint64_t PathHash(std::string_view path) noexcept;
 
 }  // namespace bn::epub

@@ -161,15 +161,13 @@ def directory_checksum(path: Path) -> int:
 def book_says(path: Path) -> dict:
     """What a bundle of the book at `path` should hold, except its contents."""
     with zipfile.ZipFile(path) as archive:
-        # The first entry of each name.
-        names: dict[str, zipfile.ZipInfo] = {}
-        for info in archive.infolist():
-            names.setdefault(epub_tool.entry_name(info), info)
-        container = ET.fromstring(archive.read("META-INF/container.xml"))
+        # The first entry of each name, in any case of ASCII letters, as the package reader finds a book's files.
+        names = epub_tool.first_entries(archive)
+        container = ET.fromstring(archive.read(names[epub_tool.folded("META-INF/container.xml")]))
         package_path = next(e.get("full-path") for e in container.iter() if local(e.tag) == "rootfile")
         parser = ET.XMLParser()
         parser.entity["nbsp"] = " "
-        parser.feed(archive.read(package_path))
+        parser.feed(archive.read(names[epub_tool.folded(package_path)]))
         package = parser.close()
     base = posixpath.dirname(package_path)
 
@@ -178,11 +176,11 @@ def book_says(path: Path) -> dict:
         return posixpath.normpath(file.lstrip("/") if file.startswith("/") else posixpath.join(base, file))
 
     def record(file: str | None, kind_number: int, flags: int) -> tuple:
-        if file is None or file not in names:
+        info = names.get(epub_tool.folded(file)) if file is not None else None
+        if info is None:
             return (0, 0, 0, 0, 0, 0, 0, kind_number, flags)
-        info = names[file]
         return (info.header_offset, info.compress_size, info.file_size, info.CRC, info.compress_type, info.flag_bits,
-                len(file.encode("utf-8", "surrogateescape")), kind_number, flags | PRESENT)
+                len(epub_tool.folded(epub_tool.entry_name(info))), kind_number, flags | PRESENT)
 
     metadata = next(e for e in package if local(e.tag) == "metadata")
 
@@ -216,21 +214,23 @@ def book_says(path: Path) -> dict:
             spine.append(record(full(item.get("href")), KIND_NUMBERS[kind_of_file(item)],
                                 0 if reference.get("linear") == "no" else IN_RUN))
     # A picture has its file if it is the first of the manifest's pictures
-    # with that path, and the EPUB has the file.
+    # with that path, in any case of ASCII letters, and the EPUB has the file.
     pictures = []
     seen = set()
-    numbers: dict[bytes, int] = {}  # Each picture's index by its path: the first, for one listed twice.
+    # Each picture's index by its path, folded(): the first, for one listed twice.
+    numbers: dict[bytes, int] = {}
     picture_files: dict[int, tuple[str, str]] = {}  # The file and kind of each picture that the EPUB has.
     for item in items:
         if kind_of_file(item) not in PICTURES:
             continue
-        file = full(item.get("href"))
-        numbers.setdefault(file.encode("utf-8", "surrogateescape"), len(pictures))
+        file = epub_tool.folded(full(item.get("href")))
+        numbers.setdefault(file, len(pictures))
         if file in seen or file not in names:
             pictures.append(record(None, 0, 0))
         else:
             picture_files[len(pictures)] = (epub_tool.entry_name(names[file]), kind_of_file(item))
-            pictures.append(record(file, KIND_NUMBERS[kind_of_file(item)], COVER if item is cover else 0))
+            pictures.append(record(full(item.get("href")), KIND_NUMBERS[kind_of_file(item)],
+                                   COVER if item is cover else 0))
         seen.add(file)
     lines = epub_tool.reference(path)
     return {"strings": [cut(first("title"), 256), cut(first("creator"), 128), cut(first("language"), 16),

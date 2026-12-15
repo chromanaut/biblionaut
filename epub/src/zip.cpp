@@ -2,11 +2,11 @@
 
 #include <algorithm>
 #include <array>
-#include <cstring>
 
 #include "core/checksum.h"
 #include "core/endian.h"
 #include "core/metrics.h"
+#include "core/text.h"
 
 namespace bn::epub {
 
@@ -249,7 +249,11 @@ ZipStatus ZipArchive::NameIs(std::uint32_t offset, std::string_view name) noexce
     if (!file_->ReadAt(at, std::span(piece).first(count))) {
       return ZipStatus::kStorageFailed;
     }
-    if (std::memcmp(piece.data(), name.data() + done, count) != 0) {
+    const auto same = [](std::uint8_t byte, char ch) {
+      return core::AsciiLower(static_cast<char>(byte)) == core::AsciiLower(ch);
+    };
+    if (!std::equal(piece.begin(), piece.begin() + static_cast<std::ptrdiff_t>(count),
+                    name.begin() + static_cast<std::ptrdiff_t>(done), same)) {
       return ZipStatus::kNotFound;
     }
     done += count;

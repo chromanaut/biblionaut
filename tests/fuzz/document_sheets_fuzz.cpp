@@ -15,8 +15,10 @@
 //            takes to open a file, so that the target abandons some
 //            searches part way through an opening
 //   the rest up to eight files of a book, separated by zero bytes. A file
-//            is its path, a line end, and its contents. The documents are
-//            the files whose paths end in ".xhtml".
+//            is its path, a line end, and its contents. Of the files whose
+//            paths differ only in the case of ASCII letters, the book has
+//            the first. The documents are the files whose paths end in
+//            ".xhtml".
 //
 // The target finds the sheets of each document, in the order of the files,
 // and then those of the first document again, and compares each result
@@ -45,8 +47,9 @@
 //     document's own `<style>` elements;
 //   - a document found a second time has the same list, and DocumentSheets
 //     then opens nothing for it but the document;
-//   - DocumentSheets opens no file twice for the book, except a document
-//     and the sheet it was reading when the target abandoned a document;
+//   - DocumentSheets opens no file twice for the book, in whatever case the
+//     book names it, except a document and the sheet it was reading when the
+//     target abandoned a document;
 //   - the digest of the lists that the documents received
 //     (epub/sheets_digest.h) counts what DocumentSheets found. As long as
 //     the results can still be compared with the reference and the target
@@ -67,6 +70,7 @@
 
 #include "book_fakes.h"
 #include "core/checksum.h"
+#include "core/text.h"
 #include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/document_sheets.h"
@@ -344,12 +348,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // sheet that the book does not have once, but it begins again on the
   // sheet it was reading when the target abandoned a document.
   std::map<std::string, std::size_t> times;
-  for (const std::string& name : book.opened) {
+  for (std::string name : book.opened) {
+    std::ranges::transform(name, name.begin(), bn::core::AsciiLower);
     ++times[name];
   }
   std::size_t again = 0;
   for (const auto& [name, count] : times) {
-    const bool isDocument = std::find(documents.begin(), documents.end(), name) != documents.end();
+    const bool isDocument = std::ranges::any_of(
+        documents, [&name](const std::string& document) { return bn::core::SameButForCase(document, name); });
     if (!isDocument) {
       again += count - 1;
     }

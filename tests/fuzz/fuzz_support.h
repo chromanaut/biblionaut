@@ -132,6 +132,19 @@ inline bool IsWholeCharacters(std::string_view text) noexcept {
   return true;
 }
 
+// Makes each ASCII capital in `text` its small letter, and each small
+// letter its capital: the same name in another case, as a book made where
+// file names ignore case can write it.
+inline void SwapAsciiCase(std::span<char> text) noexcept {
+  for (char& ch : text) {
+    if (ch >= 'A' && ch <= 'Z') {
+      ch = static_cast<char>(ch - 'A' + 'a');
+    } else if (ch >= 'a' && ch <= 'z') {
+      ch = static_cast<char>(ch - 'a' + 'A');
+    }
+  }
+}
+
 // Reads every byte of `text`, so that a sanitizer catches text whose bytes
 // are not all there. The sum serves only to keep the compiler from
 // optimizing the reads away.

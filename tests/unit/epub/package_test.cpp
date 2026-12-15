@@ -412,8 +412,8 @@ TEST(Package, LeavesNoGapInTheSpineWhereItLeavesOutADocument) {
 TEST(Package, DistinguishesNamesWhoseHashesShareTheirLow32Bits) {
   ASSERT_EQ(bn::epub::NameHash("id12514") & 0xFFFFFFFFU, bn::epub::NameHash("id93504") & 0xFFFFFFFFU);
   ASSERT_NE(bn::epub::NameHash("id12514"), bn::epub::NameHash("id93504"));
-  ASSERT_EQ(bn::epub::NameHash("t/10123.xhtml") & 0xFFFFFFFFU, bn::epub::NameHash("t/22393.xhtml") & 0xFFFFFFFFU);
-  ASSERT_NE(bn::epub::NameHash("t/10123.xhtml"), bn::epub::NameHash("t/22393.xhtml"));
+  ASSERT_EQ(bn::epub::PathHash("t/10123.xhtml") & 0xFFFFFFFFU, bn::epub::PathHash("t/22393.xhtml") & 0xFFFFFFFFU);
+  ASSERT_NE(bn::epub::PathHash("t/10123.xhtml"), bn::epub::PathHash("t/22393.xhtml"));
   const std::string manifest =
       "<item id=\"id12514\" href=\"first.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
       "<item id=\"id93504\" href=\"second.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
@@ -452,27 +452,73 @@ TEST(Package, KeepsADocumentThatIsInTheSpineTwiceAndTheFirstOfTwoWithOneId) {
             (std::vector<std::string>{"+ xhtml a.xhtml", "+ xhtml b.xhtml", "+ xhtml a.xhtml", "+ css b.xhtml"}));
 }
 
-TEST(Package, UsesTheFirstEntryWhenTheZipHasANameTwice) {
+TEST(Package, UsesTheFirstEntryWhenTheZipHasANameTwiceOrInTwoCases) {
   ZipBuilder builder;
   builder.Add("META-INF/container.xml", BytesOf(Container("content.opf")));
   builder.Add("content.opf",
               BytesOf(Opf(kMetadata,
                           "<item id=\"a\" href=\"a.xhtml\" media-type=\"application/xhtml+xml\"/>"
                           "<item id=\"c\" href=\"c.png\" media-type=\"image/png\" properties=\"cover-image\"/>"
-                          "<item id=\"z\" href=\"z.xhtml\" media-type=\"application/xhtml+xml\"/>",
-                          "<itemref idref=\"a\"/><itemref idref=\"z\"/>")));
+                          "<item id=\"z\" href=\"z.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                          "<item id=\"y\" href=\"y.xhtml\" media-type=\"application/xhtml+xml\"/>",
+                          "<itemref idref=\"a\"/><itemref idref=\"z\"/><itemref idref=\"y\"/>")));
   builder.Add("a.xhtml", BytesOf("the first"));
   builder.Add("c.png", BytesOf("first"));
   builder.Add("a.xhtml", BytesOf("the second, longer one"));
   builder.Add("c.png", BytesOf("the second cover"));
   builder.Add("z.xhtml", BytesOf("z"));
+  // The EPUB standard forbids two names that differ only in case.
+  builder.Add("Y.xhtml", BytesOf("the capital"));
+  builder.Add("y.xhtml", BytesOf("y"));
   PackageFixture f;
   ASSERT_EQ(f.ReadZip(builder.Finish()), PackageStatus::kOk);
-  ASSERT_EQ(f.package->Spine().size(), 2u);
+  ASSERT_EQ(f.package->Spine().size(), 3u);
   EXPECT_EQ(f.package->Spine()[0].size, 9u);
   ASSERT_NE(f.package->Cover(), nullptr);
   EXPECT_EQ(f.package->Cover()->size, 5u);
   EXPECT_TRUE(f.package->Spine()[1].present);
+  EXPECT_EQ(f.package->Spine()[2].size, 11u);
+}
+
+TEST(Package, FindsAFileThatTheBookNamesInAnotherCaseOfAsciiLetters) {
+  // A book made where file names ignore case: its container, its package
+  // and its links can name a file in another case than the ZIP file does.
+  const std::string manifest =
+      "<item id=\"ncx\" href=\"TOC.NCX\" media-type=\"application/x-dtbncx+xml\"/>\n"
+      "<item id=\"nav\" href=\"Text/Nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n"
+      "<item id=\"pic\" href=\"Images/Cover.JPG\" media-type=\"image/jpeg\" properties=\"cover-image\"/>\n"
+      "<item id=\"one\" href=\"Text/Chapter1.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
+      "<item id=\"two\" href=\"text/chapter2.XHTML\" media-type=\"application/xhtml+xml\"/>\n"
+      // "Été", where the ZIP file has "été": a letter beyond ASCII must be in its case.
+      "<item id=\"accented\" href=\"Text/\xC3\x89t\xC3\xA9.xhtml\" media-type=\"application/xhtml+xml\"/>\n";
+  const std::string spine =
+      "<itemref idref=\"one\"/><itemref idref=\"two\"/><itemref idref=\"accented\"/><itemref idref=\"ONE\"/>";
+  PackageFixture f;
+  ASSERT_EQ(f.Read({{"meta-inf/Container.XML", Container("oebps/Content.opf")},
+                    {"OEBPS/content.opf", Opf(kMetadata, manifest, spine)},
+                    {"OEBPS/toc.ncx", "<ncx/>"},
+                    {"OEBPS/text/nav.xhtml", "nav"},
+                    {"OEBPS/images/cover.jpg", "jpeg"},
+                    {"OEBPS/text/chapter1.xhtml", "one"},
+                    {"OEBPS/text/chapter2.xhtml", "two"},
+                    {"OEBPS/text/\xC3\xA9t\xC3\xA9.xhtml", "accented"}}),
+            PackageStatus::kOk);
+  EXPECT_EQ(f.package->PackagePath(), "oebps/Content.opf") << "as the container names it";
+  // Each file has its name as the ZIP file has it.
+  EXPECT_EQ(f.Spine(), (std::vector<std::string>{"+ xhtml OEBPS/text/chapter1.xhtml",
+                                                 "+ xhtml OEBPS/text/chapter2.xhtml", "+ xhtml ?"}));
+  EXPECT_EQ(f.PathOf(f.package->Cover()), "OEBPS/images/cover.jpg");
+  EXPECT_EQ(f.PathOf(f.package->Nav()), "OEBPS/text/nav.xhtml");
+  EXPECT_EQ(f.PathOf(f.package->Ncx()), "OEBPS/toc.ncx");
+  // An id is not a path: "ONE" is not "one".
+  EXPECT_EQ(f.package->UnknownSpineItems(), 1u);
+  // A link leads to its file in any case of ASCII letters.
+  EXPECT_EQ(f.package->SpineIndexOf("OEBPS/TEXT/CHAPTER2.xhtml"), 1u);
+  EXPECT_EQ(f.package->SpineIndexOf("oebps/text/chapter1.xhtml"), 0u);
+  EXPECT_EQ(f.package->PictureOf("OEBPS/images/COVER.jpg").index, 0u);
+  EXPECT_TRUE(f.package->PictureOf("oebps/IMAGES/cover.jpg").isCover);
+  EXPECT_EQ(f.package->SpineIndexOf("OEBPS/text/\xC3\x89t\xC3\xA9.xhtml"), 2u) << "as the package names it";
+  EXPECT_EQ(f.package->SpineIndexOf("OEBPS/text/\xC3\xA9t\xC3\xA9.xhtml"), Package::kNotInSpine);
 }
 
 TEST(Package, TidiesTheTitleAndUsesTheFirstNonEmptyValueOfEachField) {
@@ -982,8 +1028,8 @@ TEST(Package, ReportsWhatIsMissingWhenABookHasNoPackage) {
     return files;
   };
   EXPECT_EQ(f.Read(rest), PackageStatus::kNoContainer);
-  EXPECT_EQ(f.Read(with("meta-inf/container.xml", Container("content.opf"))), PackageStatus::kNoContainer)
-      << "names are matched exactly";
+  EXPECT_EQ(f.Read(with("OEBPS/container.xml", Container("content.opf"))), PackageStatus::kNoContainer)
+      << "only META-INF/container.xml names the package";
   EXPECT_EQ(f.Read(with("META-INF/container.xml", "<container><rootfiles/></container>")), PackageStatus::kNoContainer);
   EXPECT_EQ(f.Read(with("META-INF/container.xml", "<container><rootfile full-path=\"\"/></container>")),
             PackageStatus::kNoContainer);

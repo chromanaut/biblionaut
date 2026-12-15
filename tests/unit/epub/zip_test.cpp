@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/block_file.h"
@@ -202,14 +203,16 @@ TEST(ZipArchive, ReturnsWhatTheDirectoryRecordsForAnEntry) {
   EXPECT_EQ(mimetype.headerOffset, 0u);
 }
 
-TEST(ZipArchive, MatchesNamesByteForByte) {
+TEST(ZipArchive, MatchesNamesByteForByteButForTheCaseOfAsciiLetters) {
   const std::string longOne = std::string(300, 'x') + "1";
   const std::string longTwo = std::string(300, 'x') + "2";
   // The same word with its accent as one letter, and as a letter and a mark.
   const std::string composed = "caf\xC3\xA9";
   const std::string decomposed = "cafe\xCC\x81";
+  // "Été", with a capital beyond ASCII.
+  const std::string accented = "\xC3\x89t\xC3\xA9";
   const std::vector<std::string> names = {
-      "a", "A", "ab", "chapter.xhtml", "Chapter.xhtml", "text/chapter.xhtml", longOne, longTwo, composed, decomposed};
+      "a", "ab", "chapter.xhtml", "text/chapter.xhtml", longOne, longTwo, composed, decomposed, accented, "x[1]"};
   ZipBuilder builder;
   for (const std::string& name : names) {
     builder.Add(name, BytesOf(name));
@@ -223,14 +226,45 @@ TEST(ZipArchive, MatchesNamesByteForByte) {
     EXPECT_EQ(result.status, ZipStatus::kOk) << name;
     EXPECT_EQ(result.out, BytesOf(name)) << name;
   }
-  // And nothing else finds anything.
+  // So does the name with its ASCII letters in another case, as a book made
+  // where file names ignore case can name its files.
+  for (const auto& [asked, name] :
+       std::vector<std::pair<std::string, std::string>>{{"A", "a"},
+                                                        {"aB", "ab"},
+                                                        {"CHAPTER.XHTML", "chapter.xhtml"},
+                                                        {"Text/Chapter.xhtml", "text/chapter.xhtml"},
+                                                        {std::string(300, 'X') + "2", longTwo},
+                                                        {"CAF\xC3\xA9", composed},
+                                                        {"\xC3\x89T\xC3\xA9", accented}}) {
+    const ZipFixture::Result result = f.ReadNamed(asked);
+    EXPECT_EQ(result.status, ZipStatus::kOk) << asked.substr(0, 40);
+    EXPECT_EQ(result.out, BytesOf(name)) << asked.substr(0, 40);
+  }
+  // And nothing else finds anything: not a letter beyond ASCII in another
+  // case, and not a character that is not a letter, though its code is 32
+  // from another's as a capital's is from its small letter.
   ZipEntry entry;
   for (const std::string& name :
-       {std::string(), std::string("b"), std::string("AB"), std::string("chapter.xhtm"), std::string("chapter.xhtml "),
-        std::string("CHAPTER.XHTML"), std::string("/chapter.xhtml"), std::string("text\\chapter.xhtml"),
-        std::string(300, 'x') + "3", std::string(300, 'x'), std::string(70'000, 'x')}) {
+       {std::string(), std::string("b"), std::string("chapter.xhtm"), std::string("chapter.xhtml "),
+        std::string("/chapter.xhtml"), std::string("text\\chapter.xhtml"), std::string("caf\xC3\x89"),
+        std::string("\xC3\xA9t\xC3\xA9"), std::string("x{1}"), std::string("X{1}"), std::string(300, 'x') + "3",
+        std::string(300, 'x'), std::string(70'000, 'x')}) {
     EXPECT_EQ(f.archive.Find(name, entry), ZipStatus::kNotFound) << name.substr(0, 40);
   }
+}
+
+TEST(ZipArchive, FindsEitherOfTwoNamesThatDifferOnlyInCase) {
+  // The EPUB standard forbids such names, so which one a search finds
+  // depends on where it starts.
+  ZipBuilder builder;
+  builder.Add("Chapter.xhtml", BytesOf("first"));
+  builder.Add("other.xhtml", BytesOf("other"));
+  builder.Add("chapter.xhtml", BytesOf("second"));
+  ZipFixture f(builder.Finish());
+  ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
+  EXPECT_EQ(f.ReadNamed("chapter.xhtml").out, BytesOf("first"));
+  EXPECT_EQ(f.ReadNamed("other.xhtml").out, BytesOf("other"));
+  EXPECT_EQ(f.ReadNamed("Chapter.xhtml").out, BytesOf("second"));
 }
 
 TEST(ZipArchive, GoesThroughTheEntriesInOrder) {
@@ -404,7 +438,10 @@ TEST(ZipArchive, EndsASearchInStepsAsItEndsAWholeSearch) {
   EXPECT_EQ(f.archive.FindStep("OEBPS/images/cover.jpg", state, entry), ZipStatus::kOk);
   EXPECT_EQ(f.ReadAll(entry).out, sample.picture);
   state = {};
-  EXPECT_EQ(f.archive.FindStep("oebps/images/cover.jpg", state, entry), ZipStatus::kNotFound);
+  EXPECT_EQ(f.archive.FindStep("oebps/IMAGES/cover.jpg", state, entry), ZipStatus::kOk);
+  EXPECT_EQ(f.ReadAll(entry).out, sample.picture);
+  state = {};
+  EXPECT_EQ(f.archive.FindStep("OEBPS/images/cover.jpeg", state, entry), ZipStatus::kNotFound);
   EXPECT_STREQ(bn::epub::ZipStatusName(ZipStatus::kMore), "more");
 
   // A ZIP file with no entries has nothing to examine.

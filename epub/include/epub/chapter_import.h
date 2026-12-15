@@ -248,10 +248,13 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // of its own; 9 when a `wbr` was a place where a line may end, each option
 // of a `select` a block, and an empty item of a list a block
 // (epub/document_blocks.h); 10 when `position: relative` raised or lowered
-// text, as normalize.css does a `sup` and a `sub` (epub/style_stack.h); and
-// it is 11 since the importer writes text in the case that CSS
-// `text-transform` asks for (epub/text_caser.h).
-inline constexpr std::uint16_t kImportTextRules = 11;
+// text, as normalize.css does a `sup` and a `sub` (epub/style_stack.h); 11
+// when the importer wrote text in the case that CSS `text-transform` asks for
+// (epub/text_caser.h); and it is 12 since a path names a file whose name
+// differs from it only in the case of ASCII letters (epub/book_path.h,
+// PathHash()), so that the importer finds style sheets it did not find before,
+// and a sheet can hide paragraphs and change their text.
+inline constexpr std::uint16_t kImportTextRules = 12;
 inline constexpr std::uint16_t kImportVersion = 13;
 
 // The record of a document of the spine that the importer does not import at

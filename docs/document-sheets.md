@@ -19,6 +19,7 @@ A document receives the rules that it requests and no others, in the order CSS s
   A document whose root element is not `html` has no head, and receives no sheets.
 - **Each sheet is read once per book.**
   `DocumentSheets` identifies a book's sheets by their paths, and for a second document that links a sheet already read, it opens no file except the document itself.
+  Two paths that differ only in the case of ASCII letters name one sheet, as they name one file of the book ([ZIP files](zip.md)), and `DocumentSheets` reports the path that named it first.
   It reaches the files through `epub/book_files.h`, which provides access to a book's files by their paths, one open at a time.
   Opening a file takes steps (`BeginOpen()`, then `StepOpen()` until it returns false), because a book decides how many files it has, and finding one among tens of thousands takes a long time.
   `ZipBookFiles` implements the interface for a ZIP file, and a test implements it in memory.
@@ -190,6 +191,7 @@ The tests compare `DocumentSheets` with a simple reference implementation of the
 The reference gives its XML parser as much memory as the parser that `DocumentSheets` uses, because a parser's memory sets the length to which it shortens a long attribute's value ([XML](xml.md)).
 For documents picked at random from each of 300 randomly generated books, the two must return the same list, leave out the same things, and find the same number of rules in the document's own `<style>` elements.
 The test passes every other document in already open.
+The books name some of their sheets in another case than the files have.
 `e2e.SheetsTool` compares `bn-css sheets` with a third implementation, in Python (`tests/e2e/sheets_tool.py`), on books that the test generates.
 That implementation parses the head with Python's expat, and reads a sheet's imports with the Python CSS reader of `tests/e2e/css_tool.py`.
 The test also compares `bn-css document` with the Python cascade of `tests/e2e/css_cascade_tool.py`, given the sheets that the Python implementation found, so that the path from a document's bytes to an element's style is checked end to end.

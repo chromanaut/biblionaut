@@ -27,7 +27,7 @@ How it works:
 
 - **`Package` stores the manifest as numbers, not as text.**
   A book lists its files twice: the package names each file by an id and a path, and the ZIP file has an entry for each path.
-  For every file that the package lists, `Package` stores 16 bytes: a 48-bit hash of its id, a 48-bit hash of its path (`NameHash`, in `epub/book_path.h`), its kind, a byte of flags, and the index of the first document of the spine that is that file.
+  For every file that the package lists, `Package` stores 16 bytes: a 48-bit hash of its id, a 48-bit hash of its path (`NameHash` and `PathHash`, in `epub/book_path.h`), its kind, a byte of flags, and the index of the first document of the spine that is that file.
   A document of the spine occupies 24 bytes: what the ZIP file's directory records about its entry, its kind, and two flags.
   So `Package` reads a book of 800 files and 400 documents in 22 KB, whatever the length of its names.
 - **It reads the ZIP directory once.**
@@ -55,6 +55,10 @@ How it works:
 - **Paths**: `Package` resolves a path in the package with `ResolveBookPath`, the function that resolves a link in the book.
   `ResolveBookPath` starts from the folder that holds the package file, or from the top of the book for a reference that begins with `/`, follows `..` and `.` (never above the top of the book), decodes `%20` and other percent escapes into bytes, and drops anything after a `#` or a `?`.
   A reference to something outside the book, such as an internet address, is not a file of the book, and `Package` leaves it out.
+  A path names the entry whose name is the same but for the case of ASCII letters, as `ZipArchive::Find` matches names ([ZIP files](zip.md)).
+  That holds for the container's path to the package file, for the manifest's paths, and for the paths that `SpineIndexOf()` and `PictureOf()` look up for the importer.
+  `PathHash` reads each ASCII capital as its small letter before it hashes a path, so a path and a name in another case have the same hash.
+  An id is not a path, and must match byte for byte.
 - **Memory**: the caller provides a block, and `Package` builds its records in it, files from one end and documents from the other.
   `Package` allocates nothing from the general heap.
   `Package` rejects a book that needs more than the block (`kNoMemory`).
@@ -76,6 +80,7 @@ How it works:
   - metadata written with capitals or with any prefix (`dc:Title`);
   - an id in the spine that the manifest lacks (left out, and counted);
   - a file that the package lists and the ZIP file lacks (kept, and marked as missing);
+  - a path that names a file in another case of ASCII letters than the ZIP file does, as a book made where file names ignore case can have; if the ZIP file has a name in two cases, which the EPUB standard forbids, the first entry counts, as it does for a name that the ZIP file has twice;
   - a cover named by EPUB 2's `<meta name="cover">` or by EPUB 3's `properties="cover-image"`, with the second taking precedence;
   - a container that names its package with `%20` in the path;
   - a package that stops being valid XML after its spine (`CutShort()`).

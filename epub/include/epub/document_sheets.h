@@ -43,6 +43,10 @@
 // rules then come after everything named before that place, as they would
 // if DocumentSheets read the sheet again.
 //
+// Two paths that differ only in the case of ASCII letters name one sheet, as
+// BookFiles finds one file for both. DocumentSheets reads that sheet once,
+// and knows it by the path that named it first.
+//
 // DocumentSheets parses only the head. It stops the parser when the
 // document's `<body>` opens, and never examines the rest. A document whose
 // root element is not `html` has no head, and receives no sheets.
@@ -250,8 +254,9 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   // The document's list, for CssCascade::Begin(): the rules of the first
   // sheet apply first. Valid until the next Begin() or BeginBook().
   std::span<const std::uint8_t> Sheets() const noexcept { return {list_.data(), listed_}; }
-  // The path of the sheet that the table knows by that number; empty for
-  // the document's own sheet, and for a number that belongs to no sheet.
+  // The path of the sheet that the table knows by that number, as the book
+  // first named it; empty for the document's own sheet, and for a number
+  // that belongs to no sheet.
   std::string_view PathOf(std::uint8_t sheet) const noexcept;
   // Whether the document's list ends with a sheet of its own `<style>`
   // rules.

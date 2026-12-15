@@ -10,6 +10,7 @@ namespace {
 
 using bn::epub::BookDirectory;
 using bn::epub::NameHash;
+using bn::epub::PathHash;
 using bn::epub::ResolveBookPath;
 
 // Returns the path of the file that `reference` names, from a document in
@@ -168,6 +169,26 @@ TEST(NameHash, IsTheSameForTheSameNameAndDifferentForDifferentOnes) {
   }
   EXPECT_EQ(seen.size(), names);
   EXPECT_EQ(names, 60'000u);
+}
+
+TEST(PathHash, IsTheSameInAnyCaseOfAsciiLettersAndDifferentForAnyOtherDifference) {
+  EXPECT_EQ(PathHash("OEBPS/Text/Chapter1.XHTML"), PathHash("oebps/text/chapter1.xhtml"));
+  // The first and the last letters of the alphabet.
+  EXPECT_EQ(PathHash("AZ"), PathHash("az"));
+  EXPECT_NE(PathHash("OEBPS/chapter1.xhtml"), PathHash("OEBPS/chapter2.xhtml"));
+  EXPECT_NE(PathHash("ab"), PathHash("ba"));
+  // The characters on either side of the capitals and of the small letters,
+  // whose codes are 32 apart as a capital's and its small letter's are.
+  EXPECT_NE(PathHash("@"), PathHash("`"));
+  EXPECT_NE(PathHash("["), PathHash("{"));
+  // "É" and "é": letters beyond ASCII must be in the same case.
+  EXPECT_NE(PathHash("\xC3\x89"), PathHash("\xC3\xA9"));
+
+  // A path in small letters has the number of its bytes, and an id's number
+  // depends on the case of its letters.
+  EXPECT_EQ(PathHash("oebps/text/chapter1.xhtml"), NameHash("oebps/text/chapter1.xhtml"));
+  EXPECT_NE(PathHash("Chapter1"), NameHash("Chapter1"));
+  EXPECT_LT(PathHash("OEBPS/Text/Chapter1.XHTML"), std::uint64_t{1} << 48U);
 }
 
 }  // namespace

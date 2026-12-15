@@ -19,7 +19,11 @@ An EPUB is a ZIP file, and `epub/zip.h` reads one by way of the directory at the
   It reads them from the file and inflates them as the caller requests them.
   It returns no more bytes than the directory records for the entry, and at the end it checks that the data stops there and has the checksum that the directory records.
   It is 2.7 KB on the device and needs the inflater's 32 KB window.
-- A name is the bytes that the file holds for it, and two names are the same if their bytes are the same.
+- A name is the bytes that the file holds for it, and `Find` treats two names as the same if their bytes are the same but for the case of ASCII letters: `Text/Chapter.xhtml` finds `text/chapter.xhtml`.
+  A book made on a computer whose file system ignores case can refer to a file in another case than its ZIP file names it, and other readers open such a book.
+  The EPUB standard forbids two names in one folder that differ only in case, so in a book that keeps to it, a name finds at most one entry.
+  In a ZIP file that has such names, which of them `Find` returns depends on where its search started.
+  Letters beyond ASCII must be in the same case, because comparing them would need Unicode's case tables.
   A ZIP file has a flag that marks its names as UTF-8, and `epub/zip.h` does not read it.
   The EPUB standard requires a book's names to be UTF-8, and the ZIP files of some books leave the flag off anyway.
   A ZIP reader that relies on the flag cannot find such a book's chapters.

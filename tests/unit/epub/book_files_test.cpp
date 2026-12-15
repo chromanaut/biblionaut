@@ -102,9 +102,11 @@ TEST(ZipBookFiles, ReportsNotFoundForAMissingFile) {
   BookFixture book(zip.Finish());
   EXPECT_EQ(book.Read("b.css"), "(none)");
   EXPECT_EQ(book.files.Status(), ZipStatus::kNotFound);
-  // A name must match the entry's name byte for byte.
-  EXPECT_EQ(book.Read("A.css"), "(none)");
+  // A name must match the entry's name byte for byte, but for the case of
+  // ASCII letters.
+  EXPECT_EQ(book.Read("A.CSS"), "p { margin: 0 }");
   EXPECT_EQ(book.Read("/a.css"), "(none)");
+  EXPECT_EQ(book.Read("a.css "), "(none)");
   EXPECT_EQ(book.Read("a.css"), "p { margin: 0 }");
   EXPECT_EQ(book.files.Status(), ZipStatus::kOk);
 }

@@ -5,6 +5,7 @@
 #include <esp_rom_sys.h>
 #include <esp_timer.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -152,19 +153,23 @@ bool T5PanelPower::Up(PanelPowerReport& report, bool driveVcom) noexcept {
   if (!SetOutputs(kT5Wakeup)) {
     return Fail(report, "WAKEUP");
   }
+  // Read the chip's revision until it is one of a TPS65185's. On the E-Ink 4
+  // Plus, a chip of the same kind sometimes answers with another byte just
+  // after it wakes (metalio4plus/panel.cpp), so a byte that is no revision
+  // is read again until the chip has had its time to wake.
+  bool answered = false;
   const std::uint64_t woke = Now();
-  while (!Read(kRevision, report.revision)) {
+  for (;;) {
+    if (Read(kRevision, report.revision)) {
+      answered = true;
+      if (std::ranges::contains(kRevisions, report.revision)) {
+        break;
+      }
+    }
     if (Now() - woke > kWakeUs) {
-      return Fail(report, "waking: no answer at 0x68");
+      return Fail(report, answered ? "waking: not a TPS65185" : "waking: no answer at 0x68");
     }
     esp_rom_delay_us(kPollUs);
-  }
-  bool known = false;
-  for (const std::uint8_t revision : kRevisions) {
-    known = known || revision == report.revision;
-  }
-  if (!known) {
-    return Fail(report, "waking: not a TPS65185");
   }
 
   // VCOM, in nine bits of 10 mV steps.

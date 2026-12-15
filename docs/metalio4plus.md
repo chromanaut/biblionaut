@@ -183,18 +183,27 @@ Each row is driven for 40 us, so that a frame of 684 rows lasts about as long as
 
 A refresh:
 
-1. wakes the TPS65185 (WAKEUP), reads its revision, and sets VCOM to 1,200 mV below 0, the maker's value;
+1. wakes the TPS65185 (WAKEUP), reads its revision until the chip gives one that a TPS65185 has, for up to 50 ms, and sets VCOM to 1,200 mV below 0, the maker's value;
 2. raises PWRUP, switches on every rail, waits until its power-good register reports every rail good, and raises VCOM_CTRL;
 3. drives the panel's lines, and raises XOE and MODE;
 4. sends the refresh's frames;
 5. lowers MODE and XOE, and waits 20 us, more than the 12 us by which the maker's code says XOE must fall before the rails;
-6. lowers VCOM_CTRL and PWRUP, waits until the rails are down, and lowers WAKEUP, which puts the TPS65185 to sleep;
-7. lets the lines go.
+6. lets the lines go, and reports the refresh finished;
+7. lowers VCOM_CTRL and PWRUP, waits until the rails are down, and lowers WAKEUP, which puts the TPS65185 to sleep.
+
+The first read of the revision sometimes returns another byte, so one wrong answer does not fail the refresh.
+The caller does not wait for step 7, which takes about 182 ms.
+A refresh that the caller requests before step 7 is over waits for it, and then starts at step 1.
+
+The firmware does not keep the rails up between refreshes.
+With the rails kept up for a second after each refresh, quick page turns waited about 277 ms each, but the picture became grainy.
+The cause has not been established.
 
 Before step 1, it releases any hold on the panel's pins: the maker's firmware and this firmware's sleep hold them low, and a hold outlasts a restart of the processor.
 
-On an E-Ink 4 Plus, a fast refresh of the test pattern took 499 to 502 ms, a half refresh 772 ms and a full refresh 1.18 s, close to the T5's, whose power chip is the same.
-Between 1 and 10 of a refresh's rows stayed driven past their time ([The panel](t5.md#the-panel) explains why a row can).
+On an E-Ink 4 Plus that showed books, the caller waited 315 ms for a fast refresh, 587 ms for a half refresh and 997 ms for a full refresh, when the rails were down at the start.
+A fast refresh requested while the rails were still going down took 400 to 480 ms, so that quick page turns follow each other about every half second.
+Up to 10 of a refresh's rows stayed driven past their time ([The panel](t5.md#the-panel) explains why a row can).
 
 The panel is wider than it is tall, and the E-Ink 4 Plus is read in portrait.
 The panel lies in the board as in the T5 and the PaperS3, turned a quarter clockwise (`PanelTurn::kClockwise`).

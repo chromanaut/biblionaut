@@ -6,6 +6,7 @@
 #include <esp_rom_sys.h>
 #include <esp_timer.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <utility>
@@ -86,20 +87,27 @@ class Metalio4PlusPanelSupply final : public PanelSupply {
     if (!SetMetalio4PlusPanelLines(kTpsWakeUp)) {
       return Fail("WAKEUP");
     }
+    // Reads the chip's revision until it is one of a TPS65185's. On the
+    // device, one wake in about 200 answered with another byte at first, so
+    // a byte that is no revision is read again until the chip has had its
+    // time to wake.
     std::uint8_t revision = 0;
+    bool answered = false;
     const std::uint64_t woke = Now();
-    while (!Read(kRevision, revision)) {
+    for (;;) {
+      if (Read(kRevision, revision)) {
+        answered = true;
+        if (std::ranges::contains(kRevisions, revision)) {
+          break;
+        }
+      }
       if (Now() - woke > kWakeUs) {
-        return Fail("waking: no answer at 0x68");
+        if (answered) {
+          esp_rom_printf("Metalio 4 Plus: panel power: the chip at 0x68 gives revision %02X\n", revision);
+        }
+        return Fail(answered ? "waking: not a TPS65185" : "waking: no answer at 0x68");
       }
       esp_rom_delay_us(kPollUs);
-    }
-    bool known = false;
-    for (const std::uint8_t candidate : kRevisions) {
-      known = known || candidate == revision;
-    }
-    if (!known) {
-      return Fail("waking: not a TPS65185");
     }
     // VCOM, in nine bits of 10 mV steps.
     const unsigned steps = (unsigned{kMetalio4PlusVcomMv} + 5U) / 10U;
@@ -190,7 +198,7 @@ class Metalio4PlusPanelSupply final : public PanelSupply {
     gpio_set_level(kPinOutputEnable, 0);
     gpio_set_level(kPinMode, 0);
     gpio_set_level(kPinBorder, 0);
-    gpio_config(&config);
+    (void)ConfigurePinsAgain(config);
     gpio_set_level(kPinOutputEnable, 0);
     gpio_set_level(kPinMode, 0);
     gpio_set_level(kPinBorder, 0);

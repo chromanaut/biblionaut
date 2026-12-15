@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <utility>
 
+#include "esp32/bring_up.h"
+
 namespace bn::hw {
 
 namespace {
@@ -72,7 +74,7 @@ void S3PanelBus::LetGo() const noexcept {
   config.mode = GPIO_MODE_INPUT;
   config.pull_up_en = GPIO_PULLUP_DISABLE;
   config.pull_down_en = GPIO_PULLDOWN_DISABLE;
-  gpio_config(&config);
+  (void)ConfigurePinsAgain(config);
 }
 
 bool S3PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
@@ -88,7 +90,7 @@ bool S3PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
   gpio_set_level(pins_.latch, 0);
   gpio_set_level(pins_.gateClock, 0);
   gpio_set_level(pins_.gateStart, 1);
-  if (gpio_config(&lines) != ESP_OK) {
+  if (ConfigurePinsAgain(lines) != ESP_OK) {
     Stop();
     return false;
   }
@@ -105,7 +107,7 @@ bool S3PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
   own.mode = GPIO_MODE_OUTPUT;
   gpio_set_level(pins_.sourceClock, 0);
   gpio_set_level(pins_.dataOrCommand, 1);
-  if (gpio_config(&own) != ESP_OK) {
+  if (ConfigurePinsAgain(own) != ESP_OK) {
     Stop();
     return false;
   }

@@ -72,7 +72,9 @@
   /* device it is running on (0 for an X4, 1 for an X3).                   */ \
   X(24, kInstantWrongDevice, "wrong_device", "found")                         \
   /* Switching the panel's drive voltages on, where that is a separate     */ \
-  /* command (the X3), like the refreshes above.                           */ \
+  /* command (the X3), like the refreshes above, or a step of its own on   */ \
+  /* the refresh task (a panel with no controller, where a refresh's span  */ \
+  /* covers it, and kSpanPanelPowerOff follows the refresh).               */ \
   X(25, kSpanPanelPowerOn, "panel_power_on", "")                              \
   /* The first part of a full refresh, where the refresh is made in two    */ \
   /* parts (the X3): it drives every pixel to the new image regardless of  */ \

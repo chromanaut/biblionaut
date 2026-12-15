@@ -83,7 +83,7 @@ TEST(DeviceProfile, DescribesTheX4AsItWasMeasured) {
   EXPECT_EQ(buttons.size(), bn::core::kButtonCount);
 }
 
-TEST(DeviceProfile, DescribesTheT5AsItWasMeasured) {
+TEST(DeviceProfile, DescribesTheT5WithTheWaitForEachRefresh) {
   const DeviceProfile& t5 = T5();
   EXPECT_STREQ(t5.name, "t5");
   EXPECT_EQ(t5.panel.width, 960);
@@ -91,9 +91,9 @@ TEST(DeviceProfile, DescribesTheT5AsItWasMeasured) {
   EXPECT_EQ(t5.turn, ReadingTurn::kClockwise);
   EXPECT_EQ(t5.levels, 4u);
   EXPECT_EQ(t5.kind, bn::hw::PanelKind::kLevels);
-  EXPECT_EQ(t5.times.fullRefreshUs, 1'122'000u);
-  EXPECT_EQ(t5.times.halfRefreshUs, 747'000u);
-  EXPECT_EQ(t5.times.fastRefreshUs, 490'000u);
+  EXPECT_EQ(t5.times.fullRefreshUs, 942'000u);
+  EXPECT_EQ(t5.times.halfRefreshUs, 567'000u);
+  EXPECT_EQ(t5.times.fastRefreshUs, 310'000u);
   // No gray pass: the grays are part of the single refresh. And every refresh
   // powers the voltages down itself.
   EXPECT_EQ(t5.times.grayRefreshUs, 0u);

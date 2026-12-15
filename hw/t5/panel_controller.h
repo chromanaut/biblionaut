@@ -9,8 +9,9 @@
 // voltage up before the bus drives the panel's lines. Once the lines are
 // driven, it enables the panel's drivers (OE) and raises MODE; if those
 // lines floated, the gate driver's clock could select rows at random.
-// Every refresh switches the voltages off afterward, so each refresh spends
-// about 33 ms to bring them up again and about 180 ms to switch them off.
+// Every refresh spends about 33 ms to bring the voltages up. They go down
+// after it, which takes about 180 ms, and only a refresh requested meanwhile
+// waits for that.
 //
 // The panel is turned a quarter clockwise in the T5 as it is held: the
 // panel's first row is the right edge, and its first column the top.

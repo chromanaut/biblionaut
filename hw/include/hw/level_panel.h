@@ -36,10 +36,10 @@ namespace bn::hw {
 // panel, and does nothing more until Start().
 //
 // The controller manages the drive voltages: a panel driven frame by frame
-// switches them off after every refresh. So the panel ignores how long Show()
-// asks for them to be kept up, and a picture has no grays to leave out when it
-// is hurried. No method waits except Sleep(): Tick() writes strips until the
-// time it is given.
+// switches them off after every refresh, once it has reported the refresh
+// finished. So the panel ignores how long Show() asks for them to be kept up,
+// and a picture has no grays to leave out when it is hurried. No method waits
+// except Sleep(): Tick() writes strips until the time it is given.
 class LevelPanel final : public core::Display {
  public:
   // If a refresh is still under way after this long, the panel treats it as

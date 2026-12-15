@@ -42,6 +42,7 @@
 #include "reader/screen.h"
 #include "reader/settings_file.h"
 #include "reader/shelf_importer.h"
+#include "reader/sleep_drawer.h"
 
 namespace bn::reader {
 
@@ -391,16 +392,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // How long a turn of laying out the page after the one shown ahead works: a
   // press waits behind it for no longer than this and one step of the pager.
   static constexpr std::uint64_t kAheadSliceUs = 5'000;
-  // How each screen for sleep says to wake the device. A device wakes only
-  // once Power has been held for core::kHoldUs, so that a bump does not wake
-  // it (docs/panel-and-buttons.md, Sleep).
-  static constexpr std::string_view kHowToWake = "Hold the power button to wake.";
-  // The line that the cover and the band show.
-  static constexpr std::string_view kAsleepLine = "Asleep. Hold the power button to wake.";
-  static_assert(kAsleepLine.ends_with(kHowToWake));
-  // How many of the bundle's picture records the viewer reads in a turn as it
-  // looks for the cover.
-  static constexpr std::size_t kCoverRecordsPerStep = 32;
   // How long the viewer shows a page before it saves the page's place: it does
   // not save each of the pages turned one after another, only the page where
   // the turning stops.
@@ -610,8 +601,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
 
   // How far showing the screen for sleep has progressed.
   enum class SleepStage : std::uint8_t {
-    kFindingCover,  // Reading the bundle's pictures for the cover, kCoverRecordsPerStep at a time.
-    kPicturing,     // Making the cover at the size it is shown.
+    kDrawingCover,  // The sleep drawer finds the cover and makes it.
     kShowing,       // The panel is showing the screen.
     kSleeping,      // The screen is shown: the panel goes to sleep.
   };
@@ -674,18 +664,16 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void BeginSleep() noexcept;
   // A step of showing that screen, until `until`.
   void SleepStep(std::uint64_t until) noexcept;
-  // Places the cover, picture `number` of the book, above the line that
-  // says how to wake the device, and begins making it.
-  void BeginCover(std::uint16_t number) noexcept;
-  // Places the plain page: the book's title, the chapter, and how to wake
-  // the device.
-  void DrawPlainSleep() noexcept;
+  // What the sleep drawer draws from and with.
+  SleepDrawer::Page SleepPage() noexcept;
+  // Draws the plain page and shows it.
+  void ShowPlainSleep() noexcept;
   // Places the band over the page in the list, which is the page shown, and
   // shows it.
   void ShowBand() noexcept;
-  // Shows the screen drawn, as `change` follows the page on the panel, and
-  // logs which it is.
-  void ShowSleepScreen(GlyphPanel::Change change, const char* what) noexcept;
+  // Shows the screen that the sleep drawer drew, which is `screen`, and logs
+  // it: the band by a fast refresh where the panel can, and the others anew.
+  void ShowSleepScreen(SleepScreen screen) noexcept;
   // Puts the panel to sleep, and the viewer once the panel sleeps.
   void GoToSleep() noexcept;
   // Saves where the open book was left and the settings, each if it
@@ -1050,13 +1038,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   BookShelf shelf_;
   std::uint64_t saveAtUs_ = 0;
 
-  // Showing the screen for sleep: how far it has progressed, the next of the
-  // bundle's pictures to look at for the cover, the cover's index among the
-  // page's pictures, and the top of the line under it.
-  SleepStage sleepStage_ = SleepStage::kFindingCover;
-  std::size_t coverLook_ = 0;
-  std::uint32_t coverIndex_ = 0;
-  std::int32_t captionTop_ = 0;
+  // How far showing the screen for sleep has progressed.
+  SleepStage sleepStage_ = SleepStage::kDrawingCover;
   // The viewer is drawing the page shown again for the band, because the list
   // held the menu or the page after it, drawn ahead.
   bool bandRedrawing_ = false;
@@ -1137,6 +1120,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   GlyphPanel panel_;
   PageDrawer drawer_;
   MenuDrawer menuDrawer_;
+  SleepDrawer sleepDrawer_{clock_, stream_, menuDrawer_, panel_};
   // The lines above and below a book's page: how much room each takes from
   // the page's text, the book's title, the chapter's titles, and the
   // battery's level.

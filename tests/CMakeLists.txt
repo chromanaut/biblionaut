@@ -272,6 +272,7 @@ bn_add_unit_test(reader_tests
     unit/reader/pattern_viewer_test.cpp
     unit/reader/settings_file_test.cpp
     unit/reader/shelf_importer_test.cpp
+    unit/reader/sleep_drawer_test.cpp
     unit/reader/text_viewer_test.cpp
   LIBS bn_reader bn_hw)
 # The screens' tests show what they draw through the hardware layer's panel

@@ -1,0 +1,49 @@
+# The sleep drawer
+
+`reader::SleepDrawer` (`reader/sleep_drawer.h`) draws the screen that the device shows while it sleeps, for the [book viewer](book-viewer.md).
+The viewer decides which screen to show, has the panel show what the drawer drew, and puts the panel to sleep ([Going to sleep](book-viewer.md#going-to-sleep)).
+
+## The screens
+
+Each screen says how to wake the device, so that whoever picks it up knows: the cover and the band show the line `Asleep. Hold the power button to wake.`, and the plain page has `Asleep` as its title and `Hold the power button to wake.` at the end of its text.
+They say "hold" because a device wakes only once Power has been held for 0.6 s ([The panel and the buttons](panel-and-buttons.md#sleep)).
+
+- **The book's cover**: the picture that the book's package names as its cover (the bundle records it, [The bundle](bundle.md)), as large as fits above the line at the page's foot, with its own proportions, centered across the page and in the height above the line.
+  A cover smaller than the room is enlarged, each new pixel a blend of the two nearest old ones ([Pictures](pictures.md#scaling)), so that every cover fills the width of the page's text or the room above the line.
+  A gap of a thirty-second of the room above the line keeps the cover off the line.
+- **A band over the page**: a band across the foot of the page that the panel's list holds, in which the line stands, in bold and centered.
+  Whatever on the page reaches the band is left out of it.
+- **A plain page**: "Asleep" as its title, then the book's title, which chapter is open and how many the book has, and how to wake the device, drawn as a note is ([Drawing a menu](menus.md#drawing-a-menu)).
+
+## Drawing the cover
+
+The cover takes many turns, and the viewer calls the drawer once in each (`Step()`).
+
+The drawer first reads the bundle's records of the book's pictures to find the cover, 32 in a step (`kCoverRecordsPerStep`).
+It then draws the line, and makes the cover at the size it is shown, as the viewer makes a page's pictures, or finds it in the cache ([Page pictures](page-pictures.md)).
+Once the cover is made, the viewer logs how, as it does for a page's pictures, and the drawer places the cover above the line (`PlaceCover()`).
+
+It draws the plain page instead, and logs why, where no book with pictures is open, the book has no cover, the page has no room for the cover, or the cover cannot be made.
+
+## Its limits
+
+- **The cover's size** comes from its file each time, so `PagePictures` allocates the memory for making a picture, about 106 KB ([Page pictures](page-pictures.md)), even where the cache has the cover at that size.
+- **The band** has no line above it, since the line would be drawn from the bytes of the page's own pictures, which the page above the band may still use.
+- **Flash**: about 6 KB, as compiled for the device.
+
+## Tests
+
+`tests/unit/reader/sleep_drawer_test.cpp` draws each screen into a glyph panel, from bundles and EPUBs that the test writes.
+It checks that:
+
+- the drawer makes the cover as wide as the page's text, and places it and the line and nothing else;
+- on the panel, a wide cover and a tall one are each centered across the page and in the height above the line, and the tall one ends the gap's height above the line;
+- a step reads no more than 32 pictures' records, and the drawer finds a cover after them;
+- making the cover takes many steps with no time to spare, and one with enough time;
+- the drawer begins no cover where no book is open or the book has no pictures;
+- it draws the plain page, and logs why, for a book with no cover, a cover that is not a picture, and a page with no room;
+- it looks for the cover from the first picture again at the next sleep, where another book is open;
+- the plain page is, glyph for glyph, the note that names the book and the chapter that are open, and neither where no book is open;
+- the band adds its line to the page and leaves the page's glyphs above it.
+
+The book viewer's tests check which screen the viewer shows, when, and with which refresh, and the pixels of the cover ([The book viewer](book-viewer.md#tests)).

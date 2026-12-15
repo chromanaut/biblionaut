@@ -270,20 +270,16 @@ On a tour the viewer neither reads nor saves a place or its settings, so that ev
 ## Going to sleep
 
 When Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)), the viewer saves where the book was left and its settings, and shows the screen chosen in the menu's Sleep screen list before the panel sleeps.
-Each screen says how to wake the device, so that whoever picks it up knows: the cover and the band show the line `Asleep. Hold the power button to wake.`, and the plain page has `Asleep` as its title and `Hold the power button to wake.` at the end of its text.
-They say "hold" because a device wakes only once Power has been held for 0.6 s ([The panel and the buttons](panel-and-buttons.md#sleep)).
+`reader::SleepDrawer` draws each screen, which says how to wake the device ([The sleep drawer](sleep-drawer.md)).
 Only a device that can sleep shows these screens: so far the desktop's simulated devices, the X4 and the Metalio E-Ink 4 Plus ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
 
-- **The book's cover**, which the viewer shows unless another screen is chosen: the picture that the book's package names as its cover (the bundle records it, [The bundle](bundle.md)), as large as fits above the line, with its own proportions, centered across the page, with the line at the page's foot.
-  The viewer reads the bundle's records of the book's pictures to find the cover, 32 in a turn (`kCoverRecordsPerStep`), and makes the cover at the size it is shown, as it makes a page's pictures, or finds it in the cache ([Page pictures](page-pictures.md)).
-  A cover smaller than the room is enlarged, each new pixel a blend of the two nearest old ones ([Pictures](pictures.md#scaling)), so that every cover fills the width of the page's text or the room above the line.
+- **The book's cover**, which the viewer shows unless another screen is chosen, as large as fits above the line that says how to wake the device.
   For a book with no cover, a cover that it cannot show, or no book with pictures open, it shows the plain page instead, and logs why.
-- **A band over the page**: the page that the panel shows, with a band across its foot in which the line stands, in bold and centered.
+- **A band over the page**: the page that the panel shows, with that line in a band across its foot.
   The band goes over a page of the book: where a note is on the panel in place of a page, the viewer shows the plain page instead, and logs why.
   Where the menu is on the panel, or the viewer has drawn the page after the one shown ahead, the viewer first draws the page shown again, and the band goes over that page; where it cannot, it shows the plain page instead, and logs why.
-  Whatever on the page reaches the band is left out of it.
   The viewer shows it with a fast refresh, which drives only the pixels that change.
-- **A plain page**: "Asleep" as its title, then the book's title, which chapter is open and how many the book has, and how to wake the device, drawn as a note is ([Drawing a menu](menus.md#drawing-a-menu)).
+- **A plain page**, with the book's title, which chapter is open and how many the book has.
 
 The viewer shows the cover and the plain page with a half refresh.
 It waits for the screen's gray pass before the panel sleeps, so that a cover keeps its grays.
@@ -612,8 +608,6 @@ The pages are the ones the desktop shows for the same bundle.
 - **The first page of the next chapter**: the viewer imports chapters ahead, but does not lay out, draw or write the next chapter's first page ahead, and shows that page with a half refresh.
   On an X4 a half refresh takes about three times as long as a fast refresh (below), so a chapter's start stays slower than a page turn even where the chapter was imported ahead.
 - **A long chapter imported ahead without PSRAM**: a press other than Down onto the page written ahead abandons the chapter's import, so a chapter whose import takes longer than the reader's pauses may never be imported ahead, and the viewer imports it when the reader reaches it.
-- **The cover while the device sleeps**: the viewer reads the cover's size from its file each time, so it allocates the memory for making a picture, about 106 KB ([Page pictures](page-pictures.md)), even where the cache has the cover at that size.
-- **The band while the device sleeps** draws no line above itself, since the line would be drawn from the bytes of the page's own pictures, which the page above the band may still use.
 - **The lines above and below a page**:
   - The first page that the viewer shows in a chapter has no number until the viewer has counted the chapter's pages, because the viewer counts them only once it has shown that page.
     The viewer then lays that page out, draws it and shows it a second time.
@@ -660,13 +654,14 @@ The pages are the ones the desktop shows for the same bundle.
   If the viewer still cannot allocate the importer, it shows a note that there is not enough memory.
   The shelf briefly allocates about 8 KB more each time a book is chosen, to check the book's EPUB.
   A page's pictures need about 4.5 KB more the first time the viewer shows one, and about 106 KB more the first time it makes one, and the viewer keeps both ([Page pictures](page-pictures.md)).
-- **Flash**: about 81 KB of the viewer's own code, as compiled for the device, of which about 9 KB is the import ahead; and besides that:
+- **Flash**: about 78 KB of the viewer's own code, as compiled for the device, of which about 9 KB is the import ahead; and besides that:
   - about 11 KB for its menu's lists and the light's page ([The book viewer's menu](book-menu.md));
   - about 16 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
   - about 10 KB for importing chapters and making bundles ([The shelf importer](shelf-importer.md));
   - about 8 KB for finding its pages ([The page finder](page-finder.md));
   - about 9 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
   - about 8 KB for the menu, its drawing and the actions ([Actions and menus](menus.md));
+  - about 6 KB for the screen that the device shows while it sleeps ([The sleep drawer](sleep-drawer.md));
   - about 5 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.
 

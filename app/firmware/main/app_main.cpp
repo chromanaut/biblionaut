@@ -102,9 +102,11 @@ void AnnounceSavedCrash() noexcept {
 
 extern "C" void app_main() {
   bn::core::SetHeapFailureHandler(OnHeapFailure);
-  // The port's name is the device that was found, an X4 or an X3. It is
-  // known before anything can drive the panel, because the firmware chooses
-  // the panel driver by it.
+  // The port's name is the device that was found: an X4 or an X3 in their
+  // firmware. Another board's firmware names that board, or "not a t5" (and
+  // so on) on any other device. It is known before anything can drive the
+  // panel, because each firmware decides by it which panel to drive, or
+  // whether to drive one at all.
   esp_rom_printf("Biblionaut %s (%s)\n", bn::reader::Version(), bn::hw::PortName());
   bn::hw::BringUpBoard();
   AnnounceSavedCrash();

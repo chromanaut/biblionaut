@@ -2,6 +2,8 @@
 
 #include <array>
 
+#include "core/text.h"
+
 namespace bn::epub {
 
 namespace {
@@ -171,14 +173,23 @@ std::string_view BookDirectory(std::string_view path) noexcept {
   return path;
 }
 
-std::uint64_t NameHash(std::string_view name) noexcept {
-  // FNV-1a, 64 bits, folded to 48.
+namespace {
+
+// FNV-1a, 64 bits, folded to 48: of the bytes as they are, or with ASCII
+// capitals read as small letters.
+std::uint64_t Hash48(std::string_view name, bool anyCase) noexcept {
   std::uint64_t hash = 14695981039346656037ULL;
   for (const char ch : name) {
-    hash ^= static_cast<unsigned char>(ch);
+    hash ^= static_cast<unsigned char>(anyCase ? core::AsciiLower(ch) : ch);
     hash *= 1099511628211ULL;
   }
   return (hash ^ (hash >> 48U)) & 0xFFFFFFFFFFFFULL;
 }
+
+}  // namespace
+
+std::uint64_t NameHash(std::string_view name) noexcept { return Hash48(name, false); }
+
+std::uint64_t PathHash(std::string_view path) noexcept { return Hash48(path, true); }
 
 }  // namespace bn::epub

@@ -235,8 +235,12 @@ def check_refusals(tool: str, work: Path, book: Path) -> None:
     result = run(tool, "cat", str(book), "no/such/entry")
     expect(result.returncode == 1 and b"not found" in result.stderr,
            f"cat of a missing entry does not report not found: {result.stderr!r}")
-    expect(run(tool, "cat", str(book), "MIMETYPE").returncode == 1,
-           "cat should match names exactly and fail for MIMETYPE")
+    # A name matches in any case of ASCII letters, as a book made where file
+    # names ignore case can write it, and in no other way.
+    result = run(tool, "cat", str(book), "MIMETYPE")
+    expect(result.returncode == 0 and result.stdout == b"application/epub+zip",
+           f"cat of MIMETYPE does not give the entry mimetype: {result.returncode} {result.stderr!r}")
+    expect(run(tool, "cat", str(book), "mimetypes").returncode == 1, "cat of mimetypes gives an entry")
 
     # One byte changed in the middle of an entry's data: that entry fails, and only that one.
     with zipfile.ZipFile(book) as archive:

@@ -334,6 +334,22 @@ def zip_seeds() -> None:
     same.add("twice", b"the second")
     seed("one-name-twice", 2, same.finish())
 
+    # Two names that differ only in case, which the EPUB standard forbids;
+    # one that no other name matches in any case; and two pairs of names that
+    # differ only in a byte that is no ASCII letter, by the bit that makes an
+    # ASCII letter small: "[" and "{", and the last bytes of "é" and "É".
+    # Each pair is in a search's way, since a search begins after the entry
+    # that the last one found.
+    cases = Zip()
+    cases.add("OEBPS/Chapter.xhtml", b"the capital")
+    cases.add("OEBPS/chapter.xhtml", b"the small letter")
+    cases.add("OEBPS/Images/Cover.JPG", b"the only one")
+    cases.add("OEBPS/x[1].xhtml", b"square brackets")
+    cases.add("OEBPS/x{1}.xhtml", b"braces")
+    cases.add("OEBPS/caf\u00e9.xhtml", b"a small accented letter")
+    cases.add("OEBPS/caf\u00c9.xhtml", b"a capital accented letter")
+    seed("one-name-in-two-cases", 2, cases.finish())
+
     odd = Zip()
     odd.add("another-way", text[:40], method=12)  # A compression method that the code does not read.
     odd.add("locked", text[:40], flags=0x0001)  # Marked as encrypted.
@@ -504,6 +520,19 @@ def package_seeds() -> None:
         0x00,
         usual,
         PACKAGE_3.replace(manifest, b"<manifest>\n" + items + b"</manifest>\n<spine>\n" + refs + refs + b"\n</spine>"),
+    )
+
+    # A book made where file names ignore case: the container names the
+    # package, and the package its files, in other cases than the ZIP file
+    # does.
+    made(
+        "paths-in-other-cases",
+        0x00,
+        CONTAINER % b"oebps/Content.OPF",
+        PACKAGE_3.replace(b'href="nav.xhtml"', b'href="NAV.xhtml"')
+        .replace(b'href="cover.jpg"', b'href="Cover.JPG"')
+        .replace(b'href="ch1.xhtml"', b'href="Ch1.XHTML"')
+        .replace(b'href="text/ch2.xhtml"', b'href="Text/CH2.xhtml"'),
     )
 
     # The same kind of book, given as the bytes of a whole ZIP file.

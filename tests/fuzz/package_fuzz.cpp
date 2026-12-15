@@ -33,7 +33,8 @@
 //     finished;
 //   - a book that was read has documents. They and its manifest fit in the
 //     memory the package was given. Each document that is in the ZIP file
-//     can be found again, as the same file, by the name of its entry;
+//     can be found again, as the same file, by the name of its entry, in
+//     any case of its ASCII letters;
 //   - the title, author and language consist of whole characters, with no
 //     line end, tab or two spaces in a row;
 //   - once the package moves its records into memory of exactly the size
@@ -183,6 +184,10 @@ void CheckWhatWasRead(Reading& reading, bool made) {
     const std::size_t place = package.SpineIndexOf(std::string_view(name.data(), length));
     BN_FUZZ_CHECK(place <= i && spine[place].present && spine[place].headerOffset == item.headerOffset,
                   "a document is not found, at its first place, by the name of its own entry");
+    // So does the name in another case of its ASCII letters.
+    bn::fuzz::SwapAsciiCase(std::span(name).first(length));
+    BN_FUZZ_CHECK(package.SpineIndexOf(std::string_view(name.data(), length)) == place,
+                  "a document is not found, at its first place, by the name of its own entry in another case");
   }
   for (const bn::epub::ZipEntry* entry : {package.Cover(), package.Nav(), package.Ncx()}) {
     if (entry != nullptr && made) {

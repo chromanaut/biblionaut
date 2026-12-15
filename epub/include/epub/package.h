@@ -113,8 +113,8 @@ static_assert(sizeof(SpineItem) == sizeof(ZipEntry));
 // The reading has three steps. First, Package reads container.xml to find
 // the package file. Second, it parses the package file: it keeps the title,
 // author and language, and records every file that the manifest lists by
-// two numbers that stand for the file's id and its path (NameHash()), not
-// by the text of either. It matches the spine, which lists ids, against
+// two numbers that stand for the file's id and its path (NameHash() and
+// PathHash()), not by the text of either. It matches the spine, which lists ids, against
 // those numbers. Third, it walks the ZIP file's directory once, and keeps
 // each entry that is a document of the spine, the cover or a table of
 // contents as a ZipEntry. So however the files are ordered in the ZIP file,
@@ -231,9 +231,10 @@ class Package final : private XmlHandler {
   // Which document of the spine the file at `path` is: its index in
   // Spine(). `path` is a path within the book, as ResolveBookPath() returns
   // one, which is how code follows a link in the book to one of its
-  // documents. If the spine lists the file more than once, returns its first
-  // index. Returns kNotInSpine if the spine does not list the file, or if no
-  // book has been read.
+  // documents. `path` names the file in any case of its ASCII letters
+  // (PathHash()). If the spine lists the file more than once, returns its
+  // first index. Returns kNotInSpine if the spine does not list the file, or
+  // if no book has been read.
   std::size_t SpineIndexOf(std::string_view path) const noexcept;
 
   // How many of the manifest's files are pictures: JPEG, PNG, GIF or SVG, by
@@ -252,7 +253,8 @@ class Package final : private XmlHandler {
   };
   // Which picture the file at `path` is. `path` is a path within the book,
   // as ResolveBookPath() returns one, or the name of an entry of the ZIP
-  // file. Where the manifest lists the file more than once, PictureOf()
+  // file, in any case of its ASCII letters (PathHash()). Where the manifest
+  // lists the file more than once, PictureOf()
   // returns the first of those entries that is a picture. It returns no
   // picture if the manifest does not list the file as one, or if no book has
   // been read.

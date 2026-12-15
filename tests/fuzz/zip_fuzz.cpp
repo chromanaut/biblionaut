@@ -18,7 +18,9 @@
 //     call of its size may (MostStorageFor() in fuzz_book.h);
 //   - the directory has no more entries than the file records, and exactly
 //     that many if the target could walk all of it;
-//   - a name that the target saw in the directory is never "not found";
+//   - a name that the target saw in the directory is never "not found",
+//     in any case of its ASCII letters, and what a search finds is an entry
+//     that the directory gives that name, in some case of its ASCII letters;
 //   - a search done in steps (FindStep()) ends as the whole search does,
 //     in no more steps than the directory has entries, plus one, and no
 //     step costs more than three reads of storage. A step of opening a
@@ -40,9 +42,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
+#include "core/text.h"
 #include "epub/book_files.h"
 #include "epub/zip.h"
 #include "fuzz_book.h"
@@ -66,6 +70,17 @@ struct Kept {
   ZipEntry entry;
   std::array<char, kLongestName> name{};
 };
+
+// Whether the directory, as the target's walk saw it, gives `entry` the name
+// `name`, in some case of its ASCII letters.
+bool HasEntryNamed(const std::vector<Kept>& listed, const ZipEntry& entry, std::string_view name) {
+  return std::ranges::any_of(listed, [&entry, name](const Kept& one) {
+    return one.entry.headerOffset == entry.headerOffset && one.entry.compressedSize == entry.compressedSize &&
+           one.entry.size == entry.size && one.entry.crc32 == entry.crc32 && one.entry.method == entry.method &&
+           one.entry.flags == entry.flags && one.entry.nameLength == name.size() &&
+           bn::core::SameButForCase(std::string_view(one.name.data(), one.entry.nameLength), name);
+  });
+}
 
 // Searches for `name` a step at a time, and checks each step against its
 // bound. Returns how the search ended.
@@ -158,7 +173,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return 0;
   }
 
-  // Walks the directory, keeping the first few entries that can be read.
+  // Walks the directory, keeping every entry that can be read and whose
+  // name fits, and the first few of them to look up and read.
+  std::vector<Kept> listed;
   std::vector<Kept> kept;
   std::uint32_t seen = 0;
   ZipStatus walked = ZipStatus::kOk;
@@ -171,8 +188,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     ++seen;
     BN_FUZZ_CHECK(seen <= archive.EntryCount(), "the directory gave more entries than the file says it has");
-    if (walked == ZipStatus::kOk && entry.nameLength <= name.size() && kept.size() < kEntriesRead) {
-      kept.push_back({.entry = entry, .name = name});
+    if (walked == ZipStatus::kOk && entry.nameLength <= name.size()) {
+      listed.push_back({.entry = entry, .name = name});
+      if (kept.size() < kEntriesRead) {
+        kept.push_back({.entry = entry, .name = name});
+      }
     }
   }
   BN_FUZZ_CHECK(walked == ZipStatus::kEnd || walked == ZipStatus::kDamaged,
@@ -193,6 +213,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a name the directory has was looked for and not found");
     if (status == ZipStatus::kOk) {
       BN_FUZZ_CHECK(found.nameLength == wanted.size(), "an entry was found by a name of another length");
+      BN_FUZZ_CHECK(HasEntryNamed(listed, found, wanted),
+                    "an entry was found by a name the directory does not give it");
     }
     // The same search in steps starts after the entry just found, so it may
     // find another entry of that name, or fail at another record.
@@ -202,6 +224,19 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a name the directory has was looked for in steps and not found");
     BN_FUZZ_CHECK(inSteps != ZipStatus::kOk || stepped.nameLength == wanted.size(),
                   "an entry was found in steps by a name of another length");
+    BN_FUZZ_CHECK(inSteps != ZipStatus::kOk || HasEntryNamed(listed, stepped, wanted),
+                  "an entry was found in steps by a name the directory does not give it");
+    // The name with the case of each ASCII letter swapped finds an entry of
+    // that name in some case: this one or another.
+    std::string swapped(wanted);
+    bn::fuzz::SwapAsciiCase(swapped);
+    ZipEntry inAnyCase;
+    const ZipStatus swappedFound = FindInSteps(book, archive, swapped, inAnyCase);
+    BN_FUZZ_CHECK(swappedFound == ZipStatus::kOk || swappedFound == ZipStatus::kDamaged ||
+                      swappedFound == ZipStatus::kUnsupported,
+                  "a name the directory has was looked for in another case and not found");
+    BN_FUZZ_CHECK(swappedFound != ZipStatus::kOk || HasEntryNamed(listed, inAnyCase, swapped),
+                  "an entry was found by a name in another case that the directory does not give it in any case");
 
     std::array<char, kLongestName> local{};
     std::size_t length = 0;

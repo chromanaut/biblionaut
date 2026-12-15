@@ -172,14 +172,15 @@ int Check(OpenZip& zip) {
       bytesIn += entry.compressedSize;
     }
     // The other way to reach an entry: by its name. The lookup must find the
-    // same entry, unless two entries share the name.
+    // same entry, unless another entry has the same name in some case of its
+    // ASCII letters (ZipArchive::Find()).
     if (status == ZipStatus::kOk) {
       ZipEntry found;
       const ZipStatus byName = zip.archive.Find(name, found);
       if (byName != ZipStatus::kOk) {
         status = byName;
       } else if (found.headerOffset != entry.headerOffset) {
-        std::printf("note    another entry has the same name: %s\n", Printable(name).c_str());
+        std::printf("note    another entry has the same name, in some case: %s\n", Printable(name).c_str());
       }
     }
     if (status != ZipStatus::kOk) {

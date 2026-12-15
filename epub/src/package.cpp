@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "core/metrics.h"
+#include "core/text.h"
 #include "core/trace.h"
 #include "epub/trace_ids.h"
 #include "names.h"
@@ -347,7 +348,7 @@ void Package::ManifestItem(const XmlAttributes& attributes) noexcept {
   // An item that declares no media type has the kind that its name ends in.
   const std::string_view resolved(path.data(), length);
   const MediaType kind = type.empty() ? MediaTypeOfPath(resolved) : MediaTypeOf(type);
-  if (!AddItem(NameHash(id), NameHash(resolved), kind, flags)) {
+  if (!AddItem(NameHash(id), PathHash(resolved), kind, flags)) {
     OutOfMemory();
   }
 }
@@ -567,7 +568,7 @@ std::size_t Package::SpineIndexOf(std::string_view path) const noexcept {
   if (spineCount_ == 0 || Reading()) {
     return kNotInSpine;  // No book, a book that could not be read, or a book that has not been read yet.
   }
-  const std::uint64_t hash = NameHash(path);
+  const std::uint64_t hash = PathHash(path);
   const auto low = static_cast<std::uint32_t>(hash);
   const auto high = static_cast<std::uint16_t>(hash >> 32U);
   // Two items can have the same path, and the spine may use either or both
@@ -587,7 +588,7 @@ Package::Picture Package::PictureOf(std::string_view path) const noexcept {
   if (Reading() || status_ != PackageStatus::kOk) {
     return picture;
   }
-  const std::uint64_t hash = NameHash(path);
+  const std::uint64_t hash = PathHash(path);
   const auto low = static_cast<std::uint32_t>(hash);
   const auto high = static_cast<std::uint16_t>(hash >> 32U);
   // Its index is the number of pictures that the manifest lists before it.
@@ -702,7 +703,9 @@ Package::Looked Package::LookFor(std::string_view name, ZipEntry& entry) noexcep
       return Looked::kUnreadable;
     }
     ++looked_;
-    if (candidate.nameLength == name.size() && std::string_view(found.data(), name.size()) == name) {
+    // A name in any case of ASCII letters, as ZipArchive::Find() matches it.
+    if (candidate.nameLength == name.size() &&
+        core::SameButForCase(std::string_view(found.data(), name.size()), name)) {
       if (status == ZipStatus::kUnsupported) {
         return Looked::kUnreadable;  // The entry exists, in a form that this code cannot read.
       }
@@ -921,7 +924,9 @@ void Package::FindFiles() noexcept {
   // many ids the manifest gives the file and however often the spine lists
   // it. Each document and each of the three counts as a comparison, so a
   // step looks at only as many entries as kComparesPerStep allows, and at
-  // least one. If the ZIP file has a name twice, the first entry counts.
+  // least one. A path matches a name in any case of ASCII letters
+  // (PathHash()). If the ZIP file has a name twice, or in two cases, the
+  // first entry counts.
   const std::array<Found*, 3> named = {&cover_, &nav_, &ncx_};
   const auto perEntry = static_cast<std::uint32_t>(spineCount_ + named.size());
   const auto markFound = [this](Item& item) {
@@ -950,7 +955,7 @@ void Package::FindFiles() noexcept {
       return;
     }
     compares_ += perEntry;
-    const std::uint64_t hash = NameHash(std::string_view(name.data(), entry.nameLength));
+    const std::uint64_t hash = PathHash(std::string_view(name.data(), entry.nameLength));
     const auto low = static_cast<std::uint32_t>(hash);
     const auto high = static_cast<std::uint16_t>(hash >> 32U);
     const auto isThisFile = [low, high](const Item& item) { return item.pathLow == low && item.pathHigh == high; };

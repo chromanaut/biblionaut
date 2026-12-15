@@ -16,7 +16,7 @@
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "draw/font.h"
-#include "epub/chapter_import.h"
+#include "epub/import_reason.h"
 #include "hyphenation/built_in.h"
 #include "layout/reading_choices.h"
 #include "log_line.h"

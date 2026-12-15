@@ -2926,16 +2926,11 @@ TEST(ChapterImport, BeginsAfreshAfterAnImportThatFailedWithABlockOpen) {
   EXPECT_EQ(f.Texts(), Strings({"{0/0/3/0/1000}  as written", "text"}));
 }
 
-TEST(ChapterImport, NamesItsStatusesAndReasons) {
+TEST(ChapterImport, NamesItsStatuses) {
   EXPECT_STREQ(bn::epub::ImportStatusName(ImportStatus::kOk), "ok");
   EXPECT_STREQ(bn::epub::ImportStatusName(ImportStatus::kStoreFailed), "store failed");
   EXPECT_STREQ(bn::epub::ImportStatusName(ImportStatus::kTooBig), "too big");
   EXPECT_STREQ(bn::epub::ImportStatusName(ImportStatus::kMisused), "misused");
-  EXPECT_STREQ(bn::epub::ImportReasonName(ImportReason::kNone), "none");
-  EXPECT_STREQ(bn::epub::ImportReasonName(ImportReason::kNoFile), "no file");
-  EXPECT_STREQ(bn::epub::ImportReasonName(ImportReason::kUnreadable), "unreadable");
-  EXPECT_STREQ(bn::epub::ImportReasonName(ImportReason::kNotXml), "not XML");
-  EXPECT_STREQ(bn::epub::ImportReasonName(ImportReason::kNoMemory), "no memory");
 }
 
 TEST(ChapterImport, FillsTheRecordOfADocumentThatIsNotImportedAtAll) {

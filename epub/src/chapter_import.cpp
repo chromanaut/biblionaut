@@ -306,22 +306,6 @@ const char* ImportStatusName(ImportStatus status) noexcept {
   return "?";
 }
 
-const char* ImportReasonName(ImportReason reason) noexcept {
-  switch (reason) {
-    case ImportReason::kNone:
-      return "none";
-    case ImportReason::kNoFile:
-      return "no file";
-    case ImportReason::kUnreadable:
-      return "unreadable";
-    case ImportReason::kNotXml:
-      return "not XML";
-    case ImportReason::kNoMemory:
-      return "no memory";
-  }
-  return "?";
-}
-
 bool ChapterWithoutDocument(const BundleFile& file, BundleChapter& chapter) noexcept {
   chapter = {};
   if ((file.flags & kBundleFilePresent) == 0) {
@@ -334,51 +318,6 @@ bool ChapterWithoutDocument(const BundleFile& file, BundleChapter& chapter) noex
     return true;
   }
   return false;
-}
-
-std::uint16_t PackageChapters::ChapterNumber(std::string_view path, bool& linear) const noexcept {
-  const std::size_t index = package_.SpineIndexOf(path);
-  // Package::kNotInSpine is larger than any number a chapter can have.
-  if (index >= kNoChapterNumber) {
-    return kNoChapterNumber;
-  }
-  linear = package_.Spine()[index].linear;
-  return static_cast<std::uint16_t>(index);
-}
-
-std::uint16_t PackagePictures::PictureNumber(std::string_view path) const noexcept {
-  const Package::Picture picture = package_.PictureOf(path);
-  return picture.index < kSegmentNoPicture ? static_cast<std::uint16_t>(picture.index) : kSegmentNoPicture;
-}
-
-core::ByteSource* PackagePictures::OpenPicture(std::uint16_t /*number*/, core::PictureKind& /*kind*/) noexcept {
-  return nullptr;
-}
-
-core::ByteSource* BundlePictures::OpenPicture(std::uint16_t number, core::PictureKind& kind) noexcept {
-  BundleFile file;
-  if (number >= bundle_.Book().pictures || bundle_.ReadPicture(number, file) != BundleStatus::kOk ||
-      (file.flags & kBundleFilePresent) == 0) {
-    return nullptr;
-  }
-  switch (static_cast<MediaType>(file.kind)) {
-    case MediaType::kJpeg:
-      kind = core::PictureKind::kJpeg;
-      break;
-    case MediaType::kPng:
-      kind = core::PictureKind::kPng;
-      break;
-    case MediaType::kGif:
-      kind = core::PictureKind::kGif;
-      break;
-    case MediaType::kSvg:
-      kind = core::PictureKind::kSvg;
-      break;
-    default:
-      return nullptr;
-  }
-  std::size_t length = 0;
-  return files_.OpenAt(file.entry, path_, length);
 }
 
 // The caller's memory holds the writer's part, then the cascade's, then the

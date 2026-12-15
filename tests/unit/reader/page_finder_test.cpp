@@ -15,7 +15,7 @@
 #include "core/trace_stream.h"
 #include "draw/font.h"
 #include "epub/bundle.h"
-#include "epub/chapter_import.h"
+#include "epub/import_reason.h"
 #include "epub/place_file.h"
 #include "font_image.h"
 #include "layout/chapter_pager.h"

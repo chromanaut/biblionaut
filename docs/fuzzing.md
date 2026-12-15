@@ -437,6 +437,7 @@ For each target, the list below names the code that reads its input, and then wh
   A chapter that the target writes has blocks with their own page-break requests and lengths, drop caps, text, styles, pictures and runs of small blocks.
   The target lays it out with as few records for a page's lines, entries for the page chooser and nodes for the line breaker as the input specifies.
 
+  The target compares the lines and pages of a chapter that it wrote with those of the second implementation that the pager's unit tests use (`tests/support/pager_reference.h`), which holds the whole chapter in memory.
   For a chapter that the target wrote:
 
   - every piece of work ends `kOk`;

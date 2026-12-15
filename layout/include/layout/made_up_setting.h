@@ -21,7 +21,7 @@
 //   - A length is the sum of its three amounts: a proportion of the reader's
 //     text size, a number of pixels, and a proportion of the page's text width.
 //   - The setting holds a book's spacing to the limits that it is given
-//     (layout/chapter_pager.h, SpacingLimits), with the same arithmetic as the
+//     (layout/spacing_limits.h, SpacingLimits), with the same arithmetic as the
 //     setting for an image's faces.
 //   - A block's lines are as wide as the page's text minus the block's left and
 //     right margins, and its first line is also narrower by its indent, each

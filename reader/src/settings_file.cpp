@@ -11,7 +11,7 @@
 #include "core/light.h"
 #include "core/slot_file.h"
 #include "draw/font.h"
-#include "layout/face_setting.h"
+#include "layout/reading_choices.h"
 
 namespace bn::reader {
 

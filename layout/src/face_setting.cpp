@@ -60,45 +60,9 @@ bool TakeCharacter(std::string_view& text, std::uint32_t& codePoint) noexcept {
 
 }  // namespace
 
-const char* JustificationName(Justification justification) noexcept {
-  switch (justification) {
-    case Justification::kRagged:
-      return "ragged";
-    case Justification::kAsTheBook:
-      return "as in the book";
-    case Justification::kJustified:
-      return "justified";
-  }
-  return "as in the book";
-}
-
 std::uint32_t GapCost(std::uint16_t thousandths, std::uint16_t size) noexcept {
   const std::uint64_t gap = (std::uint64_t{size} * FaceMeasure::kUnitsToAPixel * thousandths) / 1000;
   return static_cast<std::uint32_t>(std::min<std::uint64_t>(gap * gap, std::numeric_limits<std::uint32_t>::max()));
-}
-
-const char* BodyClassName(BodyClass body) noexcept {
-  switch (body) {
-    case BodyClass::kUndetermined:
-      return "undetermined";
-    case BodyClass::kSerif:
-      return "serif";
-    case BodyClass::kSans:
-      return "sans";
-  }
-  return "undetermined";
-}
-
-BodyClass BodyClassOf(const epub::BundleTotals& totals) noexcept {
-  if (totals.notImported != 0) {
-    return BodyClass::kUndetermined;
-  }
-  const std::uint64_t unset = totals.classCharacters[ClassNumber(CssFamilyClass::kUnset)];
-  const std::uint64_t serif = totals.classCharacters[ClassNumber(CssFamilyClass::kSerif)];
-  const std::uint64_t sans = totals.classCharacters[ClassNumber(CssFamilyClass::kSans)];
-  // Each count is a count of a book's characters, so the sum of two of them
-  // does not overflow 64 bits.
-  return sans > unset + serif ? BodyClass::kSans : BodyClass::kSerif;
 }
 
 FaceSetting::FaceSetting(draw::FontImage& image, FaceMeasure& measure) noexcept : image_(image), measure_(measure) {}

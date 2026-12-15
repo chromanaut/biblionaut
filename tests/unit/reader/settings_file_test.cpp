@@ -14,7 +14,7 @@
 #include "core/storage.h"
 #include "draw/font.h"
 #include "epub/place_file.h"
-#include "layout/face_setting.h"
+#include "layout/reading_choices.h"
 #include "storage_fakes.h"
 
 namespace {

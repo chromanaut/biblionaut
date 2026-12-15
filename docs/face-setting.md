@@ -6,6 +6,8 @@ The caller that creates a pager passes it an object that answers the pager's que
 `FaceSetting` accepts the reader's choices and reports how wide and how high each block's lines are and where they are placed.
 It also assigns each run of a block's text one of the measure's style numbers, and assigns that number the run's face.
 `bn-pages --fonts` ([A chapter in pages](pages.md)) lays out a chapter with it, and the book viewer ([The book viewer](book-viewer.md)) shows a chapter laid out with it.
+The choices themselves (`ReadingChoices`, and the types of its members) are declared in `layout/reading_choices.h`, which does not include `layout/face_setting.h`.
+So code that only records a choice, such as the reader's settings ([Settings](settings.md)), does not include the setting.
 
 ## What it does
 
@@ -129,7 +131,7 @@ There are three costs:
 - **a hyphen on the line before a paragraph's last line**, or before a line that the text forces to end, in addition.
 
 The setting uses the costs for justified lines in a block whose lines it justifies (`PlaceOf()`), and the costs for ragged lines in every other block.
-The reader's defaults are `kRaggedHyphens` and `kJustifiedHyphens` in `layout/face_setting.h`, and no other code states them:
+The reader's defaults are `kRaggedHyphens` and `kJustifiedHyphens` in `layout/reading_choices.h`, and no other code states them:
 
 | Lines | A hyphen | A hyphen in a row | A hyphen before a last line |
 |---|---|---|---|
@@ -148,7 +150,7 @@ A book's style sheets are written for screens wider and taller than a reader's p
 With text of 30 pixels, a quotation that a browser indents by 40 pixels on each side is indented by 75 panel pixels on each side of the X4's 432, and quotations or lists nested inside one another leave only a few words on a line.
 A chapter that begins 10 ems down the page begins 300 pixels down at that size, two fifths of the X4's page.
 And a book that spaces lines three times their text size apart, or closer together than their letters are high, chose that spacing for a face that the book itself chose.
-So the setting limits a block's record to what a small page can accommodate, by limits that the reader chooses (`ReadingChoices::spacing`, a `layout::SpacingLimits` in `layout/chapter_pager.h`).
+So the setting limits a block's record to what a small page can accommodate, by limits that the reader chooses (`ReadingChoices::spacing`, a `layout::SpacingLimits` in `layout/spacing_limits.h`).
 Every setting, including the made-up rules ([A chapter in pages](pages.md)), limits a book's spacing with the same arithmetic in that header (`CenteredMargins()`, `HeldSides()`, `HeldSpace()`, `HeldLineHeight()`), and each setting receives its limits when its caller creates it or passes it the reader's choices.
 
 - **Each margin** is between zero and its limit, which is a fraction of the page's text width.

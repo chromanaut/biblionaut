@@ -53,7 +53,7 @@ option(BN_WINDOW_CHECK "Check at start that the panel takes windows narrower tha
 option(BN_GRAY_CHECK "Show a picture in the panel's grays at start, in stages, and time the gray pass" OFF)
 
 # For checking, on a device, that the SD card is reliable, and how fast it
-# is (reader/storage_check.h describes the check):
+# is (checks/storage_check.h describes the check):
 #
 #   tools/idf -DBN_STORAGE_CHECK=ON build flash    (back to normal: -DBN_STORAGE_CHECK=OFF)
 #
@@ -62,7 +62,7 @@ option(BN_GRAY_CHECK "Show a picture in the panel's grays at start, in stages, a
 option(BN_STORAGE_CHECK "Put the SD card through its paces at start and at each press of Power" OFF)
 
 # For checking, on a device, that books can be read from the card, and how
-# fast (reader/book_check.h describes the check):
+# fast (checks/book_check.h describes the check):
 #
 #   tools/idf -DBN_BOOK_CHECK=ON build flash    (back to normal: -DBN_BOOK_CHECK=OFF)
 #
@@ -80,7 +80,7 @@ option(BN_BOOK_CHECK_BRIEF "With BN_BOOK_CHECK: open every book and read none th
 
 # For timing, on a device, the line breaker, the hyphenator and the
 # paragraph setter, and laying out the text on the card in lines
-# (reader/layout_check.h describes the check):
+# (checks/layout_check.h describes the check):
 #
 #   tools/idf -DBN_LAYOUT_CHECK=ON build flash    (back to normal: -DBN_LAYOUT_CHECK=OFF)
 #
@@ -93,7 +93,7 @@ option(BN_LAYOUT_CHECK "Time the layout code, and set the text on the SD card, a
 
 # For timing, on a device, the pages of books: the chapter pager lays out
 # every chapter of the bundles in /.biblionaut/bundles on the SD card in pages, in each
-# way that a person reading can arrive at a page (reader/pages_check.h
+# way that a person reading can arrive at a page (checks/pages_check.h
 # describes the check):
 #
 #   tools/idf -DBN_PAGES_CHECK=ON build flash    (back to normal: -DBN_PAGES_CHECK=OFF)
@@ -106,7 +106,7 @@ option(BN_PAGES_CHECK "Set the chapters of the bundles on the SD card in pages, 
 
 # For importing, on a device, the books on its card: the check makes a
 # bundle of every EPUB under /books on the SD card, and imports, times and
-# reads back every chapter of it (reader/import_check.h describes the check):
+# reads back every chapter of it (checks/import_check.h describes the check):
 #
 #   tools/idf -DBN_IMPORT_CHECK=ON build flash    (back to normal: -DBN_IMPORT_CHECK=OFF)
 #
@@ -220,7 +220,7 @@ set(BN_FONTS_IMAGE "" CACHE FILEPATH "The fonts image that the target fonts-flas
 option(BN_PARTITION_CHECK "Fill the fonts partition with a pattern when flashing, and check it at start" OFF)
 
 # For finding out, on a device, what its battery is used for
-# (reader/power_check.h describes the record): a firmware that keeps a
+# (checks/power_check.h describes the record): a firmware that keeps a
 # record on the SD card, in /biblionaut-power, and spends its idle time in
 # the named way. `awake` is the firmware as it normally is; `light` sleeps
 # between turns of its loop; `clock` lowers its clock instead.

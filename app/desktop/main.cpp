@@ -10,15 +10,15 @@
 #include <thread>
 
 #include "app/default_services.h"
+#include "checks/power_check.h"
+#include "checks/setup.h"
 #include "core/heap.h"
 #include "desktop/panel_window.h"
 #include "desktop/sim_display.h"
 #include "desktop/sim_power.h"
 #include "hw/platform.h"
 #include "reader/app.h"
-#include "reader/checks.h"
 #include "reader/drawing_viewer.h"
-#include "reader/power_check.h"
 #include "reader/viewers.h"
 
 namespace {
@@ -117,7 +117,7 @@ bool NumberFrom(const char* name, std::uint64_t otherwise, std::uint64_t& value)
 
 // Reads the settings that BN_POWER_CHECK and its companion variables
 // specify. Returns false if one of them cannot be parsed.
-bool PowerCheckSettings(const char* mode, bn::reader::PowerCheck::Settings& settings) {
+bool PowerCheckSettings(const char* mode, bn::checks::PowerCheck::Settings& settings) {
   const std::string_view name(mode);
   if (name == "awake") {
     settings.mode = bn::core::PowerMode::kAwake;
@@ -195,7 +195,7 @@ struct Checks {
   // The power check, which records what the battery is used for, and its
   // settings.
   bool power = false;
-  bn::reader::PowerCheck::Settings powerSettings;
+  bn::checks::PowerCheck::Settings powerSettings;
 };
 
 // How long the application runs: until the window is closed, or until a
@@ -220,19 +220,19 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
     bn::hw::CheckPanelPlanes();
   }
   if (checks.storage) {
-    bn::reader::CheckStorage(app);
+    bn::checks::CheckStorage(app);
   }
   if (checks.books) {
-    bn::reader::CheckBooks(app, checks.booksBrief);
+    bn::checks::CheckBooks(app, checks.booksBrief);
   }
   if (checks.layout) {
-    bn::reader::CheckLayout(app);
+    bn::checks::CheckLayout(app);
   }
   if (checks.pages) {
-    bn::reader::CheckPages(app);
+    bn::checks::CheckPages(app);
   }
   if (checks.import) {
-    bn::reader::CheckImport(app, checks.importFolder);
+    bn::checks::CheckImport(app, checks.importFolder);
   }
   if (checks.drawings) {
     bn::reader::ViewDrawings(app, bn::reader::DrawingViewer::kFolder, checks.drawingTour);
@@ -249,7 +249,7 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
                          checks.lines);
   }
   if (checks.power) {
-    bn::reader::CheckPower(app, checks.powerSettings);
+    bn::checks::CheckPower(app, checks.powerSettings);
   }
   app.Start();
   while (!limit.Over()) {

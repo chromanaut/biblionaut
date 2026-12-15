@@ -1,4 +1,4 @@
-#include "reader/pages_check.h"
+#include "checks/pages_check.h"
 
 #include <gtest/gtest.h>
 
@@ -38,6 +38,7 @@
 
 namespace {
 
+using bn::checks::PagesCheck;
 using bn::core::BlockFile;
 using bn::core::OpenMode;
 using bn::core::StorageStatus;
@@ -56,7 +57,6 @@ using bn::layout::PageDigest;
 using bn::layout::PageFromBottom;
 using bn::layout::PagerStatus;
 using bn::layout::ParagraphSetter;
-using bn::reader::PagesCheck;
 using bn::test::FakeStorage;
 using bn::test::MadeUpChapter;
 using bn::test::OneLongParagraph;

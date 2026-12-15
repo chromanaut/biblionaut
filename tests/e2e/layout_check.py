@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the layout check, run by CTest.
 
-A device runs the layout check (reader/layout_check.h) to measure how long
+A device runs the layout check (checks/layout_check.h) to measure how long
 the layout code takes there, and whether it lays out the text on its card
 in the same lines as the desktop does. Here the desktop application runs it
 over a folder that stands in for the card, and the test compares the

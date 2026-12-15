@@ -252,7 +252,6 @@ bn_add_unit_test(reader_tests
     unit/reader/actions_test.cpp
     unit/reader/app_test.cpp
     unit/reader/battery_level_test.cpp
-    unit/reader/book_check_test.cpp
     unit/reader/book_importer_test.cpp
     unit/reader/book_shelf_test.cpp
     unit/reader/book_viewer_test.cpp
@@ -262,20 +261,15 @@ bn_add_unit_test(reader_tests
     unit/reader/drawing_viewer_test.cpp
     unit/reader/glyph_panel_test.cpp
     unit/reader/gray_rows_test.cpp
-    unit/reader/import_check_test.cpp
-    unit/reader/layout_check_test.cpp
     unit/reader/menu_drawer_test.cpp
     unit/reader/menu_test.cpp
     unit/reader/page_count_test.cpp
     unit/reader/page_drawer_test.cpp
     unit/reader/page_finder_test.cpp
     unit/reader/page_pictures_test.cpp
-    unit/reader/pages_check_test.cpp
     unit/reader/pattern_viewer_test.cpp
-    unit/reader/power_check_test.cpp
     unit/reader/settings_file_test.cpp
     unit/reader/shelf_importer_test.cpp
-    unit/reader/storage_check_test.cpp
     unit/reader/text_viewer_test.cpp
   LIBS bn_reader bn_hw)
 # The screens' tests show what they draw through the hardware layer's panel
@@ -283,16 +277,33 @@ bn_add_unit_test(reader_tests
 # not link the hardware layer, so the tests link it themselves. The test of
 # the services that the entry points pass the application includes the
 # header that the entry points share (app/include), and needs the hardware
-# layer too. The tests also use draw, epub, layout and the built-in
-# hyphenation tables directly, all of which bn_reader passes on: the pattern
-# viewer's tests compare what reaches the panel with the picture from draw,
-# the book check's tests use epub's ZIP reader, the layout check's tests lay
-# out the text a second time with layout's paragraph setter, the book
-# viewer's tests use epub's writers of a bundle and of a chapter's segment,
-# and the pages check's tests pass it tables in the form of the built-in
-# tables. The book check's tests make their ZIP files with zlib.
+# layer too. The tests also use draw, epub and layout directly, all of which
+# bn_reader passes on: the pattern viewer's tests compare what reaches the
+# panel with the picture from draw, and the book viewer's tests use epub's
+# writers of a bundle and of a chapter's segment. The tests that make a ZIP
+# file or a PNG, and the settings file's tests, use zlib.
 target_include_directories(reader_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/include)
 target_link_libraries(reader_tests PRIVATE ZLIB::ZLIB)
+
+bn_add_unit_test(checks_tests
+  SOURCES
+    unit/checks/book_check_test.cpp
+    unit/checks/import_check_test.cpp
+    unit/checks/layout_check_test.cpp
+    unit/checks/pages_check_test.cpp
+    unit/checks/power_check_test.cpp
+    unit/checks/setup_test.cpp
+    unit/checks/storage_check_test.cpp
+  LIBS bn_checks bn_hw)
+# The tests of the checks' setup run each check in the application, over the
+# fixture that the application's own tests use (support/app_fixture.h),
+# whose panel is the hardware layer's. The tests also use epub, layout and
+# the built-in hyphenation tables directly, all of which bn_checks passes
+# on: the book check's tests use epub's ZIP reader, the layout check's tests
+# lay out the text a second time with layout's paragraph setter, and the
+# pages check's tests pass it tables in the form of the built-in tables. The
+# book check's tests make their ZIP files with zlib.
+target_link_libraries(checks_tests PRIVATE ZLIB::ZLIB)
 
 bn_add_unit_test(tools_tests
   SOURCES

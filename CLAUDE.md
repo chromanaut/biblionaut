@@ -89,7 +89,7 @@ To run one test, run its test program directly, or name it to CTest:
 ctest --preset host -R e2e.BookCheck
 ```
 
-The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, `hw_tests`, `reader_tests`, `tools_tests` and `thread_tests`, in `build/host/tests/`.
+The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, `hw_tests`, `reader_tests`, `checks_tests`, `tools_tests` and `thread_tests`, in `build/host/tests/`.
 `thread_tests` holds the tests that start threads; the `threads` preset builds it alone, with ThreadSanitizer (below).
 The end-to-end tests are named `e2e.*`; most are Python scripts in `tests/e2e/`, and CMake registers them only if it finds Python 3 at configure time.
 The fuzz targets are `fuzz_*` in `build/host/tests/fuzz/`; in these builds, the tests named `fuzz.*` run each target over the inputs kept for it in `tests/fuzz/inputs/`.
@@ -226,8 +226,9 @@ The check requires every setting that a defaults file names to have that file's 
 ### Parts and their dependencies
 
 ```
-app     ->  reader, hw            (the entry points)
-reader  ->  layout, draw, epub    (never hw)
+app     ->  checks, reader, hw    (the entry points)
+checks  ->  reader, layout, draw, epub
+reader  ->  layout, draw, epub    (never hw, never checks)
 layout  ->  draw, epub
 epub, layout, draw  ->  core        (never hw)
 hw                  ->  core
@@ -245,6 +246,7 @@ Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 `core` defines the interfaces through which everything else reaches the outside world (`Clock`, `Storage`, `Display`, `Input`, `Power`, `Light`, `ByteSource`, `ByteSink`, `ByteMap`, `CrashStore`, `MemoryProbe`).
 `reader::App` receives them in a `Services` struct: the entry points pass the linked hardware layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`), and tests pass the fakes in `tests/support/`.
 `reader` does not link `hw`: its code reaches the hardware only through that struct.
+The device checks are a part of their own (`checks/`, namespace `bn::checks`), which uses `reader`; `reader` names no check, and runs the checks an entry point gives it (`checks/setup.h`) only through `reader::DeviceCheck`.
 
 ### Rules for the portable parts
 
@@ -262,9 +264,9 @@ Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
   A function that also returns a value should return `std::expected` of the value and the status (`PlaceFile::Read`); most existing ones fill in a reference parameter instead.
   Never trust input from a book or a card: any sequence of bytes must end in a status.
 
-`reader`, `hw`, the tools and the tests may use the heap and the allocating standard types where that is simpler.
+`reader`, `checks`, `hw`, the tools and the tests may use the heap and the allocating standard types where that is simpler.
 `new (std::nothrow)` behaves as documented (see `core/heap.h`).
-The function that sets up a check or a viewer for `reader::App` (`reader/checks.h`, `reader/viewers.h`) allocates it as one block of the device's heap, which a `static_assert` in `app/firmware/main/app_main.cpp` limits to 128 KiB; the check or viewer allocates anything more it needs separately (`docs/checks.md`, The largest block the heap can allocate).
+The function that sets up a check or a viewer for `reader::App` (`checks/setup.h`, `reader/viewers.h`) allocates it as one block of the device's heap, which a `static_assert` in `app/firmware/main/app_main.cpp` limits to 128 KiB; the check or viewer allocates anything more it needs separately (`docs/checks.md`, The largest block the heap can allocate).
 
 ### How a book is read
 

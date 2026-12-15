@@ -10,8 +10,8 @@
 # a firmware build, this script looks in their static libraries for the
 # undefined symbols that such a call leaves.
 #
-# This script does not check the rest of the firmware (reader, hw, the entry
-# point). A throw there is still a crash, but that code may use the
+# This script does not check the rest of the firmware (reader, checks, hw,
+# the entry point). A throw there is still a crash, but that code may use the
 # constructs above.
 #
 #   tools/idf build && tools/check-firmware-symbols.sh

@@ -1,9 +1,11 @@
-#include "reader/book_check.h"
+#include "checks/book_check.h"
 
 #include <algorithm>
 #include <cstring>
 #include <new>
 
+#include "added.h"
+#include "checks/setup.h"
 #include "core/checksum.h"
 #include "core/fixed_text.h"
 #include "core/metrics.h"
@@ -14,11 +16,12 @@
 #include "epub/css_rules.h"
 #include "epub/package_digest.h"
 #include "epub/sheets_digest.h"
-#include "log_line.h"
+#include "reader/app.h"
 #include "reader/card_paths.h"
+#include "reader/log_line.h"
 #include "reader/trace_ids.h"
 
-namespace bn::reader {
+namespace bn::checks {
 
 namespace {
 
@@ -52,24 +55,24 @@ constexpr std::size_t kChecksumRounds = BookCheck::kChecksumBytes / BookCheck::k
 
 // Adds "card ... ; inflating ... ; total ... ms.", the times for one book or
 // for all of them, to `line`.
-void AddTimes(LogLine& line, const BookCheck::Figures& figures) noexcept {
+void AddTimes(reader::LogLine& line, const BookCheck::Figures& figures) noexcept {
   line.Text("card ")
       .Number(figures.storageUs / 1000)
       .Text(" ms for ")
       .Count(figures.reads, " read of ", " reads of ")
       .Number(figures.readBytes)
       .Text(" bytes (")
-      .Number(KbPerSecond(figures.readBytes, figures.storageUs))
+      .Number(reader::KbPerSecond(figures.readBytes, figures.storageUs))
       .Text(" KB/s); inflating ")
       .Number(figures.inflateUs / 1000)
       .Text(" ms: ")
       .Number(figures.inflatedIn)
       .Text(" bytes in (")
-      .Number(KbPerSecond(figures.inflatedIn, figures.inflateUs))
+      .Number(reader::KbPerSecond(figures.inflatedIn, figures.inflateUs))
       .Text(" KB/s), ")
       .Number(figures.inflatedOut)
       .Text(" out (")
-      .Number(KbPerSecond(figures.inflatedOut, figures.inflateUs))
+      .Number(reader::KbPerSecond(figures.inflatedOut, figures.inflateUs))
       .Text(" KB/s); total ")
       .Number(figures.workUs / 1000)
       .Text(" ms.");
@@ -81,7 +84,7 @@ void AddTimes(LogLine& line, const BookCheck::Figures& figures) noexcept {
 // The line for all books has no single checksum. Instead it reports how
 // much of what the parser found the check itself checksummed, and the
 // memory gets a separate line.
-void AddXml(LogLine& line, const BookCheck::Figures& figures, const std::uint32_t* checksum) noexcept {
+void AddXml(reader::LogLine& line, const BookCheck::Figures& figures, const std::uint32_t* checksum) noexcept {
   line.Text("XML: ")
       .Count(figures.xmlDocuments, " document, ", " documents, ")
       .Number(figures.xmlBytes)
@@ -93,7 +96,7 @@ void AddXml(LogLine& line, const BookCheck::Figures& figures, const std::uint32_
   line.Text("; parsing ")
       .Number(figures.xmlUs / 1000)
       .Text(" ms (")
-      .Number(KbPerSecond(figures.xmlBytes, figures.xmlUs))
+      .Number(reader::KbPerSecond(figures.xmlBytes, figures.xmlUs))
       .Text(" KB/s); ");
   if (checksum != nullptr) {
     line.Text("most memory ").Number(figures.xmlMostMemory);
@@ -110,7 +113,7 @@ void AddXml(LogLine& line, const BookCheck::Figures& figures, const std::uint32_
 }
 
 // How the documents' use of the parser's memory was spread.
-void AddXmlMemory(LogLine& line, const BookCheck::Figures& figures) noexcept {
+void AddXmlMemory(reader::LogLine& line, const BookCheck::Figures& figures) noexcept {
   line.Text("XML memory: the most a document used ")
       .Number(figures.xmlMostMemory)
       .Text(" bytes; documents over 8 KB: ")
@@ -124,7 +127,7 @@ void AddXmlMemory(LogLine& line, const BookCheck::Figures& figures) noexcept {
 
 // Adds "... ms: card ... ms for ... reads of ... bytes", the cost of a
 // piece of reading, to `line`.
-void AddCost(LogLine& line, std::uint64_t allUs, std::uint64_t storageUs, std::uint32_t reads,
+void AddCost(reader::LogLine& line, std::uint64_t allUs, std::uint64_t storageUs, std::uint32_t reads,
              std::uint64_t readBytes) noexcept {
   line.Number(allUs / 1000)
       .Text(" ms: card ")
@@ -136,25 +139,25 @@ void AddCost(LogLine& line, std::uint64_t allUs, std::uint64_t storageUs, std::u
 }
 
 // The cost of reading one package, or all of them.
-void AddPackageCost(LogLine& line, const BookCheck::Figures& figures) noexcept {
+void AddPackageCost(reader::LogLine& line, const BookCheck::Figures& figures) noexcept {
   AddCost(line, figures.packageUs, figures.packageStorageUs, figures.packageReads, figures.packageReadBytes);
 }
 
 // The same for one table of contents, or all of them.
-void AddTocCost(LogLine& line, const BookCheck::Figures& figures) noexcept {
+void AddTocCost(reader::LogLine& line, const BookCheck::Figures& figures) noexcept {
   AddCost(line, figures.tocUs, figures.tocStorageUs, figures.tocReads, figures.tocReadBytes);
 }
 
 // The same for finding the sheets of one book's documents, or of all of
 // them.
-void AddStylesCost(LogLine& line, const BookCheck::Figures& figures) noexcept {
+void AddStylesCost(reader::LogLine& line, const BookCheck::Figures& figures) noexcept {
   AddCost(line, figures.stylesUs, figures.stylesStorageUs, figures.stylesReads, figures.stylesReadBytes);
 }
 
 // "... documents, ... sheets given, ... read, ... with rules of their
 // own": the sheets that the documents of one book, or of all books,
 // received.
-void AddStylesCounts(LogLine& line, const BookCheck::Figures& figures) noexcept {
+void AddStylesCounts(reader::LogLine& line, const BookCheck::Figures& figures) noexcept {
   line.Count(figures.stylesGiven, " sheet given, ", " sheets given, ")
       .Number(figures.stylesRead)
       .Text(" read, ")
@@ -163,7 +166,7 @@ void AddStylesCounts(LogLine& line, const BookCheck::Figures& figures) noexcept 
 }
 
 // What was wrong with the documents themselves, if anything was.
-void AddStylesAmiss(LogLine& line, const BookCheck::Figures& figures) noexcept {
+void AddStylesAmiss(reader::LogLine& line, const BookCheck::Figures& figures) noexcept {
   if (figures.stylesUnopened != 0) {
     line.Text(" Not opened: ").Number(figures.stylesUnopened).Text(".");
   }
@@ -185,7 +188,7 @@ void SendStylesLeftOut(core::TraceStream& stream, const BookCheck::Figures& figu
     if (figures.stylesLeftOut[kind] == 0) {
       continue;
     }
-    LogLine line;
+    reader::LogLine line;
     begin(line);
     line.Text("styles: left out ")
         .Number(figures.stylesLeftOut[kind])
@@ -200,7 +203,7 @@ void SendStylesLeftOut(core::TraceStream& stream, const BookCheck::Figures& figu
 // in quotation marks, and cut to `Room` bytes at a character, followed by
 // "...", if it is longer. If the book has no such name, adds that it has none.
 template <std::size_t Room>
-void AddName(LogLine& line, std::string_view what, std::string_view name) noexcept {
+void AddName(reader::LogLine& line, std::string_view what, std::string_view name) noexcept {
   if (name.empty()) {
     line.Text("no ").Text(what);
     return;
@@ -538,9 +541,9 @@ void BookCheck::TimeChecksum() noexcept {
   if (count_ < kChecksumRounds) {
     return;
   }
-  const std::uint64_t rate = KbPerSecond(kChecksumBytes, checksumUs_);
-  checksumKbPerSecond.Set(Clamped(rate));
-  LogLine line;
+  const std::uint64_t rate = reader::KbPerSecond(kChecksumBytes, checksumUs_);
+  checksumKbPerSecond.Set(reader::Clamped(rate));
+  reader::LogLine line;
   line.Text("book check: checksumming ")
       .Number(kChecksumBytes)
       .Text(" bytes in memory took ")
@@ -553,7 +556,7 @@ void BookCheck::TimeChecksum() noexcept {
 }
 
 void BookCheck::OpenDirectory() noexcept {
-  const std::string_view directory = inTopDirectory_ ? kTopDirectory : kBooksFolder;
+  const std::string_view directory = inTopDirectory_ ? kTopDirectory : reader::kBooksFolder;
   const StorageStatus status = meter_.OpenDirectory(directory, listings_[0]);
   if (status == StorageStatus::kNotFound && !inTopDirectory_) {
     (void)stream_.SendText("book check: there is no /books. Looking in the top directory.");
@@ -561,7 +564,7 @@ void BookCheck::OpenDirectory() noexcept {
     return;
   }
   if (status != StorageStatus::kOk) {
-    LogLine line;
+    reader::LogLine line;
     line.Text("book check: FAILED. The check cannot list ")
         .Text(directory)
         .Text(": ")
@@ -591,7 +594,7 @@ void BookCheck::OpenFolder() noexcept {
   const std::string_view folder(path_.data(), prefixLengths_[1] - 1);
   const StorageStatus status = meter_.OpenDirectory(folder, listings_[1]);
   if (status != StorageStatus::kOk) {
-    LogLine line;
+    reader::LogLine line;
     line.Text("book check: FAILED. The check cannot list ")
         .Text(folder)
         .Text(": ")
@@ -615,7 +618,7 @@ void BookCheck::NextBook() noexcept {
   core::FileInfo info;
   const StorageStatus status = meter_.NextInDirectory(listings_[depth_], name, length, info);
   if (status != StorageStatus::kOk) {
-    LogLine line;
+    reader::LogLine line;
     line.Text("book check: FAILED. The listing stopped: ").Text(core::StorageStatusName(status));
     (void)stream_.SendText(line.View());
     Finish(false);
@@ -654,7 +657,7 @@ void BookCheck::NextBook() noexcept {
   }
   // A file whose name begins with a dot is hidden, like the `._` files
   // that a Mac writes beside each file it copies to a card.
-  if (!IsBookName(found)) {
+  if (!reader::IsBookName(found)) {
     return;
   }
   pathLength_ = prefixLength + length;
@@ -674,7 +677,7 @@ void BookCheck::NextBook() noexcept {
   tocChecksum_ = 0;
   stylesChecksum_ = 0;
   bookBeganTrace_ = BN_TRACE_NOW();
-  LogLine line;
+  reader::LogLine line;
   line.Text("book ").Number(books_).Text(": ").Number(bookSize_).Text(" bytes, ").Text(Path());
   (void)stream_.SendText(line.View());
   MoveTo(Step::kReadPackage);
@@ -688,7 +691,7 @@ void BookCheck::LookInTopDirectoryOrFinish() noexcept {
     return;
   }
   if (foldersPassedOver_ != 0) {
-    LogLine passedOver;
+    reader::LogLine passedOver;
     passedOver.Text("book check: skipped ")
         .Count(foldersPassedOver_, " folder", " folders")
         .Text(" inside a folder: the check looks only one level down.");
@@ -699,7 +702,7 @@ void BookCheck::LookInTopDirectoryOrFinish() noexcept {
     Finish(false);
     return;
   }
-  LogLine line;
+  reader::LogLine line;
   line.Text("book check: ").Text(failedBooks_ == 0 ? "passed. " : "FAILED. ");
   if (failedBooks_ != 0) {
     line.Number(failedBooks_).Text(" of ");
@@ -718,23 +721,23 @@ void BookCheck::LookInTopDirectoryOrFinish() noexcept {
         .Number(totals_.bytesIn)
         .Text(" in the files.");
     (void)stream_.SendText(line.View());
-    LogLine times;
+    reader::LogLine times;
     times.Text("book check: ");
     AddTimes(times, totals_);
     (void)stream_.SendText(times.View());
   }
   if (totals_.xmlDocuments != 0) {
-    LogLine xml;
+    reader::LogLine xml;
     xml.Text("book check: ");
     AddXml(xml, totals_, nullptr);
     (void)stream_.SendText(xml.View());
-    LogLine memory;
+    reader::LogLine memory;
     memory.Text("book check: ");
     AddXmlMemory(memory, totals_);
     (void)stream_.SendText(memory.View());
   }
   if (totals_.packagesRead + totals_.packagesNotRead != 0) {
-    LogLine packages;
+    reader::LogLine packages;
     packages.Text("book check: packages: ").Number(totals_.packagesRead).Text(" read; ");
     AddPackageCost(packages, totals_);
     packages.Text("; the slowest book ")
@@ -748,7 +751,7 @@ void BookCheck::LookInTopDirectoryOrFinish() noexcept {
     (void)stream_.SendText(packages.View());
   }
   if (totals_.tocsRead + totals_.tocsNone + totals_.tocsNotRead != 0) {
-    LogLine contents;
+    reader::LogLine contents;
     contents.Text("book check: contents: ")
         .Number(totals_.tocsRead)
         .Text(" read (")
@@ -766,7 +769,7 @@ void BookCheck::LookInTopDirectoryOrFinish() noexcept {
     (void)stream_.SendText(contents.View());
   }
   if (totals_.stylesBooks != 0) {
-    LogLine styles;
+    reader::LogLine styles;
     styles.Text("book check: styles: ")
         .Count(totals_.stylesDocuments, " document of ", " documents of ")
         .Count(totals_.stylesBooks, " book, ", " books, ");
@@ -785,11 +788,11 @@ void BookCheck::LookInTopDirectoryOrFinish() noexcept {
         .Number(totals_.stylesNamesBytes)
         .Text(" bytes.");
     (void)stream_.SendText(styles.View());
-    SendStylesLeftOut(stream_, totals_, [](LogLine& begun) { begun.Text("book check: "); });
+    SendStylesLeftOut(stream_, totals_, [](reader::LogLine& begun) { begun.Text("book check: "); });
   } else if (!brief_ && styles_ == nullptr) {
     (void)stream_.SendText("book check: styles: NOT READ: no memory for them.");
   }
-  LogLine opening;
+  reader::LogLine opening;
   opening.Text("book check: files opened ")
       .Count(totals_.opens, " time in ", " times in ")
       .Number(totals_.openUs / 1000)
@@ -797,7 +800,7 @@ void BookCheck::LookInTopDirectoryOrFinish() noexcept {
       .Number(totals_.openLongestUs)
       .Text(" us.");
   (void)stream_.SendText(opening.View());
-  LogLine places;
+  reader::LogLine places;
   places.Text("book check: places: ")
       .Count(totals_.placeReads, " read in ", " reads in ")
       .Number(totals_.placeUs / 1000)
@@ -805,7 +808,7 @@ void BookCheck::LookInTopDirectoryOrFinish() noexcept {
       .Number(totals_.placeLongestUs)
       .Text(" us.");
   (void)stream_.SendText(places.View());
-  LogLine longest;
+  reader::LogLine longest;
   longest.Text("book check: the longest step: ").Number(longestStepUs_).Text(" us, ").Text(LongestStepName()).Text(".");
   (void)stream_.SendText(longest.View());
   Finish(failedBooks_ == 0);
@@ -852,7 +855,7 @@ void BookCheck::ReadPackage() noexcept {
   // The function reuses one line for everything it logs, one after
   // another: its own stack frame lies under everything that reading the
   // package put on the stack.
-  LogLine line;
+  reader::LogLine line;
   if (read != epub::PackageStatus::kOk) {
     MoveTo(Step::kReadPlaces);
     book_.packagesNotRead = 1;
@@ -948,7 +951,7 @@ void BookCheck::ReadToc() noexcept {
   MoveTo(styles_ != nullptr ? Step::kReadStyles : Step::kReadPlaces);
   book_.tocLongestUs = book_.tocUs;
   const epub::TocStatus status = toc_.Status();
-  LogLine line;
+  reader::LogLine line;
   line.Text("book ").Number(books_).Text(": contents: ");
   if (status == epub::TocStatus::kNoToc) {
     book_.tocsNone = 1;
@@ -1067,7 +1070,7 @@ void BookCheck::ReadStyles() noexcept {
 }
 
 void BookCheck::SayStyles() noexcept {
-  LogLine line;
+  reader::LogLine line;
   line.Text("book ").Number(books_).Text(": styles: ").Count(book_.stylesDocuments, " document, ", " documents, ");
   AddStylesCounts(line, book_);
   line.Text("; checksum ").Hex8(stylesChecksum_).Text(".");
@@ -1088,7 +1091,7 @@ void BookCheck::SayStyles() noexcept {
   (void)stream_.SendText(line.View());
 
   const std::uint32_t book = books_;
-  SendStylesLeftOut(stream_, book_, [book](LogLine& begun) { begun.Text("book ").Number(book).Text(": "); });
+  SendStylesLeftOut(stream_, book_, [book](reader::LogLine& begun) { begun.Text("book ").Number(book).Text(": "); });
 }
 
 void BookCheck::ReadPlaces() noexcept {
@@ -1115,7 +1118,7 @@ void BookCheck::ReadPlaces() noexcept {
     ++count_;
     return;
   }
-  LogLine line;
+  reader::LogLine line;
   line.Text("book ")
       .Number(books_)
       .Text(": places: ")
@@ -1272,11 +1275,11 @@ void BookCheck::EndBook() noexcept {
   CloseBook();
   const bool sound = book_.failedEntries == 0;
   if (brief_) {
-    LogLine line;
+    reader::LogLine line;
     line.Text("book ").Number(books_).Text(": ok. Not read through.");
     (void)stream_.SendText(line.View());
   } else {
-    LogLine line;
+    reader::LogLine line;
     line.Text("book ").Number(books_).Text(sound ? ": ok. " : ": FAILED. ");
     if (!sound) {
       line.Number(book_.failedEntries).Text(" of ");
@@ -1293,7 +1296,7 @@ void BookCheck::EndBook() noexcept {
       line.Text(" First to fail: entry ").Number(firstFailedEntry_).Text(", ").Text(epub::ZipStatusName(firstFailure_));
     }
     (void)stream_.SendText(line.View());
-    LogLine times;
+    reader::LogLine times;
     times.Text("book ").Number(books_).Text(": ");
     AddTimes(times, book_);
     (void)stream_.SendText(times.View());
@@ -1304,7 +1307,7 @@ void BookCheck::EndBook() noexcept {
   book_.opens = meter_.Now().opens - bookBegan_.opens;
   book_.openUs = meter_.Now().openUs - bookBegan_.openUs;
   book_.openLongestUs = meter_.TakeLongestOpenUs();
-  LogLine opening;
+  reader::LogLine opening;
   opening.Text("book ")
       .Number(books_)
       .Text(": opened ")
@@ -1320,7 +1323,7 @@ void BookCheck::EndBook() noexcept {
   book_.xmlEventBytes = digest_.Bytes();
   xmlChecksum_ = digest_.Checksum();
   if (book_.xmlDocuments != 0) {
-    LogLine xml;
+    reader::LogLine xml;
     xml.Text("book ").Number(books_).Text(": ");
     AddXml(xml, book_, &xmlChecksum_);
     (void)stream_.SendText(xml.View());
@@ -1330,7 +1333,7 @@ void BookCheck::EndBook() noexcept {
   if (!sound) {
     ++failedBooks_;
   }
-  BN_TRACE_TOP_SPAN_SINCE(kSpanBookCheckBook, bookBeganTrace_, sound ? 1 : 0);
+  BN_TRACE_TOP_SPAN_SINCE(reader::kSpanBookCheckBook, bookBeganTrace_, sound ? 1 : 0);
   MoveTo(Step::kNextBook);
 }
 
@@ -1344,11 +1347,11 @@ void BookCheck::EntryFailed(std::uint32_t number, ZipStatus status) noexcept {
 
 void BookCheck::BookFailed(std::string_view why) noexcept {
   CloseBook();
-  LogLine line;
+  reader::LogLine line;
   line.Text("book ").Number(books_).Text(": FAILED. The check cannot read it: ").Text(why);
   (void)stream_.SendText(line.View());
   ++failedBooks_;
-  BN_TRACE_TOP_SPAN_SINCE(kSpanBookCheckBook, bookBeganTrace_, 0);
+  BN_TRACE_TOP_SPAN_SINCE(reader::kSpanBookCheckBook, bookBeganTrace_, 0);
   MoveTo(Step::kNextBook);
 }
 
@@ -1377,12 +1380,17 @@ void BookCheck::Finish(bool passed) noexcept {
   step_ = Step::kNone;
   bookCheck.Set(passed ? 1 : 0);
   bookCheckBooks.Set(books_);
-  inflateKbPerSecond.Set(Clamped(KbPerSecond(totals_.inflatedOut, totals_.inflateUs)));
-  xmlKbPerSecond.Set(Clamped(KbPerSecond(totals_.xmlBytes, totals_.xmlUs)));
+  inflateKbPerSecond.Set(reader::Clamped(reader::KbPerSecond(totals_.inflatedOut, totals_.inflateUs)));
+  xmlKbPerSecond.Set(reader::Clamped(reader::KbPerSecond(totals_.xmlBytes, totals_.xmlUs)));
   if (totals_.stylesBooks != 0) {
     cssTableBytes.Set(totals_.stylesTableBytes);
   }
-  BN_TRACE_TOP_SPAN_SINCE(kSpanBookCheck, beganTrace_, passed ? 1 : 0);
+  BN_TRACE_TOP_SPAN_SINCE(reader::kSpanBookCheck, beganTrace_, passed ? 1 : 0);
 }
 
-}  // namespace bn::reader
+const BookCheck* CheckBooks(reader::App& app, bool brief) noexcept {
+  const reader::Services& device = app.Device();
+  return Added(app, new (std::nothrow) BookCheck(device.storage, device.clock, app.Stream(), brief));
+}
+
+}  // namespace bn::checks

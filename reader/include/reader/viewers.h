@@ -26,7 +26,7 @@ class TextViewer;
 // Each function returns the viewer, or null if there is no memory for it or
 // the application already has a screen; the application then shows what it
 // showed before. Call one of them, before App::Start(). Do not combine a
-// viewer with the checks (reader/checks.h), which would use the card while
+// viewer with the checks (checks/setup.h), which would use the card while
 // the viewer reads from it.
 
 // Shows the drawings in `folder` on storage, one at a time

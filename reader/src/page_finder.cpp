@@ -4,7 +4,7 @@
 #include <new>
 
 #include "layout/chapter_hyphenators.h"
-#include "log_line.h"
+#include "reader/log_line.h"
 
 namespace bn::reader {
 

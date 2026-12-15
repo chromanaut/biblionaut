@@ -15,8 +15,8 @@
 #include "core/text.h"
 #include "core/trace.h"
 #include "draw/fixed.h"
-#include "log_line.h"
 #include "reader/gray_rows.h"
+#include "reader/log_line.h"
 #include "reader/trace_ids.h"
 
 namespace bn::reader {

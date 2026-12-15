@@ -19,8 +19,10 @@
 #include "reader/device_check.h"
 
 namespace bn::reader {
-
 class LogLine;
+}  // namespace bn::reader
+
+namespace bn::checks {
 
 // Times the layout code on a device: the line breaker, the hyphenator and
 // the paragraph setter. Each states its bounds in work, and this check
@@ -72,7 +74,7 @@ class LogLine;
 //
 // Used by one task. It is about 93 KB, most of it the breaker's nodes and
 // the space for the table: too big for a stack.
-class LayoutCheck final : public DeviceCheck {
+class LayoutCheck final : public reader::DeviceCheck {
  public:
   enum class State : std::uint8_t {
     kIdle,  // Never run.
@@ -224,7 +226,7 @@ class LayoutCheck final : public DeviceCheck {
   void ReadTable() noexcept;
   // When the check cannot use the card's table: opens the table the check
   // was given, if any, and finishes `line` with the result.
-  void OpenBuiltIn(LogLine& line) noexcept;
+  void OpenBuiltIn(reader::LogLine& line) noexcept;
   void SetAwkward() noexcept;
   void FindWords() noexcept;
   void OpenText() noexcept;
@@ -331,4 +333,4 @@ class LayoutCheck final : public DeviceCheck {
   core::BlockFile file_;
 };
 
-}  // namespace bn::reader
+}  // namespace bn::checks

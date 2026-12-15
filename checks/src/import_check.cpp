@@ -1,18 +1,24 @@
-#include "reader/import_check.h"
+#include "checks/import_check.h"
 
 #include <algorithm>
+#include <new>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
+#include "added.h"
+#include "checks/setup.h"
 #include "core/checksum.h"
 #include "core/metrics.h"
 #include "core/trace.h"
-#include "log_line.h"
+#include "epub/memory_budget.h"
+#include "reader/app.h"
 #include "reader/card_paths.h"
+#include "reader/log_line.h"
 #include "reader/trace_ids.h"
 
-namespace bn::reader {
+namespace bn::checks {
 
 namespace {
 
@@ -20,7 +26,7 @@ using core::StorageStatus;
 using epub::BundleChapter;
 using epub::BundleStatus;
 using epub::ChapterState;
-using Importing = BookImporter::State;
+using Importing = reader::BookImporter::State;
 
 // 1 if the last import check passed, 0 if it failed.
 core::Gauge importCheck{"import_check"};
@@ -49,8 +55,8 @@ std::uint64_t Each(std::uint64_t total, std::uint64_t count) noexcept { return c
 
 // Adds to `cost` a piece of work that took `us`, with the card's counts
 // before it and after.
-void AddWork(ImportCheck::Cost& cost, std::uint64_t us, const StorageMeter::Counts& before,
-             const StorageMeter::Counts& after) noexcept {
+void AddWork(ImportCheck::Cost& cost, std::uint64_t us, const reader::StorageMeter::Counts& before,
+             const reader::StorageMeter::Counts& after) noexcept {
   cost.us += us;
   cost.reads += after.reads - before.reads;
   cost.readBytes += after.readBytes - before.readBytes;
@@ -76,7 +82,7 @@ void AddCost(ImportCheck::Cost& total, const ImportCheck::Cost& one) noexcept {
 
 // What the card did in a part of the work: "reading 12 ms in 3 reads of 9
 // KB, writing 40 ms in 5 writes of 20 KB, 8 ms in 2 syncs".
-void AddCard(LogLine& line, const ImportCheck::Cost& cost) noexcept {
+void AddCard(reader::LogLine& line, const ImportCheck::Cost& cost) noexcept {
   line.Text("reading ")
       .Number(cost.readUs / 1000)
       .Text(" ms in ")
@@ -95,7 +101,7 @@ void AddCard(LogLine& line, const ImportCheck::Cost& cost) noexcept {
 
 // A chapter's state, as `bn-bundle figures` prints it: "whole",
 // "cut short (not XML)", "refused (no file)", "no document".
-void AddState(LogLine& line, const BundleChapter& record) noexcept {
+void AddState(reader::LogLine& line, const BundleChapter& record) noexcept {
   line.Text(epub::ChapterStateName(record.state));
   if (record.state == ChapterState::kCutShort || record.state == ChapterState::kRefused) {
     line.Text(" (").Text(epub::ImportReasonName(static_cast<epub::ImportReason>(record.reason))).Text(")");
@@ -104,7 +110,7 @@ void AddState(LogLine& line, const BundleChapter& record) noexcept {
 
 // How many chapters are in each state, as `bn-bundle figures` prints it:
 // "15 whole, 0 cut short, 0 refused, 0 no document".
-void AddStates(LogLine& line, std::span<const std::uint32_t, 5> states) noexcept {
+void AddStates(reader::LogLine& line, std::span<const std::uint32_t, 5> states) noexcept {
   const char* between = "";
   for (const std::size_t state : {kWhole, kCutShort, kRefused, kNotDocument}) {
     line.Text(between).Number(states[state]).Text(" ").Text(epub::ChapterStateName(static_cast<ChapterState>(state)));
@@ -229,7 +235,7 @@ void ImportCheck::Tick() noexcept {
   yield_ = false;
   do {
     const Step step = step_;
-    const StorageMeter::Counts before = meter_.Now();
+    const reader::StorageMeter::Counts before = meter_.Now();
     DoStep();
     const std::uint64_t after = clock_.NowUs();
     const std::uint64_t took = after - now;
@@ -330,11 +336,11 @@ void ImportCheck::MoveTo(Step step) noexcept {
 // ---- The folder the bundles go in, and the books ----
 
 void ImportCheck::MakeFolder() noexcept {
-  LogLine line;
+  reader::LogLine line;
   line.Text("import check: builds a bundle in ")
       .Text(Folder())
       .Text(" of every EPUB under ")
-      .Text(kBooksFolder)
+      .Text(reader::kBooksFolder)
       .Text(" and imports every chapter; the parser has ")
       .Number(importer_.Budget().xmlBytes)
       .Text(" bytes, the table of rules ")
@@ -359,7 +365,7 @@ void ImportCheck::MakeFolder() noexcept {
 }
 
 void ImportCheck::OpenDirectory() noexcept {
-  const std::string_view directory = inTopDirectory_ ? kTopDirectory : kBooksFolder;
+  const std::string_view directory = inTopDirectory_ ? kTopDirectory : reader::kBooksFolder;
   const StorageStatus status = meter_.OpenDirectory(directory, listings_[0]);
   if (status == StorageStatus::kNotFound && !inTopDirectory_) {
     (void)stream_.SendText("import check: there is no /books. Looking in the top directory.");
@@ -369,7 +375,7 @@ void ImportCheck::OpenDirectory() noexcept {
   }
   if (status != StorageStatus::kOk) {
     listings_[0] = core::kNoDirectory;
-    LogLine why;
+    reader::LogLine why;
     why.Text("The check cannot list ").Text(directory);
     Fail(why.View(), core::StorageStatusName(status));
     return;
@@ -395,7 +401,7 @@ void ImportCheck::OpenFolder() noexcept {
   const StorageStatus status = meter_.OpenDirectory(folder, listings_[1]);
   if (status != StorageStatus::kOk) {
     listings_[1] = core::kNoDirectory;
-    LogLine why;
+    reader::LogLine why;
     why.Text("The check cannot list ").Text(folder);
     Fail(why.View(), core::StorageStatusName(status));
     return;
@@ -445,7 +451,7 @@ void ImportCheck::NextBook() noexcept {
     MoveTo(Step::kOpenFolder);
     return;
   }
-  if (!IsBookName(found)) {
+  if (!reader::IsBookName(found)) {
     return;
   }
   pathLength_ = prefixLength + length;
@@ -460,7 +466,7 @@ void ImportCheck::NextBook() noexcept {
   passes_ = 0;
   committedChecksum_ = 0;
   bookBeganTrace_ = BN_TRACE_NOW();
-  LogLine line;
+  reader::LogLine line;
   line.Text("book ").Number(books_).Text(": ").Number(bookSize_).Text(" bytes, ").Text(Path());
   (void)stream_.SendText(line.View());
   yield_ = true;
@@ -475,7 +481,7 @@ void ImportCheck::LookInTopDirectoryOrFinish() noexcept {
     return;
   }
   if (foldersPassedOver_ != 0) {
-    LogLine passedOver;
+    reader::LogLine passedOver;
     passedOver.Text("import check: skipped ")
         .Count(foldersPassedOver_, " folder", " folders")
         .Text(" inside a folder: the check looks only one level down.");
@@ -512,7 +518,7 @@ void ImportCheck::ReadPackage() noexcept {
 
 bool ImportCheck::NameBundle() noexcept {
   // The name the book viewer gives the bundle of the book's EPUB.
-  const std::string name = BundleName(Path());
+  const std::string name = reader::BundleName(Path());
   if (folderLength_ + 1 + name.size() > bundlePath_.size()) {
     return false;
   }
@@ -536,7 +542,7 @@ void ImportCheck::BeginBundle() noexcept {
   const bool began = importer_.BeginBundle(BundlePath(), bookModified_, kMadeBy);
   // The importer has created the bundle's file, unless creating it is
   // what failed.
-  bundleMade_ = began || importer_.Failed() != BookImporter::Failure::kBundleNotCreated;
+  bundleMade_ = began || importer_.Failed() != reader::BookImporter::Failure::kBundleNotCreated;
   if (!began) {
     FailImporting();
     return;
@@ -566,7 +572,7 @@ void ImportCheck::MakeBundle() noexcept {
 }
 
 void ImportCheck::SayMade() noexcept {
-  LogLine line;
+  reader::LogLine line;
   line.Text("book ").Number(books_).Text(": ");
   switch (count_) {
     case 0:
@@ -718,7 +724,7 @@ void ImportCheck::SayChapter() noexcept {
     book_.longestChapterUs = chapterCost_.us;
     book_.longestChapter = chapter_;
   }
-  LogLine line;
+  reader::LogLine line;
   line.Text("book ").Number(books_).Text(": chapter ").Number(chapter_).Text(": ");
   const BundleChapter& record = importer_.Record();
   AddState(line, record);
@@ -920,7 +926,7 @@ void ImportCheck::LookInFonts() noexcept {
   MoveTo(Step::kSayBook);
 }
 
-bool ImportCheck::BookLine(std::size_t index, LogLine& line) const noexcept {
+bool ImportCheck::BookLine(std::size_t index, reader::LogLine& line) const noexcept {
   line.Text("book ").Number(books_).Text(": ");
   switch (index) {
     case 0:
@@ -1000,7 +1006,7 @@ bool ImportCheck::BookLine(std::size_t index, LogLine& line) const noexcept {
 }
 
 void ImportCheck::SayBook() noexcept {
-  LogLine line;
+  reader::LogLine line;
   if (BookLine(count_, line)) {
     (void)stream_.SendText(line.View());
     ++count_;
@@ -1042,7 +1048,7 @@ void ImportCheck::EndBook() noexcept {
   totals_.namesBytes = std::max(totals_.namesBytes, book_.namesBytes);
   totals_.packageBytes = std::max(totals_.packageBytes, book_.packageBytes);
   CloseBook();
-  BN_TRACE_TOP_SPAN_SINCE(kSpanImportCheckBook, bookBeganTrace_, 1);
+  BN_TRACE_TOP_SPAN_SINCE(reader::kSpanImportCheckBook, bookBeganTrace_, 1);
   MoveTo(Step::kNextBook);
 }
 
@@ -1058,7 +1064,7 @@ void ImportCheck::CloseListings() noexcept {
 }
 
 void ImportCheck::FailBook(std::string_view why, std::string_view status) noexcept {
-  LogLine line;
+  reader::LogLine line;
   line.Text("book ").Number(books_).Text(": FAILED. ");
   if (step_ == Step::kNextChapter || step_ == Step::kImport || step_ == Step::kCommit) {
     line.Text("Chapter ").Number(chapter_).Text(": ");
@@ -1073,17 +1079,17 @@ void ImportCheck::FailBook(std::string_view why, std::string_view status) noexce
     (void)meter_.Remove(BundlePath());
     bundleMade_ = false;
   }
-  BN_TRACE_TOP_SPAN_SINCE(kSpanImportCheckBook, bookBeganTrace_, 0);
+  BN_TRACE_TOP_SPAN_SINCE(reader::kSpanImportCheckBook, bookBeganTrace_, 0);
   yield_ = true;
   MoveTo(Step::kNextBook);
 }
 
 void ImportCheck::FailImporting() noexcept {
-  FailBook(BookImporter::FailureName(importer_.Failed()), importer_.FailedStatus());
+  FailBook(reader::BookImporter::FailureName(importer_.Failed()), importer_.FailedStatus());
 }
 
 void ImportCheck::Fail(std::string_view why, std::string_view status) noexcept {
-  LogLine line;
+  reader::LogLine line;
   line.Text("import check: FAILED. ").Text(why).Text(": ").Text(status).Text(".");
   (void)stream_.SendText(line.View());
   ++failedBooks_;
@@ -1096,7 +1102,7 @@ void ImportCheck::Finish() noexcept {
   // With no book at all, the check failed the run before it got here.
   const bool passed = failedBooks_ == 0;
   const std::uint64_t imported = std::uint64_t{totals_.states[kWhole]} + totals_.states[kCutShort];
-  LogLine line;
+  reader::LogLine line;
   if (books_ != 0) {
     line.Text("import check: ")
         .Count(books_, " book, ", " books, ")
@@ -1157,11 +1163,23 @@ void ImportCheck::Finish() noexcept {
   (void)stream_.SendText(line.View());
 
   importCheck.Set(passed ? 1 : 0);
-  importChapterUs.Set(Clamped(Each(totals_.import.us, imported)));
-  importLongestStepUs.Set(Clamped(totals_.longestStepUs));
-  BN_TRACE_TOP_SPAN_SINCE(kSpanImportCheck, beganTrace_, passed ? 1 : 0);
+  importChapterUs.Set(reader::Clamped(Each(totals_.import.us, imported)));
+  importLongestStepUs.Set(reader::Clamped(totals_.longestStepUs));
+  BN_TRACE_TOP_SPAN_SINCE(reader::kSpanImportCheck, beganTrace_, passed ? 1 : 0);
   state_ = passed ? State::kPassed : State::kFailed;
   step_ = Step::kNone;
 }
 
-}  // namespace bn::reader
+const ImportCheck* CheckImport(reader::App& app, std::string_view folder) noexcept {
+  const reader::Services& device = app.Device();
+  auto* check = new (std::nothrow) ImportCheck(device.storage, device.clock, app.Stream(), folder,
+                                               epub::BudgetForPsram(device.heapPsramBytes), &device.fonts);
+  // The check does not run without the memory it allocates beside itself.
+  if (check != nullptr && !check->HasMemory()) {
+    delete check;
+    return nullptr;
+  }
+  return Added(app, check);
+}
+
+}  // namespace bn::checks

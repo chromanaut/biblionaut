@@ -1,4 +1,4 @@
-#include "built_in_tables.h"
+#include "reader/built_in_tables.h"
 
 #include "hyphenation/built_in.h"
 #include "layout/chapter_hyphenators.h"

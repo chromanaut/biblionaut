@@ -46,6 +46,6 @@ Without `BN_DEVICE`, each tool provides the package reader with as much memory a
 ## The tests
 
 - `tests/unit/epub/memory_budget_test.cpp` checks which budget each amount of PSRAM selects, and that the larger budget is at most an eighth of the least PSRAM.
-- `tests/unit/reader/app_test.cpp` checks that the application passes the import check the budget for the amount of PSRAM that the application's services report for the heap.
-- `tests/unit/reader/import_check_test.cpp` checks that the import check rejects a book whose package needs more than the budget without PSRAM, and imports the same book whole under the larger budget.
+- `tests/unit/checks/setup_test.cpp` checks that the function that sets up the import check (`CheckImport()`) gives the check the budget for the amount of PSRAM that the application's services report for the heap.
+- `tests/unit/checks/import_check_test.cpp` checks that the import check rejects a book whose package needs more than the budget without PSRAM, and imports the same book whole under the larger budget.
 - `tests/e2e/epub_tool.py` and `tests/e2e/bundle_tool.py` check the same behavior of the tools, with `BN_DEVICE` naming an X4, an X3 or a T5.

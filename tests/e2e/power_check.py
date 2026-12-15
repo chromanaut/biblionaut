@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the power check, run by CTest.
 
-A device runs the power check (reader/power_check.h) to keep a record of
+A device runs the power check (checks/power_check.h) to keep a record of
 what its battery is used for. Here the desktop application runs it over a
 folder that stands in for the card, with a battery that reads whatever the
 environment sets, and a gauge that measures what the environment sets. The

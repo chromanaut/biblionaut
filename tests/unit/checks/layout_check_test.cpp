@@ -1,4 +1,4 @@
-#include "reader/layout_check.h"
+#include "checks/layout_check.h"
 
 #include <gtest/gtest.h>
 
@@ -21,10 +21,10 @@
 
 namespace {
 
+using bn::checks::LayoutCheck;
 using bn::layout::Hyphenator;
 using bn::layout::LineBreaker;
 using bn::layout::ParagraphSetter;
-using bn::reader::LayoutCheck;
 using bn::test::FakeStorage;
 using Bytes = std::vector<std::uint8_t>;
 using State = LayoutCheck::State;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the import check, run by CTest.
 
-A device runs the import check (reader/import_check.h) to measure what
+A device runs the import check (checks/import_check.h) to measure what
 importing its books costs, and whether it produces the same result as a
 computer: it makes a bundle of every EPUB under the card's books folder,
 imports every chapter, and reads the bundle back. This test runs it in

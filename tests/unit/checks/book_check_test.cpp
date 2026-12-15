@@ -1,4 +1,4 @@
-#include "reader/book_check.h"
+#include "checks/book_check.h"
 
 #include <gtest/gtest.h>
 
@@ -33,12 +33,12 @@
 
 namespace {
 
+using bn::checks::BookCheck;
 using bn::core::StorageStatus;
-using bn::reader::BookCheck;
 using bn::test::FakeStorage;
 using bn::test::ZipBuilder;
 using Bytes = std::vector<std::uint8_t>;
-using State = bn::reader::BookCheck::State;
+using State = bn::checks::BookCheck::State;
 
 Bytes BytesOf(const std::string& text) { return {text.begin(), text.end()}; }
 

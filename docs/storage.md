@@ -122,7 +122,7 @@ The check:
 - writes a 256 KB file in 4 KB blocks, reads it back and checks every byte, and reads short pieces from all over it;
 - reopens the file as it is, checks that a second open of it then fails, overwrites one block in the middle, appends one at the end, and reads those blocks and the blocks on either side of them back;
 - opens eight different files at once and checks that storage rejects a ninth;
-- replaces a small file twice, and removes the files it created (`reader/storage_check.h`).
+- replaces a small file twice, and removes the files it created (`checks/storage_check.h`).
 
 It does a little work each turn, so the panel and the buttons keep working around it.
 The trace records each read, write and sync of the card with its duration (`hw/sd_read`, `hw/sd_write`, `hw/sd_sync`), and the check reports its outcome in the trace and in the metrics:

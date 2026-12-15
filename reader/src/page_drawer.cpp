@@ -8,7 +8,7 @@
 
 #include "draw/marker.h"
 #include "layout/picture_shape.h"
-#include "log_line.h"
+#include "reader/log_line.h"
 
 namespace bn::reader {
 

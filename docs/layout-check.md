@@ -23,7 +23,7 @@ tools/idf --device x4 -DBN_LAYOUT_CHECK=ON build flash
 tools/idf --device x4 -DBN_LAYOUT_CHECK=OFF build flash     # back to the normal firmware
 ```
 
-The check does the following, in order (`reader/layout_check.h`):
+The check does the following, in order (`checks/layout_check.h`):
 
 1. It times the made-up face alone over 64 KB of text held in memory, as the book check times its checksum.
    The check measures the text in that face.

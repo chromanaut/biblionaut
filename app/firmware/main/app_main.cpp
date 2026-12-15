@@ -9,6 +9,13 @@
 #include <optional>
 
 #include "app/default_services.h"
+#include "checks/book_check.h"
+#include "checks/import_check.h"
+#include "checks/layout_check.h"
+#include "checks/pages_check.h"
+#include "checks/power_check.h"
+#include "checks/setup.h"
+#include "checks/storage_check.h"
 #include "core/crash.h"
 #include "core/heap.h"
 #include "crash_test.h"
@@ -16,16 +23,9 @@
 #include "hw/platform.h"
 #include "partition_check.h"
 #include "reader/app.h"
-#include "reader/book_check.h"
 #include "reader/book_viewer.h"
-#include "reader/checks.h"
 #include "reader/controls_viewer.h"
 #include "reader/drawing_viewer.h"
-#include "reader/import_check.h"
-#include "reader/layout_check.h"
-#include "reader/pages_check.h"
-#include "reader/power_check.h"
-#include "reader/storage_check.h"
 #include "reader/text_viewer.h"
 #include "reader/viewers.h"
 #include "window_check.h"
@@ -34,7 +34,7 @@ namespace {
 
 // The most the firmware may request from the heap in one block at start. The
 // object that a setup function allocates whole there for the application, a
-// check or a viewer (reader/checks.h, reader/viewers.h), is one block. The
+// check or a viewer (checks/setup.h, reader/viewers.h), is one block. The
 // memory each one works in besides comes from separate allocations, none
 // larger. The heap's largest region is what the firmware's static RAM
 // leaves of the first 256 KiB of an ESP32-C3's RAM
@@ -44,17 +44,17 @@ namespace {
 // class that those functions allocate this way to the limit, whichever build
 // switch enables it, so that the firmwares CI builds check them all.
 constexpr std::size_t kMostInOnePiece = 131072;
-static_assert(sizeof(bn::reader::BookCheck) <= kMostInOnePiece,
+static_assert(sizeof(bn::checks::BookCheck) <= kMostInOnePiece,
               "the book check is larger than the largest block the heap can allocate");
-static_assert(sizeof(bn::reader::LayoutCheck) <= kMostInOnePiece,
+static_assert(sizeof(bn::checks::LayoutCheck) <= kMostInOnePiece,
               "the layout check is larger than the largest block the heap can allocate");
-static_assert(sizeof(bn::reader::PagesCheck) <= kMostInOnePiece,
+static_assert(sizeof(bn::checks::PagesCheck) <= kMostInOnePiece,
               "the pages check is larger than the largest block the heap can allocate");
-static_assert(sizeof(bn::reader::ImportCheck) <= kMostInOnePiece,
+static_assert(sizeof(bn::checks::ImportCheck) <= kMostInOnePiece,
               "the import check is larger than the largest block the heap can allocate");
-static_assert(sizeof(bn::reader::StorageCheck) <= kMostInOnePiece,
+static_assert(sizeof(bn::checks::StorageCheck) <= kMostInOnePiece,
               "the storage check is larger than the largest block the heap can allocate");
-static_assert(sizeof(bn::reader::PowerCheck) <= kMostInOnePiece,
+static_assert(sizeof(bn::checks::PowerCheck) <= kMostInOnePiece,
               "the power check is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::reader::BookViewer) <= kMostInOnePiece,
               "the book viewer is larger than the largest block the heap can allocate");
@@ -125,7 +125,7 @@ extern "C" void app_main() {
 #endif
 #ifdef BN_STORAGE_CHECK
   esp_rom_printf("Storage check build: the check writes to the SD card at start and at each press of Power.\n");
-  if (bn::reader::CheckStorage(app) == nullptr) {
+  if (bn::checks::CheckStorage(app) == nullptr) {
     esp_rom_printf("There is not enough memory for the storage check, so it will not run.\n");
   }
 #endif
@@ -139,13 +139,13 @@ extern "C" void app_main() {
   esp_rom_printf("Book check build: the check reads every book on the SD card at start and at each press of Power.\n");
   constexpr bool kBookCheckBrief = false;
 #endif
-  if (bn::reader::CheckBooks(app, kBookCheckBrief) == nullptr) {
+  if (bn::checks::CheckBooks(app, kBookCheckBrief) == nullptr) {
     esp_rom_printf("There is not enough memory for the book check, so it will not run.\n");
   }
 #endif
 #ifdef BN_LAYOUT_CHECK
   esp_rom_printf("Layout check build: the check times the layout code at start and at each press of Power.\n");
-  if (bn::reader::CheckLayout(app) == nullptr) {
+  if (bn::checks::CheckLayout(app) == nullptr) {
     esp_rom_printf("There is not enough memory for the layout check, so it will not run.\n");
   }
 #endif
@@ -153,7 +153,7 @@ extern "C" void app_main() {
   esp_rom_printf(
       "Pages check build: the check lays out the bundles in /.biblionaut/bundles on the SD card in pages at start and "
       "at each press of Power.\n");
-  if (bn::reader::CheckPages(app) == nullptr) {
+  if (bn::checks::CheckPages(app) == nullptr) {
     esp_rom_printf("There is not enough memory for the pages check, so it will not run.\n");
   }
 #endif
@@ -161,7 +161,7 @@ extern "C" void app_main() {
   esp_rom_printf(
       "Import check build: the check imports every book under /books on the SD card into a bundle that it writes "
       "to the card, at start and at each press of Power.\n");
-  if (bn::reader::CheckImport(app, BN_IMPORT_CHECK_FOLDER) == nullptr) {
+  if (bn::checks::CheckImport(app, BN_IMPORT_CHECK_FOLDER) == nullptr) {
     esp_rom_printf("There is not enough memory for the import check, so it will not run.\n");
   }
 #endif
@@ -237,11 +237,11 @@ extern "C" void app_main() {
   esp_rom_printf("Power check build (" BN_POWER_CHECK_NAME
                  "): the check records what uses the battery in "
                  "/biblionaut-power on the SD card.\n");
-  bn::reader::PowerCheck::Settings power;
+  bn::checks::PowerCheck::Settings power;
   power.mode = static_cast<bn::core::PowerMode>(BN_POWER_CHECK);
   power.stopMillivolts = BN_POWER_CHECK_STOP_MV;
   power.turnEveryUs = std::uint64_t{BN_POWER_CHECK_TURN_S} * 1'000'000;
-  if (bn::reader::CheckPower(app, power) == nullptr) {
+  if (bn::checks::CheckPower(app, power) == nullptr) {
     esp_rom_printf("There is not enough memory for the power check, so it will not run.\n");
   }
 #endif

@@ -27,7 +27,7 @@ namespace bn::reader {
 //
 // Code can also turn to the next picture, as Down does (Turn()), and end
 // with a screen all black (Close()); the power check does both
-// (reader/power_check.h).
+// (checks/power_check.h).
 //
 // This viewer is the smallest piece of code that goes all the way from a
 // button to the panel, so its trace is the first measure of how long that

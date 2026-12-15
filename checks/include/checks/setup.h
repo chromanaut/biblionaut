@@ -2,11 +2,14 @@
 
 #include <string_view>
 
-#include "reader/power_check.h"
+#include "checks/power_check.h"
 
 namespace bn::reader {
-
 class App;
+}  // namespace bn::reader
+
+namespace bn::checks {
+
 class BookCheck;
 class ImportCheck;
 class LayoutCheck;
@@ -17,8 +20,9 @@ class StorageCheck;
 // what it needs of the application's services (App::Device()) and its stream
 // (App::Stream()), and gives it to the application (App::Add()), which owns
 // it from then on. An entry point calls the function of each check that its
-// build switch or its environment requests, so a firmware built without a
-// check's switch contains none of the check's code.
+// build switch or its environment requests. Each check's source file defines
+// its function, so a firmware built without a check's switch contains none
+// of the check's code, nor its metrics.
 //
 // Each check is one block of the heap, allocated only when requested: the
 // storage check is 9 KB, the book check 109 KB, the layout check 93 KB, the
@@ -30,42 +34,42 @@ class StorageCheck;
 // each at most once, before App::Start(). The application runs a check once
 // at start, and again whenever the Power button is pressed.
 
-// Tests storage (reader/storage_check.h).
-const StorageCheck* CheckStorage(App& app) noexcept;
+// Tests storage (checks/storage_check.h).
+const StorageCheck* CheckStorage(reader::App& app) noexcept;
 
-// Reads every book on the card from end to end (reader/book_check.h). Do
+// Reads every book on the card from end to end (checks/book_check.h). Do
 // not combine it with CheckStorage(): the two checks would interfere with
 // each other on the card. With `brief`, the check opens each book and reads
 // none of them through.
-const BookCheck* CheckBooks(App& app, bool brief = false) noexcept;
+const BookCheck* CheckBooks(reader::App& app, bool brief = false) noexcept;
 
-// Times the layout code (reader/layout_check.h) and lays out the text on the
+// Times the layout code (checks/layout_check.h) and lays out the text on the
 // card. Without a hyphenation table on the card, the check uses the built-in
 // table of the application's default language, since its text names no
 // language of its own. Do not combine it with CheckStorage() or
 // CheckBooks(), which would use the card while this check is being timed.
-const LayoutCheck* CheckLayout(App& app) noexcept;
+const LayoutCheck* CheckLayout(reader::App& app) noexcept;
 
 // Lays out the chapters of the bundles on the card in pages, in each way
 // that someone reading can reach a page, and times the work
-// (reader/pages_check.h). The built-in tables hyphenate words. Do not
+// (checks/pages_check.h). The built-in tables hyphenate words. Do not
 // combine it with the other checks, which would use the card while this
 // check is being timed.
-const PagesCheck* CheckPages(App& app) noexcept;
+const PagesCheck* CheckPages(reader::App& app) noexcept;
 
 // Makes a bundle of every book on the card, imports every chapter of it,
-// and times the work (reader/import_check.h). The check makes the bundles
+// and times the work (checks/import_check.h). The check makes the bundles
 // in `folder`, or in its default folder if `folder` is empty. It also
 // returns null if the check cannot allocate the memory it needs beside
 // itself. Do not combine it with the other checks, which would use the card
 // while this check is being timed.
-const ImportCheck* CheckImport(App& app, std::string_view folder = {}) noexcept;
+const ImportCheck* CheckImport(reader::App& app, std::string_view folder = {}) noexcept;
 
-// Records what the device does with its battery (reader/power_check.h), from
+// Records what the device does with its battery (checks/power_check.h), from
 // the start onward. It combines with any of the other checks, though a
 // check that keeps the device working leaves little to record. It does not
 // combine with the viewers, since the refreshes it records are the test
 // pattern's.
-const PowerCheck* CheckPower(App& app, const PowerCheck::Settings& settings) noexcept;
+const PowerCheck* CheckPower(reader::App& app, const PowerCheck::Settings& settings) noexcept;
 
-}  // namespace bn::reader
+}  // namespace bn::checks

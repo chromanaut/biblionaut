@@ -5,8 +5,8 @@
 #include <new>
 
 #include "epub/zip.h"
-#include "log_line.h"
 #include "reader/card_paths.h"
+#include "reader/log_line.h"
 
 namespace bn::reader {
 

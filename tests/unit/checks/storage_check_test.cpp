@@ -1,4 +1,4 @@
-#include "reader/storage_check.h"
+#include "checks/storage_check.h"
 
 #include <gtest/gtest.h>
 
@@ -13,11 +13,11 @@
 
 namespace {
 
+using bn::checks::StorageCheck;
 using bn::core::StorageStatus;
-using bn::reader::StorageCheck;
 using bn::test::FakeStorage;
-using State = bn::reader::StorageCheck::State;
-using Step = bn::reader::StorageCheck::Step;
+using State = bn::checks::StorageCheck::State;
+using Step = bn::checks::StorageCheck::Step;
 
 struct CheckFixture {
   CheckFixture() { EXPECT_EQ(storage.Start(), StorageStatus::kOk); }

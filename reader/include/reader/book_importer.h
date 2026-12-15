@@ -31,7 +31,7 @@ namespace bn::reader {
 // epub/book_bundle.h), and imports the documents of its spine into it as
 // chapters (epub/chapter_import.h), one at a time and in whatever order the
 // caller requests them. The import check imports with it
-// (reader/import_check.h), and so would a reading application that imports
+// (checks/import_check.h), and so would a reading application that imports
 // its own books.
 //
 // The importer does its work a piece at a time, as the readers it drives do

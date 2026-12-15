@@ -6,8 +6,9 @@ Each part is a library with its own include directory (`<part>/include/<part>/`,
 The build enforces these rules:
 
 ```
-app     ->  reader, hw            (the entry points)
-reader  ->  layout, draw, epub    (never hw)
+app     ->  checks, reader, hw    (the entry points)
+checks  ->  reader, layout, draw, epub
+reader  ->  layout, draw, epub    (never hw, never checks)
 layout  ->  draw, epub
 epub, layout, draw  ->  core        (never hw)
 hw                  ->  core
@@ -30,6 +31,9 @@ The drawing code sends images to the panel one strip at a time (`core/display.h`
 `reader::App` receives them all in one `Services` struct.
 The entry points link both the reader and a hardware layer, and pass the application that layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`); the tests pass their own (`tests/support/`).
 The reader links no hardware layer, so its code reaches the hardware only through the interfaces it was given.
+The device checks are a part of their own (`checks/`), which uses the reader: the application runs a check only through `reader::DeviceCheck`, and an entry point gives it the checks that a build switch or the environment requests (`checks/setup.h`).
+So the reader names no check.
+Each check's source file defines the function that sets the check up, so a firmware built without a check's switch contains none of that check's code, nor its metrics.
 `core` also holds the small helpers that the other parts share, so that each is written once: UTF-8 read a character at a time, cut between two characters, and written (`core/utf8.h`); ASCII's classes of characters, its case and its white space, and text seen as bytes (`core/text.h`); and little-endian integers in buffers (`core/endian.h`).
 
 ## The rules of the portable parts

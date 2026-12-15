@@ -14,6 +14,10 @@
 // The constants below are generated from this list, and so is the table the
 // trace tool uses to turn ids back into names, so the two cannot disagree.
 // The names are only compiled into the tool, never into the firmware.
+//
+// The device checks (checks/) record with ids of this list, although they
+// are a part of their own: their ids were given here, and an id keeps its
+// number.
 #define BN_READER_TRACE_IDS(X)                                                 \
   /* Start-up: from installing the tracer to sending the hello. */             \
   X(0, kSpanAppStart, "app_start", "")                                         \
@@ -40,19 +44,19 @@
   /* Starting storage at start-up. The argument is the result, a */            \
   /* core::StorageStatus: 0 is ready, 1 no card. */                            \
   X(10, kSpanStorageStart, "storage_start", "status")                          \
-  /* A whole run of the storage check (reader/storage_check.h), */             \
+  /* A whole run of the storage check (checks/storage_check.h), */             \
   /* and whether it passed (1) or failed (0). */                               \
   X(11, kSpanStorageCheck, "storage_check", "passed")                          \
   /* Where a storage check failed: the step's number times 100, */             \
   /* plus the status storage returned (a core::StorageStatus; 0 */             \
   /* if storage succeeded but the bytes were wrong). */                        \
   X(12, kInstantStorageCheckFailed, "storage_check_failed", "step_and_status") \
-  /* A whole run of the book check (reader/book_check.h), and the */           \
+  /* A whole run of the book check (checks/book_check.h), and the */           \
   /* reading of one book within it, each with whether it passed */             \
   /* (1) or failed (0). What was found is in the log text. */                  \
   X(13, kSpanBookCheck, "book_check", "passed")                                \
   X(14, kSpanBookCheckBook, "book_check_book", "passed")                       \
-  /* A whole run of the layout check (reader/layout_check.h), and */           \
+  /* A whole run of the layout check (checks/layout_check.h), and */           \
   /* each pass that lays out the text on the card within it: its */            \
   /* number, from 1. What was found is in the log text. */                     \
   X(15, kSpanLayoutCheck, "layout_check", "passed")                            \
@@ -66,12 +70,12 @@
   /* from the press that requested it, or the start, to the start */           \
   /* of its refresh: its number, from 1. */                                    \
   X(18, kSpanDrawing, "drawing", "number")                                     \
-  /* A whole run of the pages check (reader/pages_check.h), and */             \
+  /* A whole run of the pages check (checks/pages_check.h), and */             \
   /* the pass through one bundle within it, each with whether it */            \
   /* passed (1) or failed (0). What was found is in the log text. */           \
   X(19, kSpanPagesCheck, "pages_check", "passed")                              \
   X(20, kSpanPagesCheckBundle, "pages_check_bundle", "passed")                 \
-  /* A whole run of the import check (reader/import_check.h), and */           \
+  /* A whole run of the import check (checks/import_check.h), and */           \
   /* the importing of one book within it, each with whether it */              \
   /* passed (1) or failed (0). What was found is in the log text. */           \
   X(21, kSpanImportCheck, "import_check", "passed")                            \

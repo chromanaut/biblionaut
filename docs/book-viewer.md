@@ -56,7 +56,7 @@ On an X4 or an X3:
 A button acts when it is pressed; holding it or releasing it does nothing more.
 The T5's two buttons act as Right and Left.
 
-On the T5 and the PaperS3, whose touch panels report where a finger lands, a touch on a page acts by where it lands (`reader::PageTouchAction()`), and the viewer ignores the finger's moves and its lift:
+On the T5 and the PaperS3, whose touch panels report where a finger lands, a touch on a page acts by where it lands (`reader::PageTouchAction()`), and the viewer ignores the finger's moves and its lift, except on the page's top edge (below):
 
 | Where | Action |
 |---|---|
@@ -64,10 +64,20 @@ On the T5 and the PaperS3, whose touch panels report where a finger lands, a tou
 | The rest of the left third | Shows the page before |
 | Anywhere else | Shows the next page |
 
+A finger that slides down from the top edge of a page opens the menu, as the T5 and the PaperS3 have no button for it.
+The top edge is the top tenth of the page (`reader::kSwipeEdge`).
+A touch that lands there waits until the finger has slid down a tenth of the page (`reader::kSwipeLength`), further down than across, and then opens the menu before the finger lifts; the finger's further moves and its lift do nothing more.
+If the finger lifts first, the touch acts by where it landed, as a touch anywhere else does, but only once the finger lifts.
+A touch anywhere else on the page still acts as the finger lands, so a page turn does not wait for the lift.
+`reader::SwipeChoices` holds the edge and the length, and the viewer uses these defaults on every device.
+
 In the menu, a touch acts on what it lands on: an item, Back in the title bar, or Previous or Next at the foot of a long list ([Actions and menus](menus.md)).
 Once a touch has come, the viewer draws the menu for a touch screen, with Back and the foot; a device whose buttons alone are used keeps the menu as it was.
 A touch acts on the menu that the panel shows: while presses before it have changed the menu, it waits until the panel shows the menu again.
 The viewer logs each touch, where it landed in thousandths of the page across and down, and what it meant there: `book: a touch at 500/500 on the page: menu`, or `book: a touch at 990/20 in the menu: back` (an item, with its number from 1; back; previous items; next items; or nothing).
+It logs a swipe the same way, from where the finger landed: `book: a swipe down from 500/30 on the page: menu`.
+A swipe that reaches the menu after earlier presses have opened it does nothing, since the menu it asks for is already open: `book: a swipe down from 990/20 in the menu: nothing`.
+So a second swipe made before the panel shows the menu does not land on Back and close the menu again.
 
 ## The menu
 
@@ -188,6 +198,7 @@ In that last case, the count lays some text out in another face than Down does, 
   Whatever its button, the press starts the panel again (`GlyphPanel::StartAgain()`) and shows the page again with a full refresh, as closing the menu does.
   The page is the one that was on its way to the panel or on it; where the menu had changed how pages are laid out, the viewer lays the page out again, and where a book was chosen in the menu, it opens that book.
   A press made while the panel was failing counts as that press, so after a refresh that never ends, the viewer starts the panel again as soon as the panel gives up, 31 seconds after the refresh began.
+  A touch on the top edge of a page counts as a press when its finger lifts or swipes, so a finger that landed there before the panel failed starts the panel again when it lifts.
   If the panel does not start, the next press tries again.
   The viewer never tries without a press, because each attempt can keep the panel busy, and its drive voltages on, until the panel gives up.
   An import under way continues meanwhile, and Power puts the device to sleep, after the viewer saves the place of the page last shown.
@@ -803,6 +814,9 @@ The tests of the menu check that:
 - the reader can open each of its lists and choose sizes, typefaces, alignments and books in it, and the viewer lays out the page again with each choice;
 - a typeface that the image lacks is marked as not available, and choosing it is rejected;
 - a touch on a page shows the next page, the page before or the menu by where it lands, and the menu that a touch opens has Back;
+- a finger that slides down from the top edge of a page opens the menu once it has slid far enough, before it lifts, and its further moves and its lift do nothing more;
+- a finger on the top edge that lifts before it swipes, or slides further across than down, acts by where it landed once it lifts, and one whose lift never came acts when the next finger lands;
+- a second swipe that reaches the menu that the first opened does nothing, even one that begins where Back stands;
 - a menu opened with a button has no Back until a touch comes, and the list that the touch opens has it;
 - a touch in the menu chooses what it lands on; a touch made before the panel shows the list that the touch before it opened lands on that list; and Back goes up a list, and from the top closes the menu;
 - a device without a light has no Light in the menu; on one with a light, Light shows the light's position, its page opens at the light's position as it is, Up, Down and Left step the light at once and draw the page again, and Back returns to the top list;
@@ -846,6 +860,7 @@ The tests of a panel that fails check that:
 
 - when the panel fails to show the page after, the viewer saves no place for that page, and the next press, whatever its button, starts the panel again and shows the page with a full refresh, after which the buttons work as before;
 - a press made while a refresh never ends starts the panel again as soon as the panel gives up, with no other press;
+- a finger that landed on the top edge of the page while a refresh never ended starts the panel again when it lifts after the panel gave up, and turns no page more;
 - when the panel fails while the menu is open after a choice of size, the next press shows the page laid out at that size, as closing the menu would, and not the menu;
 - a panel that does not start again stays down until a later press starts it;
 - while the panel is down, the viewer saves the place of the page shown when it is due, and Power puts the viewer to sleep;
@@ -869,6 +884,7 @@ One run shows the lines: its first page has as many lines as `bn-pages` puts on 
 The ink in each picture that the simulated panel saves, added up, is the ink that `bn-font info` reports for every character that `bn-pages` prints for that page, in the regular or the bold as its block is, plus a hyphen for each line that ends with one, and nothing else.
 A heading stands in the middle, a justified paragraph reaches the right margin on every line but its last, and a paragraph with a margin and an indent begins where they put it.
 On a simulated T5, with a copy of the card, the viewer logs four touches as landing where the test put them and meaning what they mean there: the next page, the page before, the menu, and Back in the menu, which closes it.
+A drag down from the top of the page then opens the menu again, and the viewer logs it as a swipe, and Back closes the menu again.
 Choosing the book again from the Books list opens it where it was left; the next run, with nothing pressed, opens it there; and after Down twice and Power at once, the run woken from sleep opens it at the page last shown before the sleep.
 The test also writes a book of one picture, a PNG of the panel's four grays standing in the middle of its page, and its EPUB; `bn-bundle` makes and imports the book, and the test puts its EPUB in the books folder and the bundle where `bn-bundle card-path` says.
 The viewer shows the picture at the page's top margin, which `BN_BOOK_MARGIN` makes 20 pixels, and in the middle across, with each pixel at the level it was and nothing else on the page, and logs that it made the picture; the next run shows it the same way from the cache, and logs that.

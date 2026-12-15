@@ -737,14 +737,24 @@ class BookViewer final : public Screen, private MenuSource {
   // Moves the oldest press that waits into `asked_`, if no request is pending
   // and the menu is not open.
   void TakeWaiting() noexcept;
-  // A press, or a touch and where it landed (core::InputEvent).
+  // A press, or a touch and where it landed (core::InputEvent). A swipe down
+  // from the top of a page is a touch that opens the menu from a page, and
+  // does nothing in the menu, which is already open.
   struct Waiting {
     Action action = Action::kNone;
     GlyphPanel::Press press;
     bool touch = false;
+    bool swipe = false;
     std::uint16_t across = 0;
     std::uint16_t down = 0;
   };
+  // Adds a press to those that wait, and handles it if nothing is pending.
+  void AddWaiting(const Waiting& waiting) noexcept;
+  // Takes an event of a finger that landed on the top edge of a page while
+  // the menu was closed: it waits until the finger swipes down, which opens
+  // the menu, or lifts, which makes it a touch where it landed. Returns true
+  // if the event belonged to that finger.
+  bool TakeEdgeFinger(const core::InputEvent& event) noexcept;
   // Removes the oldest press that waits, and returns it.
   Waiting PopWaiting() noexcept;
   // Passes every press that waits to the menu, in order, and shows the menu
@@ -1069,6 +1079,13 @@ class BookViewer final : public Screen, private MenuSource {
   // menu lands on.
   bool touched_ = false;
   MenuDrawer::Spots menuSpots_;
+  // A finger that landed on the top edge of a page (TakeEdgeFinger()): none,
+  // one that may yet swipe down, and one that has swiped, whose moves and
+  // lift do nothing more.
+  enum class EdgeFinger : std::uint8_t { kNone, kLanded, kSwiped };
+  EdgeFinger edgeFinger_ = EdgeFinger::kNone;
+  Waiting edgeTouch_;
+  SwipeChoices swipe_;
   // The menu has changed since the viewer gave it to the panel, which shows
   // it again once at rest; on the light's page, once no finger holds the
   // slider.

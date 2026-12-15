@@ -921,6 +921,9 @@ void Declare(const Sink& sink, std::string_view text) noexcept {
     understood = declaring.Length(CssProperty::kBottom, anyLength, kAutoOnly, value);
   } else if (is("text-transform")) {
     understood = declaring.Words(CssProperty::kTextTransform, kTransforms, value);
+  } else if (is("letter-spacing")) {
+    understood =
+        declaring.Length(CssProperty::kLetterSpacing, {.negative = true, .percent = false}, kNormalOnly, value);
   } else if (is("content")) {
     understood = declaring.Content(value);
   } else {
@@ -1568,6 +1571,8 @@ const char* CssPropertyName(CssProperty property) noexcept {
       return "bottom";
     case CssProperty::kTextTransform:
       return "text-transform";
+    case CssProperty::kLetterSpacing:
+      return "letter-spacing";
     case CssProperty::kContent:
       return "content";
     case CssProperty::kBeforeContent:

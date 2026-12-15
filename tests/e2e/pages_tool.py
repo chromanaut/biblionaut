@@ -69,9 +69,11 @@ PICTURE = 0x1A  # The byte that stands for a picture among a block's characters.
 TEXT_SIZE = 16
 # The limits on a book's spacing that this test passes to bn-pages, which are the test's own and not the application's
 # defaults: the most that a margin, an indent and a space may be, in thousandths of the page's width or height, and the
-# least and the most that a line's height may be, in thousandths of its text's size. None means no limit.
-LIMITS = (200, 120, 300, 900, 2000)
-NO_LIMITS = (None, None, None, None, None)
+# least and the most that a line's height may be, in thousandths of its text's size; and the most that letter spacing may
+# add after a character and take away, in thousandths of the text's size, which the made-up face has none of. None means
+# no limit.
+LIMITS = (200, 120, 300, 900, 2000, 250, 70)
+NO_LIMITS = (None,) * 7
 NARROW = b"iljtf.,;:'!|"
 WIDE = b"mwMW"
 
@@ -307,7 +309,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         # on the side where lines start, reaching back at most to the page's edge. No line may be narrower than a
         # tenth of the page; within that, the left margin and the first line's margin on its starting side are kept
         # as far as possible.
-        most_margin, most_indent, most_space, least_line, most_line = limits
+        most_margin, most_indent, most_space, least_line, most_line, _, _ = limits
         room = width - width // 10
         most = min(share(most_margin, width, width), room)
         margin_left, margin_right = centered(said, length("left"), length("right"), length("width"), width)
@@ -982,7 +984,7 @@ def with_capitals(chapter: dict, seed: int) -> dict:
         thing, after = things[index], things[index + 1]
         if (thing[0] == "block" and "breaking" in thing[4] and (thing[4]["breaking"][0][0] >> 8) & 3 and
                 after[0] == "style" and rng.random() < 0.8):
-            things[index + 1] = after[:6] + (rng.choice([1800, 2500, 4000, 4001, 6000]),)
+            things[index + 1] = after[:6] + (rng.choice([1800, 2500, 4000, 4001, 6000]), after[7])
     # Some of those blocks begin with a picture instead, of every size and declared in every way: its own size or
     # none, a declared height or width that makes it a small picture in its line, a capital beside two lines or
     # three, or wider than a capital is.
@@ -1035,9 +1037,9 @@ def particular_chapter() -> dict:
     things += [("block", 4, 0, 120, {}), ("picture", 65535, 0, (0, 0, 0), (0, 0, 0), b""), ("end",)]
     things += [("block", 4, 0, 125, {}), ("picture", 9, 0, (0, 0, 0), (0, 0, 0), b"too tall"), ("end",)]
     things += [("block", 1, 0, 130, {}), ("text", b"Words, then "), ("picture", 7, 1, (0, 0, 0), (0, 0, 0), b""),
-               ("text", b" and words again, "), ("style", 1, 0, 0, False, 0, 1000), ("text", b"bold, "),
-               ("style", 3, 0, 0, False, 0, 1000), ("text", b"bold and italic, "),
-               ("style", 2, 0, 0, False, 0, 1000), ("text", b"italic."), ("end",)]
+               ("text", b" and words again, "), ("style", 1, 0, 0, False, 0, 1000, 0), ("text", b"bold, "),
+               ("style", 3, 0, 0, False, 0, 1000, 0), ("text", b"bold and italic, "),
+               ("style", 2, 0, 0, False, 0, 1000, 0), ("text", b"italic."), ("end",)]
     # Text with line ends in it, and a block of nothing but spaces.
     things += plain(1, 140, b"one line\nand another\n\nafter an empty one")
     things += plain(1, 150, b"   ")
@@ -1057,22 +1059,22 @@ def particular_chapter() -> dict:
     # beside three lines, which are 3 * 54 + 16 = 178 narrower and hold nine
     # words where the others hold ten.
     dropped = {"breaking": ((256,), True)}
-    things += [("block", 1, 0, 188, dropped), ("style", 0, 0, 0, False, 0, 5000), ("text", b"W"),
-               ("style", 0, 0, 0, False, 0, 1000), ("text", even[:1600]), ("end",)]
+    things += [("block", 1, 0, 188, dropped), ("style", 0, 0, 0, False, 0, 5000, 0), ("text", b"W"),
+               ("style", 0, 0, 0, False, 0, 1000, 0), ("text", even[:1600]), ("end",)]
     # A quotation mark and a letter, twice the size, in a block of one
     # line: the line is as high as the two the capital stands beside.
-    things += [("block", 1, 0, 189, {"breaking": ((512,), True)}), ("style", 2, 0, 0, False, 0, 2000),
-               ("text", "\u201cA".encode()), ("style", 0, 0, 0, False, 0, 1000), ("text", b"bcd abcd, said."), ("end",)]
+    things += [("block", 1, 0, 189, {"breaking": ((512,), True)}), ("style", 2, 0, 0, False, 0, 2000, 0),
+               ("text", "\u201cA".encode()), ("style", 0, 0, 0, False, 0, 1000, 0), ("text", b"bcd abcd, said."), ("end",)]
     # A capital that is too small to be dropped and stays in its line, bold
     # as its style item makes it: the record states two characters, and the
     # style changes after one.
-    things += [("block", 1, 0, 189, {"breaking": ((512,), True)}), ("style", 1, 0, 0, False, 0, 1500),
-               ("text", b"W"), ("style", 0, 0, 0, False, 0, 1000), ("text", even[:900]), ("end",)]
+    things += [("block", 1, 0, 189, {"breaking": ((512,), True)}), ("style", 1, 0, 0, False, 0, 1500, 0),
+               ("text", b"W"), ("style", 0, 0, 0, False, 0, 1000, 0), ("text", even[:900]), ("end",)]
     # The same, large enough to be dropped: the one character before the
     # style changes is the capital, and it stands beside two lines that are
     # 2 * 54 + 16 = 124 narrower.
-    things += [("block", 1, 0, 189, {"breaking": ((512,), True)}), ("style", 0, 0, 0, False, 0, 3000),
-               ("text", b"W"), ("style", 0, 0, 0, False, 0, 1000), ("text", even[:900]), ("end",)]
+    things += [("block", 1, 0, 189, {"breaking": ((512,), True)}), ("style", 0, 0, 0, False, 0, 3000, 0),
+               ("text", b"W"), ("style", 0, 0, 0, False, 0, 1000, 0), ("text", even[:900]), ("end",)]
     # List items with a marker of each kind that CSS writes other than in
     # decimal digits, at numbers where CSS writes the marker differently.
     for kind, number in ((8, 1994), (9, 3888), (7, 27), (6, 0), (5, 7), (9, 4000), (2, 1), (3, 9)):

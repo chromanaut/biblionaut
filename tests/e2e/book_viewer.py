@@ -128,7 +128,7 @@ def first_chapter(usable: list[str]) -> dict:
     """A centered heading in bold; a paragraph in the default style; one with a margin and an indent; one
     justified; and more paragraphs, enough for several pages."""
     things: list[tuple] = []
-    things += [("block", 2, 2, 10, {"align": ((CENTRE,), True)}), ("style", BOLD, 0, 0, False, 0, 1000),
+    things += [("block", 2, 2, 10, {"align": ((CENTRE,), True)}), ("style", BOLD, 0, 0, False, 0, 1000, 0),
                ("text", b"The first chapter"), ("end",)]
     things += pages_tool.plain(1, 20, words(usable, 1, 16))
     things += pages_tool.plain(1, 30, words(usable, 2, 16), {"left": ((64, 0, 0), True),

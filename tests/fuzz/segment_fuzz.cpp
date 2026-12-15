@@ -628,6 +628,7 @@ BundleChapter WriteChapter(bn::fuzz::Input& input, unsigned languages, Card& car
         run.familyFromBook = (seed & 1U) != 0;
         run.language = static_cast<std::uint8_t>(input.Byte() % (chapter.languages + 1));
         run.size = static_cast<std::uint16_t>(seed >> 8U);
+        run.letterSpacing = static_cast<std::int16_t>(static_cast<std::uint16_t>(seed >> 16U));
         giver.Style(run);
         break;
       }

@@ -60,6 +60,10 @@ It decides which elements' text goes into which paragraph, and the space between
 - **The case of letters** (`text-transform`) is inherited, and `none` stops it.
   The importer writes the text in the case that it names: `uppercase`, `lowercase`, or `capitalize` for the first letter of each word ([Casing text](text-caser.md)).
   The stack computes a first letter's own `text-transform`, but the importer cases a first letter as the text of its element.
+- **The space between letters** (`letter-spacing`) is an amount of the reader's text size, in thousandths of it, positive or negative.
+  An em is the element's own font size, a rem the root element's, and a pixel a sixteenth of the reader's text size.
+  Descendants inherit the amount, as CSS specifies, whatever their own font size is, until another declaration overrides it; `normal` is none.
+  The stack limits the amount only to what its two bytes hold: the face setting limits what a page shows ([The face setting](face-setting.md#letter-spacing)).
 - **Lists.**
   The list sets the marker before each item: a disc, a circle or a square for a `ul`, according to how deeply it is nested among lists, and a number for an `ol`.
   The `type` attribute overrides that, and the book's `list-style-type` overrides both.
@@ -115,7 +119,7 @@ Besides the treatment of mathematics, ruby annotations and `inherit` described a
 - `white-space: nowrap`, whose lines still wrap.
 
 **Memory.**
-The stack works in memory that its caller provides: 360 bytes for the language tags, then 28 bytes for each open element.
+The stack works in memory that its caller provides: 360 bytes for the language tags, then 30 bytes for each open element.
 An element nested deeper than there is room for receives the styles that the deepest stored element passes down, as if it were a direct child of that element.
 Such an element generates nothing before or after its content, because the stack keeps what an element generates after its content with the element, until the element closes (`After()`), and has no room to keep it.
 One call loops once over the element's attributes, and once over the stored languages if the element names a language, and does a fixed amount of other work.
@@ -179,6 +183,7 @@ The stack ignores the `body`'s own side margins, 5% each.
 `C before` and `C after` lines name what an element generates before and after its content, and `C quotes: none` marks an element whose quotes show no marks.
 `C spaces-as-written` marks an element whose white space is kept as written, and `C line-ends-as-written` one whose line ends are kept.
 `C transform: uppercase` names the case that an element's letters are written in, and so do `lowercase` and `capitalize`.
+`C letter-spacing: 120` is the space after each character, in thousandths of the reader's text size.
 For `<p>She said <q>go</q>.</p>`, the `q` prints:
 
 ```

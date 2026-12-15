@@ -151,9 +151,15 @@ class FaceSettingTest : public testing::Test {
   // Limits for these tests only, none of them the reader's defaults. On the
   // page of 400 by 600, margins are at most 80, indents 20 and spaces 180.
   // Lines of text laid out at 20 are between 18 and 30 apart, and at 30 between
-  // 27 and 45.
-  static constexpr bn::layout::SpacingLimits kLimits{
-      .mostMargin = 200, .mostIndent = 50, .mostSpace = 300, .leastLineHeight = 900, .mostLineHeight = 1500};
+  // 27 and 45. Letter spacing is between -2 and 6 at 20, and between -3 and 9
+  // at 30.
+  static constexpr bn::layout::SpacingLimits kLimits{.mostMargin = 200,
+                                                     .mostIndent = 50,
+                                                     .mostSpace = 300,
+                                                     .leastLineHeight = 900,
+                                                     .mostLineHeight = 1500,
+                                                     .mostLetterSpacing = 300,
+                                                     .mostLetterTightening = 100};
 
   ReadingChoices Limited(FaceRole kind, std::uint16_t size, BodyClass body = BodyClass::kSerif) {
     ReadingChoices choices = Choices(kind, size, body);
@@ -628,6 +634,74 @@ TEST_F(FaceSettingTest, SetsTextWithOldStyleFiguresInItsFaceWithANumberOfItsOwn)
   EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextOldstyleFigures)), oldstyle);
   EXPECT_TRUE(setting_.FaceFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextOldstyleFigures)).oldstyleFigures);
   EXPECT_FALSE(setting_.FaceFor(block, RunOf(CssFamilyClass::kUnset)).oldstyleFigures);
+}
+
+TEST_F(FaceSettingTest, SpacesTextInWholePixelsWithANumberOfItsOwn) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 30)));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockOf(block);
+  const auto spaced = [](std::int16_t thousandths) {
+    RunStyle run = RunOf(CssFamilyClass::kUnset);
+    run.letterSpacing = thousandths;
+    return run;
+  };
+  const std::uint16_t plain = NumberFor(block, RunOf(CssFamilyClass::kUnset));
+  // 3.6 pixels are 4.
+  const std::uint16_t apart = NumberFor(block, spaced(120));
+  EXPECT_NE(apart, plain);
+  EXPECT_EQ(measure_.LetterSpacingOf(plain), 0);
+  EXPECT_EQ(measure_.LetterSpacingOf(apart), 4);
+  EXPECT_EQ(Measured(apart), Measured(plain) + 4);
+  // An amount that comes to as many pixels takes the same number, and one that
+  // comes to none takes that of text with no spacing.
+  EXPECT_EQ(NumberFor(block, spaced(140)), apart);
+  EXPECT_EQ(NumberFor(block, spaced(16)), plain);
+  EXPECT_EQ(NumberFor(block, spaced(-16)), plain);
+  // Half a pixel rounds up: 1.5 to 2, and -1.5 to -1.
+  EXPECT_EQ(setting_.FaceFor(block, spaced(50)).letterSpacing, 2);
+  EXPECT_EQ(setting_.FaceFor(block, spaced(-50)).letterSpacing, -1);
+  EXPECT_EQ(setting_.FaceFor(block, spaced(-60)).letterSpacing, -2);
+  // Text has no spacing in its block's own face, whose style specifies nothing.
+  EXPECT_EQ(setting_.FaceFor(block, RunStyle{}).letterSpacing, 0);
+}
+
+TEST_F(FaceSettingTest, SpacesTextInProportionToTheStepItIsLaidOutAt) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const auto spacing = [&](std::uint16_t blockSize, std::uint16_t runSize, std::int16_t thousandths) {
+    RunStyle run = RunOf(CssFamilyClass::kUnset, 0, runSize);
+    run.letterSpacing = thousandths;
+    return setting_.FaceFor(BlockOfSize(blockSize), run).letterSpacing;
+  };
+  // A heading of three times the reader's size with a tenth of an em is laid
+  // out at the top step, 30, where a tenth of an em is 3 pixels and not 6.
+  EXPECT_EQ(spacing(3000, 1000, 300), 3);
+  EXPECT_EQ(spacing(1500, 2000, 300), 3);
+  // Text of half the reader's size is laid out at 20, the lowest step, where
+  // its tenth of an em is 2 pixels.
+  EXPECT_EQ(spacing(1000, 500, 50), 2);
+  // Text laid out at the size it asks for has the spacing as it is written: a
+  // tenth of the reader's size is 2 pixels, and a tenth of an em of text half
+  // again as large is 3.
+  EXPECT_EQ(spacing(1000, 1000, 100), 2);
+  EXPECT_EQ(spacing(1500, 1000, 100), 2);
+  EXPECT_EQ(spacing(1500, 1000, 150), 3);
+  // Text of no size does not divide by it.
+  EXPECT_EQ(spacing(0, 1000, 100), INT16_MAX);
+  EXPECT_EQ(spacing(1000, 0, -100), -INT16_MAX);
+  EXPECT_EQ(spacing(1000, 0, 0), 0);
+}
+
+TEST_F(FaceSettingTest, LimitsLetterSpacingInProportionToItsStep) {
+  for (const auto& [size, most, least] : {std::tuple<std::uint16_t, int, int>{20, 6, -2}, {30, 9, -3}}) {
+    ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, size)));
+    for (const std::int16_t thousandths : {std::int16_t{310}, std::int16_t{4000}, std::int16_t{32767}}) {
+      RunStyle run = RunOf(CssFamilyClass::kUnset);
+      run.letterSpacing = thousandths;
+      EXPECT_EQ(setting_.FaceFor(BlockOfSize(1000), run).letterSpacing, most) << size << " " << thousandths;
+      run.letterSpacing = static_cast<std::int16_t>(-thousandths);
+      EXPECT_EQ(setting_.FaceFor(BlockOfSize(1000), run).letterSpacing, least) << size << " " << thousandths;
+    }
+  }
 }
 
 TEST_F(FaceSettingTest, RaisesTextAThirdOfItsBlocksStepPlusAPixelAndLowersItAFifthPlusAPixel) {

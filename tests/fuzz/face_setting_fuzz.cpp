@@ -45,8 +45,11 @@
 //        target queries the run whose style specifies nothing, as the pager
 //        does, and then the block's markers. Before the first record, the
 //        target queries a block whose record specifies nothing.
-//     1  a run of the block: its bits (1), its class (1), its size (2); and
-//        its language, the number in the query byte's upper six bits
+//     1  a run of the block: its bits (1), its class in the low three bits
+//        of a byte and its letter spacing in the other five (1), its size
+//        (2); and its language, the number in the query byte's upper six
+//        bits. The letter spacing is eight times the cube of those five bits
+//        read as a signed number, in thousandths of the reader's size
 //     2  a picture: its declared height (3), the picture's width and height
 //        (2 each), and whether the setting knows of the picture and whether
 //        the picture is sized (1)
@@ -123,8 +126,11 @@
 //     block's step plus a pixel up for raised text, and a fifth of the step
 //     plus a pixel down for lowered text. A face at two heights counts as
 //     two of the block's faces, and so does a face used both in small
-//     capitals and not. The number is in small capitals as the run's style
-//     specifies;
+//     capitals and not, or with two amounts of letter spacing. The number is
+//     in small capitals as the run's style specifies, and has the run's
+//     letter spacing: in proportion to the step that the run is laid out at
+//     rather than the size it asks for, clamped to its limits, which are
+//     shares of that step, and in whole pixels;
 //   - the setting counts the runs that fall back to the block's own face
 //     this way;
 //   - a picture is at least a pixel high and no higher than the page;
@@ -424,15 +430,21 @@ struct Plain {
 // none; limits whose lower limit on line height is greater than their upper
 // limit; and limits that apply to some things and not others, and limit an
 // indent to zero.
-constexpr std::array<SpacingLimits, 4> kSpacings = {
-    SpacingLimits{}, bn::layout::kNoSpacingLimits,
-    SpacingLimits{
-        .mostMargin = 80, .mostIndent = 30, .mostSpace = 100, .leastLineHeight = 1300, .mostLineHeight = 1200},
-    SpacingLimits{.mostMargin = bn::layout::kNoSpacingLimit,
-                  .mostIndent = 0,
-                  .mostSpace = 900,
-                  .leastLineHeight = 0,
-                  .mostLineHeight = 3000}};
+constexpr std::array<SpacingLimits, 4> kSpacings = {SpacingLimits{}, bn::layout::kNoSpacingLimits,
+                                                    SpacingLimits{.mostMargin = 80,
+                                                                  .mostIndent = 30,
+                                                                  .mostSpace = 100,
+                                                                  .leastLineHeight = 1300,
+                                                                  .mostLineHeight = 1200,
+                                                                  .mostLetterSpacing = 80,
+                                                                  .mostLetterTightening = bn::layout::kNoSpacingLimit},
+                                                    SpacingLimits{.mostMargin = bn::layout::kNoSpacingLimit,
+                                                                  .mostIndent = 0,
+                                                                  .mostSpace = 900,
+                                                                  .leastLineHeight = 0,
+                                                                  .mostLineHeight = 3000,
+                                                                  .mostLetterSpacing = bn::layout::kNoSpacingLimit,
+                                                                  .mostLetterTightening = 0}};
 
 // What ending lines with hyphens costs, as the same byte chooses it where it
 // does not choose the reader's own: nothing; and two sets of gaps from the
@@ -453,6 +465,22 @@ std::uint32_t SquareOfGap(std::uint16_t thousandths, std::uint16_t size) {
 // `none` for a limit that is switched off.
 std::int64_t Share(std::uint16_t thousandths, std::int64_t whole, std::int64_t none) {
   return thousandths == bn::layout::kNoSpacingLimit ? none : (whole * thousandths) / 1000;
+}
+
+// The letter spacing, in pixels, of a run whose record declares `thousandths`
+// of the reader's size, whose size and whose block's size are multiples in
+// thousandths, and which is laid out at `step`. Each amount is rounded to the
+// nearest pixel, halves up.
+std::int32_t LetterSpacingFor(std::int16_t thousandths, std::uint16_t blockSize, std::uint16_t runSize,
+                              std::uint16_t step, const SpacingLimits& limits) {
+  const auto limit = [step](std::uint16_t share) {
+    return share == bn::layout::kNoSpacingLimit ? 32767.0
+                                                : std::min(std::floor((share * step / 1000.0) + 0.5), 32767.0);
+  };
+  const double asked = std::max(static_cast<double>(blockSize) * runSize / 1000.0, 0.001);
+  const double pixels = std::floor((static_cast<double>(thousandths) * step / asked) + 0.5);
+  return static_cast<std::int32_t>(
+      std::clamp(pixels, -limit(limits.mostLetterTightening), limit(limits.mostLetterSpacing)));
 }
 
 // Where a block's lines lie on a page `page` pixels wide, given its margins
@@ -486,6 +514,18 @@ PlainSides SidesOf(std::int64_t page, std::int64_t left, std::int64_t right, std
 
 std::int16_t Amount(std::uint8_t byte) {
   return static_cast<std::int16_t>(std::clamp(static_cast<int>(static_cast<std::int8_t>(byte)) * 257, -32768, 32767));
+}
+
+// A run's style, as the two queries that have one store it.
+RunStyle RunFrom(bn::fuzz::Input& input) {
+  RunStyle run;
+  run.bits = static_cast<std::uint16_t>(input.Byte() & bn::epub::kTextBits);
+  const std::uint32_t family = input.Byte();
+  run.familyClass = static_cast<std::uint8_t>(family & 7U);
+  const int spacing = static_cast<int>(family >> 3U) - (family >= 128 ? 32 : 0);
+  run.letterSpacing = static_cast<std::int16_t>(8 * spacing * spacing * spacing);
+  run.size = static_cast<std::uint16_t>(input.Number16());
+  return run;
 }
 
 StyleLength LengthFrom(bn::fuzz::Input& input) {
@@ -624,6 +664,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     std::int32_t rise = 0;
     bool smallCapitals = false;
     bool oldstyleFigures = false;
+    std::int32_t letterSpacing = 0;
 
     bool operator==(const Taken&) const = default;
   };
@@ -679,10 +720,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       BN_FUZZ_CHECK(fonts.Held() <= FontImage::kMostHeld, "more faces are held than may be");
       return;
     }
+    const std::int32_t letterSpacing = LetterSpacingFor(run.letterSpacing, block.style.size, run.size,
+                                                        plain.StepFor(block.style.size, run.size), spacing);
     Taken want{.face = plain.FaceFor(block.style.size, run),
                .rise = plain.RiseFor(block.style.size, run),
                .smallCapitals = (run.bits & bn::epub::kTextSmallCaps) != 0,
-               .oldstyleFigures = (run.bits & bn::epub::kTextOldstyleFigures) != 0};
+               .oldstyleFigures = (run.bits & bn::epub::kTextOldstyleFigures) != 0,
+               .letterSpacing = letterSpacing};
     if (std::find(taken.begin(), taken.end(), want) == taken.end()) {
       if (taken.size() < FaceSetting::kMostFaces) {
         taken.push_back(want);
@@ -697,6 +741,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a run is in small capitals, or is not, against what its style says");
     BN_FUZZ_CHECK(measure.OldstyleFiguresOf(measures.style) == want.oldstyleFigures,
                   "a run has old-style figures, or has not, against what its style says");
+    BN_FUZZ_CHECK(measure.LetterSpacingOf(measures.style) == want.letterSpacing,
+                  "a run has other letter spacing than its style and the limits say");
     const Made fallback{.kind = 3, .style = 0, .size = want.face.size};
     const bn::draw::Face had = measure.FallbackOf(measures.style);
     BN_FUZZ_CHECK(Has(*plain.faces, fallback) ? Is(had, fallback) : !had.Valid(),
@@ -706,7 +752,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(std::to_underlying(said.kind) == rule.kind && said.style == rule.style && said.size == rule.size &&
                       said.rise == plain.RiseFor(block.style.size, run) &&
                       said.smallCapitals == ((run.bits & bn::epub::kTextSmallCaps) != 0) &&
-                      said.oldstyleFigures == ((run.bits & bn::epub::kTextOldstyleFigures) != 0),
+                      said.oldstyleFigures == ((run.bits & bn::epub::kTextOldstyleFigures) != 0) &&
+                      said.letterSpacing == letterSpacing,
                   "the face a run is said to be wanted in is not the rules'");
   };
 
@@ -1130,10 +1177,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         break;
       }
       case 1: {
-        RunStyle run;
-        run.bits = static_cast<std::uint16_t>(input.Byte() & bn::epub::kTextBits);
-        run.familyClass = input.Byte() & 7U;
-        run.size = static_cast<std::uint16_t>(input.Number16());
+        RunStyle run = RunFrom(input);
         run.language = static_cast<std::uint8_t>(what >> 2U);
         askRun(run);
         break;
@@ -1163,10 +1207,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       }
       default:
         if ((what & 0x0CU) == 8U) {
-          RunStyle run;
-          run.bits = static_cast<std::uint16_t>(input.Byte() & bn::epub::kTextBits);
-          run.familyClass = input.Byte() & 7U;
-          run.size = static_cast<std::uint16_t>(input.Number16());
+          const RunStyle run = RunFrom(input);
           const std::span<const std::uint8_t> capital =
               input.Take(std::min<std::size_t>(input.Byte(), bn::layout::ChapterPager::kMostCapitalBytes));
           askCapital(run, capital);

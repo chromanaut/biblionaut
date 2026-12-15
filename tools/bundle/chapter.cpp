@@ -493,7 +493,8 @@ bool GiveLine(SegmentWriter& writer, std::string_view line, Described& described
     return true;
   }
   if (what == "style") {
-    if (words.size() != 6 || !numbered(1, 2, 0, 65535) || !numbered(4, 1, 0, 255) || !numbered(5, 1, 0, 65535)) {
+    if (words.size() != 7 || !numbered(1, 2, 0, 65535) || !numbered(4, 1, 0, 255) || !numbered(5, 1, 0, 65535) ||
+        !numbered(6, 1, -32768, 32767)) {
       return false;
     }
     std::string_view family = words[3];
@@ -509,6 +510,7 @@ bool GiveLine(SegmentWriter& writer, std::string_view line, Described& described
     style.familyClass = static_cast<std::uint8_t>(familyClass);
     style.language = static_cast<std::uint8_t>(numbers[4]);
     style.size = static_cast<std::uint16_t>(numbers[5]);
+    style.letterSpacing = static_cast<std::int16_t>(numbers[6]);
     status = writer.Style(style);
     return true;
   }
@@ -712,10 +714,10 @@ int PrintChapter(const std::string& path, std::size_t number) {
         case ItemKind::kText:
           break;
         case ItemKind::kStyle:
-          std::printf("style %u %u %u%s %u %u\n", static_cast<unsigned>(item.style.bits),
+          std::printf("style %u %u %u%s %u %u %d\n", static_cast<unsigned>(item.style.bits),
                       static_cast<unsigned>(item.style.fromBook), static_cast<unsigned>(item.style.familyClass),
                       item.style.familyFromBook ? "*" : "", static_cast<unsigned>(item.style.language),
-                      static_cast<unsigned>(item.style.size));
+                      static_cast<unsigned>(item.style.size), static_cast<int>(item.style.letterSpacing));
           break;
         case ItemKind::kLinkStart:
           std::printf("link %s %u%s%s\n",

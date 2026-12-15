@@ -101,7 +101,7 @@ In either case, the tool does not:
 ./build/host/tools/pages/bn-pages lines book.bundle 0
 ./build/host/tools/pages/bn-pages contents book.bundle 3
 ./build/host/tools/pages/bn-pages walk book.bundle --fonts build/host/fonts/fonts.bnfn --face sans --size 26
-./build/host/tools/pages/bn-pages figures book.bundle --spacing 200,none,300,none,none
+./build/host/tools/pages/bn-pages figures book.bundle --spacing 200,none,300,none,none,500,50
 ./build/host/tools/pages/bn-pages page book.bundle 2 start --fonts build/host/fonts/fonts.bnfn --image page.png
 ```
 
@@ -111,12 +111,14 @@ The table declares its language, and the tool breaks a run's words with it only 
 `--default-language` sets the language that the tool assumes for a book that names none, as the application's default language does on a device; without it, the tool uses the table's language.
 `--fonts` names a fonts image to lay out the text in, the output of `bn-font build`.
 With it, `--face serif` or `--face sans` sets the kind of face that the tool lays out the book's own text in, and `--size` sets the size in pixels; the tool uses the nearest size the image has.
-`--spacing M,I,S,L,X` sets the limits on a book's spacing, in the made-up face and in an image's faces alike.
+`--spacing M,I,S,L,X,W,T` sets the limits on a book's spacing, in the made-up face and in an image's faces alike.
 Each limit is a number of thousandths, or `none`:
 
 - the most a margin and an indent may be, as thousandths of the page's width;
 - the most the space above or below a block may be, as thousandths of the page's height;
-- the least and the most a line's height may be, as thousandths of its text's size.
+- the least and the most a line's height may be, as thousandths of its text's size;
+- the most that letter spacing may move letters apart, and the most that it may move them closer together, as thousandths of their text's size.
+  The made-up face ignores letter spacing.
 
 Without `--spacing`, the tool uses the application's default limits ([The face setting](face-setting.md), "A book's spacing on a small page").
 

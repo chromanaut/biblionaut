@@ -93,6 +93,11 @@
 //     text in that case (epub/chapter_import.h). A rule for an element's
 //     first letter can declare its own, which the stack computes and the
 //     importer does not apply: it cases a first letter as its element's text.
+//   - `letter-spacing` adds space after each character of an element's
+//     text, or takes some away where it is below zero, and the elements
+//     inside it inherit the amount. An em is relative to the element's own
+//     font size; the amount that the elements inside inherit is the result,
+//     whatever their own sizes, as in CSS. `normal` and `initial` add none.
 //   - The stack reports a line along an element's top or bottom where its
 //     border on that side has a style that shows and a width greater than
 //     zero, as in CSS. An `hr` has one along both, as HTML specifies, until
@@ -158,6 +163,9 @@ struct TextStyle {
   // 0 when none is declared.
   std::uint8_t language = 0;
   StyleTransform transform = StyleTransform::kNone;
+  // The space added after each character, in thousandths of the reader's text
+  // size; below zero where the book sets characters closer together.
+  std::int16_t letterSpacing = 0;
   // Thousandths of the reader's text size, from 0 to 65535.
   std::uint16_t size = 1000;
   bool sizeFromBook = false;
@@ -289,7 +297,7 @@ const char* StyleTransformName(StyleTransform transform) noexcept;
 class StyleStack final {
  public:
   // The bytes stored for one open element.
-  static constexpr std::size_t kLevelBytes = 28;
+  static constexpr std::size_t kLevelBytes = 30;
   // The most languages that a document's elements may name between them,
   // the longest a tag may be, and the bytes needed to store them.
   static constexpr std::size_t kMaxLanguages = 15;

@@ -287,6 +287,25 @@ TEST_F(LinePlacerTest, ReportsEachGlyphAtItsStylesRiseAndAdvancesThePenAsForAnyO
   EXPECT_EQ(teller_.Rises(), (std::vector<int>{0, -5, -5, -5}));
 }
 
+TEST_F(LinePlacerTest, MovesThePenByTheLetterSpacingAfterEachCharacterSpaceAndHyphen) {
+  measure_.SetLetterSpacing(kSerif, 2);
+  // Letters of 10 pixels and a space of 5.
+  EXPECT_EQ(Place("bc d"), 12 + 12 + 7 + 12);
+  EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 12, 31}));
+  // The letters of "fi" are not joined. The o is a pixel closer to a hyphen of
+  // 6 pixels, which the spacing follows too.
+  EXPECT_EQ(Place("fio", true), 12 + 12 + 11 + 8);
+  EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 12, 24, 35}));
+  // The text of another style has its own.
+  placer_.Begin(teller_, 0, 0, 0);
+  placer_.Add("b", kSerif);
+  placer_.Add("b", kItalic);
+  EXPECT_EQ(placer_.End(false), 12 + 12);
+  measure_.SetLetterSpacing(kSerif, -3);
+  EXPECT_EQ(Place("bc d"), 7 + 7 + 2 + 7);
+  EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 7, 16}));
+}
+
 TEST_F(LinePlacerTest, DrawsACharacterTheFaceLacksFromTheFallbackOrAsTheFacesGlyphZero) {
   EXPECT_EQ(Place("b\xCE\xB1"
                   "b"),
@@ -436,7 +455,11 @@ TEST_F(LinePlacerTest, EndsEveryLineOfALaidOutParagraphAtTheWidthTheSetterReport
   std::size_t linesSeen = 0;
   std::size_t hyphens = 0;
   std::size_t afterAHyphenMinus = 0;
-  for (int paragraph = 0; paragraph < 200; ++paragraph) {
+  for (int paragraph = 0; paragraph < 400; ++paragraph) {
+    // Half of the paragraphs have letter spacing: some in the serif, and less
+    // than none in the italic.
+    measure_.SetLetterSpacing(kSerif, paragraph % 2 == 0 ? std::int16_t{0} : std::int16_t{3});
+    measure_.SetLetterSpacing(kItalic, paragraph % 2 == 0 ? std::int16_t{0} : std::int16_t{-2});
     // The text, and the byte at which each style starts: a change of style may
     // come wherever a character begins.
     std::string text;

@@ -350,6 +350,9 @@ struct RunStyle {
   // Which of the chapter's languages, from 1; 0 for the book's own.
   std::uint8_t language = 0;
   std::uint16_t size = 1000;  // In thousandths of the block's size.
+  // The space added after each character, in thousandths of the reader's text
+  // size; below zero where the book sets characters closer together.
+  std::int16_t letterSpacing = 0;
 
   bool operator==(const RunStyle& other) const noexcept = default;
 };

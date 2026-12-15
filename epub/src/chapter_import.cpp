@@ -633,6 +633,7 @@ RunStyle ChapterImporter::RunOf(const TextStyle& text) const noexcept {
   run.fromBook = static_cast<std::uint16_t>(text.fromBook & text.bits);
   run.familyClass = std::to_underlying(text.family);
   run.familyFromBook = text.familyFromBook;
+  run.letterSpacing = text.letterSpacing;
   // The StyleStack's number for the language, until the importer writes a style
   // item; and 0 for the book's own language.
   if (text.language != 0) {

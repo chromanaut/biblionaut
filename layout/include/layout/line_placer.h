@@ -26,7 +26,9 @@
 // glyph, kerned with the next glyph in the stretch. So two letters are the
 // same distance apart here as anywhere else, and a line of words ends where
 // the setter computed that it would. Nothing is kerned across a space, a change
-// of style or a character that is not drawn.
+// of style or a character that is not drawn. The step includes the style's
+// letter spacing (FaceMeasure::SetLetterSpacing()), as the width of a space and
+// the step of a hyphen do.
 //
 // A space, a tab or a carriage return moves the pen by the width of a space
 // in its style, and a run of them is one place between words, as the setter

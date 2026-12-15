@@ -141,12 +141,15 @@ void PrintUsage(const char* program) {
                "                      with --fonts (default: serif)\n"
                "  --size N            the text size in pixels, with --fonts; the tool uses the\n"
                "                      nearest size that the image has (default: 30)\n"
-               "  --spacing M,I,S,L,X the limits on a book's spacing, each in thousandths or\n"
+               "  --spacing M,I,S,L,X,W,T\n"
+               "                      the limits on a book's spacing, each in thousandths or\n"
                "                      none: a margin, of the page's width; an indent, of the\n"
                "                      page's width; the space above or below a block, of the\n"
-               "                      page's height; and the least and the most line height,\n"
-               "                      of the text's size (default: the reader's limits,\n"
-               "                      layout::SpacingLimits)\n"
+               "                      page's height; the least and the most line height, of\n"
+               "                      the text's size; and the most space that letter spacing\n"
+               "                      adds after a character, and the most that it takes away,\n"
+               "                      of the text's size, with --fonts (default: the reader's\n"
+               "                      limits, layout::SpacingLimits)\n"
                "  --justify HOW       ragged, book or justified: how to align the lines that the\n"
                "                      book aligns to the start or justifies, with --fonts\n"
                "                      (default: book; the reader's default is ragged)\n"
@@ -240,10 +243,10 @@ struct Options {
   std::vector<std::string> words;  // The arguments after the command that are not options.
 };
 
-// Reads limits as --spacing specifies them: five values separated by commas,
+// Reads limits as --spacing specifies them: seven values separated by commas,
 // each a number of thousandths or "none".
 bool Limits(const std::string& word, bn::layout::SpacingLimits& limits) {
-  std::array<std::uint16_t, 5> values{};
+  std::array<std::uint16_t, 7> values{};
   std::size_t at = 0;
   for (std::size_t i = 0; i < values.size(); ++i) {
     const std::size_t comma = std::min(word.find(',', at), word.size());
@@ -266,7 +269,9 @@ bool Limits(const std::string& word, bn::layout::SpacingLimits& limits) {
             .mostIndent = values[1],
             .mostSpace = values[2],
             .leastLineHeight = values[3],
-            .mostLineHeight = values[4]};
+            .mostLineHeight = values[4],
+            .mostLetterSpacing = values[5],
+            .mostLetterTightening = values[6]};
   return true;
 }
 

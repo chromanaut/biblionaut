@@ -109,6 +109,7 @@ It writes none for text that has the style a block starts with: plain, in the bo
 A run's size is a fraction of its block's size, in thousandths.
 A run's language is the book's own when its tag matches the tag the caller passes for the book, ignoring case.
 Any other language is one of the chapter's languages, which the segment writer numbers in the order in which the importer first writes text in each.
+A run's letter spacing is an amount of the reader's text size, as the `StyleStack` computes it, and the face setting decides what a page shows of it ([The face setting](face-setting.md#letter-spacing)).
 
 For each bit that is set, a style item records whether one of the book's style sheets set it.
 For a bit that is not set, it records nothing.
@@ -314,7 +315,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 12, and the second is 13; `epub/chapter_import.h` lists the change that raised each.
+The first is 12, and the second is 14; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).
@@ -328,7 +329,7 @@ The first row's own blocks record 0, because the row is not finished when the im
 ## What it costs
 
 **Memory.**
-The caller provides the importer with 25,936 bytes, and none of it grows with the chapter or with a paragraph: 20,072 bytes for the segment's writer, 2,048 for the cascade, 2,792 for the blocks (32 open elements), 512 for the document's path and 512 for a picture's path.
+The caller provides the importer with 26,000 bytes, and none of it grows with the chapter or with a paragraph: 20,072 bytes for the segment's writer, 2,048 for the cascade, 2,856 for the blocks (32 open elements), 512 for the document's path and 512 for a picture's path.
 The caller provides a separate 4,336 bytes in which the writer keeps the characters the text uses ([Segments](segment.md)).
 `bn-bundle import` and the [book importer](book-importer.md) provide it, and an importer that has none writes chapters whose characters it did not keep.
 Besides the importer's memory, reading any file of a book needs the parser's memory, the table of the book's style rules, the inflater's 32 KB window, a 4 KB buffer for each of the book's two open files and for the bundle, the sheet finder's 6 KB, and the bundle's page.
@@ -435,23 +436,23 @@ language fr
 size 1 1200 800
 size 2 32 48
 block paragraph 0 363 align=2* indent=96,0,0* left=0,0,0* right=0,0,0* before=0,0,0*
-style 2 2 1* 0 1000
+style 2 2 1* 0 1000 0
 text For A.
 end
 id one
 block heading 2 387 align=2* size=1500 left=0,0,0* right=0,0,0* before=192,0,0* breaking=3
-style 1 0 1* 0 1000
+style 1 0 1* 0 1000 0
 text One
 end
 block paragraph 0 409 indent=0,0,0* left=0,0,0* right=0,0,0* before=96,0,0*
-style 0 0 1* 0 1000
+style 0 0 1* 0 1000 0
 text It began, as these things do, in a 
-style 0 0 1* 1 1000
+style 0 0 1* 1 1000 0
 text café
-style 0 0 1* 0 1000
+style 0 0 1* 0 1000 0
 text .
 link note 0 one
-style 32 0 1* 0 833
+style 32 0 1* 0 833 0
 text 1
 endlink
 end
@@ -459,13 +460,13 @@ block picture 0 532 before=0,0,0*
 picture 1 0 0 4800 0 0 3200 0 The harbour
 end
 block paragraph 0 613 indent=0,0,0* left=0,0,0* right=0,0,0* before=64,0,0* breaking=256*
-style 0 0 1* 0 3000
+style 0 0 1* 0 3000 0
 text A
-style 0 0 1* 0 1000
+style 0 0 1* 0 1000 0
 text nd went 
-style 2 0 1* 0 1000
+style 2 0 1* 0 1000 0
 text on
-style 0 0 1* 0 1000
+style 0 0 1* 0 1000 0
 text  
 picture 2 1 0 0 0 0 0 0 a lamp
 text ,\x0Aand on.

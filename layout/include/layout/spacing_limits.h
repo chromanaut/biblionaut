@@ -8,6 +8,8 @@ namespace bn::layout {
 // The reader's choices carry them (layout/reading_choices.h), a setting
 // receives them, and every setting applies them with the same arithmetic
 // (HeldSides(), HeldSpace() and HeldLineHeight() in layout/block_setting.h).
+// Only the face setting applies the two on letter spacing: the made-up rules
+// ignore letter spacing.
 
 // A limit that limits nothing.
 inline constexpr std::uint16_t kNoSpacingLimit = 65535;
@@ -33,6 +35,12 @@ struct SpacingLimits {
   // itself, so that lines do not overlap, and twice the size.
   std::uint16_t leastLineHeight = 1000;
   std::uint16_t mostLineHeight = 2000;
+  // The most space that `letter-spacing` may add after each character, and
+  // the most that it may take away, in thousandths of the size at which the
+  // text is laid out; kNoSpacingLimit for no limit. By default half the size,
+  // and a twentieth of it, beyond which letters run into one another.
+  std::uint16_t mostLetterSpacing = 500;
+  std::uint16_t mostLetterTightening = 50;
 
   bool operator==(const SpacingLimits&) const noexcept = default;
 };
@@ -43,6 +51,8 @@ inline constexpr SpacingLimits kNoSpacingLimits{.mostMargin = kNoSpacingLimit,
                                                 .mostIndent = kNoSpacingLimit,
                                                 .mostSpace = kNoSpacingLimit,
                                                 .leastLineHeight = 0,
-                                                .mostLineHeight = kNoSpacingLimit};
+                                                .mostLineHeight = kNoSpacingLimit,
+                                                .mostLetterSpacing = kNoSpacingLimit,
+                                                .mostLetterTightening = kNoSpacingLimit};
 
 }  // namespace bn::layout

@@ -113,6 +113,12 @@ void FaceMeasure::SetRise(std::uint16_t style, std::int16_t pixels) noexcept {
 
 std::int16_t FaceMeasure::RiseOf(std::uint16_t style) const noexcept { return rises_[Own(style)]; }
 
+void FaceMeasure::SetLetterSpacing(std::uint16_t style, std::int16_t pixels) noexcept {
+  if (style < kMostStyles) {
+    letterSpacings_[style] = pixels;
+  }
+}
+
 void FaceMeasure::SetForm(std::uint16_t style, std::uint8_t form, bool on) noexcept {
   if (style < kMostStyles) {
     const std::uint32_t forms = forms_[style];
@@ -195,7 +201,11 @@ std::uint16_t FaceMeasure::PenStep(std::uint16_t style, const draw::Glyph& glyph
     kerning = fallbacks_[own].Kern(glyph, next);
   }
   const std::int32_t quarters = std::int32_t{glyph.advance} + std::int32_t{kerning};
-  return Rounded((quarters * (kMovesToAPixel / kUnitsToAPixel)) + glyph.rightMoved - next.leftMoved);
+  const std::uint16_t step =
+      Rounded((quarters * (kMovesToAPixel / kUnitsToAPixel)) + glyph.rightMoved - next.leftMoved);
+  const bool onGlyph = next.advance == 0;
+  const bool inGap = Blank(glyph) && Blank(next);
+  return onGlyph || inGap ? step : Spaced(step, LetterSpacingOf(style));
 }
 
 void FaceMeasure::Put(Pen& pen, std::uint16_t style, const draw::Glyph& glyph) const noexcept {
@@ -204,9 +214,9 @@ void FaceMeasure::Put(Pen& pen, std::uint16_t style, const draw::Glyph& glyph) c
   pen.has = true;
 }
 
-void FaceMeasure::PutNothing(Pen& pen) noexcept {
+void FaceMeasure::PutNothing(Pen& pen, std::uint16_t style) const noexcept {
   if (pen.has) {
-    pen.pixels += PenStep(pen.last);
+    pen.pixels += PenStep(style, pen.last);
     pen.has = false;
   }
 }
@@ -215,7 +225,7 @@ std::uint32_t FaceMeasure::PenAfter(const Pen& pen, std::uint16_t style, const d
   if (!pen.has) {
     return pen.pixels;
   }
-  return pen.pixels + (next != nullptr ? PenStep(style, pen.last, *next) : PenStep(pen.last));
+  return pen.pixels + (next != nullptr ? PenStep(style, pen.last, *next) : PenStep(style, pen.last));
 }
 
 std::uint32_t FaceMeasure::BeforeCut(Pen whole, GlyphRun rest, std::string_view text, std::size_t cut,
@@ -246,7 +256,7 @@ std::uint32_t FaceMeasure::BeforeCut(Pen whole, GlyphRun rest, std::string_view 
     if (drawn) {
       Put(pen, style, glyph);
     } else {
-      PutNothing(pen);
+      PutNothing(pen, style);
     }
   }
   // The glyph that follows both, if the text continues.
@@ -273,7 +283,7 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
 
   const Kept& kept = KeptFor(style);
   const draw::Glyph* hyphen = kept.hasHyphen ? &kept.hyphen : nullptr;
-  const std::uint32_t hyphenStep = hyphen != nullptr ? PenStep(*hyphen) : 0;
+  const std::uint32_t hyphenStep = hyphen != nullptr ? PenStep(style, *hyphen) : 0;
 
   // The widths written so far add up to `given` pixels. A piece's width is
   // `before`, the width of the text before the piece's end, minus `given`; its
@@ -329,7 +339,7 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
         if (letterDrawn) {
           Put(head, style, letter);
         } else {
-          PutNothing(head);
+          PutNothing(head, style);
         }
       }
       Pen whole;
@@ -350,7 +360,7 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
 
 std::uint16_t FaceMeasure::SpaceWidth(std::uint16_t style) noexcept {
   draw::Glyph glyph;
-  return GlyphFor(style, kSpace, glyph) ? Width(PenStep(glyph)) : 0;
+  return GlyphFor(style, kSpace, glyph) ? Width(PenStep(style, glyph)) : 0;
 }
 
 GlyphRun::GlyphRun(const FaceMeasure& measure, std::string_view text, std::uint16_t style) noexcept

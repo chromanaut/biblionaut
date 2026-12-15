@@ -9,10 +9,12 @@
 //            bits 2 to 7:  the extra width, in pixels, that justifies the
 //                          line
 //
-//   then the line's text. Three bytes in it are not text: 1, 2 and 3 put
+//   then the line's text. Six bytes in it are not text: 1, 2 and 3 put
 //   what follows in the serif, in its italic and in a style that has no face
-//   of its own. A byte of 0 is not text either: the target passes the text
-//   to the placer in pieces, cut at each 0. The target drops text past
+//   of its own, and 4, 5 and 6 give the style they stand in letter spacing,
+//   of 3, -2 and -30 pixels, for the whole line. A byte of 0 is not text
+//   either: the target passes the text to the placer in pieces, cut at each
+//   0. The target drops text past
 //   kMostText bytes. It passes the text with marks that change every few
 //   bytes, which it computes from each byte's position, and also cuts the
 //   text where the marks change.
@@ -21,7 +23,9 @@
 // forms ligatures, an italic that kerns other pairs, and a fallback face
 // with letters that neither has. The serif stands below the baseline and
 // the italic above it. The target also assigns the style with no face of its
-// own a third vertical position, which that style does not use.
+// own a third vertical position, which that style does not use. The serif
+// and the italic have a no-break space, which is blank, and the fallback a
+// mark with no advance.
 //
 // What must hold for any input:
 //
@@ -115,6 +119,9 @@ std::vector<ImageFace> Faces() {
   fallback.glyphs[0x3B1] = Block(45, 8, 10);
   fallback.glyphs[0x3B3] = Block(48, 8, 10);
   fallback.kerning[{0x3B1, 0x3B3}] = -8;
+  serif.glyphs[0xA0] = bn::test::Blank(21);
+  italic.glyphs[0xA0] = bn::test::Blank(26);
+  fallback.glyphs[0x301] = Block(0, 3, 3);
   return {serif, italic, fallback};
 }
 
@@ -134,6 +141,9 @@ struct Told {
 // How far above the baseline each style's text stands: the serif, the
 // italic, and the style with no face of its own, which uses the serif's.
 constexpr std::array<std::int16_t, 3> kRises = {-4, 9, 23};
+
+// The letter spacing that a byte of 4, 5 or 6 gives a style.
+constexpr std::array<std::int16_t, 3> kSpacings = {3, -2, -30};
 
 using Step = bn::layout::GlyphSink::Step;
 
@@ -189,11 +199,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::vector<std::uint16_t> styles;
   std::vector<std::size_t> cuts;
   std::uint16_t style = 0;
+  std::array<std::int16_t, 3> spacings{};
   for (const std::uint8_t byte : input.Rest()) {
     if (byte == 0) {
       cuts.push_back(text.size());
     } else if (byte <= 3) {
       style = static_cast<std::uint16_t>(byte - 1);
+    } else if (byte <= 6) {
+      spacings.at(style) = kSpacings.at(std::size_t{byte} - 4);
     } else if (text.size() < kMostText) {
       text.push_back(static_cast<char>(byte));
       styles.push_back(style);
@@ -210,6 +223,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   for (std::size_t i = 0; i < kRises.size(); ++i) {
     measure.SetRise(static_cast<std::uint16_t>(i), kRises[i]);
+    measure.SetLetterSpacing(static_cast<std::uint16_t>(i), spacings.at(i));
   }
 
   // The marks of each byte, which change every few bytes.

@@ -167,7 +167,29 @@ FaceSetting::Which FaceSetting::FaceFor(const epub::SegmentBlock& block, const e
           .size = face.Size(),
           .rise = RiseOf(block, run),
           .smallCapitals = (run.bits & epub::kTextSmallCaps) != 0,
-          .oldstyleFigures = (run.bits & epub::kTextOldstyleFigures) != 0};
+          .oldstyleFigures = (run.bits & epub::kTextOldstyleFigures) != 0,
+          .letterSpacing = LetterSpacingOf(block, run, face.Size())};
+}
+
+std::int16_t FaceSetting::LetterSpacingOf(const epub::SegmentBlock& block, const epub::RunStyle& run,
+                                          std::uint16_t step) const noexcept {
+  // `part` of `whole`, of `step` pixels, rounded to the nearest pixel, with
+  // halves rounded up, as Pixels() rounds a length.
+  const auto pixels = [step](std::int64_t part, std::int64_t whole) {
+    const std::int64_t halfUp = (2 * part * step) + whole;
+    return (halfUp >= 0 ? halfUp : halfUp - ((2 * whole) - 1)) / (2 * whole);
+  };
+  const auto limit = [&](std::uint16_t thousandths) {
+    return thousandths != kNoSpacingLimit ? std::min<std::int64_t>(pixels(thousandths, 1000), INT16_MAX)
+                                          : std::int64_t{INT16_MAX};
+  };
+  // The book's size for the run, in millionths of the reader's size. Text is
+  // laid out at the nearest step, which can be much smaller than the size that
+  // a book gives its headings, and the spacing is in proportion to the step.
+  const std::int64_t wanted = std::max<std::int64_t>(std::int64_t{block.style.size} * run.size, 1);
+  return static_cast<std::int16_t>(std::clamp<std::int64_t>(pixels(std::int64_t{run.letterSpacing} * 1000, wanted),
+                                                            -limit(choices_.spacing.mostLetterTightening),
+                                                            limit(choices_.spacing.mostLetterSpacing)));
 }
 
 std::int16_t FaceSetting::RiseOf(const epub::SegmentBlock& block, const epub::RunStyle& run) const noexcept {
@@ -380,6 +402,7 @@ std::size_t FaceSetting::Give(const Which& which, bool& full) noexcept {
   measure_.SetRise(static_cast<std::uint16_t>(pick), which.rise);
   measure_.SetSmallCapitals(static_cast<std::uint16_t>(pick), which.smallCapitals);
   measure_.SetOldstyleFigures(static_cast<std::uint16_t>(pick), which.oldstyleFigures);
+  measure_.SetLetterSpacing(static_cast<std::uint16_t>(pick), which.letterSpacing);
   numbers_[pick] = Number{.has = true, .which = which, .taken = false, .used = 0};
   ++facesSet_;
   return pick;

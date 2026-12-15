@@ -50,7 +50,7 @@ void LinePlacer::Add(std::string_view text, std::uint16_t style, std::uint8_t ma
       draw::Glyph space;
       if (ch != '\n' && measure_->GlyphFor(style, ' ', space)) {
         // As wide as the measure reports a space (FaceMeasure::SpaceWidth()).
-        by += FaceMeasure::PenStep(space);
+        by += measure_->PenStep(style, space);
       }
       if (by != 0) {
         Move(by, style, marks, true);
@@ -90,7 +90,7 @@ std::int32_t LinePlacer::End(bool hyphen) noexcept {
   if (shown) {
     // In the style and with the marks of the text before it.
     sink_->OnGlyph(mark, pen_, measure_->RiseOf(style_));
-    Move(FaceMeasure::PenStep(mark), style_, lastMarks_, false);
+    Move(measure_->PenStep(style_, mark), style_, lastMarks_, false);
   }
   sink_ = nullptr;
   return pen_;
@@ -126,7 +126,7 @@ void LinePlacer::PlaceKept(const draw::Glyph* next) noexcept {
     return;
   }
   sink_->OnGlyph(kept_, pen_, measure_->RiseOf(keptStyle_));
-  Move(next != nullptr ? measure_->PenStep(keptStyle_, kept_, *next) : FaceMeasure::PenStep(kept_), keptStyle_,
+  Move(next != nullptr ? measure_->PenStep(keptStyle_, kept_, *next) : measure_->PenStep(keptStyle_, kept_), keptStyle_,
        keptMarks_, false);
   keeping_ = false;
 }

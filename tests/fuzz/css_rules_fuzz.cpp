@@ -272,6 +272,7 @@ void CheckText(const bn::epub::TextStyle& text, const bn::epub::StyleStack& stac
   BN_FUZZ_CHECK(text.family <= bn::epub::CssFamilyClass::kOther, "a kind of face there is not");
   BN_FUZZ_CHECK(text.language <= stack.Languages(), "a language that is not kept");
   said.Add(text.bits + (std::uint32_t{text.fromBook} << 8U) + (std::uint32_t{text.size} << 16U));
+  said.Add(static_cast<std::uint16_t>(text.letterSpacing));
   said.Add(std::uint32_t{std::to_underlying(text.family)} + (text.familyFromBook ? 16U : 0U) +
            (text.sizeFromBook ? 32U : 0U) + (std::uint32_t{text.language} << 8U));
 }

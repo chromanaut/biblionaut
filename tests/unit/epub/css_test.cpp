@@ -586,6 +586,15 @@ TEST(CssReader, ReadsEachPropertyItSupports) {
       {"text-transform: inherit", "D text-transform: inherit\n"},
       {"text-transform: full-width", "X value: text-transform: full-width\n"},
       {"text-transform: uppercase full-width", "X value: text-transform: uppercase full-width\n"},
+      {"letter-spacing: 0.12em", "D letter-spacing: 0.12em\n"},
+      {"letter-spacing: -1px", "D letter-spacing: -1px\n"},
+      {"letter-spacing: 0", "D letter-spacing: 0px\n"},
+      {"letter-spacing: Normal", "D letter-spacing: normal\n"},
+      {"letter-spacing: inherit", "D letter-spacing: inherit\n"},
+      {"letter-spacing: 10%", "X value: letter-spacing: 10%\n"},
+      {"letter-spacing: 2", "X value: letter-spacing: 2\n"},
+      {"letter-spacing: 0.3 em", "X value: letter-spacing: 0.3 em\n"},
+      {"letter-spacing: auto", "X value: letter-spacing: auto\n"},
   };
   for (const auto& [declaration, lines] : cases) {
     EXPECT_EQ(Declared(declaration), lines) << declaration;

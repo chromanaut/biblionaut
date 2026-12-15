@@ -234,8 +234,10 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // when a chapter whose media type is written another way, or not at all, was
 // imported (epub/package.h, MediaTypeOf()); 11 when a book whose nav gave no
 // entry recorded the entries of its NCX (epub/toc.h); 12 when the items of a
-// reversed list counted down (`<ol reversed>`); and it is 13 since a block
-// that is a note's text records so (kBreakNote). The first
+// reversed list counted down (`<ol reversed>`); 13 when a block that is a
+// note's text recorded so (kBreakNote); and it is 14 since a style item
+// records the space that CSS `letter-spacing` adds after each character
+// (RunStyle::letterSpacing). The first
 // was 2 when a paragraph longer than a block may be was continued in blocks
 // after it; 3 when a letter and the marks after it were composed
 // (epub/mark_composer.h); 4 when a quotation (`q`) had the quotation marks
@@ -255,7 +257,7 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // PathHash()), so that the importer finds style sheets it did not find before,
 // and a sheet can hide paragraphs and change their text.
 inline constexpr std::uint16_t kImportTextRules = 12;
-inline constexpr std::uint16_t kImportVersion = 13;
+inline constexpr std::uint16_t kImportVersion = 14;
 
 // The record of a document of the spine that the importer does not import at
 // all, from its entry in the bundle's table. A document whose file the book
@@ -484,9 +486,9 @@ class ChapterImporter final : private XmlHandler {
     RunStyle spaceStyle;                 // styled as this.
     RunStyle run;                        // The style the importer last gave the writer for text.
     std::uint16_t size = 1000;           // The block's size, of which a run's size is a fraction.
-    std::array<char, kMostHeld> held{};  // White space as written, which the importer may still drop.
-    std::size_t heldFill = 0;
-    std::uint32_t heldOver = 0;  // How much more there was no room to hold.
+    std::uint32_t heldOver = 0;          // How much more white space there was than the importer had room to hold.
+    std::size_t heldFill = 0;            // The length of what it holds:
+    std::array<char, kMostHeld> held{};  // white space as written, which the importer may still drop.
     // For each of the StyleStack's languages, one more than the number that
     // the writer assigns it, or 0 for a language that the importer has not yet
     // requested from the writer.
@@ -515,9 +517,9 @@ class ChapterImporter final : private XmlHandler {
     BlockRecord floatedRecord;
     // A picture that began a line of the current block, after the block's
     // first: the importer holds it in `picture` until what follows shows
-    // whether it is alone on its line, and this is where its tag began.
-    bool linePicture = false;
+    // whether it is alone on its line. `lineTag` is where its tag began.
     std::uint32_t lineTag = 0;
+    bool linePicture = false;
     // The importer has written a block for the current block's element and
     // ended it at a picture, so what it writes next of the element is not the
     // element's first block.
@@ -537,13 +539,13 @@ class ChapterImporter final : private XmlHandler {
 
     // The current link: an `a` with an `href` that is open in the document (its
     // fields are ordered by size, so that they leave no padding between them).
-    std::uint32_t linkDepth = 0;  // Elements open inside it.
     // Where the link begins and ends among the first characters that the
     // waiting block holds: before and after so many of their bytes, or 0 and 1
     // for a held picture.
     std::size_t linkFrom = kNotHeld;
     std::size_t linkTo = kNotHeld;
     std::size_t linkPlaceFill = 0;   // The length of the name of the place it leads to.
+    std::uint32_t linkDepth = 0;     // Elements open inside it.
     std::uint32_t links = 0;         // Links begun in the writer,
     std::uint32_t linksToNotes = 0;  // of them note references,
     std::uint32_t linksOutside = 0;  // and links out of the book.

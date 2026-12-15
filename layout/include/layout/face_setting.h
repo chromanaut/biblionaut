@@ -76,6 +76,14 @@
 // face's old-style figures where the face has them, and as written where it
 // does not, as in a monospace face.
 //
+// So does a run whose letters the book spaces (`letter-spacing`,
+// FaceMeasure::SetLetterSpacing()). The setting makes the amount proportional
+// to the step that the run is laid out at, which may be far from the size that
+// the book asks for; holds it to its limits (SpacingLimits), which are
+// proportions of that step too; and rounds it to a whole pixel, so that any two
+// letters are the same distance apart throughout the run. An amount that comes
+// to no pixel needs no number of its own.
+//
 // Numbers. The measure has FaceMeasure::kMostStyles numbers, which is the most
 // faces a block can be laid out in. A run whose face already has a number takes
 // that number. The setting assigns any other run a number that no run of the
@@ -411,6 +419,8 @@ class FaceSetting final : public BlockSetting {
     std::int16_t rise = 0;
     bool smallCapitals = false;    // Its lowercase letters drawn as its small capitals.
     bool oldstyleFigures = false;  // Its figures drawn as its old-style figures.
+    // The space after each of its characters, in pixels, besides its advance.
+    std::int16_t letterSpacing = 0;
 
     bool operator==(const Which&) const noexcept = default;
   };
@@ -447,6 +457,11 @@ class FaceSetting final : public BlockSetting {
   // How many pixels above the baseline a run of a block stands, as raised or
   // lowered text does; negative where it stands below the baseline.
   std::int16_t RiseOf(const epub::SegmentBlock& block, const epub::RunStyle& run) const noexcept;
+  // How many pixels of space follow each character of a run of a block that is
+  // laid out at `step`, besides its advance, within the limits that the reader
+  // chose; negative where its characters stand closer together.
+  std::int16_t LetterSpacingOf(const epub::SegmentBlock& block, const epub::RunStyle& run,
+                               std::uint16_t step) const noexcept;
   // A length, rounded to the nearest pixel.
   std::int32_t Pixels(const epub::StyleLength& length) const noexcept;
 

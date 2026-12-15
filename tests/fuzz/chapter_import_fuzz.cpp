@@ -335,7 +335,8 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
           styled = true;
           told += "style " + std::to_string(run.bits) + " " + std::to_string(run.fromBook) + " " +
                   std::to_string(run.familyClass) + (run.familyFromBook ? "*" : "") + " " +
-                  std::to_string(run.language) + " " + std::to_string(run.size) + "\n";
+                  std::to_string(run.language) + " " + std::to_string(run.size) + " " +
+                  std::to_string(run.letterSpacing) + "\n";
           break;
         case ItemKind::kPicture:
           BN_FUZZ_CHECK(

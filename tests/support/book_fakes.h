@@ -82,6 +82,8 @@ class FakeBook final : public epub::BookFiles {
  private:
   // Orders paths by their bytes, with each ASCII capital as its small letter.
   struct InAnyCase {
+    // std::map looks for this name, to find a std::string by a string_view.
+    // NOLINTNEXTLINE(readability-identifier-naming)
     using is_transparent = void;
     bool operator()(std::string_view a, std::string_view b) const {
       return std::ranges::lexicographical_compare(a, b, {}, core::AsciiLower, core::AsciiLower);

@@ -412,8 +412,8 @@ TEST(Package, LeavesNoGapInTheSpineWhereItLeavesOutADocument) {
 TEST(Package, DistinguishesNamesWhoseHashesShareTheirLow32Bits) {
   ASSERT_EQ(bn::epub::NameHash("id12514") & 0xFFFFFFFFU, bn::epub::NameHash("id93504") & 0xFFFFFFFFU);
   ASSERT_NE(bn::epub::NameHash("id12514"), bn::epub::NameHash("id93504"));
-  ASSERT_EQ(bn::epub::NameHash("t/10123.xhtml") & 0xFFFFFFFFU, bn::epub::NameHash("t/22393.xhtml") & 0xFFFFFFFFU);
-  ASSERT_NE(bn::epub::NameHash("t/10123.xhtml"), bn::epub::NameHash("t/22393.xhtml"));
+  ASSERT_EQ(bn::epub::PathHash("t/10123.xhtml") & 0xFFFFFFFFU, bn::epub::PathHash("t/22393.xhtml") & 0xFFFFFFFFU);
+  ASSERT_NE(bn::epub::PathHash("t/10123.xhtml"), bn::epub::PathHash("t/22393.xhtml"));
   const std::string manifest =
       "<item id=\"id12514\" href=\"first.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
       "<item id=\"id93504\" href=\"second.xhtml\" media-type=\"application/xhtml+xml\"/>\n"

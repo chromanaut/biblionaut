@@ -1565,7 +1565,7 @@ def main() -> int:
         expect(len(said) == len(spine) + 1 and said[-1].startswith("memory "),
                f"bn-bundle import printed {len(said)} lines for {len(spine)} chapters")
 
-        finder = sheets_tool.Book(lambda name: name in files, lambda name: files[name])
+        finder = sheets_tool.Book(files, files.__getitem__)
         lines = dropped = left_out = 0
         states: dict[str, int] = {}
         on_lines = 0  # Pictures alone on their lines, in the documents made at random.
@@ -1587,7 +1587,7 @@ def main() -> int:
 
             document, where = wrong.get(name, (files[name], None))
             listed, _, own = finder.sheets_of(name)
-            sheets = [files[sheet] for sheet in listed if sheet != sheets_tool.OWN_STYLE] + own
+            sheets = [finder.contents(sheet) for sheet in listed if sheet != sheets_tool.OWN_STYLE] + own
             # The importer never reaches the end tags that close a document cut short, so the elements they close
             # generate nothing after their content.
             closed_at = None if where is None else len(document) - len(CLOSING)

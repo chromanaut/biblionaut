@@ -1284,6 +1284,16 @@ def document_sheets_seeds() -> None:
         "a.css": rule, "b.css": rule, "shared.css": "p { text-indent: 3em }",
         "c.css": "@import 'shared.css'; p { text-indent: 1em }", "d.css": "@import 'shared.css'; h1 { margin: 0 }",
     })
+    # One sheet that two links and an import name in three cases, one that
+    # imports itself in another case, and two sheets whose names differ only
+    # in a byte that is no ASCII letter, as a capital differs from its small
+    # letter.
+    seed("a-sheet-named-in-other-cases", {
+        "one.xhtml": sheets_page(sheets_link("Css/Main.css") + sheets_link("css/other.css")),
+        "two.xhtml": sheets_page(sheets_link("css/MAIN.css") + sheets_link("css/x{1}.css") + sheets_link("css/x[1].css")),
+        "css/main.css": rule, "css/other.css": "@import 'main.CSS'; @import 'Other.css'; " + rule,
+        "css/x[1].css": rule, "css/x{1}.css": rule,
+    })
     seed("styles-of-every-kind", {
         "page.xhtml": sheets_page(
             "<style>p { text-indent: 1em</style><style>h1 { font-weight: bold }</style>"

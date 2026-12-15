@@ -26,7 +26,8 @@ class BookFiles {
  public:
   // Begins opening the file at `path`: a path from the top of the book with
   // no '/' in front, as ResolveBookPath() returns it and as the ZIP file
-  // names its entries. BeginOpen() ends the use of whatever file was open
+  // names its entries, in any case of its ASCII letters (PathHash(),
+  // epub/book_path.h). BeginOpen() ends the use of whatever file was open
   // before, and drops an opening that is still in progress. It reads nothing.
   // `path` must stay valid and unchanged until the opening ends.
   virtual void BeginOpen(std::string_view path) noexcept = 0;

@@ -234,10 +234,8 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // when a chapter whose media type is written another way, or not at all, was
 // imported (epub/package.h, MediaTypeOf()); 11 when a book whose nav gave no
 // entry recorded the entries of its NCX (epub/toc.h); 12 when the items of a
-// reversed list counted down (`<ol reversed>`); 13 when a block that is a
-// note's text recorded so (kBreakNote); and it is 14 since a path names a
-// file whose name differs from it only in the case of ASCII letters
-// (epub/book_path.h, PathHash()). The first
+// reversed list counted down (`<ol reversed>`); and it is 13 since a block
+// that is a note's text records so (kBreakNote). The first
 // was 2 when a paragraph longer than a block may be was continued in blocks
 // after it; 3 when a letter and the marks after it were composed
 // (epub/mark_composer.h); 4 when a quotation (`q`) had the quotation marks
@@ -250,11 +248,14 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // of its own; 9 when a `wbr` was a place where a line may end, each option
 // of a `select` a block, and an empty item of a list a block
 // (epub/document_blocks.h); 10 when `position: relative` raised or lowered
-// text, as normalize.css does a `sup` and a `sub` (epub/style_stack.h); and
-// it is 11 since the importer writes text in the case that CSS
-// `text-transform` asks for (epub/text_caser.h).
-inline constexpr std::uint16_t kImportTextRules = 11;
-inline constexpr std::uint16_t kImportVersion = 14;
+// text, as normalize.css does a `sup` and a `sub` (epub/style_stack.h); 11
+// when the importer wrote text in the case that CSS `text-transform` asks for
+// (epub/text_caser.h); and it is 12 since a path names a file whose name
+// differs from it only in the case of ASCII letters (epub/book_path.h,
+// PathHash()), so that the importer finds style sheets it did not find before,
+// and a sheet can hide paragraphs and change their text.
+inline constexpr std::uint16_t kImportTextRules = 12;
+inline constexpr std::uint16_t kImportVersion = 13;
 
 // The record of a document of the spine that the importer does not import at
 // all, from its entry in the bundle's table. A document whose file the book

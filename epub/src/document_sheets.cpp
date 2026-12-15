@@ -585,9 +585,16 @@ void DocumentSheets::OnImport(std::string_view url) noexcept {
 // ---- What is kept ----
 
 std::uint8_t DocumentSheets::Know(std::string_view name, Known as) noexcept {
+  // Two paths are the same file in any case of their ASCII letters, as
+  // BookFiles finds it. A reference that names no file of the book is kept as
+  // written, and is the same only byte for byte.
   const bool nowhere = as == Known::kNowhere;
   for (std::size_t i = 0; i < known_; ++i) {
-    if ((sheets_[i].known == Known::kNowhere) == nowhere && NameOf(sheets_[i]) == name) {
+    if ((sheets_[i].known == Known::kNowhere) != nowhere) {
+      continue;
+    }
+    const std::string_view known = NameOf(sheets_[i]);
+    if (nowhere ? known == name : core::SameButForCase(known, name)) {
       return static_cast<std::uint8_t>(i);
     }
   }

@@ -11,13 +11,15 @@
 #include <vector>
 
 #include "core/byte_source.h"
+#include "core/text.h"
 #include "epub/book_files.h"
 
 namespace bn::test {
 
 // A book that holds its files in memory and counts the requests made of
 // it: how many files the caller opened and which ones, and how many bytes
-// the caller read.
+// the caller read. A path names a file in any case of its ASCII letters, as
+// in a ZIP file, so the book holds one file for all the cases of a path.
 class FakeBook final : public epub::BookFiles {
  public:
   static constexpr std::size_t kNever = SIZE_MAX;
@@ -78,6 +80,14 @@ class FakeBook final : public epub::BookFiles {
   std::size_t pieceBytes = kNever;
 
  private:
+  // Orders paths by their bytes, with each ASCII capital as its small letter.
+  struct InAnyCase {
+    using is_transparent = void;
+    bool operator()(std::string_view a, std::string_view b) const {
+      return std::ranges::lexicographical_compare(a, b, {}, core::AsciiLower, core::AsciiLower);
+    }
+  };
+
   class Source final : public core::ByteSource {
    public:
     void Start(FakeBook& book, std::string_view bytes, std::size_t failAfter) {
@@ -107,10 +117,10 @@ class FakeBook final : public epub::BookFiles {
     std::size_t at_ = 0;
   };
 
-  std::map<std::string, std::string, std::less<>> files_;
+  std::map<std::string, std::string, InAnyCase> files_;
   std::string_view opening_;   // The path of the opening in progress,
   std::size_t stepsLeft_ = 0;  // and the steps it still takes: 0 for no opening.
-  std::map<std::string, std::size_t, std::less<>> failAfter_;
+  std::map<std::string, std::size_t, InAnyCase> failAfter_;
   Source source_;
 };
 

@@ -309,6 +309,46 @@ TEST(DocumentSheets, ReadsEachSheetOnceForTheWholeBook) {
   EXPECT_EQ(f.sheets.SheetsRead(), 3U);
 }
 
+TEST(DocumentSheets, ReadsASheetOnceInWhateverCaseOfAsciiLettersTheBookNamesIt) {
+  Fixture f;
+  f.book.Put("one.xhtml", Page(LinkTo("Css/Main.css") + LinkTo("css/other.css")));
+  f.book.Put("two.xhtml", Page(LinkTo("css/MAIN.css") + LinkTo("css/Other.css") + LinkTo("CSS/main.css")));
+  f.book.Put("css/main.css", "p { margin-left: 0 }");
+  // It imports the first sheet, and itself, in other cases.
+  f.book.Put("css/other.css", "@import 'main.CSS'; @import 'OTHER.css'; p { margin-left: 0 }");
+  // Each sheet has the path that named it first.
+  EXPECT_EQ(f.Find("one.xhtml"), (Paths{"Css/Main.css", "css/other.css"}));
+  EXPECT_EQ(f.told.leftOut, (Paths{"circular import: css/other.css"}));
+  EXPECT_EQ(f.Find("two.xhtml"), (Paths{"css/other.css", "Css/Main.css"}));
+  EXPECT_EQ(f.book.opened, (Paths{"one.xhtml", "Css/Main.css", "css/other.css", "two.xhtml"}));
+  EXPECT_EQ(f.rules.Sheets(), 2U);
+  EXPECT_EQ(f.rules.Rules(), 2U);
+  EXPECT_EQ(f.sheets.NamesBytes(), std::string_view("Css/Main.csscss/other.css").size());
+}
+
+TEST(DocumentSheets, KeepsApartSheetsWhosePathsDifferInMoreThanTheCaseOfAsciiLetters) {
+  Fixture f;
+  // "É.css" and "é.css", whose letters are beyond ASCII, and two names
+  // that differ in characters that are no letters, by the bit that makes an
+  // ASCII letter small.
+  const Paths names = {"\xC3\x89.css", "\xC3\xA9.css", "x[1].css", "x{1}.css"};
+  std::string head;
+  for (const std::string& name : names) {
+    f.book.Put(name, "p { margin-left: 0 }");
+    head += LinkTo(name);
+  }
+  f.book.Put("page.xhtml", Page(head));
+  EXPECT_EQ(f.Find("page.xhtml"), names);
+  EXPECT_EQ(f.rules.Sheets(), 4U);
+
+  // An import of no file of the book is the same only as it is written.
+  f.book.Put("away.xhtml", Page(LinkTo("away.css")));
+  f.book.Put("away.css", "@import 'http://example.org/A.css'; @import 'http://example.org/a.css';");
+  EXPECT_EQ(f.Find("away.xhtml"), (Paths{"away.css"}));
+  EXPECT_EQ(f.told.leftOut, (Paths{"import of a file not in the book: http://example.org/A.css",
+                                   "import of a file not in the book: http://example.org/a.css"}));
+}
+
 TEST(DocumentSheets, KeepsADocumentsOwnStyleAfterItsLinkedSheetsAndOnlyForThatDocument) {
   Fixture f;
   // The `<style>` comes before the link, and DocumentSheets still places it
@@ -985,8 +1025,9 @@ std::string RandomHead(std::mt19937& random, int sheets) {
                                           "media='print'",
                                           "type='text/plain'",
                                           "media='(min-width: 1px)'"};
+      const char* const letter = pick(6) == 0 ? "S" : "s";
       const std::string href =
-          pick(8) == 0 ? "http://example.org/x.css" : "s" + std::to_string(pick(sheets + 2)) + ".css";
+          pick(8) == 0 ? "http://example.org/x.css" : letter + std::to_string(pick(sheets + 2)) + ".css";
       const char* const rel = kRels[pick(6)];
       const char* const more = kMore[pick(8)];
       head += std::string("<link rel='") + rel + "' href='" + href + "' " + more + "/>";
@@ -1024,7 +1065,8 @@ TEST(DocumentSheets, AgreesWithTheReferenceImplementationOnRandomBooks) {
         } else {
           const int imported = pick(sheets + 1);
           const char* const media = pick(6) == 0 ? " print" : "";
-          text += "@import 's" + std::to_string(imported) + ".css'" + media + ";";
+          const char* const ending = pick(6) == 0 ? ".CSS" : ".css";
+          text += "@import 's" + std::to_string(imported) + ending + "'" + media + ";";
         }
       }
       text += "p.s" + std::to_string(sheet) + " { text-indent: " + std::to_string(sheet) + "em }";

@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <set>
 #include <span>
 #include <string>
@@ -34,6 +35,10 @@
 // book returns, as DocumentSheets does. To count the rules in a document's own
 // `<style>` elements, it puts the text of each element, kept whole as a string,
 // through its own rules table.
+//
+// It knows a sheet by the path that named it first in the book, and finds that
+// path for any other case of its ASCII letters in a map of paths in small
+// letters.
 //
 // It does not compute what DocumentSheets leaves out for lack of room (a sheet
 // or an import beyond what it keeps), because its own book can be as large as a
@@ -69,7 +74,10 @@ class SheetsReference {
       : book_(book), styleBytes_(styleBytes), memory_(parserBytes) {}
 
   // Starts a book, in which no sheet has been read yet.
-  void BeginBook() { read_.clear(); }
+  void BeginBook() {
+    read_.clear();
+    named_.clear();
+  }
 
   SheetsExpected For(std::string_view document) {
     expected_ = {};
@@ -97,7 +105,7 @@ class SheetsReference {
       } else if (followed.size() == epub::DocumentSheets::kMaxLinks) {
         Count(epub::SheetLeftOut::kLinkTooMany);
       } else {
-        followed.push_back(path);
+        followed.push_back(Known(path));
       }
     }
     for (const std::string& path : followed) {
@@ -335,6 +343,10 @@ class SheetsReference {
     return imports.imports;
   }
 
+  // The path that the book first gave the file at `path`: that of the first
+  // link or import that named it, in any case of its ASCII letters.
+  const std::string& Known(const std::string& path) { return named_.try_emplace(Lowered(path), path).first->second; }
+
   // Adds a sheet that a link or an import names: first the sheets it imports,
   // and then the sheet itself. `within` holds the sheets on the way down to it.
   // NOLINTNEXTLINE(misc-no-recursion): the plain way, which goes no deeper than DocumentSheets::kMaxDepth.
@@ -360,9 +372,14 @@ class SheetsReference {
     }
     std::vector<std::string> inside = within;
     inside.push_back(name);
+    // All of its imports are named before any of them is read.
+    std::vector<std::pair<std::string, bool>> imports;
     for (const std::string& url : ImportsOf(contents, failAfter, book_.pieceBytes)) {
       const std::string path = Resolved(epub::BookDirectory(name), url);
-      Give(path.empty() ? url : path, path.empty(), true, inside);
+      imports.emplace_back(path.empty() ? url : Known(path), path.empty());
+    }
+    for (const auto& [imported, isNowhere] : imports) {
+      Give(imported, isNowhere, true, inside);
     }
     // A sheet that was named before counts at the place where it is named last.
     std::erase(expected_.sheets, name);
@@ -374,6 +391,7 @@ class SheetsReference {
   // The parser's memory: as much as the parser under comparison has.
   std::vector<std::uint8_t> memory_;
   std::set<std::string> read_;
+  std::map<std::string, std::string> named_;  // Known(), by the path in small letters.
   SheetsExpected expected_;
 };
 

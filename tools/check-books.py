@@ -610,8 +610,10 @@ def check_sheets(tool: str, path: Path, figures: dict) -> list[str]:
     problems = []
     with zipfile.ZipFile(path) as archive:
         by_name = {zip_tool.name_bytes(info): info for info in archive.infolist()}
-        if len(by_name) != len(archive.infolist()):
-            return []  # Two entries with one name: this check cannot determine which one the tool should find.
+        if len({epub_tool.folded(name) for name in by_name}) != len(archive.infolist()):
+            # Two entries with one name, in some case of its ASCII letters: this check cannot determine which one
+            # the tool should find.
+            return []
         documents = [name for name in by_name if name.lower().endswith((b".xhtml", b".html", b".htm"))]
         if list(lists) != documents:
             return [f"bn-css sheets: the {len(lists)} documents it processed are not the {len(documents)} that Python "
@@ -629,7 +631,7 @@ def check_sheets(tool: str, path: Path, figures: dict) -> list[str]:
         if any(left[kind] for kind in sheets_tool.NOT_WORKED_OUT):
             figures["sheets_not_compared"] = 1
             return []
-        book = sheets_tool.Book(lambda name: name in by_name, lambda name: archive.read(by_name[name]))
+        book = sheets_tool.Book(by_name, lambda name: archive.read(by_name[name]))
         expected_left: Counter = Counter()
         most_links = 0
         for name in documents:
@@ -684,7 +686,7 @@ def check_spine_sheets(tool: str, path: Path, archive: zipfile.ZipFile, by_name:
     if any(left[kind] for kind in sheets_tool.NOT_WORKED_OUT) or took["sheets_unopened"]:
         figures["spine_not_compared"] = 1
         return problems
-    book = sheets_tool.Book(lambda name: name in by_name, lambda name: archive.read(by_name[name]))
+    book = sheets_tool.Book(by_name, lambda name: archive.read(by_name[name]))
     found = []
     absent = 0
     for name in spine:
@@ -711,10 +713,12 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
     problems = []
     with zipfile.ZipFile(path) as archive:
         by_name = {zip_tool.name_bytes(info): info for info in archive.infolist()}
-        if len(by_name) != len(archive.infolist()):
-            return []  # Two entries with one name: this check cannot determine which one the tool should find.
+        if len({epub_tool.folded(name) for name in by_name}) != len(archive.infolist()):
+            # Two entries with one name, in some case of its ASCII letters: this check cannot determine which one
+            # the tool should find.
+            return []
         documents = [(name, info) for name, info in by_name.items() if name.lower().endswith((b".xhtml", b".html", b".htm"))]
-        book = sheets_tool.Book(lambda name: name in by_name, lambda name: archive.read(by_name[name]))
+        book = sheets_tool.Book(by_name, lambda name: archive.read(by_name[name]))
         left = MAX_CASCADE_ELEMENTS
         done = 0
         for name, info in documents[:MAX_CASCADE_LOOKED_AT]:
@@ -729,7 +733,7 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
             # those it links, each after the sheets it imports, and then its
             # own.
             listed, _, own = book.sheets_of(name)
-            sheets = [archive.read(by_name[sheet]) for sheet in listed if sheet != sheets_tool.OWN_STYLE] + own
+            sheets = [book.contents(sheet) for sheet in listed if sheet != sheets_tool.OWN_STYLE] + own
 
             result = run(tool, "document", "--sum", str(path), name)
             said = result.stdout.decode("utf-8", "replace").split()

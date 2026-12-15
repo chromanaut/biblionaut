@@ -37,7 +37,7 @@ import sys
 import zipfile
 import zlib
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from urllib.parse import quote, unquote_to_bytes
 from xml.parsers import expat
@@ -47,6 +47,7 @@ sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests'
 
 import css_cascade_tool  # noqa: E402  (found through the path set just above)
 import css_tool  # noqa: E402
+from epub_tool import folded  # noqa: E402
 
 # The limits that epub/document_sheets.h sets.
 MAX_LINKS = 8
@@ -184,26 +185,42 @@ def imports_of(sheet: bytes) -> list[str]:
 
 
 class Book:
-    """The sheets that a book's documents are given, computed from its files: `has` returns whether the book has a
-    file of a given name, and `read` returns a file's bytes."""
+    """The sheets that a book's documents are given, computed from its files: `files` holds their names, and `read`
+    returns the bytes of one by its name there.
 
-    def __init__(self, has: Callable[[bytes], bool], read: Callable[[bytes], bytes], style_bytes: int = STYLE_BYTES):
-        self.has = has
+    A path names a file in any case of its ASCII letters, and a sheet has the path that named it first in the book.
+    So the book's documents must be asked about in the order in which the tool goes through them."""
+
+    def __init__(self, files: Iterable[bytes], read: Callable[[bytes], bytes], style_bytes: int = STYLE_BYTES):
+        self.files: dict[bytes, bytes] = {}  # Each file's name, by its name folded().
+        for name in files:
+            self.files.setdefault(folded(name), name)
         self.read = read
         self.style_bytes = style_bytes
-        self.imports: dict[bytes, list[str]] = {}
+        self.imports: dict[bytes, list[bytes | None]] = {}
+        self.named: dict[bytes, bytes] = {}  # The path that named each sheet first, by that path folded().
 
-    def imports_from(self, sheet: bytes) -> list[str]:
+    def contents(self, path: bytes) -> bytes:
+        """The bytes of the file that a path names."""
+        return self.read(self.files[folded(path)])
+
+    def known(self, path: bytes) -> bytes:
+        """The path that named a sheet first, for any path that names it."""
+        return self.named.setdefault(folded(path), path)
+
+    def imports_from(self, sheet: bytes) -> list[bytes | None]:
+        """The sheets that a sheet imports; None for each import that names no file of the book."""
         # A sheet's imports are the same however often the walk reaches it.
         if sheet not in self.imports:
-            self.imports[sheet] = imports_of(self.read(sheet))
+            paths = [resolved(folder_of(sheet), url) for url in imports_of(self.contents(sheet))]
+            self.imports[sheet] = [None if path is None else self.known(path) for path in paths]
         return self.imports[sheet]
 
     def sheets_of(self, name: bytes) -> tuple[list[bytes], Counter, list[bytes]]:
         """The document's list (OWN_STYLE for its own rules), what was left out by kind, and the text of each
         `<style>` that is read."""
         left: Counter = Counter()
-        links, styles, through = head_of(self.read(name))
+        links, styles, through = head_of(self.contents(name))
         if not through:
             left["head read only in part"] += 1
 
@@ -223,7 +240,7 @@ class Book:
             elif len(followed) == MAX_LINKS:
                 left["link over the limit"] += 1
             else:
-                followed.append(path)
+                followed.append(self.known(path))
 
         listed: list[bytes] = []
 
@@ -234,11 +251,11 @@ class Book:
             if is_import and sheet is not None and sheet in within:
                 left["circular import"] += 1
                 return
-            if sheet is None or not self.has(sheet):
+            if sheet is None or folded(sheet) not in self.files:
                 left["import of a file not in the book" if is_import else "link to a file not in the book"] += 1
                 return
-            for url in self.imports_from(sheet):
-                give(resolved(folder_of(sheet), url), True, within + (sheet,))
+            for imported in self.imports_from(sheet):
+                give(imported, True, within + (sheet,))
             # A sheet named earlier counts where it is named last.
             if sheet in listed:
                 listed.remove(sheet)
@@ -384,6 +401,16 @@ def written_books() -> dict[str, dict[bytes, bytes]]:
         b"a.css": RULE, b"b.css": RULE, b"shared.css": b"p { text-indent: 3em }",
         b"c.css": b"@import 'shared.css'; p { text-indent: 1em }", b"d.css": b"@import 'shared.css'; h1 { margin: 0 }",
     }
+    # The book names its sheets in other cases than the ZIP file does, and the same sheet in several cases: one
+    # sheet, known by the path that named it first. Letters beyond ASCII, and characters that are not letters,
+    # must be the same.
+    books["a sheet named in other cases"] = {
+        b"OEBPS/one.xhtml": page(link("Css/Main.css") + link("css/other.css"), "<p class='first'>Text.</p>"),
+        b"OEBPS/two.xhtml": page(link("css/MAIN.css") + link("../oebps/css/Other.CSS") + link("CSS/main.css")),
+        b"OEBPS/three.xhtml": page(link("css/\u00c9t\u00e9.css") + link("css/x{1}.css") + link("css/X[1].css")),
+        b"OEBPS/css/main.css": RULE, "OEBPS/css/\u00e9t\u00e9.css".encode(): RULE, b"OEBPS/css/x[1].css": RULE,
+        b"OEBPS/css/other.css": b"@import 'main.CSS'; @import 'OTHER.css'; p.first { margin-left: 2em }",
+    }
     long_style = "p.long { margin: 0 } " + " " * STYLE_BYTES
     books["a document's own style"] = {
         b"before.xhtml": page("<style type='text/css'>p { text-indent: 2em } h1 { font-weight: bold }</style>" + link("a.css")),
@@ -420,7 +447,8 @@ def random_book(rng: random.Random) -> dict[bytes, bytes]:
             if rng.randrange(10) == 0:
                 text += "@import 'http://example.org/y.css';"
             else:
-                text += f"@import 's{rng.randrange(sheets + 1)}.css'{' print' if rng.randrange(6) == 0 else ''};"
+                ending = "CSS" if rng.randrange(6) == 0 else "css"
+                text += f"@import 's{rng.randrange(sheets + 1)}.{ending}'{' print' if rng.randrange(6) == 0 else ''};"
         text += f"p.s{sheet} {{ text-indent: {sheet}em }} h{1 + sheet % 3} {{ margin: {sheet}px }}"
         files[f"css/s{sheet}.css".encode()] = text.encode()
     for document in range(rng.randrange(1, 6)):
@@ -431,7 +459,9 @@ def random_book(rng: random.Random) -> dict[bytes, bytes]:
                 rel = rng.choice(["stylesheet"] * 3 + ["Stylesheet", "alternate stylesheet", "icon"])
                 more = rng.choice([""] * 3 + ["type='text/css'", "media='screen'", "media='print'", "type='text/plain'",
                                               "media='(min-width: 1px)'"])
-                href = "http://example.org/x.css" if rng.randrange(8) == 0 else f"../css/s{rng.randrange(sheets + 2)}.css"
+                folder = "Css" if rng.randrange(6) == 0 else "css"
+                href = ("http://example.org/x.css" if rng.randrange(8) == 0 else
+                        f"../{folder}/s{rng.randrange(sheets + 2)}.css")
                 head += f"<link rel='{rel}' href='{href}' {more}/>"
             elif kind < 8:
                 text = rng.choice(["p { text-indent: 1em }", "", "@import 's0.css'; h1 { font-weight: bold }",
@@ -489,7 +519,7 @@ def with_a_package(files: dict[bytes, bytes], rng: random.Random) -> tuple[dict[
 def check_spine(tool: str, path: Path, files: dict[bytes, bytes], spine: list[bytes], what: str) -> int:
     """Compares what the tool finds when it goes through a book's spine with the Python implementation's result, in
     the spine's order. Returns how many documents it compared."""
-    book = Book(lambda name: name in files, lambda name: files[name])
+    book = Book(files, files.__getitem__)
     found = [(name, *book.sheets_of(name)[:2]) for name in spine]
     by_place = said_by(tool, path, "--spine")
     by_name = said_by(tool, path, "--spine", "--by-name")
@@ -517,7 +547,7 @@ def check_book(tool: str, path: Path, files: dict[bytes, bytes], what: str) -> t
     said = said_by(tool, path)
     expect(not isinstance(said, str), f"{what}: bn-css sheets {said}")
     lists, left, figures = said
-    book = Book(lambda name: name in files, lambda name: files[name])
+    book = Book(files, files.__getitem__)
     expected_left: Counter = Counter()
     given = 0
     names = documents_of(files, path)
@@ -537,7 +567,7 @@ def check_book(tool: str, path: Path, files: dict[bytes, bytes], what: str) -> t
             expat.ParserCreate().Parse(files[name], True)
         except expat.ExpatError:
             continue
-        sheets = [files[sheet] for sheet in listed if sheet != OWN_STYLE] + own
+        sheets = [book.contents(sheet) for sheet in listed if sheet != OWN_STYLE] + own
         lines, elements = css_cascade_tool.cascade_lines(sheets, files[name], css_tool.known_families(tool))
         result = subprocess.run([tool, "document", "--sum", str(path), name.decode()], capture_output=True, check=False)
         words_said = result.stdout.decode("utf-8", "replace").split()

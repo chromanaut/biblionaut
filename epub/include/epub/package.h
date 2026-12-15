@@ -114,11 +114,11 @@ static_assert(sizeof(SpineItem) == sizeof(ZipEntry));
 // the package file. Second, it parses the package file: it keeps the title,
 // author and language, and records every file that the manifest lists by
 // two numbers that stand for the file's id and its path (NameHash() and
-// PathHash()), not by the text of either. It matches the spine, which lists ids, against
-// those numbers. Third, it walks the ZIP file's directory once, and keeps
-// each entry that is a document of the spine, the cover or a table of
-// contents as a ZipEntry. So however the files are ordered in the ZIP file,
-// and however many the book has, finding them costs one read of the
+// PathHash()), not by the text of either. It matches the spine, which lists
+// ids, against those numbers. Third, it walks the ZIP file's directory once,
+// and keeps each entry that is a document of the spine, the cover or a table
+// of contents as a ZipEntry. So however the files are ordered in the ZIP
+// file, and however many the book has, finding them costs one read of the
 // directory.
 //
 // Memory: the caller provides a block. Package builds the spine at the
@@ -254,10 +254,9 @@ class Package final : private XmlHandler {
   // Which picture the file at `path` is. `path` is a path within the book,
   // as ResolveBookPath() returns one, or the name of an entry of the ZIP
   // file, in any case of its ASCII letters (PathHash()). Where the manifest
-  // lists the file more than once, PictureOf()
-  // returns the first of those entries that is a picture. It returns no
-  // picture if the manifest does not list the file as one, or if no book has
-  // been read.
+  // lists the file more than once, PictureOf() returns the first of those
+  // entries that is a picture. It returns no picture if the manifest does not
+  // list the file as one, or if no book has been read.
   Picture PictureOf(std::string_view path) const noexcept;
 
   // The cover picture; the EPUB 3 table of contents, which is a document of

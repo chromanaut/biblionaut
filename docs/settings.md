@@ -11,7 +11,7 @@ A start after the device has slept is a fresh start, so without the settings eve
 - **The typeface**, the serif or the sans.
 - **The alignment**: left, as in the book, or justified ([The book viewer](book-viewer.md#the-menu)).
 - **The sleep screen**: the book's cover, a band over the page, or a plain page ([The book viewer](book-viewer.md#going-to-sleep)).
-- **The light**, as its position from 0 to 100, once the reader has set it ([The book viewer](book-viewer.md#the-light)).
+- **The light**, as its position from 0 to 100, once the reader has set it ([The light](book-menu.md#the-light)).
   Until then the settings keep no light, and the light starts as the device starts it, which on the T5 is the level the firmware was built with.
   A device without a light keeps the position that the settings hold, so a card moved between two devices keeps it.
 

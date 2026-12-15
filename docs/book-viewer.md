@@ -84,17 +84,9 @@ So a second swipe made before the panel shows the menu does not land on Back and
 The menu is a separate page, drawn in the chosen size and face ([Drawing a menu](menus.md#drawing-a-menu)) and shown with a fast refresh.
 It shows the list's title in bold with a line under it, and below that a line for each item, with a square before the marked item and the option in force in bold.
 When a list is too long for the page, the menu shows one page of items at a time: the page that holds the mark.
-The menu has these lists (`reader/menu.h` defines the menu, in which any screen can define its own lists, nested up to six deep):
-
-- **Font**: Size, the sizes the image has; and Typeface, the serif or the sans.
-- **Alignment**: left, as in the book, or justified.
-- **Sleep screen**: the book's cover, a band over the page, or a plain page ([Going to sleep](#going-to-sleep)).
-- **Light**, on a device with a front light that the firmware drives: a page with a slider ([The light](#the-light)).
-- **Books**: the books on the card, with the open book among them.
-  The list names each book as its EPUB is named, without the `.epub` ending.
-
+`reader::BookMenu` holds the menu's lists (Font, Alignment, Sleep screen, Light and Books), what each item says, and the light's page, and passes each choice to the viewer ([The book viewer's menu](book-menu.md)).
 The viewer applies a chosen option at once, and shows the menu again, one list up, with the new choice.
-The viewer marks a typeface that the image has no face for "(not available)" in its list, and choosing it leaves the list unchanged.
+The menu marks a typeface that the image has no face for "(not available)" in its list, and choosing it leaves the list unchanged.
 Choosing a book opens it where it was left and closes the menu.
 When the reader closes the menu with Back from the top list, the viewer again shows the page that was on the panel before the menu, with a fast refresh: the same page, or, where a choice changes how pages are laid out, the page around the place where that page began.
 If the reader opens the menu while the viewer is still preparing a page, the menu waits for that page and opens from it once the page is on the panel.
@@ -103,29 +95,12 @@ Where the settings keep no alignment, the initial alignment is left: the viewer 
 With "As in the book", the viewer justifies a paragraph that the book justifies; with "Justified", it also justifies a paragraph that the book aligns left.
 On the desktop, setting `BN_BOOK_JUSTIFY` to `ragged`, `book` or `justified` chooses the initial alignment, whatever the settings keep, and the settings go on keeping their own until the reader chooses an alignment in the menu.
 The viewer keeps the chosen alignment, size and typeface, the sleep screen, the light, and the book that is open, from one run to the next ([The reader's settings](settings.md)).
+It sets the light to the position that the settings keep as it starts ([The light](book-menu.md#the-light)).
 
 The page's text is inset from each edge of the panel by the margin that the application passes the viewer, the same on all four sides.
 The application passes it 8 pixels (`kBookMargin` in `reader/viewers.h`), which reads well on an X4, whose frame matches its paper.
 On the desktop, setting `BN_BOOK_MARGIN` to a number of pixels passes the viewer that margin instead of 8, and the desktop rejects a value that is not a number.
 The viewer limits a margin to a quarter of the panel's narrower side (`BookViewer::MostMargin()`), 120 pixels on an X4.
-
-### The light
-
-On a device with a front light, the top list has Light, with the light's position from 0 to 100, and choosing it opens a page of controls in place of the list ([Controls](controls.md)).
-The application passes the viewer the device's light (`core/light.h`); only the T5's is driven so far, and the desktop's simulated T5 has one that keeps the level it is set to.
-The page has one slider, Brightness, which starts at the position of the light as it is, which the T5's key may have changed.
-The position maps to the light's current by its square, so position 10 gives 1% of the full current and position 50 gives 25%, and the dim end, where the eye tells more levels apart, takes up more of the slider.
-
-The viewer sets the light at each change of the slider, at once: at each move of a finger that holds it, and at each press of Up, Down, Right or Left, which step it by 5.
-It draws the page again only once no finger holds the slider, with a fast refresh, so a drag draws one page, when the finger lifts.
-The light is what the reader watches while sliding, and a refresh during the drag would leave a trace of the old knob and show the position too late to steer by.
-The viewer handles a finger's events on the page as they come, not with the presses that wait for the panel, so the light follows the finger while the panel refreshes; a touch that waited for the panel, from before the page was shown, is a tap.
-Back, or a touch on Back in the title bar, returns to the top list.
-
-The viewer logs each position a button sets, and the position the slider has when the finger that holds it lifts: `book: light set to 55 by a button`, `book: light set to 25 by a finger`.
-It logs each page of the light it shows as it logs a list: `book: menu: Light, at 55`.
-The settings keep the position the reader sets ([The reader's settings](settings.md)), and the viewer sets the light to it as it starts.
-Until the reader sets the light, the settings keep none, and the light stays as the device started it.
 
 ## The lines above and below a page
 
@@ -680,12 +655,13 @@ The pages are the ones the desktop shows for the same bundle.
   If the viewer still cannot allocate the importer, it shows a note that there is not enough memory.
   The shelf briefly allocates about 8 KB more each time a book is chosen, to check the book's EPUB.
   A page's pictures need about 4.5 KB more the first time the viewer shows one, and about 106 KB more the first time it makes one, and the viewer keeps both ([Page pictures](page-pictures.md)).
-- **Flash**: about 81 KB of the viewer's own code, as compiled for the device, of which about 6 KB is the menu's lists and about 9 KB the import ahead; and besides that:
+- **Flash**: about 81 KB of the viewer's own code, as compiled for the device, of which about 9 KB is the import ahead; and besides that:
+  - about 11 KB for its menu's lists and the light's page ([The book viewer's menu](book-menu.md));
   - about 16 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
   - about 10 KB for importing chapters and making bundles ([The shelf importer](shelf-importer.md));
   - about 7 KB for finding its pages ([The page finder](page-finder.md));
   - about 9 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
-  - about 2 KB for the menu, its drawing and the actions ([Actions and menus](menus.md));
+  - about 8 KB for the menu, its drawing and the actions ([Actions and menus](menus.md));
   - about 4 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.
 

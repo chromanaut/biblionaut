@@ -235,9 +235,10 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // imported (epub/package.h, MediaTypeOf()); 11 when a book whose nav gave no
 // entry recorded the entries of its NCX (epub/toc.h); 12 when the items of a
 // reversed list counted down (`<ol reversed>`); 13 when a block that is a
-// note's text recorded so (kBreakNote); and it is 14 since a style item
-// records the space that CSS `letter-spacing` adds after each character
-// (RunStyle::letterSpacing). The first
+// note's text recorded so (kBreakNote); 14 when a style item recorded the
+// space that CSS `letter-spacing` adds after each character
+// (RunStyle::letterSpacing); and it is 15 since the ornaments that a block
+// begins with, such as a row of asterisks, have none of that space. The first
 // was 2 when a paragraph longer than a block may be was continued in blocks
 // after it; 3 when a letter and the marks after it were composed
 // (epub/mark_composer.h); 4 when a quotation (`q`) had the quotation marks
@@ -257,7 +258,7 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // PathHash()), so that the importer finds style sheets it did not find before,
 // and a sheet can hide paragraphs and change their text.
 inline constexpr std::uint16_t kImportTextRules = 12;
-inline constexpr std::uint16_t kImportVersion = 14;
+inline constexpr std::uint16_t kImportVersion = 15;
 
 // The record of a document of the spine that the importer does not import at
 // all, from its entry in the bundle's table. A document whose file the book
@@ -566,6 +567,11 @@ class ChapterImporter final : private XmlHandler {
     std::uint8_t firstRowColumns = 0;
     bool firstRowOver = false;
 
+    // Whether the paragraph, as far as it is written, has a character that is
+    // neither a blank nor an ornament. The importer writes what comes before
+    // the first one without the book's letter spacing.
+    bool hasWords = false;
+
     // What the current block's text ends with, whether an id has been placed at
     // its end since then, and how many blocks have continued another.
     Ending ending = Ending::kWord;
@@ -639,8 +645,11 @@ class ChapterImporter final : private XmlHandler {
   // the waiting block (Write()).
   void Put(const RunStyle& run, std::string_view text) noexcept;
   // `content` is false for white space that waited to be written, which
-  // begins no link.
+  // begins no link. Write() removes the letter spacing from the ornaments that
+  // a block begins with, and passes the text to WriteRun(), which writes it in
+  // one style, and in more than one block where the paragraph is long.
   void Write(const RunStyle& run, std::string_view text, bool content) noexcept;
+  void WriteRun(const RunStyle& run, std::string_view text, bool content) noexcept;
   // Handles a picture of the document, with the style its element resolves to.
   void PutPicture(std::string_view name, const XmlAttributes& attributes, const ElementStyle& said) noexcept;
   // Writes a picture: inline, or standing alone.

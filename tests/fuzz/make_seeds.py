@@ -4928,7 +4928,9 @@ def chapter_import_seeds() -> None:
          sheets=sheet + ".u { text-transform: uppercase } .l { text-transform: lowercase } .g { display: none }\n"
          ".c { text-transform: capitalize } .n { text-transform: none } .f::first-letter { float: left }\n")
     seed("letters-apart", "<p class='s'>one <i>two</i> <span class='n'>three</span> <span class='t'>four</span></p>"
-         "<h1>A heading</h1><p class='s f'>first letter</p><p class='w'>thought</p>",
+         "<h1>A heading</h1><p class='s f'>first letter</p><p class='w'>thought</p>"
+         "<p class='s'>* &#160; * <i>&#8226;</i><br/>&#8212; * word *</p><h1>&#10086; I &#10086;</h1>"
+         "<p class='s'>&#8220;* quoted</p><p class='s'><a href='#n1'>* note</a></p><pre class='s'>* *\n - a</pre><p class='s'>#1</p>",
          sheets=sheet + ".s { letter-spacing: 0.2em } .n { letter-spacing: normal } .t { letter-spacing: -1px }\n"
          "h1 { font-size: 2em; letter-spacing: 0.12em } .w { letter-spacing: 4em }\n"
          ".f::first-letter { float: left; font-size: 3em; letter-spacing: 0.1em }\n")

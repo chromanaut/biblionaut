@@ -105,6 +105,11 @@ def in_case(text: str, transform: str, word: str) -> tuple[str, str]:
     return styles_tool.composed("".join(out)) if transform != "none" else text, word
 PLAIN = (0, 0, 0, False, 0, 1000, 0)  # The style of a block's text before any style item.
 MARKS = {0x22, 0x27, 0xA1, 0xAB, 0xBB, 0xBF, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A}
+# The blanks, and the signs that books set in rows as ornaments: the characters that have no letter spacing before a
+# block's first other character, and what may stand among them with no width.
+ORNAMENTS = {*range(0x21), *map(ord, "*+-=_~"), 0xA0, 0xAD, 0xB7, *range(0x2000, 0x2016), *range(0x2020, 0x2030),
+             0x2042, 0x2043, *range(0x204E, 0x2054), *range(0x2055, 0x2070), *range(0x2190, 0x2C00), 0x3000,
+             *range(0xFE00, 0xFE10), 0xFEFF}
 REASONS = ("none", "no-file", "unreadable", "not-XML", "no-memory")
 
 
@@ -229,6 +234,7 @@ class Chapter:
         self.held_left_out = self.ids_left_out = self.dropped = self.characters = 0
         # How many times a run of text had a style for which the book stated what the text is not.
         self.said_not = 0
+        self.ornaments_unspaced = 0
 
         # Everything in the document, in its order, including what is not shown, for its ids and its tags.
         self.events: list[tuple] = []
@@ -885,6 +891,7 @@ class Chapter:
         ids: list[tuple] = [(0, name) for name in block["ids"]]
         into = 0
         run = PLAIN
+        words = False  # Whether the block has a character that is neither a blank nor an ornament yet.
         if carried is not None:
             items.append(("picture", carried[1], carried[3], 1))
             into = 1
@@ -910,8 +917,14 @@ class Chapter:
                 if thing[2][0] != NO_PICTURE:
                     self.numbers.add(thing[2][0])
             elif thing[0] == "text":
-                if thing[1] is not None and thing[1] != run:
-                    run = thing[1]
+                own = thing[1]
+                if own is not None and not words:
+                    words = ord(thing[2].decode("utf-8")) not in ORNAMENTS
+                    if not words and own[6] != 0:
+                        own = (*own[:6], 0)
+                        self.ornaments_unspaced += 1
+                if own is not None and own != run:
+                    run = own
                     items.append(("style", run))
                 if items and items[-1][0] == "text":
                     items[-1] = ("text", items[-1][1] + thing[2])
@@ -1102,6 +1115,12 @@ one already: \u2329x\u232a \u1f77 \u00ea&#x323;; marks out of order, \u064a\u065
 class="tn"> no</span>t, mid<span class="tu">dle</span></p><p class="first tc">first letter</p>
 <h2 class="ls">Spaced <span class="lsb">more</span> <span class="lsn">not <i class="lst">less</i></span></h2>
 <p class="lst">closer together<span class="lst"> and the same</span></p>
+<p class="ls">*\u00a0 * <i>*</i><br/>\u2022 <span class="lsb">\u2014\u00b7</span></p><h3 class="ls">\u2766 II \u2766</h3>
+<p class="ls"><a href="#one">* note</a> * two</p><p class="ls">\u201c* quoted</p><p class="lsb">\u00a7 * (3)</p>
+<pre class="ls">  **  *
+ - x - y</pre><p class="ls">#1 *</p><h3 class="ls">.x</h3><p class="ls"><img alt="first"/> * <b>\u2014\u5b57 *</b></p><p>plain <span class="ls">* * *</span></p>
+<p class="ls">one<br/><img alt="alone"/><br/>* after it</p><p class="first ls">* not a letter</p>
+<p class="first ls">A* b</p><p class="first ls">\u201c* c</p>
 <h2>As written</h2>
 <pre>
   first line, indented
@@ -1349,7 +1368,7 @@ def random_document(rng: random.Random) -> bytes:
              "image", "table", "tr", "th", "tbody", "q", "q", "Q", "svg"]
     words = ["", "", " ", "\n", " words ", "x", " and more\tof them ", "&#160;", "&amp;", "\n  \n", "&nbsp;",
              "&ldquo;", "&ldquo;T", "A", " B", "&Eacute;", "9", "&nosuch;", "  indented\n   lines\n", "&mdash;",
-             "&#937;", " \t ", "The quick brown fox", "caf&eacute;", "x" * 40, " " * 70 + "y",
+             "&#937;", " \t ", "* * *", "&#8226;", "The quick brown fox", "caf&eacute;", "x" * 40, " " * 70 + "y",
              "e\u0301", "&#x301;", "\u0308", "o\u0308\u0323", "\u2329", "stra\u00dfe", " \u01c6", "don't ", "-x",
              "\u0130", "\u03a3", "\u00ad"]
     count = 0
@@ -1399,7 +1418,8 @@ def random_document(rng: random.Random) -> bytes:
                                              "float: left", "display: inline", "display: none", "font-weight: bold",
                                              "page-break-after: always", "display: list-item",
                                              "white-space: pre-line", "white-space: pre-wrap",
-                                             "white-space: normal"]) + "'"
+                                             "white-space: normal", "letter-spacing: 0.1em",
+                                             "letter-spacing: -1px"]) + "'"
         text += ">" + rng.choice(words)
         for _ in range(rng.choice([0, 0, 1, 2, 3]) if depth < 7 else 0):
             text += element(depth + 1) + rng.choice(words)
@@ -1625,9 +1645,10 @@ def main() -> int:
             if name == b"text/written.xhtml":
                 expect(chapter.figures["dropped"] >= 24 and chapter.figures["entities_left_out"] == 3 and
                        chapter.figures["held_left_out"] == 6 and chapter.figures["languages"] >= 6 and
-                       chapter.said_not >= 6,
+                       chapter.said_not >= 6 and chapter.ornaments_unspaced >= 30,
                        f"the document written for the test covers too few cases: {chapter.figures}, "
-                       f"{chapter.said_not} runs of text for which a sheet stated what the text is not")
+                       f"{chapter.said_not} runs of text for which a sheet stated what the text is not, "
+                       f"{chapter.ornaments_unspaced} blanks and ornaments without the spacing of their text")
                 # It shows every picture that the package numbers, and pictures that stand and are sized in each way.
                 shown = [line.split(" ") for line in got if line.startswith("picture ")]
                 declared = {" ".join(words[3:9]) for words in shown}

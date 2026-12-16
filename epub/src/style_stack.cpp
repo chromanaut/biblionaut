@@ -443,7 +443,7 @@ StyleTransform TransformDeclared(CssKeyword keyword) noexcept {
 // treat it, because it is of the height of the block that holds the line,
 // which the block's content decides. `inherit` counts as the initial value,
 // `static` or `auto`, since the stack keeps no element's position
-// (StyleStack::Open() counts it).
+// (StyleStack::SetTextOf() counts it).
 int OffsetOf(const CssStyle& style) noexcept {
   if (!Is(style, CssProperty::kPosition, CssKeyword::kRelative)) {
     return 0;
@@ -593,8 +593,8 @@ void SetText(const CssStyle& style, const TextStyle& outside, bool inLine, std::
 
 // What a `::before` or an `::after` generates, from the `content` that the
 // cascade returned for it as `property`, or `given` where nothing declared
-// it. `inherit` counts as nothing declared, and sets `inherited`.
-StyleQuote GeneratedOf(const CssStyle& style, CssProperty property, StyleQuote given, bool& inherited) noexcept {
+// it. `inherit` counts as nothing declared.
+StyleQuote GeneratedOf(const CssStyle& style, CssProperty property, StyleQuote given) noexcept {
   if (!style.Has(property)) {
     return given;
   }
@@ -608,7 +608,6 @@ StyleQuote GeneratedOf(const CssStyle& style, CssProperty property, StyleQuote g
     case CssKeyword::kNoCloseQuote:
       return StyleQuote::kNoClose;
     case CssKeyword::kInherit:
-      inherited = true;
       return given;
     default:
       return StyleQuote::kNone;  // `none`, `normal` and `initial`.
@@ -708,6 +707,17 @@ struct StyleStack::Level {
   std::uint8_t lists = 0;  // How many lists it is inside, counting itself; clamped to 255.
   std::uint16_t flags = 0;
   std::int16_t letterSpacing = 0;
+};
+
+// What the parts of Open() work from.
+struct StyleStack::Opening {
+  const Kind& kind;        // What its element type supplies.
+  const CssStyle& style;   // What the book declares for it.
+  const Level& outside;    // What the element around it passes down.
+  Asked asked;             // Its attributes; none of them for an element inside one that is `display: none`.
+  bool inLine = false;     // Whether it is inline.
+  bool kept = false;       // Whether the stack has room to store it.
+  std::uint8_t lists = 0;  // How many lists it is inside, counting itself; clamped to 255.
 };
 
 const char* StyleLeftOutName(StyleLeftOut kind) noexcept {
@@ -869,8 +879,7 @@ StyleStack::Level StyleStack::At(std::size_t index) const noexcept {
   return kept == 0 || index >= depth_ ? Level{} : Load(std::min(index, kept - 1));
 }
 
-void StyleStack::Passes(std::size_t index, ElementStyle& said) const noexcept {
-  const Level level = At(index);
+void StyleStack::Inherit(const Level& level, ElementStyle& said) noexcept {
   said.text.bits = static_cast<std::uint16_t>(level.bits & kTextBits);
   said.text.transform = TransformOf(level.bits);
   said.text.fromBook = level.fromBook;
@@ -895,6 +904,8 @@ void StyleStack::Passes(std::size_t index, ElementStyle& said) const noexcept {
   said.whiteSpace = WhiteSpaceOf(level.flags);
   said.noQuotes = (level.flags & kNoQuotes) != 0;
 }
+
+void StyleStack::Passes(std::size_t index, ElementStyle& said) const noexcept { Inherit(At(index), said); }
 
 std::uint8_t StyleStack::Lists(std::size_t index) const noexcept { return At(index).lists; }
 
@@ -934,84 +945,53 @@ std::uint8_t StyleStack::LanguageOf(std::string_view tag, std::uint8_t outside) 
   return static_cast<std::uint8_t>(++languages_);
 }
 
-void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, const CssStyle& style,
-                      const CssStyle& firstLetter, ElementStyle& said) noexcept {
-  said = {};
-  work_ = 0;
-  const Level outside = Outside();
-  const bool kept = depth_ < levels_;
-  if (!kept) {
-    Count(StyleLeftOut::kTooDeep);
+bool StyleStack::CountInherit(const CssStyle& style, CssProperty property) noexcept {
+  if (!Is(style, property, CssKeyword::kInherit)) {
+    return false;
   }
-  const Kind& kind = KindOf(name);
+  Count(StyleLeftOut::kInheritOfOwn);
+  return true;
+}
 
-  // Its display.
-  StyleDisplay display = kind.display;
-  if (style.Has(CssProperty::kDisplay)) {
-    switch (style[CssProperty::kDisplay].keyword) {
-      case CssKeyword::kBlock:
-        display = StyleDisplay::kBlock;
-        break;
-      case CssKeyword::kInline:
-      case CssKeyword::kInitial:  // The property's initial value.
-        display = StyleDisplay::kInline;
-        break;
-      case CssKeyword::kListItem:
-        display = StyleDisplay::kListItem;
-        break;
-      case CssKeyword::kNone:
-        display = StyleDisplay::kNone;
-        break;
-      case CssKeyword::kInherit:
-        Count(StyleLeftOut::kInheritOfOwn);
-        break;
-      default:
-        break;  // `inline-block`: as the element type has it.
-    }
+StyleDisplay StyleStack::DisplayOf(const Opening& opening) noexcept {
+  const CssStyle& style = opening.style;
+  if (CountInherit(style, CssProperty::kDisplay) || !style.Has(CssProperty::kDisplay)) {
+    return opening.kind.display;
   }
-  // The stack reads the attributes only of an element that may be
-  // displayed.
-  const bool insideNothing = (outside.flags & kHidden) != 0 || hiddenFrom_ != kNotHidden;
-  Asked asked;
-  if (!insideNothing) {
-    asked = AskedOf(attributes);
-    work_ += static_cast<std::uint32_t>(attributes.Count());
+  switch (style[CssProperty::kDisplay].keyword) {
+    case CssKeyword::kBlock:
+      return StyleDisplay::kBlock;
+    case CssKeyword::kInline:
+    case CssKeyword::kInitial:  // The property's initial value.
+      return StyleDisplay::kInline;
+    case CssKeyword::kListItem:
+      return StyleDisplay::kListItem;
+    case CssKeyword::kNone:
+      return StyleDisplay::kNone;
+    default:
+      return opening.kind.display;  // `inline-block`: as the element type has it.
   }
-  if (insideNothing || asked.Has(kAskHidden)) {
-    display = StyleDisplay::kNone;
-  }
-  if (display == StyleDisplay::kNone) {
-    if (!insideNothing && (kind.flags & kNotShown) != 0) {
-      Count(StyleLeftOut::kNotShown);
-    }
-    said.display = StyleDisplay::kNone;
-    if (kept) {
-      // It generates nothing, whatever the element around it generates.
-      Level level = outside;
-      level.flags = static_cast<std::uint16_t>((unsigned{level.flags} | kHidden) & ~unsigned{kAfterMask});
-      Store(depth_, level);
-    } else if (hiddenFrom_ == kNotHidden) {
-      hiddenFrom_ = depth_;
-    }
-    ++depth_;
-    return;
-  }
-  said.display = display;
-  const bool inLine = display == StyleDisplay::kInline;
+}
 
-  // Its text style: the parent's, then what the element type supplies,
-  // then what the book declares.
-  TextStyle before;
-  before.bits = static_cast<std::uint16_t>(outside.bits & kTextBits);
-  before.transform = TransformOf(outside.bits);
-  before.fromBook = outside.fromBook;
-  before.family = static_cast<CssFamilyClass>(outside.family);
-  before.familyFromBook = (outside.flags & kFamilyFromBook) != 0;
-  before.language = outside.language;
-  before.letterSpacing = outside.letterSpacing;
-  before.size = outside.size;
-  before.sizeFromBook = (outside.flags & kSizeFromBook) != 0;
-  TextStyle text = before;
+void StyleStack::OpenHidden(const Opening& opening) noexcept {
+  if (opening.kept) {
+    // It generates nothing, whatever the element around it generates.
+    Level level = opening.outside;
+    level.flags = static_cast<std::uint16_t>((unsigned{level.flags} | kHidden) & ~unsigned{kAfterMask});
+    Store(depth_, level);
+  } else if (hiddenFrom_ == kNotHidden) {
+    hiddenFrom_ = depth_;
+  }
+  ++depth_;
+}
+
+void StyleStack::SetTextOf(const Opening& opening, TextStyle& text) noexcept {
+  const Kind& kind = opening.kind;
+  const CssStyle& style = opening.style;
+  const Level& outside = opening.outside;
+  const Asked& asked = opening.asked;
+  const bool inLine = opening.inLine;
+  const TextStyle before = text;
   if (!inLine) {
     // Text stays raised or lowered within a line, and no further.
     SetBit(text, kTextRaised, false, false);
@@ -1050,27 +1030,21 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
   }
   SetText(style, before, inLine, depth_ == 0 ? std::uint16_t{1000} : rootSize_, text);
   for (const CssProperty placing : {CssProperty::kPosition, CssProperty::kTop, CssProperty::kBottom}) {
-    if (Is(style, placing, CssKeyword::kInherit)) {
-      Count(StyleLeftOut::kInheritOfOwn);  // OffsetOf() reads it as the initial value.
-    }
+    CountInherit(style, placing);  // OffsetOf() reads it as the initial value.
   }
   if (asked.Has(kAskXmlLang) || asked.Has(kAskLang)) {
     const std::string_view tag = asked.values[asked.Has(kAskXmlLang) ? kAskXmlLang : kAskLang];
     text.language = tag.empty() ? std::uint8_t{0} : LanguageOf(tag, outside.language);
   }
-  if (depth_ == 0) {
-    rootSize_ = text.size;
-  }
-  said.text = text;
+}
 
-  // The settings for a block's lines.
-  said.align = static_cast<StyleAlign>(outside.align);
-  said.alignFromBook = (outside.flags & kAlignFromBook) != 0;
-  if ((kind.flags & kCenter) != 0) {
+void StyleStack::SetAlign(const Opening& opening, ElementStyle& said) noexcept {
+  const Asked& asked = opening.asked;
+  if ((opening.kind.flags & kCenter) != 0) {
     said.align = StyleAlign::kCenter;
     said.alignFromBook = false;
   }
-  if (!inLine && (kind.flags & kNoAlign) == 0 && asked.Has(kAskAlign)) {
+  if (!opening.inLine && (opening.kind.flags & kNoAlign) == 0 && asked.Has(kAskAlign)) {
     for (const AlignWord& known : kAlignWords) {
       if (core::SameButForCase(asked.values[kAskAlign], known.word)) {
         said.align = known.align;
@@ -1078,66 +1052,62 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
       }
     }
   }
-  if (style.Has(CssProperty::kTextAlign)) {
-    const CssKeyword keyword = style[CssProperty::kTextAlign].keyword;
-    said.align = keyword == CssKeyword::kInherit ? static_cast<StyleAlign>(outside.align) : AsAlign(keyword);
+  if (opening.style.Has(CssProperty::kTextAlign)) {
+    const CssKeyword keyword = opening.style[CssProperty::kTextAlign].keyword;
+    said.align = keyword == CssKeyword::kInherit ? static_cast<StyleAlign>(opening.outside.align) : AsAlign(keyword);
     said.alignFromBook = true;
   }
+}
 
-  said.hasIndent = (outside.flags & kHasIndent) != 0;
-  said.indent = outside.indent;
-  said.indentFromBook = (outside.flags & kIndentFromBook) != 0;
-  if (style.Has(CssProperty::kTextIndent)) {
-    const CssValue& value = style[CssProperty::kTextIndent];
-    if (value.kind == CssValue::Kind::kLength) {
-      said.indent = AsLength(value, text.size, rootSize_);
-    } else if (value.keyword != CssKeyword::kInherit) {
-      said.indent = {};
-    }
-    said.hasIndent = true;
-    said.indentFromBook = true;
+void StyleStack::SetIndent(const Opening& opening, ElementStyle& said) const noexcept {
+  if (!opening.style.Has(CssProperty::kTextIndent)) {
+    return;
   }
-
-  said.lineHeight.kind = static_cast<StyleLineHeight::Kind>(outside.lineKind);
-  said.lineHeight.multiple = outside.lineMultiple;
-  said.lineHeight.length = outside.lineLength;
-  said.lineHeightFromBook = (outside.flags & kLineFromBook) != 0;
-  if (style.Has(CssProperty::kLineHeight)) {
-    const CssValue& value = style[CssProperty::kLineHeight];
-    if (value.kind == CssValue::Kind::kLength) {
-      const std::int64_t number = value.number;
-      said.lineHeight = {};
-      if (value.unit == CssUnit::kNumber || value.unit == CssUnit::kEm) {
-        said.lineHeight.kind = StyleLineHeight::Kind::kMultiple;
-        said.lineHeight.multiple = AsSize(number);
-      } else if (value.unit == CssUnit::kPercent) {
-        said.lineHeight.kind = StyleLineHeight::Kind::kMultiple;
-        said.lineHeight.multiple = AsSize(Over(number, 100));
-      } else {
-        said.lineHeight.kind = StyleLineHeight::Kind::kLength;
-        said.lineHeight.length = AsLength(value, text.size, rootSize_);
-      }
-    } else if (value.keyword != CssKeyword::kInherit) {
-      said.lineHeight = {};  // `normal`, and `initial`.
-    }
-    said.lineHeightFromBook = true;
+  const CssValue& value = opening.style[CssProperty::kTextIndent];
+  if (value.kind == CssValue::Kind::kLength) {
+    said.indent = AsLength(value, said.text.size, rootSize_);
+  } else if (value.keyword != CssKeyword::kInherit) {
+    said.indent = {};
   }
+  said.hasIndent = true;
+  said.indentFromBook = true;
+}
 
-  // The marker before the items of a list: from the kind of list and how
-  // deeply it is nested among lists; then from `type`; then from the
-  // book's rules.
-  std::uint8_t lists = outside.lists;
-  said.marker = static_cast<StyleMarker>(outside.marker);
-  said.markerFromBook = (outside.flags & kMarkerFromBook) != 0;
-  if ((kind.flags & kItems) != 0) {
-    lists = static_cast<std::uint8_t>(std::min<unsigned>(lists + 1U, 255U));
-    said.marker = (kind.flags & kNumbers) != 0 ? StyleMarker::kDecimal
-                  : lists == 1                 ? StyleMarker::kDisc
-                  : lists == 2                 ? StyleMarker::kCircle
-                                               : StyleMarker::kSquare;
+void StyleStack::SetLineHeight(const Opening& opening, ElementStyle& said) const noexcept {
+  if (!opening.style.Has(CssProperty::kLineHeight)) {
+    return;
+  }
+  const CssValue& value = opening.style[CssProperty::kLineHeight];
+  if (value.kind == CssValue::Kind::kLength) {
+    const std::int64_t number = value.number;
+    said.lineHeight = {};
+    if (value.unit == CssUnit::kNumber || value.unit == CssUnit::kEm) {
+      said.lineHeight.kind = StyleLineHeight::Kind::kMultiple;
+      said.lineHeight.multiple = AsSize(number);
+    } else if (value.unit == CssUnit::kPercent) {
+      said.lineHeight.kind = StyleLineHeight::Kind::kMultiple;
+      said.lineHeight.multiple = AsSize(Over(number, 100));
+    } else {
+      said.lineHeight.kind = StyleLineHeight::Kind::kLength;
+      said.lineHeight.length = AsLength(value, said.text.size, rootSize_);
+    }
+  } else if (value.keyword != CssKeyword::kInherit) {
+    said.lineHeight = {};  // `normal`, and `initial`.
+  }
+  said.lineHeightFromBook = true;
+}
+
+void StyleStack::SetMarker(const Opening& opening, ElementStyle& said) noexcept {
+  const Asked& asked = opening.asked;
+  const bool items = (opening.kind.flags & kItems) != 0;
+  if (items) {
+    said.marker = (opening.kind.flags & kNumbers) != 0 ? StyleMarker::kDecimal
+                  : opening.lists == 1                 ? StyleMarker::kDisc
+                  : opening.lists == 2                 ? StyleMarker::kCircle
+                                                       : StyleMarker::kSquare;
     said.markerFromBook = false;
   }
-  if (((kind.flags & kItems) != 0 || display == StyleDisplay::kListItem) && asked.Has(kAskType)) {
+  if ((items || said.display == StyleDisplay::kListItem) && asked.Has(kAskType)) {
     const std::string_view type = asked.values[kAskType];
     for (const MarkerWord& known : kNumberTypes) {
       if (type == known.word) {
@@ -1152,81 +1122,79 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
       }
     }
   }
-  if (style.Has(CssProperty::kListStyleType)) {
-    const CssKeyword keyword = style[CssProperty::kListStyleType].keyword;
-    said.marker = keyword == CssKeyword::kInherit ? static_cast<StyleMarker>(outside.marker) : AsMarker(keyword);
+  if (opening.style.Has(CssProperty::kListStyleType)) {
+    const CssKeyword keyword = opening.style[CssProperty::kListStyleType].keyword;
+    said.marker =
+        keyword == CssKeyword::kInherit ? static_cast<StyleMarker>(opening.outside.marker) : AsMarker(keyword);
     said.markerFromBook = true;
   }
+}
 
-  said.rightToLeft = (outside.flags & kRightToLeft) != 0;
-  if (asked.Has(kAskDir)) {
-    if (core::SameButForCase(asked.values[kAskDir], "rtl")) {
-      said.rightToLeft = true;
-    } else if (core::SameButForCase(asked.values[kAskDir], "ltr")) {
-      said.rightToLeft = false;
-    }
+void StyleStack::SetDirection(const Opening& opening, ElementStyle& said) noexcept {
+  if (!opening.asked.Has(kAskDir)) {
+    return;
   }
-  // What becomes of its white space: what it inherits, until its element
-  // type or the book declares otherwise.
-  said.whiteSpace = (kind.flags & kPre) != 0 ? StyleWhiteSpace::kAsWritten : WhiteSpaceOf(outside.flags);
-  if (style.Has(CssProperty::kWhiteSpace)) {
-    const CssKeyword keyword = style[CssProperty::kWhiteSpace].keyword;
-    said.whiteSpace = keyword == CssKeyword::kInherit ? WhiteSpaceOf(outside.flags) : WhiteSpaceDeclared(keyword);
+  const std::string_view direction = opening.asked.values[kAskDir];
+  if (core::SameButForCase(direction, "rtl")) {
+    said.rightToLeft = true;
+  } else if (core::SameButForCase(direction, "ltr")) {
+    said.rightToLeft = false;
+  }
+}
+
+void StyleStack::SetWhiteSpace(const Opening& opening, ElementStyle& said) noexcept {
+  if ((opening.kind.flags & kPre) != 0) {
+    said.whiteSpace = StyleWhiteSpace::kAsWritten;
+  }
+  if (opening.style.Has(CssProperty::kWhiteSpace)) {
+    const CssKeyword keyword = opening.style[CssProperty::kWhiteSpace].keyword;
+    said.whiteSpace =
+        keyword == CssKeyword::kInherit ? WhiteSpaceOf(opening.outside.flags) : WhiteSpaceDeclared(keyword);
     if (keyword == CssKeyword::kNowrap) {
       Count(StyleLeftOut::kNowrap);
     }
   }
+}
 
-  // The quotation marks it generates before and after its content, which
-  // only an element that the stack stores generates, and which marks show.
-  if (kept) {
-    const bool quoted = (kind.flags & kQuoted) != 0;
-    bool inherited = false;
-    said.before =
-        GeneratedOf(style, CssProperty::kBeforeContent, quoted ? StyleQuote::kOpen : StyleQuote::kNone, inherited);
-    if (inherited) {
-      Count(StyleLeftOut::kInheritOfOwn);
-    }
-    inherited = false;
-    said.after =
-        GeneratedOf(style, CssProperty::kAfterContent, quoted ? StyleQuote::kClose : StyleQuote::kNone, inherited);
-    if (inherited) {
-      Count(StyleLeftOut::kInheritOfOwn);
-    }
+void StyleStack::SetQuotes(const Opening& opening, ElementStyle& said) noexcept {
+  const CssStyle& style = opening.style;
+  if (opening.kept) {
+    const bool quoted = (opening.kind.flags & kQuoted) != 0;
+    CountInherit(style, CssProperty::kBeforeContent);
+    said.before = GeneratedOf(style, CssProperty::kBeforeContent, quoted ? StyleQuote::kOpen : StyleQuote::kNone);
+    CountInherit(style, CssProperty::kAfterContent);
+    said.after = GeneratedOf(style, CssProperty::kAfterContent, quoted ? StyleQuote::kClose : StyleQuote::kNone);
   }
-  said.noQuotes = (outside.flags & kNoQuotes) != 0;
   if (style.Has(CssProperty::kQuotes)) {
     const CssKeyword keyword = style[CssProperty::kQuotes].keyword;
     if (keyword != CssKeyword::kInherit) {
       said.noQuotes = keyword == CssKeyword::kNone;  // `auto`, and `initial`, show the language's marks.
     }
   }
+}
 
-  // What is not inherited: the space around it.
+void StyleStack::SetSpace(const Opening& opening, ElementStyle& said) noexcept {
+  const Kind& kind = opening.kind;
+  const CssStyle& style = opening.style;
   const bool page = (kind.flags & kPage) != 0;
   // A nested list, including a list of terms, has no space above or below.
-  const bool inList = (outside.flags & kInList) != 0;
-  const bool list = (kind.flags & kAnyList) != 0;
-  const std::int64_t marginEm = list && inList ? 0 : kind.marginEm;
-  said.margin[kStyleTop] = Ems(marginEm, text.size);
-  said.margin[kStyleBottom] = Ems(marginEm, text.size);
+  const bool nested = (kind.flags & kAnyList) != 0 && (opening.outside.flags & kInList) != 0;
+  const std::int64_t marginEm = nested ? 0 : kind.marginEm;
+  said.margin[kStyleTop] = Ems(marginEm, said.text.size);
+  said.margin[kStyleBottom] = Ems(marginEm, said.text.size);
   said.margin[kStyleLeft] = Pixels(std::int64_t{kind.sidePx} + kind.leftPx);
   said.margin[kStyleRight] = Pixels(kind.sidePx);
   said.padding[kStyleLeft] = Pixels(kind.paddingLeft);
   for (std::size_t side = 0; side < 4; ++side) {
     for (const bool margin : {true, false}) {
       const CssProperty property = margin ? kMargins[side] : kPaddings[side];
-      if (!style.Has(property)) {
-        continue;
-      }
-      const CssValue& value = style[property];
-      if (value.kind == CssValue::Kind::kKeyword && value.keyword == CssKeyword::kInherit) {
-        Count(StyleLeftOut::kInheritOfOwn);
+      if (!style.Has(property) || CountInherit(style, property)) {
         continue;
       }
       // A length, or `auto` or `initial`, which mean no space.
+      const CssValue& value = style[property];
       const StyleLength length =
-          value.kind == CssValue::Kind::kLength ? AsLength(value, text.size, rootSize_) : StyleLength{};
+          value.kind == CssValue::Kind::kLength ? AsLength(value, said.text.size, rootSize_) : StyleLength{};
       if (page) {
         if (!length.IsZero()) {
           Count(StyleLeftOut::kPageMargin);
@@ -1237,7 +1205,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
       if (margin) {
         said.margin[side] = length;
         said.marginFromBook = static_cast<std::uint8_t>(said.marginFromBook | bit);
-        const bool isAuto = value.kind == CssValue::Kind::kKeyword && value.keyword == CssKeyword::kAuto;
+        const bool isAuto = Is(style, property, CssKeyword::kAuto);
         if (side == kStyleLeft) {
           said.marginLeftAuto = isAuto;
         } else if (side == kStyleRight) {
@@ -1249,119 +1217,165 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
       }
     }
   }
+}
 
-  // The lines along its top and its bottom: a border whose style shows and
-  // whose width is greater than zero. By default, an `hr` has a one-pixel
-  // inset line along both, and every other element has a border of style
-  // none and medium width; `initial` means style none, or medium width.
+void StyleStack::SetBorders(const Opening& opening, ElementStyle& said) noexcept {
+  const CssStyle& style = opening.style;
   for (const std::size_t side : {kStyleTop, kStyleBottom}) {
     const bool top = side == kStyleTop;
     const CssProperty lineProperty = top ? CssProperty::kBorderTopStyle : CssProperty::kBorderBottomStyle;
     const CssProperty widthProperty = top ? CssProperty::kBorderTopWidth : CssProperty::kBorderBottomWidth;
-    bool shows = (kind.flags & kBordered) != 0;
+    bool shows = (opening.kind.flags & kBordered) != 0;
     bool wide = true;
     bool book = false;
-    if (style.Has(lineProperty)) {
+    if (style.Has(lineProperty) && !CountInherit(style, lineProperty)) {
       const CssKeyword keyword = style[lineProperty].keyword;
-      if (keyword == CssKeyword::kInherit) {
-        Count(StyleLeftOut::kInheritOfOwn);
-      } else {
-        shows = keyword != CssKeyword::kNone && keyword != CssKeyword::kHidden && keyword != CssKeyword::kInitial;
-        book = true;
-      }
+      shows = keyword != CssKeyword::kNone && keyword != CssKeyword::kHidden && keyword != CssKeyword::kInitial;
+      book = true;
     }
-    if (style.Has(widthProperty)) {
+    if (style.Has(widthProperty) && !CountInherit(style, widthProperty)) {
       const CssValue& value = style[widthProperty];
-      if (value.kind == CssValue::Kind::kKeyword && value.keyword == CssKeyword::kInherit) {
-        Count(StyleLeftOut::kInheritOfOwn);
-      } else {
-        wide = value.kind != CssValue::Kind::kLength || value.number > 0;
-        book = true;
-      }
+      wide = value.kind != CssValue::Kind::kLength || value.number > 0;
+      book = true;
     }
     const auto bit = static_cast<std::uint8_t>(1U << side);
     said.borders = static_cast<std::uint8_t>(said.borders | (shows && wide ? bit : 0U));
     said.bordersFromBook = static_cast<std::uint8_t>(said.bordersFromBook | (book ? bit : 0U));
   }
+}
 
-  // Its width and height, the side it floats to, and where a page may end.
-  for (const bool width : {true, false}) {
-    const CssProperty property = width ? CssProperty::kWidth : CssProperty::kHeight;
-    if (Is(style, property, CssKeyword::kInherit)) {
-      Count(StyleLeftOut::kInheritOfOwn);
-    } else if (IsLength(style, property)) {
-      (width ? said.hasWidth : said.hasHeight) = true;
-      (width ? said.width : said.height) = AsLength(style[property], text.size, rootSize_);
-    }
+void StyleStack::SetBox(const Opening& opening, ElementStyle& said) noexcept {
+  const CssStyle& style = opening.style;
+  CountInherit(style, CssProperty::kWidth);
+  if (IsLength(style, CssProperty::kWidth)) {
+    said.hasWidth = true;
+    said.width = AsLength(style[CssProperty::kWidth], said.text.size, rootSize_);
   }
+  CountInherit(style, CssProperty::kHeight);
+  if (IsLength(style, CssProperty::kHeight)) {
+    said.hasHeight = true;
+    said.height = AsLength(style[CssProperty::kHeight], said.text.size, rootSize_);
+  }
+  CountInherit(style, CssProperty::kFloat);
   if (Is(style, CssProperty::kFloat, CssKeyword::kLeft)) {
     said.floated = StyleFloat::kLeft;
   } else if (Is(style, CssProperty::kFloat, CssKeyword::kRight)) {
     said.floated = StyleFloat::kRight;
-  } else if (Is(style, CssProperty::kFloat, CssKeyword::kInherit)) {
-    Count(StyleLeftOut::kInheritOfOwn);
   }
-  said.keepWithNext = (kind.flags & kKeepWithNext) != 0;
-  if (style.Has(CssProperty::kBreakBefore)) {
-    const CssKeyword keyword = style[CssProperty::kBreakBefore].keyword;
-    said.breakBefore = keyword == CssKeyword::kAlways;
-    if (keyword == CssKeyword::kAvoid) {
-      Count(StyleLeftOut::kBreakAvoidBefore);
-    } else if (keyword == CssKeyword::kInherit) {
-      Count(StyleLeftOut::kInheritOfOwn);
-    }
+}
+
+void StyleStack::SetBreaks(const Opening& opening, ElementStyle& said) noexcept {
+  const CssStyle& style = opening.style;
+  said.keepWithNext = (opening.kind.flags & kKeepWithNext) != 0;
+  CountInherit(style, CssProperty::kBreakBefore);
+  said.breakBefore = Is(style, CssProperty::kBreakBefore, CssKeyword::kAlways);
+  if (Is(style, CssProperty::kBreakBefore, CssKeyword::kAvoid)) {
+    Count(StyleLeftOut::kBreakAvoidBefore);
   }
-  if (style.Has(CssProperty::kBreakAfter)) {
-    const CssKeyword keyword = style[CssProperty::kBreakAfter].keyword;
-    if (keyword == CssKeyword::kInherit) {
-      Count(StyleLeftOut::kInheritOfOwn);
-    } else {
-      said.breakAfter = keyword == CssKeyword::kAlways;
-      said.keepWithNext = keyword == CssKeyword::kAvoid;
-      said.keepWithNextFromBook = true;
-    }
+  if (style.Has(CssProperty::kBreakAfter) && !CountInherit(style, CssProperty::kBreakAfter)) {
+    said.breakAfter = Is(style, CssProperty::kBreakAfter, CssKeyword::kAlways);
+    said.keepWithNext = Is(style, CssProperty::kBreakAfter, CssKeyword::kAvoid);
+    said.keepWithNextFromBook = true;
   }
-  if (style.Has(CssProperty::kBreakInside)) {
-    const CssKeyword keyword = style[CssProperty::kBreakInside].keyword;
-    said.keepTogether = keyword == CssKeyword::kAvoid;
-    if (keyword == CssKeyword::kInherit) {
-      Count(StyleLeftOut::kInheritOfOwn);
-    }
+  CountInherit(style, CssProperty::kBreakInside);
+  said.keepTogether = Is(style, CssProperty::kBreakInside, CssKeyword::kAvoid);
+}
+
+void StyleStack::SetFirstLetter(const CssStyle& firstLetter, ElementStyle& said) const noexcept {
+  if (firstLetter.set == 0) {
+    return;
+  }
+  said.hasFirstLetter = true;
+  said.firstLetter = said.text;
+  SetText(firstLetter, said.text, true, rootSize_, said.firstLetter);
+  said.firstLetterFloated = Is(firstLetter, CssProperty::kFloat, CssKeyword::kLeft) ||
+                            Is(firstLetter, CssProperty::kFloat, CssKeyword::kRight);
+}
+
+StyleStack::Level StyleStack::LevelOf(const Opening& opening, const ElementStyle& said) noexcept {
+  const TextStyle& text = said.text;
+  const bool inList = (opening.kind.flags & kAnyList) != 0 || (opening.outside.flags & kInList) != 0;
+  Level level;
+  level.size = text.size;
+  level.bits = LevelBits(text);
+  level.fromBook = text.fromBook;
+  level.letterSpacing = text.letterSpacing;
+  level.lineMultiple = said.lineHeight.multiple;
+  level.lineLength = said.lineHeight.length;
+  level.indent = said.indent;
+  level.family = std::to_underlying(text.family);
+  level.language = text.language;
+  level.align = std::to_underlying(said.align);
+  level.marker = std::to_underlying(said.marker);
+  level.lineKind = std::to_underlying(said.lineHeight.kind);
+  level.lists = opening.lists;
+  level.flags = static_cast<std::uint16_t>(
+      (text.familyFromBook ? kFamilyFromBook : 0U) | (text.sizeFromBook ? kSizeFromBook : 0U) |
+      (said.alignFromBook ? kAlignFromBook : 0U) | (said.hasIndent ? kHasIndent : 0U) |
+      (said.indentFromBook ? kIndentFromBook : 0U) | (said.lineHeightFromBook ? kLineFromBook : 0U) |
+      (said.markerFromBook ? kMarkerFromBook : 0U) | (said.rightToLeft ? kRightToLeft : 0U) |
+      WhiteSpaceFlag(said.whiteSpace) | (inList ? kInList : 0U) | (said.noQuotes ? kNoQuotes : 0U) |
+      (unsigned{std::to_underlying(said.after)} << kAfterShift));
+  return level;
+}
+
+void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, const CssStyle& style,
+                      const CssStyle& firstLetter, ElementStyle& said) noexcept {
+  said = {};
+  work_ = 0;
+  const Level outside = Outside();
+  Opening opening{.kind = KindOf(name), .style = style, .outside = outside, .asked = {}, .kept = depth_ < levels_};
+  if (!opening.kept) {
+    Count(StyleLeftOut::kTooDeep);
   }
 
-  // Its first letter: the element's text style, then what the rule for the
-  // letter declares.
-  if (firstLetter.set != 0) {
-    said.hasFirstLetter = true;
-    said.firstLetter = text;
-    SetText(firstLetter, text, true, rootSize_, said.firstLetter);
-    said.firstLetterFloated = Is(firstLetter, CssProperty::kFloat, CssKeyword::kLeft) ||
-                              Is(firstLetter, CssProperty::kFloat, CssKeyword::kRight);
+  said.display = DisplayOf(opening);
+  // The stack reads the attributes only of an element that may be
+  // displayed.
+  const bool insideNothing = (outside.flags & kHidden) != 0 || hiddenFrom_ != kNotHidden;
+  if (!insideNothing) {
+    opening.asked = AskedOf(attributes);
+    work_ += static_cast<std::uint32_t>(attributes.Count());
   }
+  if (insideNothing || opening.asked.Has(kAskHidden)) {
+    said.display = StyleDisplay::kNone;
+  }
+  if (said.display == StyleDisplay::kNone) {
+    if (!insideNothing && (opening.kind.flags & kNotShown) != 0) {
+      Count(StyleLeftOut::kNotShown);
+    }
+    OpenHidden(opening);
+    return;
+  }
+  opening.inLine = said.display == StyleDisplay::kInline;
+  const bool items = (opening.kind.flags & kItems) != 0;
+  opening.lists = static_cast<std::uint8_t>(std::min<unsigned>(outside.lists + (items ? 1U : 0U), 255U));
 
-  if (kept) {
-    Level level;
-    level.size = text.size;
-    level.bits = LevelBits(text);
-    level.fromBook = text.fromBook;
-    level.letterSpacing = text.letterSpacing;
-    level.lineMultiple = said.lineHeight.multiple;
-    level.lineLength = said.lineHeight.length;
-    level.indent = said.indent;
-    level.family = std::to_underlying(text.family);
-    level.language = text.language;
-    level.align = std::to_underlying(said.align);
-    level.marker = std::to_underlying(said.marker);
-    level.lineKind = std::to_underlying(said.lineHeight.kind);
-    level.lists = lists;
-    level.flags = static_cast<std::uint16_t>(
-        (text.familyFromBook ? kFamilyFromBook : 0U) | (text.sizeFromBook ? kSizeFromBook : 0U) |
-        (said.alignFromBook ? kAlignFromBook : 0U) | (said.hasIndent ? kHasIndent : 0U) |
-        (said.indentFromBook ? kIndentFromBook : 0U) | (said.lineHeightFromBook ? kLineFromBook : 0U) |
-        (said.markerFromBook ? kMarkerFromBook : 0U) | (said.rightToLeft ? kRightToLeft : 0U) |
-        WhiteSpaceFlag(said.whiteSpace) | (list || inList ? kInList : 0U) | (said.noQuotes ? kNoQuotes : 0U) |
-        (unsigned{std::to_underlying(said.after)} << kAfterShift));
-    Store(depth_, level);
+  // What it inherits; then, for each, what its element type supplies,
+  // then what its attributes and the book's rules declare. The lengths
+  // after the text style are relative to the size that it sets.
+  Inherit(outside, said);
+  SetTextOf(opening, said.text);
+  if (depth_ == 0) {
+    rootSize_ = said.text.size;
+  }
+  SetAlign(opening, said);
+  SetIndent(opening, said);
+  SetLineHeight(opening, said);
+  SetMarker(opening, said);
+  SetDirection(opening, said);
+  SetWhiteSpace(opening, said);
+  SetQuotes(opening, said);
+
+  // What the elements inside it do not inherit.
+  SetSpace(opening, said);
+  SetBorders(opening, said);
+  SetBox(opening, said);
+  SetBreaks(opening, said);
+  SetFirstLetter(firstLetter, said);
+
+  if (opening.kept) {
+    Store(depth_, LevelOf(opening, said));
   }
   ++depth_;
 }

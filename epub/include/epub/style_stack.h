@@ -368,7 +368,7 @@ class StyleStack final {
 
  private:
   struct Level;
-  struct Working;
+  struct Opening;
 
   Level Load(std::size_t index) const noexcept;
   void Store(std::size_t index, const Level& level) noexcept;
@@ -379,6 +379,48 @@ class StyleStack final {
   Level At(std::size_t index) const noexcept;
   std::uint8_t LanguageOf(std::string_view tag, std::uint8_t outside) noexcept;
   void Count(StyleLeftOut kind) noexcept { ++leftOut_[std::to_underlying(kind)]; }
+  // Counts an `inherit` that the book declares for this property, one that
+  // is not inherited. Returns whether it declares one.
+  bool CountInherit(const CssStyle& style, CssProperty property) noexcept;
+
+  // The parts of Open(). `said` starts as what the element inherits, and
+  // each part changes only the values it is named for. Every part after
+  // SetTextOf() may read the text style, and SetMarker() the display.
+  static void Inherit(const Level& level, ElementStyle& said) noexcept;
+  StyleDisplay DisplayOf(const Opening& opening) noexcept;
+  // Stores an element that is `display: none`, and so hides all inside it.
+  void OpenHidden(const Opening& opening) noexcept;
+  // `text` starts as the text style of the element around it.
+  void SetTextOf(const Opening& opening, TextStyle& text) noexcept;
+  static void SetAlign(const Opening& opening, ElementStyle& said) noexcept;
+  void SetIndent(const Opening& opening, ElementStyle& said) const noexcept;
+  void SetLineHeight(const Opening& opening, ElementStyle& said) const noexcept;
+  // The marker before the items of a list: from the kind of list and how
+  // deeply it is nested among lists; then from `type`; then from the
+  // book's rules.
+  static void SetMarker(const Opening& opening, ElementStyle& said) noexcept;
+  static void SetDirection(const Opening& opening, ElementStyle& said) noexcept;
+  void SetWhiteSpace(const Opening& opening, ElementStyle& said) noexcept;
+  // The quotation marks that the element generates before and after its
+  // content, which only an element that the stack stores generates, and
+  // whether quotes show marks.
+  void SetQuotes(const Opening& opening, ElementStyle& said) noexcept;
+  // The margins and the padding.
+  void SetSpace(const Opening& opening, ElementStyle& said) noexcept;
+  // The lines along the top and the bottom: a border whose style shows and
+  // whose width is greater than zero. By default, an `hr` has a one-pixel
+  // inset line along both, and every other element has a border of style
+  // none and medium width; `initial` means style none, or medium width.
+  void SetBorders(const Opening& opening, ElementStyle& said) noexcept;
+  // The width, the height and the side it floats to.
+  void SetBox(const Opening& opening, ElementStyle& said) noexcept;
+  // Where a page may end.
+  void SetBreaks(const Opening& opening, ElementStyle& said) noexcept;
+  // The first letter's style: the element's text style, then what the rule
+  // for the letter declares.
+  void SetFirstLetter(const CssStyle& firstLetter, ElementStyle& said) const noexcept;
+  // What the stack stores for the element.
+  static Level LevelOf(const Opening& opening, const ElementStyle& said) noexcept;
 
   std::uint8_t* tags_ = nullptr;    // The language tags, each preceded by its length.
   std::uint8_t* memory_ = nullptr;  // The levels.

@@ -639,6 +639,10 @@ def main() -> int:
                f"the touches on a T5 landed as {touched}")
         expect(any(line.startswith("book: menu: Menu, ") for line in touch_lines),
                f"a touch in the middle of the page did not open the menu: {touch_lines}")
+        # A T5 has a front light, so its menu lists Light among Font,
+        # Alignment, Sleep and Books.
+        expect(any(line.startswith("book: menu: Menu, 5 items, ") for line in touch_lines),
+               f"the menu on a T5 did not list its light: {touch_lines}")
         expect(touch_lines.count("book: the menu is closed") == 2,
                f"a touch on Back did not close the menu each time: {touch_lines}")
 

@@ -35,7 +35,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | Sleep when Power is held | Yes: it switches off on its battery, and stays awake on USB power | No | No | No | Yes: light sleep on its battery, awake on USB power |
 | Crash reports | Yes | Yes | Yes | Yes | Not tried |
 | The memory budget for an import | The budget without PSRAM | The budget without PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM |
-| Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, but not its light | No | No |
+| Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, and a light that lights nothing | No | No |
 
 On every device, `bn-bundle` imports the books on the desktop; only the import check imports a book on a device ([Importing books on a device](import-check.md)).
 The budgets are in [Import memory budgets](memory-budgets.md).

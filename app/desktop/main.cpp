@@ -147,24 +147,6 @@ bool PowerCheckSettings(const char* mode, bn::checks::PowerCheck::Settings& sett
   return true;
 }
 
-// The services for one run: `services` with different buttons and a
-// different start cause.
-bn::reader::Services ForRun(const bn::reader::Services& services, bn::core::Input& input,
-                            bn::core::StartCause startCause) {
-  return bn::reader::Services{.clock = services.clock,
-                              .traceSync = services.traceSync,
-                              .serial = services.serial,
-                              .memory = services.memory,
-                              .crash = services.crash,
-                              .display = services.display,
-                              .input = input,
-                              .storage = services.storage,
-                              .fonts = services.fonts,
-                              .power = services.power,
-                              .startCause = startCause,
-                              .heapPsramBytes = services.heapPsramBytes};
-}
-
 // What the environment requests for every run.
 struct Checks {
   bool planes = false;
@@ -404,8 +386,7 @@ int main(int argc, char** argv) {
       return 1;
     }
   }
-  const bn::reader::Services defaults = bn::app::DefaultServices();
-  bn::core::Input& buttons = window != nullptr ? window->Buttons() : defaults.input;
+  bn::core::Input& buttons = window != nullptr ? window->Buttons() : bn::hw::SystemInput();
   std::printf("Biblionaut %s (%s)\n", bn::reader::Version(), bn::hw::PortName());
   if (window != nullptr) {
     std::printf("%s", bn::hw::PanelWindow::KeysHelp());
@@ -417,8 +398,8 @@ int main(int argc, char** argv) {
   // Each sleep ends a run, as it does on a device, and waking begins the
   // next. The desktop keeps what a device would lose in its sleep: the
   // panel's simulation, the scripted presses still to come, the counters.
-  bn::core::StartCause cause = defaults.startCause;
-  while (Run(ForRun(defaults, buttons, cause), checks, window.get(), limit) == Ended::kAsleep) {
+  bn::core::StartCause cause = bn::hw::WhyStarted();
+  while (Run(bn::app::DefaultServices(buttons, cause), checks, window.get(), limit) == Ended::kAsleep) {
     std::printf("Asleep: hold Power to wake the device.\n");
     std::fflush(stdout);
     if (!WaitForPower(buttons, window.get(), limit)) {

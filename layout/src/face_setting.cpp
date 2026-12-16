@@ -494,26 +494,46 @@ std::uint16_t FaceSetting::LineHeightOf(const epub::BlockStyle& said) const noex
   return Held(HeldLineHeight(lineHeight, choices_.spacing, ofStep), 1, 65535);
 }
 
-bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
-                          DroppedLetter& letter) noexcept {
-  letter = DroppedLetter{};
-  const std::uint8_t lines = DroppedLines(run.size);
-  if (lines == 0 || stepCount_ == 0 || capital.empty()) {
+bool FaceSetting::Dropped(const epub::SegmentBlock& block, const Capital& capital, DroppedCapital& dropped) noexcept {
+  dropped = DroppedCapital{};
+  const std::uint8_t lines = DroppedLines(capital);
+  if (lines == 0 || stepCount_ == 0) {
     return false;
   }
-  const Which which = FaceFor(block, run);
+  const epub::BlockStyle& said = block.style;
+  const std::uint16_t step = StepFor(said.size, 1000);
+  const std::uint16_t lineHeight = LineHeightOf(said);
+  dropped.lines = lines;
+  dropped.below = (std::int32_t{lines} - 1) * lineHeight;
+  const std::int64_t across = capital.picture ? DropPicture(*capital.picture, step, dropped)
+                                              : DropLetters(block, capital, step, lineHeight, dropped);
+  // The lines beside it are narrower by the capital and a third of the step,
+  // and no narrower than a tenth of the page's text.
+  const std::int64_t width = across + ((std::int64_t{step} + 1) / 3);
+  if (across <= 0 || SidesOf(said).rest < (std::int64_t{choices_.pageWidth} / 10) + width) {
+    dropped = DroppedCapital{};
+    return false;
+  }
+  dropped.across = static_cast<std::uint16_t>(across);
+  dropped.width = static_cast<std::uint16_t>(width);
+  return true;
+}
+
+std::int64_t FaceSetting::DropLetters(const epub::SegmentBlock& block, const Capital& capital, std::uint16_t step,
+                                      std::uint16_t lineHeight, DroppedCapital& dropped) noexcept {
+  const Which which = FaceFor(block, capital.run);
   draw::OutlineFace face = image_.NearestOutlines(which.kind, which.style);
   if (!face.Valid() || !image_.Hold(face)) {
-    return false;
+    return 0;
   }
   // Its characters' glyphs, each of which must have an outline.
   std::size_t glyphs = 0;
-  std::string_view rest = capital;
+  std::string_view rest = capital.letters;
   while (!rest.empty()) {
     std::uint32_t codePoint = 0;
     if (glyphs == kMostDroppedGlyphs || !TakeCharacter(rest, codePoint) ||
-        !face.Find(codePoint, letter.glyph[glyphs])) {
-      return false;
+        !face.Find(codePoint, dropped.glyph[glyphs])) {
+      return 0;
     }
     ++glyphs;
   }
@@ -521,19 +541,16 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::RunStyle&
   // As tall as all but one of the lines it stands beside, plus the text's
   // capitals: those of the regular outline face of the reader's role at the
   // block's step, or of the letter's own face where there is none.
-  const epub::BlockStyle& said = block.style;
-  const std::uint16_t step = StepFor(said.size, 1000);
-  const std::uint32_t lineHeight = LineHeightOf(said);
   draw::OutlineFace text = image_.NearestOutlines(choices_.kind, 0);
   if (!text.Valid() || !image_.Hold(text)) {
     text = face;
   }
-  const std::uint64_t height = (std::uint64_t{lines - 1U} * lineHeight * 64U) +
+  const std::uint64_t height = (static_cast<std::uint64_t>(dropped.below) * 64U) +
                                draw::LetterPainter::CapitalsAt(text, static_cast<draw::Fixed>(step) * draw::kFixedOne);
   const draw::Fixed size = draw::LetterPainter::SizeForCapitals(
       face, static_cast<std::uint32_t>(std::min<std::uint64_t>(height, 1U << 30U)));
   if (size <= 0) {
-    return false;
+    return 0;
   }
 
   // Its ink, measured from where it begins, with each glyph a whole number of
@@ -543,24 +560,18 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::RunStyle&
   std::int64_t deepest = 0;  // How far its ink reaches below its baseline.
   for (std::size_t i = 0; i < glyphs; ++i) {
     draw::LetterMeasures measures;
-    if (draw::LetterPainter::Measure(letter.glyph[i], face.Units(), size, measures) != draw::LetterStatus::kOk) {
-      return false;
+    if (draw::LetterPainter::Measure(dropped.glyph[i], face.Units(), size, measures) != draw::LetterStatus::kOk) {
+      return 0;
     }
     if (i == 0) {
       pen = measures.width != 0 ? -std::int64_t{measures.left} : 0;
     }
-    letter.pen[i] = static_cast<std::int16_t>(std::clamp<std::int64_t>(pen, INT16_MIN, INT16_MAX));
+    dropped.pen[i] = static_cast<std::int16_t>(std::clamp<std::int64_t>(pen, INT16_MIN, INT16_MAX));
     if (measures.width != 0) {
       right = std::max(right, pen + measures.left + measures.width);
       deepest = std::max(deepest, std::int64_t{measures.height} - measures.top);
     }
     pen += (std::int64_t{measures.advance} + 2) / 4;
-  }
-  const std::int64_t space = (std::int64_t{step} + 1) / 3;
-  const std::int64_t width = right + space;
-  const Sides sides = SidesOf(said);
-  if (right <= 0 || sides.rest < (std::int64_t{choices_.pageWidth} / 10) + width) {
-    return false;
   }
   // The capital stands on the baseline of the last of the lines that its
   // size calls for. The next line's text begins below that baseline by the
@@ -575,44 +586,25 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::RunStyle&
       ofText.Valid() ? std::max<std::int64_t>({std::int64_t{lineHeight} - ofText.Ascent(), ofText.Descent(), 0})
                      : std::int64_t{lineHeight};
   const std::int64_t more = deepest > room ? (deepest - room + lineHeight - 1) / lineHeight : 0;
-  letter.lines = static_cast<std::uint8_t>(std::min<std::int64_t>(lines + more, UINT8_MAX));
-  letter.width = static_cast<std::uint16_t>(width);
-  letter.ink = static_cast<std::uint16_t>(right);
-  letter.face = face;
-  letter.size = size;
-  letter.glyphs = static_cast<std::uint8_t>(glyphs);
-  letter.below = static_cast<std::int32_t>((lines - 1U) * lineHeight);
-  return true;
+  dropped.lines = static_cast<std::uint8_t>(std::min<std::int64_t>(dropped.lines + more, UINT8_MAX));
+  dropped.face = face;
+  dropped.size = size;
+  dropped.glyphs = static_cast<std::uint8_t>(glyphs);
+  return right;
 }
 
-void FaceSetting::MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
-                                 DroppedMeasures& measures) noexcept {
-  measures = DroppedMeasures{};
-  DroppedLetter letter;
-  if (Dropped(block, run, capital, letter)) {
-    measures.lines = letter.lines;
-    measures.width = static_cast<std::uint16_t>(
-        std::min<std::uint32_t>(std::uint32_t{letter.width} * FaceMeasure::kUnitsToAPixel, 65535));
-  }
-}
-
-bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::StyleLength& width,
-                          const epub::StyleLength& height, const epub::SegmentPicture* picture,
-                          DroppedPicture& dropped) const noexcept {
-  dropped = DroppedPicture{};
-  const std::uint8_t lines = DroppedPictureLines(BookPictureSize(width, height, picture));
-  const PictureShape shape = PictureShape::Of(picture);
-  if (lines == 0 || !shape.Known() || stepCount_ == 0) {
-    return false;
-  }
-  const epub::BlockStyle& said = block.style;
-  const std::uint16_t step = StepFor(said.size, 1000);
+std::int64_t FaceSetting::DropPicture(const DeclaredPicture& picture, std::uint16_t step,
+                                      DroppedCapital& dropped) const noexcept {
+  // Dropped() calls this only for a picture whose size the chapter records,
+  // which DroppedLines() requires; the check keeps WidthAt() from dividing by
+  // 0 for any other.
+  const PictureShape shape = PictureShape::Of(picture.file);
   const draw::Face ofText = image_.Nearest(choices_.kind, 0, step);
-  if (!ofText.Valid()) {
-    return false;
+  if (!shape.Known() || !ofText.Valid()) {
+    return 0;
   }
   // As tall as all but one of the lines it stands beside, plus the text's
-  // capitals, as a letter is: those of the regular outline face of the
+  // capitals, as letters are: those of the regular outline face of the
   // reader's role at the block's step, or the ascent of the text's face where
   // the image has no such outline face.
   const draw::OutlineFace outlines = image_.NearestOutlines(choices_.kind, 0);
@@ -625,28 +617,19 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::StyleLeng
   if (capitals <= 0) {
     capitals = std::max<std::int64_t>(ofText.Ascent(), 1);
   }
-  const std::int64_t down = (std::int64_t{lines - 1U} * LineHeightOf(said)) + capitals;
-  const std::int64_t across = shape.WidthAt(down);
-  const std::int64_t space = (std::int64_t{step} + 1) / 3;
-  const std::int64_t taken = across + space;
-  const Sides sides = SidesOf(said);
-  if (down > UINT16_MAX || sides.rest < (std::int64_t{choices_.pageWidth} / 10) + taken) {
-    return false;
+  const std::int64_t down = dropped.below + capitals;
+  if (down > UINT16_MAX) {
+    return 0;
   }
-  dropped.lines = lines;
-  dropped.width = static_cast<std::uint16_t>(taken);
-  dropped.across = static_cast<std::uint16_t>(across);
   dropped.down = static_cast<std::uint16_t>(down);
-  dropped.above = static_cast<std::int32_t>(capitals);
-  return true;
+  return shape.WidthAt(down);
 }
 
-void FaceSetting::MeasureDroppedPicture(const epub::SegmentBlock& block, const epub::StyleLength& width,
-                                        const epub::StyleLength& height, const epub::SegmentPicture* picture,
-                                        DroppedMeasures& measures) noexcept {
+void FaceSetting::MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,
+                                 DroppedMeasures& measures) noexcept {
   measures = DroppedMeasures{};
-  DroppedPicture dropped;
-  if (Dropped(block, width, height, picture, dropped)) {
+  DroppedCapital dropped;
+  if (Dropped(block, capital, dropped)) {
     measures.lines = dropped.lines;
     measures.width = static_cast<std::uint16_t>(
         std::min<std::uint32_t>(std::uint32_t{dropped.width} * FaceMeasure::kUnitsToAPixel, 65535));
@@ -804,9 +787,7 @@ bool FaceSetting::Rule(const epub::SegmentBlock& block, std::uint16_t lineHeight
   return true;
 }
 
-std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
-                                         const epub::StyleLength& height,
-                                         const epub::SegmentPicture* picture) noexcept {
+std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept {
   // The picture stands in the block's first line, which the page drawer draws
   // it within. A percentage of its width is of the width of the block's lines,
   // as CSS takes it of the block that holds the picture.
@@ -821,12 +802,12 @@ std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& block, const 
                                (std::int64_t{length.percent} * whole);
     return std::max<std::int64_t>((parts + (kPartsToAPixel / 2)) / kPartsToAPixel, 0);
   };
-  const std::int64_t declaredWidth = pixels(width, place.restWidth);
+  const std::int64_t declaredWidth = pixels(picture.width, place.restWidth);
   // A percentage of the height counts for nothing, as in CSS, where the block
   // that holds the picture has no height of its own.
-  const std::int64_t declaredHeight = pixels(height, 0);
+  const std::int64_t declaredHeight = pixels(picture.height, 0);
   std::int64_t lineHeight = declaredHeight > 0 ? declaredHeight : kUnknownPicture;
-  if (const PictureShape shape = PictureShape::Of(picture); shape.Known()) {
+  if (const PictureShape shape = PictureShape::Of(picture.file); shape.Known()) {
     // As high as the book declares it, or as its declared width makes it,
     // keeping its shape; within both where the book declares both; and as
     // high as its own pixels where the book declares neither.

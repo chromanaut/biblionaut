@@ -117,7 +117,8 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     if (found != sizes.end()) {
       sized = {.number = block.picture, .width = found->second.first, .height = found->second.second, .sized = true};
     }
-    const epub::SegmentPicture* const firstPicture = found != sizes.end() ? &sized : nullptr;
+    const layout::DeclaredPicture firstPicture{
+        .width = block.pictureWidth, .height = block.pictureHeight, .file = found != sizes.end() ? &sized : nullptr};
 
     // The drop cap: as many of the block's first characters as its record
     // specifies, from what comes before `capitalEnd`. Where the rules drop
@@ -140,13 +141,13 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     }
     layout::DroppedMeasures dropped;
     if (capital != 0) {
-      rules.MeasureDropped(head, block.capitalRun, before.substr(0, capital), dropped);
+      rules.MeasureDropped(head, {.letters = before.substr(0, capital), .run = block.capitalRun}, dropped);
     }
     // A picture that comes before any character is the drop cap itself, and
     // is one character.
     const bool pictureCapital = wanted != 0 && block.pictureFirst;
     if (pictureCapital) {
-      rules.MeasureDroppedPicture(head, block.pictureWidth, block.pictureHeight, firstPicture, dropped);
+      rules.MeasureDropped(head, {.picture = firstPicture}, dropped);
     }
     std::size_t beside = 0;
     if (dropped.lines != 0 && dropped.width < measures.restWidth) {
@@ -156,7 +157,7 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     // A block that is a picture has lines as high as its picture, unless the
     // picture is dropped.
     if (block.pictureFirst && block.kind == epub::SegmentBlockKind::kPicture && (!pictureCapital || beside == 0)) {
-      lineHeight = rules.PictureHeight(head, block.pictureWidth, block.pictureHeight, firstPicture);
+      lineHeight = rules.PictureHeight(head, firstPicture);
     }
     std::vector<std::uint16_t> first;
     first.reserve(beside + 1);

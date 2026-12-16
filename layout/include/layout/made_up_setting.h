@@ -1,10 +1,8 @@
 #pragma once
 
 #include <cstdint>
-#include <string_view>
 
 #include "epub/segment.h"
-#include "epub/style_values.h"
 #include "layout/block_setting.h"
 #include "layout/chapter_hyphenators.h"
 
@@ -80,13 +78,9 @@ class MadeUpSetting final : public BlockSetting {
 
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
-  void MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
+  void MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,
                       DroppedMeasures& measures) noexcept override;
-  void MeasureDroppedPicture(const epub::SegmentBlock& block, const epub::StyleLength& width,
-                             const epub::StyleLength& height, const epub::SegmentPicture* picture,
-                             DroppedMeasures& measures) noexcept override;
-  std::uint16_t PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
-                              const epub::StyleLength& height, const epub::SegmentPicture* picture) noexcept override;
+  std::uint16_t PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept override;
 
   // Sets which hyphenator breaks the words of each language of the current
   // chapter; until this is called, no language has one. The code that owns a

@@ -16,9 +16,8 @@ std::uint8_t DroppedLines(std::uint16_t size) noexcept {
   return size < kDroppedFrom ? 0 : size <= kThreeAbove ? 2 : 3;
 }
 
-BookPicture BookPictureSize(const epub::StyleLength& width, const epub::StyleLength& height,
-                            const epub::SegmentPicture* picture) noexcept {
-  const PictureShape shape = PictureShape::Of(picture);
+BookPicture BookPictureSize(const DeclaredPicture& picture) noexcept {
+  const PictureShape shape = PictureShape::Of(picture.file);
   if (!shape.Known()) {
     return {};
   }
@@ -28,7 +27,7 @@ BookPicture BookPictureSize(const epub::StyleLength& width, const epub::StyleLen
     const std::int64_t eighths = ((std::int64_t{length.em} * kBookTextPixels * 8) / 64) + length.px;
     return std::max<std::int64_t>((eighths + 4) / 8, 0);
   };
-  const std::int64_t high = shape.HeightAsDeclared(pixels(width), pixels(height));
+  const std::int64_t high = shape.HeightAsDeclared(pixels(picture.width), pixels(picture.height));
   return {.width = static_cast<std::uint32_t>(shape.WidthAt(high)), .height = static_cast<std::uint32_t>(high)};
 }
 
@@ -39,6 +38,10 @@ std::uint8_t DroppedPictureLines(const BookPicture& shown) noexcept {
   // Its height as a letter's size is stated: in thousandths of the text's size.
   const std::uint64_t size = (std::uint64_t{shown.height} * 1000) / kBookTextPixels;
   return DroppedLines(static_cast<std::uint16_t>(std::min<std::uint64_t>(size, 65535)));
+}
+
+std::uint8_t DroppedLines(const Capital& capital) noexcept {
+  return capital.picture ? DroppedPictureLines(BookPictureSize(*capital.picture)) : DroppedLines(capital.run.size);
 }
 
 namespace {

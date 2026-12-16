@@ -943,14 +943,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   // The same picture as a drop cap: what the setting promises of one that it
   // drops.
-  const auto askDroppedPicture = [&](const StyleLength& width, const StyleLength& height,
-                                     const bn::epub::SegmentPicture* picture) {
+  const auto askDroppedPicture = [&](const bn::layout::DeclaredPicture& said) {
     const std::uint32_t set = setting.FacesSet();
     const std::uint32_t givenUpBefore = setting.RunsGivenUp();
-    bn::layout::DroppedPicture capital;
-    const bool dropped = setting.Dropped(block, width, height, picture, capital);
+    bn::layout::DroppedCapital capital;
+    const bool dropped = setting.Dropped(block, {.picture = said}, capital);
     bn::layout::DroppedMeasures told;
-    setting.MeasureDroppedPicture(block, width, height, picture, told);
+    setting.MeasureDropped(block, {.picture = said}, told);
     BN_FUZZ_CHECK(setting.FacesSet() == set && setting.RunsGivenUp() == givenUpBefore,
                   "asking of a picture that may be dropped changed the measure's numbers");
     BN_FUZZ_CHECK(
@@ -961,6 +960,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       BN_FUZZ_CHECK(capital.lines == 0 && capital.width == 0, "a picture that is not dropped stands beside lines");
       return;
     }
+    const bn::epub::SegmentPicture* const picture = said.file;
     BN_FUZZ_CHECK(picture != nullptr && picture->sized && picture->width != 0 && picture->height != 0,
                   "a picture of no size was dropped");
     // The size at which the book shows it, in CSS pixels, worked out again: a
@@ -971,10 +971,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     };
     const std::int64_t own = picture->height;
     const std::int64_t across = picture->width;
-    std::int64_t shownHigh = declared(height) > 0 ? declared(height) : own;
-    if (declared(width) > 0) {
-      const std::int64_t fromWidth = ((own * declared(width)) + (across / 2)) / across;
-      shownHigh = declared(height) > 0 ? std::min(fromWidth, declared(height)) : fromWidth;
+    std::int64_t shownHigh = declared(said.height) > 0 ? declared(said.height) : own;
+    if (declared(said.width) > 0) {
+      const std::int64_t fromWidth = ((own * declared(said.width)) + (across / 2)) / across;
+      shownHigh = declared(said.height) > 0 ? std::min(fromWidth, declared(said.height)) : fromWidth;
     }
     shownHigh = std::max<std::int64_t>(shownHigh, 1);
     const std::int64_t shownWide = std::max<std::int64_t>(((across * shownHigh) + (own / 2)) / own, 1);
@@ -982,8 +982,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const int lines = shownWide > 160 || asLetter < 1800 ? 0 : asLetter <= 4000 ? 2 : 3;
     BN_FUZZ_CHECK(lines != 0 && capital.lines == lines,
                   "a picture stands beside other lines than its size in the book calls for");
-    BN_FUZZ_CHECK(capital.above >= 1 && capital.down == (std::int64_t{lines - 1} * lineHeight) + capital.above,
-                  "a picture is not as high as all but one of its lines and what stands above the first baseline");
+    BN_FUZZ_CHECK(capital.below == std::int32_t{lines - 1} * lineHeight && capital.down > capital.below,
+                  "a picture does not stand on the last of its lines, or does not reach above the first baseline");
+    BN_FUZZ_CHECK(capital.glyphs == 0, "a picture has glyphs");
     BN_FUZZ_CHECK(capital.across == std::max<std::int64_t>(((across * capital.down) + (own / 2)) / own, 1),
                   "a picture that is dropped does not keep its shape");
     const std::int64_t step = plain.StepFor(block.style.size, 1000);
@@ -1000,10 +1001,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const std::string_view capital(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     const std::uint32_t set = setting.FacesSet();
     const std::uint32_t givenUpBefore = setting.RunsGivenUp();
-    bn::layout::DroppedLetter letter;
-    const bool dropped = setting.Dropped(block, run, capital, letter);
+    bn::layout::DroppedCapital letter;
+    const bool dropped = setting.Dropped(block, {.letters = capital, .run = run}, letter);
     bn::layout::DroppedMeasures told;
-    setting.MeasureDropped(block, run, capital, told);
+    setting.MeasureDropped(block, {.letters = capital, .run = run}, told);
     BN_FUZZ_CHECK(setting.FacesSet() == set && setting.RunsGivenUp() == givenUpBefore,
                   "asking of a capital changed the measure's numbers");
     BN_FUZZ_CHECK(fonts.Held() <= FontImage::kMostHeld, "more faces are held than may be");
@@ -1019,11 +1020,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(
         which == 0 && any && (face.kind == 0 || face.kind == 1) && characters != 0 && characters <= 3 && lines != 0,
         "a capital was dropped that the rules do not allow");
-    BN_FUZZ_CHECK(letter.glyphs == characters, "a capital has other glyphs than its characters");
+    BN_FUZZ_CHECK(letter.glyphs == characters && letter.down == 0, "a capital has other glyphs than its characters");
     BN_FUZZ_CHECK(letter.below == std::int32_t{lines - 1} * lineHeight,
                   "a capital does not stand on the last line that its size calls for");
     const std::int64_t step = plain.StepFor(block.style.size, 1000);
-    BN_FUZZ_CHECK(letter.ink > 0 && letter.width == letter.ink + ((step + 1) / 3),
+    BN_FUZZ_CHECK(letter.across > 0 && letter.width == letter.across + ((step + 1) / 3),
                   "the lines beside a capital are not narrower by its ink and a third of the step");
     const std::int64_t narrowest = page / 10;
     const std::int64_t rest = SidesOf(page, setting.Pixels(block.style.marginLeft),
@@ -1040,7 +1041,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                     "a capital's glyph cannot be drawn at its size");
       BN_FUZZ_CHECK(i != 0 || glyph.width == 0 || letter.pen[0] + glyph.left == 0,
                     "a capital's ink does not begin where it stands");
-      BN_FUZZ_CHECK(letter.pen.at(i) + glyph.left + glyph.width <= letter.ink,
+      BN_FUZZ_CHECK(letter.pen.at(i) + glyph.left + glyph.width <= letter.across,
                     "a capital's ink goes further than it is said to");
       if (glyph.width != 0) {
         tail = std::max<std::int64_t>(tail, std::int64_t{glyph.height} - glyph.top);
@@ -1191,7 +1192,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         const std::uint8_t of = input.Byte();
         picture.sized = (of & 2U) != 0;
         const bool given = (of & 1U) != 0;
-        const std::uint16_t high = setting.PictureHeight(block, width, height, given ? &picture : nullptr);
+        const bn::layout::DeclaredPicture said{.width = width, .height = height, .file = given ? &picture : nullptr};
+        const std::uint16_t high = setting.PictureHeight(block, said);
         BN_FUZZ_CHECK(high >= 1 && high <= std::max<std::uint16_t>(pageHeight, 1),
                       "a picture is higher than the page, or has no height");
         // Drawn as high as that, as the page drawer draws it, a picture of a
@@ -1202,7 +1204,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
           BN_FUZZ_CHECK(wide <= std::max<std::uint32_t>(setting.PlaceOf(block).firstWidth, 1),
                         "a picture is wider than its block's first line");
         }
-        askDroppedPicture(width, height, given ? &picture : nullptr);
+        askDroppedPicture(said);
         break;
       }
       default:

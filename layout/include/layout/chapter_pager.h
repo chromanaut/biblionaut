@@ -252,9 +252,9 @@ class CapitalGatherer {
   // Ends the capital, with as much of it as there is.
   void End() noexcept { gathering_ = false; }
 
-  // The capital's characters, and the style item it stands under.
-  std::string_view Capital() const noexcept { return {bytes_.data(), size_}; }
-  const epub::RunStyle& Run() const noexcept { return run_; }
+  // The characters gathered so far, as the capital that they are. They lie in
+  // this object, and Begin() discards them.
+  Capital Letters() const noexcept { return {.letters = {bytes_.data(), size_}, .run = run_}; }
 
  private:
   bool gathering_ = false;
@@ -415,14 +415,15 @@ class ChapterPager final : private TextLineSink {
     kItems,       // Its items, one after another.
     kCapital,     // Passing a capital that is not dropped to the setter.
     kText,        // Passing the block's text to the setter.
+    // Reading the size of a picture that is the block's drop cap, or that its
+    // lines are as high as.
     kPictureSize,
     kPictureByte,
-    kDroppedPicture,  // Reading the size of a picture that is the block's drop cap.
-    kFinish,          // The setter is returning the last lines.
-    kRowHead,         // The head of a block of a row, for where the row ends and how far its cells reach.
-    kRowGive,         // Going up: passing each of a row's blocks after its first to the chooser with no line.
-    kHeadInHand,      // Using the head of the block after a row, which the pager read to find where the row ended.
-    kColumns,         // Reading the measures of a table's columns, for the row whose first block's head is held.
+    kFinish,      // The setter is returning the last lines.
+    kRowHead,     // The head of a block of a row, for where the row ends and how far its cells reach.
+    kRowGive,     // Going up: passing each of a row's blocks after its first to the chooser with no line.
+    kHeadInHand,  // Using the head of the block after a row, which the pager read to find where the row ended.
+    kColumns,     // Reading the measures of a table's columns, for the row whose first block's head is held.
   };
   // What a block passes to the next block.
   struct Remembered {
@@ -480,9 +481,9 @@ class ChapterPager final : private TextLineSink {
   // record and the capital leave them. Returns false if the setter fails.
   bool BeginSetter() noexcept;
   // Called once the capital is known, as much of it as there is: requests
-  // its measures from the setting, and begins laying out the block. Returns
-  // false if that failed.
-  bool SettleCapital() noexcept;
+  // its measures from the setting, unless it has no characters and is no
+  // picture, and begins laying out the block. Returns false if that failed.
+  bool SettleCapital(const Capital& capital) noexcept;
   // Reads from the chapter what it records about the picture that the pager
   // is at, if the picture is one of the book's. Returns false if the read
   // failed.

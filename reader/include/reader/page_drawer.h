@@ -216,15 +216,17 @@ class PageDrawer final : private layout::GlyphSink {
   // Places a picture that comes first in a block that is a picture in its line,
   // if that line is on the page.
   void PlacePicture(const epub::SegmentItem& item) noexcept;
-  // The drawer has gathered the capital that the block begins with, as much of
-  // it as there is: asks the face setting how to lay it out, and begins filling
-  // it if the block's first line is on the page.
+  // The drawer has gathered the characters of the capital that the block
+  // begins with, as many as there are: passes them to DropCapital(), if there
+  // are any.
   void CapitalSettled() noexcept;
-  // The block's capital is the picture `item`, which comes before any of the
-  // block's characters: asks the face setting how to lay it out, and places it
-  // if the block's first line is on the page. Returns false if the setting does
-  // not drop it.
-  bool DropPicture(const epub::SegmentItem& item) noexcept;
+  // The block's capital is known: asks the face setting how to lay it out. If
+  // the setting drops it and the block's first line is on the page, places its
+  // picture, or begins filling its letters.
+  void DropCapital(const layout::Capital& capital) noexcept;
+  // The picture `item` as the document declares it, with what the chapter
+  // records about its file, which this reads into `sized`.
+  layout::DeclaredPicture Declared(const epub::SegmentItem& item, epub::SegmentPicture& sized) noexcept;
   // Sets what the drawer does next: after the letter, if it is filling one.
   void GoOn(Draw next) noexcept;
   // One step of filling the letter.
@@ -293,15 +295,13 @@ class PageDrawer final : private layout::GlyphSink {
 
   // The capital that the current block begins with, if it is a drop cap.
   layout::CapitalGatherer capital_;
-  bool dropped_ = false;            // It is a drop cap: of letters, whose layout letter_ holds, or a picture.
-  std::uint16_t droppedWidth_ = 0;  // How much narrower it makes the lines beside it, in pixels.
-  layout::DroppedLetter letter_;
+  layout::DroppedCapital dropped_;   // Its layout, beside no line if it is not dropped.
   Draw afterLetter_ = Draw::kItems;  // What the drawer does next once it has filled the letter.
-  std::size_t letterGlyph_ = 0;      // The glyph of it that the drawer is filling,
+  std::size_t letterGlyph_ = 0;      // The glyph of its letters that the drawer is filling,
   bool filling_ = false;             // which the painter has begun.
-  std::int32_t letterLeft_ = 0;      // Where its ink begins on the page,
-  std::int32_t letterBaseline_ = 0;  // and its baseline.
-  std::uint64_t fillUs_ = 0;         // How long it has taken to fill.
+  std::int32_t letterLeft_ = 0;      // Where their ink begins on the page,
+  std::int32_t letterBaseline_ = 0;  // and their baseline.
+  std::uint64_t fillUs_ = 0;         // How long they have taken to fill.
   std::uint32_t ownAt_ = 0;          // Bytes of own_ that the page's letters, markers and rules use.
   std::uint32_t inkAt_ = 0;          // Where among them the page's strip of solid ink is,
   std::uint8_t inkThickness_ = 0;    // and how thick: 0 for none yet.

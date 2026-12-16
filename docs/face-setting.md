@@ -283,6 +283,10 @@ A run's style records whether the book underlines the run's text and whether it 
 A drop cap, which a block's record marks as dropped ([The chapter pager](chapter-pager.md)), is too large for any face of the image: one beside two lines of text is nearly three times the text's size, and one beside three lines nearly five times.
 So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for letters larger than text"), at whatever size it needs.
 `Dropped()` returns its measurements and where its glyphs go, and `MeasureDropped()`, which the pager calls, returns the same answer to the pager.
+Both take the drop cap as one type (`Capital`), which is either the block's first characters and the style they stand under, or a picture.
+`Dropped()` describes either kind in the same terms (`DroppedCapital`): how many lines stand beside it, how much narrower it makes them, how wide it is, and how far below the first line's baseline it stands.
+
+For letters:
 
 - **How many lines tall it is** depends on its size relative to its block's size (`DroppedLines()`, which the made-up rules use as well).
   Under 1.8 times, it is an enlarged first letter and is not dropped; up to four times, it is two lines tall; above that, three.
@@ -301,8 +305,7 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
 - **It is not dropped** where it has more than three characters or is not valid UTF-8, where a character of it has no outline (a monospace face has none), the setting cannot hold its outline face, its picture would be more than 255 pixels wide or tall, or the lines beside it would be narrower than a tenth of the page's text.
   It is then laid out in its line at the step nearest its size, which for most such capitals is the top step.
 
-A drop cap that is a picture, a decorated initial that the block begins with, stands where a letter would, at a letter's height.
-A second `Dropped()` returns its measurements, and `MeasureDroppedPicture()`, which the pager calls, returns the same answer to the pager.
+A drop cap that is a picture, a decorated initial that the block begins with, stands where a letter would, at a letter's height:
 
 - **How many lines tall it is** depends on the size at which the book shows it (`DroppedPictureLines()`, [The chapter pager](chapter-pager.md)), which the setting reads as a count of lines, as it reads a letter's size.
   A picture as high as a letter of two lines or three stands beside that many lines.
@@ -314,7 +317,7 @@ A second `Dropped()` returns its measurements, and `MeasureDroppedPicture()`, wh
 - **It is not dropped** where the lines beside it would be narrower than a tenth of the page's text.
   The pager then lays it out as any other picture.
 
-Neither `Dropped()` uses the measure's numbers, so each can be called at any time: by the pager as it lays out the block, and again by the page drawer as it draws the page.
+`Dropped()` does not use the measure's numbers, so it can be called at any time: by the pager as it lays out the block, and again by the page drawer as it draws the page.
 
 ## Its limits
 

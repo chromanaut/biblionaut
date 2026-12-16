@@ -562,6 +562,55 @@ TEST(BookViewer, LeavesAPictureThatIsTooWideToBeADropCapInItsLine) {
   EXPECT_EQ(PictureTop(fixture, kMargin, 40, 60), -1);
 }
 
+TEST(BookViewer, CountsAPictureThatIsADropCapAsNotPlacedWhereThePageHasEightAlready) {
+  Fixture fixture;
+  // Eight pictures 27 pixels high, as high together as six lines, and then a
+  // paragraph that begins with a ninth as its drop cap.
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(40, 60)},
+                                          {.name = "OEBPS/b.png", .bytes = LevelsPng(40, 27)}};
+  std::vector<BookBlock> blocks(8, BookPictureBlock(1, 40, 27));
+  blocks.push_back(DroppingAPicture(40, 60, 4));
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = blocks}};
+  ASSERT_TRUE(
+      bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 1U);
+  EXPECT_TRUE(fixture.Said("book: 8 pictures on the page, ready in ")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: of that page, 1 picture not placed")) << fixture.AllLines();
+  // The lines beside it leave its room empty.
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(6)).front(), kMargin + 40 + 10);
+  EXPECT_EQ(PictureTop(fixture, kMargin, 40, 60), -1);
+}
+
+TEST(BookViewer, DrawsNoDropCapOnAPageThatBeginsPartwayDownTheLinesBesideIt) {
+  Fixture fixture;
+  fixture.image = ImageWithAW();
+  const ExpectedW w = WBesideTwoLines(fixture.image);
+  // A paragraph of ten lines that requests to be kept together, one line more
+  // than a page holds: two lines of three words beside the capital, and eight
+  // of five. A chapter after it, from which to come back.
+  BlockStyle keep;
+  keep.breaking = bn::epub::kBreakKeepTogether;
+  fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(46, keep)}}, Short(1)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_NE(OwnPicture(*fixture.viewer), nullptr);
+  fixture.Go(Button::kRight);
+  ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  // The chapter's last nine lines, the first of which is the second line
+  // beside the capital: after the W and three words.
+  fixture.Go(Button::kUp);
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 0+10");
+  ASSERT_EQ(fixture.viewer->Lines().size(), 9U);
+  // That line still begins where the capital would end, and the next at the
+  // margin, but the capital belongs to the page with the first line.
+  EXPECT_EQ(OwnPicture(*fixture.viewer), nullptr);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)).front(), kMargin + w.width);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)).front(), kMargin);
+  EXPECT_EQ(fixture.LinesThatBegin("book: a drop cap").size(), 1U) << fixture.AllLines();
+}
+
 TEST(BookViewer, SetsTheTextOfAParagraphShorterThanItsDropCapAtTheTopOfItsLine) {
   Fixture fixture;
   fixture.image = ImageWithAW();

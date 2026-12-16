@@ -23,6 +23,7 @@ using bn::epub::SegmentBlock;
 using bn::epub::SegmentPicture;
 using bn::epub::StyleLength;
 using bn::layout::BlockMeasures;
+using bn::layout::DeclaredPicture;
 using bn::layout::DroppedMeasures;
 using bn::layout::MadeUpSetting;
 using bn::layout::PageGeometry;
@@ -434,7 +435,7 @@ DroppedMeasures DroppedOf(std::uint16_t size, std::string_view capital, const Bl
   SegmentBlock block;
   block.style = style;
   DroppedMeasures measures{.lines = 9, .width = 9};
-  setting.MeasureDropped(block, RunStyle{.bits = bits, .size = size}, capital, measures);
+  setting.MeasureDropped(block, {.letters = capital, .run = {.bits = bits, .size = size}}, measures);
   return measures;
 }
 
@@ -489,7 +490,7 @@ DroppedMeasures DroppedPictureOf(std::uint16_t width, std::uint16_t height, cons
   block.style = style;
   const SegmentPicture picture{.number = 1, .width = width, .height = height, .sized = sized};
   DroppedMeasures measures{.lines = 9, .width = 9};
-  setting.MeasureDroppedPicture(block, {}, declared, &picture, measures);
+  setting.MeasureDropped(block, {.picture = DeclaredPicture{.height = declared, .file = &picture}}, measures);
   return measures;
 }
 
@@ -521,7 +522,7 @@ TEST(MadeUpSetting, DropsNoPictureThatCallsForNoLineOrWouldLeaveALineNarrowerTha
   EXPECT_EQ(DroppedPictureOf(40, 40, {}, {}, false).lines, 0);
   MadeUpSetting setting({}, kNoSpacingLimits);
   DroppedMeasures measures{.lines = 9, .width = 9};
-  setting.MeasureDroppedPicture(SegmentBlock{}, {}, {}, nullptr, measures);
+  setting.MeasureDropped(SegmentBlock{}, {.picture = DeclaredPicture{}}, measures);
   EXPECT_EQ(measures.lines, 0);
   EXPECT_EQ(measures.width, 0);
   // In a block 352 wide, a picture that takes 176 leaves 176, a tenth of the
@@ -537,25 +538,24 @@ TEST(MadeUpSetting, DropsNoPictureThatCallsForNoLineOrWouldLeaveALineNarrowerTha
 TEST(MadeUpSetting, FitsAPictureToThePageOrUsesItsDeclaredHeight) {
   MadeUpSetting setting({});  // A page 440 pixels wide and 760 high.
   const SegmentBlock block;
-  const StyleLength none;
   // A picture narrower than the page keeps its height.
   const SegmentPicture small{.number = 1, .width = 300, .height = 200, .sized = true};
-  EXPECT_EQ(setting.PictureHeight(block, none, none, &small), 200);
+  EXPECT_EQ(setting.PictureHeight(block, {.file = &small}), 200);
   // A wider one is scaled to fit, and its height with it.
   const SegmentPicture wide{.number = 1, .width = 880, .height = 440, .sized = true};
-  EXPECT_EQ(setting.PictureHeight(block, none, none, &wide), 220);
+  EXPECT_EQ(setting.PictureHeight(block, {.file = &wide}), 220);
   // Never higher than the page.
   const SegmentPicture tall{.number = 1, .width = 100, .height = 5000, .sized = true};
-  EXPECT_EQ(setting.PictureHeight(block, none, none, &tall), 760);
+  EXPECT_EQ(setting.PictureHeight(block, {.file = &tall}), 760);
   // A picture whose size could not be read, or whose size the chapter does not
   // record: its declared height, or 100 pixels.
   const SegmentPicture unsized{.number = 1, .width = 0, .height = 0, .sized = false};
   const StyleLength declared{.em = 0, .px = 2400, .percent = 0};
-  EXPECT_EQ(setting.PictureHeight(block, none, declared, &unsized), 300);
-  EXPECT_EQ(setting.PictureHeight(block, none, declared, nullptr), 300);
-  EXPECT_EQ(setting.PictureHeight(block, none, none, nullptr), 100);
+  EXPECT_EQ(setting.PictureHeight(block, {.height = declared, .file = &unsized}), 300);
+  EXPECT_EQ(setting.PictureHeight(block, {.height = declared}), 300);
+  EXPECT_EQ(setting.PictureHeight(block, {}), 100);
   const StyleLength less{.em = -64, .px = 0, .percent = 0};
-  EXPECT_EQ(setting.PictureHeight(block, none, less, nullptr), 100);
+  EXPECT_EQ(setting.PictureHeight(block, {.height = less}), 100);
 }
 
 }  // namespace

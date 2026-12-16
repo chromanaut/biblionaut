@@ -360,44 +360,36 @@ struct RuleLine {
 // The most characters a drop cap has.
 inline constexpr std::size_t kMostDroppedGlyphs = 3;
 
-// A drop cap, as it is drawn.
-struct DroppedLetter {
+// A drop cap, as it is drawn: its letters, or its picture.
+struct DroppedCapital {
   // How many of the block's first lines it stands beside; 0 if it is not
   // dropped. These are the lines that its size calls for, and one more for
-  // each line that a tail below its baseline reaches into.
+  // each line that a tail below its foot reaches into.
   std::uint8_t lines = 0;
-  // How much narrower those lines are, in pixels: its ink plus the gap between
-  // it and them; and how far its ink extends from its left edge.
+  // How much narrower those lines are, in pixels: the capital plus the gap
+  // between it and them; and how wide the capital is, which for letters is how
+  // far their ink extends from its left edge.
   std::uint16_t width = 0;
-  std::uint16_t ink = 0;
-  // Its outline face, which the setting holds, and its size in pixels per em.
+  std::uint16_t across = 0;
+  // How far below the baseline of the block's first line it stands, in pixels:
+  // where the letters' baseline is, or the picture's bottom edge. That is the
+  // baseline of the last of the lines that its size calls for, which is not the
+  // last line beside it where it has a tail.
+  std::int32_t below = 0;
+
+  // A picture: how high it is drawn, in pixels. 0 for letters.
+  std::uint16_t down = 0;
+
+  // Letters: their outline face, which the setting holds, and their size in
+  // pixels per em.
   draw::OutlineFace face;
   draw::Fixed size = 0;
-  // Its glyphs, and the pen position for each: pixels right of where its ink
-  // begins, as a glyph's left is measured from its pen (draw::LetterMeasures).
+  // Their glyphs, none for a picture, and the pen position for each: pixels
+  // right of where the ink begins, as a glyph's left is measured from its pen
+  // (draw::LetterMeasures).
   std::uint8_t glyphs = 0;
   std::array<draw::OutlineGlyph, kMostDroppedGlyphs> glyph{};
   std::array<std::int16_t, kMostDroppedGlyphs> pen{};
-  // How far below the baseline of the block's first line its own baseline is,
-  // in pixels: on the last of the lines that its size calls for, which is not
-  // the last line beside it where it has a tail.
-  std::int32_t below = 0;
-};
-
-// A drop cap that is a picture, as it is drawn.
-struct DroppedPicture {
-  // How many of the block's first lines it stands beside; 0 if it is not
-  // dropped.
-  std::uint8_t lines = 0;
-  // How much narrower those lines are, in pixels: the picture plus the gap
-  // between it and them.
-  std::uint16_t width = 0;
-  // The size at which it is drawn, in pixels.
-  std::uint16_t across = 0;
-  std::uint16_t down = 0;
-  // How far above the baseline of the block's first line its top is, in
-  // pixels.
-  std::int32_t above = 0;
 };
 
 class FaceSetting final : public BlockSetting {
@@ -473,21 +465,12 @@ class FaceSetting final : public BlockSetting {
   BlockPlace PlaceOf(const epub::SegmentBlock& block) const noexcept;
   std::int16_t Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight) const noexcept;
 
-  // Measures a block's drop cap and places its glyphs: `capital` is its
-  // characters, and `run` is the style item that they are under. Returns false,
-  // with the letter beside no line, if it is not dropped. It does not use the
-  // measure's numbers, so it can be called at any time. It holds the letter's
-  // outline face, and the text's.
-  [[nodiscard]] bool Dropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
-                             DroppedLetter& letter) noexcept;
-  // Measures a block's drop cap that is a picture: `width` and `height` are
-  // the picture's size as the document declares it, and `picture` is what the
-  // chapter records about its file, or null. Returns false, with the picture
-  // beside no line, if it is not dropped. It queries the image only for the
-  // metrics of the text's faces.
-  [[nodiscard]] bool Dropped(const epub::SegmentBlock& block, const epub::StyleLength& width,
-                             const epub::StyleLength& height, const epub::SegmentPicture* picture,
-                             DroppedPicture& dropped) const noexcept;
+  // Measures a block's drop cap, and places its glyphs if it is of letters.
+  // Returns false, with the capital beside no line, if it is not dropped. It
+  // does not use the measure's numbers, so it can be called at any time. For
+  // letters it holds their outline face, and the text's; for a picture it
+  // queries the image only for the metrics of the text's faces.
+  [[nodiscard]] bool Dropped(const epub::SegmentBlock& block, const Capital& capital, DroppedCapital& dropped) noexcept;
 
   // The markers before the first line of a block that is the first block of a
   // list item, and where each goes: the item's own, then those of the items
@@ -517,13 +500,9 @@ class FaceSetting final : public BlockSetting {
 
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
-  void MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
+  void MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,
                       DroppedMeasures& measures) noexcept override;
-  void MeasureDroppedPicture(const epub::SegmentBlock& block, const epub::StyleLength& width,
-                             const epub::StyleLength& height, const epub::SegmentPicture* picture,
-                             DroppedMeasures& measures) noexcept override;
-  std::uint16_t PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
-                              const epub::StyleLength& height, const epub::SegmentPicture* picture) noexcept override;
+  std::uint16_t PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept override;
 
   // How many times the setting has assigned a number a face; and how many runs
   // it laid out in their block's own face, because every number already had a
@@ -564,6 +543,15 @@ class FaceSetting final : public BlockSetting {
   // within the page's margin, in pixels: 0 for a block with no marker. Assigns
   // the block's own face its number.
   std::uint16_t ItemIn(const epub::SegmentBlock& block) noexcept;
+  // The parts of Dropped() that differ between letters and a picture. Each
+  // sizes the capital, whose `lines` and `below` are those that its size calls
+  // for, beside a block whose text is laid out at `step` in lines `lineHeight`
+  // apart, and returns how wide it is, or 0 if it cannot be dropped.
+  // DropLetters() places the glyphs and adds the lines that a tail reaches
+  // into; DropPicture() sets the picture's height.
+  std::int64_t DropLetters(const epub::SegmentBlock& block, const Capital& capital, std::uint16_t step,
+                           std::uint16_t lineHeight, DroppedCapital& dropped) noexcept;
+  std::int64_t DropPicture(const DeclaredPicture& picture, std::uint16_t step, DroppedCapital& dropped) const noexcept;
   // How high a block's lines are, in pixels, and a pixel at the least.
   std::uint16_t LineHeightOf(const epub::BlockStyle& said) const noexcept;
   // The approximate width of a character of a block's text, in the measure's

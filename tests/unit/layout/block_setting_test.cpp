@@ -28,7 +28,8 @@ TEST(DroppedLines, AreNoneBelowOnePointEightTimesTheTextSizeThenTwoUpToFourTimes
 // document declares as given, as {width, height}.
 std::pair<std::uint32_t, std::uint32_t> ShownAs(const StyleLength& width, const StyleLength& height) {
   const SegmentPicture picture{.number = 0, .width = 100, .height = 200, .sized = true};
-  const bn::layout::BookPicture shown = bn::layout::BookPictureSize(width, height, &picture);
+  const bn::layout::BookPicture shown =
+      bn::layout::BookPictureSize({.width = width, .height = height, .file = &picture});
   return {shown.width, shown.height};
 }
 
@@ -59,11 +60,12 @@ TEST(BookPictureSize, IsNothingForAPictureWhoseSizeTheChapterDoesNotRecord) {
                                                    {.number = 0, .width = 0, .height = 200, .sized = true},
                                                    {.number = 0, .width = 100, .height = 0, .sized = true}}};
   for (const SegmentPicture& picture : pictures) {
-    const bn::layout::BookPicture shown = bn::layout::BookPictureSize(declared, none, &picture);
+    const bn::layout::BookPicture shown =
+        bn::layout::BookPictureSize({.width = declared, .height = none, .file = &picture});
     EXPECT_EQ(shown.width, 0U);
     EXPECT_EQ(shown.height, 0U);
   }
-  EXPECT_EQ(bn::layout::BookPictureSize(declared, declared, nullptr).height, 0U);
+  EXPECT_EQ(bn::layout::BookPictureSize({.width = declared, .height = declared, .file = nullptr}).height, 0U);
 }
 
 TEST(DroppedPictureLines, AreALettersForThePicturesHeightAndNoneForAPictureWiderThanTenTimesTheText) {

@@ -1,9 +1,9 @@
 #include "layout/made_up_setting.h"
 
 #include <algorithm>
-#include <string_view>
 #include <utility>
 
+#include "epub/style_values.h"
 #include "layout/made_up_face.h"
 #include "layout/picture_shape.h"
 
@@ -96,44 +96,32 @@ void MadeUpSetting::MeasureRun(const SegmentBlock& block, const epub::RunStyle& 
   measures.hyphenator = heading ? nullptr : hyphenators_.For(run.language);
 }
 
-void MadeUpSetting::MeasureDropped(const SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
+void MadeUpSetting::MeasureDropped(const SegmentBlock& block, const Capital& capital,
                                    DroppedMeasures& measures) noexcept {
   measures = DroppedMeasures{};
-  const std::uint32_t lines = DroppedLines(run.size);
+  const std::uint32_t lines = DroppedLines(capital);
   if (lines == 0) {
     return;
   }
-  RunMeasures in;
-  MeasureRun(block, run, in);
-  std::uint32_t width = 0;
-  for (const char byte : capital) {
-    width += MadeUpFace::CharacterWidth(byte, in.style);
-  }
-  width = (width * lines) + kDroppedSpace;
   BlockMeasures of;
   MeasureBlock(block, of);
-  const std::uint32_t narrowest = geometry_.width / 10U;
-  if (std::uint32_t{of.restWidth} < narrowest + width) {
-    return;
+  std::uint64_t across = 0;
+  if (capital.picture) {
+    // As high as the lines it stands beside, and as wide as that makes it, in
+    // quarters of a pixel, truncated.
+    const PictureShape shape = PictureShape::Of(capital.picture->file);
+    if (!shape.Known()) {
+      return;
+    }
+    across = (std::uint64_t{shape.across} * lines * of.lineHeight * 4U) / shape.down;
+  } else {
+    RunMeasures in;
+    MeasureRun(block, capital.run, in);
+    for (const char byte : capital.letters) {
+      across += MadeUpFace::CharacterWidth(byte, in.style);
+    }
+    across *= lines;
   }
-  measures.lines = static_cast<std::uint8_t>(lines);
-  measures.width = static_cast<std::uint16_t>(width);
-}
-
-void MadeUpSetting::MeasureDroppedPicture(const SegmentBlock& block, const StyleLength& width,
-                                          const StyleLength& height, const epub::SegmentPicture* picture,
-                                          DroppedMeasures& measures) noexcept {
-  measures = DroppedMeasures{};
-  const std::uint32_t lines = DroppedPictureLines(BookPictureSize(width, height, picture));
-  const PictureShape shape = PictureShape::Of(picture);
-  if (lines == 0 || !shape.Known()) {
-    return;
-  }
-  BlockMeasures of;
-  MeasureBlock(block, of);
-  // As high as the lines it stands beside, and as wide as that makes it, in
-  // quarters of a pixel, truncated.
-  const std::uint64_t across = (std::uint64_t{shape.across} * lines * of.lineHeight * 4U) / shape.down;
   const std::uint64_t taken = across + kDroppedSpace;
   const std::uint32_t narrowest = geometry_.width / 10U;
   if (std::uint64_t{of.restWidth} < narrowest + taken) {
@@ -143,14 +131,13 @@ void MadeUpSetting::MeasureDroppedPicture(const SegmentBlock& block, const Style
   measures.width = static_cast<std::uint16_t>(taken);
 }
 
-std::uint16_t MadeUpSetting::PictureHeight(const SegmentBlock& /*block*/, const StyleLength& /*width*/,
-                                           const StyleLength& height, const epub::SegmentPicture* picture) noexcept {
+std::uint16_t MadeUpSetting::PictureHeight(const SegmentBlock& /*block*/, const DeclaredPicture& picture) noexcept {
   // As high as the picture, scaled to fit the page's width; or its declared
   // height; or the height of a picture whose size nothing specifies.
   const std::int64_t pageWidth = geometry_.width;
-  std::int64_t lineHeight = Pixels(height, pageWidth);
+  std::int64_t lineHeight = Pixels(picture.height, pageWidth);
   lineHeight = lineHeight > 0 ? lineHeight : kUnknownPicture;
-  if (const PictureShape shape = PictureShape::Of(picture); shape.Known()) {
+  if (const PictureShape shape = PictureShape::Of(picture.file); shape.Known()) {
     const std::int64_t widthInPixels = pageWidth / 4;
     lineHeight = shape.across > widthInPixels ? (std::int64_t{shape.down} * widthInPixels) / shape.across
                                               : std::int64_t{shape.down};

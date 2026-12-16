@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <new>
+#include <string_view>
 
 #include "layout/chapter_hyphenators.h"
 #include "reader/log_line.h"
@@ -94,11 +95,12 @@ void PageFinder::GiveUpWork() noexcept {
 
 // ---- Finding a page ----
 
-void PageFinder::Go(const Goal& goal) noexcept {
+void PageFinder::Go(const Goal& goal, std::string_view id) noexcept {
   // The search assigns the pager other work.
   GiveUpWork();
   goal_ = goal;
-  findLeft_ = false;
+  id_ = id;
+  toFind_ = id.empty() ? InChapter::kNothing : InChapter::kId;
   seek_ = Seek::kRecord;
 }
 
@@ -106,13 +108,13 @@ void PageFinder::GoWhereLeft(const epub::SavedPlace& place) noexcept {
   // Down from the place: the page that was shown when the place was saved began
   // there.
   Go({.chapter = place.chapter, .entry = Entry::kDown, .place = {}, .direction = 1});
-  findLeft_ = true;
+  toFind_ = InChapter::kLeft;
   left_ = place;
 }
 
 void PageFinder::Again() noexcept {
-  // The goal, and where the book was left if the search is for that place, stay
-  // unchanged.
+  // The goal, and where the book was left or the id if the search has still to
+  // find that, stay unchanged.
   GiveUpWork();
   seek_ = Seek::kRecord;
 }
@@ -217,7 +219,7 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
         goal_.place = ChapterPlace{.block = place.block, .into = place.into};
       } else if (reader_.Status() == SegmentStatus::kStoreFailed) {
         // The place is still to be found: the next attempt looks for it again.
-        findLeft_ = true;
+        toFind_ = InChapter::kLeft;
         return CardFailed();
       } else {
         goal_.place = {};
@@ -225,18 +227,66 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
       seek_ = Seek::kBegin;
       return Found::kSeeking;
 
-    case Seek::kBegin:
-      if (findLeft_) {
-        FindLeft();
+    case Seek::kId:
+      if (reader_.Step()) {
         return Found::kSeeking;
+      }
+      seek_ = Seek::kBegin;
+      if (reader_.Status() == SegmentStatus::kStoreFailed) {
+        // The id is still to be found, as above.
+        toFind_ = InChapter::kId;
+        return CardFailed();
+      }
+      if (reader_.Status() != SegmentStatus::kOk) {
+        NoId(epub::SegmentStatusName(reader_.Status()));
+      } else if (const epub::SegmentPlace& place = reader_.Place(); !place.found) {
+        NoId("the chapter does not have it");
+      } else if (place.atEnd) {
+        // An id after all of the chapter's text is on its last page.
+        goal_.entry = Entry::kEnd;
+      } else {
+        goal_.place = ChapterPlace{.block = place.block, .into = place.into};
+      }
+      return Found::kSeeking;
+
+    case Seek::kBegin:
+      switch (toFind_) {
+        case InChapter::kLeft:
+          FindLeft();
+          return Found::kSeeking;
+        case InChapter::kId:
+          FindId();
+          return Found::kSeeking;
+        case InChapter::kNothing:
+          break;
       }
       return BeginPaging();
   }
   return Found::kSeeking;
 }
 
+void PageFinder::FindId() noexcept {
+  toFind_ = InChapter::kNothing;
+  if (const SegmentStatus status = reader_.BeginFindAnchor(id_); status != SegmentStatus::kOk) {
+    NoId(epub::SegmentStatusName(status));
+    seek_ = Seek::kBegin;
+    return;
+  }
+  seek_ = Seek::kId;
+}
+
+void PageFinder::NoId(std::string_view why) noexcept {
+  LogLine line;
+  line.Text("book: the finder could not find the id in chapter ")
+      .Number(goal_.chapter + 1)
+      .Text(" (")
+      .Text(why)
+      .Text(")");
+  stream_.SendText(line.View());
+}
+
 void PageFinder::FindLeft() noexcept {
-  findLeft_ = false;
+  toFind_ = InChapter::kNothing;
   if (left_.textRules == bundle_->Book().textRules) {
     const epub::PlaceInChapter place = epub::PlaceUnderItsRules(left_, reader_.Blocks());
     goal_.place = ChapterPlace{.block = place.block, .into = place.into};
@@ -261,7 +311,7 @@ PageFinder::Found PageFinder::Advance() noexcept {
   goal_.entry = goal_.direction > 0 || goal_.entry == Entry::kStart ? Entry::kStart : Entry::kEnd;
   goal_.chapter = goal_.direction > 0 ? goal_.chapter + 1 : goal_.chapter - 1;
   goal_.place = {};
-  findLeft_ = false;
+  toFind_ = InChapter::kNothing;
   // A page laid out ahead that led to nothing: the page that the finder looks
   // for now was not laid out ahead.
   cameAhead_ = false;
@@ -453,7 +503,7 @@ bool PageFinder::CanTakeAhead(const Goal& goal) const noexcept {
 
 PageFinder::Found PageFinder::TakeAhead(const Goal& goal) noexcept {
   goal_ = goal;
-  findLeft_ = false;
+  toFind_ = InChapter::kNothing;
   cameAhead_ = true;
   // The page before, which the pager has or is laying out.
   if ((before_ == Before::kSetting || before_ == Before::kSet) && SameGoal(beforeGoal_, goal)) {

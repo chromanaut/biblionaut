@@ -553,6 +553,86 @@ TEST(BookViewer, CancelsAChapterImportForAPressTheOtherWay) {
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U);
 }
 
+TEST(BookViewer, ShowsThePageAgainWhereTheLastChapterItImportsHasNothingToShow) {
+  std::vector<bn::test::BookFile> files = bn::test::BookOfChapters(2, 5);
+  bn::test::EmptyChapter(files, 1);
+  Fixture fixture;
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+  fixture.EpubBook("book", "/books/book.epub", 2, 5, {0});
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<std::uint8_t> levels = fixture.display.shownLevels;
+  const std::size_t shown = fixture.viewer->Shown();
+  fixture.clock.step = 100'000;
+  fixture.Press(Button::kRight);
+  fixture.Settle();
+  // The import lasted long enough for its note, which gives way to the page.
+  EXPECT_FALSE(fixture.viewer->ImportTitle().empty());
+  EXPECT_TRUE(fixture.Said("book: nothing after chapter 1 to show")) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_EQ(fixture.viewer->Shown(), shown + 1);
+  EXPECT_TRUE(fixture.display.shownLevels == levels);
+  // Now that the chapter has been imported, the page stays on the panel.
+  fixture.Go(Button::kRight);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_EQ(fixture.viewer->Shown(), shown + 1);
+}
+
+TEST(BookViewer, ShowsANoteWhereTheCardFailsAfterAnImportThatShowedItsNote) {
+  // The panel shows the import's note in place of the page shown before it, and
+  // the viewer can read neither that page nor the chapter's.
+  Fixture fixture;
+  fixture.EpubBook("book", "/books/book.epub", 2, 5, {0});
+  fixture.Start();
+  fixture.Settle();
+  fixture.clock.step = 100'000;
+  fixture.Press(Button::kRight);
+  for (int turn = 0; turn < 100000 && !fixture.Said("book: chapter 2 imported in "); ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_TRUE(fixture.Said("book: chapter 2 imported in ")) << fixture.AllLines();
+  ASSERT_FALSE(fixture.viewer->ImportTitle().empty());
+  fixture.storage.failReads = true;
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kPageNotRead);
+}
+
+TEST(BookViewer, ShowsThePageAgainWhenItCancelsAnImportThatFollowsOneWithANote) {
+  // The second chapter has nothing to show, so the viewer goes on to import the
+  // third. The panel still shows the second's note when Left cancels that.
+  std::vector<bn::test::BookFile> files = bn::test::BookOfChapters(3, 5);
+  bn::test::EmptyChapter(files, 1);
+  Fixture fixture;
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+  fixture.EpubBook("book", "/books/book.epub", 3, 5, {0});
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<std::uint8_t> levels = fixture.display.shownLevels;
+  const std::size_t shown = fixture.viewer->Shown();
+  fixture.clock.step = 100'000;
+  fixture.Press(Button::kRight);
+  for (int turn = 0; turn < 1000 && fixture.viewer->ImportTitle().empty(); ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_FALSE(fixture.viewer->ImportTitle().empty()) << fixture.AllLines();
+  // The third's import is canceled before it has a note of its own.
+  fixture.clock.step = SteppingClock{}.step;
+  for (int turn = 0; turn < 100000 && !fixture.Said("book: chapter 3 has not been imported"); ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_TRUE(fixture.viewer->Importing()) << fixture.AllLines();
+  fixture.Press(Button::kLeft);
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("book: a press the other way cancels the chapter's import")) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_EQ(fixture.viewer->Shown(), shown + 1);
+  EXPECT_TRUE(fixture.display.shownLevels == levels);
+}
+
 TEST(BookViewer, CancelsAChapterImportToSleep) {
   Fixture fixture;
   fixture.EpubBook("book", "/books/book.epub", 2, 12, {0});

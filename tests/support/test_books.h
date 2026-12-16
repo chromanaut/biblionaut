@@ -185,4 +185,49 @@ inline std::vector<BookFile> BookOfChapters(std::size_t chapters, std::size_t pa
   return files;
 }
 
+// Empties a chapter of a book that BookOfChapters() made, the first of them 0,
+// so that it has nothing to show.
+inline void EmptyChapter(std::vector<BookFile>& files, std::size_t chapter) {
+  const std::string name = "OPS/text/c" + std::to_string(chapter) + ".xhtml";
+  for (BookFile& file : files) {
+    if (file.name == name) {
+      const std::size_t from = file.contents.find("<p>");
+      file.contents.erase(from, file.contents.find("</body>") - from);
+    }
+  }
+}
+
+// An entry of a table of contents: its label, and where it points to from the
+// package's folder, such as "text/c1.xhtml#part".
+struct ContentsPoint {
+  std::string label;
+  std::string target;
+};
+
+// Gives a book that BookOfChapters() made a table of contents, an NCX with
+// `entries` in one list.
+inline void AddContents(std::vector<BookFile>& files, const std::vector<ContentsPoint>& entries) {
+  for (BookFile& file : files) {
+    if (file.name == "OPS/content.opf") {
+      const std::string manifest = "<manifest>";
+      file.contents.insert(file.contents.find(manifest) + manifest.size(),
+                           "<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>");
+      const std::string spine = "<spine";
+      file.contents.insert(file.contents.find(spine) + spine.size(), " toc=\"ncx\"");
+    }
+  }
+  std::string ncx = "<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\"><navMap>";
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    ncx.append("<navPoint id=\"p")
+        .append(std::to_string(i))
+        .append("\"><navLabel><text>")
+        .append(entries[i].label)
+        .append("</text></navLabel><content src=\"")
+        .append(entries[i].target)
+        .append("\"/></navPoint>");
+  }
+  ncx.append("</navMap></ncx>");
+  files.push_back({"OPS/toc.ncx", ncx});
+}
+
 }  // namespace bn::test

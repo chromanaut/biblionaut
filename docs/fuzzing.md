@@ -214,6 +214,9 @@ For each target, the list below names the code that reads its input, and then wh
   Each of the book's strings matches what the string table holds, truncated to the room available, or the bundle reports it damaged where a length before it runs past the table's end.
   Reading a string takes at most ten reads from storage.
   Each table checks as whole or as damaged, according to its actual state.
+  The index of the contents (`epub::ContentsIndex`) has the entries that the contents table holds whole, up to the first that does not fit in the table, and each entry, its label and its id match a plain reading of the table (`tests/fuzz/contents_check.h`).
+  The index takes exactly as many steps as that many entries need, at `kEntriesPerStep` entries a step.
+  The target leaves out contents tables longer than 32 KB, to stay quick.
   The committed chapters are found again when the file is opened afresh, with the sequence number two past the one before, and with every other record unchanged.
   Each commit writes one page of a slot per step, to one slot only, and writes nothing over the header page or the tables.
   Once the target corrupts the slot that a commit wrote, the file opens as the bundle it was before that commit.
@@ -233,7 +236,7 @@ For each target, the list below names the code that reads its input, and then wh
   - the book's strings;
   - a record for each document, which records the location of its file as the package states it;
   - a record for each picture, of the first file that the ZIP directory has for it, and no such record for a picture that has no file;
-  - the contents that a reading of the table of contents produces, and whether those contents are complete.
+  - the contents that a reading of the table of contents produces, also as the index of the contents reads them, and whether those contents are complete.
 
   Every table passes its checksum, the directory's checksum matches the one computed from the file's bytes, and the second build is identical to the first, byte for byte.
 

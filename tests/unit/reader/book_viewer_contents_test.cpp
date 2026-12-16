@@ -1,0 +1,423 @@
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "bundle_builder.h"
+#include "epub/book_bundle.h"
+#include "epub/bundle.h"
+#include "reader/book_viewer.h"
+#include "storage_fakes.h"
+#include "test_books.h"
+#include "viewer_fixture.h"
+
+// The book's table of contents in the book viewer's menu, and the pages that
+// its entries lead to.
+
+namespace {
+
+using bn::core::Button;
+using bn::epub::ChapterState;
+using bn::reader::BookViewer;
+using bn::test::BookChapter;
+using bn::test::BookContentsEntry;
+using bn::test::BookFile;
+using bn::test::BookPiece;
+using bn::test::viewer::Fixture;
+using bn::test::viewer::ImageWithDigits;
+using bn::test::viewer::LongChapter;
+using bn::test::viewer::Short;
+
+// The contents of a book of four chapters: two with an entry at their start,
+// the first of them with one nested at the id "part" in its thirteenth
+// paragraph; an entry that leads to no page, with nothing under it; and a
+// heading that leads to no page itself, over the third chapter's entry.
+std::vector<BookContentsEntry> SomeContents() {
+  return {{.depth = 0, .document = 0, .id = "", .label = "one"},
+          {.depth = 1, .document = 0, .id = "part", .label = "one and a part"},
+          {.depth = 0, .document = 1, .id = "", .label = "two"},
+          {.depth = 0, .document = bn::epub::kBundleNoChapter, .id = "", .label = "nowhere"},
+          {.depth = 0, .document = bn::epub::kBundleNoChapter, .id = "", .label = "heading"},
+          {.depth = 1, .document = 2, .id = "", .label = "three"}};
+}
+
+// A chapter as Short() has, with the id "part" in its thirteenth paragraph.
+BookChapter ShortWithAPart(std::size_t count) {
+  BookChapter chapter = Short(count);
+  std::vector<BookPiece>& pieces = chapter.blocks[12].pieces;
+  pieces.insert(pieces.begin(), bn::test::BookAnchor("part"));
+  return chapter;
+}
+
+// The book those contents are of. Its pages hold nine paragraphs.
+void BookWithContents(Fixture& fixture) {
+  fixture.Book("book", {ShortWithAPart(40), Short(20), Short(20), Short(20)}, 700, {}, {},
+               {.title = "", .contents = SomeContents()});
+}
+
+TEST(BookViewer, ShowsThePageWhereAnEntryOfTheContentsBegins) {
+  Fixture fixture;
+  BookWithContents(fixture);
+  fixture.Start();
+  fixture.Settle();
+  // A chapter's start.
+  ASSERT_TRUE(fixture.Choose({"Contents", "two"})) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  EXPECT_TRUE(fixture.Said("book: menu: Contents, 6 items, the mark on 1")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: entry 3 of the contents: chapter 2")) << fixture.AllLines();
+  // An id in a chapter: the page begins with its line.
+  ASSERT_TRUE(fixture.Choose({"Contents", "one and"})) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 12+0");
+  // The pages around it turn as usual.
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 21+0");
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 12+0");
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 3+0");
+  // The viewer saves that place as any other.
+  fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 3+0");
+}
+
+TEST(BookViewer, ShowsTheFirstPageUnderAHeadingAndStaysOnAnEntryThatLeadsNowhere) {
+  Fixture fixture;
+  BookWithContents(fixture);
+  fixture.Start();
+  fixture.Settle();
+  const std::size_t shown = fixture.viewer->Shown();
+  ASSERT_TRUE(fixture.Choose({"Contents", "nowhere"}, true)) << fixture.AllLines();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Contents");
+  EXPECT_TRUE(fixture.Said("book: entry 4 of the contents: it leads to no chapter")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Shown(), shown);
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kBack);
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  ASSERT_TRUE(fixture.Choose({"Contents", "heading"})) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 3 at 0+0");
+}
+
+TEST(BookViewer, OpensTheContentsAtTheEntryOfThePageShown) {
+  // With the lines above and below a page, the mark is on the entry that
+  // titles the page. Without them, it is on the one nearest to the start of
+  // the page's chapter.
+  for (const bool lines : {true, false}) {
+    Fixture fixture;
+    fixture.pageLines = lines;
+    fixture.image = ImageWithDigits();
+    fixture.drawAhead = true;
+    BookWithContents(fixture);
+    fixture.Start();
+    fixture.Settle();
+    const auto mark = [&fixture] {
+      EXPECT_TRUE(fixture.Choose({"Contents"}, true)) << fixture.AllLines();
+      EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Contents");
+      const std::size_t at = fixture.viewer->TheMenu().Mark();
+      fixture.Go(Button::kBack);
+      fixture.Go(Button::kBack);
+      return at;
+    };
+    EXPECT_EQ(mark(), 0U) << lines;
+    // A page after the part begins, and the page before it again. The viewer
+    // has drawn the page after each ahead, which another entry may title.
+    fixture.Go(Button::kDown);
+    fixture.Go(Button::kDown);
+    ASSERT_GT(fixture.viewer->First().block, 12U);
+    EXPECT_EQ(mark(), lines ? 1U : 0U) << lines;
+    fixture.Go(Button::kUp);
+    ASSERT_LT(fixture.viewer->First().block, 12U);
+    EXPECT_EQ(mark(), 0U) << lines;
+    // The fourth chapter has no entry of its own: the last one before it.
+    for (int chapter = 0; chapter < 3; ++chapter) {
+      fixture.Go(Button::kRight);
+    }
+    ASSERT_EQ(fixture.Where(), "chapter 4 at 0+0");
+    EXPECT_EQ(mark(), 5U) << lines;
+  }
+}
+
+TEST(BookViewer, HasNoContentsInTheMenuOfABookWithoutThem) {
+  Fixture fixture;
+  fixture.Book("book", {Short(20)});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_FALSE(fixture.Choose({"Contents"}, true));
+  EXPECT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->ShownMenuCount(), 4U);
+}
+
+TEST(BookViewer, GoesToAnEntryOfTheContentsAtATap) {
+  Fixture fixture;
+  BookWithContents(fixture);
+  fixture.Start();
+  fixture.Settle();
+  fixture.Touch(500, 500);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  fixture.TouchItem(0);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Contents");
+  fixture.TouchItem(2);
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+}
+
+TEST(BookViewer, ReadsTheContentsWhileThePanelShowsTheMenuAndTakesNoPressBefore) {
+  // More entries than the viewer reads before the panel has finished showing
+  // the menu, with a clock by which each turn does one step. The presses that
+  // open Contents and choose its first entry wait.
+  Fixture fixture;
+  std::vector<BookContentsEntry> contents;
+  contents.reserve(5000);
+  for (std::size_t i = 0; i < 5000; ++i) {
+    contents.push_back({.depth = 0, .document = 1, .id = "", .label = "entry " + std::to_string(i)});
+  }
+  fixture.Book("book", {Short(20), Short(20)}, 700, {}, {}, {.title = "", .contents = contents});
+  fixture.Start();
+  fixture.Settle();
+  fixture.clock.step = 30000;
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kConfirm);
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_TRUE(fixture.Said("book: entry 1 of the contents: chapter 2")) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+}
+
+TEST(BookViewer, GoesToAnEntryOfTheContentsInTheSizeChosenInTheSameMenu) {
+  // The page about the part, at the size that the reader chose first.
+  Fixture fixture;
+  BookWithContents(fixture);
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}, true));
+  ASSERT_EQ(fixture.viewer->Size(), 20);
+  while (fixture.viewer->ShownMenuTitle() != "Menu") {
+    fixture.Go(Button::kBack);
+  }
+  for (const std::string wanted : {"Contents", "one and"}) {
+    for (std::size_t tries = 0; tries < fixture.viewer->ShownMenuCount() &&
+                                !fixture.viewer->ShownMenuLabel(fixture.viewer->TheMenu().Mark()).starts_with(wanted);
+         ++tries) {
+      fixture.Go(Button::kDown);
+    }
+    fixture.Go(Button::kConfirm);
+  }
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 12+0");
+  EXPECT_GT(fixture.viewer->Lines().size(), 9U);
+}
+
+TEST(BookViewer, ImportsTheChapterOfAChosenEntryAndFindsItsIdThere) {
+  // A book of three chapters whose second has an id on its thirty-first
+  // paragraph, to which its one entry points. Only the first is imported.
+  std::vector<BookFile> files = bn::test::BookOfChapters(3, 60);
+  bn::test::AddContents(files, {{.label = "a part", .target = "text/c1.xhtml#part"}});
+  const auto chapter = std::ranges::find(files, "OPS/text/c1.xhtml", &BookFile::name);
+  ASSERT_NE(chapter, files.end());
+  std::size_t at = chapter->contents.find("<p>");
+  for (int paragraph = 0; paragraph < 30; ++paragraph) {
+    at = chapter->contents.find("<p>", at + 1);
+  }
+  ASSERT_NE(at, std::string::npos);
+  chapter->contents.replace(at, 3, "<p id=\"part\">");
+  Fixture fixture;
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+  fixture.EpubBook("book", "/books/book.epub", 3, 60, {0});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.StateOf("book", 1), ChapterState::kNotImported);
+  ASSERT_TRUE(fixture.Choose({"Contents", "a part"})) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 30+0") << fixture.AllLines();
+  EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole);
+  EXPECT_EQ(fixture.StateOf("book", 2), ChapterState::kNotImported);
+}
+
+TEST(BookViewer, ShowsThePageAgainWhereAChosenEntrysChapterHasNothingToShow) {
+  // The last chapter has nothing in it, and no chapter follows it. The panel
+  // shows the menu by then, so the viewer shows the page before it again: at
+  // the size chosen, where the menu changed that first. The page begins 30
+  // characters into the third paragraph. At the larger size, whose lines hold
+  // 20, the second line holds that place, and stays with the first.
+  constexpr int kPagesDown = 7;
+  for (const bool resized : {false, true}) {
+    Fixture fixture;
+    fixture.Book("book", {LongChapter(), BookChapter{}}, 700, {}, {},
+                 {.title = "", .contents = {{.depth = 0, .document = 1, .id = "", .label = "empty"}}});
+    fixture.Start();
+    fixture.Settle();
+    for (int page = 0; page < kPagesDown; ++page) {
+      fixture.Go(Button::kDown);
+    }
+    const std::string where = fixture.Where();
+    ASSERT_EQ(where, "chapter 1 at 2+30");
+    const std::size_t shown = fixture.viewer->Shown();
+    if (resized) {
+      ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}, true));
+      while (fixture.viewer->ShownMenuTitle() != "Menu") {
+        fixture.Go(Button::kBack);
+      }
+      // The mark is on Font, and Contents is before it.
+      fixture.Go(Button::kUp);
+      fixture.Go(Button::kConfirm);
+      fixture.Go(Button::kConfirm);
+    } else {
+      ASSERT_TRUE(fixture.Choose({"Contents", "empty"}));
+    }
+    EXPECT_TRUE(fixture.Said("book: nothing after chapter 1 to show")) << fixture.AllLines();
+    EXPECT_FALSE(fixture.viewer->MenuOpen());
+    EXPECT_EQ(fixture.viewer->Shown(), shown + 1);
+    EXPECT_FALSE(fixture.viewer->Glyphs().empty());
+    if (resized) {
+      // The page about where the page shown began, as after any other change.
+      Fixture reference;
+      reference.Book("book", {LongChapter(), BookChapter{}});
+      reference.Start();
+      reference.Settle();
+      for (int page = 0; page < kPagesDown; ++page) {
+        reference.Go(Button::kDown);
+      }
+      ASSERT_TRUE(reference.Choose({"Font", "Size", "Small"}));
+      EXPECT_EQ(reference.Where(), "chapter 1 at 2+0");
+      EXPECT_EQ(fixture.Where(), reference.Where());
+    } else {
+      EXPECT_EQ(fixture.Where(), where);
+    }
+  }
+}
+
+TEST(BookViewer, ShowsThePageAgainAfterAPressAndAnotherTheOtherWayWhereAChosenEntryHasNothingToShow) {
+  // While the viewer lays the page out again, as above, Up skips it, and Down
+  // then abandons the page before. The panel still shows the menu, so the
+  // viewer shows the page again.
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), BookChapter{}}, 700, {}, {},
+               {.title = "", .contents = {{.depth = 0, .document = 1, .id = "", .label = "empty"}}});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kDown);
+  const std::string where = fixture.Where();
+  const std::size_t shown = fixture.viewer->Shown();
+  ASSERT_TRUE(fixture.Choose({"Contents"}, true));
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kUp);
+  fixture.Press(Button::kDown);
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("book: a press the other way abandons the pending page")) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), where);
+  EXPECT_EQ(fixture.viewer->Shown(), shown + 1) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->Glyphs().empty());
+}
+
+TEST(BookViewer, ShowsThePageAgainAfterACanceledImportWhereAChosenEntryHasNothingToShow) {
+  // The fourth chapter has nothing in it, and the second has not been imported.
+  // While the viewer lays the third chapter's page out again, as above, Left
+  // skips it and begins the second's import, and Right cancels that. The panel
+  // still shows the menu, so the viewer shows the page again.
+  std::vector<BookFile> files = bn::test::BookOfChapters(4, 5);
+  bn::test::AddContents(
+      files, {{.label = "third", .target = "text/c2.xhtml"}, {.label = "fourth", .target = "text/c3.xhtml"}});
+  bn::test::EmptyChapter(files, 3);
+  Fixture fixture;
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+  fixture.EpubBook("book", "/books/book.epub", 4, 5, {0, 2, 3});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Contents", "third"})) << fixture.AllLines();
+  ASSERT_EQ(fixture.Where(), "chapter 3 at 0+0");
+  const std::vector<std::uint8_t> levels = fixture.display.shownLevels;
+  const std::size_t shown = fixture.viewer->Shown();
+  ASSERT_TRUE(fixture.Choose({"Contents"}, true));
+  fixture.Go(Button::kDown);
+  // Too slow a clock for the note that the chapter is being imported.
+  fixture.clock.step = 10'000;
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kLeft);
+  for (int turn = 0; turn < 3000 && !fixture.viewer->Importing(); ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_TRUE(fixture.viewer->Importing()) << fixture.AllLines();
+  ASSERT_TRUE(fixture.viewer->ImportTitle().empty());
+  fixture.Press(Button::kRight);
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("book: a press the other way cancels the chapter's import")) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), "chapter 3 at 0+0");
+  EXPECT_EQ(fixture.viewer->Shown(), shown + 1) << fixture.AllLines();
+  EXPECT_TRUE(fixture.display.shownLevels == levels);
+}
+
+TEST(BookViewer, ShowsANoteWhereTheCardFailsOnTheWayToAChosenEntry) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()}, 700, {}, {},
+               {.title = "", .contents = {{.depth = 0, .document = 1, .id = "", .label = "two"}}});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  const std::string where = fixture.Where();
+  fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+  ASSERT_TRUE(fixture.Choose({"Contents"}, true));
+  // The card fails from the turn after the one that reads the entry.
+  fixture.Press(Button::kConfirm);
+  for (int turn = 0; turn < 1000 && fixture.viewer->MenuOpen(); ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  fixture.storage.failReads = true;
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kPageNotRead);
+  // The book opens again where it was left.
+  fixture.storage.failReads = false;
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_EQ(fixture.Where(), where);
+}
+
+TEST(BookViewer, ShowsAChosenEntrysPageOnceThePanelStartsAgain) {
+  // The panel fails to show the page of the entry that the reader chose.
+  Fixture fixture;
+  BookWithContents(fixture);
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Contents"}, true));
+  fixture.Go(Button::kDown);
+  fixture.display.failWrites = true;
+  fixture.Go(Button::kConfirm);
+  EXPECT_TRUE(fixture.Said("book: the panel failed: the next press starts it again")) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  fixture.display.failWrites = false;
+  fixture.Go(Button::kDown);
+  EXPECT_TRUE(fixture.Said("book: the panel started again")) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 12+0") << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->Glyphs().empty());
+}
+
+TEST(BookViewer, CountsThePressesMadeWhileAChosenEntrysPageIsPending) {
+  Fixture fixture;
+  BookWithContents(fixture);
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Contents"}, true));
+  // The entry of the part, then two pages down and one up, all before the
+  // viewer takes the first of them.
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kUp);
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 21+0") << fixture.AllLines();
+}
+
+}  // namespace

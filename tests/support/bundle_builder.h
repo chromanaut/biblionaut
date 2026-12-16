@@ -53,6 +53,8 @@ struct BookChapter {
   std::vector<std::string> languages = {};  // NOLINT(readability-redundant-member-init)
   epub::ChapterState state = epub::ChapterState::kWhole;
   std::uint8_t reason = 0;
+  // The ids that the document has after the last block.
+  std::vector<std::string> idsAtEnd = {};  // NOLINT(readability-redundant-member-init)
 };
 
 inline BookPiece BookText(std::string text) {
@@ -264,6 +266,11 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
         }
       }
       if (writer.EndBlock() != epub::SegmentStatus::kOk) {
+        return false;
+      }
+    }
+    for (const std::string& id : chapter.idsAtEnd) {
+      if (writer.Anchor(id) != epub::SegmentStatus::kOk) {
         return false;
       }
     }

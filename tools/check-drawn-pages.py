@@ -105,6 +105,7 @@ class Screen:
 # front light.
 SCREENS = (
     Screen("menu", "x4", 8, 30),
+    Screen("menu-contents", "x4", 8, 30),
     Screen("menu-sizes", "x4", 8, 30),
     Screen("menu-books", "t5", 8, 34),
     Screen("menu-light", "t5", 8, 30),

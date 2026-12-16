@@ -40,7 +40,10 @@
 //     reading of the string table has it, truncated to the room available,
 //     or the bundle reports it damaged where a length runs past the table's
 //     end, in no more than ten reads of storage. Each table checks as whole
-//     or as damaged, as it actually is, a page of the file per step;
+//     or as damaged, as it actually is, a page of the file per step. The index
+//     of the contents (epub/contents_index.h) has the entries that the contents
+//     table holds whole, up to the first that does not fit in it, each as a
+//     plain reading of the table has it (contents_check.h);
 //   - a chapter committed to the bundle, and then a second one, are found
 //     again when the target opens the file afresh, with the sequence number
 //     two past the one before. The segments end where the last segment's
@@ -66,6 +69,7 @@
 #include <string_view>
 #include <vector>
 
+#include "contents_check.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/storage.h"
@@ -337,6 +341,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                       BundleStatus::kMisused,
                   "a byte past a table's end was read");
   }
+
+  // The contents, with the chapter that the target commits as the one whose
+  // entry the index finds.
+  const Bundle::Place contents = bundle.Table(BundleTable::kContents);
+  bn::fuzz::CheckContents(bundle, std::span(given).subspan(contents.offset, contents.bytes), (choices >> 4U) & 15U);
 
   // The book's strings, each a two-byte length followed by its bytes, each
   // truncated to a room of 23 bytes.

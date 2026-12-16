@@ -146,6 +146,7 @@ bn_add_unit_test(epub_tests
     unit/epub/bundle_test.cpp
     unit/epub/chapter_import_test.cpp
     unit/epub/character_set_test.cpp
+    unit/epub/contents_index_test.cpp
     unit/epub/css_families_test.cpp
     unit/epub/css_rules_test.cpp
     unit/epub/css_test.cpp
@@ -255,6 +256,7 @@ bn_add_unit_test(reader_tests
     unit/reader/book_importer_test.cpp
     unit/reader/book_menu_test.cpp
     unit/reader/book_shelf_test.cpp
+    unit/reader/book_viewer_contents_test.cpp
     unit/reader/book_viewer_draw_ahead_test.cpp
     unit/reader/book_viewer_failures_test.cpp
     unit/reader/book_viewer_import_ahead_test.cpp

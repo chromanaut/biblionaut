@@ -135,7 +135,11 @@ def first_chapter(usable: list[str]) -> dict:
                                                             "indent": ((64, 0, 0), True)})
     things += pages_tool.plain(1, 40, words(usable, 3, 90), {"align": ((JUSTIFIED,), True)})
     for number in range(8):
-        things += pages_tool.plain(1, 50 + 10 * number, words(usable, 10 + number, 70))
+        paragraph = pages_tool.plain(1, 50 + 10 * number, words(usable, 10 + number, 70))
+        if number == 5:
+            # The id that the second entry of the book's contents points to.
+            paragraph.insert(1, ("id", b"s0"))
+        things += paragraph
     return {"state": "whole", "reason": 0, "source_bytes": 500, "languages": [], "sizes": {}, "things": things}
 
 
@@ -570,12 +574,12 @@ def main() -> int:
                "the line above the page reaches into the margin")
 
         # The menu, opened where the book was left: choose the other size
-        # (Font, Size, the size above, which keeps the Size list open, then
-        # back up and out), which lays out the page around the place where
-        # the page shown began; then choose the book again (Books, the book),
-        # which opens it where it was left, at that page.
-        menu_buttons = ["confirm", "confirm", "confirm", "up", "confirm", "back", "back", "back",
-                        "confirm", "down", "down", "down", "confirm", "confirm"]
+        # (Font, the item after Contents; Size; the size above, which keeps the
+        # Size list open; then back up and out), which lays out the page around
+        # the place where the page shown began; then choose the book again
+        # (Books, the book), which opens it where it was left, at that page.
+        menu_buttons = ["confirm", "down", "confirm", "confirm", "up", "confirm", "back", "back", "back",
+                        "confirm", "down", "down", "down", "down", "confirm", "confirm"]
         left_at = small["from"].split("+")
         reopened_small = tool_page("forward", bundle, 0, *left_at, size=SIZES[0])
         menu_wanted = [(down[1], SIZES[1]), (small, SIZES[0]), (reopened_small, SIZES[0])]
@@ -599,7 +603,8 @@ def main() -> int:
             expect(page["glyphs"] == ink_of(tool, faces, {0}, size)[1],
                    f"{page['line']} does not have the glyphs of its text at {size} px")
         shown_menus = [line for line in menu_lines if line.startswith("book: menu: ")]
-        expect(shown_menus[:3] == ["book: menu: Menu, 4 items, the mark on 1", "book: menu: Font, 2 items, the mark on 1",
+        expect(shown_menus[:4] == ["book: menu: Menu, 5 items, the mark on 1", "book: menu: Menu, 5 items, the mark on 2",
+                                   "book: menu: Font, 2 items, the mark on 1",
                                    f"book: menu: Size, {len(SIZES)} items, the mark on 2"],
                f"the viewer showed the menu's lists as {shown_menus}")
         expect(any(f"laid out in the serif at {SIZES[0]} px" in line for line in menu_lines),
@@ -607,6 +612,36 @@ def main() -> int:
         expect(menu_lines.count("book: the menu is closed") == 2, f"the menu was not closed twice: {menu_lines}")
         expect(any(line == f"book: where it was left: chapter 1 at {small['from']}" for line in menu_lines),
                f"the viewer did not open the book chosen in the menu where it was left: {menu_lines}")
+
+        # The book's contents, in a copy of the card: the second entry, which
+        # points to an id in the first chapter, and then the fourth, which
+        # points to the third document. The list opens at the first entry,
+        # which points to the first chapter's start. The viewer shows the
+        # pages that bn-pages finds for the same entries.
+        entries_wanted = [tool_page("contents", bundle, 1, size=SIZES[0]), tool_page("contents", bundle, 3, size=SIZES[0])]
+        expect(entries_wanted[0]["from"] != "0+0", "the id is on the first chapter's first page")
+        choosing = ["confirm", "confirm", "down", "confirm", "confirm", "confirm", "down", "down", "down", "confirm"]
+        contents_lines: list[str] = []
+        for apart in (1500, 5000, 20000):
+            shutil.rmtree(work / "contents-card", ignore_errors=True)
+            shutil.copytree(work / "card", work / "contents-card")
+            presses = ",".join(f"{apart * (step + 1)}:{button}" for step, button in enumerate(choosing))
+            environment = {**os.environ, "BN_STORAGE": str(work / "contents-card"), "BN_BOOK": str(image),
+                           "BN_BOOK_JUSTIFY": "book", "BN_DISPLAY_SPEED": "10",
+                           "BN_SERIAL_OUT": str(work / "contents.bin"), "BN_INPUT": presses}
+            for name in ("BN_DISPLAY_OUT", "BN_TEXT", "BN_BOOK_TOUR", "BN_BOOK_MARGIN"):
+                environment.pop(name, None)
+            done = run([app, "--run-ms", str(apart * (len(choosing) + 1))], env=environment)
+            expect(done.returncode == 0, f"the run with the contents exited with {done.returncode}: {done.stderr!r}")
+            contents_lines = log_lines(bn_trace, work / "contents.bin")
+            if len(pages_said(contents_lines)) >= 3:
+                break
+        said_contents = pages_said(contents_lines)
+        expect([(page["chapter"], page["from"], page["lines"]) for page in said_contents[1:]] ==
+               [(chapter, tool["from"], tool["lines"]) for chapter, tool in zip((0, 2), entries_wanted)],
+               f"the run with the contents showed {said_contents}, not {[tool['from'] for tool in entries_wanted]}")
+        expect(any(line.startswith("book: menu: Contents, ") and line.endswith(" items, the mark on 1")
+                   for line in contents_lines), f"the viewer did not show the contents: {contents_lines}")
 
         # On a T5, whose touch panel reports where a finger lands: a touch on
         # the right of the page shows the next page, one on the left third
@@ -639,9 +674,9 @@ def main() -> int:
                f"the touches on a T5 landed as {touched}")
         expect(any(line.startswith("book: menu: Menu, ") for line in touch_lines),
                f"a touch in the middle of the page did not open the menu: {touch_lines}")
-        # A T5 has a front light, so its menu lists Light among Font,
+        # A T5 has a front light, so its menu lists Light among Contents, Font,
         # Alignment, Sleep and Books.
-        expect(any(line.startswith("book: menu: Menu, 5 items, ") for line in touch_lines),
+        expect(any(line.startswith("book: menu: Menu, 6 items, ") for line in touch_lines),
                f"the menu on a T5 did not list its light: {touch_lines}")
         expect(touch_lines.count("book: the menu is closed") == 2,
                f"a touch on Back did not close the menu each time: {touch_lines}")

@@ -345,7 +345,8 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 
 | Screen | What it shows |
 |---|---|
-| `menu`, `menu-sizes`, `menu-books` | The menu's top list, the sizes with their sample paragraph, and more books than fit on a page |
+| `menu`, `menu-contents` | The menu's top list, and a table of contents with nested entries |
+| `menu-sizes`, `menu-books` | The sizes with their sample paragraph, and more books than fit on a page |
 | `menu-light` | The page for the front light, on a device that has one |
 | `controls` | A page of three sliders ([Controls](controls.md)) |
 | `note` | A note whose title and text each take several lines |

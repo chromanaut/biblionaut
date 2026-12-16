@@ -19,6 +19,7 @@
 #include "core/trace_stream.h"
 #include "draw/font.h"
 #include "epub/bundle.h"
+#include "epub/contents_index.h"
 #include "epub/memory_budget.h"
 #include "layout/chapter_lines.h"
 #include "layout/face_measure.h"
@@ -65,11 +66,23 @@ namespace bn::reader {
 // The menu (reader/book_menu.h) is a separate page, drawn as a page of text is
 // and shown with a fast refresh: a line for each item of the list shown, with
 // the list's title above them. The marked item has a square before it, and the
-// option in force is in bold. reader::BookMenu holds its lists (Font,
+// option in force is in bold. reader::BookMenu holds its lists (Contents, Font,
 // Alignment, Sleep screen, Light and Books) and the light's page, and passes
 // each choice to the viewer (BookMenu::Owner). The viewer applies a chosen
 // option at once, and shows the menu again with the new choice. Choosing a
 // book opens it where it was left and closes the menu.
+//
+// Choosing an entry of the table of contents closes the menu and shows the
+// page where the entry begins. Contents has its mark on the entry that gives
+// the page shown its title in the line below it, or, where there is none, on
+// the one nearest to the start of the page's chapter. A heading that leads to
+// no page leads to the first page of the entries under it, where one of them has
+// one, and otherwise the menu stays on the list. Each time the menu opens,
+// the viewer reads where the entries are in the bundle
+// (epub/contents_index.h), in turns while the panel shows the menu, and the
+// menu takes no press until that is done. An entry that points to an id is
+// found once its chapter is open (PageFinder::Go()), so the viewer first
+// imports a chapter that has not been imported yet, as it does for any page.
 //
 // The viewer passes a finger's events on the light's page to the menu as
 // they come, not with the presses that wait, so that the light follows the
@@ -419,6 +432,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // The most pages that the route from the page shown holds: the pending page
   // and the pages skipped before it.
   static constexpr std::size_t kMostLegs = 16;
+  // How many entries after a heading of the contents that leads to no page the
+  // viewer looks at, for one under it that does.
+  static constexpr std::size_t kMostUnderHeading = 16;
 
   using Placed = GlyphPanel::Placed;
 
@@ -631,6 +647,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     kPreviousChapter,
     kMenu,    // Open the menu.
     kBook,    // Open the book bookAsked_.
+    kEntry,   // Show the page where the entry chosen in the contents begins (entryChapter_ and entryId_).
     kAgain,   // Lay out the page shown before the menu again, about its place, with what was chosen.
     kReturn,  // Show the page shown before the menu again.
   };
@@ -699,6 +716,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool Choose() noexcept;
   // What a press of `action` requests on a page: nothing for Back.
   static Asked AskedOf(Action action) noexcept;
+  // The id that a page requested by `asked` is at in its chapter: the chosen
+  // entry's, or none.
+  std::string_view IdOf(Asked asked) const noexcept;
   // Moves the oldest press that waits into `asked_`, if no request is pending
   // and the menu is not open.
   void TakeWaiting() noexcept;
@@ -738,9 +758,13 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool TakeOver() noexcept;
   // BackToShown() abandons what was pending, and keeps the page on the panel.
   // ShowShownAgain() draws and shows the current page again, for when the panel
-  // shows the note that a chapter or a book is being prepared in its place.
+  // shows the note that a chapter or a book is being prepared, or the menu, in
+  // its place. ShownAgain() returns the goal that lays that page out: from its
+  // first line, or, where the menu has changed how pages are laid out since,
+  // about the place where it began.
   void BackToShown() noexcept;
   void ShowShownAgain() noexcept;
+  Goal ShownAgain() const noexcept;
   // RememberShown() keeps the page shown with the pages shown before it, if it
   // is a page and is not among them. ForgetShown() forgets those pages.
   // ShownBefore() sets the goal for the page before the one shown, as it was
@@ -776,9 +800,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool DrawAheadReady() const noexcept;
   void DrawAheadStep(std::uint64_t until) noexcept;
   void TakeDrawnAhead(DrawnAhead drawn) noexcept;
-  // Go() has the finder look for the page of `goal`. Looked() acts on the
-  // result of one of the finder's steps.
-  void Go(const Goal& goal) noexcept;
+  // Go() has the finder look for the page of `goal`, at `id` in its chapter
+  // where there is one. Looked() acts on the result of one of the finder's
+  // steps.
+  void Go(const Goal& goal, std::string_view id = {}) noexcept;
   void Looked(PageFinder::Found found) noexcept;
   // The finder has found the page: begins drawing it.
   void PageFound() noexcept;
@@ -926,10 +951,13 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // the press shows.
   void StartPanelAgain() noexcept;
 
-  // The menu. OpenMenu() opens it from the page shown. ShowMenu() draws it
-  // as it is and passes it to the panel. CloseMenu() closes it, and requests
-  // the page shown before it again.
+  // The menu. OpenMenu() opens it from the page shown, and begins finding the
+  // entries of the table of contents, which ContentsStep() continues until
+  // `until`. ShowMenu() draws the menu as it is and passes it to the panel.
+  // CloseMenu() closes it, and requests the page shown before it again, unless
+  // the reader chose a book or an entry in it.
   void OpenMenu() noexcept;
+  void ContentsStep(std::uint64_t until) noexcept;
   void ShowMenu() noexcept;
   void CloseMenu() noexcept;
   // What the menu shows, and what choosing in it does (BookMenu::Owner).
@@ -940,6 +968,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void MenuChooseJustification(layout::Justification justification) noexcept override;
   void MenuChooseSleepScreen(SleepScreen screen) noexcept override;
   void MenuChooseBook(std::size_t index) noexcept override;
+  std::string MenuEntryLabel(std::size_t index) noexcept override;
+  std::size_t MenuEntryDepth(std::size_t index) noexcept override;
+  bool MenuChooseEntry(std::size_t index) noexcept override;
   void MenuKeepLight(std::uint8_t position) noexcept override;
   // Passes a chosen size, kind of face or justification to the face setting,
   // and logs it. Returns false if the image has no face to lay out text in.
@@ -975,15 +1006,21 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool drawAhead_ = true;
   DrawnAhead drawnAhead_ = DrawnAhead::kNone;
   WorkAhead ahead_;
-  // The list holds the page after, drawn ahead, which the viewer no longer
-  // tracks: the finder stopped for an import ahead and forgot it. The list
-  // holds the page shown again once the viewer shows a page.
-  bool listAhead_ = false;
+  // The list does not hold the page shown as the panel shows it, though
+  // drawnAhead_ is kNone. It holds the page after, drawn ahead, which the viewer
+  // no longer tracks, since a press requested another page or the finder stopped
+  // for an import ahead. Or the viewer abandoned a page, and with it what it had
+  // drawn into the list and the pictures. The list holds the page shown again
+  // once the viewer shows a page.
+  bool listStale_ = false;
 
   State state_ = State::kNotStarted;
   Phase phase_ = Phase::kIdle;
   Asked asked_ = Asked::kNothing;
   std::size_t bookAsked_ = 0;  // The book Asked::kBook opens.
+  // The chapter that Asked::kEntry goes to, and the id there, if any.
+  std::size_t entryChapter_ = 0;
+  std::string entryId_;
   bool sleepAsked_ = false;
   GlyphPanel::Press pressAsked_;  // The press that `asked_` came from, if any.
 
@@ -1005,10 +1042,15 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::size_t legs_ = 0;
 
   // The menu, whether the panel has shown it as it is, and whether a choice in
-  // it changes how pages are laid out.
+  // it has changed how pages are laid out since the page shown was.
   BookMenu menu_{*this, stream_};
   bool menuShown_ = false;
   bool menuChanged_ = false;
+  // The panel shows the menu in place of the page shown before it, or is about
+  // to, until the viewer has shown a page or a note.
+  bool menuOnPanel_ = false;
+  // Where the entries of the book's table of contents are, for the menu.
+  epub::ContentsIndex contents_;
   // A finger that landed on the top edge of a page (TakeEdgeFinger()): none,
   // one that may yet swipe down, and one that has swiped, whose moves and
   // lift do nothing more.
@@ -1044,7 +1086,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // How far showing the screen for sleep has progressed.
   SleepStage sleepStage_ = SleepStage::kDrawingCover;
   // The viewer is drawing the page shown again for the band, because the list
-  // held the menu or the page after it, drawn ahead.
+  // did not hold it (BeginSleep()).
   bool bandRedrawing_ = false;
 
   // The settings file, the settings last saved, and whether the reader's
@@ -1132,6 +1174,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::array<std::uint8_t, MenuDrawer::kLinePartRoom> bookTitleRoom_{};
   std::string_view bookTitle_;
   ChapterTitles titles_;
+  // The entry of the table of contents that gives a page its title: of the page
+  // last drawn, which may be the page after, drawn ahead, and of the page shown.
+  std::optional<std::size_t> entryDrawn_;
+  std::optional<std::size_t> entryShown_;
   const BatteryLevel* battery_ = nullptr;
   // The pages of the chapter shown, for each page's number, and how long
   // counting them has taken.
@@ -1158,14 +1204,18 @@ class BookViewer final : public Screen, private BookMenu::Owner {
 
   // The state of a chapter's import: what imports it, and how far the import
   // has progressed; when the import began; whether the note is on its way to
-  // the panel, and whether the viewer has drawn it; whether the import was
-  // canceled, or failed; and whether the viewer has freed its memory for the
-  // import.
+  // the panel, and whether the viewer has drawn it for this import; whether the
+  // import was canceled, or failed; and whether the viewer has freed its memory
+  // for the import.
   ShelfImporter importer_;
   Import import_ = Import::kImporting;
   std::uint64_t importBeganUs_ = 0;
   bool importNoteOn_ = false;
   bool importNoteDrawn_ = false;
+  // The panel shows an import's note in place of the page shown before it, or is
+  // about to, until the viewer has shown a page or another note. It may be the
+  // note of an import before the one under way.
+  bool importNoteOnPanel_ = false;
   bool importGivenUp_ = false;
   bool importFailed_ = false;
   bool cardRetried_ = false;  // The search under way is the second attempt after the card failed.

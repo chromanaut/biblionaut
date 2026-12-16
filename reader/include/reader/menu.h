@@ -85,6 +85,10 @@ class MenuSource {
   // The text the menu shows for an item, and what the item is.
   virtual std::string MenuLabel(std::uint16_t list, std::size_t index) const = 0;
   virtual MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const = 0;
+  // How many levels an item is nested under the items before it, in a list
+  // that shows a tree, such as a table of contents: its text is indented by
+  // that much. A list where nothing is nested leaves this out.
+  virtual std::size_t MenuIndent(std::uint16_t /*list*/, std::size_t /*index*/) const { return 0; }
   // A paragraph that the drawer places below the list's items, such as a
   // sample of text in the size that the list chooses, or nothing. The text
   // stays valid while the menu is drawn.

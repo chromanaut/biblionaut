@@ -147,6 +147,29 @@ inline std::vector<ImageFace> TestFaces() {
   return faces;
 }
 
+// The same faces, where each of the serif's and the sans's also has the
+// digits and a percent sign, as wide as a letter, and an ellipsis two pixels
+// wider, for the lines above and below a page. In the other faces, a list's
+// marker that is a number has nothing to draw.
+inline std::vector<std::uint8_t> ImageWithDigits() {
+  std::vector<ImageFace> faces = TestFaces();
+  for (ImageFace& face : faces) {
+    if (face.role != kSerif && face.role != kSans) {
+      continue;
+    }
+    const auto advance = static_cast<std::uint16_t>(face.size * 2);
+    const auto width = static_cast<std::uint8_t>(WidthIn(face.style, face.size));
+    const auto height = static_cast<std::uint8_t>(HeightIn(face.role, face.size));
+    for (std::uint32_t digit = '0'; digit <= '9'; ++digit) {
+      face.glyphs[digit] = bn::test::Block(advance, width, height, 3);
+    }
+    face.glyphs['%'] = bn::test::Block(advance, width, height, 3);
+    face.glyphs['/'] = bn::test::Block(advance, width, height, 3);
+    face.glyphs[0x2026] = bn::test::Block(advance, static_cast<std::uint8_t>(width + 2), height, 3);
+  }
+  return bn::test::FontImageBytes(faces);
+}
+
 // Lengths as a block's record has them.
 inline bn::epub::StyleLength Ems(int sixtyFourths) {
   bn::epub::StyleLength length;

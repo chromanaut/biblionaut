@@ -63,6 +63,22 @@ class ListSource final : public bn::reader::MenuSource {
   std::string sample_;
 };
 
+// One list of items with the given labels, each nested as deep as its number.
+class NestedSource final : public bn::reader::MenuSource {
+ public:
+  explicit NestedSource(std::vector<std::string> labels) : labels_(std::move(labels)) {}
+
+  std::string MenuTitle(std::uint16_t /*list*/) const override { return "Contents"; }
+  std::size_t MenuCount(std::uint16_t /*list*/) const override { return labels_.size(); }
+  std::string MenuLabel(std::uint16_t /*list*/, std::size_t index) const override { return labels_[index]; }
+  MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t /*index*/) const override { return {}; }
+  std::size_t MenuIndent(std::uint16_t /*list*/, std::size_t index) const override { return index; }
+  MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override { return MenuAfter::kStay; }
+
+ private:
+  std::vector<std::string> labels_;
+};
+
 // A sample of `words` words of nine characters each. A word reaches 88
 // pixels from its pen, and a space and the next word reach 95 more, so four
 // words fill a line of the 380 pixels between the page's margins.
@@ -78,7 +94,8 @@ std::string SampleOf(std::size_t words) {
 // A page 400 by 600 pixels drawn with a margin of 10, in a face at size 20,
 // plain and bold, whose lines are 24 pixels tall, so a menu's rows are 36
 // apart. Each printable character is a block of ink 8 pixels wide that
-// advances the pen 10, and a space advances it 5. The first row's text is two
+// advances the pen 10, an ellipsis is one 6 wide that advances it as far, and
+// a space advances it 5. The first row's text is two
 // rows below the title's top, at 82, so its row begins halfway between the
 // two texts above it, at 76; and 14 rows fit on the page.
 //
@@ -94,6 +111,7 @@ struct Fixture {
   static constexpr std::int32_t kTitleBottom = 34;  // The title's top, 10, and a line.
   static constexpr std::int32_t kFootText = 566;
   static constexpr std::int32_t kFootTop = 560;
+  static constexpr std::uint8_t kEllipsisWidth = 6;
 
   // A page `width` pixels wide and `height` tall.
   explicit Fixture(std::uint16_t width = 400, std::uint16_t height = kHeight) {
@@ -104,6 +122,7 @@ struct Fixture {
         face.glyphs[letter] = bn::test::Block(40, 8, 12, 3);
       }
       face.glyphs[' '] = bn::test::Blank(20);
+      face.glyphs[0x2026] = bn::test::Block(40, kEllipsisWidth, 12, 3);
       faces.push_back(face);
     }
     image = bn::test::FontImageBytes(faces);
@@ -197,6 +216,56 @@ TEST(MenuDrawer, PutsBackAtTheRightOfTheTitleBarOnATouchScreen) {
   // The rows begin where they do without touch.
   EXPECT_EQ(spots.rowsTop, Fixture::kRowsTop);
   EXPECT_EQ(spots.At(300, Fixture::kRowsTop).kind, MenuTap::Kind::kItem);
+}
+
+TEST(MenuDrawer, IndentsANestedItemByHalfALineForEachLevelUpToItsMost) {
+  // Eight items, each nested one level deeper than the one before.
+  Fixture fixture;
+  const std::vector<std::string> labels(8, "xx");
+  NestedSource source(labels);
+  Menu menu(source);
+  menu.Open(0);
+  static_cast<void>(fixture.Draw(menu, false));
+  std::int32_t first = 0;
+  for (std::int32_t row = 0; row < 8; ++row) {
+    const std::int32_t top = Fixture::kRowsTop + (row * Fixture::kPitch);
+    const std::vector<Placed> glyphs = fixture.TextBetween(top, top + Fixture::kPitch);
+    ASSERT_EQ(glyphs.size(), 2U) << "row " << row;
+    const std::int32_t left = std::min<std::int32_t>(glyphs[0].x, glyphs[1].x);
+    if (row == 0) {
+      first = left;
+    }
+    // Half of a line's 24 pixels for each level.
+    EXPECT_EQ(left, first + (12 * std::min<std::int32_t>(row, MenuDrawer::kMostIndent))) << "row " << row;
+  }
+}
+
+TEST(MenuDrawer, CutsALabelTooLongForThePageShort) {
+  // Labels longer than their rows have room for, the last one longer than the
+  // drawer reads, each nested one level deeper than the one before.
+  Fixture fixture;
+  NestedSource source({std::string(80, 'x'), std::string(80, 'x'), std::string(400, 'x')});
+  Menu menu(source);
+  menu.Open(0);
+  static_cast<void>(fixture.Draw(menu, false));
+  std::vector<std::size_t> counts;
+  for (std::int32_t row = 0; row < 3; ++row) {
+    const std::int32_t top = Fixture::kRowsTop + (row * Fixture::kPitch);
+    const std::vector<Placed> glyphs = fixture.TextBetween(top, top + Fixture::kPitch);
+    EXPECT_LE(RightmostOf(glyphs), 390) << "row " << row;
+    counts.push_back(glyphs.size());
+    // The last glyph is the ellipsis, and the only one.
+    const auto last = std::ranges::max_element(glyphs, {}, &Placed::x);
+    ASSERT_NE(last, glyphs.end());
+    EXPECT_EQ(last->width, Fixture::kEllipsisWidth) << "row " << row;
+    EXPECT_EQ(std::ranges::count(glyphs, Fixture::kEllipsisWidth, &Placed::width), 1) << "row " << row;
+  }
+  // The text of an item begins a line's height, 24, after the margin. The 356
+  // pixels from there to the other margin hold 35 characters, 10 apart, and
+  // the ellipsis. Each level leaves 12 pixels fewer.
+  EXPECT_EQ(counts[0], 36U);
+  EXPECT_LT(counts[1], counts[0]);
+  EXPECT_LT(counts[2], counts[1]);
 }
 
 TEST(MenuDrawer, CutsOffATitleBeforeBack) {

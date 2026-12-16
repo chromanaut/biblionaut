@@ -137,6 +137,15 @@ BookChapter Refused() {
   return chapter;
 }
 
+// A chapter of `count` paragraphs of one line each, with the id `id` at the
+// start of paragraph `block`.
+BookChapter WithId(std::size_t count, std::size_t block, const std::string& id) {
+  BookChapter chapter = Paragraphs(count);
+  std::vector<bn::test::BookPiece>& pieces = chapter.blocks[block].pieces;
+  pieces.insert(pieces.begin(), bn::test::BookAnchor(id));
+  return chapter;
+}
+
 std::vector<ChapterLine> Copy(std::span<const ChapterLine> lines) { return {lines.begin(), lines.end()}; }
 
 void ExpectSameLines(const std::vector<ChapterLine>& got, const std::vector<ChapterLine>& want) {
@@ -199,6 +208,76 @@ TEST(PageFinder, FindsThePageWhereABookWasLeftOnceItsChapterIsImported) {
   ASSERT_EQ(fixture.Look(), Found::kPage);
   EXPECT_EQ(fixture.finder.Chapter(), 1U);
   EXPECT_EQ(fixture.finder.Page().first, (ChapterPlace{.block = 7, .into = 0}));
+}
+
+// The goal of an entry of a table of contents that points to an id in chapter
+// `chapter`.
+PageFinder::Goal AtAnId(std::size_t chapter) {
+  return {.chapter = chapter, .entry = Entry::kAbout, .place = {}, .direction = 1};
+}
+
+TEST(PageFinder, FindsThePageAboutAnIdInItsChapter) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(3), WithId(40, 23, "there"), Paragraphs(3)});
+  fixture.finder.Go(AtAnId(1), "there");
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_EQ(fixture.finder.Chapter(), 1U);
+  EXPECT_EQ(fixture.finder.Page().first, (ChapterPlace{.block = 23, .into = 0}));
+  // The goal has the place found.
+  EXPECT_EQ(fixture.finder.Wanted().place, (ChapterPlace{.block = 23, .into = 0}));
+  // A search without an id does not look for that one.
+  fixture.finder.Go(AtAnId(1));
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_EQ(fixture.finder.Page().first, ChapterPlace{});
+}
+
+TEST(PageFinder, StartsTheChapterWhereItDoesNotHaveTheId) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(3), WithId(40, 23, "there"), Paragraphs(3)});
+  fixture.finder.Go(AtAnId(1), "elsewhere");
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_EQ(fixture.finder.Chapter(), 1U);
+  EXPECT_EQ(fixture.finder.Page().first, ChapterPlace{});
+}
+
+TEST(PageFinder, FindsThePageAboutAnIdOnceItsChapterIsImported) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(3), NotImported()});
+  {
+    // The finder keeps its own copy of the id.
+    std::string id = "there";
+    fixture.finder.Go(AtAnId(1), id);
+    id = "gone!";
+  }
+  ASSERT_EQ(fixture.Look(), Found::kNotImported);
+  fixture.file.Close();
+  fixture.Open({Paragraphs(3), WithId(40, 23, "there")});
+  fixture.finder.Again();
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_EQ(fixture.finder.Chapter(), 1U);
+  EXPECT_EQ(fixture.finder.Page().first, (ChapterPlace{.block = 23, .into = 0}));
+}
+
+TEST(PageFinder, FindsTheChaptersLastPageForAnIdAfterAllOfItsText) {
+  BookChapter chapter = Paragraphs(12);
+  chapter.idsAtEnd.emplace_back("end");
+  Fixture fixture;
+  fixture.Open({Paragraphs(3), chapter, Paragraphs(3)});
+  fixture.finder.Go(AtAnId(1), "end");
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_EQ(fixture.finder.Chapter(), 1U);
+  EXPECT_EQ(fixture.finder.Page().next, fixture.finder.End());
+  EXPECT_NE(fixture.finder.Page().first, ChapterPlace{});
+}
+
+TEST(PageFinder, LooksForNoIdInTheChapterAfterOneWithNothingInIt) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(3), Empty(), WithId(40, 23, "there")});
+  fixture.finder.Go(AtAnId(1), "there");
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_EQ(fixture.finder.Chapter(), 2U);
+  EXPECT_EQ(fixture.finder.Page().first, ChapterPlace{});
+  EXPECT_EQ(fixture.finder.Wanted().place, ChapterPlace{});
 }
 
 TEST(PageFinder, ReportsWhenThereIsNoFurtherChapterInTheDirectionOfTheSearch) {
@@ -333,7 +412,7 @@ TEST(PageFinder, FindsThePageWhereABookWasLeft) {
 // reads it failed.
 template <typename Go>
 std::size_t FailEachReadOfASearch(Go go) {
-  const std::vector<BookChapter> chapters = {Paragraphs(3), Paragraphs(600), Paragraphs(3)};
+  const std::vector<BookChapter> chapters = {Paragraphs(3), WithId(600, 500, "there"), Paragraphs(3)};
   // The page that the search finds when no read fails.
   ChapterPlace wanted;
   {
@@ -404,6 +483,11 @@ TEST(PageFinder, FindsWhereABookWasLeftAfterAFailedReadOfTheCard) {
     fixture.finder.GoWhereLeft(place);
   });
   EXPECT_GE(failed, 3U);
+}
+
+TEST(PageFinder, FindsThePageAboutAnIdAfterAFailedReadOfTheCard) {
+  const std::size_t failed = FailEachReadOfASearch([](Fixture& fixture) { fixture.finder.Go(AtAnId(1), "there"); });
+  EXPECT_GE(failed, 4U);
 }
 
 }  // namespace

@@ -6,6 +6,7 @@ The viewer decides when the menu is on the panel, passes it each press that wait
 
 ## Its lists
 
+- **Contents**, for a book that has a table of contents: its entries ([The contents](#the-contents)).
 - **Font**: Size, the sizes the fonts image has, by name, with a sample paragraph below them ([Sizes](#sizes)); and Typeface, the serif or the sans.
 - **Alignment**: left, as in the book, or justified.
 - **Sleep screen**: the book's cover, a band over the page, or a plain page ([Going to sleep](book-viewer.md#going-to-sleep)).
@@ -43,7 +44,7 @@ Choosing a size keeps the Size list open, and the viewer draws it again in that 
 
 ## Choosing
 
-The menu requests what the reader has chosen from the screen it belongs to (`BookMenu::Owner`, which the book viewer implements) each time it needs a label: the kind of face and its size, the sizes the image has, the alignment, the sleep screen, and the books.
+The menu requests what the reader has chosen from the screen it belongs to (`BookMenu::Owner`, which the book viewer implements) each time it needs a label: the kind of face and its size, the sizes the image has, the alignment, the sleep screen, the books, and how many entries the contents have.
 It passes each choice to that screen, which applies it.
 So the menu decides which lists there are, what each item says, and which option an item is; the screen decides what a choice changes.
 
@@ -53,10 +54,38 @@ So the menu decides which lists there are, what each item says, and which option
 | An alignment or a sleep screen | Goes up a list |
 | A typeface | Goes up a list, or stays on the list if the screen could not lay out text in it |
 | A book | Closes |
+| An entry of the contents | Closes, or stays on the list if the entry leads to no page |
 | Light | Shows the light's page in place of the list |
 
 The menu passes a choice to the screen even when it is the one in force.
-Any choice makes the settings the reader's own, which the viewer then keeps even over settings that it could not read ([The reader's settings](settings.md)).
+Any choice except an entry of the contents makes the settings the reader's own, which the viewer then keeps even over settings that it could not read ([The reader's settings](settings.md)).
+
+## The contents
+
+Contents lists the entries of the open book's table of contents in the book's order, each indented by how deep it is nested ([Drawing a menu](menus.md#drawing-a-menu)).
+The menu draws a label too long for its line cut short with an ellipsis.
+
+- **The mark** starts on the entry that the page shown is in, which is in bold.
+  That is the entry that gives the page its title in the line below it ([The lines above and below a page](book-viewer.md#the-lines-above-and-below-a-page)).
+  Where the page has no title, as when the viewer shows a note or draws no lines around its pages, it is the entry nearest to the start of the page's chapter ([The index of the contents](contents-index.md)).
+- **Choosing an entry** closes the menu and shows the page where the entry begins.
+  An entry that points to an id shows the page about that id, and one that points to a whole document shows the document's first page.
+  Where the chapter does not have the id, the viewer shows the chapter's first page.
+  If the chapter has not been imported yet, the viewer imports it first, as it does for any page.
+- **An entry that leads to no document**, such as a heading over a part's chapters, shows the first page of the first entry under it that leads to one.
+  The viewer looks at no more than 16 entries under it (`BookViewer::kMostUnderHeading`).
+  Where none of them leads to a document, the menu stays on the list.
+
+The viewer logs the entry chosen and where it leads: `book: entry 3 of the contents: chapter 2`, with `, at an id` after it where the entry points to one, or `book: entry 6 of the contents: it leads to no chapter`.
+Where the card fails to read the entry, or an entry under a heading, the viewer logs that it could not read it, and why, and the menu stays on the list.
+
+Each time the menu opens, the viewer builds the index of the entries again, in turns while the panel shows the menu.
+The menu takes no press until the index is complete.
+The menu requests only the labels of the rows that it draws, so drawing a list costs the same however long the contents are.
+If the card fails while the viewer builds the index, the list ends where the index does, and the viewer logs how many entries it has.
+Whether the top list has Contents is decided when the menu opens, so the top list keeps its items while the menu is open.
+
+With buttons alone, the mark moves one entry for each press, around the list in either direction, so an entry far from the page shown takes many presses.
 
 ## Presses and touches
 
@@ -113,6 +142,8 @@ It checks that:
 - a choice reaches the screen even when it is the one in force;
 - a typeface that the screen cannot lay out text in is marked as not available, and choosing it leaves the menu on the list;
 - the Books list names each book without its ending, and choosing a book closes the menu;
+- the top list has Contents, as its first item, only for a book that has a table of contents, and keeps it while the menu is open;
+- the Contents list opens with the mark on the entry of the page shown without reading a label, each entry has its depth, choosing one that leads to a page closes the menu, and choosing one that does not leaves the menu on the list;
 - Back closes the menu from the top list, and the menu action closes it from any list;
 - a swipe does nothing, and the menu logs it;
 - a tap acts on what the menu last drew, and the menu has Back only once a finger has touched the panel;

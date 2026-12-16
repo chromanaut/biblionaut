@@ -5,6 +5,9 @@
 #include <cstdint>
 
 #include "core/input.h"
+#include "core/start.h"
+#include "hw/platform.h"
+#include "input_fakes.h"
 #include "reader/app.h"
 
 namespace {
@@ -32,6 +35,31 @@ TEST(DefaultServices, AreThoseOfTheLinkedHardwareLayer) {
   bn::core::InputEvent event{};
   EXPECT_TRUE(services.input.Start());
   EXPECT_FALSE(services.input.Next(event));
+}
+
+TEST(DefaultServices, TakeTheButtonsAndStartCauseGivenAndEveryOtherServiceOfTheHardwareLayer) {
+  const bn::reader::Services own = bn::app::DefaultServices();
+  EXPECT_EQ(&own.input, &bn::hw::SystemInput());
+  EXPECT_EQ(own.startCause, bn::hw::WhyStarted());
+
+  // The desktop's window has buttons of its own, and a run after a sleep
+  // begins as a wake.
+  bn::test::FakeInput buttons;
+  const bn::reader::Services given = bn::app::DefaultServices(buttons, bn::core::StartCause::kDeepSleep);
+  EXPECT_EQ(&given.input, &buttons);
+  EXPECT_EQ(given.startCause, bn::core::StartCause::kDeepSleep);
+  EXPECT_EQ(&given.clock, &own.clock);
+  EXPECT_EQ(&given.traceSync, &own.traceSync);
+  EXPECT_EQ(&given.serial, &own.serial);
+  EXPECT_EQ(&given.memory, &own.memory);
+  EXPECT_EQ(&given.crash, &own.crash);
+  EXPECT_EQ(&given.display, &own.display);
+  EXPECT_EQ(&given.storage, &own.storage);
+  EXPECT_EQ(&given.fonts, &own.fonts);
+  EXPECT_EQ(&given.power, &own.power);
+  EXPECT_EQ(given.light, bn::hw::SystemLight());
+  EXPECT_EQ(given.startDetail, own.startDetail);
+  EXPECT_EQ(given.heapPsramBytes, own.heapPsramBytes);
 }
 
 }  // namespace

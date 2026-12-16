@@ -877,6 +877,7 @@ One run shows the lines: its first page has as many lines as `bn-pages` puts on 
 The ink in each picture that the simulated panel saves, added up, is the ink that `bn-font info` reports for every character that `bn-pages` prints for that page, in the regular or the bold as its block is, plus a hyphen for each line that ends with one, and nothing else.
 A heading stands in the middle, a justified paragraph reaches the right margin on every line but its last, and a paragraph with a margin and an indent begins where they put it.
 On a simulated T5, with a copy of the card, the viewer logs four touches as landing where the test put them and meaning what they mean there: the next page, the page before, the menu, and Back in the menu, which closes it.
+That menu has five items, because a T5 has a front light and its menu lists Light.
 A drag down from the top of the page then opens the menu again, and the viewer logs it as a swipe, and Back closes the menu again.
 Choosing the book again from the Books list opens it where it was left; the next run, with nothing pressed, opens it there; and after Down twice and Power at once, the run woken from sleep opens it at the page last shown before the sleep.
 The test also writes a book of one picture, a PNG of the panel's four grays standing in the middle of its page, and its EPUB; `bn-bundle` makes and imports the book, and the test puts its EPUB in the books folder and the bundle where `bn-bundle card-path` says.

@@ -132,6 +132,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
     It remembers what the columns page holds for four tables, and also remembers that a table has none.
     The pager lays out each block in its cell's columns, with the block's own margins inside them (a cell's padding is among a block's margins, as a book's style sheets specify it) unless the margins leave no room, and with its first line narrower by its indent as before.
     The pager also applies a margin outside the table, such as that of a quotation around it, inside each cell.
+    Two functions of `layout/table_columns.h` do this arithmetic: `ShareColumns()` shares the width among a row's columns, and `PlaceCell()` places a block's lines in its cell.
     The blocks of a cell stand one below another in it, with the space between two of them above the second, and no space above the cell's first block.
     The pager drops no capital in such a row.
   - To the page chooser, the row is one line, as high as its highest cell, with the space above the row's first block and the keep and page-start flags of the row's first line.
@@ -272,6 +273,8 @@ Other tests check the pager on:
 
 The tests check how the pager shares out the columns of three tables against shares worked out by hand: one with a column at its narrowest and the other column taking what is left over, one with both columns fitting at their widest, and one with a word wider than the page, which leaves the columns even.
 With a setting that returns no width for a character, the pager shares the columns evenly.
+The tests of `layout/table_columns.h` check the same shares directly, and also what the columns page holds past the row's last column, a column it holds nothing for, more columns than it has room for, and columns that are too narrow.
+They check where a cell goes in a row that reads from the right, where a cell further over than the last column or with a span past the row's end goes, and where a block's margins and indent go in its cell.
 
 The fuzz target (`fuzz_chapter_pager`, [Fuzzing](fuzzing.md)) either writes a chapter from the input and makes the same comparison, with as little memory for the pager as the input specifies, or reads the input's bytes as a segment.
 In the second case every piece of work has to end in a status, and every page returned has to be lines that follow one another down the page, where the lines of a row laid out side by side count as one.

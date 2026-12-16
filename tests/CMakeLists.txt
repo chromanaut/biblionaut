@@ -208,6 +208,7 @@ bn_add_unit_test(layout_tests
     unit/layout/paragraph_setter_test.cpp
     unit/layout/picture_shape_test.cpp
     unit/layout/reading_choices_test.cpp
+    unit/layout/table_columns_test.cpp
   LIBS bn_layout bn_hyph_en_us)
 target_compile_definitions(layout_tests PRIVATE
   "BN_AMERICAN_ENGLISH_TABLE=\"$<TARGET_PROPERTY:bn_hyph_en_us,BN_TABLE_FILE>\"")

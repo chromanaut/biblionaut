@@ -470,15 +470,32 @@ std::int64_t Share(std::uint16_t thousandths, std::int64_t whole, std::int64_t n
 // The letter spacing, in pixels, of a run whose record declares `thousandths`
 // of the reader's size, whose size and whose block's size are multiples in
 // thousandths, and which is laid out at `step`. Each amount is rounded to the
-// nearest pixel, halves up.
+// nearest pixel, halves up. The function works in whole numbers: a double
+// holds the run's size in thousandths only approximately, so an amount of
+// exactly a whole number of pixels and a half can come out just short of the
+// half, and round down.
 std::int32_t LetterSpacingFor(std::int16_t thousandths, std::uint16_t blockSize, std::uint16_t runSize,
                               std::uint16_t step, const SpacingLimits& limits) {
-  const auto limit = [step](std::uint16_t share) {
-    return share == bn::layout::kNoSpacingLimit ? 32767.0
-                                                : std::min(std::floor((share * step / 1000.0) + 0.5), 32767.0);
+  // `over` divided by a positive `under`, rounded to the nearest whole number,
+  // halves up: the quotient rounded down, and one more where the remainder is
+  // at least half of `under`.
+  const auto nearest = [](std::int64_t over, std::int64_t under) {
+    std::int64_t quotient = over / under;
+    std::int64_t remainder = over % under;
+    if (remainder < 0) {
+      --quotient;
+      remainder += under;
+    }
+    return quotient + (2 * remainder >= under ? 1 : 0);
   };
-  const double asked = std::max(static_cast<double>(blockSize) * runSize / 1000.0, 0.001);
-  const double pixels = std::floor((static_cast<double>(thousandths) * step / asked) + 0.5);
+  const auto limit = [&nearest, step](std::uint16_t share) {
+    return share == bn::layout::kNoSpacingLimit
+               ? std::int64_t{32767}
+               : std::min<std::int64_t>(nearest(std::int64_t{share} * step, 1000), 32767);
+  };
+  // The run's size, in millionths of the reader's size.
+  const std::int64_t asked = std::max<std::int64_t>(std::int64_t{blockSize} * runSize, 1);
+  const std::int64_t pixels = nearest(std::int64_t{thousandths} * step * 1000, asked);
   return static_cast<std::int32_t>(
       std::clamp(pixels, -limit(limits.mostLetterTightening), limit(limits.mostLetterSpacing)));
 }

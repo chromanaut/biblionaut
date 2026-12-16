@@ -476,8 +476,8 @@ TEST(BookViewer, ForgetsThePagesShownWhenTheSizeChanges) {
   ASSERT_EQ(fixture.Where(), "chapter 1 at 13+0");
   // Another size and back: the page about the same place, and the viewer has
   // forgotten the pages shown in the size before.
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "30 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Large"}));
   ASSERT_EQ(fixture.Where(), "chapter 1 at 13+0");
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 4+0");

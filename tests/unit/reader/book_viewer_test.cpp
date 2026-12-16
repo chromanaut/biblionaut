@@ -180,7 +180,7 @@ TEST(BookViewer, ShowsANoteAgainWhenTheMenuClosesAndAfterASizeChange) {
   ASSERT_FALSE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kCutShort);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 2+0");
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
   EXPECT_EQ(fixture.viewer->Size(), 20U);
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kCutShort);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 2+0");
@@ -188,7 +188,7 @@ TEST(BookViewer, ShowsANoteAgainWhenTheMenuClosesAndAfterASizeChange) {
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
   EXPECT_EQ(fixture.viewer->NoteText(), "Part of the book's file is damaged, so this chapter cannot be shown.");
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "30"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Large"}));
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
   EXPECT_EQ(fixture.viewer->Chapter(), 1U);
 }
@@ -399,7 +399,7 @@ TEST(BookViewer, ChangesTheSizeAndTypefaceFromThePageShown) {
   // Another size: the viewer shows the page that holds the place where the page
   // shown began. A line holds four words of 40 and three spaces of 5, so the
   // line with the nineteenth word begins with the seventeenth.
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
   EXPECT_EQ(fixture.viewer->Size(), 20);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+80");
   ASSERT_FALSE(fixture.viewer->Glyphs().empty());
@@ -415,7 +415,7 @@ TEST(BookViewer, ChangesTheSizeAndTypefaceFromThePageShown) {
   EXPECT_EQ(fixture.viewer->Glyphs()[0].height, HeightIn(kSans, 20));
   EXPECT_TRUE(fixture.Said("book: laid out in the sans at 20 px"));
 
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "30 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Large"}));
   EXPECT_EQ(fixture.viewer->Size(), 30);
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
   EXPECT_EQ(fixture.viewer->Shown(), 5U);
@@ -709,7 +709,7 @@ TEST(BookViewer, ReleasesTheFacesOfThePreviousSize) {
   fixture.Book("book", {Short(1)});
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
   ASSERT_EQ(fixture.viewer->Size(), 20);
   ASSERT_EQ(fixture.viewer->Glyphs().size(), 2U);
   // At the first size, the serif and the fallback face. At the other, those and
@@ -754,7 +754,7 @@ TEST(BookViewer, FindsThePageAboveAfterASizeChangeWithNothingKeptFromThePrevious
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.Where(), "chapter 1 at 10+60");
   // At 20, seven words to a line, the line that holds that place is the third.
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
   ASSERT_EQ(fixture.viewer->Size(), 20);
   ASSERT_EQ(fixture.Where(), "chapter 1 at 10+42");
   // The page above it: the long paragraph's first two lines, 48 of the 352
@@ -788,7 +788,7 @@ TEST(BookViewer, BeginsThePageAfterASizeChangeAboveItsPlaceWhereThatLineIsKeptWi
   fixture.Settle();
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.Where(), "chapter 1 at 0+135");
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
   ASSERT_EQ(fixture.viewer->Size(), 20);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 112U);

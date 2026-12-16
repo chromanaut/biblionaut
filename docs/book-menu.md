@@ -6,16 +6,40 @@ The viewer decides when the menu is on the panel, passes it each press that wait
 
 ## Its lists
 
-- **Font**: Size, the sizes the fonts image has; and Typeface, the serif or the sans.
+- **Font**: Size, the sizes the fonts image has, by name, with a sample paragraph below them ([Sizes](#sizes)); and Typeface, the serif or the sans.
 - **Alignment**: left, as in the book, or justified.
 - **Sleep screen**: the book's cover, a band over the page, or a plain page ([Going to sleep](book-viewer.md#going-to-sleep)).
 - **Light**, on a device with a front light that the firmware drives: a page with a slider ([The light](#the-light)).
 - **Books**: the books on the card, with the open book among them.
   The list names each book as its EPUB is named, without the `.epub` ending.
 
-The top list shows what is in force beside each name: `Font: serif, 30 px`, `Alignment: left`, `Sleep screen: the cover`, `Light: 55`.
+The top list shows what is in force beside each name: `Font: serif, medium`, `Alignment: left`, `Sleep screen: the cover`, `Light: 55`.
 A list of options opens with its mark on the option in force.
 The Typeface list marks a typeface that the image has no face for "(not available)".
+
+## Sizes
+
+The menu names each size by where it stands among the sizes that the fonts image has, not by its height in pixels.
+The same number of pixels makes a smaller letter on a denser panel, so a size in pixels says little about how large the text looks on a given device.
+The names depend on how many sizes the image has:
+
+| Sizes | Names, smallest first |
+|---|---|
+| 1 | Medium |
+| 2 | Small, Large |
+| 3 | Small, Medium, Large |
+| 4 | Smallest, Small, Large, Largest |
+| 5 | Smallest, Small, Medium, Large, Largest |
+| 6 | Smallest, Smaller, Small, Large, Larger, Largest |
+| 7 | Smallest, Smaller, Small, Medium, Large, Larger, Largest |
+
+The images that `tools/font/presets/ladder.preset` makes have five sizes.
+The menu numbers the sizes of an image with more than seven from 1, and shows the size in force as `Size: 3 of 8` and `Font: serif, size 3 of 8`.
+It names a size that the image lacks as the nearest size the image has.
+
+Below its sizes, the Size list shows a sample paragraph, the start of Herman Melville's *Moby-Dick*, which is in the public domain, under a line ([Drawing a menu](menus.md#drawing-a-menu)).
+The menu draws all its text in the size and typeface in force, whatever typeface the book's body is in, so the sample shows how a page reads in the size chosen.
+Choosing a size keeps the Size list open, and the viewer draws it again in that size, so that the reader can try another size, and Back goes up to the Font list.
 
 ## Choosing
 
@@ -25,7 +49,8 @@ So the menu decides which lists there are, what each item says, and which option
 
 | Chosen | The menu then |
 |---|---|
-| A size, an alignment or a sleep screen | Goes up a list |
+| A size | Stays on the list, which the screen draws again in that size |
+| An alignment or a sleep screen | Goes up a list |
 | A typeface | Goes up a list, or stays on the list if the screen could not lay out text in it |
 | A book | Closes |
 | Light | Shows the light's page in place of the list |
@@ -38,6 +63,10 @@ Any choice makes the settings the reader's own, which the viewer then keeps even
 `Take()` acts on one press that waited for the menu, and returns whether nothing changed, the menu changed and is to be drawn again, or the menu closed.
 A button's press acts as its action does in any menu ([Actions and menus](menus.md)).
 A touch is a tap on what the menu last drew: an item, Back in the title bar, or Previous or Next at the foot of a long list.
+A choice of size draws the Size list again with its rows elsewhere, so a touch that landed before the panel had finished showing it was on a row that has moved, and does nothing.
+Otherwise a second quick tap on a size would choose whichever size had moved under the finger.
+A quick tap on Back in the title bar after a choice of size does nothing for the same reason, and Back acts once the panel has shown the list.
+The screen tells the menu when the panel is at rest (`PanelRests()`), and keeps with each touch the number that the menu then gives for where its rows are (`RowsSeen()`); the menu ignores a touch whose number is no longer the one for the rows it last drew.
 A swipe does nothing, since the menu that it asks for is already open.
 The menu logs each touch and swipe, where it landed in thousandths of the page across and down, and what it landed on: `book: a touch at 990/20 in the menu: back`, `book: a swipe down from 990/20 in the menu: nothing`.
 
@@ -69,7 +98,7 @@ Until the reader sets the light, the settings keep none, and the light stays as 
 
 - **The lists are fixed**: the menu has the lists above and no way to add one from outside.
   A new list is a new entry in `BookMenu::List`, its labels, and a function of `BookMenu::Owner` that applies its choice.
-- **Flash**: about 11 KB, as compiled for the device.
+- **Flash**: about 13 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
 - **Memory**: the menu is part of the viewer's own block, and allocates nothing else except the text of a label while it builds one.
 
 ## Tests
@@ -78,13 +107,16 @@ Until the reader sets the light, the settings keep none, and the light stays as 
 It checks that:
 
 - the top list shows what the reader chose, and has Light only on a device with a light;
-- the Size list holds the sizes that the screen has, with the mark on the one in force, and a chosen size reaches the screen and the menu goes up a list;
+- the Size list holds the sizes that the screen has, by name, with the mark on the one in force, and a chosen size reaches the screen and the menu stays on the list;
+- the names of an image's sizes follow from how many it has, more than seven are numbered, and a size that the image lacks is named as the nearest it has;
+- the Size list, and no other, has a sample paragraph below its items;
 - a choice reaches the screen even when it is the one in force;
 - a typeface that the screen cannot lay out text in is marked as not available, and choosing it leaves the menu on the list;
 - the Books list names each book without its ending, and choosing a book closes the menu;
 - Back closes the menu from the top list, and the menu action closes it from any list;
 - a swipe does nothing, and the menu logs it;
 - a tap acts on what the menu last drew, and the menu has Back only once a finger has touched the panel;
+- a touch made before the panel showed the Size list in the size chosen does nothing, and one that waited while the menu drew a list again with its rows where they were acts;
 - a change that a press makes is the screen's to draw, so the menu does not report it as due to be drawn;
 - the light's page opens at the light's position, each press steps the light and reaches the screen, and Back returns to the list;
 - a finger on the slider sets the light at each move, and the page is due to be drawn again, and the position reaches the screen, only once the finger lifts;

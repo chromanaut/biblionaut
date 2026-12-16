@@ -557,7 +557,8 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
                            .press = {.atUs = event.timeUs, .button = event.button},
                            .touch = touch,
                            .across = event.across,
-                           .down = event.down};
+                           .down = event.down,
+                           .rows = menu_.RowsSeen()};
   // A touch on the top edge of a page may be the start of a swipe down, so
   // it waits for the finger's moves and its lift. A touch on the menu acts
   // where it lands, and a touch while the panel is down starts it again at
@@ -1550,6 +1551,7 @@ void BookViewer::Tick() noexcept {
       if (busy) {
         return;
       }
+      menu_.PanelRests();
       if (sleepAsked_) {
         BeginSleep();
         return;

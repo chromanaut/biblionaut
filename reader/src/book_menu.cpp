@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <span>
 #include <string>
 #include <string_view>
@@ -56,6 +58,51 @@ draw::FaceRole KindAt(std::size_t index) noexcept {
   return index == 0 ? draw::FaceRole::kSerif : draw::FaceRole::kSans;
 }
 
+// The names of the sizes of a fonts image, smallest first: the first row
+// for an image with one size, the second for one with two, and so on. The
+// menu numbers the sizes of an image with more sizes than the last row.
+// The names say how a size compares with the others, which a size in pixels
+// does not: the same number of pixels is smaller on a denser panel.
+constexpr std::array<std::array<const char*, 7>, 7> kSizeNames = {{
+    {"Medium"},
+    {"Small", "Large"},
+    {"Small", "Medium", "Large"},
+    {"Smallest", "Small", "Large", "Largest"},
+    {"Smallest", "Small", "Medium", "Large", "Largest"},
+    {"Smallest", "Smaller", "Small", "Large", "Larger", "Largest"},
+    {"Smallest", "Smaller", "Small", "Medium", "Large", "Larger", "Largest"},
+}};
+
+// The Size list's label for the size at `index` of `count`: its name, or its
+// number from 1.
+std::string SizeLabel(std::size_t index, std::size_t count) {
+  if (index >= count) {
+    return {};
+  }
+  return count <= kSizeNames.size() ? std::string(kSizeNames[count - 1][index]) : std::to_string(index + 1);
+}
+
+// The position among `sizes` of `size`, or of the size nearest it.
+std::size_t SizeIndex(std::span<const std::uint16_t> sizes, std::uint16_t size) noexcept {
+  std::size_t nearest = 0;
+  for (std::size_t index = 1; index < sizes.size(); ++index) {
+    if (std::abs(int{sizes[index]} - int{size}) < std::abs(int{sizes[nearest]} - int{size})) {
+      nearest = index;
+    }
+  }
+  return nearest;
+}
+
+// The sample that the Size list shows below its sizes, in the size in force:
+// the start of Herman Melville's Moby-Dick (1851), which is in the public
+// domain. Its dashes are em dashes, U+2014.
+constexpr std::string_view kSizeSample =
+    "Call me Ishmael. Some years ago\xE2\x80\x94"
+    "never mind how long precisely\xE2\x80\x94"
+    "having little or no money in my purse, and nothing particular to interest me on shore, I thought I would "
+    "sail about a little and see the watery part of the world. It is a way I have of driving off the spleen, "
+    "and regulating the circulation.";
+
 }  // namespace
 
 void LogTouch(core::TraceStream& stream, const BookPress& touch, std::string_view where, std::string_view what,
@@ -91,6 +138,9 @@ std::string_view BookMenu::BookLabel(std::string_view file) noexcept {
 void BookMenu::Open() noexcept {
   menu_.Open(kTop);
   lightOpen_ = false;
+  // The panel shows no list whose rows Draw() could move.
+  spots_ = {};
+  rowsSeen_ = rowsDrawn_;
 }
 
 BookMenu::Took BookMenu::Take(const BookPress& press) noexcept {
@@ -117,7 +167,9 @@ BookMenu::Took BookMenu::Take(const BookPress& press) noexcept {
   }
   Menu::Result result = Menu::Result::kNothing;
   if (press.touch) {
-    const MenuTap tap = TapAt(press.across, press.down);
+    // Where the rows have moved since the finger landed, the row under it now
+    // is not the one that the reader touched.
+    const MenuTap tap = press.rows == rowsDrawn_ ? TapAt(press.across, press.down) : MenuTap{};
     LogTouch(stream_, press, "in the menu", TapName(tap.kind), tap.kind == MenuTap::Kind::kItem ? tap.index + 1 : 0);
     result = menu_.Tap(tap);
   } else {
@@ -142,7 +194,12 @@ void BookMenu::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::span<std::uint8_
   pageHeight_ = panel.PageHeight();
   dirty_ = false;
   if (!lightOpen_) {
+    const MenuDrawer::Spots before = spots_;
     spots_ = drawer.Draw(menu_, panel, own, margin, touched_);
+    const bool sameList = spots_.list == before.list && spots_.depth == before.depth;
+    if (sameList && (spots_.rowsTop != before.rowsTop || spots_.pitch != before.pitch)) {
+      ++rowsDrawn_;
+    }
     return;
   }
   std::array<char, 8> text{};
@@ -234,12 +291,21 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
 
 std::string BookMenu::MenuLabel(std::uint16_t list, std::size_t index) const {
   const Chosen chosen = owner_.MenuChosen();
-  const std::string size = std::to_string(chosen.size) + " px";
+  // The size in force: its name in lower case, or its number of how many.
+  const std::size_t count = chosen.sizes.size();
+  const std::size_t inForce = SizeIndex(chosen.sizes, chosen.size);
+  std::string size = SizeLabel(inForce, count);
+  const bool named = count <= kSizeNames.size();
+  if (named && !size.empty()) {
+    size[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(size[0])));
+  } else if (!named) {
+    size += " of " + std::to_string(count);
+  }
   switch (list) {
     case kTop:
       switch (TopItemAt(index)) {
         case TopItem::kFont:
-          return std::string("Font: ") + KindName(chosen.kind) + ", " + size;
+          return std::string("Font: ") + KindName(chosen.kind) + ", " + (named ? size : "size " + size);
         case TopItem::kAlignment: {
           const auto at =
               static_cast<std::size_t>(std::find(kJustifications.begin(), kJustifications.end(), chosen.justification) -
@@ -257,7 +323,7 @@ std::string BookMenu::MenuLabel(std::uint16_t list, std::size_t index) const {
     case kFont:
       return index == 0 ? "Size: " + size : std::string("Typeface: ") + KindName(chosen.kind);
     case kSize:
-      return index < chosen.sizes.size() ? std::to_string(chosen.sizes[index]) + " px" : std::string();
+      return SizeLabel(index, count);
     case kTypeface: {
       // The label of a typeface for which the image has no face states this,
       // and choosing it does nothing.
@@ -318,6 +384,8 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
   return {};
 }
 
+std::string_view BookMenu::MenuSample(std::uint16_t list) const { return list == kSize ? kSizeSample : ""; }
+
 MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
   // An index that the list does not have chooses what is in force.
   const Chosen chosen = owner_.MenuChosen();
@@ -329,8 +397,10 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
       }
       return MenuAfter::kStay;
     case kSize:
+      // The list stays, drawn in the size chosen, so that the reader sees
+      // its sample in that size and can try another.
       owner_.MenuChooseSize(index < chosen.sizes.size() ? chosen.sizes[index] : chosen.size);
-      return MenuAfter::kUp;
+      return MenuAfter::kStay;
     case kTypeface:
       // Where the image has no face of that kind, the list stays.
       return owner_.MenuChooseKind(KindAt(index)) ? MenuAfter::kUp : MenuAfter::kStay;

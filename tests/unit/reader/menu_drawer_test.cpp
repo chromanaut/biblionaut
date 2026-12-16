@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -40,10 +41,12 @@ class SteppingClock final : public bn::core::Clock {
   std::uint64_t now = 0;
 };
 
-// One list of `count` actions, titled `title`, each labeled with its number.
+// One list of `count` actions, titled `title`, each labeled with its number,
+// and with `sample` below them.
 class ListSource final : public bn::reader::MenuSource {
  public:
-  ListSource(std::string title, std::size_t count) : title_(std::move(title)), count_(count) {}
+  ListSource(std::string title, std::size_t count, std::string sample = "")
+      : title_(std::move(title)), count_(count), sample_(std::move(sample)) {}
 
   std::string MenuTitle(std::uint16_t /*list*/) const override { return title_; }
   std::size_t MenuCount(std::uint16_t /*list*/) const override { return count_; }
@@ -51,12 +54,26 @@ class ListSource final : public bn::reader::MenuSource {
     return "item " + std::to_string(index);
   }
   MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t /*index*/) const override { return {}; }
+  std::string_view MenuSample(std::uint16_t /*list*/) const override { return sample_; }
   MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override { return MenuAfter::kStay; }
 
  private:
   std::string title_;
   std::size_t count_;
+  std::string sample_;
 };
+
+// A sample of `words` words of nine characters each. A word reaches 88
+// pixels from its pen, and a space and the next word reach 95 more, so four
+// words fill a line of the 380 pixels between the page's margins.
+std::string SampleOf(std::size_t words) {
+  std::string sample;
+  for (std::size_t word = 0; word < words; ++word) {
+    sample += word == 0 ? "" : " ";
+    sample += "abcdefghi";
+  }
+  return sample;
+}
 
 // A page 400 by 600 pixels drawn with a margin of 10, in a face at size 20,
 // plain and bold, whose lines are 24 pixels tall, so a menu's rows are 36
@@ -284,6 +301,76 @@ TEST(MenuDrawer, GivesNoFootToAListThatFitsOrToAScreenWithoutTouch) {
   spots = fixture.Draw(buttons, false);
   EXPECT_EQ(spots.shown, 14U);
   EXPECT_FALSE(spots.earlier || spots.later);
+}
+
+// Whether the panel holds a piece of the line or the square with its top at
+// `y`.
+bool InkAt(const Fixture& fixture, std::int32_t y) {
+  return std::ranges::any_of(fixture.panel.Glyphs(), [y](const Placed& glyph) { return glyph.own && glyph.y == y; });
+}
+
+// The glyphs of text that the panel holds, leaving out the ink.
+std::size_t TextGlyphs(const Fixture& fixture) {
+  return static_cast<std::size_t>(
+      std::ranges::count_if(fixture.panel.Glyphs(), [](const Placed& glyph) { return !glyph.own; }));
+}
+
+TEST(MenuDrawer, DrawsAListsSampleBelowItsItemsUnderALineInAsManyLinesAsFit) {
+  // The last of four items has its text's top at 190, so the line under the
+  // items has its top at 220, as the line under the title does 30 below the
+  // title's top. The sample's first line has its top two rows below the last
+  // item's, at 262, and each of its lines is 24 below the one before, down to
+  // the last whose bottom is within the margin: its 13th, at 550.
+  Fixture fixture;
+  ListSource source("Size", 4, SampleOf(60));
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(menu, false);
+  EXPECT_EQ(spots.shown, 4U);
+  EXPECT_TRUE(InkAt(fixture, 40));
+  EXPECT_TRUE(InkAt(fixture, 220));
+  EXPECT_TRUE(fixture.TextBetween(214, 262).empty());
+  for (std::int32_t line = 0; line < 13; ++line) {
+    const std::int32_t top = 262 + (line * 24);
+    EXPECT_EQ(fixture.TextBetween(top, top + 24).size(), 4U * 9U) << line;
+  }
+  EXPECT_TRUE(fixture.TextBetween(574, 600).empty());
+  // A tap on the sample lands on nothing.
+  EXPECT_EQ(spots.At(200, 300).kind, MenuTap::Kind::kNothing);
+
+  // A sample shorter than a line is one line.
+  ListSource shorter("Size", 4, SampleOf(2));
+  Menu small(shorter);
+  small.Open(0);
+  static_cast<void>(fixture.Draw(small, false));
+  EXPECT_EQ(fixture.TextBetween(262, 286).size(), 2U * 9U);
+  EXPECT_TRUE(fixture.TextBetween(286, 600).empty());
+}
+
+TEST(MenuDrawer, LeavesOutTheSampleOfAListThatLeavesNoRoomForALineOfIt) {
+  // With 13 items, the sample's first line would begin at 586, and its bottom
+  // would be below the margin. A list longer than the page fills it, with or
+  // without a foot.
+  struct Case {
+    std::size_t count;
+    bool touch;
+  };
+  for (const auto& [count, touch] : {Case{13, false}, Case{30, false}, Case{30, true}}) {
+    Fixture fixture;
+    ListSource plain("Size", count);
+    Menu without(plain);
+    without.Open(0);
+    static_cast<void>(fixture.Draw(without, touch));
+    const std::size_t glyphs = TextGlyphs(fixture);
+    const std::size_t pieces = fixture.panel.Glyphs().size() - glyphs;
+
+    ListSource sampled("Size", count, SampleOf(60));
+    Menu with(sampled);
+    with.Open(0);
+    static_cast<void>(fixture.Draw(with, touch));
+    EXPECT_EQ(TextGlyphs(fixture), glyphs) << count << (touch ? " with touch" : "");
+    EXPECT_EQ(fixture.panel.Glyphs().size() - TextGlyphs(fixture), pieces) << count << (touch ? " with touch" : "");
+  }
 }
 
 // A page of controls on the same page: its title bar as a list's, and then a

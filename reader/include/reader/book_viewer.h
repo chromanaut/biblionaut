@@ -724,7 +724,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // that was laid out or drawn ahead where that is the requested page.
   void BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhead drawn) noexcept;
   // Clears the times of the page that is shown or pending, and what the finder
-  // and the viewer did on it ahead, for a page that the viewer begins.
+  // and the viewer did on it ahead, for a page that the viewer begins or shows
+  // again.
   void BeginTimes() noexcept;
   // Removes the pending page from the route and begins the page skipped before
   // it, as the finder laid it out. The route holds at least two pages.
@@ -1144,7 +1145,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
 
   // How long each part of making the page that is shown or pending took; and,
   // where the viewer drew the page ahead, the work it did on the page then.
-  // The page's log lines report them. BeginTimes() clears them for a new page.
+  // The page's log lines report them. BeginTimes() clears them for a new page,
+  // and for the page shown when the viewer shows it again.
   struct PageTimes {
     std::uint64_t openUs = 0;
     std::uint64_t pagedUs = 0;

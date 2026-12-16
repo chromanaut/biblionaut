@@ -457,6 +457,7 @@ For each page shown, the viewer logs two lines, since the two together would be 
 
 - The first line reports where the page is and how long making it took: opening its chapter, paging it and drawing it.
   For a page shown before and laid out again as it was, the line reports that.
+  When the viewer shows the page on the panel again, with its number or in place of an import's note, the line reports only what showing it again took.
   For a page laid out ahead, the line reports the paging time that remained once the page was requested, followed by how long laying it out took before it was requested; for a page drawn ahead, it reports the same for drawing.
 - The second line reports how long the panel spent: writing its planes (for a page written ahead, the writing time that remained once the page was requested, followed by how long writing took before it was requested), the refresh that showed the page in black and white, its grays, and rewriting the old-image plane, if the panel rewrote it.
 
@@ -705,6 +706,7 @@ They check:
   - no count of a chapter that uses more faces than the image holds at once, though Down shows each of its pages with all of that page's faces held;
   - that the viewer is not idle while it counts a chapter's pages, after the place of the page shown is saved, and is idle once the count is over and it has shown that page again;
   - that the page shown stays, without its number, where the card fails to read it again;
+  - that the log line of the page shown again with its number reports only what showing it again took;
 - the count of a chapter's pages: a page's number from where the counted pages begin, no number before the count is done or for another chapter, and no count for a page that does not move on, for more pages than the count keeps, or for a page that begins too far into the chapter to keep;
 - that a list item whose marker would pass the panel's edge moves in so that its marker begins at the edge, at either margin;
 - that the markers of outer items stand on the item's first line, each outside its own item and the marker inside it;
@@ -735,7 +737,8 @@ They check that:
 - told to give up its memory to import, as the application tells it on a device without PSRAM, the viewer frees its pages' memory for each chapter and keeps the panel's, shows no note for a quick import and the note once a slow one has lasted a second, allocates the memory again afterward, and lays out and draws pages as usual;
 - where the importer does not fit beside the panel's memory, the viewer shows the note at once, then frees all the memory it can, and shows the note that there is not enough memory where the importer does not fit even then;
 - the viewer shows the note that it is preparing a chapter once the import has lasted a second;
-- a press in the other direction cancels a chapter's import, and the viewer draws the current page again; sleep also cancels the import.
+- a press in the other direction cancels a chapter's import, and the viewer draws the current page again; sleep also cancels the import;
+- a press in the other direction after a chapter's import abandons the chapter's first page, and the viewer shows the current page again in place of the note, with a log line that reports only what showing it again took.
 
 The tests of chapters imported ahead turn the import ahead on, which the other tests turn off (`ImportAhead()`), and check that:
 

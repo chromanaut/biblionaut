@@ -1003,6 +1003,7 @@ void BookViewer::ShowShownAgain() noexcept {
   // The panel shows the note that a chapter is being prepared, so the
   // viewer draws and shows the current page again.
   importNoteDrawn_ = false;
+  BeginTimes();
   asShown_ = false;
   if (shownNote_ != Note::kNone) {
     DrawAndShowNote();
@@ -1147,6 +1148,7 @@ void BookViewer::NumberShown() noexcept {
   stream_.SendText(line.View());
   // Laid out again the way it was laid out, which produces the same lines, as
   // for the page before (ShownBefore()). The panel shows it as a page turned.
+  BeginTimes();
   asShown_ = false;
   Go(page_.filledDown ? Goal{.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0}
                       : Goal{.chapter = chapter_, .entry = Entry::kUp, .place = page_.next, .direction = 0});

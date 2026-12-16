@@ -129,6 +129,8 @@ So the importer writes a block's text with no letter spacing until the block's f
 - The rule covers a whole paragraph: where a long one continues in another block, that block has the spacing if a block before it had a word.
 - The importer applies the rule, and not the layout, because a style item comes before the text it applies to: the layout reads the spacing of a row before it can tell that the row has no words.
 
+`epub/import_characters.h` defines the ornaments, and the other kinds of character that the importer tells apart: the quotation marks that may stand before a drop cap's letter, the letters, and the stops and closing marks after which it may cut a long paragraph.
+
 ## Quotation marks
 
 The importer writes the quotation marks that CSS generates for an element, which the `StyleStack` reports ([Computed element styles](element-styles.md)).
@@ -539,6 +541,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   For failures, it covers a document that is not XML from some point on, one that cannot be read to its end, one that fails before the importer writes any block, a parser with too little memory, and storage failing at each of a chapter's first writes.
   The fixture holds every step of every import to the most a step may read and write, and the tests build one document so that a step writes as much as importing can.
   A document that the parser reads a byte at a time produces the same chapter as when the parser reads it whole.
+- `tests/unit/epub/import_characters_test.cpp` checks each kind of character in `epub/import_characters.h` against characters of that kind and characters just outside it, and checks that bytes that are no character read as the replacement character.
 - `tests/unit/epub/import_reason_test.cpp` checks each reason's name.
 - `tests/unit/epub/package_test.cpp` checks the numbers that `PackagePictures` and `PackageChapters` return, and `tests/unit/reader/import_check_test.cpp` checks that `BundlePictures` opens each picture by the number that the bundle records.
 - `e2e.ImportTool` (`tests/e2e/import_tool.py`) works out each chapter of a book a second time in Python, by a different method.

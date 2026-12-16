@@ -18,6 +18,7 @@
 #include "epub/document_blocks.h"
 #include "epub/document_sheets.h"
 #include "epub/html_entities.h"
+#include "epub/import_characters.h"
 #include "epub/package.h"
 #include "epub/quote_marks.h"
 #include "epub/segment.h"
@@ -161,118 +162,8 @@ std::span<char> PathPart(std::span<std::uint8_t> work, std::size_t which) noexce
   return {reinterpret_cast<char*>(part.data()), part.size()};
 }
 
-// The character that begins `text`; for bytes that are not a character, the
-// replacement character, which is neither a letter nor a mark.
-std::uint32_t CharacterOf(std::string_view text) noexcept {
-  const core::Character character = core::CharacterAt(text, 0);
-  return character.good ? character.codePoint : core::kReplacementCharacter;
-}
-
-// A quotation mark, or one of the marks that open a Spanish sentence: what may
-// stand before the letter of a drop cap.
-bool IsMark(std::uint32_t character) noexcept {
-  constexpr std::array<std::uint32_t, 14> kMarks = {0x22,   0x27,   0xA1,   0xAB,   0xBB,   0xBF,   0x2018,
-                                                    0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A};
-  return std::ranges::contains(kMarks, character);
-}
-
-// A blank, or a sign that books set in a row as an ornament between two
-// scenes: an asterisk, a dash, a bullet, a dagger, or a sign from the blocks of
-// arrows, operators, shapes and dingbats. The characters with no width that may
-// stand among them count as blanks. A number sign and a full stop are not
-// ornaments, because a title may begin with one (`#1`), and its first letters
-// would then stand closer together than the rest.
-bool IsOrnament(std::uint32_t character) noexcept {
-  struct Run {
-    std::uint16_t first;
-    std::uint16_t last;
-  };
-  constexpr std::array<Run, 18> kOrnaments = {{
-      {0x0000, 0x0020},  // The control characters and the space
-      {0x002A, 0x002B},  // * +
-      {0x002D, 0x002D},  // -
-      {0x003D, 0x003D},  // =
-      {0x005F, 0x005F},  // _
-      {0x007E, 0x007E},  // ~
-      {0x00A0, 0x00A0},  // The no-break space
-      {0x00AD, 0x00AD},  // The soft hyphen
-      {0x00B7, 0x00B7},  // The middle dot
-      {0x2000, 0x2015},  // The spaces of fixed widths, the marks of direction, and the hyphens and dashes
-      {0x2020, 0x202F},  // Daggers, bullets, the dot leaders and the ellipsis, the line separators and the narrow space
-      {0x2042, 0x2043},  // The asterism and the hyphen bullet
-      {0x204E, 0x2053},  // The low asterisk, two asterisks, and the swung dash
-      {0x2055, 0x206F},  // The flower, the marks of four and five dots, and what is never drawn
-      {0x2190, 0x2BFF},  // Arrows, operators, boxes, shapes, symbols and dingbats
-      {0x3000, 0x3000},  // The ideographic space
-      {0xFE00, 0xFE0F},  // The variation selectors
-      {0xFEFF, 0xFEFF},  // The zero width no-break space
-  }};
-  return std::ranges::any_of(kOrnaments,
-                             [character](Run run) { return character >= run.first && character <= run.last; });
-}
-
-// How many bytes of `text` come before its first character that is neither a
-// blank nor an ornament: all of them if it has no such character.
-std::size_t OrnamentBytes(std::string_view text) noexcept {
-  std::string_view rest = text;
-  while (!rest.empty() && IsOrnament(CharacterOf(rest))) {
-    rest.remove_prefix(std::min(core::CharacterBytes(rest.front()), rest.size()));
-  }
-  return text.size() - rest.size();
-}
-
-// A mark that closes after the end of a sentence: a quotation mark or a
-// bracket, of the Latin alphabets or of Chinese and Japanese.
-bool IsCloser(std::uint32_t character) noexcept {
-  constexpr std::array<std::uint32_t, 14> kClosers = {0x22,   0x27,   0x29,   0x5D,   0xBB,   0x2019, 0x201D,
-                                                      0x203A, 0x3009, 0x300B, 0x300D, 0x300F, 0xFF09, 0xFF63};
-  return std::find(kClosers.begin(), kClosers.end(), character) != kClosers.end();
-}
-
-// A full stop, a question mark, an exclamation mark or an ellipsis; and the
-// Chinese and Japanese full stop, question mark and exclamation mark, which
-// take no space after them.
-bool IsStop(std::uint32_t character) noexcept {
-  return character == '.' || character == '!' || character == '?' || character == 0x2026;
-}
-
-bool IsWideStop(std::uint32_t character) noexcept {
-  return character == 0x3002 || character == 0xFF01 || character == 0xFF1F || character == 0xFF61;
-}
-
+// One of the digits 0 to 9.
 bool IsDigit(std::uint32_t character) noexcept { return character >= '0' && character <= '9'; }
-
-// A letter of the Latin, Greek or Cyrillic alphabets, approximately: the
-// Unicode blocks of those alphabets, excluding the signs and marks in them that
-// books use.
-bool IsLetter(std::uint32_t character) noexcept {
-  if (character < 0x80) {
-    return (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z');
-  }
-  if (character >= 0xC0 && character <= 0x24F) {
-    return character != 0xD7 && character != 0xF7;  // The multiplication and division signs.
-  }
-  return (character >= 0x370 && character <= 0x3FF && character != 0x37E && character != 0x387) ||
-         (character >= 0x400 && character <= 0x52F && (character < 0x482 || character > 0x489)) ||
-         (character >= 0x1E00 && character <= 0x1FFF);
-}
-
-// Whether `alt` is one letter, with or without one or two quotation marks
-// before it, and nothing else: the alternative text of a picture that stands
-// for a paragraph's first letter.
-bool IsOneLetter(std::string_view alt) noexcept {
-  for (unsigned marks = 0; !alt.empty(); ++marks) {
-    const std::uint32_t character = CharacterOf(alt);
-    alt.remove_prefix(std::min(core::CharacterBytes(alt.front()), alt.size()));
-    if (IsLetter(character)) {
-      return alt.empty();
-    }
-    if (!IsMark(character) || marks == 2) {
-      return false;
-    }
-  }
-  return false;
-}
 
 // Finds the value of an `href`, with or without a prefix (`xlink:href`).
 // Returns false if the element has none.

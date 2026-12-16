@@ -595,8 +595,12 @@ std::int64_t FaceSetting::DropLetters(const epub::SegmentBlock& block, const Cap
 
 std::int64_t FaceSetting::DropPicture(const DeclaredPicture& picture, std::uint16_t step,
                                       DroppedCapital& dropped) const noexcept {
+  // Dropped() calls this only for a picture whose size the chapter records,
+  // which DroppedLines() requires; the check keeps WidthAt() from dividing by
+  // 0 for any other.
+  const PictureShape shape = PictureShape::Of(picture.file);
   const draw::Face ofText = image_.Nearest(choices_.kind, 0, step);
-  if (!ofText.Valid()) {
+  if (!shape.Known() || !ofText.Valid()) {
     return 0;
   }
   // As tall as all but one of the lines it stands beside, plus the text's
@@ -618,7 +622,7 @@ std::int64_t FaceSetting::DropPicture(const DeclaredPicture& picture, std::uint1
     return 0;
   }
   dropped.down = static_cast<std::uint16_t>(down);
-  return PictureShape::Of(picture.file).WidthAt(down);
+  return shape.WidthAt(down);
 }
 
 void FaceSetting::MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,

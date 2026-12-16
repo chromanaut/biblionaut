@@ -450,9 +450,7 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
   hasPage_ = false;
   note_ = Note::kNone;
   needsShow_ = false;
-  openUs_ = 0;
-  pagedUs_ = 0;
-  drawnUs_ = 0;
+  BeginTimes();
   madeBook_ = false;
   if (const std::string_view why = shelf_.BeginOpen(index); !why.empty()) {
     if (shelf_.ToBeMade() != BookShelf::Remake::kNo) {
@@ -825,13 +823,7 @@ void BookViewer::BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhe
   if (writing || drawing) {
     needsShow_ = true;
   }
-  openUs_ = 0;
-  pagedUs_ = 0;
-  drawnUs_ = 0;
-  finder_.ForgetCameAhead();
-  cameDrawnAhead_ = false;
-  cameMadeAhead_ = false;
-  cameWrittenAhead_ = false;
+  BeginTimes();
   asShown_ = asShown;
   flight_ = asked;
   numbering_ = false;
@@ -847,6 +839,11 @@ void BookViewer::BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhe
     return;
   }
   Go(goal);
+}
+
+void BookViewer::BeginTimes() noexcept {
+  times_ = {};
+  finder_.ForgetCameAhead();
 }
 
 bool BookViewer::PreviousGoal(Goal& goal) const noexcept {
@@ -1191,11 +1188,7 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
       // is drawn.
       listAhead_ = false;
       finder_.CopyAhead();
-      drawnAheadUs_ = 0;
-      madeAheadUs_ = 0;
-      writtenAheadUs_ = 0;
-      madeAhead_ = false;
-      writtenAhead_ = false;
+      ahead_ = {};
       drawer_.Begin(finder_.Reader(), chapter_, finder_.Lines(),
                     {.panel = panel_, .own = {letters_.get(), kLetterBytes}, .pictures = *pictures_}, margin_,
                     static_cast<std::uint16_t>(margin_ + lineRoom_), choices_.pageHeight);
@@ -1207,11 +1200,11 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
       do {
         done = DrawStep(page_.next);
       } while (!done && clock_.NowUs() < until);
-      drawnAheadUs_ += clock_.NowUs() - began;
+      ahead_.drawnUs += clock_.NowUs() - began;
       if (done) {
         if (pictures_->Count() != 0) {
           pictures_->BeginMaking();
-          madeAhead_ = true;
+          ahead_.made = true;
           drawnAhead_ = DrawnAhead::kPicturing;
         } else {
           drawnAhead_ = DrawnAhead::kDrawn;
@@ -1224,7 +1217,7 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
       do {
         more = pictures_->Step();
       } while (more && clock_.NowUs() < until);
-      madeAheadUs_ += clock_.NowUs() - began;
+      ahead_.madeUs += clock_.NowUs() - began;
       if (!more) {
         // The viewer logs the pictures once it uses the page: until then, it
         // may discard the page.
@@ -1238,8 +1231,8 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
       }
       // Not for a page that the cadence shows with a half refresh, which writes
       // both planes whatever they held before.
-      writtenAhead_ = panel_.Prepare();
-      drawnAhead_ = writtenAhead_ ? DrawnAhead::kWriting : DrawnAhead::kDone;
+      ahead_.written = panel_.Prepare();
+      drawnAhead_ = ahead_.written ? DrawnAhead::kWriting : DrawnAhead::kDone;
       return;
     case DrawnAhead::kWriting:
       switch (panel_.Tick(until, false)) {
@@ -1254,7 +1247,7 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
         case GlyphPanel::Turn::kWaiting:
           break;
       }
-      writtenAheadUs_ += clock_.NowUs() - began;
+      ahead_.writtenUs += clock_.NowUs() - began;
       return;
     case DrawnAhead::kDone:
       return;
@@ -1266,13 +1259,7 @@ void BookViewer::TakeDrawnAhead(DrawnAhead drawn) noexcept {
   chapter_ = finder_.Chapter();
   note_ = Note::kNone;
   hasPage_ = true;
-  picturedUs_ = 0;
-  cameDrawnAhead_ = true;
-  cameDrawnAheadUs_ = drawnAheadUs_;
-  cameMadeAhead_ = madeAhead_;
-  cameMadeAheadUs_ = madeAheadUs_;
-  cameWrittenAhead_ = writtenAhead_;
-  cameWrittenAheadUs_ = writtenAheadUs_;
+  times_.ahead = ahead_;
   switch (drawn) {
     case DrawnAhead::kDrawing:
       // As the viewer draws a page after the press: the rest of it now.
@@ -1450,7 +1437,7 @@ void BookViewer::Tick() noexcept {
       do {
         more = shelf_.OpenStep();
       } while (more && clock_.NowUs() < until);
-      openUs_ += clock_.NowUs() - now;
+      times_.openUs += clock_.NowUs() - now;
       if (!more) {
         BookOpened();
       }
@@ -1461,7 +1448,7 @@ void BookViewer::Tick() noexcept {
       do {
         Looked(finder_.SeekStep());
       } while (phase_ == Phase::kSeeking && clock_.NowUs() < until);
-      openUs_ += clock_.NowUs() - now;
+      times_.openUs += clock_.NowUs() - now;
       return;
 
     case Phase::kPaging: {
@@ -1469,7 +1456,7 @@ void BookViewer::Tick() noexcept {
       do {
         more = finder_.PageStep();
       } while (more && clock_.NowUs() < until);
-      pagedUs_ += clock_.NowUs() - now;
+      times_.pagedUs += clock_.NowUs() - now;
       if (!more) {
         Looked(finder_.PagingDone());
       }
@@ -1482,7 +1469,7 @@ void BookViewer::Tick() noexcept {
         done = DrawStep(page_.first);
       } while (!done && clock_.NowUs() < until);
       const std::uint64_t after = clock_.NowUs();
-      drawnUs_ += after - now;
+      times_.drawnUs += after - now;
       if (done) {
         Drawn();
       }
@@ -1495,7 +1482,7 @@ void BookViewer::Tick() noexcept {
         more = pictures_->Step();
       } while (more && clock_.NowUs() < until);
       const std::uint64_t after = clock_.NowUs();
-      picturedUs_ += after - now;
+      times_.picturedUs += after - now;
       if (!more) {
         SayPictures();
         ShowDrawn();
@@ -2473,7 +2460,7 @@ void BookViewer::BeginImportAhead(std::size_t chapter) noexcept {
   // Without PSRAM, the viewer keeps the page after, which the panel wrote into
   // its spare plane: Down shows it during the import. The panel draws a page
   // with a picture from the memory that the viewer frees, so not such a page.
-  keptAhead_ = giveUpMemory_ && drawnAhead_ == DrawnAhead::kDone && writtenAhead_ && pictures_->Count() == 0 &&
+  keptAhead_ = giveUpMemory_ && drawnAhead_ == DrawnAhead::kDone && ahead_.written && pictures_->Count() == 0 &&
                finder_.AheadSet(chapter_, page_.next);
   if (keptAhead_) {
     keptPage_ = finder_.AheadPage();
@@ -2598,16 +2585,9 @@ void BookViewer::ShowKeptAhead() noexcept {
   legs_ = 1;
   flight_ = Asked::kNextPage;
   asShown_ = false;
-  openUs_ = 0;
-  pagedUs_ = 0;
-  drawnUs_ = 0;
-  picturedUs_ = 0;
-  finder_.ForgetCameAhead();
-  cameDrawnAhead_ = true;
-  cameDrawnAheadUs_ = drawnAheadUs_;
-  cameMadeAhead_ = false;
-  cameWrittenAhead_ = writtenAhead_;
-  cameWrittenAheadUs_ = writtenAheadUs_;
+  BeginTimes();
+  // The viewer keeps only a page with no pictures.
+  times_.ahead = WorkAhead{.drawnUs = ahead_.drawnUs, .writtenUs = ahead_.writtenUs, .written = ahead_.written};
   page_ = keptPage_;
   note_ = Note::kNone;
   hasPage_ = true;
@@ -2630,13 +2610,7 @@ void BookViewer::ContinueAheadAtPress() noexcept {
   legs_ = 1;
   flight_ = asked;
   asShown_ = false;
-  openUs_ = 0;
-  pagedUs_ = 0;
-  drawnUs_ = 0;
-  finder_.ForgetCameAhead();
-  cameDrawnAhead_ = false;
-  cameMadeAhead_ = false;
-  cameWrittenAhead_ = false;
+  BeginTimes();
   drawnAhead_ = DrawnAhead::kNone;
   finder_.Go(goal);
   numbering_ = false;
@@ -2781,7 +2755,7 @@ void BookViewer::PageFound() noexcept {
 // ---- Drawing the page ----
 
 void BookViewer::BeginDrawing() noexcept {
-  picturedUs_ = 0;
+  times_.picturedUs = 0;
   drawer_.Begin(finder_.Reader(), chapter_, finder_.Lines(),
                 {.panel = panel_, .own = {letters_.get(), kLetterBytes}, .pictures = *pictures_}, margin_,
                 static_cast<std::uint16_t>(margin_ + lineRoom_), choices_.pageHeight);
@@ -2915,10 +2889,10 @@ void BookViewer::SayPictures() noexcept {
   line.Text("book: ")
       .Count(pictures_->Count(), " picture", " pictures")
       .Text(" on the page, ready in ")
-      .Number(picturedUs_ / 1000)
+      .Number(times_.picturedUs / 1000)
       .Text(" ms");
-  if (cameMadeAhead_) {
-    line.Text(" (made ahead in ").Number(cameMadeAheadUs_ / 1000).Text(" ms)");
+  if (times_.ahead && times_.ahead->made) {
+    line.Text(" (made ahead in ").Number(times_.ahead->madeUs / 1000).Text(" ms)");
   }
   stream_.SendText(line.View());
 }
@@ -2960,7 +2934,7 @@ void BookViewer::Finished() noexcept {
         .Text(note_ == Note::kNotImported ? ShelfImporter::NotImportedName(importer_.Why())
                                           : epub::ImportReasonName(ReasonOf(noteReason_)))
         .Text("), made in ")
-        .Number(openUs_ / 1000)
+        .Number(times_.openUs / 1000)
         .Text(" ms");
     stream_.SendText(line.View());
     line.Clear();
@@ -2976,9 +2950,9 @@ void BookViewer::Finished() noexcept {
         .Count(page_.lines, " line, ", " lines, ")
         .Count(panel_.Glyphs().size(), " glyph", " glyphs")
         .Text(": opened ")
-        .Number(openUs_ / 1000)
+        .Number(times_.openUs / 1000)
         .Text(" ms, paged ")
-        .Number(pagedUs_ / 1000)
+        .Number(times_.pagedUs / 1000)
         .Text(" ms");
     if (asShown_) {
       line.Text(" (as it was shown)");
@@ -2986,9 +2960,9 @@ void BookViewer::Finished() noexcept {
     if (finder_.CameAhead()) {
       line.Text(" (laid out ahead in ").Number(finder_.CameAheadUs() / 1000).Text(" ms)");
     }
-    line.Text(", drawn ").Number(drawnUs_ / 1000).Text(" ms");
-    if (cameDrawnAhead_) {
-      line.Text(" (drawn ahead in ").Number(cameDrawnAheadUs_ / 1000).Text(" ms)");
+    line.Text(", drawn ").Number(times_.drawnUs / 1000).Text(" ms");
+    if (times_.ahead) {
+      line.Text(" (drawn ahead in ").Number(times_.ahead->drawnUs / 1000).Text(" ms)");
     }
     // The panel's figures go on a separate line: with them, a page's line
     // would be longer than a line of log text can be.
@@ -2999,8 +2973,8 @@ void BookViewer::Finished() noexcept {
     line.Text("book: an empty page: planes ");
   }
   line.Number(panel_.PlanesUs() / 1000).Text(" ms");
-  if (cameWrittenAhead_) {
-    line.Text(" (written ahead in ").Number(cameWrittenAheadUs_ / 1000).Text(" ms)");
+  if (times_.ahead && times_.ahead->written) {
+    line.Text(" (written ahead in ").Number(times_.ahead->writtenUs / 1000).Text(" ms)");
   }
   line.Text(", ").Text(panel_.RefreshName()).Text(" ").Number(panel_.RefreshUs() / 1000).Text(" ms");
   if (panel_.GrayShown()) {
@@ -3062,9 +3036,7 @@ void BookViewer::Finished() noexcept {
   flight_ = Asked::kNothing;
   legs_ = 0;
   finder_.ForgetCameAhead();
-  cameDrawnAhead_ = false;
-  cameMadeAhead_ = false;
-  cameWrittenAhead_ = false;
+  times_.ahead.reset();
   // Drawn while the count was not done, it has no number; a note, or a page
   // with no line below it, has none to have.
   shownNumbered_ =
@@ -3329,7 +3301,7 @@ void BookViewer::PanelFailed() noexcept {
   waitingCount_ = 0;
   tourAsk_ = Asked::kNothing;
   drawnAhead_ = DrawnAhead::kNone;
-  writtenAhead_ = false;
+  ahead_.written = false;
   importNoteOn_ = false;
   menuShown_ = false;
   if (phase_ == Phase::kImporting) {

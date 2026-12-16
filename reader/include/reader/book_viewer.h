@@ -723,6 +723,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // the pending page if the viewer is drawing or writing it, and uses the page
   // that was laid out or drawn ahead where that is the requested page.
   void BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhead drawn) noexcept;
+  // Clears the times of the page that is shown or pending, and what the finder
+  // and the viewer did on it ahead, for a page that the viewer begins.
+  void BeginTimes() noexcept;
   // Removes the pending page from the route and begins the page skipped before
   // it, as the finder laid it out. The route holds at least two pages.
   void BackAlongRoute() noexcept;
@@ -954,28 +957,27 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::size_t tourSteps_ = 0;
   Asked tourAsk_ = Asked::kNothing;  // What the tour requests once nothing is left to do ahead.
 
+  // The work that the viewer did on a page while it drew the page ahead: how
+  // long drawing the page, making its pictures and writing it took; whether the
+  // viewer began its pictures; and whether the panel accepted the page to write
+  // ahead.
+  struct WorkAhead {
+    std::uint64_t drawnUs = 0;
+    std::uint64_t madeUs = 0;
+    std::uint64_t writtenUs = 0;
+    bool made = false;
+    bool written = false;
+  };
+
   // The page after the one shown, drawn ahead: whether the viewer draws it
-  // ahead, how far it has progressed, whether the viewer began its pictures and
-  // the panel accepted it to write ahead, and how long drawing it, making its
-  // pictures and writing it took. And the same figures for the page being
-  // shown, for the work that was done on it ahead.
+  // ahead, how far it has progressed, and the work done on it so far.
   bool drawAhead_ = true;
   DrawnAhead drawnAhead_ = DrawnAhead::kNone;
+  WorkAhead ahead_;
   // The list holds the page after, drawn ahead, which the viewer no longer
   // tracks: the finder stopped for an import ahead and forgot it. The list
   // holds the page shown again once the viewer shows a page.
   bool listAhead_ = false;
-  bool madeAhead_ = false;
-  bool writtenAhead_ = false;
-  std::uint64_t drawnAheadUs_ = 0;
-  std::uint64_t madeAheadUs_ = 0;
-  std::uint64_t writtenAheadUs_ = 0;
-  bool cameDrawnAhead_ = false;
-  bool cameMadeAhead_ = false;
-  bool cameWrittenAhead_ = false;
-  std::uint64_t cameDrawnAheadUs_ = 0;
-  std::uint64_t cameMadeAheadUs_ = 0;
-  std::uint64_t cameWrittenAheadUs_ = 0;
 
   State state_ = State::kNotStarted;
   Phase phase_ = Phase::kIdle;
@@ -1140,11 +1142,17 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool shownNumbered_ = true;
   bool numbering_ = false;
 
-  // How long each part of making the page took.
-  std::uint64_t openUs_ = 0;
-  std::uint64_t pagedUs_ = 0;
-  std::uint64_t drawnUs_ = 0;
-  std::uint64_t picturedUs_ = 0;
+  // How long each part of making the page that is shown or pending took; and,
+  // where the viewer drew the page ahead, the work it did on the page then.
+  // The page's log lines report them. BeginTimes() clears them for a new page.
+  struct PageTimes {
+    std::uint64_t openUs = 0;
+    std::uint64_t pagedUs = 0;
+    std::uint64_t drawnUs = 0;
+    std::uint64_t picturedUs = 0;
+    std::optional<WorkAhead> ahead;
+  };
+  PageTimes times_;
 
   // The state of a chapter's import: what imports it, and how far the import
   // has progressed; when the import began; whether the note is on its way to

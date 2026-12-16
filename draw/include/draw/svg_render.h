@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -741,6 +742,10 @@ class SvgRenderer {
   std::uint8_t ownOpacity_ = 255;
   std::uint32_t fromStyle_ = 0;   // A bit for each Property that `style` has set.
   std::uint16_t lengthsSet_ = 0;  // A bit for each Slot that was written.
+  // Each of the two needs a wider type before its enum has more values than
+  // the type has bits: the bit of a value past the last would be lost.
+  static_assert(kProperties <= std::numeric_limits<decltype(fromStyle_)>::digits);
+  static_assert(kSlots <= std::numeric_limits<decltype(lengthsSet_)>::digits);
   std::array<Fixed, kSlots> lengths_{};
 
   // The attribute being read.

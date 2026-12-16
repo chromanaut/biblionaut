@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -53,6 +54,9 @@ struct CssStyle {
   std::array<CssValue, kCssProperties> values{};
   // A bit for each property that was set, the first property's the lowest.
   std::uint64_t set = 0;
+  // A shift past the type's last bit is undefined, so `set` needs a wider
+  // type before CssProperty has more properties than it has bits.
+  static_assert(kCssProperties <= std::numeric_limits<decltype(set)>::digits);
 
   bool Has(CssProperty property) const noexcept { return ((set >> unsigned{std::to_underlying(property)}) & 1U) != 0; }
   const CssValue& operator[](CssProperty property) const noexcept { return values[std::to_underlying(property)]; }

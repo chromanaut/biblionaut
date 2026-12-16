@@ -133,7 +133,8 @@ enum class CssProperty : std::uint8_t {
   kAfterContent,
 };
 
-// How many properties there are.
+// How many properties there are. CssStyle (epub/css_rules.h) keeps a bit
+// for each property in 64 bits, and asserts that they suffice.
 inline constexpr std::size_t kCssProperties = std::size_t{std::to_underlying(CssProperty::kAfterContent)} + 1;
 
 // The name of a property as CSS writes it: "font-style", "margin-top", ...;

@@ -255,7 +255,18 @@ bn_add_unit_test(reader_tests
     unit/reader/book_importer_test.cpp
     unit/reader/book_menu_test.cpp
     unit/reader/book_shelf_test.cpp
+    unit/reader/book_viewer_draw_ahead_test.cpp
+    unit/reader/book_viewer_failures_test.cpp
+    unit/reader/book_viewer_import_ahead_test.cpp
+    unit/reader/book_viewer_import_test.cpp
+    unit/reader/book_viewer_page_lines_test.cpp
+    unit/reader/book_viewer_pictures_test.cpp
+    unit/reader/book_viewer_places_test.cpp
+    unit/reader/book_viewer_presses_test.cpp
+    unit/reader/book_viewer_settings_test.cpp
+    unit/reader/book_viewer_sleep_test.cpp
     unit/reader/book_viewer_test.cpp
+    unit/reader/book_viewer_text_test.cpp
     unit/reader/card_paths_test.cpp
     unit/reader/controls_test.cpp
     unit/reader/controls_viewer_test.cpp

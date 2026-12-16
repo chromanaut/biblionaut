@@ -1,0 +1,437 @@
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/light.h"
+#include "draw/font.h"
+#include "layout/reading_choices.h"
+#include "light_fakes.h"
+#include "reader/book_viewer.h"
+#include "reader/card_paths.h"
+#include "storage_fakes.h"
+#include "stream_fakes.h"
+#include "viewer_fixture.h"
+
+// The settings that the book viewer keeps, and the light.
+
+namespace {
+
+using bn::core::Button;
+using bn::core::InputEventKind;
+using bn::reader::BookViewer;
+using bn::reader::SleepScreen;
+using bn::test::viewer::Fixture;
+using bn::test::viewer::Short;
+
+TEST(BookViewer, StartsInTheBookSizeTypefaceAndAlignmentThatItKeptInItsSettings) {
+  Fixture fixture;
+  fixture.Book("a", {Short(12)});
+  fixture.Book("b", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Sans"}));
+  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  ASSERT_TRUE(fixture.storage.Has(std::string(bn::reader::kSettingsPath)));
+
+  fixture.StartAgain();
+  EXPECT_TRUE(fixture.Said("book: its settings are read: size 1 of the image's, the sans, justified"))
+      << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+  EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
+  // Nothing changed, so the viewer does not save the settings again.
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_FALSE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+}
+
+TEST(BookViewer, SavesItsSettingsOnlyWhenTheyChange) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  // The first page of the first book, in the first size: the settings are
+  // saved once, since none were.
+  EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 1U) << fixture.AllLines();
+  for (int page = 0; page < 3; ++page) {
+    fixture.Go(Button::kDown);
+    fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  }
+  EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 1U) << fixture.AllLines();
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 2U) << fixture.AllLines();
+}
+
+TEST(BookViewer, KeepsTheAlignmentItIsGivenWhateverItsSettingsKeepButDoesNotSaveIt) {
+  Fixture fixture;
+  fixture.Book("a", {Short(12)});
+  fixture.Book("b", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  fixture.justification = bn::layout::Justification::kAsTheBook;
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
+  // The settings are saved with another book, and with their own alignment.
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  fixture.justification.reset();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
+
+  // An alignment that the reader chooses in the menu is saved, even the one
+  // the viewer was given.
+  fixture.justification = bn::layout::Justification::kAsTheBook;
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.Choose({"Alignment", "As in the book"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  fixture.justification.reset();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
+}
+
+TEST(BookViewer, OpensTheFirstBookWhenTheBookItKeptIsNoLongerOnTheCard) {
+  Fixture fixture;
+  fixture.Book("a", {Short(12)});
+  fixture.Book("b", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_EQ(fixture.storage.Remove(Fixture::EpubOf("b")), bn::core::StorageStatus::kOk);
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_TRUE(fixture.Said("book: the book it had open is not on the card: it opens the first")) << fixture.AllLines();
+}
+
+TEST(BookViewer, NeitherReadsNorSavesItsSettingsOnATour) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  const auto saved = fixture.storage.entries.at(std::string(bn::reader::kSettingsPath)).durable;
+
+  fixture.tour = true;
+  fixture.StartAgain();
+  fixture.Wait(5'000'000);
+  EXPECT_EQ(fixture.viewer->Size(), BookViewer::kFirstSize);
+  EXPECT_FALSE(fixture.Said("book: its settings are")) << fixture.AllLines();
+  EXPECT_EQ(fixture.storage.entries.at(std::string(bn::reader::kSettingsPath)).durable, saved);
+}
+
+TEST(BookViewer, StartsAsItAlwaysHasWhereTheCardHasNoSettingsOrTheyCannotBeRead) {
+  Fixture fixture;
+  fixture.Book("a", {Short(12)});
+  fixture.Book("b", {Short(12)});
+  // Bytes that are not settings.
+  fixture.storage.Put(std::string(bn::reader::kSettingsPath), std::vector<std::uint8_t>(1024, 0x77));
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.viewer->Size(), BookViewer::kFirstSize);
+  EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSerif);
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
+  EXPECT_FALSE(fixture.Said("book: its settings are read")) << fixture.AllLines();
+
+  // A card that fails to read them.
+  fixture.storage.failReads = true;
+  fixture.viewer.reset();
+  fixture.sink.received.clear();
+  fixture.Start();
+  fixture.storage.failReads = false;
+  EXPECT_TRUE(fixture.Said("book: the viewer could not read its settings (failed)")) << fixture.AllLines();
+}
+
+TEST(BookViewer, ReadsItsSettingsOnceTheCardIsPutBackAfterAStartWithoutIt) {
+  Fixture fixture;
+  fixture.Book("a", {Short(12)});
+  fixture.Book("b", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Sans"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+
+  // The device starts with the card out. Once the card is back, closing the
+  // menu makes the viewer read the settings and open the book they name, in
+  // their size and typeface; it has nothing new to save.
+  fixture.storage.TakeOut();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoCard);
+  fixture.storage.PutBack();
+  ASSERT_TRUE(fixture.Choose({}));
+  EXPECT_TRUE(fixture.Said("book: its settings are read: size 1 of the image's, the sans, ragged"))
+      << fixture.AllLines();
+  EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+  EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_FALSE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+  EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
+}
+
+TEST(BookViewer, SavesNothingOverSettingsItCouldNotReadUntilTheReaderChoosesInTheMenu) {
+  Fixture fixture;
+  fixture.Book("a", {Short(12)});
+  fixture.Book("b", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  // A start at which the card fails to read the settings, and reads again
+  // after.
+  const auto startFailing = [&fixture] {
+    fixture.storage.failReads = true;
+    fixture.viewer.reset();
+    fixture.sink.received.clear();
+    fixture.Start();
+    fixture.storage.failReads = false;
+    fixture.Settle();
+  };
+
+  // The viewer opens the first book in the first size, and does not save
+  // them as the settings.
+  startFailing();
+  EXPECT_TRUE(fixture.Said("book: the viewer could not read its settings (failed)")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.viewer->Size(), BookViewer::kFirstSize);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_FALSE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+
+  // What the reader chooses in the menu in such a run is saved.
+  startFailing();
+  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.viewer->Size(), BookViewer::kFirstSize);
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
+
+  // So is a sleep screen that the reader chooses in such a run.
+  startFailing();
+  ASSERT_TRUE(fixture.Choose({"Sleep screen", "A plain page"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->SleepScreenChosen(), SleepScreen::kPlain);
+}
+
+// ---- The light ----
+
+// Opens the menu of a viewer that has a light, and its Light page.
+void OpenLight(Fixture& fixture) {
+  ASSERT_TRUE(fixture.Choose({"Light"}, true)) << fixture.AllLines();
+  ASSERT_TRUE(fixture.viewer->LightOpen()) << fixture.AllLines();
+}
+
+// A finger's event of `kind` on the pixel at `x` and `y`, rounded up to the
+// next thousandth of the page.
+void FingerAt(Fixture& fixture, std::int32_t x, std::int32_t y, InputEventKind kind) {
+  const std::int32_t width = fixture.viewer->PageWidth();
+  const std::int32_t height = fixture.viewer->PageHeight();
+  fixture.Touch(static_cast<std::uint16_t>(((x * 1000) + width - 1) / width),
+                static_cast<std::uint16_t>(((y * 1000) + height - 1) / height), kind);
+}
+
+TEST(BookViewer, HasNoLightInItsMenuOnADeviceWithoutOne) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kConfirm);
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 4U);
+  for (std::size_t item = 0; item < 4; ++item) {
+    EXPECT_FALSE(fixture.viewer->ShownMenuLabel(item).starts_with("Light"));
+  }
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Books");
+}
+
+TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
+  bn::test::FakeLight light;
+  light.level = 250;  // Position 50.
+  Fixture fixture;
+  fixture.light = &light;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kConfirm);
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 5U);
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Light: 50");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(4), "Books");
+  fixture.Go(Button::kBack);
+
+  OpenLight(fixture);
+  EXPECT_EQ(fixture.viewer->LightShown(), 50);
+  EXPECT_TRUE(fixture.Said("book: menu: Light, at 50")) << fixture.AllLines();
+  // The page draws one slider, with no mark before it.
+  EXPECT_EQ(fixture.viewer->LightSpots().count, 1U);
+  EXPECT_TRUE(light.sets.empty());
+
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(light.level, bn::core::LightAt(55));
+  EXPECT_TRUE(fixture.Said("book: light set to 55 by a button")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: menu: Light, at 55")) << fixture.AllLines();
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kLeft);
+  EXPECT_EQ(fixture.viewer->LightShown(), 45);
+  EXPECT_EQ(light.level, bn::core::LightAt(45));
+
+  // Back returns to the menu, whose Light shows the light now.
+  fixture.Go(Button::kBack);
+  EXPECT_FALSE(fixture.viewer->LightOpen());
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Light: 45");
+
+  // The page opens where the light is, which the T5's key may have changed.
+  light.level = 0;
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->LightOpen());
+  EXPECT_EQ(fixture.viewer->LightShown(), 0);
+}
+
+TEST(BookViewer, SetsTheLightAtEachMoveOfAFingerAndDrawsItsPageOnlyWhenTheFingerLifts) {
+  bn::test::FakeLight light;
+  Fixture fixture;
+  fixture.light = &light;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  OpenLight(fixture);
+  const bn::reader::ControlSpots::Row row = fixture.viewer->LightSpots().rows[0];
+  const std::int32_t y = (row.top + row.bottom) / 2;
+  const std::size_t shown = fixture.LinesThatBegin("book: menu: Light").size();
+
+  // The finger lands at the track's start, where the slider already is, and
+  // slides along the track: the light follows each move at once, and the
+  // viewer draws nothing while the finger is down.
+  FingerAt(fixture, row.from, y, InputEventKind::kTouch);
+  fixture.Settle();
+  EXPECT_TRUE(light.sets.empty());
+  FingerAt(fixture, (row.from + row.to) / 2, y, InputEventKind::kTouchMove);
+  EXPECT_GT(light.level, 0);
+  EXPECT_EQ(light.level, bn::core::LightAt(fixture.viewer->LightShown()));
+  fixture.Settle();
+  FingerAt(fixture, row.to + 20, y + 200, InputEventKind::kTouchMove);
+  EXPECT_EQ(light.level, bn::core::kLightWhole);
+  fixture.Settle();
+  EXPECT_EQ(light.sets.size(), 2U);
+  EXPECT_EQ(fixture.LinesThatBegin("book: menu: Light").size(), shown) << fixture.AllLines();
+  EXPECT_FALSE(fixture.Said("book: light set to")) << fixture.AllLines();
+
+  // It lifts a quarter of the way along: the viewer logs the light and draws
+  // the page once.
+  FingerAt(fixture, row.from + ((row.to - row.from) / 4), y, InputEventKind::kTouchLift);
+  const std::uint8_t lifted = fixture.viewer->LightShown();
+  EXPECT_NEAR(lifted, 25, 1);
+  EXPECT_EQ(light.level, bn::core::LightAt(lifted));
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("book: light set to " + std::to_string(lifted) + " by a finger")) << fixture.AllLines();
+  EXPECT_EQ(fixture.LinesThatBegin("book: menu: Light").size(), shown + 1) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: menu: Light, at " + std::to_string(lifted))) << fixture.AllLines();
+
+  // A touch on Back returns to the menu.
+  fixture.TouchBack();
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->LightOpen());
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+}
+
+TEST(BookViewer, OpensTheLightsPageFromATouchOnItsItemInTheMenu) {
+  bn::test::FakeLight light;
+  Fixture fixture;
+  fixture.light = &light;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // A touch in the middle of the page opens the menu, drawn for a touch
+  // screen.
+  fixture.Touch(500, 500);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  // The test's panel shows fewer items than the menu has: the mark brings
+  // Light into the window shown.
+  for (int item = 0; item < 3; ++item) {
+    fixture.Go(Button::kDown);
+  }
+  fixture.TouchItem(3);
+  fixture.Settle();
+  EXPECT_TRUE(fixture.viewer->LightOpen()) << fixture.AllLines();
+  EXPECT_TRUE(fixture.viewer->LightSpots().back);
+}
+
+TEST(BookViewer, KeepsTheLightInItsSettingsAndSetsItAsItStarts) {
+  bn::test::FakeLight light;
+  light.level = 300;
+  Fixture fixture;
+  fixture.light = &light;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // With no settings, the light stays as the device started it.
+  EXPECT_TRUE(light.sets.empty());
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  OpenLight(fixture);
+  EXPECT_EQ(fixture.viewer->LightShown(), 55);
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kBack);
+  ASSERT_FALSE(fixture.viewer->MenuOpen());
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 2U) << fixture.AllLines();
+
+  // The next start sets the light to the position kept.
+  bn::test::FakeLight next;
+  fixture.light = &next;
+  fixture.StartAgain();
+  EXPECT_TRUE(fixture.Said("; the light at 50")) << fixture.AllLines();
+  EXPECT_EQ(next.sets, std::vector<std::uint16_t>{bn::core::LightAt(50)});
+
+  // A device without a light keeps the position in the settings it saves.
+  fixture.light = nullptr;
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  bn::reader::SettingsFile file(fixture.storage);
+  const auto kept = file.Read(bn::reader::kSettingsPath);
+  if (!kept) {
+    FAIL() << "no settings read";
+  }
+  EXPECT_EQ(kept->light, std::optional<std::uint8_t>(50));
+}
+
+}  // namespace

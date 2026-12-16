@@ -189,13 +189,13 @@ BookMenu::Took BookMenu::Take(const BookPress& press) noexcept {
   return Took::kNothing;
 }
 
-void BookMenu::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin) noexcept {
+void BookMenu::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin) noexcept {
   pageWidth_ = panel.PageWidth();
   pageHeight_ = panel.PageHeight();
   dirty_ = false;
   if (!lightOpen_) {
     const MenuDrawer::Spots before = spots_;
-    spots_ = drawer.Draw(menu_, panel, own, margin, touched_);
+    spots_ = drawer.Draw(menu_, panel, margin, touched_);
     const bool sameList = spots_.list == before.list && spots_.depth == before.depth;
     if (sameList && (spots_.rowsTop != before.rowsTop || spots_.pitch != before.pitch)) {
       ++rowsDrawn_;
@@ -206,7 +206,7 @@ void BookMenu::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::span<std::uint8_
   std::snprintf(text.data(), text.size(), "%u", unsigned{lightSlider_[0].value});
   const std::array<MenuDrawer::ControlRow, 1> rows = {
       MenuDrawer::ControlRow{.label = "Brightness", .text = text.data(), .slider = lightSlider_[0]}};
-  lightSpots_ = drawer.DrawControls("Light", rows, lightPage_.Mark(), panel, own, margin, touched_);
+  lightSpots_ = drawer.DrawControls("Light", rows, lightPage_.Mark(), panel, margin, touched_);
 }
 
 void BookMenu::LogShown() noexcept {

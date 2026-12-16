@@ -682,7 +682,7 @@ inline BookChapter LongChapter() {
 // The first picture of a page that is the viewer's own, and not a glyph.
 inline const BookViewer::Placed* OwnPicture(const BookViewer& viewer) {
   for (const BookViewer::Placed& placed : viewer.Glyphs()) {
-    if (placed.own) {
+    if (placed.kind == BookViewer::Placed::Kind::kOwn) {
       return &placed;
     }
   }

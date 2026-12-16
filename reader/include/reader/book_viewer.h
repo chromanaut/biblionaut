@@ -385,7 +385,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   static constexpr std::size_t kKeptFaces = PageFinder::kKeptFaces;
   // Bytes for a page's own pictures (PageDrawer::Target::own): its drop caps,
   // either one as large as a letter's picture can be, 255 pixels each way, or
-  // several smaller ones; its markers drawn as pictures; and its strip of ink.
+  // several smaller ones; and its markers drawn as pictures.
   static constexpr std::size_t kLetterBytes = 16384;
   // How long Tick() works before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;

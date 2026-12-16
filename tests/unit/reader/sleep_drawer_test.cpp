@@ -109,7 +109,6 @@ struct Fixture {
     display.levels = 4;
     display.Resize({.width = kWidth, .height = kHeight});
     EXPECT_TRUE(panel.Start());
-    panel.UseOwnPictures(own);
     panel.UsePictureRows(&pictures);
     EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
     EXPECT_EQ(storage.MakeDirectory("/pages"), bn::core::StorageStatus::kOk);
@@ -139,7 +138,7 @@ struct Fixture {
   }
 
   SleepDrawer::Page Page(std::uint16_t margin = kMargin) {
-    return {.bundle = bundle, .chapter = chapter, .pictures = pictures, .own = own, .margin = margin};
+    return {.bundle = bundle, .chapter = chapter, .pictures = pictures, .margin = margin};
   }
 
   // Steps until the drawer is done, each step with no time to spare, and
@@ -162,21 +161,17 @@ struct Fixture {
   }
 
   // How many of the panel's glyphs are characters of a font, and not the
-  // lines that the menu drawer draws as pictures of its own.
+  // lines that the menu drawer draws.
   std::size_t Glyphs() const {
-    return static_cast<std::size_t>(
-        std::ranges::count_if(panel.Glyphs(), [](const Placed& glyph) { return !glyph.own; }));
+    return static_cast<std::size_t>(std::ranges::count(panel.Glyphs(), Placed::Kind::kGlyph, &Placed::kind));
   }
 
   // Whether the list holds, glyph for glyph, the note titled "Asleep" whose text
   // is `text`. It draws that note to compare, which the list holds afterward.
   bool HoldsPlainPage(std::string_view text) {
     const std::vector<Placed> drawn(panel.Glyphs().begin(), panel.Glyphs().end());
-    menuDrawer.DrawNote("Asleep", text, panel, own, kMargin);
-    return std::ranges::equal(drawn, panel.Glyphs(), [](const Placed& a, const Placed& b) {
-      return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height && a.own == b.own &&
-             a.picture == b.picture;
-    });
+    menuDrawer.DrawNote("Asleep", text, panel, kMargin);
+    return std::ranges::equal(drawn, panel.Glyphs());
   }
 
   // Shows on the display what the list holds, and finishes each refresh at
@@ -222,7 +217,6 @@ struct Fixture {
   bn::test::FakeDisplay display;
   bn::hw::PlanePanel planes{display, clock};
   GlyphPanel panel{planes, clock, fonts};
-  std::vector<std::uint8_t> own = std::vector<std::uint8_t>(16384);
   bn::reader::MenuDrawer menuDrawer{setting, measure};
   bn::test::FakeStorage storage;
   std::array<std::uint8_t, 4096> buffer{};
@@ -260,8 +254,7 @@ TEST(SleepDrawer, CentersTheCoverInTheRoomAboveTheLineAndKeepsItOffTheLine) {
   // Where the line begins, and the height for the cover: from the margin to a
   // gap above the line.
   Fixture caption;
-  const std::int32_t line =
-      caption.menuDrawer.DrawCaption(SleepDrawer::kAsleepLine, caption.panel, caption.own, Fixture::kMargin);
+  const std::int32_t line = caption.menuDrawer.DrawCaption(SleepDrawer::kAsleepLine, caption.panel, Fixture::kMargin);
   const std::int32_t room = line - (line / 32) - Fixture::kMargin;
   ASSERT_GT(line / 32, 1);
   struct Cover {
@@ -402,7 +395,7 @@ TEST(SleepDrawer, SaysOnThePlainPageWhichBookAndChapterAreOpen) {
 
 TEST(SleepDrawer, PutsTheBandOverThePageThatTheListHolds) {
   Fixture fixture;
-  fixture.menuDrawer.DrawNote("Title", "Some words.", fixture.panel, fixture.own, Fixture::kMargin);
+  fixture.menuDrawer.DrawNote("Title", "Some words.", fixture.panel, Fixture::kMargin);
   const std::size_t page = fixture.Glyphs();
   ASSERT_EQ(page, Letters("Title Some words."));
   fixture.drawer.DrawBand(Fixture::kMargin);

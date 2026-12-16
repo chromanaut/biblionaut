@@ -32,6 +32,7 @@ add_library(bn_reader STATIC
   src/page_finder.cpp
   src/page_pictures.cpp
   src/pattern_viewer.cpp
+  src/screen_text.cpp
   src/settings_file.cpp
   src/shelf_importer.cpp
   src/sleep_drawer.cpp

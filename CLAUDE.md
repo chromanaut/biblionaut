@@ -42,7 +42,7 @@ Where to start:
 | Laying out text in lines and pages | `docs/hyphenation.md`, `docs/line-breaker.md`, `docs/paragraph-setter.md`, `docs/page-chooser.md`, `docs/chapter-pager.md`, `docs/face-setting.md`, `docs/line-placer.md`, `docs/pages.md` |
 | Fonts | `docs/fonts.md` |
 | Drawings and pictures | `docs/svg.md`, `docs/pictures.md`, `docs/picture-cache.md`, `docs/drawing-spool.md`, `docs/page-pictures.md` |
-| The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/menus.md`, `docs/controls.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
+| The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/menus.md`, `docs/screen-text.md`, `docs/controls.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
 | The parts of the book viewer | `docs/book-menu.md`, `docs/book-shelf.md`, `docs/shelf-importer.md`, `docs/import-ahead-chooser.md`, `docs/page-finder.md`, `docs/page-drawer.md`, `docs/sleep-drawer.md` |
 | The device checks and their desktop counterparts | `docs/building.md` (Firmwares that check one thing), `docs/book-walk.md`, `docs/book-check.md`, `docs/layout-check.md`, `docs/pages-check.md`, `docs/import-check.md` |
 | Traces, metrics, the diagnostic stream, crash reports | `docs/diagnostics.md` |
@@ -114,7 +114,7 @@ CTest runs it over `corpus/` as `e2e.Corpus`.
 Run it, with the `host-release` tools, over any larger collection of books that a change could affect.
 `e2e.CorpusCosts` compares the cost of importing and paging the books in `corpus/`, as the import check and the pages check count it, with the baseline `tests/corpus-costs.txt`.
 A change that moves a count rewrites the baseline in the same change (`tools/check-costs.py --rewrite`), and reviewers read its diff (`docs/costs.md`).
-`e2e.DrawnPages` compares a handful of pages of those books, drawn as the book viewer draws them, with the baseline in `tests/drawn-pages/`: their lines, each glyph's position, face and character, and a checksum of their pixels.
+`e2e.DrawnPages` compares a handful of pages of those books, and the reader's own screens, drawn as a device draws them, with the baseline in `tests/drawn-pages/`: their lines, each glyph's position, face and character, and a checksum of their pixels.
 A change that draws any of them differently rewrites the baseline in the same change (`tools/check-drawn-pages.py --rewrite`, `docs/drawn-pages.md`).
 
 ### The other checks

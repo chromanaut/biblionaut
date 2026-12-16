@@ -315,13 +315,13 @@ glyph 440 677 15 23 serif regular 30 U+0062
 glyph 457 683 15 17 serif regular 30 U+0065
 glyph 476 683 10 17 serif regular 30 U+0072
 glyph 487 683 15 24 serif regular 30 U+0067
-glyph 275 703 229 2 own
+glyph 275 703 229 2 ink 3
 glyph 86 736 4 5 serif regular 30 U+002E
 glyph 93 724 16 17 serif regular 30 U+006F
 glyph 113 724 10 17 serif regular 30 U+0072
 glyph 124 724 15 24 serif regular 30 U+0067
 glyph 143 736 4 5 serif regular 30 U+002E
-glyph 84 744 57 2 own
+glyph 84 744 57 2 ink 3
 glyph 167 719 9 22 serif regular 30 U+0049
 glyph 177 717 12 24 serif regular 30 U+0066
 glyph 204 724 16 24 serif regular 30 U+0079

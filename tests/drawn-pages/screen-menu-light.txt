@@ -1,0 +1,30 @@
+screen menu-light --device t5 --margin 8 --size 30
+image screen-menu-light.png: 540x960, t5, margin 8, 4 levels: glyphs 28, checksum 325e15c2
+glyph 461 22 17 18 serif bold 30 U+0042
+glyph 480 26 17 14 serif bold 30 U+0061
+glyph 498 26 15 14 serif bold 30 U+0063
+glyph 515 21 17 19 serif bold 30 U+006B
+glyph 8 22 17 18 serif bold 30 U+004C
+glyph 28 20 14 20 serif bold 30 U+0069
+glyph 45 26 17 20 serif bold 30 U+0067
+glyph 62 21 18 19 serif bold 30 U+0068
+glyph 81 22 16 18 serif bold 30 U+0074
+glyph 8 59 255 2 ink 3
+glyph 263 59 255 2 ink 3
+glyph 518 59 14 2 ink 3
+glyph 499 140 17 22 serif regular 30 U+0034
+glyph 517 140 15 22 serif regular 30 U+0030
+glyph 52 140 15 22 serif regular 30 U+0042
+glyph 71 145 10 17 serif regular 30 U+0072
+glyph 83 139 4 23 serif regular 30 U+0069
+glyph 91 145 15 24 serif regular 30 U+0067
+glyph 111 139 14 23 serif regular 30 U+0068
+glyph 127 141 11 21 serif regular 30 U+0074
+glyph 141 145 14 17 serif regular 30 U+006E
+glyph 158 145 15 17 serif regular 30 U+0065
+glyph 175 145 13 17 serif regular 30 U+0073
+glyph 189 145 13 17 serif regular 30 U+0073
+glyph 49 209 255 4 ink 3
+glyph 304 209 215 4 ink 3
+glyph 49 205 188 13 ink 3
+glyph 224 191 26 41 ink 3

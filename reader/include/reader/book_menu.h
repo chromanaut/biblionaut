@@ -176,9 +176,9 @@ class BookMenu final : private MenuSource {
   Took Take(const BookPress& press) noexcept;
 
   // Draws the list that the menu shows, or the light's page, into `panel`
-  // with `drawer`, as MenuDrawer::Draw() does: `own` and `margin` are its.
-  // The menu must be open.
-  void Draw(MenuDrawer& drawer, GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin) noexcept;
+  // with `drawer`, `margin` in from each edge of the page, as
+  // MenuDrawer::Draw() does. The menu must be open.
+  void Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin) noexcept;
   // Logs what Draw() drew: the list's title, how many items it has and
   // where its mark is, or the light's position.
   void LogShown() noexcept;

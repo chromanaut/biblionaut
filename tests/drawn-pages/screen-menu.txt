@@ -1,0 +1,65 @@
+screen menu --device x4 --margin 8 --size 30
+image screen-menu.png: 480x800, x4, margin 8, 4 levels: glyphs 63, checksum 3c340da8
+glyph 8 22 18 18 serif bold 30 U+004D
+glyph 27 26 16 14 serif bold 30 U+0065
+glyph 44 26 18 14 serif bold 30 U+006E
+glyph 62 26 18 14 serif bold 30 U+0075
+glyph 8 59 255 2 ink 3
+glyph 263 59 209 2 ink 3
+glyph 8 144 13 13 ink 3
+glyph 52 140 12 22 serif regular 30 U+0046
+glyph 66 145 16 17 serif regular 30 U+006F
+glyph 86 145 14 17 serif regular 30 U+006E
+glyph 102 141 11 21 serif regular 30 U+0074
+glyph 115 145 4 17 serif regular 30 U+003A
+glyph 130 145 13 17 serif regular 30 U+0073
+glyph 144 145 15 17 serif regular 30 U+0065
+glyph 163 145 10 17 serif regular 30 U+0072
+glyph 175 139 4 23 serif regular 30 U+0069
+glyph 181 138 12 24 serif regular 30 U+0066
+glyph 191 158 5 8 serif regular 30 U+002C
+glyph 209 145 23 17 serif regular 30 U+006D
+glyph 235 145 15 17 serif regular 30 U+0065
+glyph 252 139 15 23 serif regular 30 U+0064
+glyph 271 139 4 23 serif regular 30 U+0069
+glyph 280 145 14 17 serif regular 30 U+0075
+glyph 299 145 23 17 serif regular 30 U+006D
+glyph 49 201 20 22 serif regular 30 U+0041
+glyph 71 200 3 23 serif regular 30 U+006C
+glyph 78 200 4 23 serif regular 30 U+0069
+glyph 86 206 15 24 serif regular 30 U+0067
+glyph 106 206 14 17 serif regular 30 U+006E
+glyph 125 206 23 17 serif regular 30 U+006D
+glyph 151 206 15 17 serif regular 30 U+0065
+glyph 170 206 14 17 serif regular 30 U+006E
+glyph 186 202 11 21 serif regular 30 U+0074
+glyph 199 206 4 17 serif regular 30 U+003A
+glyph 216 200 3 23 serif regular 30 U+006C
+glyph 222 206 15 17 serif regular 30 U+0065
+glyph 238 199 12 24 serif regular 30 U+0066
+glyph 248 202 11 21 serif regular 30 U+0074
+glyph 50 262 15 22 serif regular 30 U+0053
+glyph 68 261 3 23 serif regular 30 U+006C
+glyph 74 267 15 17 serif regular 30 U+0065
+glyph 91 267 15 17 serif regular 30 U+0065
+glyph 110 267 15 24 serif regular 30 U+0070
+glyph 135 267 13 17 serif regular 30 U+0073
+glyph 149 267 13 17 serif regular 30 U+0063
+glyph 165 267 10 17 serif regular 30 U+0072
+glyph 175 267 15 17 serif regular 30 U+0065
+glyph 192 267 15 17 serif regular 30 U+0065
+glyph 211 267 14 17 serif regular 30 U+006E
+glyph 229 267 4 17 serif regular 30 U+003A
+glyph 243 263 11 21 serif regular 30 U+0074
+glyph 257 261 14 23 serif regular 30 U+0068
+glyph 274 267 15 17 serif regular 30 U+0065
+glyph 299 267 13 17 serif regular 30 U+0063
+glyph 314 267 16 17 serif regular 30 U+006F
+glyph 331 267 16 17 serif regular 30 U+0076
+glyph 347 267 15 17 serif regular 30 U+0065
+glyph 366 267 10 17 serif regular 30 U+0072
+glyph 52 323 15 22 serif regular 30 U+0042
+glyph 70 328 16 17 serif regular 30 U+006F
+glyph 88 328 16 17 serif regular 30 U+006F
+glyph 108 322 14 23 serif regular 30 U+006B
+glyph 122 328 13 17 serif regular 30 U+0073

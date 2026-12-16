@@ -20,7 +20,7 @@ To run the checks locally:
 | Both builds as CI's Linux jobs build them: GCC 14 on Ubuntu, in Docker | `tools/linux-check.sh` (`--tests`, or arguments for `ctest`, also runs their tests) |
 | The fuzz targets, run over the inputs kept for them | Part of each of the three above; `ctest --preset host -R '^fuzz'` runs them alone |
 | The cost of importing the books in `corpus/` and laying them out in pages, compared with the baseline | Part of each of the three above (`e2e.CorpusCosts`); `tools/check-costs.py --rewrite` rewrites the baseline when a change moves a count ([What the real books cost](costs.md)) |
-| A handful of pages of the books in `corpus/`, drawn as a device draws them, compared with the baseline | Part of each of the three above (`e2e.DrawnPages`); `tools/check-drawn-pages.py --rewrite` rewrites the baseline when a change draws a page differently ([Drawn pages](drawn-pages.md)) |
+| A handful of pages of the books in `corpus/`, and the reader's screens, drawn as on a device, compared with the baseline | Part of each of the three above (`e2e.DrawnPages`); `tools/check-drawn-pages.py --rewrite` rewrites it when a change draws one differently ([Drawn pages and screens](drawn-pages.md)) |
 | The desktop application with its window, and its end-to-end test (CI runs it on macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | The tests that start threads, with ThreadSanitizer ([Two tasks at once](#two-tasks-at-once)) | `cmake --preset threads && cmake --build --preset threads && ctest --preset threads` |
 | Formatting | `tools/check-format.sh` (`--fix` rewrites files) |
@@ -243,7 +243,7 @@ A CI job starts from a clean checkout.
 So before its tests, each host build restores from GitHub's cache the newest times file it saved (`test-times-` and the system and the preset), and saves it again after them, whether they passed or not, as it does the downloads ([CI's downloads](#cis-downloads)).
 Deleting the caches whose names begin with `test-times-` starts the times afresh.
 So that tests can run side by side, each test writes only files that no other test writes, in its own directory or under its own names.
-When a host build's tests fail, the job uploads the pages that `e2e.DrawnPages` found drawn differently, with their images, as an artifact of the run (`drawn-pages-` and the system and the preset, [Drawn pages](drawn-pages.md)).
+When a host build's tests fail, the job uploads the pages that `e2e.DrawnPages` found drawn differently, with their images, as an artifact of the run (`drawn-pages-` and the system and the preset, [Drawn pages and screens](drawn-pages.md)).
 
 ## Fuzzing
 

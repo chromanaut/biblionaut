@@ -215,14 +215,14 @@ TEST(GlyphPanel, DrawsAPictureFromTheOwnersBytesTheWayItDrawsAGlyph) {
   panel.PlaceOwn(1, 0, 2, 40, 20);
   panel.PlaceOwn(1, 4, 2, panel.PageWidth(), 20);
   ASSERT_EQ(panel.Glyphs().size(), 2U);
-  EXPECT_TRUE(panel.Glyphs()[0].own);
+  EXPECT_EQ(panel.Glyphs()[0].kind, GlyphPanel::Placed::Kind::kOwn);
   EXPECT_EQ(panel.Glyphs()[0].x, 10);
   EXPECT_EQ(panel.Glyphs()[0].y, 20);
   EXPECT_EQ(panel.Glyphs()[0].width, 4);
   EXPECT_EQ(panel.Glyphs()[0].height, 2);
   // Beside a glyph of the fonts image.
   panel.Place(fixture.letter, 50, 30);
-  EXPECT_FALSE(panel.Glyphs()[2].own);
+  EXPECT_EQ(panel.Glyphs()[2].kind, GlyphPanel::Placed::Kind::kGlyph);
   panel.Show(GlyphPanel::Change::kAnew);
   EXPECT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(fixture.display.LevelAt(10, 20), 0);
@@ -827,6 +827,124 @@ TEST(GlyphPanel, DrawsAPicturesRowsWhereItWasPlacedWhicheverWayThePanelIsTurned)
   }
 }
 
+TEST(GlyphPanel, FillsAndInvertsRectanglesWhereTheyWerePlacedWhicheverWayThePanelIsTurned) {
+  for (const bn::core::PanelTurn turn : {bn::core::PanelTurn::kNone, bn::core::PanelTurn::kHalf,
+                                         bn::core::PanelTurn::kClockwise, bn::core::PanelTurn::kAnticlockwise}) {
+    Fixture fixture(turn);
+    GlyphPanel& panel = fixture.panel;
+    // Rectangles in each level of ink, across the edges of bands and bytes. The
+    // second lies partly over the first, and the last partly off the page.
+    panel.PlaceInk({.left = 3, .top = 5, .width = 17, .height = 20}, 2);
+    panel.PlaceInk({.left = 10, .top = 15, .width = 21, .height = 4}, 1);
+    panel.PlaceInk({.left = -4, .top = 30, .width = 9, .height = 3});
+    // An inverted one, over parts of the first two and over paper.
+    panel.Invert({.left = 15, .top = 10, .width = 12, .height = 25});
+    panel.Show(Change::kAnew);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown) << int{std::to_underlying(turn)};
+    const auto in = [](std::size_t at, std::size_t from, std::size_t length) {
+      return at >= from && at < from + length;
+    };
+    for (std::size_t y = 0; y < panel.PageHeight(); ++y) {
+      for (std::size_t x = 0; x < panel.PageWidth(); ++x) {
+        std::uint8_t ink = 0;
+        if (in(x, 3, 17) && in(y, 5, 20)) {
+          ink = 2;
+        } else if (in(x, 10, 21) && in(y, 15, 4)) {
+          ink = 1;
+        } else if (in(x, 0, 5) && in(y, 30, 3)) {
+          ink = 3;
+        }
+        if (in(x, 15, 12) && in(y, 10, 25)) {
+          ink = static_cast<std::uint8_t>(3 - ink);
+        }
+        const auto [px, py] = OnPanel(turn, panel.PageWidth(), panel.PageHeight(), x, y);
+        ASSERT_EQ(fixture.display.LevelAt(px, py), LevelFor(ink))
+            << "turn " << int{std::to_underlying(turn)} << " at " << x << "," << y;
+      }
+    }
+  }
+}
+
+TEST(GlyphPanel, InvertsWhatWasPlacedBeforeARectangleAndNotWhatIsPlacedAfterItOrAPicture) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  Pictures pictures;
+  panel.UsePictureRows(&pictures);
+  // A letter in full ink from 4,10 to 12,20 and one in light ink beside it,
+  // both in an inverted rectangle: paper and dark gray on black.
+  panel.Place(fixture.letter, 4, 20);
+  panel.Place(fixture.gray, 14, 20);
+  ASSERT_TRUE(panel.PlacePicture(3, 40, 8, 4, 4));
+  panel.Invert({.left = 0, .top = 8, .width = 48, .height = 14});
+  // Ink placed afterward stays ink.
+  panel.PlaceInk({.left = 4, .top = 10, .width = 2, .height = 2}, 1);
+  panel.Show(Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(fixture.display.LevelAt(8, 15), LevelFor(0));
+  EXPECT_EQ(fixture.display.LevelAt(16, 15), LevelFor(2));
+  EXPECT_EQ(fixture.display.LevelAt(30, 15), LevelFor(3));
+  EXPECT_EQ(fixture.display.LevelAt(4, 10), LevelFor(1));
+  EXPECT_EQ(fixture.display.LevelAt(8, 7), LevelFor(0));
+  EXPECT_EQ(fixture.display.LevelAt(50, 15), LevelFor(0));
+  // The picture goes over the inverted rectangle, which is black already, as
+  // the darker ink.
+  EXPECT_EQ(fixture.display.LevelAt(40, 8), LevelFor(3));
+  // Inverted again, the page is as it was.
+  panel.Clear();
+  panel.Place(fixture.letter, 4, 20);
+  panel.Invert({.left = 0, .top = 8, .width = 48, .height = 14});
+  panel.Invert({.left = 0, .top = 8, .width = 48, .height = 14});
+  panel.Show(Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(fixture.display.LevelAt(8, 15), LevelFor(3));
+  EXPECT_EQ(fixture.display.LevelAt(30, 15), LevelFor(0));
+}
+
+TEST(GlyphPanel, KeepsARectangleLargerThanAPieceInPiecesThatDoNotOverlap) {
+  Fixture fixture;
+  fixture.display.Resize({.width = 600, .height = 300});
+  GlyphPanel panel(fixture.planes, fixture.clock, fixture.fonts);
+  ASSERT_TRUE(panel.Start());
+  // Past every edge of the page: the pieces cover the page and no more.
+  panel.Invert({.left = -20, .top = -20, .width = 700, .height = 400});
+  ASSERT_EQ(panel.Glyphs().size(), 6U);
+  std::size_t pixels = 0;
+  for (const GlyphPanel::Placed& piece : panel.Glyphs()) {
+    EXPECT_EQ(piece.kind, GlyphPanel::Placed::Kind::kInvert);
+    EXPECT_LE(piece.x + piece.width, 600);
+    EXPECT_LE(piece.y + piece.height, 300);
+    pixels += std::size_t{piece.width} * piece.height;
+  }
+  EXPECT_EQ(pixels, 600U * 300U);
+  // Where two pieces overlapped, they would show paper.
+  panel.Show(Change::kAnew);
+  for (int turn = 0; turn < 1000 && !panel.Idle(); ++turn) {
+    fixture.display.busy = false;
+    static_cast<void>(panel.Tick(fixture.clock.NowUs() + 1000, false));
+  }
+  ASSERT_TRUE(panel.Idle());
+  for (std::size_t y = 0; y < 300; ++y) {
+    for (std::size_t x = 0; x < 600; ++x) {
+      ASSERT_EQ(fixture.display.LevelAt(x, y), LevelFor(3)) << x << "," << y;
+    }
+  }
+}
+
+TEST(GlyphPanel, KeepsNoRectangleWithNothingToDraw) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  panel.PlaceInk({.left = 5, .top = 5, .width = 0, .height = 4});
+  panel.PlaceInk({.left = 5, .top = 5, .width = 4, .height = -1});
+  panel.PlaceInk({.left = 5, .top = 5, .width = 4, .height = 4}, 0);
+  panel.PlaceInk({.left = 64, .top = 5, .width = 4, .height = 4});
+  panel.Invert({.left = 5, .top = -4, .width = 4, .height = 4});
+  EXPECT_TRUE(panel.Glyphs().empty());
+  // A level past black is black.
+  panel.PlaceInk({.left = 5, .top = 5, .width = 4, .height = 4}, 9);
+  ASSERT_EQ(panel.Glyphs().size(), 1U);
+  EXPECT_EQ(panel.Glyphs()[0].ink, GlyphPanel::kBlack);
+}
+
 TEST(GlyphPanel, RequestsAPicturesRowsInTheOrderOfThePagesRowsEachOncePerPass) {
   for (const bn::core::PanelTurn turn : {bn::core::PanelTurn::kNone, bn::core::PanelTurn::kHalf,
                                          bn::core::PanelTurn::kClockwise, bn::core::PanelTurn::kAnticlockwise}) {
@@ -1026,6 +1144,20 @@ TEST(GlyphPanel, LeavesOutWhatReachesARowAndBelowAndCutsAPictureShortThere) {
     EXPECT_LT(asked.y, 8U);
   }
   EXPECT_FALSE(pictures.asked.empty());
+}
+
+TEST(GlyphPanel, CutsARectangleShortWhereItLeavesOutTheRowsFromThereDown) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  panel.PlaceInk({.left = 2, .top = 10, .width = 4, .height = 5});
+  panel.PlaceInk({.left = 10, .top = 10, .width = 4, .height = 20});
+  panel.Invert({.left = 20, .top = 19, .width = 4, .height = 20});
+  panel.PlaceInk({.left = 30, .top = 20, .width = 4, .height = 5});
+  panel.LeaveOutFrom(20);
+  ASSERT_EQ(panel.Glyphs().size(), 3U);
+  EXPECT_EQ(panel.Glyphs()[0].height, 5);
+  EXPECT_EQ(panel.Glyphs()[1].height, 10);
+  EXPECT_EQ(panel.Glyphs()[2].height, 1);
 }
 
 }  // namespace

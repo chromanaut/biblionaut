@@ -1,0 +1,47 @@
+screen controls --device x3 --margin 24 --size 26
+image screen-controls.png: 528x792, x3, margin 24, 4 levels: glyphs 45, checksum fd100a7c
+glyph 25 36 14 15 serif bold 26 U+0043
+glyph 41 39 14 12 serif bold 26 U+006F
+glyph 56 39 16 12 serif bold 26 U+006E
+glyph 73 36 14 15 serif bold 26 U+0074
+glyph 89 39 14 12 serif bold 26 U+0072
+glyph 105 39 14 12 serif bold 26 U+006F
+glyph 121 34 13 17 serif bold 26 U+006C
+glyph 138 39 12 12 serif bold 26 U+0073
+glyph 24 67 255 2 ink 3
+glyph 279 67 225 2 ink 3
+glyph 491 137 13 18 serif regular 26 U+0030
+glyph 61 137 11 18 serif regular 26 U+004C
+glyph 73 136 4 19 serif regular 26 U+0069
+glyph 79 141 14 20 serif regular 26 U+0067
+glyph 97 136 12 19 serif regular 26 U+0068
+glyph 111 138 9 17 serif regular 26 U+0074
+glyph 59 196 255 3 ink 3
+glyph 314 196 179 3 ink 3
+glyph 48 180 22 35 ink 3
+glyph 24 296 11 11 ink 3
+glyph 491 293 13 18 serif regular 26 U+0033
+glyph 59 293 24 18 serif regular 26 U+0057
+glyph 84 297 12 14 serif regular 26 U+0061
+glyph 100 297 9 14 serif regular 26 U+0072
+glyph 111 297 21 14 serif regular 26 U+006D
+glyph 134 294 9 17 serif regular 26 U+0074
+glyph 145 292 12 19 serif regular 26 U+0068
+glyph 59 352 255 3 ink 3
+glyph 314 352 179 3 ink 3
+glyph 59 348 130 11 ink 3
+glyph 178 336 22 35 ink 3
+glyph 490 449 14 18 serif regular 26 U+0034
+glyph 60 449 15 18 serif regular 26 U+0043
+glyph 77 453 14 14 serif regular 26 U+006F
+glyph 94 453 12 14 serif regular 26 U+006E
+glyph 108 450 9 17 serif regular 26 U+0074
+glyph 119 453 9 14 serif regular 26 U+0072
+glyph 128 453 12 14 serif regular 26 U+0061
+glyph 142 453 11 14 serif regular 26 U+0073
+glyph 154 450 9 17 serif regular 26 U+0074
+glyph 59 508 255 3 ink 3
+glyph 314 508 179 3 ink 3
+glyph 59 504 255 11 ink 3
+glyph 314 504 179 11 ink 3
+glyph 482 492 22 35 ink 3

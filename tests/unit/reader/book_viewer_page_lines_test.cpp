@@ -147,6 +147,25 @@ TEST(BookViewer, LeavesOutWhatItHasNoTitleOrLevelFor) {
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0) + kLineRoom), (std::vector<int>{24, 39}));
 }
 
+TEST(BookViewer, WritesTheLinesInTheTypefaceTheReaderChoseWhateverTheBooksBodyIsIn) {
+  for (const bn::epub::CssFamilyClass body : {bn::epub::CssFamilyClass::kSerif, bn::epub::CssFamilyClass::kSans}) {
+    Fixture fixture;
+    fixture.pageLines = true;
+    fixture.image = ImageWithDigits();
+    BookBlock block;
+    block.pieces = {BookStyle(RunOf(0, body)), BookText("xx xx")};
+    fixture.Book("book", {{.imported = true, .blocks = {block}}}, 700, {}, {},
+                 {.title = "a book", .contents = {{.depth = 0, .document = 0, .id = "", .label = "one"}}});
+    fixture.Start();
+    fixture.Settle();
+    // The reader reads in the serif, whose letters are a pixel shorter than the
+    // sans's. Text in the sans would have its tops a pixel higher.
+    EXPECT_EQ(fixture.LeftsAt(kHeadTop).size(), 5U) << int{std::to_underlying(body)};
+    EXPECT_TRUE(fixture.LeftsAt(kHeadTop - 1).empty()) << int{std::to_underlying(body)};
+    EXPECT_FALSE(fixture.LeftsAt(kFootTop).empty()) << int{std::to_underlying(body)};
+  }
+}
+
 TEST(BookViewer, TitlesAPageWithTheLastEntryOfItsChapterPlacedAtOrBeforeIt) {
   // Three entries in the first chapter: one at its start, and two at an id in
   // its thirteenth paragraph, the second nested in the first. The second

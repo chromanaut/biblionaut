@@ -281,6 +281,7 @@ bn_add_unit_test(reader_tests
     unit/reader/page_finder_test.cpp
     unit/reader/page_pictures_test.cpp
     unit/reader/pattern_viewer_test.cpp
+    unit/reader/screen_text_test.cpp
     unit/reader/settings_file_test.cpp
     unit/reader/shelf_importer_test.cpp
     unit/reader/sleep_drawer_test.cpp
@@ -739,8 +740,8 @@ if(Python3_Interpreter_FOUND)
         ${CMAKE_CURRENT_BINARY_DIR}/book_characters)
     set_tests_properties(e2e.BookCharacters PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-    # A handful of pages of the books in corpus/, drawn by bn-pages --image
-    # in an image of the same fonts, against the baseline in
+    # A handful of pages of the books in corpus/, and the reader's screens,
+    # drawn by bn-pages in images of the same fonts, against the baseline in
     # tests/drawn-pages/: their lines, their glyphs and a checksum of their
     # pixels (docs/drawn-pages.md).
     add_test(

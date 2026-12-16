@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <string_view>
 
 #include "core/clock.h"
@@ -50,14 +49,12 @@ class SleepDrawer final {
 
   // What it draws from and with, all of which the caller keeps: the book's
   // bundle, open or not; the chapter that is open, if one is; the page's
-  // pictures, which know the book (PagePictures::Book()); the panel's own
-  // pictures, for the line and the plain page (MenuDrawer); and the page's
+  // pictures, which know the book (PagePictures::Book()); and the page's
   // margin.
   struct Page {
     epub::Bundle& bundle;
     std::optional<std::size_t> chapter;
     PagePictures& pictures;
-    std::span<std::uint8_t> own;
     std::uint16_t margin = 0;
   };
 

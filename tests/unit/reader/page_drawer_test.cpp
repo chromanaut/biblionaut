@@ -205,7 +205,7 @@ TEST(PageDrawer, ReportsWhereThePagesFirstBlockBeganInTheSource) {
   EXPECT_EQ(fixture.drawer.Source(), 100U);
   EXPECT_EQ(fixture.panel.Glyphs().size(), 12U);
   const PageDrawer::LeftOut& left = fixture.drawer.Left();
-  EXPECT_EQ(left.letters + left.markers + left.rules + left.lines + left.pictures, 0U);
+  EXPECT_EQ(left.letters + left.markers + left.pictures, 0U);
 }
 
 }  // namespace

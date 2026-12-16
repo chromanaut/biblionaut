@@ -171,7 +171,6 @@ struct Page {
     display.levels = 4;
     display.Resize({.width = kWidth, .height = kHeight});
     EXPECT_TRUE(panel.Start());
-    panel.UseOwnPictures(own);
   }
 
   // Draws the menu at `size` from now on.
@@ -184,7 +183,7 @@ struct Page {
     EXPECT_TRUE(setting.Choose(choices));
   }
 
-  void Draw(BookMenu& menu) { menu.Draw(drawer, panel, own, kMargin); }
+  void Draw(BookMenu& menu) { menu.Draw(drawer, panel, kMargin); }
 
   // A point of the page, `x` across and `y` down in pixels, in thousandths
   // of the page, as a touch reports it: the least thousandths that come back
@@ -200,7 +199,6 @@ struct Page {
   bn::test::FakeDisplay display;
   bn::hw::PlanePanel planes{display, clock};
   bn::reader::GlyphPanel panel{planes, clock, fonts};
-  std::vector<std::uint8_t> own = std::vector<std::uint8_t>(16384);
   bn::reader::MenuDrawer drawer{setting, measure};
 };
 
@@ -321,7 +319,7 @@ TEST(BookMenu, ShowsASampleParagraphBelowTheSizesAndBelowNoOtherList) {
   const auto textFrom = [&page](std::int32_t top) {
     std::size_t found = 0;
     for (const bn::reader::GlyphPanel::Placed& glyph : page.panel.Glyphs()) {
-      found += !glyph.own && glyph.y >= top ? 1U : 0U;
+      found += glyph.kind == bn::reader::GlyphPanel::Placed::Kind::kGlyph && glyph.y >= top ? 1U : 0U;
     }
     return found;
   };

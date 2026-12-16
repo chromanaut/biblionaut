@@ -19,7 +19,7 @@ The document of the piece that a program runs describes that program.
 | `bn-gif` | `tools/gif` | Reads a GIF picture the way the firmware does | [Pictures](pictures.md#gif) |
 | `bn-hyphen` | `tools/hyphen` | Builds a language's hyphenation table, and hyphenates words with one | [Hyphenation](hyphenation.md) |
 | `bn-lines` | `tools/lines` | Lays out text in lines the way the firmware does | [The paragraph setter](paragraph-setter.md) |
-| `bn-pages` | `tools/pages` | Lays out a chapter of a bundle in pages with the bundle format's reader and the firmware's layout, in the made-up face or a fonts image's faces; prints the pages as text, or draws one as a device shows it | [A chapter in pages](pages.md), [The face setting](face-setting.md) |
+| `bn-pages` | `tools/pages` | Lays out a chapter of a bundle in pages with the bundle format's reader and the firmware's layout, in the made-up face or a fonts image's faces; prints the pages, or draws one or a screen of the reader as a device shows it | [A chapter in pages](pages.md), [The face setting](face-setting.md) |
 | `bn-font` | `tools/font` | Builds the fonts image that the firmware draws text from | [Fonts](fonts.md) |
 
 The scripts:
@@ -29,7 +29,7 @@ The scripts:
 | `tools/bn-symbolize` | Translates the addresses in a crash report into functions and source lines | [Diagnostics](diagnostics.md#crash-reports) |
 | `tools/check-books.py` | Runs the tools over a folder of real books, and compares each tool's output with Python's reading of the same book | [Real books](real-books.md) |
 | `tools/check-costs.py` | Runs the import check and the pages check in the desktop application over the books in `corpus/`, and compares their counts with the baseline, or writes the baseline | [What the real books cost](costs.md) |
-| `tools/check-drawn-pages.py` | Draws a handful of pages of the books in `corpus/` with `bn-pages --image`, and compares them with the baseline, or writes the baseline | [Drawn pages](drawn-pages.md) |
+| `tools/check-drawn-pages.py` | Draws a handful of pages of the books in `corpus/`, and the reader's screens, with `bn-pages`, and compares them with the baseline, or writes the baseline | [Drawn pages and screens](drawn-pages.md) |
 | `tools/check-deps.py` | Compares each pinned dependency with its project's newest release, and fails if one is behind | [Checks](checks.md#dependencies) |
 | `tools/layout-text.py` | Writes books' paragraphs to a file for the layout check | [Timing layout on a device](layout-check.md) |
 | `tools/fuzz.py` | Builds the fuzz targets with a fuzzing engine, and runs them | [Fuzzing](fuzzing.md) |

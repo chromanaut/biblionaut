@@ -1,7 +1,7 @@
 # A chapter in pages
 
 `bn-pages` (`tools/pages`) lays out a chapter of a bundle in pages and prints the pages as text.
-It can also draw a page as the book viewer draws it on a device, without the lines above and below the page's text.
+It can also draw a page as the book viewer draws it on a device, without the lines above and below the page's text, and draw the reader's own screens, such as the lists of its menu.
 The pages are the pager's ([The chapter pager](chapter-pager.md)): the pager reads the chapter through the segment reader ([Segments](segment.md)), the paragraph setter lays out each block in lines ([The paragraph setter](paragraph-setter.md)), and the page chooser chooses the pages among those lines ([The page chooser](page-chooser.md)).
 The tool adds three things:
 
@@ -317,7 +317,9 @@ The tool names what the glyph is by the face of the image that it belongs to (ro
 
 - `U+` and the number of the character that the face draws the glyph for;
 - `#` and the glyph's number among the face's glyphs, for a glyph that stands for no character of the Basic Multilingual Plane in its face, such as a ligature that some fonts have for letters that no single character represents;
-- `own`, for a picture that the drawer made itself, such as a capital, a marker or a line of ink.
+- `own`, for a picture that the drawer made itself, such as a capital or a marker;
+- `ink` and the level, from 1 for light gray to 3 for black, for a rectangle of ink, such as a rule or the line under a link, in pieces of at most 255 by 255 pixels;
+- `inverted`, for a piece of a rectangle that inverts what is under it.
 
 Below are the first page of the chapter above, drawn on the X4 with the application's default margin and ragged lines (`page alice.bundle 2 start --fonts fonts.bnfn --table american_english.bnhy --justify ragged --image alice.png --glyphs`), and a page with a picture whose EPUB is not beside the bundle:
 
@@ -333,7 +335,33 @@ image nobook.png: 480x800, x4, margin 8, 4 levels: glyphs 317, pictures 0 of 1, 
 picture 7, 71x75: not shown, the viewer did not find its EPUB
 ```
 
-`e2e.DrawnPages` checks every change against a baseline of a handful of pages of the books in `corpus/`, drawn this way ([Drawn pages](drawn-pages.md)).
+`e2e.DrawnPages` checks every change against a baseline of a handful of pages of the books in `corpus/`, drawn this way ([Drawn pages and screens](drawn-pages.md)).
+
+## Drawing a screen
+
+`bn-pages screen NAME --fonts IMAGE --image FILE` draws one of the reader's own screens as a device shows it, and writes it to FILE as a PNG.
+It needs no bundle.
+The reader's own code draws the screen, from the lists of the book viewer's menu ([The book viewer's menu](book-menu.md)) to the glyph panel; the tool makes up only the books on the card, what the reader has chosen, and the words of the note and of the lines around a page.
+
+| Screen | What it shows |
+|---|---|
+| `menu`, `menu-sizes`, `menu-books` | The menu's top list, the sizes with their sample paragraph, and more books than fit on a page |
+| `menu-light` | The page for the front light, on a device that has one |
+| `controls` | A page of three sliders ([Controls](controls.md)) |
+| `note` | A note whose title and text each take several lines |
+| `page-lines` | The lines above and below a page, on a page with no text |
+| `sleep-caption`, `sleep-band` | The line under a book's cover, and the band over a page, while the device sleeps |
+
+`--device`, `--margin`, `--size`, `--face` and `--glyphs` mean what they mean for a page, with the same defaults.
+A device with a touch panel, such as the T5, has the screens as they are once a finger has touched it, with Back in the title bar.
+The tool prints the image's line as it does for a page, without the count of pictures.
+Given a name that it does not know, it lists the screens.
+
+```
+image sizes.png: 480x800, x4, margin 8, 4 levels: glyphs 209, checksum a9868f73
+glyph 10 22 14 18 serif bold 30 U+0053
+...
+```
 
 ## Tests
 

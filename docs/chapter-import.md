@@ -199,7 +199,7 @@ It counts each drawing that had text, a line end or a rule in it, or no picture,
   It leaves a picture that shares its line with anything in that line: with text, such as a caption, or with another picture.
   The importer does not know a picture's size while it reads the text, so it cannot tell a large picture that shares its line from a small one that belongs there.
 
-To know that a block holds nothing but its picture, or that a picture is alone on its line, the importer holds the picture back until what follows settles the question, just as it holds back a block's first characters for a drop cap (below).
+To know that a block holds nothing but its picture, or that a picture is alone on its line, the importer holds the picture back until what follows settles the question ([What the importer holds back](#what-the-importer-holds-back)).
 
 ## Ids
 
@@ -266,6 +266,25 @@ The block records the count in two bits of its "breaking and the rest" field (`k
 A picture counts as one.
 A letter here is one of the Latin, Greek or Cyrillic alphabets (U+0041 to U+024F, U+0370 to U+052F and U+1E00 to U+1FFF, excluding the signs among them), and for a first letter's style, a digit as well.
 A quotation mark here is a single or double quotation mark, a guillemet, or the inverted mark that opens a Spanish question or exclamation.
+
+## What the importer holds back
+
+The importer reads the document once, so in some places it cannot tell how to write something until it has read what follows.
+There it holds back a block's first characters, or one picture, and records what it waits for (`Waiting`).
+It waits for one thing at a time, in one of five states:
+
+| State | Where | What it holds | What it waits for |
+|---|---|---|---|
+| `kLetter` | In a block whose first letter has its own style | The quotation marks before the letter | The letter |
+| `kFloated` | In a block that begins with floated text | The characters, or the picture, of the floated text | The end of the floated text |
+| `kAlone` | In a paragraph or a heading | Nothing, and then the picture that begins it | Anything else in the block |
+| `kNextBlock` | Between two blocks | The picture that was all of a floated block | The next block |
+| `kRestOfLine` | In a paragraph or a heading, at the start of a line after its first | The picture that begins the line | What follows the picture on the line |
+
+In the first three states, the writer has not begun the block, because the block's kind or its drop cap depends on what the importer waits for.
+A block begins in one of them, or in none if it is a rule, an ordinary list item or cell, or a paragraph that takes the picture held in `kNextBlock` as its drop cap.
+From `kAlone`, the importer passes to `kNextBlock` if the block ends with nothing in it but a picture that may be the next paragraph's drop cap.
+After a picture that it wrote as a block because it was alone on its line, it returns to `kAlone` for the rest of the element, since the next line may hold only a picture too.
 
 ## Where a block begins
 
@@ -499,7 +518,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   It also covers the sizes that the importer reads after it finishes the document, with no file, an unreadable file, a picture too large, a chapter cut short, and no sizer.
   For links, it covers links to other chapters, to places in their own document, out of the book, and to files that are not chapters, and links when the caller passes no `BookChapters`.
   It covers each way a link is a note reference, some links that are not note references, white space at a link's edges, and a place name too long to keep.
-  It also covers a link around blocks, inside another link, with nothing shown in it, around a picture that stands alone or is inline, and around or inside a drop cap.
+  It also covers a link around blocks, inside another link, right after another that the importer still holds, with nothing shown in it, around a picture that stands alone or is inline, and around or inside a drop cap.
   For paragraphs longer than a block, it covers cuts after a sentence end, at a space where no sentence ends, after a Chinese full stop and what closes after it, between two characters where there is no other place, and after a line end, in both collapsed and `pre` text.
   It also checks that a new block begins in the style of its text, and that a cut falls neither inside a link nor after an id, except where nothing else will do.
   It checks that a continuing block in a list item has the paragraph's record, except for what only the paragraph's first block has, and that a continuing block in a table cell stays in its cell and row.
@@ -510,7 +529,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
 - `tests/unit/epub/import_reason_test.cpp` checks each reason's name.
 - `tests/unit/epub/package_test.cpp` checks the numbers that `PackagePictures` and `PackageChapters` return, and `tests/unit/reader/import_check_test.cpp` checks that `BundlePictures` opens each picture by the number that the bundle records.
 - `e2e.ImportTool` (`tests/e2e/import_tool.py`) works out each chapter of a book a second time in Python, by a different method.
-  The firmware's code reads a document once, and holds back only a space, a few bytes of white space, a block's first characters, a paragraph's first picture, and a letter with the marks after it.
+  The firmware's code reads a document once, and holds back only a space, a few bytes of white space, a block's first characters, one picture, and a letter with the marks after it.
   The test instead keeps the whole document, gathers everything in a block into one list, and derives its answers from the list.
   It composes each run of text between two tags as the sample code of UAX #15 does, with Python's own Unicode data.
   It cases text as `text-transform` asks, with Python's own case mapping of each character, and tells the words for `capitalize` by Unicode's categories of characters.

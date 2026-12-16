@@ -441,13 +441,25 @@ class ChapterImporter final : private XmlHandler {
     kFinish,     // Writing the directory.
     kDone,
   };
-  // A block that DocumentBlocks has begun and the writer has not. It waits for
-  // its first characters, which show whether it begins with a drop cap.
+  // What the importer waits for before it writes what it holds. It waits for
+  // one thing at a time, and holds either the characters or the one picture
+  // that the wait is about.
   enum class Waiting : std::uint8_t {
+    // For nothing: it holds neither characters nor a picture.
     kNothing,
-    kLetter,   // For the first letter, which has its own style.
-    kFloated,  // For the end of the floated text it begins with.
-    kAlone,    // For whether it holds nothing but one picture: a paragraph or a heading.
+    // In a block that DocumentBlocks has begun and the writer has not. The
+    // importer holds what it has met of the block so far, and waits for:
+    kLetter,   // the first letter, which has its own style;
+    kFloated,  // the end of the floated text that the block begins with;
+    kAlone,    // anything besides one picture, in a paragraph or a heading.
+    // Between two blocks: for the next block to begin. The importer holds the
+    // picture that was all of the block before, and that may be the drop cap
+    // of the next.
+    kNextBlock,
+    // In a block that the writer has begun: for what follows a picture that
+    // begins a line, after the block's first. The picture is a block of its
+    // own if it is alone on the line.
+    kRestOfLine,
   };
 
   // The value of a link's position among the first characters of a waiting
@@ -494,32 +506,25 @@ class ChapterImporter final : private XmlHandler {
     // requested from the writer.
     std::array<std::uint8_t, StyleStack::kMaxLanguages + 1> languages{};
 
-    // Where the last tag began, and where the last tag before the current block
-    // began.
+    // Where the last tag began; and where the block that the writer is to begin
+    // next begins, from when the importer meets that block's start until the
+    // writer begins it.
     std::uint32_t tag = 0;
     std::uint32_t began = 0;
 
-    // The block that is waiting.
-    Waiting waiting = Waiting::kNothing;
+    // The record of the current block, or of the last one while none is open.
     BlockRecord record;
-    std::array<char, kMostFirst> first{};  // Its first characters,
+
+    // What the importer waits for, and what it holds meanwhile: a block's
+    // first characters, or a picture.
+    Waiting waiting = Waiting::kNothing;
+    std::array<char, kMostFirst> first{};  // The characters,
     std::size_t firstFill = 0;
     unsigned firstCount = 0;    // how many there are,
     bool firstLetter = false;   // whether the last of them is a letter,
     RunStyle firstRun;          // and their style;
-    bool firstPicture = false;  // or whether it begins with a picture, which is this.
+    bool holdsPicture = false;  // or whether it holds a picture, which is this.
     HeldPicture picture;
-    // A picture that stood alone in a floated block, which the importer holds
-    // in `picture` until the next block begins, because it may be that block's
-    // drop cap: its own block's record, and where that block began.
-    bool floatedPicture = false;
-    std::uint32_t floatedBegan = 0;
-    BlockRecord floatedRecord;
-    // A picture that began a line of the current block, after the block's
-    // first: the importer holds it in `picture` until what follows shows
-    // whether it is alone on its line. `lineTag` is where its tag began.
-    std::uint32_t lineTag = 0;
-    bool linePicture = false;
     // The importer has written a block for the current block's element and
     // ended it at a picture, so what it writes next of the element is not the
     // element's first block.
@@ -581,18 +586,22 @@ class ChapterImporter final : private XmlHandler {
   // ended, or a block began. `text` is true where text begins the block.
   void Ended() noexcept;
   void Began(bool text = false) noexcept;
-  // Whether the waiting block, which holds nothing but a picture, may be the
-  // drop cap of the paragraph that follows it.
+  // Whether the current block waits for something before the writer begins it.
+  bool BlockWaits() const noexcept;
+  // Whether the picture of the waiting block, which holds nothing else, may be
+  // the drop cap of the paragraph that follows the block.
   bool MayBeDropped() const noexcept;
-  // Writes the floated picture that the importer holds as the block it was.
-  void WriteFloatedPicture() noexcept;
+  // Writes the picture that the importer holds as a block of its own.
+  void WriteAlone() noexcept;
   // Whether a picture that is alone on a line of the current block is written
   // as a block of its own: in a paragraph or a heading that is in no cell.
   bool SplitsAtPictures() const noexcept;
-  // Whether the importer holds a picture that begins a line of such a block.
+  // Whether the importer holds a picture that begins a line of such a block,
+  // its first line or a later one.
   bool HoldsLinePicture() const noexcept;
   // Writes the picture that begins a line, which turned out to be alone on
-  // it, as a block of its own, after ending the block before it.
+  // it, as a block of its own, after ending what comes before it in the
+  // current block.
   void WriteLinePicture() noexcept;
   // Writes the picture that began a line in that line, because something
   // follows it there.

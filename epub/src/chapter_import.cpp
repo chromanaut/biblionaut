@@ -26,6 +26,7 @@
 #include "epub/text_caser.h"
 #include "epub/trace_ids.h"
 #include "epub/xml.h"
+#include "import_links.h"
 #include "import_styles.h"
 #include "names.h"
 #include "segment_format.h"
@@ -165,21 +166,6 @@ std::span<char> PathPart(std::span<std::uint8_t> work, std::size_t which) noexce
 // One of the digits 0 to 9.
 bool IsDigit(std::uint32_t character) noexcept { return character >= '0' && character <= '9'; }
 
-// Finds the value of an `href`, with or without a prefix (`xlink:href`).
-// Returns false if the element has none.
-bool FindHref(const XmlAttributes& attributes, std::string_view& value) noexcept {
-  if (attributes.Find("href", value)) {
-    return true;
-  }
-  for (std::size_t i = 0; i < attributes.Count(); ++i) {
-    if (XmlLocalName(attributes.Name(i)) == "href") {
-      value = attributes.Value(i);
-      return true;
-    }
-  }
-  return false;
-}
-
 // Reads a picture's `width` or `height`: a number of CSS pixels, with or
 // without `px` after it, or a percentage, either with or without a fraction,
 // and with white space around it. Returns false for anything else. Keeps as
@@ -266,11 +252,11 @@ bool ChapterWithoutDocument(const BundleFile& file, BundleChapter& chapter) noex
 }
 
 // The caller's memory holds the writer's part, then the cascade's, then the
-// blocks', then the document's path and a picture's path.
+// blocks', then the document's path and the path that a picture or a link names.
 ChapterImporter::ChapterImporter(const CssRules& rules, std::span<std::uint8_t> work,
                                  std::span<std::uint8_t> characters) noexcept
     : path_(PathPart(work, 0)),
-      picturePath_(PathPart(work, 1)),
+      resolvedPath_(PathPart(work, 1)),
       cascade_(rules, Part(work, kSegmentWriterBytes, kCascadeBytes)),
       blocks_(Part(work, kSegmentWriterBytes + kCascadeBytes, kBlocksBytes)),
       writer_(Part(work, 0, kSegmentWriterBytes), characters) {}
@@ -1103,8 +1089,8 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
     static_cast<void>(FindHref(attributes, source));
   }
   if (pictures_ != nullptr) {
-    const std::size_t length = ResolveBookPath(BookDirectory(Path()), source, picturePath_);
-    picture.number = length == 0 ? kSegmentNoPicture : pictures_->PictureNumber({picturePath_.data(), length});
+    const std::size_t length = ResolveBookPath(BookDirectory(Path()), source, resolvedPath_);
+    picture.number = length == 0 ? kSegmentNoPicture : pictures_->PictureNumber({resolvedPath_.data(), length});
   }
   // Its size as the book's styles declare it, or else as its attributes do.
   std::string_view value;
@@ -1177,16 +1163,7 @@ void ChapterImporter::WritePicture(const HeldPicture& picture, std::uint16_t bit
 
 void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
   std::string_view href;
-  if (!FindHref(attributes, href)) {
-    return;
-  }
-  while (!href.empty() && core::IsXmlSpace(href.front())) {
-    href.remove_prefix(1);
-  }
-  while (!href.empty() && core::IsXmlSpace(href.back())) {
-    href.remove_suffix(1);
-  }
-  if (href.empty()) {
+  if (!LinkHref(attributes, href)) {
     return;
   }
   // If a waiting block still holds the first things of a link, the importer
@@ -1194,47 +1171,18 @@ void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
   if (hand_.linkFrom != kNotHeld && BlockWaits()) {
     Settle(0, false);
   }
+  const LinkTarget target = ResolveLink(attributes, href, Path(), chapters_, resolvedPath_, hand_.linkPlace);
   hand_.linkOpen = true;
   hand_.linkDepth = 0;
-  hand_.linkOutside = true;
-  hand_.linkNote = false;
-  hand_.linkChapter = 0;
-  hand_.linkPlaceFill = 0;
+  hand_.linkOutside = target.outside;
+  hand_.linkNote = target.note;
+  hand_.linkChapter = target.chapter;
+  hand_.linkPlaceFill = target.placeFill;
   hand_.linkFrom = kNotHeld;
   hand_.linkTo = kNotHeld;
-  for (std::size_t i = 0; i < attributes.Count(); ++i) {
-    const std::string_view name = attributes.Name(i);
-    if ((IsPrefixedType(name) && HasWord(attributes.Value(i), "noteref")) ||
-        (name == "role" && HasWord(attributes.Value(i), "doc-noteref"))) {
-      hand_.linkNote = true;
-    }
-  }
-  // Which file: a reference that names no file leads to this document. The
-  // document's path is the name of its entry in the book's ZIP file, which may
-  // be one that no reference resolves to, such as one that begins with '/'.
-  // Then the importer cannot know which chapter the document is, and the link
-  // leads out of the book.
-  std::string_view path = Path();
-  if (href.front() != '#' && href.front() != '?') {
-    const std::size_t length = ResolveBookPath(BookDirectory(Path()), href, picturePath_);
-    path = {picturePath_.data(), length};
-  } else if (!path.empty() && path.front() == '/') {
-    path = {};
-  }
-  bool linear = true;
-  const std::uint16_t chapter =
-      chapters_ == nullptr || path.empty() ? kNoChapterNumber : chapters_->ChapterNumber(path, linear);
-  if (chapter == kNoChapterNumber) {
-    return;  // Out of the book.
-  }
-  hand_.linkOutside = false;
-  hand_.linkChapter = chapter;
-  hand_.linkNote = hand_.linkNote || !linear;
-  hand_.linkPlaceFill = ReferenceFragment(href, hand_.linkPlace);
   // A place whose name is too long to keep: the link leads to the chapter's
   // start, and the importer counts the name as left out.
-  const std::size_t hash = href.find('#');
-  if (hand_.linkPlaceFill == 0 && hash != std::string_view::npos && hash + 1 < href.size()) {
+  if (target.placeTooLong) {
     writer_.CountLeftOut(1);
   }
 }

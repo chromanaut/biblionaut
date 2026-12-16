@@ -338,8 +338,8 @@ class ChapterImporter final : private XmlHandler {
   static constexpr std::size_t kCascadeBytes = 2048;
   static constexpr std::size_t kBlocksBytes = StyleStack::kLanguagesBytes + (kLevels * DocumentBlocks::kLevelBytes);
   // The memory the caller must provide: for the segment writer, the cascade,
-  // the blocks, the document's path, and the path of a picture the document
-  // shows.
+  // the blocks, the document's path, and the path that a picture or a link in
+  // the document names.
   static constexpr std::size_t kWorkBytes =
       kSegmentWriterBytes + kCascadeBytes + kBlocksBytes + kMaxBookPath + kMaxBookPath;
   // The most preserved white space that the importer holds before a block's
@@ -666,8 +666,9 @@ class ChapterImporter final : private XmlHandler {
   void PutPicture(std::string_view name, const XmlAttributes& attributes, const ElementStyle& said) noexcept;
   // Writes a picture: inline, or standing alone.
   void WritePicture(const HeldPicture& picture, std::uint16_t bits) noexcept;
-  // Handles an `a` that opens, which is a link if it has an `href`; and the
-  // close of the link's element.
+  // Handles an `a` that opens, which is a link if it has an `href`, and works
+  // out where the link leads (ResolveLink(), epub/src/import_links.h); and
+  // handles the close of the link's element.
   void OpenLink(const XmlAttributes& attributes) noexcept;
   void CloseLink() noexcept;
   // Begins the current link in the writer, before what the importer writes
@@ -722,7 +723,7 @@ class ChapterImporter final : private XmlHandler {
 
   std::span<char> path_;
   std::size_t pathLength_ = 0;
-  std::span<char> picturePath_;  // Where the importer resolves the path of a picture.
+  std::span<char> resolvedPath_;  // Where the importer resolves the path that a picture or a link names.
   BookPictures* pictures_ = nullptr;
   core::PictureSizer* sizer_ = nullptr;
   const BookChapters* chapters_ = nullptr;

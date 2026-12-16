@@ -154,6 +154,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
 
 - The pager finds a block through the chapter's index and reads it from its head, and reads on from there to the next block.
   It reaches a block past the last one that the index lists by reading on from that last one.
+  A `BlockCursor` (`layout/block_cursor.h`) does this for the pager, one call of the segment reader at a time, and keeps the locations and what each block passes to the next (below).
 - **The pager keeps the location of 64 blocks**, so that it can return to a block without the index.
   It keeps the location of each block whose head it reads, and, at each lookup in the index, of the block after the one it looks up and of the sixty-two blocks before that one that the same index page lists.
   To fill a page up, the pager goes to a block and then to the one before it, over and over.

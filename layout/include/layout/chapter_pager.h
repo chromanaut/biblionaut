@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "epub/segment.h"
+#include "layout/block_cursor.h"
 #include "layout/block_setting.h"
 #include "layout/chapter_lines.h"
 #include "layout/page_chooser.h"
@@ -272,10 +273,10 @@ class ChapterPager final : private TextLineSink {
   static constexpr char kPictureByte = 0x1A;
   // The fewest records for lines that it works with.
   static constexpr std::size_t kMinLines = 8;
-  // For how many blocks it remembers what the next block needs.
-  static constexpr std::size_t kBlocksRemembered = 4;
-  // How many blocks' locations it keeps.
-  static constexpr std::size_t kPlacesKept = 64;
+  // For how many blocks it remembers what the next block needs, and how many
+  // blocks' locations it keeps (BlockCursor).
+  static constexpr std::size_t kBlocksRemembered = BlockCursor::kBlocksRemembered;
+  static constexpr std::size_t kPlacesKept = BlockCursor::kPlacesKept;
   // For how many rows of tables it remembers their extent and how it laid
   // them out, and for how many tables' first rows it remembers how many
   // columns they reach.
@@ -386,9 +387,9 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t BlocksSet() const noexcept { return blocksSet_; }
   std::uint64_t CharactersSet() const noexcept { return charactersSet_; }
   std::uint32_t HeadsRead() const noexcept { return headsRead_; }
-  std::uint32_t BlocksFound() const noexcept { return blocksFound_; }
-  std::uint32_t BlocksKnown() const noexcept { return blocksKnown_; }
-  std::uint32_t BlocksPassed() const noexcept { return blocksPassed_; }
+  std::uint32_t BlocksFound() const noexcept { return cursor_.BlocksFound(); }
+  std::uint32_t BlocksKnown() const noexcept { return cursor_.BlocksKnown(); }
+  std::uint32_t BlocksPassed() const noexcept { return cursor_.BlocksPassed(); }
   std::uint32_t CapitalsDropped() const noexcept { return capitalsDropped_; }
   // Rows of tables laid out that the pager did not remember; and rows laid
   // out side by side and in order, each time the pager lays one out.
@@ -408,9 +409,7 @@ class ChapterPager final : private TextLineSink {
   // How far the pager has got in reading and laying out the current block.
   enum class Feed : std::uint8_t {
     kIdle,
-    kFinding,     // Going to a block: looking it up in the index,
-    kPassHead,    // or reading through a block before it.
-    kPassItems,   //
+    kGoing,       // Going to a block (BlockCursor).
     kBeforeHead,  // The head of the block before, for what it passes to this block.
     kHead,        // This block's head.
     kItems,       // Its items, one after another.
@@ -426,13 +425,10 @@ class ChapterPager final : private TextLineSink {
     kHeadInHand,  // Using the head of the block after a row, which the pager read to find where the row ended.
     kColumns,     // Reading the measures of a table's columns, for the row whose first block's head is held.
   };
-  // What a block passes to the next block.
-  struct Remembered {
-    bool known = false;
-    bool keepWithNext = false;
-    std::uint16_t spaceAfter = 0;
-    std::uint32_t block = 0;
-  };
+  // What a block passes to the next block, and where a block is in the
+  // chapter's segment.
+  using Remembered = BlockCursor::Remembered;
+  using Kept = BlockCursor::Kept;
 
   // A row of a table: its blocks, and how the pager lays it out.
   struct Row {
@@ -446,16 +442,6 @@ class ChapterPager final : private TextLineSink {
   // a table that is in no cell, or in a cell of a deeper table.
   enum class InTable : std::uint8_t { kNo, kOuter, kDeeper };
 
-  // Where a block is in the chapter's segment, as its head or the index
-  // records it: 12 bytes. No chapter has a block numbered kNoBlock, which
-  // marks a slot that holds no block.
-  struct Kept {
-    static constexpr std::uint32_t kNoBlock = 0xFFFFFFFFU;
-    std::uint32_t block = kNoBlock;
-    std::uint32_t offset = 0;
-    std::uint32_t charactersBefore = 0;
-  };
-
   void OnLine(const TextLine& line) noexcept override;
 
   PagerStatus Begin(Job job, std::uint16_t pageHeight) noexcept;
@@ -467,11 +453,11 @@ class ChapterPager final : private TextLineSink {
   // of the block before.
   void StartBlock(std::uint32_t block) noexcept;
   void ResetBlock(std::uint32_t block) noexcept;
-  // Goes to a block, and then on to `then`.
+  // Goes to a block, and then on to `then`; and acts on how going there
+  // stands.
   void GoTo(std::uint32_t block, Feed then) noexcept;
+  void Went(BlockCursor::Going going) noexcept;
   void FeedStep() noexcept;
-  void StepFinding() noexcept;
-  void StepPassing() noexcept;
   void StepBeforeHead() noexcept;
   void StepHead() noexcept;
   // Acts on the head of the current block, which the pager has read.
@@ -489,11 +475,6 @@ class ChapterPager final : private TextLineSink {
   // is at, if the picture is one of the book's. Returns false if the read
   // failed.
   bool ReadPictureSize(epub::SegmentPicture& sized, bool& found) noexcept;
-  void Remember(std::uint32_t block, bool keepWithNext, std::uint16_t spaceAfter) noexcept;
-  const Remembered* Recall(std::uint32_t block) const noexcept;
-  // Keeps where a block is, and looks a block up among those kept.
-  void Keep(std::uint32_t block, std::uint32_t offset, std::uint32_t charactersBefore) noexcept;
-  const Kept* PlaceOf(std::uint32_t block) const noexcept;
 
   // Accepts a line of the current block; and ends the block, either read to
   // its end or left at a line after which no more of it is wanted.
@@ -600,25 +581,15 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t blocksSet_ = 0;
   std::uint64_t charactersSet_ = 0;
   std::uint32_t headsRead_ = 0;
-  std::uint32_t blocksFound_ = 0;
-  std::uint32_t blocksKnown_ = 0;
-  std::uint32_t blocksPassed_ = 0;
   std::uint32_t capitalsDropped_ = 0;
   std::uint32_t rowsFound_ = 0;
   std::uint32_t rowsSideBySide_ = 0;
   std::uint32_t rowsInOrder_ = 0;
 
-  // Reading: which block the segment reader will read next, if the pager knows;
-  // and the block that the pager is going to.
-  bool placed_ = false;
-  std::uint32_t nextBlock_ = 0;
-  std::uint32_t goingTo_ = 0;
-  std::uint32_t passing_ = 0;
+  // Reading: where the segment reader is, and how the pager goes to a block;
+  // and what the pager does once it is there.
+  BlockCursor cursor_;
   Feed then_ = Feed::kIdle;
-  std::array<Remembered, kBlocksRemembered> remembered_{};
-  std::size_t rememberNext_ = 0;
-  std::array<Kept, kPlacesKept> kept_{};
-  std::size_t keepNext_ = 0;
 
   // The current block.
   Feed feed_ = Feed::kIdle;

@@ -18,6 +18,7 @@ add_library(bn_epub STATIC
   src/html_entities.cpp
   src/import_reason.cpp
   src/import_sources.cpp
+  src/import_styles.cpp
   src/mark_composer.cpp
   src/package.cpp
   src/package_digest.cpp

@@ -25,6 +25,7 @@
 #include "epub/text_caser.h"
 #include "epub/trace_ids.h"
 #include "epub/xml.h"
+#include "import_styles.h"
 #include "names.h"
 #include "segment_format.h"
 
@@ -677,112 +678,15 @@ bool ChapterImporter::Emit(const RunStyle& run) noexcept {
 }
 
 RunStyle ChapterImporter::RunOf(const TextStyle& text) const noexcept {
-  RunStyle run;
-  run.bits = text.bits;
-  // A bit counts as the book's only where it is set. Otherwise, where a sheet
-  // states of every paragraph that its text is not bold, each block would begin
-  // with a style item that changes nothing.
-  run.fromBook = static_cast<std::uint16_t>(text.fromBook & text.bits);
-  run.familyClass = std::to_underlying(text.family);
-  run.familyFromBook = text.familyFromBook;
-  run.letterSpacing = text.letterSpacing;
-  // The StyleStack's number for the language, until the importer writes a style
-  // item; and 0 for the book's own language.
-  if (text.language != 0) {
-    const std::string_view tag = blocks_.Styles().Language(text.language);
-    const std::string_view book(bookLanguage_.data(), bookLanguageLength_);
-    const bool own = SameButForCase(tag, book);
-    run.language = own ? std::uint8_t{0} : text.language;
-  }
-  // As a fraction of the block's size, to the nearest thousandth.
-  if (hand_.size != 0) {
-    const std::uint32_t of = ((std::uint32_t{text.size} * 1000U) + (hand_.size / 2U)) / hand_.size;
-    run.size = static_cast<std::uint16_t>(std::min<std::uint32_t>(of, 65535));
-  }
-  return run;
+  const bool bookLanguage =
+      text.language != 0 && SameButForCase(blocks_.Styles().Language(text.language),
+                                           std::string_view(bookLanguage_.data(), bookLanguageLength_));
+  return RunStyleOf(text, hand_.size, bookLanguage);
 }
 
 BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped) const noexcept {
-  BlockStyle style;
-  std::uint32_t has = 0;
-  std::uint32_t fromBook = 0;
-  const auto field = [&](std::uint16_t bit, bool there, bool book) {
-    has |= there ? bit : 0U;
-    fromBook |= there && book ? bit : 0U;
-  };
-  field(kBlockAlign, record.align != StyleAlign::kUnset || record.alignFromBook, record.alignFromBook);
-  // An alignment that is not declared, even one recorded as the book's, maps to
-  // start, the side that lines start from.
-  style.align = AlignNumber(record.align);
-  field(kBlockDirection, record.rightToLeft, false);
-  style.direction = record.rightToLeft ? 1 : 0;
-  field(kBlockSize, record.size != 1000 || record.sizeFromBook, record.sizeFromBook);
-  style.size = record.size;
-  field(kBlockLineHeight, record.lineHeight.kind != StyleLineHeight::Kind::kUnset || record.lineHeightFromBook,
-        record.lineHeightFromBook);
-  style.lineMultiple = record.lineHeight.multiple;
-  style.lineHeight = record.lineHeight.length;
-  field(kBlockIndent, record.hasIndent, record.indentFromBook);
-  style.indent = record.indent;
-  field(kBlockMarginLeft, !record.marginLeft.IsZero() || record.marginLeftFromBook, record.marginLeftFromBook);
-  style.marginLeft = record.marginLeft;
-  field(kBlockMarginRight, !record.marginRight.IsZero() || record.marginRightFromBook, record.marginRightFromBook);
-  style.marginRight = record.marginRight;
-  field(kBlockSpaceBefore, !record.spaceBefore.IsZero() || record.spaceBeforeFromBook, record.spaceBeforeFromBook);
-  style.spaceBefore = record.spaceBefore;
-
-  // The breaking bits count as the book's as a whole, so the importer records
-  // them as the book's only if none of them is the element's own: a heading
-  // kept with what follows, or white space as written.
-  std::uint32_t breaking = 0;
-  breaking |= record.breakBefore ? kBreakPageBefore : 0U;
-  breaking |= record.keepWithNext ? kBreakKeepWithNext : 0U;
-  breaking |= record.keepTogether ? kBreakKeepTogether : 0U;
-  breaking |= record.spacesAsWritten ? kBreakSpaceAsWritten : 0U;
-  breaking |= record.floated ? kBreakFloated : 0U;
-  breaking |= record.note ? kBreakNote : 0U;
-  breaking |= record.centred ? kBreakCentred : 0U;
-  breaking |= std::min(dropped, 3U) << kBreakDroppedShift;
-  breaking |= record.kind == BlockKind::kRule && record.ruleLine ? kBreakRuleLine : 0U;
-  // A rule's line that the book did not declare is the `hr`'s own.
-  const bool ownBit = (record.keepWithNext && !record.keepWithNextFromBook) || record.spacesAsWritten ||
-                      (record.kind == BlockKind::kRule && record.ruleLine && !record.ruleLineFromBook);
-  field(kBlockBreaking, breaking != 0 || record.keepWithNextFromBook, !ownBit);
-  style.breaking = static_cast<std::uint16_t>(breaking);
-
-  field(kBlockDepths, record.quoteDepth != 0 || record.listDepth != 0, false);
-  style.quoteDepth = record.quoteDepth;
-  style.listDepth = record.listDepth;
-  field(kBlockMarker, record.hasMarker, record.markerFromBook);
-  style.marker = std::to_underlying(record.marker);
-  style.markerNumber = static_cast<std::uint32_t>(record.number);
-  style.outerMarkers = record.hasMarker ? record.outerMarkers : std::uint8_t{0};
-  for (std::size_t i = 0; i < style.outerMarkers; ++i) {
-    const BlockOuterMarker& outer = record.outer[i];
-    style.outer[i] = {.marker = std::to_underlying(outer.marker),
-                      .number = static_cast<std::uint32_t>(outer.number),
-                      .offset = outer.offset};
-  }
-  field(kBlockWidth, record.centred, true);
-  style.width = record.width;
-  // Where its cell is, which the document determines and none of the book's
-  // sheets do.
-  field(kBlockTable, record.inCell, false);
-  style.table = record.table;
-  style.row = record.row;
-  style.column = record.column;
-  style.rowSpan = record.rowSpan;
-  style.columnSpan = record.columnSpan;
-  style.tableBits = record.headerCell ? 1 : 0;
-  style.tableDepth = record.tableDepth;
-  // How far back its row and its table begin, counted from this block's number.
-  field(kBlockTableStart, record.inCell, false);
-  const std::uint32_t number = writer_.Blocks();
-  style.rowStart = static_cast<std::uint16_t>(std::min<std::uint32_t>(number - hand_.rowFirst, 65535));
-  style.tableStart = static_cast<std::uint16_t>(std::min<std::uint32_t>(number - hand_.tableFirst, 65535));
-  style.tableColumns = hand_.firstRowOver ? hand_.firstRowColumns : std::uint8_t{0};
-  style.has = static_cast<std::uint16_t>(has);
-  style.fromBook = static_cast<std::uint16_t>(fromBook);
+  BlockStyle style = BlockStyleOf(record, dropped);
+  hand_.tables.Fill(style, writer_.Blocks());
   return style;
 }
 
@@ -877,31 +781,7 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
   hand_.waiting = Waiting::kNothing;
   // A first letter is a drop cap only if its rule floats it.
   const unsigned said = was == Waiting::kLetter && !hand_.record.firstLetterFloated ? 0 : dropped;
-  // A block in a cell begins a table where the block before is in no cell or in
-  // another table. It begins a row there too, or where the block before is in
-  // another row.
-  const BlockRecord& record = hand_.record;
-  if (record.inCell) {
-    const bool sameTable = hand_.inCell && hand_.cellTable == record.outerTable;
-    if (!sameTable) {
-      hand_.tableFirst = writer_.Blocks();
-      hand_.firstRowColumns = 0;
-      hand_.firstRowOver = false;
-    }
-    if (!sameTable || hand_.cellRow != record.outerRow) {
-      hand_.rowFirst = writer_.Blocks();
-      hand_.firstRowOver = hand_.rowFirst != hand_.tableFirst;
-    }
-    hand_.cellTable = record.outerTable;
-    hand_.cellRow = record.outerRow;
-    // The first row's cells in the outermost table: how far across they reach.
-    if (!hand_.firstRowOver && record.tableDepth == 1) {
-      const std::uint32_t reach = std::uint32_t{record.column} + std::max<std::uint32_t>(record.columnSpan, 1);
-      hand_.firstRowColumns = static_cast<std::uint8_t>(
-          std::max<std::uint32_t>(hand_.firstRowColumns, std::min<std::uint32_t>(reach, 255)));
-    }
-  }
-  hand_.inCell = record.inCell;
+  hand_.tables.Enter(hand_.record, writer_.Blocks());
   // The block began at the last tag before whatever began it.
   if (!Wrote(writer_.BeginBlock(alone ? SegmentBlockKind::kPicture : KindOf(hand_.record.kind),
                                 alone ? std::uint8_t{0} : hand_.record.headingLevel,
@@ -1007,21 +887,7 @@ void ChapterImporter::Ended() noexcept {
 
 BlockStyle ChapterImporter::RestStyle(bool carriesOn) const noexcept {
   // The element's record, except for what only its first block has.
-  BlockStyle style = StyleOf(hand_.record, 0);
-  constexpr std::uint32_t kFirstOnly = std::uint32_t{kBlockSpaceBefore} | kBlockMarker;
-  constexpr std::uint32_t kOwn = std::uint32_t{kBlockIndent} | kBlockBreaking;
-  style.has = static_cast<std::uint16_t>((std::uint32_t{style.has} | kOwn) & ~kFirstOnly);
-  style.fromBook = static_cast<std::uint16_t>(std::uint32_t{style.fromBook} & ~(kFirstOnly | kOwn));
-  style.indent = StyleLength{};
-  style.spaceBefore = StyleLength{};
-  style.marker = 0;
-  style.markerNumber = 0;
-  style.outerMarkers = 0;
-  style.outer = {};
-  style.breaking =
-      static_cast<std::uint16_t>((std::uint32_t{style.breaking} & ~(std::uint32_t{kBreakPageBefore} | kBreakDropped)) |
-                                 (carriesOn ? std::uint32_t{kBreakCarriesOn} : 0U));
-  return style;
+  return RestOf(StyleOf(hand_.record, 0), carriesOn);
 }
 
 bool ChapterImporter::CarryBefore(std::uint32_t character, std::size_t bytes, std::uint32_t at) const noexcept {

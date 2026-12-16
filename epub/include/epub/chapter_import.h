@@ -486,6 +486,28 @@ class ChapterImporter final : private XmlHandler {
     std::size_t altFill = 0;
   };
 
+  // Where the tables of the chapter's blocks begin (epub/src/import_styles.cpp):
+  // the blocks that began the last cell's row and outermost table; that row
+  // and that table; how many columns the table's first row reaches so far,
+  // and whether that row is over; and whether the last block written was in a
+  // cell. Enter() records a block that the writer begins, as block `number`. A
+  // block that carries a paragraph on (Carry()) is in the same cell as the
+  // block before it, so the importer does not record it. Fill() gives the style
+  // of block `number` how far back its row and table begin, and how many
+  // columns its table's first row reaches once that row is over.
+  struct TableStarts {
+    std::uint32_t rowFirst = 0;
+    std::uint32_t tableFirst = 0;
+    std::uint16_t cellTable = 0;
+    std::uint16_t cellRow = 0;
+    std::uint8_t firstRowColumns = 0;
+    bool firstRowOver = false;
+    bool inCell = false;
+
+    void Enter(const BlockRecord& record, std::uint32_t number) noexcept;
+    void Fill(BlockStyle& style, std::uint32_t number) const noexcept;
+  };
+
   // The state of the chapter being imported, all of it reset for each chapter.
   struct Hand {
     std::array<std::uint32_t, kImportLeftOutKinds> leftOut{};
@@ -535,13 +557,7 @@ class ChapterImporter final : private XmlHandler {
     std::uint32_t picturesUnknown = 0;  // of them those that are not the book's,
     std::uint32_t picturesAlone = 0;    // and those that stand alone.
 
-    // Whether the last block written was in a cell, and that cell's row and
-    // outermost table; and the blocks that began that row and that table.
-    bool inCell = false;
-    std::uint16_t cellTable = 0;
-    std::uint16_t cellRow = 0;
-    std::uint32_t rowFirst = 0;
-    std::uint32_t tableFirst = 0;
+    TableStarts tables;
 
     // The current link: an `a` with an `href` that is open in the document (its
     // fields are ordered by size, so that they leave no padding between them).
@@ -562,10 +578,6 @@ class ChapterImporter final : private XmlHandler {
     bool linkWritten = false;                        // The writer has begun it, in the current block.
     bool linkRaised = false;                         // Its first text, which is held, is raised.
     std::array<char, kSegmentMostName> linkPlace{};  // The name of the place it leads to.
-    // How many columns the table's first row reaches so far, and whether
-    // that row is over.
-    std::uint8_t firstRowColumns = 0;
-    bool firstRowOver = false;
 
     // Whether the paragraph, as far as it is written, has a character that is
     // neither a blank nor an ornament. The importer writes what comes before
@@ -684,13 +696,17 @@ class ChapterImporter final : private XmlHandler {
   // picture, and does.
   void Settle(unsigned dropped, bool letter, bool alone = false) noexcept;
   void SettleFloated() noexcept;
+  // The style of the block that the writer begins next, as BlockStyleOf()
+  // (epub/src/import_styles.h) works it out from `record`, with where its row
+  // and table begin.
   BlockStyle StyleOf(const BlockRecord& record, unsigned dropped) const noexcept;
   // The style of a block that is not the first of the current block's
-  // element: one that carries a paragraph on (`carriesOn`), or one after a
-  // picture that the importer wrote as a block of its own.
+  // element (RestOf()): one that carries a paragraph on (`carriesOn`), or one
+  // after a picture that the importer wrote as a block of its own.
   BlockStyle RestStyle(bool carriesOn) const noexcept;
-  // The style of text, with the StyleStack's number for its language (RunOf());
-  // and writes a style item for it, with the writer's number (Emit()).
+  // The style of text in the current block, with the StyleStack's number for
+  // its language (RunOf(), RunStyleOf()); and writes a style item for it, with
+  // the writer's number (Emit()).
   RunStyle RunOf(const TextStyle& text) const noexcept;
   bool Emit(const RunStyle& run) noexcept;
   // Handles a status that the writer returned.

@@ -27,9 +27,11 @@ namespace bn::reader {
 // for, a line and a half apart and indented by one line height: the window
 // of items that holds the mark (Menu::FirstShown()). It puts a square of
 // ink before the marked item, and draws an option in force in bold. It
-// cuts off a label too long for the page where the label's next glyph
-// would cross the right margin. Below the items of a list that has a
-// sample (MenuSource::MenuSample()), it draws a line, and below that the
+// indents an item that is nested under others (MenuSource::MenuIndent()) by
+// half a line height for each level, up to kMostIndent levels, so that a
+// deeper item still has room. It cuts a label too long for the page short at
+// a character, and ends it with an ellipsis. Below the items of a list that
+// has a sample (MenuSource::MenuSample()), it draws a line, and below that the
 // sample, broken into lines as a note's text is (below): as far below the
 // line as the first item is below the title's, and as many of its lines as
 // the page has room for. A list too long for the page has no room for it.
@@ -80,12 +82,14 @@ class MenuDrawer final {
     std::string_view chapter;  // centered,
     std::string_view battery;  // and at the right.
   };
-  // The most bytes of a part of PageLines that the drawer reads; it cuts a
-  // longer part short.
+  // The most levels that the drawer indents an item of a list by.
+  static constexpr std::size_t kMostIndent = 5;
+  // The most bytes of a part of PageLines, or of an item's label, that the
+  // drawer reads; it cuts a longer one short.
   static constexpr std::size_t kMostLineBytes = ScreenText::kMostShortenedBytes;
-  // The room for a part that a caller reads out of a book: one byte more than
-  // the drawer reads, so that a part that the room cuts short is still longer
-  // than kMostLineBytes, and the drawer ends it with an ellipsis.
+  // The room for a part or a label that a caller reads out of a book: one byte
+  // more than the drawer reads, so that a text that the room cuts short is
+  // still longer than kMostLineBytes, and the drawer ends it with an ellipsis.
   static constexpr std::size_t kLinePartRoom = kMostLineBytes + 1;
 
   // `setting` lays out text as the screen reads it, in the faces that

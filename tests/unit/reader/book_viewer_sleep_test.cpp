@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -18,6 +19,7 @@
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
 #include "storage_fakes.h"
+#include "test_books.h"
 #include "viewer_fixture.h"
 
 // What the book viewer shows while the device sleeps.
@@ -37,6 +39,7 @@ using bn::test::viewer::Fixture;
 using bn::test::viewer::kMargin;
 using bn::test::viewer::LevelsPng;
 using bn::test::viewer::LongChapter;
+using bn::test::viewer::PictureTop;
 using bn::test::viewer::Refused;
 using bn::test::viewer::Short;
 using Op = FakeDisplay::Op;
@@ -327,6 +330,205 @@ TEST(BookViewer, PutsTheBandOverThePageShownWhenItSleepsWithTheMenuOpen) {
   EXPECT_GT(CountPlaced(fixture.viewer->Glyphs(), page), 0U) << fixture.AllLines();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+}
+
+// What the viewer does as the device is put to sleep: nothing, or the import of
+// the next chapter, for Right or for an entry of the contents.
+enum class Meanwhile : std::uint8_t { kNothing, kImportForRight, kImportForEntry };
+
+// The glyphs on the panel once the device sleeps with the band, from the first
+// page of a book whose second chapter has not been imported. With `note`, the
+// import has lasted long enough that the panel shows its note.
+std::vector<BookViewer::Placed> SleepFromTheFirstPage(Meanwhile meanwhile, bool note) {
+  std::vector<bn::test::BookFile> files = bn::test::BookOfChapters(2, 5);
+  bn::test::AddContents(files, {{.label = "second", .target = "text/c1.xhtml"}});
+  Fixture fixture;
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+  fixture.EpubBook("book", "/books/book.epub", 2, 5, {0});
+  ChooseSleepScreen(fixture, SleepScreen::kBand);
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  if (meanwhile != Meanwhile::kNothing) {
+    if (meanwhile == Meanwhile::kImportForEntry) {
+      EXPECT_TRUE(fixture.Choose({"Contents"}, true));
+    }
+    fixture.clock.step = note ? 100'000 : 10'000;
+    fixture.Press(meanwhile == Meanwhile::kImportForEntry ? Button::kConfirm : Button::kRight);
+    for (int turn = 0; turn < 1000 && (!fixture.viewer->Importing() || (note && fixture.viewer->ImportTitle().empty()));
+         ++turn) {
+      fixture.display.busy = false;
+      fixture.viewer->Tick();
+    }
+    EXPECT_TRUE(fixture.viewer->Importing());
+    EXPECT_EQ(fixture.viewer->ImportTitle().empty(), !note);
+  }
+  EXPECT_TRUE(SleepNow(fixture));
+  EXPECT_EQ(fixture.Said("book: sleep cancels the chapter's import"), meanwhile != Meanwhile::kNothing);
+  EXPECT_TRUE(fixture.Said("book: asleep, the screen shows a band over the page")) << fixture.AllLines();
+  return {fixture.viewer->Glyphs().begin(), fixture.viewer->Glyphs().end()};
+}
+
+TEST(BookViewer, PutsTheBandOverThePageShownWhenSleepCancelsAnImport) {
+  // The panel shows the page, the menu in which the reader chose the entry, or
+  // the note that the chapter is being imported. The band goes over the page.
+  const std::vector<BookViewer::Placed> wanted = SleepFromTheFirstPage(Meanwhile::kNothing, false);
+  ASSERT_FALSE(wanted.empty());
+  for (const Meanwhile meanwhile : {Meanwhile::kImportForRight, Meanwhile::kImportForEntry}) {
+    for (const bool note : {false, true}) {
+      const std::vector<BookViewer::Placed> asleep = SleepFromTheFirstPage(meanwhile, note);
+      EXPECT_EQ(asleep.size(), wanted.size()) << static_cast<int>(meanwhile) << ", " << note;
+      EXPECT_EQ(CountPlaced(asleep, wanted), wanted.size()) << static_cast<int>(meanwhile) << ", " << note;
+    }
+  }
+}
+
+// Runs turns of the viewer until `done` returns true, with a panel that finishes
+// at once, and returns whether it did.
+bool TurnsUntil(Fixture& fixture, const std::function<bool()>& done) {
+  for (int turn = 0; turn < 100000; ++turn) {
+    if (done()) {
+      return true;
+    }
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  return false;
+}
+
+// What the panel shows once the device sleeps with the band, after `leave` has
+// left the first page of a book. Of its three chapters, of a few pages each, only
+// the first has been imported, and the second has nothing to show where
+// `emptySecond`.
+std::vector<std::uint8_t> AsleepAfter(const std::function<void(Fixture&)>& leave, bool drawAhead = false,
+                                      bool emptySecond = false) {
+  std::vector<bn::test::BookFile> files = bn::test::BookOfChapters(3, 12);
+  if (emptySecond) {
+    bn::test::EmptyChapter(files, 1);
+  }
+  Fixture fixture;
+  fixture.drawAhead = drawAhead;
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+  fixture.EpubBook("book", "/books/book.epub", 3, 12, {0});
+  ChooseSleepScreen(fixture, SleepScreen::kBand);
+  fixture.Start();
+  fixture.Settle();
+  leave(fixture);
+  EXPECT_TRUE(SleepNow(fixture));
+  EXPECT_TRUE(fixture.Said("book: asleep, the screen shows a band over the page")) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  return fixture.display.shownLevels;
+}
+
+// Presses Right, and runs turns until the viewer imports the second chapter.
+void RightIntoTheImport(Fixture& fixture) {
+  fixture.clock.step = 10'000;
+  fixture.Press(Button::kRight);
+  ASSERT_TRUE(TurnsUntil(fixture, [&fixture] { return fixture.viewer->Importing(); })) << fixture.AllLines();
+  ASSERT_TRUE(fixture.viewer->ImportTitle().empty());
+}
+
+// The same, and then until the viewer has drawn the note of that import.
+void RightUntilTheNote(Fixture& fixture) {
+  fixture.clock.step = 100'000;
+  fixture.Press(Button::kRight);
+  ASSERT_TRUE(TurnsUntil(fixture, [&fixture] { return !fixture.viewer->ImportTitle().empty(); })) << fixture.AllLines();
+  // The next import is over before it has a note of its own.
+  fixture.clock.step = 10;
+}
+
+// Runs turns until the viewer imports the third chapter.
+void UntilTheThirdsImport(Fixture& fixture) {
+  ASSERT_TRUE(TurnsUntil(fixture, [&fixture] { return fixture.Said("book: chapter 3 has not been imported"); }))
+      << fixture.AllLines();
+  ASSERT_TRUE(fixture.viewer->Importing());
+}
+
+TEST(BookViewer, PutsTheBandOverThePageShownWhateverItDrewSince) {
+  const std::vector<std::uint8_t> wanted = AsleepAfter([](Fixture&) {});
+  // Sleep cancels an import after the viewer drew the page after ahead, which
+  // the press did not request.
+  EXPECT_TRUE(AsleepAfter(RightIntoTheImport, true) == wanted);
+  // Left has no chapter to go to, and the press ends the work on the page after.
+  EXPECT_TRUE(AsleepAfter(
+                  [](Fixture& fixture) {
+                    fixture.Press(Button::kLeft);
+                    fixture.viewer->Tick();
+                  },
+                  true) == wanted);
+  // Up abandons the page that Down requested, while the viewer draws it.
+  EXPECT_TRUE(AsleepAfter([](Fixture& fixture) {
+                fixture.clock.step = 30'000;
+                fixture.Press(Button::kDown);
+                fixture.viewer->Tick();
+                fixture.Press(Button::kUp);
+                fixture.clock.step = 10;
+                ASSERT_TRUE(TurnsUntil(fixture, [&fixture] {
+                  return fixture.Said("book: a press the other way abandons the pending page");
+                }));
+              }) == wanted);
+  // Right skips that page, and sleep cancels the import that Right begins.
+  EXPECT_TRUE(AsleepAfter([](Fixture& fixture) {
+                fixture.clock.step = 30'000;
+                fixture.Press(Button::kDown);
+                fixture.viewer->Tick();
+                RightIntoTheImport(fixture);
+              }) == wanted);
+  // Right twice: the panel shows the note of the first import, and sleep cancels
+  // the second before it has one.
+  EXPECT_TRUE(AsleepAfter([](Fixture& fixture) {
+                RightUntilTheNote(fixture);
+                fixture.Press(Button::kRight);
+                UntilTheThirdsImport(fixture);
+              }) == wanted);
+  // Right once does the same where the second chapter has nothing to show.
+  EXPECT_TRUE(AsleepAfter(
+                  [](Fixture& fixture) {
+                    RightUntilTheNote(fixture);
+                    UntilTheThirdsImport(fixture);
+                  },
+                  false, true) == wanted);
+}
+
+TEST(BookViewer, PutsTheBandOverThePageAtOnceWhereItHasDrawnNothingSince) {
+  // Up abandons the page that Down requested, and Down then shows it.
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  ChooseSleepScreen(fixture, SleepScreen::kBand);
+  fixture.Start();
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.viewer->Tick();
+  fixture.Press(Button::kUp);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Said("book: a press the other way abandons the pending page")) << fixture.AllLines();
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  // The viewer draws no page again for the band, so one turn is enough.
+  fixture.viewer->Sleep();
+  fixture.viewer->Tick();
+  EXPECT_TRUE(fixture.Said("book: asleep, the screen shows a band over the page")) << fixture.AllLines();
+}
+
+TEST(BookViewer, KeepsThePicturesOfThePageShownUnderTheBandAfterItAbandonsAnother) {
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(40, 30)}};
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {bn::test::BookPictureBlock(0, 40, 30)}},
+                                             Short(1)};
+  Fixture fixture;
+  ASSERT_TRUE(
+      bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+  ChooseSleepScreen(fixture, SleepScreen::kBand);
+  fixture.Start();
+  fixture.Settle();
+  const int top = PictureTop(fixture, kMargin, 40, 30);
+  ASSERT_GE(top, 0);
+  fixture.Press(Button::kDown);
+  fixture.viewer->Tick();
+  fixture.Press(Button::kUp);
+  ASSERT_TRUE(SleepNow(fixture));
+  EXPECT_TRUE(fixture.Said("book: a press the other way abandons the pending page")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: asleep, the screen shows a band over the page")) << fixture.AllLines();
+  EXPECT_EQ(PictureTop(fixture, kMargin, 40, 30), top);
 }
 
 TEST(BookViewer, ShowsAPlainPageAsItSleepsWhenItCannotDrawThePageAgainForTheBand) {

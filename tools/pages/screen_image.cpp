@@ -40,6 +40,27 @@ constexpr std::size_t kVolumes = 6;
 // The book that is open.
 constexpr std::size_t kOpenBook = 21;
 
+// An entry of the open book's table of contents, and how many levels it is
+// nested.
+struct Entry {
+  std::string_view label;
+  std::size_t depth = 0;
+};
+// The contents: entries nested as deep as the drawer indents and one level
+// deeper, one of them with a title too long for a line.
+constexpr std::array<Entry, 9> kEntries = {
+    Entry{.label = "Etymology"},
+    Entry{.label = "Extracts (Supplied by a Sub-Sub-Librarian)"},
+    Entry{.label = "Volume I"},
+    Entry{.label = "Part One", .depth = 1},
+    Entry{.label = "Chapter 1. Loomings", .depth = 2},
+    Entry{.label = "Chapter 2. The Carpet-Bag, and how it was packed", .depth = 2},
+    Entry{.label = "A Note", .depth = 5},
+    Entry{.label = "A Note on the Note", .depth = 6},
+    Entry{.label = "Epilogue"}};
+// The entry that the page shown is in.
+constexpr std::size_t kOpenEntry = 4;
+
 // A front light at the position 40 of 100.
 class SteadyLight final : public core::Light {
  public:
@@ -64,7 +85,9 @@ class MenuOwner final : public reader::BookMenu::Owner {
             .size = source_.setting.Size(),
             .sizes = source_.setting.Steps(),
             .books = books_,
-            .book = kOpenBook};
+            .book = kOpenBook,
+            .entries = kEntries.size(),
+            .entry = kOpenEntry};
   }
   bool MenuHasKind(draw::FaceRole kind) const noexcept override { return kind == source_.kind; }
   void MenuChooseSize(std::uint16_t size) noexcept override { static_cast<void>(size); }
@@ -74,6 +97,9 @@ class MenuOwner final : public reader::BookMenu::Owner {
   }
   void MenuChooseSleepScreen(reader::SleepScreen screen) noexcept override { static_cast<void>(screen); }
   void MenuChooseBook(std::size_t index) noexcept override { static_cast<void>(index); }
+  std::string MenuEntryLabel(std::size_t index) noexcept override { return std::string(kEntries[index].label); }
+  std::size_t MenuEntryDepth(std::size_t index) noexcept override { return kEntries[index].depth; }
+  bool MenuChooseEntry(std::size_t index) noexcept override { return index < kEntries.size(); }
   void MenuKeepLight(std::uint8_t position) noexcept override { static_cast<void>(position); }
 
  private:
@@ -110,10 +136,16 @@ void DrawMenu(const Drawing& drawing, std::span<const Action> actions) {
 // The menu's top list.
 void DrawTop(const Drawing& drawing) { DrawMenu(drawing, {}); }
 
-// The sizes, with their sample: Font, the first item of the top list, and
+// The contents: the first item of the top list.
+void DrawContents(const Drawing& drawing) {
+  constexpr std::array<Action, 1> kActions = {Action::kSelect};
+  DrawMenu(drawing, kActions);
+}
+
+// The sizes, with their sample: Font, the second item of the top list, and
 // Size, the first of Font.
 void DrawSizes(const Drawing& drawing) {
-  constexpr std::array<Action, 2> kActions = {Action::kSelect, Action::kSelect};
+  constexpr std::array<Action, 3> kActions = {Action::kNext, Action::kSelect, Action::kSelect};
   DrawMenu(drawing, kActions);
 }
 
@@ -178,15 +210,16 @@ struct Screen {
   bool needsLight = false;
 };
 
-constexpr std::array<Screen, 9> kScreens = {Screen{.name = "menu", .draw = DrawTop},
-                                            Screen{.name = "menu-sizes", .draw = DrawSizes},
-                                            Screen{.name = "menu-books", .draw = DrawBooks},
-                                            Screen{.name = "menu-light", .draw = DrawLight, .needsLight = true},
-                                            Screen{.name = "controls", .draw = DrawControls},
-                                            Screen{.name = "note", .draw = DrawNote},
-                                            Screen{.name = "page-lines", .draw = DrawPageLines},
-                                            Screen{.name = "sleep-caption", .draw = DrawCaption},
-                                            Screen{.name = "sleep-band", .draw = DrawBand}};
+constexpr std::array<Screen, 10> kScreens = {Screen{.name = "menu", .draw = DrawTop},
+                                             Screen{.name = "menu-contents", .draw = DrawContents},
+                                             Screen{.name = "menu-sizes", .draw = DrawSizes},
+                                             Screen{.name = "menu-books", .draw = DrawBooks},
+                                             Screen{.name = "menu-light", .draw = DrawLight, .needsLight = true},
+                                             Screen{.name = "controls", .draw = DrawControls},
+                                             Screen{.name = "note", .draw = DrawNote},
+                                             Screen{.name = "page-lines", .draw = DrawPageLines},
+                                             Screen{.name = "sleep-caption", .draw = DrawCaption},
+                                             Screen{.name = "sleep-band", .draw = DrawBand}};
 
 }  // namespace
 

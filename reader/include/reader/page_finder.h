@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "core/block_file.h"
@@ -174,7 +175,12 @@ class PageFinder final {
   // the book was left, `place`. The finder finds that place in its chapter as
   // it was saved, or by its source if the bundle was made under different text
   // rules.
-  void Go(const Goal& goal) noexcept;
+  //
+  // With `id`, the goal's place is where that id is in the goal's chapter,
+  // which the finder finds once it has opened the chapter; it copies the id.
+  // Where the chapter does not have the id, the place is the one that the goal
+  // has. Wanted() then returns the goal with the place found.
+  void Go(const Goal& goal, std::string_view id = {}) noexcept;
   void GoWhereLeft(const epub::SavedPlace& place) noexcept;
   // Begins the last search again, from its chapter's record. Call this when the
   // search returned kNotImported and the chapter has since been imported, when
@@ -286,6 +292,7 @@ class PageFinder final {
     kRecord,  // The finder reads its record next.
     kOpen,    // The finder is opening its segment.
     kLeft,    // The finder is finding where the book was left in it, by its source.
+    kId,      // The finder is finding the id in it.
     kBegin,   // The finder begins the pager next.
   };
 
@@ -306,8 +313,19 @@ class PageFinder final {
   };
   static bool SameGoal(const Goal& a, const Goal& b) noexcept;
 
-  // Finds where in the open chapter the book was left.
+  // What the finder finds in a chapter once it is open, for the goal's place.
+  enum class InChapter : std::uint8_t {
+    kNothing,  // The goal has its place.
+    kLeft,     // Where the book was left (left_).
+    kId,       // The id (id_).
+  };
+
+  // Finds where in the open chapter the book was left, or where the id is.
   void FindLeft() noexcept;
+  void FindId() noexcept;
+  // The chapter does not have the id, or the finder could not look for it, for
+  // the reason `why`: the goal keeps its place.
+  void NoId(std::string_view why) noexcept;
   // The chapter has nothing to show: moves on to the next chapter, or reports
   // that there is none.
   Found Advance() noexcept;
@@ -352,11 +370,13 @@ class PageFinder final {
   std::size_t openChapter_ = 0;     // which is this one,
   epub::BundleChapter openRecord_;  // whose record is this.
 
-  // The page that the finder is looking for; whether it is where the book was
-  // left, and that place.
+  // The page that the finder is looking for; what it has still to find in the
+  // chapter for the goal's place; and the place where the book was left, and
+  // the id.
   Goal goal_;
-  bool findLeft_ = false;
+  InChapter toFind_ = InChapter::kNothing;
   epub::SavedPlace left_;
+  std::string id_;
   Seek seek_ = Seek::kRecord;
   epub::BundleChapter record_;
 

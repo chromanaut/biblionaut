@@ -65,6 +65,7 @@
 #include <utility>
 #include <vector>
 
+#include "contents_check.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/storage.h"
@@ -379,6 +380,9 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
   }
   BN_FUZZ_CHECK(kept.size() == book.contents, "not as many entries of the contents as the header says");
   BN_FUZZ_CHECK(kept == read.entries, "the contents are not the entries the table of contents has");
+  // And read through the index of them, with the document in the middle of the
+  // book as the one whose entry the index finds.
+  bn::fuzz::CheckContents(bundle, contents, std::size_t{book.documents} / 2);
 
   for (std::size_t i = 0; i < std::min<std::size_t>(book.documents, 64); ++i) {
     BundleChapter chapter;

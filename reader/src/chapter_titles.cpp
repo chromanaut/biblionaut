@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -286,9 +287,16 @@ bool ChapterTitles::Serves(std::size_t chapter, layout::ChapterPlace place) cons
   return false;
 }
 
-std::string_view ChapterTitles::TitleAt(layout::ChapterPlace place) noexcept {
+std::string_view ChapterTitles::TitleAt(layout::ChapterPlace place) noexcept { return Label(TitleEntry(place)); }
+
+std::optional<std::size_t> ChapterTitles::EntryAt(layout::ChapterPlace place) const noexcept {
+  const Entry* const entry = TitleEntry(place);
+  return entry != nullptr ? std::optional<std::size_t>(entry->index) : std::nullopt;
+}
+
+const ChapterTitles::Entry* ChapterTitles::TitleEntry(layout::ChapterPlace place) const noexcept {
   if (state_ != State::kFound) {
-    return {};
+    return nullptr;
   }
   // The entry of the chapter that comes latest at or before the page, or the
   // entry for a page before them all.
@@ -303,7 +311,7 @@ std::string_view ChapterTitles::TitleAt(layout::ChapterPlace place) noexcept {
   if (title == nullptr && hasPrevious_) {
     title = &previous_;
   }
-  return Label(title);
+  return title;
 }
 
 std::string_view ChapterTitles::Label(const Entry* entry) noexcept {

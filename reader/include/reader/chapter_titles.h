@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 
 #include "core/block_file.h"
@@ -94,6 +95,9 @@ class ChapterTitles {
   // next call, and it reads the bundle only when the title is another
   // entry's.
   std::string_view TitleAt(layout::ChapterPlace place) noexcept;
+  // The entry that gives that page its title, by its number in the contents'
+  // order, or none where the page has no title.
+  std::optional<std::size_t> EntryAt(layout::ChapterPlace place) const noexcept;
 
  private:
   enum class State : std::uint8_t { kNone, kReading, kOpening, kPlacing, kFound };
@@ -126,6 +130,8 @@ class ChapterTitles {
   // Whether the window serves the page that begins at `place`.
   bool Covers(layout::ChapterPlace place) const noexcept;
   void Finish() noexcept;
+  // The entry that gives the page that begins at `place` its title, or null.
+  const Entry* TitleEntry(layout::ChapterPlace place) const noexcept;
   // The label of `entry`, or none for null.
   std::string_view Label(const Entry* entry) noexcept;
 

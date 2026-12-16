@@ -136,6 +136,7 @@ std::string_view BookMenu::BookLabel(std::string_view file) noexcept {
 }
 
 void BookMenu::Open() noexcept {
+  hasContents_ = owner_.MenuChosen().entries > 0;
   menu_.Open(kTop);
   lightOpen_ = false;
   // The panel shows no list whose rows Draw() could move.
@@ -262,6 +263,8 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
       return "Sleep screen";
     case kBooks:
       return "Books";
+    case kContents:
+      return "Contents";
     default:
       break;
   }
@@ -271,7 +274,7 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
 std::size_t BookMenu::MenuCount(std::uint16_t list) const {
   switch (list) {
     case kTop:
-      return light_ != nullptr ? 5 : 4;
+      return std::size_t{4} + (hasContents_ ? 1 : 0) + (light_ != nullptr ? 1 : 0);
     case kFont:
     case kTypeface:
       return 2;
@@ -283,6 +286,8 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
       return kSleepScreens.size();
     case kBooks:
       return owner_.MenuChosen().books.size();
+    case kContents:
+      return owner_.MenuChosen().entries;
     default:
       break;
   }
@@ -318,6 +323,8 @@ std::string BookMenu::MenuLabel(std::uint16_t list, std::size_t index) const {
           return "Light: " + std::to_string(light_ != nullptr ? core::LightPosition(light_->Level()) : 0);
         case TopItem::kBooks:
           return "Books";
+        case TopItem::kContents:
+          return "Contents";
       }
       return {};
     case kFont:
@@ -340,6 +347,8 @@ std::string BookMenu::MenuLabel(std::uint16_t list, std::size_t index) const {
       }
       return std::string(BookLabel(chosen.books[index]));
     }
+    case kContents:
+      return owner_.MenuEntryLabel(index);
     default:
       break;
   }
@@ -361,6 +370,8 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
           return {.kind = MenuItem::Kind::kAction};
         case TopItem::kBooks:
           return {.kind = MenuItem::Kind::kList, .list = kBooks};
+        case TopItem::kContents:
+          return {.kind = MenuItem::Kind::kList, .list = kContents};
       }
       return {};
     case kFont:
@@ -378,10 +389,16 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
               .current = index < kSleepScreens.size() && kSleepScreens[index] == chosen.sleepScreen};
     case kBooks:
       return {.kind = MenuItem::Kind::kOption, .current = index == chosen.book};
+    case kContents:
+      return {.kind = MenuItem::Kind::kOption, .current = index == chosen.entry};
     default:
       break;
   }
   return {};
+}
+
+std::size_t BookMenu::MenuIndent(std::uint16_t list, std::size_t index) const {
+  return list == kContents ? owner_.MenuEntryDepth(index) : 0;
 }
 
 std::string_view BookMenu::MenuSample(std::uint16_t list) const { return list == kSize ? kSizeSample : ""; }
@@ -413,6 +430,8 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
     case kBooks:
       owner_.MenuChooseBook(index);
       return MenuAfter::kClose;
+    case kContents:
+      return owner_.MenuChooseEntry(index) ? MenuAfter::kClose : MenuAfter::kStay;
     default:
       break;
   }
@@ -420,13 +439,18 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
 }
 
 BookMenu::TopItem BookMenu::TopItemAt(std::size_t index) const noexcept {
-  constexpr std::array<TopItem, 5> kWithLight = {TopItem::kFont, TopItem::kAlignment, TopItem::kSleep, TopItem::kLight,
-                                                 TopItem::kBooks};
-  constexpr std::array<TopItem, 4> kWithout = {TopItem::kFont, TopItem::kAlignment, TopItem::kSleep, TopItem::kBooks};
-  if (light_ != nullptr) {
-    return kWithLight[std::min(index, kWithLight.size() - 1)];
+  constexpr std::array<TopItem, 6> kItems = {TopItem::kContents, TopItem::kFont,  TopItem::kAlignment,
+                                             TopItem::kSleep,    TopItem::kLight, TopItem::kBooks};
+  for (const TopItem item : kItems) {
+    if ((item == TopItem::kContents && !hasContents_) || (item == TopItem::kLight && light_ == nullptr)) {
+      continue;
+    }
+    if (index == 0) {
+      return item;
+    }
+    --index;
   }
-  return kWithout[std::min(index, kWithout.size() - 1)];
+  return kItems.back();
 }
 
 // ---- The light's page ----

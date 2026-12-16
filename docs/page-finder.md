@@ -12,7 +12,7 @@ While the viewer shows a page, the finder also lays out the page after it, and t
   The finder skips every other document, except a refused chapter (below) and a document that has not been imported yet, in whichever direction it is moving.
   So the page after a chapter's last page is the first page of the next chapter that exists, and the page before its first page is the last page of the chapter before.
   When the finder reaches a document that has not been imported yet, it stops and reports that, so that the viewer can import the document.
-  Once the viewer has imported the document, the viewer repeats its request (`Again()`), and the finder finds the page as it would have found it if the document had been imported already; this holds for the page where the book was left, too.
+  Once the viewer has imported the document, the viewer repeats its request (`Again()`), and the finder finds the page as it would have found it if the document had been imported already; this holds for the page where the book was left and for the page at an id, too.
   When there is no further chapter in that direction, the finder reports that, and the viewer keeps the current page on the screen.
   `PageFinder::HoldsOf()` states this rule for one chapter's record: something to show, not imported, or nothing to show.
   `reader::ImportAheadChooser` applies the same rule to find the chapter that Down from the current chapter reaches, for the viewer's import ahead ([The chooser of chapters to import ahead](import-ahead-chooser.md#which-chapter)).
@@ -42,6 +42,11 @@ While the viewer shows a page, the finder also lays out the page after it, and t
   When a page begins, whether it is laid out ahead or requested, and more than eight faces are held, the finder releases them all, and the page then holds only the faces it uses.
 - **The place where a book was left**: the finder finds it in its chapter as it was saved ([Where a book was left](place-file.md)), and the page is the one that begins with the line that holds that place.
   In a bundle that was rebuilt under different text rules, the finder locates the place by where it began in the source document.
+- **An id in a chapter**: a goal can come with an id, as an entry of the table of contents does ([The book viewer's menu](book-menu.md#the-contents)).
+  The finder copies the id, opens the goal's chapter, finds where the id is with the segment reader ([Segments](segment.md)), and then looks for the page that the goal enters at that place.
+  Where the id is after all of the chapter's text, the page is the chapter's last.
+  Where the chapter does not have the id, the finder logs that, and the page is the one at the goal's own place.
+  If the goal's chapter has nothing in it, the finder moves on to the next one, and does not look for the id there.
 - **A page that cannot be laid out again** comes from a goal with no direction to move in: for example, the current page laid out again in another size, when its chapter now has nothing in it.
   The finder reports this case, and the viewer shows an empty page.
 
@@ -97,7 +102,7 @@ The viewer steps the finder for a turn's worth of time, about 20 ms, and times o
   It frees them at `Stop()`, so that the viewer can import a chapter in that memory, and allocates them again at the next `Start()`.
   `Stop()` also closes the open chapter and forgets what was laid out ahead, so the viewer keeps what it needs of the page after itself (`AheadPage()`), and of the chapter's end, before it stops the finder for an import ahead.
   `HasOpen()` tells the viewer whether the finder has a chapter open, which is never the case between `Stop()` and the next search.
-- **Flash**: about 8 KB, as compiled for the device.
+- **Flash**: about 10 KB, as compiled for the device.
 - **What a book can do to it**: cause a page to be laid out wrong, and nothing worse.
   The finder logs and skips a chapter that it cannot open or lay out, unless the reason is that the card failed a read.
 
@@ -113,7 +118,8 @@ They check that:
 - a page laid out ahead, one turn at a time, is returned as the requested page, and is the same, line for line, as the page laid out on request;
 - it discards what it laid out ahead when how pages are laid out changes;
 - it finds the page where a book was left in its chapter;
-- when the card fails any one read of a search, the finder reports that and skips no chapter, and the same search then finds the page, including the page where a book was left, under the bundle's text rules and under others.
+- it finds the page about an id in its chapter, also where it had to wait for the chapter's import, the chapter's last page for an id after all of its text, and the chapter's first page where the chapter does not have the id;
+- when the card fails any one read of a search, the finder reports that and skips no chapter, and the same search then finds the page, including the page about an id, and the page where a book was left, under the bundle's text rules and under others.
 
 The book viewer's tests press Up, Right and Left while the page after the current one is partly laid out ahead, and press Left while the next chapter is being opened or its first page is being laid out, and then check that pages turn as usual.
 They also check that the page before, laid out ahead, is the page that Up shows without it, and that Down after it still shows the page after.

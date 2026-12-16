@@ -4138,9 +4138,10 @@ def bundle_input(choices: int, file: bytes) -> bytes:
 
 
 def bundle_file(documents: int, pictures: int, strings: bytes, contents: bytes,
-                chapters: list[tuple[int, bytes | None]] = (), first_sequence: int = 2) -> bytes:
+                chapters: list[tuple[int, bytes | None]] = (), first_sequence: int = 2, entries: int = 7) -> bytes:
     """A bundle (epub/bundle.h) written in the simplest way: its header
-    page, its four tables, its two slots and its segments. The function
+    page, its four tables, its two slots and its segments. The header says
+    that the contents table holds `entries` entries. The function
     commits `chapters` one after another, each a chapter's number and its
     segment, or None for a chapter that has no segment."""
     def file_record(number: int, kind: int) -> bytes:
@@ -4160,7 +4161,7 @@ def bundle_file(documents: int, pictures: int, strings: bytes, contents: bytes,
     header[0:4] = b"BNBK"
     struct.pack_into("<HHH", header, 4, BUNDLE_FORMAT, TEXT_RULES, IMPORT_VERSION)
     struct.pack_into("<IIII", header, 12, 123456, 0x5B7A1234, 0xD1EC7000, 0x9AC4A6E0)
-    struct.pack_into("<HHH", header, 28, documents, pictures, 7)
+    struct.pack_into("<HHH", header, 28, documents, pictures, entries)
     struct.pack_into("<III", header, 36, slot_offset, slot_bytes, data_begin)
     at = 4096
     for number, table in enumerate(tables):
@@ -4275,6 +4276,20 @@ def bundle_seeds() -> None:
     seed("the-last-sequence-number", 0x0C,
          bundle_file(3, 0, some(10), some(10), [(1, some(300))], first_sequence=0xFFFFFFFE))
     seed("not-a-bundle", 0x0F, b"<html/>" * 700)
+
+    # Contents whose entries are sound, more of them than the index of them
+    # keeps the places of; contents whose last entry does not fit in their
+    # table; and contents with fewer entries than the header says. Byte 0
+    # makes the index find the entry of document 4 or 5.
+    def entry(depth: int, document: int, place: bytes, label: bytes) -> bytes:
+        return struct.pack("<BBHH", depth, len(place), document, len(label)) + place + label
+
+    listed = b"".join(entry(number % 4, 0xFFFF if number % 50 == 49 else number // 30, b"p%d" % number * (number % 3),
+                            b"%d " % number * (number % 5)) for number in range(300))
+    seed("contents-of-three-hundred-entries", 0x40, bundle_file(10, 0, b"", listed, entries=300))
+    few = entry(0, 0, b"", b"one") + entry(1, 3, b"two", b"two") + entry(0, 5, b"", b"a label that is cut off")
+    seed("contents-whose-last-entry-is-cut-off", 0x40, bundle_file(6, 0, b"", few[:-4], entries=3))
+    seed("contents-with-fewer-entries-than-the-header-says", 0x50, bundle_file(6, 0, b"", few, entries=0xFFFF))
 
 
 # ---- place_file: byte 0 (which slots the target repairs, and what the

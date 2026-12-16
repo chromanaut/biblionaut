@@ -131,6 +131,7 @@ Reading a book:
 - [A document's blocks](docs/document-blocks.md): where a block of text begins and ends, its kind, and its record.
 - [The bundle](docs/bundle.md): the bundle as a container that loses no chapter when the power fails, and how `BookBundler` builds a book's bundle from its EPUB.
 - [Segments](docs/segment.md): how a bundle stores a chapter, and the code that writes and reads one.
+- [The index of the contents](docs/contents-index.md): how the menu reads any entry of a book's table of contents from its bundle, in the same memory for a table of any length.
 - [Where a book was left](docs/place-file.md): a place in a book, saved on the card in a format that stays correct when the book is imported again.
 - [The reader's settings](docs/settings.md): the book open, and the size, typeface and alignment it is shown in, kept on the card so that the viewer starts as it was left.
 - [Importing a chapter](docs/chapter-import.md): how the importer turns a document into a chapter of the bundle, and what happens to its text.

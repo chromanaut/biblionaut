@@ -91,8 +91,10 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
     }
     const MenuItem item = source.MenuItemAt(list, index);
     const bool inForce = item.kind == MenuItem::Kind::kOption && item.current;
-    text_.Place(panel, source.MenuLabel(list, index), inForce ? look.bold : look.plain,
-                {.left = look.edge + look.lineHeight, .right = look.line.right}, top);
+    const auto levels = static_cast<std::int32_t>(std::min(source.MenuIndent(list, index), kMostIndent));
+    text_.PlaceShortened(
+        panel, source.MenuLabel(list, index), inForce ? look.bold : look.plain,
+        {.left = look.edge + look.lineHeight + (levels * (look.lineHeight / 2)), .right = look.line.right}, top);
   }
   spots.rowsTop = firstTop - halfGap;
   spots.first = first;

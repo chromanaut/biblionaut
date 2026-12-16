@@ -10,6 +10,7 @@ add_library(bn_epub STATIC
   src/bundle.cpp
   src/chapter_import.cpp
   src/character_set.cpp
+  src/contents_index.cpp
   src/css.cpp
   src/css_families.cpp
   src/css_rules.cpp

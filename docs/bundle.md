@@ -131,6 +131,7 @@ It imports no chapter.
   The record holds where the file is, its kind, a bit for "the file is in the EPUB" and a bit for the cover.
 - **The contents**: the entries of the table of contents the book uses, one after another: the entry's depth, the document it points into, the place within that document, and the entry's title.
   A book without a table of contents has no entries.
+  `epub::ContentsIndex` reads an entry by its number ([The index of the contents](contents-index.md)).
   For a book whose table cannot be read, fails partway, or has more than 65,535 entries, the table holds the entries that `BookBundler` could read, and the header page records that they are not all of the book's entries (`amiss`): `BookBundler` still creates the bundle.
 - **Which EPUB it is built from**: the EPUB's size, when it was last written, and the checksum of its ZIP directory, computed over the bytes as they are in the file (`ZipDirectorySum`, [ZIP files](zip.md)).
   The directory holds every entry's name, size and checksum, so any change to the file changes the directory's checksum.

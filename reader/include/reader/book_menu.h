@@ -22,6 +22,7 @@
 // The book viewer's menu (reader/book_viewer.h): what its lists hold, what
 // choosing an item does, the light's page, and how the viewer draws them.
 //
+//   Contents            for a book that has a table of contents: its entries
 //   Font
 //     Size              the sizes the fonts image has, by name: smallest,
 //                       small, medium, large, largest
@@ -97,6 +98,7 @@ class BookMenu final : private MenuSource {
     kLines,
     kSleep,
     kBooks,
+    kContents,
   };
 
   // What the reader has chosen, as the menu shows it.
@@ -111,6 +113,11 @@ class BookMenu final : private MenuSource {
     // The books on the card, each as its file is named, and which is open.
     std::span<const std::string> books;
     std::size_t book = 0;
+    // How many entries the open book's table of contents has, and which of
+    // them the page shown is in. The number may become smaller while the menu
+    // is open, where the card fails.
+    std::size_t entries = 0;
+    std::size_t entry = 0;
   };
 
   // The screen that a menu belongs to: what the reader has chosen, and what
@@ -130,6 +137,14 @@ class BookMenu final : private MenuSource {
     virtual void MenuChooseSleepScreen(SleepScreen screen) noexcept = 0;
     // Chooses the book at `index` of the books. The menu closes.
     virtual void MenuChooseBook(std::size_t index) noexcept = 0;
+    // The label of the entry at `index` of the table of contents, and how many
+    // levels it is nested under other entries.
+    virtual std::string MenuEntryLabel(std::size_t index) noexcept = 0;
+    virtual std::size_t MenuEntryDepth(std::size_t index) noexcept = 0;
+    // Goes to the page where the entry at `index` begins. The menu closes.
+    // Returns false if the entry leads to no page: the menu then stays on its
+    // list.
+    virtual bool MenuChooseEntry(std::size_t index) noexcept = 0;
     // Keeps the position that the reader left the light's slider at, from 0
     // to core::kLightMost. The menu has set the light already.
     virtual void MenuKeepLight(std::uint8_t position) noexcept = 0;
@@ -209,11 +224,13 @@ class BookMenu final : private MenuSource {
   void TakeLight(const core::InputEvent& event) noexcept;
 
   // The menu, and of the list it shows: its title, how many items it has,
-  // and each one's text. Call the last three only while the menu is open.
+  // and each one's text and how many levels it is nested. Call the last four
+  // only while the menu is open.
   const Menu& TheMenu() const noexcept { return menu_; }
   std::string ShownTitle() const { return MenuTitle(menu_.List()); }
   std::size_t ShownCount() const { return MenuCount(menu_.List()); }
   std::string ShownLabel(std::size_t index) const { return MenuLabel(menu_.List(), index); }
+  std::size_t ShownIndent(std::size_t index) const { return MenuIndent(menu_.List(), index); }
   // Where Draw() last drew the list's parts.
   const MenuDrawer::Spots& Spots() const noexcept { return spots_; }
   // Whether the menu shows the light's page, its slider's position, and
@@ -235,10 +252,12 @@ class BookMenu final : private MenuSource {
   std::size_t MenuCount(std::uint16_t list) const override;
   std::string MenuLabel(std::uint16_t list, std::size_t index) const override;
   MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
+  std::size_t MenuIndent(std::uint16_t list, std::size_t index) const override;
   std::string_view MenuSample(std::uint16_t list) const override;
   MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
-  // What each item of the top list is, where the device may have no light.
-  enum class TopItem : std::uint8_t { kFont, kAlignment, kSleep, kLight, kBooks };
+  // What each item of the top list is, where the book may have no table of
+  // contents and the device no light.
+  enum class TopItem : std::uint8_t { kContents, kFont, kAlignment, kSleep, kLight, kBooks };
   TopItem TopItemAt(std::size_t index) const noexcept;
 
   // What a touch at `across` and `down`, in thousandths of the page, lands
@@ -271,6 +290,9 @@ class BookMenu final : private MenuSource {
   std::uint16_t rowsSeen_ = 0;
   // The menu has changed since Draw().
   bool dirty_ = false;
+  // Whether the top list has Contents, which Open() decides, so that the top
+  // list keeps its items while the menu is open.
+  bool hasContents_ = false;
 
   // The front light and its page: whether the menu shows the page, whether
   // the panel has shown it since it opened, and whether the slider changed

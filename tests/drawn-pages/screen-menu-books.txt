@@ -1,5 +1,5 @@
 screen menu-books --device t5 --margin 8 --size 34
-image screen-menu-books.png: 540x960, t5, margin 8, 4 levels: glyphs 189, checksum a6b3c8f6
+image screen-menu-books.png: 540x960, t5, margin 8, 4 levels: glyphs 188, checksum e6194ebe
 glyph 450 24 18 20 serif bold 34 U+0042
 glyph 471 28 19 16 serif bold 34 U+0061
 glyph 493 28 16 16 serif bold 34 U+0063
@@ -41,7 +41,7 @@ glyph 412 231 18 20 serif bold 34 U+0074
 glyph 434 235 18 16 serif bold 34 U+0072
 glyph 454 235 19 16 serif bold 34 U+0061
 glyph 474 235 20 16 serif bold 34 U+006E
-glyph 496 235 19 23 serif bold 34 U+0067
+glyph 496 245 18 6 serif bold 34 U+2026
 glyph 55 295 17 25 serif regular 34 U+0033
 glyph 76 315 5 5 serif regular 34 U+002E
 glyph 92 295 19 25 serif regular 34 U+0054
@@ -90,7 +90,7 @@ glyph 400 439 15 19 serif regular 34 U+006E
 glyph 427 433 32 25 serif regular 34 U+0057
 glyph 459 439 18 19 serif regular 34 U+006F
 glyph 481 439 15 19 serif regular 34 U+006E
-glyph 500 432 17 26 serif regular 34 U+0064
+glyph 501 453 23 5 serif regular 34 U+2026
 glyph 54 502 19 25 serif regular 34 U+0034
 glyph 75 522 5 5 serif regular 34 U+002E
 glyph 94 502 14 25 serif regular 34 U+0046
@@ -171,8 +171,7 @@ glyph 430 778 17 25 serif regular 34 U+0053
 glyph 450 784 15 19 serif regular 34 U+0075
 glyph 471 784 11 19 serif regular 34 U+0072
 glyph 485 784 17 27 serif regular 34 U+0070
-glyph 506 784 11 19 serif regular 34 U+0072
-glyph 519 777 5 26 serif regular 34 U+0069
+glyph 505 798 23 5 serif regular 34 U+2026
 glyph 11 917 16 25 serif regular 34 U+0050
 glyph 31 923 11 19 serif regular 34 U+0072
 glyph 42 923 17 19 serif regular 34 U+0065

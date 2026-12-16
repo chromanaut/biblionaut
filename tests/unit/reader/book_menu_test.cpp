@@ -51,7 +51,9 @@ class KeepingOwner final : public BookMenu::Owner {
             .justification = justification,
             .sleepScreen = sleepScreen,
             .books = books,
-            .book = book};
+            .book = book,
+            .entries = entries.size(),
+            .entry = entry};
   }
   bool MenuHasKind(FaceRole asked) const noexcept override { return asked == FaceRole::kSerif || hasSans; }
   void MenuChooseSize(std::uint16_t chosen) noexcept override {
@@ -78,6 +80,15 @@ class KeepingOwner final : public BookMenu::Owner {
     calls.push_back("book " + std::to_string(index));
     book = index;
   }
+  std::string MenuEntryLabel(std::size_t index) noexcept override {
+    ++labelsRead;
+    return entries[index].label;
+  }
+  std::size_t MenuEntryDepth(std::size_t index) noexcept override { return entries[index].depth; }
+  bool MenuChooseEntry(std::size_t index) noexcept override {
+    calls.push_back("entry " + std::to_string(index));
+    return entries[index].leads;
+  }
   void MenuKeepLight(std::uint8_t position) noexcept override { calls.push_back("light " + std::to_string(position)); }
 
   FaceRole kind = FaceRole::kSerif;
@@ -88,6 +99,15 @@ class KeepingOwner final : public BookMenu::Owner {
   SleepScreen sleepScreen = SleepScreen::kCover;
   std::vector<std::string> books = {"Emma.epub", "Persuasion.EPUB", "x"};
   std::size_t book = 1;
+  // The table of contents, which a book may not have.
+  struct Entry {
+    std::string label;
+    std::size_t depth = 0;
+    bool leads = true;  // To a page.
+  };
+  std::vector<Entry> entries;
+  std::size_t entry = 0;
+  std::size_t labelsRead = 0;
   std::vector<std::string> calls;
 };
 
@@ -384,6 +404,59 @@ TEST(BookMenu, NamesEachBookWithoutItsEndingAndClosesWhenOneIsChosen) {
   EXPECT_EQ(fixture.Select(1), Took::kClosed);
   EXPECT_FALSE(fixture.menu.IsOpen());
   EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"book 2"});
+}
+
+TEST(BookMenu, HasContentsFirstInItsTopListOnlyForABookThatHasThem) {
+  Fixture fixture;
+  fixture.owner.entries = {{.label = "Chapter 1"}};
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Contents", "Font: serif, medium", "Alignment: left",
+                                                        "Sleep screen: the cover", "Books"}));
+  // The last item is still Books, with the light before it or not.
+  EXPECT_EQ(fixture.Select(4), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Books");
+  fixture.menu.UseLight(&fixture.light);
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.menu.ShownCount(), 6U);
+  EXPECT_EQ(fixture.Select(5), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Books");
+  // The list keeps its items while the menu is open, whatever becomes of the
+  // contents.
+  fixture.menu.Open();
+  fixture.owner.entries.clear();
+  EXPECT_EQ(fixture.menu.ShownCount(), 6U);
+  EXPECT_EQ(fixture.Select(0), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Contents");
+  EXPECT_EQ(fixture.menu.ShownCount(), 0U);
+}
+
+TEST(BookMenu, OpensTheContentsWithTheMarkOnTheEntryOfThePageAndClosesWhenOneIsChosen) {
+  Fixture fixture;
+  fixture.owner.entries = {{.label = "Part One", .leads = false},
+                           {.label = "Chapter 1", .depth = 1},
+                           {.label = "Chapter 2", .depth = 1},
+                           {.label = "Notes"}};
+  fixture.owner.entry = 2;
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.Select(0), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Contents");
+  EXPECT_EQ(fixture.menu.TheMenu().Mark(), 2U);
+  // Opening the list reads no label: the mark comes from its owner.
+  EXPECT_EQ(fixture.owner.labelsRead, 0U);
+  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Part One", "Chapter 1", "Chapter 2", "Notes"}));
+  EXPECT_EQ(fixture.menu.ShownIndent(0), 0U);
+  EXPECT_EQ(fixture.menu.ShownIndent(1), 1U);
+  // An entry that leads to no page leaves the menu on the list: two up from
+  // the mark.
+  EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
+  EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
+  static_cast<void>(fixture.Press(Action::kSelect));
+  EXPECT_TRUE(fixture.menu.IsOpen());
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Contents");
+  // Any other closes it.
+  EXPECT_EQ(fixture.Select(3), Took::kClosed);
+  EXPECT_FALSE(fixture.menu.IsOpen());
+  EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"entry 0", "entry 3"}));
 }
 
 TEST(BookMenu, ClosesFromItsTopListAtBackAndFromAnyListAtMenu) {

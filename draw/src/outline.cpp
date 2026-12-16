@@ -1,6 +1,7 @@
 #include "draw/outline.h"
 
 #include <algorithm>
+#include <cstddef>
 
 namespace bn::draw {
 

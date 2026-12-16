@@ -58,8 +58,8 @@ On the T5 and the PaperS3, the book viewer's menu passes each touch on it to `Ta
 ## Drawing a menu
 
 `reader::MenuDrawer` (`reader/menu_drawer.h`) draws the list that a menu shows as a separate page, in a [glyph panel](text-viewer.md), for any screen with a menu; [The book viewer's menu](book-menu.md) describes the book viewer's.
-It lays out the text as an unstyled paragraph, at the size and in the serif or the sans that the reader chose.
-To the face setting, the text is in a face that nothing is known about, which is always in the typeface the reader chose ([The face setting](face-setting.md)); text that names no face would be in the other typeface in a book whose body is in a sans.
+The drawer decides what goes where, and places it with the text of a screen ([The text of a screen](screen-text.md)) and the glyph panel's rectangles of ink.
+The text is at the size and in the serif or the sans that the reader chose, whatever typeface the open book's body is in.
 The drawer puts the list's title at the top in bold, with a line under it.
 Below the title and the line, it puts the list's items, a line and a half apart and indented by one line height: as many as the page has room for, from the window of items that holds the mark.
 The drawer puts a square of ink before the marked item, and draws the option in force in bold.
@@ -86,15 +86,11 @@ A note has its title in bold at the top with a line under it, and its text below
 The drawer breaks the title and the text into lines at their spaces, with as many words on a line as fit between the margins and as many lines as the page has room for.
 It cuts a word that is too long for a line by itself at the margin.
 
-The line and the square are pieces of one strip of solid ink, 255 pixels wide and as thick as the square.
-The drawer makes the strip in the bytes that the screen keeps for a page's own pictures, where it occupies a few hundred bytes at reading sizes.
-If there is no room for it there, the drawer draws neither the line nor the square.
 The drawer draws a list or a note in one call, with no steps: a list has only as many rows as a page has room for, and each row is one of the screen's labels.
 
 For a screen that the device shows while it sleeps ([The sleep drawer](sleep-drawer.md)), the drawer also places a line of text at the foot of a page, broken into lines at its spaces and each line centered, the last line's bottom at the margin.
 `DrawCaption()` clears the page first and returns the top of the text, under which the screen places a picture.
 `DrawBand()` keeps the page that the panel holds, leaves out of it whatever reaches the band, which begins half a line above the text, and places the text in bold.
-The band draws no line: the strip of ink would go in the bytes of the page's own pictures, which the page above the band may still use.
 
 For a book's page, the drawer also places a line above the page's text and a line below it, in the image's smallest size and the faces the screen reads in ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)).
 `DrawPageLines()` keeps the page that the panel holds, centers the line above, and places the line below's three parts: the page at the left, the chapter's title centered, and the battery at the right.
@@ -114,3 +110,4 @@ It also checks that the foot leaves out which window is shown where that would c
 It draws a list's sample below the list's items under a line, in as many lines as fit, and checks that a list that leaves no room for a line of the sample, or that has a foot, draws neither the sample nor the line.
 It draws pages of controls, and checks where each slider's row and track are, where its knob stands, that the mark stands only before the marked slider's label, and that a slider whose track would not fit on the page is left out.
 The book viewer's tests check how a menu and a note are drawn: they draw the viewer's lists and notes in the glyph panel and count their rows there ([The book viewer](book-viewer.md#tests)).
+`e2e.DrawnPages` draws the book viewer's lists, a page of controls, a note and the rest, and compares every glyph and the pixels with a baseline ([Drawn pages and screens](drawn-pages.md)).

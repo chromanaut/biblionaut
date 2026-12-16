@@ -233,7 +233,7 @@ In that last case, the count lays some text out in another face than Down does, 
 - **The drawer draws a page by reading the chapter again** ([The page drawer](page-drawer.md)).
   The pager records which lines are on a page but not their text, so the drawer reads the blocks of those lines again and places each line's glyphs where the block and the line's top put them.
   It also draws a drop cap of letters or of a picture beside its lines, the marker before a list item, a rule's line, the lines under and through text, and a picture that stands by itself, each as the face setting lays it out.
-  The drawer does not draw a capital, a marker or a line that there is no room left for, and a log line after the page's line reports it.
+  The drawer does not draw a capital or a marker that there is no room left for, and a log line after the page's line reports it.
 - **The viewer makes a page's pictures before it shows the page.**
   Once the drawer has placed the page's glyphs, the viewer makes the page's pictures that the picture cache does not have from the book's EPUB, one step at a time, and then shows the page with them ([Page pictures](page-pictures.md)).
   The glyph panel reads the pictures' rows from the cache as it makes the page's bands.
@@ -634,7 +634,7 @@ The pages are the ones the desktop shows for the same bundle.
   For the X4's panel, the viewer allocates about 90 KB more:
   - about 40 KB for the glyph list and a band;
   - about 24 KB in which the finder lays out pages (the breaker's nodes, the setter's records, the pager's entries, and records for 128 lines twice, [The page finder](page-finder.md));
-  - 16 KB in which the drawer makes a page's own pictures (its drop caps', its markers' and its strip of ink);
+  - 16 KB in which the drawer makes a page's own pictures (its drop caps' and its markers');
   - 12 KB in which the drawer's painter fills a capital ([The page drawer](page-drawer.md));
   - under 2 KB for a page's pictures and a row of one.
 
@@ -642,7 +642,7 @@ The pages are the ones the desktop shows for the same bundle.
   The viewer allocates the importer that imports a chapter or makes a book's bundle only for that job, or for the chapters it imports ahead in a row, and frees it afterward: 148 KB on a device without PSRAM, plus a small copy of the book's package and 20 KB for the code that reads pictures' sizes ([Importing a book](book-importer.md)).
   On a device without PSRAM, such as the X4 and the X3, the importer's memory does not fit beside all of the viewer's, and the application reports that to the viewer by calling `GiveUpMemoryToImport()`.
   Before each import, the viewer then frees the memory it lays out and draws pages in: the finder's 24 KB, the painter's 12 KB and the memory for a page's pictures.
-  It keeps the glyph list and the band, and the 16 KB for a page's own pictures, so that it can still draw a note, and it allocates the importer beside them.
+  It keeps the glyph list and the band, so that it can still draw a note, and the 16 KB for a page's own pictures, and it allocates the importer beside them.
   The panel may still need the page shown, whose pictures are in the memory that the viewer frees, so the viewer does this only while the panel is at rest.
   If the panel is busy, or the importer does not fit even so, the viewer shows the note that it is preparing the chapter or the book at once, and waits until the panel has started that note's refresh.
   It then frees all the memory it holds except its own object, and allocates the importer again.
@@ -660,10 +660,10 @@ The pages are the ones the desktop shows for the same bundle.
   - about 16 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
   - about 10 KB for importing chapters and making bundles ([The shelf importer](shelf-importer.md));
   - about 8 KB for finding its pages ([The page finder](page-finder.md));
-  - about 9 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
-  - about 8 KB for the menu, its drawing and the actions ([Actions and menus](menus.md));
+  - about 8 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
+  - about 7 KB for the menu, its drawing, the text of a screen and the actions ([Actions and menus](menus.md), [The text of a screen](screen-text.md));
   - about 6 KB for the screen that the device shows while it sleeps ([The sleep drawer](sleep-drawer.md));
-  - about 5 KB for the glyph panel, which the text viewer shares;
+  - about 6 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.
 
   A firmware built with the viewer is about 955 KB.

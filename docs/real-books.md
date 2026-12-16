@@ -161,7 +161,7 @@ CTest runs the script over `corpus/` as `e2e.Corpus`.
 It is just as useful over any folder of books on the computer at hand, with the `host-release` tools.
 
 `tests/corpus-costs.txt` records what it costs a device to import these books and lay them out in pages, as the import check and the pages check count it, and `e2e.CorpusCosts` catches every change to those costs in an optimized build, and in other builds over eight of the books ([What the real books cost](costs.md)).
-`tests/drawn-pages/` records a handful of their pages, drawn as a device draws them, and `e2e.DrawnPages` catches every change to them ([Drawn pages](drawn-pages.md)).
+`tests/drawn-pages/` records a handful of their pages, drawn as a device draws them, and `e2e.DrawnPages` catches every change to them ([Drawn pages and screens](drawn-pages.md)).
 
 The script's readings by Python have to be as careful as the tools are.
 Some books store entry names in UTF-8 without the ZIP file's flag that marks them so, and Python's `zipfile` decodes such a name as CP437.

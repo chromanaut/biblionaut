@@ -1,0 +1,130 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
+#include "draw/font.h"
+#include "layout/face_measure.h"
+#include "layout/face_setting.h"
+#include "layout/line_placer.h"
+#include "reader/glyph_panel.h"
+
+namespace bn::reader {
+
+// Measures and places the text of the reader's own screens, such as a menu's
+// labels and a note's lines, in a glyph panel (reader/glyph_panel.h). A
+// screen's text is in the faces of the fonts image, laid out by the face
+// setting and the line placer that lay out a book's, with none of a book's
+// styles.
+//
+// The text is in the serif or the sans as the reader chose, whatever typeface
+// the open book's body is in: to the face setting, it is in a face that
+// nothing is known about. It is regular or bold, at any of the sizes that the
+// fonts image has.
+//
+// A line of text goes in a room, from the room's left edge, from its right
+// edge, or centered in it. A line too long for its room begins at the room's
+// left edge, and is cut off where its next glyph would cross the right edge
+// (Place()), or cut short at a character and ended with an ellipsis
+// (PlaceShortened()). Text can also be broken into lines at its spaces, with
+// as many words on a line as fit in the room (PlaceLines()). A word too long
+// for a line by itself is cut off where its next glyph would cross the right
+// edge.
+//
+// How wide a text is counts its glyphs' pictures from its first glyph's pen: a
+// text ends where its last picture does, so that a text placed from the right
+// edge touches it.
+//
+// Each call does its work at once. A call that places a line looks up each
+// of the line's glyphs a fixed number of times; PlaceLines() and CountLines()
+// measure a line again for each word on it; and PlaceShortened() measures a
+// text that does not fit at most ten times.
+//
+// Used by one task.
+class ScreenText final : private layout::GlyphSink {
+ public:
+  enum class Weight : std::uint8_t { kRegular, kBold };
+  enum class Align : std::uint8_t { kLeft, kCenter, kRight };
+
+  // How text looks: the measure's number for its face (layout/face_setting.h),
+  // how high its lines are, and how far the baseline is below a line's top.
+  // It holds until the setting gives the number to another face, so a screen
+  // asks for its styles each time it is drawn.
+  struct Style {
+    std::uint16_t number = 0;
+    std::int32_t lineHeight = 1;
+    std::int32_t baseline = 0;
+  };
+
+  // The part of the page that a line may take: from `left` up to but not
+  // including `right`, in the page's pixels.
+  struct Room {
+    std::int32_t left = 0;
+    std::int32_t right = 0;
+  };
+
+  // The most bytes of a text that PlaceShortened() reads; it shortens a
+  // longer text whether or not it fits.
+  static constexpr std::size_t kMostShortenedBytes = 160;
+
+  // `setting` lays out text as the screen reads it, in the faces that
+  // `measure` measures; both must outlast this object.
+  ScreenText(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept;
+
+  // The style of text at the size nearest `size` pixels that the fonts image
+  // has.
+  Style StyleAt(std::uint16_t size, Weight weight) noexcept;
+  // The style at the size that the reader chose, and in the image's smallest
+  // size.
+  Style ReadingStyle(Weight weight) noexcept { return StyleAt(setting_.Size(), weight); }
+  Style SmallestStyle(Weight weight) noexcept;
+
+  // How wide `text` is in `style`, in pixels.
+  std::int32_t Width(std::string_view text, const Style& style) noexcept;
+
+  // Places `text` as one line in `room`, with the line's top at `top`, cutting
+  // it off where it does not fit. Returns where the text is across the page:
+  // from its first glyph's pen to the end of its last glyph, even if that one
+  // was cut off.
+  Room Place(GlyphPanel& panel, std::string_view text, const Style& style, Room room, std::int32_t top,
+             Align align = Align::kLeft) noexcept;
+  // The same, but a text that does not fit is cut short at a character, loses
+  // the spaces before the cut, and ends with an ellipsis. Places nothing where
+  // not even the ellipsis fits.
+  void PlaceShortened(GlyphPanel& panel, std::string_view text, const Style& style, Room room, std::int32_t top,
+                      Align align = Align::kLeft) noexcept;
+  // Places `text` broken into lines, each in `room`, the first line's top at
+  // `top` and each line under the one before: as many lines as end at `bottom`
+  // or above it. Returns how many it placed.
+  std::int32_t PlaceLines(GlyphPanel& panel, std::string_view text, const Style& style, Room room, std::int32_t top,
+                          std::int32_t bottom, Align align = Align::kLeft) noexcept;
+  // How many lines PlaceLines() breaks `text` into, with no bottom.
+  std::int32_t CountLines(std::string_view text, const Style& style, Room room) noexcept;
+
+ private:
+  // Where the line of `text` that begins at `at` ends: its first word,
+  // whatever its width, and each word after it that still fits in `width`.
+  std::size_t LineEnd(std::string_view text, std::size_t at, const Style& style, std::int32_t width) noexcept;
+  // As much of `text` as fits in `width`: all of it if it fits, and otherwise
+  // its longest start that fits with an ellipsis after it (in cut_). Empty
+  // where not even the ellipsis fits.
+  std::string_view Shortened(std::string_view text, const Style& style, std::int32_t width) noexcept;
+  void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
+  void OnStep(const layout::GlyphSink::Step& step) noexcept override;
+
+  layout::FaceSetting& setting_;
+  layout::LinePlacer placer_;
+  // How far right the line's glyphs reach, which OnGlyph() works out; and the
+  // panel that it places them in, with the line's baseline and the edge that
+  // no glyph passes, or null while it only measures them.
+  std::int32_t reach_ = 0;
+  GlyphPanel* panel_ = nullptr;
+  std::int32_t baseline_ = 0;
+  std::int32_t right_ = 0;
+  // A shortened text, with its ellipsis.
+  std::array<char, kMostShortenedBytes + 3> cut_{};
+};
+
+}  // namespace bn::reader

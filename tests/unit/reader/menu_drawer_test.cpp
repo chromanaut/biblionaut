@@ -118,17 +118,16 @@ struct Fixture {
     display.levels = 4;
     display.Resize({.width = width, .height = height});
     EXPECT_TRUE(panel.Start());
-    panel.UseOwnPictures(own);
   }
 
-  MenuDrawer::Spots Draw(const Menu& menu, bool touch) { return drawer.Draw(menu, panel, own, kMargin, touch); }
+  MenuDrawer::Spots Draw(const Menu& menu, bool touch) { return drawer.Draw(menu, panel, kMargin, touch); }
 
   // The glyphs of text placed with their tops from `top` to before `bottom`,
   // leaving out the ink of the line and the square.
   std::vector<Placed> TextBetween(std::int32_t top, std::int32_t bottom) const {
     std::vector<Placed> found;
     for (const Placed& glyph : panel.Glyphs()) {
-      if (!glyph.own && glyph.y >= top && glyph.y < bottom) {
+      if (glyph.kind == Placed::Kind::kGlyph && glyph.y >= top && glyph.y < bottom) {
         found.push_back(glyph);
       }
     }
@@ -143,7 +142,6 @@ struct Fixture {
   bn::test::FakeDisplay display;
   bn::hw::PlanePanel planes{display, clock};
   bn::reader::GlyphPanel panel{planes, clock, fonts};
-  std::vector<std::uint8_t> own = std::vector<std::uint8_t>(16384);
   MenuDrawer drawer{setting, measure};
 };
 
@@ -306,13 +304,13 @@ TEST(MenuDrawer, GivesNoFootToAListThatFitsOrToAScreenWithoutTouch) {
 // Whether the panel holds a piece of the line or the square with its top at
 // `y`.
 bool InkAt(const Fixture& fixture, std::int32_t y) {
-  return std::ranges::any_of(fixture.panel.Glyphs(), [y](const Placed& glyph) { return glyph.own && glyph.y == y; });
+  return std::ranges::any_of(fixture.panel.Glyphs(),
+                             [y](const Placed& glyph) { return glyph.kind == Placed::Kind::kInk && glyph.y == y; });
 }
 
 // The glyphs of text that the panel holds, leaving out the ink.
 std::size_t TextGlyphs(const Fixture& fixture) {
-  return static_cast<std::size_t>(
-      std::ranges::count_if(fixture.panel.Glyphs(), [](const Placed& glyph) { return !glyph.own; }));
+  return static_cast<std::size_t>(std::ranges::count(fixture.panel.Glyphs(), Placed::Kind::kGlyph, &Placed::kind));
 }
 
 TEST(MenuDrawer, DrawsAListsSampleBelowItsItemsUnderALineInAsManyLinesAsFit) {
@@ -384,8 +382,7 @@ TEST(MenuDrawer, DrawsAPageOfControlsARowForEachSliderWithItsTrack) {
   const std::array<MenuDrawer::ControlRow, 2> rows = {
       MenuDrawer::ControlRow{.label = "Light", .text = "50", .slider = {.value = 50, .most = 100, .step = 5}},
       MenuDrawer::ControlRow{.label = "Warmth", .text = "10", .slider = {.value = 10, .most = 10, .step = 1}}};
-  const ControlSpots spots =
-      fixture.drawer.DrawControls("Controls", rows, 1, fixture.panel, fixture.own, Fixture::kMargin, true);
+  const ControlSpots spots = fixture.drawer.DrawControls("Controls", rows, 1, fixture.panel, Fixture::kMargin, true);
   EXPECT_TRUE(spots.back);
   EXPECT_EQ(spots.width, 400);
   EXPECT_EQ(spots.barBottom, Fixture::kRowsTop);
@@ -411,10 +408,10 @@ TEST(MenuDrawer, DrawsAPageOfControlsARowForEachSliderWithItsTrack) {
   // The ink: the square before the marked row's label, and each track's
   // thin line, its thick part and its knob, a line (24) tall around the
   // track's middle, a row below the text.
-  const auto own = [&](std::int32_t top, std::int32_t bottom) {
+  const auto ink = [&](std::int32_t top, std::int32_t bottom) {
     std::vector<Placed> found;
     for (const Placed& glyph : fixture.panel.Glyphs()) {
-      if (glyph.own && glyph.y >= top && glyph.y < bottom) {
+      if (glyph.kind == Placed::Kind::kInk && glyph.y >= top && glyph.y < bottom) {
         found.push_back(glyph);
       }
     }
@@ -423,7 +420,7 @@ TEST(MenuDrawer, DrawsAPageOfControlsARowForEachSliderWithItsTrack) {
   const std::int32_t lightTrack = 82 + 36 + 12;  // The first row's text top, a row, and half a line.
   std::int32_t knobLeft = -1;
   std::int32_t knobInk = 0;
-  for (const Placed& piece : own(lightTrack - 12, lightTrack + 12)) {
+  for (const Placed& piece : ink(lightTrack - 12, lightTrack + 12)) {
     if (piece.width == 16) {
       knobLeft = piece.x;
       knobInk += piece.height;
@@ -431,10 +428,10 @@ TEST(MenuDrawer, DrawsAPageOfControlsARowForEachSliderWithItsTrack) {
   }
   // At 50 of 100, the knob's middle is halfway along the track, at 208.
   EXPECT_EQ(knobLeft, 200);
-  EXPECT_GE(knobInk, 24);
+  EXPECT_EQ(knobInk, 24);
   // The square stands only before the marked row's label.
-  EXPECT_TRUE(own(82, 82 + 24).empty());
-  const std::vector<Placed> square = own(82 + 108, 82 + 108 + 24);
+  EXPECT_TRUE(ink(82, 82 + 24).empty());
+  const std::vector<Placed> square = ink(82 + 108, 82 + 108 + 24);
   ASSERT_EQ(square.size(), 1U);
   EXPECT_EQ(square.front().x, Fixture::kMargin);
 }
@@ -443,17 +440,17 @@ TEST(MenuDrawer, DrawsAtMostItsMostSlidersAndNoMarkForOne) {
   Fixture fixture;
   std::vector<MenuDrawer::ControlRow> rows(ControlSpots::kMostSliders + 1,
                                            MenuDrawer::ControlRow{.label = "A", .text = "1", .slider = {}});
-  ControlSpots spots = fixture.drawer.DrawControls("Controls", rows, 0, fixture.panel, fixture.own, Fixture::kMargin);
+  ControlSpots spots = fixture.drawer.DrawControls("Controls", rows, 0, fixture.panel, Fixture::kMargin);
   EXPECT_EQ(spots.count, ControlSpots::kMostSliders);
   EXPECT_FALSE(spots.back);
   // One slider: no square before its label, and with no Back the title bar
   // ends where it does with it.
-  spots = fixture.drawer.DrawControls("Controls", std::span(rows).first(1), 0, fixture.panel, fixture.own,
-                                      Fixture::kMargin);
+  spots = fixture.drawer.DrawControls("Controls", std::span(rows).first(1), 0, fixture.panel, Fixture::kMargin);
   EXPECT_EQ(spots.count, 1U);
   EXPECT_EQ(spots.barBottom, Fixture::kRowsTop);
   for (const Placed& glyph : fixture.panel.Glyphs()) {
-    EXPECT_FALSE(glyph.own && glyph.x == Fixture::kMargin && glyph.y >= 82 && glyph.y < 82 + 24) << glyph.x;
+    EXPECT_FALSE(glyph.kind == Placed::Kind::kInk && glyph.x == Fixture::kMargin && glyph.y >= 82 && glyph.y < 82 + 24)
+        << glyph.x;
   }
 }
 
@@ -465,9 +462,9 @@ TEST(MenuDrawer, LeavesOutASliderWhoseTrackWouldNotFitOnThePage) {
   const std::vector<MenuDrawer::ControlRow> rows(
       3, MenuDrawer::ControlRow{.label = "A", .text = "1", .slider = {.value = 1, .most = 1, .step = 1}});
   Fixture roomy(400, 368);
-  EXPECT_EQ(roomy.drawer.DrawControls("Controls", rows, 0, roomy.panel, roomy.own, Fixture::kMargin).count, 3U);
+  EXPECT_EQ(roomy.drawer.DrawControls("Controls", rows, 0, roomy.panel, Fixture::kMargin).count, 3U);
   Fixture tight(400, 367);
-  const ControlSpots spots = tight.drawer.DrawControls("Controls", rows, 0, tight.panel, tight.own, Fixture::kMargin);
+  const ControlSpots spots = tight.drawer.DrawControls("Controls", rows, 0, tight.panel, Fixture::kMargin);
   EXPECT_EQ(spots.count, 2U);
   for (const Placed& glyph : tight.panel.Glyphs()) {
     EXPECT_LT(glyph.y, spots.rows[1].bottom) << glyph.x;

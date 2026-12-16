@@ -28,7 +28,6 @@ It draws the plain page instead, and logs why, where no book with pictures is op
 ## Its limits
 
 - **The cover's size** comes from its file each time, so `PagePictures` allocates the memory for making a picture, about 106 KB ([Page pictures](page-pictures.md)), even where the cache has the cover at that size.
-- **The band** has no line above it, since the line would be drawn from the bytes of the page's own pictures, which the page above the band may still use.
 - **Flash**: about 6 KB, as compiled for the device.
 
 ## Tests

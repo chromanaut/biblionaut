@@ -82,12 +82,7 @@ namespace bn::reader {
 // text is. The line placer reports where its text goes (layout::LinePlacer and
 // its marks).
 //
-// The lines of rules and of text are strips of solid ink, which the drawer
-// makes in the same bytes as the capitals and the markers. It makes one picture
-// of the page's thickest line, 255 pixels wide. Every line is a part of that
-// picture, which the drawer places along the line as many times as the line
-// needs. It does not draw a line that has no room left there, and Left() counts
-// it.
+// The lines of rules and of text are rectangles of ink (GlyphPanel::PlaceInk()).
 //
 // The drawer draws a block that is a picture in its line: as high as the line,
 // as wide as that height makes it within the line's width, and aligned across
@@ -121,7 +116,7 @@ class PageDrawer final : private layout::GlyphSink {
 
   // Where a page is drawn: the list of its glyphs; the bytes in which the
   // drawer makes the page's pictures that are not glyphs of the fonts image
-  // (capitals, markers, strips of ink), and from which the panel places them
+  // (capitals and markers), and from which the panel places them
   // (GlyphPanel::UseOwnPictures()); and the page's pictures, whose rows the
   // panel receives. Each must stay unchanged until the panel has shown the page
   // or released it.
@@ -136,8 +131,6 @@ class PageDrawer final : private layout::GlyphSink {
   struct LeftOut {
     std::size_t letters = 0;   // Glyphs of drop caps.
     std::size_t markers = 0;   // Markers drawn as pictures.
-    std::size_t rules = 0;     // Rules' lines.
-    std::size_t lines = 0;     // Lines under or through text.
     std::size_t pictures = 0;  // Pictures that stand alone in their block.
   };
 
@@ -240,12 +233,6 @@ class PageDrawer final : private layout::GlyphSink {
   // whose top is `top` pixels down the page's text. In a row of a table laid
   // out side by side, it draws the line within its cell's columns.
   void PlaceRule(const layout::ChapterLine& line, std::uint32_t top) noexcept;
-  // Places a line of solid ink, `width` pixels long and `thickness` thick, with
-  // its left end at `left` and its top at `top` on the panel. It places as many
-  // pieces of the page's strip of ink as the line needs, and makes the strip
-  // now if the page has none that thick. Returns false if there is no room left
-  // for the strip.
-  bool PlaceInk(std::int32_t left, std::int32_t top, std::uint32_t width, std::uint8_t thickness) noexcept;
   void CloseLine(const layout::ChapterLine& line) noexcept;
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
   void OnStep(const layout::GlyphSink::Step& step) noexcept override;
@@ -302,9 +289,7 @@ class PageDrawer final : private layout::GlyphSink {
   std::int32_t letterLeft_ = 0;      // Where their ink begins on the page,
   std::int32_t letterBaseline_ = 0;  // and their baseline.
   std::uint64_t fillUs_ = 0;         // How long they have taken to fill.
-  std::uint32_t ownAt_ = 0;          // Bytes of own_ that the page's letters, markers and rules use.
-  std::uint32_t inkAt_ = 0;          // Where among them the page's strip of solid ink is,
-  std::uint8_t inkThickness_ = 0;    // and how thick: 0 for none yet.
+  std::uint32_t ownAt_ = 0;          // Bytes of own_ that the page's letters and markers use.
 
   std::array<TextLine, 2> textLines_{};
 

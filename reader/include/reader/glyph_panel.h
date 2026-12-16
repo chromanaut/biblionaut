@@ -55,7 +55,7 @@ namespace bn::reader {
 // The panel may request the page's strips again after it is shown, to write the
 // page once more so that a fast refresh can follow. So the page is still being
 // shown, and its list must not change, until Tick() reports that it is shown.
-// Changing the list before then (Clear(), Place(), PlaceOwn(), PlacePicture())
+// Changing the list before then (Clear(), or anything that places something)
 // abandons the page: the panel requests nothing more of it, and shows the page
 // after it with a half refresh where a fast one would not be correct.
 //
@@ -67,6 +67,14 @@ namespace bn::reader {
 // that its owner keeps (UseOwnPictures(), PlaceOwn()) and drawn as a glyph's
 // picture is; those bytes too must stay unchanged until the page is shown or
 // abandoned.
+//
+// The list also holds rectangles, which need no picture and no bytes of their
+// owner's: a rectangle filled with one level of ink (PlaceInk()), as a line, a
+// bar and a block are; and a rectangle in which everything placed before it is
+// inverted (Invert()), so that black text on paper becomes paper-colored text
+// on black. What is placed in an inverted rectangle afterward is not inverted,
+// and neither are the pictures below. The list keeps a rectangle in pieces of
+// at most 255 by 255 pixels, each of which takes the room of a glyph.
 //
 // A picture on the page that is not a glyph, such as a book's picture, is
 // placed as a box (PlacePicture()) whose rows its owner supplies as they are
@@ -126,17 +134,40 @@ class GlyphPanel {
     ~PictureRows() = default;  // Never destroyed through the interface.
   };
 
-  // A glyph of the page: where its picture's top left corner goes, in the
-  // page's pixels, the picture's size, and where the picture is: in the
-  // fonts image, or among the pictures its owner keeps.
+  // A rectangle of the page, in the page's pixels.
+  struct Area {
+    std::int32_t left = 0;
+    std::int32_t top = 0;
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+  };
+
+  // The level of ink that is black.
+  static constexpr std::uint8_t kBlack = 3;
+
+  // A glyph of the page, or a piece of a rectangle: what it is, where its top
+  // left corner goes, in the page's pixels, and its size. A glyph and an own
+  // picture have their picture at `picture`, in the fonts image or among the
+  // pictures its owner keeps. A piece of ink has its level in `ink`.
   struct Placed {
+    enum class Kind : std::uint8_t {
+      kGlyph,   // A glyph of the fonts image.
+      kOwn,     // A picture that its owner keeps.
+      kInk,     // A piece of a rectangle of ink.
+      kInvert,  // A piece of an inverted rectangle.
+    };
     std::int16_t x = 0;
     std::int16_t y = 0;
     std::uint8_t width = 0;
     std::uint8_t height = 0;
-    bool own = false;
+    Kind kind = Kind::kGlyph;
+    std::uint8_t ink = 0;
     std::uint32_t picture = 0;
+
+    bool operator==(const Placed&) const noexcept = default;
   };
+  // The list is most of the panel's memory.
+  static_assert(sizeof(Placed) == 12);
 
   // The result of a turn.
   enum class Turn : std::uint8_t {
@@ -190,6 +221,13 @@ class GlyphPanel {
   // with nothing to draw, or with none of it on the page.
   void PlaceOwn(std::uint32_t at, std::uint8_t width, std::uint8_t height, std::int32_t left,
                 std::int32_t top) noexcept;
+  // Fills `area` with `ink`, a level from 1 to kBlack, where what is there is
+  // not darker. Does not keep a part of it that is off the page.
+  void PlaceInk(const Area& area, std::uint8_t ink = kBlack) noexcept;
+  // Inverts `area`: each pixel's ink, as what has been placed so far leaves
+  // it, becomes kBlack less that ink. Inverting the same pixels again restores
+  // them.
+  void Invert(const Area& area) noexcept;
   std::span<const Placed> Glyphs() const noexcept { return {placed_.get(), placedCount_}; }
 
   // The object that supplies the pictures' rows. It outlives their use here.
@@ -204,11 +242,12 @@ class GlyphPanel {
   // How many pictures are placed.
   std::size_t Pictures() const noexcept { return pictureCount_; }
   // Leaves out of the page every glyph that reaches row `top` or below it,
-  // and the rows of each picture from `top` down, so that only what is
-  // placed after this shows from that row down. A picture that begins at
-  // `top` or below it is left out whole.
+  // and the rows of each rectangle and each picture from `top` down, so that
+  // only what is placed after this shows from that row down. A rectangle or a
+  // picture that begins at `top` or below it is left out whole.
   void LeaveOutFrom(std::int32_t top) noexcept;
-  // The number of glyphs for which the list had no room.
+  // The number of glyphs, and of pieces of rectangles, for which the list had
+  // no room.
   std::size_t LeftOut() const noexcept { return leftOut_; }
 
   // Begins showing the page in the list: `change` states how it follows the
@@ -318,8 +357,12 @@ class GlyphPanel {
     std::int32_t y1 = 0;
   };
 
-  // Keeps a picture in the list, if any of it is on the page.
+  // Keeps a picture or a piece of a rectangle in the list, if any of it is on
+  // the page.
   void Keep(Placed placed, std::int32_t left, std::int32_t top) noexcept;
+  // Keeps the part of `area` that is on the page, in as many pieces as it
+  // takes, none of which overlap.
+  void KeepArea(const Area& area, Placed::Kind kind, std::uint8_t ink) noexcept;
   // The list is about to change: abandons a page being shown.
   void LetGo() noexcept;
   // The list changes: abandons a page being shown; and if a page was written
@@ -335,11 +378,12 @@ class GlyphPanel {
   // which is 3 minus its ink.
   void MakeBand(const Band& band) noexcept;
   // Puts the ink inkAt(x) of each of the page's pixels in row `y`, from `x0` up
-  // to but not including `x1`, all of which lie in `band`, where it is darker
-  // than what is there. It finds where the first pixel lies in the band once,
-  // and each pixel after it is one step on from the one before.
-  template <typename InkAt>
-  void PutRow(const Band& band, std::int32_t x0, std::int32_t x1, std::int32_t y, InkAt inkAt) noexcept;
+  // to but not including `x1`, all of which lie in `band`, over the ink that is
+  // there: the pixel's ink becomes over(there, put). Where inkAt() returns 0, it
+  // leaves the pixel as it is. It finds where the first pixel lies in the band
+  // once, and each pixel after it is one step on from the one before.
+  template <typename InkAt, typename Over>
+  void PutRow(const Band& band, std::int32_t x0, std::int32_t x1, std::int32_t y, InkAt inkAt, Over over) noexcept;
   // Passes the page to the panel, if the panel is free, or if `ahead`, the page
   // is the one the panel is writing ahead, which the panel accepts while busy.
   void Hand(bool ahead = false) noexcept;

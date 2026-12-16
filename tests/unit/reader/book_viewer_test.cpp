@@ -248,7 +248,7 @@ TEST(BookViewer, BreaksANotesWordsIntoLinesBetweenTheMargins) {
   ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
   std::vector<int> tops;
   for (const BookViewer::Placed& glyph : fixture.viewer->Glyphs()) {
-    if (glyph.own) {
+    if (glyph.kind != BookViewer::Placed::Kind::kGlyph) {
       continue;
     }
     EXPECT_GE(glyph.x, kMargin);

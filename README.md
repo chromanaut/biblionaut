@@ -104,7 +104,7 @@ Working on Biblionaut:
 - [Fuzzing](docs/fuzzing.md): the fuzz targets, what each checks its reader against, and `tools/fuzz.py`.
 - [Real books](docs/real-books.md): the books in `corpus/`, and `tools/check-books.py`.
 - [What the real books cost](docs/costs.md): what it costs a device to import the books in `corpus/` and lay them out in pages, recorded in a baseline that the tests check every change against, and `tools/check-costs.py`.
-- [Drawn pages](docs/drawn-pages.md): a handful of pages of the books in `corpus/`, drawn by the book viewer's own code, recorded in a baseline that the tests check every change against, and `tools/check-drawn-pages.py`.
+- [Drawn pages and screens](docs/drawn-pages.md): a handful of pages of the books in `corpus/`, and the reader's own screens, drawn by the reader's own code, recorded in a baseline that the tests check every change against, and `tools/check-drawn-pages.py`.
 
 The device:
 
@@ -150,12 +150,13 @@ Laying out text:
 - [The page chooser](docs/page-chooser.md): the page chooser.
 - [The chapter pager](docs/chapter-pager.md): the pager, which reads a chapter's blocks, has them laid out in lines, and chooses pages from those lines.
 - [The face setting](docs/face-setting.md): what each block of a chapter becomes on a page, and which face each run of its text uses.
-- [A chapter in pages](docs/pages.md): `bn-pages`, which reads a chapter of a bundle, lays it out in pages on the desktop, and draws a page as a device would show it.
+- [A chapter in pages](docs/pages.md): `bn-pages`, which reads a chapter of a bundle, lays it out in pages on the desktop, and draws a page, or one of the reader's own screens, as a device would show it.
 - [The line placer](docs/line-placer.md): `layout::LinePlacer`, which computes where each glyph of a laid-out line is drawn.
 - [Timing layout on a device](docs/layout-check.md): the layout check.
 - [Timing pages on a device](docs/pages-check.md): the pages check.
 - [Fonts](docs/fonts.md): the fonts image, its presets and its reader, and the partition for it.
 - [Actions and menus](docs/menus.md): the actions that a screen responds to, how each device's buttons map to them, and menus of nested lists.
+- [The text of a screen](docs/screen-text.md): `reader::ScreenText`, which measures and places the text of the reader's own screens: aligned, cut short or broken into lines.
 - [The text viewer](docs/text-viewer.md): the text viewer.
 - [Controls](docs/controls.md): pages of sliders that buttons and a finger set, and the controls viewer that shows one.
 - [The book viewer](docs/book-viewer.md): the book viewer, which shows the chapters of a bundle a page at a time in an image's faces, and builds a book's bundle from its EPUB and imports a chapter when they are needed.

@@ -57,10 +57,7 @@ TEST(BookViewer, SleepsOnceThePendingPageIsShown) {
 
 // Whether `glyphs` holds a glyph placed as `glyph` is.
 bool HasPlaced(std::span<const BookViewer::Placed> glyphs, const BookViewer::Placed& glyph) {
-  return std::any_of(glyphs.begin(), glyphs.end(), [&glyph](const BookViewer::Placed& other) {
-    return other.x == glyph.x && other.y == glyph.y && other.width == glyph.width && other.height == glyph.height &&
-           other.own == glyph.own && other.picture == glyph.picture;
-  });
+  return std::find(glyphs.begin(), glyphs.end(), glyph) != glyphs.end();
 }
 
 // Puts the viewer to sleep and settles it, and returns whether it is asleep.

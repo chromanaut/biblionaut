@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Draws a handful of pages of the books of corpus/ as a device draws them, and compares them with the baseline.
+"""Draws a handful of pages of the books of corpus/, and the reader's screens, as a device draws them, and compares
+them with the baseline.
 
-bn-pages --image draws each page with the book viewer's own code, in a
-fonts image that the script builds from the fonts that the build downloads
-for its tests. The script compares what bn-pages reports with what
-tests/drawn-pages/ stores for the page: the page's lines, the line that
-describes the image, with a checksum of its pixels, and every glyph that
-bn-pages places on the page, with its position, its face and its
+bn-pages --image draws each page with the book viewer's own code, and
+bn-pages screen each of the reader's screens, such as the lists of its
+menu, in fonts images that the script builds from the fonts that the build
+downloads for its tests. The script compares what bn-pages reports with what
+tests/drawn-pages/ stores for the page or the screen: a page's lines, the
+line that describes the image, with a checksum of its pixels, and every
+glyph that bn-pages places, with its position, its face and its
 character. A line that differs means that bn-pages draws the page
 differently. The run then reports which page differs and how, saves that
 page's image and what bn-pages printed about it in a separate folder, and
@@ -89,6 +91,30 @@ PAGES = (
     Page("alice-last-page", "gutenberg/pg11-images-3.epub", 2, ("back", "end"), "x4", 8, "ragged", 22),
 )
 
+
+@dataclass(frozen=True)
+class Screen:
+    name: str  # As bn-pages names it. Its file in the baseline is named screen- and this.
+    device: str
+    margin: int
+    size: int
+
+
+# The reader's screens, each on a device and at a size that the others have
+# less of. The T5 has a touch panel, so its lists have Back and a foot, and a
+# front light.
+SCREENS = (
+    Screen("menu", "x4", 8, 30),
+    Screen("menu-sizes", "x4", 8, 30),
+    Screen("menu-books", "t5", 8, 34),
+    Screen("menu-light", "t5", 8, 30),
+    Screen("controls", "x3", 24, 26),
+    Screen("note", "x4", 8, 38),
+    Screen("page-lines", "x4", 8, 30),
+    Screen("sleep-caption", "x3", 24, 30),
+    Screen("sleep-band", "x4", 8, 22),
+)
+
 # The fonts image that bn-pages draws the pages in: the sizes of the
 # reader's ladder, and the faces of the fonts that the build downloads for
 # its tests, with Noto Sans as the serif's regular.
@@ -98,6 +124,14 @@ serif regular {noto}/NotoSans-Regular.ttf
 serif italic {noto}/NotoSerif-Italic.ttf
 mono regular {courier}/CourierPrime-Regular.ttf
 mono bold {courier}/CourierPrime-Bold.ttf
+"""
+
+# And the one that it draws the screens in, which need only a regular face and
+# a bold one. The tests' fonts have no bold serif, so Courier Prime's bold
+# stands in for it.
+SCREENS_PRESET = """sizes 22 26 30 34 38
+serif regular {noto}/NotoSans-Regular.ttf
+serif bold {courier}/CourierPrime-Bold.ttf
 """
 
 
@@ -136,12 +170,13 @@ def heading(page: Page) -> str:
 
 
 def draw(tools: dict[str, Path], work: Path) -> dict[str, list[str]]:
-    """Each page's lines, as bn-pages draws it now."""
+    """Each page's and each screen's lines, as bn-pages draws it now."""
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    (work / "pages.preset").write_text(PRESET.format(noto=tools["noto"].as_posix(),
-                                                     courier=tools["courier"].as_posix()), encoding="utf-8")
-    run(work, tools["font"], "build", "pages.preset", "--out", "pages.bnfn")
+    for name, preset in (("pages", PRESET), ("screens", SCREENS_PRESET)):
+        (work / f"{name}.preset").write_text(preset.format(noto=tools["noto"].as_posix(),
+                                                           courier=tools["courier"].as_posix()), encoding="utf-8")
+        run(work, tools["font"], "build", f"{name}.preset", "--out", f"{name}.bnfn")
     # Each book's bundle, with the chapters that hold its pages imported,
     # and its EPUB beside it, where bn-pages finds its pictures.
     chapters: dict[str, set[int]] = {}
@@ -160,6 +195,12 @@ def draw(tools: dict[str, Path], work: Path) -> dict[str, list[str]]:
                    page.margin, "--justify", page.justify, "--size", page.size, "--image", f"{page.name}.png",
                    "--glyphs")
         drawn[page.name] = [heading(page), *said]
+    for screen in SCREENS:
+        name = f"screen-{screen.name}"
+        where = ["--device", screen.device, "--margin", str(screen.margin), "--size", str(screen.size)]
+        said = run(work, tools["pages"], "screen", screen.name, "--fonts", "screens.bnfn", *where, "--image",
+                   f"{name}.png", "--glyphs")
+        drawn[name] = [f"screen {screen.name} {' '.join(where)}", *said]
     return drawn
 
 
@@ -211,11 +252,11 @@ def compare(drawn: dict[str, list[str]], work: Path) -> int:
               "printed.")
     stray = sorted(set(baseline_files()) - set(drawn))
     for name in stray:
-        print(f"{baseline}/{name}.txt is not a page that the script draws")
+        print(f"{baseline}/{name}.txt is not a page or a screen that the script draws")
     if differing or stray:
         print(f"If the change is meant to draw them this way, rewrite the baseline in the same change: {REWRITE}")
         return 1
-    print(f"{len(drawn)} pages, every page matches the baseline")
+    print(f"{len(PAGES)} pages and {len(SCREENS)} screens, every one matches the baseline")
     return 0
 
 
@@ -225,7 +266,7 @@ def rewrite(drawn: dict[str, list[str]]) -> None:
         (BASELINE / f"{name}.txt").unlink()
     for name, got in drawn.items():
         (BASELINE / f"{name}.txt").write_text("\n".join(got) + "\n", encoding="utf-8", newline="\n")
-    print(f"{BASELINE.relative_to(REPOSITORY).as_posix()}: {len(drawn)} pages written")
+    print(f"{BASELINE.relative_to(REPOSITORY).as_posix()}: {len(PAGES)} pages and {len(SCREENS)} screens written")
 
 
 def main() -> int:

@@ -1,0 +1,189 @@
+#include "reader/screen_text.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <utility>
+
+#include "epub/css.h"
+#include "epub/segment.h"
+
+namespace bn::reader {
+
+namespace {
+
+// Where the first character at or after `at` that is not a space is.
+std::size_t SkipSpaces(std::string_view text, std::size_t at) noexcept {
+  while (at < text.size() && text[at] == ' ') {
+    ++at;
+  }
+  return at;
+}
+
+}  // namespace
+
+ScreenText::ScreenText(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept
+    : setting_(setting), placer_(measure) {}
+
+ScreenText::Style ScreenText::StyleAt(std::uint16_t size, Weight weight) noexcept {
+  // An unstyled paragraph, whose size is stated as a share of the reader's.
+  epub::SegmentBlock head;
+  if (const std::uint32_t reading = setting_.Size(); reading != 0) {
+    head.style.size = static_cast<std::uint16_t>(
+        std::min<std::uint32_t>(((std::uint32_t{size} * 1000) + (reading / 2)) / reading, UINT16_MAX));
+  }
+  layout::BlockMeasures measures;
+  setting_.MeasureBlock(head, measures);
+  // The text is in a face that nothing is known about, which the setting lays
+  // out in the serif or the sans as the reader chose. Text that names no face
+  // would be in the other of the two in a book whose body is sans
+  // (layout::FaceSetting).
+  epub::RunStyle run;
+  run.familyClass = std::to_underlying(epub::CssFamilyClass::kOther);
+  run.bits = weight == Weight::kBold ? epub::kTextBold : 0;
+  layout::RunMeasures of;
+  setting_.MeasureRun(head, run, of);
+  return {.number = of.style,
+          .lineHeight = std::max<std::int32_t>(measures.lineHeight, 1),
+          .baseline = setting_.Baseline(head, measures.lineHeight)};
+}
+
+ScreenText::Style ScreenText::SmallestStyle(Weight weight) noexcept {
+  const std::span<const std::uint16_t> sizes = setting_.Steps();
+  return StyleAt(sizes.empty() ? setting_.Size() : sizes.front(), weight);
+}
+
+std::int32_t ScreenText::Width(std::string_view text, const Style& style) noexcept {
+  panel_ = nullptr;
+  reach_ = 0;
+  placer_.Begin(*this, 0, 0, 0);
+  placer_.Add(text, style.number);
+  placer_.End(false);
+  return reach_;
+}
+
+ScreenText::Room ScreenText::Place(GlyphPanel& panel, std::string_view text, const Style& style, Room room,
+                                   std::int32_t top, Align align) noexcept {
+  std::int32_t pen = room.left;
+  if (align != Align::kLeft) {
+    const std::int32_t over = std::max<std::int32_t>(room.right - room.left - Width(text, style), 0);
+    pen += align == Align::kRight ? over : over / 2;
+  }
+  panel_ = &panel;
+  baseline_ = top + style.baseline;
+  right_ = room.right;
+  reach_ = pen;
+  placer_.Begin(*this, pen, 0, 0);
+  placer_.Add(text, style.number);
+  placer_.End(false);
+  panel_ = nullptr;
+  return {.left = pen, .right = reach_};
+}
+
+void ScreenText::PlaceShortened(GlyphPanel& panel, std::string_view text, const Style& style, Room room,
+                                std::int32_t top, Align align) noexcept {
+  static_cast<void>(Place(panel, Shortened(text, style, room.right - room.left), style, room, top, align));
+}
+
+std::int32_t ScreenText::PlaceLines(GlyphPanel& panel, std::string_view text, const Style& style, Room room,
+                                    std::int32_t top, std::int32_t bottom, Align align) noexcept {
+  std::int32_t lines = 0;
+  std::size_t at = SkipSpaces(text, 0);
+  while (at < text.size() && top + style.lineHeight <= bottom) {
+    const std::size_t end = LineEnd(text, at, style, room.right - room.left);
+    static_cast<void>(Place(panel, text.substr(at, end - at), style, room, top, align));
+    ++lines;
+    top += style.lineHeight;
+    at = SkipSpaces(text, end);
+  }
+  return lines;
+}
+
+std::int32_t ScreenText::CountLines(std::string_view text, const Style& style, Room room) noexcept {
+  std::int32_t lines = 0;
+  for (std::size_t at = SkipSpaces(text, 0); at < text.size(); ++lines) {
+    at = SkipSpaces(text, LineEnd(text, at, style, room.right - room.left));
+  }
+  return lines;
+}
+
+std::size_t ScreenText::LineEnd(std::string_view text, std::size_t at, const Style& style,
+                                std::int32_t width) noexcept {
+  std::size_t end = std::min(text.find(' ', at), text.size());
+  while (end < text.size()) {
+    const std::size_t next = std::min(text.find(' ', end + 1), text.size());
+    if (Width(text.substr(at, next - at), style) > width) {
+      break;
+    }
+    end = next;
+  }
+  return end;
+}
+
+std::string_view ScreenText::Shortened(std::string_view text, const Style& style, std::int32_t width) noexcept {
+  constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
+  if (width <= 0) {
+    return {};
+  }
+  if (text.size() <= kMostShortenedBytes && Width(text, style) <= width) {
+    return text;
+  }
+  // Where each character begins, within the first kMostShortenedBytes; and
+  // where the last whole character there ends. A longer text is cut short
+  // whether or not it fits.
+  std::array<std::uint8_t, kMostShortenedBytes> starts{};
+  std::size_t count = 0;
+  for (std::size_t at = 0; at < text.size() && at < kMostShortenedBytes; ++at) {
+    if ((static_cast<std::uint8_t>(text[at]) & 0xC0U) != 0x80U) {
+      starts[count++] = static_cast<std::uint8_t>(at);
+    }
+  }
+  std::size_t end = text.size();
+  if (end > kMostShortenedBytes) {
+    // The last character that begins in the first kMostShortenedBytes may end
+    // past them.
+    end = count > 0 ? starts[--count] : 0;
+  }
+  // The start of `chars` characters, without its spaces at the end, and the
+  // ellipsis.
+  const auto cut = [&](std::size_t chars) {
+    std::size_t bytes = chars < count ? starts[chars] : end;
+    while (bytes > 0 && text[bytes - 1] == ' ') {
+      --bytes;
+    }
+    std::ranges::copy(text.substr(0, bytes), cut_.data());
+    std::ranges::copy(kEllipsis, cut_.data() + bytes);
+    return std::string_view(cut_.data(), bytes + kEllipsis.size());
+  };
+  // The most characters whose start fits with the ellipsis: the width grows
+  // with the characters, so a binary search finds it.
+  std::size_t low = 0;
+  std::size_t high = count;
+  if (Width(cut(0), style) > width) {
+    return {};
+  }
+  while (low < high) {
+    const std::size_t middle = low + ((high - low + 1) / 2);
+    if (Width(cut(middle), style) <= width) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return cut(low);
+}
+
+void ScreenText::OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept {
+  const std::int32_t right = pen + glyph.left + glyph.width;
+  reach_ = std::max(reach_, right);
+  if (panel_ != nullptr && right <= right_) {
+    panel_->Place(glyph, pen, baseline_ - rise);
+  }
+}
+
+void ScreenText::OnStep(const layout::GlyphSink::Step& /*step*/) noexcept {}
+
+}  // namespace bn::reader

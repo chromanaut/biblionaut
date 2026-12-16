@@ -1,9 +1,10 @@
-# Drawn pages
+# Drawn pages and screens
 
 `tools/check-drawn-pages.py` draws a handful of pages of the books in `corpus/` ([Real books](real-books.md)) the way the book viewer draws them on a device, with `bn-pages --image` ([A chapter in pages](pages.md), Drawing a page).
-`bn-pages` leaves out the lines above and below a page's text, so the baseline covers neither those lines nor where the viewer breaks pages with them.
-It compares what `bn-pages` reports about each page with a baseline kept in the repository, `tests/drawn-pages/`.
-CTest runs it as `e2e.DrawnPages`, so a change that draws any of those pages differently fails the tests until it rewrites the baseline.
+It also draws the reader's own screens, such as the lists of its menu, with `bn-pages screen` ([Drawing a screen](pages.md#drawing-a-screen)).
+`bn-pages` leaves out the lines above and below a page's text, so the baseline does not cover where the viewer breaks pages with them; those lines are one of the screens.
+It compares what `bn-pages` reports about each page and screen with a baseline kept in the repository, `tests/drawn-pages/`.
+CTest runs it as `e2e.DrawnPages`, so a change that draws any of them differently fails the tests until it rewrites the baseline.
 Drawing a page differently means changing its lines, a glyph's position, face or character, or any pixel.
 Reviewers then read the baseline's diff.
 
@@ -15,6 +16,7 @@ Reviewers then read the baseline's diff.
   The image holds Noto Sans as the serif's regular, Noto Serif Italic as its italic, and Courier Prime's regular and bold as the monospace, at the five sizes of the ladder (`presets/ladder.preset`), with the capitals' outlines.
   The build downloads the presets' fonts only when it makes a preset's image, and the tests do not need them.
   The tests' fonts have no regular serif, so Noto Sans stands in for one.
+  A second image, for the screens, holds Noto Sans as the serif's regular and Courier Prime's bold as its bold, so that bold text stands out in the baseline.
 - **The firmware's built-in table for American English breaks words.**
 - **The pages are the same in every build that CI makes**: the debug build with sanitizers, the optimized build, GCC's on Linux and MSVC's on Windows.
   The pager lays out a page in whole quarter pixels, the page drawer draws it on whole pixels, and the picture maker makes its pictures in fixed point.
@@ -32,19 +34,35 @@ The pages:
 | `pushkin-x3` | *Красавице, которая нюхала табак*: the book's first page | X3, margin 24, justified, size 30 | Cyrillic in a heading, and a line under a link, on the X3's panel with a wider margin |
 | `alice-last-page` | *Alice's Adventures in Wonderland*: chapter I, its last page, filled up from the chapter's end | X4, margin 8, ragged, size 22 | A page reached going backward, and the smallest size |
 
-The script lists the pages in `PAGES`, each with its purpose.
-Add a page only for something that none of the others draws.
-`--rewrite` writes the new page's file, and removes the file of any page that `PAGES` no longer lists.
+The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
+
+| Screen | Drawn with | Purpose |
+|---|---|---|
+| `menu` | X4, margin 8, size 30 | A list with its mark |
+| `menu-sizes` | X4, margin 8, size 30 | An option in force, and the sample below a list |
+| `menu-books` | T5, margin 8, size 34 | Back, a label cut off, and the foot of a long list |
+| `menu-light` | T5, margin 8, size 30 | One slider, with no mark |
+| `controls` | X3, margin 24, size 26 | Sliders at their least, between and at their most, and the mark |
+| `note` | X4, margin 8, size 38 | A title and a text that each take several lines |
+| `page-lines` | X4, margin 8, size 30 | The smallest size, and a title that ends with an ellipsis |
+| `sleep-caption` | X3, margin 24, size 30 | Centered lines at the page's foot |
+| `sleep-band` | X4, margin 8, size 22 | What the band leaves out of the page under it |
+
+The script lists the pages in `PAGES`, each with its purpose, and the screens in `SCREENS`.
+Add a page or a screen only for something that none of the others draws.
+`--rewrite` writes the new file, and removes the file of any page or screen that the script no longer lists.
 
 ## The baseline
 
-`tests/drawn-pages/` has one file for each page, named after the page.
+`tests/drawn-pages/` has one file for each page, named after the page, and one for each screen, named `screen-` and the screen's name.
 The file's first line identifies the page: the book's path under `corpus/`, and the arguments the script passes `bn-pages` to reach the page and to draw it.
 The rest of the file holds what `bn-pages` prints about the page:
 
 - the page and its lines;
 - the line that describes the resulting image, with the checksum of its pixels;
-- a line for each glyph, with its position, its size, its face and the character it stands for.
+- a line for each glyph, with its position, its size, its face and the character it stands for, and for each piece of a line or a block of ink.
+
+A screen's file has the arguments that draw it on its first line, and then the image's line and the glyphs.
 
 This sample shows the first lines of the page with a drop cap, then the image's line and the first glyphs: the heading's "I." and the drop cap, which the page drawer fills from the drop cap's own outline (`own`):
 

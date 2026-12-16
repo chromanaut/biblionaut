@@ -50,7 +50,6 @@ For each page, the viewer passes it the segment reader with the chapter open, th
   It draws a circle or a square that the face has no character for as a picture, in the same bytes as the capitals' pictures.
   It does not draw a marker that does not fit in the remaining space there, and counts it.
 - **The drawer draws the line of a rule that the book shows as a line** in the rule's empty line, as the face setting lays it out ([The face setting](face-setting.md#a-rules-line)).
-  The line is a strip of solid ink (below); the drawer does not draw a rule that has no room left for one, and counts it.
   A rule that the book shows as space is only its empty line.
 - **The drawer draws a line under or through text that the book underlines or strikes through**, where the face setting places that line for the text's face ([The face setting](face-setting.md#lines-under-and-through-text)).
   The position is the face's font's own line, as the fonts image records it, or a line computed from the face where the image records none.
@@ -60,10 +59,7 @@ For each page, the viewer passes it the segment reader with the chapter open, th
   It does not cover the space after the last glyph, so a line under or through text ends at the stretch's last word.
   For text in two faces within one stretch, the drawer draws one line, at the height and thickness that the face of the stretch's first text specifies, raised or lowered as that text is.
   The drawer follows what the book's style sheets specify: Project Gutenberg's newer books underline every link, including their tables of contents and their web addresses, as a browser shows them.
-- **The lines of rules and of text are strips of solid ink**, which the drawer makes in the same bytes as the capitals' and the markers' pictures.
-  The drawer makes one picture of the page's thickest line, 255 pixels wide, and rebuilds it only for a thicker line.
-  Every line it draws is a part of that picture, which the drawer places along the line as many times as the line needs.
-  The drawer does not draw a line that has no room left for it, and counts it.
+- **The lines of rules and of text are rectangles of ink** in the page's list ([The text viewer](text-viewer.md)), which take none of the room for the page's own pictures.
 - **The drawer draws a picture that stands alone in its block in its line.**
   The pager made that line as high as the setting sizes the picture ([The face setting](face-setting.md)), within the width of the block's first line and the page's height.
   The drawer draws the picture as wide as that height makes it, within the line's width, and aligns it horizontally as the block's lines are aligned; in a justified block, the drawer places it where the block's lines start.
@@ -101,10 +97,10 @@ Each of them must stay unchanged until the panel has shown the page or released 
 - **Memory**: the drawer occupies about 0.9 KB on the device, as part of the viewer.
   It allocates about 12 KB from the heap at `Start()` for the painter that fills a capital's picture.
   The list of a page's glyphs, the 16 KB its own pictures are made in, and its pictures belong to the viewer, which provides them with each page.
-- **Flash**: about 9 KB, as compiled for the device, plus the code that fills a drop cap: the painter, the outline reader, and the flattener and the filler that drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text").
+- **Flash**: about 8 KB, as compiled for the device, plus the code that fills a drop cap: the painter, the outline reader, and the flattener and the filler that drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text").
 - **What a book can do to it**: cause a page to be drawn wrong, and nothing worse.
   The drawer draws a chapter that it cannot read again as far as it can.
-  It does not draw a capital, a marker or a line with no room left for it, and does not place a picture whose size the chapter does not know, or one past the page's eighth.
+  It does not draw a capital or a marker with no room left for it, and does not place a picture whose size the chapter does not know, or one past the page's eighth.
   It counts each of these for the viewer's log line.
 
 ## Tests

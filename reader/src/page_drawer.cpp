@@ -70,8 +70,6 @@ void PageDrawer::Begin(epub::SegmentReader& reader, std::size_t chapter, std::sp
   text_ = {};
   draw_ = Draw::kGo;
   ownAt_ = 0;
-  inkAt_ = 0;
-  inkThickness_ = 0;
 }
 
 bool PageDrawer::Failed(SegmentStatus status) noexcept {
@@ -539,39 +537,12 @@ void PageDrawer::PlaceMarker(const layout::ListMarker& marker) noexcept {
 
 void PageDrawer::PlaceRule(const ChapterLine& line, std::uint32_t top) noexcept {
   layout::RuleLine rule;
-  if (!setting_.Rule(head_, line.height, line.left, line.room, rule)) {
-    return;
+  if (setting_.Rule(head_, line.height, line.left, line.room, rule)) {
+    panel_->PlaceInk({.left = margin_ + rule.left,
+                      .top = top_ + static_cast<std::int32_t>(top) + rule.top,
+                      .width = rule.width,
+                      .height = rule.thickness});
   }
-  if (!PlaceInk(margin_ + rule.left, top_ + static_cast<std::int32_t>(top) + rule.top, rule.width, rule.thickness)) {
-    ++left_.rules;
-  }
-}
-
-bool PageDrawer::PlaceInk(std::int32_t left, std::int32_t top, std::uint32_t width, std::uint8_t thickness) noexcept {
-  if (width == 0 || thickness == 0) {
-    return true;
-  }
-  // The page's strip: solid ink, as wide as a picture can be, and as thick as
-  // the thickest line requested so far. A thinner or shorter piece of it is
-  // solid ink as well: its first bytes, read as a picture of that size.
-  if (thickness > inkThickness_) {
-    const std::size_t bytes = draw::PictureBytes(UINT8_MAX, thickness);
-    if (ownAt_ + bytes > own_.size()) {
-      return false;
-    }
-    std::fill_n(own_.data() + ownAt_, bytes, std::uint8_t{0xFF});
-    inkAt_ = ownAt_;
-    inkThickness_ = thickness;
-    ownAt_ += static_cast<std::uint32_t>(bytes);
-  }
-  // The drawer places it along the line as many times as the line needs, and
-  // the last piece where the line ends, over the piece before.
-  const auto piece = static_cast<std::uint8_t>(std::min<std::uint32_t>(width, UINT8_MAX));
-  for (std::uint32_t done = 0; done < width; done += piece) {
-    const std::uint32_t at = std::min<std::uint32_t>(done, width - piece);
-    panel_->PlaceOwn(inkAt_, piece, thickness, left + static_cast<std::int32_t>(at), top);
-  }
-  return true;
 }
 
 void PageDrawer::CloseLine(const ChapterLine& line) noexcept {
@@ -619,13 +590,8 @@ void PageDrawer::EndTextLine(std::size_t kind) noexcept {
   const draw::FaceLines lines = setting_.Lines(line.style);
   const std::int16_t top = kind == 0 ? lines.underline : lines.strikeout;
   const std::uint16_t thickness = kind == 0 ? lines.underlineThickness : lines.strikeoutThickness;
-  if (line.to <= line.from || thickness == 0) {
-    return;
-  }
-  if (!PlaceInk(line.from, baseline_ - line.rise - top, static_cast<std::uint32_t>(line.to - line.from),
-                static_cast<std::uint8_t>(std::min<std::uint16_t>(thickness, UINT8_MAX)))) {
-    ++left_.lines;
-  }
+  panel_->PlaceInk(
+      {.left = line.from, .top = baseline_ - line.rise - top, .width = line.to - line.from, .height = thickness});
 }
 
 void PageDrawer::OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept {

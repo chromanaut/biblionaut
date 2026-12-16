@@ -3,7 +3,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <span>
 
 #include "core/byte_map.h"
@@ -68,8 +67,6 @@ class ControlsViewer final : public Screen {
   static constexpr std::uint16_t kTextSize = 30;
   // How long Tick() gives the panel before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;
-  // The bytes for the page's strip of solid ink (MenuDrawer).
-  static constexpr std::size_t kOwnBytes = 4096;
 
   // `fonts` holds the bytes of the fonts image (draw/font.h); it outlives
   // the viewer.
@@ -129,7 +126,6 @@ class ControlsViewer final : public Screen {
   layout::FaceSetting setting_{fonts_, measure_};
   MenuDrawer drawer_{setting_, measure_};
   GlyphPanel panel_;
-  std::unique_ptr<std::uint8_t[]> own_;
 
   std::array<Slider, 2> sliders_{Slider{.value = 50, .most = 100, .step = 5},
                                  Slider{.value = 5, .most = 10, .step = 1}};

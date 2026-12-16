@@ -368,7 +368,7 @@ TEST(BookViewer, BeginsOneMoreLineAfterADropCapWhoseTailReachesIntoIt) {
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(3)).front(), kMargin);
   // No glyph of the text lies over the capital's picture.
   for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
-    if (!placed.own) {
+    if (placed.kind != BookViewer::Placed::Kind::kOwn) {
       EXPECT_FALSE(placed.x < letter->x + letter->width && placed.y < letter->y + letter->height &&
                    placed.y + placed.height > letter->y)
           << placed.x << ", " << placed.y;
@@ -657,7 +657,7 @@ TEST(BookViewer, LogsWhenThereIsNoRoomLeftForTheLettersOfADropCap) {
   std::size_t own = 0;
   std::size_t bytes = 0;
   for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
-    if (placed.own) {
+    if (placed.kind == BookViewer::Placed::Kind::kOwn) {
       ++own;
       bytes += bn::draw::PictureBytes(placed.width, placed.height);
     }

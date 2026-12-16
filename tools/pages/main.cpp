@@ -4,7 +4,8 @@
 // is entered at some place, the page after a line and the page before one,
 // every page of a chapter or of a book with each way of reaching a page
 // tested against the others, and the page that an entry of the table of
-// contents leads to.
+// contents leads to. It also draws a page, and the reader's screens, as
+// images.
 
 #include <algorithm>
 #include <array>
@@ -29,6 +30,7 @@
 #include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
+#include "image_panel.h"
 #include "layout/block_setting.h"
 #include "layout/chapter_hyphenators.h"
 #include "layout/face_measure.h"
@@ -42,6 +44,7 @@
 #include "page_image.h"
 #include "pager.h"
 #include "reader/book_viewer.h"
+#include "screen_image.h"
 #include "support/one_file.h"
 
 namespace {
@@ -77,6 +80,7 @@ void PrintUsage(const char* program) {
                "       %s walk BUNDLE [CHAPTER] [--pages] [OPTIONS]\n"
                "       %s figures BUNDLE [OPTIONS]\n"
                "       %s contents BUNDLE ENTRY [OPTIONS]\n"
+               "       %s screen NAME --fonts IMAGE --image FILE [OPTIONS]\n"
                "\n"
                "Lays out a chapter of a bundle in pages. The tool reads the chapter as the\n"
                "firmware does, and lays it out with the firmware's own paragraph setter and page\n"
@@ -125,6 +129,10 @@ void PrintUsage(const char* program) {
                "\n"
                "contents prints the page that entry ENTRY of the table of contents, from 0,\n"
                "leads to.\n"
+               "\n"
+               "screen draws one of the reader's own screens, such as a list of its menu, with\n"
+               "the reader's code and made-up contents. Given a NAME that it does not know, it\n"
+               "lists the screens.\n"
                "\n"
                "  --width N           the width of the page's text, in quarters of a pixel\n"
                "                      (default: 1760)\n"
@@ -190,7 +198,7 @@ void PrintUsage(const char* program) {
                "table row laid out side by side, \"cell\" and where its cell's lines begin and how\n"
                "wide they may be; and after a bar, the line's text. A picture prints as \\x1A,\n"
                "and a backslash or any other byte below a space as \\xNN.\n",
-               program, program, program, program, program, program, program, program);
+               program, program, program, program, program, program, program, program, program);
 }
 
 // Returns text as the tool prints it: each byte that could confuse a program
@@ -240,6 +248,8 @@ struct Options {
   std::uint16_t margin = kReaderMargin;
   bool glyphs = false;
   bn::tools::ImagePanel panel;
+  bool touch = false;              // Whether the device has a touch panel,
+  bool light = false;              // and whether it has a front light.
   std::vector<std::string> words;  // The arguments after the command that are not options.
 };
 
@@ -590,6 +600,43 @@ int PrintPage(std::size_t chapter, Pager& pager, const Page& page) {
   return 0;
 }
 
+// Writes `image` as the PNG that --image names. Returns false, and prints
+// why, if it cannot.
+bool WriteImage(const Options& options, const bn::tools::PanelImage& image) {
+  const std::vector<std::uint8_t> png = bn::tools::PanelPng(image);
+  std::ofstream file(options.imagePath, std::ios::binary);
+  file.write(reinterpret_cast<const char*>(png.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+             static_cast<std::streamsize>(png.size()));
+  file.close();
+  if (!file) {
+    std::fprintf(stderr, "error: cannot write %s\n", options.imagePath.c_str());
+    return false;
+  }
+  return true;
+}
+
+// Prints the line that describes `image`, with `pictures`, which says how
+// many of the page's pictures were shown, before its checksum.
+void PrintImage(const Options& options, const bn::tools::PanelImage& image, const std::string& pictures) {
+  std::printf("image %s: %ux%u, %s, margin %u, %u levels: glyphs %zu,%s checksum %08x\n", options.imagePath.c_str(),
+              static_cast<unsigned>(image.panel.width), static_cast<unsigned>(image.panel.height),
+              options.device.c_str(), static_cast<unsigned>(options.margin), static_cast<unsigned>(image.panel.levels),
+              image.glyphs.size(), pictures.c_str(), static_cast<unsigned>(bn::core::Crc32(image.levels)));
+}
+
+// With --glyphs, prints a line for each glyph placed.
+void PrintGlyphs(const Options& options, const bn::draw::FontImage& fonts, const bn::tools::PanelImage& image) {
+  if (!options.glyphs) {
+    return;
+  }
+  const std::vector<std::string> names = bn::tools::GlyphNames(fonts, image.glyphs);
+  for (std::size_t i = 0; i < image.glyphs.size(); ++i) {
+    const bn::reader::GlyphPanel::Placed& glyph = image.glyphs[i];
+    std::printf("glyph %d %d %u %u %s\n", static_cast<int>(glyph.x), static_cast<int>(glyph.y),
+                static_cast<unsigned>(glyph.width), static_cast<unsigned>(glyph.height), names[i].c_str());
+  }
+}
+
 // What the tool needs besides a page's text to draw it for --image: the
 // bundle that the page belongs to, and what it is laid out in.
 struct Out {
@@ -622,28 +669,19 @@ int DrawImage(const Out& out, std::size_t number, OpenChapter& chapter, const Pa
     std::fprintf(stderr, "error: %s\n", error.c_str());
     return 1;
   }
-  const std::vector<std::uint8_t> png = bn::tools::PagePng(drawn);
-  std::ofstream file(options.imagePath, std::ios::binary);
-  file.write(reinterpret_cast<const char*>(png.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-             static_cast<std::streamsize>(png.size()));
-  file.close();
-  if (!file) {
-    std::fprintf(stderr, "error: cannot write %s\n", options.imagePath.c_str());
+  if (!WriteImage(options, drawn.image)) {
     return 1;
   }
   std::size_t shown = 0;
   for (const bn::tools::DrawnPicture& picture : drawn.pictures) {
     shown += picture.shown ? 1 : 0;
   }
-  std::printf("image %s: %ux%u, %s, margin %u, %u levels: glyphs %zu, pictures %zu of %zu, checksum %08x\n",
-              options.imagePath.c_str(), static_cast<unsigned>(drawn.panel.width),
-              static_cast<unsigned>(drawn.panel.height), options.device.c_str(), static_cast<unsigned>(options.margin),
-              static_cast<unsigned>(drawn.panel.levels), drawn.glyphs.size(), shown, drawn.pictures.size(),
-              static_cast<unsigned>(bn::core::Crc32(drawn.levels)));
+  PrintImage(options, drawn.image,
+             " pictures " + std::to_string(shown) + " of " + std::to_string(drawn.pictures.size()) + ",");
   const bn::reader::PageDrawer::LeftOut& left = drawn.drawerLeftOut;
-  if (drawn.glyphsLeftOut + left.letters + left.markers + left.rules + left.lines + left.pictures != 0) {
-    std::printf("left out: glyphs %zu, drop caps' glyphs %zu, markers %zu, rules %zu, lines %zu, pictures %zu\n",
-                drawn.glyphsLeftOut, left.letters, left.markers, left.rules, left.lines, left.pictures);
+  if (drawn.image.glyphsLeftOut + left.letters + left.markers + left.pictures != 0) {
+    std::printf("left out: glyphs %zu, drop caps' glyphs %zu, markers %zu, pictures %zu\n", drawn.image.glyphsLeftOut,
+                left.letters, left.markers, left.pictures);
   }
   for (const bn::tools::DrawnPicture& picture : drawn.pictures) {
     if (!picture.shown) {
@@ -651,14 +689,39 @@ int DrawImage(const Out& out, std::size_t number, OpenChapter& chapter, const Pa
                   static_cast<unsigned>(picture.width), static_cast<unsigned>(picture.height), picture.note.c_str());
     }
   }
-  if (options.glyphs) {
-    const std::vector<std::string> names = bn::tools::GlyphNames(out.setting.Fonts(), drawn.glyphs);
-    for (std::size_t i = 0; i < drawn.glyphs.size(); ++i) {
-      const bn::reader::GlyphPanel::Placed& glyph = drawn.glyphs[i];
-      std::printf("glyph %d %d %u %u %s\n", static_cast<int>(glyph.x), static_cast<int>(glyph.y),
-                  static_cast<unsigned>(glyph.width), static_cast<unsigned>(glyph.height), names[i].c_str());
-    }
+  PrintGlyphs(options, out.setting.Fonts(), drawn.image);
+  return 0;
+}
+
+// Draws the screen `name` as the device shows it, writes it as an image, and
+// prints what was drawn.
+int DrawScreen(const std::string& name, const Options& options) {
+  if (options.imagePath.empty()) {
+    std::fprintf(stderr, "error: screen draws an image, so it needs --fonts and --image\n");
+    return 1;
   }
+  Setting setting(options, nullptr, {});
+  if (!setting.ok) {
+    return 1;
+  }
+  const bn::tools::ScreenSource source{.fonts = setting.Fonts(),
+                                       .setting = setting.Faces(),
+                                       .measure = setting.FaceMeasure(),
+                                       .kind = options.kind,
+                                       .margin = options.margin,
+                                       .touch = options.touch,
+                                       .light = options.light};
+  bn::tools::PanelImage image;
+  std::string error;
+  if (!bn::tools::DrawScreen(name, source, options.panel, image, error)) {
+    std::fprintf(stderr, "error: %s\n", error.c_str());
+    return 1;
+  }
+  if (!WriteImage(options, image)) {
+    return 1;
+  }
+  PrintImage(options, image, "");
+  PrintGlyphs(options, setting.Fonts(), image);
   return 0;
 }
 
@@ -1062,6 +1125,9 @@ int Run(const std::string& command, const Options& options) {
   if (words.empty()) {
     return 2;
   }
+  if (command == "screen") {
+    return words.size() == 1 ? DrawScreen(words[0], options) : 2;
+  }
   std::string tableBytes;
   Hyphenator table;
   bool failed = false;
@@ -1248,8 +1314,9 @@ bool PlaceOnDevice(const std::string& command, Options& options) {
   if (options.imagePath.empty()) {
     return true;
   }
-  if (command != "page" && command != "forward" && command != "back" && command != "contents") {
-    std::fprintf(stderr, "error: --image draws one page, so it works only with page, forward, back or contents\n");
+  if (command != "page" && command != "forward" && command != "back" && command != "contents" && command != "screen") {
+    std::fprintf(stderr,
+                 "error: --image draws one page, so it works only with page, forward, back, contents or screen\n");
     return false;
   }
   if (options.fontsPath.empty()) {
@@ -1278,6 +1345,8 @@ bool PlaceOnDevice(const std::string& command, Options& options) {
   const std::uint16_t height = quarter ? device->panel.width : device->panel.height;
   options.margin = std::min(options.margin, bn::reader::BookViewer::MostMargin(width, height));
   options.panel = {.width = width, .height = height, .levels = device->levels};
+  options.touch = device->touch;
+  options.light = device->light;
   options.geometry.width =
       static_cast<std::uint16_t>((width - (2 * options.margin)) * bn::layout::FaceMeasure::kUnitsToAPixel);
   options.geometry.height = static_cast<std::uint16_t>(height - (2 * options.margin));

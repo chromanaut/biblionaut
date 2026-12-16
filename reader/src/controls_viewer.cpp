@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <new>
 #include <string_view>
 
 #include "reader/log_line.h"
@@ -42,13 +41,6 @@ void ControlsViewer::Start() noexcept {
     Fail();
     return;
   }
-  own_.reset(new (std::nothrow) std::uint8_t[kOwnBytes]);
-  if (!own_) {
-    stream_.SendText("controls: the viewer cannot allocate the memory for its page");
-    Fail();
-    return;
-  }
-  panel_.UseOwnPictures({own_.get(), kOwnBytes});
   layout::ReadingChoices choices;
   choices.kind = draw::FaceRole::kSerif;
   choices.size = kTextSize;
@@ -187,7 +179,7 @@ void ControlsViewer::DrawPage() noexcept {
     rows[index] = {.label = kLabels[index], .text = texts[index].data(), .slider = sliders_[index]};
     drawn_[index] = sliders_[index].value;
   }
-  spots_ = drawer_.DrawControls(kTitle, rows, page_.Mark(), panel_, {own_.get(), kOwnBytes}, kMargin, touched_);
+  spots_ = drawer_.DrawControls(kTitle, rows, page_.Mark(), panel_, kMargin, touched_);
   // The first page is shown anew; each after it follows from the one before.
   panel_.Show(firstShown_ ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew);
   firstShown_ = true;

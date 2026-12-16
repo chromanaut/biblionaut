@@ -1711,7 +1711,6 @@ SleepDrawer::Page BookViewer::SleepPage() noexcept {
   return {.bundle = shelf_.Bundle(),
           .chapter = hasPage_ ? std::optional(chapter_) : std::nullopt,
           .pictures = *pictures_,
-          .own = {letters_.get(), kLetterBytes},
           .margin = margin_};
 }
 
@@ -1959,7 +1958,7 @@ void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept
 void BookViewer::DrawAndShowNote() noexcept {
   // The panel keeps none of the page before, including its pictures.
   pictures_->Clear();
-  menuDrawer_.DrawNote(noteTitle_, noteText_, panel_, {letters_.get(), kLetterBytes}, margin_);
+  menuDrawer_.DrawNote(noteTitle_, noteText_, panel_, margin_);
   ShowDrawn();
 }
 
@@ -2316,7 +2315,7 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
                      : ": importing it is taking a while: the viewer shows the note that it is being imported");
   }
   pictures_->Clear();
-  menuDrawer_.DrawNote(importTitle_, text, panel_, {letters_.get(), kLetterBytes}, margin_);
+  menuDrawer_.DrawNote(importTitle_, text, panel_, margin_);
   // When the viewer shows the note at once, before an import that may end
   // soon, it uses a fast refresh where the panel can, as for a page turn.
   // The viewer shows the page after the import anew in any case.
@@ -3022,8 +3021,7 @@ void BookViewer::Finished() noexcept {
   // room for. The page drawer did not draw a note, so its counts belong to
   // another page.
   const PageDrawer::LeftOut left = note_ == Note::kNone ? drawer_.Left() : PageDrawer::LeftOut{};
-  if (panel_.LeftOut() > 0 || left.letters > 0 || left.markers > 0 || left.rules > 0 || left.lines > 0 ||
-      left.pictures > 0) {
+  if (panel_.LeftOut() > 0 || left.letters > 0 || left.markers > 0 || left.pictures > 0) {
     LogLine notes;
     notes.Text("book: of that page, ");
     bool first = true;
@@ -3036,8 +3034,6 @@ void BookViewer::Finished() noexcept {
     note(panel_.LeftOut(), " glyph", " glyphs", " left out");
     note(left.letters, " letter", " letters", " not drawn, no room left");
     note(left.markers, " marker", " markers", " not drawn, no room left");
-    note(left.rules, " rule", " rules", " not drawn, no room left");
-    note(left.lines, " line under or through text", " lines under or through text", " not drawn, no room left");
     note(left.pictures, " picture", " pictures", " not placed");
     stream_.SendText(notes.View());
   }
@@ -3139,7 +3135,7 @@ void BookViewer::OpenMenu() noexcept {
 void BookViewer::ShowMenu() noexcept {
   // The panel keeps none of the page, including its pictures.
   pictures_->Clear();
-  menu_.Draw(menuDrawer_, panel_, {letters_.get(), kLetterBytes}, margin_);
+  menu_.Draw(menuDrawer_, panel_, margin_);
   panel_.Show(GlyphPanel::Change::kTurn, press_);
   press_ = {};
   menuShown_ = false;

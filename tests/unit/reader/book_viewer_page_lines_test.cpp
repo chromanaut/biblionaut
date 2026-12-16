@@ -523,6 +523,29 @@ TEST(BookViewer, CutsATitleTooLongForItsLineShortWithAnEllipsis) {
   }
 }
 
+TEST(BookViewer, ReportsOnlyTheTimesOfShowingThePageAgainWithItsNumber) {
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.drawAhead = true;
+  fixture.image = ImageWithDigits();
+  fixture.Book("book", {Short(24)});
+  // Opening, laying out and drawing the page each take at least 30 ms the first
+  // time, and no time the second.
+  fixture.clock.step = 30000;
+  fixture.Start();
+  for (int turn = 0; turn < 200000 && !fixture.Said("book: chapter 1: the page shown again"); ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_TRUE(fixture.Said("book: chapter 1: the page shown again, with its number")) << fixture.AllLines();
+  fixture.clock.step = 0;
+  fixture.TickUntilShown();
+  const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter 1 at 0+0, ");
+  ASSERT_EQ(pages.size(), 2U) << fixture.AllLines();
+  EXPECT_EQ(pages[0].find(" 0 ms"), std::string::npos) << pages[0];
+  EXPECT_TRUE(pages[1].ends_with(": opened 0 ms, paged 0 ms, drawn 0 ms")) << pages[1];
+}
+
 TEST(BookViewer, KeepsThePageShownWithoutItsNumberWhenTheCardFailsToReadItAgain) {
   // Long chapters, so that laying the first page out again, after the count
   // read the chapter to its end, reads the card.

@@ -592,12 +592,17 @@ TEST(BookViewer, ShowsThePageShownAgainWhenAPressTheOtherWayAbandonsThePageAfter
   }
   ASSERT_TRUE(fixture.Said("book: chapter 2 imported in ")) << fixture.AllLines();
   fixture.Press(Button::kLeft);
-  fixture.clock.step = 10;
+  fixture.clock.step = 0;
   fixture.Settle();
   EXPECT_TRUE(fixture.Said("book: a press the other way abandons the pending page")) << fixture.AllLines();
   // The panel shows the page shown before again, in place of the note.
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_TRUE(fixture.display.shownLevels == shown);
+  // The page's line reports only what showing it again took, and none of the
+  // time spent on the page that the press abandoned.
+  const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter 1 at 0+0, ");
+  ASSERT_EQ(pages.size(), 2U) << fixture.AllLines();
+  EXPECT_TRUE(pages[1].ends_with(": opened 0 ms, paged 0 ms, drawn 0 ms")) << pages[1];
 }
 
 // ---- Books whose bundle the viewer makes ----

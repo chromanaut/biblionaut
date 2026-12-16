@@ -117,11 +117,13 @@ using bn::epub::SegmentWriter;
 using bn::epub::StyleLength;
 using bn::layout::BlockMeasures;
 using bn::layout::BlockSetting;
+using bn::layout::Capital;
 using bn::layout::ChapterLine;
 using bn::layout::ChapterLineSink;
 using bn::layout::ChapterPage;
 using bn::layout::ChapterPager;
 using bn::layout::ChapterPlace;
+using bn::layout::DeclaredPicture;
 using bn::layout::DroppedMeasures;
 using bn::layout::LineBreaker;
 using bn::layout::MadeUpFace;
@@ -206,28 +208,29 @@ class Rules final : public BlockSetting {
     measures.hyphenator = nullptr;
   }
 
-  void MeasureDropped(const SegmentBlock& /*block*/, const RunStyle& run, std::string_view capital,
+  void MeasureDropped(const SegmentBlock& /*block*/, const Capital& capital,
                       DroppedMeasures& measures) noexcept override {
-    BN_FUZZ_CHECK(!capital.empty() && capital.size() <= ChapterPager::kMostCapitalBytes,
+    if (capital.picture) {
+      BN_FUZZ_CHECK(capital.letters.empty(), "a capital that is a picture has characters");
+      const SegmentPicture* const picture = capital.picture->file;
+      if (picture != nullptr && picture->sized) {
+        measures.lines = static_cast<std::uint8_t>(picture->height % 11U);
+        measures.width = static_cast<std::uint16_t>((picture->width % 256U) * 5U);
+      }
+      return;
+    }
+    const std::string_view letters = capital.letters;
+    BN_FUZZ_CHECK(!letters.empty() && letters.size() <= ChapterPager::kMostCapitalBytes,
                   "a capital of no bytes, or of more than three characters have");
-    measures.lines = static_cast<std::uint8_t>((static_cast<std::uint8_t>(capital.front()) + run.bits) % 11U);
-    measures.width = static_cast<std::uint16_t>(static_cast<std::uint8_t>(capital.back()) * 5U);
+    measures.lines = static_cast<std::uint8_t>((static_cast<std::uint8_t>(letters.front()) + capital.run.bits) % 11U);
+    measures.width = static_cast<std::uint16_t>(static_cast<std::uint8_t>(letters.back()) * 5U);
   }
 
-  void MeasureDroppedPicture(const SegmentBlock& /*block*/, const StyleLength& /*width*/, const StyleLength& /*height*/,
-                             const SegmentPicture* picture, DroppedMeasures& measures) noexcept override {
-    if (picture != nullptr && picture->sized) {
-      measures.lines = static_cast<std::uint8_t>(picture->height % 11U);
-      measures.width = static_cast<std::uint16_t>((picture->width % 256U) * 5U);
+  std::uint16_t PictureHeight(const SegmentBlock& /*block*/, const DeclaredPicture& picture) noexcept override {
+    if (picture.file != nullptr && picture.file->sized) {
+      return picture.file->height;
     }
-  }
-
-  std::uint16_t PictureHeight(const SegmentBlock& /*block*/, const StyleLength& /*width*/, const StyleLength& height,
-                              const SegmentPicture* picture) noexcept override {
-    if (picture != nullptr && picture->sized) {
-      return picture->height;
-    }
-    return Pixels(height) != 0 ? Pixels(height) : std::uint16_t{100};
+    return Pixels(picture.height) != 0 ? Pixels(picture.height) : std::uint16_t{100};
   }
 
   int width = 1200;

@@ -566,19 +566,20 @@ bool ChapterPager::ReadPictureSize(epub::SegmentPicture& sized, bool& found) noe
   return true;
 }
 
-bool ChapterPager::SettleCapital() noexcept {
+bool ChapterPager::SettleCapital(const Capital& capital) noexcept {
   capital_.End();
-  if (capital_.Started()) {
-    const std::string_view capital = capital_.Capital();
+  // How many of the block's characters it is, in bytes: a picture is one.
+  const std::size_t bytes = capital.picture ? 1 : capital.letters.size();
+  if (bytes != 0) {
     DroppedMeasures dropped;
-    setting_.MeasureDropped(head_, capital_.Run(), capital, dropped);
+    setting_.MeasureDropped(head_, capital, dropped);
     if (dropped.lines != 0 && dropped.width < measures_.restWidth) {
       beside_ = static_cast<std::uint8_t>(std::min<std::size_t>(dropped.lines, kMostBeside));
       droppedWidth_ = dropped.width;
-      droppedBytes_ = static_cast<std::uint32_t>(capital.size());
+      droppedBytes_ = static_cast<std::uint32_t>(bytes);
       ++capitalsDropped_;
     } else {
-      capitalText_ = capital;  // In the line, with the rest.
+      capitalText_ = capital.letters;  // In the line, with the rest.
     }
   }
   return BeginSetter();
@@ -604,7 +605,7 @@ void ChapterPager::StepItems() noexcept {
         if (capital_.Gathering()) {
           break;  // More of it may come in the next item.
         }
-        if (!SettleCapital()) {
+        if (!SettleCapital(capital_.Letters())) {
           return;
         }
       }
@@ -615,7 +616,7 @@ void ChapterPager::StepItems() noexcept {
       break;
     case ItemKind::kStyle: {
       // A change of style after the capital's first character ends it.
-      if (capital_.Gathering() && capital_.Started() && !SettleCapital()) {
+      if (capital_.Gathering() && capital_.Started() && !SettleCapital(capital_.Letters())) {
         return;
       }
       RunMeasures run;
@@ -629,32 +630,25 @@ void ChapterPager::StepItems() noexcept {
       break;
     }
     case ItemKind::kPicture:
-      if (capital_.TakesPicture()) {
-        // The picture is the capital: the pager reads its size next, and then
-        // queries the setting.
-        capital_.End();
-        pictureNumber_ = item.picture;
-        pictureWidth_ = item.width;
-        pictureHeight_ = item.height;
-        feed_ = Feed::kDroppedPicture;
-        break;
-      }
-      if (capital_.Gathering() && !SettleCapital()) {
-        return;
-      }
-      if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture) && !somethingSeen_) {
+      if (capital_.TakesPicture() ||
+          (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture) && !somethingSeen_)) {
+        // The picture is the capital, or the block's lines are as high as it
+        // is. Either way the pager reads its size next.
         pictureNumber_ = item.picture;
         pictureWidth_ = item.width;
         pictureHeight_ = item.height;
         feed_ = Feed::kPictureSize;
-      } else {
-        picture_ = std::string_view(&kPictureByte, 1);
-        feed_ = Feed::kPictureByte;
+        break;
       }
+      if (capital_.Gathering() && !SettleCapital(capital_.Letters())) {
+        return;
+      }
+      picture_ = std::string_view(&kPictureByte, 1);
+      feed_ = Feed::kPictureByte;
       somethingSeen_ = true;
       break;
     case ItemKind::kEnd:
-      if (capital_.Gathering() && !SettleCapital()) {
+      if (capital_.Gathering() && !SettleCapital(capital_.Letters())) {
         return;
       }
       placed_ = true;
@@ -708,39 +702,21 @@ void ChapterPager::FeedStep() noexcept {
       if (!ReadPictureSize(sized, found)) {
         return;
       }
-      lineHeight_ = AtLeastOne(setting_.PictureHeight(head_, pictureWidth_, pictureHeight_, found ? &sized : nullptr));
-      picture_ = std::string_view(&kPictureByte, 1);
-      feed_ = Feed::kPictureByte;
-      return;
-    }
-    case Feed::kDroppedPicture: {
-      epub::SegmentPicture sized;
-      bool found = false;
-      if (!ReadPictureSize(sized, found)) {
-        return;
+      const DeclaredPicture picture{.width = pictureWidth_, .height = pictureHeight_, .file = found ? &sized : nullptr};
+      if (capital_.TakesPicture()) {
+        if (!SettleCapital({.picture = picture})) {
+          return;
+        }
+        if (beside_ != 0) {
+          somethingSeen_ = true;
+          feed_ = Feed::kItems;
+          return;
+        }
       }
-      DroppedMeasures dropped;
-      setting_.MeasureDroppedPicture(head_, pictureWidth_, pictureHeight_, found ? &sized : nullptr, dropped);
-      const bool drops = dropped.lines != 0 && dropped.width < measures_.restWidth;
-      if (drops) {
-        beside_ = static_cast<std::uint8_t>(std::min<std::size_t>(dropped.lines, kMostBeside));
-        droppedWidth_ = dropped.width;
-        droppedBytes_ = 1;  // The picture is one character of the block.
-        ++capitalsDropped_;
-      }
-      if (!BeginSetter()) {
-        return;
-      }
-      if (drops) {
-        somethingSeen_ = true;
-        feed_ = Feed::kItems;
-        return;
-      }
-      // Not dropped: laid out as any other picture is, as high as the picture
-      // in a block that is a picture, and in its line otherwise.
-      if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture) && !somethingSeen_) {
-        lineHeight_ =
-            AtLeastOne(setting_.PictureHeight(head_, pictureWidth_, pictureHeight_, found ? &sized : nullptr));
+      // Not a drop cap: as high as the picture in a block that is a picture,
+      // and in its line otherwise.
+      if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture)) {
+        lineHeight_ = AtLeastOne(setting_.PictureHeight(head_, picture));
       }
       somethingSeen_ = true;
       picture_ = std::string_view(&kPictureByte, 1);

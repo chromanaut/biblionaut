@@ -98,7 +98,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
     If a style item comes before the first of them, the pager reports to the setting that the capital stands under that style.
     A style item after the first character, a picture after it, or the block's end ends the capital early.
   - A picture that comes before any character of such a block is the capital: a decorated initial.
-    The pager reads the size that the chapter records for the picture, in a step of its own, and has the setting measure it (`MeasureDroppedPicture()`) from that size and the size that the document declares.
+    The pager reads the size that the chapter records for the picture, in a step of its own, and has the setting measure it, as it does letters, from that size and the size that the document declares.
     The picture is one character of the block, which the pager does not pass to the setter, and the lines beside it are narrower, are kept together and are counted as they are beside letters.
     A style item before the picture changes nothing.
     Where the setting does not drop the picture, the pager lays it out as any other picture: among the words, or, in a block that is a picture, in lines as high as the picture.

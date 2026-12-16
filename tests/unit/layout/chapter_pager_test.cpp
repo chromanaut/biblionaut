@@ -52,11 +52,13 @@ using bn::epub::SegmentWriter;
 using bn::epub::StyleLength;
 using bn::layout::BlockMeasures;
 using bn::layout::BlockSetting;
+using bn::layout::Capital;
 using bn::layout::ChapterLine;
 using bn::layout::ChapterLineSink;
 using bn::layout::ChapterPage;
 using bn::layout::ChapterPager;
 using bn::layout::ChapterPlace;
+using bn::layout::DeclaredPicture;
 using bn::layout::DroppedMeasures;
 using bn::layout::LineBreaker;
 using bn::layout::MadeUpFace;
@@ -221,34 +223,30 @@ class Rules final : public BlockSetting {
     measures.hyphenator = run.language != 0 ? hyphenator : nullptr;
   }
 
-  void MeasureDropped(const SegmentBlock& block, const RunStyle& run, std::string_view capital,
-                      DroppedMeasures& measures) noexcept override {
-    capitals.emplace_back(capital);
-    capitalRuns.push_back(run);
+  void MeasureDropped(const SegmentBlock& block, const Capital& capital, DroppedMeasures& measures) noexcept override {
     capitalsOutOfTurn += block.index != lastBlockAsked ? 1 : 0;
     capitalsAfterRuns.push_back(runsAsked);
-    measures.lines = static_cast<std::uint8_t>(run.size >= 2000 ? run.size / 1000 : 0);
-    measures.width = static_cast<std::uint16_t>(droppedWidth + (20 * capital.size()));
-  }
-
-  void MeasureDroppedPicture(const SegmentBlock& block, const StyleLength& /*width*/, const StyleLength& /*height*/,
-                             const SegmentPicture* picture, DroppedMeasures& measures) noexcept override {
-    ++droppedPicturesAsked;
-    capitalsOutOfTurn += block.index != lastBlockAsked ? 1 : 0;
-    capitalsAfterRuns.push_back(runsAsked);
-    if (picture != nullptr && picture->sized) {
-      measures.lines = static_cast<std::uint8_t>(std::min(picture->height / 100, 255));
-      measures.width = static_cast<std::uint16_t>(std::min(droppedWidth + picture->width, 65535));
+    if (capital.picture) {
+      ++droppedPicturesAsked;
+      const SegmentPicture* const picture = capital.picture->file;
+      if (picture != nullptr && picture->sized) {
+        measures.lines = static_cast<std::uint8_t>(std::min(picture->height / 100, 255));
+        measures.width = static_cast<std::uint16_t>(std::min(droppedWidth + picture->width, 65535));
+      }
+      return;
     }
+    capitals.emplace_back(capital.letters);
+    capitalRuns.push_back(capital.run);
+    measures.lines = static_cast<std::uint8_t>(capital.run.size >= 2000 ? capital.run.size / 1000 : 0);
+    measures.width = static_cast<std::uint16_t>(droppedWidth + (20 * capital.letters.size()));
   }
 
-  std::uint16_t PictureHeight(const SegmentBlock& /*block*/, const StyleLength& /*width*/, const StyleLength& height,
-                              const SegmentPicture* picture) noexcept override {
+  std::uint16_t PictureHeight(const SegmentBlock& /*block*/, const DeclaredPicture& picture) noexcept override {
     ++picturesAsked;
-    if (picture != nullptr && picture->sized) {
-      return picture->height;
+    if (picture.file != nullptr && picture.file->sized) {
+      return picture.file->height;
     }
-    return Pixels(height) != 0 ? Pixels(height) : unknownPicture;
+    return Pixels(picture.height) != 0 ? Pixels(picture.height) : unknownPicture;
   }
 
   int width = 1200;  // Of a page's text, in the made-up face's quarters of a pixel.
@@ -3435,7 +3433,7 @@ TEST(CapitalGatherer, GathersNothingOfABlockWhoseRecordDeclaresNoCapital) {
   std::string_view text = "Then";
   gatherer.Take(text);
   EXPECT_EQ(text, "Then");
-  EXPECT_TRUE(gatherer.Capital().empty());
+  EXPECT_TRUE(gatherer.Letters().letters.empty());
 }
 
 TEST(CapitalGatherer, GathersAsManyCharactersAsTheRecordDeclaresWithTheirContinuationBytes) {
@@ -3453,10 +3451,10 @@ TEST(CapitalGatherer, GathersAsManyCharactersAsTheRecordDeclaresWithTheirContinu
   gatherer.Take(text);
   EXPECT_EQ(text, "om");
   EXPECT_FALSE(gatherer.Gathering());
-  EXPECT_EQ(gatherer.Capital(), "\xE2\x80\x9CT");
+  EXPECT_EQ(gatherer.Letters().letters, "\xE2\x80\x9CT");
   // After Begin() again, it holds nothing of the block before.
   gatherer.Begin(HeadDropping(1));
-  EXPECT_TRUE(gatherer.Capital().empty());
+  EXPECT_TRUE(gatherer.Letters().letters.empty());
 }
 
 TEST(CapitalGatherer, EndsWhereACharacterHasFewerBytesThanItsFirstByteDeclares) {
@@ -3465,7 +3463,7 @@ TEST(CapitalGatherer, EndsWhereACharacterHasFewerBytesThanItsFirstByteDeclares) 
   std::string_view text = "\xE2\x80T";
   gatherer.Take(text);
   EXPECT_FALSE(gatherer.Gathering());
-  EXPECT_EQ(gatherer.Capital(), "\xE2\x80");
+  EXPECT_EQ(gatherer.Letters().letters, "\xE2\x80");
   EXPECT_EQ(text, "T");
 }
 
@@ -3480,8 +3478,8 @@ TEST(CapitalGatherer, RecordsTheStyleTheCapitalStandsUnderAndEndsOnRequest) {
   EXPECT_TRUE(gatherer.Gathering());
   gatherer.End();
   EXPECT_FALSE(gatherer.Gathering());
-  EXPECT_EQ(gatherer.Capital(), "A");
-  EXPECT_EQ(gatherer.Run(), run);
+  EXPECT_EQ(gatherer.Letters().letters, "A");
+  EXPECT_EQ(gatherer.Letters().run, run);
   text = "nd";
   gatherer.Take(text);
   EXPECT_EQ(text, "nd");

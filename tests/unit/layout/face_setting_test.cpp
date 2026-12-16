@@ -42,8 +42,8 @@ using bn::epub::StyleMarker;
 using bn::layout::BlockMeasures;
 using bn::layout::BodyClass;
 using bn::layout::ChapterHyphenators;
-using bn::layout::DroppedLetter;
-using bn::layout::DroppedPicture;
+using bn::layout::DeclaredPicture;
+using bn::layout::DroppedCapital;
 using bn::layout::FaceMeasure;
 using bn::layout::FaceSetting;
 using bn::layout::Hyphenator;
@@ -1326,76 +1326,74 @@ TEST_F(FaceSettingTest, LimitsTheSpacesAboveAndBelowABlockToAFractionOfThePagesH
 TEST_F(FaceSettingTest, FitsAPictureToThePage) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   const SegmentBlock block;
-  const StyleLength none;
   SegmentPicture picture{.number = 0, .width = 200, .height = 150, .sized = true};
   // A picture keeps its size where it fits, is scaled down to the page's width,
   // and is never higher than the page.
-  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), 150);
   picture = {.number = 0, .width = 800, .height = 300, .sized = true};
-  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), 150);
   picture = {.number = 0, .width = 801, .height = 3, .sized = true};
-  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 1);
+  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), 1);
   picture = {.number = 0, .width = 100, .height = 5000, .sized = true};
-  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 600);
+  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), 600);
   picture = {.number = 0, .width = 65535, .height = 65535, .sized = true};
-  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 400);
+  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), 400);
 
   // A picture whose size is not known is as high as the document declares it,
   // or as high as a picture about which nothing is known.
   picture.sized = false;
-  EXPECT_EQ(setting_.PictureHeight(block, none, Em(128), &picture), 40);
-  EXPECT_EQ(setting_.PictureHeight(block, none, Em(128), nullptr), 40);
-  EXPECT_EQ(setting_.PictureHeight(block, none, Px(800), nullptr), 100);
-  EXPECT_EQ(setting_.PictureHeight(block, none, Em(6400), nullptr), 600);
-  EXPECT_EQ(setting_.PictureHeight(block, Em(640), none, nullptr), FaceSetting::kUnknownPicture);
-  EXPECT_EQ(setting_.PictureHeight(block, none, Em(-64), nullptr), FaceSetting::kUnknownPicture);
-  EXPECT_EQ(setting_.PictureHeight(block, none, Percent(50), nullptr), FaceSetting::kUnknownPicture);
+  EXPECT_EQ(setting_.PictureHeight(block, {.height = Em(128), .file = &picture}), 40);
+  EXPECT_EQ(setting_.PictureHeight(block, {.height = Em(128)}), 40);
+  EXPECT_EQ(setting_.PictureHeight(block, {.height = Px(800)}), 100);
+  EXPECT_EQ(setting_.PictureHeight(block, {.height = Em(6400)}), 600);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Em(640)}), FaceSetting::kUnknownPicture);
+  EXPECT_EQ(setting_.PictureHeight(block, {.height = Em(-64)}), FaceSetting::kUnknownPicture);
+  EXPECT_EQ(setting_.PictureHeight(block, {.height = Percent(50)}), FaceSetting::kUnknownPicture);
   picture = {.number = 0, .width = 0, .height = 150, .sized = true};
-  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), FaceSetting::kUnknownPicture);
+  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), FaceSetting::kUnknownPicture);
   picture = {.number = 0, .width = 150, .height = 0, .sized = true};
-  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), FaceSetting::kUnknownPicture);
+  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), FaceSetting::kUnknownPicture);
 
   // On a page of no height, a picture is a pixel high.
   ReadingChoices choices = Choices(FaceRole::kSerif, 20);
   choices.pageHeight = 0;
   ASSERT_TRUE(setting_.Choose(choices));
-  EXPECT_EQ(setting_.PictureHeight(block, none, none, nullptr), 1);
+  EXPECT_EQ(setting_.PictureHeight(block, {}), 1);
 }
 
 TEST_F(FaceSettingTest, SizesAPictureAsTheBookDeclaresItAndKeepsItsShape) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   SegmentBlock block;
-  const StyleLength none;
   const SegmentPicture picture{.number = 0, .width = 200, .height = 150, .sized = true};
   // A picture that the book declares at its own size, in CSS pixels, is as high
   // as one that declares nothing, whatever the reader's size.
-  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 150);
-  EXPECT_EQ(setting_.PictureHeight(block, Px(1600), none, &picture), 150);
-  EXPECT_EQ(setting_.PictureHeight(block, Px(1600), Px(1200), &picture), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(1600), .file = &picture}), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(1600), .height = Px(1200), .file = &picture}), 150);
   // A declared width sets the height in proportion, and a declared height is
   // the height.
-  EXPECT_EQ(setting_.PictureHeight(block, Px(800), none, &picture), 75);
-  EXPECT_EQ(setting_.PictureHeight(block, none, Px(800), &picture), 100);
-  EXPECT_EQ(setting_.PictureHeight(block, Em(320), none, &picture), 75);  // 5em, 100 pixels.
-  EXPECT_EQ(setting_.PictureHeight(block, none, Em(64), &picture), 20);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(800), .file = &picture}), 75);
+  EXPECT_EQ(setting_.PictureHeight(block, {.height = Px(800), .file = &picture}), 100);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Em(320), .file = &picture}), 75);  // 5em, 100 pixels.
+  EXPECT_EQ(setting_.PictureHeight(block, {.height = Em(64), .file = &picture}), 20);
   // Where the book declares both, the picture keeps its shape within them.
-  EXPECT_EQ(setting_.PictureHeight(block, Px(800), Px(800), &picture), 75);
-  EXPECT_EQ(setting_.PictureHeight(block, Px(1600), Px(400), &picture), 50);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(800), .height = Px(800), .file = &picture}), 75);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(1600), .height = Px(400), .file = &picture}), 50);
   // A percentage of the width is of the block's lines; one of the height
   // counts for nothing.
-  EXPECT_EQ(setting_.PictureHeight(block, Percent(50), none, &picture), 150);
-  EXPECT_EQ(setting_.PictureHeight(block, Percent(100), none, &picture), 300);
-  EXPECT_EQ(setting_.PictureHeight(block, none, Percent(50), &picture), 150);
-  EXPECT_EQ(setting_.PictureHeight(block, Px(800), Percent(100), &picture), 75);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Percent(50), .file = &picture}), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Percent(100), .file = &picture}), 300);
+  EXPECT_EQ(setting_.PictureHeight(block, {.height = Percent(50), .file = &picture}), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(800), .height = Percent(100), .file = &picture}), 75);
   // A length that is not positive declares nothing.
-  EXPECT_EQ(setting_.PictureHeight(block, Px(-800), none, &picture), 150);
-  EXPECT_EQ(setting_.PictureHeight(block, none, Em(-64), &picture), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(-800), .file = &picture}), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, {.height = Em(-64), .file = &picture}), 150);
   // A picture declared wider than its own pixels is enlarged, up to the width
   // of the block's lines, and a declared height that would make it wider than
   // them gives way to them.
-  EXPECT_EQ(setting_.PictureHeight(block, Px(3200), none, &picture), 300);
-  EXPECT_EQ(setting_.PictureHeight(block, Px(4800), none, &picture), 300);
-  EXPECT_EQ(setting_.PictureHeight(block, none, Px(8000), &picture), 300);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(3200), .file = &picture}), 300);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(4800), .file = &picture}), 300);
+  EXPECT_EQ(setting_.PictureHeight(block, {.height = Px(8000), .file = &picture}), 300);
 
   // In a block with margins, the picture fits within its first line, and a
   // percentage is of the width of its lines: here 340 pixels, and the first 310.
@@ -1403,15 +1401,15 @@ TEST_F(FaceSettingTest, SizesAPictureAsTheBookDeclaresItAndKeepsItsShape) {
   block.style.marginRight = Percent(10);  // 40.
   block.style.indent = Em(96);            // 30.
   const SegmentPicture wide{.number = 0, .width = 620, .height = 100, .sized = true};
-  EXPECT_EQ(setting_.PictureHeight(block, none, none, &wide), 50);
-  EXPECT_EQ(setting_.PictureHeight(block, Percent(50), none, &wide), 27);  // 170 wide.
-  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 150);
+  EXPECT_EQ(setting_.PictureHeight(block, {.file = &wide}), 50);
+  EXPECT_EQ(setting_.PictureHeight(block, {.width = Percent(50), .file = &wide}), 27);  // 170 wide.
+  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), 150);
 
   // Nothing but the width of the block's lines and the page's height limits it.
   ReadingChoices choices = Choices(FaceRole::kSerif, 20);
   choices.pageHeight = 120;
   ASSERT_TRUE(setting_.Choose(choices));
-  EXPECT_EQ(setting_.PictureHeight(SegmentBlock{}, none, Px(1600), &picture), 120);
+  EXPECT_EQ(setting_.PictureHeight(SegmentBlock{}, {.height = Px(1600), .file = &picture}), 120);
 }
 
 TEST_F(FaceSettingTest, DropsNoCapitalInAnImageWithNoOutlines) {
@@ -1421,11 +1419,11 @@ TEST_F(FaceSettingTest, DropsNoCapitalInAnImageWithNoOutlines) {
   bn::layout::DroppedMeasures dropped{.lines = 3, .width = 77};
   RunStyle run;
   run.size = 3000;
-  setting_.MeasureDropped(block, run, "T", dropped);
+  setting_.MeasureDropped(block, {.letters = "T", .run = run}, dropped);
   EXPECT_EQ(dropped.lines, 0);
   EXPECT_EQ(dropped.width, 0);
-  DroppedLetter letter;
-  EXPECT_FALSE(setting_.Dropped(block, run, "T", letter));
+  DroppedCapital letter;
+  EXPECT_FALSE(setting_.Dropped(block, {.letters = "T", .run = run}, letter));
   EXPECT_EQ(letter.lines, 0);
 }
 
@@ -1492,7 +1490,7 @@ class DroppedCapitalTest : public testing::Test {
   // The measures of `codePoint` in the outline face of `role` and `style`, at
   // the letter's size.
   LetterMeasures MeasuredIn(std::uint8_t role, std::uint8_t style, std::uint32_t codePoint,
-                            const DroppedLetter& letter) const {
+                            const DroppedCapital& letter) const {
     const bn::draw::OutlineFace face = fonts_.FindOutlines(static_cast<FaceRole>(role), style);
     bn::draw::OutlineGlyph glyph;
     EXPECT_TRUE(face.Find(codePoint, glyph));
@@ -1509,11 +1507,11 @@ class DroppedCapitalTest : public testing::Test {
 };
 
 TEST_F(DroppedCapitalTest, StandsBesideTwoOrThreeLinesByItsSizeRelativeToItsBlock) {
-  DroppedLetter letter;
-  EXPECT_FALSE(setting_.Dropped(block_, Sized(1799), "T", letter));
+  DroppedCapital letter;
+  EXPECT_FALSE(setting_.Dropped(block_, {.letters = "T", .run = Sized(1799)}, letter));
   EXPECT_EQ(letter.lines, 0);
   for (const auto& [size, lines] : {std::pair<std::uint16_t, int>{1800, 2}, {3000, 2}, {4000, 2}, {4001, 3}}) {
-    ASSERT_TRUE(setting_.Dropped(block_, Sized(size), "T", letter)) << size;
+    ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(size)}, letter)) << size;
     EXPECT_EQ(letter.lines, lines) << size;
     // It stands on the baseline of the last line beside it.
     EXPECT_EQ(letter.below, 30 * (lines - 1)) << size;
@@ -1524,12 +1522,13 @@ TEST_F(DroppedCapitalTest, StandsBesideOneMoreLineForEachLineItsTailReachesInto)
   // The lines are 30 pixels apart, in a face with an ascent of 16 and a
   // descent of 5. So the next line's text begins 14 pixels below the
   // baseline that the capital stands on.
-  DroppedLetter plain;
-  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000), "T", plain));
+  DroppedCapital plain;
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(3000)}, plain));
   ASSERT_EQ(plain.lines, 2);
   for (const auto& [capital, lines] : {std::pair<char, int>{'J', 2}, {'Q', 3}, {'Y', 4}}) {
-    DroppedLetter letter;
-    ASSERT_TRUE(setting_.Dropped(block_, Sized(3000), std::string_view(&capital, 1), letter)) << capital;
+    DroppedCapital letter;
+    ASSERT_TRUE(setting_.Dropped(block_, {.letters = std::string_view(&capital, 1), .run = Sized(3000)}, letter))
+        << capital;
     const LetterMeasures measures = MeasuredIn(kSerif, kRegular, static_cast<std::uint8_t>(capital), letter);
     const int tail = measures.height - measures.top;
     EXPECT_EQ(letter.lines, lines) << capital;
@@ -1542,7 +1541,7 @@ TEST_F(DroppedCapitalTest, StandsBesideOneMoreLineForEachLineItsTailReachesInto)
     EXPECT_EQ(letter.size, plain.size) << capital;
     EXPECT_EQ(letter.below, 30) << capital;
     bn::layout::DroppedMeasures dropped;
-    setting_.MeasureDropped(block_, Sized(3000), std::string_view(&capital, 1), dropped);
+    setting_.MeasureDropped(block_, {.letters = std::string_view(&capital, 1), .run = Sized(3000)}, dropped);
     EXPECT_EQ(dropped.lines, lines) << capital;
   }
 }
@@ -1554,15 +1553,15 @@ TEST_F(DroppedCapitalTest, LetsATailReachAsFarAsTheTextsDescentHoweverCloseTheLi
   SegmentBlock close = block_;
   close.style.has |= bn::epub::kBlockLineHeight;
   close.style.lineMultiple = 900;
-  DroppedLetter letter;
-  ASSERT_TRUE(setting_.Dropped(close, Sized(3000), "C", letter));
+  DroppedCapital letter;
+  ASSERT_TRUE(setting_.Dropped(close, {.letters = "C", .run = Sized(3000)}, letter));
   const LetterMeasures measures = MeasuredIn(kSerif, kRegular, 'C', letter);
   const int tail = measures.height - measures.top;
   ASSERT_GT(tail, 2);
   ASSERT_LE(tail, 5);
   EXPECT_EQ(letter.lines, 2);
   // A tail that reaches further adds a line.
-  ASSERT_TRUE(setting_.Dropped(close, Sized(3000), "J", letter));
+  ASSERT_TRUE(setting_.Dropped(close, {.letters = "J", .run = Sized(3000)}, letter));
   EXPECT_EQ(letter.lines, 3);
   EXPECT_EQ(letter.below, 18);
 }
@@ -1571,8 +1570,8 @@ TEST_F(DroppedCapitalTest, IsAsHighAsTheLinesItStandsBesideLessOneAndTheTextsCap
   // The text's capitals at 20 are 14 pixels high, 896 sixty-fourths.
   const bn::draw::OutlineFace serif = fonts_.FindOutlines(FaceRole::kSerif, kRegular);
   for (const auto& [size, lines] : {std::pair<std::uint16_t, int>{3000, 2}, {5000, 3}}) {
-    DroppedLetter letter;
-    ASSERT_TRUE(setting_.Dropped(block_, Sized(size), "T", letter));
+    DroppedCapital letter;
+    ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(size)}, letter));
     EXPECT_EQ(letter.lines, lines);
     const auto wanted = static_cast<std::uint32_t>((30 * 64 * (lines - 1)) + 896);
     EXPECT_EQ(letter.size, LetterPainter::SizeForCapitals(serif, wanted));
@@ -1584,24 +1583,24 @@ TEST_F(DroppedCapitalTest, IsAsHighAsTheLinesItStandsBesideLessOneAndTheTextsCap
 }
 
 TEST_F(DroppedCapitalTest, NarrowsTheLinesBesideItByItsInkAndAThirdOfTheStep) {
-  DroppedLetter letter;
-  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000), "T", letter));
+  DroppedCapital letter;
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(3000)}, letter));
   const LetterMeasures measures = MeasuredIn(kSerif, kRegular, 'T', letter);
   ASSERT_GT(measures.width, 0);
   // Its ink begins where it stands.
   ASSERT_EQ(letter.glyphs, 1);
   EXPECT_EQ(letter.pen[0] + measures.left, 0);
-  EXPECT_EQ(letter.ink, measures.width);
+  EXPECT_EQ(letter.across, measures.width);
   EXPECT_EQ(letter.width, measures.width + 7);
   bn::layout::DroppedMeasures dropped;
-  setting_.MeasureDropped(block_, Sized(3000), "T", dropped);
+  setting_.MeasureDropped(block_, {.letters = "T", .run = Sized(3000)}, dropped);
   EXPECT_EQ(dropped.lines, 2);
   EXPECT_EQ(dropped.width, letter.width * FaceMeasure::kUnitsToAPixel);
 }
 
 TEST_F(DroppedCapitalTest, PlacesEachCharacterByThePreviousOnesAdvanceRoundedToAWholePixel) {
-  DroppedLetter letter;
-  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000), "\xE2\x80\x9CT", letter));
+  DroppedCapital letter;
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "\xE2\x80\x9CT", .run = Sized(3000)}, letter));
   ASSERT_EQ(letter.glyphs, 2);
   const LetterMeasures quote = MeasuredIn(kSerif, kRegular, 0x201C, letter);
   const LetterMeasures tee = MeasuredIn(kSerif, kRegular, 'T', letter);
@@ -1610,50 +1609,50 @@ TEST_F(DroppedCapitalTest, PlacesEachCharacterByThePreviousOnesAdvanceRoundedToA
   ASSERT_GE(quote.advance % 4, 2);
   EXPECT_EQ(letter.pen[0], -quote.left);
   EXPECT_EQ(letter.pen[1], letter.pen[0] + ((quote.advance + 2) / 4));
-  EXPECT_EQ(letter.ink, letter.pen[1] + tee.left + tee.width);
-  EXPECT_EQ(letter.width, letter.ink + 7);
+  EXPECT_EQ(letter.across, letter.pen[1] + tee.left + tee.width);
+  EXPECT_EQ(letter.width, letter.across + 7);
 }
 
 TEST_F(DroppedCapitalTest, UsesTheOutlinesOfItsRunsFace) {
-  DroppedLetter letter;
-  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000, bn::epub::kTextItalic), "T", letter));
+  DroppedCapital letter;
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(3000, bn::epub::kTextItalic)}, letter));
   EXPECT_EQ(letter.face.Role(), FaceRole::kSerif);
   EXPECT_EQ(letter.face.Style(), kItalic);
-  EXPECT_EQ(letter.ink, MeasuredIn(kSerif, kItalic, 'T', letter).width);
+  EXPECT_EQ(letter.across, MeasuredIn(kSerif, kItalic, 'T', letter).width);
   // Bold has no outlines of its own, so the letter uses the nearest style,
   // regular.
-  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000, bn::epub::kTextBold), "T", letter));
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(3000, bn::epub::kTextBold)}, letter));
   EXPECT_EQ(letter.face.Style(), kRegular);
   // The sans, in a book whose text is in the serif.
-  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000, 0, CssFamilyClass::kSans), "T", letter));
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(3000, 0, CssFamilyClass::kSans)}, letter));
   EXPECT_EQ(letter.face.Role(), FaceRole::kSans);
-  EXPECT_EQ(letter.ink, MeasuredIn(kSans, kRegular, 'T', letter).width);
+  EXPECT_EQ(letter.across, MeasuredIn(kSans, kRegular, 'T', letter).width);
 }
 
 TEST_F(DroppedCapitalTest, IsNotDroppedWithoutAnOutlineForEveryCharacterOrRoomBesideIt) {
-  DroppedLetter letter;
-  EXPECT_FALSE(setting_.Dropped(block_, Sized(3000), "A", letter));
-  EXPECT_FALSE(setting_.Dropped(block_, Sized(3000), "TA", letter));
-  EXPECT_FALSE(setting_.Dropped(block_, Sized(3000), "", letter));
-  EXPECT_FALSE(setting_.Dropped(block_, Sized(3000), "\xE2\x80", letter));  // Cut short.
-  EXPECT_FALSE(setting_.Dropped(block_, Sized(3000), "TTTT", letter));      // More than there may be.
+  DroppedCapital letter;
+  EXPECT_FALSE(setting_.Dropped(block_, {.letters = "A", .run = Sized(3000)}, letter));
+  EXPECT_FALSE(setting_.Dropped(block_, {.letters = "TA", .run = Sized(3000)}, letter));
+  EXPECT_FALSE(setting_.Dropped(block_, {.letters = "", .run = Sized(3000)}, letter));
+  EXPECT_FALSE(setting_.Dropped(block_, {.letters = "\xE2\x80", .run = Sized(3000)}, letter));  // Cut short.
+  EXPECT_FALSE(setting_.Dropped(block_, {.letters = "TTTT", .run = Sized(3000)}, letter));  // More than there may be.
   // The monospace face has no outlines.
-  EXPECT_FALSE(setting_.Dropped(block_, Sized(3000, 0, CssFamilyClass::kMono), "T", letter));
+  EXPECT_FALSE(setting_.Dropped(block_, {.letters = "T", .run = Sized(3000, 0, CssFamilyClass::kMono)}, letter));
   bn::layout::DroppedMeasures dropped{.lines = 3, .width = 77};
-  setting_.MeasureDropped(block_, Sized(3000), "A", dropped);
+  setting_.MeasureDropped(block_, {.letters = "A", .run = Sized(3000)}, dropped);
   EXPECT_EQ(dropped.lines, 0);
   EXPECT_EQ(dropped.width, 0);
 
   // The lines beside it must not be narrower than a tenth of the page's text,
   // 40 pixels.
-  ASSERT_TRUE(setting_.Dropped(block_, Sized(5000), "T", letter));
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(5000)}, letter));
   const std::int32_t room = 400 - 40 - letter.width;
   SegmentBlock narrow = block_;
   narrow.style.has = static_cast<std::uint16_t>(narrow.style.has | bn::epub::kBlockMarginLeft);
   narrow.style.marginLeft = MarginOf(room - 2);
-  EXPECT_TRUE(setting_.Dropped(narrow, Sized(5000), "T", letter));
+  EXPECT_TRUE(setting_.Dropped(narrow, {.letters = "T", .run = Sized(5000)}, letter));
   narrow.style.marginLeft = MarginOf(room + 2);
-  EXPECT_FALSE(setting_.Dropped(narrow, Sized(5000), "T", letter));
+  EXPECT_FALSE(setting_.Dropped(narrow, {.letters = "T", .run = Sized(5000)}, letter));
 }
 
 TEST_F(DroppedCapitalTest, LeavesTheMeasuresNumbersUnchanged) {
@@ -1662,10 +1661,10 @@ TEST_F(DroppedCapitalTest, LeavesTheMeasuresNumbersUnchanged) {
   RunMeasures run;
   setting_.MeasureRun(block_, RunStyle{}, run);
   const std::uint32_t set = setting_.FacesSet();
-  DroppedLetter letter;
-  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000, bn::epub::kTextItalic), "T", letter));
+  DroppedCapital letter;
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(3000, bn::epub::kTextItalic)}, letter));
   bn::layout::DroppedMeasures dropped;
-  setting_.MeasureDropped(block_, Sized(3000, bn::epub::kTextItalic), "T", dropped);
+  setting_.MeasureDropped(block_, {.letters = "T", .run = Sized(3000, bn::epub::kTextItalic)}, dropped);
   EXPECT_EQ(dropped.lines, 2);
   EXPECT_EQ(setting_.FacesSet(), set);
   RunMeasures again;
@@ -1685,30 +1684,32 @@ TEST_F(DroppedCapitalTest, SizesAPictureAsALetterBesideTheLinesThatItsSizeInTheB
   // third of the step of 20 is 7. A picture of 71 by 75 is more than four
   // times a book's 16 pixels high: three lines, so 74 high and 70 wide.
   const SegmentPicture large = PictureOf(71, 75);
-  DroppedPicture dropped;
-  ASSERT_TRUE(setting_.Dropped(block_, {}, {}, &large, dropped));
+  DroppedCapital dropped;
+  ASSERT_TRUE(setting_.Dropped(block_, {.picture = DeclaredPicture{.file = &large}}, dropped));
   EXPECT_EQ(dropped.lines, 3);
   EXPECT_EQ(dropped.down, 74);
   EXPECT_EQ(dropped.across, 70);
   EXPECT_EQ(dropped.width, 77);
-  EXPECT_EQ(dropped.above, 14);
+  EXPECT_EQ(dropped.below, 60);
+  EXPECT_EQ(dropped.glyphs, 0);
   // One of 40 by 40 is two and a half times: two lines, so 44 each way.
   const SegmentPicture small = PictureOf(40, 40);
-  ASSERT_TRUE(setting_.Dropped(block_, {}, {}, &small, dropped));
+  ASSERT_TRUE(setting_.Dropped(block_, {.picture = DeclaredPicture{.file = &small}}, dropped));
   EXPECT_EQ(dropped.lines, 2);
   EXPECT_EQ(dropped.down, 44);
   EXPECT_EQ(dropped.across, 44);
   EXPECT_EQ(dropped.width, 51);
-  EXPECT_EQ(dropped.above, 14);
+  EXPECT_EQ(dropped.below, 30);
   // The size that the document declares decides the lines, and the picture's
   // own shape decides its width: 2 em high is two lines.
-  ASSERT_TRUE(setting_.Dropped(block_, {}, {.em = 128, .px = 0, .percent = 0}, &large, dropped));
+  ASSERT_TRUE(setting_.Dropped(
+      block_, {.picture = DeclaredPicture{.height = {.em = 128, .px = 0, .percent = 0}, .file = &large}}, dropped));
   EXPECT_EQ(dropped.lines, 2);
   EXPECT_EQ(dropped.down, 44);
   EXPECT_EQ(dropped.across, 42);
   // The pager's measures are the same, in the measure's units.
   bn::layout::DroppedMeasures measures;
-  setting_.MeasureDroppedPicture(block_, {}, {}, &large, measures);
+  setting_.MeasureDropped(block_, {.picture = DeclaredPicture{.file = &large}}, measures);
   EXPECT_EQ(measures.lines, 3);
   EXPECT_EQ(measures.width, 77 * FaceMeasure::kUnitsToAPixel);
 }
@@ -1722,29 +1723,31 @@ TEST_F(DroppedCapitalTest, SizesAPictureByItsBlocksTextAndLineHeight) {
   setting_.MeasureBlock(larger, of);
   ASSERT_GT(of.lineHeight, 30);
   const SegmentPicture picture = PictureOf(40, 40);
-  DroppedPicture dropped;
-  ASSERT_TRUE(setting_.Dropped(larger, {}, {}, &picture, dropped));
+  DroppedCapital dropped;
+  ASSERT_TRUE(setting_.Dropped(larger, {.picture = DeclaredPicture{.file = &picture}}, dropped));
   EXPECT_EQ(dropped.lines, 2);
-  EXPECT_GT(dropped.above, 14);
-  EXPECT_LT(dropped.above, of.lineHeight);
-  EXPECT_EQ(dropped.down, of.lineHeight + dropped.above);
+  // It stands on the second line's baseline, and its top is above the first
+  // line's by the height of the capitals.
+  EXPECT_EQ(dropped.below, of.lineHeight);
+  EXPECT_GT(dropped.down - dropped.below, 14);
+  EXPECT_LT(dropped.down - dropped.below, of.lineHeight);
   EXPECT_EQ(dropped.across, dropped.down);
   EXPECT_GT(dropped.width, dropped.across + 7);
 }
 
 TEST_F(DroppedCapitalTest, DropsNoPictureThatIsTooSmallOrTooWideOrOfNoSizeOrHasNoRoomBesideIt) {
-  DroppedPicture dropped;
+  DroppedCapital dropped;
   const SegmentPicture small = PictureOf(20, 28);
   const SegmentPicture wide = PictureOf(161, 75);
   SegmentPicture unread = PictureOf(71, 75);
   unread.sized = false;
-  EXPECT_FALSE(setting_.Dropped(block_, {}, {}, &small, dropped));
-  EXPECT_FALSE(setting_.Dropped(block_, {}, {}, &wide, dropped));
-  EXPECT_FALSE(setting_.Dropped(block_, {}, {}, &unread, dropped));
-  EXPECT_FALSE(setting_.Dropped(block_, {}, {}, nullptr, dropped));
+  EXPECT_FALSE(setting_.Dropped(block_, {.picture = DeclaredPicture{.file = &small}}, dropped));
+  EXPECT_FALSE(setting_.Dropped(block_, {.picture = DeclaredPicture{.file = &wide}}, dropped));
+  EXPECT_FALSE(setting_.Dropped(block_, {.picture = DeclaredPicture{.file = &unread}}, dropped));
+  EXPECT_FALSE(setting_.Dropped(block_, {.picture = DeclaredPicture{}}, dropped));
   EXPECT_EQ(dropped.lines, 0);
   bn::layout::DroppedMeasures measures{.lines = 3, .width = 77};
-  setting_.MeasureDroppedPicture(block_, {}, {}, &wide, measures);
+  setting_.MeasureDropped(block_, {.picture = DeclaredPicture{.file = &wide}}, measures);
   EXPECT_EQ(measures.lines, 0);
   EXPECT_EQ(measures.width, 0);
   // The lines beside it must not be narrower than a tenth of the page's text,
@@ -1754,9 +1757,9 @@ TEST_F(DroppedCapitalTest, DropsNoPictureThatIsTooSmallOrTooWideOrOfNoSizeOrHasN
   SegmentBlock narrow = block_;
   narrow.style.has = static_cast<std::uint16_t>(narrow.style.has | bn::epub::kBlockMarginLeft);
   narrow.style.marginLeft = MarginOf(room - 2);
-  EXPECT_TRUE(setting_.Dropped(narrow, {}, {}, &picture, dropped));
+  EXPECT_TRUE(setting_.Dropped(narrow, {.picture = DeclaredPicture{.file = &picture}}, dropped));
   narrow.style.marginLeft = MarginOf(room + 2);
-  EXPECT_FALSE(setting_.Dropped(narrow, {}, {}, &picture, dropped));
+  EXPECT_FALSE(setting_.Dropped(narrow, {.picture = DeclaredPicture{.file = &picture}}, dropped));
 }
 
 TEST_F(FaceSettingTest, DropsAPictureInAnImageWithNoOutlinesByTheAscentOfTheTextsFace) {
@@ -1767,10 +1770,10 @@ TEST_F(FaceSettingTest, DropsAPictureInAnImageWithNoOutlinesByTheAscentOfTheText
   const bn::draw::Face face = fonts_.Nearest(FaceRole::kSerif, 0, 20);
   ASSERT_TRUE(face.Valid());
   const SegmentPicture picture = PictureOf(40, 40);
-  DroppedPicture dropped;
-  ASSERT_TRUE(setting_.Dropped(block, {}, {}, &picture, dropped));
+  DroppedCapital dropped;
+  ASSERT_TRUE(setting_.Dropped(block, {.picture = DeclaredPicture{.file = &picture}}, dropped));
   EXPECT_EQ(dropped.lines, 2);
-  EXPECT_EQ(dropped.above, face.Ascent());
+  EXPECT_EQ(dropped.below, of.lineHeight);
   EXPECT_EQ(dropped.down, of.lineHeight + face.Ascent());
   EXPECT_EQ(dropped.across, dropped.down);
 }

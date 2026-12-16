@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "epub/segment.h"
@@ -51,6 +52,25 @@ struct BlockMeasures {
   std::uint16_t characterWidth = 0;
 };
 
+// A picture in a block, as the book describes it.
+struct DeclaredPicture {
+  // Its size as the document declares it.
+  epub::StyleLength width = {};
+  epub::StyleLength height = {};
+  // What the chapter records about its file, or null if it records nothing.
+  const epub::SegmentPicture* file = nullptr;
+};
+
+// The drop cap that a block begins with: the block's first characters, or a
+// picture that comes before them (a decorated initial).
+struct Capital {
+  // Its characters, and the style item they stand under, or an empty one.
+  std::string_view letters = "";
+  epub::RunStyle run = {};
+  // The picture, for a drop cap that is one. It then has no characters.
+  std::optional<DeclaredPicture> picture = std::nullopt;
+};
+
 // What a block's drop cap needs on a page.
 struct DroppedMeasures {
   // How many of the block's first lines stand beside it. With none, the
@@ -81,17 +101,14 @@ struct BookPicture {
   std::uint32_t height = 0;
 };
 
-// The size at which a book shows a picture. `width` and `height` are the
-// picture's size as the document declares it, and `picture` is what the chapter
-// records about the file, or null. The picture is as large as the document
+// The size at which a book shows a picture. It is as large as the document
 // declares it, with the side that the document does not declare in proportion
 // to the picture's own size. Where the document declares both, the picture
 // keeps its shape and fits within both, and where it declares neither, the
 // picture is as large as its own pixels. An em counts as kBookTextPixels, and
 // a percentage counts for nothing. Both sides are 0 for a picture whose own
 // size the chapter does not record.
-BookPicture BookPictureSize(const epub::StyleLength& width, const epub::StyleLength& height,
-                            const epub::SegmentPicture* picture) noexcept;
+BookPicture BookPictureSize(const DeclaredPicture& picture) noexcept;
 
 // The widest picture that is a drop cap, in CSS pixels: ten times a book's
 // text size. A wider picture at the start of a paragraph is an illustration
@@ -105,6 +122,10 @@ inline constexpr std::uint32_t kWidestDroppedPicture = 10 * kBookTextPixels;
 // two up to four times; and three above that. It is none for a picture wider
 // than kWidestDroppedPicture, or of no size.
 std::uint8_t DroppedPictureLines(const BookPicture& shown) noexcept;
+
+// How many lines a drop cap stands beside, whichever kind it is, by the two
+// rules above.
+std::uint8_t DroppedLines(const Capital& capital) noexcept;
 
 // A book's spacing is written for screens wider and higher than a reader's
 // page. A setting limits it to what such a page can accommodate, by the
@@ -211,24 +232,11 @@ class BlockSetting {
   // a block's text begins, with an empty style, and at every style item.
   virtual void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run,
                           RunMeasures& measures) noexcept = 0;
-  // The measures of a block's drop cap: `capital` is its characters, and
-  // `run` is the style item they stand under, or an empty one.
-  virtual void MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
+  // The measures of a block's drop cap, of letters or a picture.
+  virtual void MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,
                               DroppedMeasures& measures) noexcept = 0;
-  // The measures of a block's drop cap that is a picture. `width` and
-  // `height` are the picture's size as the document declares it, and
-  // `picture` is what the chapter records about the file, or null if it
-  // records nothing.
-  virtual void MeasureDroppedPicture(const epub::SegmentBlock& block, const epub::StyleLength& width,
-                                     const epub::StyleLength& height, const epub::SegmentPicture* picture,
-                                     DroppedMeasures& measures) noexcept = 0;
-  // How high the lines of a block that is a picture are. `width` and
-  // `height` are the picture's size as the document declares it, and
-  // `picture` is what the chapter records about the file, or null if it
-  // records nothing.
-  virtual std::uint16_t PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
-                                      const epub::StyleLength& height,
-                                      const epub::SegmentPicture* picture) noexcept = 0;
+  // How high the lines of a block that is a picture are.
+  virtual std::uint16_t PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept = 0;
 
  protected:
   ~BlockSetting() = default;  // Never destroyed through the interface.

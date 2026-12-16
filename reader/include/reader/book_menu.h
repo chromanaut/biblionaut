@@ -23,7 +23,8 @@
 // choosing an item does, the light's page, and how the viewer draws them.
 //
 //   Font
-//     Size              the sizes the fonts image has
+//     Size              the sizes the fonts image has, by name: smallest,
+//                       small, medium, large, largest
 //     Typeface          serif, sans
 //   Alignment           left, as in the book, justified
 //   Sleep screen        the book's cover, a band over the page, a plain page
@@ -36,9 +37,17 @@
 // which lists there are, what each item says and which option an index
 // means, and the screen decides what a choice changes.
 //
+// The menu names a size by where it stands among the image's sizes, not by
+// its pixels, which make a smaller size on a denser panel: the five sizes of
+// an image are Smallest, Small, Medium, Large and Largest, and an image with
+// more than seven sizes has them numbered. Below the sizes, the Size list
+// shows a sample paragraph in the size in force. Choosing a size keeps the
+// list open, drawn in that size, so that the reader can compare sizes.
+//
 // The screen passes the menu each press that waits for it (Take()), which
 // returns whether the press changed the menu, draws the menu into its panel
-// (Draw()), and tells the menu when the panel has shown it (PanelShowed()).
+// (Draw()), and tells the menu when the panel has shown it (PanelShowed())
+// and when the panel is at rest with the menu on it (PanelRests()).
 // A finger's event that the light's page takes as it comes (TakeLight())
 // changes the menu between those calls, so the menu reports whether such a
 // change is due to be drawn (RedrawDue()).
@@ -66,6 +75,9 @@ struct BookPress {
   bool swipe = false;
   std::uint16_t across = 0;
   std::uint16_t down = 0;
+  // For a touch, where the menu's rows were on the panel as the finger landed
+  // (BookMenu::RowsSeen()).
+  std::uint16_t rows = 0;
 };
 
 // Logs where a touch landed, `where` (on the page or in the menu), and what
@@ -157,8 +169,10 @@ class BookMenu final : private MenuSource {
   void NoteTouch() noexcept { touched_ = true; }
 
   // Acts on a press that waited for the menu: a button's action, a tap on
-  // what Draw() last drew, or a swipe, which does nothing. On the light's
-  // page, a touch is a tap, which lifts where it landed. Logs each touch.
+  // what Draw() last drew, or a swipe, which does nothing. A touch that landed
+  // before Draw() moved the rows of the list it landed on does nothing either
+  // (RowsSeen()). On the light's page, a touch is a tap, which lifts where it
+  // landed. Logs each touch.
   Took Take(const BookPress& press) noexcept;
 
   // Draws the list that the menu shows, or the light's page, into `panel`
@@ -170,6 +184,15 @@ class BookMenu final : private MenuSource {
   void LogShown() noexcept;
   // The panel has shown what Draw() drew.
   void PanelShowed() noexcept { lightShown_ = lightShown_ || lightOpen_; }
+  // The panel has finished showing what Draw() drew, so a finger that lands
+  // from now on lands on that.
+  void PanelRests() noexcept { rowsSeen_ = rowsDrawn_; }
+  // A number for where the menu's rows are on the panel, which the screen
+  // keeps with each touch as it comes (BookPress::rows). It changes when
+  // Draw() draws the list that it drew last with its rows elsewhere, as it
+  // draws the Size list after a choice: a touch made before the panel shows
+  // that was on a row that has moved, and another size may be there now.
+  std::uint16_t RowsSeen() const noexcept { return rowsSeen_; }
 
   // Whether an event that the light's page took as it came (TakeLight()) has
   // changed the menu since Draw(); a change that Take() returns does not
@@ -212,6 +235,7 @@ class BookMenu final : private MenuSource {
   std::size_t MenuCount(std::uint16_t list) const override;
   std::string MenuLabel(std::uint16_t list, std::size_t index) const override;
   MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
+  std::string_view MenuSample(std::uint16_t list) const override;
   MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
   // What each item of the top list is, where the device may have no light.
   enum class TopItem : std::uint8_t { kFont, kAlignment, kSleep, kLight, kBooks };
@@ -241,6 +265,10 @@ class BookMenu final : private MenuSource {
   MenuDrawer::Spots spots_;
   std::uint16_t pageWidth_ = 0;
   std::uint16_t pageHeight_ = 0;
+  // How many times Draw() has drawn the list that it drew last with its rows
+  // elsewhere, now and when the panel was last at rest (RowsSeen()).
+  std::uint16_t rowsDrawn_ = 0;
+  std::uint16_t rowsSeen_ = 0;
   // The menu has changed since Draw().
   bool dirty_ = false;
 

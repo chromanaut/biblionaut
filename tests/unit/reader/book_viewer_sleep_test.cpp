@@ -341,7 +341,7 @@ TEST(BookViewer, ShowsAPlainPageAsItSleepsWhenItCannotDrawThePageAgainForTheBand
   fixture.Go(Button::kDown);
   // The reader chooses another size, and the menu stays open, so the page
   // shown must be laid out again for the band; and the card reads nothing.
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}, true));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}, true));
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   fixture.storage.failReads = true;
   ASSERT_TRUE(SleepNow(fixture));

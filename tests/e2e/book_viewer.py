@@ -570,11 +570,11 @@ def main() -> int:
                "the line above the page reaches into the margin")
 
         # The menu, opened where the book was left: choose the other size
-        # (Font, Size, the size above, then back up and out), which lays out
-        # the page around the place where the page shown began; then choose
-        # the book again (Books, the book), which opens it where it was
-        # left, at that page.
-        menu_buttons = ["confirm", "confirm", "confirm", "up", "confirm", "back", "back",
+        # (Font, Size, the size above, which keeps the Size list open, then
+        # back up and out), which lays out the page around the place where
+        # the page shown began; then choose the book again (Books, the book),
+        # which opens it where it was left, at that page.
+        menu_buttons = ["confirm", "confirm", "confirm", "up", "confirm", "back", "back", "back",
                         "confirm", "down", "down", "down", "confirm", "confirm"]
         left_at = small["from"].split("+")
         reopened_small = tool_page("forward", bundle, 0, *left_at, size=SIZES[0])

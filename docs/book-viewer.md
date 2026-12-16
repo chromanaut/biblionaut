@@ -74,6 +74,7 @@ A touch anywhere else on the page still acts as the finger lands, so a page turn
 In the menu, a touch acts on what it lands on: an item, Back in the title bar, or Previous or Next at the foot of a long list ([Actions and menus](menus.md)).
 Once a touch has come, the viewer draws the menu for a touch screen, with Back and the foot; a device whose buttons alone are used keeps the menu as it was.
 A touch acts on the menu that the panel shows: while presses before it have changed the menu, it waits until the panel shows the menu again.
+A touch made before the panel shows the Size list in a size just chosen does nothing, because the rows have moved since the finger landed ([The book viewer's menu](book-menu.md#presses-and-touches)).
 The viewer logs each touch, where it landed in thousandths of the page across and down, and what it meant there: `book: a touch at 500/500 on the page: menu`, or `book: a touch at 990/20 in the menu: back` (an item, with its number from 1; back; previous items; next items; or nothing).
 It logs a swipe the same way, from where the finger landed: `book: a swipe down from 500/30 on the page: menu`.
 A swipe that reaches the menu after earlier presses have opened it does nothing, since the menu it asks for is already open: `book: a swipe down from 990/20 in the menu: nothing`.
@@ -85,7 +86,7 @@ The menu is a separate page, drawn in the chosen size and face ([Drawing a menu]
 It shows the list's title in bold with a line under it, and below that a line for each item, with a square before the marked item and the option in force in bold.
 When a list is too long for the page, the menu shows one page of items at a time: the page that holds the mark.
 `reader::BookMenu` holds the menu's lists (Font, Alignment, Sleep screen, Light and Books), what each item says, and the light's page, and passes each choice to the viewer ([The book viewer's menu](book-menu.md)).
-The viewer applies a chosen option at once, and shows the menu again, one list up, with the new choice.
+The viewer applies a chosen option at once, and shows the menu again with the new choice: one list up, or, after a size, the Size list again, drawn in that size with its sample paragraph.
 The menu marks a typeface that the image has no face for "(not available)" in its list, and choosing it leaves the list unchanged.
 Choosing a book opens it where it was left and closes the menu.
 When the reader closes the menu with Back from the top list, the viewer again shows the page that was on the panel before the menu, with a fast refresh: the same page, or, where a choice changes how pages are laid out, the page around the place where that page began.
@@ -812,6 +813,8 @@ The tests of the menu check that:
 - a second swipe that reaches the menu that the first opened does nothing, even one that begins where Back stands;
 - a menu opened with a button has no Back until a touch comes, and the list that the touch opens has it;
 - a touch in the menu chooses what it lands on; a touch made before the panel shows the list that the touch before it opened lands on that list; and Back goes up a list, and from the top closes the menu;
+- a second touch on a size, made before the panel shows the list in that size, leaves the size as the first chose it;
+- the menu is in the typeface that the reader chose, as the page is, in a book whose body is in a serif and in one whose body is in a sans;
 - a device without a light has no Light in the menu; on one with a light, Light shows the light's position, its page opens at the light's position as it is, Up, Down and Left step the light at once and draw the page again, and Back returns to the top list;
 - a finger that slides along the light's slider sets the light at each move, and the viewer logs and draws the page only once the finger lifts; a touch on Light in the menu opens the page, with Back for a touch screen;
 - the settings keep the light's position the reader set, a new start sets the light to it, and a start on a device without a light still keeps it;

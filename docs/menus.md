@@ -25,7 +25,7 @@ No button on an X4 produces the menu action; a screen opens its menu with select
 
 A menu (`reader/menu.h`) is a set of nested lists of what a screen offers.
 It is the same for every screen, and it knows nothing about drawing.
-The menu and its drawer request a list's contents from the screen (`reader::MenuSource`) whenever they need them: the list's title, how many items it has, and each item's text and kind.
+The menu and its drawer request a list's contents from the screen (`reader::MenuSource`) whenever they need them: the list's title, how many items it has, each item's text and kind, and a sample paragraph to show below the items, which most lists do not have.
 An item opens another list, is one of its list's options (and reports whether it is the one in force), or is an action.
 So the screen builds a list when the menu or its drawer requests it, from what the screen has at that moment (the sizes a fonts image has, the books on the card), and no list is a fixed table.
 
@@ -58,11 +58,16 @@ On the T5 and the PaperS3, the book viewer's menu passes each touch on it to `Ta
 ## Drawing a menu
 
 `reader::MenuDrawer` (`reader/menu_drawer.h`) draws the list that a menu shows as a separate page, in a [glyph panel](text-viewer.md), for any screen with a menu; [The book viewer's menu](book-menu.md) describes the book viewer's.
-It lays out the text in the faces the screen reads in, as an unstyled paragraph.
+It lays out the text as an unstyled paragraph, at the size and in the serif or the sans that the reader chose.
+To the face setting, the text is in a face that nothing is known about, which is always in the typeface the reader chose ([The face setting](face-setting.md)); text that names no face would be in the other typeface in a book whose body is in a sans.
 The drawer puts the list's title at the top in bold, with a line under it.
 Below the title and the line, it puts the list's items, a line and a half apart and indented by one line height: as many as the page has room for, from the window of items that holds the mark.
 The drawer puts a square of ink before the marked item, and draws the option in force in bold.
 It cuts off a label too long for the page where the label's next glyph would cross the right margin.
+Below the items of a list that has a sample paragraph, such as the book viewer's Size list, the drawer draws a line, and below the line the sample, broken into lines as a note's text is (below).
+The sample stands as far below the line as the first item stands below the title's line, and the drawer places as many of its lines as the page has room for.
+A list that fills the page, or that has a foot, leaves no room for it, and the drawer leaves out both the line and the sample.
+A tap on the sample lands on nothing.
 
 For a touch screen, the drawer does two more things, which the book viewer asks for once a touch has come.
 The drawer puts the word Back in bold at the right of the title bar, and cuts off the title a line height before it.
@@ -106,5 +111,6 @@ It covers moving the mark around a list in either direction, opening a list at t
 It also taps items, Back and the foot, and taps on nothing, on items the list no longer has, on a list that is no longer shown, and on a list too deep to open.
 `tests/unit/reader/menu_drawer_test.cpp` draws lists with and without touch, and checks where a tap lands across a row and in the title bar, that the title stops before Back, and how a long list's foot moves from window to window.
 It also checks that the foot leaves out which window is shown where that would come near Previous or Next.
+It draws a list's sample below the list's items under a line, in as many lines as fit, and checks that a list that leaves no room for a line of the sample, or that has a foot, draws neither the sample nor the line.
 It draws pages of controls, and checks where each slider's row and track are, where its knob stands, that the mark stands only before the marked slider's label, and that a slider whose track would not fit on the page is left out.
 The book viewer's tests check how a menu and a note are drawn: they draw the viewer's lists and notes in the glyph panel and count their rows there ([The book viewer](book-viewer.md#tests)).

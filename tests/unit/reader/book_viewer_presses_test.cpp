@@ -453,6 +453,42 @@ TEST(BookViewer, ChoosesWhatATouchLandsOnInTheMenuThePanelShows) {
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
 }
 
+TEST(BookViewer, KeepsTheSizeATouchChoseWhenAnotherTouchLandsBeforeThePanelShowsTheListInIt) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}, true));
+  ASSERT_EQ(fixture.viewer->Size(), 20);
+  // Large, twice before the panel shows the list at that size. There the rows
+  // are taller, and Small is where the finger landed the second time.
+  const bn::reader::MenuDrawer::Spots small = fixture.viewer->ShownMenuSpots();
+  const std::int32_t large = small.rowsTop + small.pitch + (small.pitch / 2);
+  fixture.TouchAt(fixture.viewer->PageWidth() / 2, large);
+  fixture.TouchAt(fixture.viewer->PageWidth() / 2, large);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Size");
+  EXPECT_EQ(fixture.viewer->ShownMenuSpots().At(0, large).index, 0U);
+  EXPECT_EQ(fixture.viewer->Size(), 30) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("in the menu: nothing")) << fixture.AllLines();
+
+  // The same with the second touch made while the panel refreshes.
+  fixture.TouchItem(0);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Size(), 20);
+  fixture.TouchAt(fixture.viewer->PageWidth() / 2, large);
+  fixture.TickUntilRefreshing();
+  fixture.TickWhileBusy();
+  fixture.TouchAt(fixture.viewer->PageWidth() / 2, large);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Size(), 30) << fixture.AllLines();
+
+  // Once the panel has shown the list, a touch chooses the size it lands on.
+  fixture.TouchItem(0);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+}
+
 TEST(BookViewer, HasNoWorkWaitingWhileAPressInTheMenuWaitsForThePanelToShowTheMenu) {
   Fixture fixture;
   fixture.Book("book", {Short(12)});
@@ -551,7 +587,7 @@ TEST(BookViewer, ShowsTheMenuAsASeparatePageAndThePageAgainWhenTheMenuCloses) {
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
   ASSERT_EQ(fixture.viewer->ShownMenuCount(), 4U);
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(0), "Font: serif, 30 px");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(0), "Font: serif, large");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "Alignment: left");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Sleep screen: the cover");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Books");

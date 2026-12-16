@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 #include "reader/actions.h"
 
@@ -84,6 +85,10 @@ class MenuSource {
   // The text the menu shows for an item, and what the item is.
   virtual std::string MenuLabel(std::uint16_t list, std::size_t index) const = 0;
   virtual MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const = 0;
+  // A paragraph that the drawer places below the list's items, such as a
+  // sample of text in the size that the list chooses, or nothing. The text
+  // stays valid while the menu is drawn.
+  virtual std::string_view MenuSample(std::uint16_t /*list*/) const { return {}; }
   // Acts on a chosen option or action.
   virtual MenuAfter MenuChoose(std::uint16_t list, std::size_t index) = 0;
 

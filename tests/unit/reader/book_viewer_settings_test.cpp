@@ -38,7 +38,7 @@ TEST(BookViewer, StartsInTheBookSizeTypefaceAndAlignmentThatItKeptInItsSettings)
   fixture.Start();
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Books", "b"}));
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
   ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Sans"}));
   ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
@@ -71,7 +71,7 @@ TEST(BookViewer, SavesItsSettingsOnlyWhenTheyChange) {
     fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   }
   EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 1U) << fixture.AllLines();
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 2U) << fixture.AllLines();
 }
@@ -128,7 +128,7 @@ TEST(BookViewer, NeitherReadsNorSavesItsSettingsOnATour) {
   fixture.Book("book", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   const auto saved = fixture.storage.entries.at(std::string(bn::reader::kSettingsPath)).durable;
 
@@ -170,7 +170,7 @@ TEST(BookViewer, ReadsItsSettingsOnceTheCardIsPutBackAfterAStartWithoutIt) {
   fixture.Start();
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Books", "b"}));
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
   ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Sans"}));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   ASSERT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
@@ -205,7 +205,7 @@ TEST(BookViewer, SavesNothingOverSettingsItCouldNotReadUntilTheReaderChoosesInTh
   fixture.Start();
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Books", "b"}));
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   ASSERT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
   // A start at which the card fails to read the settings, and reads again

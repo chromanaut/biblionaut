@@ -7,7 +7,9 @@
 #include <cstdio>
 #include <span>
 #include <string_view>
+#include <utility>
 
+#include "epub/css.h"
 #include "epub/segment.h"
 
 namespace bn::reader {
@@ -42,13 +44,18 @@ MenuDrawer::Look MenuDrawer::Measure(GlyphPanel& panel, std::uint16_t margin) no
   panel_ = &panel;
   Look look;
   // Lays out the text as an unstyled paragraph, with the title and the
-  // option in force in bold.
+  // option in force in bold. The text is in a face that nothing is known
+  // about, which the setting lays out in the serif or the sans as the reader
+  // chose. Text that names no face would be in the other of the two in a book
+  // whose body is sans (layout::FaceSetting).
   const epub::SegmentBlock head;
   layout::BlockMeasures measures;
   setting_.MeasureBlock(head, measures);
+  epub::RunStyle plainRun;
+  plainRun.familyClass = std::to_underlying(epub::CssFamilyClass::kOther);
   layout::RunMeasures plain;
-  setting_.MeasureRun(head, epub::RunStyle{}, plain);
-  epub::RunStyle boldRun;
+  setting_.MeasureRun(head, plainRun, plain);
+  epub::RunStyle boldRun = plainRun;
   boldRun.bits = epub::kTextBold;
   layout::RunMeasures bold;
   setting_.MeasureRun(head, boldRun, bold);
@@ -109,6 +116,22 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::spa
   spots.rowsTop = firstTop - halfGap;
   spots.first = first;
   spots.shown = first < count ? std::min<std::size_t>(rows, count - first) : 0;
+
+  // The list's sample, below its items under a line, as far below the line
+  // as the first item is below the title's: as many of its lines as the page
+  // has room for. A list with a foot leaves no room for it.
+  const std::string_view sample = source.MenuSample(list);
+  if (!sample.empty() && !foot && spots.shown > 0) {
+    const std::int32_t lastTop = firstTop + (static_cast<std::int32_t>(spots.shown - 1) * look.pitch);
+    const std::int32_t sampleTop = lastTop + (2 * look.pitch);
+    // The lowest a line's top may be, for the whole line to be on the page.
+    const std::int32_t lowest = listBottom - look.lineHeight;
+    if (sampleTop <= lowest) {
+      PlaceRule(look, lastTop);
+      static_cast<void>(
+          PlaceWrapped(sample, look.edge, sampleTop + look.below, look.lineHeight, lowest + look.below, look.plain));
+    }
+  }
 
   // The foot: Previous, which window is shown, and Next. Which window is
   // shown goes in the room between the two, a line height from each, and

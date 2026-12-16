@@ -21,14 +21,19 @@ namespace bn::reader {
 // menu. It also draws a screen's own note, such as why part of a book is
 // missing, as a page that looks the same.
 //
-// The drawer lays out the text in the faces the screen reads in, as an
-// unstyled paragraph. It puts the list's title in bold at the top, with a
+// The drawer lays out the text as an unstyled paragraph, at the size and in
+// the serif or the sans that the reader chose, whatever typeface the open
+// book's body is in. It puts the list's title in bold at the top, with a
 // line under it, and then as many of the list's items as there is room
 // for, a line and a half apart and indented by one line height: the window
 // of items that holds the mark (Menu::FirstShown()). It puts a square of
 // ink before the marked item, and draws an option in force in bold. It
 // cuts off a label too long for the page where the label's next glyph
-// would cross the right margin.
+// would cross the right margin. Below the items of a list that has a
+// sample (MenuSource::MenuSample()), it draws a line, and below that the
+// sample, broken into lines as a note's text is (below): as far below the
+// line as the first item is below the title's, and as many of its lines as
+// the page has room for. A list too long for the page has no room for it.
 //
 // A note has its title in bold at the top, with a line under it, and its
 // text below them. The drawer breaks each into lines at its spaces, with as

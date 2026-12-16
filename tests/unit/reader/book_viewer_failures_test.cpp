@@ -145,7 +145,7 @@ TEST(BookViewer, ShowsANoteWhenTheCardFailsWhileThePageIsLaidOutAgainAfterTheMen
   // when the menu closes. The panel shows the menu then, and the card reads
   // nothing.
   fixture.storage.failReads = true;
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
   EXPECT_FALSE(fixture.viewer->MenuOpen());
   EXPECT_TRUE(fixture.Said("book: the viewer could not read the card: it searches for the page once more"))
       << fixture.AllLines();
@@ -179,7 +179,7 @@ TEST(BookViewer, OpensTheBookAgainWhereItWasLeftFromACardTakenOutAndPutBack) {
   // The card is out when the menu closes on a new size, so the viewer cannot
   // lay the page out again.
   fixture.storage.TakeOut();
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened);
   EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kPageNotRead);
   // Someone puts the card back. Closing the menu on the note finds the card,
@@ -387,7 +387,7 @@ TEST(BookViewer, LaysThePageOutAgainAtTheSizeChosenWhenThePanelFailsWithTheMenuO
   reference.Go(Button::kDown);
   reference.Go(Button::kDown);
   const std::string place = reference.Where();
-  ASSERT_TRUE(reference.Choose({"Font", "Size", "20"}));
+  ASSERT_TRUE(reference.Choose({"Font", "Size", "Small"}));
 
   Fixture fixture;
   fixture.Book("book", {LongChapter(), LongChapter()});
@@ -399,7 +399,7 @@ TEST(BookViewer, LaysThePageOutAgainAtTheSizeChosenWhenThePanelFailsWithTheMenuO
   ASSERT_EQ(fixture.viewer->Size(), 30);
   // The reader chooses a size, and the menu stays open.
   fixture.Go(Button::kConfirm);
-  for (const std::string wanted : {"Font", "Size", "20"}) {
+  for (const std::string wanted : {"Font", "Size", "Small"}) {
     for (std::size_t tries = 0; tries < fixture.viewer->ShownMenuCount() &&
                                 !fixture.viewer->ShownMenuLabel(fixture.viewer->TheMenu().Mark()).starts_with(wanted);
          ++tries) {

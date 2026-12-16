@@ -1421,6 +1421,21 @@ TEST(ChapterImport, MarksADropCapThatIsALinkOrIsInOne) {
   EXPECT_EQ(f.Dropped(3), 0U);
 }
 
+TEST(ChapterImport, WritesALinkThatItHoldsBeforeAnotherLinkBegins) {
+  // The first link of each block is all that the block waits with when the
+  // second opens: a quotation mark, or a picture.
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(Page("<p class='f'><a href='#x'>\xE2\x80\x9C</a><a href='#y'>T</a>wo.</p>"
+                          "<p><a href='#z'><img alt='A'/></a><a href='#w'>Text</a></p>"),
+                     ".f::first-letter { float: left; font-size: 3em }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"<i0#x:\xE2\x80\x9C><i0#y:T>wo.", "<i0#z:[A]><i0#w:Text>"}));
+  EXPECT_EQ(f.Dropped(0), 0U);
+  EXPECT_EQ(f.importer.LinksWritten(), 4U);
+}
+
 TEST(ChapterImport, LeadsALinkToTheChaptersStartWhenItsPlaceNameIsTooLongAndCountsTheNameAsLeftOut) {
   ImportFixture f;
   const FakeChapters chapters = BookOfChapters();

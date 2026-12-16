@@ -584,8 +584,8 @@ bool ChapterImporter::StepDocument() noexcept {
   if (blocks_.HasBlock()) {
     Ended();
   }
-  if (hand_.floatedPicture) {
-    WriteFloatedPicture();  // No block follows it.
+  if (hand_.waiting == Waiting::kNextBlock) {
+    WriteAlone();  // No block follows the picture.
   }
   if (status_ != ImportStatus::kOk) {
     return End(status_);
@@ -735,33 +735,38 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
 }
 
 void ChapterImporter::Began(bool text) noexcept {
-  // A floated picture that the importer holds is the drop cap of a paragraph
-  // that text begins, unless the paragraph is floated, is in a cell or has a
-  // drop cap of its own. Before any other block, the importer writes the
-  // picture as the block it was.
+  // The picture that the importer holds between two blocks is the drop cap of a
+  // paragraph that text begins, unless the paragraph is floated, is in a cell
+  // or has a drop cap of its own. Before any other block, the importer writes
+  // the picture as the block it was.
   const BlockRecord& next = blocks_.Record();
-  const bool drops = hand_.floatedPicture && text && next.kind == BlockKind::kParagraph && !next.floated &&
-                     !next.inCell && !next.beginsFloated && !next.hasFirstLetter;
-  if (hand_.floatedPicture && !drops) {
-    WriteFloatedPicture();
+  const bool held = hand_.waiting == Waiting::kNextBlock;
+  const bool drops = held && text && next.kind == BlockKind::kParagraph && !next.floated && !next.inCell &&
+                     !next.beginsFloated && !next.hasFirstLetter;
+  if (held && !drops) {
+    WriteAlone();
   }
-  hand_.floatedPicture = false;
   hand_.record = next;
-  hand_.began = drops ? hand_.floatedBegan : hand_.tag;
   hand_.size = hand_.record.size;
   hand_.run = {};
+  if (drops) {
+    Settle(1, false);  // The paragraph begins where the picture's block began.
+    return;
+  }
+  hand_.began = hand_.tag;
   // DocumentBlocks never reports either for a rule.
   const bool mayBeAlone = hand_.record.kind == BlockKind::kParagraph || hand_.record.kind == BlockKind::kHeading;
   hand_.waiting = hand_.record.beginsFloated    ? Waiting::kFloated
                   : hand_.record.hasFirstLetter ? Waiting::kLetter
                   : mayBeAlone                  ? Waiting::kAlone
                                                 : Waiting::kNothing;
-  if (drops) {
-    hand_.firstPicture = true;  // The picture is the block's first character.
-    Settle(1, false);
-  } else if (hand_.waiting == Waiting::kNothing) {
+  if (hand_.waiting == Waiting::kNothing) {
     Settle(0, false);
   }
+}
+
+bool ChapterImporter::BlockWaits() const noexcept {
+  return hand_.waiting == Waiting::kLetter || hand_.waiting == Waiting::kFloated || hand_.waiting == Waiting::kAlone;
 }
 
 bool ChapterImporter::MayBeDropped() const noexcept {
@@ -775,7 +780,8 @@ bool ChapterImporter::SplitsAtPictures() const noexcept {
 }
 
 bool ChapterImporter::HoldsLinePicture() const noexcept {
-  return SplitsAtPictures() && (hand_.linePicture || (hand_.waiting == Waiting::kAlone && hand_.firstPicture));
+  return SplitsAtPictures() &&
+         (hand_.waiting == Waiting::kRestOfLine || (hand_.waiting == Waiting::kAlone && hand_.holdsPicture));
 }
 
 void ChapterImporter::EndPiece() noexcept {
@@ -790,42 +796,28 @@ void ChapterImporter::EndPiece() noexcept {
   }
 }
 
-void ChapterImporter::WriteLinePicture() noexcept {
-  if (hand_.linePicture) {
-    // The block before it ends with the line end before the picture, and the
-    // picture's block began at the picture's tag.
-    hand_.linePicture = false;
-    EndPiece();
-    hand_.split = true;
-    hand_.began = hand_.lineTag;
-    hand_.waiting = Waiting::kAlone;
-    hand_.firstPicture = true;
-  }
+void ChapterImporter::WriteAlone() noexcept {
   Settle(0, false, true);
   EndPiece();
+}
+
+void ChapterImporter::WriteLinePicture() noexcept {
+  if (hand_.waiting == Waiting::kRestOfLine) {
+    EndPiece();  // The block before it ends with the line end before the picture.
+    hand_.split = true;
+  }
+  WriteAlone();
   hand_.split = true;
 }
 
 void ChapterImporter::WriteHeldInLine() noexcept {
-  hand_.linePicture = false;
+  hand_.waiting = Waiting::kNothing;
+  hand_.holdsPicture = false;
   if (CarryBefore(0xFFFC, 1, writer_.BlockCharacters())) {
     Carry();
   }
   // No link was open where the picture stood, so it begins none.
   WritePicture(hand_.picture, kPictureInLine);
-}
-
-void ChapterImporter::WriteFloatedPicture() noexcept {
-  hand_.floatedPicture = false;
-  hand_.record = hand_.floatedRecord;
-  hand_.began = hand_.floatedBegan;
-  hand_.waiting = Waiting::kAlone;
-  hand_.firstPicture = true;
-  Settle(0, false, true);
-  if (hand_.inBlock) {
-    hand_.inBlock = false;
-    static_cast<void>(Wrote(writer_.EndBlock()));
-  }
 }
 
 void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept {
@@ -874,7 +866,7 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
   const std::size_t to = hand_.linkTo;
   hand_.linkFrom = kNotHeld;
   hand_.linkTo = kNotHeld;
-  if (hand_.firstPicture) {
+  if (hand_.holdsPicture) {
     if (from != kNotHeld) {
       WriteLinkStart(false);
     }
@@ -911,7 +903,7 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
       }
     }
   }
-  hand_.firstPicture = false;
+  hand_.holdsPicture = false;
   hand_.firstFill = 0;
   hand_.firstCount = 0;
   hand_.firstLetter = false;
@@ -919,27 +911,33 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
 
 void ChapterImporter::SettleFloated() noexcept {
   if (hand_.waiting == Waiting::kFloated) {
-    Settle(hand_.firstPicture ? 1 : hand_.firstLetter ? hand_.firstCount : 0, false);
+    Settle(hand_.holdsPicture ? 1 : hand_.firstLetter ? hand_.firstCount : 0, false);
   }
 }
 
 void ChapterImporter::Ended() noexcept {
-  if (hand_.linePicture) {
-    WriteLinePicture();  // Alone on the block's last line.
-  } else if (hand_.waiting == Waiting::kAlone && hand_.split && !hand_.firstPicture) {
-    hand_.waiting = Waiting::kNothing;  // Nothing follows a picture that the importer wrote as a block.
-  } else if (hand_.waiting == Waiting::kAlone && hand_.firstPicture && MayBeDropped()) {
-    // Nothing but a picture that may be the next paragraph's drop cap: the
-    // importer holds it until the next block begins.
-    hand_.floatedPicture = true;
-    hand_.floatedRecord = hand_.record;
-    hand_.floatedBegan = hand_.began;
-    hand_.waiting = Waiting::kNothing;
-    hand_.firstPicture = false;
-  } else if (hand_.waiting == Waiting::kAlone && hand_.firstPicture) {
-    Settle(0, false, true);  // Nothing but its picture.
-  } else if (hand_.waiting != Waiting::kNothing) {
-    Settle(0, false);
+  switch (hand_.waiting) {
+    case Waiting::kNothing:
+    case Waiting::kNextBlock:
+      break;
+    case Waiting::kLetter:
+    case Waiting::kFloated:
+      Settle(0, false);
+      break;
+    case Waiting::kAlone:
+      if (hand_.holdsPicture && MayBeDropped()) {
+        hand_.waiting = Waiting::kNextBlock;  // Which may be a paragraph whose drop cap the picture is.
+      } else if (hand_.holdsPicture) {
+        WriteAlone();
+      } else if (hand_.split) {
+        hand_.waiting = Waiting::kNothing;  // Nothing follows a picture that the importer wrote as a block.
+      } else {
+        Settle(0, false);
+      }
+      break;
+    case Waiting::kRestOfLine:
+      WriteLinePicture();  // Alone on the block's last line.
+      break;
   }
   // White space at a block's end is not part of it. The importer holds none
   // there: a block ends where a block element opens or closes.
@@ -983,7 +981,7 @@ bool ChapterImporter::CarryBefore(std::uint32_t character, std::size_t bytes, st
   if (at + bytes > room) {
     return true;
   }
-  if (hand_.waiting != Waiting::kNothing || hand_.anchored || hand_.linkWritten || character == '\n') {
+  if (hand_.anchored || hand_.linkWritten || character == '\n') {
     return false;
   }
   if (at + kCarryNear >= kSegmentMostBlockCharacters &&
@@ -995,7 +993,7 @@ bool ChapterImporter::CarryBefore(std::uint32_t character, std::size_t bytes, st
 }
 
 bool ChapterImporter::CarryAtSpace() const noexcept {
-  if (!hand_.inBlock || InRule() || hand_.waiting != Waiting::kNothing || hand_.anchored || hand_.linkWritten) {
+  if (!hand_.inBlock || InRule() || hand_.anchored || hand_.linkWritten) {
     return false;
   }
   const bool stop = hand_.ending == Ending::kStop || hand_.ending == Ending::kWideStop;
@@ -1044,7 +1042,7 @@ void ChapterImporter::Carry() noexcept {
 }
 
 void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool content) noexcept {
-  while (hand_.waiting != Waiting::kNothing && !text.empty()) {
+  while (BlockWaits() && !text.empty()) {
     if (hand_.waiting == Waiting::kAlone) {
       Settle(0, false);  // Text: the block is not a picture that stands alone.
       break;
@@ -1054,7 +1052,7 @@ void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool con
     const std::uint32_t character = CharacterOf(text);
     const bool letter = IsLetter(character) || (hand_.waiting == Waiting::kLetter && IsDigit(character));
     // The block holds nothing more after a link that ended among what it holds.
-    const bool fits = !hand_.firstPicture && !hand_.firstLetter && (hand_.firstFill == 0 || run == hand_.firstRun) &&
+    const bool fits = !hand_.holdsPicture && !hand_.firstLetter && (hand_.firstFill == 0 || run == hand_.firstRun) &&
                       (letter || (IsMark(character) && hand_.firstCount < 2)) && hand_.linkTo == kNotHeld;
     if (!fits) {
       Settle(0, false);
@@ -1110,7 +1108,7 @@ void ChapterImporter::Put(const RunStyle& run, std::string_view text) noexcept {
   // white space, in the style of this text. There is never both. Where a
   // paragraph is long enough, the importer continues it in another block in
   // place of the space. A picture that began the line comes before all of it.
-  if (hand_.linePicture) {
+  if (hand_.waiting == Waiting::kRestOfLine) {
     WriteHeldInLine();
   }
   if (hand_.spaced) {
@@ -1176,7 +1174,7 @@ void ChapterImporter::LineEnd() noexcept {
     hand_.fresh = true;
     return;
   }
-  if (hand_.waiting != Waiting::kNothing) {
+  if (BlockWaits()) {
     Settle(0, false);
   }
   hand_.spaced = false;
@@ -1309,36 +1307,31 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
   // block that begins with floated text, the picture is the drop cap if the
   // floated text ends with nothing more in it. In a paragraph, the picture is
   // all of the paragraph if the paragraph ends with nothing more in it.
-  const bool first = !hand_.firstPicture && hand_.heldFill == 0 &&
+  const bool first = !hand_.holdsPicture && hand_.heldFill == 0 &&
                      ((hand_.waiting == Waiting::kFloated && hand_.firstFill == 0 && bytes <= kMostFirst) ||
                       hand_.waiting == Waiting::kAlone);
-  if (first) {
-    if (hand_.linkOpen && !hand_.linkWritten && hand_.linkFrom == kNotHeld) {
-      hand_.linkFrom = 0;  // The link begins with the picture.
-      hand_.linkRaised = false;
-    }
-    hand_.picture = picture;
-    hand_.firstPicture = true;
-    hand_.atStart = false;
-    hand_.fresh = false;
-    return;
-  }
   // The importer also holds a picture that begins a later line of a paragraph
   // or a heading, in no link: it is a block of its own if a line end or the
   // block's end follows it.
-  const bool beginsLine = SplitsAtPictures() && hand_.inBlock && hand_.waiting == Waiting::kNothing &&
-                          !hand_.linePicture && hand_.atStart && hand_.ending == Ending::kLineEnd && !hand_.spaced &&
-                          hand_.heldFill == 0 && !hand_.linkOpen;
+  const bool beginsLine = SplitsAtPictures() && hand_.inBlock && hand_.waiting == Waiting::kNothing && hand_.atStart &&
+                          hand_.ending == Ending::kLineEnd && !hand_.spaced && hand_.heldFill == 0 && !hand_.linkOpen;
   if (beginsLine) {
+    hand_.waiting = Waiting::kRestOfLine;
+    hand_.began = hand_.tag;  // Where the picture's block begins, if it becomes one.
+  }
+  if (first && hand_.linkOpen && !hand_.linkWritten && hand_.linkFrom == kNotHeld) {
+    hand_.linkFrom = 0;  // The link begins with the picture.
+    hand_.linkRaised = false;
+  }
+  if (first || beginsLine) {
     hand_.picture = picture;
-    hand_.linePicture = true;
-    hand_.lineTag = hand_.tag;
+    hand_.holdsPicture = true;
     hand_.atStart = false;
     hand_.fresh = false;
     return;
   }
   Put(RunOf(blocks_.TextNow()), {});
-  if (hand_.waiting != Waiting::kNothing) {
+  if (BlockWaits()) {
     Settle(0, false);
   }
   // A picture counts as one character of its block, as the object replacement
@@ -1373,7 +1366,7 @@ void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
   }
   // If a waiting block still holds the first things of a link, the importer
   // writes that link before it begins another.
-  if (hand_.linkFrom != kNotHeld && hand_.waiting != Waiting::kNothing) {
+  if (hand_.linkFrom != kNotHeld && BlockWaits()) {
     Settle(0, false);
   }
   hand_.linkOpen = true;
@@ -1426,7 +1419,7 @@ void ChapterImporter::CloseLink() noexcept {
   if (hand_.linkWritten) {
     WriteLinkEnd();
   } else if (hand_.linkFrom != kNotHeld && hand_.linkTo == kNotHeld) {
-    hand_.linkTo = hand_.firstPicture ? 1 : hand_.firstFill;  // It ends among the held characters.
+    hand_.linkTo = hand_.holdsPicture ? 1 : hand_.firstFill;  // It ends among the held characters.
   }
 }
 

@@ -15,16 +15,22 @@ the script does what it promises:
     every target without compressed seeds, and the names of the rest, and
     the script writes only the targets without compressed seeds.
 
+It also checks that tools/fuzz.py runs every target that has kept inputs,
+and that no kept input, seed or found-*, is longer than the longest input
+that tools/fuzz.py lets the engine make for its target: the engine would
+read only the start of it.
+
 Where this Python's own zlib compresses in another way, so that the check
 compared some of the repository's seeds only by name, and nothing failed,
 the exit status is 77. CTest then lists the test as skipped: it hides what a
 test that passes prints, so nobody would see that seeds were not compared.
 
-  fuzz_seeds.py FUZZ_FOLDER WORK_FOLDER
+  fuzz_seeds.py FUZZ_FOLDER FUZZ_TOOL WORK_FOLDER
 """
 
 from __future__ import annotations
 
+import runpy
 import shutil
 import subprocess
 import sys
@@ -48,16 +54,33 @@ COMPRESSED = "zip"
 PLAIN = "list_marker"
 
 
+def too_long(kept: Path, tool: Path) -> list[str]:
+    """Each target with kept inputs that `tool` does not run, and each kept input longer than `tool` lets it be."""
+    lengths = runpy.run_path(str(tool))["TARGETS"]
+    wrong: list[str] = []
+    for folder in sorted(path for path in kept.iterdir() if path.is_dir()):
+        if folder.name not in lengths:
+            wrong.append(f"{folder.name}: {tool.name} does not run this target")
+            continue
+        for path in sorted(folder.iterdir()):
+            size = path.stat().st_size
+            if path.is_file() and not path.name.startswith(".") and size > lengths[folder.name]:
+                wrong.append(f"{folder.name}/{path.name} has {size} bytes, more than the {lengths[folder.name]} that "
+                             f"{tool.name} lets the engine make for its target, so the engine reads only its start")
+    return wrong
+
+
 def main() -> int:
-    if len(sys.argv) != 3:
-        print("usage: fuzz_seeds.py FUZZ_FOLDER WORK_FOLDER", file=sys.stderr)
+    if len(sys.argv) != 4:
+        print("usage: fuzz_seeds.py FUZZ_FOLDER FUZZ_TOOL WORK_FOLDER", file=sys.stderr)
         return 2
     script = Path(sys.argv[1]) / "make_seeds.py"
     kept = Path(sys.argv[1]) / "inputs"
-    work = Path(sys.argv[2])
+    tool = Path(sys.argv[2])
+    work = Path(sys.argv[3])
     shutil.rmtree(work, ignore_errors=True)
     inputs = work / "inputs"
-    failures: list[str] = []
+    failures = too_long(kept, tool)
 
     def run(*arguments: str, other_zlib: bool = False) -> subprocess.CompletedProcess:
         start = [sys.executable, "-c", OTHER_ZLIB] if other_zlib else [sys.executable]
@@ -67,7 +90,7 @@ def main() -> int:
     # out of date.
     result = run("--check")
     if result.returncode != 0:
-        print(f"{result.stdout}{result.stderr}", file=sys.stderr)
+        print("\n\n".join([f"{result.stdout}{result.stderr}", *failures]), file=sys.stderr)
         return 1
     print(result.stdout, end="")
     # Whether this Python's zlib compresses as the one the seeds were made

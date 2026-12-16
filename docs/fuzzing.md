@@ -666,6 +666,8 @@ Each target is built in two ways.
   ```
 
   It ends with a line for each target in each build: how many inputs it tried, how many of those it kept, and whether it found anything.
+  It limits each target's inputs to a length that holds what the target reads (`TARGETS` in the script).
+  The engine reads only the start of a kept input that is longer, so `e2e.FuzzSeeds` also fails while an input kept for a target is longer than the target's limit, and names the input.
 
   It takes its own turns among the heavy checks ([the queue](checks.md#the-queue-for-heavy-checks)): one turn with the whole machine to build the targets, and then one in the background for the runs.
   The runs are in no hurry, and in the background they hold nothing up.

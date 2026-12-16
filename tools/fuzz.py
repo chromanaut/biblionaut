@@ -89,8 +89,11 @@ INPUTS = ROOT / "tests" / "fuzz" / "inputs"
 # Each target, and the longest input that the engine may generate for it,
 # in bytes. Each length is enough to hold what the target needs (a ZIP file
 # with a few entries, a document made of several of the parser's pieces, a
-# drawing with path data too long to hold). The longer the inputs, the
-# fewer of them a run gets through.
+# drawing with path data too long to hold, an outline with more points than
+# OutlineReader accepts, at two bytes or more a point). The longer the
+# inputs, the fewer of them a run gets through. The engine reads only the
+# start of a kept input that is longer, so every input kept in
+# tests/fuzz/inputs/ fits its target's length (e2e.FuzzSeeds checks).
 TARGETS = {
     "inflate": 8192,
     "zip": 16384,
@@ -129,7 +132,7 @@ TARGETS = {
     "picture_cache": 4096,
     "picture_maker": 8192,
     "font": 4096,
-    "outline": 1024,
+    "outline": 4096,
 }
 
 # Pieces of XML, CSS, SVG, PNG, GIF and JPEG that the readers look for,

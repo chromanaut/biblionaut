@@ -8,6 +8,7 @@
 # drawn from its outlines) and on epub (the segment's reader, the bundle's
 # totals, the style values and the kinds of face).
 add_library(bn_layout STATIC
+  src/block_cursor.cpp
   src/block_setting.cpp
   src/chapter_hyphenators.cpp
   src/chapter_pager.cpp

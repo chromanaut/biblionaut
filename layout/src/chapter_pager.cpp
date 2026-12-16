@@ -53,7 +53,13 @@ const char* PagerStatusName(PagerStatus status) noexcept {
 ChapterPager::ChapterPager(epub::SegmentReader& reader, ParagraphSetter& setter, TextMeasure& measure,
                            BlockSetting& setting, std::span<PageFromBottom::Entry> entries,
                            std::span<ChapterLine> lines) noexcept
-    : reader_(reader), setter_(setter), measure_(measure), setting_(setting), lines_(lines), bottom_(entries) {}
+    : reader_(reader),
+      setter_(setter),
+      measure_(measure),
+      setting_(setting),
+      lines_(lines),
+      bottom_(entries),
+      cursor_(reader) {}
 
 // ---- Beginning and ending a piece of work ----
 
@@ -64,7 +70,7 @@ PagerStatus ChapterPager::Begin(Job job, std::uint16_t pageHeight) noexcept {
   page_ = ChapterPage{};
   step_ = StepWork{};
   feed_ = Feed::kIdle;
-  placed_ = false;
+  cursor_.Lost();
   sink_ = nullptr;
   count_ = 0;
   seeking_ = false;
@@ -96,7 +102,7 @@ PagerStatus ChapterPager::Fail(PagerStatus status) noexcept {
   status_ = status;
   job_ = Job::kNone;
   feed_ = Feed::kIdle;
-  placed_ = false;
+  cursor_.Lost();
   inRow_ = false;
   return status_;
 }
@@ -119,17 +125,13 @@ void ChapterPager::Done() noexcept {
 }
 
 void ChapterPager::Forget() noexcept {
-  remembered_ = {};
-  rememberNext_ = 0;
-  kept_ = {};
-  keepNext_ = 0;
+  cursor_.Forget();
   rows_ = {};
   rowNext_ = 0;
   firstRows_ = {};
   firstRowNext_ = 0;
   tables_ = {};
   tableNext_ = 0;
-  placed_ = false;
 }
 
 PagerStatus ChapterPager::BeginDown(ChapterPlace first, std::uint16_t pageHeight) noexcept {
@@ -200,65 +202,13 @@ bool ChapterPager::Step() noexcept {
 
 // ---- Reading a block and laying it out ----
 
-void ChapterPager::Remember(std::uint32_t block, bool keepWithNext, std::uint16_t spaceAfter) noexcept {
-  Remembered* slot = nullptr;
-  for (Remembered& entry : remembered_) {
-    if (entry.known && entry.block == block) {
-      slot = &entry;
-    }
-  }
-  if (slot == nullptr) {
-    slot = &remembered_[rememberNext_];
-    rememberNext_ = (rememberNext_ + 1) % remembered_.size();
-  }
-  *slot = {.known = true, .keepWithNext = keepWithNext, .spaceAfter = spaceAfter, .block = block};
-}
-
-const ChapterPager::Remembered* ChapterPager::Recall(std::uint32_t block) const noexcept {
-  for (const Remembered& entry : remembered_) {
-    if (entry.known && entry.block == block) {
-      return &entry;
-    }
-  }
-  return nullptr;
-}
-
-void ChapterPager::Keep(std::uint32_t block, std::uint32_t offset, std::uint32_t charactersBefore) noexcept {
-  if (block == Kept::kNoBlock) {
-    return;
-  }
-  Kept* slot = nullptr;
-  for (Kept& entry : kept_) {
-    if (entry.block == block) {
-      slot = &entry;
-    }
-  }
-  if (slot == nullptr) {
-    slot = &kept_[keepNext_];
-    keepNext_ = (keepNext_ + 1) % kept_.size();
-  }
-  *slot = {.block = block, .offset = offset, .charactersBefore = charactersBefore};
-}
-
-const ChapterPager::Kept* ChapterPager::PlaceOf(std::uint32_t block) const noexcept {
-  if (block == Kept::kNoBlock) {
-    return nullptr;
-  }
-  for (const Kept& entry : kept_) {
-    if (entry.block == block) {
-      return &entry;
-    }
-  }
-  return nullptr;
-}
-
 void ChapterPager::StartBlock(std::uint32_t block) noexcept {
   ResetBlock(block);
   if (block == 0) {
     GoTo(block, Feed::kHead);
     return;
   }
-  if (const Remembered* before = Recall(block - 1); before != nullptr) {
+  if (const Remembered* before = cursor_.Recall(block - 1); before != nullptr) {
     keptWithBefore_ = before->keepWithNext;
     spaceAbove_ = before->spaceAfter;
     GoTo(block, Feed::kHead);
@@ -287,128 +237,20 @@ void ChapterPager::ResetBlock(std::uint32_t block) noexcept {
 
 void ChapterPager::GoTo(std::uint32_t block, Feed then) noexcept {
   then_ = then;
-  goingTo_ = block;
-  if (placed_ && nextBlock_ == block) {
-    feed_ = then;
-    return;
-  }
-  placed_ = false;
-  // Through the index; or, for a block past the last indexed block, by
-  // reading on from that one. Not through the index where the pager kept the
-  // block's location.
-  const std::uint32_t indexed = reader_.IndexedBlocks();
-  if (indexed == 0) {
-    FailRead(SegmentStatus::kDamaged);
-    return;
-  }
-  passing_ = block;
-  const Kept* kept = PlaceOf(block);
-  if (kept == nullptr) {
-    passing_ = std::min(block, indexed - 1);
-    kept = PlaceOf(passing_);
-  }
-  if (kept != nullptr) {
-    epub::SegmentPlace place;
-    place.found = true;
-    place.block = kept->block;
-    place.offset = kept->offset;
-    place.charactersBefore = kept->charactersBefore;
-    if (const SegmentStatus status = reader_.Seek(place); status != SegmentStatus::kOk) {
-      FailRead(status);
-      return;
-    }
-    ++blocksKnown_;
-    if (passing_ == goingTo_) {
-      placed_ = true;
-      nextBlock_ = goingTo_;
+  Went(cursor_.GoTo(block));
+}
+
+void ChapterPager::Went(BlockCursor::Going going) noexcept {
+  switch (going) {
+    case BlockCursor::Going::kThere:
       feed_ = then_;
-    } else {
-      feed_ = Feed::kPassHead;
-    }
-    return;
-  }
-  if (const SegmentStatus status = reader_.BeginFindBlock(passing_); status != SegmentStatus::kOk) {
-    FailRead(status);
-    return;
-  }
-  feed_ = Feed::kFinding;
-}
-
-void ChapterPager::StepFinding() noexcept {
-  ++step_.readerCalls;
-  if (reader_.Step()) {
-    return;
-  }
-  if (reader_.Status() != SegmentStatus::kOk) {
-    FailRead(reader_.Status());
-    return;
-  }
-  const epub::SegmentPlace place = reader_.Place();
-  if (!place.found || place.atEnd) {
-    FailRead(SegmentStatus::kDamaged);
-    return;
-  }
-  // The index page is in memory, so the pager keeps the locations of the
-  // block after this one and of the blocks before it now, the furthest
-  // last, so that the nearest are the first that other locations replace.
-  epub::SegmentPlace other;
-  if (reader_.PlaceInHand(place.block + 1, other)) {
-    Keep(other.block, other.offset, other.charactersBefore);
-  }
-  Keep(place.block, place.offset, place.charactersBefore);
-  for (std::uint32_t back = 1; back + 2 <= kPlacesKept && back <= place.block; ++back) {
-    if (!reader_.PlaceInHand(place.block - back, other)) {
-      break;
-    }
-    Keep(other.block, other.offset, other.charactersBefore);
-  }
-  if (const SegmentStatus status = reader_.Seek(place); status != SegmentStatus::kOk) {
-    FailRead(status);
-    return;
-  }
-  ++blocksFound_;
-  if (passing_ == goingTo_) {
-    placed_ = true;
-    nextBlock_ = goingTo_;
-    feed_ = then_;
-  } else {
-    feed_ = Feed::kPassHead;
-  }
-}
-
-void ChapterPager::StepPassing() noexcept {
-  ++step_.readerCalls;
-  if (feed_ == Feed::kPassHead) {
-    SegmentBlock head;
-    const SegmentStatus status = reader_.ReadBlock(head);
-    if (status == SegmentStatus::kOk) {
-      Keep(head.index, head.offset, head.charactersBefore);
-      feed_ = Feed::kPassItems;
-    } else if (status != SegmentStatus::kMore) {
-      FailRead(status);
-    }
-    return;
-  }
-  SegmentItem item;
-  const SegmentStatus status = reader_.NextItem(item);
-  if (status == SegmentStatus::kMore) {
-    return;
-  }
-  if (status != SegmentStatus::kOk) {
-    FailRead(status);
-    return;
-  }
-  if (item.kind != ItemKind::kEnd) {
-    return;
-  }
-  ++passing_;
-  ++blocksPassed_;
-  if (passing_ == goingTo_) {
-    placed_ = true;
-    nextBlock_ = goingTo_;
-    feed_ = then_;
-  } else {
-    feed_ = Feed::kPassHead;
+      return;
+    case BlockCursor::Going::kOnTheWay:
+      feed_ = Feed::kGoing;
+      return;
+    case BlockCursor::Going::kFailed:
+      FailRead(cursor_.Failure());
+      return;
   }
 }
 
@@ -423,21 +265,19 @@ void ChapterPager::StepBeforeHead() noexcept {
     FailRead(status);
     return;
   }
-  Keep(head.index, head.offset, head.charactersBefore);
+  cursor_.HeadRead(head);
   BlockMeasures measures;
   setting_.MeasureBlock(head, measures);
   keptWithBefore_ = Has(head.style.breaking, epub::kBreakKeepWithNext);
   spaceAbove_ = measures.spaceAfter;
-  Remember(block_ - 1, keptWithBefore_, spaceAbove_);
+  cursor_.Remember(block_ - 1, keptWithBefore_, spaceAbove_);
   ++headsRead_;
-  placed_ = false;
   if (block_ >= reader_.IndexedBlocks()) {
     // The index has no location for the block: the pager reaches it by
     // reading through the block before it.
-    passing_ = block_ - 1;
-    goingTo_ = block_;
+    cursor_.PassRestOf(block_ - 1);
     then_ = Feed::kHead;
-    feed_ = Feed::kPassItems;
+    feed_ = Feed::kGoing;
     return;
   }
   GoTo(block_, Feed::kHead);
@@ -457,8 +297,7 @@ void ChapterPager::StepHead() noexcept {
 }
 
 void ChapterPager::TakeHead() noexcept {
-  placed_ = false;
-  Keep(head_.index, head_.offset, head_.charactersBefore);
+  cursor_.HeadRead(head_);
   if (inRow_ ? RowHead() : EnterRow()) {
     return;
   }
@@ -475,7 +314,7 @@ void ChapterPager::TakeHead() noexcept {
     feed_ = Feed::kColumns;
     return;
   }
-  Remember(block_, Has(head_.style.breaking, epub::kBreakKeepWithNext), measures_.spaceAfter);
+  cursor_.Remember(block_, Has(head_.style.breaking, epub::kBreakKeepWithNext), measures_.spaceAfter);
   lineHeight_ = AtLeastOne(measures_.lineHeight);
   // With a capital that may be dropped, the pager does not know how wide the
   // block's first lines are until it knows the capital, so it begins the
@@ -651,8 +490,7 @@ void ChapterPager::StepItems() noexcept {
       if (capital_.Gathering() && !SettleCapital(capital_.Letters())) {
         return;
       }
-      placed_ = true;
-      nextBlock_ = block_ + 1;
+      cursor_.Ended(block_);
       carriedOn_ = item.carriedOn;
       feed_ = Feed::kFinish;
       break;
@@ -680,12 +518,9 @@ void ChapterPager::FeedStep() noexcept {
     case Feed::kIdle:
       Fail(PagerStatus::kMisused);
       return;
-    case Feed::kFinding:
-      StepFinding();
-      return;
-    case Feed::kPassHead:
-    case Feed::kPassItems:
-      StepPassing();
+    case Feed::kGoing:
+      ++step_.readerCalls;
+      Went(cursor_.Step());
       return;
     case Feed::kBeforeHead:
       StepBeforeHead();
@@ -1242,10 +1077,10 @@ void ChapterPager::StartRow(std::uint32_t first, std::uint16_t columns, bool inH
   // and what the block before passes to it, in case it must lay out the row
   // in order: laying out the row may push them out of what the pager
   // remembers.
-  const Kept* place = PlaceOf(block_);
+  const Kept* place = cursor_.PlaceOf(block_);
   hasFromPlace_ = place != nullptr;
   fromPlace_ = place != nullptr ? *place : Kept{};
-  const Remembered* before = block_ != 0 ? Recall(block_ - 1) : nullptr;
+  const Remembered* before = block_ != 0 ? cursor_.Recall(block_ - 1) : nullptr;
   hasFromBefore_ = before != nullptr;
   fromBefore_ = before != nullptr ? *before : Remembered{};
   inRow_ = true;
@@ -1298,11 +1133,10 @@ void ChapterPager::PassRowBlock() noexcept {
     RowScanned();
     return;
   }
-  passing_ = rowAt_;
+  cursor_.PassRestOf(rowAt_);
   ++rowAt_;
-  goingTo_ = rowAt_;
   then_ = Feed::kRowHead;
-  feed_ = Feed::kPassItems;
+  feed_ = Feed::kGoing;
 }
 
 void ChapterPager::StepRowHead() noexcept {
@@ -1316,8 +1150,7 @@ void ChapterPager::StepRowHead() noexcept {
     FailRead(status);
     return;
   }
-  Keep(head.index, head.offset, head.charactersBefore);
-  placed_ = false;
+  cursor_.HeadRead(head);
   if (!InRowInHand(head, rowAt_)) {
     row_.last = rowAt_ - 1;
     RowScanned();
@@ -1364,10 +1197,10 @@ void ChapterPager::RowInOrder() noexcept {
   // Lay out the block as any other block, now that the row is known,
   // starting from where the pager was before.
   if (hasFromPlace_) {
-    Keep(fromPlace_.block, fromPlace_.offset, fromPlace_.charactersBefore);
+    cursor_.Keep(fromPlace_.block, fromPlace_.offset, fromPlace_.charactersBefore);
   }
   if (hasFromBefore_) {
-    Remember(fromBefore_.block, fromBefore_.keepWithNext, fromBefore_.spaceAfter);
+    cursor_.Remember(fromBefore_.block, fromBefore_.keepWithNext, fromBefore_.spaceAfter);
   }
   StartBlock(rowFrom_);
 }
@@ -1487,7 +1320,7 @@ void ChapterPager::GoOnAfterRow() noexcept {
   // row ends. Where it remembers what the row's last block passes to that
   // block, it begins the block from the held head without reading it again.
   const std::uint32_t next = row_.last + 1;
-  const Remembered* before = Recall(row_.last);
+  const Remembered* before = cursor_.Recall(row_.last);
   if (!headAfterRow_ || head_.index != next || before == nullptr) {
     StartBlock(next);
     return;

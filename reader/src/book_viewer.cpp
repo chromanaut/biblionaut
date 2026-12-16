@@ -1642,6 +1642,12 @@ void BookViewer::BeginSleep() noexcept {
   // Where the book was left, before the device sleeps.
   SaveWhereLeft();
   menu_.Close();
+  // The device sleeps on the page shown. A press that still waits does nothing,
+  // or it would take the place of that page while the viewer draws the page
+  // again for the band.
+  waitingCount_ = 0;
+  asked_ = Asked::kNothing;
+  pressAsked_ = {};
   switch (sleepScreen_) {
     case SleepScreen::kBand:
       if (bandRedrawing_) {

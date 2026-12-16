@@ -490,6 +490,23 @@ TEST(BookViewer, PutsTheBandOverThePageShownWhateverItDrewSince) {
                   false, true) == wanted);
 }
 
+TEST(BookViewer, PutsTheBandOverThePageShownAndDropsThePressesThatStillWait) {
+  const std::vector<std::uint8_t> wanted = AsleepAfter([](Fixture&) {});
+  for (const Button press : {Button::kDown, Button::kRight}) {
+    // A press during an import that sleep cancels.
+    EXPECT_TRUE(AsleepAfter([press](Fixture& fixture) {
+                  RightIntoTheImport(fixture);
+                  fixture.Press(press);
+                }) == wanted);
+    // A press in the menu, which sleep closes before the menu takes it.
+    EXPECT_TRUE(AsleepAfter([press](Fixture& fixture) {
+                  fixture.Go(Button::kConfirm);
+                  ASSERT_TRUE(fixture.viewer->MenuOpen());
+                  fixture.Press(press);
+                }) == wanted);
+  }
+}
+
 TEST(BookViewer, PutsTheBandOverThePageAtOnceWhereItHasDrawnNothingSince) {
   // Up abandons the page that Down requested, and Down then shows it.
   Fixture fixture;

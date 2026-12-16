@@ -274,6 +274,7 @@ On a tour the viewer neither reads nor saves a place or its settings, so that ev
 
 When Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)), the viewer saves where the book was left and its settings, and shows the screen chosen in the menu's Sleep screen list before the panel sleeps.
 `reader::SleepDrawer` draws each screen, which says how to wake the device ([The sleep drawer](sleep-drawer.md)).
+The device sleeps on the page shown: the viewer drops any press that it has not acted on yet.
 Only a device that can sleep shows these screens: so far the desktop's simulated devices, the X4 and the Metalio E-Ink 4 Plus ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
 
 - **The book's cover**, which the viewer shows unless another screen is chosen, as large as fits above the line that says how to wake the device.

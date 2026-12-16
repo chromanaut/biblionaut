@@ -1401,108 +1401,28 @@ void ChapterPager::StepColumns() noexcept {
   feed_ = Feed::kHeadInHand;
 }
 
-bool ChapterPager::ShareColumns() noexcept {
-  // The columns share the page's text width, less the gaps between them, and
-  // must not be too narrow.
-  const std::uint32_t columns = row_.columns;
-  const std::uint64_t gaps = std::uint64_t{measures_.columnGap} * (columns - 1U);
-  if (gaps >= measures_.pageWidth) {
-    return false;
-  }
-  const std::uint64_t room = measures_.pageWidth - gaps;
-  const std::uint64_t narrowest = std::max<std::uint16_t>(measures_.narrowestColumn, 1);
-  rowLeft_ = 0;
-  rowWidth_ = measures_.pageWidth;
-  rowColumnGap_ = measures_.columnGap;
-  rowShared_ = false;
-  // By what their cells need, where the chapter records it. Each column is
-  // at least as wide as its longest word and at most as wide as its longest
-  // block, each measured as a character's width times its characters. A word
-  // counts as half as wide again, for the capitals and wide letters it may
-  // have, which even out over a line. A column past those that the chapter
-  // records counts as needing nothing, and what the chapter records for
-  // columns past the row's last counts for the last column.
-  const TableColumns* known =
-      measures_.characterWidth != 0 && columns <= epub::kSegmentTableColumns ? ColumnsOf(rowTable_) : nullptr;
-  if (known != nullptr && known->count != 0) {
-    std::array<std::uint64_t, epub::kSegmentTableColumns> least{};
-    std::array<std::uint64_t, epub::kSegmentTableColumns> most{};
-    std::uint64_t allLeast = 0;
-    std::uint64_t allMost = 0;
-    for (std::size_t i = 0; i < columns; ++i) {
-      epub::SegmentColumn said = i < known->count ? known->columns[i] : epub::SegmentColumn{};
-      for (std::size_t further = columns; i + 1 == columns && further < known->count; ++further) {
-        said.word = std::max(said.word, known->columns[further].word);
-        said.line = std::max(said.line, known->columns[further].line);
-      }
-      least[i] = std::max<std::uint64_t>(narrowest, (std::uint64_t{said.word} * measures_.characterWidth * 3) / 2);
-      most[i] = std::max<std::uint64_t>(least[i], std::uint64_t{said.line} * measures_.characterWidth);
-      allLeast += least[i];
-      allMost += most[i];
-    }
-    if (allLeast <= room) {
-      // Where every column fits at its widest, the pager divides the width
-      // left over among the columns in proportion to their widest. Otherwise
-      // each column gets its narrowest, and the pager divides the width left
-      // over in proportion to how much more each column's widest is.
-      const bool atMost = allMost <= room;
-      const std::uint64_t over = room - (atMost ? allMost : allLeast);
-      const std::uint64_t shares = atMost ? allMost : allMost - allLeast;
-      std::uint64_t edge = 0;
-      for (std::size_t i = 0; i < columns; ++i) {
-        const std::uint64_t share = atMost ? most[i] : most[i] - least[i];
-        const std::uint64_t width = (atMost ? most[i] : least[i]) + (over * share / shares);
-        rowEdges_[i] = static_cast<std::uint32_t>(edge);
-        edge += width + measures_.columnGap;
-      }
-      rowEdges_[columns] = static_cast<std::uint32_t>(edge);
-      rowShared_ = true;
-      return true;
-    }
-  }
-  // Evenly.
-  const std::uint64_t column = room / columns;
-  if (column < narrowest) {
-    return false;
-  }
-  rowColumn_ = static_cast<std::uint16_t>(column);
-  return true;
-}
-
 bool ChapterPager::MeasureCell() noexcept {
   const epub::BlockStyle& style = head_.style;
   if (block_ == row_.first) {
-    if (!ShareColumns()) {
+    const TableColumns* known = ColumnsOf(rowTable_);
+    const std::span<const epub::SegmentColumn> needs =
+        known == nullptr ? std::span<const epub::SegmentColumn>{}
+                         : std::span<const epub::SegmentColumn>(known->columns).first(known->count);
+    if (!ShareColumns(row_.columns, measures_, needs, rowColumns_)) {
       return false;
     }
-    rowFromRight_ = style.direction != 0;
+    rowColumns_.fromRight = style.direction != 0;
   }
-  // A cell further over than the last column goes in the last column.
-  const std::uint32_t columns = row_.columns;
-  const std::uint32_t column = std::min<std::uint32_t>(style.column, columns - 1U);
-  cellFirst_ = block_ == row_.first || column != cellColumn_;
+  const CellLines lines = PlaceCell(rowColumns_, style, measures_);
+  cellFirst_ = block_ == row_.first || lines.column != cellColumn_;
   if (cellFirst_) {
-    cellColumn_ = static_cast<std::uint16_t>(column);
+    cellColumn_ = lines.column;
     cellHeight_ = 0;
   }
-  const std::uint32_t span = std::min<std::uint32_t>(style.columnSpan == 0 ? 1U : style.columnSpan, columns - column);
-  const std::uint32_t cell = rowShared_ ? rowEdges_[column + span] - rowEdges_[column] - rowColumnGap_
-                                        : (span * rowColumn_) + ((span - 1) * rowColumnGap_);
-  const std::uint32_t from = rowShared_ ? rowEdges_[column] : column * (std::uint32_t{rowColumn_} + rowColumnGap_);
-  const std::uint32_t cellLeft = rowFromRight_ ? rowLeft_ + rowWidth_ - from - cell : rowLeft_ + from;
-  // The pager places the block's own margins, including its cell's padding,
-  // inside its cell, unless they leave it no room. The block's first line
-  // stays as much narrower than the rest as it was.
-  const std::uint32_t margins =
-      measures_.pageWidth > measures_.restWidth ? std::uint32_t{measures_.pageWidth} - measures_.restWidth : 0U;
-  const bool inside = margins < cell;
-  const std::uint32_t room = inside ? cell - margins : cell;
-  cellLeft_ = static_cast<std::uint16_t>(cellLeft + (inside ? std::min<std::uint32_t>(measures_.left, margins) : 0U));
-  cellRoom_ = static_cast<std::uint16_t>(room);
-  const std::uint32_t indent =
-      measures_.firstWidth < measures_.restWidth ? measures_.restWidth - measures_.firstWidth : 0U;
-  measures_.restWidth = cellRoom_;
-  measures_.firstWidth = static_cast<std::uint16_t>(indent < room ? room - indent : room);
+  cellLeft_ = lines.left;
+  cellRoom_ = lines.restWidth;
+  measures_.restWidth = lines.restWidth;
+  measures_.firstWidth = lines.firstWidth;
   return true;
 }
 

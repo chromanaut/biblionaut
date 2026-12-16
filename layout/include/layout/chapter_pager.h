@@ -11,6 +11,7 @@
 #include "layout/chapter_lines.h"
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
+#include "layout/table_columns.h"
 
 // A chapter of a bundle in pages.
 //
@@ -520,9 +521,6 @@ class ChapterPager final : private TextLineSink {
   struct TableColumns;
   const TableColumns* ColumnsOf(std::uint32_t table) const noexcept;
   void StepColumns() noexcept;
-  // Shares the page's text width among the row's columns. Returns false if
-  // they would be too narrow.
-  bool ShareColumns() noexcept;
   // Called once the pager has read the current block's head. Returns false
   // if the pager lays out the block as any other block, and true if the work
   // goes another way (laying out the block's row from its first block).
@@ -543,8 +541,9 @@ class ChapterPager final : private TextLineSink {
   void RowScanned() noexcept;
   void RowInOrder() noexcept;
   // For a block of the row being laid out side by side: works out how wide
-  // the current block's lines are, and where. Returns false if the row's
-  // columns would be too narrow, which the row's first block decides.
+  // the current block's lines are, and where (PlaceCell()). Returns false if
+  // the row's columns would be too narrow, which the row's first block decides
+  // when the pager shares out the columns (ShareColumns()).
   bool MeasureCell() noexcept;
   // Takes a line of the row, and stops the block at the line that makes the
   // row too high to lay out side by side (RowTooHigh()).
@@ -681,21 +680,15 @@ class ChapterPager final : private TextLineSink {
   // The row laid out side by side that the current block belongs to.
   bool inRow_ = false;
   Row row_;
-  bool rowScanning_ = false;        // The pager is reading its heads for how far its cells reach,
-  std::uint32_t rowAt_ = 0;         // the block whose head it is reading.
-  bool headAfterRow_ = false;       // The held head is that of the block after the row.
-  std::uint32_t rowFrom_ = 0;       // The block whose head led to the row, the location the pager began it from,
-  bool hasFromPlace_ = false;       //
-  Kept fromPlace_;                  //
-  bool hasFromBefore_ = false;      // and what the block before it passed to it.
-  Remembered fromBefore_;           //
-  std::uint16_t rowLeft_ = 0;       // Where its columns begin, how wide all of them are with the
-  std::uint16_t rowWidth_ = 0;      // gaps between them, in the measure's unit,
-  std::uint16_t rowColumnGap_ = 0;  // the gap,
-  std::uint16_t rowColumn_ = 0;     // how wide one column is, where they are even;
-  bool rowShared_ = false;          // where they are not, where each begins, and the last ends,
-  std::array<std::uint32_t, epub::kSegmentTableColumns + 1> rowEdges_{};  // with a gap after it;
-  bool rowFromRight_ = false;                                             // and whether they go from the right.
+  bool rowScanning_ = false;      // The pager is reading its heads for how far its cells reach,
+  std::uint32_t rowAt_ = 0;       // the block whose head it is reading.
+  bool headAfterRow_ = false;     // The held head is that of the block after the row.
+  std::uint32_t rowFrom_ = 0;     // The block whose head led to the row, the location the pager began it from,
+  bool hasFromPlace_ = false;     //
+  Kept fromPlace_;                //
+  bool hasFromBefore_ = false;    // and what the block before it passed to it.
+  Remembered fromBefore_;         //
+  RowColumns rowColumns_;         // Its columns.
   std::uint32_t rowRecord_ = 0;   // The record its first line is in, and how many lines it has.
   std::uint32_t rowLines_ = 0;    //
   std::uint32_t rowHeight_ = 0;   // How high its highest cell is so far,

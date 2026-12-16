@@ -88,6 +88,13 @@ static_assert(kPictureAloneBytes * 6 < (kRuleBytes + kCharacterBytes) * 7,
 constexpr std::size_t kEmptyItemBytes = kHead + kPlainStyleBytes + kHead + 1 + kEndBytes;
 static_assert(kEmptyItemBytes * 6 < (kRuleBytes + kCharacterBytes) * 4,
               "an empty item adds more to the segment for each byte than a rule and a character do");
+// A block whose letters the book spaces takes a second style item where its
+// first word begins after an ornament (ChapterImporter::Write()). The
+// ornament is at least one byte of the document and adds that style item, and
+// a text item of its own.
+constexpr std::size_t kOrnamentBytes = kHead + kStyleBytes + kHead + 1;
+static_assert(kOrnamentBytes * 6 < kRuleBytes + kCharacterBytes,
+              "an ornament before a word adds more to the segment for each byte than a rule and a character do");
 // A block's outer markers are the markers of items around its own item, and
 // an item gives its marker to one block, the first that begins inside it. An
 // item that opens in the step takes at least three bytes of the document
@@ -166,6 +173,51 @@ bool IsMark(std::uint32_t character) noexcept {
   constexpr std::array<std::uint32_t, 14> kMarks = {0x22,   0x27,   0xA1,   0xAB,   0xBB,   0xBF,   0x2018,
                                                     0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A};
   return std::ranges::contains(kMarks, character);
+}
+
+// A blank, or a sign that books set in a row as an ornament between two
+// scenes: an asterisk, a dash, a bullet, a dagger, or a sign from the blocks of
+// arrows, operators, shapes and dingbats. The characters with no width that may
+// stand among them count as blanks. A number sign and a full stop are not
+// ornaments, because a title may begin with one (`#1`), and its first letters
+// would then stand closer together than the rest.
+bool IsOrnament(std::uint32_t character) noexcept {
+  struct Run {
+    std::uint16_t first;
+    std::uint16_t last;
+  };
+  constexpr std::array<Run, 18> kOrnaments = {{
+      {0x0000, 0x0020},  // The control characters and the space
+      {0x002A, 0x002B},  // * +
+      {0x002D, 0x002D},  // -
+      {0x003D, 0x003D},  // =
+      {0x005F, 0x005F},  // _
+      {0x007E, 0x007E},  // ~
+      {0x00A0, 0x00A0},  // The no-break space
+      {0x00AD, 0x00AD},  // The soft hyphen
+      {0x00B7, 0x00B7},  // The middle dot
+      {0x2000, 0x2015},  // The spaces of fixed widths, the marks of direction, and the hyphens and dashes
+      {0x2020, 0x202F},  // Daggers, bullets, the dot leaders and the ellipsis, the line separators and the narrow space
+      {0x2042, 0x2043},  // The asterism and the hyphen bullet
+      {0x204E, 0x2053},  // The low asterisk, two asterisks, and the swung dash
+      {0x2055, 0x206F},  // The flower, the marks of four and five dots, and what is never drawn
+      {0x2190, 0x2BFF},  // Arrows, operators, boxes, shapes, symbols and dingbats
+      {0x3000, 0x3000},  // The ideographic space
+      {0xFE00, 0xFE0F},  // The variation selectors
+      {0xFEFF, 0xFEFF},  // The zero width no-break space
+  }};
+  return std::ranges::any_of(kOrnaments,
+                             [character](Run run) { return character >= run.first && character <= run.last; });
+}
+
+// How many bytes of `text` come before its first character that is neither a
+// blank nor an ornament: all of them if it has no such character.
+std::size_t OrnamentBytes(std::string_view text) noexcept {
+  std::string_view rest = text;
+  while (!rest.empty() && IsOrnament(CharacterOf(rest))) {
+    rest.remove_prefix(std::min(core::CharacterBytes(rest.front()), rest.size()));
+  }
+  return text.size() - rest.size();
 }
 
 // A mark that closes after the end of a sentence: a quotation mark or a
@@ -857,6 +909,8 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
     return;
   }
   hand_.inBlock = true;
+  // What it waited with, if that is text, is marks and a letter or a digit.
+  hand_.hasWords = hand_.firstFill != 0;
   hand_.ending = Ending::kWord;
   hand_.anchored = false;
   hand_.dropped += said != 0 ? 1 : 0;
@@ -1072,6 +1126,20 @@ void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool con
       Settle(hand_.firstCount, true);
     }
   }
+  // The ornaments that a block begins with have no letter spacing, so that it
+  // does not make a row of them wider than its line.
+  if (!hand_.hasWords) {
+    const std::size_t bytes = OrnamentBytes(text);
+    RunStyle unspaced = run;
+    unspaced.letterSpacing = 0;
+    WriteRun(unspaced, core::Part(text, 0, bytes), content);
+    text.remove_prefix(bytes);
+    hand_.hasWords = !text.empty();
+  }
+  WriteRun(run, text, content);
+}
+
+void ChapterImporter::WriteRun(const RunStyle& run, std::string_view text, bool content) noexcept {
   bool begun = false;  // Whether this text's link and style are written in the current block.
   while (!text.empty() && status_ == ImportStatus::kOk) {
     // As much as the writer accepts at a time, ending at a character boundary;

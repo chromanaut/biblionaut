@@ -51,6 +51,9 @@
 //     style item before it (or, for the first, from plain text). It names
 //     bits, a family and a language that exist, and marks no bit as the
 //     book's that is not set;
+//   - the blanks and ornaments before a paragraph's first other character
+//     have no letter spacing, in each of the blocks that the paragraph is
+//     written in;
 //   - a picture is either one that the book does not have, or one of the
 //     numbers that the book's pictures returned for a path that the
 //     importer looked up in them. Its alternative text is no longer than
@@ -92,6 +95,7 @@
 #include "core/block_file.h"
 #include "core/byte_source.h"
 #include "core/storage.h"
+#include "core/utf8.h"
 #include "epub/book_path.h"
 #include "epub/bundle.h"
 #include "epub/chapter_import.h"
@@ -217,6 +221,32 @@ bool IsText(std::string_view text) {
   return true;
 }
 
+// Whether the first character of `text`, which is whole characters, is a blank
+// or one of the ornaments that the importer writes without letter spacing.
+bool BeginsWithOrnament(std::string_view text) {
+  const auto byte = [text](std::size_t at) { return std::uint32_t{static_cast<std::uint8_t>(text[at])}; };
+  const std::uint32_t first = byte(0);
+  if (first < 0x80) {
+    return first <= ' ' || std::string_view("*+-=_~").contains(text.front());
+  }
+  if (first < 0xE0) {
+    const std::uint32_t character = ((first & 0x1FU) << 6U) | (byte(1) & 0x3FU);
+    return character == 0xA0 || character == 0xAD || character == 0xB7;
+  }
+  if (first >= 0xF0) {
+    return false;
+  }
+  const std::uint32_t character = ((first & 0x0FU) << 12U) | ((byte(1) & 0x3FU) << 6U) | (byte(2) & 0x3FU);
+  if (character >= 0x2000 && character < 0x2070) {
+    // Of the general punctuation, all but these.
+    const bool quotation = character >= 0x2016 && character <= 0x201F;
+    const bool other = (character >= 0x2030 && character <= 0x2041) || (character >= 0x2044 && character <= 0x204D);
+    return !quotation && !other && character != 0x2054;
+  }
+  return (character >= 0x2190 && character < 0x2C00) || character == 0x3000 ||
+         (character >= 0xFE00 && character < 0xFE10) || character == 0xFEFF;
+}
+
 // The result of importing the document: how the import ended, and the
 // chapter as text, one line for each thing in it, to compare one run with
 // another.
@@ -255,6 +285,7 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
   std::vector<std::uint32_t> lengths;
   std::uint32_t characters = 0;
   bool carriedOn = false;  // The previous block's end records that this one continues it.
+  bool hasWords = false;   // The paragraph has a character that is neither a blank nor an ornament.
   BN_FUZZ_CHECK(reader.SeekStart() == SegmentStatus::kOk, "the chapter's start is not found");
   for (;;) {
     SegmentBlock block;
@@ -285,6 +316,7 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
     BN_FUZZ_CHECK(block.charactersBefore == characters, "the characters before a block are not those of the blocks");
     const unsigned dropped =
         (std::uint32_t{block.style.breaking} & bn::epub::kBreakDropped) >> bn::epub::kBreakDroppedShift;
+    hasWords = hasWords && carries;
     told += "block " + std::to_string(block.kind) + " " + std::to_string(block.level) + " " +
             std::to_string(lengths.size() < sources.size() ? sources[lengths.size()] : 0) + " " +
             std::to_string(block.style.has) + " " + std::to_string(block.style.fromBook) + " " +
@@ -321,6 +353,14 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
         case ItemKind::kText:
           BN_FUZZ_CHECK(!item.text.empty(), "an item of no text");
           BN_FUZZ_CHECK(IsText(item.text), "text that is not whole characters, or has a byte no text has");
+          if (!hasWords) {
+            BN_FUZZ_CHECK(run.letterSpacing == 0 || !BeginsWithOrnament(item.text),
+                          "an ornament before a paragraph's first word with letter spacing");
+            for (std::string_view rest = item.text; !rest.empty() && !hasWords;) {
+              hasWords = !BeginsWithOrnament(rest);
+              rest.remove_prefix(std::min(bn::core::CharacterBytes(rest.front()), rest.size()));
+            }
+          }
           counted += static_cast<std::uint32_t>(item.text.size());
           told += "text " + std::string(item.text) + "\n";
           break;

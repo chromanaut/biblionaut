@@ -41,11 +41,11 @@ gutenberg/pg11-images-3.epub: import: opened: 7 reads of 18 KB.
 gutenberg/pg11-images-3.epub: import: made: 5 reads of 13 KB, 5 writes of 20 KB, 1 sync; 1 of its pictures in the book, found in 1 pass.
 gutenberg/pg11-images-3.epub: import: chapter 0: whole, 1 block, 1 character, 131 bytes, 0 left out, directory 34ae8edd; 0 dropped, 41 steps.
 gutenberg/pg11-images-3.epub: import: chapter 1: whole, 39 blocks, 1327 characters, 4815 bytes, 0 left out, directory e787b2c2; 0 dropped, 58 steps.
-gutenberg/pg11-images-3.epub: import: chapter 2: whole, 27 blocks, 11909 characters, 14400 bytes, 0 left out, directory 7ff20bd1; 0 dropped, 50 steps.
+gutenberg/pg11-images-3.epub: import: chapter 2: whole, 27 blocks, 11909 characters, 14372 bytes, 0 left out, directory 79d2f708; 0 dropped, 50 steps.
 gutenberg/pg11-images-3.epub: import: chapter 3: whole, 26 blocks, 11291 characters, 13755 bytes, 0 left out, directory 81c4837f; 0 dropped, 49 steps.
 gutenberg/pg11-images-3.epub: import: chapter 4: whole, 49 blocks, 9852 characters, 13719 bytes, 0 left out, directory 8d5a588f; 0 dropped, 49 steps.
 gutenberg/pg11-images-3.epub: import: chapter 5: whole, 43 blocks, 14245 characters, 18036 bytes, 0 left out, directory df9aa4b9; 0 dropped, 53 steps.
-gutenberg/pg11-images-3.epub: import: chapter 6: whole, 70 blocks, 12557 characters, 18303 bytes, 0 left out, directory c7f8a9ce; 0 dropped, 62 steps.
+gutenberg/pg11-images-3.epub: import: chapter 6: whole, 70 blocks, 12557 characters, 18289 bytes, 0 left out, directory ac04647f; 0 dropped, 62 steps.
 gutenberg/pg11-images-3.epub: import: chapter 7: whole, 81 blocks, 14233 characters, 20394 bytes, 0 left out, directory 38d226ea; 0 dropped, 57 steps.
 gutenberg/pg11-images-3.epub: import: chapter 8: whole, 106 blocks, 13280 characters, 21134 bytes, 0 left out, directory bfe20082; 0 dropped, 62 steps.
 gutenberg/pg11-images-3.epub: import: chapter 9: whole, 72 blocks, 14017 characters, 19369 bytes, 0 left out, directory 3166dcbe; 0 dropped, 57 steps.
@@ -54,11 +54,11 @@ gutenberg/pg11-images-3.epub: import: chapter 11: whole, 77 blocks, 11950 charac
 gutenberg/pg11-images-3.epub: import: chapter 12: whole, 75 blocks, 10732 characters, 16317 bytes, 0 left out, directory 1e3408e2; 0 dropped, 56 steps.
 gutenberg/pg11-images-3.epub: import: chapter 13: whole, 69 blocks, 12038 characters, 17590 bytes, 0 left out, directory 60634362; 0 dropped, 60 steps.
 gutenberg/pg11-images-3.epub: import: chapter 14: whole, 51 blocks, 18226 characters, 21784 bytes, 0 left out, directory 85d12c68; 0 dropped, 55 steps.
-gutenberg/pg11-images-3.epub: import: chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 168838 characters, 0 left out; segments of 237681 bytes.
+gutenberg/pg11-images-3.epub: import: chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 168838 characters, 0 left out; segments of 237639 bytes.
 gutenberg/pg11-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 824 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg11-images-3.epub: import: imported: 80 reads of 320 KB, 96 writes of 295 KB, 30 syncs.
 gutenberg/pg11-images-3.epub: import: memory: the table of rules 2230 (0 rules left out), the names of its sheets 38.
-gutenberg/pg11-images-3.epub: import: read back: 257536 bytes; records 5d460b47, bundle f64708f5.
+gutenberg/pg11-images-3.epub: import: read back: 257536 bytes; records 4e093a63, bundle e9e74b12.
 gutenberg/pg11-images-3.epub: import: read back: 97 reads of 387 KB.
 gutenberg/pg11-images-3.epub: import: characters: 91 in 3 rows.
 gutenberg/pg11-images-3.epub: pages: 15 chapters of 15 documents, 879 blocks, 168838 characters.
@@ -67,28 +67,28 @@ gutenberg/pg11-images-3.epub: pages: down: 111 pages, 3474 lines, 0 cut short, 4
 gutenberg/pg11-images-3.epub: pages: down: 87 reads of 347 KB.
 gutenberg/pg11-images-3.epub: pages: down: 975 blocks set, 0 heads read, 15 found by the index, 98 by a place kept, 2 read through.
 gutenberg/pg11-images-3.epub: pages: down: 199650 characters set for 166253 shown, 165855 bytes measured.
-gutenberg/pg11-images-3.epub: pages: down: 195984 steps, 4064 calls of the reader and 191908 of the setter, 4133 lines taken in.
+gutenberg/pg11-images-3.epub: pages: down: 195980 steps, 4060 calls of the reader and 191908 of the setter, 4133 lines taken in.
 gutenberg/pg11-images-3.epub: pages: up: 111 pages, 3692 lines, 0 cut short, 41 lines at the most; checksum df50018d.
 gutenberg/pg11-images-3.epub: pages: up: 422 reads of 1686 KB.
 gutenberg/pg11-images-3.epub: pages: up: 1954 blocks set, 926 heads read, 23 found by the index, 1939 by a place kept, 2 read through.
 gutenberg/pg11-images-3.epub: pages: up: 406126 characters set for 177240 shown, 336618 bytes measured.
-gutenberg/pg11-images-3.epub: pages: up: 400216 steps, 9093 calls of the reader and 391100 of the setter, 8377 lines taken in.
+gutenberg/pg11-images-3.epub: pages: up: 400210 steps, 9087 calls of the reader and 391100 of the setter, 8377 lines taken in.
 gutenberg/pg11-images-3.epub: pages: entered: 111 pages, 3474 lines, 0 cut short, 40 lines at the most; checksum 89f3d092.
 gutenberg/pg11-images-3.epub: pages: entered: 304 reads of 1210 KB.
 gutenberg/pg11-images-3.epub: pages: entered: 1086 blocks set, 96 heads read, 111 found by the index, 209 by a place kept, 2 read through.
 gutenberg/pg11-images-3.epub: pages: entered: 231014 characters set for 166253 shown, 191731 bytes measured.
-gutenberg/pg11-images-3.epub: pages: entered: 226800 steps, 4827 calls of the reader and 221961 of the setter, 4821 lines taken in.
+gutenberg/pg11-images-3.epub: pages: entered: 226795 steps, 4822 calls of the reader and 221961 of the setter, 4821 lines taken in.
 
 gutenberg/pg11-images.epub: import: bundle: 14 documents, 1 picture, 16 entries of the contents; package c1966032, directory 9b3d87b8.
 gutenberg/pg11-images.epub: import: opened: 3 reads of 11 KB.
 gutenberg/pg11-images.epub: import: made: 2 reads of 7 KB, 5 writes of 20 KB, 1 sync; 1 of its pictures in the book, found in 1 pass.
 gutenberg/pg11-images.epub: import: chapter 0: whole, 1 block, 1 character, 117 bytes, 0 left out, directory 65a802cf; 0 dropped, 40 steps.
 gutenberg/pg11-images.epub: import: chapter 1: whole, 39 blocks, 1327 characters, 4981 bytes, 0 left out, directory 4d5728ff; 0 dropped, 51 steps.
-gutenberg/pg11-images.epub: import: chapter 2: whole, 27 blocks, 11909 characters, 14400 bytes, 0 left out, directory 623a2300; 0 dropped, 47 steps.
+gutenberg/pg11-images.epub: import: chapter 2: whole, 27 blocks, 11909 characters, 14372 bytes, 0 left out, directory 641adfd9; 0 dropped, 47 steps.
 gutenberg/pg11-images.epub: import: chapter 3: whole, 26 blocks, 11318 characters, 13800 bytes, 0 left out, directory 44ca3ae9; 0 dropped, 47 steps.
 gutenberg/pg11-images.epub: import: chapter 4: whole, 49 blocks, 10184 characters, 14051 bytes, 0 left out, directory 9bf92fc4; 0 dropped, 51 steps.
 gutenberg/pg11-images.epub: import: chapter 5: whole, 43 blocks, 14245 characters, 18036 bytes, 0 left out, directory 0848160a; 0 dropped, 50 steps.
-gutenberg/pg11-images.epub: import: chapter 6: whole, 70 blocks, 12557 characters, 18303 bytes, 0 left out, directory 3b0773a6; 0 dropped, 58 steps.
+gutenberg/pg11-images.epub: import: chapter 6: whole, 70 blocks, 12557 characters, 18289 bytes, 0 left out, directory 50fbbe17; 0 dropped, 58 steps.
 gutenberg/pg11-images.epub: import: chapter 7: whole, 81 blocks, 14233 characters, 20394 bytes, 0 left out, directory cc0297c3; 0 dropped, 54 steps.
 gutenberg/pg11-images.epub: import: chapter 8: whole, 106 blocks, 13280 characters, 21134 bytes, 0 left out, directory 92e348a8; 0 dropped, 57 steps.
 gutenberg/pg11-images.epub: import: chapter 9: whole, 72 blocks, 14017 characters, 19369 bytes, 0 left out, directory 6a706f8b; 0 dropped, 54 steps.
@@ -96,11 +96,11 @@ gutenberg/pg11-images.epub: import: chapter 10: whole, 93 blocks, 13180 characte
 gutenberg/pg11-images.epub: import: chapter 11: whole, 77 blocks, 11950 characters, 17857 bytes, 0 left out, directory 34b0d770; 0 dropped, 58 steps.
 gutenberg/pg11-images.epub: import: chapter 12: whole, 75 blocks, 10732 characters, 16317 bytes, 0 left out, directory 7f027b63; 0 dropped, 53 steps.
 gutenberg/pg11-images.epub: import: chapter 13: whole, 120 blocks, 30264 characters, 38883 bytes, 0 left out, directory c23190af; 0 dropped, 77 steps.
-gutenberg/pg11-images.epub: import: chapters: 14 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 169197 characters, 0 left out; segments of 237719 bytes.
+gutenberg/pg11-images.epub: import: chapters: 14 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 169197 characters, 0 left out; segments of 237677 bytes.
 gutenberg/pg11-images.epub: import: 0 blocks begin with a drop cap; the importer took 752 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg11-images.epub: import: imported: 79 reads of 315 KB, 93 writes of 291 KB, 28 syncs.
 gutenberg/pg11-images.epub: import: memory: the table of rules 1244 (0 rules left out), the names of its sheets 27.
-gutenberg/pg11-images.epub: import: read back: 257024 bytes; records 360fe2ae, bundle cc34f36c.
+gutenberg/pg11-images.epub: import: read back: 257024 bytes; records 22cda8e0, bundle 7d798433.
 gutenberg/pg11-images.epub: import: read back: 95 reads of 378 KB.
 gutenberg/pg11-images.epub: import: characters: 91 in 3 rows.
 gutenberg/pg11-images.epub: pages: 14 chapters of 14 documents, 879 blocks, 169197 characters.
@@ -109,17 +109,17 @@ gutenberg/pg11-images.epub: pages: down: 110 pages, 3447 lines, 0 cut short, 40 
 gutenberg/pg11-images.epub: pages: down: 94 reads of 375 KB.
 gutenberg/pg11-images.epub: pages: down: 975 blocks set, 0 heads read, 14 found by the index, 98 by a place kept, 2 read through.
 gutenberg/pg11-images.epub: pages: down: 199640 characters set for 167054 shown, 166655 bytes measured.
-gutenberg/pg11-images.epub: pages: down: 195806 steps, 4074 calls of the reader and 191720 of the setter, 4085 lines taken in.
+gutenberg/pg11-images.epub: pages: down: 195802 steps, 4070 calls of the reader and 191720 of the setter, 4085 lines taken in.
 gutenberg/pg11-images.epub: pages: up: 110 pages, 3667 lines, 0 cut short, 41 lines at the most; checksum c51bc75d.
 gutenberg/pg11-images.epub: pages: up: 436 reads of 1740 KB.
 gutenberg/pg11-images.epub: pages: up: 1948 blocks set, 929 heads read, 22 found by the index, 1941 by a place kept, 2 read through.
 gutenberg/pg11-images.epub: pages: up: 403370 characters set for 178544 shown, 336034 bytes measured.
-gutenberg/pg11-images.epub: pages: up: 396786 steps, 9083 calls of the reader and 387680 of the setter, 8225 lines taken in.
+gutenberg/pg11-images.epub: pages: up: 396780 steps, 9077 calls of the reader and 387680 of the setter, 8225 lines taken in.
 gutenberg/pg11-images.epub: pages: entered: 110 pages, 3447 lines, 0 cut short, 40 lines at the most; checksum eaeec419.
 gutenberg/pg11-images.epub: pages: entered: 308 reads of 1213 KB.
 gutenberg/pg11-images.epub: pages: entered: 1085 blocks set, 96 heads read, 110 found by the index, 208 by a place kept, 2 read through.
 gutenberg/pg11-images.epub: pages: entered: 230560 characters set for 167054 shown, 192547 bytes measured.
-gutenberg/pg11-images.epub: pages: entered: 226107 steps, 4831 calls of the reader and 221264 of the setter, 4750 lines taken in.
+gutenberg/pg11-images.epub: pages: entered: 226102 steps, 4826 calls of the reader and 221264 of the setter, 4750 lines taken in.
 
 gutenberg/pg14741-images-3.epub: import: bundle: 4 documents, 1 picture, 53 entries of the contents; package 93ba2027, directory ea82d5bb.
 gutenberg/pg14741-images-3.epub: import: opened: 3 reads of 8 KB.

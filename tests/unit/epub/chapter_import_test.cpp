@@ -801,6 +801,51 @@ TEST(ChapterImport, WritesTheSpaceThatTheBookAddsAfterEachCharacter) {
                                 "four{0/0/0/0/2000/-63}fivesix"}));
 }
 
+TEST(ChapterImport, WritesTheOrnamentsThatABlockBeginsWithWithNoLetterSpacing) {
+  ImportFixture f;
+  // Up to the block's first character that is neither a blank nor an ornament;
+  // from there on, an ornament has the spacing of its text.
+  ASSERT_EQ(f.Import(Page("<p>* * *</p><p>*&#160;*<br/>* *</p><p>* Word *</p><p>&#8212; <i>&#8226;</i> x</p>"
+                          "<p>\xE2\x80\x9C* Word</p><p>(*)</p><p><a href='http://a.b/'>* one</a></p>"
+                          "<p class='n'>Plain <span class='s'>* *</span></p><p><img alt='x'/> * y</p>"
+                          "<p>Word<br/><img alt='x'/><br/>* * z</p><pre class='s'>- -\n  -a</pre><p>*<wbr/>*b</p>"
+                          "<p class='f'>A* b</p><p class='f'>\xE2\x80\x9C* c</p>"),
+                     "p, .s { letter-spacing: 0.1em } .n { letter-spacing: normal } "
+                     ".f::first-letter { font-weight: bold }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(),
+            Strings({"* * *", "*\xC2\xA0*\\n* *", "* {0/0/0/0/1000/100}Word *",
+                     "\xE2\x80\x94 {2/0/0/0/1000}\xE2\x80\xA2{0/0/0/0/1000} {0/0/0/0/1000/100}x",
+                     "{0/0/0/0/1000/100}\xE2\x80\x9C* Word", "{0/0/0/0/1000/100}(*)", "<o0:* {0/0/0/0/1000/100}one>",
+                     "Plain {0/0/0/0/1000/100}* *", "[x] * {0/0/0/0/1000/100}y", "{0/0/0/0/1000/100}Word\\n", "[=x]",
+                     "* * {0/0/0/0/1000/100}z", "{0/0/3/0/1000}- -\\n  -{0/0/3/0/1000/100}a",
+                     "*\xE2\x80\x8B*{0/0/0/0/1000/100}b",
+                     // An ornament after a first letter with a style of its own, or after a mark.
+                     "{1/1/0/0/1000/100}A{0/0/0/0/1000/100}* b", "{0/0/0/0/1000/100}\xE2\x80\x9C* c"}));
+}
+
+TEST(ChapterImport, TellsAnOrnamentFromACharacterOfAWord) {
+  const auto imported = [](std::uint32_t character) {
+    ImportFixture f;
+    EXPECT_EQ(f.Import(Page("<p>*&#" + std::to_string(character) + ";*</p>"), "p { letter-spacing: 0.1em }"),
+              ImportStatus::kOk);
+    return f.Texts().at(0);
+  };
+  // Both ends of each run of ornaments, and then what is on either side.
+  for (const std::uint32_t character : {0x2AU,   0x2BU,   0x2DU,   0x3DU,   0x5FU,   0x7EU,   0xA0U,   0xADU,   0xB7U,
+                                        0x2000U, 0x2015U, 0x2020U, 0x202FU, 0x2042U, 0x2043U, 0x204EU, 0x2053U, 0x2055U,
+                                        0x206FU, 0x2190U, 0x2766U, 0x2BFFU, 0x3000U, 0xFE00U, 0xFE0FU, 0xFEFFU}) {
+    EXPECT_EQ(imported(character).find('{'), std::string::npos) << std::hex << character;
+  }
+  for (const std::uint32_t character :
+       {0x21U,   0x22U,   0x23U,   0x24U,   0x29U,   0x2CU,   0x2EU,   0x2FU,   0x30U,   0x39U,   0x3EU,
+        0x41U,   0x5EU,   0x60U,   0x61U,   0x7DU,   0xA1U,   0xA7U,   0xAEU,   0xB6U,   0xB8U,   0xE9U,
+        0x1FFEU, 0x2016U, 0x201CU, 0x2030U, 0x2041U, 0x2044U, 0x204DU, 0x2054U, 0x2070U, 0x2160U, 0x218FU,
+        0x2C00U, 0x3001U, 0x5B57U, 0xFDFFU, 0xFE10U, 0xFEFEU, 0xFF00U, 0x1F600U}) {
+    EXPECT_TRUE(imported(character).starts_with("*{0/0/0/0/1000/100}")) << std::hex << character;
+  }
+}
+
 TEST(ChapterImport, WritesAStyleItemWhereTheStyleOfTheTextChanges) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p>Plain <b>bold <i>both</i></b> <span class='s'>small capitals</span> <code>code</code>"
@@ -2855,6 +2900,27 @@ TEST(ChapterImport, ContinuesAParagraphInTheStyleOfItsText) {
     EXPECT_TRUE(texts[i].starts_with("{2/0/0/0/1000}The")) << "block " << i;
     // Each part began at the last tag before its first text.
     EXPECT_EQ(f.blocks[i].source, page.find("<i>")) << "block " << i;
+  }
+}
+
+TEST(ChapterImport, ContinuesAParagraphOfOrnamentsWithNoLetterSpacingUntilItsFirstWord) {
+  const std::string ornaments = Repeated("* ", 20000);
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>" + ornaments + "Word " + ornaments + "</p>"), "p { letter-spacing: 0.1em }"),
+            ImportStatus::kOk);
+  const Strings texts = CarriedOn(f, 0, f.blocks.size());
+  ASSERT_GT(texts.size(), 4U);
+  std::size_t word = 0;
+  while (word < texts.size() && texts[word].find("Word") == std::string::npos) {
+    EXPECT_EQ(texts[word].find('{'), std::string::npos) << "block " << word;
+    ++word;
+  }
+  ASSERT_GT(word, 0U);
+  ASSERT_LT(word + 1, texts.size());
+  EXPECT_NE(texts[word].find("* {0/0/0/0/1000/100}Word *"), std::string::npos);
+  // After the word, each block begins with an ornament that has the spacing.
+  for (std::size_t i = word + 1; i < texts.size(); ++i) {
+    EXPECT_TRUE(texts[i].starts_with("{0/0/0/0/1000/100}*")) << "block " << i;
   }
 }
 

@@ -117,6 +117,18 @@ So when a sheet states what text is not (`font-weight: normal`, `font-style: nor
 Such a statement changes nothing, and if a sheet makes it for every paragraph, keeping it would make each block begin with a style item that leaves the text's style as it already was.
 As a result, the chapter holds text that an element made bold and the book made plain, including a heading's text, as plain text, and nothing records that the book made it plain.
 
+**Ornaments have no letter spacing.**
+Some books give letter spacing to a row of asterisks between two scenes.
+With that spacing, a row that would fit a line can be wider than the line and break into two.
+So the importer writes a block's text with no letter spacing until the block's first character that is neither a blank nor an ornament, and from that character on with the spacing that the book declares.
+
+- The ornaments are `*`, `+`, `-`, `=`, `_`, `~`, the middle dot, dashes, daggers, bullets, the ellipsis, asterisms, and the signs from U+2190 to U+2BFF: arrows, operators, shapes and dingbats.
+- A quotation mark, a bracket, a number sign or a full stop is not an ornament, because titles begin with them (`#1`), and such a title has its spacing from the start.
+- An ornament after the first word has the spacing of its text.
+  A title with a dash on each side, `— I —`, therefore has slightly less space after the first dash than before the second.
+- The rule covers a whole paragraph: where a long one continues in another block, that block has the spacing if a block before it had a word.
+- The importer applies the rule, and not the layout, because a style item comes before the text it applies to: the layout reads the spacing of a row before it can tell that the row has no words.
+
 ## Quotation marks
 
 The importer writes the quotation marks that CSS generates for an element, which the `StyleStack` reports ([Computed element styles](element-styles.md)).
@@ -334,7 +346,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 12, and the second is 14; `epub/chapter_import.h` lists the change that raised each.
+The first is 12, and the second is 15; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).
@@ -382,6 +394,7 @@ An id in the step can complete a page of ids that earlier steps filled, another 
 A style sheet can make any element a list item, so an empty item adds a block of one line end for as few as four bytes of the document (`<b/>`), and an item that opens in the step adds at most one outer item's marker, 11 bytes, for as few as three (`<b>`): both add fewer bytes of the segment for each byte of the document than the pairs do.
 The items that were open before the step give their markers only to the step's first block, at most three of them.
 A paragraph continued in another block adds a block end, a link end, a block head and a style item.
+An ornament before the first word of a block with letter spacing adds a style item and a text item for at least one byte of the document, which is fewer bytes of the segment for each byte of the document than those pairs.
 A picture alone on its line writes at most two blocks, its own with its picture item and the one after it that the element goes on in, for at least seven bytes of the document (`<img/>` and a line end that `pre-line` keeps), which is fewer bytes of the segment for each byte of the document than those pairs.
 A table that was open when the step began can end in the step, and its end writes a page of its columns ([Segments](segment.md)) of at most 68 bytes.
 Any other table that the step ends also began in the step.
@@ -511,7 +524,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
 ## Tests
 
 - `tests/unit/epub/chapter_import_test.cpp` imports documents written for each rule above into a bundle on storage the test owns, and reads each chapter back with `SegmentReader`.
-  It covers white space of every kind, `pre` text, text that `white-space` keeps as written or whose line ends it keeps, character names, text styles, text in each case that `text-transform` asks for, languages, ids, pictures, each field of a block's record, where a block began, and every way a block does or does not begin with a drop cap.
+  It covers white space of every kind, `pre` text, text that `white-space` keeps as written or whose line ends it keeps, character names, text styles, letter spacing and the ornaments that have none, text in each case that `text-transform` asks for, languages, ids, pictures, each field of a block's record, where a block began, and every way a block does or does not begin with a drop cap.
   For pictures, it covers which of the book's pictures each one is, for every kind of address, their declared sizes, and each way a picture block stands alone or does not.
   For a picture alone on its line, it covers each place such a line can be in its block, the blocks before and after it and their styles, each thing that can share the line, and the ids and links around the picture.
   For a floated picture that stands for a letter, it covers the paragraph that takes it, each block that does not, each picture that the importer does not hold, and where the ids around it are.

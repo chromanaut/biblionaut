@@ -136,9 +136,11 @@ A run's record holds the amount as a proportion of the reader's size ([Segments]
   A centered line therefore stands half of the space to the left of the center, and a line aligned to the right, or justified, ends that space short of the edge.
 - **A letter and the mark drawn on it have no space between them.**
   The space comes after the mark, which is any character whose glyph has no advance width of its own.
-- **A run of blank characters is one gap**, such as the no-break spaces with which a book sets a row of asterisks apart.
-  The space after the run's last character is the only one added.
-  A browser adds one after each, and a row that a book fills out to the width of a wide page would then break over two lines of a small one.
+- **A run of blank characters is one gap**, such as several no-break spaces between two words.
+  The letter spacing comes after the run's last character only, so it widens the gap once, however many characters the book makes the gap with.
+  A browser adds it after each of them.
+- **The ornaments that a block begins with have none**, such as a row of asterisks between two scenes.
+  The importer leaves the amount out of their record ([Importing a chapter](chapter-import.md#how-text-is-styled)).
 - **Letters with space between them form no ligatures**, as CSS specifies, because the letters of a ligature cannot be spaced.
   Such letters are kerned as any others are.
 - **The pen never moves back**, however far a book moves letters together.

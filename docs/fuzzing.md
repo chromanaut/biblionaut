@@ -161,6 +161,7 @@ For each target, the list below names the code that reads its input, and then wh
   Each block is of a kind that the importer writes, every heading has a level from 1 to 6 and no other block has one, and a horizontal rule has no content.
   Text consists of whole characters and contains none of the bytes that never occur in text.
   A style item is followed by text, and changes something from the style item before it.
+  The blanks and ornaments before a paragraph's first other character have no letter spacing.
   A picture's number is either the number for a picture that the book does not have, or a number that `BookPictures` returned when the importer passed it a path.
   A picture has no more alternative text than the importer keeps.
   A picture lies in a line, except in a block that holds a picture by itself, which holds that one picture and nothing else.

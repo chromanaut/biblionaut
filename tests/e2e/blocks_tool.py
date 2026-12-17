@@ -32,8 +32,8 @@ sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests'
 import css_cascade_tool  # noqa: E402
 import css_tool  # noqa: E402
 import styles_tool  # noqa: E402
-from css_tool import Failure, expect  # noqa: E402
 from styles_tool import BITS, BULLETED, NUMBERED, as_part, book, length_text  # noqa: E402
+from support import Failure, expect  # noqa: E402
 
 BLANK = " \t\n\r\f"
 # The elements that end a line or mark where one may end: whatever display a book sets for them, they are neither

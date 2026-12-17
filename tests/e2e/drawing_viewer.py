@@ -30,28 +30,18 @@ usage: drawing_viewer.py APP BN_SVG BN_PNG BN_JPEG BN_GIF BN_TRACE WORK_DIR
 
 from __future__ import annotations
 
-import os
 import shutil
 import struct
-import subprocess
 import sys
 import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.dont_write_bytecode = True  # Or Python leaves a compiled copy of jpeg_tool beside it.
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 import gif_tool  # noqa: E402  (found through the path set just above)
 import jpeg_tool  # noqa: E402
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
+from support import Failure, expect, log_lines, run, run_application  # noqa: E402
 
 
 # The X4's panel, in its own orientation, and the page in its reading
@@ -166,10 +156,6 @@ def made_gif() -> bytes:
 PICTURES = {"d-picture.png": made_picture(), **made_jpegs(), "g-rings.gif": made_gif()}
 
 
-def run(command: list, **more) -> subprocess.CompletedProcess:
-    return subprocess.run([str(part) for part in command], capture_output=True, check=False, **more)
-
-
 def read_png(path: Path) -> tuple[int, list[list[float]]]:
     """A panel picture's bits per pixel, and its rows, with each pixel's lightness: 1 for white, 0 for black, and
     the grays between. The simulated panel writes one bit per pixel while it shows only black and white and two once
@@ -216,12 +202,12 @@ def expected_panel(bn_svg: str, work: Path, name: str) -> list[list[float]]:
     """How dark each pixel of the panel should be, from 0 to 1: the drawing at its size on the page, centered on it,
     rotated into the panel's rows."""
     file = work / "card" / "drawings" / name
-    size = run([bn_svg, "draw", file, "--width", "1"])
+    size = run(bn_svg, "draw", file, "--width", "1")
     words = size.stderr.split(b"a drawing of ")[1].split(b",")[0].split(b" by ")
     across, down = float(words[0]), float(words[1])
     fit = ["--width", str(PAGE_WIDTH)] if across * PAGE_HEIGHT >= down * PAGE_WIDTH else ["--height", str(PAGE_HEIGHT)]
     picture = work / f"{name}.pgm"
-    done = run([bn_svg, "draw", file, *fit, "--out", picture])
+    done = run(bn_svg, "draw", file, *fit, "--out", picture)
     expect(done.returncode == 0, f"bn-svg could not draw {name}: {done.stderr!r}")
     width, height, grays = read_pgm(picture)
     left, top = (PAGE_WIDTH - width) / 2, (PAGE_HEIGHT - height) / 2
@@ -240,11 +226,11 @@ def expected_picture(reader: str, work: Path, name: str) -> list[list[float]]:
     """The same for a picture: as `bn-png`, `bn-jpeg` or `bn-gif` decodes it and scales it to the size it is shown
     at, as large as fits on the page and centered on it, rotated into the panel's rows."""
     file = work / "card" / "drawings" / name
-    header = run([reader, "header", file]).stdout.split()
+    header = run(reader, "header", file).stdout.split()
     across, down = int(header[1]), int(header[2])
     fit = ["--width", str(PAGE_WIDTH)] if across * PAGE_HEIGHT >= down * PAGE_WIDTH else ["--height", str(PAGE_HEIGHT)]
     picture = work / f"{name}.pgm"
-    done = run([reader, "read", file, *fit, "--out", picture])
+    done = run(reader, "read", file, *fit, "--out", picture)
     expect(done.returncode == 0, f"{Path(reader).name} could not read {name}: {done.stderr!r}")
     width, height, grays = read_pgm(picture)
     left, top = (PAGE_WIDTH - width) // 2, (PAGE_HEIGHT - height) // 2
@@ -276,16 +262,13 @@ def compare(shown: list[list[float]], dark: list[list[float]], what: str) -> flo
     return worst
 
 
-def log_lines(bn_trace: str, capture: Path, kind: str = "what") -> list[str]:
+def viewer_lines(bn_trace: str, capture: Path, kind: str = "what") -> list[str]:
     """The log lines that the viewer sent: those that report the result for each drawing ("what"), those that report
     where its time went ("timed"), or those that report what the cache did ("cache")."""
-    done = run([bn_trace, capture])
-    lines = [line.split(" log  ", 1)[1] for line in done.stdout.decode("utf-8", "replace").splitlines() if " log  " in line]
-
     def kind_of(line: str) -> str:
         return "timed" if " timed: " in line else "cache" if " cache: " in line else "what"
 
-    return [line for line in lines if kind_of(line) == kind]
+    return [line for line in log_lines(bn_trace, capture) if kind_of(line) == kind]
 
 
 def main() -> int:
@@ -314,12 +297,10 @@ def main() -> int:
             # Nothing kept from the previous attempt.
             shutil.rmtree(work / "card" / ".biblionaut" / "picture-cache", ignore_errors=True)
             presses = ",".join(f"{seconds * 1000 * step}:down" for step in range(1, len(shown)))
-            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_DRAWINGS": "1",
-                           "BN_DISPLAY_OUT": str(work / "panel"), "BN_SERIAL_OUT": str(work / "serial.bin"),
-                           "BN_INPUT": presses}
-            done = run([app, "--run-ms", str(seconds * 1000 * len(shown))], env=environment)
+            done = run_application(app, seconds * 1000 * len(shown), BN_STORAGE=work / "card", BN_DRAWINGS=1,
+                                   BN_DISPLAY_OUT=work / "panel", BN_SERIAL_OUT=work / "serial.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the desktop application exited with {done.returncode}: {done.stderr!r}")
-            lines = log_lines(bn_trace, work / "serial.bin")
+            lines = viewer_lines(bn_trace, work / "serial.bin")
             if len(list(work.glob("panel-*.png"))) >= refreshes and len(lines) >= len(shown):
                 break
         pictures = sorted(work.glob("panel-*.png"))
@@ -331,7 +312,7 @@ def main() -> int:
             came = "from the cache" if number == len(names) else "ok"
             expect(line.startswith(f"{kind} {names.index(name) + 1} of {len(names)}: {name}, {came}, "),
                    f"line {number + 1}: {line!r}")
-        cached = log_lines(bn_trace, work / "serial.bin", "cache")
+        cached = viewer_lines(bn_trace, work / "serial.bin", "cache")
         expect(len(cached) == len(shown) and all(" cache: stored, " in line for line in cached[:-1]) and
                " cache: read " in cached[-1], f"what the cache did: {cached}")
         expect("left out, or not drawn as written: text," in lines[2],
@@ -343,7 +324,7 @@ def main() -> int:
         expect(", 160x120 89a shown 480x360: reading " in lines[6], f"the GIF's line: {lines[6]!r}")
         # Each reports its gray pass: a picture on its timed line, a
         # drawing on a separate line.
-        timed = log_lines(bn_trace, work / "serial.bin", "timed")
+        timed = viewer_lines(bn_trace, work / "serial.bin", "timed")
         grays = [line for line in timed if " gray planes " in line]
         expect(len(grays) == len(shown) and not any("not in grays" in line for line in timed),
                f"the gray passes: {timed}")

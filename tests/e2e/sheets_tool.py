@@ -48,6 +48,7 @@ sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests'
 import css_cascade_tool  # noqa: E402  (found through the path set just above)
 import css_tool  # noqa: E402
 from epub_tool import folded  # noqa: E402
+from support import Failure, expect  # noqa: E402
 
 # The limits that epub/document_sheets.h sets.
 MAX_LINKS = 8
@@ -66,15 +67,6 @@ KINDS = ("link for another medium", "link to a file not in the book", "link over
 # The kinds that report that the tool ran out of room, or that a file was
 # damaged: this test does not compute them.
 NOT_WORKED_OUT = ("import over the limit", "sheet over the limit", "sheet read only in part")
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
 
 
 class Stop(Exception):

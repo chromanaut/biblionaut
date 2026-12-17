@@ -29,31 +29,15 @@ usage: controls_viewer.py APP BN_FONT BN_TRACE FONT_DIR WORK_DIR
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
-
-
-def run(command: list, **more) -> subprocess.CompletedProcess:
-    return subprocess.run([str(part) for part in command], capture_output=True, check=False, **more)
-
-
-def log_lines(bn_trace: str, capture: Path) -> list[str]:
-    done = run([bn_trace, capture])
-    return [line.split(" log  ", 1)[1] for line in done.stdout.decode("utf-8", "replace").splitlines()
-            if " log  controls: " in line]
+from support import Failure, expect, log_lines, run, run_application  # noqa: E402
 
 
 ROWS = re.compile(r"^controls: on a page (\d+) by (\d+) px, the sliders' rows run down from (\d+) to (\d+), "
@@ -66,13 +50,10 @@ def run_viewer(app: str, bn_trace: str, image: Path, work: Path, name: str, devi
     """Runs the viewer with `presses`, longer each time, until it has logged `wanted` lines of what it set."""
     lines: list[str] = []
     for seconds in (4, 8, 16):
-        environment = {**os.environ, "BN_CONTROLS": str(image), "BN_DEVICE": device, "BN_DISPLAY_SPEED": "10",
-                       "BN_SERIAL_OUT": str(work / f"{name}.bin"), "BN_INPUT": presses}
-        for variable in ("BN_TEXT", "BN_BOOK", "BN_DISPLAY_OUT"):
-            environment.pop(variable, None)
-        done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
+        done = run_application(app, seconds * 1000, BN_CONTROLS=image, BN_DEVICE=device, BN_DISPLAY_SPEED=10,
+                               BN_SERIAL_OUT=work / f"{name}.bin", BN_INPUT=presses)
         expect(done.returncode == 0, f"the {name} run exited with {done.returncode}: {done.stderr!r}")
-        lines = log_lines(bn_trace, work / f"{name}.bin")
+        lines = log_lines(bn_trace, work / f"{name}.bin", "controls: ")
         if len([line for line in lines if " set to " in line or "back, to nothing" in line]) >= wanted:
             return lines
     raise Failure(f"the {name} run logged too little in time:\n" + "\n".join(lines))
@@ -97,7 +78,7 @@ def main() -> int:
         preset = work / "courier.preset"
         preset.write_text(f"sizes 30\nserif regular {fonts / 'CourierPrime-Regular.ttf'}\ncharacters U+0020-U+007E\n")
         image = work / "courier.bnfn"
-        done = run([bn_font, "build", preset, "--out", image])
+        done = run(bn_font, "build", preset, "--out", image)
         expect(done.returncode == 0, f"bn-font build exited with {done.returncode}: {done.stderr!r}")
 
         # The buttons, on an X4. Light starts at 50, in steps of 5 to 100, and

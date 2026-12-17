@@ -36,7 +36,6 @@ from __future__ import annotations
 import random
 import shutil
 import struct
-import subprocess
 import sys
 import zlib
 from pathlib import Path
@@ -45,7 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 import epub_tool  # noqa: E402  (found through the path set just above)
-from epub_tool import Failure, expect  # noqa: E402
+from support import Failure, expect, run  # noqa: E402
 
 PAGE = 4096
 SECTOR = 512
@@ -910,10 +909,6 @@ def check_characters(tool: str, bundle: Path, number: int, facts: dict, read: di
                     f"{'' if facts['whole'] else ', and more with no room'}{': ' + runs_of(wanted) if wanted else ''}"],
            f"the characters bn-bundle prints of {what}: {said}")
     return wanted
-
-
-def run(tool: str, *arguments) -> subprocess.CompletedProcess:
-    return subprocess.run([tool, *[str(argument) for argument in arguments]], capture_output=True, check=False)
 
 
 def printed(tool: str, bundle: Path, number: int) -> bytes:

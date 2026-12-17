@@ -30,7 +30,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import css_cascade_tool  # noqa: E402
 import css_tool  # noqa: E402
-from css_tool import Failure, expect  # noqa: E402
+from support import Failure, expect  # noqa: E402
 
 LEVELS = 32          # How many open elements the tool keeps.
 MAX_LANGUAGES = 15

@@ -44,23 +44,17 @@ usage: text_viewer.py APP BN_FONT BN_TRACE FONT_DIR NOTO_DIR WORK_DIR
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import struct
-import subprocess
 import sys
 import zlib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
+from support import Failure, expect, log_lines, run, run_application  # noqa: E402
 
 
 # The X4's panel, in its own orientation, and the page in its reading
@@ -96,10 +90,6 @@ a stiff offer
 difficult fjord
 """
 LIGATURE = re.compile(r"^  ((?:U\+[0-9A-F]{4,6} ?){2,3}): glyph \d+, advance \d+$")
-
-
-def run(command: list, **more) -> subprocess.CompletedProcess:
-    return subprocess.run([str(part) for part in command], capture_output=True, check=False, **more)
 
 
 def read_png(path: Path) -> tuple[int, list[list[int]]]:
@@ -139,7 +129,7 @@ def page_of(rows: list[list[int]], lightest: int) -> list[list[int]]:
 def glyph_ink(bn_font: str, image: Path, characters: str) -> dict[tuple[str, int], dict[str, dict]]:
     """For each face of the image, by role and size, what `bn-font info` reports for each character."""
     asked = [f"U+{ord(character):04X}" for character in sorted(set(characters))]
-    done = run([bn_font, "info", image, "--glyphs", *asked])
+    done = run(bn_font, "info", image, "--glyphs", *asked)
     expect(done.returncode == 0, f"bn-font info exited with {done.returncode}: {done.stderr!r}")
     faces: dict[tuple[str, int], dict[str, dict]] = {}
     face = None
@@ -154,12 +144,6 @@ def glyph_ink(bn_font: str, image: Path, characters: str) -> dict[tuple[str, int
             advance, width, height, left, top, ink = (int(number) for number in glyph.groups()[1:])
             face[chr(int(glyph.group(1), 16))] = {"advance": advance, "width": width, "left": left, "ink": ink}
     return faces
-
-
-def log_lines(bn_trace: str, capture: Path) -> list[str]:
-    done = run([bn_trace, capture])
-    return [line.split(" log  ", 1)[1] for line in done.stdout.decode("utf-8", "replace").splitlines()
-            if " log  text: " in line]
 
 
 def glyphs_joined(word: str, ligatures: list[str]) -> int:
@@ -182,9 +166,9 @@ def check_joined(app: str, bn_font: str, bn_trace: str, noto: Path, work: Path) 
     preset = work / "noto.preset"
     preset.write_text(f"sizes 30\nsans regular {noto / 'NotoSans-Regular.ttf'}\ncharacters U+0020-U+007E\n")
     image = work / "noto.bnfn"
-    done = run([bn_font, "build", preset, "--out", image])
+    done = run(bn_font, "build", preset, "--out", image)
     expect(done.returncode == 0, f"bn-font build of Noto Sans exited with {done.returncode}: {done.stderr!r}")
-    done = run([bn_font, "info", image, "--ligatures", "U+0066", "U+0069", "U+006A", "U+006C"])
+    done = run(bn_font, "info", image, "--ligatures", "U+0066", "U+0069", "U+006A", "U+006C")
     expect(done.returncode == 0, f"bn-font info --ligatures exited with {done.returncode}: {done.stderr!r}")
     ligatures = []
     for line in done.stdout.decode("utf-8").splitlines():
@@ -198,13 +182,9 @@ def check_joined(app: str, bn_font: str, bn_trace: str, noto: Path, work: Path) 
     expect(wanted < letters - 8, f"{wanted} glyphs for {letters} letters: the test's words should use more ligatures")
     lines: list[str] = []
     for seconds in (5, 10, 20):
-        environment = {**os.environ, "BN_STORAGE": str(card), "BN_TEXT": str(image),
-                       "BN_SERIAL_OUT": str(work / "joined.bin")}
-        environment.pop("BN_DISPLAY_OUT", None)
-        environment.pop("BN_INPUT", None)
-        done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
+        done = run_application(app, seconds * 1000, BN_STORAGE=card, BN_TEXT=image, BN_SERIAL_OUT=work / "joined.bin")
         expect(done.returncode == 0, f"the desktop application exited with {done.returncode}: {done.stderr!r}")
-        lines = [line for line in log_lines(bn_trace, work / "joined.bin") if line.startswith("text: page ")]
+        lines = log_lines(bn_trace, work / "joined.bin", "text: page ")
         if lines:
             break
     expect(len(lines) == 1, f"the viewer should log one page of joined letters: {lines}")
@@ -246,7 +226,7 @@ def main() -> int:
                           f"sans regular  {fonts / 'CourierPrime-Bold.ttf'}\n"
                           "characters U+0020-U+007E\n")
         image = work / "courier.bnfn"
-        done = run([bn_font, "build", preset, "--out", image])
+        done = run(bn_font, "build", preset, "--out", image)
         expect(done.returncode == 0, f"bn-font build exited with {done.returncode}: {done.stderr!r}")
         glyphs = glyph_ink(bn_font, image, TEXT.replace("\n", " ") + "-")
         serif, bold = glyphs[("serif", SIZES[1])], glyphs[("sans", SIZES[1])]
@@ -270,12 +250,10 @@ def main() -> int:
             for old in work.glob("panel-*.png"):
                 old.unlink()
             presses = ",".join(f"{seconds * 1000 * (step + 1)}:{button}" for step, button in enumerate(buttons))
-            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_TEXT": str(image),
-                           "BN_DISPLAY_OUT": str(work / "panel"), "BN_SERIAL_OUT": str(work / "serial.bin"),
-                           "BN_INPUT": presses}
-            done = run([app, "--run-ms", str(seconds * 1000 * shown)], env=environment)
+            done = run_application(app, seconds * 1000 * shown, BN_STORAGE=work / "card", BN_TEXT=image,
+                                   BN_DISPLAY_OUT=work / "panel", BN_SERIAL_OUT=work / "serial.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the desktop application exited with {done.returncode}: {done.stderr!r}")
-            every = log_lines(bn_trace, work / "serial.bin")
+            every = log_lines(bn_trace, work / "serial.bin", "text: ")
             lines = [line for line in every if line.startswith("text: page ")]
             # A press that came before a page's grays leaves it without them.
             if (len(list(work.glob("panel-*.png"))) >= 2 * shown and len(lines) >= shown and
@@ -371,13 +349,11 @@ def main() -> int:
         # no button.
         legs: list[tuple[str, int]] = []
         for seconds in (8, 20, 60):
-            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_TEXT": str(image),
-                           "BN_TEXT_TOUR": "1", "BN_DISPLAY_SPEED": "20", "BN_SERIAL_OUT": str(work / "tour.bin")}
-            environment.pop("BN_DISPLAY_OUT", None)
-            done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
+            done = run_application(app, seconds * 1000, BN_STORAGE=work / "card", BN_TEXT=image, BN_TEXT_TOUR=1,
+                                   BN_DISPLAY_SPEED=20, BN_SERIAL_OUT=work / "tour.bin")
             expect(done.returncode == 0,
                    f"the desktop application, on a tour, exited with {done.returncode}: {done.stderr!r}")
-            every = log_lines(bn_trace, work / "tour.bin")
+            every = log_lines(bn_trace, work / "tour.bin", "text: ")
             if every and every[-1] == "text: the tour is done.":
                 break
         expect(bool(every) and every[-1] == "text: the tour is done.", f"the tour did not finish: {every}")
@@ -391,8 +367,7 @@ def main() -> int:
         expect(4 <= toured <= 8, f"the tour showed {toured} pages, and two at the most in each of four: {every}")
 
         # A missing image: the application reports it, and runs nothing.
-        environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_TEXT": str(work / "no-such-image.bnfn")}
-        done = run([app, "--run-ms", "100"], env=environment)
+        done = run_application(app, 100, BN_STORAGE=work / "card", BN_TEXT=work / "no-such-image.bnfn")
         expect(done.returncode == 2 and b"BN_TEXT: cannot read" in done.stderr,
                f"a missing fonts image: {done.returncode}, {done.stderr!r}")
 

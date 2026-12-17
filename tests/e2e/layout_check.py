@@ -23,27 +23,17 @@ usage: layout_check.py APP BN_TRACE BN_LINES BN_HYPHEN LAYOUT_TEXT BUILT_IN_TABL
 
 from __future__ import annotations
 
-import os
 import random
 import re
 import shutil
-import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
-
-
-def run(command: list, **more) -> subprocess.CompletedProcess:
-    return subprocess.run([str(part) for part in command], capture_output=True, check=False, **more)
+from support import Failure, expect, log_lines, run, run_application  # noqa: E402
 
 
 # ---- Books ----
@@ -128,27 +118,12 @@ def made_up_book(path: Path, seed: int) -> None:
 
 # ---- What the check and bn-lines report ----
 
-def log_lines(trace_tool: Path, capture: Path) -> list[str]:
-    result = run([trace_tool, capture])
-    expect(result.returncode == 0, f"bn-trace exited with {result.returncode}: {result.stderr!r}")
-    lines = []
-    for line in result.stdout.decode("utf-8", "replace").splitlines():
-        match = re.match(r"\[\s*[\d.]+\] log  (.*)$", line)
-        if match:
-            lines.append(match.group(1))
-    return lines
-
-
-def run_check(app: Path, trace_tool: Path, card: Path, capture: Path) -> list[str]:
+def run_layout_check(app: Path, trace_tool: Path, card: Path, capture: Path) -> list[str]:
     """Runs the check until it has logged its last line, giving it more time after each run in which it has not."""
     lines: list[str] = []
     for milliseconds in (3_000, 12_000, 60_000):
-        capture.unlink(missing_ok=True)
-        environment = dict(os.environ, BN_SERIAL_OUT=str(capture), BN_STORAGE=str(card), BN_LAYOUT_CHECK="1",
-                           BN_DISPLAY_SPEED="20")
-        for other in ("BN_STORAGE_CHECK", "BN_BOOK_CHECK", "BN_BOOK_CHECK_BRIEF"):
-            environment.pop(other, None)
-        result = run([app, "--run-ms", milliseconds], env=environment)
+        result = run_application(app, milliseconds, BN_SERIAL_OUT=capture, BN_STORAGE=card, BN_LAYOUT_CHECK=1,
+                                 BN_DISPLAY_SPEED=20)
         expect(result.returncode == 0, f"the desktop application exited with {result.returncode}: {result.stderr!r}")
         lines = log_lines(trace_tool, capture)
         if any(line.startswith("layout check: the longest step: ") for line in lines):
@@ -179,7 +154,7 @@ def settings_in(lines: list[str]) -> dict[str, dict[str, int]]:
 
 def figures_of(lines_tool: Path, text: Path, table: Path | None) -> dict[str, int]:
     """What bn-lines --figures prints for the file, in the check's terms."""
-    result = run([lines_tool, text, "--figures"] + (["--table", table] if table else []))
+    result = run(lines_tool, text, "--figures", *(["--table", table] if table else []))
     expect(result.returncode == 0, f"bn-lines exited with {result.returncode}: {result.stderr!r}")
     printed = result.stdout.decode()
     pattern = (r"paragraphs (\d+), bytes of text (\d+), lines (\d+), the most in one paragraph \d+\n"
@@ -225,7 +200,7 @@ def main() -> int:
         known = books / "a-known.epub"
         write_book(known, [("notes.xhtml", KNOWN_NOTES), ("second.xhtml", KNOWN_SECOND), ("first.xhtml", KNOWN_FIRST)],
                    ["first.xhtml", "second.xhtml"])
-        made = run([sys.executable, "-I", layout_text, known])
+        made = run(sys.executable, "-I", layout_text, known)
         expect(made.returncode == 0, f"layout-text.py exited with {made.returncode}: {made.stderr.decode()}")
         expect(made.stdout.decode("utf-8") == KNOWN_TEXT,
                f"layout-text.py wrote the known book as:\n{made.stdout.decode('utf-8')!r}\ninstead of:\n"
@@ -234,7 +209,7 @@ def main() -> int:
         unpackaged = work / "unpackaged.epub"
         write_book(unpackaged, [("b.xhtml", xhtml("<p>Bee.</p>")), ("a.xhtml", xhtml("<p>Ay.</p>"))], [],
                    package=False)
-        made = run([sys.executable, "-I", layout_text, unpackaged])
+        made = run(sys.executable, "-I", layout_text, unpackaged)
         expect(made.stdout.decode() == "Bee.\n\nAy.\n",
                f"layout-text.py wrote a book with no package as {made.stdout.decode()!r}")
 
@@ -242,17 +217,18 @@ def main() -> int:
         for seed in range(1, 4):
             made_up_book(books / f"made-up-{seed}.epub", seed)
         text = layout / "paragraphs.txt"
-        made = run([sys.executable, "-I", layout_text, books, "--out", text])
+        made = run(sys.executable, "-I", layout_text, books, "--out", text)
         expect(made.returncode == 0, f"layout-text.py exited with {made.returncode}: {made.stderr.decode()}")
         expect(re.match(r"layout-text: 4 books, 14 documents, \d+ paragraphs, \d+ bytes\n$", made.stderr.decode())
                is not None, f"layout-text.py printed an unexpected summary: {made.stderr.decode()!r}")
         patterns = work / "patterns.txt"
         patterns.write_text(PATTERNS)
         table = layout / "hyphenation.bnhy"
-        packed = run([hyphen_tool, "pack", patterns, "--out", table, "--language", "x-made-up", "--left", 2, "--right", 2])
+        packed = run(hyphen_tool, "pack", patterns, "--out", table, "--language", "x-made-up", "--left", 2,
+                     "--right", 2)
         expect(packed.returncode == 0, f"bn-hyphen failed to pack the patterns: {packed.stderr.decode()}")
 
-        lines = run_check(app, trace_tool, card, capture)
+        lines = run_layout_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)
         expect("layout check: passed." in lines, f"the layout check should pass:\n{everything}")
         said = settings_in(lines)
@@ -278,7 +254,7 @@ def main() -> int:
 
         # Without a table on the card, the check uses the built-in one.
         table.unlink()
-        lines = run_check(app, trace_tool, card, capture)
+        lines = run_layout_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)
         expect("layout check: passed." in lines, f"without a table, the layout check should pass:\n{everything}")
         expect(f"layout check: no table at /layout/hyphenation.bnhy (not found): using the built-in table, "
@@ -296,7 +272,7 @@ def main() -> int:
 
         # Without the text, the check fails, and reports how to make it.
         text.unlink()
-        lines = run_check(app, trace_tool, card, capture)
+        lines = run_layout_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)
         expect("layout check: FAILED. No text at /layout/paragraphs.txt (not found): make it with "
                "tools/layout-text.py." in lines, f"without the text, the layout check should fail:\n{everything}")

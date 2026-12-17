@@ -38,9 +38,8 @@ sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests'
 
 import epub_tool  # noqa: E402
 import segment_tool  # noqa: E402
-from epub_tool import Failure, expect  # noqa: E402
 from font_tool import FontFile  # noqa: E402
-from pages_tool import run  # noqa: E402
+from support import Failure, expect, run  # noqa: E402
 
 # The text of each chapter of each bundle. Latin with punctuation; Greek
 # with polytonic accents; Cyrillic; Chinese, and a mathematical letter

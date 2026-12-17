@@ -39,6 +39,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+from support import Failure, expect  # noqa: E402
+
 TOLERANCE = 0.25  # In pixels: the tolerance that bn-svg flattens to by default.
 # A coordinate is stored in 4096ths and printed to four decimal places.
 NEAR = 0.0004
@@ -49,15 +54,6 @@ NUMBERS_OF = {"m": 2, "l": 2, "h": 1, "v": 1, "c": 6, "s": 4, "q": 4, "t": 2, "a
 
 Point = tuple[float, float]
 Command = tuple  # ("M", x, y), ("L", x, y), ("Q", ...), ("C", ...), ("A", rx, ry, degrees, large, sweep, x, y), ("Z",)
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
 
 
 # ---- A second path-data parser ----

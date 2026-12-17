@@ -34,6 +34,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 from support import Failure, expect  # noqa: E402

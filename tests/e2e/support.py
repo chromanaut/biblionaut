@@ -26,11 +26,13 @@ def expect(condition: bool, message: str) -> None:
 
 def run(*command: object, **options) -> subprocess.CompletedProcess:
     """Runs a program until it exits, and returns its exit code and the bytes it printed. `options` are those of
-    subprocess.run.
+    subprocess.run. Unless the caller supplies an environment, the program inherits no BN_* variables.
 
     An argument may be a path or a number. One of bytes, such as the name of
     a file in a book, which may not be UTF-8, reaches the program unchanged.
     """
+    if options.get("env") is None:
+        options["env"] = environment_with({})
     return subprocess.run([part if isinstance(part, (str, bytes)) else str(part) for part in command],
                           capture_output=True, check=False, **options)
 

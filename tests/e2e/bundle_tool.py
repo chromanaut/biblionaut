@@ -37,7 +37,6 @@ import os
 import posixpath
 import shutil
 import struct
-import subprocess
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
@@ -280,7 +279,7 @@ def compare(tool: str, book: Path, made: Path, contents: list[tuple] | None, con
     fragment and its label (the last two as bytes). `contents_whole` is
     whether those entries are the whole of the book's table.
     """
-    ran = subprocess.run([tool, "make", str(book), str(made), "--written", str(WRITTEN)], capture_output=True, check=False)
+    ran = run(tool, "make", book, made, "--written", WRITTEN)
     if ran.returncode != 0:
         return [f"bn-bundle make ended with {ran.returncode}: {ran.stderr[-160:]!r}"]
     try:
@@ -316,7 +315,7 @@ def compare(tool: str, book: Path, made: Path, contents: list[tuple] | None, con
         if bool(bundle["amiss"] & CONTENTS_NOT_WHOLE) == contents_whole:
             problems.append(f"bn-bundle make: amiss is {bundle['amiss']}, and the book's contents are "
                             f"{'whole' if contents_whole else 'not whole'}")
-    said = subprocess.run([tool, "info", str(made)], capture_output=True, check=False)
+    said = run(tool, "info", made)
     lines = said.stdout.decode("utf-8", "replace").split("\n")[:-1]
     mine = info_lines(bundle)
     if said.returncode != 0 or lines != mine:
@@ -414,8 +413,7 @@ def main() -> int:
                f"the picture book's spine: {bundle['spine']}")
         expect(bundle["contents"] == [(0, 0, b"a place", b"One"), (1, 0, b"", b"A part of it"), (0, None, b"", b"Elsewhere")],
                f"the picture book's contents: {bundle['contents']}")
-        said = subprocess.run([tool, "make", str(work / "pictures.epub"), str(work / "again.bundle"), "--written",
-                               str(WRITTEN)], capture_output=True, check=False).stdout.decode()
+        said = run(tool, "make", work / "pictures.epub", work / "again.bundle", "--written", WRITTEN).stdout.decode()
         expect("pictures=406 pictures_present=360 contents=3 passes=3 amiss=0" in said, "bn-bundle make prints a "
                f"different summary: {said!r}")
         expect((work / "again.bundle").read_bytes() == (work / "pictures.bundle").read_bytes(),
@@ -427,27 +425,26 @@ def main() -> int:
 
         # Without --written, the time is the file's modification time.
         os.utime(books[0], (1_700_000_000, 1_700_000_123))
-        ran = subprocess.run([tool, "make", str(books[0]), str(work / "timed.bundle")], capture_output=True, check=False)
+        ran = run(tool, "make", books[0], work / "timed.bundle")
         expect(ran.returncode == 0, f"bn-bundle make without --written exited with {ran.returncode}")
         expect(read_bundle((work / "timed.bundle").read_bytes())["epub_written"] == 1_700_000_123, "the bundle does "
                "not record the file's modification time")
 
         # A file that is not a book, and files that are not bundles.
         (work / "not-a-book.epub").write_bytes(b"not a ZIP file at all")
-        ran = subprocess.run([tool, "make", str(work / "not-a-book.epub"), str(work / "none.bundle")],
-                             capture_output=True, check=False)
+        ran = run(tool, "make", work / "not-a-book.epub", work / "none.bundle")
         expect(ran.returncode == 1 and b"error: " in ran.stderr, f"a file that is not a book: {ran.returncode} "
                f"{ran.stderr!r}")
-        ran = subprocess.run([tool, "info", str(books[0])], capture_output=True, check=False)
+        ran = run(tool, "info", books[0])
         expect(ran.returncode == 1 and b"not a bundle" in ran.stderr, f"bn-bundle info of an EPUB: {ran.returncode} "
                f"{ran.stderr!r}")
         spoiled = bytearray((work / "pictures.bundle").read_bytes())
         spoiled[4096 + 40] ^= 0x01  # In the spine's table.
         (work / "spoiled.bundle").write_bytes(spoiled)
-        ran = subprocess.run([tool, "info", str(work / "spoiled.bundle")], capture_output=True, check=False)
+        ran = run(tool, "info", work / "spoiled.bundle")
         expect(ran.returncode == 1 and ran.stdout.endswith(b"tables: ok damaged ok ok\n"),
                f"bn-bundle info of a bundle with a damaged table: {ran.returncode} {ran.stdout[-60:]!r}")
-        ran = subprocess.run([tool, "make", str(books[0])], capture_output=True, check=False)
+        ran = run(tool, "make", books[0])
         expect(ran.returncode == 2 and b"usage: " in ran.stderr, f"too few arguments: {ran.returncode}")
 
         # The tool rejects a book whose package needs more memory than an X4's
@@ -458,7 +455,7 @@ def main() -> int:
         for device, made in (("x4", False), ("t5", True), (None, True)):
             bundle = work / f"more-than-an-x4-{device}.bundle"
             ran = run(tool, "make", work / "more-than-an-x4.epub", bundle,
-                      env=environment_with({"BN_DEVICE": device} if device else {}))
+                      env=environment_with({"BN_DEVICE": device}) if device else None)
             if made:
                 expect(ran.returncode == 0 and bundle.exists(), f"bn-bundle make with BN_DEVICE={device}: "
                        f"{ran.stderr!r}")

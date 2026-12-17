@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -27,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 from document_count import write_book, xhtml  # noqa: E402
-from support import Failure, expect  # noqa: E402
+from support import Failure, expect, run  # noqa: E402
 
 # Three blocks, of 16, 17 and 6 characters.
 WHOLE = xhtml("<p>First paragraph.</p>\n<p>Second paragraph.</p>\n<p>Third.</p>\n")
@@ -85,9 +84,8 @@ def main() -> int:
     books.mkdir(parents=True)
 
     def check(bundle_tool: str, pages_tool: str) -> tuple[int, list[str]]:
-        ran = subprocess.run([sys.executable, "-I", script, "--zip", zip_tool, "--xml", xml_tool, "--epub", epub, "--css",
-                              css, "--png", png, "--gif", gif, "--jpeg", jpeg, "--bundle", bundle_tool, "--pages", pages_tool,
-                              str(books)], capture_output=True, check=False, env=os.environ)
+        ran = run(sys.executable, "-I", script, "--zip", zip_tool, "--xml", xml_tool, "--epub", epub, "--css", css,
+                  "--png", png, "--gif", gif, "--jpeg", jpeg, "--bundle", bundle_tool, "--pages", pages_tool, books)
         return ran.returncode, (ran.stdout + ran.stderr).decode("utf-8", "replace").splitlines()
 
     try:

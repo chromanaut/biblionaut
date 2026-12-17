@@ -41,6 +41,7 @@ from pathlib import Path
 
 # This test uses font_tool.py's code that reads a font file and an image,
 # and must leave no compiled copy of that code in the source tree.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 from font_tool import FontFile, read_image  # noqa: E402
 from support import Failure, expect, run  # noqa: E402

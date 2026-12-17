@@ -26,6 +26,7 @@ import zlib
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 from support import Failure, environment_with, expect, run  # noqa: E402
@@ -535,7 +536,7 @@ def books(work: Path) -> list[Path]:
 
 
 def info(tool: str, path: Path, *options: str, device: str | None = None) -> subprocess.CompletedProcess:
-    return run(tool, "info", path, *options, env=environment_with({"BN_DEVICE": device} if device else {}))
+    return run(tool, "info", path, *options, env=environment_with({"BN_DEVICE": device}) if device else None)
 
 
 def main() -> int:
@@ -571,8 +572,7 @@ def main() -> int:
             # Its tables of contents: the one it is read by, and each kind by name.
             for option in (None, "--nav", "--ncx"):
                 expected_toc = toc_reference(path, option[2:] if option else None)
-                result = subprocess.run([tool, "toc", str(path), *([option] if option else [])], capture_output=True,
-                                        check=False)
+                result = run(tool, "toc", path, *([option] if option else []))
                 what = f"{path.name}: bn-epub toc {option or ''}".rstrip()
                 if isinstance(expected_toc, str):
                     expect(result.returncode == 1 and expected_toc.encode() in result.stderr and result.stdout == b"",

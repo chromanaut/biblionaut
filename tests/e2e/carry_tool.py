@@ -32,7 +32,6 @@ from __future__ import annotations
 import random
 import re
 import shutil
-import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -42,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 import segment_tool  # noqa: E402  (found through the path set just above)
-from support import Failure, expect  # noqa: E402
+from support import Failure, expect, run  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parent.parent.parent
 
@@ -202,8 +201,8 @@ def write_book(path: Path, paragraphs: list[Paragraph]) -> None:
         archive.writestr("text/chapter.xhtml", document, zipfile.ZIP_DEFLATED)
 
 
-def run(*command: str) -> None:
-    result = subprocess.run(command, capture_output=True, check=False)
+def run_bundle(*command: object) -> None:
+    result = run(*command)
     expect(result.returncode == 0, f"{command[1:3]} exited with {result.returncode}: {result.stderr[-300:]!r}")
 
 
@@ -353,8 +352,8 @@ def main() -> int:
         book = work / "book.epub"
         write_book(book, paragraphs)
         bundle = work / "book.bundle"
-        run(tool, "make", str(book), str(bundle))
-        run(tool, "import", str(book), str(bundle), "0")
+        run_bundle(tool, "make", book, bundle)
+        run_bundle(tool, "import", book, bundle, "0")
         data = bundle.read_bytes()
         chapter = segment_tool.read_segment(data, segment_tool.record_of(data, 0))
         blocks = chapter["blocks"]

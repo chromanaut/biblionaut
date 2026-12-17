@@ -26,15 +26,15 @@ from __future__ import annotations
 import random
 import re
 import shutil
-import subprocess
 import sys
 import zipfile
 import zlib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
-from support import Failure, expect, log_lines, run_application  # noqa: E402
+from support import Failure, expect, log_lines, run, run_application  # noqa: E402
 
 WORDS = ["the ", "reader ", "turned ", "a ", "page, ", "and ", "then ", "another; ", "night ", "fell ", "quietly.\n"]
 
@@ -171,7 +171,7 @@ def blocks_gone_to(size: int) -> int:
 
 def zip_check(zip_tool: str, path: Path) -> dict[str, int]:
     """What `bn-zip check` reports for a file."""
-    result = subprocess.run([zip_tool, "check", str(path)], capture_output=True, check=False)
+    result = run(zip_tool, "check", path)
     out = result.stdout.decode()
     totals = re.search(r"(\d+) entries, (\d+) failed; (\d+) bytes read from (\d+) in the file", out)
     reads = re.search(r"sd_reads=(\d+) sd_read_bytes=(\d+)", out)
@@ -182,7 +182,7 @@ def zip_check(zip_tool: str, path: Path) -> dict[str, int]:
 
 def xml_check(xml_tool: str, path: Path) -> dict[str, int]:
     """The totals that `bn-xml book` reports for all the XML in a file."""
-    result = subprocess.run([xml_tool, "book", str(path)], capture_output=True, check=False)
+    result = run(xml_tool, "book", path)
     out = result.stdout.decode("utf-8", "replace")
     totals = re.search(r"(\d+) documents, (\d+) failed; (\d+) events, checksum of all ([0-9a-f]{8}); ", out)
     expect(totals is not None, f"bn-xml book {path.name} printed {out[-300:]!r}")
@@ -192,7 +192,7 @@ def xml_check(xml_tool: str, path: Path) -> dict[str, int]:
 
 def epub_info(epub_tool: str, path: Path) -> dict:
     """What `bn-epub info` reports of a book's package, and what reading the package cost."""
-    result = subprocess.run([epub_tool, "info", str(path)], capture_output=True, check=False)
+    result = run(epub_tool, "info", path)
     out = result.stdout.decode("utf-8", "replace")
     expect(result.returncode == 0, f"bn-epub info {path.name} exited with {result.returncode}: {result.stderr!r}")
     said = dict(line.split(": ", 1) for line in out.splitlines() if ": " in line)
@@ -207,7 +207,7 @@ def epub_info(epub_tool: str, path: Path) -> dict:
 def epub_toc(epub_tool: str, path: Path) -> dict:
     """What `bn-epub toc` reports of a book's table of contents, and what reading the package and then the
     table cost."""
-    result = subprocess.run([epub_tool, "toc", str(path)], capture_output=True, check=False)
+    result = run(epub_tool, "toc", path)
     out = result.stdout.decode("utf-8", "replace")
     expect(result.returncode == 0, f"bn-epub toc {path.name} exited with {result.returncode}: {result.stderr!r}")
     said = dict(line.split(": ", 1) for line in out.splitlines() if ": " in line and "\t" not in line)
@@ -221,7 +221,7 @@ def epub_toc(epub_tool: str, path: Path) -> dict:
 def css_sheets(css_tool: str, path: Path) -> dict:
     """The sheets that `bn-css sheets --spine` reports the documents of a book's spine are given, and what finding
     them cost."""
-    result = subprocess.run([css_tool, "sheets", str(path), "--spine"], capture_output=True, check=False)
+    result = run(css_tool, "sheets", path, "--spine")
     out = result.stdout.decode("utf-8", "replace")
     expect(result.returncode == 0,
            f"bn-css sheets --spine {path.name} exited with {result.returncode}: {result.stderr!r}")

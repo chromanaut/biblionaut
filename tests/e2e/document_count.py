@@ -20,7 +20,6 @@ usage: document_count.py CHECK_BOOKS BN_ZIP BN_XML BN_EPUB BN_CSS BN_PNG BN_GIF 
 from __future__ import annotations
 
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -28,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 import epub_tool  # noqa: E402  (found through the path set just above)
-from support import Failure, expect  # noqa: E402
+from support import Failure, expect, run  # noqa: E402
 
 
 def xhtml(body: str, head: str = "<title>None of this is text</title>") -> bytes:
@@ -137,10 +136,9 @@ def main() -> int:
         write_book(work / "long-paragraphs.epub", "Long Paragraphs",
                    [("third", "third.xhtml", page), ("fourth", "fourth.xhtml", page)], ["third", "fourth"],
                    {"third.xhtml": THIRD, "fourth.xhtml": FOURTH})
-        ran = subprocess.run([sys.executable, "-I", script, "--zip", zip_tool, "--xml", xml_tool, "--epub", epub, "--css",
-                              css, "--png", png, "--gif", gif, "--jpeg", jpeg, "--bundle", bundle, "--pages", pages,
-                              "--document-report", str(work)],
-                             capture_output=True, check=False)
+        ran = run(sys.executable, "-I", script, "--zip", zip_tool, "--xml", xml_tool, "--epub", epub, "--css", css,
+                  "--png", png, "--gif", gif, "--jpeg", jpeg, "--bundle", bundle, "--pages", pages,
+                  "--document-report", work)
         said = ran.stdout.decode("utf-8", "replace")
         expect(ran.returncode == 0,
                f"check-books.py exited with {ran.returncode} and printed:\n{said}{ran.stderr.decode()}")

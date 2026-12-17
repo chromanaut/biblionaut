@@ -39,6 +39,7 @@ from pathlib import Path
 # This test uses the code in font_kerning.py and font_tool.py that reads a
 # font file and an image, and must leave no compiled copy of that code in
 # the source tree.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 from font_kerning import Kerning, coverage, quarters, u16  # noqa: E402
 from font_tool import FontFile, read_image  # noqa: E402

@@ -21,6 +21,7 @@ add_library(bn_reader STATIC
   src/chapter_titles.cpp
   src/controls.cpp
   src/controls_viewer.cpp
+  src/desk.cpp
   src/drawing_viewer.cpp
   src/glyph_panel.cpp
   src/gray_rows.cpp
@@ -40,6 +41,7 @@ add_library(bn_reader STATIC
   src/settings_file.cpp
   src/settings_keeper.cpp
   src/shelf_importer.cpp
+  src/shell.cpp
   src/sleep_drawer.cpp
   src/storage_meter.cpp
   src/text_viewer.cpp

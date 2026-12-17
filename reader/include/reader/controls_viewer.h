@@ -10,12 +10,9 @@
 #include "core/display.h"
 #include "core/input.h"
 #include "core/trace_stream.h"
-#include "draw/font.h"
-#include "layout/face_measure.h"
-#include "layout/face_setting.h"
 #include "reader/controls.h"
+#include "reader/desk.h"
 #include "reader/glyph_panel.h"
-#include "reader/menu_drawer.h"
 #include "reader/screen.h"
 
 namespace bn::reader {
@@ -97,7 +94,7 @@ class ControlsViewer final : public Screen {
   std::size_t Shown() const noexcept { return shown_; }
   const RowSpots& Spots() const noexcept { return spots_; }
   // The page laid out last.
-  std::span<const GlyphPanel::Placed> Glyphs() const noexcept { return panel_.Glyphs(); }
+  std::span<const GlyphPanel::Placed> Glyphs() const noexcept { return desk_.panel.Glyphs(); }
 
  private:
   enum class Phase : std::uint8_t {
@@ -113,10 +110,10 @@ class ControlsViewer final : public Screen {
   void Finished() noexcept;
   void Fail() noexcept;
 
-  core::Display& display_;
   core::Clock& clock_;
   core::TraceStream& stream_;
-  core::ByteMap& fontMap_;
+  // What the viewer draws with.
+  Desk desk_;
 
   State state_ = State::kNotStarted;
   Phase phase_ = Phase::kIdle;
@@ -127,12 +124,6 @@ class ControlsViewer final : public Screen {
   bool buttonRow_ = false;
   bool firstShown_ = false;
   std::size_t shown_ = 0;
-
-  draw::FontImage fonts_;
-  layout::FaceMeasure measure_;
-  layout::FaceSetting setting_{fonts_, measure_};
-  MenuDrawer drawer_{setting_, measure_};
-  GlyphPanel panel_;
 
   std::array<Control, 2> sliders_{Control{.value = 50, .most = 100, .step = 5},
                                   Control{.value = 5, .most = 10, .step = 1}};

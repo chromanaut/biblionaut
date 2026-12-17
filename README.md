@@ -160,6 +160,7 @@ Laying out text:
 - [Timing pages on a device](docs/pages-check.md): the pages check.
 - [Fonts](docs/fonts.md): the fonts image, its presets and its reader, and the partition for it.
 - [Actions and menus](docs/menus.md): the actions that a screen responds to, how each device's buttons map to them, and menus of nested lists.
+- [Screens](docs/screens.md): `reader::Shell`, the screen that the application runs for reading books, and `reader::Desk`, which holds the panel and the fonts that the shell's screens draw with.
 - [The text of a screen](docs/screen-text.md): `reader::ScreenText`, which measures and places the text of the reader's own screens: aligned, cut short or broken into lines.
 - [The text viewer](docs/text-viewer.md): the text viewer.
 - [Controls](docs/controls.md): pages of sliders and options that buttons and a finger set, and the controls viewer that shows one.

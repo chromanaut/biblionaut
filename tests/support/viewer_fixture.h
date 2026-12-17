@@ -40,6 +40,7 @@
 #include "reader/book_importer.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
+#include "reader/desk.h"
 #include "reader/menu_drawer.h"
 #include "reader/settings_file.h"
 #include "storage_fakes.h"
@@ -389,9 +390,13 @@ struct Fixture {
     Settle();
   }
   void Start() {
+    // Each goes before what it refers to.
+    viewer.reset();
+    desk.reset();
     map = pages == 0 ? std::make_unique<bn::core::MemoryByteMap>(image)
                      : std::make_unique<bn::core::MemoryByteMap>(image, kPageBytes, pages);
-    viewer = std::make_unique<BookViewer>(planes, clock, storage, stream, *map, defaultLanguage, margin,
+    desk = std::make_unique<bn::reader::Desk>(planes, clock, *map);
+    viewer = std::make_unique<BookViewer>(*desk, clock, storage, stream, defaultLanguage, margin,
                                           budget ? *budget : bn::epub::kBudgetWithoutPsram);
     if (tour) {
       viewer->Tour();
@@ -669,6 +674,7 @@ struct Fixture {
   SteppingClock clock;
   FakeDisplay display;
   bn::hw::PlanePanel planes{display, clock};
+  std::unique_ptr<bn::reader::Desk> desk;
   std::unique_ptr<BookViewer> viewer;
 };
 

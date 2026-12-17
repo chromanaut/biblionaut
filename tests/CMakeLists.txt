@@ -274,6 +274,7 @@ bn_add_unit_test(reader_tests
     unit/reader/card_paths_test.cpp
     unit/reader/controls_test.cpp
     unit/reader/controls_viewer_test.cpp
+    unit/reader/desk_test.cpp
     unit/reader/drawing_viewer_test.cpp
     unit/reader/glyph_panel_test.cpp
     unit/reader/gray_rows_test.cpp
@@ -290,6 +291,7 @@ bn_add_unit_test(reader_tests
     unit/reader/settings_file_test.cpp
     unit/reader/settings_keeper_test.cpp
     unit/reader/shelf_importer_test.cpp
+    unit/reader/shell_test.cpp
     unit/reader/sleep_drawer_test.cpp
     unit/reader/text_viewer_test.cpp
   LIBS bn_reader bn_hw)

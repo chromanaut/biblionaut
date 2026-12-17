@@ -23,9 +23,9 @@
 #include "hw/platform.h"
 #include "partition_check.h"
 #include "reader/app.h"
-#include "reader/book_viewer.h"
 #include "reader/controls_viewer.h"
 #include "reader/drawing_viewer.h"
+#include "reader/shell.h"
 #include "reader/text_viewer.h"
 #include "reader/viewers.h"
 #include "window_check.h"
@@ -56,8 +56,8 @@ static_assert(sizeof(bn::checks::StorageCheck) <= kMostInOnePiece,
               "the storage check is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::checks::PowerCheck) <= kMostInOnePiece,
               "the power check is larger than the largest block the heap can allocate");
-static_assert(sizeof(bn::reader::BookViewer) <= kMostInOnePiece,
-              "the book viewer is larger than the largest block the heap can allocate");
+static_assert(sizeof(bn::reader::Shell) <= kMostInOnePiece,
+              "the shell with the book viewer is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::reader::TextViewer) <= kMostInOnePiece,
               "the text viewer is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::reader::ControlsViewer) <= kMostInOnePiece,

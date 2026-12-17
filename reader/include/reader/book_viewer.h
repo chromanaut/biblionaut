@@ -564,7 +564,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::size_t ImportsAheadAbandoned() const noexcept { return aheadAbandoned_; }
   // Whether the viewer is counting the pages of the chapter shown now, for
   // the line below a page.
-  bool Counting() const noexcept { return CountWanted(); }
+  bool Counting() const noexcept {
+    Goal before;
+    return NextAheadWork(before) == AheadWork::kCount;
+  }
   // Why the last book that the viewer could not open failed to open.
   NotOpened WhyNotOpened() const noexcept { return whyNotOpened_; }
   // How many pages the panel has fully shown, and how many places the shelf has
@@ -778,13 +781,24 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // kept pages have it, and returns true; otherwise filled up, or the chapter
   // before at its end, and returns false.
   bool PreviousGoal(Goal& goal) const noexcept;
+  // The work that the viewer does ahead of a press, for the page shown, in the
+  // order in which it does it: laying out the page after, drawing it, counting
+  // the chapter's pages, and laying out the page before. Each kind waits
+  // until the kinds before it are done or not wanted, and importing a chapter
+  // ahead waits until all of them are (ImportAheadWanted()). NextAheadWork()
+  // returns the kind that is next, with the page before's goal in `before`
+  // for kLayOutBefore, and is the only place that puts them in that order.
+  enum class AheadWork : std::uint8_t { kNone, kLayOutAfter, kDrawAfter, kCount, kLayOutBefore };
+  AheadWork NextAheadWork(Goal& before) const noexcept;
   // Whether the finder should lay out the page after the one shown ahead now.
   bool AheadWanted() const noexcept;
-  // Whether the finder should lay out the page before the one shown ahead now,
-  // and that page's goal.
+  // Whether the finder should lay out the page before the one shown ahead,
+  // and that page's goal; whatever the work before it, which NextAheadWork()
+  // puts first.
   bool BeforeWanted(Goal& goal) const noexcept;
   // CountWanted() returns whether the viewer should count the pages of the
-  // chapter shown now, and CountStep() counts them for a turn, until `until`.
+  // chapter shown, whatever the work before it, which NextAheadWork() puts
+  // first; and CountStep() counts them for a turn, until `until`.
   bool CountWanted() const noexcept;
   void CountStep(std::uint64_t until) noexcept;
   // Lays out the page shown again as it was laid out, to draw and show it with

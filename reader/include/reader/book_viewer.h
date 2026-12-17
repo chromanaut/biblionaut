@@ -363,6 +363,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     kBookNotImported,  // The book has no bundle that the viewer can use, and it could not make one now.
     kBookNotOpened,    // The viewer cannot open the book, or show its page (NotOpened holds the reason).
     kNoBooks,          // The folder has no books.
+    kListFailed,       // The shelf could not read the books folder.
     kNoCard,           // There is no memory card that storage could start.
   };
 
@@ -849,9 +850,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Shows the note that the viewer cannot open the book, or show its page, for
   // the reason `plain`, which the note states; the log states `why`.
   void NotOpenedNote(NotOpened plain, std::string_view why) noexcept;
-  // Shows the note that the folder has no books, or, where the shelf's
-  // listing returned `listed` kAbsent, that there is no memory card, and logs
-  // which.
+  // Shows and logs why the shelf lists no books. Closing the menu retries
+  // the listing for an empty folder, a missing card or a read error.
   void ShowNoBooks(core::StorageStatus listed) noexcept;
   // Starts storage again, which finds a card that someone has put in, or taken
   // out and put back, and changes nothing while the card that was there still

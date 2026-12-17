@@ -1894,26 +1894,34 @@ void BookViewer::NotOpenedNote(NotOpened plain, std::string_view why) noexcept {
 
 void BookViewer::ShowNoBooks(core::StorageStatus listed) noexcept {
   LogLine line;
-  const bool noCard = listed == core::StorageStatus::kAbsent;
-  if (noCard) {
+  if (listed == core::StorageStatus::kAbsent) {
     line.Text("book: there is no memory card");
-  } else {
+    note_ = Note::kNoCard;
+    noteTitle_ = "No memory card";
+    noteText_ = "Put in a memory card with EPUB files in its ";
+    noteText_ += kFolder.substr(1);
+    noteText_ += " folder, then open and close the menu.";
+  } else if (listed == core::StorageStatus::kOk || listed == core::StorageStatus::kNotFound) {
     line.Text("book: ").Text(kFolder).Text(" holds no book");
     if (listed != core::StorageStatus::kOk) {
       line.Text(" (").Text(core::StorageStatusName(listed)).Text(")");
     }
+    note_ = Note::kNoBooks;
+    noteTitle_ = "No books";
+    noteText_ = "Copy EPUB files to the ";
+    noteText_ += kFolder.substr(1);
+    noteText_ += " folder on the memory card, then open and close the menu.";
+  } else {
+    line.Text("book: cannot list ").Text(kFolder).Text(" (").Text(core::StorageStatusName(listed)).Text(")");
+    note_ = Note::kListFailed;
+    noteTitle_ = "Cannot read books folder";
+    noteText_ = "Check the memory card, then open and close the menu to try again.";
   }
   stream_.SendText(line.View());
-  note_ = noCard ? Note::kNoCard : Note::kNoBooks;
   noteReason_ = 0;
   page_ = layout::ChapterPage{};
   hasPage_ = false;
   needsShow_ = false;
-  noteTitle_ = noCard ? "No memory card" : "No books";
-  noteText_ = noCard ? "Put in a memory card with EPUB files in its " : "Copy EPUB files to the ";
-  noteText_ += kFolder.substr(1);
-  noteText_ += noCard ? " folder" : " folder on the memory card";
-  noteText_ += ", then open and close the menu.";
   DrawAndShowNote();
 }
 
@@ -2870,8 +2878,10 @@ void BookViewer::Finished() noexcept {
   needsShow_ = false;
   LogLine line;
   if (note_ == Note::kBookNotImported || note_ == Note::kBookNotOpened || note_ == Note::kNoBooks ||
-      note_ == Note::kNoCard) {
-    if (note_ == Note::kNoBooks) {
+      note_ == Note::kNoCard || note_ == Note::kListFailed) {
+    if (note_ == Note::kListFailed) {
+      line.Text("book: the note that the viewer cannot list ").Text(kFolder);
+    } else if (note_ == Note::kNoBooks) {
       line.Text("book: the note that there are no books in ").Text(kFolder);
     } else if (note_ == Note::kNoCard) {
       line.Text("book: the note that there is no memory card");

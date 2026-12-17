@@ -13,7 +13,6 @@
 #include <string_view>
 #include <vector>
 
-#include "core/slot_file.h"
 #include "core/storage.h"
 #include "draw/font.h"
 #include "epub/import_reason.h"
@@ -21,7 +20,6 @@
 #include "layout/chapter_hyphenators.h"
 #include "layout/hyphenator.h"
 #include "layout/reading_choices.h"
-#include "reader/card_paths.h"
 #include "reader/log_line.h"
 #include "reader/page_pictures.h"
 #include "reader/settings_file.h"
@@ -267,47 +265,18 @@ std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
   if (tour_) {
     return std::nullopt;
   }
-  const std::expected<ReaderSettings, core::SlotStatus> read = settingsFile_.Read(kSettingsPath);
-  if (!read) {
-    if (read.error() == core::SlotStatus::kStoreFailed) {
-      LogLine line;
-      line.Text("book: the viewer could not read its settings (")
-          .Text(core::StorageStatusName(settingsFile_.StoreStatus()))
-          .Text(")");
-      stream_.SendText(line.View());
-    } else {
-      // The card has no settings, so there are none to keep.
-      settingsKnown_ = true;
-    }
+  const std::optional<ReaderSettings> kept = keeper_.Read();
+  if (!kept) {
     return std::nullopt;
   }
-  settingsKnown_ = true;
-  settingsSaved_ = *read;
-  choices_.kind = read->kind;
-  sleepScreen_ = read->sleepScreen;
-  // The settings keep the light's position even on a device without a
-  // light, for a card that moves between devices.
-  lightKept_ = read->light;
-  if (lightKept_ && light_ != nullptr) {
-    light_->Set(core::LightAt(*lightKept_));
+  choices_.kind = kept->kind;
+  if (!keeper_.JustificationGiven()) {
+    choices_.justification = kept->justification;
   }
-  if (!justificationGiven_) {
-    choices_.justification = read->justification;
+  if (kept->light && light_ != nullptr) {
+    light_->Set(core::LightAt(*kept->light));
   }
-  LogLine line;
-  line.Text("book: its settings are read: size ")
-      .Number(std::size_t{read->sizeStep} + 1)
-      .Text(" of the image's, the ")
-      .Text(BookMenu::KindName(read->kind))
-      .Text(", ")
-      .Text(layout::JustificationName(read->justification))
-      .Text("; asleep, ")
-      .Text(SleepScreenName(read->sleepScreen));
-  if (read->light) {
-    line.Text("; the light at ").Number(*read->light);
-  }
-  stream_.SendText(line.View());
-  return *read;
+  return kept;
 }
 
 bool BookViewer::ChooseKept(const std::optional<ReaderSettings>& kept) noexcept {
@@ -355,13 +324,6 @@ ReaderSettings BookViewer::Settings() const {
   settings.sizeStep = static_cast<std::uint8_t>(std::min<std::size_t>(step < steps.size() ? step : 0, 255));
   settings.kind = choices_.kind;
   settings.justification = choices_.justification;
-  if (justificationGiven_) {
-    // An alignment that Justify() chose is for this run: the settings keep
-    // their own, or left where they had none.
-    settings.justification = settingsSaved_ ? settingsSaved_->justification : layout::Justification::kRagged;
-  }
-  settings.sleepScreen = sleepScreen_;
-  settings.light = lightKept_;
   if (shelf_.Book() < shelf_.Names().size()) {
     (void)settings.SetBook(shelf_.EpubPath());
   }
@@ -371,36 +333,11 @@ ReaderSettings BookViewer::Settings() const {
 void BookViewer::SaveSettings() noexcept {
   settingsDue_ = false;
   // On a tour, and with no book listed, the viewer keeps the settings as
-  // they are: with no card, the settings would name no book. Nor does it
-  // save the first book and size over settings that it could not read.
-  if (tour_ || state_ == State::kNotStarted || shelf_.Names().empty() || !settingsKnown_) {
+  // they are: with no card, the settings would name no book.
+  if (tour_ || state_ == State::kNotStarted || shelf_.Names().empty()) {
     return;
   }
-  const ReaderSettings settings = Settings();
-  if (settingsSaved_ && *settingsSaved_ == settings) {
-    return;
-  }
-  const std::uint64_t began = clock_.NowUs();
-  if (!settingsFolderMade_) {
-    const core::StorageStatus made = core::MakeDirectories(storage_, kReaderFolder);
-    settingsFolderMade_ = made == core::StorageStatus::kOk || made == core::StorageStatus::kExists;
-  }
-  const core::SlotStatus status = settingsFile_.Write(kSettingsPath, settings);
-  LogLine line;
-  if (status != core::SlotStatus::kOk) {
-    // The viewer tries again when it next saves.
-    settingsFolderMade_ = false;
-    line.Text("book: the viewer could not save its settings (")
-        .Text(core::SlotStatusName(status))
-        .Text(", ")
-        .Text(core::StorageStatusName(settingsFile_.StoreStatus()))
-        .Text(")");
-    stream_.SendText(line.View());
-    return;
-  }
-  settingsSaved_ = settings;
-  line.Text("book: its settings are saved, in ").Number((clock_.NowUs() - began) / 1000).Text(" ms");
-  stream_.SendText(line.View());
+  keeper_.Save(Settings());
 }
 
 void BookViewer::SaveWhereLeft() noexcept {
@@ -770,7 +707,7 @@ bool BookViewer::TakeAsked() noexcept {
           return true;
         }
         std::size_t book = shelf_.Names().size() > shelf_.Book() ? shelf_.Book() : 0;
-        if (!settingsKnown_) {
+        if (!keeper_.Known()) {
           // The viewer could not read its settings as it started, as when
           // the card was out: it reads them now, and opens the book they
           // name in their size, typeface and alignment.
@@ -1671,7 +1608,7 @@ void BookViewer::BeginSleep() noexcept {
   waitingCount_ = 0;
   asked_ = Asked::kNothing;
   pressAsked_ = {};
-  switch (sleepScreen_) {
+  switch (keeper_.SleepScreenChosen()) {
     case SleepScreen::kBand:
       if (bandRedrawing_) {
         // The viewer began drawing the page shown again for the band, and
@@ -3250,7 +3187,7 @@ BookMenu::Chosen BookViewer::MenuChosen() const noexcept {
           .size = setting_.Size(),
           .sizes = setting_.Steps(),
           .justification = choices_.justification,
-          .sleepScreen = sleepScreen_,
+          .sleepScreen = keeper_.SleepScreenChosen(),
           .books = shelf_.Names(),
           .book = shelf_.Book(),
           .entries = contents_.Reading() ? shelf_.Bundle().Book().contents : contents_.Count(),
@@ -3264,9 +3201,7 @@ void BookViewer::MenuChooseSize(std::uint16_t size) noexcept {
     choices_.size = size;
     static_cast<void>(ChooseSetting());
   }
-  // What the reader chooses is kept, even over settings that the viewer
-  // could not read.
-  settingsKnown_ = true;
+  keeper_.Chosen();
 }
 
 bool BookViewer::MenuChooseKind(draw::FaceRole kind) noexcept {
@@ -3283,15 +3218,12 @@ bool BookViewer::MenuChooseKind(draw::FaceRole kind) noexcept {
     stream_.SendText(line.View());
     return false;
   }
-  settingsKnown_ = true;
+  keeper_.Chosen();
   return true;
 }
 
 void BookViewer::MenuChooseJustification(layout::Justification justification) noexcept {
-  // The settings keep the alignment that the reader chooses, in place of
-  // their own, even where Justify() chose one.
-  settingsKnown_ = true;
-  justificationGiven_ = false;
+  keeper_.ChooseJustification();
   if (justification != choices_.justification) {
     // Where lines break is the same however they are justified.
     choices_.justification = justification;
@@ -3306,19 +3238,19 @@ void BookViewer::MenuChooseJustification(layout::Justification justification) no
 }
 
 void BookViewer::MenuChooseSleepScreen(SleepScreen screen) noexcept {
-  settingsKnown_ = true;
-  if (screen != sleepScreen_) {
-    sleepScreen_ = screen;
+  const bool changed = screen != keeper_.SleepScreenChosen();
+  keeper_.ChooseSleepScreen(screen);
+  if (changed) {
     // Nothing on the page changes, so the viewer saves the choice with the
     // page that it shows again as the menu closes.
     LogLine line;
-    line.Text("book: sleep screen chosen: ").Text(SleepScreenName(sleepScreen_));
+    line.Text("book: sleep screen chosen: ").Text(SleepScreenName(screen));
     stream_.SendText(line.View());
   }
 }
 
 void BookViewer::MenuChooseBook(std::size_t index) noexcept {
-  settingsKnown_ = true;
+  keeper_.Chosen();
   asked_ = Asked::kBook;
   bookAsked_ = index;
 }
@@ -3382,12 +3314,7 @@ bool BookViewer::MenuChooseEntry(std::size_t index) noexcept {
   return true;
 }
 
-void BookViewer::MenuKeepLight(std::uint8_t position) noexcept {
-  // The settings keep where the reader left the light, even over settings
-  // that the viewer could not read.
-  lightKept_ = position;
-  settingsKnown_ = true;
-}
+void BookViewer::MenuKeepLight(std::uint8_t position) noexcept { keeper_.ChooseLight(position); }
 
 bool BookViewer::ChooseSetting() noexcept {
   // Every face held is of the previous size or kind: the panel is at rest, so

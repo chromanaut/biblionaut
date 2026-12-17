@@ -177,11 +177,12 @@ class PictureMaker {
   enum class Phase : std::uint8_t { kIdle, kHeader, kMaking };
 
   // Between the picture's reader and the scaler: accepts each row that the
-  // reader outputs.
-  class Taken final : public RowSink {
+  // reader outputs, whole, or from the PNG reader a part at a time.
+  class Taken final : public RowSink, public RowPieceSink {
    public:
     explicit Taken(PictureMaker& maker) noexcept : maker_(maker) {}
     void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override;
+    void RowPiece(std::uint32_t y, std::uint32_t x, std::span<const std::uint8_t> gray) noexcept override;
 
    private:
     PictureMaker& maker_;

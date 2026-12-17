@@ -145,14 +145,16 @@ class Pieces final : public bn::core::ByteSource {
   std::size_t taken_ = 0;
 };
 
-// Keeps the rows, and their checksum.
-class Rows final : public bn::draw::RowSink {
+// Keeps the rows, and their checksum: a part at a time from PngReader, or whole
+// from the scaler.
+class Rows final : public bn::draw::RowSink, public bn::draw::RowPieceSink {
  public:
   explicit Rows(bool keep) : keep_(keep) {}
 
-  void Row(std::uint32_t /*y*/, std::span<const std::uint8_t> gray) noexcept override {
+  void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override { RowPiece(y, 0, gray); }
+  void RowPiece(std::uint32_t /*y*/, std::uint32_t x, std::span<const std::uint8_t> gray) noexcept override {
     crc_ = bn::core::Crc32(gray, crc_);
-    width_ = gray.size();
+    width_ = x + gray.size();
     if (keep_) {
       pixels_.insert(pixels_.end(), gray.begin(), gray.end());
     }
@@ -265,7 +267,7 @@ Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, Size ask
   std::vector<std::uint32_t> sums(Scaler::SumsFor(scaledWidth));
   std::vector<std::uint8_t> scaledRow(scaledWidth);
   Scaler scaler(sums, scaledRow);
-  bn::draw::RowSink* sink = &rows;
+  bn::draw::RowPieceSink* sink = &rows;
   if (result.scaled.Asked()) {
     const ScaleStatus begun =
         scaler.Begin(result.header.width, result.header.height, result.scaled.width, result.scaled.height, rows);

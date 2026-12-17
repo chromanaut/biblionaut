@@ -33,8 +33,9 @@
 //   - no step reads more from its source than MostInputPerStep(), and
 //     reading the header alone reads the signature and the header chunk and
 //     no more;
-//   - rows arrive in order, each as wide as the picture, no more of them
-//     than it is high, and a picture is complete only with all of them;
+//   - rows arrive in order, each in pieces from its left that add up to the
+//     picture's width within one step, no more of them than it is high, and a
+//     picture is complete only with all of them;
 //   - the PNG reader reports no room only when the room is less than
 //     RowBytesFor() the header, and reports a picture as interlaced only
 //     when it is;
@@ -135,20 +136,26 @@ std::vector<std::uint8_t> Prepare(std::span<const std::uint8_t> file, bool plain
 
 // Keeps the rows, and checks them against what the PNG reader promises
 // about them.
-class Rows final : public bn::draw::RowSink {
+class Rows final : public bn::draw::RowPieceSink {
  public:
   explicit Rows(const PngReader& reader) : reader_(reader) {}
 
-  void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override {
+  void RowPiece(std::uint32_t y, std::uint32_t x, std::span<const std::uint8_t> gray) noexcept override {
     BN_FUZZ_CHECK(reader_.HeaderKnown(), "a row was given before the header was known");
     BN_FUZZ_CHECK(y == count, "a row was given out of its order");
     BN_FUZZ_CHECK(y < reader_.Header().height, "more rows were given than the picture has");
-    BN_FUZZ_CHECK(gray.size() == reader_.Header().width, "a row was given that is not as wide as the picture");
+    BN_FUZZ_CHECK(x == across, "a piece of a row was given out of its order");
+    BN_FUZZ_CHECK(!gray.empty() && gray.size() <= reader_.Header().width - x, "a piece of a row passes the row's end");
     pixels.insert(pixels.end(), gray.begin(), gray.end());
-    ++count;
+    across += static_cast<std::uint32_t>(gray.size());
+    if (across == reader_.Header().width) {
+      across = 0;
+      ++count;
+    }
   }
 
   std::uint32_t count = 0;
+  std::uint32_t across = 0;  // How much of the next row was given.
   std::vector<std::uint8_t> pixels;
 
  private:
@@ -196,6 +203,7 @@ Reading ReadWith(std::span<const std::uint8_t> file, std::size_t piece, std::uin
   reading.rows = reader.RowsGiven();
   reading.gray = std::move(sink.pixels);
   BN_FUZZ_CHECK(reading.rows == sink.count, "the count of rows given is not the rows given");
+  BN_FUZZ_CHECK(sink.across == 0, "a step gave part of a row without the rest");
   if (reading.leftOff) {
     return reading;
   }

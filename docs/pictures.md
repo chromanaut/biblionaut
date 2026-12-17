@@ -5,13 +5,15 @@ A decoder for each format produces rows of 8-bit gray, the scaler ([Scaling](#sc
 `PngReader` (`draw/png.h`) is the first decoder, `JpegReader` (`draw/jpeg.h`, [JPEG](#jpeg)) is the second, and `GifReader` (`draw/gif.h`, [GIF](#gif)) is the third.
 The picture maker ([Making a picture](#making-a-picture)) combines them.
 The drawing viewer uses these pieces to show the PNG, JPEG and GIF files on its card ([Drawings and pictures on the panel](drawing-viewer.md)), and the book viewer uses them to show a book's pictures ([Page pictures](page-pictures.md)).
-The pieces pass rows to one another through one interface, `RowSink` (`draw/row_sink.h`).
+The pieces pass rows to one another through one interface, `RowSink`, except that the PNG reader, which has no room for a whole row of gray, passes a row a part at a time through another, `RowPieceSink` (both in `draw/row_sink.h`).
 
 ## PNG
 
 `PngReader` reads a picture from a `ByteSource`, such as an entry of the ZIP file, a piece at a time, and never holds the whole picture in memory.
-It reads the header first and then the rows, top first, and passes each row to a `RowSink` as soon as the row is complete.
-It keeps only the row being decoded and the row above it, which PNG's filters refer back to.
+It reads the header first and then the rows, top first, and passes each row to a `RowPieceSink`, up to 1,024 pixels at a time, as soon as the row is complete.
+It keeps one row.
+PNG's filters refer back to the row above the one being decoded, and each decoded byte takes the place of the byte above it.
+Only the filter of the next pixel still refers to that byte, so the PNG reader keeps the bytes of one pixel besides.
 
 - **Supported pictures**: every kind of picture PNG has.
   Grayscale at 1, 2, 4, 8 and 16 bits per sample; truecolor (RGB), grayscale with alpha, and truecolor with alpha (RGBA) at 8 and 16 bits; indexed color from a palette at 1, 2, 4 and 8 bits.
@@ -34,15 +36,16 @@ It keeps only the row being decoded and the row above it, which PNG's filters re
   A chunk's CRC follows its data, so by the time the PNG reader finds that a data chunk's CRC is wrong, it has already passed on the rows decoded from that chunk.
   The PNG reader does not check the checksum that zlib puts at the end of the compressed data.
   By then the inflater has already read it, because the inflater reads ahead, and every byte of the data has passed a chunk's CRC check.
-- **Memory**: the inflater's 32 KB window and room for two rows, both supplied by the caller.
-  A row needs the larger of two sizes: its bytes with the filter-type byte in front of them, and its gray output at one byte per pixel (`PngReader::RowBytesFor()`).
-  The rows of the widest PNG picture in `corpus/` need 11,202 bytes ([Real books](real-books.md)).
+- **Memory**: the inflater's 32 KB window, and room for a row's bytes and for 1 KB more, both supplied by the caller (`PngReader::RowBytesFor()`).
+  The inflater puts the row's next bytes in that kilobyte, and once the row is complete, the PNG reader converts the row's pixels to gray there, a part at a time.
+  A row shorter than 1 KB needs only as much again as its own bytes and the filter-type byte in front of them.
+  The rows of the widest PNG picture in `corpus/` need 6,624 bytes ([Real books](real-books.md)).
   So 16 KB holds the rows of every PNG picture in `corpus/`.
-  The object itself is 3,048 bytes on the device, most of it the inflater.
+  The object itself is 3,068 bytes on the device, most of it the inflater.
   Reading only the header needs no window and no rows, and reads 33 bytes of the file.
 - **Work per call**: each call of `Step()` does one of the following things.
   It reads the PNG signature, the start of a chunk, or up to 1 KB of a chunk.
-  Or it requests up to 1 KB of a row from the inflater, once; if that completes the row, the PNG reader reverses the row's filter, converts the row to gray and passes it on.
+  Or it requests up to 1 KB of a row from the inflater, once, and reverses the row's filter for those bytes; if that completes the row, the PNG reader converts the row to gray and passes it on.
   The inflater's own bound limits the compressed bytes that the inflater consumes.
   Chunk boundaries lie between those bytes: a picture's data may be split into `IDAT` chunks of any length, down to one byte, and the PNG reader skips up to two consecutive empty `IDAT` chunks.
   No encoder writes an empty `IDAT` chunk, and the PNG reader rejects three consecutive empty `IDAT` chunks as invalid data.
@@ -66,35 +69,36 @@ With `--out`, it writes the rows to a PGM file for viewing.
 For the logo of a book from Standard Ebooks:
 
 ```
-ok 0dd98f59 342 218 gray+alpha 8 218 1370 0 0
+ok 0dd98f59 342 218 gray+alpha 8 218 1369 0 0
 ok 342 218 gray+alpha 8 0 33
 ```
 
 With a kilobyte for its rows:
 
 ```
-no-room 00000000 342 218 gray+alpha 8 0 1370 0 0
+no-room 00000000 342 218 gray+alpha 8 0 1369 0 0
 ```
 
 Scaled to the panel's width, where the checksum and the row count are those of the scaled picture:
 
 ```
-ok 63611f11 342 218 gray+alpha 8 306 1370 0 0 scaled 480 306
+ok 63611f11 342 218 gray+alpha 8 306 1369 0 0 scaled 480 306
 ```
 
 `book` prints the same line for every PNG in the book, followed by its name, and then a line of totals.
 For *Pride and Prejudice*, in `corpus/`:
 
 ```
-ok 0dd98f59 342 218 gray+alpha 8 218 1370 0 0 epub/images/logo-2x.png
-ok 3cffcd3b 220 140 gray+alpha 8 140 882 0 0 epub/images/logo.png
-ok 4e9b3d89 2800 880 gray+alpha 8 880 11202 0 0 epub/images/titlepage-2x.png
-ok c2934a08 1400 440 gray+alpha 8 440 5602 0 0 epub/images/titlepage.png
-png_files=4 png_failed=0 png_bytes=97941 png_pixels=3185356 png_most_room=11202
+ok 0dd98f59 342 218 gray+alpha 8 218 1369 0 0 epub/images/logo-2x.png
+ok 3cffcd3b 220 140 gray+alpha 8 140 881 0 0 epub/images/logo.png
+ok 4e9b3d89 2800 880 gray+alpha 8 880 6624 0 0 epub/images/titlepage-2x.png
+ok c2934a08 1400 440 gray+alpha 8 440 3824 0 0 epub/images/titlepage.png
+png_files=4 png_failed=0 png_bytes=97941 png_pixels=3185356 png_most_room=6624
 ```
 
 The unit tests use zlib to build pictures of every kind and bit depth with every filter type (`tests/support/png_builder.h`).
 They compare `PngReader`'s output with the gray that each pixel should have, computed one pixel at a time from its samples.
+They read rows longer than 2 KB of every kind with each filter, so that the pieces in which `PngReader` decodes a row begin and end inside pixels.
 They then corrupt the pictures in each way that the PNG reader checks for, and hold every step to its bound, including a picture whose data is stored one byte per chunk.
 An end-to-end test (`tests/e2e/png_tool.py`) compares `bn-png` with an independent Python decoder that uses Python's zlib.
 It checks 400 randomly generated pictures, on which every line must match, and 600 corrupted ones.
@@ -325,7 +329,7 @@ It holds the result to what the readers report for the same file read whole.
 ## Scaling
 
 `Scaler` (`draw/scale.h`) resizes a picture one row at a time.
-It is a `RowSink`, so a decoder passes rows to it as it decodes them, and it passes the rows of the resized picture to another `RowSink`.
+It is a `RowSink` and a `RowPieceSink`, so a decoder passes rows to it as it decodes them, whole or a part at a time, and it passes the rows of the resized picture to another `RowSink`.
 It keeps only what the rows still to come need: at most two rows of the new width.
 
 - **Downscaling**: each new pixel is the average of the old pixels it covers, each weighted by how much of it is covered (an area-weighted box filter).
@@ -407,7 +411,7 @@ Make(source, width, height, levels, sink); while (Step()) {}
 - **Memory**: supplied by the caller (`PictureMaker::Memory`).
   It holds PNG's 32 KB window, which also holds a GIF's 16 KB of LZW tables, and the room for a picture's rows as they are decoded.
   For the widest picture to be made, it also holds the scaler's nine bytes per pixel, a row of a byte per pixel, and the ditherer's two rows of 16-bit values.
-  The object holds the three decoders, the scaler and the ditherer: 13,352 bytes on the device.
+  The object holds the three decoders, the scaler and the ditherer: 13,432 bytes on the device.
 - **Work per call**: `Step()` outputs one row of the picture at its new size, scaled and dithered, if one is ready.
   Otherwise it steps the decoder once.
   That step consumes at most `MostInputPerStep()` from the decoder's source and produces at most one row, which the scaler accepts as it comes.

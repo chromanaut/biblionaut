@@ -55,7 +55,7 @@ namespace bn::reader {
 // making one that the cache does not have about 106 KB more: the EPUB's
 // 4 KB block and the ZIP reader's 32 KB window, PNG's 32 KB window (which
 // also holds a GIF's decoding tables), 16 KB or more for the rows of a
-// picture as it is read (RowBytesFor()), the picture maker's 13.0 KB, and the
+// picture as it is read (RowBytesFor()), the picture maker's 13.1 KB, and the
 // scaler's and the ditherer's rows. PagePictures allocates each from the heap
 // the first time it needs it, and keeps it.
 //

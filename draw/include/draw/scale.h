@@ -10,7 +10,8 @@
 // Scales a picture up or down, one row at a time.
 //
 // The picture's rows come in through Row(), top first, as a picture's reader
-// passes them on (the scaler is a RowSink), and the rows of the picture at
+// passes them on (the scaler is a RowSink), or a part of a row at a time
+// through RowPiece() (it is a RowPieceSink too), and the rows of the picture at
 // its new size go out to another RowSink, one at each call of Step(). The
 // scaler keeps only what the rows still to come need: at most two rows of
 // the new width.
@@ -46,11 +47,12 @@
 // per pixel (SumsFor()), and one at one byte per pixel (the width itself).
 //
 // Work per call. Row() passes once over the old row and once over the new
-// width, and outputs nothing. Step() makes one new row and outputs it. When
-// a picture is enlarged vertically, several new rows can need one old row,
-// so the caller must have the scaler output every new row that an old row
-// has made ready before it passes the next old row. The scaler rejects a
-// row passed before then, and the scaling stops (kOutOfTurn).
+// width, and outputs nothing; RowPiece() does its part of that. Step() makes
+// one new row and outputs it. When a picture is enlarged vertically, several
+// new rows can need one old row, so the caller must have the scaler output
+// every new row that an old row has made ready before it passes the next old
+// row. The scaler rejects a row passed before then, and the scaling stops
+// (kOutOfTurn).
 //
 // Used by one task.
 
@@ -63,13 +65,14 @@ enum class ScaleStatus : std::uint8_t {
   kBadSize,    // A side of zero, or of more than kMaxSide.
   kNoRoom,     // The memory supplied is too small for the new width.
   kOutOfTurn,  // A row passed in that is not the next, not as wide as the picture, past its last row, or passed
-               // while new rows were still waiting to be output. The scaler accepts nothing more.
+               // while new rows were still waiting to be output; or a part of a row that does not begin where the
+               // one before it ended, has no pixel, or passes the row's end. The scaler accepts nothing more.
 };
 
 // The name of a status, for diagnostics: "ok", "not begun", ...
 const char* ScaleStatusName(ScaleStatus status) noexcept;
 
-class Scaler final : public RowSink {
+class Scaler final : public RowSink, public RowPieceSink {
  public:
   // The longest side, old or new, that a picture may have. Up to this, the
   // sums of a new pixel fit in 32 bits.
@@ -96,6 +99,9 @@ class Scaler final : public RowSink {
 
   // Accepts the old picture's row `y`: the next row, as wide as the picture.
   void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override;
+  // Accepts the old picture's row `y` a part at a time. The row counts as
+  // accepted once its last part has come.
+  void RowPiece(std::uint32_t y, std::uint32_t x, std::span<const std::uint8_t> gray) noexcept override;
 
   // Outputs the next new row, if one is ready. Returns whether it output
   // one: call it until it returns false before passing the next old row.
@@ -134,10 +140,11 @@ class Scaler final : public RowSink {
     Divider twiceNew_;
   };
 
-  // Resizes the old row to the new width: passes each new pixel, in 256ths
-  // of a gray level, to `put` with its position, from the left.
+  // Resizes the next part of the old row to the new width: passes each new
+  // pixel that the part completes, in 256ths of a gray level, to `put` with
+  // its position, from the left. Keeps in `part_` what the next part needs.
   template <typename Put>
-  void Across(std::span<const std::uint8_t> gray, Put put) const noexcept;
+  void Across(std::span<const std::uint8_t> gray, Put put) noexcept;
 
   enum class Vertical : std::uint8_t { kSame, kSmaller, kLarger };
 
@@ -161,6 +168,21 @@ class Scaler final : public RowSink {
   // each row; when downscaling, a division by the old width.
   Blend across_;
   Divider byOldWidth_;
+  // How far an old row has come that is accepted a part at a time.
+  struct Part {
+    std::uint32_t old = 0;   // How many old pixels have come,
+    std::uint32_t made = 0;  // and how many new ones they have completed.
+    // When downscaling, the new pixel being made: how many of its units are
+    // still to come, the old pixels that it covers completely, added up, and
+    // the part of one that it begins with, weighted by its units.
+    std::uint32_t left = 0;
+    std::uint32_t whole = 0;
+    std::uint32_t sum = 0;
+    // When upscaling, the walk over the old pixels, and the last old pixel
+    // that has come.
+    Blend blend;
+    std::uint8_t last = 0;
+  } part_;
 
   // Vertically, when downscaling: which of the two rows of sums holds the
   // new row being made, how many of its units it has received, and whether

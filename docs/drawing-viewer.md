@@ -128,7 +128,7 @@ The picture maker ([Making a picture](pictures.md#making-a-picture)) reads, scal
 The first time the viewer shows a picture, it allocates about 46 KB for pictures, and keeps it:
 
 - 32 KB for PNG's window, which also holds the tables the GIF reader decodes with;
-- 13.0 KB for the maker, which holds the JPEG, PNG and GIF readers, the scaler and the ditherer;
+- 13.1 KB for the maker, which holds the JPEG, PNG and GIF readers, the scaler and the ditherer;
 - 0.8 KB for a row at the size shown.
 
 The viewer needs the rest of a picture's memory only while it reads the picture.

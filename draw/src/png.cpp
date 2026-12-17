@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <span>
-#include <utility>
 
 #include "core/checksum.h"
 #include "draw/gray.h"
@@ -163,13 +162,14 @@ std::uint64_t PngReader::RowBytesFor(const PngHeader& header) noexcept {
   if (!HeaderAllowed(header)) {
     return 0;
   }
-  return 2U * std::max<std::uint64_t>(header.Stride() + 1U, header.width);
+  const std::uint64_t stride = header.Stride();
+  return stride + std::min<std::uint64_t>(stride + 1U, kRowBytesPerStep);
 }
 
 PngReader::PngReader(std::span<std::uint8_t> window, std::span<std::uint8_t> rows) noexcept
     : window_(window), rowMemory_(rows), inflater_(data_, window) {}
 
-void PngReader::Begin(core::ByteSource& source, RowSink* sink) noexcept {
+void PngReader::Begin(core::ByteSource& source, RowPieceSink* sink) noexcept {
   source_ = &source;
   sink_ = sink;
   status_ = PngStatus::kOk;
@@ -186,11 +186,10 @@ void PngReader::Begin(core::ByteSource& source, RowSink* sink) noexcept {
   chunkLeft_ = 0;
   chunkLength_ = 0;
   crc_ = 0;
-  current_ = {};
-  previous_ = {};
-  rowLength_ = 0;
-  stride_ = 0;
+  row_ = {};
+  piece_ = {};
   filled_ = 0;
+  filter_ = 0;
   rowsGiven_ = 0;
   passedOver_ = 0;
   badPassedOver_ = 0;
@@ -214,7 +213,7 @@ bool PngReader::Step() noexcept {
   return false;
 }
 
-PngStatus PngReader::Read(core::ByteSource& source, RowSink* sink) noexcept {
+PngStatus PngReader::Read(core::ByteSource& source, RowPieceSink* sink) noexcept {
   Begin(source, sink);
   while (Step()) {
   }
@@ -409,10 +408,12 @@ bool PngReader::TakeHeader() noexcept {
   if (window_.size() < kWindowBytes || needed > rowMemory_.size()) {
     return Fail(PngStatus::kNoRoom);
   }
-  rowLength_ = static_cast<std::size_t>(needed / 2U);
-  stride_ = static_cast<std::size_t>(header_.Stride());
-  current_ = rowMemory_.first(rowLength_);
-  previous_ = rowMemory_.subspan(rowLength_, rowLength_);
+  const auto stride = static_cast<std::size_t>(header_.Stride());
+  row_ = rowMemory_.first(stride);
+  piece_ = rowMemory_.subspan(stride, static_cast<std::size_t>(needed) - stride);
+  // The distance back to the byte "to the left": the bytes of a whole pixel,
+  // or one byte for a pixel smaller than a byte.
+  pixelBytes_ = std::max<std::size_t>(1, (header_.Samples() * header_.depth) / 8U);
   stage_ = Stage::kChunkStart;
   return true;
 }
@@ -461,15 +462,15 @@ bool PngReader::StartData() noexcept {
   }
   inflater_.Reset(data_);
   // For the filters, the row above the first row is all zeros.
-  std::fill(previous_.begin(), previous_.end(), std::uint8_t{0});
+  std::fill(row_.begin(), row_.end(), std::uint8_t{0});
   filled_ = 0;
   stage_ = Stage::kRows;
   return true;
 }
 
 bool PngReader::ReadRow() noexcept {
-  const std::size_t want = std::min(stride_ + 1U - filled_, kRowBytesPerStep);
-  const std::ptrdiff_t read = inflater_.Read(current_.subspan(filled_, want));
+  const std::size_t length = row_.size() + 1U;
+  const std::ptrdiff_t read = inflater_.Read(piece_.first(std::min(length - filled_, piece_.size())));
   if (read < 0) {
     return Fail(DataFailure());
   }
@@ -477,24 +478,82 @@ bool PngReader::ReadRow() noexcept {
     // The compressed data ended correctly, but before the picture's last row.
     return Fail(PngStatus::kTruncated);
   }
-  filled_ += static_cast<std::size_t>(read);
-  if (filled_ < stride_ + 1U) {
+  std::span<const std::uint8_t> bytes = piece_.first(static_cast<std::size_t>(read));
+  if (filled_ == 0) {
+    filter_ = bytes.front();
+    bytes = bytes.subspan(1);
+    filled_ = 1;
+    left_.fill(0);
+    corner_.fill(0);
+    pixelAt_ = 0;
+  }
+  Unfilter(bytes);
+  filled_ += bytes.size();
+  if (filled_ < length) {
     return true;
   }
   return FinishRow();
 }
 
+void PngReader::Unfilter(std::span<const std::uint8_t> bytes) noexcept {
+  // Each byte takes the place of the one above it. The loops keep what they
+  // refer to in variables of their own, not in the object, from which the
+  // compiler would load it again for each byte.
+  const std::span<std::uint8_t> row = row_.subspan(filled_ - 1U, bytes.size());
+  const std::size_t pixelBytes = pixelBytes_;
+  std::array<std::uint8_t, kMostPixelBytes> left = left_;
+  std::size_t k = pixelAt_;
+  switch (filter_) {
+    case 1:  // Sub: the difference from the byte to the left.
+      for (std::size_t at = 0; at < bytes.size(); ++at) {
+        left[k] = static_cast<std::uint8_t>(bytes[at] + left[k]);
+        row[at] = left[k];
+        k = k + 1U == pixelBytes ? 0 : k + 1U;
+      }
+      break;
+    case 2:  // Up: from the byte above.
+      for (std::size_t at = 0; at < bytes.size(); ++at) {
+        row[at] = static_cast<std::uint8_t>(bytes[at] + row[at]);
+      }
+      break;
+    case 3:  // Average: from the mean of the bytes to the left and above.
+      for (std::size_t at = 0; at < bytes.size(); ++at) {
+        left[k] = static_cast<std::uint8_t>(bytes[at] + ((unsigned{left[k]} + row[at]) / 2U));
+        row[at] = left[k];
+        k = k + 1U == pixelBytes ? 0 : k + 1U;
+      }
+      break;
+    case 4: {  // Paeth: from whichever of left, above and the corner is nearest a guess.
+      std::array<std::uint8_t, kMostPixelBytes> corner = corner_;
+      for (std::size_t at = 0; at < bytes.size(); ++at) {
+        const std::uint8_t above = row[at];
+        left[k] = static_cast<std::uint8_t>(bytes[at] + Paeth(left[k], above, corner[k]));
+        corner[k] = above;
+        row[at] = left[k];
+        k = k + 1U == pixelBytes ? 0 : k + 1U;
+      }
+      corner_ = corner;
+      break;
+    }
+    default:  // None: the bytes as they are. FinishRow() rejects a filter that PNG does not have.
+      std::copy(bytes.begin(), bytes.end(), row.begin());
+      break;
+  }
+  left_ = left;
+  pixelAt_ = k;
+}
+
 bool PngReader::FinishRow() noexcept {
-  const std::uint8_t filter = current_[0];
-  if (filter > 4) {
+  if (filter_ > 4) {
     return Fail(PngStatus::kBadData);
   }
-  Unfilter(filter);
-  // The PNG reader does not need the row above again: its memory receives this
-  // row's gray, and this row becomes the row above the next one.
-  ToGray(current_.subspan(1, stride_), previous_.first(header_.width));
-  std::swap(current_, previous_);
-  sink_->Row(rowsGiven_, current_.first(header_.width));
+  for (std::uint32_t x = 0; x < header_.width;) {
+    const auto count = static_cast<std::uint32_t>(std::min<std::size_t>(header_.width - x, piece_.size()));
+    const std::span<std::uint8_t> gray = piece_.first(count);
+    ToGray(x, gray);
+    sink_->RowPiece(rowsGiven_, x, gray);
+    x += count;
+  }
   ++rowsGiven_;
   filled_ = 0;
   if (rowsGiven_ == header_.height) {
@@ -503,43 +562,11 @@ bool PngReader::FinishRow() noexcept {
   return true;
 }
 
-void PngReader::Unfilter(std::uint8_t filter) noexcept {
-  const std::span<std::uint8_t> row = current_.subspan(1, stride_);
-  const std::span<const std::uint8_t> above = previous_.subspan(1, stride_);
-  // The distance back to the byte "to the left": the bytes of a whole
-  // pixel, or one byte for a pixel smaller than a byte.
-  const std::size_t back = std::max<std::size_t>(1, (header_.Samples() * header_.depth) / 8U);
-  switch (filter) {
-    case 1:  // Sub: the difference from the byte to the left.
-      for (std::size_t at = back; at < row.size(); ++at) {
-        row[at] = static_cast<std::uint8_t>(row[at] + row[at - back]);
-      }
-      break;
-    case 2:  // Up: from the byte above.
-      for (std::size_t at = 0; at < row.size(); ++at) {
-        row[at] = static_cast<std::uint8_t>(row[at] + above[at]);
-      }
-      break;
-    case 3:  // Average: from the mean of the bytes to the left and above.
-      for (std::size_t at = 0; at < row.size(); ++at) {
-        const unsigned left = at >= back ? row[at - back] : 0U;
-        row[at] = static_cast<std::uint8_t>(row[at] + ((left + above[at]) / 2U));
-      }
-      break;
-    case 4:  // Paeth: from whichever of left, above and the corner is nearest a guess.
-      for (std::size_t at = 0; at < row.size(); ++at) {
-        const std::uint8_t left = at >= back ? row[at - back] : std::uint8_t{0};
-        const std::uint8_t corner = at >= back ? above[at - back] : std::uint8_t{0};
-        row[at] = static_cast<std::uint8_t>(row[at] + Paeth(left, above[at], corner));
-      }
-      break;
-    default:  // None: the bytes as they are.
-      break;
-  }
-}
-
-void PngReader::ToGray(std::span<const std::uint8_t> row, std::span<std::uint8_t> gray) const noexcept {
+void PngReader::ToGray(std::size_t from, std::span<std::uint8_t> gray) const noexcept {
   const unsigned depth = header_.depth;
+  // From the first of the pixels on, or, where a pixel is smaller than a byte,
+  // from the row's start.
+  const std::span<const std::uint8_t> row = row_.subspan(depth < 8 ? 0 : from * pixelBytes_);
   switch (header_.colour) {
     case PngColour::kGray:
       if (depth == 16) {
@@ -556,7 +583,7 @@ void PngReader::ToGray(std::span<const std::uint8_t> row, std::span<std::uint8_t
         // (multiplied by 255, 85 or 17).
         const unsigned stretch = 255U / ((1U << depth) - 1U);
         for (std::size_t x = 0; x < gray.size(); ++x) {
-          const std::uint8_t sample = PackedSample(row, x, depth);
+          const std::uint8_t sample = PackedSample(row, from + x, depth);
           gray[x] = hasKey_ && sample == key_[0] ? std::uint8_t{255} : static_cast<std::uint8_t>(sample * stretch);
         }
       }
@@ -584,7 +611,7 @@ void PngReader::ToGray(std::span<const std::uint8_t> row, std::span<std::uint8_t
         }
       } else {
         for (std::size_t x = 0; x < gray.size(); ++x) {
-          gray[x] = paletteGray_[PackedSample(row, x, depth)];
+          gray[x] = paletteGray_[PackedSample(row, from + x, depth)];
         }
       }
       break;

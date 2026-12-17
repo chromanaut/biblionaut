@@ -1,7 +1,7 @@
 # Biblionaut
 
 Biblionaut is EPUB reader firmware for Xteink's X4 and X3 (ESP32-C3, e-ink, SD card).
-Separate firmwares drive most of LilyGo's T5 S3 Pro Lite (ESP32-S3), part of M5Stack's PaperS3, which has the same panel, and part of Metalio's E-Ink 4 Plus (ESP32-S31).
+Separate firmwares drive most of LilyGo's T5 S3 Pro Lite (ESP32-S3), part of M5Stack's PaperS3, which has the same panel, part of Metalio's E-Ink 4 Plus (ESP32-S31), and part of Eegoread's A4 and A4 Lite (ESP32-S3).
 It is written so that everything except the hardware layer also builds and runs on a desktop.
 
 ## What it is for
@@ -46,7 +46,8 @@ One firmware runs on both: it detects which device it is running on and drives t
 The T5 has its own firmware (`tools/idf --board t5`), which drives most of that board.
 The PaperS3 has its own firmware too (`tools/idf --board papers3`), which drives its card, touch and battery, and drives its panel in a firmware built with `-DBN_PAPERS3_PANEL=ON`.
 Metalio's E-Ink 4 Plus, an ESP32-S31, has its own firmware as well (`tools/idf --board metalio4plus`), which drives its keys, touch and battery, and drives its panel in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON`.
-[The T5](docs/t5.md), [The PaperS3](docs/papers3.md) and [The Metalio E-Ink 4 Plus](docs/metalio4plus.md) describe which parts of each board the firmware drives, and [Devices](docs/devices.md) describes what the firmware drives on each device and which similar devices it does not run on.
+Eegoread's A4 and A4 Lite share a firmware of their own (`tools/idf --board eegoreada4`), which drives their card, keys and battery, and not yet their panel.
+[The T5](docs/t5.md), [The PaperS3](docs/papers3.md), [The Metalio E-Ink 4 Plus](docs/metalio4plus.md) and [The Eegoread A4 and A4 Lite](docs/eegoreada4.md) describe which parts of each board the firmware drives, and [Devices](docs/devices.md) describes what the firmware drives on each device and which similar devices it does not run on.
 
 By default the application shows a test pattern.
 It can instead be built to show one of these:
@@ -63,13 +64,13 @@ The book viewer imports the books it shows: it builds a book's bundle the first 
 | Directory | Contents |
 |---|---|
 | `core/` | Shared foundation: arenas, a heap inside a fixed block of memory, the timing trace, counters and gauges, the framed diagnostic stream, checksums, the inflater, the heap-failure hook, and the interfaces the portable parts use to reach the outside world |
-| `hw/` | Hardware layer: the interface (`hw/include`), the desktop (`hw/desktop`), every ESP32 (`hw/esp32`), shared parts (`hw/parts`), each board (`hw/xteink`, `hw/x4`, `hw/x3`, `hw/t5`, `hw/papers3`, `hw/metalio4plus`), panels with no controller (`hw/s3panel`), every panel (`hw/panel`) |
+| `hw/` | Hardware layer: the interface (`hw/include`), the desktop (`hw/desktop`), every ESP32 (`hw/esp32`), shared parts (`hw/parts`), the X4 and the X3 (`hw/xteink`, `hw/x4`, `hw/x3`), a folder for each other board (`hw/t5`), panels with no controller (`hw/s3panel`), every panel (`hw/panel`) |
 | `epub/` | Book parsing: zip, XML, OPF / TOC, CSS, the importer and the intermediate format |
 | `draw/` | Fonts and drawing: the fonts image's faces, glyphs, metrics, kerning, ligatures and outlines; SVG drawings, and PNG, JPEG and GIF pictures, scaled and dithered |
 | `layout/` | Book layout: hyphenation, line breaking, the lines of a paragraph, the pages of a chapter, and the position of each glyph in a line. It produces lines and glyphs, never pixels |
 | `reader/` | The application: its screens (the test pattern, and the viewers of drawings, text and books), and the code that shows a page from its list of glyphs and pictures. It uses `core`, `epub`, `draw` and `layout`, and reaches the hardware only through `core`'s interfaces |
 | `checks/` | The device checks, each of which a build switch makes a firmware run on its device (storage, book, layout, pages, import and power), and the functions that set each one up in the application. It uses `reader` |
-| `app/` | Entry points, which join the application to a hardware layer: `app/desktop` for the host, and `app/firmware`, the ESP-IDF project that builds one firmware for the X4 and the X3 and one each for the T5, the PaperS3 and the Metalio E-Ink 4 Plus; `app/include` holds what both share |
+| `app/` | Entry points, which join the application to a hardware layer: `app/desktop` for the host, and `app/firmware`, the ESP-IDF project that builds one firmware for the X4 and the X3 and one for each other board; `app/include` holds what both share |
 | `cmake/` | The CMake code both builds share: the portable parts, defined once (`BnParts.cmake`), the compiler's rules and warnings, the version, every download (`BnDownload.cmake`), and what a Windows build needs |
 | `tools/` | Host programs that run the firmware's code on one file (`bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-svg` and others), and developer scripts ([Tools](docs/tools.md)) |
 | `third_party/` | How third-party code is fetched and built: a CMake file and its settings for each dependency, and for some the project's own code that uses it. The build downloads the code and fonts, mostly at configure time, and none of it is in this repository (`THIRD_PARTY.md` lists it) |
@@ -116,6 +117,7 @@ The device:
 - [The T5](docs/t5.md): LilyGo's T5 S3 Pro Lite, its components, and which of them the firmware drives.
 - [The PaperS3](docs/papers3.md): M5Stack's PaperS3, its components, and which of them the firmware drives.
 - [The Metalio E-Ink 4 Plus](docs/metalio4plus.md): Metalio's E-Ink 4 Plus, its components, and which of them the firmware drives.
+- [The Eegoread A4 and A4 Lite](docs/eegoreada4.md): Eegoread's A4 and A4 Lite, their components, and which of them the firmware drives.
 
 Reading a book:
 

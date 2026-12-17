@@ -368,10 +368,10 @@ jobs:
   # for what it builds. The book viewer is a build switch, and nothing else
   # would compile or link its part of the firmware. Each build gets the
   # checks and the report of its size. Another switch needs another entry.
-  # The firmwares of the T5, the PaperS3 and the Metalio E-Ink 4 Plus are
-  # built for their own chips, each in its own directory (tools/idf --board
-  # t5, --board papers3, --board metalio4plus), and each step receives the
-  # board and the directory.
+  # The firmwares of the T5, the PaperS3, the Metalio E-Ink 4 Plus and the
+  # Eegoread A4 are built for their own chips, each in its own directory
+  # (tools/idf --board t5, --board papers3, --board metalio4plus, --board
+  # eegoreada4), and each step receives the board and the directory.
   firmware:
     name: Firmware build (${{ matrix.name }})
     needs: changes
@@ -395,6 +395,9 @@ jobs:
           - name: Metalio E-Ink 4 Plus
             options: ""
             board: metalio4plus
+          - name: Eegoread A4
+            options: ""
+            board: eegoreada4
     runs-on: ubuntu-24.04
     env:
       BOARD_OPTIONS: ${{ matrix.board && format('--board {0}', matrix.board) || '' }}

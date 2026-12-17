@@ -16,7 +16,8 @@
 // two planes of one bit per pixel, which only the X4's and the X3's
 // controller checks use, so on those boards AbsentPlanes is always that
 // controller. AbsentLevels takes the panel's place in a firmware built
-// without the board's panel option.
+// without the board's panel option. The Eegoread A4's panel has such a
+// controller, and AbsentPlanes takes its place until the firmware drives it.
 
 namespace bn::hw {
 

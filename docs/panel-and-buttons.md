@@ -171,8 +171,8 @@ The panel switches off its drive voltages, puts its controller to sleep, and lea
 The application then sends the trace and puts the device to sleep.
 Waking is a fresh start: the application starts again as it does at power-on, and the stream's hello reports that waking from deep sleep started it.
 
-The desktop's simulated devices, the X4 and the Metalio E-Ink 4 Plus can sleep ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)); on the X3, the T5 and the PaperS3, `Power::CanSleep()` returns false.
-The X4 sleeps by switching off ([Power](power.md)), so its stream's hello after Power starts it again reports a start at power-on, not a wake from deep sleep.
+The desktop's simulated devices, the X4, the Metalio E-Ink 4 Plus and the Eegoread A4 can sleep ([The Metalio E-Ink 4 Plus](metalio4plus.md#power), [The Eegoread A4 and A4 Lite](eegoreada4.md#power)); on the X3, the T5 and the PaperS3, `Power::CanSleep()` returns false.
+The X4 and the Eegoread A4 sleep by switching off ([Power](power.md)), so their stream's hello after Power starts it again reports a start at power-on, not a wake from deep sleep.
 The Metalio wakes by restarting its chip, so its stream's hello reports a restart by software, not a wake from deep sleep.
 
 The desktop simulates sleep.

@@ -336,6 +336,17 @@ Before a new dependency lands, add an entry for it here, and check its license a
   The pins and addresses are written into `hw/papers3`, which is our own code.
 - **Shipped in firmware**: Yes (as those values).
 
+### FreeInk, for the Eegoread A4's wiring
+
+[FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), its notes on the A4 (`docs/eego-a4-support.md`) and its profile of the board (`libs/hardware/BoardConfig/include/BoardConfig.h`), as of commit `7216585` (17 December 2026).
+
+- **Used for**: How the A4 and the A4 Lite are wired: the I2C bus on GPIO 1 and 2 and the addresses on it; the keys on GPIO 5, 7 and 8, and which level each has while it is down; the card's SPI bus; GPIO4, which keeps the board's power on; what GPIO6 does on each kind of unit; the charger's status on GPIO11; and the light driver's enable on GPIO12.
+  What the maker's own firmware (V1.1.7) logs as it starts on an A4 and on an A4 Lite agrees on every one of these that it names, and adds the touch controller's interrupt on GPIO9.
+- **License**: MIT.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The pins and addresses are written into `hw/eegoreada4`, which is our own code.
+- **Shipped in firmware**: Yes (as those values), in the Eegoread A4's firmware.
+
 ### Metalio's firmware for the E-Ink 4 Plus, for its wiring and its panel
 
 [Metalio-E-INK4-Plus](https://github.com/CloudZao/Metalio-E-INK4-Plus), the maker's own firmware for the board, as of commit `6ef40d7c` (11 December 2026).

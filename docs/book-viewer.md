@@ -156,6 +156,10 @@ In that last case, the count lays some text out in another face than Down does, 
 ## What it does
 
 - **The books** are the EPUBs at the top of the books folder, in the order of their names; the shelf lists and opens them ([The book shelf](book-shelf.md)).
+  At startup and when closing the menu retries a listing, the viewer asks the shelf for at most 16 entries per turn (`kListEntries`).
+  It also checks the 20 ms deadline between reads, so a slow read can end a turn early.
+  A single storage call can take longer than the deadline.
+  Presses wait for the complete list, but a request to sleep cancels the listing and closes the directory.
   When the viewer opens a book that has no bundle it can use, it first makes a bundle for the book (below).
   A file named as an EPUB that is not a ZIP file shows a note that it cannot be opened: "This file is not a book the device can read".
   A book whose bundle the viewer cannot read from the card, or whose chapters have nothing to show, also shows a note that it cannot be opened, and each note states the reason in a sentence.
@@ -861,6 +865,8 @@ The tests of the menu check that:
 The tests of notes in place of a page check that:
 
 - a file named as an EPUB that is not a ZIP file, and a book with nothing in it, each show a note that names the book and states that it cannot be opened, with the reason;
+- the viewer yields after 16 entries including skipped files, or earlier when a read uses the time budget;
+- a menu press during a listing waits for the complete list, and sleep cancels a listing without opening a book;
 - a failed folder read shows a note instead of opening a book from a partial list, and closing the menu retries the listing;
 - a card with no books shows a note that states this, and closing the menu on it looks in the folder again and opens a book put there since;
 - with no card at start, the viewer shows the note that there is no memory card, and closing the menu on it, once a card is in, opens the card's book;

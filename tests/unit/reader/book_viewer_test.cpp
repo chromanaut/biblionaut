@@ -532,12 +532,72 @@ TEST(BookViewer, ReportsWhenTheCardHasNoBooks) {
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
 }
 
+TEST(BookViewer, YieldsWhileListingAndCountsFilesItSkipsAgainstTheLimit) {
+  Fixture fixture;
+  fixture.Book("a", {Short(1)});
+  for (int i = 0; i < 32; ++i) {
+    fixture.storage.Put("/books/notes" + std::to_string(i) + ".txt", {1});
+  }
+  fixture.storage.failListingAfter = 40;
+  fixture.Start();
+  EXPECT_EQ(fixture.storage.failListingAfter, 24);
+  EXPECT_TRUE(fixture.viewer->WorkWaiting());
+  EXPECT_FALSE(fixture.viewer->Idle());
+  EXPECT_TRUE(fixture.viewer->Books().empty());
+
+  // One slow read uses the time budget before the entry limit.
+  const auto step = fixture.clock.step;
+  fixture.clock.step = BookViewer::kSliceUs;
+  fixture.viewer->Tick();
+  fixture.clock.step = step;
+  EXPECT_EQ(fixture.storage.failListingAfter, 23);
+  EXPECT_TRUE(fixture.viewer->Books().empty());
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Books(), (std::vector<std::string>{"a.epub"}));
+  EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
+  EXPECT_EQ(fixture.storage.directoryOpens, fixture.storage.directoryCloses);
+}
+
+TEST(BookViewer, AMenuPressDuringListingWaitsForTheCompleteList) {
+  Fixture fixture;
+  fixture.Book("a", {Short(1)});
+  fixture.Book("b", {Short(1)});
+  fixture.storage.listBackwards = true;
+  const auto step = fixture.clock.step;
+  fixture.clock.step = BookViewer::kSliceUs;
+  fixture.Start();
+  fixture.clock.step = step;
+  ASSERT_TRUE(fixture.viewer->Books().empty());
+  fixture.Press(Button::kConfirm);
+  fixture.Settle();
+  EXPECT_TRUE(fixture.viewer->MenuOpen()) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Books(), (std::vector<std::string>{"a.epub", "b.epub"}));
+  EXPECT_EQ(fixture.viewer->Book(), 0U);
+}
+
+TEST(BookViewer, SleepCancelsAnUnfinishedListingWithoutOpeningABook) {
+  Fixture fixture;
+  fixture.Book("a", {Short(1)});
+  fixture.clock.step = BookViewer::kSliceUs;
+  fixture.Start();
+  ASSERT_EQ(fixture.storage.directoryOpens, 1);
+  ASSERT_EQ(fixture.storage.directoryCloses, 0);
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
+  EXPECT_EQ(fixture.storage.directoryCloses, 1);
+  EXPECT_TRUE(fixture.viewer->Books().empty());
+  EXPECT_FALSE(fixture.viewer->HasPage());
+}
+
 TEST(BookViewer, ReportsAFailedFolderReadAndRetriesWhenTheMenuCloses) {
   Fixture fixture;
   fixture.Book("a", {Short(1)});
   fixture.Book("b", {Short(1)});
   fixture.storage.failListingAfter = 1;
+  fixture.clock.step = BookViewer::kSliceUs;
   fixture.Start();
+  ASSERT_EQ(fixture.storage.directoryCloses, 0);
   fixture.Settle();
   EXPECT_TRUE(fixture.viewer->Books().empty());
   EXPECT_FALSE(fixture.viewer->HasPage());

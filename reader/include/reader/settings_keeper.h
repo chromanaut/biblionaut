@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 #include "core/clock.h"
 #include "core/storage.h"
@@ -30,6 +31,8 @@ class SettingsKeeper {
   // Reads the settings. Returns nothing where the card has none, or where it
   // could not be read.
   std::optional<ReaderSettings> Read() noexcept;
+  // The viewer looks up this path once the shelf finishes listing the books.
+  std::string_view SavedBook() const noexcept { return saved_ ? saved_->Book() : std::string_view{}; }
   // Whether a save may replace what the card holds.
   bool Known() const noexcept { return known_; }
 

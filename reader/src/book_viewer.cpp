@@ -249,16 +249,33 @@ void BookViewer::Start() noexcept {
     return;
   }
   state_ = State::kReady;
-  const core::StorageStatus listed = shelf_.List();
+  phase_ = Phase::kListing;
+  ListBooks(clock_.NowUs() + kSliceUs);
+}
+
+void BookViewer::ListBooks(std::uint64_t until) noexcept {
+  std::optional<core::StorageStatus> listed;
+  for (std::size_t entry = 0; entry < kListEntries; ++entry) {
+    listed = shelf_.ListStep();
+    if (listed || clock_.NowUs() >= until) {
+      break;
+    }
+  }
+  if (!listed) {
+    return;
+  }
   if (shelf_.Names().empty()) {
-    ShowNoBooks(listed);
+    ShowNoBooks(*listed);
     if (tour_) {
       tourDone_ = true;
       stream_.SendText("book: the tour is done.");
     }
-    return;
+  } else if (note_ == Note::kNone) {
+    OpenBook(KeptBook());
+  } else {
+    // Closing the menu on a note asked the viewer to retry.
+    RetryBook();
   }
-  OpenBook(KeptBook(kept));
 }
 
 std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
@@ -300,8 +317,9 @@ bool BookViewer::ChooseKept(const std::optional<ReaderSettings>& kept) noexcept 
   return true;
 }
 
-std::size_t BookViewer::KeptBook(const std::optional<ReaderSettings>& kept) const {
-  if (!kept || kept->Book().empty()) {
+std::size_t BookViewer::KeptBook() const {
+  const std::string_view kept = keeper_.SavedBook();
+  if (kept.empty()) {
     return 0;
   }
   const std::vector<std::string>& names = shelf_.Names();
@@ -309,7 +327,7 @@ std::size_t BookViewer::KeptBook(const std::optional<ReaderSettings>& kept) cons
     std::string path(BookShelf::kFolder);
     path += '/';
     path += names[i];
-    if (path == kept->Book()) {
+    if (path == kept) {
       return i;
     }
   }
@@ -359,6 +377,25 @@ bool BookViewer::Choose() noexcept {
   lineRoom_ = lines ? static_cast<std::uint16_t>(room) : 0;
   choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(full - (2 * lineRoom_), 1));
   return setting_.Choose(choices_);
+}
+
+void BookViewer::RetryBook() noexcept {
+  std::size_t book = shelf_.Names().size() > shelf_.Book() ? shelf_.Book() : 0;
+  if (!keeper_.Known()) {
+    // The card may have been absent at startup. Try to recover the saved
+    // book, size, typeface and alignment now that the card is available.
+    const std::optional<ReaderSettings> kept = ReadSettings();
+    if (kept) {
+      // The panel is at rest. Release the startup faces before selecting the
+      // saved typeface or the fallback that worked at startup.
+      fonts_.ReleaseFaces();
+      (void)ChooseKept(kept);
+      finder_.Forget();
+      book = KeptBook();
+    }
+  }
+  flight_ = Asked::kBook;
+  OpenBook(book);
 }
 
 void BookViewer::OpenBook(std::size_t index) noexcept {
@@ -698,33 +735,11 @@ bool BookViewer::TakeAsked() noexcept {
         // viewer first looks for the card again, since someone may have put
         // one in, or taken the card out to copy books to it and put it back.
         LookForCard();
-        core::StorageStatus listed = core::StorageStatus::kOk;
         if (shelf_.Names().empty()) {
-          listed = shelf_.List();
+          phase_ = Phase::kListing;
+        } else {
+          RetryBook();
         }
-        if (shelf_.Names().empty()) {
-          ShowNoBooks(listed);
-          return true;
-        }
-        std::size_t book = shelf_.Names().size() > shelf_.Book() ? shelf_.Book() : 0;
-        if (!keeper_.Known()) {
-          // The viewer could not read its settings as it started, as when
-          // the card was out: it reads them now, and opens the book they
-          // name in their size, typeface and alignment.
-          const std::optional<ReaderSettings> kept = ReadSettings();
-          if (kept) {
-            // The panel is at rest, and every face held is of the size and
-            // typeface the viewer started in.
-            fonts_.ReleaseFaces();
-            // The image had a face when the viewer started, so it has one
-            // in the typeface kept or in the other.
-            (void)ChooseKept(kept);
-            finder_.Forget();
-            book = KeptBook(kept);
-          }
-        }
-        flight_ = Asked::kBook;
-        OpenBook(book);
         return true;
       }
       // The page that begins where the page shown began, or, where how pages
@@ -997,6 +1012,7 @@ bool BookViewer::AheadWanted() const noexcept {
       // The finder releases faces only once the panel has released the page
       // shown, which the panel may draw from them until then.
       return finder_.SettingAhead() || fonts_.Held() <= kKeptFaces;
+    case Phase::kListing:
     case Phase::kOpeningBook:
     case Phase::kSeeking:
     case Phase::kPaging:
@@ -1272,6 +1288,7 @@ bool BookViewer::WorkWaiting() const noexcept {
       return asked_ != Asked::kNothing || waitingCount_ > 0 || aheadNow || ImportAheadHolds() ||
              ImportAheadWanted(clock_.NowUs(), display_.Busy()) || (tourAsk_ != Asked::kNothing && !display_.Busy());
     }
+    case Phase::kListing:
     case Phase::kOpeningBook:
     case Phase::kSeeking:
     case Phase::kPaging:
@@ -1415,6 +1432,15 @@ void BookViewer::Tick() noexcept {
       }
       return;
     }
+
+    case Phase::kListing:
+      if (sleepAsked_) {
+        shelf_.CancelList();
+        BeginSleep();
+      } else {
+        ListBooks(until);
+      }
+      return;
 
     case Phase::kOpeningBook: {
       bool more = true;

@@ -692,9 +692,33 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   using Goal = PageFinder::Goal;
   using Entry = PageFinder::Entry;
 
-  // Whether a press goes the other way from the one before it (Up after
-  // Down, Left after Right).
-  static bool OtherWay(Asked asked, Asked before) noexcept;
+  // The last leg leads to the pending page. The earlier ones lead to the
+  // pages skipped since the panel last showed a page.
+  struct Leg {
+    Goal goal;
+    Asked asked = Asked::kNothing;
+    bool asShown = false;
+  };
+
+  class Route {
+   public:
+    void Clear() noexcept { count_ = 0; }
+    bool Full() const noexcept { return count_ == legs_.size(); }
+    // TakeAsked checks for room before it consumes the press.
+    void Add(const Leg& leg) noexcept { legs_[count_++] = leg; }
+    void Start(const Leg& leg) noexcept {
+      Clear();
+      Add(leg);
+    }
+    bool Reverses(Asked asked) const noexcept;
+    // Return to the last page skipped, if any. Otherwise the viewer decides
+    // whether to keep the page on the panel or draw it again.
+    const Leg* Back() noexcept;
+
+   private:
+    std::array<Leg, kMostLegs> legs_{};
+    std::size_t count_ = 0;
+  };
 
   // Read at most this many entries per turn, including hidden files and folders.
   static constexpr std::size_t kListEntries = 16;
@@ -772,17 +796,13 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Does what a button requested, if the viewer can do it from the page that is
   // shown or pending. Returns true if the finder is now looking for a page.
   bool TakeAsked() noexcept;
-  // Begins the page that `goal` leads to, which `asked` requested. It abandons
-  // the pending page if the viewer is drawing or writing it, and uses the page
-  // that was laid out or drawn ahead where that is the requested page.
-  void BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhead drawn) noexcept;
+  // Begins the requested page, abandoning any drawing or writing of the
+  // pending page. Uses work done ahead where it matches the request.
+  void BeginPage(const Leg& leg, DrawnAhead drawn) noexcept;
   // Clears the times of the page that is shown or pending, and what the finder
   // and the viewer did on it ahead, for a page that the viewer begins or shows
   // again.
   void BeginTimes() noexcept;
-  // Removes the pending page from the route and begins the page skipped before
-  // it, as the finder laid it out. The route holds at least two pages.
-  void BackAlongRoute() noexcept;
   // Whether the pending page was requested from a page of the book that is on
   // the panel, so that the viewer can abandon it for that page.
   bool FromShown() const noexcept;
@@ -1072,17 +1092,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::size_t waitingAt_ = 0;
   std::size_t waitingCount_ = 0;
 
-  // The route from the page shown: the goal that the finder laid out each page
-  // from, what requested the page, and whether the finder laid it out as it was
-  // shown. The last is the pending page, and the others are the pages skipped
-  // before it.
-  struct Leg {
-    Goal goal;
-    Asked asked = Asked::kNothing;
-    bool asShown = false;
-  };
-  std::array<Leg, kMostLegs> route_{};
-  std::size_t legs_ = 0;
+  Route route_;
 
   // The menu, whether the panel has shown it as it is, and whether a choice in
   // it has changed how pages are laid out since the page shown was.
@@ -1145,12 +1155,11 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool hasPage_ = false;
   bool needsShow_ = false;  // The viewer abandoned it, or skipped it, before the panel showed it.
   std::size_t chapter_ = 0;
-  Note note_ = Note::kNone;         // It is a note,
-  std::uint8_t noteReason_ = 0;     // for the reason its chapter's record states,
-  std::string noteTitle_;           // and the last note drawn has this title
-  std::string noteText_;            // and this text.
-  GlyphPanel::Press press_;         // The press that requested it, if any,
-  Asked flight_ = Asked::kNothing;  // and what that press requested.
+  Note note_ = Note::kNone;      // It is a note,
+  std::uint8_t noteReason_ = 0;  // for the reason its chapter's record states,
+  std::string noteTitle_;        // and the last note drawn has this title
+  std::string noteText_;         // and this text.
+  GlyphPanel::Press press_;      // The press that requested it, if any.
   // The viewer has opened a book and has shown no page or note of it since.
   // Whatever the panel shows, it is not a page that the viewer can return to.
   bool bookPending_ = false;

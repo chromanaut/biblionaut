@@ -72,20 +72,30 @@ constexpr TickType_t kButtonLookTicks = pdMS_TO_TICKS(20);
 class X4PowerPort final : public core::Power {
  public:
   [[nodiscard]] bool Start() noexcept override {
-    if (started_) {
-      return ready_;
+    if (ready_) {
+      return true;
     }
-    started_ = true;
-    // An input with neither of the chip's pulls. The pin is the chip's
-    // serial receive line, and the chip starts with its pull-up enabled on
-    // it. The board pulls the pin low by itself when there is no USB power,
-    // and with the pull-up working against that, the pin rests partway to
-    // its threshold. While the panel's supply is on, the pin then reads high
-    // for a fraction of a microsecond thousands of times a second. With the
-    // pull-up disabled it does not.
-    gpio_set_direction(kPinUsbPower, GPIO_MODE_INPUT);
-    gpio_set_pull_mode(kPinUsbPower, GPIO_FLOATING);
+    // The USB pin and sleep callbacks are independent of the converter.
+    if (!started_) {
+      started_ = true;
+      // An input with neither of the chip's pulls. The pin is the chip's
+      // serial receive line, and the chip starts with its pull-up enabled on
+      // it. The board pulls the pin low by itself when there is no USB power,
+      // and with the pull-up working against that, the pin rests partway to
+      // its threshold. While the panel's supply is on, the pin then reads high
+      // for a fraction of a microsecond thousands of times a second. With the
+      // pull-up disabled it does not.
+      gpio_set_direction(kPinUsbPower, GPIO_MODE_INPUT);
+      gpio_set_pull_mode(kPinUsbPower, GPIO_FLOATING);
 
+#if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
+      esp_pm_sleep_cbs_register_config_t callbacks = {};
+      callbacks.enter_cb = &OnSleep;
+      callbacks.exit_cb = &OnWake;
+      callbacks.exit_cb_user_arg = this;
+      (void)esp_pm_light_sleep_register_cbs(&callbacks);
+#endif
+    }
     ready_ = XteinkAdcUse(kBattery);
     if (ready_) {
       adc_cali_curve_fitting_config_t calibration = {};
@@ -97,13 +107,6 @@ class X4PowerPort final : public core::Power {
         calibration_ = nullptr;
       }
     }
-#if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
-    esp_pm_sleep_cbs_register_config_t callbacks = {};
-    callbacks.enter_cb = &OnSleep;
-    callbacks.exit_cb = &OnWake;
-    callbacks.exit_cb_user_arg = this;
-    (void)esp_pm_light_sleep_register_cbs(&callbacks);
-#endif
     return ready_;
   }
 

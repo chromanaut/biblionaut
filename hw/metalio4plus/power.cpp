@@ -14,6 +14,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 #include "core/input.h"
@@ -73,7 +74,7 @@ constexpr TickType_t kKeyLookTicks = pdMS_TO_TICKS(20);
 
 // The record of the last sleep, in memory that a restart keeps (SleepReport,
 // power.h). `magic` marks it as written.
-constexpr std::uint32_t kSleepMagic = 0x534C5047;  // "SLPG".
+constexpr std::uint32_t kSleepMagic = 0x534C5048;  // "SLPH". Earlier records lack the charge validity flag.
 struct SleepRecord {
   std::uint32_t magic;
   std::uint32_t ms;
@@ -81,6 +82,7 @@ struct SleepRecord {
   std::uint16_t mahBefore;
   std::uint16_t mahAfter;
   std::uint8_t onUsb;
+  std::uint8_t chargeKnown;
   std::uint32_t starts;                   // Starts since the device woke.
   std::uint32_t tries;                    // Light sleeps tried,
   std::uint32_t failed;                   // and of those, how many did not sleep;
@@ -147,25 +149,19 @@ constexpr std::array kChargerFieldsAfter = {
 class Metalio4PlusPowerPort final : public core::Power {
  public:
   [[nodiscard]] bool Start() noexcept override {
-    if (started_) {
-      return ready_;
+    if (ready_) {
+      return true;
     }
-    started_ = true;
     i2c_master_bus_handle_t bus = Metalio4PlusBus();
     if (bus == nullptr) {
       return false;
     }
-    i2c_device_config_t config = {};
-    config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-    config.device_address = kCharger;
-    config.scl_speed_hz = kBoardI2cHz;
-    if (i2c_master_bus_add_device(bus, &config, &charger_) != ESP_OK) {
-      charger_ = nullptr;
+    // Retrying the gauge must leave a running charger alone.
+    if (charger_ == nullptr && AddI2cPart(bus, kCharger, charger_)) {
+      chargerSetUp_ = SetUpCharger();
+      StartAskingCharger();
     }
-    chargerSetUp_ = SetUpCharger();
-    StartAskingCharger();
-    std::uint16_t millivolts = 0;
-    ready_ = gauge_.Start(bus) && gauge_.Millivolts(millivolts);
+    ready_ = gauge_.Start(bus);
     return ready_;
   }
 
@@ -224,8 +220,7 @@ class Metalio4PlusPowerPort final : public core::Power {
   void Sleep() noexcept override {
     // This call does not return, so the loop's task leaves the watchdog.
     (void)esp_task_wdt_delete(nullptr);
-    std::uint16_t mahBefore = 0;
-    (void)gauge_.RemainingMah(mahBefore);
+    const auto mahBefore = Charge();
     const std::int64_t began = esp_timer_get_time();
     std::uint32_t wakes = 0;
     bool usbSeen = false;
@@ -292,6 +287,7 @@ class Metalio4PlusPowerPort final : public core::Power {
                            .onUsb = sleepRecord.onUsb != 0,
                            .startsAgo = sleepRecord.starts,
                            .ms = sleepRecord.ms,
+                           .chargeKnown = sleepRecord.chargeKnown != 0,
                            .mahBefore = sleepRecord.mahBefore,
                            .mahAfter = sleepRecord.mahAfter,
                            .wakes = sleepRecord.wakes,
@@ -312,6 +308,14 @@ class Metalio4PlusPowerPort final : public core::Power {
   }
 
  private:
+  std::optional<std::uint16_t> Charge() noexcept {
+    std::uint16_t mah = 0;
+    if (!gauge_.RemainingMah(mah)) {
+      return std::nullopt;
+    }
+    return mah;
+  }
+
   // Whether the power button, down now, stays down for core::kHoldUs from
   // now: as long as any button takes to count as held, which also puts the
   // device to sleep.
@@ -332,16 +336,17 @@ class Metalio4PlusPowerPort final : public core::Power {
   // it waited awake (`usbSeen`) or finds it now: USB power that arrives
   // during a light sleep changes none of the expander's inputs, so the chip
   // sleeps on until a key wakes it.
-  [[noreturn]] void Wake(std::int64_t began, std::uint16_t mahBefore, std::uint32_t wakes, bool usbSeen) noexcept {
-    std::uint16_t mahAfter = 0;
-    (void)gauge_.RemainingMah(mahAfter);
+  [[noreturn]] void Wake(std::int64_t began, std::optional<std::uint16_t> mahBefore, std::uint32_t wakes,
+                         bool usbSeen) noexcept {
+    const auto mahAfter = Charge();
     const bool onUsb = usbSeen || UsbPowerPresent();
     sleepRecord = SleepRecord{.magic = kSleepMagic,
                               .ms = static_cast<std::uint32_t>((esp_timer_get_time() - began) / 1000),
                               .wakes = wakes,
-                              .mahBefore = mahBefore,
-                              .mahAfter = mahAfter,
+                              .mahBefore = mahBefore.value_or(0),
+                              .mahAfter = mahAfter.value_or(0),
                               .onUsb = static_cast<std::uint8_t>(onUsb ? 1 : 0),
+                              .chargeKnown = static_cast<std::uint8_t>(mahBefore && mahAfter),
                               .starts = 0,
                               .tries = tries_,
                               .failed = failed_,
@@ -475,7 +480,6 @@ class Metalio4PlusPowerPort final : public core::Power {
   // Whether the socket was connected again and no host has connected since.
   // Only AskCharger() reads or changes it.
   bool hostAwaited_ = false;
-  bool started_ = false;
   bool ready_ = false;
   bool chargerSetUp_ = false;
   // The light sleeps that Sleep() tried, for its record.

@@ -10,14 +10,17 @@ Three of these are easy to confuse:
 - **Light sleep** is a way of spending idle time.
   The chip enters and leaves it by itself, many times a second, and everything in memory stays as it was.
 - **Sleep** is what the Power button requests, and waking from it is a new start ([Sleep](panel-and-buttons.md#sleep)).
-  The X4, the Metalio E-Ink 4 Plus and the desktop's simulated devices support it, and the X3, the T5 and the PaperS3 do not.
-  The X4 sleeps by switching off (below), and the Metalio sleeps lightly with its board parked ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
+  The X4, the Metalio E-Ink 4 Plus, the Eegoread A4 and the desktop's simulated devices support it, and the X3, the T5 and the PaperS3 do not.
+  The X4 and the Eegoread A4 sleep by switching off (below, and [The Eegoread A4 and A4 Lite](eegoreada4.md#power)), and the Metalio sleeps lightly with its board parked ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
 - **Switching off** disconnects the battery, for when the battery has too little charge left, and on the X4 for sleep.
 
 ## The battery, and switching off
 
 On an X4 (`hw/x4/power.cpp`) the battery's voltage reaches an analog pin, halved, and the firmware reads it with the same converter the buttons use.
 The firmware reads both through one owner of the converter (`hw/xteink/adc.h`).
+The shared converter gets a second attempt at creation and at setting up each channel if the first fails.
+If a channel fails again, a later start can try it again using the same converter.
+On the X4, retrying the battery channel leaves the USB pin and sleep callbacks in place.
 A voltage is the mean of 64 readings, corrected with the chip's own calibration where the chip has one.
 One pin reports whether USB power is present.
 The firmware reads that pin with the chip's internal pull-up switched off.
@@ -41,6 +44,8 @@ The X3's gauge is the same as the T5's, and the code that reads the T5's gauge (
 The firmware does not use it on the X3, because the firmware releases the X3's I2C bus after it detects the board.
 
 On a T5 (`hw/t5/power.cpp`) the battery has its own gauge, TI's BQ27220, which the firmware reads over I2C (`hw/parts/bq27220.h`).
+On both the T5 and the Metalio E-Ink 4 Plus, the power port checks that the gauge answers by reading its voltage.
+It retries once on failure and can try again on a later start, reusing the gauge's handle and leaving the charger running.
 The gauge reports the battery's voltage as it measures it, the current through the battery, the charge it counts as remaining, the charge it counts a full battery as holding, and the remaining charge as a percentage of the full one.
 It counts those charges against the capacity that its settings give the battery, its design capacity, which is 3,000 mAh in TI's defaults and which a board's maker sets for its own battery.
 The firmware reads the gauge's settings but never changes them, and the T5's startup report shows the design capacity and whether the gauge is sealed ([The startup report](t5.md#the-startup-report)).

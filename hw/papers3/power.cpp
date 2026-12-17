@@ -51,9 +51,6 @@ constexpr int kReadings = 64;
 // The number of readings averaged into USB_DET's voltage, which only needs
 // to tell USB power from none.
 constexpr int kUsbReadings = 8;
-// USB power counts as present above this voltage on USB_DET: a third of the
-// 0.29 V the pin has with USB power, and clear of the 0 V it has without.
-constexpr int kUsbPresentMv = 100;
 // The voltage that the converter's full reading represents where the chip
 // has no calibration of its own to apply: its nominal range at this
 // setting.
@@ -63,10 +60,9 @@ constexpr int kFullReading = 4095;
 class PaperS3PowerPort final : public core::Power {
  public:
   [[nodiscard]] bool Start() noexcept override {
-    if (started_) {
-      return ready_;
+    if (ready_) {
+      return true;
     }
-    started_ = true;
     if (!IsPaperS3()) {
       return false;  // On another board these pins serve other purposes.
     }
@@ -75,17 +71,10 @@ class PaperS3PowerPort final : public core::Power {
     pins.mode = GPIO_MODE_INPUT;
     gpio_config(&pins);
 
-    adc_oneshot_unit_init_cfg_t unit = {};
-    unit.unit_id = ADC_UNIT_1;
-    if (adc_oneshot_new_unit(&unit, &adc_) != ESP_OK) {
-      adc_ = nullptr;
-      return false;
+    for (int attempt = 0; attempt < 2 && !ready_; ++attempt) {
+      ready_ = PrepareConverter();
     }
-    adc_oneshot_chan_cfg_t channel = {};
-    channel.atten = ADC_ATTEN_DB_12;
-    channel.bitwidth = ADC_BITWIDTH_DEFAULT;
-    if (adc_oneshot_config_channel(adc_, kBattery, &channel) != ESP_OK ||
-        adc_oneshot_config_channel(adc_, kUsbPower, &channel) != ESP_OK) {
+    if (!ready_) {
       return false;
     }
     adc_cali_curve_fitting_config_t calibration = {};
@@ -96,8 +85,7 @@ class PaperS3PowerPort final : public core::Power {
     if (adc_cali_create_scheme_curve_fitting(&calibration, &calibration_) != ESP_OK) {
       calibration_ = nullptr;
     }
-    ready_ = true;
-    return ready_;
+    return true;
   }
 
   [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override { return mode == core::PowerMode::kAwake; }
@@ -136,7 +124,7 @@ class PaperS3PowerPort final : public core::Power {
   // The board has no gauge.
   [[nodiscard]] core::BatteryCurrent Current() noexcept override { return {}; }
 
-  [[nodiscard]] bool ExternalPower() noexcept override { return UsbDetectMillivolts() > kUsbPresentMv; }
+  [[nodiscard]] bool ExternalPower() noexcept override { return UsbDetectMillivolts() > kPaperS3UsbPresentMv; }
 
   // The charger's line shows only whether it charges, and without a gauge
   // the port has nothing to count the battery's charge with.
@@ -172,6 +160,23 @@ class PaperS3PowerPort final : public core::Power {
   }
 
  private:
+  // Reuse the unit if only the setup of one of its channels failed.
+  bool PrepareConverter() noexcept {
+    if (adc_ == nullptr) {
+      adc_oneshot_unit_init_cfg_t unit = {};
+      unit.unit_id = ADC_UNIT_1;
+      if (adc_oneshot_new_unit(&unit, &adc_) != ESP_OK) {
+        adc_ = nullptr;
+        return false;
+      }
+    }
+    adc_oneshot_chan_cfg_t channel = {};
+    channel.atten = ADC_ATTEN_DB_12;
+    channel.bitwidth = ADC_BITWIDTH_DEFAULT;
+    return adc_oneshot_config_channel(adc_, kBattery, &channel) == ESP_OK &&
+           adc_oneshot_config_channel(adc_, kUsbPower, &channel) == ESP_OK;
+  }
+
   // One reading of a channel's pin, in millivolts, or -1 if the converter
   // fails.
   int PinMillivolts(adc_channel_t channel) noexcept {
@@ -188,7 +193,6 @@ class PaperS3PowerPort final : public core::Power {
 
   adc_oneshot_unit_handle_t adc_ = nullptr;
   adc_cali_handle_t calibration_ = nullptr;
-  bool started_ = false;
   bool ready_ = false;
 };
 

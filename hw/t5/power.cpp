@@ -72,23 +72,18 @@ constexpr TickType_t kAfterOff = pdMS_TO_TICKS(1000);
 class T5PowerPort final : public core::Power {
  public:
   [[nodiscard]] bool Start() noexcept override {
-    if (started_) {
-      return ready_;
+    if (ready_) {
+      return true;
     }
-    started_ = true;
     i2c_master_bus_handle_t bus = T5Bus();
     if (bus == nullptr) {
       return false;
     }
-    i2c_device_config_t config = {};
-    config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-    config.device_address = kCharger;
-    config.scl_speed_hz = kBoardI2cHz;
-    if (i2c_master_bus_add_device(bus, &config, &charger_) != ESP_OK) {
-      charger_ = nullptr;
+    // Retrying the gauge must leave a running charger alone.
+    if (charger_ == nullptr) {
+      (void)AddI2cPart(bus, kCharger, charger_);
     }
-    std::uint16_t millivolts = 0;
-    ready_ = gauge_.Start(bus) && gauge_.Millivolts(millivolts);
+    ready_ = gauge_.Start(bus);
     return ready_;
   }
 
@@ -181,7 +176,6 @@ class T5PowerPort final : public core::Power {
   bool asked_ = false;
   bool external_ = false;
   bool chargeDone_ = false;
-  bool started_ = false;
   bool ready_ = false;
 };
 

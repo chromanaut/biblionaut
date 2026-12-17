@@ -8,8 +8,8 @@
 
 namespace bn::hw {
 
-// The converter, which the first call creates. Returns null if it could not
-// be created.
+// The converter, shared after the first successful creation. Creation and
+// channel setup each get one retry. A later call can try again on failure.
 adc_oneshot_unit_handle_t XteinkAdc() noexcept;
 
 // Configures one of its pins for reading over the converter's widest range

@@ -9,9 +9,9 @@
 
 // What the boards whose parts are on one I2C bus share: the bus, adding a
 // part to it and reading a part's register, and the lines of a board's
-// startup report that do not depend on the board. The T5, the PaperS3 and
-// the Metalio E-Ink 4 Plus use these (t5/board.h, papers3/board.h,
-// metalio4plus/board.h).
+// startup report that do not depend on the board. The T5, the PaperS3,
+// the Metalio E-Ink 4 Plus and the Eegoread A4 use these (t5/board.h,
+// papers3/board.h, metalio4plus/board.h, eegoreada4/board.h).
 //
 // A board makes its bus the first time the firmware checks whether it runs
 // on that board, and keeps the bus while the firmware runs. The bus serves

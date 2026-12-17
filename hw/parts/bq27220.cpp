@@ -28,21 +28,21 @@ constexpr std::int32_t kZeroCelsiusInTenthsOfKelvin = 2732;
 }  // namespace
 
 bool Bq27220::Start(i2c_master_bus_handle_t bus) noexcept {
-  if (device_ != nullptr) {
-    return true;
-  }
   if (bus == nullptr) {
     return false;
   }
-  i2c_device_config_t config = {};
-  config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-  config.device_address = kAddress;
-  config.scl_speed_hz = kBoardI2cHz;
-  if (i2c_master_bus_add_device(bus, &config, &device_) != ESP_OK) {
-    device_ = nullptr;
-    return false;
+  // The first read can fail even when the gauge was added to the bus.
+  // Keep its handle for the second attempt and for any later Start.
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    if (device_ == nullptr && !AddI2cPart(bus, kAddress, device_)) {
+      continue;
+    }
+    std::uint16_t millivolts = 0;
+    if (Millivolts(millivolts)) {
+      return true;
+    }
   }
-  return true;
+  return false;
 }
 
 bool Bq27220::Word(std::uint8_t command, std::uint16_t& value) noexcept {

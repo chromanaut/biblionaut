@@ -232,7 +232,7 @@ The trace records a `hw/wrong_device` instant (1 for an X3, 0 for an X4).
 ### Other boards
 
 Each firmware build targets one board, which `BN_BOARD` names.
-The board is `xteink` by default, for the X4 and the X3 (an ESP32-C3), `t5`, for LilyGo's T5 S3 Pro Lite (an ESP32-S3, [The T5](t5.md)), `papers3`, for M5Stack's PaperS3 (an ESP32-S3, [The PaperS3](papers3.md)), or `metalio4plus`, for Metalio's E-Ink 4 Plus (an ESP32-S31, [The Metalio E-Ink 4 Plus](metalio4plus.md)).
+The board is `xteink` by default, for the X4 and the X3 (an ESP32-C3), `t5`, for LilyGo's T5 S3 Pro Lite (an ESP32-S3, [The T5](t5.md)), `papers3`, for M5Stack's PaperS3 (an ESP32-S3, [The PaperS3](papers3.md)), `metalio4plus`, for Metalio's E-Ink 4 Plus (an ESP32-S31, [The Metalio E-Ink 4 Plus](metalio4plus.md)), or `eegoreada4`, for Eegoread's A4 and A4 Lite (an ESP32-S3, [The Eegoread A4 and A4 Lite](eegoreada4.md)).
 The board selects the chip, and which of the hardware layer's directories the firmware includes (`app/firmware/components/bn_hw`).
 `tools/idf --board t5` builds the T5 firmware in its own directory, `app/firmware/build-t5`, and keeps its settings there, because ESP-IDF keeps one chip's settings in a build directory and rejects another chip's:
 

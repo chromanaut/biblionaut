@@ -52,6 +52,10 @@ On a PaperS3, touches near the four corners read (60, 37) at the top left, (519,
 ## Power
 
 The board has no battery gauge: the power port reads the battery's voltage, and reports no current (`hw/papers3/power.cpp`).
+If the converter or either channel fails to start, the port retries once.
+A later start can try again, keeping the converter if only a channel failed.
+The startup report takes the USB voltage and the presence of USB power from the same samples.
+If all samples of either voltage fail, the report marks that reading as unavailable.
 
 - The battery's voltage reaches GPIO3 halved by two resistors of 22 kΩ, and the port averages 64 readings of the converter, calibrated by the chip's own curve fitting.
 - USB power reaches GPIO5 (USB_DET) through a divider, and the port counts it as present above 100 mV on the pin.

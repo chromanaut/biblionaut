@@ -84,88 +84,29 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / ".fuzz"
-INPUTS = ROOT / "tests" / "fuzz" / "inputs"
+FUZZ = ROOT / "tests" / "fuzz"
+INPUTS = FUZZ / "inputs"
 
-# Each target, and the longest input that the engine may generate for it,
-# in bytes. Each length is enough to hold what the target needs (a ZIP file
-# with a few entries, a document made of several of the parser's pieces, a
-# drawing with path data too long to hold, an outline with more points than
-# OutlineReader accepts, at two bytes or more a point). The longer the
-# inputs, the fewer of them a run gets through. The engine reads only the
-# start of a kept input that is longer, so every input kept in
-# tests/fuzz/inputs/ fits its target's length (e2e.FuzzSeeds checks).
-TARGETS = {
-    "inflate": 8192,
-    "zip": 16384,
-    "bundle": 8192,
-    "book_bundle": 16384,
-    "place_file": 2048,
-    "settings_file": 2048,
-    "segment": 32768,
-    "xml": 16384,
-    "package": 16384,
-    "toc": 16384,
-    "css": 16384,
-    "css_rules": 8192,
-    "document_sheets": 8192,
-    "chapter_import": 16384,
-    "mark_composer": 4096,
-    "text_caser": 4096,
-    "region_heap": 3072,
-    "hyphenator": 4096,
-    "paragraph": 4096,
-    "face_measure": 512,
-    "face_setting": 1024,
-    "line_placer": 1024,
-    "list_marker": 16,
-    "chapter_pager": 16384,
-    "svg_tags": 4096,
-    "svg_sheet": 4096,
-    "svg_values": 256,
-    "svg_path": 2048,
-    "svg": 8192,
-    "png": 8192,
-    "gif": 8192,
-    "jpeg": 8192,
-    "picture_size": 4096,
-    "scale": 4096,
-    "picture_cache": 4096,
-    "picture_maker": 8192,
-    "font": 4096,
-    "outline": 4096,
-}
 
-# Pieces of XML, CSS, SVG, PNG, GIF and JPEG that the readers look for,
-# which the engine would take a long time to reach by mutating bytes. Each
-# dictionary serves the targets that read its format.
-XML_PIECES = ROOT / "tests" / "fuzz" / "xml.dict"
-CSS_PIECES = ROOT / "tests" / "fuzz" / "css.dict"
-CSS_RULES_PIECES = ROOT / "tests" / "fuzz" / "css_rules.dict"
-SHEETS_PIECES = ROOT / "tests" / "fuzz" / "document_sheets.dict"
-IMPORT_PIECES = ROOT / "tests" / "fuzz" / "chapter_import.dict"
-SVG_PIECES = ROOT / "tests" / "fuzz" / "svg.dict"
-PNG_PIECES = ROOT / "tests" / "fuzz" / "png.dict"
-GIF_PIECES = ROOT / "tests" / "fuzz" / "gif.dict"
-JPEG_PIECES = ROOT / "tests" / "fuzz" / "jpeg.dict"
-DICTIONARIES = {
-    "png": PNG_PIECES,
-    "gif": GIF_PIECES,
-    "jpeg": JPEG_PIECES,
-    "picture_maker": PNG_PIECES,
-    "xml": XML_PIECES,
-    "package": XML_PIECES,
-    "toc": XML_PIECES,
-    "book_bundle": XML_PIECES,
-    "css": CSS_PIECES,
-    "css_rules": CSS_RULES_PIECES,
-    "document_sheets": SHEETS_PIECES,
-    "chapter_import": IMPORT_PIECES,
-    "svg_tags": SVG_PIECES,
-    "svg_sheet": SVG_PIECES,
-    "svg_values": SVG_PIECES,
-    "svg_path": SVG_PIECES,
-    "svg": SVG_PIECES,
-}
+def read_targets(table: Path) -> tuple[dict[str, int], dict[str, Path]]:
+    """Reads the list of the targets, which describes its columns. Returns the longest input, in bytes, that the
+    engine may make for each target, and the dictionary of each target that has one."""
+    longest, dictionaries = {}, {}
+    for number, line in enumerate(table.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = line.split()
+        if len(fields) < 4 or not fields[1].isdigit() or fields[0] in longest:
+            sys.exit(f"error: {table}:{number} is not a target's name, length, dictionary and libraries, "
+                     f"or names a target twice: {line}")
+        name, length, dictionary = fields[:3]
+        longest[name] = int(length)
+        if dictionary != "-":
+            dictionaries[name] = table.parent / f"{dictionary}.dict"
+    return longest, dictionaries
+
+
+TARGETS, DICTIONARIES = read_targets(FUZZ / "targets.txt")
 
 BUILDS = ("fuzz", "fuzz-noasan")
 

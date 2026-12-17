@@ -88,5 +88,6 @@ def write(target: str, name: str, data: bytes) -> None:
 def made_for(target: str) -> list[tuple[str, bytes]]:
     """The seeds made for a target so far, in the order of their names, to make another target's from."""
     global usesZlib
+    assert target in SEEDS, f"tests/fuzz/targets.txt must list {target} before a target whose seeds are made from its"
     usesZlib = usesZlib or target in COMPRESSED
     return sorted(SEEDS[target].items())

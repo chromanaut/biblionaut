@@ -75,8 +75,7 @@ BookImporter::BookImporter(core::Storage& storage, const epub::MemoryBudget& bud
       entryReader_(BytesOf(window_)),
       files_(archive_, entriesFile_, entryReader_),
       xml_(xmlMemory_),
-      package_(sharedMemory_),
-      chapters_(package_),
+      package_(sharedMemory_, BytesOf(work_)),
       sizer_(new (std::nothrow) draw::PictureSizes()),
       bundler_(page_, records_),
       bundleFile_(bundleBuffer_),
@@ -175,33 +174,34 @@ bool BookImporter::ReadPackage() noexcept {
     outOfMemory_ = package_.Status() == PackageStatus::kNoMemory;
     return false;
   }
-  if (!KeepPackage()) {
-    Fail(Failure::kPackage, "no memory to keep it");
-    outOfMemory_ = true;
-    return false;
-  }
   bookOpen_ = true;
   state_ = State::kBookOpen;
   return false;
 }
 
-bool BookImporter::KeepPackage() noexcept {
-  // At least one word, so that a package with nothing in it has memory too.
-  const std::span<std::uint8_t> kept = TakeBytes(packageWords_, std::max<std::size_t>(package_.KeptBytes(), 1));
-  if (kept.empty() || !package_.Relocate(kept)) {
-    packageWords_.reset();
+bool BookImporter::KeepPaths() noexcept {
+  if (pathWords_) {
+    return true;  // Kept since another bundle of the book was open for adding.
+  }
+  const std::span<std::uint8_t> kept = TakeBytes(pathWords_, epub::BookPaths::BytesFor(package_));
+  if (kept.empty() || !paths_.Take(package_, kept)) {
+    pathWords_.reset();
+    Fail(Failure::kPackage, "no memory to keep its paths");
+    outOfMemory_ = true;
     return false;
   }
   // The package wrote over the table of rules, which the importer clears
   // again whenever it opens a bundle (DocumentSheets::BeginBook()), before
-  // any chapter uses it.
+  // any chapter uses it. It also wrote over the chapter importer's memory, of
+  // which every chapter begins with nothing (ChapterImporter::Begin()).
+  package_.ForgetFiles();
   return true;
 }
 
 // ---- Building its bundle ----
 
 bool BookImporter::BeginBundle(std::string_view path, std::uint32_t epubModified, std::string_view madeBy) noexcept {
-  if (state_ != State::kBookOpen) {
+  if (state_ != State::kBookOpen || pathWords_) {  // With the paths kept, the package has forgotten the files.
     Fail(Failure::kOutOfTurn, "");
     return false;
   }
@@ -266,6 +266,9 @@ bool BookImporter::BeginAddingTo(epub::Bundle& bundle, core::BlockFile& file) no
     Fail(Failure::kOutOfTurn, "");
     return false;
   }
+  if (!KeepPaths()) {
+    return false;
+  }
   bundleUsed_ = &bundle;
   bundleFileUsed_ = &file;
   BeginAddingChapters();
@@ -273,7 +276,7 @@ bool BookImporter::BeginAddingTo(epub::Bundle& bundle, core::BlockFile& file) no
 }
 
 void BookImporter::BeginAddingChapters() noexcept {
-  pictures_.emplace(package_, *bundleUsed_, files_);
+  pictures_.emplace(paths_, *bundleUsed_, files_);
   // DocumentSheets reads the sheets a document names again for each book.
   sheets_.BeginBook();
   state_ = State::kAdding;
@@ -307,7 +310,9 @@ bool BookImporter::OpenBundle() noexcept {
     return false;
   }
   if (toAdd) {
-    BeginAddingChapters();
+    if (KeepPaths()) {
+      BeginAddingChapters();
+    }
     return false;
   }
   state_ = State::kReading;
@@ -347,7 +352,7 @@ bool BookImporter::BeginDocument() noexcept {
     return false;
   }
   if (const ImportStatus began = importer_.Begin(*document_, sheets_, xml_, *bundleFileUsed_, bundleUsed_->DataEnd(),
-                                                 package_.Language(), &*pictures_, sizer_.get(), &chapters_);
+                                                 package_.Language(), &*pictures_, sizer_.get(), &paths_);
       began != ImportStatus::kOk) {
     Fail(Failure::kNotImported, epub::ImportStatusName(began));
     return false;
@@ -459,10 +464,11 @@ void BookImporter::Close() noexcept {
   archive_.Close();
   directoryFile_.Close();
   entriesFile_.Close();
-  // The package reader reads the next book into the shared piece again, and
-  // its copy of this book is freed.
-  package_.UseMemory(sharedMemory_);
-  packageWords_.reset();
+  // The package reader reads the next book into the shared piece and the
+  // chapter importer's again, and the paths of this one are freed.
+  package_.UseMemory(sharedMemory_, BytesOf(work_));
+  paths_.Clear();
+  pathWords_.reset();
   bookOpen_ = false;
   state_ = State::kNothing;
 }

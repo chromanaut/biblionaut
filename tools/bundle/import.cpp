@@ -102,7 +102,8 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   // The tool reads it with a separate parser, so that the memory that the
   // import's parser reports as used is the import's alone.
   std::vector<std::uint8_t> packageMemory(budget.packageBytes);
-  epub::Package package(packageMemory);
+  std::vector<std::uint8_t> lentMemory(DeviceLentPackageBytes());
+  epub::Package package(packageMemory, lentMemory);
   std::vector<std::uint8_t> packageXmlMemory(budget.xmlBytes);
   epub::XmlParser packageXml(packageXmlMemory);
   if (const epub::PackageStatus status = package.Read(archive, entries, reader, packageXml);
@@ -110,6 +111,15 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     std::fprintf(stderr, "error: %s: %s\n", bookPath.c_str(), epub::PackageStatusName(status));
     return 1;
   }
+  // Which chapter a link leads to, and which picture a file is, copied out of
+  // the package as the firmware copies them.
+  std::vector<std::uint8_t> pathMemory(epub::BookPaths::BytesFor(package));
+  epub::BookPaths paths;
+  if (!paths.Take(package, pathMemory)) {
+    std::fprintf(stderr, "error: %s: no memory to keep its paths\n", bookPath.c_str());
+    return 1;
+  }
+  package.ForgetFiles();
   std::vector<std::uint8_t> rulesMemory(budget.rulesBytes);
   epub::CssRules rules(rulesMemory);
   epub::CssReader css;
@@ -170,10 +180,8 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   // Which of the book's pictures a file is, with each picture opened where
   // the bundle records it, and the sizer, which reads a picture's size with
   // draw's picture readers.
-  epub::BundlePictures pictures(package, bundle, files);
+  epub::BundlePictures pictures(paths, bundle, files);
   static draw::PictureSizes sizer;
-  // Which chapter a link leads to, as the package records it.
-  const epub::PackageChapters chapters(package);
 
   alignas(4) static std::array<std::uint8_t, ChapterImporter::kWorkBytes> work{};
   alignas(4) static std::array<std::uint8_t, epub::kCharacterSetBytes> characters{};
@@ -191,7 +199,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     if (!epub::ChapterWithoutDocument(spine, record)) {
       epub::ZipChapterDocument document(files, spine.entry);
       ImportStatus status =
-          importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, &pictures, &sizer, &chapters);
+          importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, &pictures, &sizer, &paths);
       while (status == ImportStatus::kOk && importer.Step()) {
         ++steps;
       }

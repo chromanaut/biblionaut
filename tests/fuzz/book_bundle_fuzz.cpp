@@ -256,8 +256,9 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
                 "what the bundle was told of its making is not what it says");
   BN_FUZZ_CHECK(book.documents == package.Spine().size() && book.pictures == package.Pictures(),
                 "not as many documents or pictures as the package has");
-  BN_FUZZ_CHECK(book.epubBytes == file.size() && book.packageChecksum == bn::epub::PackageChecksum(package),
-                "not the EPUB's size, or not its package's checksum");
+  BN_FUZZ_CHECK(
+      book.epubBytes == file.size() && bn::epub::PackageChecksum(package, making.archive) == book.packageChecksum,
+      "not the EPUB's size, or not its package's checksum");
   const std::span<const std::uint8_t> directory =
       std::span(file).subspan(making.archive.DirectoryOffset(), making.archive.DirectoryBytes());
   BN_FUZZ_CHECK(book.epubDirectoryChecksum == bn::core::Crc32(directory),
@@ -291,7 +292,10 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
         (item.linear ? bn::epub::kBundleFileInRun : 0U) | (item.present ? bn::epub::kBundleFilePresent : 0U);
     BN_FUZZ_CHECK(record.flags == flags && record.kind == std::to_underlying(item.type),
                   "a document's record is not of its kind, or not in the run as it is");
-    BN_FUZZ_CHECK(SameEntry(record.entry, item.present ? item.Entry() : ZipEntry{}),
+    ZipEntry entry;
+    BN_FUZZ_CHECK(!item.present || making.archive.ReadEntry(item.record, entry) == ZipStatus::kOk,
+                  "a document's entry cannot be read again");
+    BN_FUZZ_CHECK(SameEntry(record.entry, entry),
                   "a document's record does not say where the package says its file is");
   }
 

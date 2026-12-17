@@ -219,8 +219,11 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
   Bundle bundle(page);
   EXPECT_EQ(bundle.Open(bundleFile), BundleStatus::kOk);
   bn::epub::ZipBookFiles files(archive, entries, reader);
+  std::vector<std::uint8_t> pathMemory(bn::epub::BookPaths::BytesFor(package));
+  bn::epub::BookPaths paths;
+  EXPECT_TRUE(paths.Take(package, pathMemory));
   {
-    bn::epub::BundlePictures pictures(package, bundle, files);
+    bn::epub::BundlePictures pictures(paths, bundle, files);
     for (std::uint32_t number = 0; number <= bundle.Book().pictures; ++number) {
       bn::core::PictureKind kind = bn::core::PictureKind::kOther;
       const bn::core::ByteSource* const source = pictures.OpenPicture(static_cast<std::uint16_t>(number), kind);
@@ -248,10 +251,9 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
     BundleChapter record;
     if (!bn::epub::ChapterWithoutDocument(spine, record)) {
       bn::epub::ZipChapterDocument document(files, spine.entry);
-      bn::epub::BundlePictures pictures(package, bundle, files);
-      const bn::epub::PackageChapters chapters(package);
+      bn::epub::BundlePictures pictures(paths, bundle, files);
       ImportStatus status = importer.Begin(document, sheets, xml, bundleFile, bundle.DataEnd(), package.Language(),
-                                           &pictures, sizer.get(), &chapters);
+                                           &pictures, sizer.get(), &paths);
       while (status == ImportStatus::kOk && importer.Step()) {
         ++result.steps;
       }
@@ -446,7 +448,7 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndLogsTheFigures) {
   ASSERT_GT(lines.size(), 20U);
   EXPECT_EQ(lines[0],
             "import check: builds a bundle in /imported of every EPUB under /books and imports every chapter; "
-            "the parser has 24576 bytes, the table of rules 24576, the package reader 24576.");
+            "the parser has 24576 bytes, the table of rules 24576, the package reader 50576.");
   EXPECT_EQ(lines[1],
             "book 1: " + std::to_string(fixture.storage.Contents("/books/a.epub").size()) + " bytes, /books/a.epub");
   EXPECT_TRUE(StartsWith(fixture.LineWith("book 1: bundle: "),
@@ -827,10 +829,11 @@ TEST(ImportCheck, ReportsWhichBookItCannotImportMakesNoBundleForItAndGoesOn) {
 
 TEST(ImportCheck, ImportsWithPsramABookThatIsTooBigWithoutIt) {
   // A book whose manifest lists so many files that its package needs more
-  // memory than a device without PSRAM allots the package reader.
+  // memory than the importer of a device without PSRAM has for the package
+  // reader.
   std::vector<bn::test::BookFile> files = BookOfEveryKind();
   std::string items;
-  for (int file = 0; file < 2000; ++file) {
+  for (int file = 0; file < 3300; ++file) {
     const std::string name = "extra/" + std::to_string(file) + ".xhtml";
     items +=
         "<item id=\"x" + std::to_string(file) + "\" href=\"" + name + "\" media-type=\"application/xhtml+xml\"/>\n";
@@ -856,11 +859,13 @@ TEST(ImportCheck, ImportsWithPsramABookThatIsTooBigWithoutIt) {
   large.check->Begin();
   large.RunToTheEnd();
   ASSERT_EQ(large.check->CurrentState(), State::kPassed) << large.AllLines();
-  EXPECT_GT(large.check->LastBook().packageBytes, kBudgetWithoutPsram.packageBytes);
+  EXPECT_GT(large.check->LastBook().packageBytes,
+            kBudgetWithoutPsram.packageBytes + bn::epub::ChapterImporter::kWorkBytes);
   EXPECT_LE(large.check->LastBook().packageBytes, bn::epub::kBudgetWithPsram.packageBytes);
   EXPECT_EQ(large.Lines()[0],
             "import check: builds a bundle in /imported of every EPUB under /books and imports every chapter; "
-            "the parser has 65536 bytes, the table of rules 65536, the package reader 131072.");
+            "the parser has 65536 bytes, the table of rules 65536, the package reader " +
+                std::to_string(131072 + bn::epub::ChapterImporter::kWorkBytes) + ".");
 }
 
 TEST(ImportCheck, NamesTheBundleOfABookWithALongNameWithinWhatACardAccepts) {

@@ -63,41 +63,16 @@ const char* MediaTypeName(MediaType type) noexcept;
 
 // One document of the book's text, at its place in the reading order.
 //
-// It is 24 bytes, the size of a ZipEntry: an entry's numbers occupy 22 of
-// those bytes, and a ZipEntry leaves the last two unused. So SpineItem
-// declares the numbers itself and stores everything else about the
-// document in those two bytes; beside a ZipEntry member, the rest would
-// make the document 28 bytes.
+// It is eight bytes. It holds where the ZIP file's directory describes the
+// document, not the entry itself, which is three times as long: a book of
+// thousands of chapters has to fit beside its manifest in a small block, and
+// whoever needs the entry reads it again with ZipArchive::ReadEntry().
 struct SpineItem {
-  // Where the document is in the ZIP file, for a ZipEntryReader. Valid only
-  // if `present`.
-  ZipEntry Entry() const noexcept {
-    return {.headerOffset = headerOffset,
-            .compressedSize = compressedSize,
-            .size = size,
-            .crc32 = crc32,
-            .method = method,
-            .flags = flags,
-            .nameLength = nameLength};
-  }
-  void SetEntry(const ZipEntry& entry) noexcept {
-    headerOffset = entry.headerOffset;
-    compressedSize = entry.compressedSize;
-    size = entry.size;
-    crc32 = entry.crc32;
-    method = entry.method;
-    flags = entry.flags;
-    nameLength = entry.nameLength;
-  }
-
-  // The fields of a ZipEntry, each with the same meaning as there.
-  std::uint32_t headerOffset = 0;
-  std::uint32_t compressedSize = 0;
-  std::uint32_t size = 0;
-  std::uint32_t crc32 = 0;
-  std::uint16_t method = 0;
-  std::uint16_t flags = 0;
-  std::uint16_t nameLength = 0;
+  // Where the document's record begins in the ZIP file's directory. Valid
+  // only if `present`.
+  std::uint32_t record = 0;
+  // For Package alone, while it reads.
+  std::uint16_t whileReading = 0;
   MediaType type = MediaType::kOther;
   // The file is in the book. A package can list a file that is not.
   bool present : 1 = false;
@@ -106,7 +81,7 @@ struct SpineItem {
   // only a link leads to.
   bool linear : 1 = true;
 };
-static_assert(sizeof(SpineItem) == sizeof(ZipEntry));
+static_assert(sizeof(SpineItem) == 8);
 
 // Reads a book's package and holds what the package records.
 //
@@ -116,17 +91,21 @@ static_assert(sizeof(SpineItem) == sizeof(ZipEntry));
 // two numbers that stand for the file's id and its path (NameHash() and
 // PathHash()), not by the text of either. It matches the spine, which lists
 // ids, against those numbers. Third, it walks the ZIP file's directory once,
-// and keeps each entry that is a document of the spine, the cover or a table
-// of contents as a ZipEntry. So however the files are ordered in the ZIP
-// file, and however many the book has, finding them costs one read of the
-// directory.
+// and keeps where the directory describes each document of the spine, and the
+// entries of the cover and the tables of contents. So however the files are
+// ordered in the ZIP file, and however many the book has, finding them costs
+// one read of the directory.
 //
 // Memory: the caller provides a block. Package builds the spine at the
-// block's front, 24 bytes a document, and the manifest at its back, 16
-// bytes a file. Both stay: SpineIndexOf() looks a path up in the manifest.
-// A book of 80 files and 50 documents needs under 3 KB; the largest seen,
-// 745 files and 394 documents, needs 21 KB. Package rejects a book that
-// needs more than the block.
+// block's front, 8 bytes a document, and the manifest at its back, 16 bytes a
+// file. Both stay, because SpineIndexOf() looks a path up in the manifest,
+// until the caller has the Package forget them (ForgetFiles()). A book of 80
+// files and 50 documents needs under 2 KB, and one of 2,000 files and as many
+// documents 48 KB. Package rejects a book that needs more than it has.
+//
+// The caller may lend Package a second block, which no heap needs to have next
+// to the first: Package then puts the manifest's first files there, and only
+// the files past them in the first block. The spine is always in the first.
 //
 // Since Package keeps no name, it checks none: it would mistake two
 // different names that hash to the same number for each other. NameHash()
@@ -154,24 +133,21 @@ class Package final : private XmlHandler {
   static constexpr std::uint32_t kComparesPerStep = 16384;
 
   // `memory` must stay alive, and nothing else may use it, for as long as
-  // the Package uses it: until UseMemory() or Relocate() gives it other
-  // memory, or the Package is destroyed.
-  explicit Package(std::span<std::uint8_t> memory) noexcept;
-  // Uses `memory` in place of the memory it had, and drops whatever it read:
-  // the old memory is free for another use from then on.
-  void UseMemory(std::span<std::uint8_t> memory) noexcept;
-  // How many bytes the spine and the manifest that Package read take up in
-  // its memory: what Relocate() needs.
-  std::size_t KeptBytes() const noexcept;
-  // Once the reading is over, copies the spine and the manifest that Package
-  // read into `memory`, which must not overlap its memory, and uses `memory`
-  // from then on, so that the caller can free or reuse the old memory. The
-  // reader then has no room for more, and reads nothing more until
-  // UseMemory() gives it memory. `memory` needs KeptBytes() bytes, at an
-  // address aligned for SpineItem; at an unaligned address, it needs up to
-  // three bytes more. Returns false and changes nothing while the reading is
-  // in progress, or if `memory` is too small.
-  [[nodiscard]] bool Relocate(std::span<std::uint8_t> memory) noexcept;
+  // the Package uses it: until UseMemory() gives it other memory,
+  // ForgetFiles() gives it none, or the Package is destroyed.
+  // The same holds for `lent`, the second block, which may be empty.
+  explicit Package(std::span<std::uint8_t> memory, std::span<std::uint8_t> lent = {}) noexcept;
+  // Uses `memory` and `lent` in place of the memory it had, and drops whatever
+  // it read: the old memory is free for another use from then on.
+  void UseMemory(std::span<std::uint8_t> memory, std::span<std::uint8_t> lent = {}) noexcept;
+  // Once the reading is over, drops the spine and the manifest, and stops
+  // using the memory that they are in, so that the caller can use it. Package
+  // keeps the rest of what it read, in itself: the title, the author, the
+  // language, the identifier, the cover and the tables of contents. Spine()
+  // is then empty, no path is a document or a picture of the book, and
+  // Package reads nothing more until UseMemory() gives it memory. A reading
+  // in progress ends, and Package drops everything.
+  void ForgetFiles() noexcept;
 
   Package(const Package&) = delete;
   Package& operator=(const Package&) = delete;
@@ -259,6 +235,20 @@ class Package final : private XmlHandler {
   // list the file as one, or if no book has been read.
   Picture PictureOf(std::string_view path) const noexcept;
 
+  // What CopyPathHashes() writes for a path: its PathHash(), low byte first.
+  static constexpr std::size_t kPathHashBytes = 6;
+  // Copies the hash of the path of each document of the spine, in its order,
+  // and of each of the manifest's pictures, in the manifest's order, so that
+  // a caller can look a path up once Package has forgotten them
+  // (BookPaths, epub/import_sources.h). The first match from the front is the
+  // document that SpineIndexOf() returns and the picture that PictureOf()
+  // returns. Where the spine lists a file again, the later document has the
+  // hash of the spine's first one, which no search from the front stops at.
+  // `documents` and `pictures` are kPathHashBytes for each document and each
+  // picture, exactly. Returns false, and writes nothing, for other sizes, or
+  // if no book has been read.
+  [[nodiscard]] bool CopyPathHashes(std::span<std::uint8_t> documents, std::span<std::uint8_t> pictures) const noexcept;
+
   // The cover picture; the EPUB 3 table of contents, which is a document of
   // its own (the "nav"); and the EPUB 2 table of contents (the "NCX"). Each
   // is null if the package names none, or names a file that the book lacks.
@@ -274,14 +264,16 @@ class Package final : private XmlHandler {
   // The parser reported an error partway through the package file, after its
   // spine: Package kept what came before the error.
   bool CutShort() const noexcept { return cutShort_; }
-  // The most of the block that was in use at once, in bytes.
+  // The most of its memory that was in use at once, in bytes: of both blocks
+  // together, where it has two.
   std::size_t MemoryUsed() const noexcept { return memoryUsed_; }
   // The comparisons that the last Step() made among the manifest's files or
   // the spine's documents. That is at most kComparesPerStep, except where one
   // document of the spine, or one entry of the directory, needs more by
-  // itself, which takes a block of more than 256 KB. A step that walks the
-  // manifest a few times instead, the last kind of step in the class
-  // comment, counts none.
+  // itself, which takes a spine of more than 16,381 documents, or a manifest
+  // of more than 16,383 files: over 128 KB of memory, or 256 KB. A step that
+  // walks the manifest a few times instead, the last kind of step in the
+  // class comment, counts none.
   std::uint32_t Compares() const noexcept { return compares_; }
 
  private:
@@ -356,10 +348,18 @@ class Package final : private XmlHandler {
   // if there is no room.
   bool AddItem(std::uint64_t idHash, std::uint64_t pathHash, MediaType type, std::uint8_t flags) noexcept;
   bool AddSpine(std::uint64_t idHash, bool linear) noexcept;
+  // How many bytes of the first block are in use.
+  std::size_t UsedOfBlock() const noexcept;
   // The item with this id, or kNoItem.
   std::uint32_t ItemWithId(std::uint64_t idHash) const noexcept;
-  Item& ItemAt(std::uint32_t index) noexcept { return itemsEnd_[-static_cast<std::ptrdiff_t>(index) - 1]; }
-  const Item& ItemAt(std::uint32_t index) const noexcept { return itemsEnd_[-static_cast<std::ptrdiff_t>(index) - 1]; }
+  // The first items fill the lent block from its front, and the others the
+  // first block from its back.
+  const Item& ItemAt(std::uint32_t index) const noexcept {
+    return index < lentItems_ ? lent_[index] : itemsEnd_[-static_cast<std::ptrdiff_t>(index - lentItems_) - 1];
+  }
+  Item& ItemAt(std::uint32_t index) noexcept {
+    return index < lentItems_ ? lent_[index] : itemsEnd_[-static_cast<std::ptrdiff_t>(index - lentItems_) - 1];
+  }
 
   // Reads the next entry of the ZIP file's directory, after the last one,
   // and adds to `gone` the bytes of the directory that it moved past.
@@ -384,10 +384,14 @@ class Package final : private XmlHandler {
   // Package wants.
   void FindFiles() noexcept;
 
-  // The block: the spine from its front, the manifest from its back.
+  // The first block: the spine from its front, and from its back the manifest's
+  // files that the lent block has no room for. And the lent block, with how
+  // many files it has room for.
   SpineItem* spine_ = nullptr;
   Item* itemsEnd_ = nullptr;
   std::size_t capacityBytes_ = 0;
+  Item* lent_ = nullptr;
+  std::uint32_t lentItems_ = 0;
   std::size_t spineCount_ = 0;
   std::uint32_t itemCount_ = 0;
   std::size_t memoryUsed_ = 0;

@@ -20,14 +20,14 @@ These are the limits that change what a reader sees most, the most visible first
 2. **The viewer draws no SVG drawing, and no picture that shares its line with text** ([Pictures](#pictures)).
 3. **The Books list shows 64 books** ([The card and its books](#the-card-and-its-books)).
    The others are missing from the list, and nothing on the screen says so.
-4. **Without PSRAM, a book has at most 614 chapters**, or fewer where it has many other files ([A book](#a-book)).
-   The device does not open a larger book.
-5. **A book's style rules have 24 KB without PSRAM** ([Style sheets](#style-sheets)).
+4. **A book's style rules have 24 KB without PSRAM** ([Style sheets](#style-sheets)).
    Past that, the book loses its last rules, which are the ones that CSS lets win, and nothing reports it.
-6. **A chapter's pages are numbered up to 1,024** ([Pages and the menu](#pages-and-the-menu)), which a long chapter exceeds at the largest text size.
-7. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
-8. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
+5. **A chapter's pages are numbered up to 1,024** ([Pages and the menu](#pages-and-the-menu)), which a long chapter exceeds at the largest text size.
+6. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
+7. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
    The chapter ends at the first mistake, with a note.
+8. **Without PSRAM, a book has at most 2,107 distinct chapters**, or fewer where it has many other files ([A book](#a-book)).
+   The device does not open a larger book.
 
 ## What the reader is told
 
@@ -69,14 +69,17 @@ The rest leave one of these traces:
 
 | What | Without PSRAM | With PSRAM | Past it |
 |---|---|---|---|
-| The package reader's memory | 24,576 bytes | 131,072 bytes | The book does not open |
-| Chapters, with no other files | 614 | 3,276 | The same |
-| Other files, in a book of 20 chapters | 1,486 | 8,142 | The same |
+| The package reader's memory | 50,576 bytes | 157,072 bytes | The book does not open |
+| Distinct chapters, with no other files | 2,107 | 6,544 | The same |
+| Other files, in a book of 20 chapters | 3,131 | 9,787 | The same |
 
-The package reader uses 24 bytes for each document of the spine and 16 for each file that the manifest lists, and a chapter is both ([The package](package.md)).
-So a book opens where 40 times its chapters plus 16 times its other files is at most the memory above (measured on the desktop to the book, with `bn-epub`).
-A book whose formulas are each a picture can exceed the limit with a few chapters, at about 1,500 pictures.
-The largest package in `corpus/` needs 5,992 bytes.
+The memory is the package reader's budget and 26,000 bytes that the importer lends it ([Import memory budgets](memory-budgets.md)).
+The package reader uses 8 bytes for each document of the spine and 16 for each file that the manifest lists, and a chapter is both ([The package](package.md)).
+Where the spine lists each chapter once, the package needs 24 bytes per chapter and 16 per other file.
+Each repeat in the spine costs another 8 bytes.
+The spine must fit in the package reader's own block, so it can have at most 3,072 entries without PSRAM or 16,384 with it, even if the manifest leaves some of the lent memory free.
+A book whose formulas are each a picture can exceed the limit with a few chapters, at about 3,100 pictures.
+The largest package in `corpus/` needs 3,672 bytes.
 
 | What | At most | Past it | Set by |
 |---|---|---|---|

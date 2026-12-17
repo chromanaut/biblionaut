@@ -20,6 +20,7 @@
 #include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/document_sheets.h"
+#include "epub/import_sources.h"
 #include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "epub/xml.h"
@@ -79,22 +80,24 @@ namespace bn::reader {
 // package reader and the table of rules share one piece, as large as the
 // larger of their two budgets, because the importer never uses both at
 // once: the package reader fills the piece while the importer opens the
-// book, and the importer then copies what it read into a piece of exactly
-// that size (epub::Package::Relocate()), before any chapter uses the table
-// of rules. Books need little of the package reader's budget for what they
-// keep: 640 bytes at the median of the books in corpus/, and 6 KB at the
-// most. The importer does all its reading and writing of the card through
-// the storage that the caller passes.
+// book, and building the bundle reads the package there. For the same reason
+// the importer lends the package reader the chapter importer's working memory,
+// so that a device without PSRAM opens a book of twice as many files. Before
+// the first chapter uses either, the importer copies the little of the
+// package that chapters need, which chapter and which picture each path is,
+// into a piece of exactly that size (epub::BookPaths), and the package
+// forgets the book's files. The importer does all its reading and writing of
+// the card through the storage that the caller passes.
 //
 // One task uses it. Without PSRAM it uses about 148 KB, and more with a
-// larger budget. It occupies 39 KB itself, most of it the pages through
+// larger budget. It occupies 40 KB itself, most of it the pages through
 // which it reads and writes a book's files and its bundle. It allocates
 // 109 KB more from the heap separately, in pieces none larger than 32 KB,
 // so that the heap need provide no block larger than that: the inflater's
 // window, the parser's memory, the piece that the package reader and the
 // table of rules share, the chapter importer's working memory and the
 // memory that holds a chapter's characters. It allocates all of them when
-// it is constructed, and the package's copy, which is small, last of all.
+// it is constructed, and the book's paths, which are small, last of all.
 // The code that reads pictures' sizes needs 20 KB more, which the importer
 // also allocates separately.
 class BookImporter {
@@ -150,6 +153,9 @@ class BookImporter {
     return window_ && !xmlMemory_.empty() && !sharedMemory_.empty() && work_ && characters_;
   }
   const epub::MemoryBudget& Budget() const noexcept { return budget_; }
+  // The memory that the package reader has for a book's files: the piece that
+  // it shares with the table of rules, and the chapter importer's.
+  std::size_t PackageBytes() const noexcept { return sharedMemory_.size() + BytesOf(work_).size(); }
 
   // Closes whatever was open, opens the EPUB at `path`, and begins reading
   // its package. False if it failed at once.
@@ -169,7 +175,10 @@ class BookImporter {
   // Begins building, at `path`, the bundle of the open book, and rebuilds
   // whatever is there from nothing. The bundle records that the EPUB was
   // last written at `epubModified`, and that `madeBy` built it, as much of
-  // `madeBy` as a bundle has room for. False if it failed at once.
+  // `madeBy` as a bundle has room for. False if it failed at once. Once a
+  // bundle of the open book has been opened for adding chapters, the importer
+  // no longer has the package that a bundle is built from, and this is out of
+  // turn until the caller opens the book again.
   [[nodiscard]] bool BeginBundle(std::string_view path, std::uint32_t epubModified, std::string_view madeBy) noexcept;
   // Begins opening the bundle at `path`, which belongs to the open book,
   // for adding chapters. False if it failed at once.
@@ -215,13 +224,14 @@ class BookImporter {
   // the reader what to do about a full one.
   bool CardFull() const noexcept { return cardFull_; }
   // Whether what failed was memory: the book's package needs more than the
-  // memory the package reader has, or the heap had no block for the
-  // package's copy. Trying again with the same memory fails the same way,
+  // memory the package reader has, or the heap had no block for the book's
+  // paths. Trying again with the same memory fails the same way,
   // and the caller can tell the reader that the book is too large for the
   // device.
   bool OutOfMemory() const noexcept { return outOfMemory_; }
 
-  // For the open book: its package, once read; what the bundle builder
+  // For the open book: its package, once read, which forgets the book's files
+  // once a bundle is open for adding chapters; what the bundle builder
   // built, once it has built it; and the open bundle, for adding chapters
   // or reading, which is the caller's after BeginAddingTo().
   const epub::Package& Package() const noexcept { return package_; }
@@ -273,14 +283,16 @@ class BookImporter {
   // One step of each piece of work.
   bool SumDirectory() noexcept;
   bool ReadPackage() noexcept;
-  // Copies the package that was read into a piece of its own, so that the
-  // table of rules can use the piece the two share. False if there is not
+  // Copies the book's paths out of the package, unless it has already, and
+  // has the package forget the book's files, so that the table of rules can
+  // use the memory the two share. Fails, and returns false, if there is not
   // the memory.
-  bool KeepPackage() noexcept;
+  bool KeepPaths() noexcept;
   bool MakeBundle() noexcept;
   bool OpenBundle() noexcept;
-  // Once the bundle in use is open for adding chapters: makes the pictures'
-  // numbers from its table, and forgets the sheets of any book before.
+  // Once the bundle in use is open for adding chapters, and the book's paths
+  // are kept: opens pictures through that bundle, and forgets the sheets of any
+  // book before.
   void BeginAddingChapters() noexcept;
   bool Import() noexcept;
   bool Commit() noexcept;
@@ -338,12 +350,13 @@ class BookImporter {
   std::unique_ptr<std::uint64_t[]> xmlWords_;
   std::span<std::uint8_t> xmlMemory_;
   // The piece that the package reader and the table of rules share, the
-  // part of it that the table of rules uses, and the package's copy once it
-  // has been read.
+  // part of it that the table of rules uses, and the piece that holds the
+  // book's paths once a bundle is open for adding chapters. Until then, the
+  // package reader also has the chapter importer's piece (`work_`).
   std::unique_ptr<std::uint64_t[]> sharedWords_;
   std::span<std::uint8_t> sharedMemory_;
   std::span<std::uint8_t> rulesMemory_;
-  std::unique_ptr<std::uint64_t[]> packageWords_;
+  std::unique_ptr<std::uint64_t[]> pathWords_;
   std::array<char, epub::DocumentSheets::kNamesBytes> names_{};
   std::array<std::uint8_t, epub::DocumentSheets::kStyleBytes> style_{};
   std::unique_ptr<Piece<epub::ChapterImporter::kWorkBytes>> work_;
@@ -360,7 +373,7 @@ class BookImporter {
   epub::ZipBookFiles files_;
   epub::XmlParser xml_;
   epub::Package package_;
-  epub::PackageChapters chapters_;  // Which chapter a link leads to, for the importer.
+  epub::BookPaths paths_;  // Which chapter a link leads to, and which picture a file is, for the importer.
   // The book's pictures, for the importer, as the table of the bundle that
   // chapters are added to lists them; made when the bundle is open for
   // adding chapters.

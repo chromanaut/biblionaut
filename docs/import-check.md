@@ -44,6 +44,7 @@ The check does the first three steps, and reopens the bundle, through the [book 
 
 The check's importer provides the parser, the table of a book's rules and the package reader with the memory that the device's budget sets ([Import memory budgets](memory-budgets.md)).
 That is 24,576 bytes each on a device without PSRAM, such as the X4 and the X3, and more on a device whose heap has PSRAM, such as the T5.
+The package reader also has the 26,000 bytes that the importer lends it, and the check's first line reports the two together.
 `bn-bundle import` provides the same amounts when `BN_DEVICE` names the device, so the device and the tool reject the same documents for lack of memory.
 
 The check reports what it finds as log text.
@@ -51,7 +52,7 @@ It ends its turn after each line about a book, so as not to send the serial line
 This is its output for two of the books in `corpus/` (Alice's Adventures in Wonderland and Hamlet), on a desktop:
 
 ```
-import check: builds a bundle in /imported of every EPUB under /books and imports every chapter; the parser has 24576 bytes, the table of rules 24576, the package reader 24576.
+import check: builds a bundle in /imported of every EPUB under /books and imports every chapter; the parser has 24576 bytes, the table of rules 24576, the package reader 50576.
 book 1: 189249 bytes, /books/alice.epub
 book 1: bundle: 15 documents, 1 picture, 16 entries of the contents; package 5ff7b0c8, directory 82e8550c.
 book 1: opened in 0 ms, reading 0 ms in 7 reads of 18 KB; the package reader used 696 bytes.
@@ -155,10 +156,10 @@ Without PSRAM, the check's importer allocates 109 KB more from the heap in separ
 - the inflater's window (32 KB);
 - the parser's memory (24 KB);
 - the memory that the package reader and the table of rules share (24 KB);
-- the importer's working memory (25 KB);
+- the importer's working memory (25 KB), which the package reader borrows;
 - the memory that holds a chapter's characters (4 KB).
 
-It also allocates a small copy of each book's package, once it has read it, so that the table of rules can use the memory that the package reader filled ([Importing a book](book-importer.md)).
+It also allocates a small piece for the paths of each book's chapters and pictures, before it imports the book's chapters, so that the table of rules can use the memory that the package reader filled ([Importing a book](book-importer.md)).
 With PSRAM, the parser's memory and the shared piece total 192 KB, and the importer allocates them from PSRAM.
 So the device's heap never has to supply a block larger than the check's own 43 KB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
 If the importer cannot allocate a piece, the check does not run, and the device reports that there is not enough memory for it.

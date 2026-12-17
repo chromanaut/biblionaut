@@ -886,8 +886,8 @@ TEST(BookViewer, ShowsANoteForABookThatCannotBeImportedAndTriesAgainWhenTheMenuC
 
 TEST(BookViewer, ShowsThatABookIsTooLargeWhereItsPackageNeedsMoreMemoryThanTheImporterHas) {
   Fixture fixture;
-  // The package reader shares one piece with the table of rules, as large as
-  // the larger of their budgets, and the book's package needs more than this.
+  // The package reader keeps a book's documents in the piece that it shares with
+  // the table of rules, which here has room for 8 of the book's 12.
   fixture.budget = bn::epub::MemoryBudget{.packageBytes = 64, .xmlBytes = 24576, .rulesBytes = 64};
   fixture.storage.Put("/books/a-large-book.epub", bn::test::Epub(bn::test::BookOfChapters(12, 5)));
   fixture.Start();
@@ -904,7 +904,9 @@ TEST(BookViewer, ShowsThatABookIsTooLargeWhereItsPackageNeedsMoreMemoryThanTheIm
 
 TEST(BookViewer, ShowsThatABookIsTooLargeWhereItsPackageNeedsMoreMemoryThanTheImporterHasToImportAChapter) {
   Fixture fixture;
-  fixture.budget = bn::epub::MemoryBudget{.packageBytes = 64, .xmlBytes = 24576, .rulesBytes = 64};
+  // The package reader keeps a book's documents in the piece that it shares with
+  // the table of rules, which here has room for one, and the book has two.
+  fixture.budget = bn::epub::MemoryBudget{.packageBytes = 8, .xmlBytes = 24576, .rulesBytes = 8};
   // A bundle made elsewhere, with only the first chapter imported.
   fixture.EpubBook("book", "/books/book.epub", 2, 12, {0});
   fixture.Start();

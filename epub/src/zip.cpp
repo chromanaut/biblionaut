@@ -328,7 +328,7 @@ ZipStatus ZipArchive::Next(Cursor& cursor, ZipEntry& entry, std::span<char> name
   if (cursor.index >= entryCount_) {
     return ZipStatus::kEnd;
   }
-  const std::uint32_t offset = cursor.index == 0 ? directoryOffset_ : cursor.offset;
+  const std::uint32_t offset = RecordOffset(cursor);
   Record record;
   if (const ZipStatus status = ReadRecord(offset, record); status != ZipStatus::kOk) {
     return status;
@@ -345,6 +345,18 @@ ZipStatus ZipArchive::Next(Cursor& cursor, ZipEntry& entry, std::span<char> name
   ++cursor.index;
   entry = record.entry;
   return record.needsZip64 ? ZipStatus::kUnsupported : ZipStatus::kOk;
+}
+
+ZipStatus ZipArchive::ReadEntry(std::uint32_t record, ZipEntry& entry) noexcept {
+  if (!IsOpen()) {
+    return ZipStatus::kNotOpen;
+  }
+  Record read;
+  if (const ZipStatus status = ReadRecord(record, read); status != ZipStatus::kOk) {
+    return status;
+  }
+  entry = read.entry;
+  return read.needsZip64 ? ZipStatus::kUnsupported : ZipStatus::kOk;
 }
 
 // ---- One entry ----

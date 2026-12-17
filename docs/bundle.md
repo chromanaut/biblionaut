@@ -137,13 +137,19 @@ It imports no chapter.
   The directory holds every entry's name, size and checksum, so any change to the file changes the directory's checksum.
   `Bundle::IsOf()` compares the three values with a file's.
 
+**The spine's records need the entries that the package reader did not keep.**
+The package holds where the EPUB's directory describes each document, and not the document's entry ([The package](package.md)).
+So `BookBundler` reads the entries again for 170 documents at a time, assembles a page of their records in memory, and then writes it.
+It reads a page's entries in the directory's order, whatever the spine's order is, so each page costs at most one reading of the directory: for a book of 2,100 chapters, 72 reads of storage in all where the two orders agree, and 462 where the directory's is random (counted on the desktop).
+It computes the package's checksum from the same entries as it goes (`PackageDigest`, `epub/package_digest.h`).
+
 **The pictures are in the manifest's order, but the EPUB lists its files in its own order.**
 Looking up each picture by name would read through the EPUB's directory once per picture, and writing each record where it belongs would write part of a sector once per picture.
 So `BookBundler` reads through the directory once for every 170 pictures, assembles a page of their records in memory, and then writes it: one pass for a book of up to 170 pictures (a book in `corpus/` has at most 38), and three for a book of 400 pictures.
 
 **A piece at a time**, like everything else: `Begin()`, then `Step()` until there is no more to do.
 A step reads no more of the EPUB than a step of the package reader or of the table of contents reader does (five blocks of 4 KB), writes at most two pages of the bundle, and syncs at most once.
-Its memory is two pages the caller provides: one for the `BundleMaker`, and one for the pictures' records and the directory's bytes.
+Its memory is two pages the caller provides: one for the `BundleMaker`, and one for the files' records and the directory's bytes.
 Besides those pages, the object itself is 1.4 KB in a desktop build, most of it the table of contents reader, and less on the device, where a pointer is half the size.
 
 `bn-bundle` runs it on the desktop:
@@ -212,10 +218,12 @@ tables: ok ok ok ok
 It checks that:
 
 - each record of the spine and of the pictures opens the file it describes;
+- the spine's records are right for books of one to four pages of them, with the files of the ZIP file in three orders, a file that the spine lists three times and one that the ZIP file lacks;
+- `BookBundler` reads the directory at most once for each of those pages;
 - `BookBundler` puts 400 pictures, which the test adds to the ZIP file in reverse order, in the manifest's order, in three passes;
 - `BookBundler` still makes a bundle for a book whose table of contents is missing, is not a table, fails partway or is too long;
-- storage that fails before any step ends the work in a status and leaves no bundle;
-- and every step stays within what it may read and write.
+- storage that fails before any step, or that fails the reads of any one step, ends the work in a status and leaves no bundle;
+- and every step stays within what it may read and write, also where the documents' records are far apart in the directory.
 
 `e2e.BundleTool` (`tests/e2e/bundle_tool.py`) reads a bundle's bytes independently, at the offsets the format defines, and compares them with a reading of the book by Python's `zipfile` and ElementTree; `bn-bundle info` must then print what that reading produces, line for line.
 `tools/check-books.py` makes the same comparison on real books ([Real books](real-books.md)).

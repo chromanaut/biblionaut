@@ -94,8 +94,9 @@ class ZipBookFiles final : public BookFiles {
   // or none of it if the path could not be read.
   //
   // Code opens a document of a book's spine this way to pass it to
-  // DocumentSheets::Begin(): the package has its place (SpineItem::entry),
-  // so no search of the directory for its name is needed.
+  // DocumentSheets::Begin(): the package has the place of its record in the
+  // directory (SpineItem::record), so no search of the directory for its name
+  // is needed.
   [[nodiscard]] core::ByteSource* OpenAt(const ZipEntry& entry, std::span<char> path, std::size_t& length) noexcept;
 
   // How finding or opening the last requested file ended: kOk if it opened,

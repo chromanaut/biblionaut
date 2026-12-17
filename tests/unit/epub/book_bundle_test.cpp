@@ -317,7 +317,7 @@ TEST(BookBundler, MakesABundleOfWhatTheBookStatesAboutItself) {
   EXPECT_EQ(book.epubBytes, f.zip.size());
   EXPECT_EQ(book.epubModified, 0x5B7A1234u);
   EXPECT_EQ(book.epubDirectoryChecksum, f.DirectoryChecksum());
-  EXPECT_EQ(book.packageChecksum, bn::epub::PackageChecksum(*f.package));
+  EXPECT_EQ(bn::epub::PackageChecksum(*f.package, f.archive), book.packageChecksum);
   EXPECT_EQ(book.documents, 4u);
   EXPECT_EQ(book.pictures, 3u);
   EXPECT_EQ(book.contents, 4u);
@@ -497,6 +497,93 @@ TEST(BookBundler, FillsInThePicturesInManifestOrderRegardlessOfTheZipFilesOrder)
   EXPECT_EQ(f.bundler.Passes(), 2u);
 }
 
+// A book of `documents` documents whose ZIP file has them in another order:
+// `step` apart, where `step` and `documents` have no common factor. The spine
+// also lists document 5 again, twice, and one whose file the EPUB lacks.
+Files BookInAnotherOrder(std::size_t documents, std::size_t step) {
+  std::string manifest = "<item id=\"gone\" href=\"gone.xhtml\" media-type=\"application/xhtml+xml\"/>\n";
+  std::string spine = "<itemref idref=\"gone\"/>\n";
+  for (std::size_t i = 0; i < documents; ++i) {
+    const std::string id = "d" + std::to_string(i);
+    manifest.append("<item id=\"").append(id).append("\" href=\"").append(id);
+    manifest.append(".xhtml\" media-type=\"application/xhtml+xml\"/>\n");
+    spine.append("<itemref idref=\"").append(id).append(i % 3 == 1 ? "\" linear=\"no\"/>\n" : "\"/>\n");
+  }
+  spine += "<itemref idref=\"d5\" linear=\"no\"/><itemref idref=\"d5\"/>\n";
+  Files files = {{"META-INF/container.xml", kContainer}, {"OPS/content.opf", Opf(kMetadata, manifest, spine)}};
+  for (std::size_t i = 0; i < documents; ++i) {
+    const std::string number = std::to_string((i * step) % documents);
+    files.emplace_back("OPS/d" + number + ".xhtml", "document " + number);
+  }
+  return files;
+}
+
+TEST(BookBundler, RecordsWhereEachDocumentIsWhateverOrderTheZipFileHasThemIn) {
+  // The spine's table is in pages of 170 records: less than one page, exactly
+  // one and two, and one record more.
+  for (const std::size_t documents : {20U, 167U, 168U, 337U, 338U, 601U}) {
+    for (const std::size_t step : {std::size_t{1}, std::size_t{101}, documents - 1}) {
+      BookFixture f;
+      ASSERT_EQ(f.ReadBook(BookInAnotherOrder(documents, step), 131'072), PackageStatus::kOk);
+      ASSERT_EQ(f.Make(), BookBundleStatus::kOk) << documents << " " << step;
+      ASSERT_EQ(f.Open(), BundleStatus::kOk);
+      ASSERT_EQ(f.bundle.Book().documents, documents + 3);
+      EXPECT_EQ(f.bundle.Check(BundleTable::kSpine), BundleStatus::kOk);
+      EXPECT_EQ(bn::epub::PackageChecksum(*f.package, f.archive), f.bundle.Book().packageChecksum);
+      BundleFile file;
+      ASSERT_EQ(f.bundle.ReadSpine(0, file), BundleStatus::kOk);
+      EXPECT_EQ(file.flags, bn::epub::kBundleFileInRun) << "the document that the EPUB lacks";
+      EXPECT_EQ(file.entry.headerOffset, 0u);
+      EXPECT_EQ(file.entry.nameLength, 0u);
+      for (std::size_t i = 1; i < documents + 3; ++i) {
+        const std::size_t document = i <= documents ? i - 1 : 5;
+        const bool inRun = i <= documents ? document % 3 != 1 : i == documents + 2;
+        ASSERT_EQ(f.bundle.ReadSpine(i, file), BundleStatus::kOk);
+        ASSERT_EQ(file.kind, std::to_underlying(MediaType::kXhtml)) << i;
+        ASSERT_EQ(file.flags, bn::epub::kBundleFilePresent | (inRun ? bn::epub::kBundleFileInRun : 0U)) << i;
+        ASSERT_EQ(f.Holds(file), "document " + std::to_string(document)) << i;
+      }
+    }
+  }
+}
+
+TEST(BookBundler, BoundsEachStepsWorkWhereTheDocumentsAreFarApartInTheDirectory) {
+  // Between every two documents, the directory has three files whose names are
+  // nearly as long as a name can be: the records of sixteen documents, the most
+  // that a step reads, lie in seven blocks.
+  Files files;
+  for (const auto& file : BookInAnotherOrder(40, 7)) {
+    files.push_back(file);
+    for (int i = 0; i < 3; ++i) {
+      files.emplace_back("OPS/" + std::string(480, 'x') + std::to_string(files.size()), "x");
+    }
+  }
+  BookFixture f;
+  ASSERT_EQ(f.ReadBook(files), PackageStatus::kOk);
+  ASSERT_GT(f.archive.DirectoryBytes(), 16u * 4096u);
+  ASSERT_EQ(f.Make(), BookBundleStatus::kOk) << "Make() checks each step against its bounds";
+  ASSERT_EQ(f.Open(), BundleStatus::kOk);
+  for (std::size_t i = 0; i < 40; ++i) {
+    BundleFile file;
+    ASSERT_EQ(f.bundle.ReadSpine(i + 1, file), BundleStatus::kOk);
+    EXPECT_EQ(f.Holds(file), "document " + std::to_string(i));
+  }
+}
+
+TEST(BookBundler, ReadsTheDirectoryAtMostOnceForEachPageOfTheSpine) {
+  BookFixture f;
+  // 604 documents are four pages. The worst order for the spine's entries: each
+  // is far from the one before.
+  ASSERT_EQ(f.ReadBook(BookInAnotherOrder(601, 101), 131'072), PackageStatus::kOk);
+  const std::size_t blocks = (f.archive.DirectoryBytes() / 4096) + 2;
+  ASSERT_GE(blocks, 8u);
+  const std::size_t before = f.storage.reads.size();
+  ASSERT_EQ(f.Make(), BookBundleStatus::kOk);
+  // Four times through the directory for the entries, and once more for its
+  // checksum.
+  EXPECT_LE(f.storage.reads.size() - before, 5 * blocks);
+}
+
 TEST(BookBundler, BoundsEachStepsWorkHoweverLargeTheBook) {
   BookFixture f;
   ASSERT_EQ(f.ReadBook(BigBook(600, 400, 900), 131'072), PackageStatus::kOk);
@@ -620,11 +707,13 @@ TEST(BookBundler, RejectsWhatItCannotMakeABundleOf) {
 TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundleUnlessOnlyTheSyncFailed) {
   // The test counts the steps that the bundler takes to make the bundle of a
   // book of some size, then makes storage fail, for reads, for writes and for
-  // syncs, before each of those steps. The table of contents is the first file of the
-  // ZIP file, blocks away from the package and from the directory, and its
-  // entries have labels that do not compress, so that the table is itself
-  // several blocks long. Reading it then needs reads of storage in separate
-  // steps, rather than reads of a block that the file already holds.
+  // syncs, before each of those steps. It also makes the reads of each step
+  // fail, one step at a time, since a card can fail one read and succeed at the
+  // next. The table of contents is the first file of the ZIP file, blocks away
+  // from the package and from the directory, and its entries have labels that
+  // do not compress, so that the table is itself several blocks long. Reading
+  // it then needs reads of storage in separate steps, rather than reads of a
+  // block that the file already holds.
   Files book = BigBook(40, 200, 0);
   std::rotate(book.begin(), book.end() - 2, book.end() - 1);
   ASSERT_EQ(book.front().first, "OPS/toc.ncx");
@@ -651,7 +740,7 @@ TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundleUnlessOnlyTheSyncFailed
   }
   int failedReading = 0;
   int failedWriting = 0;
-  for (const int fault : {0, 1, 2}) {
+  for (const int fault : {0, 1, 2, 3}) {
     for (int before = 0; before < all; ++before) {
       BookFixture f;
       ASSERT_EQ(f.ReadBook(book, 131072), PackageStatus::kOk);
@@ -663,9 +752,13 @@ TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundleUnlessOnlyTheSyncFailed
         more = f.bundler.Step();
       }
       ASSERT_TRUE(more);
-      f.storage.failReads = fault == 0;
+      f.storage.failReads = fault == 0 || fault == 3;
       f.storage.failWrites = fault == 1 ? StorageStatus::kNoSpace : StorageStatus::kOk;
       f.storage.failSyncs = fault == 2;
+      if (fault == 3) {
+        (void)f.bundler.Step();
+        f.storage.failReads = false;
+      }
       while (f.bundler.Step()) {
       }
       f.storage.failReads = false;
@@ -682,10 +775,11 @@ TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundleUnlessOnlyTheSyncFailed
             << "storage failed and the bundler made a different bundle: " << fault << " before step " << before;
         continue;
       }
-      EXPECT_EQ(status, fault == 0 ? BookBundleStatus::kUnreadable : BookBundleStatus::kStoreFailed)
+      const bool reading = fault == 0 || fault == 3;
+      EXPECT_EQ(status, reading ? BookBundleStatus::kUnreadable : BookBundleStatus::kStoreFailed)
           << fault << " before step " << before;
-      failedReading += fault == 0 ? 1 : 0;
-      failedWriting += fault != 0 ? 1 : 0;
+      failedReading += reading ? 1 : 0;
+      failedWriting += reading ? 0 : 1;
       if (fault == 2) {
         // A sync that fails leaves whatever the card holds, which here is the
         // whole bundle: only the status shows that it must be remade.

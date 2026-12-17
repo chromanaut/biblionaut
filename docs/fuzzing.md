@@ -28,6 +28,7 @@ For each target, the list below names the code that reads its input, and then wh
   It walks the directory from end to end, looks up and reads the first few entries, and then opens those entries the way the code opens a book's files: by their places and by their names.
 
   Each call reads no more from storage than it is allowed: 19 reads to open a file, 2 for an entry of the directory, and, for a call on an entry, the inflater's bound converted to blocks.
+  An entry read again from where its record begins is the entry that the walk read there.
   A search in steps ends as a whole search does, in no more steps than the directory has entries, plus one; a step of it makes at most 3 reads, and a step of opening a book's file by its name at most 5.
   A search finds only an entry that the directory gives the name searched for, in some case of its ASCII letters, and a name that the directory has, with the case of each ASCII letter swapped, is never "not found".
   An entry that `ZipEntryReader` reports as sound produced as many bytes as the directory records for it, with the directory's checksum.
@@ -51,8 +52,9 @@ For each target, the list below names the code that reads its input, and then wh
   No step reads more than five blocks from storage, or makes more comparisons than `Package::kComparesPerStep`.
   The package reports nothing about the book until the reading has finished.
   A book that was read has documents, and each document can be found again by its entry's name, and by that name with the case of each ASCII letter swapped.
-  Once the package moves its records into memory of exactly the size it reports, it answers as before, even after the target overwrites the memory it left.
-  The second reading reports what the first reported.
+  `BookPaths`, in memory of exactly the size it reports, gives the name of each entry of the ZIP file the chapter and the picture that the package gave it, once the package has forgotten the book's files and the target has overwritten its memory.
+  The package then answers for no path, and keeps the title and the cover.
+  The second reading, in as much memory divided into two blocks, reports what the first reported, uses as much memory, and gives each path the same chapter and picture.
 
 - `toc` feeds its input to `epub::TocReader` one step at a time, twice, with a handler that may request no more entries.
 

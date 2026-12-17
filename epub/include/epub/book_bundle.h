@@ -7,6 +7,7 @@
 #include "core/block_file.h"
 #include "epub/bundle.h"
 #include "epub/package.h"
+#include "epub/package_digest.h"
 #include "epub/toc.h"
 #include "epub/xml.h"
 #include "epub/zip.h"
@@ -36,6 +37,14 @@
 //                 the fragment, and the label.
 //
 // BookBundler leaves every chapter not imported.
+//
+// The package reader keeps where the EPUB's directory describes each document
+// of the spine, and not the document's entry. So BookBundler reads the entries
+// again for kDocumentsPerPage documents at a time, assembles a page of their
+// records in memory, and then writes it. It reads a page's entries in the
+// directory's order, whatever the spine's order is, so a page costs at most
+// one read through the directory, and a few reads of storage where the two
+// orders agree.
 //
 // The EPUB lists its files in its own order, and the pictures' table is in
 // the manifest's order. Looking up each picture by name would read through
@@ -92,7 +101,7 @@ const char* BookBundleStatusName(BookBundleStatus status) noexcept;
 //
 // Its memory is two pages that the caller provides, each kBundlePageBytes
 // long and beginning at a multiple of four: one for the BundleMaker, and
-// one in which BookBundler assembles the pictures' records and reads the
+// one in which BookBundler assembles the files' records and reads the
 // EPUB's directory to compute its checksum. Besides those pages, the
 // object is 1.4 KB in a desktop build, most of it the table of contents
 // reader, and less on the device, where a pointer is half the size.
@@ -102,12 +111,13 @@ class BookBundler final : private TocHandler {
  public:
   // The most work one Step() does when it reads through the EPUB's
   // directory, the same limits as the package reader's; and how many
-  // records it writes when it writes the spine's records or a pass's
-  // pictures.
+  // records it writes when it writes a page of the spine's records or a
+  // pass's pictures.
   static constexpr std::uint32_t kEntriesPerStep = 16;
   static constexpr std::uint32_t kDirectoryBytesPerStep = 4096;
   static constexpr std::uint32_t kComparesPerStep = 16384;
   static constexpr std::size_t kPicturesPerPass = kBundlePageBytes / kBundleFileBytes;
+  static constexpr std::size_t kDocumentsPerPage = kPicturesPerPass;
 
   // The caller owns both, and must keep them alive and unchanged for as
   // long as this object is in use.
@@ -159,7 +169,7 @@ class BookBundler final : private TocHandler {
   enum class Stage : std::uint8_t {
     kIdle,
     kStrings,
-    kSpine,
+    kSpine,      // Reading the entries of a page of the spine's documents.
     kPictures,   // Reading through the directory for some of the pictures,
     kDirectory,  // and through its bytes, for their checksum.
     kContents,
@@ -173,7 +183,15 @@ class BookBundler final : private TocHandler {
   // Converts the BundleMaker's status to this object's. True if it is kOk.
   bool Wrote(BundleStatus status) noexcept;
   void WriteStrings() noexcept;
-  void WriteSpine() noexcept;
+  // Begins the next page of the spine's records, or moves on to the pictures.
+  void BeginSpinePage() noexcept;
+  // Reads some of the page's entries, or writes the page once it has them all.
+  void ReadSpineEntries() noexcept;
+  void WriteSpinePage() noexcept;
+  // The record of file `index` of the page or the pass, in `records_`.
+  std::span<std::uint8_t, kBundleFileBytes> RecordAt(std::size_t index) const noexcept {
+    return records_.subspan(index * kBundleFileBytes).first<kBundleFileBytes>();
+  }
   // Begins a pass over the directory for the next pictures, or moves on to
   // what follows them.
   void BeginPass() noexcept;
@@ -194,12 +212,15 @@ class BookBundler final : private TocHandler {
   XmlParser* xml_ = nullptr;
   BundleBook book_;
 
-  // How many of the spine's records are written; which picture the
-  // current pass begins with, how many pictures it covers, and how far
-  // into the directory it has read.
-  std::size_t done_ = 0;
+  // The document that the current page of the spine begins with, or the picture
+  // that the current pass does, and how many it covers.
   std::size_t passFirst_ = 0;
   std::size_t passCount_ = 0;
+  // The page has every entry whose record begins before this one; and the
+  // checksum of the package, as far as the pages written go.
+  std::uint32_t nextRecord_ = 0;
+  PackageDigest packageDigest_;
+  // How far into the directory the pass has read.
   ZipArchive::Cursor cursor_;
   std::uint32_t picturesPresent_ = 0;
   std::uint32_t passes_ = 0;

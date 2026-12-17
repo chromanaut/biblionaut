@@ -2,11 +2,10 @@
 
 #include <algorithm>
 #include <array>
-#include <cstring>
 #include <new>  // IWYU pragma: keep (placement new)
-#include <type_traits>
 #include <utility>
 
+#include "core/endian.h"
 #include "core/metrics.h"
 #include "core/text.h"
 #include "core/trace.h"
@@ -372,7 +371,7 @@ void Package::OutOfMemory() noexcept {
 
 // ---- The package ----
 
-Package::Package(std::span<std::uint8_t> memory) noexcept { UseMemory(memory); }
+Package::Package(std::span<std::uint8_t> memory, std::span<std::uint8_t> lent) noexcept { UseMemory(memory, lent); }
 
 std::span<std::uint8_t> Package::UsablePart(std::span<std::uint8_t> memory) noexcept {
   // Align both ends to a boundary that suits either kind of record.
@@ -386,44 +385,34 @@ std::span<std::uint8_t> Package::UsablePart(std::span<std::uint8_t> memory) noex
   return {memory.data() + skipped, usable};
 }
 
-void Package::UseMemory(std::span<std::uint8_t> memory) noexcept {
+void Package::UseMemory(std::span<std::uint8_t> memory, std::span<std::uint8_t> lent) noexcept {
   Clear();
   stage_ = Stage::kIdle;
   status_ = PackageStatus::kNoContainer;
   const std::span<std::uint8_t> usable = UsablePart(memory);
-  // The block is raw bytes; AddItem() and AddSpine() construct the records
-  // in it as they add them.
+  const std::span<std::uint8_t> usableLent = UsablePart(lent);
+  // The blocks are raw bytes; AddItem() and AddSpine() construct the records
+  // in them as they add them.
   spine_ = reinterpret_cast<SpineItem*>(usable.data());                // NOLINT(*-reinterpret-cast)
   itemsEnd_ = reinterpret_cast<Item*>(usable.data() + usable.size());  // NOLINT(*-reinterpret-cast)
   capacityBytes_ = usable.size();
+  lent_ = reinterpret_cast<Item*>(usableLent.data());  // NOLINT(*-reinterpret-cast)
+  lentItems_ = static_cast<std::uint32_t>(usableLent.size() / sizeof(Item));
 }
 
-std::size_t Package::KeptBytes() const noexcept {
-  return (spineCount_ * sizeof(SpineItem)) + (std::size_t{itemCount_} * sizeof(Item));
-}
-
-bool Package::Relocate(std::span<std::uint8_t> memory) noexcept {
-  static_assert(std::is_trivially_copyable_v<SpineItem> && std::is_trivially_copyable_v<Item>);
-  const std::span<std::uint8_t> usable = UsablePart(memory);
-  const std::size_t spineBytes = spineCount_ * sizeof(SpineItem);
-  const std::size_t itemBytes = std::size_t{itemCount_} * sizeof(Item);
-  if (Reading() || usable.size() < spineBytes + itemBytes) {
-    return false;
+void Package::ForgetFiles() noexcept {
+  if (Reading()) {
+    UseMemory({});
+    return;
   }
-  // The spine at the front of the new block and the manifest at its back,
-  // as in the old one.
-  std::uint8_t* const front = usable.data();
-  std::uint8_t* const back = usable.data() + usable.size();
-  if (spineBytes != 0) {
-    std::memcpy(front, spine_, spineBytes);
-  }
-  if (itemBytes != 0) {
-    std::memcpy(back - itemBytes, itemsEnd_ - itemCount_, itemBytes);
-  }
-  spine_ = reinterpret_cast<SpineItem*>(front);  // NOLINT(*-reinterpret-cast)
-  itemsEnd_ = reinterpret_cast<Item*>(back);     // NOLINT(*-reinterpret-cast)
-  capacityBytes_ = usable.size();
-  return true;
+  spine_ = nullptr;
+  itemsEnd_ = nullptr;
+  capacityBytes_ = 0;
+  lent_ = nullptr;
+  lentItems_ = 0;
+  spineCount_ = 0;
+  itemCount_ = 0;
+  pictureCount_ = 0;
 }
 
 void Package::Clear() noexcept {
@@ -518,9 +507,13 @@ void Package::MoveTo(Stage stage) noexcept {
   stage_ = stage;
 }
 
+std::size_t Package::UsedOfBlock() const noexcept {
+  const std::size_t items = itemCount_ > lentItems_ ? itemCount_ - lentItems_ : 0;
+  return (spineCount_ * sizeof(SpineItem)) + (items * sizeof(Item));
+}
+
 bool Package::AddItem(std::uint64_t idHash, std::uint64_t pathHash, MediaType type, std::uint8_t flags) noexcept {
-  const std::size_t used = (spineCount_ * sizeof(SpineItem)) + (itemCount_ * sizeof(Item));
-  if (capacityBytes_ - used < sizeof(Item)) {
+  if (itemCount_ >= lentItems_ && capacityBytes_ - UsedOfBlock() < sizeof(Item)) {
     return false;
   }
   ::new (static_cast<void*>(&ItemAt(itemCount_))) Item{.idLow = static_cast<std::uint32_t>(idHash),
@@ -531,24 +524,22 @@ bool Package::AddItem(std::uint64_t idHash, std::uint64_t pathHash, MediaType ty
                                                        .flags = flags,
                                                        .spineIndex = kNoSpineIndex};
   ++itemCount_;
-  memoryUsed_ = std::max(memoryUsed_, used + sizeof(Item));
+  memoryUsed_ += sizeof(Item);
   return true;
 }
 
 bool Package::AddSpine(std::uint64_t idHash, bool linear) noexcept {
-  const std::size_t used = (spineCount_ * sizeof(SpineItem)) + (itemCount_ * sizeof(Item));
-  if (capacityBytes_ - used < sizeof(SpineItem)) {
+  if (capacityBytes_ - UsedOfBlock() < sizeof(SpineItem)) {
     return false;
   }
-  // Until Package matches the ids, the entry's first two numbers hold the
-  // id that the spine gave: Resolve() puts the item's index there, and
-  // FindFiles() the entry itself.
-  SpineItem* item = ::new (static_cast<void*>(spine_ + spineCount_)) SpineItem{};
-  item->headerOffset = static_cast<std::uint32_t>(idHash);
-  item->compressedSize = static_cast<std::uint32_t>(idHash >> 32U);
-  item->linear = linear;
+  // Until Package matches the ids, the document's two numbers hold the id that
+  // the spine gave, whose hash is 48 bits: ResolveSpine() puts the item's index
+  // in the first, and FindFiles() where the file's record is.
+  ::new (static_cast<void*>(spine_ + spineCount_)) SpineItem{.record = static_cast<std::uint32_t>(idHash),
+                                                             .whileReading = static_cast<std::uint16_t>(idHash >> 32U),
+                                                             .linear = linear};
   ++spineCount_;
-  memoryUsed_ = std::max(memoryUsed_, used + sizeof(SpineItem));
+  memoryUsed_ += sizeof(SpineItem);
   return true;
 }
 
@@ -607,6 +598,40 @@ Package::Picture Package::PictureOf(std::string_view path) const noexcept {
     ++before;
   }
   return picture;
+}
+
+bool Package::CopyPathHashes(std::span<std::uint8_t> documents, std::span<std::uint8_t> pictures) const noexcept {
+  if (Reading() || spineCount_ == 0 || documents.size() != spineCount_ * kPathHashBytes ||
+      pictures.size() != std::size_t{pictureCount_} * kPathHashBytes) {
+    return false;
+  }
+  const auto store = [](const Item& item, std::span<std::uint8_t> out, std::size_t index) {
+    const std::span<std::uint8_t> at = out.subspan(index * kPathHashBytes, kPathHashBytes);
+    core::StoreLe32(at.first<4>(), item.pathLow);
+    core::StoreLe16(at.last<2>(), item.pathHigh);
+  };
+  // The first document's hash for every document, and then each file's own for
+  // the first document that is that file.
+  for (std::uint32_t index = 0; index < itemCount_; ++index) {
+    if (ItemAt(index).spineIndex == 0) {
+      for (std::size_t document = 0; document < spineCount_; ++document) {
+        store(ItemAt(index), documents, document);
+      }
+      break;
+    }
+  }
+  std::size_t picture = 0;
+  for (std::uint32_t index = 0; index < itemCount_; ++index) {
+    const Item& item = ItemAt(index);
+    if (item.spineIndex != kNoSpineIndex) {
+      store(item, documents, item.spineIndex);
+    }
+    if (IsPicture(item.type)) {
+      store(item, pictures, picture);
+      ++picture;
+    }
+  }
+  return true;
 }
 
 // ---- The reading, a piece at a time ----
@@ -839,7 +864,7 @@ void Package::ResolveSpine() noexcept {
   for (; resolved_ < spineCount_ && (compares_ == 0 || compares_ + perDocument <= kComparesPerStep); ++resolved_) {
     compares_ += perDocument;
     const SpineItem& in = spine_[resolved_];
-    const std::uint64_t id = in.headerOffset | (std::uint64_t{in.compressedSize} << 32U);
+    const std::uint64_t id = in.record | (std::uint64_t{in.whileReading} << 32U);
     const std::uint32_t index = ItemWithId(id);
     if (index == kNoItem) {
       ++unknownSpineItems_;
@@ -851,12 +876,7 @@ void Package::ResolveSpine() noexcept {
       item.spineIndex = static_cast<std::uint16_t>(kept_);
     }
     const bool linear = in.linear;
-    SpineItem& out = spine_[kept_++];
-    out.linear = linear;
-    out.SetEntry({});
-    out.headerOffset = index;
-    out.present = false;
-    out.type = item.type;
+    spine_[kept_++] = SpineItem{.record = index, .type = item.type, .linear = linear};
   }
   if (resolved_ < spineCount_) {
     return;
@@ -942,6 +962,7 @@ void Package::FindFiles() noexcept {
                                   (compares_ == 0 || compares_ + perEntry <= kComparesPerStep);
        ++entries) {
     ZipEntry entry;
+    const std::uint32_t record = archive_->RecordOffset(cursor_);
     const ZipStatus status = NextEntry(entry, name, gone);
     if (status == ZipStatus::kEnd) {
       ended = true;
@@ -961,12 +982,12 @@ void Package::FindFiles() noexcept {
     const auto isThisFile = [low, high](const Item& item) { return item.pathLow == low && item.pathHigh == high; };
     for (std::size_t i = 0; i < spineCount_; ++i) {
       SpineItem& document = spine_[i];
-      // Until a document is found, its `headerOffset` is its item's index.
-      if (document.present || !isThisFile(ItemAt(document.headerOffset))) {
+      // Until a document is found, its `record` is its item's index.
+      if (document.present || !isThisFile(ItemAt(document.record))) {
         continue;
       }
-      markFound(ItemAt(document.headerOffset));
-      document.SetEntry(entry);
+      markFound(ItemAt(document.record));
+      document.record = record;
       document.present = true;
     }
     for (Found* file : named) {
@@ -981,10 +1002,10 @@ void Package::FindFiles() noexcept {
   if (wanted_ > 0 && !ended) {
     return;
   }
-  // A document that the search did not find gets an empty entry.
+  // A document that the search did not find has no record.
   for (std::size_t i = 0; i < spineCount_; ++i) {
     if (!spine_[i].present) {
-      spine_[i].SetEntry({});
+      spine_[i].record = 0;
     }
   }
   (void)End(PackageStatus::kOk);

@@ -282,7 +282,7 @@ Reading streams through a chain of small buffers and never holds a whole file in
 The code opens a book twice, with one `BlockFile` for the ZIP directory and one for the entry being read; sharing one would mean a re-read at every switch between them.
 `ZipArchive::Find` looks an entry up by name, starting where its last search ended.
 When code requests names in the directory's own order, each costs almost nothing; a name that it requests out of order, or one that does not exist, can cost a read of the whole directory.
-So code that needs many entries walks the directory once with `Next` (as `Package::FindFiles` does), and opens a spine document from the position the package stores for it (`SpineItem::entry`), not by looking its name up again.
+So code that needs many entries walks the directory once with `Next` (as `Package::FindFiles` does), and opens a spine document from the position the package stores for it (`SpineItem::record`), not by looking its name up again.
 Code that works in steps never calls `Find`: it searches with `ZipArchive::FindStep`, or opens a file with `BookFiles::BeginOpen` and `StepOpen`, which examine a bounded part of the directory in each call.
 
 The importer writes each book into a single file on the card, a bundle (`docs/bundle.md`, and `docs/segment.md` for a chapter's bytes).

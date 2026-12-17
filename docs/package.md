@@ -11,7 +11,7 @@ When the reading is over, `Package` holds:
 - the identifier: the `dc:identifier` that the package names as its unique one (`unique-identifier`), if that one is not empty, and otherwise the first one that is not empty.
   It is the identifier that the world knows the book by, such as an ISBN or a UUID.
   Two books can have the same one, and a book need not have one;
-- the spine, which lists the documents in reading order, each with the ZIP entry that holds it, its kind, and whether the book counts it as part of the main flow of the text (`linear="no"` marks one that is not);
+- the spine, which lists the documents in reading order, each with where the ZIP file's directory describes it, its kind, and whether the book counts it as part of the main flow of the text (`linear="no"` marks one that is not);
 - the entries of the cover picture, of the EPUB 3 table of contents (the nav document) and of the EPUB 2 table of contents (the NCX), where the book has them.
   `Package` finds the tables of contents, and `TocReader` reads them ([The table of contents](toc.md));
 - how many of the manifest's files are pictures (JPEG, PNG, GIF or SVG, by the media type that the manifest declares for them), and which of them a path is (`PictureOf()`): `Package` identifies a picture by its index among the pictures, in the manifest's order.
@@ -28,8 +28,11 @@ How it works:
 - **`Package` stores the manifest as numbers, not as text.**
   A book lists its files twice: the package names each file by an id and a path, and the ZIP file has an entry for each path.
   For every file that the package lists, `Package` stores 16 bytes: a 48-bit hash of its id, a 48-bit hash of its path (`NameHash` and `PathHash`, in `epub/book_path.h`), its kind, a byte of flags, and the index of the first document of the spine that is that file.
-  A document of the spine occupies 24 bytes: what the ZIP file's directory records about its entry, its kind, and two flags.
-  So `Package` reads a book of 800 files and 400 documents in 22 KB, whatever the length of its names.
+  A document of the spine occupies 8 bytes more: where its record is in the ZIP file's directory, its kind, and two flags.
+  So `Package` reads a book of 800 files and 400 documents in 16 KB, whatever the length of its names.
+- **It keeps no entry for a document**, only the place of its record in the directory, because an entry is 24 bytes, and a book of thousands of chapters has to fit on a device without PSRAM.
+  Code that needs the entry reads it again with `ZipArchive::ReadEntry()` ([ZIP files](zip.md)), as the code that builds a book's bundle does ([The bundle](bundle.md#a-bundle-made-from-a-book)).
+  From then on, the bundle holds each document's entry.
 - **It reads the ZIP directory once.**
   After it has read the package, it reads every entry of the ZIP file in the file's own order, hashes the entry's name in the same way, and looks the hash up among the files it wants: the documents of the spine, the cover and the tables of contents.
   For each entry, it compares the hash with the path of each document of the spine, and with those of the cover and the tables of contents, so an entry costs one walk of the spine, however many ids the manifest gives a file and however often the spine lists it.
@@ -47,7 +50,7 @@ How it works:
 
   Because `BlockFile` reads files 4 KB at a time, a step makes at most five reads from storage, and usually one or none.
   A step stops before the document or the entry whose comparisons would take it past the limit, and `Compares()` returns how many the last step made.
-  Only where one document or one entry needs more than the limit by itself, which takes a block of more than 256 KB, does a step make more.
+  Only where one document or one entry needs more than the limit by itself, which takes a spine of more than 16,381 documents or a manifest of more than 16,383 files, does a step make more.
   The tests check every step of every reading against the limit.
   `Package` also finds `container.xml` and the package file by walking the directory in such steps, and the second search starts where the first one stopped.
   It does not use the ZIP reader's `Find`, which keeps going until it has an answer.
@@ -60,16 +63,19 @@ How it works:
   `PathHash` reads each ASCII capital as its small letter before it hashes a path, so a path and a name in another case have the same hash.
   An id is not a path, and must match byte for byte.
 - **Memory**: the caller provides a block, and `Package` builds its records in it, files from one end and documents from the other.
+  The caller may lend `Package` a second block, anywhere in memory: the first files of the manifest then fill that one, and only the files past them go into the first block.
+  The book importer lends it memory that is idle while a book is opened ([Importing a book](book-importer.md)).
   `Package` allocates nothing from the general heap.
-  `Package` rejects a book that needs more than the block (`kNoMemory`).
+  `Package` rejects a book that needs more than it has (`kNoMemory`).
   The caller also provides the parser's memory (`XmlParser`).
-  Once the reading is over, the caller can move the records into a smaller block (`Relocate()`), which needs `KeptBytes()` bytes: 16 for each file and 24 for each document, with up to three more where the block does not begin on a four-byte boundary.
-  The old block is then free for another use, and `UseMemory()` gives `Package` a block to read the next book in.
-  The [book importer](book-importer.md) reads the package in memory that its table of rules uses later, and moves the package out before any chapter's rules go there.
+  Once the reading is over, the caller can have `Package` forget the records (`ForgetFiles()`).
+  Both blocks are then free for another use, and `Package` keeps what it holds in itself, such as the title, the language and the cover.
+  `UseMemory()` gives `Package` memory to read the next book in.
+  A caller that still needs to look paths up copies their hashes first (`CopyPathHashes()`), 6 bytes for each document and each picture, as `BookPaths` does for the importer ([Importing a chapter](chapter-import.md#where-a-path-leads)).
 - **Speed**: on an X4, opening a book and reading its package takes 26 to 301 ms a book, with a median of 43 ms (measured on the device).
   The card accounts for nearly half of the time, at about 5 ms a read, and parsing the package file for most of the rest.
   Matching the spine to the manifest takes a few milliseconds at most.
-  `Package` rejected a book that lists 2,384 files for lack of memory, after 0.5 s.
+  With the 24 KB that the book check gives it, `Package` rejects a book that lists 2,384 files after 0.5 s.
   None of that time is spent in one long call: the longest single step of the whole book check took 24.6 ms on an X4, and that step was opening a file, in which the card's file system finds a name in its folder.
   Reading each of the same packages in one call took 8% less time in total, but one call took up to 463 ms.
 - **Two names with one hash.**
@@ -121,14 +127,16 @@ cost: packages_read=1 packages_failed=0 xml_documents=2 xml_failures=0 zip_finds
 A `-` for the author, the cover or any of the first lines means that the book has none.
 Each line of the spine starts with `+` for a document in the main flow of the text or `-` for a non-linear one, then shows its kind, then the name of its entry in the ZIP file, or `?` where the ZIP file has no such file.
 `unknown` (printed only when it is not zero) counts the documents that the spine named and the manifest lacks.
-`checksum` covers everything above it (`epub/package_digest.h`), and identifies each file by the position of its entry rather than by its name.
+`checksum` covers everything above it (`epub/package_digest.h`), and identifies each file by its entry rather than by its name.
+Computing it reads each document's entry from the directory again.
 A device's book check reports the same checksum for the same book, so the two can be compared.
 `memory` is the number of bytes of the block that `Package` used, and `cost` lists the counters after the reading: here, 16 records of the directory and two reads of the file.
 (`zip_finds` counts searches by the ZIP reader's `Find`, which reading a package does not use: `Package` looks for its two files itself, a piece at a time.)
 `--memory` limits it to a block of that many bytes, as a device would.
-Without it, `bn-epub` uses the package memory of the device that `BN_DEVICE` names, or a default when `BN_DEVICE` is not set ([Import memory budgets](memory-budgets.md)).
+Without it, `bn-epub` uses the package memory of the device that `BN_DEVICE` names, in two blocks as the importer provides it, or a default when `BN_DEVICE` is not set ([Import memory budgets](memory-budgets.md)).
 For a file that it cannot read as a book, it prints the reason and exits with 1.
 
 The unit tests state what `Package` should return for books written for them, in either version of EPUB and with their files in any order in the ZIP file, and for a package file with any one of its bits flipped or cut to any length.
-They also check that the records that `Package` moves into a smaller block, at any alignment, answer every question as before, that it refuses to move while it reads or into too little memory, and that it reads the next book in the memory that `UseMemory()` gives it.
+They read a book with its memory divided into two blocks at every place between two files, each block exactly as large as its records: the reading must be the same as in one block, and must fail with four bytes less in either.
+They also check that `BookPaths`, in memory at any alignment, gives each path the chapter and the picture that `Package` gave it, once `Package` has forgotten the files and its block is overwritten; that `Package` keeps everything else when it forgets them; and that it reads the next book in the memory that `UseMemory()` gives it.
 An end-to-end test (`tests/e2e/epub_tool.py`) builds books and compares `bn-epub` with a reading of them by Python's own XML parser and ZIP reader, written separately for the test: the title, author, cover, tables of contents and every document of the spine must agree.

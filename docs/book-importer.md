@@ -39,7 +39,7 @@ When the folder must grow to hold the new file, however, FatFS refuses to create
 The storage then reports `failed`, so `CardFull()` returns false, and the viewer shows its general note.
 
 When opening the book fails for memory, `OutOfMemory()` returns true.
-That is the case where the book's package needs more than the memory the package reader has (`no memory`), and where the heap has no block for the package's copy (below).
+That is the case where the book's package needs more than the memory the package reader has (`no memory`), and where the heap has no block for the book's paths (below).
 Trying again with the same memory fails the same way, and the [book viewer](book-viewer.md) uses `OutOfMemory()` to tell the reader that the book is too large for the device.
 
 A chapter is the same wherever its segment lies in the bundle, so the order in which the caller imports the chapters changes nothing except where each segment lies.
@@ -71,7 +71,7 @@ Without PSRAM, it allocates 109 KB more from the heap in separate pieces, none l
 - the inflater's window (32 KB);
 - the parser's memory (24 KB);
 - the memory that the package reader and the table of rules share (24 KB, below);
-- the chapter importer's working memory (25 KB);
+- the chapter importer's working memory (25 KB), which the package reader borrows (below);
 - the memory that holds a chapter's characters (4 KB, [Segments](segment.md)).
 
 Once the chapters are imported, the importer lends that last piece, as it lends a spare page, to any code that reads a bundle back through it.
@@ -80,17 +80,23 @@ For example, the import check gathers a book's characters in it.
 The package reader and the table of rules never work at the same time.
 The package reader fills its memory while the importer opens the book, and the table of rules holds a chapter's rules only while the importer imports a chapter.
 So the two share one piece, as large as the larger of their two budgets ([Import memory budgets](memory-budgets.md)).
-Once the package reader has read the package, the importer copies what it read into a piece of exactly that size (`Package::Relocate()`), and the shared piece is free for the table of rules.
-That copy is small: 640 bytes at the median of the books in `corpus/`, and 6 KB at the most, against the package reader's budget of 24 KB.
-The importer allocates all its other pieces when it is constructed, and the copy last, so that a small allocation never splits a free block before the large pieces have their places.
-It frees the copy when it closes the book.
+The chapter importer does not work then either, so the importer lends the package reader the chapter importer's working memory as well.
+Without PSRAM, the package reader then has 50,576 bytes, enough for a book of 2,107 chapters, or of 20 chapters and 3,131 other files ([Limits](limits.md#a-book)).
+The importer builds the bundle from the package where the package reader left it.
+Once a bundle is open for adding chapters, the importer needs only the book's language, which the package holds in itself, and which chapter or picture each path is.
+So it copies the paths into a piece of exactly their size (`epub::BookPaths`, [Importing a chapter](chapter-import.md#where-a-path-leads)), and has the package forget the book's files (`Package::ForgetFiles()`), and both pieces are free for the code that imports a chapter.
+From then on, the importer cannot build the bundle of that book again until the caller opens the book again.
+The paths take 6 bytes for each chapter and each picture, and a bit more for each chapter: 101 bytes at the median of the books in `corpus/`, and 931 at the most (calculated).
+For a book that fills the package reader's memory without PSRAM, they take 13 KB where the book's files are all chapters, and 19 KB where nearly all are pictures.
+The importer allocates all its other pieces when it is constructed, and the paths last, so that a small allocation never splits a free block before the large pieces have their places.
+It frees the paths when it closes the book.
 On an X4 whose book viewer had freed its own memory for the import, the heap had at least 88,696 bytes free while the importer made a small book's bundle and imported three of its chapters (measured on the device).
 Before each import and after the last, the heap had the same free total and the same largest free block, so the importer's pieces leave no gaps behind them.
 
 With PSRAM, the parser's memory and the shared piece total 192 KB, and the importer allocates them from PSRAM.
 The code that reads the pictures' sizes (`draw::PictureSizes`) needs 20 KB more, which the importer also allocates separately; without it, the importer reads no sizes.
 If the importer cannot allocate any other piece, `HasMemory()` returns false, and the caller must not use the importer.
-If it cannot allocate the package's copy, opening the book fails (`the importer cannot read the book's package: no memory to keep it`), and `OutOfMemory()` returns true.
+If it cannot allocate the piece for the book's paths, opening a bundle for adding chapters fails (`the importer cannot read the book's package: no memory to keep its paths`), and `OutOfMemory()` returns true.
 
 The importer reports what failed in the import check's words, with the status of the piece of code that failed: `the importer cannot read the book's package: no container`.
 A call made out of order, such as a request for a chapter while no bundle is open for adding, fails and changes nothing.
@@ -107,4 +113,6 @@ They add two chapters to a bundle that the test has open: the importer must read
 They also abandon a chapter that they add to such a bundle after each of its steps in turn, open the bundle again, and import the chapter again.
 One importer imports a chapter of each of two books whose style sheets have the same name and other rules, then the first book again into a bundle that the test has open, then the second into a bundle of its own: each chapter must have its own book's rules, and the record and the segment of an import in order.
 Each chapter must have the record and the segment that it has when the tests import the chapters in order, except for where its segment lies.
-They check that the book's package keeps its spine and its pictures while every chapter's rules fill the memory that the two share, and that the importer forgets the book when it closes it.
+They check that the package has forgotten the book's files once a bundle is open for adding chapters and keeps the book's language, that the importer then refuses to build the bundle again and leaves it unchanged, and that it builds it again once the book is opened again.
+A chapter of a book of 1,000 chapters and 1,660 pictures, whose package fills the package reader's memory without PSRAM, must have its link and its picture lead where the package had them, and must be the same when the importer opens the book and imports the chapter again.
+A book of two pictures more must fail for memory.

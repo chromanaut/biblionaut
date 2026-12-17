@@ -72,6 +72,7 @@
 #include "epub/document_blocks.h"
 #include "epub/document_sheets.h"
 #include "epub/package.h"
+#include "epub/package_digest.h"
 #include "epub/sheets_digest.h"
 #include "epub/style_stack.h"
 #include "epub/toc.h"
@@ -1410,7 +1411,7 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
 
   // The documents: their names, or, for a spine, where each one is.
   std::vector<std::string> documents;
-  std::vector<bn::epub::ZipEntry> places;
+  std::vector<std::uint32_t> places;
   std::uint32_t absent = 0;
   if (through == Through::kNames) {
     if (!book.Documents(documents)) {
@@ -1427,15 +1428,19 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
     }
     for (const bn::epub::SpineItem& item : package.Spine()) {
       if (item.present) {
-        places.push_back(item.Entry());
+        places.push_back(item.record);
       } else {
         ++absent;  // The package names a document that the book does not have.
       }
     }
-    // Then read its table of contents, as an application that opens a book
-    // reads it, and as the book check does before it finds any sheets. The
-    // file's buffers then hold the same bytes when the finding begins as
-    // they do in the book check, and the reads that follow are the same.
+    // Then compute the package's checksum and read the book's table of
+    // contents, as the book check does before it finds any sheets. The file's
+    // buffers then hold the same bytes when the finding begins as they do in
+    // the book check, and the reads that follow are the same.
+    if (!bn::epub::PackageChecksum(package, book.Archive())) {
+      std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+      return 1;
+    }
     bn::epub::TocReader toc;
     bn::epub::TocDigest contents;
     static_cast<void>(toc.Read(package, book.Entries(), book.Reader(), finder.parser, contents));
@@ -1459,10 +1464,13 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
       static_cast<void>(finder.sheets.Find(document));
     } else {
       std::size_t length = 0;
-      if (through == Through::kSpine) {
+      bn::epub::ZipEntry place;
+      if (book.Archive().ReadEntry(places[index], place) != ZipStatus::kOk) {
+        opened = false;
+      } else if (through == Through::kSpine) {
         // Open the document from its place, as the book check does, and
         // read its name where its reading begins.
-        bn::core::ByteSource* const source = book.Files().OpenAt(places[index], name, length);
+        bn::core::ByteSource* const source = book.Files().OpenAt(place, name, length);
         document = std::string(name.data(), length);
         opened = source != nullptr;
         if (opened) {
@@ -1471,7 +1479,7 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
       } else {
         // Read its name from its place, and then find the document by that
         // name.
-        const ZipStatus named = bn::epub::ReadZipEntryName(book.Entries(), places[index], name, length);
+        const ZipStatus named = bn::epub::ReadZipEntryName(book.Entries(), place, name, length);
         opened = named == ZipStatus::kOk && length <= name.size();
         document = named == ZipStatus::kOk ? std::string(name.data(), std::min(length, name.size())) : std::string();
         if (opened) {

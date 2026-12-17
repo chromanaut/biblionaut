@@ -11,9 +11,12 @@
 namespace bn::epub {
 
 struct MemoryBudget {
-  std::size_t packageBytes = 0;  // The package reader's (epub/package.h).
-  std::size_t xmlBytes = 0;      // The XML parser's (epub/xml.h).
-  std::size_t rulesBytes = 0;    // The table of a book's rules (epub/css_rules.h).
+  // The package reader's own (epub/package.h). The importer lends it the
+  // chapter importer's working memory as well (ChapterImporter::kWorkBytes),
+  // which no chapter uses while a book is opened.
+  std::size_t packageBytes = 0;
+  std::size_t xmlBytes = 0;    // The XML parser's (epub/xml.h).
+  std::size_t rulesBytes = 0;  // The table of a book's rules (epub/css_rules.h).
 };
 
 // A device without PSRAM, such as the ESP32-C3 of the X4 and the X3. The

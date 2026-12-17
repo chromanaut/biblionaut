@@ -8,7 +8,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
+#include <functional>
 #include <memory>
+#include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -143,6 +147,20 @@ struct PackageFixture {
     return package->Status();
   }
 
+  // The entry of a document of the spine, read again from the directory.
+  bn::epub::ZipEntry EntryOf(const bn::epub::SpineItem& item) {
+    bn::epub::ZipEntry entry;
+    EXPECT_EQ(archive.ReadEntry(item.record, entry), bn::epub::ZipStatus::kOk);
+    return entry;
+  }
+
+  // The package's checksum, or 0 if an entry could not be read for it.
+  std::uint32_t Checksum() {
+    const std::expected<std::uint32_t, bn::epub::ZipStatus> checksum = bn::epub::PackageChecksum(*package, archive);
+    EXPECT_TRUE(checksum.has_value());
+    return checksum.value_or(0);
+  }
+
   // Returns the path of an entry, read back from the file, or "-" for none.
   std::string PathOf(const bn::epub::ZipEntry& entry) { return PathOf(&entry); }
   std::string PathOf(const bn::epub::ZipEntry* entry) {
@@ -161,7 +179,7 @@ struct PackageFixture {
     std::vector<std::string> lines;
     for (const bn::epub::SpineItem& item : package->Spine()) {
       lines.push_back(std::string(item.linear ? "+ " : "- ") + bn::epub::MediaTypeName(item.type) + " " +
-                      (item.present ? PathOf(item.Entry()) : "?"));
+                      (item.present ? PathOf(EntryOf(item)) : "?"));
     }
     return lines;
   }
@@ -236,9 +254,9 @@ TEST(Package, ReadsWhatABookDeclaresAboutItself) {
   EXPECT_EQ(f.package->UnknownSpineItems(), 0u);
   EXPECT_FALSE(f.package->CutShort());
 
-  // A spine item's entry opens the document itself.
+  // A spine item's record leads to the entry that opens the document itself.
   const bn::epub::SpineItem& second = f.package->Spine()[1];
-  ASSERT_EQ(f.reader.Open(f.entries, second.Entry()), bn::epub::ZipStatus::kOk);
+  ASSERT_EQ(f.reader.Open(f.entries, f.EntryOf(second)), bn::epub::ZipStatus::kOk);
   std::array<std::uint8_t, 64> text{};
   ASSERT_EQ(f.reader.Read(text), 16);
   EXPECT_EQ(std::string(text.begin(), text.begin() + 16), "<html>one</html>");
@@ -294,6 +312,7 @@ TEST(Package, FindsTheBooksFilesInOnePassInAnyOrderInTheZip) {
     const std::uint32_t finds = CounterNow("zip_finds");
     const std::uint32_t records = CounterNow("zip_records");
     ASSERT_EQ(f.Read(files), PackageStatus::kOk);
+    const std::uint32_t recordsRead = CounterNow("zip_records") - records;
     EXPECT_EQ(f.Spine(), reference.Spine());
     EXPECT_EQ(f.PathOf(f.package->Cover()), "OEBPS/images/cover.jpg");
     EXPECT_EQ(f.PathOf(f.package->Ncx()), "OEBPS/toc.ncx");
@@ -303,7 +322,7 @@ TEST(Package, FindsTheBooksFilesInOnePassInAnyOrderInTheZip) {
     // lie. Package does its own looking, a step at a time, and does not use
     // ZipArchive's Find(), which continues until it has an answer.
     EXPECT_EQ(CounterNow("zip_finds") - finds, 0u);
-    EXPECT_LE(CounterNow("zip_records") - records, 3 * files.size());
+    EXPECT_LE(recordsRead, 3 * files.size());
   }
 }
 
@@ -357,8 +376,7 @@ TEST(Package, ResolvesEachFileFromTheWayThePackageRefersToIt) {
   EXPECT_EQ(f.package->UnknownSpineItems(), 3u);
   const bn::epub::SpineItem& missing = f.package->Spine()[5];
   EXPECT_FALSE(missing.present);
-  EXPECT_EQ(missing.headerOffset, 0u);
-  EXPECT_EQ(missing.size, 0u);
+  EXPECT_EQ(missing.record, 0u);
 }
 
 TEST(Package, ReadsAChapterWhoseMediaTypeIsWrittenAnotherWayOrNotAtAll) {
@@ -473,11 +491,11 @@ TEST(Package, UsesTheFirstEntryWhenTheZipHasANameTwiceOrInTwoCases) {
   PackageFixture f;
   ASSERT_EQ(f.ReadZip(builder.Finish()), PackageStatus::kOk);
   ASSERT_EQ(f.package->Spine().size(), 3u);
-  EXPECT_EQ(f.package->Spine()[0].size, 9u);
+  EXPECT_EQ(f.EntryOf(f.package->Spine()[0]).size, 9u);
   ASSERT_NE(f.package->Cover(), nullptr);
   EXPECT_EQ(f.package->Cover()->size, 5u);
   EXPECT_TRUE(f.package->Spine()[1].present);
-  EXPECT_EQ(f.package->Spine()[2].size, 11u);
+  EXPECT_EQ(f.EntryOf(f.package->Spine()[2]).size, 11u);
 }
 
 TEST(Package, FindsAFileThatTheBookNamesInAnotherCaseOfAsciiLetters) {
@@ -691,7 +709,7 @@ TEST(Package, IndexesPicturesInTheOrderTheManifestListsThem) {
   EXPECT_EQ(f.package->PictureOf("p.jpg").index, Package::kNotPicture);
 }
 
-TEST(Package, NumbersEachPictureByItsIndexForTheImporterUpToTheLastValidNumber) {
+TEST(BookPaths, NumbersEachPictureByItsIndexUpToTheLastValidNumber) {
   // 65,536 pictures. The last has no number, since 65,535 means a picture
   // that the book does not have.
   std::string manifest = "<item id=\"a\" href=\"a.xhtml\" media-type=\"application/xhtml+xml\"/>";
@@ -705,7 +723,9 @@ TEST(Package, NumbersEachPictureByItsIndexForTheImporterUpToTheLastValidNumber) 
                     {"a.xhtml", "a"}},
                    1'200'000),
             PackageStatus::kOk);
-  const bn::epub::PackagePictures pictures(*f.package);
+  std::vector<std::uint8_t> memory(bn::epub::BookPaths::BytesFor(*f.package));
+  bn::epub::BookPaths pictures;
+  ASSERT_TRUE(pictures.Take(*f.package, memory));
   EXPECT_EQ(pictures.PictureNumber("0.png"), 0);
   EXPECT_EQ(pictures.PictureNumber("700.png"), 700);
   EXPECT_EQ(pictures.PictureNumber("65534.png"), 65534);
@@ -714,7 +734,7 @@ TEST(Package, NumbersEachPictureByItsIndexForTheImporterUpToTheLastValidNumber) 
   EXPECT_EQ(pictures.PictureNumber("no-such.png"), bn::epub::kSegmentNoPicture);
 }
 
-TEST(Package, ReturnsAChaptersSpineIndexAndLinearityForTheImporter) {
+TEST(BookPaths, ReturnsAChaptersSpineIndexAndLinearity) {
   PackageFixture f;
   ASSERT_EQ(f.Read({{"META-INF/container.xml", Container("OEBPS/content.opf")},
                     {"OEBPS/content.opf",
@@ -730,7 +750,9 @@ TEST(Package, ReturnsAChaptersSpineIndexAndLinearityForTheImporter) {
                     {"OEBPS/text/b.xhtml", "b"},
                     {"OEBPS/p.png", "p"}}),
             PackageStatus::kOk);
-  const bn::epub::PackageChapters chapters(*f.package);
+  std::vector<std::uint8_t> memory(bn::epub::BookPaths::BytesFor(*f.package));
+  bn::epub::BookPaths chapters;
+  ASSERT_TRUE(chapters.Take(*f.package, memory));
   bool linear = false;
   EXPECT_EQ(chapters.ChapterNumber("OEBPS/text/a.xhtml", linear), 0);  // The first of its two places.
   EXPECT_TRUE(linear);
@@ -744,7 +766,7 @@ TEST(Package, ReturnsAChaptersSpineIndexAndLinearityForTheImporter) {
 
 // A book with documents, one of them twice and one not linear, and
 // pictures, one of them the cover.
-Files RelocatedBook() {
+Files BookWithPictures() {
   return {{"META-INF/container.xml", Container("OEBPS/content.opf")},
           {"OEBPS/content.opf", Opf(kMetadata + "<meta name=\"cover\" content=\"p1\"/>",
                                     "<item id=\"a\" href=\"text/a.xhtml\" media-type=\"application/xhtml+xml\"/>"
@@ -761,88 +783,179 @@ Files RelocatedBook() {
           {"OEBPS/images/two.png", "2"}};
 }
 
-// What the importer asks of a package, as lines to compare.
-std::vector<std::string> Answers(PackageFixture& f) {
-  std::vector<std::string> lines = f.Spine();
-  lines.push_back("cover " + f.PathOf(f.package->Cover()));
-  lines.push_back("pictures " + std::to_string(f.package->Pictures()));
-  const bn::epub::PackageChapters chapters(*f.package);
-  for (const char* path : {"OEBPS/text/a.xhtml", "OEBPS/text/notes.xhtml", "OEBPS/text/b.xhtml", "OEBPS/images/one.jpg",
-                           "OEBPS/images/two.png", "OEBPS/text/c.xhtml"}) {
-    bool linear = false;
-    const std::uint16_t chapter = chapters.ChapterNumber(path, linear);
-    const Package::Picture picture = f.package->PictureOf(path);
-    lines.push_back(std::string(path) + " chapter " + std::to_string(chapter) + (linear ? " linear" : "") +
-                    " picture " + std::to_string(picture.index) + (picture.isCover ? " cover" : ""));
+// Which chapter and which picture each of some paths is, as `find` returns
+// them: the package's answers, or a BookPaths's, as lines to compare.
+std::vector<std::string> Answers(const std::vector<std::string>& paths,
+                                 const std::function<std::array<std::size_t, 3>(std::string_view)>& find) {
+  std::vector<std::string> lines;
+  for (const std::string& path : paths) {
+    const std::array<std::size_t, 3> found = find(path);
+    lines.push_back(path + " chapter " + std::to_string(found[0]) + (found[1] != 0 ? " linear" : "") + " picture " +
+                    std::to_string(found[2]));
   }
   return lines;
 }
-
-TEST(Package, KeepsWhatItReadWhenItMovesIntoMemoryOfExactlyThatSize) {
-  PackageFixture f;
-  ASSERT_EQ(f.Read(RelocatedBook()), PackageStatus::kOk);
-  const std::vector<std::string> before = Answers(f);
-  // Four documents of 24 bytes and five files of 16.
-  ASSERT_EQ(f.package->KeptBytes(), (4U * 24U) + (5U * 16U));
-  alignas(8) std::array<std::uint8_t, 256> kept{};
-  ASSERT_TRUE(f.package->Relocate(std::span<std::uint8_t>(kept).first(f.package->KeptBytes())));
-  // The old memory is free for another use.
-  std::fill(f.memory.begin(), f.memory.end(), std::uint8_t{0x55});
-  EXPECT_EQ(Answers(f), before);
-  EXPECT_EQ(f.package->Status(), PackageStatus::kOk);
-  EXPECT_EQ(f.package->Title(), "The Book");
+std::vector<std::string> Answers(const std::vector<std::string>& paths, const Package& package) {
+  return Answers(paths, [&package](std::string_view path) {
+    const std::size_t chapter = package.SpineIndexOf(path);
+    const std::size_t picture = package.PictureOf(path).index;
+    const bool chapterFound = chapter != Package::kNotInSpine;
+    return std::array<std::size_t, 3>{chapterFound ? chapter : bn::epub::kNoChapterNumber,
+                                      chapterFound && package.Spine()[chapter].linear ? 1U : 0U,
+                                      picture == Package::kNotPicture ? bn::epub::kSegmentNoPicture : picture};
+  });
+}
+std::vector<std::string> Answers(const std::vector<std::string>& asked, const bn::epub::BookPaths& paths) {
+  return Answers(asked, [&paths](std::string_view path) {
+    bool linear = false;
+    const std::uint16_t chapter = paths.ChapterNumber(path, linear);
+    return std::array<std::size_t, 3>{chapter, linear ? 1U : 0U, paths.PictureNumber(path)};
+  });
 }
 
-TEST(Package, MovesIntoMemoryAtAnyAlignmentWithThreeBytesToSpare) {
-  for (std::size_t offset = 0; offset < 8; ++offset) {
-    PackageFixture f;
-    ASSERT_EQ(f.Read(RelocatedBook()), PackageStatus::kOk);
-    const std::vector<std::string> before = Answers(f);
-    alignas(8) std::array<std::uint8_t, 512> kept{};
-    const std::span<std::uint8_t> memory = std::span<std::uint8_t>(kept).subspan(offset, f.package->KeptBytes() + 3);
-    ASSERT_TRUE(f.package->Relocate(memory)) << offset;
-    std::fill(f.memory.begin(), f.memory.end(), std::uint8_t{0x55});
-    EXPECT_EQ(Answers(f), before) << offset;
-    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(f.package->Spine().data()) % alignof(bn::epub::SpineItem), 0u);
+TEST(BookPaths, AnswersAsThePackageDoesOnceThePackageHasForgottenTheBooksFiles) {
+  const std::vector<std::string> asked = {"OEBPS/text/a.xhtml",   "OEBPS/text/notes.xhtml", "OEBPS/text/b.xhtml",
+                                          "OEBPS/images/one.jpg", "OEBPS/images/two.png",   "OEBPS/TEXT/Notes.xhtml",
+                                          "OEBPS/text/c.xhtml",   "text/a.xhtml",           ""};
+  PackageFixture f;
+  ASSERT_EQ(f.Read(BookWithPictures()), PackageStatus::kOk);
+  const std::vector<std::string> before = Answers(asked, *f.package);
+  // Four documents and two pictures, of 6 bytes each, and a bit for each
+  // document.
+  const std::size_t bytes = bn::epub::BookPaths::BytesFor(*f.package);
+  ASSERT_EQ(bytes, (6U * 6U) + 1U);
+  for (std::size_t offset = 0; offset < 4; ++offset) {  // At any alignment.
+    std::vector<std::uint8_t> memory(offset + bytes, 0xEE);
+    bn::epub::BookPaths paths;
+    ASSERT_TRUE(paths.Take(*f.package, std::span(memory).subspan(offset)));
+    EXPECT_EQ(Answers(asked, paths), before) << offset;
   }
+  std::vector<std::uint8_t> memory(bytes);
+  bn::epub::BookPaths paths;
+  ASSERT_TRUE(paths.Take(*f.package, memory));
+  f.package->ForgetFiles();
+  std::fill(f.memory.begin(), f.memory.end(), std::uint8_t{0x55});
+  EXPECT_EQ(Answers(asked, paths), before);
+  paths.Clear();
+  EXPECT_EQ(Answers({"OEBPS/text/a.xhtml", "OEBPS/images/one.jpg"}, paths),
+            (std::vector<std::string>{"OEBPS/text/a.xhtml chapter 65535 picture 65535",
+                                      "OEBPS/images/one.jpg chapter 65535 picture 65535"}));
 }
 
-TEST(Package, RefusesToMoveWhileItReadsOrIntoTooLittleMemory) {
+TEST(BookPaths, KnowsWhichOfManyChaptersAreNotLinear) {
+  // More chapters than a byte has bits, and more than one byte's worth.
+  std::ostringstream manifest;
+  std::ostringstream spine;
+  std::vector<std::string> asked;
+  for (int i = 0; i < 21; ++i) {
+    manifest << "<item id=\"c" << i << "\" href=\"" << i << ".xhtml\" media-type=\"application/xhtml+xml\"/>";
+    spine << "<itemref idref=\"c" << i << (i % 5 == 2 || i == 20 ? "\" linear=\"no\"/>" : "\"/>");
+    asked.push_back(std::to_string(i) + ".xhtml");
+  }
   PackageFixture f;
-  ASSERT_EQ(f.Read(RelocatedBook()), PackageStatus::kOk);
-  const std::vector<std::string> before = Answers(f);
-  alignas(8) std::array<std::uint8_t, 512> kept{};
-  EXPECT_FALSE(f.package->Relocate(std::span<std::uint8_t>(kept).first(f.package->KeptBytes() - 1)));
-  EXPECT_FALSE(f.package->Relocate({}));
-  EXPECT_EQ(Answers(f), before);
-  // Partway through a reading.
+  ASSERT_EQ(f.Read({{"META-INF/container.xml", Container("content.opf")},
+                    {"content.opf", Opf("", manifest.str(), spine.str())}}),
+            PackageStatus::kOk);
+  ASSERT_EQ(f.package->Spine().size(), 21U);
+  std::vector<std::uint8_t> memory(bn::epub::BookPaths::BytesFor(*f.package));
+  ASSERT_EQ(memory.size(), (21U * 6U) + 3U);
+  bn::epub::BookPaths paths;
+  ASSERT_TRUE(paths.Take(*f.package, memory));
+  EXPECT_EQ(Answers(asked, paths), Answers(asked, *f.package));
+}
+
+TEST(BookPaths, KnowsNoPathWithoutTheMemoryOrABook) {
+  PackageFixture f;
+  bn::epub::BookPaths paths;
+  std::vector<std::uint8_t> memory(256);
+  bool linear = false;
+  const Package unread(f.memory);
+  EXPECT_EQ(bn::epub::BookPaths::BytesFor(unread), 0U) << "no book has been read";
+  EXPECT_FALSE(paths.Take(unread, memory));
+  ASSERT_EQ(f.Read(BookWithPictures()), PackageStatus::kOk);
+  ASSERT_TRUE(paths.Take(*f.package, memory));
+  EXPECT_EQ(paths.ChapterNumber("OEBPS/text/b.xhtml", linear), 2);
+  // Too little memory, after a book that it knew.
+  EXPECT_FALSE(
+      paths.Take(*f.package, std::span<std::uint8_t>(memory).first(bn::epub::BookPaths::BytesFor(*f.package) - 1)));
+  EXPECT_EQ(paths.ChapterNumber("OEBPS/text/b.xhtml", linear), bn::epub::kNoChapterNumber);
+  EXPECT_EQ(paths.PictureNumber("OEBPS/images/one.jpg"), bn::epub::kSegmentNoPicture);
+  // A package partway through a reading, and one that has forgotten the files.
   ASSERT_EQ(f.package->Begin(f.archive, f.entries, f.reader, f.xml), PackageStatus::kOk);
   ASSERT_TRUE(f.package->Step());
-  EXPECT_FALSE(f.package->Relocate(kept));
+  EXPECT_FALSE(paths.Take(*f.package, memory));
   while (f.package->Step()) {
   }
-  EXPECT_EQ(Answers(f), before);
+  ASSERT_TRUE(paths.Take(*f.package, memory));
+  f.package->ForgetFiles();
+  EXPECT_EQ(bn::epub::BookPaths::BytesFor(*f.package), 0U);
+  EXPECT_FALSE(paths.Take(*f.package, memory));
+}
+
+TEST(Package, CopiesPathHashesOnlyIntoExactlyTheirSize) {
+  PackageFixture f;
+  ASSERT_EQ(f.Read(BookWithPictures()), PackageStatus::kOk);
+  constexpr std::size_t kBytes = Package::kPathHashBytes;
+  std::vector<std::uint8_t> documents(5 * kBytes, 0xEE);
+  std::vector<std::uint8_t> pictures(3 * kBytes, 0xEE);
+  const std::span<std::uint8_t> d(documents);
+  const std::span<std::uint8_t> p(pictures);
+  EXPECT_FALSE(f.package->CopyPathHashes(d, p.first(2 * kBytes)));
+  EXPECT_FALSE(f.package->CopyPathHashes(d.first(4 * kBytes), p));
+  EXPECT_EQ(documents, std::vector<std::uint8_t>(5 * kBytes, 0xEE)) << "it wrote nothing";
+  EXPECT_TRUE(f.package->CopyPathHashes(d.first(4 * kBytes), p.first(2 * kBytes)));
+  // The spine lists its first document again at its end.
+  EXPECT_TRUE(std::equal(d.begin(), d.begin() + kBytes, d.begin() + (3 * kBytes)));
+  EXPECT_EQ(documents.back(), 0xEE);
+  EXPECT_EQ(pictures.back(), 0xEE);
+}
+
+TEST(Package, KeepsAllButTheBooksFilesWhenItForgetsThem) {
+  PackageFixture f;
+  ASSERT_EQ(f.Read(BookWithPictures()), PackageStatus::kOk);
+  const std::string cover = f.PathOf(f.package->Cover());
+  ASSERT_EQ(cover, "OEBPS/images/two.png");
+  f.package->ForgetFiles();
+  // The memory is free for another use.
+  std::fill(f.memory.begin(), f.memory.end(), std::uint8_t{0x55});
+  EXPECT_EQ(f.package->Status(), PackageStatus::kOk);
+  EXPECT_EQ(f.package->Title(), "The Book");
+  EXPECT_EQ(f.PathOf(f.package->Cover()), cover);
+  EXPECT_TRUE(f.package->Spine().empty());
+  EXPECT_EQ(f.package->Pictures(), 0U);
+  EXPECT_EQ(f.package->ManifestItems(), 0U);
+  EXPECT_EQ(f.package->SpineIndexOf("OEBPS/text/a.xhtml"), Package::kNotInSpine);
+  EXPECT_EQ(f.package->PictureOf("OEBPS/images/one.jpg").index, Package::kNotPicture);
+  // It reads nothing more until it has memory again.
+  EXPECT_EQ(f.package->Begin(f.archive, f.entries, f.reader, f.xml), PackageStatus::kNoMemory);
+  f.package->UseMemory(f.memory);
+  ASSERT_EQ(f.package->Read(f.archive, f.entries, f.reader, f.xml), PackageStatus::kOk);
+  EXPECT_EQ(f.package->SpineIndexOf("OEBPS/text/b.xhtml"), 2U);
+  // Partway through a reading, it drops everything.
+  ASSERT_EQ(f.package->Begin(f.archive, f.entries, f.reader, f.xml), PackageStatus::kOk);
+  ASSERT_TRUE(f.package->Step());
+  f.package->ForgetFiles();
+  EXPECT_FALSE(f.package->Step());
+  EXPECT_NE(f.package->Status(), PackageStatus::kOk);
+  EXPECT_EQ(f.package->Title(), "");
 }
 
 TEST(Package, ForgetsWhatItReadWhenItIsGivenOtherMemoryAndReadsTheNextBookThere) {
   PackageFixture f;
-  ASSERT_EQ(f.Read(RelocatedBook()), PackageStatus::kOk);
-  alignas(8) std::array<std::uint8_t, 512> kept{};
-  ASSERT_TRUE(f.package->Relocate(kept));
+  ASSERT_EQ(f.Read(BookWithPictures()), PackageStatus::kOk);
   std::vector<std::uint8_t> other(4096, 0xEE);
   f.package->UseMemory(other);
   EXPECT_TRUE(f.package->Spine().empty());
   EXPECT_EQ(f.package->Pictures(), 0u);
   EXPECT_EQ(f.package->Title(), "");
   EXPECT_NE(f.package->Status(), PackageStatus::kOk);
-  // The next book goes into the memory it was given, not the memory it
-  // moved into.
-  std::fill(kept.begin(), kept.end(), std::uint8_t{0x55});
+  // The next book goes into the memory it was given, not the memory it had.
+  std::fill(f.memory.begin(), f.memory.end(), std::uint8_t{0x55});
   ASSERT_EQ(f.package->Read(f.archive, f.entries, f.reader, f.xml), PackageStatus::kOk);
   EXPECT_GE(reinterpret_cast<const std::uint8_t*>(f.package->Spine().data()), other.data());
   EXPECT_LT(reinterpret_cast<const std::uint8_t*>(f.package->Spine().data()), other.data() + other.size());
   EXPECT_EQ(f.package->Spine().size(), 4u);
-  EXPECT_TRUE(std::all_of(kept.begin(), kept.end(), [](std::uint8_t byte) { return byte == 0x55; }));
+  EXPECT_TRUE(std::all_of(f.memory.begin(), f.memory.end(), [](std::uint8_t byte) { return byte == 0x55; }));
 }
 
 TEST(Package, ReadsTheOldWayOfWritingMetadata) {
@@ -1140,7 +1253,7 @@ TEST(Package, ReadsTheSpineWhereverItAppearsInThePackage) {
                       {"a.xhtml", "a"},
                       {"b.xhtml", "b"},
                       {"toc.ncx", "n"}};
-  const std::size_t needed = (2 * 24) + (3 * 16);
+  const std::size_t needed = (2 * 8) + (3 * 16);
   ASSERT_EQ(f.Read(book, needed), PackageStatus::kOk);
   EXPECT_EQ(f.package->MemoryUsed(), needed);
   EXPECT_EQ(f.PathOf(f.package->Ncx()), "toc.ncx");
@@ -1166,17 +1279,17 @@ Files BigBook(int items, int documents) {
   return files;
 }
 
-TEST(Package, NeedsSixteenBytesAFileAndTwentyFourADocument) {
-  ASSERT_EQ(sizeof(bn::epub::SpineItem), 24u);
+TEST(Package, NeedsSixteenBytesAFileAndEightADocument) {
+  ASSERT_EQ(sizeof(bn::epub::SpineItem), 8u);
   const Files book = BigBook(100, 40);
   const std::size_t forFiles = 1'600;         // 100 files at 16 bytes,
-  const std::size_t needed = forFiles + 960;  // and 40 documents at 24.
+  const std::size_t needed = forFiles + 320;  // and 40 documents at 8.
   PackageFixture f;
   ASSERT_EQ(f.Read(book, needed), PackageStatus::kOk);
   EXPECT_EQ(f.package->MemoryUsed(), needed);
   EXPECT_EQ(f.package->ManifestItems(), 100u);
   ASSERT_EQ(f.package->Spine().size(), 40u);
-  EXPECT_EQ(f.PathOf(f.package->Spine()[39].Entry()), "OEBPS/text/file-39.xhtml");
+  EXPECT_EQ(f.PathOf(f.EntryOf(f.package->Spine()[39])), "OEBPS/text/file-39.xhtml");
   for (const bn::epub::SpineItem& item : f.package->Spine()) {
     EXPECT_TRUE(item.present);
   }
@@ -1203,12 +1316,86 @@ TEST(Package, ReadsABookOfManyFilesInLittleMemory) {
   // them documents.
   const Files book = BigBook(800, 400);
   PackageFixture f;
-  ASSERT_EQ(f.Read(book, 22'400), PackageStatus::kOk);
-  EXPECT_EQ(f.package->MemoryUsed(), 22'400u) << "800 files at 16 bytes and 400 documents at 24";
+  ASSERT_EQ(f.Read(book, 16'000), PackageStatus::kOk);
+  EXPECT_EQ(f.package->MemoryUsed(), 16'000u) << "800 files at 16 bytes and 400 documents at 8";
   ASSERT_EQ(f.package->Spine().size(), 400u);
-  EXPECT_EQ(f.PathOf(f.package->Spine()[0].Entry()), "OEBPS/text/file-0.xhtml");
-  EXPECT_EQ(f.PathOf(f.package->Spine()[399].Entry()), "OEBPS/text/file-399.xhtml");
-  EXPECT_EQ(f.package->Spine()[217].size, 3u) << "the file that contains \"217\"";
+  EXPECT_EQ(f.PathOf(f.EntryOf(f.package->Spine()[0])), "OEBPS/text/file-0.xhtml");
+  EXPECT_EQ(f.PathOf(f.EntryOf(f.package->Spine()[399])), "OEBPS/text/file-399.xhtml");
+  EXPECT_EQ(f.EntryOf(f.package->Spine()[217]).size, 3u) << "the file that contains \"217\"";
+}
+
+TEST(Package, ReadsTheSameBookInTwoBlocksAsInOneHoweverTheMemoryIsDivided) {
+  // The small book's manifest lists pictures, a file that the spine lists
+  // twice and others, and the big one's fills either block.
+  for (const Files& book : {BookWithPictures(), BigBook(100, 40)}) {
+    PackageFixture f;
+    ASSERT_EQ(f.Read(book), PackageStatus::kOk);
+    const std::uint32_t whole = f.Checksum();
+    const std::size_t needed = f.package->MemoryUsed();
+    const std::size_t items = f.package->ManifestItems();
+    const std::vector<std::string> spine = f.Spine();
+    std::vector<std::size_t> indexes;
+    std::vector<std::size_t> pictures;
+    for (const auto& [path, contents] : book) {
+      indexes.push_back(f.package->SpineIndexOf(path));
+      pictures.push_back(f.package->PictureOf(path).index);
+    }
+    for (std::size_t lentItems = 0; lentItems <= items; ++lentItems) {
+      // Each block is exactly as large as its share of the records, so that
+      // AddressSanitizer reports a record that goes past either end.
+      const std::size_t lentBytes = lentItems * 16;
+      std::vector<std::uint8_t> own(needed - lentBytes, 0xEE);
+      std::vector<std::uint8_t> lent(lentBytes, 0xEE);
+      f.package = std::make_unique<Package>(own, lent);
+      ASSERT_EQ(f.ReadInSteps(), PackageStatus::kOk) << lentItems;
+      EXPECT_EQ(f.package->MemoryUsed(), needed) << lentItems;
+      ASSERT_EQ(f.Checksum(), whole) << lentItems;
+      EXPECT_EQ(f.Spine(), spine) << lentItems;
+      for (std::size_t i = 0; i < book.size(); ++i) {
+        ASSERT_EQ(f.package->SpineIndexOf(book[i].first), indexes[i]) << lentItems << " " << book[i].first;
+        ASSERT_EQ(f.package->PictureOf(book[i].first).index, pictures[i]) << lentItems << " " << book[i].first;
+      }
+      // One record too little in either block is too little.
+      if (lentItems > 0) {
+        Package less(own, std::span<std::uint8_t>(lent).first(lentBytes - 4));
+        EXPECT_EQ(less.Read(f.archive, f.entries, f.reader, f.xml), PackageStatus::kNoMemory) << lentItems;
+      }
+      Package less(std::span<std::uint8_t>(own).first(own.size() - 4), lent);
+      EXPECT_EQ(less.Read(f.archive, f.entries, f.reader, f.xml), PackageStatus::kNoMemory) << lentItems;
+    }
+  }
+}
+
+TEST(Package, GivesBackTheLentBlockWithItsOwn) {
+  PackageFixture f;
+  ASSERT_EQ(f.Read(BookWithPictures()), PackageStatus::kOk);
+  const std::uint32_t whole = f.Checksum();
+  // A lent block may begin anywhere. This one has room for two files.
+  alignas(8) std::array<std::uint8_t, 40> lent{};
+  const std::span<std::uint8_t> crooked = std::span(lent).subspan(1, 38);
+  f.package->UseMemory(f.memory, crooked);
+  ASSERT_EQ(f.package->Read(f.archive, f.entries, f.reader, f.xml), PackageStatus::kOk);
+  EXPECT_EQ(f.Checksum(), whole);
+  EXPECT_TRUE(std::any_of(lent.begin(), lent.end(), [](std::uint8_t byte) { return byte != 0; }));
+  f.package->ForgetFiles();
+  std::fill(lent.begin(), lent.end(), std::uint8_t{0x55});
+  std::fill(f.memory.begin(), f.memory.end(), std::uint8_t{0x55});
+  EXPECT_EQ(f.package->SpineIndexOf("OEBPS/text/a.xhtml"), Package::kNotInSpine);
+  EXPECT_EQ(f.package->Begin(f.archive, f.entries, f.reader, f.xml), PackageStatus::kNoMemory);
+  // Given only its own block again, it leaves the other alone.
+  f.package->UseMemory(f.memory);
+  ASSERT_EQ(f.package->Read(f.archive, f.entries, f.reader, f.xml), PackageStatus::kOk);
+  EXPECT_EQ(f.Checksum(), whole);
+  EXPECT_TRUE(std::all_of(lent.begin(), lent.end(), [](std::uint8_t byte) { return byte == 0x55; }));
+}
+
+TEST(PackageChecksum, ReportsAnEntryThatItCannotRead) {
+  PackageFixture f;
+  ASSERT_EQ(f.Read(BigBook(200, 200)), PackageStatus::kOk);
+  f.storage.failReads = true;
+  const std::expected<std::uint32_t, bn::epub::ZipStatus> checksum = bn::epub::PackageChecksum(*f.package, f.archive);
+  ASSERT_FALSE(checksum.has_value());
+  EXPECT_EQ(checksum.error(), bn::epub::ZipStatus::kStorageFailed);
 }
 
 TEST(Package, ReadsNoMoreOfAPackageFileOnceItHasRunOutOfMemory) {
@@ -1348,7 +1535,7 @@ TEST(Package, CanReadOneBookAfterAnother) {
   EXPECT_EQ(f.Spine(), std::vector<std::string>{"+ xhtml x.xhtml"});
   EXPECT_EQ(package.Cover(), nullptr);
   EXPECT_EQ(package.Ncx(), nullptr);
-  EXPECT_EQ(package.MemoryUsed(), 16u + 24);
+  EXPECT_EQ(package.MemoryUsed(), 16u + 8);
 
   // And the first book again: Package finds what it names as it did the
   // first time.
@@ -1464,7 +1651,7 @@ TEST(PackageChecksum, ChecksumsLinesThatDescribeWhatThePackageContains) {
       "\nspine: 4\n+ xhtml " + EntryLine(f, "OEBPS/text/cover.xhtml") + "\n+ xhtml " +
       EntryLine(f, "OEBPS/text/chapter1.xhtml") + "\n+ xhtml " + EntryLine(f, "OEBPS/text/chapter2.xhtml") +
       "\n- xhtml " + EntryLine(f, "OEBPS/text/notes.xhtml") + "\nunknown: 0\ncut short: 0\n";
-  EXPECT_EQ(bn::epub::PackageChecksum(*f.package), ChecksumOf(lines)) << lines;
+  EXPECT_EQ(f.Checksum(), ChecksumOf(lines)) << lines;
   // The lines write numbers in the usual way: a number with all its digits,
   // and a checksum with its leading zeros.
   EXPECT_NE(lines.find(" 20 "), std::string::npos) << "the cover picture is 20 bytes long: " << lines;
@@ -1490,7 +1677,7 @@ TEST(PackageChecksum, CoversEveryPartOfABookWithLittleInIt) {
   const std::string lines =
       "title: -\nauthor: -\nlanguage: -\npackage: p.opf\nmanifest: 3\ncover: -\nnav: " + EntryLine(f, "nav.xhtml") +
       "\nncx: -\nspine: 2\n- css ?\n+ xhtml " + EntryLine(f, "a.xhtml") + "\nunknown: 2\ncut short: 1\n";
-  EXPECT_EQ(bn::epub::PackageChecksum(*f.package), ChecksumOf(lines)) << lines;
+  EXPECT_EQ(f.Checksum(), ChecksumOf(lines)) << lines;
   EXPECT_NE(lines.find(" 123456 "), std::string::npos) << lines;
 }
 
@@ -1505,7 +1692,7 @@ TEST(PackageChecksum, ChangesWithAnythingThePackageContains) {
                       {"a.xhtml", chapter},
                       {"b.xhtml", "b"}}),
               PackageStatus::kOk);
-    return bn::epub::PackageChecksum(*f.package);
+    return f.Checksum();
   };
   const std::string spine = "<itemref idref=\"a\"/><itemref idref=\"b\"/>";
   const std::uint32_t book = checksumOf(Opf(kMetadata, item, spine));
@@ -1540,7 +1727,7 @@ TEST(PackageChecksum, ChangesWithAnythingThePackageContains) {
 TEST(Package, ReadsInStepsAndReportsNothingAboutTheBookUntilTheEnd) {
   PackageFixture f;
   ASSERT_EQ(f.Read(Epub2Book()), PackageStatus::kOk);
-  const std::uint32_t whole = bn::epub::PackageChecksum(*f.package);
+  const std::uint32_t whole = f.Checksum();
   // Finding two files, parsing each, matching, and finding the rest: no
   // fewer steps than that.
   EXPECT_GE(f.steps, 6u);
@@ -1563,22 +1750,22 @@ TEST(Package, ReadsInStepsAndReportsNothingAboutTheBookUntilTheEnd) {
   EXPECT_EQ(f.package->Status(), PackageStatus::kOk);
   EXPECT_EQ(f.package->Spine().size(), 4u);
   EXPECT_EQ(f.package->SpineIndexOf("OEBPS/text/chapter1.xhtml"), 1u);
-  EXPECT_EQ(bn::epub::PackageChecksum(*f.package), whole);
+  EXPECT_EQ(f.Checksum(), whole);
 
   // Once the reading is over, Step() has nothing more to do, and calling it
   // changes nothing.
   EXPECT_FALSE(f.package->Step());
-  EXPECT_EQ(bn::epub::PackageChecksum(*f.package), whole);
+  EXPECT_EQ(f.Checksum(), whole);
 
   // Reading the whole package in one call yields the same result.
   EXPECT_EQ(f.package->Read(f.archive, f.entries, f.reader, f.xml), PackageStatus::kOk);
-  EXPECT_EQ(bn::epub::PackageChecksum(*f.package), whole);
+  EXPECT_EQ(f.Checksum(), whole);
 }
 
 TEST(Package, BeginsAgainCleanlyPartWayThroughAReading) {
   PackageFixture f;
   ASSERT_EQ(f.Read(Epub2Book()), PackageStatus::kOk);
-  const std::uint32_t whole = bn::epub::PackageChecksum(*f.package);
+  const std::uint32_t whole = f.Checksum();
   // Drops the reading after each number of steps it can be dropped after,
   // and begins it again: nothing that the dropped reading did appears in
   // the result.
@@ -1588,7 +1775,7 @@ TEST(Package, BeginsAgainCleanlyPartWayThroughAReading) {
       ASSERT_TRUE(f.package->Step()) << dropAfter;
     }
     ASSERT_EQ(f.ReadInSteps(), PackageStatus::kOk) << dropAfter;
-    ASSERT_EQ(bn::epub::PackageChecksum(*f.package), whole) << dropAfter;
+    ASSERT_EQ(f.Checksum(), whole) << dropAfter;
   }
 }
 
@@ -1692,9 +1879,10 @@ TEST(Package, FindsAFileThatHundredsOfIdsNameInOneWalkOfTheSpine) {
   ASSERT_EQ(f.package->Spine().size(), 2u * kIds);
   for (const bn::epub::SpineItem& document : f.package->Spine()) {
     EXPECT_TRUE(document.present);
-    EXPECT_EQ(document.size, 12u);
+    EXPECT_EQ(document.record, f.package->Spine().front().record);
   }
-  EXPECT_EQ(f.PathOf(f.package->Spine().back().Entry()), "OEBPS/text/same.xhtml");
+  EXPECT_EQ(f.EntryOf(f.package->Spine().front()).size, 12u);
+  EXPECT_EQ(f.PathOf(f.EntryOf(f.package->Spine().back())), "OEBPS/text/same.xhtml");
   EXPECT_EQ(f.PathOf(f.package->Nav()), "OEBPS/text/same.xhtml");
 }
 
@@ -1886,9 +2074,9 @@ TEST(Package, SurvivesDamageAnywhereInAPackageFile) {
       EXPECT_FALSE(f.package->Spine().empty());
       for (const bn::epub::SpineItem& item : f.package->Spine()) {
         if (item.present) {
-          EXPECT_LT(item.headerOffset, f.entries.Size());
+          EXPECT_LT(f.EntryOf(item).headerOffset, f.entries.Size());
         } else {
-          EXPECT_EQ(item.size, 0u);
+          EXPECT_EQ(item.record, 0u);
         }
       }
     } else {

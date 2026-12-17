@@ -5,6 +5,7 @@
 #include <optional>
 #include <string_view>
 
+#include "epub/chapter_import.h"
 #include "epub/memory_budget.h"
 
 // The memory that a device provides an import, for the desktop tools that
@@ -28,6 +29,13 @@ inline std::optional<epub::MemoryBudget> DeviceBudget() noexcept {
     return std::nullopt;
   }
   return epub::BudgetForPsram(HeapPsramOfDevice(device));
+}
+
+// The memory that the importer of that device lends its package reader beside
+// the budget's (reader::BookImporter): none where BN_DEVICE names no device,
+// where a tool provides enough without it.
+inline std::size_t DeviceLentPackageBytes() noexcept {
+  return DeviceBudget().has_value() ? epub::ChapterImporter::kWorkBytes : 0;
 }
 
 }  // namespace bn::tools

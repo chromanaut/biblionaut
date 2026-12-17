@@ -51,7 +51,7 @@ Each line of a book begins with the book's path, then `import:` or `pages:` for 
 These are the first lines for *Alice's Adventures in Wonderland*, and the lines for its pages going up:
 
 ```
-import: the parser has 24576 bytes, the table of rules 24576, the package reader 24576.
+import: the parser has 24576 bytes, the table of rules 24576, the package reader 50576.
 pages: 1760 quarter pixels wide and 760 pixels high, in the made-up face; words broken by the built-in table, 38054 bytes.
 ...
 gutenberg/pg11-images-3.epub: import: bundle: 15 documents, 1 picture, 16 entries of the contents; package 5ff7b0c8, directory 82e8550c.

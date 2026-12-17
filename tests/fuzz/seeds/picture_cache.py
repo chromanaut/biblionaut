@@ -24,12 +24,12 @@ def picture_cache_file(width: int, height: int, levels: int, turn: int, rows: by
 
 
 def make() -> None:
-    random.seed(64)
+    numbers = random.Random(64)
     for name, width, height, levels in (("two-levels", 20, 10, 2), ("four-levels", 13, 7, 4),
                                         ("sixteen-levels", 9, 4, 16), ("gray", 5, 3, 256), ("one-row", 300, 1, 2)):
         bits = 1 if levels <= 2 else 2 if levels <= 4 else 4 if levels <= 16 else 8
         row_bytes = (width * bits + 7) // 8
-        rows = bytes(random.randrange(256) for _ in range(row_bytes * height))
+        rows = bytes(numbers.randrange(256) for _ in range(row_bytes * height))
         file = picture_cache_file(width, height, levels, 1, rows)
         write("picture_cache", name, bytes([0b00011]) + file)
         write("picture_cache", name + "-unmended", bytes([0b10100]) + file)
@@ -38,7 +38,7 @@ def make() -> None:
     write("picture_cache", "cut-short-in-the-header", bytes([0b00101]) + picture_cache_file(20, 10, 2, 0, rows)[:90])
     # Rows that fill the cache's memory several times over: 3,000 bytes of
     # them, gathered a sector at a time and three sectors at a time.
-    rows = bytes(random.randrange(256) for _ in range(50 * 60))
+    rows = bytes(numbers.randrange(256) for _ in range(50 * 60))
     file = picture_cache_file(200, 60, 4, 0, rows)
     write("picture_cache", "many-sectors-one-at-a-time", bytes([0b0001111]) + file)
     write("picture_cache", "many-sectors-three-at-a-time", bytes([0b1011011]) + file)

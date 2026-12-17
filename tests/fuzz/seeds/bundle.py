@@ -109,10 +109,10 @@ def bundle_file(documents: int, pictures: int, strings: bytes, contents: bytes,
 
 
 def make() -> None:
-    random.seed(81)
+    numbers = random.Random(81)
 
     def some(count: int) -> bytes:
-        return bytes(random.randrange(256) for _ in range(count))
+        return bytes(numbers.randrange(256) for _ in range(count))
 
     def changed(file: bytes, at: int, value: bytes) -> bytes:
         return file[:at] + value + file[at + len(value):]

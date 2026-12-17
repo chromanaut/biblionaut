@@ -482,9 +482,10 @@ if(Python3_Interpreter_FOUND)
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_banned)
 
   # tests/fuzz/make_seeds.py, which makes the fuzz targets' seed inputs: the
-  # kept ones must be the ones it makes, and each kept input must fit the
-  # length that tools/fuzz.py gives its target. CTest lists the test as
-  # skipped where this Python's zlib let it compare some of them only by name.
+  # kept ones must be the ones it makes. And tests/fuzz/targets.txt must list
+  # every target, with a length that each of its kept inputs fits. CTest lists
+  # the test as skipped where this Python's zlib let it compare some of the
+  # seeds only by name.
   add_test(
     NAME e2e.FuzzSeeds
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/fuzz_seeds.py

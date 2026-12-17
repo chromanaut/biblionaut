@@ -27,6 +27,9 @@ on:
       - "epub/**"
       - "draw/**"
       - "layout/**"
+      # The only code of the reader part that a target tests (settings_file).
+      - "reader/include/reader/settings_file.h"
+      - "reader/src/settings_file.cpp"
       - "third_party/**"
       - "tests/fuzz/**"
       - "tests/support/**"

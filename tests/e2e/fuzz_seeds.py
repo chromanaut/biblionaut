@@ -15,10 +15,11 @@ the script does what it promises:
     every target without compressed seeds, and the names of the rest, and
     the script writes only the targets without compressed seeds.
 
-It also checks that tools/fuzz.py runs every target that has kept inputs,
-and that no kept input, seed or found-*, is longer than the longest input
-that tools/fuzz.py lets the engine make for its target: the engine would
-read only the start of it.
+It also checks the list of the targets, tests/fuzz/targets.txt, as
+tools/fuzz.py reads it: it has every target that has a source file or kept
+inputs, and names only dictionaries that exist. And no kept input, seed or
+found-*, is longer than the list lets the engine make for its target: the
+engine would read only the start of it.
 
 Where this Python's own zlib compresses in another way, so that the check
 compared some of the repository's seeds only by name, and nothing failed,
@@ -54,19 +55,26 @@ COMPRESSED = "zip"
 PLAIN = "list_marker"
 
 
-def too_long(kept: Path, tool: Path) -> list[str]:
-    """Each target with kept inputs that `tool` does not run, and each kept input longer than `tool` lets it be."""
-    lengths = runpy.run_path(str(tool))["TARGETS"]
-    wrong: list[str] = []
-    for folder in sorted(path for path in kept.iterdir() if path.is_dir()):
+def unlisted_or_too_long(fuzz: Path, tool: Path) -> list[str]:
+    """What is wrong with the list of the targets in `fuzz`, as `tool` reads it: each target with a source file or
+    kept inputs that it leaves out, each dictionary that does not exist, and each kept input that is longer than the
+    list lets the engine make."""
+    listed = runpy.run_path(str(tool))
+    lengths = listed["TARGETS"]
+    folders = sorted(path for path in (fuzz / "inputs").iterdir() if path.is_dir())
+    targets = {path.name.removesuffix("_fuzz.cpp") for path in fuzz.glob("*_fuzz.cpp")} | {path.name for path in folders}
+    wrong = [f"tests/fuzz/targets.txt does not list {target}" for target in sorted(targets - lengths.keys())]
+    wrong += [f"{target}: tests/fuzz/targets.txt names {path.name}, which does not exist"
+              for target, path in sorted(listed["DICTIONARIES"].items()) if not path.is_file()]
+    for folder in folders:
         if folder.name not in lengths:
-            wrong.append(f"{folder.name}: {tool.name} does not run this target")
             continue
         for path in sorted(folder.iterdir()):
             size = path.stat().st_size
             if path.is_file() and not path.name.startswith(".") and size > lengths[folder.name]:
                 wrong.append(f"{folder.name}/{path.name} has {size} bytes, more than the {lengths[folder.name]} that "
-                             f"{tool.name} lets the engine make for its target, so the engine reads only its start")
+                             "tests/fuzz/targets.txt lets the engine make for its target, so the engine reads only "
+                             "its start")
     return wrong
 
 
@@ -80,7 +88,7 @@ def main() -> int:
     work = Path(sys.argv[3])
     shutil.rmtree(work, ignore_errors=True)
     inputs = work / "inputs"
-    failures = too_long(kept, tool)
+    failures = unlisted_or_too_long(Path(sys.argv[1]), tool)
 
     def run(*arguments: str, other_zlib: bool = False) -> subprocess.CompletedProcess:
         start = [sys.executable, "-c", OTHER_ZLIB] if other_zlib else [sys.executable]

@@ -34,8 +34,8 @@ The function make() of the module named after the target, in seeds/ beside
 this script, makes the target's seeds, and the module describes the layout
 of the target's input. The module writes the seeds with seeds/registry.py,
 which also holds the zlib that compresses some of them, and takes what more
-than one target's seeds hold from seeds/builders.py and seeds/texts.py. A
-new target needs its module and a line in TARGETS below.
+than one target's seeds hold from seeds/builders.py and seeds/texts.py. The
+targets are those that targets.txt beside this script lists.
 
 Usage: tests/fuzz/make_seeds.py [--check] [--inputs FOLDER]
   --inputs names the folder of the kept inputs (default: inputs/ beside this
@@ -63,49 +63,10 @@ from seeds import registry  # noqa: E402  (found through the path set just above
 
 INPUTS = Path(__file__).resolve().parent / "inputs"
 
-# The targets whose seeds the script makes, each by its module in seeds/, in
-# this order: some make their target's seeds from an earlier target's, and
-# some reseed Python's random numbers, which the targets after them draw.
-TARGETS = (
-    "font",
-    "outline",
-    "inflate",
-    "zip",
-    "xml",
-    "package",
-    "toc",
-    "region_heap",
-    "hyphenator",
-    "css",
-    "svg_sheet",
-    "css_rules",
-    "document_sheets",
-    "chapter_import",
-    "mark_composer",
-    "text_caser",
-    "svg_tags",
-    "svg_values",
-    "svg_path",
-    "svg",
-    "paragraph",
-    "face_measure",
-    "face_setting",
-    "line_placer",
-    "list_marker",
-    "png",
-    "gif",
-    "jpeg",
-    "picture_size",
-    "scale",
-    "picture_cache",
-    "picture_maker",
-    "bundle",
-    "book_bundle",
-    "place_file",
-    "settings_file",
-    "segment",
-    "chapter_pager",
-)
+# The targets, each with its module in seeds/, in the order in which the script
+# makes their seeds. targets.txt lists them for the build and tools/fuzz.py too.
+TARGETS = [line.split()[0] for line in (INPUTS.parent / "targets.txt").read_text(encoding="utf-8").splitlines()
+           if line.strip() and not line.startswith("#")]
 
 
 def differences(folder: Path, names_only: set[str]) -> list[str]:

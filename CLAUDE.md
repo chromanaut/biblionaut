@@ -370,9 +370,10 @@ A preset that names fonts from someone's own computer stays out of the repositor
 - **Comments and documents** follow Writing (above).
 - **Name tests as sentences about behavior** (`TEST(Package, FindsTheCoverTheWayTheBookNamesIt)`).
   End-to-end tests compare a tool with an implementation that shares none of its code (Python's `zipfile`, its expat, ElementTree) on books the test generates, and `e2e.Corpus` does the same on the real books in `corpus/`.
-- **Everything that reads bytes chosen by whoever made a book has a fuzz target** in `tests/fuzz/`, and every new reader comes with one: the target, its seed inputs, and a row in `tools/fuzz.py` with the longest input that the engine may make for it.
-  A module named after the target in `tests/fuzz/seeds/` generates its seeds from text written for the purpose, and `tests/fuzz/make_seeds.py` runs that module from its list of targets.
-  `e2e.FuzzSeeds` fails while the kept seeds are not what the script generates, and while an input kept for a target is longer than its row in `tools/fuzz.py` allows.
+- **Everything that reads bytes chosen by whoever made a book has a fuzz target** in `tests/fuzz/`, and every new reader comes with one: the target, its seed inputs, an entry in `docs/fuzzing.md`, and a line in `tests/fuzz/targets.txt` with the longest input that the engine may make for it.
+  The build and the tools read their targets from that one list.
+  A module named after the target in `tests/fuzz/seeds/` generates its seeds from text written for the purpose, and `tests/fuzz/make_seeds.py` runs that module.
+  `e2e.FuzzSeeds` fails while the kept seeds are not what the script generates, while an input kept for a target is longer than its line in the list allows, and while the list leaves out a target.
   A target checks what the header of the code it tests promises, not only that it does not crash, and checks that each call stays within its stated bound.
   Shrink an input that finds a fault (`tools/fuzz.py --shrink`) and, once the fault is fixed, keep it as `tests/fuzz/inputs/<target>/found-<what it found>`.
   A target that does a lot of work per input (lays out text, walks pages, computes something a second way) counts its work and stops at a cap, so its slowest input takes about 20 ms in the fuzzing build.

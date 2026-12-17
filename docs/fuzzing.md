@@ -644,6 +644,11 @@ The hyphenator's bound is a single figure for a whole word, and most tables stay
 So some of its seeds are tables that declare the least a table can (patterns of one letter, states of one edge) but contain more.
 With those tables, work that follows what the table actually contains exceeds the bound at once.
 
+`tests/fuzz/targets.txt` lists the targets, one on each line, with the longest input that the engine may make for each, its dictionary and the libraries it links.
+The build, `tools/fuzz.py` and the script that makes the seeds all read their targets from it.
+So a new target needs a source file, `tests/fuzz/<target>_fuzz.cpp`, a module that makes its seeds (below), a line in that list, and an entry in this document that says what it covers.
+`e2e.FuzzSeeds` fails while the list leaves out a target that has a source file or kept inputs.
+
 Each target is built in two ways.
 
 - **In every ordinary build**, the target is a program that runs once through the inputs kept for it in `tests/fuzz/inputs/<target>/`, and CTest runs it as `fuzz.<Target>`.
@@ -652,7 +657,7 @@ Each target is built in two ways.
   `tests/fuzz/make_seeds.py` generates the seeds from text written for the purpose: a stream of each kind, a book of each kind, a table of contents with entries in it, a language's table and words for it, paragraphs of text, and a drawing that uses a little of everything.
   It runs a module for each target, named after the target, in `tests/fuzz/seeds/`: the module describes the target's input and makes its seeds.
   The modules write their seeds with `tests/fuzz/seeds/registry.py`, and take what more than one target's seeds hold from `builders.py` and `texts.py` there.
-  A new target needs its module and a line in the list of targets in `tests/fuzz/make_seeds.py`, which runs them in its order: some targets' seeds are made from an earlier target's.
+  The script runs the modules in the order of `targets.txt`, because the seeds of `picture_size` and `picture_maker` are made from those of `png` and `jpeg`.
   A developer reduces an input that ever found a fault to the smallest input that shows the fault (`tools/fuzz.py --shrink`), and names it `found-` followed by what it found.
   Where a seed must carry the current version of a format for the code to read it (of a bundle, of a place file, or of the settings), `tests/fuzz/make_seeds.py` reads that version from the header that declares it (`kBundleFormat`, `kPlaceFormat`, `kSettingsFormat`).
   So once someone runs the script again, a change to the format leaves no seed rejected for its version.
@@ -674,7 +679,7 @@ Each target is built in two ways.
   ```
 
   It ends with a line for each target in each build: how many inputs it tried, how many of those it kept, and whether it found anything.
-  It limits each target's inputs to a length that holds what the target reads (`TARGETS` in the script).
+  It limits each target's inputs to a length that holds what the target reads (`tests/fuzz/targets.txt`).
   The engine reads only the start of a kept input that is longer, so `e2e.FuzzSeeds` also fails while an input kept for a target is longer than the target's limit, and names the input.
 
   It takes its own turns among the heavy checks ([the queue](checks.md#the-queue-for-heavy-checks)): one turn with the whole machine to build the targets, and then one in the background for the runs.
@@ -694,7 +699,7 @@ Fuzzing is not one of the checks that a pull request must pass.
 A minute per target finds only problems that lie near the seeds, and it takes hours, starting from a set of inputs kept between runs, to find the rest.
 So fuzzing has its own workflow, `.github/workflows/fuzz.yml`, which runs `tools/fuzz.py` on GitHub's Linux machines, with the targets split four to a job and all the jobs running at once:
 
-- for a pull request that changes anything a target is built from (the portable parts, `tests/fuzz`, `third_party`, the build's own files), five minutes per target in each build;
+- for a pull request that changes anything a target is built from (the portable parts, the code of the settings file, `tests/fuzz`, `third_party`, the build's own files), five minutes per target in each build;
 - for main, every night, half an hour;
 - when someone starts it by hand, for as long as requested, on the named targets, for example an hour per target before anyone considers a set of readers finished: `gh workflow run fuzz.yml -f seconds=3600 -f targets='svg png'`.
 

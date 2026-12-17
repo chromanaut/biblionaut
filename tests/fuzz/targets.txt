@@ -1,0 +1,66 @@
+# The fuzz targets, one on each line. The build and the tools all read their
+# targets from this list, and docs/fuzzing.md says what each target covers:
+#
+#   tests/fuzz/CMakeLists.txt builds fuzz_<name> from <name>_fuzz.cpp, and
+#     registers fuzz.<Name>, the test that runs it over inputs/<name>/;
+#   tools/fuzz.py fuzzes the targets, and .github/workflows/fuzz.yml those
+#     that the script lists;
+#   tests/fuzz/make_seeds.py runs seeds/<name>.py, which makes the target's
+#     seeds, in this order: a target whose seeds are made from another's
+#     comes after it.
+#
+# A line holds, with spaces between them:
+#
+#   name        the target's name, in lower case, with _ between its words
+#   longest     the longest input that the engine may make for it, in bytes:
+#               enough to hold what the target needs (a ZIP file with a few
+#               entries, a document made of several of the parser's pieces, a
+#               drawing with path data too long to hold, an outline with more
+#               points than OutlineReader accepts, at two bytes or more a
+#               point). The longer the inputs, the fewer of them a run gets
+#               through. The engine reads only the start of a kept input that
+#               is longer, so every input in inputs/<name>/ fits.
+#   dictionary  <dictionary>.dict beside this file: pieces of the format that
+#               the target reads, which the engine would take a long time to
+#               reach by mutating bytes; - for none
+#   libraries   the libraries that the target links, one or more
+#
+# name           longest  dictionary       libraries
+inflate             8192  -                bn_core
+zip                16384  -                bn_epub
+bundle              8192  -                bn_epub
+book_bundle        16384  xml              bn_epub
+place_file          2048  -                bn_epub
+settings_file       2048  -                bn_reader bn_layout
+segment            32768  -                bn_epub
+xml                16384  xml              bn_epub
+package            16384  xml              bn_epub
+toc                16384  xml              bn_epub
+css                16384  css              bn_epub
+css_rules           8192  css_rules        bn_epub
+document_sheets     8192  document_sheets  bn_epub
+chapter_import     16384  chapter_import   bn_epub
+mark_composer       4096  -                bn_epub bn_unicode
+text_caser          4096  -                bn_epub bn_unicode
+region_heap         3072  -                bn_core
+hyphenator          4096  -                bn_layout
+paragraph           4096  -                bn_layout
+face_measure         512  -                bn_layout
+face_setting        1024  -                bn_layout
+line_placer         1024  -                bn_layout
+list_marker           16  -                bn_layout
+chapter_pager      16384  -                bn_layout
+svg_tags            4096  svg              bn_draw
+svg_sheet           4096  svg              bn_draw
+svg_values           256  svg              bn_draw
+svg_path            2048  svg              bn_draw
+svg                 8192  svg              bn_draw
+png                 8192  png              bn_draw
+gif                 8192  gif              bn_draw
+jpeg                8192  jpeg             bn_draw
+picture_size        4096  -                bn_draw
+scale               4096  -                bn_draw
+picture_cache       4096  -                bn_draw
+picture_maker       8192  png              bn_draw
+font                4096  -                bn_draw
+outline             4096  -                bn_draw

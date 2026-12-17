@@ -69,7 +69,16 @@ core::StorageStatus BookShelf::List() noexcept {
   std::array<char, kLongestName + 1> name{};
   std::size_t length = 0;
   core::FileInfo info;
-  while (storage_.NextInDirectory(directory, name, length, info) == core::StorageStatus::kOk && length > 0) {
+  for (;;) {
+    const core::StorageStatus status = storage_.NextInDirectory(directory, name, length, info);
+    if (status != core::StorageStatus::kOk || length == 0) {
+      storage_.CloseDirectory(directory);
+      if (status != core::StorageStatus::kOk) {
+        names_.clear();
+        return status;
+      }
+      break;
+    }
     const std::string_view found(name.data(), std::min(length, name.size()));
     // A name that begins with a dot is hidden, as are the `._` files a Mac
     // writes beside each file it copies to a card.
@@ -82,7 +91,6 @@ core::StorageStatus BookShelf::List() noexcept {
       more = true;
     }
   }
-  storage_.CloseDirectory(directory);
   if (more) {
     stream_.SendText("book: the folder holds more books than the shelf lists; it lists the first by name");
   }

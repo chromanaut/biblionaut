@@ -247,6 +247,23 @@ TEST(BookShelf, ReportsThatABookWithNoBundleNeedsOneMade) {
   EXPECT_FALSE(fixture.shelf->Opened());
 }
 
+TEST(BookShelf, DiscardsAnIncompleteListingAndCanListTheFolderAgain) {
+  for (const int entries : {0, 1}) {
+    Fixture fixture;
+    fixture.storage.Put("/books/a.epub", {1});
+    fixture.storage.Put("/books/b.epub", {1});
+    fixture.storage.failListingAfter = entries;
+    EXPECT_EQ(fixture.shelf->List(), bn::core::StorageStatus::kFailed);
+    EXPECT_TRUE(fixture.shelf->Names().empty());
+    EXPECT_EQ(fixture.storage.directoryCloses, 1);
+
+    fixture.storage.failListingAfter = -1;
+    ASSERT_EQ(fixture.shelf->List(), bn::core::StorageStatus::kOk);
+    EXPECT_EQ(fixture.shelf->Names(), (std::vector<std::string>{"a.epub", "b.epub"}));
+    EXPECT_EQ(fixture.storage.directoryCloses, 2);
+  }
+}
+
 TEST(BookShelf, ListsNoBookFromACardWithNoBooksFolder) {
   bn::test::FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);

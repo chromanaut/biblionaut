@@ -169,6 +169,7 @@ In that last case, the count lays some text out in another face than Down does, 
   Closing the menu on either note opens the book again where it was left.
   On each of these notes, the buttons that move through a book do nothing, and closing the menu tries again; a log line states the reason in the code's terms.
   A folder with no books shows a note, "No books", that tells the reader to copy EPUB files to the card's `books` folder and then open and close the menu; closing the menu on it looks in the folder again.
+  If the shelf cannot read the folder, the viewer shows "Cannot read books folder" and asks the reader to check the card and open and close the menu to try again.
   Where there is no card that storage could start, the note is "No memory card", and tells the reader to put in a card with EPUB files in its `books` folder.
 - **Closing the menu on a note that shows no page of a book looks for the card again** before it does anything else: the viewer starts storage again (`Storage::Start()`), which finds a card that someone has put in, or taken out to copy books to it and put back ([Storage](storage.md)).
   That changes nothing while the card that was there still answers, which on a device costs one command to the card.
@@ -856,6 +857,7 @@ The tests of the menu check that:
 The tests of notes in place of a page check that:
 
 - a file named as an EPUB that is not a ZIP file, and a book with nothing in it, each show a note that names the book and states that it cannot be opened, with the reason;
+- a failed folder read shows a note instead of opening a book from a partial list, and closing the menu retries the listing;
 - a card with no books shows a note that states this, and closing the menu on it looks in the folder again and opens a book put there since;
 - with no card at start, the viewer shows the note that there is no memory card, and closing the menu on it, once a card is in, opens the card's book;
 - a card taken out while the note that there are no books is shown, given a book, and put back, which answers nothing until storage starts again, has its book opened when the menu closes;

@@ -87,10 +87,9 @@ class BookShelf final {
   BookShelf(const BookShelf&) = delete;
   BookShelf& operator=(const BookShelf&) = delete;
 
-  // Lists the books of the folder, and returns kOk, or why the folder could
-  // not be listed: kAbsent where there is no card that storage has started,
-  // kNotFound where the card has no such folder. The shelf then lists no
-  // books.
+  // Lists the books and returns kOk. If opening or reading the folder fails,
+  // the shelf discards all names and returns the storage error, including
+  // kAbsent for a missing card and kNotFound for a missing folder.
   core::StorageStatus List() noexcept;
   // The names of the books' EPUBs, in the order the shelf lists them; which
   // book is open, and its EPUB's name; the path of its EPUB; and the path of

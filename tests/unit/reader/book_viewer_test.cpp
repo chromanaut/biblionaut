@@ -532,6 +532,27 @@ TEST(BookViewer, ReportsWhenTheCardHasNoBooks) {
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
 }
 
+TEST(BookViewer, ReportsAFailedFolderReadAndRetriesWhenTheMenuCloses) {
+  Fixture fixture;
+  fixture.Book("a", {Short(1)});
+  fixture.Book("b", {Short(1)});
+  fixture.storage.failListingAfter = 1;
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_TRUE(fixture.viewer->Books().empty());
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kListFailed);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "Cannot read books folder");
+  EXPECT_EQ(fixture.viewer->NoteText(), "Check the memory card, then open and close the menu to try again.");
+  EXPECT_TRUE(fixture.Said("book: cannot list /books")) << fixture.AllLines();
+
+  fixture.storage.failListingAfter = -1;
+  ASSERT_TRUE(fixture.Choose({}));
+  EXPECT_EQ(fixture.viewer->Books().size(), 2U);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
+}
+
 TEST(BookViewer, ReportsWhenThereIsNoCardAndFindsOnePutInLater) {
   Fixture fixture;
   fixture.Book("book", {Short(1)});

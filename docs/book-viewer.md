@@ -445,8 +445,10 @@ While a page is pending, the viewer handles a press as soon as it can:
 
 So presses made during a refresh end where the reader expects them to.
 Down three times shows the third page on, Down and Up show nothing new, and Down, Down and Up show the page after the one shown.
-The viewer keeps the goal from which it laid out the pending page, and the goals of up to 15 pages it skipped before that page.
-A press that would skip more pages waits until the pending page is shown.
+The viewer keeps a route of up to 16 requests, one for the pending page and up to 15 for pages skipped on the way.
+Each request keeps the goal the finder used, what the reader asked for and whether the page was to match one shown before.
+A press that would extend a full route waits until the pending page is shown, even while a book is opening.
+A press that reverses a turn from a page on the panel can still go back along the full route.
 
 The viewer lets a refresh that has begun finish, and skips the page's grays.
 While a book's first page is pending, there is no page of the book to return to, so the viewer waits until that page is drawn, and then handles the press from it.
@@ -837,6 +839,8 @@ The tests of presses while a page is pending check that:
 - Down three times during a refresh shows only the third page on, and Down and Up during a refresh show nothing new;
 - Down, Down and Up during a refresh show the page after the one shown, and Up, Up and Down the page before, as it was shown;
 - the viewer drops a press that arrives while 16 wait, and shows the pending page once it has skipped 15 pages;
+- with a full route while a book opens, Down past the last page leaves that page on the panel and saves its place;
+- with a full route from a page already shown, Up after Down shows and saves the last page skipped;
 - Up while the viewer imports a chapter that it reached by skipping a page abandons the import and shows the skipped page;
 - the menu handles each press made before it is on the panel, in order, and the viewer shows the menu once after them; a press after the one that closes the menu turns the page;
 - a press made while the panel shows the menu leaves the viewer no work until the panel is at rest, and is then work for the next turn;

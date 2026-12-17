@@ -394,7 +394,6 @@ void BookViewer::RetryBook() noexcept {
       book = KeptBook();
     }
   }
-  flight_ = Asked::kBook;
   OpenBook(book);
 }
 
@@ -410,7 +409,7 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
   contents_.Forget();
   entryShown_.reset();
   bookPending_ = true;
-  legs_ = 0;
+  route_.Clear();
   drawnAhead_ = DrawnAhead::kNone;
   count_.Reset();
   memory_.Pictures().NoBook();
@@ -648,10 +647,19 @@ void BookViewer::TakeWaiting() noexcept {
 
 bool BookViewer::TakeAsked() noexcept {
   const Asked asked = asked_;
-  asked_ = Asked::kNothing;
   if (asked == Asked::kNothing) {
     return false;
   }
+  // Even before the book's first page reaches the panel, a request that
+  // leads nowhere needs the last page skipped. Leave the press waiting
+  // until there is room to remember its goal. TakeOver handles reversals
+  // before we get here, since they need no new leg.
+  if (phase_ == Phase::kIdle) {
+    route_.Clear();
+  } else if (route_.Full()) {
+    return false;
+  }
+  asked_ = Asked::kNothing;
   // Its press requested the page it leads to, if any.
   press_ = pressAsked_;
   pressAsked_ = {};
@@ -660,8 +668,6 @@ bool BookViewer::TakeAsked() noexcept {
   const DrawnAhead drawn = drawnAhead_;
   listStale_ = listStale_ || drawn != DrawnAhead::kNone;
   drawnAhead_ = DrawnAhead::kNone;
-  // Whether a page is pending, from which TakeOver() handles the press.
-  const bool onWay = phase_ != Phase::kIdle;
   // The viewer abandons a page whose pictures it is making, or whose rows the
   // panel is writing, for a book.
   const bool writing = panel_.Writing() || phase_ == Phase::kPicturing;
@@ -722,7 +728,6 @@ bool BookViewer::TakeAsked() noexcept {
         // The page last shown is where this book was left, if the shelf has not
         // saved it yet.
         SaveWhereLeft();
-        flight_ = asked;
         OpenBook(bookAsked_ % shelf_.Names().size());
         return true;
       }
@@ -757,22 +762,15 @@ bool BookViewer::TakeAsked() noexcept {
     }
     return false;
   }
-  // A press that the viewer handles while no page is pending begins a new route
-  // from the page shown. A press that the viewer handles from the pending page
-  // skips that page.
-  // TakeOver() leaves a press waiting while the route is full.
-  if (!onWay) {
-    legs_ = 0;
-  }
-  if (legs_ < kMostLegs) {
-    route_[legs_] = {.goal = goal, .asked = asked, .asShown = asShown};
-    ++legs_;
-  }
-  BeginPage(goal, asked, asShown, drawn);
+  const Leg leg{.goal = goal, .asked = asked, .asShown = asShown};
+  route_.Add(leg);
+  BeginPage(leg, drawn);
   return true;
 }
 
-void BookViewer::BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhead drawn) noexcept {
+void BookViewer::BeginPage(const Leg& leg, DrawnAhead drawn) noexcept {
+  const Goal& goal = leg.goal;
+  const Asked asked = leg.asked;
   // The viewer abandons a page that the drawer is drawing, whose pictures the
   // viewer is making, or whose rows the panel is writing, for the requested
   // page.
@@ -785,8 +783,7 @@ void BookViewer::BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhe
     needsShow_ = true;
   }
   BeginTimes();
-  asShown_ = asShown;
-  flight_ = asked;
+  asShown_ = leg.asShown;
   numbering_ = false;
   // The finder may have laid out the page after or the page before ahead; the
   // viewer draws only the page after ahead.
@@ -822,7 +819,19 @@ bool BookViewer::PreviousGoal(Goal& goal) const noexcept {
   return false;
 }
 
-bool BookViewer::OtherWay(Asked asked, Asked before) noexcept {
+const BookViewer::Leg* BookViewer::Route::Back() noexcept {
+  if (count_ < 2) {
+    return nullptr;
+  }
+  --count_;
+  return &legs_[count_ - 1];
+}
+
+bool BookViewer::Route::Reverses(Asked asked) const noexcept {
+  if (count_ == 0) {
+    return false;
+  }
+  const Asked before = legs_[count_ - 1].asked;
   return (asked == Asked::kNextPage && before == Asked::kPreviousPage) ||
          (asked == Asked::kPreviousPage && before == Asked::kNextPage) ||
          (asked == Asked::kNextChapter && before == Asked::kPreviousChapter) ||
@@ -834,7 +843,7 @@ bool BookViewer::FromShown() const noexcept {
   // where the book is the one that was on the panel before the menu. That
   // holds until the viewer has shown a page of the book, whatever the presses
   // since have requested from the pending page.
-  return hasShown_ && shownBook_ == shelf_.Book() && flight_ != Asked::kBook && !bookPending_;
+  return hasShown_ && shownBook_ == shelf_.Book() && !bookPending_;
 }
 
 bool BookViewer::TakeOver() noexcept {
@@ -850,16 +859,16 @@ bool BookViewer::TakeOver() noexcept {
     // requested from the pending page once that page is drawn.
     return drawn && TakeAsked();
   }
-  if (OtherWay(asked_, flight_)) {
+  if (route_.Reverses(asked_)) {
     asked_ = Asked::kNothing;
     // Where the viewer skipped pages on the way, the press returns the viewer
     // to the last of them, and the viewer times that page from this press.
     press_ = pressAsked_;
     pressAsked_ = {};
-    if (legs_ > 1) {
+    if (const Leg* leg = route_.Back()) {
       stream_.SendText(
           "book: a press the other way abandons the pending page, and the viewer returns to the last page skipped");
-      BackAlongRoute();
+      BeginPage(*leg, DrawnAhead::kNone);
       return true;
     }
     BackToShown();
@@ -878,16 +887,10 @@ bool BookViewer::TakeOver() noexcept {
   // the press waits until then, and skips the page at the turn that would have
   // begun drawing it. A press waits for the page to be shown while the route
   // holds as many pages as it can.
-  if (phase_ == Phase::kSeeking || phase_ == Phase::kPaging || legs_ == kMostLegs) {
+  if (phase_ == Phase::kSeeking || phase_ == Phase::kPaging) {
     return false;
   }
   return TakeAsked();
-}
-
-void BookViewer::BackAlongRoute() noexcept {
-  --legs_;
-  const Leg& leg = route_[legs_ - 1];
-  BeginPage(leg.goal, leg.asked, leg.asShown, DrawnAhead::kNone);
 }
 
 void BookViewer::BackToShown() noexcept {
@@ -903,8 +906,7 @@ void BookViewer::BackToShown() noexcept {
   needsShow_ = false;
   finder_.ForgetPage();
   press_ = {};
-  flight_ = Asked::kNothing;
-  legs_ = 0;
+  route_.Clear();
   phase_ = Phase::kIdle;
 }
 
@@ -1358,11 +1360,11 @@ void BookViewer::Tick() noexcept {
     if (sleepAsked_) {
       stream_.SendText(making_ ? "book: sleep cancels the bundle being made"
                                : "book: sleep cancels the chapter's import");
-      legs_ = 0;
+      route_.Clear();
       GiveUpImport();
       return;
     }
-    if (asked_ != Asked::kNothing && FromShown() && OtherWay(asked_, flight_)) {
+    if (asked_ != Asked::kNothing && FromShown() && route_.Reverses(asked_)) {
       asked_ = Asked::kNothing;
       // Where the viewer skipped a page on the way to the chapter, it shows
       // that page once the import is canceled (AfterImport()), timed from this
@@ -1876,23 +1878,19 @@ void BookViewer::Stay() noexcept {
     // lays the page out again as it was laid out, where the route has it. It
     // calls Go() and not BeginPage(), which calls this function through
     // Looked().
-    if (legs_ > 1) {
-      --legs_;
-      const Leg& leg = route_[legs_ - 1];
-      flight_ = leg.asked;
-      asShown_ = leg.asShown;
-      Go(leg.goal, IdOf(leg.asked));
+    if (const Leg* leg = route_.Back()) {
+      asShown_ = leg->asShown;
+      Go(leg->goal, IdOf(leg->asked));
       return;
     }
     // Otherwise it lays out the page again, as a page that no press requested.
     BeginTimes();
-    legs_ = 0;
-    flight_ = Asked::kNothing;
+    route_.Clear();
     asShown_ = false;
     Go(ShownAgain());
     return;
   }
-  legs_ = 0;
+  route_.Clear();
   phase_ = Phase::kIdle;
   if (tour_ && !tourDone_) {
     TourOn();
@@ -2218,8 +2216,8 @@ void BookViewer::AfterImport() noexcept {
     }
     // Where the viewer skipped a page on the way to the chapter, it shows that
     // page, as the finder laid it out, in place of the note.
-    if (legs_ > 1) {
-      BackAlongRoute();
+    if (const Leg* leg = route_.Back()) {
+      BeginPage(*leg, DrawnAhead::kNone);
       return;
     }
     BackToShown();
@@ -2594,11 +2592,8 @@ void BookViewer::ShowKeptAhead() noexcept {
   asked_ = Asked::kNothing;
   press_ = pressAsked_;
   pressAsked_ = {};
-  route_[0] = {.goal = {.chapter = chapter_, .entry = Entry::kDown, .place = page_.next, .direction = 1},
-               .asked = Asked::kNextPage,
-               .asShown = false};
-  legs_ = 1;
-  flight_ = Asked::kNextPage;
+  route_.Start({.goal = {.chapter = chapter_, .entry = Entry::kDown, .place = page_.next, .direction = 1},
+                .asked = Asked::kNextPage});
   asShown_ = false;
   BeginTimes();
   // The viewer keeps only a page with no pictures.
@@ -2620,9 +2615,7 @@ void BookViewer::ContinueAheadAtPress() noexcept {
   // imported, which the finder, stopped now, looks for once the import is over
   // (AfterImport()).
   const Goal goal{.chapter = importer_.Chapter(), .entry = Entry::kStart, .place = {}, .direction = 1};
-  route_[0] = {.goal = goal, .asked = asked, .asShown = false};
-  legs_ = 1;
-  flight_ = asked;
+  route_.Start({.goal = goal, .asked = asked});
   asShown_ = false;
   BeginTimes();
   drawnAhead_ = DrawnAhead::kNone;
@@ -3042,8 +3035,7 @@ void BookViewer::Finished() noexcept {
   RememberShown();
   asShown_ = false;
   press_ = {};
-  flight_ = Asked::kNothing;
-  legs_ = 0;
+  route_.Clear();
   finder_.ForgetCameAhead();
   times_.ahead.reset();
   // Drawn while the count was not done, it has no number; a note, or a page
@@ -3411,8 +3403,7 @@ void BookViewer::PanelFailed() noexcept {
     // The import continues, and the page it leads to fails to show at once.
     return;
   }
-  legs_ = 0;
-  flight_ = Asked::kNothing;
+  route_.Clear();
   press_ = {};
   asShown_ = false;
   needsShow_ = false;

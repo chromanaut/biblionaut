@@ -274,6 +274,43 @@ TEST(BookViewer, KeepsSixteenPressesWaitingAndSkipsFifteenPagesBeforeShowingOne)
                                                            "chapter 1 at 162+0"}));
 }
 
+TEST(BookViewer, WaitsForAFullRouteBeforeGoingPastTheEndOfABookBeingOpened) {
+  Fixture fixture;
+  fixture.Book("book", {Short(150)});
+  fixture.Start();
+  fixture.viewer->Tick();
+  // The sixteenth Down reaches the last page. The next Down must wait for
+  // that page to reach the panel, even though no page has been shown yet.
+  for (std::size_t press = 0; press <= BookViewer::kMostLegs; ++press) {
+    fixture.Press(Button::kDown);
+  }
+  fixture.Settle();
+  EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 144+0"}));
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 144+0");
+  // The last page has six lines. The one before it has nine.
+  EXPECT_EQ(fixture.display.LevelAt(24, static_cast<std::size_t>(TopOfLine(5))), 0);
+  EXPECT_EQ(fixture.display.LevelAt(24, static_cast<std::size_t>(TopOfLine(6))), 3);
+  fixture.Wait(BookViewer::kSaveAfterUs);
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 144+0");
+  EXPECT_TRUE(fixture.Said("book: nothing after chapter 1 to show"));
+}
+
+TEST(BookViewer, ReversesAFullRouteWithoutShowingThePendingPage) {
+  Fixture fixture;
+  fixture.Book("book", {Short(200)});
+  fixture.Start();
+  fixture.Settle();
+  for (std::size_t press = 0; press < BookViewer::kMostLegs; ++press) {
+    fixture.Press(Button::kDown);
+  }
+  fixture.Press(Button::kUp);
+  fixture.Settle();
+  EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 135+0"}));
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 135+0");
+  fixture.Wait(BookViewer::kSaveAfterUs);
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 135+0");
+}
+
 TEST(BookViewer, HandlesEveryPressInTheMenuInOrderAndShowsTheMenuOnceAfterThem) {
   Fixture fixture;
   fixture.Book("book", {Short(12)});

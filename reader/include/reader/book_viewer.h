@@ -658,6 +658,12 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     kReseating,        // The finder reopens the chapter it closed to free memory.
   };
 
+  // A press can show the page in the panel's spare plane only once.
+  enum class KeptPage : std::uint8_t { kNone, kReady, kShown };
+
+  // What a press needs from the background import before navigation can proceed.
+  enum class AheadPress : std::uint8_t { kPass, kWait, kCancelSearch, kPause, kShowKept, kContinue, kRelease };
+
   // What was requested, which the viewer does when it can.
   enum class Asked : std::uint8_t {
     kNothing,
@@ -927,9 +933,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // the records of the chapters that aheadChooser_ names until it chooses one
   // to import, and ImportAheadOf() begins importing it: with the importer kept
   // from the chapter before, or anew (BeginImportAhead()). AheadStep() does a
-  // step of the shelf importer. TakeAskedAhead() handles a press made during
-  // the work, and returns true if the turn is over: the press pauses the
-  // import, continues it at the press (ContinueAheadAtPress()), or abandons it
+  // step of the shelf importer. PressDuringImport() decides what a press needs
+  // without changing the import. TakeAskedAhead() applies that decision and
+  // returns true if the turn is over. A press can pause the import, continue
+  // it in the foreground (ContinueAheadAtPress()) or abandon it
   // (DropImportAhead()), and ShowKeptAhead() shows the page after on the panel
   // while the import waits. GoOnAtPress() turns the import ahead into an import
   // at the press, for that press or for a search that reaches the chapter
@@ -948,8 +955,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void ImportAheadOf(std::size_t chapter) noexcept;
   void BeginImportAhead(std::size_t chapter) noexcept;
   void AheadStep() noexcept;
+  AheadPress PressDuringImport() const noexcept;
   bool TakeAskedAhead() noexcept;
-  bool DownReachesAhead() const noexcept;
   void ShowKeptAhead() noexcept;
   void ContinueAheadAtPress() noexcept;
   void GoOnAtPress() noexcept;
@@ -1258,17 +1265,11 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool reseatPaging_ = false;      // The finder has reopened the chapter and is laying out the page.
   std::size_t importedAhead_ = 0;
   std::size_t aheadAbandoned_ = 0;
-  // Without PSRAM, the viewer frees its finder's memory for the import ahead.
-  // It keeps what Down needs without the finder: the page after, which the
-  // panel wrote ahead into its spare plane, where that page has no picture
-  // (keptPage_); where the chapter shown ends, and whether it is whole; and
-  // whether Down has shown the page after since then, so that the viewer
-  // frees the importer once the chapter is imported.
-  bool keptAhead_ = false;
+  // While the importer uses the finder's memory, the viewer can still show
+  // one picture-free page and recognize the end of a whole chapter.
+  KeptPage keptAhead_ = KeptPage::kNone;
   layout::ChapterPage keptPage_;
-  layout::ChapterPlace aheadEnd_;
-  bool aheadWhole_ = false;
-  bool aheadMoved_ = false;
+  std::optional<layout::ChapterPlace> aheadEnd_;
   // Making a book's bundle: whether the viewer is making a bundle, and not
   // importing a chapter; and whether the importer made one when the book was
   // last chosen, which the viewer does not make again if it still cannot use

@@ -309,6 +309,38 @@ TEST(BookViewer, AbandonsAnImportAheadForUpWithItsPagesMemoryFreedAndBeginsItAga
   EXPECT_FALSE(fixture.Said("could not")) << fixture.AllLines();
 }
 
+TEST(BookViewer, ASecondDownUsesTheImportOnlyWhenThePreparedPageEndedTheChapter) {
+  for (const bool last : {false, true}) {
+    Fixture fixture;
+    fixture.importAhead = ImportReach::kRestOfBook;
+    fixture.drawAhead = true;
+    fixture.giveUpMemory = true;
+    // Five lines fit on each page. The prepared page is the second.
+    fixture.EpubBook("book", "/books/book.epub", 2, last ? 10 : 12, {0});
+    fixture.Start();
+    fixture.Settle();
+    RestUntilImportingAhead(fixture);
+    TickSlowly(fixture, 5);
+    ASSERT_TRUE(fixture.viewer->ImportingAhead());
+    fixture.Go(Button::kDown);
+    ASSERT_EQ(fixture.Where(), "chapter 1 at 5+0") << fixture.AllLines();
+    ASSERT_TRUE(fixture.viewer->ImportingAhead()) << fixture.AllLines();
+
+    // Press again before the next rest. The panel has no more prepared pages.
+    fixture.Go(Button::kDown);
+    const std::string expected = last ? "chapter 2 at 0+0" : "chapter 1 at 10+0";
+    EXPECT_EQ(fixture.Where(), expected) << fixture.AllLines();
+    EXPECT_FALSE(fixture.viewer->ImportingAhead());
+    EXPECT_EQ(fixture.viewer->ImportsAheadAbandoned(), last ? 0U : 1U);
+    EXPECT_EQ(fixture.viewer->ChaptersImported(), last ? 1U : 0U);
+    EXPECT_EQ(fixture.StateOf("book", 1), last ? ChapterState::kWhole : ChapterState::kNotImported);
+    EXPECT_EQ(fixture.storage.OpenCount(), 1);
+    fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+    fixture.StartAgain();
+    EXPECT_EQ(fixture.Where(), expected) << fixture.AllLines();
+  }
+}
+
 TEST(BookViewer, GoesOnWithAnImportAheadForDownFromTheChaptersLastPage) {
   for (const bool giveUp : {false, true}) {
     Fixture fixture;

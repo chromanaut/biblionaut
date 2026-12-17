@@ -354,6 +354,8 @@ So the viewer imports chapters while the reader reads:
   It keeps the importer while it works on a chapter, while a press pauses that work and while it looks for the next chapter.
   Sleep releases the importer in all three states, but counts an abandoned chapter only in the first two.
 - **A press during the import pauses it, continues it, or abandons it.**
+  `PressDuringImport()` decides what the press needs before the viewer changes the import or the page.
+  `TakeAskedAhead()` applies that decision and tells the viewer whether to handle the press through normal navigation.
   - With PSRAM, any press pauses it: the viewer handles the press as usual, and continues the import at the next rest.
     The finder then reads the bundle through the file that the importer has opened for update, between the importer's steps.
     The importer writes a chapter after every chapter committed, so the finder reads nothing that the importer writes.
@@ -364,7 +366,11 @@ So the viewer imports chapters while the reader reads:
     The panel draws a page's pictures from the memory that the viewer freed, so Down onto a page with a picture does not pause the import.
   - Down from the chapter's last page or its note, or Right, where it reaches the chapter being imported, continues the import at the press, as an import at the press.
     The reader waits only for what is left of it, and sees the note that the chapter is being prepared once the wait has lasted a second.
-  - Without PSRAM, any other press abandons the import: Up, another chapter, the menu, a second Down before the import is over, or Down onto a page with a picture.
+  - The panel can show the prepared page only once.
+    If a second Down arrives before the import resumes, it continues the import when the prepared page ended the chapter and the importer is working on the next chapter.
+    If the current chapter has another page, the viewer releases the importer so the finder can lay out that page.
+    A chapter that was cut short still has a note after its last page.
+  - Without PSRAM, other presses that need the finder's memory abandon the import, including Up, a request for a different chapter, the menu and Down onto a page with a picture.
     The viewer frees the importer, commits nothing of the chapter, allocates its pages' memory again, and handles the press as a request with nothing laid out ahead.
   - With PSRAM, a search that reaches another chapter that has not been imported abandons the import, since the viewer has one importer.
   - On every device, another book and sleep abandon it.
@@ -631,7 +637,9 @@ The pages are the ones the desktop shows for the same bundle.
 
 - **The first page of the next chapter**: the viewer imports chapters ahead, but does not lay out, draw or write the next chapter's first page ahead, and shows that page with a half refresh.
   On an X4 a half refresh takes about three times as long as a fast refresh (below), so a chapter's start stays slower than a page turn even where the chapter was imported ahead.
-- **A long chapter imported ahead without PSRAM**: a press other than Down onto the page written ahead abandons the chapter's import, so a chapter whose import takes longer than the reader's pauses may never be imported ahead, and the viewer imports it when the reader reaches it.
+- **A long chapter imported ahead without PSRAM** can take longer to import than the reader pauses between presses.
+  A press that needs the importer's memory abandons the import unless it reaches the chapter being imported.
+  The viewer may have to import the chapter when the reader reaches it.
 - **The lines above and below a page**:
   - The first page that the viewer shows in a chapter has no number until the viewer has counted the chapter's pages, because the viewer counts them only once it has shown that page.
     The viewer then lays that page out, draws it and shows it a second time.
@@ -775,6 +783,7 @@ The tests of chapters imported ahead turn the import ahead on, which the other t
 - without PSRAM, after that Down, the viewer frees the importer and allocates its pages' memory again before the next chapter, imports that chapter with its pages' memory freed again, and then shows the next page laid out and drawn ahead;
 - with the importer beside the viewer's memory, the presses that pause an import ahead that has written part of the chapter turn pages in the chapter shown, and the pages and the panel after each press, through the chapter imported ahead and back, are the same as with no import ahead;
 - without PSRAM, Up abandons the import, commits nothing and leaves only the bundle open, and the viewer begins the import again at the next rest;
+- after Down shows the prepared page, a second Down continues the import at the chapter boundary or releases the importer to lay out another page of the same chapter, and restarting opens the book at the page shown in either case;
 - Down from a chapter's last page continues the import at the press, with the importer beside the viewer's memory and without PSRAM, and shows the chapter with a half refresh;
 - a failure ahead shows nothing, the import at the press shows the chapter's note, and without the book's EPUB the viewer tries no other chapter ahead;
 - where a write to the card fails during a chapter's import ahead, the viewer shows nothing, imports the next chapter ahead, does not try that chapter ahead again, and imports it at the press;

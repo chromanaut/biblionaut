@@ -556,10 +556,33 @@ class ChapterPager final : private TextLineSink {
 
   static PageLine PageLineOf(const ChapterLine& line, std::uint32_t tag) noexcept;
   void BeginFillingDown(ChapterPlace first) noexcept;
+  // Going down: offers a line to the page, and stores it if the page takes
+  // it. If the page refuses it, the pager reads no more of the block.
   void Offer(const ChapterLine& line) noexcept;
+  // Going down: offers the page a line, or a row as one line, and returns
+  // true if the page takes it. With `forced`, no record is free to store it
+  // in, and the pager offers it as one that cannot fit. If the page refuses
+  // it, the pager marks the page as over and records where the next page
+  // begins. It also records whether the page is cut short: whether the page
+  // would have taken the line if a record had been free.
+  bool OfferDown(const ChapterLine& line, bool forced) noexcept;
   void FinishDown() noexcept;
+  // Finding where a page above a place begins, and where a page about a
+  // place begins: ends the current block in the chooser, and goes on to the
+  // block above it, or finishes.
+  void EndUpFindBlock() noexcept;
+  void EndAboutFindBlock() noexcept;
   void NextUpBlock() noexcept;
   void FinishUpFind() noexcept;
+  // Filling a page up: places the `records` records that follow the page's
+  // last record below the page's lines. They hold `line`, or the lines of a
+  // row that counts as `line`, and each record's `top` already holds its
+  // offset from the top of `line`. Then drops lines from the top of the page
+  // until the rest fit (FitUp()).
+  void PlaceUp(std::uint32_t records, const ChapterLine& line) noexcept;
+  // Filling a page up: whether the page ends with `block`, once the pager has
+  // read all of it.
+  bool UpFillEndsAt(std::uint32_t block) const noexcept;
   void FinishUpFill() noexcept;
   void FinishAboutFind() noexcept;
 

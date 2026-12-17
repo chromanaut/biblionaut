@@ -27,6 +27,7 @@
 #include "epub/trace_ids.h"
 #include "epub/xml.h"
 #include "import_links.h"
+#include "import_pictures.h"
 #include "import_styles.h"
 #include "names.h"
 #include "segment_format.h"
@@ -165,45 +166,6 @@ std::span<char> PathPart(std::span<std::uint8_t> work, std::size_t which) noexce
 
 // One of the digits 0 to 9.
 bool IsDigit(std::uint32_t character) noexcept { return character >= '0' && character <= '9'; }
-
-// Reads a picture's `width` or `height`: a number of CSS pixels, with or
-// without `px` after it, or a percentage, either with or without a fraction,
-// and with white space around it. Returns false for anything else. Keeps as
-// much of a number as a length holds. A unit with no number before it is a zero
-// length, the same as a length that nothing declared.
-bool AttributeLength(std::string_view value, StyleLength& length) noexcept {
-  while (!value.empty() && core::IsXmlSpace(value.front())) {
-    value.remove_prefix(1);
-  }
-  while (!value.empty() && core::IsXmlSpace(value.back())) {
-    value.remove_suffix(1);
-  }
-  constexpr std::uint32_t kMost = 1'000'000;  // Far more than a length holds, with room to multiply.
-  std::uint32_t whole = 0;
-  std::uint32_t thousandths = 0;  // Of the fraction.
-  std::size_t at = 0;
-  for (; at < value.size() && IsDigit(static_cast<std::uint8_t>(value[at])); ++at) {
-    whole = std::min(kMost, (whole * 10U) + static_cast<std::uint32_t>(value[at] - '0'));
-  }
-  if (at < value.size() && value[at] == '.') {
-    std::uint32_t scale = 100;
-    for (++at; at < value.size() && IsDigit(static_cast<std::uint8_t>(value[at])); ++at) {
-      thousandths += static_cast<std::uint32_t>(value[at] - '0') * scale;
-      scale /= 10U;
-    }
-  }
-  const std::string_view unit = core::Part(value, at, value.size());
-  const bool percent = unit == "%";
-  if (!(unit.empty() || percent || SameButForCase(unit, "px"))) {
-    return false;
-  }
-  // Eighths of a pixel, or 64ths of a percent.
-  const std::uint32_t parts = percent ? 64U : 8U;
-  const std::uint32_t amount = std::min<std::uint32_t>((whole * parts) + ((thousandths * parts) / 1000U), 32767);
-  length = {};
-  (percent ? length.percent : length.px) = static_cast<std::int16_t>(amount);
-  return true;
-}
 
 SegmentBlockKind KindOf(BlockKind kind) noexcept {
   switch (kind) {
@@ -1079,37 +1041,10 @@ void ChapterImporter::Told(std::string_view text) noexcept {
 
 void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& attributes,
                                  const ElementStyle& said) noexcept {
-  HeldPicture picture;
-  // Which of the book's pictures: the file that an `img`'s `src` or an
-  // `image`'s `href` names, relative to the document's folder.
-  std::string_view source;
-  if (SameButForCase(name, "img")) {
-    static_cast<void>(attributes.Find("src", source));
-  } else {
-    static_cast<void>(FindHref(attributes, source));
-  }
-  if (pictures_ != nullptr) {
-    const std::size_t length = ResolveBookPath(BookDirectory(Path()), source, resolvedPath_);
-    picture.number = length == 0 ? kSegmentNoPicture : pictures_->PictureNumber({resolvedPath_.data(), length});
-  }
-  // Its size as the book's styles declare it, or else as its attributes do.
-  std::string_view value;
-  if (said.hasWidth) {
-    picture.width = said.width;
-  } else if (attributes.Find("width", value)) {
-    static_cast<void>(AttributeLength(value, picture.width));
-  }
-  if (said.hasHeight) {
-    picture.height = said.height;
-  } else if (attributes.Find("height", value)) {
-    static_cast<void>(AttributeLength(value, picture.height));
-  }
-  // Its alternative text, as much as the importer keeps, ending at a character
-  // boundary.
-  std::string_view alt;
-  static_cast<void>(attributes.Find("alt", alt));
-  const std::size_t bytes = core::WholeCharacterBytes(alt, kSegmentMostName);
-  std::copy_n(alt.begin(), bytes, picture.alt.begin());
+  const ElementPicture read = ReadPicture(name, attributes, said, pictures_, Path(), resolvedPath_);
+  HeldPicture picture{.number = read.number, .width = read.width, .height = read.height};
+  const std::size_t bytes = read.alt.size();
+  std::copy_n(read.alt.begin(), bytes, picture.alt.begin());
   picture.altFill = bytes;
   ++hand_.pictures;
   hand_.picturesUnknown += picture.number == kSegmentNoPicture ? 1 : 0;

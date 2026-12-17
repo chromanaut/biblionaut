@@ -662,7 +662,9 @@ class ChapterImporter final : private XmlHandler {
   // one style, and in more than one block where the paragraph is long.
   void Write(const RunStyle& run, std::string_view text, bool content) noexcept;
   void WriteRun(const RunStyle& run, std::string_view text, bool content) noexcept;
-  // Handles a picture of the document, with the style its element resolves to.
+  // Handles a picture of the document, given its element's name and attributes
+  // and the style the element resolves to. ReadPicture()
+  // (epub/src/import_pictures.h) reads what the element says of the picture.
   void PutPicture(std::string_view name, const XmlAttributes& attributes, const ElementStyle& said) noexcept;
   // Writes a picture: inline, or standing alone.
   void WritePicture(const HeldPicture& picture, std::uint16_t bits) noexcept;

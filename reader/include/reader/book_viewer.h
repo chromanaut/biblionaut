@@ -38,7 +38,7 @@
 #include "reader/page_count.h"
 #include "reader/page_drawer.h"
 #include "reader/page_finder.h"
-#include "reader/page_pictures.h"
+#include "reader/page_memory.h"
 #include "reader/screen.h"
 #include "reader/settings_file.h"
 #include "reader/shelf_importer.h"
@@ -395,10 +395,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // When a page begins with more faces than this held, the finder releases them
   // all.
   static constexpr std::size_t kKeptFaces = PageFinder::kKeptFaces;
-  // Bytes for a page's own pictures (PageDrawer::Target::own): its drop caps,
-  // either one as large as a letter's picture can be, 255 pixels each way, or
-  // several smaller ones; and its markers drawn as pictures.
-  static constexpr std::size_t kLetterBytes = 16384;
+  // Bytes for a page's own pictures (PageMemory::kLetterBytes).
+  static constexpr std::size_t kLetterBytes = PageMemory::kLetterBytes;
   // How long Tick() works before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;
   // How long a turn of laying out the page after the one shown ahead works: a
@@ -478,7 +476,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // memory; tests call it on a computer. Without it, the viewer allocates
   // the importer beside its own memory, and frees its memory only if that
   // allocation fails. Call it before Start().
-  void GiveUpMemoryToImport() noexcept { giveUpMemory_ = true; }
+  void GiveUpMemoryToImport() noexcept { memory_.GiveUpToImport(); }
   // Whether the viewer draws and writes the page after the one shown ahead: it
   // does unless this turns it off. Call before Start(). This is for tests that
   // inspect the list (Glyphs(), Lines()) as the page shown has it, which
@@ -554,8 +552,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool Importing() const noexcept { return phase_ == Phase::kImporting; }
   std::size_t ChaptersImported() const noexcept { return importer_.ChaptersImported(); }
   std::size_t BooksMade() const noexcept { return importer_.BooksMade(); }
-  std::size_t MemoryGivenUp() const noexcept { return memoryGivenUp_; }
-  std::size_t PagesGivenUp() const noexcept { return pagesGivenUp_; }
+  std::size_t MemoryGivenUp() const noexcept { return memory_.MemoryGivenUp(); }
+  std::size_t PagesGivenUp() const noexcept { return memory_.PagesGivenUp(); }
   const std::string& ImportTitle() const noexcept { return importTitle_; }
   NotImported WhyNotImported() const noexcept { return importer_.Why(); }
   // Whether the viewer is importing ahead, with the importer allocated; how
@@ -1155,14 +1153,14 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::size_t historyAt_ = 0;
   bool asShown_ = false;
 
-  // The page's pictures.
-  std::unique_ptr<PagePictures> pictures_;
+  // The memory that the viewer lays out and draws pages in, the page's
+  // pictures and its own pictures' bytes among it, which it lends to an
+  // import where the device has no PSRAM.
+  PageMemory memory_;
   bool epubSaid_ = false;  // The viewer has logged where the open book's EPUB is.
 
   // What finds and lays out the pages.
   PageFinder finder_;
-  // The bytes of the page's own pictures, which the panel places them from.
-  std::unique_ptr<std::uint8_t[]> letters_;
 
   // The page's glyphs and the panel, and what draws a page, or the menu,
   // into them.
@@ -1229,8 +1227,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   NotOpened whyNotOpened_ = NotOpened::kUnreadable;
   std::string notOpenedWhy_;  // What the log states about it.
   std::string importTitle_;
-  bool memoryOut_ = false;
-  bool giveUpMemory_ = false;
   // Importing ahead: what chooses the chapter; how far the work has
   // progressed, and whether the importer is allocated for it, which it stays
   // from one chapter to the next; when a press last came or a page was last
@@ -1257,8 +1253,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   layout::ChapterPlace aheadEnd_;
   bool aheadWhole_ = false;
   bool aheadMoved_ = false;
-  std::size_t memoryGivenUp_ = 0;
-  std::size_t pagesGivenUp_ = 0;
   // Making a book's bundle: whether the viewer is making a bundle, and not
   // importing a chapter; and whether the importer made one when the book was
   // last chosen, which the viewer does not make again if it still cannot use

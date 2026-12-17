@@ -1,0 +1,292 @@
+# Limits
+
+This document lists the limits that a card, a book or a page can reach in the [book viewer](book-viewer.md), and what someone reading the book sees past each one.
+Each piece's own document explains its limits and the reasons for them; this one shows them side by side, so that it is clear which of them affect reading.
+
+- **It leaves out the limits on one step's work**, such as how many tags the importer reads before it returns.
+  They keep the buttons answering ([Architecture](architecture.md)), and no page shows them.
+- **A device without PSRAM** is the X4 or the X3, and a device with PSRAM is the T5, the PaperS3 or the Metalio E-Ink 4 Plus.
+- **A character** is a byte of text, as everywhere in a bundle ([Segments](segment.md)), so a Chinese character counts as three.
+- **The figures** are the constants in the code, except where the text says that a figure was measured or calculated.
+  Figures measured on the desktop come from the tools and the desktop application, with an X4 simulated unless the text names another device.
+
+## The limits that show most
+
+These are the limits that change what a reader sees most, the most visible first.
+
+1. **The fonts image has no Chinese, Japanese, Korean, Arabic or Hebrew characters** ([Text and fonts](#text-and-fonts)).
+   The reader sees the mark for a missing character in place of each one.
+   Of the 4,380 characters that the Chinese novel in `corpus/` draws, 4,282 are in no face of the default image (measured on the desktop).
+2. **The viewer draws no SVG drawing, and no picture that shares its line with text** ([Pictures](#pictures)).
+3. **The Books list shows 64 books** ([The card and its books](#the-card-and-its-books)).
+   The others are missing from the list, and nothing on the screen says so.
+4. **Without PSRAM, a book has at most 614 chapters**, or fewer where it has many other files ([A book](#a-book)).
+   The device does not open a larger book.
+5. **A book's style rules have 24 KB without PSRAM** ([Style sheets](#style-sheets)).
+   Past that, the book loses its last rules, which are the ones that CSS lets win, and nothing reports it.
+6. **A picture's rows have 16 KB** ([Pictures](#pictures)), so a color PNG more than 2,730 pixels wide leaves a blank space.
+7. **A chapter's pages are numbered up to 1,024** ([Pages and the menu](#pages-and-the-menu)), which a long chapter exceeds at the largest text size.
+8. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
+9. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
+   The chapter ends at the first mistake, with a note.
+
+## What the reader is told
+
+Most limits are silent.
+The viewer shows a note in these cases only:
+
+| Past the limit | The note |
+|---|---|
+| The package reader's memory | "This book is too large for this device to open." |
+| The XML parser's memory, in a chapter | "The rest of this chapter is too large for this device to show." |
+| A chapter that is not well-formed | "This chapter is not formatted correctly in the book, so the rest of it cannot be shown." |
+| A path on the card | "The name of its file on the memory card is too long." |
+| The card's free space | "The memory card is full." |
+
+The rest leave one of these traces:
+
+- **A line in the diagnostic stream**: books past the 64th, a picture that is not shown and why, pictures past a page's eighth, glyphs past a page's list, and a chapter with too many pages to count.
+- **The count of things left out in the chapter's record** ([Importing a chapter](chapter-import.md)), which `bn-bundle import` prints as `left_out`: ids, pictures' sizes, tables, languages, and elements nested too deeply.
+- **Nothing in the viewer**: style rules and style sheets that had no room.
+  The import check logs the rules left out, and `bn-css sheets --dropped` lists the sheets.
+
+## The card and its books
+
+| What | At most | Past it | Set by |
+|---|---|---|---|
+| Books in the list | 64, the first by name | The book is not listed | `BookShelf::kMostBooks` |
+| Where a book can be | The top of `/books` | A book in a folder there is not listed | `kBooksFolder` |
+| An EPUB's file name | 246 bytes | A note asks for a shorter name | `Storage::kMaxPath` |
+| An EPUB | Under 4 GB, with fewer than 65,535 files in it | The book does not open | `epub/zip.h` reads no ZIP64 |
+| The card's file system | FAT, so no exFAT | The card is not read | [Storage](storage.md) |
+| Files open at once | 8 | No book reaches it | `Storage::kMaxOpen` |
+
+- On a card with more than 64 books, a book whose name comes late in the alphabet cannot be opened at all.
+- The viewer does not decrypt a book.
+  A chapter that copy protection has encrypted is not XML, and its note says that it is not formatted correctly.
+- The viewer keeps one place for each book ([Where a book was left](place-file.md)), and has no bookmarks.
+
+## A book
+
+| What | Without PSRAM | With PSRAM | Past it |
+|---|---|---|---|
+| The package reader's memory | 24,576 bytes | 131,072 bytes | The book does not open |
+| Chapters, with no other files | 614 | 3,276 | The same |
+| Other files, in a book of 20 chapters | 1,486 | 8,142 | The same |
+
+The package reader uses 24 bytes for each document of the spine and 16 for each file that the manifest lists, and a chapter is both ([The package](package.md)).
+So a book opens where 40 times its chapters plus 16 times its other files is at most the memory above (measured on the desktop to the book, with `bn-epub`).
+A book whose formulas are each a picture can exceed the limit with a few chapters, at about 1,500 pictures.
+The largest package in `corpus/` needs 5,992 bytes.
+
+| What | At most | Past it | Set by |
+|---|---|---|---|
+| Chapters, pictures, or contents entries | 65,535 of each | The book does not open, or its contents end there | `kBundleMostOfEach` |
+| The title | 256 bytes | It is cut short | `Package` |
+| A title in the contents | 256 bytes | It is cut short | `TocReader::kMaxLabel` |
+| The id a contents entry points to | 128 bytes | The entry leads to the chapter's start | `TocReader::kMaxFragment` |
+| A path inside the EPUB | 512 bytes | The file it names is left out | `kMaxBookPath` |
+
+The package reader's memory stops a book long before 65,535 chapters or pictures.
+
+## A chapter
+
+A chapter is a document of the book's spine.
+Its length in itself has no limit short of a bundle's 4 GB.
+
+| What | At most | Past it | Set by |
+|---|---|---|---|
+| Memory to parse it | 24,576 bytes; 65,536 with PSRAM | The chapter ends there, with a note | `MemoryBudget::xmlBytes` |
+| Nested elements that keep their own style | 32 | A deeper element has the 32nd's style | `ChapterImporter::kLevels` |
+| A paragraph laid out whole | 8,192 characters | The importer cuts it, at a sentence's end where it can, and a new line begins there | `kSegmentMostBlockCharacters` |
+| An attribute's value | 992 bytes; 2,357 with PSRAM | It loses its end | `XmlTokenLimiter` |
+| Pictures whose size is kept | 512 | The picture is not shown | `kSegmentPictures` |
+| Languages | 15, of 23 bytes each | The text has the language of the text around it | `kSegmentLanguages` |
+| Pages of ids | 128 | A contents entry that points to a later id leads to the chapter's start | `kSegmentAnchorPages` |
+| Blocks that the index lists | 65,536 | Reaching a later block is slower, and a saved place there is less exact | `kSegmentIndexPages` |
+
+- **Nested elements** exhaust the parser's memory at about 100 elements deep without PSRAM, and at about 390 with it (measured on the desktop, whose pointers are twice as long as the device's, with `div` elements).
+  The deepest element in `corpus/` is 24 deep.
+- **The pages of ids** hold about 23,000 ids whose names are 16 bytes long (measured on the desktop).
+  The most ids in one document of `corpus/` is 501.
+- **One chapter in `corpus/` names 15 languages**, the etymology in *Moby-Dick*, so it has no room for another.
+- **A mistake in the XML** ends the chapter, where a browser would go on: an element that is never closed, such as `<br>`, or a name such as `&nbsp;` in a document that names no DTD ([XML](xml.md)).
+- **A long chapter is slow before it is wrong.**
+  Any press but Down abandons the import ahead of a chapter on a device without PSRAM, so the reader may have to wait for a long one ([The book viewer](book-viewer.md#its-limits)).
+
+## Style sheets
+
+The importer reads the sheets that a chapter names, and keeps the rules of every sheet that it has read for the book in one table ([A document's style sheets](document-sheets.md), [The rules table and the cascade](css-cascade.md)).
+
+| What | At most | Past it | Set by |
+|---|---|---|---|
+| Memory for the rules | 24,576 bytes; 65,535 with PSRAM | The table leaves out each rule that does not fit | `MemoryBudget::rulesBytes`, `CssRules::kMaxBytes` |
+| Conditions that selectors test on the elements around | 255 | The rule is left out | `CssRules::kMaxNodes` |
+| Sheets that a document links | 8 | The later sheets are not read | `DocumentSheets::kMaxLinks` |
+| Sheets in a book | 64 | The same | `DocumentSheets::kMaxSheets` |
+| The sheets' paths, together | 2,048 bytes | The same | `DocumentSheets::kNamesBytes` |
+| `@import` | 4 levels deep, 64 in a book | The same | `DocumentSheets::kMaxDepth`, `kMaxImports` |
+| `<style>` text in a document | 4,096 bytes | The `<style>` is not read | `DocumentSheets::kStyleBytes` |
+| A selector list | 1,024 bytes | The rule is dropped | `CssReader::kMaxPrelude` |
+| A declaration | 512 bytes | It is dropped | `CssReader::kMaxDeclaration` |
+| A selector | 8 parts, 12 classes, 8 attribute tests | It is dropped | `CssReader::kMaxCompounds` and the two after it |
+| Classes of one element | 16 | The later ones match no rule | `CssCascade::kMaxClasses` |
+
+- **The table of rules** holds about 470 rules in 24 KB, where each rule has one selector, a class of its own, and six declarations once its shorthands are expanded (measured on the desktop).
+  In a made-up book with 600 such rules, the paragraph that the last rule styles has no style.
+  The largest table in `corpus/` is 4,933 bytes, but nearly all of those books are in the public domain, and a publisher's style sheet can be much larger.
+- **The viewer also limits what a book's styles may do**: a margin to 15% of the page's width on each side, the space between blocks to a quarter of its height, and others ([The face setting](face-setting.md#a-books-spacing-on-a-small-page)).
+  Those limits are choices about small pages, not room that runs out.
+
+## Tables, lists and drop caps
+
+| What | At most | Past it | Set by |
+|---|---|---|---|
+| Columns side by side | As many as fit (below) | The cells stand one below another | `BlockMeasures::narrowestColumn` |
+| A row's height | The page's | The same, for that row | [The chapter pager](chapter-pager.md) |
+| Columns with widths of their own | 16 | All the columns are equally wide | `kSegmentTableColumns` |
+| Tables with such columns | 64 in a chapter | The same | `kSegmentTables` |
+| Tables inside tables | 4 deep | The inner table's text belongs to the cell around it | `DocumentBlocks::kMostOpenTables` |
+| Columns whose `rowspan` counts | 64 | The cells below stand too far left | `DocumentBlocks::kMostTableColumns` |
+| Markers of nested items on one line | 4 | The outermost are missing | `kMostOuterMarkers` |
+| Reversed lists that are counted | 16 in a chapter | A later one without a `start` has the wrong numbers | `DocumentBlocks::kMostCountedLists` |
+| A drop cap | 3 characters, 255 pixels each way | It stands in its line as a large letter | `kMostDroppedGlyphs` |
+
+A row with a table inside one of its cells also has its cells one below another.
+
+A column is at least twice as wide as the text size, with half that size between two columns.
+So these are the most columns that a row has side by side (measured on the desktop, in pages with the viewer's margin of 8 pixels):
+
+| Text size | X4 | X3 | T5 |
+|---|---|---|---|
+| Smallest (22 pixels) | 8 | 9 | 9 |
+| Small (26) | 7 | 8 | 8 |
+| Medium (30) | 6 | 7 | 7 |
+| Large (34) | 5 | 6 | 6 |
+| Largest (38) | 5 | 5 | 5 |
+
+The widest table in `corpus/`, in *The Wealth of Nations*, has ten columns, so no size shows its rows side by side.
+
+## Pictures
+
+The viewer leaves a blank space for a picture that it does not show, except where the table says otherwise.
+
+| What | At most | Past it | Set by |
+|---|---|---|---|
+| Pictures on a page | 8 | The later ones are not shown | `GlyphPanel::kMostPictures` |
+| A picture's rows as they are read | 16,384 bytes | It is not shown | `PagePictures::kRowBytes` |
+| A picture's pixels | 16,777,216 (4096 by 4096) | It is not shown | `PictureMaker::kMostPixels` |
+| Pictures kept ready on the card | 64, for all books together | The viewer makes the picture again when its page is shown | `PictureCache::kSlots` |
+
+**The viewer does not show these at all**, whatever their size:
+
+- an SVG drawing ([Page pictures](page-pictures.md)); the [drawing viewer](drawing-viewer.md) draws them, and the limits in [Drawings](svg.md) apply only there;
+- a picture among the words of a line, where the reader sees the mark for a missing character;
+- an interlaced PNG or GIF;
+- a JPEG in CMYK, with 12 bits a sample, or with arithmetic coding ([Pictures](pictures.md)).
+
+It shows the first image of an animated GIF, and shows a progressive JPEG soft, because it reads such a file at an eighth of its size.
+
+**The room for rows is a limit on a PNG's width**, because the PNG reader holds two rows at their full width (calculated from `PngReader::RowBytesFor()`; the limits for gray, RGB and RGBA at 8 bits also tried in the desktop application, at the limit and one pixel past it):
+
+| PNG | Widest shown, in pixels |
+|---|---|
+| Gray or a palette, 8 bits | 8,191 |
+| Gray with transparency, 8 bits | 4,095 |
+| RGB, 8 bits | 2,730 |
+| RGB with transparency, 8 bits | 2,047 |
+| RGB, 16 bits | 1,365 |
+| RGB with transparency, 16 bits | 1,023 |
+
+**A JPEG can be as wide as 1,024 pixels at its full size**, and the JPEG reader reads a wider one at a half, a quarter or an eighth where that is still at least as wide as the picture is shown.
+On an X4 and an X3, that leaves enough room for a 4:2:0 JPEG of any width.
+On a page 540 pixels wide, as the T5's and the PaperS3's are, a 4:2:0 JPEG from 1,025 to about 1,043 pixels wide is too wide to read at full size and too narrow to read at a half, so the viewer does not show it (measured in the desktop application as a T5, for a picture as wide as the page's text).
+
+**Time is a limit too.**
+A photograph of 4 megapixels in a PNG takes 13 s to make on an X4 ([Making a picture](pictures.md#making-a-picture)).
+The cache spares the reader that the second time, until 64 other pictures have been shown.
+
+## Text and fonts
+
+| What | At most | Past it | Set by |
+|---|---|---|---|
+| The fonts image | 14 MB | `fonts-flash` rejects the image | `app/firmware/partitions.csv` |
+| A glyph's bitmap | 255 pixels each way | `bn-font` reports an error | `tools/font/build.cpp` |
+| Kerning classes in a face | 255 first and 255 second | `bn-font` builds the face without kerning, and warns | `tools/font/kerning.cpp` |
+| Ligatures in a face | 255, of 3 characters each | `bn-font` leaves out the rest, and counts them | `tools/font/ligatures.cpp` |
+| Text sizes | 16, from 6 to 96 pixels | The menu does not offer the rest | `FaceSetting::kMostSteps`, `tools/font/preset.cpp` |
+| Faces in one paragraph | 8 | The text is in the paragraph's own face | `FaceMeasure::kMostStyles` |
+| Faces held at once | 16 | The same | `FontImage::kMostHeld` |
+| A word that can be hyphenated | 63 letters | It breaks with no hyphen | `Hyphenator::kMaxLetters` |
+
+- **A face's glyphs have no limit of their own**: the image counts them in 32 bits, and a font file has at most 65,535.
+  The partition is the limit that counts, because an image holds every glyph once for each size and style.
+  The default image has about 2,060 glyphs in each serif face, 55 faces in five sizes, and leaves 2.75 MB of the partition free ([Fonts](fonts.md)).
+- **The characters** are Latin, Greek, Cyrillic, the phonetic alphabet, punctuation and symbols.
+- **The scripts**: the viewer does not join Arabic letters or reorder text that is read from right to left, so such a book would need more than glyphs.
+- **Hyphenation** has a table for American English only, 38 KB of flash, and text in another language is not hyphenated.
+  A table for German would take 234 KB ([Hyphenation](hyphenation.md)).
+- **Not shown**: mathematics (MathML) and ruby annotations, which the importer leaves out, with the base text of a ruby kept ([Computed element styles](element-styles.md)).
+
+## Pages and the menu
+
+| What | At most | Past it | Set by |
+|---|---|---|---|
+| Pages in a chapter that have numbers | 1,024 | The line below the page has no number in that chapter | `PageCount::kMostPages` |
+| Glyphs on a page | 3,072 | The rest are not drawn | `GlyphPanel::kMostGlyphs` |
+| Lines on a page, counting each cell's | 128 | The page ends early, and the rest is on the next | `PageFinder::kMostLines` |
+| Room for drop caps and markers on a page | 16,384 bytes | The rest are not drawn | `BookViewer::kLetterBytes` |
+| Pages that Up shows exactly as they were | 32 | Up fills the page from its end, so its top can differ | `BookViewer::kPagesRemembered` |
+| Presses that wait | 16 | The press is lost | `BookViewer::kMostWaiting` |
+| A title in the line above or below a page | 160 bytes | It ends with an ellipsis, as it does where the line is too short | `ScreenText::kMostShortenedBytes` |
+| Levels that the contents indent | 5 | A deeper entry is indented as the fifth | `MenuDrawer::kMostIndent` |
+| Entries searched under a heading that leads nowhere | 16 | Choosing the heading does nothing | `BookViewer::kMostUnderHeading` |
+| Chapters that fail to import ahead | 8 | The viewer imports each chapter when the reader reaches it | `ImportAheadChooser::kMostFailed` |
+
+- **The page numbers** are the limit here that a book reaches.
+  This is how many characters of prose fill 1,024 pages, in thousands (calculated from the pages of *Pride and Prejudice* in `corpus/`, laid out on the desktop in the default image):
+
+  | Text size | X4 | X3 | T5 |
+  |---|---|---|---|
+  | Smallest | 855 | 934 | 1,163 |
+  | Small | 637 | 672 | 864 |
+  | Medium | 469 | 489 | 651 |
+  | Large | 367 | 406 | 498 |
+  | Largest | 283 | 313 | 396 |
+
+  Two chapters of *The Wealth of Nations*, of 301,164 and 265,496 characters, have 1,040 and 1,067 pages on an X4 at the Largest size, so their pages have no numbers (measured on the desktop).
+  A book that is one long document has none at any size.
+- **The glyphs** are not a limit for prose: a page of it at the Smallest size has about 840 characters on an X4, and 1,140 on a T5.
+- **The contents** have no limit of their own: the menu reads only the entries that it shows ([The index of the contents](contents-index.md)).
+  Up and Down move one entry for each press, and Right and Left one page, so a long list costs presses.
+- **A link in a page leads nowhere.**
+  A chapter's segment records each link and each note's reference, but the viewer has no way to follow one.
+
+## Raising a limit
+
+What holds a limit where it is decides what raising it costs.
+
+| What holds it | The limits |
+|---|---|
+| Memory while the viewer is open | Books in the list, pages with numbers, glyphs, lines and pictures on a page |
+| Memory while an import runs | The package, the parser, the table of rules, nested elements, sheets |
+| Memory while a picture is made | A picture's rows |
+| The bundle's format | Tables' columns, the length of a block |
+| A page of the segment writer's memory | Pictures whose size is kept: 512 entries of 8 bytes fill its 4 KB |
+| Flash | The fonts image, hyphenation tables |
+| Time | The length of a block, a picture's pixels |
+
+- **Books in the list** cost a string each on the heap, of the name's length.
+- **Pages with numbers** cost 4 bytes each in the viewer's object: 4 KB for 1,024.
+- **The three budgets of an import** cost what they add, and the package reader and the table of rules share one piece, so raising both by the same amount costs that amount once ([Import memory budgets](memory-budgets.md)).
+  On an X4, at least 31,824 bytes of the heap stayed free at the importer's peak, beside the panel's memory (measured on the device, [The book viewer](book-viewer.md#its-limits)).
+  No piece that the importer allocates is larger than 32 KB, the inflater's window, and the heap must have a free block as large as each piece.
+- **The table of rules** holds its places in 16 bits, so it cannot exceed 65,535 bytes.
+- **A nested element** costs 78 bytes while a chapter is imported, and the cascade's 2,048 bytes hold 32 elements where a book's selectors test 255 conditions.
+- **A picture's rows** are allocated with about 90 KB of other memory while the viewer makes a picture ([Page pictures](page-pictures.md#memory-and-work)).
+- **The length of a block** also bounds how much text the pager lays out above a page that begins partway down a paragraph, about an eighth of a second on an X4 for 8,192 characters ([Segments](segment.md)).
+  `PageCount` stores a place in a block in 14 bits, so a block of more than 16,383 characters needs a change there too.
+
+**A book that is already on the card keeps what it lost.**
+The importer applies its limits when it imports a chapter, and the viewer remakes a bundle only where its format is another, it is damaged, or its EPUB has changed ([The book shelf](book-shelf.md)).
+So a change that raises an import limit reaches the books already imported only if it also raises `kBundleFormat`.

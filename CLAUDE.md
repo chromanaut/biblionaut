@@ -36,6 +36,7 @@ Where to start:
 | The devices Biblionaut runs on, and their power | `docs/devices.md`, `docs/power.md` |
 | The T5, the PaperS3 and the Metalio E-Ink 4 Plus, separate boards | `docs/t5.md`, `docs/papers3.md`, `docs/metalio4plus.md` |
 | The checks, CI, and the tools | `docs/checks.md`, `docs/tools.md`, `docs/fuzzing.md` |
+| How much a card, a book or a page can hold, and what the reader sees past it | `docs/limits.md` |
 | Storage, ZIP, decompression, XML, the package, the table of contents | `docs/storage.md`, `docs/zip.md`, `docs/inflater.md`, `docs/xml.md`, `docs/package.md`, `docs/toc.md` |
 | Style sheets and the styles each element resolves to | `docs/css.md`, `docs/css-cascade.md`, `docs/css-families.md`, `docs/document-sheets.md`, `docs/element-styles.md`, `docs/document-blocks.md` |
 | Importing a book, and the files on the card | `docs/book-importer.md`, `docs/chapter-import.md`, `docs/mark-composer.md`, `docs/text-caser.md`, `docs/memory-budgets.md`, `docs/bundle.md`, `docs/contents-index.md`, `docs/segment.md`, `docs/place-file.md`, `docs/settings.md` |

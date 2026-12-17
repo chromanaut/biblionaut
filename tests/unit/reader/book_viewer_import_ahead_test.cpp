@@ -489,6 +489,32 @@ TEST(BookViewer, AbandonsAnImportAheadToSleep) {
   }
 }
 
+TEST(BookViewer, SleepBetweenChaptersReleasesTheImporterWithoutAbandoningAChapter) {
+  for (const bool giveUp : {false, true}) {
+    Fixture fixture;
+    fixture.importAhead = ImportReach::kRestOfBook;
+    fixture.giveUpMemory = giveUp;
+    fixture.EpubBook("book", "/books/book.epub", 3, 12, {0});
+    fixture.Start();
+    fixture.Settle();
+    RestUntilImportingAhead(fixture);
+    // The turn that commits chapter 2 ends before the viewer chooses chapter 3.
+    for (int turn = 0; turn < 10000 && fixture.viewer->ChaptersImportedAhead() == 0; ++turn) {
+      fixture.viewer->Tick();
+    }
+    ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 1U) << fixture.AllLines();
+    ASSERT_TRUE(fixture.viewer->ImportingAhead());
+    fixture.viewer->Sleep();
+    fixture.Settle();
+    EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
+    EXPECT_FALSE(fixture.viewer->ImportingAhead());
+    EXPECT_EQ(fixture.viewer->ImportsAheadAbandoned(), 0U);
+    EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole);
+    EXPECT_EQ(fixture.StateOf("book", 2), ChapterState::kNotImported);
+    EXPECT_EQ(fixture.storage.OpenCount(), 1);
+  }
+}
+
 TEST(BookViewer, IsIdleWhileAPageRestsBeforeAnImportAheadAndNotWhileItImports) {
   for (const bool giveUp : {false, true}) {
     Fixture fixture;
@@ -539,7 +565,7 @@ TEST(BookViewer, AbandonsAnImportAheadForAnotherBookChosenInTheMenu) {
   // menu pauses the import, and choosing the other book abandons it.
   ASSERT_TRUE(fixture.Choose({"Books", "b-book"}));
   EXPECT_EQ(fixture.viewer->Book(), 1U);
-  EXPECT_TRUE(fixture.Said("book: chapter 2: a press pauses its import ahead")) << fixture.AllLines();
+  EXPECT_EQ(CountSaid(fixture, "book: chapter 2: a press pauses its import ahead"), 1U) << fixture.AllLines();
   EXPECT_TRUE(fixture.Said("book: another book abandons the import ahead")) << fixture.AllLines();
   EXPECT_FALSE(fixture.viewer->ImportingAhead());
   EXPECT_EQ(fixture.viewer->ImportsAheadAbandoned(), 1U);
@@ -631,7 +657,7 @@ TEST(BookViewer, TurnsPagesWhileAPressPausesAnImportAheadThatHasWrittenPartOfThe
     if (run == 1) {
       // The viewer has the bundle open for update meanwhile, so the test cannot
       // open it to read the chapter's record.
-      EXPECT_TRUE(fixture.Said("book: chapter 2: a press pauses its import ahead")) << fixture.AllLines();
+      EXPECT_EQ(CountSaid(fixture, "book: chapter 2: a press pauses its import ahead"), 1U) << fixture.AllLines();
       EXPECT_TRUE(fixture.viewer->ImportingAhead());
       // At the next rest, the import goes on and commits the chapter.
       fixture.Wait(BookViewer::kImportAheadAfterUs);

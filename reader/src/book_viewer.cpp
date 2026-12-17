@@ -362,7 +362,7 @@ bool BookViewer::Choose() noexcept {
 }
 
 void BookViewer::OpenBook(std::size_t index) noexcept {
-  if (aheadImport_ == AheadImport::kImporting) {
+  if (ImportingChapterAhead()) {
     stream_.SendText("book: another book abandons the import ahead");
   }
   DropImportAhead();
@@ -912,7 +912,7 @@ void BookViewer::RememberShown() noexcept {
   const bool endsChapter =
       finder_.HasOpen(chapter_)
           ? page_.next == finder_.End() && finder_.OpenRecord().state == epub::ChapterState::kWhole
-          : aheadRun_ && chapter_ == aheadChooser_.From() && aheadWhole_ && page_.next == aheadEnd_;
+          : ImportingAhead() && chapter_ == aheadChooser_.From() && aheadWhole_ && page_.next == aheadEnd_;
   history_[historyAt_] = PageShown{.chapter = chapter_,
                                    .first = page_.first,
                                    .next = page_.next,
@@ -1593,7 +1593,7 @@ void BookViewer::BeginSleep() noexcept {
   // Sleep abandons an import ahead, and the viewer begins it again after
   // waking. Without PSRAM, the viewer takes back the memory it freed for it,
   // which the screen for sleep may need.
-  if (aheadImport_ == AheadImport::kImporting) {
+  if (ImportingChapterAhead()) {
     stream_.SendText("book: sleep abandons the import ahead");
   }
   DropImportAhead();
@@ -1735,7 +1735,7 @@ void BookViewer::Go(const Goal& goal, std::string_view id) noexcept {
   // The search replaces whatever the work ahead had the finder do, and the
   // viewer reads the records for the chapter to import ahead again at the next
   // rest. Between two chapters imported ahead, it keeps the importer.
-  if ((aheadImport_ == AheadImport::kChecking && !aheadRun_) || aheadImport_ == AheadImport::kReseating) {
+  if (aheadImport_ == AheadImport::kChecking || aheadImport_ == AheadImport::kReseating) {
     aheadImport_ = AheadImport::kNone;
   }
   finder_.Go(goal, id);
@@ -1954,15 +1954,15 @@ void BookViewer::DrawAndShowNote() noexcept {
 
 void BookViewer::BeginImport() noexcept {
   const std::size_t chapter = finder_.Wanted().chapter;
-  if (aheadImport_ == AheadImport::kImporting && importer_.Chapter() == chapter) {
+  if (ImportingChapterAhead() && importer_.Chapter() == chapter) {
     // The search reached the chapter that the viewer is importing ahead: the
     // import goes on, and the reader waits only for the rest of it.
     GoOnAtPress();
     return;
   }
-  if (aheadRun_) {
+  if (ImportingAhead()) {
     // The viewer has one importer.
-    if (aheadImport_ == AheadImport::kImporting) {
+    if (ImportingChapterAhead()) {
       LogLine line;
       line.Text("book: chapter ")
           .Number(chapter + 1)
@@ -2317,7 +2317,7 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
   // the viewer may import ahead has not been imported.
   if (!aheadChooser_.MayImport() || !hasPage_ || needsShow_ || making_ || !shelf_.Bundle().IsOpen() ||
       (note_ != Note::kNone && note_ != Note::kRefused && note_ != Note::kCutShort) ||
-      (!aheadRun_ && (aheadChooser_.FinishedFrom(chapter_) || shelf_.Bundle().Totals().notImported == 0))) {
+      (!ImportingAhead() && (aheadChooser_.FinishedFrom(chapter_) || shelf_.Bundle().Totals().notImported == 0))) {
     return false;
   }
   // Once nothing else is left to do ahead for the page shown.
@@ -2329,17 +2329,19 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
 }
 
 bool BookViewer::ImportAheadHolds() const noexcept {
-  return aheadImport_ == AheadImport::kReopening || (aheadImport_ == AheadImport::kImporting && importer_.Committing());
+  return aheadImport_ == AheadImport::kReopening || (ImportingChapterAhead() && importer_.Committing());
 }
 
 void BookViewer::ImportAheadStep(std::uint64_t until) noexcept {
   switch (aheadImport_) {
     case AheadImport::kNone:
     case AheadImport::kChecking:
+    case AheadImport::kBetweenChapters:
       CheckAheadStep(until);
       return;
+    case AheadImport::kPaused:
     case AheadImport::kImporting:
-      aheadPaused_ = false;
+      aheadImport_ = AheadImport::kImporting;
       do {
         AheadStep();
       } while (aheadImport_ == AheadImport::kImporting && clock_.NowUs() < until);
@@ -2369,8 +2371,10 @@ void BookViewer::ImportAheadStep(std::uint64_t until) noexcept {
 void BookViewer::CheckAheadStep(std::uint64_t until) noexcept {
   // The viewer reads the records from the chapter shown again once that
   // chapter changes.
-  if (aheadImport_ != AheadImport::kChecking || aheadChooser_.From() != chapter_) {
-    aheadImport_ = AheadImport::kChecking;
+  if (aheadImport_ == AheadImport::kNone || aheadChooser_.From() != chapter_) {
+    if (aheadImport_ == AheadImport::kNone) {
+      aheadImport_ = AheadImport::kChecking;
+    }
     aheadChooser_.Begin(chapter_, shelf_.Bundle().Book().documents);
   }
   while (const std::optional<std::size_t> chapter = aheadChooser_.Next()) {
@@ -2392,7 +2396,7 @@ void BookViewer::CheckAheadStep(std::uint64_t until) noexcept {
   }
   // The viewer imports nothing ahead from this chapter.
   aheadChooser_.Finish();
-  if (aheadRun_) {
+  if (ImportingAhead()) {
     EndImportAhead();
     return;
   }
@@ -2403,14 +2407,14 @@ void BookViewer::ImportAheadOf(std::size_t chapter) noexcept {
   // Without PSRAM, once Down has shown the page written ahead, the viewer frees
   // the importer before the next chapter, so that it can lay out the pages
   // around the page shown ahead again. It imports the chapter at the next rest.
-  if (aheadRun_ && aheadMoved_) {
+  if (ImportingAhead() && aheadMoved_) {
     EndImportAhead();
     return;
   }
   LogLine line;
   line.Text("book: chapter ").Number(chapter + 1).Text(" has not been imported: the viewer imports it ahead");
   stream_.SendText(line.View());
-  if (!aheadRun_) {
+  if (!ImportingAhead()) {
     BeginImportAhead(chapter);
     return;
   }
@@ -2424,8 +2428,6 @@ void BookViewer::ImportAheadOf(std::size_t chapter) noexcept {
 
 void BookViewer::BeginImportAhead(std::size_t chapter) noexcept {
   aheadImport_ = AheadImport::kImporting;
-  aheadRun_ = true;
-  aheadPaused_ = false;
   aheadMoved_ = false;
   // Where the chapter shown ends, and whether it is whole, so that the viewer
   // knows whether Down from the page shown reaches the chapter being imported
@@ -2476,7 +2478,7 @@ void BookViewer::AheadStep() noexcept {
     case ShelfImporter::Result::kDone:
       // The next chapter, with the importer kept.
       ++importedAhead_;
-      aheadImport_ = AheadImport::kChecking;
+      aheadImport_ = AheadImport::kBetweenChapters;
       return;
     case ShelfImporter::Result::kFailed:
       ImportAheadFailed();
@@ -2491,21 +2493,16 @@ bool BookViewer::TakeAskedAhead() noexcept {
   switch (aheadImport_) {
     case AheadImport::kNone:
       return false;
+    case AheadImport::kChecking:
     case AheadImport::kReseating:
-      // The press's search replaces this work.
+      // The press replaces this search. Neither state owns the importer.
       aheadImport_ = AheadImport::kNone;
       return false;
-    case AheadImport::kChecking:
-      if (!aheadRun_) {
-        // The press's search replaces this work, which the viewer does again
-        // at the next rest.
-        aheadImport_ = AheadImport::kNone;
-        return false;
-      }
-      break;
     case AheadImport::kReopening:
       // The press waits until the shelf has opened the bundle (Tick()).
       return true;
+    case AheadImport::kBetweenChapters:
+    case AheadImport::kPaused:
     case AheadImport::kImporting:
       break;
   }
@@ -2514,8 +2511,8 @@ bool BookViewer::TakeAskedAhead() noexcept {
     // pauses the import, which goes on at the next rest. A search that reaches
     // the chapter goes on with it (BeginImport()), and another book, sleep or
     // another chapter to import abandons it.
-    if (!aheadPaused_ && aheadImport_ == AheadImport::kImporting) {
-      aheadPaused_ = true;
+    if (aheadImport_ == AheadImport::kImporting) {
+      aheadImport_ = AheadImport::kPaused;
       LogLine line;
       line.Text("book: chapter ").Number(importer_.Chapter() + 1).Text(": a press pauses its import ahead");
       stream_.SendText(line.View());
@@ -2525,19 +2522,21 @@ bool BookViewer::TakeAskedAhead() noexcept {
   // Without PSRAM, the viewer can show the page after, from the panel's spare
   // plane, without the memory that the importer has.
   if (asked_ == Asked::kNextPage && keptAhead_ && note_ == Note::kNone) {
+    if (aheadImport_ == AheadImport::kImporting) {
+      aheadImport_ = AheadImport::kPaused;
+    }
     ShowKeptAhead();
     return true;
   }
   // A press that needs the chapter being imported goes on with the import.
-  if (aheadImport_ == AheadImport::kImporting && chapter_ == aheadChooser_.From() &&
-      aheadChooser_.DownTo() == importer_.Chapter() &&
+  if (ImportingChapterAhead() && chapter_ == aheadChooser_.From() && aheadChooser_.DownTo() == importer_.Chapter() &&
       (asked_ == Asked::kNextChapter || (asked_ == Asked::kNextPage && DownReachesAhead()))) {
     ContinueAheadAtPress();
     return true;
   }
   // Any other press needs the memory that the importer has.
   LogLine line;
-  if (aheadImport_ == AheadImport::kImporting) {
+  if (ImportingChapterAhead()) {
     line.Text("book: chapter ").Number(importer_.Chapter() + 1).Text(": a press abandons its import ahead");
   } else {
     line.Text("book: a press ends the import ahead between two chapters");
@@ -2603,9 +2602,7 @@ void BookViewer::GoOnAtPress() noexcept {
   line.Text("book: chapter ").Number(importer_.Chapter() + 1).Text(": the viewer goes on with its import ahead");
   stream_.SendText(line.View());
   aheadImport_ = AheadImport::kNone;
-  aheadRun_ = false;
   keptAhead_ = false;
-  aheadPaused_ = false;
   // The reader waits for the rest of the import, and sees the note once the
   // wait has lasted kImportNoteAfterUs.
   importBeganUs_ = clock_.NowUs();
@@ -2626,22 +2623,15 @@ void BookViewer::ImportAheadFailed() noexcept {
 }
 
 void BookViewer::DropImportAhead() noexcept {
-  switch (aheadImport_) {
-    case AheadImport::kNone:
-    case AheadImport::kReopening:
-      return;
-    case AheadImport::kReseating:
+  if (!ImportingAhead()) {
+    // A failed commit still requires the shelf to reopen the bundle.
+    if (aheadImport_ != AheadImport::kReopening) {
       aheadImport_ = AheadImport::kNone;
-      return;
-    case AheadImport::kChecking:
-      if (!aheadRun_) {
-        aheadImport_ = AheadImport::kNone;
-        return;
-      }
-      break;
-    case AheadImport::kImporting:
-      ++aheadAbandoned_;
-      break;
+    }
+    return;
+  }
+  if (ImportingChapterAhead()) {
+    ++aheadAbandoned_;
   }
   EndImportAhead();
 }
@@ -2651,9 +2641,7 @@ void BookViewer::EndImportAhead() noexcept {
   // shelf close the bundle after a commit that failed (ShelfImporter::End()).
   const bool closed = importer_.End();
   aheadImport_ = AheadImport::kNone;
-  aheadRun_ = false;
   keptAhead_ = false;
-  aheadPaused_ = false;
   if (memory_.Out() && !TakeMemoryBack()) {
     stream_.SendText("book: the viewer cannot allocate the memory to set the text after the import ahead");
     Fail();

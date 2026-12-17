@@ -564,7 +564,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Whether the viewer is importing ahead, with the importer allocated; how
   // many chapters it imported ahead; and how many imports ahead a press or
   // sleep abandoned.
-  bool ImportingAhead() const noexcept { return aheadRun_; }
+  bool ImportingAhead() const noexcept {
+    return ImportingChapterAhead() || aheadImport_ == AheadImport::kBetweenChapters;
+  }
   std::size_t ChaptersImportedAhead() const noexcept { return importedAhead_; }
   std::size_t ImportsAheadAbandoned() const noexcept { return aheadAbandoned_; }
   // Whether the viewer is counting the pages of the chapter shown now, for
@@ -645,11 +647,13 @@ class BookViewer final : public Screen, private BookMenu::Owner {
 
   // How far importing ahead has progressed.
   enum class AheadImport : std::uint8_t {
-    kNone,       // Nothing is under way.
-    kChecking,   // The viewer reads chapters' records for the next chapter to import ahead.
-    kImporting,  // The shelf importer imports that chapter, between the viewer's other work.
-    kReopening,  // The shelf opens the bundle again after a commit that failed.
-    kReseating,  // The finder opens the chapter shown again, which it closed to free its memory.
+    kNone,
+    kChecking,         // The viewer looks for the first chapter to import.
+    kImporting,        // The importer works on a chapter.
+    kPaused,           // A press paused the current chapter's import.
+    kBetweenChapters,  // The viewer looks for another chapter with the EPUB still open.
+    kReopening,        // The shelf reopens the bundle after a failed commit.
+    kReseating,        // The finder reopens the chapter it closed to free memory.
   };
 
   // What was requested, which the viewer does when it can.
@@ -929,6 +933,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // the import is over or abandoned, and AfterImportAhead() has the finder open
   // the chapter shown again where it closed it (ReseatStep()).
   bool ImportAheadWanted(std::uint64_t now, bool busy) const noexcept;
+  // A paused chapter can still become the chapter the reader requested.
+  bool ImportingChapterAhead() const noexcept {
+    return aheadImport_ == AheadImport::kImporting || aheadImport_ == AheadImport::kPaused;
+  }
   bool ImportAheadHolds() const noexcept;
   void ImportAheadStep(std::uint64_t until) noexcept;
   void CheckAheadStep(std::uint64_t until) noexcept;
@@ -1239,19 +1247,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   NotOpened whyNotOpened_ = NotOpened::kUnreadable;
   std::string notOpenedWhy_;  // What the log states about it.
   std::string importTitle_;
-  // Importing ahead: what chooses the chapter; how far the work has
-  // progressed, and whether the importer is allocated for it, which it stays
-  // from one chapter to the next; when a press last came or a page was last
-  // shown; whether the finder is laying out the page shown again after it
-  // opened the chapter again; whether a press has paused the import since it
-  // last went on; and how many chapters it imported ahead, and how many
-  // imports ahead were abandoned.
   ImportAheadChooser aheadChooser_{kImportAheadReach};
   AheadImport aheadImport_ = AheadImport::kNone;
-  bool aheadRun_ = false;
-  std::uint64_t restSinceUs_ = 0;
-  bool reseatPaging_ = false;
-  bool aheadPaused_ = false;
+  std::uint64_t restSinceUs_ = 0;  // When the viewer last received a press or showed a page.
+  bool reseatPaging_ = false;      // The finder has reopened the chapter and is laying out the page.
   std::size_t importedAhead_ = 0;
   std::size_t aheadAbandoned_ = 0;
   // Without PSRAM, the viewer frees its finder's memory for the import ahead.

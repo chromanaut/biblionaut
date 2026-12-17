@@ -659,7 +659,7 @@ The pages are the ones the desktop shows for the same bundle.
     In a document with more entries than its window holds, it finds them again about once for each 24 entries read forward, and for a page before the window.
     In *Ulysses*' longest document, of 64 entries, finding them reads the card 246 times: about 0.9 s on an X4, calculated from that count on the desktop and the 3.5 ms that a read takes on the device ([Storage](storage.md)).
   - The line shows at most the first 160 bytes of a title, and ends a longer title with an ellipsis.
-- **Memory**: the viewer occupies about 30 KB on the device.
+- **Memory**: the viewer occupies about 30 KB on the device, with the desk that it draws at, which is about 2.5 KB of that ([Screens](screens.md)).
   Most of that is the three page buffers through which it reads a bundle's file, its records and a chapter: the first two are the shelf's ([The book shelf](book-shelf.md)) and the third is the finder's.
   About 1.2 KB is the file through which the shelf reads and saves a book's place, about 1.4 KB the settings file and the settings last saved, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.
   About 1.4 KB holds the book's title and the window of the chapter's entries of the contents, for the lines above and below a page; while the viewer finds where a chapter's entries are, it allocates about 5.6 KB more for a segment reader and its page, and frees them afterward.

@@ -13,6 +13,7 @@
 #include "reader/built_in_tables.h"
 #include "reader/controls_viewer.h"
 #include "reader/drawing_viewer.h"
+#include "reader/shell.h"
 #include "reader/text_viewer.h"
 
 namespace bn::reader {
@@ -71,12 +72,13 @@ const BookViewer* ViewBook(App& app, bool tour, std::string_view justify, std::o
   }
   const Services& device = app.Device();
   const auto pixels = static_cast<std::uint16_t>(std::min<std::uint32_t>(margin.value_or(kBookMargin), 65535));
-  BookViewer* viewer =
-      Shown(app, new (std::nothrow) BookViewer(device.display, device.clock, device.storage, app.Stream(), device.fonts,
-                                               kDefaultLanguage, pixels, epub::BudgetForPsram(device.heapPsramBytes)));
-  if (viewer == nullptr) {
+  Shell* shell =
+      Shown(app, new (std::nothrow) Shell(device.display, device.clock, device.storage, app.Stream(), device.fonts,
+                                          kDefaultLanguage, pixels, epub::BudgetForPsram(device.heapPsramBytes)));
+  if (shell == nullptr) {
     return nullptr;
   }
+  BookViewer* const viewer = &shell->Book();
   if (tour) {
     viewer->Tour();
   }

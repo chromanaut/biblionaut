@@ -182,22 +182,23 @@ constexpr std::string_view kBandNotRedrawn =
 
 }  // namespace
 
-BookViewer::BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-                       core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin,
-                       const epub::MemoryBudget& budget)
-    : display_(display),
+BookViewer::BookViewer(Desk& desk, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
+                       std::string_view defaultLanguage, std::uint16_t margin, const epub::MemoryBudget& budget)
+    : desk_(desk),
+      display_(desk.display),
       clock_(clock),
       storage_(storage),
       stream_(stream),
-      fontMap_(fonts),
       defaultLanguage_(defaultLanguage),
       margin_(margin),
-      setting_(fonts_, measure_),
+      fonts_(desk.fonts),
+      measure_(desk.measure),
+      setting_(desk.setting),
       shelf_(storage, clock, stream),
       finder_(clock, stream, fonts_, measure_, setting_, choices_, defaultLanguage),
-      panel_(display, clock, fonts_),
+      panel_(desk.panel),
       drawer_(clock, stream, setting_, measure_),
-      menuDrawer_(setting_, measure_),
+      menuDrawer_(desk.drawer),
       importer_(storage, clock, stream, shelf_, budget) {
   choices_.justification = layout::Justification::kRagged;
 }
@@ -208,14 +209,9 @@ void BookViewer::Start() noexcept {
   if (state_ != State::kNotStarted) {
     return;
   }
-  const draw::FontStatus status = fonts_.Open(fontMap_);
-  if (status != draw::FontStatus::kOk) {
-    LogLine line;
-    line.Text("book: the fonts image is not valid (").Text(draw::FontStatusName(status)).Text(").");
-    stream_.SendText(line.View());
-    Fail();
-    return;
-  }
+  // The hyphenators before the panel, which frees and allocates its memory
+  // around an import on a device without PSRAM (reader/page_memory.h): a block
+  // between the two would split the memory that it frees.
   const std::span<const hyphenation::Patterns> tables = hyphenation::BuiltIn();
   hyphenators_.reset(new (std::nothrow) layout::Hyphenator[tables.size()]);
   hyphenatorCount_ = hyphenators_ ? tables.size() : 0;
@@ -224,8 +220,7 @@ void BookViewer::Start() noexcept {
       stream_.SendText("book: the viewer cannot open a built-in hyphenation table.");
     }
   }
-  if (!panel_.Start()) {
-    stream_.SendText("book: the panel did not start, or the viewer cannot allocate the memory for a page");
+  if (!desk_.Start(stream_, "book")) {
     Fail();
     return;
   }
@@ -3032,7 +3027,7 @@ void BookViewer::SayFaces() noexcept {
       .Text(" held, ")
       .Number(fonts_.HeldBytes() / 1024)
       .Text(" KB of the image; ")
-      .Number(fontMap_.MappedBytes() / 1024)
+      .Number(desk_.fontMap.MappedBytes() / 1024)
       .Text(" KB mapped; ")
       .Count(setting_.RunsGivenUp(), " run", " runs")
       .Text(" in their block's own face with every number in use, ")

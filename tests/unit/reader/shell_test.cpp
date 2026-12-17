@@ -1,0 +1,73 @@
+#include "reader/shell.h"
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+
+#include "core/byte_map.h"
+#include "core/input.h"
+#include "display_fakes.h"
+#include "epub/memory_budget.h"
+#include "reader/book_viewer.h"
+#include "reader/screen.h"
+#include "viewer_fixture.h"
+
+namespace {
+
+using bn::core::Button;
+using bn::core::InputEventKind;
+using bn::reader::BookViewer;
+using bn::reader::Screen;
+using bn::reader::Shell;
+using bn::test::viewer::Fixture;
+using bn::test::viewer::kMargin;
+using bn::test::viewer::LongChapter;
+using Op = bn::test::FakeDisplay::Op;
+
+// Runs turns of the loop until `shell` has nothing more to do. Through each
+// turn, the shell must answer the application as the book viewer, which has the
+// panel, would.
+void Settle(Fixture& fixture, Shell& shell) {
+  const Screen& screen = shell;
+  const BookViewer& book = shell.Book();
+  int quiet = 0;
+  for (int turn = 0; turn < 200000 && quiet <= 5; ++turn) {
+    fixture.display.busy = false;
+    shell.Tick();
+    ASSERT_EQ(screen.Resting(), book.Resting());
+    ASSERT_EQ(screen.WorkWaiting(), book.WorkWaiting());
+    ASSERT_EQ(screen.Idle(), book.Idle());
+    quiet = !fixture.display.busy && !shell.WorkWaiting() ? quiet + 1 : 0;
+  }
+  ASSERT_GT(quiet, 5) << "never settled";
+}
+
+TEST(Shell, GivesTheBookViewerThePanelAndWhateverTheApplicationSendsTheScreen) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter()});
+  bn::core::MemoryByteMap map(fixture.image);
+  Shell shell(fixture.planes, fixture.clock, fixture.storage, fixture.stream, map, "en", kMargin,
+              bn::epub::kBudgetWithoutPsram);
+  EXPECT_EQ(shell.Book().Margin(), kMargin);
+  EXPECT_EQ(shell.WantsLightSleep(), shell.Book().WantsLightSleep());
+  EXPECT_EQ(shell.TakesTouches(), shell.Book().TakesTouches());
+
+  shell.Start();
+  EXPECT_EQ(shell.Book().CurrentState(), BookViewer::State::kReady);
+  Settle(fixture, shell);
+  const std::size_t shown = shell.Book().Shown();
+  EXPECT_GE(shown, 1u);
+
+  shell.OnInput({.timeUs = fixture.clock.now, .button = Button::kDown, .kind = InputEventKind::kPress});
+  shell.OnInput({.timeUs = fixture.clock.now, .button = Button::kDown, .kind = InputEventKind::kRelease});
+  Settle(fixture, shell);
+  EXPECT_EQ(shell.Book().Shown(), shown + 1);
+
+  EXPECT_FALSE(shell.Resting());
+  shell.Sleep();
+  Settle(fixture, shell);
+  EXPECT_TRUE(shell.Resting());
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1u);
+}
+
+}  // namespace

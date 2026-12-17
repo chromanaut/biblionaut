@@ -20,7 +20,7 @@ constexpr std::array<std::string_view, 2> kLabels = {"Light", "Warmth"};
 
 ControlsViewer::ControlsViewer(core::Display& display, core::Clock& clock, core::TraceStream& stream,
                                core::ByteMap& fonts)
-    : display_(display), clock_(clock), stream_(stream), fontMap_(fonts), panel_(display, clock, fonts_) {}
+    : clock_(clock), stream_(stream), desk_(display, clock, fonts) {}
 
 ControlsViewer::~ControlsViewer() = default;
 
@@ -33,27 +33,18 @@ void ControlsViewer::Start() noexcept {
   if (state_ != State::kNotStarted) {
     return;
   }
-  const draw::FontStatus status = fonts_.Open(fontMap_);
-  if (status != draw::FontStatus::kOk) {
-    LogLine line;
-    line.Text("controls: the fonts image is not valid (").Text(draw::FontStatusName(status)).Text(").");
-    stream_.SendText(line.View());
-    Fail();
-    return;
-  }
-  if (!panel_.Start()) {
-    stream_.SendText("controls: the panel did not start, or the viewer cannot allocate the memory for a page");
+  if (!desk_.Start(stream_, "controls")) {
     Fail();
     return;
   }
   layout::ReadingChoices choices;
   choices.kind = draw::FaceRole::kSerif;
-  choices.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageWidth() - (2 * kMargin), 1));
-  choices.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageHeight() - (2 * kMargin), 1));
+  choices.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(desk_.panel.PageWidth() - (2 * kMargin), 1));
+  choices.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(desk_.panel.PageHeight() - (2 * kMargin), 1));
   choices.pageMargin = kMargin;
-  if (!setting_.Choose(choices)) {
+  if (!desk_.setting.Choose(choices)) {
     choices.kind = draw::FaceRole::kSans;
-    if (!setting_.Choose(choices)) {
+    if (!desk_.setting.Choose(choices)) {
       stream_.SendText("controls: the fonts image has no regular serif or sans face.");
       Fail();
       return;
@@ -74,8 +65,8 @@ void ControlsViewer::OnInput(const core::InputEvent& event) noexcept {
       touched_ = true;
       changed_ = true;  // The title bar gains Back.
     }
-    const std::int32_t x = (std::int32_t{event.across} * panel_.PageWidth()) / 1000;
-    const std::int32_t y = (std::int32_t{event.down} * panel_.PageHeight()) / 1000;
+    const std::int32_t x = (std::int32_t{event.across} * desk_.panel.PageWidth()) / 1000;
+    const std::int32_t y = (std::int32_t{event.down} * desk_.panel.PageHeight()) / 1000;
     result = page_.Finger(event, x, y, spots_);
     if (event.kind == core::InputEventKind::kTouchLift && held) {
       LogSet(*held, "a finger");
@@ -115,7 +106,7 @@ bool ControlsViewer::WorkWaiting() const noexcept {
   if (state_ != State::kReady) {
     return false;
   }
-  return phase_ == Phase::kIdle ? dirty_ : panel_.WorkWaiting();
+  return phase_ == Phase::kIdle ? dirty_ : desk_.panel.WorkWaiting();
 }
 
 void ControlsViewer::Tick() noexcept {
@@ -125,17 +116,17 @@ void ControlsViewer::Tick() noexcept {
   const std::uint64_t now = clock_.NowUs();
   switch (phase_) {
     case Phase::kIdle:
-      if (panel_.Busy(now)) {
-        if (panel_.Failed()) {
+      if (desk_.panel.Busy(now)) {
+        if (desk_.panel.Failed()) {
           Fail();
         }
         return;
       }
       if (sleepAsked_) {
         // The voltages, if they are on, go off first.
-        if (display_.Sleep()) {
+        if (desk_.display.Sleep()) {
           state_ = State::kAsleep;
-        } else if (display_.Failed()) {
+        } else if (desk_.display.Failed()) {
           Fail();
         }
         return;
@@ -148,11 +139,11 @@ void ControlsViewer::Tick() noexcept {
     case Phase::kShowing:
       // The sliders changed while the panel writes the page's rows: abandon
       // the page for one with the newer values.
-      if (panel_.Writing() && dirty_ && !sleepAsked_) {
+      if (desk_.panel.Writing() && dirty_ && !sleepAsked_) {
         DrawPage();
         return;
       }
-      switch (panel_.Tick(now + kSliceUs, dirty_ || sleepAsked_)) {
+      switch (desk_.panel.Tick(now + kSliceUs, dirty_ || sleepAsked_)) {
         case GlyphPanel::Turn::kShown:
           Finished();
           return;
@@ -183,10 +174,10 @@ void ControlsViewer::DrawPage() noexcept {
     rows[index] = {.label = kLabels[index], .value = texts[index].data(), .control = sliders_[index]};
     drawn_[index] = sliders_[index].value;
   }
-  spots_ = drawer_.DrawRows(kTitle, rows, page_.Mark(), panel_, kMargin, {.touch = touched_, .hints = buttonRow_},
-                            MenuDrawer::kControlHints);
+  spots_ = desk_.drawer.DrawRows(kTitle, rows, page_.Mark(), desk_.panel, kMargin,
+                                 {.touch = touched_, .hints = buttonRow_}, MenuDrawer::kControlHints);
   // The first page is shown anew; each after it follows from the one before.
-  panel_.Show(firstShown_ ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew);
+  desk_.panel.Show(firstShown_ ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew);
   firstShown_ = true;
   phase_ = Phase::kShowing;
 }
@@ -199,12 +190,12 @@ void ControlsViewer::Finished() noexcept {
   for (std::size_t index = 0; index < sliders_.size(); ++index) {
     line.Text(index == 0 ? "" : ", ").Text(kLabels[index]).Text(" ").Number(drawn_[index]);
   }
-  line.Text(": ").Text(panel_.RefreshName()).Text(" ").Number(panel_.RefreshUs() / 1000).Text(" ms");
+  line.Text(": ").Text(desk_.panel.RefreshName()).Text(" ").Number(desk_.panel.RefreshUs() / 1000).Text(" ms");
   stream_.SendText(line.View());
   if (shown_ == 1) {
     // Where the rows are, for whoever aims a finger at them.
     LogLine rows;
-    rows.Text("controls: on a page ").Number(panel_.PageWidth()).Text(" by ").Number(panel_.PageHeight());
+    rows.Text("controls: on a page ").Number(desk_.panel.PageWidth()).Text(" by ").Number(desk_.panel.PageHeight());
     rows.Text(" px, the sliders' rows run down from");
     for (std::size_t index = 0; index < spots_.count; ++index) {
       rows.Text(index == 0 ? " " : ", ").Number(static_cast<std::uint32_t>(spots_.rows[index].top));

@@ -10,7 +10,6 @@
 #include <string_view>
 #include <vector>
 
-#include "core/byte_map.h"
 #include "core/clock.h"
 #include "core/display.h"
 #include "core/input.h"
@@ -31,6 +30,7 @@
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
 #include "reader/chapter_titles.h"
+#include "reader/desk.h"
 #include "reader/glyph_panel.h"
 #include "reader/import_ahead_chooser.h"
 #include "reader/menu.h"
@@ -442,15 +442,15 @@ class BookViewer final : public Screen, private BookMenu::Owner {
 
   using Placed = GlyphPanel::Placed;
 
-  // `fonts` holds the bytes of the fonts image (draw/font.h), and
-  // `defaultLanguage` is the tag of the application's default language, which
-  // the viewer assumes for a book that names none; both must outlast the
-  // viewer. `margin` is the space around the page's text, in pixels, on every
-  // side, which Start() limits to MostMargin(). `budget` is the memory budget
-  // that the importer imports a chapter with: the device's
-  // (epub/memory_budget.h).
-  BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-             core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin,
+  // `desk` holds the panel and the fonts that the viewer draws with
+  // (reader/desk.h); the viewer's Start() starts it. `defaultLanguage` is the
+  // tag of the application's default language, which the viewer assumes for a
+  // book that names none; both must outlast the viewer. `margin` is the space
+  // around the page's text, in pixels, on every side, which Start() limits to
+  // MostMargin(). `budget` is the memory budget that the importer imports a
+  // chapter with: the device's (epub/memory_budget.h).
+  BookViewer(Desk& desk, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
+             std::string_view defaultLanguage, std::uint16_t margin,
              const epub::MemoryBudget& budget = epub::kBudgetWithoutPsram);
   ~BookViewer() override;
   BookViewer(const BookViewer&) = delete;
@@ -1039,11 +1039,13 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // and logs it. Returns false if the image has no face to lay out text in.
   bool ChooseSetting() noexcept;
 
+  // What the viewer draws with. The references below to the faces, the panel
+  // and the menu's drawer are to the desk's.
+  Desk& desk_;
   core::Display& display_;
   core::Clock& clock_;
   core::Storage& storage_;
   core::TraceStream& stream_;
-  core::ByteMap& fontMap_;
   std::string_view defaultLanguage_;
   std::uint16_t margin_;
 
@@ -1117,9 +1119,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   core::Light* light_ = nullptr;
 
   // The faces, and the reading choices.
-  draw::FontImage fonts_;
-  layout::FaceMeasure measure_;
-  layout::FaceSetting setting_;
+  draw::FontImage& fonts_;
+  layout::FaceMeasure& measure_;
+  layout::FaceSetting& setting_;
   // A hyphenator for each built-in table.
   std::unique_ptr<layout::Hyphenator[]> hyphenators_;
   std::size_t hyphenatorCount_ = 0;
@@ -1186,9 +1188,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
 
   // The page's glyphs and the panel, and what draws a page, or the menu,
   // into them.
-  GlyphPanel panel_;
+  GlyphPanel& panel_;
   PageDrawer drawer_;
-  MenuDrawer menuDrawer_;
+  MenuDrawer& menuDrawer_;
   SleepDrawer sleepDrawer_{clock_, stream_, menuDrawer_, panel_};
   // The lines above and below a book's page: how much room each takes from
   // the page's text, the book's title, the chapter's titles, and the

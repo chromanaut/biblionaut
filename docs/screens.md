@@ -1,0 +1,68 @@
+# Screens
+
+A screen has the panel and the buttons: it draws what the device shows, and handles each press.
+`reader::Screen` (`reader/screen.h`) is the interface through which the application (`reader::App`) runs one.
+The test pattern is what the application shows when an entry point gives it no screen.
+
+This document describes the two pieces that let several screens share one panel: the shell, which is the screen that the application runs for reading books, and the desk, which holds what a screen draws with.
+
+## The desk
+
+`reader::Desk` (`reader/desk.h`) holds the parts that a screen needs to draw:
+
+- the faces of the fonts image (`draw::FontImage`, [Fonts](fonts.md));
+- the setting that chooses faces for a text, and the measure that measures the text in them ([The face setting](face-setting.md));
+- the glyph panel, which holds the list of a page's glyphs and sends the page to the panel ([The text viewer](text-viewer.md));
+- the drawer of the reader's own pages, such as a menu or a note ([Actions and menus](menus.md)).
+
+`Desk::Start()` opens the fonts image and then starts the panel, which allocates the panel's memory.
+If either fails, it logs why, in a line that begins with the name of the screen that called it, and returns false.
+
+Screens can share a desk, and only one of them draws at a time, for two reasons.
+
+- **Memory**: the glyph panel allocates about 40 KB for the X4's panel, and an X4 has none to spare for a second one: it already frees the book viewer's memory to import a chapter ([The book viewer](book-viewer.md)).
+- **Faces**: the fonts image holds at most sixteen faces at once, for everything that draws from it.
+
+The book viewer keeps the desk while it shows its menu.
+Before drawing the menu, it calls `PageFinder::MakeRoomForScreen()` ([The page finder](page-finder.md)).
+If the fonts image holds more than eight faces (`PageFinder::kKeptFaces`), the finder abandons work measured in those faces, releases them all and tells the setting to forget them.
+With eight or fewer, this call leaves them in place.
+
+The controls viewer ([Controls](controls.md)) is a screen by itself, so it has a desk of its own.
+The text viewer and the drawing viewer have no desk: the first chooses its faces without a setting, and the second does not use the fonts image.
+
+## The shell
+
+`reader::Shell` (`reader/shell.h`) is the screen that a firmware with the book viewer gives the application (`ViewBook()`, `reader/viewers.h`).
+It owns the desk and the screens that draw at it, and passes each call of the application on to the screen that has the panel.
+It has one screen, the [book viewer](book-viewer.md), which therefore always has the panel.
+
+The shell and all that it owns are one block of the heap, which `app/firmware/main/app_main.cpp` limits to 128 KiB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
+Its screens allocate the rest of their memory when they start.
+On a device without PSRAM the order of those allocations matters: a small block between two large ones splits the memory that an import needs in one piece.
+So the book viewer allocates its hyphenators first, and then starts the desk and allocates the memory for its pages, with nothing between the two.
+
+## Passing the desk to another screen
+
+The shell currently runs only the book viewer.
+When two screens share the desk, the outgoing screen must finish these steps before the other starts drawing.
+
+1. Finish or abandon any page still being written, including a page prepared ahead.
+   If a refresh has started, let it finish over successive turns of the loop.
+   Clear the panel's list of glyphs and pictures with `GlyphPanel::Clear()`.
+2. If an import borrowed the panel's memory, return it and check that the panel has its buffers again.
+   If restoring them fails, report the failure and keep the next screen from drawing.
+3. Detach the outgoing screen's picture data with `UsePictureRows(nullptr)` and `UseOwnPictures({})` before its storage goes away.
+   Clearing the list alone leaves both references in the panel.
+4. Discard layouts that depend on the outgoing screen's faces, release all held faces with `FontImage::ReleaseFaces()` and clear the setting's face numbers with `FaceSetting::Forget()`.
+   The menu's eight-face threshold applies only within the book viewer.
+
+The incoming screen chooses its own setting, holds the faces it needs and attaches its own picture data.
+A returning screen does the same and redraws from the place it kept.
+The desk starts once, and the panel stays awake across the change.
+
+## How it is tested
+
+`tests/unit/reader/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel.
+`tests/unit/reader/shell_test.cpp` runs a shell over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.
+The book viewer's own tests give it a desk directly (`tests/support/viewer_fixture.h`).

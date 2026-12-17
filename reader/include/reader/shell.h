@@ -1,0 +1,57 @@
+#pragma once
+
+#include <cstdint>
+#include <string_view>
+
+#include "core/byte_map.h"
+#include "core/clock.h"
+#include "core/display.h"
+#include "core/input.h"
+#include "core/storage.h"
+#include "core/trace_stream.h"
+#include "epub/memory_budget.h"
+#include "reader/book_viewer.h"
+#include "reader/desk.h"
+#include "reader/screen.h"
+
+namespace bn::reader {
+
+// The screens that the application shows for reading books, as the one Screen
+// that App::Show() takes (docs/screens.md). The shell owns the desk that they
+// draw at (reader/desk.h) and the screens themselves, and passes each call of
+// the application on to the screen that has the panel. So far that is always the
+// book viewer.
+//
+// The desk and the screens are one block of the heap. On a device without PSRAM,
+// the order in which the screens allocate the rest of their memory decides how
+// the heap is split up, and so which chapters can be imported
+// (reader/page_memory.h).
+class Shell final : public Screen {
+ public:
+  // The parameters are the book viewer's (reader/book_viewer.h), and the display
+  // and the fonts image's bytes are the desk's.
+  Shell(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
+        core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin, const epub::MemoryBudget& budget);
+  ~Shell() override;
+  Shell(const Shell&) = delete;
+  Shell& operator=(const Shell&) = delete;
+
+  // The book viewer, to set it up before Start().
+  BookViewer& Book() noexcept { return book_; }
+
+  void Start() noexcept override { book_.Start(); }
+  void OnInput(const core::InputEvent& event) noexcept override { book_.OnInput(event); }
+  void Tick() noexcept override { book_.Tick(); }
+  void Sleep() noexcept override { book_.Sleep(); }
+  bool Resting() const noexcept override { return book_.Resting(); }
+  bool WorkWaiting() const noexcept override { return book_.WorkWaiting(); }
+  bool Idle() const noexcept override { return book_.Idle(); }
+  bool WantsLightSleep() const noexcept override { return book_.WantsLightSleep(); }
+  bool TakesTouches() const noexcept override { return book_.TakesTouches(); }
+
+ private:
+  Desk desk_;
+  BookViewer book_;
+};
+
+}  // namespace bn::reader

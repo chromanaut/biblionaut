@@ -291,7 +291,7 @@ The book, storage, layout, pages and import checks are each a `reader::DeviceChe
 No two of them can be combined, and the build rejects a pair, because each would interfere with the other on the card or in its timings.
 The power check is a `reader::DeviceCheck` too, and can be combined with any of them.
 None of them is in a normal firmware.
-The viewers are each a `reader::Screen` (`reader/screen.h`), which the firmware shows in place of the test pattern.
+The viewers are each a `reader::Screen` (`reader/screen.h`), which the firmware shows in place of the test pattern; the book viewer runs in a shell, which is a screen itself ([Screens](screens.md)).
 An entry point sets up a check with its function in `checks/setup.h`, and a viewer with its function in `reader/viewers.h`.
 The function allocates the check or the viewer and gives it to the application (`App::Add()`, `App::Show()`), which owns it from then on and calls it only through its interface.
 So the application names no check and no viewer, and a firmware built without a switch contains none of that switch's code.

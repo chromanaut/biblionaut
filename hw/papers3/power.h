@@ -13,6 +13,10 @@ core::Power& PaperS3Power() noexcept;
 // Whether the charger reports that it is charging the battery.
 bool PaperS3Charging() noexcept;
 
+// USB power counts as present above this voltage on USB_DET, clear of
+// the 0 V without USB power and well below the measured 0.29 V with it.
+inline constexpr int kPaperS3UsbPresentMv = 100;
+
 // The voltage on the pin that detects USB power (USB_DET, GPIO5), in
 // millivolts, or -1 if the converter cannot read it.
 int PaperS3UsbDetectMillivolts() noexcept;

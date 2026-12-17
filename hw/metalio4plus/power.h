@@ -40,6 +40,8 @@ struct SleepReport {
   bool onUsb = false;
   std::uint32_t startsAgo = 0;
   std::uint32_t ms = 0;
+  // Both readings succeeded, so the difference can measure the sleep.
+  bool chargeKnown = false;
   std::uint16_t mahBefore = 0;
   std::uint16_t mahAfter = 0;
   std::uint32_t wakes = 0;

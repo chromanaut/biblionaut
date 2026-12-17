@@ -89,6 +89,8 @@ Before it starts the bus, it releases any hold on the six pins, because the make
 ## Power
 
 The power port reads the battery through the BQ27220 (`hw/metalio4plus/power.cpp`, `hw/parts/bq27220.h`).
+It can retry the gauge without setting up the charger or starting its timer a second time ([Power](power.md)).
+The startup report marks a failed voltage reading or a failed reading of current and charge as unavailable.
 The gauge holds TI's default capacity of 3,000 mAh, not that of the board's 2,000 mAh battery, so its remaining charge and percentage are not the battery's.
 
 When the firmware starts, before the startup report, the port sets the CX25601N up as the maker's firmware does at every start, in the same order (`hw/metalio4plus/power.cpp`).
@@ -147,6 +149,8 @@ On the device, the controller acknowledged its address at once after a reset, bu
 The panel's pins and the card's lines stay held until the panel's power and the card bus start again.
 The port also records what the sleep cost, in memory that a restart keeps, and the startup report logs it ([The startup report](#the-startup-report)): how long the device slept, how many times the chip woke, and the battery's remaining charge before and after, from which it estimates the current.
 The gauge counts the charge in whole milliampere-hours, so the estimate means something only after hours of sleep.
+If either reading fails, the report marks the change in charge as unavailable and omits the estimate.
+The firmware ignores sleep records from older versions that did not record whether both reads succeeded.
 The port records the sleep as partly on USB power if it saw USB power while it waited awake, or finds it present as the chip wakes.
 USB power that arrives during a light sleep changes none of the expander's inputs, so the chip sleeps on until a key wakes it.
 A cable plugged in and pulled out again within one light sleep goes unseen, and the charge it brought makes the estimate too low.

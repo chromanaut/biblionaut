@@ -31,8 +31,8 @@ namespace bn::hw {
 
 class Bq27220 {
  public:
-  // Adds the gauge on `bus`. Returns false if it cannot be added to the bus.
-  // Whether the gauge answers is known only when it is read.
+  // Adds the gauge once and checks that it answers by reading its voltage.
+  // Tries twice at most. The caller may try again after a failure.
   [[nodiscard]] bool Start(i2c_master_bus_handle_t bus) noexcept;
 
   // Each returns false, and leaves the value unchanged, if the gauge has not

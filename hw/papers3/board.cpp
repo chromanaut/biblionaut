@@ -140,10 +140,20 @@ void SayPower() noexcept {
     return;
   }
   const core::BatteryReading battery = power.Battery();
-  esp_rom_printf("PaperS3: battery: %u mV (%u to %u)%s; USB power %s (%d mV on USB_DET); %s\n",
-                 unsigned{battery.millivolts}, unsigned{battery.least}, unsigned{battery.most},
-                 battery.calibrated ? "" : ", uncalibrated", power.ExternalPower() ? "present" : "absent",
-                 PaperS3UsbDetectMillivolts(), PaperS3Charging() ? "charging" : "not charging");
+  if (battery.ok) {
+    esp_rom_printf("PaperS3: battery: %u mV (%u to %u)%s", unsigned{battery.millivolts}, unsigned{battery.least},
+                   unsigned{battery.most}, battery.calibrated ? "" : ", uncalibrated");
+  } else {
+    esp_rom_printf("PaperS3: battery: voltage unavailable");
+  }
+  // Report presence and voltage from the same set of samples.
+  const int usb = PaperS3UsbDetectMillivolts();
+  if (usb >= 0) {
+    esp_rom_printf("; USB power %s (%d mV on USB_DET)", usb > kPaperS3UsbPresentMv ? "present" : "absent", usb);
+  } else {
+    esp_rom_printf("; USB_DET unavailable");
+  }
+  esp_rom_printf("; %s\n", PaperS3Charging() ? "charging" : "not charging");
 }
 
 void SayPanelPins() noexcept {

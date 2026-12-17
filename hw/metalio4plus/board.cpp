@@ -424,27 +424,39 @@ void SayPower() noexcept {
   } else {
     const core::BatteryReading battery = power.Battery();
     const core::BatteryCurrent current = power.Current();
-    esp_rom_printf("Metalio 4 Plus: battery: %u mV, %d mA, %u of %u mAh (%u percent)\n", unsigned{battery.millivolts},
-                   int{current.milliamps}, unsigned{current.remainingMah}, unsigned{current.fullMah},
-                   unsigned{current.percent});
+    if (battery.ok) {
+      esp_rom_printf("Metalio 4 Plus: battery: %u mV", unsigned{battery.millivolts});
+    } else {
+      esp_rom_printf("Metalio 4 Plus: battery: voltage unavailable");
+    }
+    if (current.ok) {
+      esp_rom_printf(", %d mA, %u of %u mAh (%u percent)\n", int{current.milliamps}, unsigned{current.remainingMah},
+                     unsigned{current.fullMah}, unsigned{current.percent});
+    } else {
+      esp_rom_printf(", current and charge unavailable\n");
+    }
   }
   const SleepReport sleep = Metalio4PlusLastSleep();
   if (sleep.slept) {
-    // The charge it gave, at the gauge's resolution of 1 mAh, over the time
-    // asleep, as an average in microamps; none where USB power charged the
-    // battery meanwhile.
-    const std::int32_t mah = std::int32_t{sleep.mahBefore} - std::int32_t{sleep.mahAfter};
-    char average[48] = "";
-    if (!sleep.onUsb && sleep.ms != 0 && mah >= 0) {
-      const std::int64_t microamps = (std::int64_t{mah} * 3600000000LL) / std::int64_t{sleep.ms};
-      (void)std::snprintf(average, sizeof(average), ", about %" PRId64 " uA", microamps);
-    }
     esp_rom_printf(
         "Metalio 4 Plus: the last sleep, which ended %lu starts ago, lasted %lu s%s, in which the chip woke "
-        "%lu times; the battery went from %u to %u mAh%s\n",
+        "%lu times; ",
         static_cast<unsigned long>(sleep.startsAgo), static_cast<unsigned long>(sleep.ms / 1000),
-        sleep.onUsb ? " partly on USB power" : "", static_cast<unsigned long>(sleep.wakes), unsigned{sleep.mahBefore},
-        unsigned{sleep.mahAfter}, average);
+        sleep.onUsb ? " partly on USB power" : "", static_cast<unsigned long>(sleep.wakes));
+    if (sleep.chargeKnown) {
+      // The charge it gave, at the gauge's resolution of 1 mAh, over the time
+      // asleep, as an average in microamps. USB power can charge it meanwhile.
+      const std::int32_t mah = std::int32_t{sleep.mahBefore} - std::int32_t{sleep.mahAfter};
+      char average[48] = "";
+      if (!sleep.onUsb && sleep.ms != 0 && mah >= 0) {
+        const std::int64_t microamps = (std::int64_t{mah} * 3600000000LL) / std::int64_t{sleep.ms};
+        (void)std::snprintf(average, sizeof(average), ", about %" PRId64 " uA", microamps);
+      }
+      esp_rom_printf("the battery went from %u to %u mAh%s\n", unsigned{sleep.mahBefore}, unsigned{sleep.mahAfter},
+                     average);
+    } else {
+      esp_rom_printf("change in charge unavailable\n");
+    }
     // Which inputs the wakes found changed, by name where the board says.
     char changed[200] = "";
     std::size_t length = 0;

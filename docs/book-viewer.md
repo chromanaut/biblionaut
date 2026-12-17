@@ -284,6 +284,7 @@ Only a device that can sleep shows these screens: so far the desktop's simulated
 - **A band over the page**: the page that the panel shows, with that line in a band across its foot.
   The band goes over a page of the book: where a note is on the panel in place of a page, the viewer shows the plain page instead, and logs why.
   The viewer first draws the page shown again where the panel shows something else in its place, or where the viewer has drawn another page or abandoned one since, and the band goes over that page.
+  It also draws that page again where more than eight faces are held, since the band's own may not fit beside them, and the page on the panel still needs them.
   The panel shows something else while the menu is open, and where sleep cancels a chapter's import: the note that a chapter is being prepared, or the menu in which the reader chose an entry of the contents.
   The viewer draws another page when it draws the page after ahead, and it abandons a page for a press the other way and when sleep cancels an import, and then keeps no pictures of the page shown.
   Where the viewer cannot draw the page again, it shows the plain page instead, and logs why.
@@ -841,7 +842,7 @@ The tests of the menu check that:
 - a touch in the menu chooses what it lands on; a touch made before the panel shows the list that the touch before it opened lands on that list; and Back goes up a list, and from the top closes the menu;
 - a second touch on a size, made before the panel shows the list in that size, leaves the size as the first chose it;
 - the sample below the Size list is in the typeface that the reader chose, as the page is, in a book whose body is in a serif and in one whose body is in a sans;
-- the menu, a chapter's note and the plain page for sleep are drawn in their own faces after a chapter that leaves the image holding every face it can;
+- the menu, a chapter's note, the note that a chapter is being prepared, and the plain page, the cover's line and the band for sleep are drawn in their own faces after a chapter that leaves the image holding every face it can;
 - a device without a light has no Light in the menu; on one with a light, Light shows the light's position, its page opens at the light's position as it is, Up, Down and Left step the light at once and draw the page again, and Back returns to the top list;
 - a finger that slides along the light's slider sets the light at each move, and the viewer logs and draws the page only once the finger lifts; a touch on Light in the menu opens the page, with Back for a touch screen;
 - the settings keep the light's position the reader set, a new start sets the light to it, and a start on a device without a light still keeps it;

@@ -1665,7 +1665,11 @@ void BookViewer::BeginSleep() noexcept {
       // The list holds the page shown, unless the panel shows the menu or an
       // import's note in its place, the viewer drew the page after it ahead
       // into the list, or the viewer abandoned another page (BackToShown()).
-      if (hasShown_ && !menuOnPanel_ && !importNoteOnPanel_ && drawnAhead_ == DrawnAhead::kNone && !listStale_) {
+      // Where the image holds so many faces that the band's own may not fit
+      // beside them, the viewer draws the page again too: drawing it releases
+      // the faces, which the page that the list holds still needs.
+      if (hasShown_ && !menuOnPanel_ && !importNoteOnPanel_ && drawnAhead_ == DrawnAhead::kNone && !listStale_ &&
+          fonts_.Held() <= kKeptFaces) {
         ShowBand();
         return;
       }
@@ -1675,8 +1679,8 @@ void BookViewer::BeginSleep() noexcept {
       Go(ShownAgain());
       return;
     case SleepScreen::kCover:
-      finder_.MakeRoomForScreen();
       if (sleepDrawer_.BeginCover(shelf_.Bundle())) {
+        finder_.MakeRoomForScreen();
         phase_ = Phase::kSleepScreen;
         sleepStage_ = SleepStage::kDrawingCover;
         return;

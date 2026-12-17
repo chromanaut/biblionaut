@@ -19,6 +19,8 @@
 #include "core/block_file.h"
 #include "core/byte_map.h"
 #include "core/light.h"
+#include "core/slot_file.h"
+#include "core/storage.h"
 #include "core/trace_stream.h"
 #include "display_fakes.h"
 #include "draw/font.h"
@@ -39,6 +41,7 @@
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
 #include "reader/menu_drawer.h"
+#include "reader/settings_file.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "test_books.h"
@@ -720,6 +723,17 @@ inline std::size_t SaidAt(const Fixture& fixture, const std::string& begins) {
       std::find_if(lines.begin(), lines.end(),
                    [&begins](const std::string& line) { return line.starts_with(begins); }) -
       lines.begin());
+}
+
+// Saves settings that choose `screen` for sleep, before the viewer starts.
+inline void ChooseSleepScreen(Fixture& fixture, reader::SleepScreen screen) {
+  const core::StorageStatus made = core::MakeDirectories(fixture.storage, reader::kReaderFolder);
+  ASSERT_TRUE(made == core::StorageStatus::kOk || made == core::StorageStatus::kExists);
+  reader::ReaderSettings settings;
+  settings.sizeStep = 1;  // 30 px, as at a start with no settings.
+  settings.sleepScreen = screen;
+  reader::SettingsFile file(fixture.storage);
+  ASSERT_EQ(file.Write(reader::kSettingsPath, settings), core::SlotStatus::kOk);
 }
 
 }  // namespace bn::test::viewer

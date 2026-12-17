@@ -54,6 +54,11 @@ import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+from support import Failure, expect  # noqa: E402
+
 SIGNATURE = b"\x89PNG\r\n\x1a\x0a"
 LONGEST_CHUNK = 0x7FFFFFFF
 MOST_EMPTY_IN_A_ROW = 2
@@ -66,15 +71,6 @@ MOST_ROOM = 268435456
 SAMPLES = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
 NAMES = {0: "gray", 2: "rgb", 3: "palette", 4: "gray+alpha", 6: "rgba"}
 DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
 
 
 # ---- The Python decoder ----

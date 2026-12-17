@@ -79,10 +79,10 @@ usage: book_viewer.py APP BN_BUNDLE BN_PAGES BN_FONT BN_TRACE FONT_DIR TABLE WOR
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import zipfile
 import zlib
@@ -95,7 +95,8 @@ import epub_tool  # noqa: E402
 import pages_tool  # noqa: E402
 import segment_tool  # noqa: E402
 import text_viewer  # noqa: E402
-from text_viewer import Failure, expect, page_of, read_png, run  # noqa: E402
+from support import Failure, expect, log_lines, run, run_application  # noqa: E402
+from text_viewer import page_of, read_png  # noqa: E402
 
 SIZES = (22, 30)
 MARGIN = 8  # What the application leaves around the text when BN_BOOK_MARGIN is not set.
@@ -148,12 +149,6 @@ def last_chapter() -> dict:
     return {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [], "sizes": {}, "things": things}
 
 
-def log_lines(bn_trace: str, capture: Path) -> list[str]:
-    done = run([bn_trace, capture])
-    return [line.split(" log  ", 1)[1] for line in done.stdout.decode("utf-8", "replace").splitlines()
-            if " log  book: " in line]
-
-
 def pages_said(lines: list[str]) -> list[dict]:
     """Each page that the viewer logs showing, and whether it showed the page with its grays: the viewer logs the
     panel's times on the line after the page's own."""
@@ -184,7 +179,7 @@ def ink_of(page: dict, faces: dict, bold_blocks: set, size: int) -> tuple[int, i
 def glyph_faces(bn_font: str, image: Path, characters: str) -> dict:
     """For each face of the image, by kind, style and size, what `bn-font info` prints for each character."""
     asked = [f"U+{ord(character):04X}" for character in sorted(set(characters))]
-    done = run([bn_font, "info", image, "--glyphs", *asked])
+    done = run(bn_font, "info", image, "--glyphs", *asked)
     expect(done.returncode == 0, f"bn-font info exited with {done.returncode}: {done.stderr!r}")
     faces: dict = {}
     face = None
@@ -248,12 +243,23 @@ def picture_book(path: Path) -> None:
 def card_bundle(bn_bundle: str, card: Path, epub: str, make_folders: bool = True) -> Path:
     """Where the viewer keeps the bundle of the EPUB at `epub` on the card, as `bn-bundle card-path` says; with
     `make_folders`, the folders above it are made."""
-    said = pages_tool.run(bn_bundle, "card-path", epub)
+    said = run(bn_bundle, "card-path", epub)
     expect(said.returncode == 0, f"bn-bundle card-path {epub} exited with {said.returncode}")
     path = card / said.stdout.decode().splitlines()[0].lstrip("/")
     if make_folders:
         path.parent.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def run_viewer(app: str, milliseconds: int, card: Path, image: Path, **settings: object) -> subprocess.CompletedProcess:
+    """Runs the viewer with the books on `card` and the fonts in `image`.
+
+    Leaves out the lines above and below each page unless `settings` ask for
+    them, so that a page's glyphs and ink are its text's alone, as bn-pages
+    prints it.
+    """
+    return run_application(app, milliseconds, **{"BN_STORAGE": card, "BN_BOOK": image, "BN_BOOK_LINES": "off",
+                                                 "BN_DISPLAY_SPEED": 10, **settings})
 
 
 def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Path, epub_alone: bool) -> None:
@@ -270,9 +276,9 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
     # On a card with the EPUB alone, the viewer makes the folders.
     bundle = card_bundle(bn_bundle, card, "/books/picture.epub", make_folders=not epub_alone)
     if not epub_alone:
-        made = pages_tool.run(bn_bundle, "make", book, bundle)
+        made = run(bn_bundle, "make", book, bundle)
         expect(made.returncode == 0, f"bn-bundle make for the picture's book exited with {made.returncode}")
-        imported = pages_tool.run(bn_bundle, "import", book, bundle, "all")
+        imported = run(bn_bundle, "import", book, bundle, "all")
         expect(imported.returncode == 0, f"bn-bundle import for the picture's book exited with {imported.returncode}")
     shutil.copyfile(book, card / "books" / "picture.epub")
     left = PICTURE_MARGIN + (PAGE_WIDTH - 2 * PICTURE_MARGIN - PICTURE_WIDTH) // 2
@@ -285,15 +291,11 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
         for seconds in (3, 10, 30):
             for old in work.glob(f"{name}-panel-*.png"):
                 old.unlink()
-            environment = {**os.environ, "BN_STORAGE": str(card), "BN_BOOK": str(image), "BN_DISPLAY_SPEED": "10",
-                           "BN_DISPLAY_OUT": str(work / f"{name}-panel"), "BN_SERIAL_OUT": str(work / f"{name}.bin"),
-                           "BN_BOOK_MARGIN": str(PICTURE_MARGIN)}
-            for variable in ("BN_INPUT", "BN_TEXT", "BN_BOOK_TOUR"):
-                environment.pop(variable, None)
-            done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
+            done = run_viewer(app, seconds * 1000, card, image, BN_DISPLAY_OUT=work / f"{name}-panel",
+                              BN_SERIAL_OUT=work / f"{name}.bin", BN_BOOK_MARGIN=PICTURE_MARGIN)
             expect(done.returncode == 0,
                    f"the desktop application, run with a picture, exited with {done.returncode}: {done.stderr!r}")
-            lines = log_lines(bn_trace, work / f"{name}.bin")
+            lines = log_lines(bn_trace, work / f"{name}.bin", "book: ")
             pictures = sorted(work.glob(f"{name}-panel-*.png"))
             if pages_said(lines) and len(pictures) >= 2:
                 break
@@ -343,10 +345,6 @@ def main() -> int:
     fonts, table, work = Path(sys.argv[6]).resolve(), sys.argv[7], Path(sys.argv[8]).resolve()
     shutil.rmtree(work, ignore_errors=True)
     (work / "card" / "books").mkdir(parents=True)
-    # The runs leave out the lines above and below each page, so that a page's
-    # glyphs and ink are its text's alone, as bn-pages prints it; one run at
-    # the end shows them.
-    os.environ["BN_BOOK_LINES"] = "off"
     try:
         # The image.
         preset = work / "courier.preset"
@@ -355,7 +353,7 @@ def main() -> int:
                           f"serif bold    {fonts / 'CourierPrime-Bold.ttf'}\n"
                           "characters U+0020-U+007E\n")
         image = work / "courier.bnfn"
-        done = run([bn_font, "build", preset, "--out", image])
+        done = run(bn_font, "build", preset, "--out", image)
         expect(done.returncode == 0, f"bn-font build exited with {done.returncode}: {done.stderr!r}")
         # The test adds up a page's ink one glyph at a time, so the text uses
         # only letters whose pictures stay within the distance the pen moves
@@ -384,21 +382,21 @@ def main() -> int:
         book = epub_tool.books(work)[0]
         shutil.copyfile(book, work / "card" / "books" / "book.epub")
         bundle = card_bundle(bn_bundle, work / "card", "/books/book.epub")
-        ran = pages_tool.run(bn_bundle, "make", book, bundle, "--written", 1_795_000_000)
+        ran = run(bn_bundle, "make", book, bundle, "--written", 1_795_000_000)
         expect(ran.returncode == 0, f"bn-bundle make exited with {ran.returncode}")
         documents = int(re.search(rb"documents=(\d+)", ran.stdout).group(1))
         expect(documents >= 3, f"the book has {documents} documents")
         for number, chapter in chapters.items():
             described = work / f"chapter-{number}.txt"
             described.write_bytes(segment_tool.to_text(chapter))
-            wrote = pages_tool.run(bn_bundle, "write-chapter", bundle, number, described)
+            wrote = run(bn_bundle, "write-chapter", bundle, number, described)
             expect(wrote.returncode == 0, f"write-chapter {number} exited with {wrote.returncode}: "
                    f"{wrote.stderr.decode()!r}")
         nothing = work / "chapter-nothing.txt"
         nothing.write_bytes(b"chapter whole 0 0\n")
         for number in range(documents):
             if number not in chapters:
-                wrote = pages_tool.run(bn_bundle, "write-chapter", bundle, number, nothing)
+                wrote = run(bn_bundle, "write-chapter", bundle, number, nothing)
                 expect(wrote.returncode == 0 and b"blocks=0 " in wrote.stdout,
                        f"write-chapter {number}, with an empty chapter, exited with {wrote.returncode}: "
                        f"{wrote.stdout!r}")
@@ -410,7 +408,7 @@ def main() -> int:
                     table]
 
         def tool_page(*asked, size: int = SIZES[1]) -> dict:
-            page = pages_tool.page_printed(pages_tool.run(bn_pages, *asked, *geometry(size)), f"bn-pages {asked}")
+            page = pages_tool.page_printed(run(bn_pages, *asked, *geometry(size)), f"bn-pages {asked}")
             expect(page is not None, f"bn-pages {asked} found no page")
             return page
 
@@ -439,14 +437,10 @@ def main() -> int:
             # Each run opens the book at its start.
             shutil.rmtree(places, ignore_errors=True)
             presses = ",".join(f"{apart * (step + 1)}:{button}" for step, button in enumerate(buttons))
-            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
-                           "BN_DISPLAY_OUT": str(work / "panel"), "BN_SERIAL_OUT": str(work / "serial.bin"),
-                           "BN_DISPLAY_SPEED": "10", "BN_INPUT": presses}
-            for name in ("BN_TEXT", "BN_BOOK_MARGIN"):
-                environment.pop(name, None)
-            done = run([app, "--run-ms", str(apart * (len(buttons) + 1))], env=environment)
+            done = run_viewer(app, apart * (len(buttons) + 1), work / "card", image, BN_BOOK_JUSTIFY="book",
+                              BN_DISPLAY_OUT=work / "panel", BN_SERIAL_OUT=work / "serial.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the desktop application exited with {done.returncode}: {done.stderr!r}")
-            lines = log_lines(bn_trace, work / "serial.bin")
+            lines = log_lines(bn_trace, work / "serial.bin", "book: ")
             said = pages_said(lines)
             # A press that arrives before a page's grays leaves the page without them.
             if len(said) >= shown and all(page["grays"] for page in said):
@@ -537,11 +531,11 @@ def main() -> int:
         # in the height that they leave, and the line above it holds the
         # book's title. Each line takes the height of a line of the smaller
         # size and a third of it.
-        info = run([bn_font, "info", image])
+        info = run(bn_font, "info", image)
         line_height = int(re.search(rf"serif +regular +{SIZES[0]} px: .*?line (\d+)", info.stdout.decode()).group(1))
         room = line_height + line_height // 3
         shorter = pages_tool.page_printed(
-            pages_tool.run(bn_pages, "forward", bundle, 0, 0, 0, "--fonts", image, "--size", SIZES[1], "--width",
+            run(bn_pages, "forward", bundle, 0, 0, 0, "--fonts", image, "--size", SIZES[1], "--width",
                            TEXT_WIDTH * 4, "--height", TEXT_HEIGHT - 2 * room, "--table", table), "bn-pages, shorter")
         expect(shorter is not None and shorter["lines"] < down[0]["lines"],
                f"bn-pages put no fewer lines on a shorter page: {shorter}")
@@ -553,16 +547,12 @@ def main() -> int:
         shutil.rmtree(kept_places, ignore_errors=True)
         shutil.copytree(places, kept_places)
         shutil.rmtree(places, ignore_errors=True)
-        environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
-                       "BN_DISPLAY_OUT": str(work / "lines"), "BN_SERIAL_OUT": str(work / "lines.bin"),
-                       "BN_DISPLAY_SPEED": "10", "BN_BOOK_LINES": "on"}
-        for name in ("BN_TEXT", "BN_BOOK_MARGIN", "BN_INPUT", "BN_BOOK_TOUR"):
-            environment.pop(name, None)
-        done = run([app, "--run-ms", "3000"], env=environment)
+        done = run_viewer(app, 3000, work / "card", image, BN_BOOK_JUSTIFY="book", BN_DISPLAY_OUT=work / "lines",
+                          BN_SERIAL_OUT=work / "lines.bin", BN_BOOK_LINES="on")
         shutil.rmtree(places, ignore_errors=True)
         shutil.copytree(kept_places, places)
         expect(done.returncode == 0, f"the run with the lines exited with {done.returncode}: {done.stderr!r}")
-        said_lines = pages_said(log_lines(bn_trace, work / "lines.bin"))
+        said_lines = pages_said(log_lines(bn_trace, work / "lines.bin", "book: "))
         expect(len(said_lines) >= 1 and (said_lines[0]["from"], said_lines[0]["lines"]) == ("0+0", shorter["lines"]),
                f"with the lines, the first page shown is {said_lines[:1]}, not bn-pages' {shorter['lines']} lines")
         shots = sorted(work.glob("lines-*.png"))
@@ -586,13 +576,10 @@ def main() -> int:
         menu_lines: list[str] = []
         for apart in (1500, 5000, 20000):
             presses = ",".join(f"{apart * (step + 1)}:{button}" for step, button in enumerate(menu_buttons))
-            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
-                           "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "menu.bin"), "BN_INPUT": presses}
-            for name in ("BN_DISPLAY_OUT", "BN_TEXT", "BN_BOOK_TOUR", "BN_BOOK_MARGIN"):
-                environment.pop(name, None)
-            done = run([app, "--run-ms", str(apart * (len(menu_buttons) + 1))], env=environment)
+            done = run_viewer(app, apart * (len(menu_buttons) + 1), work / "card", image, BN_BOOK_JUSTIFY="book",
+                              BN_SERIAL_OUT=work / "menu.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the run with the menu exited with {done.returncode}: {done.stderr!r}")
-            menu_lines = log_lines(bn_trace, work / "menu.bin")
+            menu_lines = log_lines(bn_trace, work / "menu.bin", "book: ")
             if len(pages_said(menu_lines)) >= len(menu_wanted):
                 break
         said_menu = pages_said(menu_lines)
@@ -628,14 +615,10 @@ def main() -> int:
             shutil.rmtree(work / "contents-card", ignore_errors=True)
             shutil.copytree(work / "card", work / "contents-card")
             presses = ",".join(f"{apart * (step + 1)}:{button}" for step, button in enumerate(choosing))
-            environment = {**os.environ, "BN_STORAGE": str(work / "contents-card"), "BN_BOOK": str(image),
-                           "BN_BOOK_JUSTIFY": "book", "BN_DISPLAY_SPEED": "10",
-                           "BN_SERIAL_OUT": str(work / "contents.bin"), "BN_INPUT": presses}
-            for name in ("BN_DISPLAY_OUT", "BN_TEXT", "BN_BOOK_TOUR", "BN_BOOK_MARGIN"):
-                environment.pop(name, None)
-            done = run([app, "--run-ms", str(apart * (len(choosing) + 1))], env=environment)
+            done = run_viewer(app, apart * (len(choosing) + 1), work / "contents-card", image, BN_BOOK_JUSTIFY="book",
+                              BN_SERIAL_OUT=work / "contents.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the run with the contents exited with {done.returncode}: {done.stderr!r}")
-            contents_lines = log_lines(bn_trace, work / "contents.bin")
+            contents_lines = log_lines(bn_trace, work / "contents.bin", "book: ")
             if len(pages_said(contents_lines)) >= 3:
                 break
         said_contents = pages_said(contents_lines)
@@ -660,13 +643,10 @@ def main() -> int:
         touch_lines: list[str] = []
         for apart in (1500, 5000, 20000):
             presses = ",".join(f"{apart * (step + 1)}:{touch}" for step, touch in enumerate(touches))
-            environment = {**os.environ, "BN_STORAGE": str(work / "touch-card"), "BN_BOOK": str(image), "BN_DEVICE": "t5",
-                           "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "touch.bin"), "BN_INPUT": presses}
-            for name in ("BN_DISPLAY_OUT", "BN_TEXT", "BN_BOOK_TOUR", "BN_BOOK_MARGIN", "BN_BOOK_JUSTIFY"):
-                environment.pop(name, None)
-            done = run([app, "--run-ms", str(apart * (len(touches) + 1))], env=environment)
+            done = run_viewer(app, apart * (len(touches) + 1), work / "touch-card", image, BN_DEVICE="t5",
+                              BN_SERIAL_OUT=work / "touch.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the run with touches exited with {done.returncode}: {done.stderr!r}")
-            touch_lines = log_lines(bn_trace, work / "touch.bin")
+            touch_lines = log_lines(bn_trace, work / "touch.bin", "book: ")
             if touch_lines.count("book: the menu is closed") == 2:
                 break
         touched = [line for line in touch_lines if line.startswith(("book: a touch at ", "book: a swipe down from "))]
@@ -685,16 +665,13 @@ def main() -> int:
 
         # The next run, with nothing pressed, opens the book where it was
         # left, in the size chosen in the menu, which the settings keep.
-        environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
-                       "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "again.bin")}
-        for name in ("BN_DISPLAY_OUT", "BN_INPUT", "BN_TEXT", "BN_BOOK_TOUR", "BN_BOOK_MARGIN"):
-            environment.pop(name, None)
         again: list[dict] = []
         again_lines: list[str] = []
         for seconds in (2, 8, 30):
-            done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
+            done = run_viewer(app, seconds * 1000, work / "card", image, BN_BOOK_JUSTIFY="book",
+                              BN_SERIAL_OUT=work / "again.bin")
             expect(done.returncode == 0, f"the next run exited with {done.returncode}: {done.stderr!r}")
-            again_lines = log_lines(bn_trace, work / "again.bin")
+            again_lines = log_lines(bn_trace, work / "again.bin", "book: ")
             again = pages_said(again_lines)
             if again:
                 break
@@ -714,13 +691,10 @@ def main() -> int:
         for apart in (1500, 5000, 20000):
             shutil.rmtree(places, ignore_errors=True)
             presses = f"{apart}:down,{2 * apart}:down,{2 * apart + 50}:power:800,{3 * apart}:power:800"
-            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
-                           "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "slept.bin"), "BN_INPUT": presses}
-            for name in ("BN_DISPLAY_OUT", "BN_TEXT", "BN_BOOK_TOUR", "BN_BOOK_MARGIN"):
-                environment.pop(name, None)
-            done = run([app, "--run-ms", str(4 * apart + 600)], env=environment)
+            done = run_viewer(app, 4 * apart + 600, work / "card", image, BN_BOOK_JUSTIFY="book",
+                              BN_SERIAL_OUT=work / "slept.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the run with a sleep exited with {done.returncode}: {done.stderr!r}")
-            slept = log_lines(bn_trace, work / "slept.bin")
+            slept = log_lines(bn_trace, work / "slept.bin", "book: ")
             woken = [at for at, line in enumerate(slept) if line.startswith("book: where it was left: ")]
             if woken and pages_said(slept[woken[0]:]):
                 break
@@ -736,28 +710,21 @@ def main() -> int:
         # The tour: six pages forward and two back, and the viewer logs when it is done.
         toured = []
         for seconds in (8, 30, 120):
-            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
-                           "BN_BOOK_TOUR": "1", "BN_DISPLAY_SPEED": "20", "BN_SERIAL_OUT": str(work / "tour.bin")}
-            for name in ("BN_DISPLAY_OUT", "BN_INPUT", "BN_TEXT", "BN_BOOK_MARGIN"):
-                environment.pop(name, None)
-            done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
+            done = run_viewer(app, seconds * 1000, work / "card", image, BN_BOOK_JUSTIFY="book", BN_BOOK_TOUR=1,
+                              BN_DISPLAY_SPEED=20, BN_SERIAL_OUT=work / "tour.bin")
             expect(done.returncode == 0, f"the tour exited with {done.returncode}: {done.stderr!r}")
-            toured = log_lines(bn_trace, work / "tour.bin")
+            toured = log_lines(bn_trace, work / "tour.bin", "book: ")
             if any(line == "book: the tour is done." for line in toured):
                 break
         expect(toured and toured[-1] == "book: the tour is done.", f"the tour did not finish: {toured[-3:]}")
         expect(len(pages_said(toured)) == 8, f"the tour showed {len(pages_said(toured))} pages")
 
         # An image that does not exist.
-        environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(work / "no-such-image.bnfn")}
-        environment.pop("BN_TEXT", None)
-        done = run([app, "--run-ms", "100"], env=environment)
+        done = run_viewer(app, 100, work / "card", work / "no-such-image.bnfn")
         expect(done.returncode == 2 and b"BN_BOOK: cannot read" in done.stderr,
                f"a missing fonts image: {done.returncode} {done.stderr!r}")
         # A margin that is not a number.
-        environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_MARGIN": "wide"}
-        environment.pop("BN_TEXT", None)
-        done = run([app, "--run-ms", "100"], env=environment)
+        done = run_viewer(app, 100, work / "card", image, BN_BOOK_MARGIN="wide")
         expect(done.returncode == 2 and b"BN_BOOK_MARGIN: wide is not a number of pixels" in done.stderr,
                f"a margin that is not a number: {done.returncode} {done.stderr!r}")
 

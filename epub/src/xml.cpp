@@ -217,6 +217,9 @@ bool XmlParser::Step() noexcept {
     // for its memory.
     const std::size_t kept =
         limiter_.Shorten(std::span(static_cast<std::uint8_t*>(buffer), static_cast<std::size_t>(read)));
+    // If the next read fails, expat may have lost its position when we
+    // asked for its buffer. Count the bytes given to it for that case.
+    byteOffset_ = Clamped(std::uint64_t{byteOffset_} + kept);
     parsed = XML_ParseBuffer(parser_, static_cast<int>(kept), lastPiece_ ? XML_TRUE : XML_FALSE);
   }
   paused_ = parsed == XML_STATUS_SUSPENDED;
@@ -296,7 +299,9 @@ bool XmlParser::Fail(XmlStatus status) noexcept {
   status_ = status;
   if (parser_ != nullptr) {
     line_ = LineOf(parser_);
-    byteOffset_ = ByteOffsetOf(parser_);
+    if (status != XmlStatus::kSourceFailed) {
+      byteOffset_ = ByteOffsetOf(parser_);
+    }
   }
   xmlFailures.Add();
   return false;

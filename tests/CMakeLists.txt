@@ -151,6 +151,7 @@ bn_add_unit_test(epub_tests
     unit/epub/css_rules_test.cpp
     unit/epub/css_test.cpp
     unit/epub/document_blocks_test.cpp
+    unit/epub/document_names_test.cpp
     unit/epub/document_sheets_test.cpp
     unit/epub/import_characters_test.cpp
     unit/epub/import_reason_test.cpp
@@ -528,12 +529,14 @@ if(Python3_Interpreter_FOUND)
   set_tests_properties(e2e.ZipTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
   # bn-epub, and through it the package reader, against Python's reading of
-  # the same books.
+  # the same books. Run with isolated Python to check the script finds its
+  # helpers, and set a device whose budget the largest book exceeds to check
+  # that only a device the test requests reaches bn-epub.
   add_test(
     NAME e2e.EpubTool
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/epub_tool.py
+    COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/e2e/epub_tool.py
       $<TARGET_FILE:bn-epub> ${CMAKE_CURRENT_BINARY_DIR}/epub_tool)
-  set_tests_properties(e2e.EpubTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+  set_tests_properties(e2e.EpubTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options};BN_DEVICE=x4")
 
   # bn-xml, and through it the XML parser, against Python's own expat on
   # the same documents, event for event.

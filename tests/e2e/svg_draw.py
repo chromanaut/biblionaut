@@ -40,10 +40,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # Python writes no bytecode for the script beside this one, imported as a module.
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from svg_tool import (Failure, counted, curve_of, expect, multiplied, outlines_of, reference_commands,  # noqa: E402
-                      traced)
+from support import Failure, expect  # noqa: E402
+from svg_tool import counted, curve_of, multiplied, outlines_of, reference_commands, traced  # noqa: E402
 
 IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 

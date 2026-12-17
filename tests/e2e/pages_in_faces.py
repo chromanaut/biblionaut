@@ -68,8 +68,7 @@ sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests'
 import epub_tool  # noqa: E402  (found through the path set just above)
 import pages_tool  # noqa: E402
 import segment_tool  # noqa: E402
-from epub_tool import Failure, expect  # noqa: E402
-from pages_tool import run  # noqa: E402
+from support import Failure, expect, run  # noqa: E402
 
 SIZES = (20, 26, 34)
 LETTERS = "abdehimnou"

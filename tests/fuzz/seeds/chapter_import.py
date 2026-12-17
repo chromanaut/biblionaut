@@ -245,6 +245,15 @@ def make() -> None:
                      "<image href='a.png' alt='a'/></g></svg> after.</p><div><svg><path d='M 0 0 L 1 1'/></svg></div>"
                      "<div><svg>\n<image xlink:href='b.png'/>\n</svg></div><pre><svg>  <text>t</text><br/><hr/></svg>"
                      "as written</pre>")
+    # A table with room for the rules that the document can use, and not for all of them.
+    unused = "".join(f".u{n}, div > #v{n} {{ margin-left: {n}px; width: 2em }}\n" for n in range(60))
+    seed("more-rules-than-the-table-has-room-for",
+         "<h2>One</h2><p class='f'>After it, <b class='big'>big</b>.</p><p class='gone u7'>Hidden.</p>"
+         "<div><p id='last'>The last, <code>as code</code>.</p></div>",
+         choices=0x10, sheets=unused + sheet + "#last { text-align: right } h2 + p { text-indent: 0 }\n")
+    # Even the largest table runs out of nodes at the 256th distinct ancestor.
+    ancestors = "".join(f"a{n} p {{ margin-top: 1px }}\n" for n in range(256))
+    seed("more-than-255-nodes", "<p>Text.</p>", choices=0x10, sheets=ancestors)
     seed("not-xml-at-all", "", document="This is not XML at all. <")
     seed("nothing-in-it", " <div> <p></p> </div> ")
     seed("no-sheet", "", document="<html><body><p>Text <b>here</b>.</p></body></html>")

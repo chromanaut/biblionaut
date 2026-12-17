@@ -28,6 +28,7 @@
 #include "epub/book_bundle.h"
 #include "epub/bundle.h"
 #include "epub/chapter_import.h"
+#include "epub/css_rules.h"
 #include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "epub/xml.h"
@@ -68,7 +69,7 @@ constexpr std::uint16_t kImporter = bn::epub::kImportVersion;
 void PrintUsage(const char* program) {
   std::fprintf(stderr,
                "usage: %s make BOOK BUNDLE [--written SECONDS]\n"
-               "       %s import BOOK BUNDLE NUMBER|all\n"
+               "       %s import BOOK BUNDLE NUMBER|all [--rules BYTES]\n"
                "       %s info BUNDLE\n"
                "       %s figures BUNDLE [--fonts IMAGE]\n"
                "       %s characters BUNDLE... [--fonts IMAGE]\n"
@@ -93,10 +94,14 @@ void PrintUsage(const char* program) {
                "cut-short, refused, no-document) and why, its blocks and characters, the bytes\n"
                "of its segment, how many things the importer left out of it and of which kinds,\n"
                "how many of its blocks begin with a drop cap, how many languages it names, its\n"
-               "pictures and links, how many steps the import took, and the document's path.\n"
+               "pictures and links, whether the importer kept only the rules that it can use,\n"
+               "because the table of rules has no room for all of the book's, how many of those\n"
+               "had no room either, how many steps the import took, and the document's path.\n"
                "Then it prints a line with the memory that the import received, part by part,\n"
                "and the most that the import used of the parser's memory and of the table of\n"
                "rules.\n"
+               "\n"
+               "  --rules BYTES       the size of the table of rules, in place of the device's\n"
                "\n"
                "info reads a bundle and prints what it holds:\n"
                "\n"
@@ -587,8 +592,18 @@ int main(int argc, char** argv) {
     }
     return bn::tools::FindInChapter(argv[2], number, argv[4], argv[5]);
   }
-  if (command == "import" && argc == 5) {
-    return bn::tools::ImportChapters(argv[2], argv[3], argv[4]);
+  if (command == "import" && (argc == 5 || argc == 7)) {
+    unsigned long long rules = 0;
+    if (argc == 7) {
+      char* end = nullptr;
+      rules = std::strtoull(argv[6], &end, 10);
+      if (std::strcmp(argv[5], "--rules") != 0 || end == nullptr || *end != '\0' || rules == 0 ||
+          rules > bn::epub::CssRules::kMaxBytes) {
+        PrintUsage(argv[0]);
+        return 2;
+      }
+    }
+    return bn::tools::ImportChapters(argv[2], argv[3], argv[4], static_cast<std::size_t>(rules));
   }
   if (command == "make" && (argc == 4 || argc == 6)) {
     std::uint32_t written = 0;

@@ -2796,9 +2796,165 @@ TEST(SegmentReader, ReportsDamageOrReadsAsWrittenWhicheverByteOfASegmentChanges)
   }
   // The only bytes that can change and leave the chapter unchanged are among
   // the four bytes before a page, which no checksum covers: the byte that means
-  // nothing, and the bit that turns one kind of page into the other.
+  // nothing, and all four where no block follows the page.
   EXPECT_GT(noticed, 1000U);
   EXPECT_LE(harmless, 4U);
+}
+
+// A chapter with a page of each kind that has blocks after it, in this order: a
+// full anchor page between two blocks, another inside a block, a table's columns
+// page and an index page. Most of its blocks are empty headings, which are 16 bytes long,
+// so that a page passed over at a wrong length can lead to the start of another
+// block. No heading has the level of the one 1, 2, 4 or any other power of two
+// headings on.
+std::vector<Op> ChapterOfPages() {
+  std::vector<Op> ops;
+  std::size_t blocks = 0;
+  const auto headings = [&ops, &blocks](std::size_t count) {
+    for (std::size_t i = 0; i < count; ++i, ++blocks) {
+      ops.push_back(Begin(SegmentBlockKind::kHeading, 0, {}, static_cast<std::uint8_t>(1 + (blocks % 5))));
+      ops.push_back(Simple(Op::What::kEnd));
+    }
+  };
+  // Each id occupies 16 bytes of its page, which 256 of them fill.
+  std::size_t ids = 0;
+  const auto addIds = [&ops, &ids](std::size_t count) {
+    for (std::size_t i = 0; i < count; ++i, ++ids) {
+      const std::string number = std::to_string(ids);
+      ops.push_back(AnchorOp("id" + std::string(7 - number.size(), '0') + number));
+    }
+  };
+  headings(20);
+  addIds(257);
+  headings(40);
+  ops.push_back(Begin(SegmentBlockKind::kParagraph, 0));
+  ops.push_back(TextOp("one"));
+  addIds(256);
+  ops.push_back(TextOp("two"));
+  ops.push_back(Simple(Op::What::kEnd));
+  headings(40);
+  for (const std::uint16_t column : {std::uint16_t{0}, std::uint16_t{1}}) {
+    ops.push_back(Begin(SegmentBlockKind::kTableCell, 0, CellStyle(column, 1, 1, column)));
+    ops.push_back(TextOp("cell"));
+    ops.push_back(Simple(Op::What::kEnd));
+  }
+  headings(240);
+  return ops;
+}
+
+TEST(SegmentReader, ReportsDamageOrReadsAsWrittenWhicheverBitOfTheFourBytesBeforeAPageChanges) {
+  SegmentFixture f;
+  f.MakeBundle(1);
+  const std::vector<Op> ops = ChapterOfPages();
+  const Want want = Expected(ops);
+  f.WriteAndCommit(0, ops);
+  BundleChapter record;
+  ASSERT_EQ(f.bundle.ReadChapter(0, record), BundleStatus::kOk);
+  const Bytes sound = f.OnCard();
+
+  // Where each page begins that has a block or an item after it, which code that
+  // moves from block to block passes over.
+  std::vector<std::size_t> passed;
+  std::vector<std::size_t> last;  // The pages since the last block.
+  Bytes kinds;
+  for (std::size_t at = record.segmentOffset; at < std::size_t{record.segmentOffset} + record.directoryOffset;
+       at += 4 + U16(sound, at + 2)) {
+    if (sound[at] >= 0xF0) {
+      last.push_back(at);
+    } else {
+      passed.insert(passed.end(), last.begin(), last.end());
+      last.clear();
+    }
+  }
+  for (const std::size_t at : passed) {
+    kinds.push_back(sound[at]);
+  }
+  ASSERT_EQ(kinds, (Bytes{0xF1, 0xF1, 0xF2, 0xF0}));
+
+  // A block returned before the reader detects damage must still be the
+  // block the writer gave it.
+  const auto read = [&f, &want](const Bytes& bytes) {
+    f.file.Close();
+    f.storage.Put(kPath, bytes);
+    EXPECT_EQ(f.OpenBundle(), BundleStatus::kOk);
+    EXPECT_EQ(f.OpenChapter(0), SegmentStatus::kOk);
+    EXPECT_EQ(f.reader.SeekStart(), SegmentStatus::kOk);
+    for (std::size_t i = 0; i < want.blocks.size(); ++i) {
+      WantBlock got;
+      const SegmentStatus status = f.ReadWholeBlock(got);
+      if (status != SegmentStatus::kOk) {
+        EXPECT_EQ(status, SegmentStatus::kDamaged);
+        return status;
+      }
+      ExpectSameBlock(got, want.blocks[i], i);
+    }
+    WantBlock none;
+    return f.ReadWholeBlock(none);
+  };
+  ASSERT_EQ(read(sound), SegmentStatus::kEnd);
+  for (std::size_t page = 0; page < passed.size(); ++page) {
+    for (std::size_t bit = 0; bit < 32; ++bit) {
+      SCOPED_TRACE("bit " + std::to_string(bit) + " before page " + std::to_string(page));
+      Bytes changed = sound;
+      changed[passed[page] + (bit / 8)] ^= static_cast<std::uint8_t>(1U << (bit % 8));
+      const SegmentStatus status = read(changed);
+      // The last two bytes are the length. Some bits of the first two
+      // bytes have no effect on a reader that skips the page.
+      if (bit >= 16) {
+        EXPECT_EQ(status, SegmentStatus::kDamaged);
+      } else {
+        EXPECT_TRUE(status == SegmentStatus::kDamaged || status == SegmentStatus::kEnd);
+      }
+    }
+  }
+
+  // Six columns in 24 bytes agree as well as two in eight, but the extra
+  // 16 bytes are the whole of the following heading.
+  const std::size_t columns = passed[2];
+  ASSERT_EQ(sound[columns + 1], 2U);
+  ASSERT_EQ(U16(sound, columns + 2), 8U);
+  Bytes changed = sound;
+  changed[columns + 1] = 6;
+  changed[columns + 2] = 24;
+  EXPECT_EQ(read(changed), SegmentStatus::kDamaged);
+}
+
+TEST(SegmentReader, GoesOnWithAnAnchorPageAfterStorageFailsAndLeavesItForAnotherBlock) {
+  SegmentFixture f;
+  f.MakeBundle(1);
+  const std::vector<Op> ops = ChapterOfPages();
+  const Want want = Expected(ops);
+  f.WriteAndCommit(0, ops);
+  ASSERT_EQ(f.OpenChapter(0), SegmentStatus::kOk);
+  ASSERT_EQ(f.reader.FindBlock(2), SegmentStatus::kOk);
+  const SegmentPlace third = f.reader.Place();
+  ASSERT_EQ(f.reader.FindBlock(19), SegmentStatus::kOk);
+  const SegmentPlace before = f.reader.Place();
+  WantBlock got;
+  SegmentBlock block;
+  const auto toThePage = [&] {
+    ASSERT_EQ(f.reader.Seek(before), SegmentStatus::kOk);
+    ASSERT_EQ(f.ReadWholeBlock(got), SegmentStatus::kOk);
+    // The page's first four bytes, which the segment reader has yet to check
+    // against the directory.
+    ASSERT_EQ(f.reader.ReadBlock(block), SegmentStatus::kMore);
+  };
+  toThePage();
+  f.storage.failReads = true;
+  EXPECT_EQ(f.reader.ReadBlock(block), SegmentStatus::kStoreFailed);
+  f.storage.failReads = false;
+  ASSERT_EQ(f.ReadWholeBlock(got), SegmentStatus::kOk);
+  EXPECT_EQ(f.lastBlockIndex, 20U);
+  ExpectSameBlock(got, want.blocks.at(20), 20);
+  // Another block, with the page still to check.
+  toThePage();
+  ASSERT_EQ(f.reader.Seek(third), SegmentStatus::kOk);
+  ASSERT_EQ(f.ReadWholeBlock(got), SegmentStatus::kOk);
+  ExpectSameBlock(got, want.blocks.at(2), 2);
+  toThePage();
+  ASSERT_EQ(f.reader.SeekStart(), SegmentStatus::kOk);
+  ASSERT_EQ(f.ReadWholeBlock(got), SegmentStatus::kOk);
+  ExpectSameBlock(got, want.blocks.at(0), 0);
 }
 
 TEST(SegmentWriter, TreatsABlockThatBeginsBeforeTheLastAsBeginningWhereTheLastDid) {

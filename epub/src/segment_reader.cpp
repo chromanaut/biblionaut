@@ -46,6 +46,11 @@ bool IsPage(std::uint8_t kind) noexcept {
          kind == kSegmentCharactersPage;
 }
 
+bool IsColumnsHead(std::span<const std::uint8_t, kHead> head) noexcept {
+  return head[0] == kSegmentColumnsPage && head[1] >= 2 && head[1] <= kSegmentTableColumns &&
+         Get16(head, 2) == head[1] * kColumnBytes;
+}
+
 StyleLength LengthAt(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
   StyleLength length;
   length.em = static_cast<std::int16_t>(Get16(bytes, at));
@@ -86,6 +91,7 @@ void SegmentReader::Close() noexcept {
   charactersInHand_ = 0;
   indexInHand_ = false;
   inBlock_ = false;
+  anchorPageBytes_ = 0;
   position_ = 0;
   blockIndex_ = 0;
   charactersBefore_ = 0;
@@ -411,8 +417,7 @@ SegmentStatus SegmentReader::LoadColumns(std::uint32_t offset, std::uint32_t che
   }
   const std::size_t columnCount = page[1];
   const std::size_t bytes = Get16(page, 2);
-  if (page[0] != kSegmentColumnsPage || columnCount < 2 || columnCount > kSegmentTableColumns ||
-      bytes != columnCount * kColumnBytes || kHead + bytes > page.size()) {
+  if (!IsColumnsHead(page.first<kHead>()) || kHead + bytes > page.size()) {
     return SegmentStatus::kDamaged;
   }
   const std::span<const std::uint8_t> body = page.subspan(kHead, bytes);
@@ -864,6 +869,7 @@ SegmentStatus SegmentReader::Seek(const SegmentPlace& place) noexcept {
   blockIndex_ = place.block;
   charactersBefore_ = place.charactersBefore;
   inBlock_ = false;
+  anchorPageBytes_ = 0;
   return SegmentStatus::kOk;
 }
 
@@ -875,6 +881,7 @@ SegmentStatus SegmentReader::SeekStart() noexcept {
   blockIndex_ = 0;
   charactersBefore_ = 0;
   inBlock_ = false;
+  anchorPageBytes_ = 0;
   return SegmentStatus::kOk;
 }
 
@@ -886,6 +893,9 @@ SegmentStatus SegmentReader::ReadBlock(SegmentBlock& block) noexcept {
   charactersInHand_ = 0;
   if (blockIndex_ >= blocks_) {
     return SegmentStatus::kEnd;
+  }
+  if (anchorPageBytes_ != 0) {
+    return PassAnchorPage();
   }
   // The directory records another block, so its head must be here.
   std::array<std::uint8_t, kHead> head{};
@@ -901,8 +911,7 @@ SegmentStatus SegmentReader::ReadBlock(SegmentBlock& block) noexcept {
     return SegmentStatus::kDamaged;
   }
   if (IsPage(kind)) {
-    position_ += static_cast<std::uint32_t>(kHead + length);
-    return SegmentStatus::kMore;
+    return PassPage(head);
   }
   if (kind == 0 || kind >= kSegmentIndexPage || length > kBlockStyleMostBytes) {
     return SegmentStatus::kDamaged;
@@ -926,12 +935,81 @@ SegmentStatus SegmentReader::ReadBlock(SegmentBlock& block) noexcept {
   return SegmentStatus::kOk;
 }
 
+SegmentStatus SegmentReader::PassPage(std::span<const std::uint8_t, kHead> head) noexcept {
+  const std::size_t length = Get16(head, 2);
+  bool sound = false;
+  switch (head[0]) {
+    case kSegmentIndexPage:
+      // After every 256 blocks, so it is full where another block follows it.
+      sound = !inBlock_ && length == kSegmentBlocksInPage * kIndexRecord;
+      break;
+    case kSegmentColumnsPage: {
+      if (inBlock_ || tables_ == 0 || !IsColumnsHead(head)) {
+        break;
+      }
+      // The count and the length can both be wrong. The tables' entries are
+      // in page order and give the offset and checksum of the columns alone.
+      const std::uint32_t begin = position_ + static_cast<std::uint32_t>(kHead);
+      const auto entries = std::span(tableEntries_).first(tables_ * kTableEntry);
+      const std::size_t number = LastAtOrBefore(entries, tables_, kTableEntry, 4, begin);
+      const auto entry = entries.subspan(number * kTableEntry, kTableEntry);
+      if (Get32(entry, 4) != begin) {
+        break;
+      }
+      const auto body = page_.first(length);
+      if (!ReadAt(begin, body)) {
+        return SegmentStatus::kStoreFailed;
+      }
+      sound = core::Crc32(body) == Get32(entry, 8);
+      break;
+    }
+    case kSegmentAnchorPage:
+      // As long as its ids are, which only the directory records. The next call
+      // reads that, so that no call requests more than it may.
+      if (length != 0 && anchorPages_ != 0) {
+        anchorPageBytes_ = static_cast<std::uint32_t>(length);
+        return SegmentStatus::kMore;
+      }
+      break;
+    default:  // The page of characters, which comes after every block.
+      break;
+  }
+  if (!sound) {
+    inBlock_ = false;
+    return SegmentStatus::kDamaged;
+  }
+  position_ += static_cast<std::uint32_t>(kHead + length);
+  return SegmentStatus::kMore;
+}
+
+SegmentStatus SegmentReader::PassAnchorPage() noexcept {
+  static_assert(kSegmentAnchorPages * kPageEntry <= kPage);
+  const std::uint32_t begin = position_ + static_cast<std::uint32_t>(kHead);
+  const std::span<std::uint8_t> entries = page_.first(anchorPages_ * kPageEntry);
+  const std::size_t at = kDirectoryHead + (indexPages_ * kPageEntry);
+  if (!ReadAt(directoryOffset_ + static_cast<std::uint32_t>(at), entries)) {
+    return SegmentStatus::kStoreFailed;
+  }
+  // The entries are in the order in which the pages lie in the segment.
+  const std::size_t number = LastAtOrBefore(entries, anchorPages_, kPageEntry, 0, begin);
+  if (Get32(entries, number * kPageEntry) != begin || Get16(entries, (number * kPageEntry) + 4) != anchorPageBytes_) {
+    inBlock_ = false;
+    return SegmentStatus::kDamaged;
+  }
+  position_ = begin + anchorPageBytes_;
+  anchorPageBytes_ = 0;
+  return SegmentStatus::kMore;
+}
+
 SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
   if (!open_ || job_ != Job::kNone || !inBlock_) {
     return SegmentStatus::kMisused;
   }
   anchorsBytes_ = 0;
   charactersInHand_ = 0;
+  if (anchorPageBytes_ != 0) {
+    return PassAnchorPage();
+  }
   std::array<std::uint8_t, kHead> head{};
   if (std::uint64_t{position_} + kHead > directoryOffset_) {
     inBlock_ = false;
@@ -947,8 +1025,7 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
     return SegmentStatus::kDamaged;
   }
   if (IsPage(kind)) {
-    position_ += static_cast<std::uint32_t>(kHead + length);
-    return SegmentStatus::kMore;
+    return PassPage(head);
   }
   if (kind == 0 || kind >= kSegmentIndexPage || length > kSegmentMostItem) {
     inBlock_ = false;

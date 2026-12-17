@@ -29,7 +29,6 @@ import html.entities
 import random
 import re
 import shutil
-import subprocess
 import sys
 import unicodedata
 import xml.parsers.expat
@@ -47,8 +46,8 @@ import css_tool  # noqa: E402
 import sheets_tool  # noqa: E402
 import styles_tool  # noqa: E402
 from blocks_tool import blockish, name_of  # noqa: E402
-from css_tool import Failure, expect  # noqa: E402
 from styles_tool import ALIGNS, BITS, MARKERS  # noqa: E402
+from support import Failure, expect, run  # noqa: E402
 
 BLANK = " \t\n\r\f"
 FAMILIES = ("unset", "serif", "sans", "mono", "script", "other")
@@ -1467,8 +1466,8 @@ def cut_short(document: bytes, rng: random.Random) -> tuple[bytes, bytes, int]:
     return wrong, document[:at] + CLOSING, parser.ErrorByteIndex
 
 
-def run(*command: str) -> list[str]:
-    result = subprocess.run(command, capture_output=True, check=False)
+def bundle_lines(*command: object) -> list[str]:
+    result = run(*command)
     expect(result.returncode == 0, f"{command[1:]} exited with {result.returncode}: {result.stderr[-300:]!r}")
     expect(result.stdout.endswith(b"\n"), f"{command[1:]}: the last line has no line end")
     return result.stdout.decode("latin-1").split("\n")[:-1]
@@ -1584,8 +1583,8 @@ def main() -> int:
         sheets_tool.write_book(book, files, rng)
 
         bundle = work / "book.bundle"
-        run(tool, "make", str(book), str(bundle), "--written", "1795000000")
-        said = run(tool, "import", str(book), str(bundle), "all")
+        bundle_lines(tool, "make", book, bundle, "--written", 1_795_000_000)
+        said = bundle_lines(tool, "import", book, bundle, "all")
         expect(len(said) == len(spine) + 1 and said[-1].startswith("memory "),
                f"bn-bundle import printed {len(said)} lines for {len(spine)} chapters")
 
@@ -1627,7 +1626,7 @@ def main() -> int:
             expect((state, figures["reason"]) == (("whole", "none") if where is None else ("cut-short", "not-XML")),
                    f"{what}: {said[number]!r}")
 
-            got = [line for line in run(tool, "chapter", str(bundle), str(number)) if not line.startswith("#")]
+            got = [line for line in bundle_lines(tool, "chapter", bundle, number) if not line.startswith("#")]
             for at, (mine, theirs) in enumerate(zip(got, expected)):
                 if mine != theirs:
                     raise Failure(f"{what}: line {at + 1} is {mine!r}, and the second computation has {theirs!r}; "
@@ -1690,7 +1689,7 @@ def main() -> int:
         # The documents made at random have pictures alone on their lines too, among elements of every kind.
         expect(on_lines >= 40, f"the documents made at random have {on_lines} pictures alone on their lines")
         alone = work / "alone.bundle"
-        run(tool, "make", str(book), str(alone), "--written", "1795000000")
+        bundle_lines(tool, "make", book, alone, "--written", 1_795_000_000)
         number = spine.index(b"text/written.xhtml")
         # How many steps the import took depends on what the importer read of the book's sheets before it, which is
         # nothing here.
@@ -1698,16 +1697,42 @@ def main() -> int:
             return " ".join(word for word in line.split(" ") if not word.startswith("steps="))
 
         for _ in range(2):
-            again = run(tool, "import", str(book), str(alone), str(number))
+            again = bundle_lines(tool, "import", book, alone, number)
             expect(but_steps(again[0]) == but_steps(said[number]),
                    f"imported alone: {again[0]!r}; with the others: {said[number]!r}")
-            expect(run(tool, "chapter", str(alone), str(number)) == run(tool, "chapter", str(bundle), str(number)),
+            expect(bundle_lines(tool, "chapter", alone, number) == bundle_lines(tool, "chapter", bundle, number),
                    "a chapter imported alone differs from the same chapter imported among the others")
+
+        # With a table of rules too small for the book's sheets, the importer keeps the rules that each chapter can
+        # use, and the chapters are the same: the whole bundle, byte for byte, where no chapter needs more than the
+        # table holds. A chapter that does counts the rules it lost.
+        rules_used = int(re.search(r" rules_used=(\d+) ", said[-1]).group(1))
+        few = work / "few-rules.bundle"
+        for size, at_least in ((rules_used - 1, 1), (rules_used * 2 // 3, 20)):
+            bundle_lines(tool, "make", book, few, "--written", 1_795_000_000)
+            chosen = bundle_lines(tool, "import", book, few, "all", "--rules", size)
+            counted = [figures_of(line)[2] for line in chosen[:-1]]
+            lost = [at for at, figures in enumerate(counted) if figures["rules_left_out"] != "0"]
+            chose = sum(figures["rules_chosen"] == "1" for figures in counted)
+            expect(chose >= at_least and len(lost) * 4 <= chose,
+                   f"with {size} bytes for the rules, {chose} chapters have only theirs, and {len(lost)} lost some")
+            expect(lost or few.read_bytes() == bundle.read_bytes(),
+                   f"with {size} bytes for the rules, and not {rules_used}, the bundle differs")
+            imported = [at for at, line in enumerate(said[:-1]) if figures_of(line)[1] in ("whole", "cut-short")]
+            for at in imported:
+                expect(at in lost or
+                       bundle_lines(tool, "chapter", few, at) == bundle_lines(tool, "chapter", bundle, at),
+                       f"with {size} bytes for the rules, and not {rules_used}, chapter {at} differs")
+        none = bundle_lines(tool, "import", book, few, number, "--rules", 40)
+        expect(int(figures_of(none[0])[2]["rules_left_out"]) > 0, f"with 40 bytes for the rules: {none[0]!r}")
+        for bad in ("0", "x", "65536", ""):
+            expect(run(tool, "import", book, few, "all", "--rules", bad).returncode == 2,
+                   f"bn-bundle import accepts --rules {bad!r}")
         for bad in ("9999", "x", "-1", ""):
-            expect(subprocess.run([tool, "import", str(book), str(alone), bad], capture_output=True,
-                                  check=False).returncode == 1, f"bn-bundle import accepts the chapter {bad!r}")
-        expect(subprocess.run([tool, "import", str(work / "no-such.epub"), str(alone), "all"], capture_output=True,
-                              check=False).returncode == 1, "bn-bundle import accepts a missing book")
+            expect(run(tool, "import", book, alone, bad).returncode == 1,
+                   f"bn-bundle import accepts the chapter {bad!r}")
+        expect(run(tool, "import", work / "no-such.epub", alone, "all").returncode == 1,
+               "bn-bundle import accepts a missing book")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1

@@ -20,12 +20,12 @@ These are the limits that change what a reader sees most, the most visible first
 2. **The viewer draws no SVG drawing, and no picture that shares its line with text** ([Pictures](#pictures)).
 3. **The Books list shows 64 books** ([The card and its books](#the-card-and-its-books)).
    The others are missing from the list, and nothing on the screen says so.
-4. **A book's style rules have 24 KB without PSRAM** ([Style sheets](#style-sheets)).
-   Past that, the book loses its last rules, which are the ones that CSS lets win, and nothing reports it.
-5. **A chapter's pages are numbered up to 1,024** ([Pages and the menu](#pages-and-the-menu)), which a long chapter exceeds at the largest text size.
-6. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
-7. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
+4. **A chapter's pages are numbered up to 1,024** ([Pages and the menu](#pages-and-the-menu)), which a long chapter exceeds at the largest text size.
+5. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
+6. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
    The chapter ends at the first mistake, with a note.
+7. **A chapter can use about 470 style rules without PSRAM** ([Style sheets](#style-sheets)).
+   Past that, it loses its last rules, which are the ones that CSS lets win.
 8. **Without PSRAM, a book has at most 2,107 distinct chapters**, or fewer where it has many other files ([A book](#a-book)).
    The device does not open a larger book.
 
@@ -45,9 +45,9 @@ The viewer shows a note in these cases only:
 The rest leave one of these traces:
 
 - **A line in the diagnostic stream**: books past the 64th, a picture that is not shown and why, pictures past a page's eighth, glyphs past a page's list, and a chapter with too many pages to count.
-- **The count of things left out in the chapter's record** ([Importing a chapter](chapter-import.md)), which `bn-bundle import` prints as `left_out`: ids, pictures' sizes, tables, languages, and elements nested too deeply.
-- **Nothing in the viewer**: style rules and style sheets that had no room.
-  The import check logs the rules left out, and `bn-css sheets --dropped` lists the sheets.
+- **The count of things left out in the chapter's record** ([Importing a chapter](chapter-import.md)), which `bn-bundle import` prints as `left_out`: ids, pictures' sizes, tables, languages, elements nested too deeply, and style rules that the chapter can use and that had no room.
+- **Nothing in the viewer**: style sheets that had no room.
+  `bn-css sheets --dropped` lists them.
 
 ## The card and its books
 
@@ -119,15 +119,17 @@ Its length in itself has no limit short of a bundle's 4 GB.
 ## Style sheets
 
 The importer reads the sheets that a chapter names, and keeps the rules of every sheet that it has read for the book in one table ([A document's style sheets](document-sheets.md), [The rules table and the cascade](css-cascade.md)).
+Where a book has more rules than the table has room for, the importer keeps, for each chapter, only the rules that the chapter can use ([Importing a chapter](chapter-import.md#more-rules-than-the-table-has-room-for)).
+So the size of a book's sheets has no limit of its own.
 
 | What | At most | Past it | Set by |
 |---|---|---|---|
-| Memory for the rules | 24,576 bytes; 65,535 with PSRAM | The table leaves out each rule that does not fit | `MemoryBudget::rulesBytes`, `CssRules::kMaxBytes` |
-| Conditions that selectors test on the elements around | 255 | The rule is left out | `CssRules::kMaxNodes` |
+| Memory for the rules that a chapter can use | 24,576 bytes; 65,535 with PSRAM | The table leaves out each rule that does not fit | `MemoryBudget::rulesBytes`, `CssRules::kMaxBytes` |
+| Conditions that those rules test on the elements around | 255 | The rule is left out | `CssRules::kMaxNodes` |
 | Sheets that a document links | 8 | The later sheets are not read | `DocumentSheets::kMaxLinks` |
-| Sheets in a book | 64 | The same | `DocumentSheets::kMaxSheets` |
+| Sheets that a document requests, with their imports | 64 | The same | `DocumentSheets::kMaxSheets` |
 | The sheets' paths, together | 2,048 bytes | The same | `DocumentSheets::kNamesBytes` |
-| `@import` | 4 levels deep, 64 in a book | The same | `DocumentSheets::kMaxDepth`, `kMaxImports` |
+| `@import` | 4 levels deep, 64 in a document's sheets | The same | `DocumentSheets::kMaxDepth`, `kMaxImports` |
 | `<style>` text in a document | 4,096 bytes | The `<style>` is not read | `DocumentSheets::kStyleBytes` |
 | A selector list | 1,024 bytes | The rule is dropped | `CssReader::kMaxPrelude` |
 | A declaration | 512 bytes | It is dropped | `CssReader::kMaxDeclaration` |
@@ -135,8 +137,9 @@ The importer reads the sheets that a chapter names, and keeps the rules of every
 | Classes of one element | 16 | The later ones match no rule | `CssCascade::kMaxClasses` |
 
 - **The table of rules** holds about 470 rules in 24 KB, where each rule has one selector, a class of its own, and six declarations once its shorthands are expanded (measured on the desktop).
-  In a made-up book with 600 such rules, the paragraph that the last rule styles has no style.
   The largest table in `corpus/` is 4,933 bytes, but nearly all of those books are in the public domain, and a publisher's style sheet can be much larger.
+  Such a sheet is often a template, of which each chapter uses a few dozen rules.
+- **A book whose rules do not fit takes longer to import**, because the importer reads each chapter twice and its sheets again for each chapter.
 - **The viewer also limits what a book's styles may do**: a margin to 15% of the page's width on each side, the space between blocks to a quarter of its height, and others ([The face setting](face-setting.md#a-books-spacing-on-a-small-page)).
   Those limits are choices about small pages, not room that runs out.
 

@@ -36,6 +36,11 @@ import zipfile
 import zlib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+from support import Failure, expect  # noqa: E402
+
 SPACE = " \t\n\r\f"
 MAX_PRELUDE = 1024
 MAX_DECLARATION = 512
@@ -44,15 +49,6 @@ MAX_CLASSES = 12
 MAX_ATTRIBUTES = 8
 MAX_NUMBER = 100_000_000
 MOST_DROPPED_TEXT = 80
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
 
 
 # ---- The second reading. It handles text as str with one character to a

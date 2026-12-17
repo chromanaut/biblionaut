@@ -436,6 +436,7 @@ void CssRules::OnRuleBegin() noexcept {
   ruleSelectors_ = 0;
   ruleStyles_ = false;
   ruleGenerates_ = false;
+  ruleOffered_ = false;
   settings_ = {};
   if (!Fits(kRuleBytes)) {
     LeaveOut(LeftOut::kRoom);
@@ -447,6 +448,7 @@ void CssRules::OnRuleBegin() noexcept {
 }
 
 void CssRules::OnSelector(const CssSelector& selector) noexcept {
+  ruleOffered_ = true;
   if (!inRule_ || leftOut_ != LeftOut::kNo || selector.compounds.empty() ||
       selector.compounds.size() > CssReader::kMaxCompounds) {
     return;
@@ -584,7 +586,7 @@ void CssRules::OnRuleEnd() noexcept {
     // The table does not keep a rule with no selector that it could keep,
     // or one that sets nothing that the cascade reads, and does not count
     // either as left out.
-    if (leftOut_ == LeftOut::kRoom) {
+    if (leftOut_ == LeftOut::kRoom && ruleOffered_) {
       ++leftOutForRoom_;
       cssRulesLeftOut.Add();
     } else if (leftOut_ == LeftOut::kNodes) {

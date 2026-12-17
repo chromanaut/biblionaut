@@ -12,6 +12,7 @@
 #include "epub/book_path.h"
 #include "epub/css.h"
 #include "epub/css_rules.h"
+#include "epub/document_names.h"
 #include "epub/xml.h"
 
 // Finds the style sheets that a document requests.
@@ -100,6 +101,19 @@
 // Alternatively, the caller opens the document and passes it in (Begin()
 // with a source), and DocumentSheets then opens only the sheets by their
 // paths, each once per book.
+//
+// The table can have no room for all the rules of a book's sheets. It then
+// leaves out the rules that come last, which are the ones that CSS lets win.
+// Overflowed() tells the caller, which can read the document's names
+// (DocumentNames) and begin the document again with them. DocumentSheets then
+// forgets every sheet, reads those that this document requests, and passes the
+// table only the selectors that may match something in the document. The list
+// and the styles that come of it are those of a table with room for
+// everything, unless even the rules that the document can use do not fit. The
+// same holds where the book has more sheets or imports, or longer names for
+// them, than DocumentSheets has room for: forgetting the sheets of the book's
+// other documents makes the room. Such a book's sheets are read again for each
+// document, since each has names of its own.
 //
 // DocumentSheets does its work one step at a time (Step()). A step does one
 // step of opening a file of the book (BookFiles::StepOpen()), or has the XML
@@ -239,6 +253,13 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   // Begin().
   void Begin(std::string_view path, core::ByteSource& source) noexcept;
 
+  // The same, for a document whose names the caller has read into `names`,
+  // which must stay alive and unchanged until the search is over. Forgets every
+  // sheet of the book, and keeps only the rules that the document can use (see
+  // above). Any Begin() after this one forgets the sheets again, because the
+  // table lacks rules that another document could use.
+  void Begin(std::string_view path, core::ByteSource& source, const DocumentNames& names) noexcept;
+
   // Does the next step. Returns true if there is more to do, false once
   // the document has its list or could not be opened: Status() reports which.
   [[nodiscard]] bool Step() noexcept;
@@ -262,10 +283,20 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   // rules.
   bool HasOwnStyle() const noexcept { return ownStyle_; }
 
+  // Whether the book has had more than there is room for since BeginBook(): the
+  // table left out a rule, or DocumentSheets a sheet or an import. It can become
+  // true at any step, and the caller need not finish the search before it
+  // begins the document again with its names.
+  bool Overflowed() const noexcept { return overflowed_ || RulesLeftOut() != 0; }
+  // How many rules the table has left out of the sheets that it holds. After a
+  // search with a document's names, that is how many the document could have
+  // used.
+  std::uint32_t RulesLeftOut() const noexcept { return rules_.LeftOutForRoom() + rules_.LeftOutForNodes(); }
+
   // How many things of each kind were left out since BeginBook().
   std::uint32_t LeftOut(SheetLeftOut what) const noexcept { return leftOut_[std::to_underlying(what)]; }
-  // How many of the book's sheets DocumentSheets has read into the table,
-  // and how many bytes of `names` are in use.
+  // How many of the book's sheets DocumentSheets has read into the table and
+  // not forgotten, and how many bytes of `names` are in use.
   std::size_t SheetsRead() const noexcept { return sheetsRead_; }
   std::size_t NamesBytes() const noexcept { return namesUsed_; }
 
@@ -317,6 +348,9 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   void OnImport(std::string_view url) noexcept override;
   void OnDropped(CssDropped dropped, std::string_view text) noexcept override;
 
+  // Forgets every sheet, and clears the table. Keeps the counts, and whether
+  // the book has had more than there is room for.
+  void ForgetSheets() noexcept;
   void Link(const XmlAttributes& attributes) noexcept;
   void StepHead() noexcept;
   void StepWalk() noexcept;
@@ -367,6 +401,13 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   std::array<std::uint8_t, kMaxImports> imports_{};
   std::size_t imported_ = 0;
   std::array<std::uint32_t, kSheetLeftOutKinds> leftOut_{};
+
+  // Whether the book has had more than there is room for, apart from what the
+  // table counts; whether the table holds only the rules that one document can
+  // use; and that document's names, while its sheets are being read.
+  bool overflowed_ = false;
+  bool chosen_ = false;
+  const DocumentNames* chooses_ = nullptr;
 
   // The current document: its folder, what its head named, and its list.
   std::array<char, kMaxBookPath> document_{};

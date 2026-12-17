@@ -49,13 +49,16 @@ import difflib
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPOSITORY / "tests" / "e2e"))
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+from support import Failure, run_check  # noqa: E402  (found through the path set just above)
+
 CORPUS = REPOSITORY / "corpus"
 BASELINE = REPOSITORY / "tests" / "corpus-costs.txt"
 REWRITE = "tools/check-costs.py --rewrite"
@@ -72,14 +75,12 @@ FEW = (
     "idpf-epub3-samples/svg-in-spine.epub",  # No chapter of text: its pages are drawings.
     "standard-ebooks/william-shakespeare_hamlet.epub",  # A play: many short blocks.
 )
-# How long a check may take, in seconds, before the script abandons the run.
-LIMIT = 900
+# How the script runs each check: for this many seconds at the most, and
+# with the loop's turns back to back, because nothing that the checks count
+# depends on how long the loop waits between turns.
+HOW = {"seconds": 900, "BN_DISPLAY_SPEED": 20, "BN_TURN_PAUSE_MS": 0}
 # The most differing lines that the script shows when the run fails.
 MOST_SHOWN = 60
-
-
-class Failure(Exception):
-    pass
 
 
 def tool(given: str | None, build: str | None, part: str, name: str) -> Path | None:
@@ -91,48 +92,6 @@ def tool(given: str | None, build: str | None, part: str, name: str) -> Path | N
         if found.is_file():
             return found.resolve()
     return None
-
-
-def run_check(app: Path, trace: Path, card: Path, capture: Path, variable: str, last: str,
-              more: dict[str, str]) -> list[str]:
-    """Runs one check in the desktop application until it logs its last line, and returns the lines it logged."""
-    capture.unlink(missing_ok=True)
-    # The turns run back to back: nothing that the checks count depends on
-    # how long the loop waits between turns.
-    environment = dict(os.environ, BN_SERIAL_OUT=str(capture), BN_STORAGE=str(card), BN_DISPLAY_SPEED="20",
-                       BN_TURN_PAUSE_MS="0", **more)
-    for other in ("BN_STORAGE_CHECK", "BN_BOOK_CHECK", "BN_BOOK_CHECK_BRIEF", "BN_LAYOUT_CHECK", "BN_PAGES_CHECK",
-                  "BN_IMPORT_CHECK", "BN_IMPORT_CHECK_FOLDER", "BN_DRAWINGS", "BN_TEXT", "BN_BOOK", "BN_POWER_CHECK",
-                  "BN_INPUT"):
-        if other not in more:
-            environment.pop(other, None)
-    environment[variable] = "1"
-    application = subprocess.Popen([str(app), "--run-ms", str(LIMIT * 1000)], env=environment,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    began = time.monotonic()
-    said_its_last = False
-    try:
-        while application.poll() is None and time.monotonic() - began < LIMIT + 30:
-            if capture.exists() and last.encode() in capture.read_bytes():
-                said_its_last = True
-                break
-            time.sleep(0.1)
-    finally:
-        if application.poll() is None:
-            application.terminate()
-        errors = application.communicate()[1]
-    if not said_its_last:
-        raise Failure(f"{variable}: the check had not logged its last line after {time.monotonic() - began:.0f} s; "
-                      f"the application exited with {application.returncode}: {errors[-400:]!r}")
-    decoded = subprocess.run([str(trace), str(capture)], capture_output=True, check=False)
-    if decoded.returncode != 0:
-        raise Failure(f"bn-trace exited with {decoded.returncode}: {decoded.stderr[-400:]!r}")
-    lines = []
-    for line in decoded.stdout.decode("utf-8", "replace").splitlines():
-        match = re.match(r"\[\s*[\d.]+\] log  (.*)$", line)
-        if match:
-            lines.append(match.group(1))
-    return lines
 
 
 # The card's work as the checks report it, with the times removed:
@@ -302,13 +261,13 @@ def costs(app: Path, trace: Path, work: Path, books: list[str]) -> list[str]:
         (card_folder / "books" / place).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(CORPUS / place, card_folder / "books" / place)
 
-    imported = run_check(app, trace, card_folder, work / "import.bin", "BN_IMPORT_CHECK",
-                         "import check: the longest step: ", {"BN_IMPORT_CHECK_FOLDER": "/.biblionaut/bundles"})
+    imported = run_check(app, trace, work / "import.bin", "import check: the longest step: ", BN_STORAGE=card_folder,
+                         BN_IMPORT_CHECK=1, BN_IMPORT_CHECK_FOLDER="/.biblionaut/bundles", **HOW)
     if "import check: passed." not in imported:
         raise Failure("the import check did not pass:\n" + "\n".join(imported[-20:]))
     run, by_book, bundles = import_lines(imported)
-    set_in_pages = run_check(app, trace, card_folder, work / "pages.bin", "BN_PAGES_CHECK",
-                             "pages check: the longest step: ", {})
+    set_in_pages = run_check(app, trace, work / "pages.bin", "pages check: the longest step: ", BN_STORAGE=card_folder,
+                             BN_PAGES_CHECK=1, **HOW)
     if "pages check: passed." not in set_in_pages:
         raise Failure("the pages check did not pass:\n" + "\n".join(set_in_pages[-20:]))
     pages_run, pages_by_book = pages_lines(set_in_pages, bundles)

@@ -63,7 +63,7 @@ sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests'
 
 import epub_tool  # noqa: E402  (found through the path set just above)
 import segment_tool  # noqa: E402
-from epub_tool import Failure, expect  # noqa: E402
+from support import Failure, expect, run  # noqa: E402
 
 PICTURE = 0x1A  # The byte that stands for a picture among a block's characters.
 TEXT_SIZE = 16
@@ -435,10 +435,6 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
 
 
 # ---- What bn-pages prints ----
-
-def run(tool: str, *arguments) -> subprocess.CompletedProcess:
-    return subprocess.run([tool, *[str(argument) for argument in arguments]], capture_output=True, check=False)
-
 
 def unescaped(text: bytes) -> bytes:
     out = bytearray()

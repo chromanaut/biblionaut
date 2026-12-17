@@ -13,6 +13,7 @@
 #include "epub/bundle.h"
 #include "epub/css_rules.h"
 #include "epub/document_blocks.h"
+#include "epub/document_names.h"
 #include "epub/document_sheets.h"
 #include "epub/import_reason.h"
 #include "epub/import_sources.h"
@@ -25,7 +26,7 @@
 // Importing a chapter: the importer turns a document of a book into a chapter's
 // segment (segment.h) at the end of the book's bundle.
 //
-// The importer reads the document twice from its start. First a DocumentSheets
+// The importer normally opens the document twice. First a DocumentSheets
 // reads its head, to find the style sheets the document requests. Then the
 // importer reads all of it, with a cascade over those sheets and a
 // DocumentBlocks, which reports where each block of text begins and ends and
@@ -190,7 +191,9 @@
 // the importer cannot read it from the book, the chapter is cut short. The
 // importer keeps what came before the failure, as far as the parser reported
 // it; the parser reads a document a piece at a time. If the importer could read
-// none of the document, it refuses the chapter.
+// none of the document, it refuses the chapter. If the source failed while
+// reading the names, the importer can keep only a chapter that ends at the
+// same read failure. Names beyond that point may change which rules apply.
 //
 // The chapter's record counts as left out what the writer could not keep, a
 // character name that names no character, white space that there was no room to
@@ -253,11 +256,13 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // (epub/document_blocks.h); 10 when `position: relative` raised or lowered
 // text, as normalize.css does a `sup` and a `sub` (epub/style_stack.h); 11
 // when the importer wrote text in the case that CSS `text-transform` asks for
-// (epub/text_caser.h); and it is 12 since a path names a file whose name
-// differs from it only in the case of ASCII letters (epub/book_path.h,
-// PathHash()), so that the importer finds style sheets it did not find before,
-// and a sheet can hide paragraphs and change their text.
-inline constexpr std::uint16_t kImportTextRules = 12;
+// (epub/text_caser.h); 12 when a path named a file whose name differs from it
+// only in the case of ASCII letters (epub/book_path.h, PathHash()), so that the
+// importer found style sheets it did not find before, and a sheet can hide
+// paragraphs and change their text; and it is 13 since a chapter of a book
+// whose rules are more than the table holds has the rules that it can use
+// (epub/document_names.h), which can do the same.
+inline constexpr std::uint16_t kImportTextRules = 13;
 inline constexpr std::uint16_t kImportVersion = 15;
 
 // The record of a document of the spine that the importer does not import at
@@ -287,6 +292,15 @@ inline constexpr std::uint16_t kImportVersion = 15;
 // The caller provides the importer's memory: kWorkBytes, and kCharacterSetBytes
 // more if the segment writer is to keep which characters the text uses
 // (SegmentWriter). None of it grows with the chapter or with a paragraph.
+//
+// Where the table has no room for all of the book's rules, the importer reads
+// the document once more, before its sheets, for the names that it uses
+// (DocumentNames). It then has the finder read the sheets that the document
+// requests again, and keep only the rules that those names can match
+// (DocumentSheets::Begin()). So the chapter is the one that a table with room
+// for every rule would give, unless even the rules that it can use do not fit.
+// The importer does the same from the start for each chapter of the book after
+// that one.
 //
 // One Step() does one of these things, never two: it opens the document, runs
 // one step of the sheet finder, or has the parser read one piece of the
@@ -430,11 +444,17 @@ class ChapterImporter final : private XmlHandler {
   // Whether the importer read the document a second time, to number the items
   // of a reversed list from their count.
   bool ReadAgain() const noexcept { return readAgain_; }
+  // Whether the importer kept only the rules that the document can use, because
+  // the table had no room for all of the book's; and how many rules the table
+  // had no room for even so, which count among what was left out of the chapter.
+  bool ChoseRules() const noexcept { return namesRead_; }
+  std::uint32_t RulesLeftOut() const noexcept { return rulesLeftOut_; }
 
  private:
   enum class Stage : std::uint8_t {
     kIdle,
     kSheets,     // Finding the document's sheets.
+    kNames,      // Reading the document for the names that it uses, before its sheets are found again.
     kOpen,       // Opening the document again, to read all of it.
     kDocument,   // Reading the document.
     kEndBlocks,  // Ending the blocks: the writer's last pages.
@@ -716,6 +736,7 @@ class ChapterImporter final : private XmlHandler {
   bool Wrote(SegmentStatus status) noexcept;
   bool End(ImportStatus status) noexcept;
   bool StepSheets() noexcept;
+  bool StepNames() noexcept;
   bool StepOpen() noexcept;
   bool StepDocument() noexcept;
   bool StepEndBlocks() noexcept;
@@ -737,6 +758,9 @@ class ChapterImporter final : private XmlHandler {
   MarkComposer composer_;
   TextCaser caser_;
   SegmentWriter writer_;
+  // The names that the document uses, in the writer's memory, which the writer
+  // does not use until the sheets are found.
+  DocumentNames names_;
 
   ChapterDocument* document_ = nullptr;
   DocumentSheets* sheets_ = nullptr;
@@ -746,8 +770,13 @@ class ChapterImporter final : private XmlHandler {
 
   Stage stage_ = Stage::kIdle;
   std::uint32_t began_ = 0;   // When Begin() was called, for the trace.
-  bool sheetsBegun_ = false;  // The document has been opened for its head.
-  bool readAgain_ = false;    // The importer reads the document a second time (DocumentBlocks::NeedsAgain()).
+  bool sheetsBegun_ = false;  // The document has been opened for its head,
+  bool namesBegun_ = false;   // or for its names,
+  bool namesRead_ = false;    // which the importer has read.
+  bool namesFailed_ = false;  // If the source failed then, namesEnd_ records where.
+  std::uint32_t namesEnd_ = 0;
+  std::uint32_t rulesLeftOut_ = 0;
+  bool readAgain_ = false;  // The importer reads the document a second time (DocumentBlocks::NeedsAgain()).
   ImportStatus status_ = ImportStatus::kMisused;
   ImportReason reason_ = ImportReason::kNone;
   ChapterState state_ = ChapterState::kWhole;

@@ -54,6 +54,7 @@
   Whatever bytes the document holds, parsing ends with a status.
   The parser rejects a document that is not XML, with expat's error number and the line the error is on.
   By then the parser has already reported everything it found before the error.
+  If a read fails, `ByteOffset()` counts the bytes passed to expat before that read, after shortening long tokens.
 - **The parser does not expand entities.**
   The five entities that every XML document has (`&amp;` and the rest) and numeric character references (`&#160;`) come out as text.
   If the document names a DTD, as XHTML with a `PUBLIC` doctype does, the parser reports an HTML entity such as `&nbsp;` to the handler by name.

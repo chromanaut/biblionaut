@@ -77,7 +77,10 @@ struct CssStyle {
 //
 // If a rule does not fit, the table leaves out the whole rule and counts
 // it, and the rules before it stay unchanged. It does the same with a rule
-// that would push the table past kMaxNodes (below).
+// that would push the table past kMaxNodes (below). It does not count a rule
+// for which the caller reports no selector, since no element could use it: a
+// caller that knows which selectors a document can use withholds the others
+// (DocumentSheets, epub/document_sheets.h).
 //
 // Used by one task at a time.
 class CssRules final : public CssHandler {
@@ -209,6 +212,7 @@ class CssRules final : public CssHandler {
   // whether it has one for a `::before` or an `::after`.
   bool ruleStyles_ = false;
   bool ruleGenerates_ = false;
+  bool ruleOffered_ = false;  // The caller has reported a selector of the rule.
   LeftOut leftOut_ = LeftOut::kNo;
   Place ruleStart_;
   std::uint8_t sheet_ = 0;

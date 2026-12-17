@@ -25,12 +25,9 @@ usage: pages_check.py APP BN_TRACE BN_PAGES BN_BUNDLE BUILT_IN_TABLE WORK_DIR
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
-import subprocess
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -38,52 +35,14 @@ sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests'
 
 import epub_tool  # noqa: E402  (found through the path set just above)
 import segment_tool  # noqa: E402
-from epub_tool import Failure, expect  # noqa: E402
+from support import Failure, expect, run, run_check  # noqa: E402
 
 WAYS = ("down", "up", "entered")
 
 
-def run(command: list, **more) -> subprocess.CompletedProcess:
-    return subprocess.run([str(part) for part in command], capture_output=True, check=False, **more)
-
-
-def log_lines(trace_tool: Path, capture: Path) -> list[str]:
-    result = run([trace_tool, capture])
-    expect(result.returncode == 0, f"bn-trace exited with {result.returncode} and printed {result.stderr!r}")
-    lines = []
-    for line in result.stdout.decode("utf-8", "replace").splitlines():
-        match = re.match(r"\[\s*[\d.]+\] log  (.*)$", line)
-        if match:
-            lines.append(match.group(1))
-    return lines
-
-
-def run_check(app: Path, trace_tool: Path, card: Path, capture: Path) -> list[str]:
-    """Runs the check until it has logged its last line, which this function looks for in what the application has
-    sent so far, and for no longer than ten minutes."""
-    capture.unlink(missing_ok=True)
-    environment = dict(os.environ, BN_SERIAL_OUT=str(capture), BN_STORAGE=str(card), BN_PAGES_CHECK="1",
-                       BN_DISPLAY_SPEED="20")
-    for other in ("BN_STORAGE_CHECK", "BN_BOOK_CHECK", "BN_BOOK_CHECK_BRIEF", "BN_LAYOUT_CHECK"):
-        environment.pop(other, None)
-    limit = 600
-    application = subprocess.Popen([str(app), "--run-ms", str(limit * 1000)], env=environment,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    began = time.monotonic()
-    said_its_last = False
-    try:
-        while application.poll() is None and time.monotonic() - began < limit + 30:
-            if capture.exists() and b"pages check: the longest step: " in capture.read_bytes():
-                said_its_last = True
-                break
-            time.sleep(0.1)
-    finally:
-        if application.poll() is None:
-            application.terminate()
-        errors = application.communicate()[1]
-    expect(said_its_last, f"the pages check had not logged its last line after {time.monotonic() - began:.0f} s; the "
-           f"application exited with {application.returncode} and printed {errors!r}")
-    return log_lines(trace_tool, capture)
+def run_pages_check(app: Path, trace_tool: Path, card: Path, capture: Path) -> list[str]:
+    return run_check(app, trace_tool, capture, "pages check: the longest step: ", BN_STORAGE=card, BN_PAGES_CHECK=1,
+                     BN_DISPLAY_SPEED=20)
 
 
 def said_of_bundles(lines: list[str]) -> dict[str, dict]:
@@ -117,7 +76,7 @@ def said_of_bundles(lines: list[str]) -> dict[str, dict]:
 
 def figures_of(pages_tool: Path, bundle: Path, table: Path) -> dict:
     """What bn-pages figures prints for the bundle, in the check's terms."""
-    result = run([pages_tool, "figures", bundle, "--table", table])
+    result = run(pages_tool, "figures", bundle, "--table", table)
     expect(result.returncode == 0, f"bn-pages figures exited with {result.returncode} and printed {result.stderr!r}")
     printed = result.stdout.decode()
     match = re.fullmatch(r"chapters (\d+) of (\d+), blocks (\d+), characters (\d+)\n"
@@ -161,20 +120,20 @@ def main() -> int:
         # blocks than an index page holds; the bundle's other documents
         # are not imported.
         written = pages / "written.bundle"
-        made = run([bundle_tool, "make", books[0], written, "--written", 1_795_000_000])
+        made = run(bundle_tool, "make", books[0], written, "--written", 1_795_000_000)
         expect(made.returncode == 0, f"bn-bundle make exited with {made.returncode} and printed {made.stderr!r}")
         for number, chapter in ((0, segment_tool.make_chapter(21, 20, [b"fr"], True)),
                                 (2, segment_tool.make_chapter(22, 260, [], False))):
             described = work / f"chapter-{number}.txt"
             described.write_bytes(segment_tool.to_text(chapter))
-            wrote = run([bundle_tool, "write-chapter", written, number, described])
+            wrote = run(bundle_tool, "write-chapter", written, number, described)
             expect(wrote.returncode == 0,
                    f"write-chapter {number} exited with {wrote.returncode} and printed {wrote.stderr!r}")
 
         # A bundle of a book, as importing makes one.
         imported = pages / "imported.bundle"
         for command in (["make", books[1], imported, "--written", 1_795_000_000], ["import", books[1], imported, "all"]):
-            made = run([bundle_tool] + command)
+            made = run(bundle_tool, *command)
             expect(made.returncode == 0,
                    f"bn-bundle {command[0]} exited with {made.returncode} and printed {made.stderr!r}")
 
@@ -185,7 +144,7 @@ def main() -> int:
         (pages / "a-folder").mkdir()
         shutil.copy(written, pages / "a-folder" / "inside.bundle")
 
-        lines = run_check(app, trace_tool, card, capture)
+        lines = run_pages_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)
         expect("pages check: passed." in lines, f"the pages check should pass:\n{everything}")
         expect(any(re.fullmatch(r"pages check: pages 1760 quarter pixels wide and 760 pixels high, in the made-up "
@@ -217,7 +176,7 @@ def main() -> int:
         # through a bundle beside it, with the same result as before.
         (pages / "not-one.bundle").write_bytes(bytes(range(256)) * 40)
         written.unlink()
-        lines = run_check(app, trace_tool, card, capture)
+        lines = run_pages_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)
         expect("pages check: passed." not in lines, f"the pages check should fail:\n{everything}")
         expect(any(re.fullmatch(r"pages check: bundle \d+: FAILED\. /\.biblionaut/bundles/not-one\.bundle: the check cannot read it "
@@ -233,7 +192,7 @@ def main() -> int:
 
         # No folder of bundles at all.
         shutil.rmtree(pages)
-        lines = run_check(app, trace_tool, card, capture)
+        lines = run_pages_check(app, trace_tool, card, capture)
         expect(any(line.startswith("pages check: FAILED. The check cannot list /.biblionaut/bundles: ") for line in lines)
                and "pages check: passed." not in lines,
                "with no folder, the pages check did not report that it cannot list /.biblionaut/bundles:\n" + "\n".join(lines))

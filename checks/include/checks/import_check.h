@@ -183,7 +183,11 @@ class ImportCheck final : public reader::DeviceCheck {
     // used.
     std::uint32_t parserBytes = 0;
     std::uint32_t rulesBytes = 0;
-    std::uint32_t rulesLeftOut = 0;  // Rules the table had no room for.
+    // Rules that a chapter can use and the table had no room for, and the
+    // chapters for which the importer kept only the rules that they can use,
+    // because the table had no room for all of the book's.
+    std::uint32_t rulesLeftOut = 0;
+    std::uint32_t rulesChosen = 0;
     std::uint32_t namesBytes = 0;
     std::uint32_t packageBytes = 0;
   };
@@ -286,6 +290,9 @@ class ImportCheck final : public reader::DeviceCheck {
   void FailImporting() noexcept;
   // Records the figures for the chapter that was just imported.
   void TakeChapter() noexcept;
+  // Records how much of the table of rules and of the sheets' names is in use,
+  // if it is the most so far.
+  void TakeMostOfTheRules() noexcept;
   // Puts line `index` of the current book's figures into `line`. Returns
   // false if there is no such line.
   bool BookLine(std::size_t index, reader::LogLine& line) const noexcept;

@@ -100,6 +100,7 @@ Working on Biblionaut:
 - [Checks](docs/checks.md): what CI runs, and how to run it locally.
 - [Architecture](docs/architecture.md): the parts and what each may use, the rules the portable parts follow, and the main loop.
 - [Diagnostics](docs/diagnostics.md): the stream a device sends, `bn-trace`, crash reports and the watchdog.
+- [Limits](docs/limits.md): the limits that a card, a book or a page can reach, what the reader sees past each, and what raising one costs.
 - [Tools](docs/tools.md): the host programs and scripts, and where each is documented.
 - [Fuzzing](docs/fuzzing.md): the fuzz targets, what each checks its reader against, and `tools/fuzz.py`.
 - [Real books](docs/real-books.md): the books in `corpus/`, and `tools/check-books.py`.

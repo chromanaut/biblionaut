@@ -5,8 +5,8 @@ The unit tests state what the parser should produce from documents written
 for them. Here the test compares what the parser produces from a document
 with what another parser produces from the same one: the expat that comes
 with Python, which is a separate build of the library, of a different
-version, configured differently, and driven by different code. Every event
-must agree: each element, each attribute in order, all the text, and each
+version, configured differently, and driven by different code
+(reference/xml_events.py). Every event must agree: each element, each attribute in order, all the text, and each
 entity left unexpanded.
 
 It also checks the documents that an EPUB holds, read out of the ZIP file
@@ -22,65 +22,16 @@ import shutil
 import subprocess
 import sys
 import zipfile
-import zlib
 from pathlib import Path
-from xml.parsers import expat
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
+from reference.xml_events import checksum, expat_events  # noqa: E402
 from support import Failure, expect  # noqa: E402
 
-ESCAPES = str.maketrans({"\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r"})
 XHTML_DOCTYPE = ('<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" '
                  '"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">')
-
-
-def reference_events(data: bytes) -> tuple[bool, list[str]]:
-    """What Python's expat makes of a document, in the lines bn-xml prints. False if it is not XML."""
-    lines: list[str] = []
-    text: list[str] = []
-
-    def flush() -> None:
-        if text:
-            lines.append("-" + "".join(text).translate(ESCAPES))
-            text.clear()
-
-    def start(name: str, attributes: list[str]) -> None:
-        flush()
-        lines.append("(" + name)
-        for at in range(0, len(attributes), 2):
-            lines.append("A" + attributes[at] + " " + attributes[at + 1].translate(ESCAPES))
-
-    def end(name: str) -> None:
-        flush()
-        lines.append(")" + name)
-
-    def skipped(name: str, is_parameter_entity: int) -> None:
-        if not is_parameter_entity:
-            flush()
-            lines.append("&" + name)
-
-    parser = expat.ParserCreate()
-    parser.ordered_attributes = True
-    parser.StartElementHandler = start
-    parser.EndElementHandler = end
-    parser.CharacterDataHandler = text.append
-    parser.SkippedEntityHandler = skipped
-    try:
-        parser.Parse(data, True)
-        well_formed = True
-    except expat.ExpatError:
-        well_formed = False
-    flush()
-    return well_formed, lines
-
-
-def checksum(lines: list[str]) -> int:
-    crc = 0
-    for line in lines:
-        crc = zlib.crc32((line + "\n").encode("utf-8"), crc)
-    return crc
 
 
 def words(rng: random.Random, count: int) -> str:
@@ -190,7 +141,7 @@ def main() -> int:
         for name, data in good.items():
             path = work / name
             path.write_bytes(data)
-            well_formed, expected = reference_events(data)
+            well_formed, expected = expat_events(data)
             expect(well_formed, f"{name}: Python's expat rejects it as XML, so the test is wrong")
             result = events_of(tool, path)
             expect(result.returncode == 0,
@@ -209,7 +160,7 @@ def main() -> int:
         for name, data in bad.items():
             path = work / name
             path.write_bytes(data)
-            well_formed, expected = reference_events(data)
+            well_formed, expected = expat_events(data)
             expect(not well_formed, f"{name}: Python's expat accepts it as XML, so the test is wrong")
             result = events_of(tool, path)
             expect(result.returncode == 1 and b"not well-formed at line " in result.stderr,
@@ -227,7 +178,7 @@ def main() -> int:
         result = events_of(tool, work / "long-tag.xhtml", "--memory", "16384")
         expect(result.returncode == 0 and b": 1 tokens shortened to the 928 bytes" in result.stderr,
                f"bn-xml does not report shortening the long tag to 928 bytes in 16 KB: {result.stderr!r}")
-        expected = reference_events(good["long-tag.xhtml"])[1]
+        expected = expat_events(good["long-tag.xhtml"])[1]
         expect(sum(1 for line in expected if len(line) > 4000) == 2, "the long tag should have two long values")
         expected = [line[:len(line.split(" ")[0]) + 1 + 309] if line.startswith("A") else line for line in expected]
         got = result.stdout.decode("utf-8", "replace").split("\n")[:-1]
@@ -262,14 +213,14 @@ def main() -> int:
             expect(len(wanted) == len(good) + 2 and set(said) == {info.filename for info in wanted},
                    f"book.epub: bn-xml parsed the documents {sorted(said)}")
             for info in wanted:
-                _, expected = reference_events(archive.read(info))
+                _, expected = expat_events(archive.read(info))
                 expect(said[info.filename] == ("ok", checksum(expected), len(expected)),
                        f"book.epub: {info.filename}: bn-xml reports {said[info.filename]}, "
                        f"and Python's expat ok, {checksum(expected):08x}, {len(expected)}")
             # And all of them run together, which is what a device's book check reports.
             everything: list[str] = []
             for info in wanted:
-                everything += reference_events(archive.read(info))[1]
+                everything += expat_events(archive.read(info))[1]
         expect(lines[-1].startswith(f"{len(wanted)} documents, 0 failed; {len(everything)} events, "
                                     f"checksum of all {checksum(everything):08x}; "),
                f"book.epub: bn-xml printed an unexpected last line: {lines[-1]!r}")

@@ -16,6 +16,7 @@ from .registry import E2E, write
 def make() -> None:
     sys.path.insert(0, str(E2E))
     import segment_tool
+    from reference.segment import write_segment
 
     # Byte 0: which of four counts of records a page's lines have (8, 16,
     # 64, or one for every line a page could hold), whether the chooser has
@@ -189,7 +190,7 @@ def make() -> None:
         return segment[:at] + value + segment[at + len(value):]
 
     small = segment_tool.make_chapter(7, 6, [b"fr"], False)
-    segment, record = segment_tool.write_segment(small, 1)
+    segment, record = write_segment(small, 1)
     directory = record["directory_bytes"]
     given("a-chapter-as-it-is-written", segment, directory)
     given("a-chapter-on-short-pages", segment, directory, height=61, width=520, records=0, few=True)
@@ -204,7 +205,7 @@ def make() -> None:
     given("nothing-but-a-directory", struct.pack("<HHHHIIIHH", 0, 0, 0, 0, 0, 0, 0, 0, 0), 24)
     given("nothing", b"", 0)
     longer = segment_tool.make_chapter(11, 9, [], True)
-    segment, record = segment_tool.write_segment(longer, 1)
+    segment, record = write_segment(longer, 1)
     given("a-chapter-of-long-blocks", segment, record["directory_bytes"], height=301, places=0x2468)
     given("a-chapter-of-long-blocks-with-a-byte-changed", changed(segment, len(segment) // 3, b"\x00"),
           record["directory_bytes"], height=301, places=0x2468)
@@ -228,12 +229,12 @@ def make() -> None:
     things += cell(b"One cell alone", 1, 0, 0) + plain(words * 4)
     table = segment_tool.with_starts({"state": "whole", "reason": 0, "source_bytes": 500, "languages": [],
                                       "sizes": {}, "things": things})
-    segment, record = segment_tool.write_segment(table, 1)
+    segment, record = write_segment(table, 1)
     given("rows-of-a-table", segment, record["directory_bytes"], height=400, places=0x0503)
     given("rows-of-a-table-on-short-pages", segment, record["directory_bytes"], height=61, width=520, places=0x1122)
     things = (cell(b"outer", 0, 0, 0) + cell(b"inner", 1, 0, 0, depth=2) + cell(b"outer again", 0, 0, 1)
               + cell(words, 0, 1, 0) + cell(words, 0, 1, 1))
     inside = segment_tool.with_starts({"state": "whole", "reason": 0, "source_bytes": 500, "languages": [],
                                        "sizes": {}, "things": things})
-    segment, record = segment_tool.write_segment(inside, 1)
+    segment, record = write_segment(inside, 1)
     given("a-table-inside-a-cell", segment, record["directory_bytes"], places=0x0201)

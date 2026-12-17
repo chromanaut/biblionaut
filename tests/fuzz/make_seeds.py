@@ -51,7 +51,7 @@ import zlib
 from pathlib import Path
 
 # Or Python leaves compiled copies of the modules in seeds/, and of the
-# end-to-end tests' scripts that some of them import, beside them.
+# end-to-end tests' scripts and modules that some of them import, beside them.
 sys.dont_write_bytecode = True
 
 # The package of the targets' modules beside this script. Running the script

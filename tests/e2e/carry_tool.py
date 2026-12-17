@@ -8,7 +8,7 @@ sentences, prose with none, Chinese with no space, Chinese with no stop, text wh
 line ends and without, lines ended by `br`, lines ended by line feeds that `white-space: pre-line` keeps, a
 paragraph with a link and an id where it would be cut, one with a link longer than the stretch within kCarryNear of
 the limit, and one in a table cell; and short paragraphs among them. It
-has `bn-bundle` make the bundle and import the chapter, reads the segment with segment_tool.py's reading of the
+has `bn-bundle` make the bundle and import the chapter, reads the segment with reference/segment.py's reading of the
 format, and checks what it finds against what the rules promise, using the document's own text and none of the
 importer's code:
 
@@ -40,7 +40,7 @@ from xml.sax.saxutils import escape
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
-import segment_tool  # noqa: E402  (found through the path set just above)
+from reference.segment import read_segment, record_of  # noqa: E402  (found through the path set just above)
 from support import Failure, expect, run  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parent.parent.parent
@@ -355,7 +355,7 @@ def main() -> int:
         run_bundle(tool, "make", book, bundle)
         run_bundle(tool, "import", book, bundle, "0")
         data = bundle.read_bytes()
-        chapter = segment_tool.read_segment(data, segment_tool.record_of(data, 0))
+        chapter = read_segment(data, record_of(data, 0))
         blocks = chapter["blocks"]
         # The cell beside the cell that is cut is a separate paragraph.
         expected = [paragraph for given in paragraphs

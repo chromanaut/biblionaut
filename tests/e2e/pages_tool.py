@@ -63,6 +63,7 @@ sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests'
 
 import epub_tool  # noqa: E402  (found through the path set just above)
 import segment_tool  # noqa: E402
+from reference.segment import MOST_COLUMNS, facts_of, record_of, to_text  # noqa: E402
 from support import Failure, expect, run  # noqa: E402
 
 PICTURE = 0x1A  # The byte that stands for a picture among a block's characters.
@@ -226,7 +227,7 @@ def column_edges(columns: int, said: list | None, width: int, gap: int) -> list 
     room = width - gap * (columns - 1)
     narrowest = max(width // 10, 1)
     letter = (sum(character_width(byte, 0) for byte in b"etaoinshrdlu") + 6) // 12
-    if said and columns <= segment_tool.MOST_COLUMNS:
+    if said and columns <= MOST_COLUMNS:
         least, most = [], []
         for i in range(columns):
             word, line = said[i] if i < len(said) else (0, 0)
@@ -399,7 +400,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
             made["beside"], made["capital"], made["narrower"] = made["picture_beside"], 1, made["picture_narrower"]
     gap = TEXT_SIZE * 2
     # What the writer measures of each table's columns for its columns page.
-    said = {table["first"]: table["columns"] for table in segment_tool.facts_of(chapter)["tables"]}
+    said = {table["first"]: table["columns"] for table in facts_of(chapter)["tables"]}
     # How wide each block's lines are before any is set in a cell: a row's columns share its first block's width.
     for row in rows_of(blocks):
         for number in range(row["first"], row["last"] + 1):
@@ -1223,7 +1224,7 @@ def main() -> int:
 
         def write(number: int, chapter: dict) -> None:
             described = work / f"chapter-{number}.txt"
-            described.write_bytes(segment_tool.to_text(chapter))
+            described.write_bytes(to_text(chapter))
             wrote = run(bundle_tool, "write-chapter", bundle, number, described)
             expect(wrote.returncode == 0, f"bn-bundle write-chapter {number} exited with {wrote.returncode}: "
                    f"{wrote.stderr.decode()!r}")
@@ -1369,7 +1370,7 @@ def main() -> int:
         ran = run(tool, "lines", book, 0)
         expect(ran.returncode == 1 and b"not a bundle" in ran.stderr, f"a file that is not a bundle: {ran.stderr!r}")
         spoiled = bytearray(bundle.read_bytes())
-        record = segment_tool.record_of(bytes(spoiled), 0)
+        record = record_of(bytes(spoiled), 0)
         spoiled[record["segment_offset"] + 2000] ^= 0x40
         (work / "spoiled.bundle").write_bytes(spoiled)
         ran = run(tool, "walk", work / "spoiled.bundle", 0)

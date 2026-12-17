@@ -37,8 +37,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 import epub_tool  # noqa: E402
-import segment_tool  # noqa: E402
 from font_tool import FontFile  # noqa: E402
+from reference.segment import runs_of, to_text  # noqa: E402
 from support import Failure, expect, run  # noqa: E402
 
 # The text of each chapter of each bundle. Latin with punctuation; Greek
@@ -83,7 +83,7 @@ def write_bundle(bundle_tool: str, book: Path, bundle: Path, texts: list[str], w
         chapter = {"state": "whole", "reason": 0, "source_bytes": 10, "languages": [], "sizes": {},
                    "things": [("block", 1, 0, 0, {}), ("text", text.encode()), ("end",)]}
         described = work / f"{bundle.stem}-{number}.txt"
-        described.write_bytes(segment_tool.to_text(chapter))
+        described.write_bytes(to_text(chapter))
         ran = run(bundle_tool, "write-chapter", bundle, number, described)
         expect(ran.returncode == 0,
                f"write-chapter {number} exited with {ran.returncode} and printed {ran.stderr.decode()!r}")
@@ -145,8 +145,8 @@ def main() -> int:
         said = ran.stdout.decode().splitlines()
         want = [f"# 2 bundles, {len(FIRST) + len(SECOND)} chapters: characters {rows_said(both)}.",
                 f"# {len(drawn(both))} drawn, {len(lacking)} of them in no face of {image}: "
-                f"{segment_tool.runs_of(lacking)}",
-                f"characters {segment_tool.runs_of(drawn(both) | READERS_OWN)}"]
+                f"{runs_of(lacking)}",
+                f"characters {runs_of(drawn(both) | READERS_OWN)}"]
         expect(said == want, f"bn-bundle characters prints\n  " + "\n  ".join(said) + "\nand should print\n  " +
                "\n  ".join(want))
 

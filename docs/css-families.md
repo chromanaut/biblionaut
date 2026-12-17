@@ -111,8 +111,8 @@ Family classes: 61 font-family values in the sheets of 20 books:
 
 **How it is tested.**
 The unit tests check the class of names written in every way that books write them, and check that every known name is found on its own.
-An end-to-end test (`tests/e2e/css_tool.py`) computes the classes a second time, in Python, by a different method.
-It reads the known names from the tool, which are a list of facts, and shares nothing else with the tool.
+An end-to-end test (`tests/e2e/css_tool.py`) compares them with a second computation of the classes, in Python, by a different method (`tests/e2e/reference/css.py`).
+That computation reads the known names from the tool, which are a list of facts, and shares nothing else with the tool.
 The two must agree on 1,500 random values built from known names, from unknown names and from strings that are not names at all, and on the counts of a book's values.
 `tools/check-books.py` compares the two on the sheets of real books.
 The CSS reader's fuzz target classifies each value one name at a time, and checks that `CssReader` reports the class of the first name that has one.

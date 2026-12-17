@@ -77,7 +77,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 
 - **Used for**: The quotation marks that the importer writes for a quotation (`q`) in each language (`epub/quote_marks.h`): the 103 languages whose marks differ from those of CLDR's root, which are English's, and the marks that a script or a region gives Chinese, Portuguese and French.
   The table holds each language's own marks or those of the parent that CLDR names for it, and only the values that CLDR has approved or that a contributor confirmed, as ICU reads them.
-  The tests' independent implementation uses the same values (`tests/e2e/styles_tool.py`).
+  The tests' independent implementation uses the same values (`tests/e2e/reference/styles.py`).
 - **License**: The Unicode License v3, read from the `LICENSE` file of `cldr-common-49.zip`: Copyright © 2001–2026 Unicode, Inc.
   It lets the data files be used, copied, modified and distributed, so long as the copyright and permission notice go with every copy or are in the documentation that goes with it.
   The same file reserves the text of the LDML specification (Unicode Technical Standard #35), which nothing here uses.
@@ -402,7 +402,7 @@ The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
 
 - **Used for**: The styles that `epub/style_stack.h` assigns to each kind of element by default, when a book specifies nothing.
   These are which elements are blocks and which are not displayed, the sizes and margins of headings, the 40 pixels by which a `blockquote` is indented and a list is padded, which elements are bold, italic, underlined, struck through, raised, lowered or monospace, the one-pixel line around an `hr` (`border-style: inset; border-width: 1px`), and the quotes around a `q` (`q::before { content: open-quote }`, `q::after { content: close-quote }`).
-  The tests' independent implementation uses the same values (`tests/e2e/styles_tool.py`).
+  The tests' independent implementation uses the same values (`tests/e2e/reference/styles.py`).
 - **License**: A published standard.
   Copyright © WHATWG (Apple, Google, Mozilla, Microsoft), under the Creative Commons Attribution 4.0 International License, and under the BSD 3-Clause License for what is taken into source code, as its section on intellectual property rights says.
   Its style sheet was not copied.
@@ -416,7 +416,7 @@ The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
 
 - **Used for**: The pixel widths of the border-width keywords (`epub/css.h`): `thin`, `medium` and `thick` are 1, 3 and 5 pixels.
   A line style or width that a `border` shorthand leaves out takes CSS's initial value: no line, and a medium width.
-  The tests' independent parser uses the same values (`tests/e2e/css_tool.py`).
+  The tests' independent parser uses the same values (`tests/e2e/reference/css.py`).
 - **License**: A published standard.
   Copyright © 2024 World Wide Web Consortium; "W3C® liability, trademark and permissive document license rules apply", the license being the W3C Software and Document License at https://www.w3.org/copyright/software-license/, as the page says.
 - **How it is obtained**: Nothing is downloaded or copied.
@@ -465,7 +465,7 @@ The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
 The HTML 4.01 Specification (W3C Recommendation, 24 December 1999), its section 24, *Character entity references in HTML 4*.
 
 - **Used for**: The names by which a document may write a character, and the character each one stands for: the 252 names of its three sets (Latin-1, symbols, and markup and internationalization), in `epub/src/html_entities.cpp`, together with `apos`, which XHTML 1.0 adds.
-  The tests' independent implementation takes them from Python's own list, `html.entities` (`tests/e2e/import_tool.py`).
+  The tests' independent implementation takes them from Python's own list, `html.entities` (`tests/e2e/reference/chapter.py`).
 - **License**: A published standard.
   Copyright © 1997-1999 W3C (MIT, INRIA, Keio).
   Its entity sets carry the notice of ISO 8879, from which their names come, which gives leave to copy them for use with conforming SGML systems and applications.

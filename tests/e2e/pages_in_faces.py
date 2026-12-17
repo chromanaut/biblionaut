@@ -68,6 +68,7 @@ sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests'
 import epub_tool  # noqa: E402  (found through the path set just above)
 import pages_tool  # noqa: E402
 import segment_tool  # noqa: E402
+from reference.segment import to_text  # noqa: E402
 from support import Failure, expect, run  # noqa: E402
 
 SIZES = (20, 26, 34)
@@ -589,7 +590,7 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
                "things": [("block", 1, 0, 10, {}), ("style", 0, 0, 0, False, 0, 1000, spacing), ("text", words),
                           ("end",)]}
     described = work / "hyphens.txt"
-    described.write_bytes(segment_tool.to_text(chapter))
+    described.write_bytes(to_text(chapter))
     wrote = run(bundle_tool, "write-chapter", bundle, number, described)
     expect(wrote.returncode == 0, f"write-chapter {number} exited with {wrote.returncode}: {wrote.stderr.decode()!r}")
     face = faces[("sans", "regular", 26)]
@@ -628,7 +629,7 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
     for tag, wanted in ((b"de", False), (b"EN-gb", True), (b"enm", False), (b"eng", True)):
         chapter = {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [tag], "sizes": {},
                    "things": [("block", 1, 0, 10, {}), ("style", 0, 0, 0, False, 1, 1000, 0), ("text", words), ("end",)]}
-        described.write_bytes(segment_tool.to_text(chapter))
+        described.write_bytes(to_text(chapter))
         wrote = run(bundle_tool, "write-chapter", bundle, number, described)
         expect(wrote.returncode == 0,
                f"write-chapter {number} exited with {wrote.returncode}: {wrote.stderr.decode()!r}")
@@ -670,7 +671,7 @@ def main() -> int:
                     continue
                 described = work / f"{name}-{number}.txt"
                 # Its cells, if any, record where their rows and tables begin, as the importer would write them.
-                described.write_bytes(segment_tool.to_text(segment_tool.with_starts(chapter)))
+                described.write_bytes(to_text(segment_tool.with_starts(chapter)))
                 wrote = run(bundle_tool, "write-chapter", bundle, number, described)
                 expect(wrote.returncode == 0, f"write-chapter {number} exited with {wrote.returncode}: "
                        f"{wrote.stderr.decode()!r}")
@@ -720,7 +721,7 @@ def main() -> int:
         plain = work / "plain.bundle"
         ran = run(bundle_tool, "make", book, plain, "--written", 1_795_000_000)
         expect(ran.returncode == 0, f"bn-bundle make exited with {ran.returncode}")
-        (work / "plain-0.txt").write_bytes(segment_tool.to_text(plain_chapter(letters)))
+        (work / "plain-0.txt").write_bytes(to_text(plain_chapter(letters)))
         wrote = run(bundle_tool, "write-chapter", plain, 0, work / "plain-0.txt")
         expect(wrote.returncode == 0, f"write-chapter exited with {wrote.returncode}: {wrote.stderr.decode()!r}")
         drawn = check_image(tool, plain, image, work)

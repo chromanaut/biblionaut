@@ -35,6 +35,7 @@ sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests'
 
 import epub_tool  # noqa: E402  (found through the path set just above)
 import segment_tool  # noqa: E402
+from reference.segment import to_text  # noqa: E402
 from support import Failure, expect, run, run_check  # noqa: E402
 
 WAYS = ("down", "up", "entered")
@@ -125,7 +126,7 @@ def main() -> int:
         for number, chapter in ((0, segment_tool.make_chapter(21, 20, [b"fr"], True)),
                                 (2, segment_tool.make_chapter(22, 260, [], False))):
             described = work / f"chapter-{number}.txt"
-            described.write_bytes(segment_tool.to_text(chapter))
+            described.write_bytes(to_text(chapter))
             wrote = run(bundle_tool, "write-chapter", written, number, described)
             expect(wrote.returncode == 0,
                    f"write-chapter {number} exited with {wrote.returncode} and printed {wrote.stderr!r}")

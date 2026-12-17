@@ -100,7 +100,7 @@ The unit tests use zlib to build pictures of every kind and bit depth with every
 They compare `PngReader`'s output with the gray that each pixel should have, computed one pixel at a time from its samples.
 They read rows longer than 2 KB of every kind with each filter, so that the pieces in which `PngReader` decodes a row begin and end inside pixels.
 They then corrupt the pictures in each way that the PNG reader checks for, and hold every step to its bound, including a picture whose data is stored one byte per chunk.
-An end-to-end test (`tests/e2e/png_tool.py`) compares `bn-png` with an independent Python decoder that uses Python's zlib.
+An end-to-end test (`tests/e2e/png_tool.py`) compares `bn-png` with an independent Python decoder that uses Python's zlib (`tests/e2e/reference/png.py`).
 It checks 400 randomly generated pictures, on which every line must match, and 600 corrupted ones.
 `tools/check-books.py` compares the two decoders on every PNG in a folder of books ([Real books](real-books.md)).
 The PNG reader has a fuzz target ([Fuzzing](fuzzing.md)).
@@ -210,7 +210,7 @@ They compare the JPEG reader's output with what real arithmetic computes from th
 The output must be within one gray level of that, and exact at an eighth.
 One test checks every pixel, at full size, a half and a quarter, against the value that multiplying the block by the whole table produces, in integers rounded as the JPEG reader rounds them, with tables that the test computes from the cosines itself.
 Further tests cover pictures of each kind that the JPEG reader rejects, and pictures corrupted in each way it checks for, with every step held to its bound.
-An end-to-end test (`tests/e2e/jpeg_tool.py`) compares `bn-jpeg` with an independent Python decoder, on random pictures from the test's own encoder.
+An end-to-end test (`tests/e2e/jpeg_tool.py`) compares `bn-jpeg` with an independent Python decoder (`tests/e2e/reference/jpeg.py`), on random pictures from the test's own encoder.
 It checks 160 pictures covering every kind that the JPEG reader decodes, which must match line for line and byte for byte at an eighth, and within one gray level at the other sizes; 12 pictures of the kinds it rejects; and 300 corrupted ones.
 `tools/check-books.py` compares the two decoders, at an eighth and byte for byte, on every JPEG in a folder of books ([Real books](real-books.md)).
 The JPEG reader has a fuzz target ([Fuzzing](fuzzing.md)).
@@ -290,7 +290,7 @@ They compare the GIF reader's output with the gray that each pixel of the screen
 The pictures cover each kind of color table, a transparent color, extensions to skip, and an image anywhere on the screen or extending past it.
 For images inside the screen, past its right edge, past its bottom and wholly outside it, the tests check the number of pixels that the GIF reader reports it decodes.
 Further tests corrupt files in each way that the GIF reader checks for, and hold every step to its bound, including data in one-byte sub-blocks.
-An end-to-end test (`tests/e2e/gif_tool.py`) compares `bn-gif` with an independent Python decoder whose table stores each code's whole string.
+An end-to-end test (`tests/e2e/gif_tool.py`) compares `bn-gif` with an independent Python decoder whose table stores each code's whole string (`tests/e2e/reference/gif.py`).
 It checks 300 random pictures from the test's own encoder, on which every line and row must match, and 500 corrupted ones.
 It also scales some of the pictures, and holds every pixel within one gray level of the same computation in real arithmetic.
 `tools/check-books.py` compares the two decoders on every GIF in a folder of books ([Real books](real-books.md)).

@@ -582,17 +582,17 @@ Every run uses a serif face, which the book's sheet names for the whole body.
 - `tests/unit/epub/import_characters_test.cpp` checks each kind of character in `epub/import_characters.h` against characters of that kind and characters just outside it, and checks that bytes that are no character read as the replacement character.
 - `tests/unit/epub/import_reason_test.cpp` checks each reason's name.
 - `tests/unit/epub/package_test.cpp` checks that `BookPaths` returns the numbers that the package returns, and `tests/unit/reader/import_check_test.cpp` checks that `BundlePictures` opens each picture by the number that the bundle records.
-- `e2e.ImportTool` (`tests/e2e/import_tool.py`) works out each chapter of a book a second time in Python, by a different method.
+- `e2e.ImportTool` (`tests/e2e/import_tool.py`) compares each chapter of a book with a second working-out of it in Python, by a different method (`tests/e2e/reference/chapter.py`).
   The firmware's code reads a document once, and holds back only a space, a few bytes of white space, a block's first characters, one picture, and a letter with the marks after it.
-  The test instead keeps the whole document, gathers everything in a block into one list, and derives its answers from the list.
+  The second working-out instead keeps the whole document, gathers everything in a block into one list, and derives its answers from the list.
   It composes each run of text between two tags as the sample code of UAX #15 does, with Python's own Unicode data.
   It cases text as `text-transform` asks, with Python's own case mapping of each character, and tells the words for `capitalize` by Unicode's categories of characters.
-  Its documents have letters with marks written after them, in and out of canonical order, and on both sides of a tag.
+  The test's documents have letters with marks written after them, in and out of canonical order, and on both sides of a tag.
   `bn-bundle chapter` must print the same result, line for line, and `bn-bundle import` must report the same counts.
   The test does this for a document written to bring up every rule, the document the blocks test was written for, 60 randomly generated documents and their sheets, documents cut short partway, and documents whose chapters the importer refuses.
   The book's manifest lists pictures of each kind, some of them twice, one that the book does not have, and a file that is not a picture.
   The test works out each picture's number from the manifest on its own, and each size from the picture's file: a PNG's and a JPEG's with the second readings in [Pictures](pictures.md), and a GIF's and a drawing's by parsing the file itself.
-- `e2e.CarryTool` (`tests/e2e/carry_tool.py`) has `bn-bundle` import a chapter of paragraphs longer than a block may be, of every kind the rules cover, and reads the bundle with the format reader in `tests/e2e/segment_tool.py`.
+- `e2e.CarryTool` (`tests/e2e/carry_tool.py`) has `bn-bundle` import a chapter of paragraphs longer than a block may be, of every kind the rules cover, and reads the bundle with the format reader in `tests/e2e/reference/segment.py`.
   The paragraphs are prose with and without sentence ends, Chinese with and without full stops, `pre` text with and without line ends, lines ended by `br`, lines ended by line feeds that `white-space: pre-line` keeps, a link and an id where a paragraph would be cut, a link longer than the room near the limit, and a paragraph in a cell.
   Working from the document's own text, and using none of the importer's code, the test checks each paragraph against what the rules promise:
   - no block exceeds the limit, and no block reaches it except with a line end;

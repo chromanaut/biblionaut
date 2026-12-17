@@ -225,6 +225,6 @@ It checks that:
 - storage that fails before any step, or that fails the reads of any one step, ends the work in a status and leaves no bundle;
 - and every step stays within what it may read and write, also where the documents' records are far apart in the directory.
 
-`e2e.BundleTool` (`tests/e2e/bundle_tool.py`) reads a bundle's bytes independently, at the offsets the format defines, and compares them with a reading of the book by Python's `zipfile` and ElementTree; `bn-bundle info` must then print what that reading produces, line for line.
+`e2e.BundleTool` (`tests/e2e/bundle_tool.py`) reads a bundle's bytes independently, at the offsets the format defines, and compares them with a reading of the book by Python's `zipfile` and ElementTree (both in `tests/e2e/reference/bundle.py`); `bn-bundle info` must then print what that reading produces, line for line.
 `tools/check-books.py` makes the same comparison on real books ([Real books](real-books.md)).
 The fuzz target `book_bundle` builds a bundle from whatever book it is given ([Fuzzing](fuzzing.md)).

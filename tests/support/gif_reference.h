@@ -13,7 +13,7 @@
 // once, examines its blocks one after another, decodes its codes with a table
 // that keeps each code's whole string, and builds the screen a row at a time.
 // It follows the rules that draw/gif.h states, and shares none of GifReader's
-// code. tests/e2e/gif_tool.py does the same decoding in Python.
+// code. tests/e2e/reference/gif.py does the same decoding in Python.
 
 namespace bn::test {
 

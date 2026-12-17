@@ -3,28 +3,27 @@
 
 The tool finds, for each document of a book, the style sheets that the
 document asks for, with the code that the firmware finds them with
-(epub/document_sheets.h). This test computes the same thing a second way,
-in Python, for books that it generates: it parses a document's head with
-Python's expat, judges its links and its `<style>` elements by the rules
-that header states, follows each link recursively, reading a sheet's
-imports with the Python CSS parser (css_tool.py), and keeps every name
-whole. The test compares the two: each document's list of sheets, line for
-line, and how many things of each kind were left out. For some documents
-it also applies the rules: it compares `bn-css document` with the Python
-cascade (css_cascade_tool.py), given the sheets found here.
+(epub/document_sheets.h). This test generates books, and compares what the
+tool finds in each with what a second implementation finds
+(reference/sheets.py), which shares none of its code: each document's list
+of sheets, line for line, and how many things of each kind were left out.
+For some documents it also applies the rules: it compares `bn-css document`
+with the Python cascade (reference/css_cascade.py), given the sheets that
+the second implementation found.
 
-The test also computes the tool's checksum of the sheets that the
-documents were given (epub/sheets_digest.h), from its own result and not
-from what the tool printed. And it gives each book a package, with a spine
+The test also compares the tool's checksum of the sheets that the
+documents were given (epub/sheets_digest.h) with the second
+implementation's. And it gives each book a package, with a spine
 that lists the documents in a different order from the ZIP file's, leaves
 some out and names one that does not exist: `bn-css sheets --spine` must
 go through those documents in that order, whether it opens each from the
 position that the package records or finds it by its name.
 
-This test does not compute what the tool leaves out for lack of room (a
-sheet or an import beyond what it keeps): the books generated here stay
-within those limits, and tools/check-books.py, which uses this code for
-real books, skips a book where the tool reports that it ran out of room.
+The second implementation does not compute what the tool leaves out for
+lack of room (a sheet or an import beyond what it keeps). The books
+generated here stay within those limits, and tools/check-books.py, which
+makes the same comparison on real books, skips a book where the tool
+reports that it ran out of room.
 
 usage: sheets_tool.py BN_CSS WORK_DIR
 """
@@ -35,264 +34,18 @@ import random
 import subprocess
 import sys
 import zipfile
-import zlib
 from collections import Counter
-from collections.abc import Callable, Iterable
 from pathlib import Path
-from urllib.parse import quote, unquote_to_bytes
+from urllib.parse import quote
 from xml.parsers import expat
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
-import css_cascade_tool  # noqa: E402  (found through the path set just above)
-import css_tool  # noqa: E402
-from epub_tool import folded  # noqa: E402
+from reference.css import checksum, known_families  # noqa: E402  (found through the path set just above)
+from reference.css_cascade import cascade_lines, unescaped  # noqa: E402
+from reference.sheets import NOT_WORKED_OUT, OWN_STYLE, STYLE_BYTES, Book, digest_of  # noqa: E402
 from support import Failure, expect  # noqa: E402
-
-# The limits that epub/document_sheets.h sets.
-MAX_LINKS = 8
-MAX_DEPTH = 4
-STYLE_BYTES = 4096
-MAX_PATH = 512
-MAX_PART = 256
-OWN_STYLE = b"<style>"
-
-# The kinds of things left out, by the names that the tool uses for them, in
-# the tool's order.
-KINDS = ("link for another medium", "link to a file not in the book", "link over the limit",
-         "import of a file not in the book", "import too deep", "circular import",
-         "import over the limit", "sheet over the limit", "sheet read only in part",
-         "style for another medium", "style too long", "import in a style", "head read only in part")
-# The kinds that report that the tool ran out of room, or that a file was
-# damaged: this test does not compute them.
-NOT_WORKED_OUT = ("import over the limit", "sheet over the limit", "sheet read only in part")
-
-
-class Stop(Exception):
-    """The head has ended: the rest of the document is not needed."""
-
-
-def resolved(base: bytes, reference: str) -> bytes | None:
-    """The book's file that a reference names, resolved from the folder `base`; None if it names none."""
-    for mark in "#?":
-        reference = reference.split(mark, 1)[0]
-    if not reference or reference.startswith("//"):
-        return None
-    for at, ch in enumerate(reference):
-        letter = "a" <= ch <= "z" or "A" <= ch <= "Z"
-        other = "0" <= ch <= "9" or ch in "+-."
-        if ch == ":":
-            if at > 0:
-                return None
-            break
-        if not letter and (at == 0 or not other):
-            break
-    parts = [] if reference.startswith("/") else [part for part in base.split(b"/") if part]
-    for raw in reference.split("/"):
-        part = unquote_to_bytes(raw)
-        if "%" in raw and len(part) > MAX_PART:
-            return None
-        if part in (b"", b"."):
-            continue
-        if part == b"..":
-            if parts:
-                parts.pop()
-            continue
-        parts.append(part)
-    path = b"/".join(parts)
-    return path if path and len(path) <= MAX_PATH else None
-
-
-def folder_of(name: bytes) -> bytes:
-    return name.rpartition(b"/")[0]
-
-
-def words(text: str) -> list[str]:
-    """The words of an attribute, separated by HTML's white space, in lower case."""
-    for space in css_tool.SPACE[1:]:
-        text = text.replace(space, " ")
-    return [css_tool.lower(word) for word in text.split(" ") if word]
-
-
-def is_css(kind: str) -> bool:
-    """Whether a `type` names CSS, or is empty."""
-    return css_tool.lower(kind.strip(css_tool.SPACE)) in ("", "text/css")
-
-
-def head_of(document: bytes) -> tuple[list[dict[str, str]], list[dict], bool]:
-    """A document's `link` elements (their attributes) and its `<style>` elements, as far as `<body>`, and
-    whether the head could be read through."""
-    links: list[dict[str, str]] = []
-    styles: list[dict] = []
-    state = {"root": False, "style": 0}
-
-    def start(name: str, attributes: dict[str, str]) -> None:
-        if state["style"]:
-            state["style"] += 1
-            return
-        local = css_tool.lower(name.rpartition(":")[2])
-        if not state["root"]:
-            state["root"] = True
-            if local != "html":
-                raise Stop  # Not HTML: it has no head.
-            return
-        if local == "body":
-            raise Stop
-        if local == "link":
-            links.append(attributes)
-        elif local == "style":
-            state["style"] = 1
-            styles.append({"type": attributes.get("type", ""), "media": attributes.get("media", ""), "text": [],
-                           "closed": False})
-
-    def end(name: str) -> None:
-        if state["style"]:
-            state["style"] -= 1
-            if not state["style"]:
-                styles[-1]["closed"] = True
-
-    def text(piece: str) -> None:
-        if state["style"]:
-            styles[-1]["text"].append(piece)
-
-    parser = expat.ParserCreate()
-    parser.StartElementHandler = start
-    parser.EndElementHandler = end
-    parser.CharacterDataHandler = text
-    through = True
-    try:
-        parser.Parse(document, True)
-    except Stop:
-        pass
-    except expat.ExpatError:
-        through = False
-    return links, styles, through
-
-
-def imports_of(sheet: bytes) -> list[str]:
-    """The sheets a sheet imports, as it writes them."""
-    return [css_cascade_tool.unescaped(line[2:].decode("utf-8", "replace")) for line in css_tool.read_css(sheet)
-            if line.startswith(b"I ")]
-
-
-class Book:
-    """The sheets that a book's documents are given, computed from its files: `files` holds their names, and `read`
-    returns the bytes of one by its name there.
-
-    A path names a file in any case of its ASCII letters, and a sheet has the path that named it first in the book.
-    So the book's documents must be asked about in the order in which the tool goes through them."""
-
-    def __init__(self, files: Iterable[bytes], read: Callable[[bytes], bytes], style_bytes: int = STYLE_BYTES):
-        self.files: dict[bytes, bytes] = {}  # Each file's name, by its name folded().
-        for name in files:
-            self.files.setdefault(folded(name), name)
-        self.read = read
-        self.style_bytes = style_bytes
-        self.imports: dict[bytes, list[bytes | None]] = {}
-        self.named: dict[bytes, bytes] = {}  # The path that named each sheet first, by that path folded().
-
-    def contents(self, path: bytes) -> bytes:
-        """The bytes of the file that a path names."""
-        return self.read(self.files[folded(path)])
-
-    def known(self, path: bytes) -> bytes:
-        """The path that named a sheet first, for any path that names it."""
-        return self.named.setdefault(folded(path), path)
-
-    def imports_from(self, sheet: bytes) -> list[bytes | None]:
-        """The sheets that a sheet imports; None for each import that names no file of the book."""
-        # A sheet's imports are the same however often the walk reaches it.
-        if sheet not in self.imports:
-            paths = [resolved(folder_of(sheet), url) for url in imports_of(self.contents(sheet))]
-            self.imports[sheet] = [None if path is None else self.known(path) for path in paths]
-        return self.imports[sheet]
-
-    def sheets_of(self, name: bytes) -> tuple[list[bytes], Counter, list[bytes]]:
-        """The document's list (OWN_STYLE for its own rules), what was left out by kind, and the text of each
-        `<style>` that is read."""
-        left: Counter = Counter()
-        links, styles, through = head_of(self.contents(name))
-        if not through:
-            left["head read only in part"] += 1
-
-        followed: list[bytes] = []
-        for attributes in links:
-            if "href" not in attributes:
-                continue
-            rel = words(attributes.get("rel", ""))
-            if "stylesheet" not in rel or "alternate" in rel or not is_css(attributes.get("type", "")):
-                continue
-            if not css_tool.media_applies(attributes.get("media", "")):
-                left["link for another medium"] += 1
-                continue
-            path = resolved(folder_of(name), attributes["href"])
-            if path is None:
-                left["link to a file not in the book"] += 1
-            elif len(followed) == MAX_LINKS:
-                left["link over the limit"] += 1
-            else:
-                followed.append(self.known(path))
-
-        listed: list[bytes] = []
-
-        def give(sheet: bytes | None, is_import: bool, within: tuple[bytes, ...]) -> None:
-            if is_import and len(within) > MAX_DEPTH:
-                left["import too deep"] += 1
-                return
-            if is_import and sheet is not None and sheet in within:
-                left["circular import"] += 1
-                return
-            if sheet is None or folded(sheet) not in self.files:
-                left["import of a file not in the book" if is_import else "link to a file not in the book"] += 1
-                return
-            for imported in self.imports_from(sheet):
-                give(imported, True, within + (sheet,))
-            # A sheet named earlier counts where it is named last.
-            if sheet in listed:
-                listed.remove(sheet)
-            listed.append(sheet)
-
-        for path in followed:
-            give(path, False, ())
-
-        own: list[bytes] = []
-        used = 0
-        for style in styles:
-            if not is_css(style["type"]):
-                continue
-            if not css_tool.media_applies(style["media"]):
-                left["style for another medium"] += 1
-                continue
-            text = "".join(style["text"]).encode("utf-8")
-            if not style["closed"] or not text:
-                continue
-            if used + len(text) + 1 > self.style_bytes:
-                left["style too long"] += 1
-                continue
-            used += len(text) + 1
-            own.append(text)
-            left["import in a style"] += len(imports_of(text))
-        if own:
-            listed.append(OWN_STYLE)
-        return listed, +left, own
-
-
-def digest_of(found: list[tuple[bytes, list[bytes] | None, Counter]]) -> int:
-    """The checksum epub/sheets_digest.h describes, of documents in their order: each with its list (or None for
-    one that could not be opened) and what was left out for it."""
-    lines = b""
-    for name, listed, left in found:
-        lines += b"D " + name + b"\n"
-        if listed is None:
-            lines += b"N\n"
-            continue
-        for sheet in listed:
-            lines += b"S " + sheet + b"\n"
-        for kind in KINDS:
-            if left[kind]:
-                lines += f"X {kind} {left[kind]}\n".encode()
-    return zlib.crc32(lines)
 
 
 def said_by(tool: str, book: Path, *options: str) -> tuple[dict[bytes, list[bytes]], Counter, dict[str, int]] | str:
@@ -309,10 +62,10 @@ def said_by(tool: str, book: Path, *options: str) -> tuple[dict[bytes, list[byte
     for line in lines[:-4]:
         mark, _, rest = line.partition(b" ")
         if mark == b"D":
-            document = css_cascade_tool.unescaped(rest.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
+            document = unescaped(rest.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
             lists[document] = []
         elif mark == b"S":
-            lists[document].append(css_cascade_tool.unescaped(rest.decode("utf-8", "surrogateescape"))
+            lists[document].append(unescaped(rest.decode("utf-8", "surrogateescape"))
                                    .encode("utf-8", "surrogateescape"))
         elif mark == b"X":
             told[rest.partition(b": ")[0].decode("utf-8", "replace")] += 1
@@ -560,13 +313,13 @@ def check_book(tool: str, path: Path, files: dict[bytes, bytes], what: str) -> t
         except expat.ExpatError:
             continue
         sheets = [book.contents(sheet) for sheet in listed if sheet != OWN_STYLE] + own
-        lines, elements = css_cascade_tool.cascade_lines(sheets, files[name], css_tool.known_families(tool))
+        lines, elements = cascade_lines(sheets, files[name], known_families(tool))
         result = subprocess.run([tool, "document", "--sum", str(path), name.decode()], capture_output=True, check=False)
         words_said = result.stdout.decode("utf-8", "replace").split()
         expect(result.returncode == 0 and len(words_said) > 3 and words_said[0] == "document",
                f"{what}: bn-css document {name!r} exited with {result.returncode}: {result.stderr[-200:]!r}")
         mine = (words_said[1], words_said[2], words_said[3])
-        theirs = (f"{css_cascade_tool.checksum(lines):08x}", f"elements={elements}", f"lines={len(lines)}")
+        theirs = (f"{checksum(lines):08x}", f"elements={elements}", f"lines={len(lines)}")
         expect(mine == theirs,
                f"{what}: for {name!r} bn-css document --sum reports {mine}; the second implementation has {theirs}")
     expect(left == expected_left,

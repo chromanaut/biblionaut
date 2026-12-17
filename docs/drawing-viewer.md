@@ -18,6 +18,17 @@ BN_STORAGE=card BN_DRAWINGS=1 ./build/window/app/desktop/biblionaut-desktop --wi
 | Confirm | The same one again, with a half refresh |
 | Back | The same one again, with a full refresh |
 
+The viewer lists the folder at startup and continues on later turns if needed.
+Each turn reads at most 16 entries, including hidden files, folders and files the viewer skips.
+The viewer checks its 20 ms budget after opening the folder and between reads.
+A single storage call can take longer.
+The viewer sorts the first 256 matching files the card lists by name.
+While the list is incomplete, the viewer counts presses for the next or previous file and applies the net movement to the sorted list before the first full refresh.
+Sleep closes the directory and discards the incomplete list.
+
+A missing folder or a folder with no matching files leaves the panel blank and logs `drawings: /drawings holds no drawing or picture`.
+If storage fails to open or read the folder, the viewer discards any partial list and logs the storage error, for example `drawings: cannot list /drawings (failed)`.
+
 A firmware built with `-DBN_DRAWING_VIEWER=ON` does the same with `/drawings` on its card.
 In that firmware nothing else drives the panel, and the build fails if any of the checks is combined with it.
 With `-DBN_DRAWING_TOUR=ON` as well, or `BN_DRAWING_TOUR` set on the desktop, the viewer shows the drawings twice by itself, the second time from the cache (below).

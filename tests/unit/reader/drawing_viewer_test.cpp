@@ -199,6 +199,92 @@ TEST(DrawingViewer, ShowsTheDrawingsInItsFolderInTheOrderOfTheirNames) {
   EXPECT_EQ(fixture.viewer->Current(), 1U);
 }
 
+TEST(DrawingViewer, ListsInTurnsAndAppliesPressesToTheSortedList) {
+  Fixture fixture;
+  fixture.Put("a.svg", Svg(40, 24, ""));
+  fixture.Put("b.svg", Svg(40, 24, ""));
+  fixture.Put("c.svg", Svg(40, 24, ""));
+  for (int i = 0; i < 32; ++i) {
+    fixture.Put("b" + std::to_string(i) + ".txt", "");
+  }
+  fixture.storage.listBackwards = true;
+  fixture.storage.failListingAfter = 40;
+  fixture.Start();
+  EXPECT_EQ(fixture.storage.failListingAfter, 24);
+  EXPECT_TRUE(fixture.viewer->WorkWaiting());
+  EXPECT_EQ(fixture.viewer->Drawings(), 0U);
+  EXPECT_EQ(fixture.storage.directoryCloses, 0);
+
+  fixture.Press(bn::core::Button::kLeft);
+  const auto step = fixture.clock.step;
+  fixture.clock.step = DrawingViewer::kSliceUs;
+  fixture.viewer->Tick();
+  fixture.clock.step = step;
+  EXPECT_EQ(fixture.storage.failListingAfter, 23);
+  EXPECT_EQ(fixture.viewer->Drawings(), 0U);
+  fixture.Settle();
+  EXPECT_EQ(fixture.storage.directoryCloses, 1);
+  EXPECT_EQ(fixture.viewer->Drawings(), 3U);
+  EXPECT_EQ(fixture.viewer->Current(), 2U);
+  ASSERT_FALSE(fixture.Lines().empty());
+  EXPECT_NE(fixture.Lines().back().find("drawing 3 of 3: c.svg, ok"), std::string::npos);
+  EXPECT_EQ(fixture.Refreshes(), std::vector<bn::core::RefreshMode>{bn::core::RefreshMode::kFull});
+}
+
+TEST(DrawingViewer, DiscardsTheListingWhenOpeningOrReadingTheFolderFails) {
+  for (const int entries : {-1, 0, 1}) {
+    Fixture fixture;
+    fixture.Put("a.svg", Svg(40, 24, ""));
+    fixture.Put("b.svg", Svg(40, 24, ""));
+    fixture.storage.failListing = entries < 0;
+    fixture.storage.failListingAfter = entries;
+    fixture.Start();
+    fixture.Settle();
+    EXPECT_EQ(fixture.viewer->Drawings(), 0U);
+    EXPECT_EQ(fixture.storage.directoryCloses, entries < 0 ? 0 : 1);
+    EXPECT_TRUE(fixture.Refreshes().empty());
+    EXPECT_FALSE(fixture.viewer->WorkWaiting());
+    ASSERT_FALSE(fixture.Lines().empty());
+    EXPECT_EQ(fixture.Lines().back(), "drawings: cannot list /drawings (failed)");
+  }
+}
+
+TEST(DrawingViewer, SleepAndDestructionCloseAnUnfinishedListing) {
+  for (const bool sleep : {false, true}) {
+    Fixture fixture;
+    fixture.Put("a.svg", Svg(40, 24, ""));
+    fixture.clock.step = DrawingViewer::kSliceUs;
+    fixture.Start();
+    fixture.viewer->Tick();  // Read the first name but leave the directory open.
+    ASSERT_EQ(fixture.storage.directoryCloses, 0);
+    if (sleep) {
+      fixture.viewer->Sleep();
+      fixture.Settle();
+      EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
+      EXPECT_EQ(fixture.viewer->Drawings(), 0U);
+      EXPECT_EQ(fixture.storage.directoryCloses, 1);
+    }
+    fixture.viewer.reset();
+    EXPECT_EQ(fixture.storage.directoryCloses, 1);
+    EXPECT_TRUE(fixture.Refreshes().empty());
+  }
+}
+
+TEST(DrawingViewer, SortsOnlyTheFirstMatchingFilesUpToTheLimit) {
+  Fixture fixture;
+  for (std::size_t i = 0; i <= DrawingViewer::kMostDrawings; ++i) {
+    fixture.Put(std::to_string(1000 + i) + ".svg", Svg(40, 24, ""));
+  }
+  fixture.storage.listBackwards = true;
+  fixture.storage.failListingAfter = static_cast<int>(DrawingViewer::kMostDrawings);
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Drawings(), DrawingViewer::kMostDrawings);
+  EXPECT_EQ(fixture.storage.directoryCloses, 1);
+  ASSERT_FALSE(fixture.Lines().empty());
+  EXPECT_NE(fixture.Lines().back().find("1001.svg, ok"), std::string::npos);
+}
+
 TEST(DrawingViewer, WritesEachBandToBothPlanes) {
   Fixture fixture;
   fixture.Put("a.svg", Svg(40, 24, "<rect width='20' height='24'/>"));

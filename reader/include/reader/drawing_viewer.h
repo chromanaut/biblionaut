@@ -38,9 +38,9 @@ namespace bn::reader {
 //   Up or Left       the previous one, with a half refresh
 //   Confirm, Back    the same one again, with a half or a full refresh
 //
-// The viewer shows the files in the folder whose names end in `.svg`, `.png`,
-// `.jpg`, `.jpeg` or `.gif`, in the order of their names; going past the last
-// wraps around to the first.
+// The viewer takes the first kMostDrawings visible files the card lists with
+// names ending in `.svg`, `.png`, `.jpg`, `.jpeg` or `.gif`. It sorts those
+// names and wraps from the last to the first.
 //
 // The viewer fits a drawing to the page in the orientation in which the device
 // is held for reading (core::Display::ReadingTurn()), as large as fits and
@@ -173,8 +173,9 @@ class DrawingViewer final : public Screen {
   DrawingViewer(const DrawingViewer&) = delete;
   DrawingViewer& operator=(const DrawingViewer&) = delete;
 
-  // Sets the panel up, finds the drawings, and begins the first. With no
-  // drawings to show, it leaves the panel white and logs the reason.
+  // Starts the panel and lists the first batch of files. Tick() continues a
+  // longer listing. With nothing to show, the panel stays white and the
+  // viewer logs the reason.
   void Start() noexcept override;
   // Handles a button event. Only presses matter.
   void OnInput(const core::InputEvent& event) noexcept override;
@@ -183,15 +184,15 @@ class DrawingViewer final : public Screen {
   // Puts the panel to sleep, as PatternViewer::Sleep() does, and abandons the
   // drawing that the viewer is drawing.
   void Sleep() noexcept override;
-  // A drawing or picture to read, draw or store, a strip the panel can accept,
+  // A folder to list, a file to read, draw or store, a strip the panel can accept,
   // or another one to begin.
   bool WorkWaiting() const noexcept override;
   bool Resting() const noexcept override { return state_ == State::kAsleep || state_ == State::kFailed; }
 
   State CurrentState() const noexcept { return state_; }
-  // The number of drawings found, and the index of the one on the panel or on
-  // its way there: 0 for the first. The number shown in full so far.
-  std::size_t Drawings() const noexcept { return names_.size(); }
+  // Drawings() returns zero until the listing finishes. Current() counts from
+  // zero and Shown() counts only the drawings shown in full.
+  std::size_t Drawings() const noexcept { return phase_ == Phase::kListing ? 0 : names_.size(); }
   std::size_t Current() const noexcept { return current_; }
   std::size_t Shown() const noexcept { return shown_; }
   // Shows the drawings twice by itself, the second time from the cache, for
@@ -205,6 +206,7 @@ class DrawingViewer final : public Screen {
  private:
   enum class Phase : std::uint8_t {
     kIdle,        // A drawing is on the panel, or there is none.
+    kListing,     // Reading the folder before choosing the first file.
     kSizing,      // Reading the file's first tag, for its size.
     kRecording,   // Reading the file once, and recording what it draws for each band.
     kDrawing,     // Drawing a band from the file, when the viewer could not record it.
@@ -245,6 +247,12 @@ class DrawingViewer final : public Screen {
    private:
     DrawingViewer& viewer_;
   };
+
+  // Count skipped entries too, so a folder full of unrelated files yields.
+  static constexpr std::size_t kListEntries = 16;
+  void ListSome(std::uint64_t until) noexcept;
+  void FinishListing(core::StorageStatus status) noexcept;
+  void CloseDirectory() noexcept;
 
   // Begins drawing `index`, starting by reading its size.
   void Begin(std::size_t index) noexcept;
@@ -377,6 +385,8 @@ class DrawingViewer final : public Screen {
   core::Storage& storage_;
   core::TraceStream& stream_;
   std::string folder_;
+  core::DirectoryHandle directory_ = core::kNoDirectory;
+  int moves_ = 0;  // Net navigation while the number of files is still unknown.
   std::vector<std::string> names_;
 
   State state_ = State::kNotStarted;

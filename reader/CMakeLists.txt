@@ -25,6 +25,7 @@ add_library(bn_reader STATIC
   src/glyph_panel.cpp
   src/gray_rows.cpp
   src/import_ahead_chooser.cpp
+  src/log_line.cpp
   src/menu.cpp
   src/menu_drawer.cpp
   src/page_count.cpp

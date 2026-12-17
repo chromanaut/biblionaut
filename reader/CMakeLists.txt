@@ -37,6 +37,7 @@ add_library(bn_reader STATIC
   src/row_spots.cpp
   src/screen_text.cpp
   src/settings_file.cpp
+  src/settings_keeper.cpp
   src/shelf_importer.cpp
   src/sleep_drawer.cpp
   src/storage_meter.cpp

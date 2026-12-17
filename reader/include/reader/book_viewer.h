@@ -41,6 +41,7 @@
 #include "reader/page_memory.h"
 #include "reader/screen.h"
 #include "reader/settings_file.h"
+#include "reader/settings_keeper.h"
 #include "reader/shelf_importer.h"
 #include "reader/sleep_drawer.h"
 
@@ -467,11 +468,11 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Start().
   void Justify(layout::Justification justification) noexcept {
     choices_.justification = justification;
-    justificationGiven_ = true;
+    keeper_.GiveJustification();
   }
   layout::Justification Justification() const noexcept { return choices_.justification; }
   // What the screen shows while the device sleeps.
-  SleepScreen SleepScreenChosen() const noexcept { return sleepScreen_; }
+  SleepScreen SleepScreenChosen() const noexcept { return keeper_.SleepScreenChosen(); }
   bool TourDone() const noexcept { return tourDone_; }
   // Makes the viewer free its pages' memory for every chapter or book that
   // it imports, and all the memory it can where the importer does not fit
@@ -688,7 +689,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Keeps the place of the page just shown, to save it kSaveAfterUs later.
   void KeepPlace() noexcept;
   // Saves where the book was left and the settings, and begins showing the
-  // screen that the device shows while it sleeps (sleepScreen_), once the
+  // screen that the reader chose for sleep (SleepScreenChosen()), once the
   // panel is at rest. For the band, where the list does not hold the page
   // shown, it first draws that page again.
   void BeginSleep() noexcept;
@@ -709,12 +710,14 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Saves where the open book was left and the settings, each if it
   // changed since it was last saved.
   void SaveWhereLeft() noexcept;
-  // The settings as they are now, to be saved.
+  // The size, the typeface, the alignment and the book in force, for the
+  // settings to keep; and has the keeper save them, unless the viewer is on a
+  // tour or has no book listed.
   ReaderSettings Settings() const;
   void SaveSettings() noexcept;
-  // Reads the settings, and applies their typeface and their alignment,
-  // unless Justify() chose an alignment. Returns them, or nothing where none
-  // are saved, the card could not be read, or on a tour.
+  // Has the keeper read the settings, and applies their typeface, their
+  // light, and their alignment, unless Justify() chose one. Returns them, or
+  // nothing where none are saved, the card could not be read, or on a tour.
   std::optional<ReaderSettings> ReadSettings() noexcept;
   // Passes the reading choices to the face setting, in their typeface or,
   // where the image has no face for it, the other, and at the size whose
@@ -1083,10 +1086,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   Waiting edgeTouch_;
   SwipeChoices swipe_;
 
-  // The front light, which the viewer sets as it starts, and the position
-  // that the settings keep for it.
+  // The front light, which the viewer sets as it starts, to the position that
+  // the settings keep for it.
   core::Light* light_ = nullptr;
-  std::optional<std::uint8_t> lightKept_;
 
   // The faces, and the reading choices.
   draw::FontImage fonts_;
@@ -1096,10 +1098,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::unique_ptr<layout::Hyphenator[]> hyphenators_;
   std::size_t hyphenatorCount_ = 0;
   layout::ReadingChoices choices_;
-  // Justify() chose the alignment, which the settings then leave as it is,
-  // and the reader has not chosen one in the menu since.
-  bool justificationGiven_ = false;
-  SleepScreen sleepScreen_ = SleepScreen::kCover;
   std::size_t facesSaid_ = 0;  // How many faces were held when the viewer last logged them.
 
   // The books, the open book, and where each was left; and when the viewer
@@ -1113,19 +1111,11 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // did not hold it (BeginSleep()).
   bool bandRedrawing_ = false;
 
-  // The settings file, the settings last saved, and whether the reader's
-  // folder has been made for it.
-  SettingsFile settingsFile_{storage_};
-  std::optional<ReaderSettings> settingsSaved_;
-  bool settingsFolderMade_ = false;
-  // A page was shown since the viewer last saved, and the settings may have
-  // changed with it.
+  // The reader's settings; and whether the viewer saves them at saveAtUs_,
+  // because it has shown a page since it last did, and they may have changed
+  // with it.
+  SettingsKeeper keeper_{storage_, clock_, stream_};
   bool settingsDue_ = false;
-  // The viewer may save the settings: it has read them, or found that the
-  // card has none, or the reader has chosen something in the menu. Until
-  // then, saving would put the first book and size over settings that the
-  // viewer could not read.
-  bool settingsKnown_ = false;
 
   // The panel failed after the viewer started, and the viewer has not started
   // it again; a press since asks the viewer to (restartPress_ is when, if it

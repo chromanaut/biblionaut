@@ -17,6 +17,9 @@ A start after the device has slept is a fresh start, so without the settings eve
 
 ## When the viewer reads and saves them
 
+The viewer decides when to read and when to save the settings, and applies those it reads.
+`SettingsKeeper` (`reader/settings_keeper.h`) reads and saves them for it: it decides whether a save is safe and whether anything has changed, keeps the sleep screen and the light between saves, and logs what it did.
+
 The viewer reads the settings once, as it starts, before it chooses the faces:
 
 - it lays out text in the kept typeface, or in the other one if the fonts image has no face for the kept one;
@@ -69,6 +72,8 @@ A whole slot that names another typeface reads as the serif, another alignment a
 Its unit tests (`tests/unit/reader/settings_file_test.cpp`) write and read files on a simulated card and check their bytes one field at a time, with zlib's CRC-32.
 They cover each typeface, alignment and sleep screen, a path of the most bytes and none, no light and the light at 0, 1 and 100, a slot that names an unknown typeface, alignment or sleep screen, too long a path or a light past 100, a damaged newer slot, a file that is not the settings, a place file, and a failed read.
 The slot file's own tests (`tests/unit/core/slot_file_test.cpp`) and the place file's ([Where a book was left](place-file.md)) cover the two slots: each save, damaged slots, sequence numbers that wrap, and a power loss at every change.
+
+The keeper's tests (`tests/unit/reader/settings_keeper_test.cpp`) cover what it saves, with the sleep screen and the light that the reader chose; a save with nothing changed; a card that it could not read, over which it saves nothing until the reader chooses, whatever the choice; an alignment given for one run, over settings that keep another and where there are none; and a save that fails.
 
 The viewer's tests (`tests/unit/reader/book_viewer_settings_test.cpp`) cover a start in the kept book, size, typeface and alignment; a save only when the settings change; an alignment that the application chose, which is not saved; a kept book that is gone; the light kept, set as the viewer starts, and kept on a device without one; a tour; a card with no settings or one that fails to read them; and a start with the card out or one that fails to read them, after which the viewer reads them once the card is back, and saves nothing over them until the reader chooses in the menu.
 `e2e.BookViewer` checks on the desktop that the run after the one that chose another size in the menu starts in that size, where the book was left.

@@ -21,6 +21,7 @@
 #include "layout/reading_choices.h"
 #include "reader/card_paths.h"
 #include "reader/log_line.h"
+#include "reader/page_pictures.h"
 #include "reader/settings_file.h"
 
 namespace bn::reader {
@@ -228,18 +229,8 @@ void BookViewer::Start() noexcept {
     Fail();
     return;
   }
-  const bool finder = finder_.Start({hyphenators_.get(), hyphenatorCount_});
-  const bool drawer = drawer_.Start();
-  letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
-  if (letters_) {
-    panel_.UseOwnPictures({letters_.get(), kLetterBytes});
-  }
-  pictures_.reset(new (std::nothrow) PagePictures(storage_, clock_, kPictureCache,
-                                                  std::max<std::uint32_t>(display_.Levels(), 2), panel_.PageWidth()));
-  if (pictures_) {
-    panel_.UsePictureRows(pictures_.get());
-  }
-  if (!finder || !drawer || !letters_ || !pictures_) {
+  if (!memory_.Allocate(panel_, finder_, drawer_, {hyphenators_.get(), hyphenatorCount_}, storage_, clock_,
+                        kPictureCache, std::max<std::uint32_t>(display_.Levels(), 2))) {
     stream_.SendText("book: the viewer cannot allocate the memory to set the text");
     Fail();
     return;
@@ -446,7 +437,7 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
   legs_ = 0;
   drawnAhead_ = DrawnAhead::kNone;
   count_.Reset();
-  pictures_->NoBook();
+  memory_.Pictures().NoBook();
   epubSaid_ = false;
   finder_.Close();
   hasPage_ = false;
@@ -478,7 +469,7 @@ void BookViewer::BookOpened() noexcept {
     }
     return;
   }
-  pictures_->Book(shelf_.Bundle(), shelf_.EpubPath());
+  memory_.Pictures().Book(shelf_.Bundle(), shelf_.EpubPath());
   titles_.Forget();
   aheadChooser_.BookOpened();
   bookTitle_ = {};
@@ -949,7 +940,7 @@ void BookViewer::BackToShown() noexcept {
   // None of it is on the panel. The list may hold some of it, and the pictures
   // of the page shown are no longer there to draw.
   panel_.GiveUp();
-  pictures_->Clear();
+  memory_.Pictures().Clear();
   listStale_ = true;
   page_ = shownPage_;
   chapter_ = shownChapter_;
@@ -1214,7 +1205,7 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
       finder_.CopyAhead();
       ahead_ = {};
       drawer_.Begin(finder_.Reader(), chapter_, finder_.Lines(),
-                    {.panel = panel_, .own = {letters_.get(), kLetterBytes}, .pictures = *pictures_}, margin_,
+                    {.panel = panel_, .own = memory_.Letters(), .pictures = memory_.Pictures()}, margin_,
                     static_cast<std::uint16_t>(margin_ + lineRoom_), choices_.pageHeight);
       BeginTitles(page_.next);
       drawnAhead_ = DrawnAhead::kDrawing;
@@ -1226,8 +1217,8 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
       } while (!done && clock_.NowUs() < until);
       ahead_.drawnUs += clock_.NowUs() - began;
       if (done) {
-        if (pictures_->Count() != 0) {
-          pictures_->BeginMaking();
+        if (memory_.Pictures().Count() != 0) {
+          memory_.Pictures().BeginMaking();
           ahead_.made = true;
           drawnAhead_ = DrawnAhead::kPicturing;
         } else {
@@ -1239,7 +1230,7 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
     case DrawnAhead::kPicturing: {
       bool more = true;
       do {
-        more = pictures_->Step();
+        more = memory_.Pictures().Step();
       } while (more && clock_.NowUs() < until);
       ahead_.madeUs += clock_.NowUs() - began;
       if (!more) {
@@ -1300,7 +1291,7 @@ void BookViewer::TakeDrawnAhead(DrawnAhead drawn) noexcept {
   }
   // Drawn, with its pictures made: the viewer shows it, and the panel continues
   // from whatever of it was written ahead.
-  if (pictures_->Count() != 0) {
+  if (memory_.Pictures().Count() != 0) {
     SayPictures();
   }
   ShowDrawn();
@@ -1503,7 +1494,7 @@ void BookViewer::Tick() noexcept {
     case Phase::kPicturing: {
       bool more = true;
       do {
-        more = pictures_->Step();
+        more = memory_.Pictures().Step();
       } while (more && clock_.NowUs() < until);
       const std::uint64_t after = clock_.NowUs();
       times_.picturedUs += after - now;
@@ -1610,7 +1601,7 @@ void BookViewer::Tick() noexcept {
                clock_.NowUs() < until);
       // After the viewer frees its memory, the panel finishes the note's
       // refresh on its own, and this call ticks it.
-      if (memoryOut_) {
+      if (memory_.Out()) {
         static_cast<void>(panel_.Busy(clock_.NowUs()));
       }
       if (phase_ == Phase::kImporting && !importNoteDrawn_ && !importGivenUp_ && import_ != Import::kReopening &&
@@ -1733,7 +1724,7 @@ void BookViewer::SleepStep(std::uint64_t until) noexcept {
 SleepDrawer::Page BookViewer::SleepPage() noexcept {
   return {.bundle = shelf_.Bundle(),
           .chapter = hasPage_ ? std::optional(chapter_) : std::nullopt,
-          .pictures = *pictures_,
+          .pictures = memory_.Pictures(),
           .margin = margin_};
 }
 
@@ -1982,7 +1973,7 @@ void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept
 
 void BookViewer::DrawAndShowNote() noexcept {
   // The panel keeps none of the page before, including its pictures.
-  pictures_->Clear();
+  memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
   menuDrawer_.DrawNote(noteTitle_, noteText_, panel_, margin_);
   ShowDrawn();
@@ -2064,7 +2055,7 @@ bool BookViewer::TakeImporterBeside() noexcept {
   // letters, which the viewer keeps so that it can still draw the note. The
   // pictures of the page shown are in the memory that the viewer frees, so
   // it does not free it while the panel may still read them.
-  if (giveUpMemory_) {
+  if (memory_.GivesUp()) {
     if (panel_.Busy(clock_.NowUs())) {
       return false;
     }
@@ -2100,43 +2091,19 @@ void BookViewer::RoomStep() noexcept {
 }
 
 void BookViewer::GivePagesUp() noexcept {
-  finder_.Stop();
-  drawer_.Stop();
-  pictures_->GiveBackMemory();
-  memoryOut_ = true;
-  ++pagesGivenUp_;
+  memory_.GivePagesUp(finder_, drawer_);
   stream_.SendText(making_ ? "book: the viewer frees its pages' memory to make the book's bundle"
                            : "book: the viewer frees its pages' memory to import the chapter");
 }
 
 void BookViewer::GiveUpMemory() noexcept {
-  finder_.Stop();
-  drawer_.Stop();
-  pictures_->GiveBackMemory();
-  panel_.GiveBackMemory();
-  letters_.reset();
+  memory_.GiveUpAll(panel_, finder_, drawer_);
   importNoteOn_ = false;
-  memoryOut_ = true;
-  ++memoryGivenUp_;
   stream_.SendText(making_ ? "book: the viewer frees all the memory it can to make the book's bundle"
                            : "book: the viewer frees all the memory it can to import the chapter");
 }
 
-bool BookViewer::TakeMemoryBack() noexcept {
-  memoryOut_ = false;
-  // The letters and the list first, from the memory that the importer used, as
-  // at Start(), where the viewer freed them.
-  if (!letters_) {
-    letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
-    if (letters_) {
-      panel_.UseOwnPictures({letters_.get(), kLetterBytes});
-    }
-  }
-  const bool panel = panel_.TakeMemoryBack();
-  const bool finder = finder_.Start({hyphenators_.get(), hyphenatorCount_});
-  const bool drawer = drawer_.Start();
-  return letters_ && panel && finder && drawer;
-}
+bool BookViewer::TakeMemoryBack() noexcept { return memory_.TakeBack(panel_, finder_, drawer_); }
 
 void BookViewer::ImportStep() noexcept {
   switch (import_) {
@@ -2207,7 +2174,7 @@ void BookViewer::FinishImport() noexcept {
   // The importer gives the shelf its bundle's file back, or has the shelf close
   // the bundle where it may not be as the shelf read it (ShelfImporter::End()).
   const bool closed = importer_.End();
-  if (memoryOut_ && !TakeMemoryBack()) {
+  if (memory_.Out() && !TakeMemoryBack()) {
     stream_.SendText(making_
                          ? "book: the viewer cannot allocate the memory to set the text after making the bundle"
                          : "book: the viewer cannot allocate the memory to set the text after importing the chapter");
@@ -2340,7 +2307,7 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
         .Text(atOnce ? ": the viewer shows the note before it frees its memory to import the chapter"
                      : ": importing it is taking a while: the viewer shows the note that it is being imported");
   }
-  pictures_->Clear();
+  memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
   menuDrawer_.DrawNote(importTitle_, text, panel_, margin_);
   // When the viewer shows the note at once, before an import that may end
@@ -2501,14 +2468,14 @@ void BookViewer::BeginImportAhead(std::size_t chapter) noexcept {
   // Without PSRAM, the viewer keeps the page after, which the panel wrote into
   // its spare plane: Down shows it during the import. The panel draws a page
   // with a picture from the memory that the viewer frees, so not such a page.
-  keptAhead_ = giveUpMemory_ && drawnAhead_ == DrawnAhead::kDone && ahead_.written && pictures_->Count() == 0 &&
-               finder_.AheadSet(chapter_, page_.next);
+  keptAhead_ = memory_.GivesUp() && drawnAhead_ == DrawnAhead::kDone && ahead_.written &&
+               memory_.Pictures().Count() == 0 && finder_.AheadSet(chapter_, page_.next);
   if (keptAhead_) {
     keptPage_ = finder_.AheadPage();
   }
   importer_.BeginChapter(chapter, clock_.NowUs());
   const bool beside = TakeImporterBeside();
-  if (memoryOut_) {
+  if (memory_.Out()) {
     // The finder has stopped, and forgotten what it laid out ahead, whether
     // the importer then fitted or not.
     listStale_ = listStale_ || drawnAhead_ != DrawnAhead::kNone;
@@ -2571,7 +2538,7 @@ bool BookViewer::TakeAskedAhead() noexcept {
     case AheadImport::kImporting:
       break;
   }
-  if (!memoryOut_) {
+  if (!memory_.Out()) {
     // The importer has memory of its own, beside the viewer's: the press
     // pauses the import, which goes on at the next rest. A search that reaches
     // the chapter goes on with it (BeginImport()), and another book, sleep or
@@ -2716,7 +2683,7 @@ void BookViewer::EndImportAhead() noexcept {
   aheadRun_ = false;
   keptAhead_ = false;
   aheadPaused_ = false;
-  if (memoryOut_ && !TakeMemoryBack()) {
+  if (memory_.Out() && !TakeMemoryBack()) {
     stream_.SendText("book: the viewer cannot allocate the memory to set the text after the import ahead");
     Fail();
     return;
@@ -2798,7 +2765,7 @@ void BookViewer::PageFound() noexcept {
 void BookViewer::BeginDrawing() noexcept {
   times_.picturedUs = 0;
   drawer_.Begin(finder_.Reader(), chapter_, finder_.Lines(),
-                {.panel = panel_, .own = {letters_.get(), kLetterBytes}, .pictures = *pictures_}, margin_,
+                {.panel = panel_, .own = memory_.Letters(), .pictures = memory_.Pictures()}, margin_,
                 static_cast<std::uint16_t>(margin_ + lineRoom_), choices_.pageHeight);
   BeginTitles(page_.first);
   phase_ = Phase::kDrawing;
@@ -2840,8 +2807,8 @@ void BookViewer::PlacePageLines(layout::ChapterPlace first) noexcept {
 }
 
 void BookViewer::Drawn() noexcept {
-  if (pictures_->Count() != 0) {
-    pictures_->BeginMaking();
+  if (memory_.Pictures().Count() != 0) {
+    memory_.Pictures().BeginMaking();
     phase_ = Phase::kPicturing;
     return;
   }
@@ -2871,42 +2838,42 @@ void BookViewer::ShowDrawn() noexcept {
 }
 
 void BookViewer::SayPictures() noexcept {
-  if (pictures_->EpubFound() && !epubSaid_) {
+  if (memory_.Pictures().EpubFound() && !epubSaid_) {
     epubSaid_ = true;
     LogLine line;
-    line.Text("book: the viewer reads its pictures from ").Text(pictures_->EpubPath());
+    line.Text("book: the viewer reads its pictures from ").Text(memory_.Pictures().EpubPath());
     stream_.SendText(line.View());
   }
   const std::uint32_t total = shelf_.Bundle().Book().pictures;
-  for (std::uint32_t i = 0; i < pictures_->Count(); ++i) {
+  for (std::uint32_t i = 0; i < memory_.Pictures().Count(); ++i) {
     LogLine line;
     line.Text("book: picture ")
-        .Number(pictures_->Number(i) + 1U)
+        .Number(memory_.Pictures().Number(i) + 1U)
         .Text(" of ")
         .Number(total)
         .Text(", ")
-        .Number(pictures_->Width(i))
+        .Number(memory_.Pictures().Width(i))
         .Text("x")
-        .Number(pictures_->Height(i))
+        .Number(memory_.Pictures().Height(i))
         .Text(": ");
-    switch (pictures_->StateOf(i)) {
+    switch (memory_.Pictures().StateOf(i)) {
       case PagePictures::State::kKept:
-        if (!pictures_->Made(i)) {
+        if (!memory_.Pictures().Made(i)) {
           line.Text("from the cache");
           break;
         }
         {
-          const draw::PictureMaker::Times& times = pictures_->Timing(i);
+          const draw::PictureMaker::Times& times = memory_.Pictures().Timing(i);
           line.Text("made from a ")
-              .Text(pictures_->FileName(i))
+              .Text(memory_.Pictures().FileName(i))
               .Text(", ")
-              .Text(pictures_->KindName(i))
+              .Text(memory_.Pictures().KindName(i))
               .Text(", read at ")
-              .Number(pictures_->ReadWidth(i))
+              .Number(memory_.Pictures().ReadWidth(i))
               .Text("x")
-              .Number(pictures_->ReadHeight(i))
+              .Number(memory_.Pictures().ReadHeight(i))
               .Text(" in ")
-              .Number(pictures_->MakingUs(i) / 1000)
+              .Number(memory_.Pictures().MakingUs(i) / 1000)
               .Text(" ms: reading ")
               .Number(times.reading / 1000)
               .Text(" ms, scaling ")
@@ -2914,7 +2881,7 @@ void BookViewer::SayPictures() noexcept {
               .Text(" ms, dithering ")
               .Number(times.dithering / 1000)
               .Text(" ms, caching ")
-              .Number(pictures_->KeepingUs(i) / 1000)
+              .Number(memory_.Pictures().KeepingUs(i) / 1000)
               .Text(" ms");
         }
         break;
@@ -2922,14 +2889,14 @@ void BookViewer::SayPictures() noexcept {
         line.Text("not shown, the viewer abandoned the page");
         break;
       case PagePictures::State::kNotShown:
-        line.Text("not shown, ").Text(pictures_->Note(i) != nullptr ? pictures_->Note(i) : "?");
+        line.Text("not shown, ").Text(memory_.Pictures().Note(i) != nullptr ? memory_.Pictures().Note(i) : "?");
         break;
     }
     stream_.SendText(line.View());
   }
   LogLine line;
   line.Text("book: ")
-      .Count(pictures_->Count(), " picture", " pictures")
+      .Count(memory_.Pictures().Count(), " picture", " pictures")
       .Text(" on the page, ready in ")
       .Number(times_.picturedUs / 1000)
       .Text(" ms");
@@ -3177,7 +3144,7 @@ void BookViewer::ContentsStep(std::uint64_t until) noexcept {
 
 void BookViewer::ShowMenu() noexcept {
   // The panel keeps none of the page, including its pictures.
-  pictures_->Clear();
+  memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
   menu_.Draw(menuDrawer_, panel_, margin_);
   panel_.Show(GlyphPanel::Change::kTurn, press_);

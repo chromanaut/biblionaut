@@ -224,6 +224,8 @@ In that last case, the count lays some text out in another face than Down does, 
   On a device without PSRAM, the viewer first frees the memory it lays out and draws pages in, and keeps the panel's, so that it too shows the note only once the import has lasted a second (below).
   Where the importer does not fit even so, the viewer shows the note at once with a fast refresh, as for a page turn, and then frees the rest of its memory to import the chapter.
   The viewer then shows the chapter's page with a half refresh, which clears what the fast refresh left.
+  `PageMemory` (`reader/page_memory.h`) holds the memory that the viewer lays out and draws pages in, frees it for an import, and allocates it again afterward.
+  On a device without PSRAM, the order in which it allocates and frees decides how the heap is split up, and so which allocations succeed.
   If the viewer cannot import a chapter, because its EPUB is not on the card, the memory is not free, the card is full, the book is too large for the importer's memory, or the import fails, it shows a note that states this and the reason ("Chapter 2 of 3 cannot be opened").
   Where the EPUB is not on the card, the note asks the reader to copy it back, and where the card is full, to delete files from it.
   The reader can page to this note and past it as to the others; the viewer records nothing about the chapter, and tries again when the reader next reaches it.
@@ -667,7 +669,7 @@ The pages are the ones the desktop shows for the same bundle.
   If the viewer still cannot allocate the importer, it shows a note that there is not enough memory.
   The shelf briefly allocates about 8 KB more each time a book is chosen, to check the book's EPUB.
   A page's pictures need about 4.5 KB more the first time the viewer shows one, and about 106 KB more the first time it makes one, and the viewer keeps both ([Page pictures](page-pictures.md)).
-- **Flash**: about 83 KB of the viewer's own code, as compiled for the device, of which about 9 KB is the import ahead; and besides that:
+- **Flash**: about 84 KB of the viewer's own code, as compiled for the device, of which about 9 KB is the import ahead; and besides that:
   - about 13 KB for its menu's lists and the light's page ([The book viewer's menu](book-menu.md));
   - about 16 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
   - about 10 KB for importing chapters and making bundles ([The shelf importer](shelf-importer.md));

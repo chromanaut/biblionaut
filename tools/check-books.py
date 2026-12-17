@@ -131,7 +131,6 @@ import importlib.util
 import os
 import posixpath
 import re
-import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
@@ -160,6 +159,7 @@ import png_tool  # noqa: E402
 import sheets_tool  # noqa: E402
 import xml_tool  # noqa: E402
 import zip_tool  # noqa: E402
+from support import Failure, run  # noqa: E402
 
 XML_SUFFIXES = (".xhtml", ".html", ".htm", ".xml", ".opf", ".ncx")
 SPACE = re.compile(r"[ \t\r\n]+")
@@ -193,10 +193,6 @@ def script_beside(name: str):
 
 
 layout_text = script_beside("layout-text")
-
-
-def run(*command: str) -> subprocess.CompletedProcess:
-    return subprocess.run(command, capture_output=True, check=False)
 
 
 def local(tag: object) -> str:
@@ -378,7 +374,7 @@ def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None
 def check_zip(tool: str, path: Path, figures: dict[str, int]) -> list[str]:
     try:
         figures["entries"] = zip_tool.compare(tool, path, cat_limit=2)
-    except zip_tool.Failure as failure:
+    except Failure as failure:
         return [f"bn-zip: {failure}"]
     return []
 

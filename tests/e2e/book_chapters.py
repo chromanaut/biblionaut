@@ -26,9 +26,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
-import epub_tool  # noqa: E402  (found through the path set just above)
 from document_count import write_book, xhtml  # noqa: E402
-from epub_tool import expect  # noqa: E402
+from support import Failure, expect  # noqa: E402
 
 # Three blocks, of 16, 17 and 6 characters.
 WHOLE = xhtml("<p>First paragraph.</p>\n<p>Second paragraph.</p>\n<p>Third.</p>\n")
@@ -140,7 +139,7 @@ def main() -> int:
             found = [line for line in said if line.startswith("DIFFERENT") and wanted in line]
             expect(code == 1 and found, f"with {what}, check-books.py exited with {code} and did not report it "
                    f"({wanted!r}):\n" + "\n".join(said))
-    except epub_tool.Failure as failure:
+    except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     shutil.rmtree(work, ignore_errors=True)

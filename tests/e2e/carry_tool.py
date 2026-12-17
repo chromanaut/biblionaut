@@ -42,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 import segment_tool  # noqa: E402  (found through the path set just above)
-from epub_tool import Failure, expect  # noqa: E402
+from support import Failure, expect  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parent.parent.parent
 

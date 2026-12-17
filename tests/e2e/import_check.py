@@ -31,12 +31,9 @@ usage: import_check.py APP BN_TRACE BN_BUNDLE WORK_DIR
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
-import subprocess
 import sys
-import time
 import zlib
 from pathlib import Path
 
@@ -47,63 +44,23 @@ import epub_tool  # noqa: E402  (found through the path set just above)
 import import_tool  # noqa: E402
 from book_chapters import BROKEN, NOTHING, WHOLE  # noqa: E402
 from document_count import write_book, xhtml  # noqa: E402
-from epub_tool import Failure, expect  # noqa: E402
+from support import Failure, expect, run, run_check  # noqa: E402
 
 PAGE_BYTES = 4096  # A bundle's first page, which records when the EPUB was written and what made the bundle.
-LAST_LINE = "import check: the longest step: "
-
-
-def run(command: list, **more) -> subprocess.CompletedProcess:
-    return subprocess.run([str(part) for part in command], capture_output=True, check=False, **more)
 
 
 def said(command: list) -> list[str]:
     """What a tool printed; the tool must have exited successfully."""
-    result = run(command)
+    result = run(*command)
     expect(result.returncode == 0,
            f"{' '.join(str(part) for part in command)} exited with {result.returncode} and printed "
            f"{result.stderr!r}")
     return result.stdout.decode("utf-8", "replace").splitlines()
 
 
-def log_lines(trace_tool: Path, capture: Path) -> list[str]:
-    lines = []
-    for line in said([trace_tool, capture]):
-        match = re.match(r"\[\s*[\d.]+\] log  (.*)$", line)
-        if match:
-            lines.append(match.group(1))
-    return lines
-
-
-def run_check(app: Path, trace_tool: Path, card: Path, capture: Path, folder: str | None = None) -> list[str]:
-    """Runs the check until it has logged its last line, which this function looks for in what the application has
-    sent so far, and for no longer than ten minutes."""
-    capture.unlink(missing_ok=True)
-    environment = dict(os.environ, BN_SERIAL_OUT=str(capture), BN_STORAGE=str(card), BN_IMPORT_CHECK="1",
-                       BN_DISPLAY_SPEED="20")
-    for other in ("BN_STORAGE_CHECK", "BN_BOOK_CHECK", "BN_BOOK_CHECK_BRIEF", "BN_LAYOUT_CHECK", "BN_PAGES_CHECK",
-                  "BN_IMPORT_CHECK_FOLDER"):
-        environment.pop(other, None)
-    if folder is not None:
-        environment["BN_IMPORT_CHECK_FOLDER"] = folder
-    limit = 600
-    application = subprocess.Popen([str(app), "--run-ms", str(limit * 1000)], env=environment,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    began = time.monotonic()
-    said_its_last = False
-    try:
-        while application.poll() is None and time.monotonic() - began < limit + 30:
-            if capture.exists() and LAST_LINE.encode() in capture.read_bytes():
-                said_its_last = True
-                break
-            time.sleep(0.1)
-    finally:
-        if application.poll() is None:
-            application.terminate()
-        errors = application.communicate()[1]
-    expect(said_its_last, f"the import check had not logged its last line after {time.monotonic() - began:.0f} s; the "
-           f"application exited with {application.returncode} and printed {errors!r}")
-    return log_lines(trace_tool, capture)
+def run_import_check(app: Path, trace_tool: Path, card: Path, capture: Path, **settings: object) -> list[str]:
+    return run_check(app, trace_tool, capture, "import check: the longest step: ", BN_STORAGE=card, BN_IMPORT_CHECK=1,
+                     BN_DISPLAY_SPEED=20, **settings)
 
 
 def said_of_books(lines: list[str]) -> dict[str, list[str]]:
@@ -253,7 +210,7 @@ def main() -> int:
         (books / "._five-ways.epub").write_bytes(b"what a Mac leaves beside a file")
         made = ["five-ways.epub", "shelf/styled.epub", "shelf/novel.epub", "torn.epub"]
 
-        lines = run_check(app, trace_tool, card, work / "capture.bin")
+        lines = run_import_check(app, trace_tool, card, work / "capture.bin")
         expect("import check: passed." in lines, "the import check did not pass:\n" + "\n".join(lines))
         expect(lines[0].startswith("import check: builds a bundle in /imported of every EPUB under /books and imports "
                                    "every chapter; "),
@@ -288,7 +245,8 @@ def main() -> int:
         before = {path.name: path.read_bytes() for path in (card / "imported").iterdir()}
         # The book viewer's folder, which the check makes, and the folder above it.
         bundles = card / ".biblionaut" / "bundles"
-        lines = run_check(app, trace_tool, card, work / "capture.bin", "/.biblionaut/bundles")
+        lines = run_import_check(app, trace_tool, card, work / "capture.bin",
+                                 BN_IMPORT_CHECK_FOLDER="/.biblionaut/bundles")
         expect("import check: passed." in lines,
                "the import check did not pass when given a folder:\n" + "\n".join(lines))
         of_books = said_of_books(lines)
@@ -296,7 +254,8 @@ def main() -> int:
             check_book(bundle_tool, card, "/.biblionaut/bundles", book, of_books["/books/" + book], work)
         # Run again, with another file in the folder.
         (bundles / "other.bundle").write_bytes(b"another's")
-        lines = run_check(app, trace_tool, card, work / "capture.bin", "/.biblionaut/bundles")
+        lines = run_import_check(app, trace_tool, card, work / "capture.bin",
+                                 BN_IMPORT_CHECK_FOLDER="/.biblionaut/bundles")
         expect("import check: passed." in lines,
                "the import check did not pass when given a folder that it made:\n" + "\n".join(lines))
         expect((bundles / "other.bundle").read_bytes() == b"another's",
@@ -307,7 +266,7 @@ def main() -> int:
         # A file that is not a book fails the run; the check still imports the others, and makes no bundle of it.
         shutil.rmtree(card / "imported")
         (books / "none.epub").write_bytes(b"not a ZIP file at all " * 100)
-        lines = run_check(app, trace_tool, card, work / "capture.bin")
+        lines = run_import_check(app, trace_tool, card, work / "capture.bin")
         expect("import check: passed." not in lines, "the import check passed with a file that is not a book")
         expect("import check: FAILED: 1 of 5 books failed: the check could not import it, or could not read its "
                "bundle back as written." in lines,
@@ -323,7 +282,7 @@ def main() -> int:
         # No book anywhere.
         empty = work / "empty"
         (empty / "books").mkdir(parents=True)
-        lines = run_check(app, trace_tool, empty, work / "capture.bin")
+        lines = run_import_check(app, trace_tool, empty, work / "capture.bin")
         expect("import check: FAILED. No book found: put a file ending in .epub in /books." in lines,
                "with no book, the import check logged:\n" + "\n".join(lines))
         expect("import check: passed." not in lines, "the import check passed with no book")

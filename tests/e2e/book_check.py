@@ -23,7 +23,6 @@ usage: book_check.py APP BN_TRACE BN_ZIP BN_XML BN_EPUB BN_CSS WORK_DIR
 
 from __future__ import annotations
 
-import os
 import random
 import re
 import shutil
@@ -32,6 +31,10 @@ import sys
 import zipfile
 import zlib
 from pathlib import Path
+
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+from support import Failure, expect, log_lines, run_application  # noqa: E402
 
 WORDS = ["the ", "reader ", "turned ", "a ", "page, ", "and ", "then ", "another; ", "night ", "fell ", "quietly.\n"]
 
@@ -48,15 +51,6 @@ def text(size: int, seed: int) -> bytes:
 def noise(size: int, seed: int) -> bytes:
     """Bytes that do not compress at all."""
     return random.Random(seed).getrandbits(8 * size).to_bytes(size, "little")
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
 
 
 def xhtml(size: int, seed: int, head: str = "") -> bytes:
@@ -163,28 +157,10 @@ def make_book(path: Path, seed: int, chapters: int) -> None:
             archive.writestr("OEBPS/nav.xhtml", nav, zipfile.ZIP_DEFLATED)
 
 
-def run_application(app: str, card: Path, capture: Path, milliseconds: int, brief: bool = False) -> None:
-    capture.unlink(missing_ok=True)
-    environment = dict(os.environ, BN_SERIAL_OUT=str(capture), BN_STORAGE=str(card), BN_BOOK_CHECK="1",
-                       BN_DISPLAY_SPEED="20")
-    environment.pop("BN_STORAGE_CHECK", None)
-    environment.pop("BN_BOOK_CHECK_BRIEF", None)
-    if brief:
-        environment["BN_BOOK_CHECK_BRIEF"] = "1"
-    result = subprocess.run([app, "--run-ms", str(milliseconds)], env=environment, capture_output=True, check=False)
+def run_book_check(app: str, card: Path, capture: Path, milliseconds: int, **settings: object) -> None:
+    result = run_application(app, milliseconds, BN_SERIAL_OUT=capture, BN_STORAGE=card, BN_BOOK_CHECK=1,
+                             BN_DISPLAY_SPEED=20, **settings)
     expect(result.returncode == 0, f"the desktop application exited with {result.returncode}: {result.stderr!r}")
-
-
-def log_lines(trace_tool: str, capture: Path) -> list[str]:
-    """The lines of log text in a capture, as bn-trace prints them, without the time."""
-    result = subprocess.run([trace_tool, str(capture)], capture_output=True, check=False)
-    expect(result.returncode == 0, f"bn-trace exited with {result.returncode}: {result.stderr!r}")
-    lines = []
-    for line in result.stdout.decode("utf-8", "replace").splitlines():
-        match = re.match(r"\[\s*[\d.]+\] log  (.*)$", line)
-        if match:
-            lines.append(match.group(1))
-    return lines
 
 
 def blocks_gone_to(size: int) -> int:
@@ -375,7 +351,7 @@ def main() -> int:
         capture = work / "capture.bin"
         lines: list[str] = []
         for milliseconds in (1_500, 6_000, 30_000):
-            run_application(app, card, capture, milliseconds)
+            run_book_check(app, card, capture, milliseconds)
             lines = log_lines(trace_tool, capture)
             if any(line.startswith("book check: card ") for line in lines):
                 break
@@ -595,7 +571,7 @@ def main() -> int:
         # contents, opens each file twice rather than four times, and does not find the damage inside an entry.
         brief_lines: list[str] = []
         for milliseconds in (1_500, 6_000, 30_000):
-            run_application(app, card, capture, milliseconds, brief=True)
+            run_book_check(app, card, capture, milliseconds, BN_BOOK_CHECK_BRIEF=1)
             brief_lines = log_lines(trace_tool, capture)
             if any(line.startswith("book check: the longest step: ") for line in brief_lines):
                 break
@@ -623,7 +599,7 @@ def main() -> int:
         # With no /books, the check looks in the top directory.
         shutil.rmtree(books)
         for milliseconds in (1_500, 6_000, 30_000):
-            run_application(app, card, capture, milliseconds)
+            run_book_check(app, card, capture, milliseconds)
             lines = log_lines(trace_tool, capture)
             if any(line.startswith("book check: card ") for line in lines):
                 break

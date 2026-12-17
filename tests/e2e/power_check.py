@@ -20,13 +20,15 @@ usage: power_check.py APP BN_TRACE WORK_DIR
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+from support import Failure, expect, log_lines, run_application  # noqa: E402
 
 INTERVAL = re.compile(r"t=(\d+) usb=([01]) mv=(\d+) lo=(\d+) hi=(\d+) asleep_ms=(\d+) awake_ms=(\d+) sleeps=(\d+) "
                       r"turns=(\d+) turn_gap_us=(\d+) reads=(\d+) read_gap_us=(\d+) unsettled=(\d+) events=(\d+) "
@@ -39,39 +41,14 @@ GAUGE = re.compile(r"t=(\d+) gauge ma=(-?\d+) lo=(-?\d+) hi=(-?\d+) readings=(\d
 PHASE = re.compile(r"t=(\d+) the check turns (a page every 250 ms|no pages) from now$")
 
 
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
-
-
-def run_application(app: str, card: Path, capture: Path, milliseconds: int, **settings: str) -> tuple[int, float, str]:
+def run_power_check(app: str, card: Path, capture: Path, milliseconds: int,
+                    **settings: object) -> tuple[int, float, str]:
     """Runs the desktop application with the power check on. Returns how it ended, how long it took, and what it
     printed."""
-    capture.unlink(missing_ok=True)
-    environment = dict(os.environ, BN_SERIAL_OUT=str(capture), BN_STORAGE=str(card), BN_DISPLAY_SPEED="20",
-                       BN_POWER_CHECK_LINE_MS="1000", BN_POWER_CHECK_AWAKE_MS="0", **settings)
-    for name in ("BN_STORAGE_CHECK", "BN_BOOK_CHECK", "BN_PLANE_CHECK", "BN_LAYOUT_CHECK", "BN_PAGES_CHECK",
-                 "BN_IMPORT_CHECK", "BN_DRAWINGS", "BN_TEXT", "BN_BOOK"):
-        environment.pop(name, None)
     began = time.monotonic()
-    result = subprocess.run([app, "--run-ms", str(milliseconds)], env=environment, capture_output=True, check=False)
+    result = run_application(app, milliseconds, BN_SERIAL_OUT=capture, BN_STORAGE=card, BN_DISPLAY_SPEED=20,
+                             BN_POWER_CHECK_LINE_MS=1000, BN_POWER_CHECK_AWAKE_MS=0, **settings)
     return result.returncode, time.monotonic() - began, result.stdout.decode("utf-8", "replace")
-
-
-def log_lines(trace_tool: str, capture: Path) -> list[str]:
-    """The log lines in a capture, as bn-trace prints them, without the time."""
-    result = subprocess.run([trace_tool, str(capture)], capture_output=True, check=False)
-    expect(result.returncode == 0, f"bn-trace exited with {result.returncode} and printed {result.stderr!r}")
-    lines = []
-    for line in result.stdout.decode("utf-8", "replace").splitlines():
-        match = re.match(r"\[\s*[\d.]+\] log  (.*)$", line)
-        if match:
-            lines.append(match.group(1))
-    return lines
 
 
 def file_lines(path: Path) -> list[str]:
@@ -99,7 +76,7 @@ def main() -> int:
         version = ""
         for milliseconds in (4_500, 12_000, 40_000):
             shutil.rmtree(folder, ignore_errors=True)
-            code, _, printed = run_application(app, card, capture, milliseconds, BN_POWER_CHECK="light",
+            code, _, printed = run_power_check(app, card, capture, milliseconds, BN_POWER_CHECK="light",
                                                BN_BATTERY_MV="3987", BN_BATTERY_MA="-38", BN_ON_BATTERY="1",
                                                BN_INPUT="400:down,1500:back:700")
             expect(code == 0, f"the desktop application exited with {code}")
@@ -157,7 +134,7 @@ def main() -> int:
                "the stream should carry every line of the file")
 
         # The second run makes the next file, and sends the end of the first on the stream.
-        code, _, _ = run_application(app, card, capture, 1_500, BN_POWER_CHECK="awake", BN_BATTERY_MV="4100")
+        code, _, _ = run_power_check(app, card, capture, 1_500, BN_POWER_CHECK="awake", BN_BATTERY_MV="4100")
         expect(code == 0, f"the second run exited with {code}")
         expect(sorted(path.name for path in folder.iterdir()) == ["0001.log", "0002.log"],
                f"the files after a second run are {list(folder.iterdir())}")
@@ -175,7 +152,7 @@ def main() -> int:
         # Page turns in every other phase of a second, and a battery that reads low: after three lines the check logs
         # that, shows a black screen and switches off, which on the desktop ends the program, long before the time it
         # was given.
-        code, took, _ = run_application(app, card, capture, 60_000, BN_POWER_CHECK="clock", BN_BATTERY_MV="3350",
+        code, took, _ = run_power_check(app, card, capture, 60_000, BN_POWER_CHECK="clock", BN_BATTERY_MV="3350",
                                         BN_ON_BATTERY="1", BN_POWER_CHECK_TURN_MS="250", BN_POWER_CHECK_PHASE_MS="1000")
         expect(code == 0, f"the run that switches itself off exited with {code}")
         expect(took < 45, f"it should have switched off after three lines, not run for {took:.0f} s")
@@ -199,9 +176,9 @@ def main() -> int:
                f"the third file's last line should report the black screen and the switch-off: {third[-1]!r}")
 
         # The check rejects settings that it cannot parse, before it does anything.
-        code, _, _ = run_application(app, card, capture, 100, BN_POWER_CHECK="asleep")
+        code, _, _ = run_power_check(app, card, capture, 100, BN_POWER_CHECK="asleep")
         expect(code == 2, f"the application should exit with 2 for an unknown mode, not {code}")
-        code, _, _ = run_application(app, card, capture, 100, BN_POWER_CHECK="light", BN_POWER_CHECK_STOP_MV="low")
+        code, _, _ = run_power_check(app, card, capture, 100, BN_POWER_CHECK="light", BN_POWER_CHECK_STOP_MV="low")
         expect(code == 2, f"the application should exit with 2 for a stop voltage that is not a number, not {code}")
         expect(sorted(path.name for path in folder.iterdir()) == ["0001.log", "0002.log", "0003.log"],
                "a rejected run should write no file")

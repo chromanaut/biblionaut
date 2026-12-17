@@ -56,29 +56,19 @@ import math
 import re
 import shutil
 import struct
-import subprocess
 import sys
 import zlib
 from pathlib import Path
+
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+from support import Failure, expect, run  # noqa: E402
 
 SIZES = (13, 22, 37)
 # ASCII, Latin-1, some Greek, the dashes and quotation marks, and the private
 # use area, where no text font has any glyphs.
 CHARACTERS = ((0x20, 0x7E), (0xA0, 0xFF), (0x391, 0x3A9), (0x2010, 0x2026), (0xE000, 0xE003))
 FILES = (("regular", 0, "CourierPrime-Regular.ttf"), ("bold", 1, "CourierPrime-Bold.ttf"))
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
-
-
-def run(tool: str, *arguments: str) -> subprocess.CompletedProcess:
-    return subprocess.run([tool, *arguments], capture_output=True, check=False)
 
 
 # ---- The font file, as far as its characters and their widths ----

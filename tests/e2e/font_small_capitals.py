@@ -41,7 +41,8 @@ from pathlib import Path
 # the source tree.
 sys.dont_write_bytecode = True
 from font_kerning import Kerning, coverage, quarters, u16  # noqa: E402
-from font_tool import Failure, FontFile, expect, read_image, run  # noqa: E402
+from font_tool import FontFile, read_image  # noqa: E402
+from support import Failure, expect, run  # noqa: E402
 
 SIZES = (22, 30)
 FIRST = 0xF761

@@ -47,8 +47,8 @@ import css_tool  # noqa: E402
 import sheets_tool  # noqa: E402
 import styles_tool  # noqa: E402
 from blocks_tool import blockish, name_of  # noqa: E402
-from css_tool import Failure, expect  # noqa: E402
 from styles_tool import ALIGNS, BITS, MARKERS  # noqa: E402
+from support import Failure, expect  # noqa: E402
 
 BLANK = " \t\n\r\f"
 FAMILIES = ("unset", "serif", "sans", "mono", "script", "other")

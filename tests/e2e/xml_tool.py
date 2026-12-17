@@ -26,18 +26,13 @@ import zlib
 from pathlib import Path
 from xml.parsers import expat
 
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+from support import Failure, expect  # noqa: E402
+
 ESCAPES = str.maketrans({"\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r"})
 XHTML_DOCTYPE = ('<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" '
                  '"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">')
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
 
 
 def reference_events(data: bytes) -> tuple[bool, list[str]]:

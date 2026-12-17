@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 import epub_tool  # noqa: E402  (found through the path set just above)
-from epub_tool import expect  # noqa: E402
+from support import Failure, expect  # noqa: E402
 
 
 def xhtml(body: str, head: str = "<title>None of this is text</title>") -> bytes:
@@ -155,7 +155,7 @@ def main() -> int:
         expect(said.split("\n", 1)[1] == EXPECTED,
                f"for the two books, check-books.py printed:\n{said}\nand should print, after its first line:\n"
                f"{EXPECTED}")
-    except epub_tool.Failure as failure:
+    except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     shutil.rmtree(work, ignore_errors=True)

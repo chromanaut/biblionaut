@@ -48,18 +48,12 @@ import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import png_tool
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+import png_tool  # noqa: E402
+from support import Failure, expect  # noqa: E402
 
 MOST_CODES = 4096
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
 
 
 # ---- The Python decoder ----

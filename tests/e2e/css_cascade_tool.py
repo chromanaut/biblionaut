@@ -33,6 +33,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import css_tool  # noqa: E402
+from support import Failure, expect  # noqa: E402
 
 SPACE = " \t\n\r\f"
 MAX_CLASSES = 16
@@ -45,15 +46,6 @@ PROPERTIES = ["font-style", "font-weight", "font-variant", "font-family", "font-
               "border-top-style", "border-bottom-style", "border-top-width", "border-bottom-width",
               "font-variant-numeric", "quotes", "white-space", "position", "top", "bottom", "text-transform",
               "letter-spacing"]
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
 
 
 class Element:

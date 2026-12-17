@@ -34,21 +34,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+from support import Failure, expect  # noqa: E402
+
 LONGEST_WORD = 63  # In characters: a longer word gets no places to break.
 
 # Letters a made-up language may have: of one byte, two, three and four.
 LETTERS = "abcdefg" + "éñöж" + "λ" + "ḉ" + "𝒶"
 # Characters that are never letters of a language.
 OTHERS = "0123456789'-—!ŧ€"
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
 
 
 class Language:

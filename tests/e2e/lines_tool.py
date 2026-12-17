@@ -34,9 +34,12 @@ from __future__ import annotations
 
 import random
 import shutil
-import subprocess
 import sys
 from pathlib import Path
+
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+from support import Failure, expect, run  # noqa: E402
 
 SOFT_HYPHEN = "­"
 ZERO_WIDTH_SPACE = "​"
@@ -49,15 +52,6 @@ LONGEST_WORD = 63  # In characters: the hyphenator finds no places to break a lo
 # The letters of the made-up language, and characters that are not among its letters.
 LETTERS = "abcdefg"
 OTHERS = "x0123456789'é ‑"
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
 
 
 # ---- The made-up face, as bn-lines defines it ----
@@ -333,12 +327,8 @@ class Line:
         self.text = fields[5]
 
 
-def run(command: list, **more) -> subprocess.CompletedProcess:
-    return subprocess.run([str(part) for part in command], capture_output=True, check=False, **more)
-
-
 def lines_of(tool: Path, file: Path, options: list) -> list[list[Line]]:
-    done = run([tool, file, *options])
+    done = run(tool, file, *options)
     expect(done.returncode == 0, f"bn-lines failed on {file.name}: {done.stderr.decode(errors='replace')}")
     paragraphs: list[list[Line]] = [[]]
     for printed in done.stdout.decode().split("\n")[:-1]:
@@ -517,8 +507,8 @@ def check_made_up(tool: Path, hyphen_tool: Path, work: Path, seed: int) -> int:
         patterns = work / f"patterns-{seed}.txt"
         table = work / f"table-{seed}.bnhy"
         patterns.write_text("\n".join(language.written) + "\n", encoding="utf-8")
-        packed = run([hyphen_tool, "pack", patterns, "--out", table, "--language", "x-made-up", "--left",
-                      language.left, "--right", language.right])
+        packed = run(hyphen_tool, "pack", patterns, "--out", table, "--language", "x-made-up", "--left",
+                     language.left, "--right", language.right)
         expect(packed.returncode == 0, f"seed {seed}: bn-hyphen failed to pack the patterns: {packed.stderr.decode()}")
         options += ["--table", table]
 
@@ -540,7 +530,7 @@ def check_made_up(tool: Path, hyphen_tool: Path, work: Path, seed: int) -> int:
         check_paragraph(f"seed {seed}, paragraph {number}", written, lines, language, widths, rest, penalty, True)
 
     # What bn-lines --figures reports about the lines.
-    figures = run([tool, file, *options, "--figures"])
+    figures = run(tool, file, *options, "--figures")
     expect(figures.returncode == 0, f"seed {seed}: bn-lines --figures failed")
     said = figures.stdout.decode()
     count = sum(len(lines) for lines in printed)
@@ -595,25 +585,25 @@ def check_known(tool: Path, work: Path) -> None:
 
 def check_refusals(tool: Path, work: Path) -> None:
     file = work / "known.txt"
-    missing = run([tool, work / "no-such-file.txt"])
+    missing = run(tool, work / "no-such-file.txt")
     expect(missing.returncode == 1 and b"cannot read" in missing.stderr, "bn-lines did not reject a missing file")
     not_a_table = work / "not-a-table.bnhy"
     not_a_table.write_bytes(b"BNHY\x02 and then nothing a table has")
-    refused = run([tool, file, "--table", not_a_table])
+    refused = run(tool, file, "--table", not_a_table)
     expect(refused.returncode == 1 and b"bad table" in refused.stderr,
            "bn-lines did not reject a file that is not a table")
     older = work / "first-version.bnhy"
     older.write_bytes(b"BNHY\x01" + bytes(11))
-    refused = run([tool, file, "--table", older])
+    refused = run(tool, file, "--table", older)
     expect(refused.returncode == 1 and b"unsupported version" in refused.stderr,
            "bn-lines did not reject a table of another version as unsupported")
-    no_width = run([tool, file, "--width", 0])
+    no_width = run(tool, file, "--width", 0)
     expect(no_width.returncode == 1 and b"bad widths" in no_width.stderr, "bn-lines did not reject a width of 0")
-    no_memory = run([tool, file, "--nodes", 8])
+    no_memory = run(tool, file, "--nodes", 8)
     expect(no_memory.returncode == 1 and b"no memory" in no_memory.stderr, "bn-lines did not reject too few nodes")
-    unknown = run([tool, file, "--no-such-option"])
+    unknown = run(tool, file, "--no-such-option")
     expect(unknown.returncode == 1 and b"usage:" in unknown.stderr, "bn-lines did not reject an unknown option")
-    from_input = run([tool, "--width", 350], input="aaaa bbb cc dddddddd ee\n".encode())
+    from_input = run(tool, "--width", 350, input="aaaa bbb cc dddddddd ee\n".encode())
     expect(from_input.returncode == 0 and from_input.stdout.count(b"\n") == 5,
            "bn-lines did not set the text from its standard input")
 

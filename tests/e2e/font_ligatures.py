@@ -46,7 +46,8 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 from font_kerning import Kerning, coverage, u16  # noqa: E402
 from font_kerning import quarters as kerning_quarters  # noqa: E402
-from font_tool import Failure, FontFile, expect, read_image, run  # noqa: E402
+from font_tool import FontFile, read_image  # noqa: E402
+from support import Failure, expect, run  # noqa: E402
 
 SIZES = (22, 30)
 LETTERS = ((0x20, 0x7E), (0xA0, 0xFF))

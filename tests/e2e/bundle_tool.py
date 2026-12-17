@@ -49,7 +49,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 import epub_tool  # noqa: E402  (found through the path set just above)
-from epub_tool import Failure, expect, kind_of_file, local, tidy  # noqa: E402
+from epub_tool import kind_of_file, local, tidy  # noqa: E402
+from support import Failure, environment_with, expect, run  # noqa: E402
 
 PAGE = 4096
 # The version of the format this reads.
@@ -454,12 +455,10 @@ def main() -> int:
         # where BN_DEVICE names a T5 or is not set.
         package, files = epub_tool.novel(2105, "3.0")
         epub_tool.write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
-        without = {name: value for name, value in os.environ.items() if name != "BN_DEVICE"}
         for device, made in (("x4", False), ("t5", True), (None, True)):
-            environment = dict(without, **({"BN_DEVICE": device} if device else {}))
             bundle = work / f"more-than-an-x4-{device}.bundle"
-            ran = subprocess.run([tool, "make", str(work / "more-than-an-x4.epub"), str(bundle)], capture_output=True,
-                                 check=False, env=environment)
+            ran = run(tool, "make", work / "more-than-an-x4.epub", bundle,
+                      env=environment_with({"BN_DEVICE": device} if device else {}))
             if made:
                 expect(ran.returncode == 0 and bundle.exists(), f"bn-bundle make with BN_DEVICE={device}: "
                        f"{ran.stderr!r}")

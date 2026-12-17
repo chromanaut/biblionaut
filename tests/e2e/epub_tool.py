@@ -14,7 +14,6 @@ usage: epub_tool.py BN_EPUB WORK_DIR
 
 from __future__ import annotations
 
-import os
 import posixpath
 import random
 import re
@@ -27,21 +26,16 @@ import zlib
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+from support import Failure, environment_with, expect, run  # noqa: E402
+
 KINDS = {"application/xhtml+xml": "xhtml", "text/html": "xhtml", "text/css": "css", "application/x-dtbncx+xml": "ncx",
          "image/jpeg": "jpeg", "image/jpg": "jpeg", "image/png": "png", "image/gif": "gif", "image/svg+xml": "svg",
          "text/x-oeb1-document": "xhtml", "text/x-oeb1-css": "css"}
 # The kind of an item that declares no media type, by the ending of its file's name.
 ENDINGS = {".xhtml": "xhtml", ".html": "xhtml", ".htm": "xhtml", ".css": "css", ".ncx": "ncx", ".jpg": "jpeg",
            ".jpeg": "jpeg", ".png": "png", ".gif": "gif"}
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
 
 
 def local(tag: str) -> str:
@@ -541,10 +535,7 @@ def books(work: Path) -> list[Path]:
 
 
 def info(tool: str, path: Path, *options: str, device: str | None = None) -> subprocess.CompletedProcess:
-    environment = {name: value for name, value in os.environ.items() if name != "BN_DEVICE"}
-    if device is not None:
-        environment["BN_DEVICE"] = device
-    return subprocess.run([tool, "info", str(path), *options], capture_output=True, check=False, env=environment)
+    return run(tool, "info", path, *options, env=environment_with({"BN_DEVICE": device} if device else {}))
 
 
 def main() -> int:

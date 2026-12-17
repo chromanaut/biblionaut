@@ -21,6 +21,10 @@ import sys
 import zipfile
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+from support import Failure, expect, run  # noqa: E402
+
 WORDS = ["the ", "reader ", "turned ", "a ", "page, ", "and ", "then ", "another; ", "night ", "fell ", "quietly.\n"]
 
 
@@ -53,19 +57,6 @@ class WriteOnly:
 
     def flush(self):
         self.file.flush()
-
-
-class Failure(Exception):
-    pass
-
-
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise Failure(message)
-
-
-def run(tool: str, *arguments: str) -> subprocess.CompletedProcess:
-    return subprocess.run([tool, *arguments], capture_output=True, check=False)
 
 
 def method_name(method: int) -> str:

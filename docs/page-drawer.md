@@ -97,7 +97,7 @@ Each of them must stay unchanged until the panel has shown the page or released 
 - **Memory**: the drawer occupies about 0.9 KB on the device, as part of the viewer.
   It allocates about 12 KB from the heap at `Start()` for the painter that fills a capital's picture.
   The list of a page's glyphs, the 16 KB its own pictures are made in, and its pictures belong to the viewer, which provides them with each page.
-- **Flash**: about 8 KB, as compiled for the device, plus the code that fills a drop cap: the painter, the outline reader, and the flattener and the filler that drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text").
+- **Flash**: about 7 KB, as compiled for the device, plus the code that fills a drop cap: the painter, the outline reader, and the flattener and the filler that drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text").
 - **What a book can do to it**: cause a page to be drawn wrong, and nothing worse.
   The drawer draws a chapter that it cannot read again as far as it can.
   It does not draw a capital or a marker with no room left for it, and does not place a picture whose size the chapter does not know, or one past the page's eighth.

@@ -56,7 +56,7 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   Most of that is the two pages through which it reads a bundle's file and its records, and about 0.6 KB is the buffer through which it reads and saves the file of a book's place.
   The shelf allocates the names of the books' EPUBs on the heap: a name of 255 bytes at most for each of 64 books at most.
   Checking a book's EPUB allocates about 8 KB from the heap, which the shelf frees once the check is done.
-- **Flash**: about 15 KB, as compiled for the device, and about 1 KB for the file of a book's place.
+- **Flash**: about 11 KB, as compiled for the device, and about 1 KB for the file of a book's place.
 - **Bad input**: a book can do nothing worse than fail to open.
   The shelf does not open a file that is not a bundle, and it ignores a place that cannot be read or that is not one of the book's.
 

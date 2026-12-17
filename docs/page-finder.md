@@ -104,7 +104,7 @@ The viewer steps the finder for a turn's worth of time, about 20 ms, and times o
   It frees them at `Stop()`, so that the viewer can import a chapter in that memory, and allocates them again at the next `Start()`.
   `Stop()` also closes the open chapter and forgets what was laid out ahead, so the viewer keeps what it needs of the page after itself (`AheadPage()`), and of the chapter's end, before it stops the finder for an import ahead.
   `HasOpen()` tells the viewer whether the finder has a chapter open, which is never the case between `Stop()` and the next search.
-- **Flash**: about 10 KB, as compiled for the device.
+- **Flash**: about 8 KB, as compiled for the device.
 - **What a book can do to it**: cause a page to be laid out wrong, and nothing worse.
   The finder logs and skips a chapter that it cannot open or lay out, unless the reason is that the card failed a read.
 

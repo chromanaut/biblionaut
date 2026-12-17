@@ -14,66 +14,30 @@
 namespace bn::reader {
 
 // A line of text built piece by piece. It drops whatever does not fit.
+//
+// Its functions are in log_line.cpp, not here, so that the hundreds of lines
+// that the application and the checks log call them rather than each holding
+// a copy of them: inlined, they took about 38 KB of the book viewer
+// firmware's image for the X4.
 class LogLine {
  public:
-  LogLine& Text(std::string_view text) noexcept {
-    for (const char ch : text) {
-      Put(ch);
-    }
-    return *this;
-  }
-  LogLine& Number(std::uint64_t value) noexcept {
-    std::array<char, 20> digits{};
-    std::size_t count = 0;
-    do {
-      digits[count++] = static_cast<char>('0' + (value % 10));
-      value /= 10;
-    } while (value != 0);
-    while (count > 0) {
-      Put(digits[--count]);
-    }
-    return *this;
-  }
+  LogLine& Text(std::string_view text) noexcept;
+  LogLine& Number(std::uint64_t value) noexcept;
   // A signed number, with a minus sign if it is negative.
-  LogLine& Signed(std::int64_t value) noexcept {
-    if (value < 0) {
-      Put('-');
-      // Negates it as an unsigned number, so that even the most negative
-      // value prints correctly.
-      return Number(0 - static_cast<std::uint64_t>(value));
-    }
-    return Number(static_cast<std::uint64_t>(value));
-  }
+  LogLine& Signed(std::int64_t value) noexcept;
   // Eight hexadecimal digits, the form in which the logs show checksums.
-  LogLine& Hex8(std::uint32_t value) noexcept {
-    constexpr std::string_view kDigits = "0123456789abcdef";
-    for (int shift = 28; shift >= 0; shift -= 4) {
-      Put(kDigits[(value >> static_cast<unsigned>(shift)) & 0xFU]);
-    }
-    return *this;
-  }
+  LogLine& Hex8(std::uint32_t value) noexcept;
   // Bytes read from somewhere, as text: any byte that is not a printable
   // ASCII character becomes a '?'.
-  LogLine& Bytes(std::span<const std::uint8_t> bytes) noexcept {
-    for (const std::uint8_t byte : bytes) {
-      Put(byte >= 0x20 && byte < 0x7F ? static_cast<char>(byte) : '?');
-    }
-    return *this;
-  }
+  LogLine& Bytes(std::span<const std::uint8_t> bytes) noexcept;
   // A number and what it counts: "1 read", "2 reads".
-  LogLine& Count(std::uint64_t value, std::string_view one, std::string_view many) noexcept {
-    return Number(value).Text(value == 1 ? one : many);
-  }
+  LogLine& Count(std::uint64_t value, std::string_view one, std::string_view many) noexcept;
   std::string_view View() const noexcept { return {text_.data(), length_}; }
   // Starts another line in the same buffer.
   void Clear() noexcept { length_ = 0; }
 
  private:
-  void Put(char ch) noexcept {
-    if (length_ < text_.size()) {
-      text_[length_++] = ch;
-    }
-  }
+  void Put(char ch) noexcept;
 
   std::array<char, core::kMaxTextLength> text_{};
   std::size_t length_ = 0;

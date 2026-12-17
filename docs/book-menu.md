@@ -128,7 +128,7 @@ Until the reader sets the light, the settings keep none, and the light stays as 
 
 - **The lists are fixed**: the menu has the lists above and no way to add one from outside.
   A new list is a new entry in `BookMenu::List`, its labels, and a function of `BookMenu::Owner` that applies its choice.
-- **Flash**: about 13 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
+- **Flash**: about 11 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
 - **Memory**: the menu is part of the viewer's own block, and allocates nothing else except the text of a label while it builds one.
 
 ## Tests

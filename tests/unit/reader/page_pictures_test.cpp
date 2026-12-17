@@ -300,29 +300,55 @@ TEST(PagePictures, ReportsAMissingEpubWhereTheFileAtItsPathIsAnotherOrIsGone) {
   }
 }
 
-TEST(PagePictures, ShowsAJpegTooWideToReadWholeAndTooNarrowToReadAtAHalf) {
-  // On a page 540 pixels wide, whose text is 524: each JPEG's chroma is
-  // sampled at half its luminance, so a row of its units is 16 pixels high,
-  // and over 1,024 pixels of width that is more than the room for rows.
-  for (const std::uint32_t width : {1024U, 1025U, 1040U, 1047U}) {
-    bn::test::JpegPicture picture;
-    picture.width = width;
-    picture.height = 32;
-    picture.components = {bn::test::JpegComponent{1, 2, 2, 0}, bn::test::JpegComponent{2, 1, 1, 0},
-                          bn::test::JpegComponent{3, 1, 1, 0}};
-    picture.Make();
-    Fixture fixture(540);
-    const std::vector<PictureFile> files = {
-        {.name = "a.jpg", .bytes = bn::test::JpegFile(picture), .kind = MediaType::kJpeg}};
-    ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
-    fixture.Open("/pages/book.bundle");
-    ASSERT_EQ(fixture.pictures.Add(0, 524, 16), 0U);
-    fixture.Make();
-    EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << width << ": " << fixture.pictures.Note(0);
-    // Read whole, or at a half where its rows do not fit whole.
-    EXPECT_EQ(fixture.pictures.ReadWidth(0), width == 1024 ? 1024U : (width + 1) / 2);
-    EXPECT_EQ(fixture.Rows(0, 524, 16).size(), 16U) << width;
+// A JPEG of one gray, `width` by 32 pixels, whose luminance is sampled
+// `across` by `down` times as often as its chroma.
+Bytes WideJpeg(std::uint32_t width, std::uint8_t across, std::uint8_t down) {
+  bn::test::JpegPicture picture;
+  picture.width = width;
+  picture.height = 32;
+  picture.components = {bn::test::JpegComponent{1, across, down, 0}, bn::test::JpegComponent{2, 1, 1, 0},
+                        bn::test::JpegComponent{3, 1, 1, 0}};
+  picture.Make();
+  return bn::test::JpegFile(picture);
+}
+
+TEST(PagePictures, ReadsAJpegNoSmallerThanThePageShowsIt) {
+  // A page's text is 16 pixels narrower than the page, and a JPEG is read at
+  // a half once that is as wide as the text.
+  struct Page {
+    std::uint16_t width;
+    std::size_t room;
+  };
+  for (const Page& page : {Page{480, 16384}, Page{528, 16896}, Page{540, 17408}, Page{684, 22016}}) {
+    EXPECT_EQ(PagePictures::RowBytesFor(page.width), page.room);
+    const auto text = static_cast<std::uint16_t>(page.width - 16);
+    const std::uint32_t whole = (2U * text) - 2U;
+    for (const std::uint32_t width : {whole, whole + 1}) {
+      Fixture fixture(page.width);
+      const std::vector<PictureFile> files = {
+          {.name = "a.jpg", .bytes = WideJpeg(width, 2, 2), .kind = MediaType::kJpeg}};
+      ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+      fixture.Open("/pages/book.bundle");
+      ASSERT_EQ(fixture.pictures.Add(0, text, 16), 0U);
+      fixture.Make();
+      EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << width << ": " << fixture.pictures.Note(0);
+      EXPECT_EQ(fixture.pictures.ReadWidth(0), width == whole ? whole : text) << page.width;
+    }
   }
+}
+
+TEST(PagePictures, ShowsAJpegWhoseRowsDoNotFitByReadingItSmaller) {
+  // Its rows of units are 32 pixels high, twice those of the JPEGs that the
+  // room is sized for.
+  Fixture fixture(540);
+  const std::vector<PictureFile> files = {{.name = "a.jpg", .bytes = WideJpeg(600, 2, 4), .kind = MediaType::kJpeg}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, 524, 28), 0U);
+  fixture.Make();
+  EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+  EXPECT_EQ(fixture.pictures.ReadWidth(0), 300U);
+  EXPECT_EQ(fixture.Rows(0, 524, 28).size(), 28U);
 }
 
 TEST(PagePictures, FindsTheBundlesEpubEvenIfTheFileWasWrittenAtAnotherTime) {

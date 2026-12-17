@@ -135,7 +135,8 @@ bool PagePictures::MakingMemory() noexcept {
   // Allocates the largest first, while the heap has the most room in one block.
   zipWindow_.reset(new (std::nothrow) std::uint8_t[core::Inflater::kWindowBytes]);
   pictureWindow_.reset(new (std::nothrow) std::uint8_t[draw::PngReader::kWindowBytes]);
-  rows_.reset(new (std::nothrow) std::uint8_t[kRowBytes]);
+  const std::size_t rowBytes = RowBytesFor(pageWidth_);
+  rows_.reset(new (std::nothrow) std::uint8_t[rowBytes]);
   block_.reset(new (std::nothrow) std::uint8_t[kBlockBytes]);
   const std::size_t sums = draw::Scaler::SumsFor(pageWidth_);
   const std::size_t errors = draw::Ditherer::ErrorsFor(pageWidth_);
@@ -150,7 +151,7 @@ bool PagePictures::MakingMemory() noexcept {
     entry_.reset(new (std::nothrow) epub::ZipEntryReader({zipWindow_.get(), core::Inflater::kWindowBytes}));
     const draw::PictureMaker::Memory memory{
         .window = {pictureWindow_.get(), draw::PngReader::kWindowBytes},
-        .rows = {rows_.get(), kRowBytes},
+        .rows = {rows_.get(), rowBytes},
         .sums = {sums_.get(), sums},
         .scaled = {scaled_.get(), pageWidth_},
         .row = {row_.get(), pageWidth_},

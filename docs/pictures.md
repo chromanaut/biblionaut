@@ -125,7 +125,7 @@ It keeps one MCU row of the picture: the rows of pixels that it decodes together
   At full size, the rows of the widest JPEG in `corpus/` need 40,960 bytes ([Real books](real-books.md)).
   `ReductionThatFits()` returns the same reduction where the rows fit in the caller's room, and otherwise the next one at which they do.
   The decoded picture is then smaller than its displayed size, and the scaler enlarges it.
-  On a page 540 pixels wide, whose text is 524, a 4:2:0 JPEG 1,040 pixels wide needs 16,640 bytes at full size, so in 16 KB it is decoded at a half and enlarged from 520 pixels.
+  For example, the rows of a 4:2:0 JPEG 1,040 pixels wide need 16,640 bytes at full size, so in 16 KB it is decoded at a half and enlarged from 520 pixels.
 - **Progressive pictures**: a progressive JPEG is coded in scans over the whole picture, each of which adds to every block, and no pixel is final until the last scan.
   Keeping every block's coefficients between scans would need about two bytes per pixel.
   The first scan that holds the gray's DC coefficients provides each block's average, which is the picture at an eighth of its size; the JPEG reader skips any scan before it.

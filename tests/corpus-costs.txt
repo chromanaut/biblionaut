@@ -1111,20 +1111,20 @@ standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: characters: 160 i
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: 51 chapters of 51 documents, 6381 blocks, 2522477 characters.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: opened: 6 reads; its chapters: 105 reads.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 1396 pages, 49636 lines, 0 cut short, 118 lines at the most; checksum 301a5acb.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 1777 reads of 7102 KB.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 1781 reads of 7118 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 7821 blocks set, 27 heads read, 51 found by the index, 1542 by a place kept, 33 read through.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 4081004 characters set for 2491326 shown, 3388224 bytes measured.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 4116801 steps, 58007 calls of the reader and 4058489 of the setter, 74044 lines taken in.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 4116805 steps, 58011 calls of the reader and 4058489 of the setter, 74044 lines taken in.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 1396 pages, 50330 lines, 0 cut short, 113 lines at the most; checksum ff3a31fd.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 7400 reads of 29591 KB.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 7404 reads of 29607 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 15312 blocks set, 6081 heads read, 239 found by the index, 14454 by a place kept, 33 read through.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 8033274 characters set for 2526504 shown, 6668609 bytes measured.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 8112901 steps, 120502 calls of the reader and 7991258 of the setter, 146218 lines taken in.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 8112905 steps, 120506 calls of the reader and 7991258 of the setter, 146218 lines taken in.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 1396 pages, 49636 lines, 0 cut short, 118 lines at the most; checksum 301a5acb.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 6293 reads of 25163 KB.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 6297 reads of 25179 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 9309 blocks set, 1417 heads read, 1421 found by the index, 3057 by a place kept, 36 read through.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 5655146 characters set for 2491326 shown, 4693616 bytes measured.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 5698803 steps, 75810 calls of the reader and 5622607 of the setter, 98993 lines taken in.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 5698807 steps, 75814 calls of the reader and 5622607 of the setter, 98993 lines taken in.
 
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: bundle: 11 documents, 5 pictures, 11 entries of the contents; package 8ccbf40e, directory 81894e3f.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: opened: 2 reads of 6 KB.

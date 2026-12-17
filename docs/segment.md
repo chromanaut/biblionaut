@@ -77,7 +77,7 @@ the directory
 
 Everything before the directory is a sequence of records, and each record begins with four bytes: a kind, a byte that the kind may use, and a length.
 A block's head, an item and a page all begin this way.
-A page lies between two blocks or between two items of one block, and is not part of the block or of its checksum.
+A page lies between two blocks, or, if it is an anchor page, between two items of one block, and is not part of the block or of its checksum.
 A reader that moves from block to block skips a page by its length, and needs no index to do so.
 
 - **An index page** holds 16 bytes for each of up to 256 blocks: where the block begins, how many characters the chapter has before it, the offset in the source document of whatever began the block, its kind, and the low byte of its breaking bits.
@@ -115,8 +115,18 @@ A reader that moves from block to block skips a page by its length, and needs no
 
 **`SegmentReader` checks everything it reads against something it checked before**, with no pass over the whole segment.
 The chapter's record in the bundle holds the directory's checksum, the directory holds each page's checksum, and each block ends with its own checksum.
-No checksum covers the four bytes before a page.
-A change to them can make `SegmentReader` misread the records that follow, and it then stops at a block whose checksum fails or at a record that is not a valid record.
+No checksum covers the four bytes before a page, which hold the page's length.
+A wrong length there could lead `SegmentReader` to the start of a later block, which passes its own checksum, and the chapter would lack the blocks between.
+So `SegmentReader` checks the length before it skips a page, and reports the segment as damaged if the length is not what it must be:
+
+- an index page that a block follows is full, which is 4,096 bytes;
+- a table's columns page holds four bytes per column, and its position and checksum must match the table's entry in the directory;
+- the directory records how long an anchor page is, and where it begins.
+
+The column count and the length share the same unchecked header, so damage can change them both and leave them in agreement.
+The reader checks the bytes of the columns, at most 64, against the checksum it kept when it opened the segment.
+To check an anchor page, `SegmentReader` reads the directory's entries for those pages again, at most 1,536 bytes.
+It does so in a call of its own, so that no call requests more than a page of data.
 
 The writer counts everything it leaves out because of a limit, and the chapter's record holds the count:
 
@@ -191,7 +201,7 @@ to read: Seek(place) or SeekStart(); then, for each block,
   A segment that fails a checksum, or that contains values that cannot be valid, is damaged.
   A checksum shows when a chapter needs to be imported again, but reading a chapter does not rely on its checksums to be safe.
   A block is damaged as soon as its items add up to more characters than a block may have, so that no bytes can make reading a block cost more than a valid block may cost.
-- **`SegmentReader`'s memory is one page**, which the caller provides, and 1,640 bytes in the object itself in a desktop build (1,528 on the device).
+- **`SegmentReader`'s memory is one page**, which the caller provides, and 1,640 bytes in the object itself in a desktop build (1,532 on the device).
   Of those bytes, 768 hold the directory's entries for the tables, 360 the languages' tags, and 8 the entry of the page of characters: `SegmentReader` keeps all of these as it reads the directory when it opens the segment.
   Another 64 hold the columns of the last table read.
   A `Step()`, a `ReadBlock()` and a `NextItem()` each request at most a page's worth of bytes from the file, which is two reads of storage where those bytes lie across two of the file's blocks.
@@ -306,6 +316,8 @@ chapter 0: whole, 3 blocks, 37 characters, 0 left out, 321 bytes at 16384, direc
   - a place found in each of the four ways;
   - storage failing at every write and at each kind of read;
   - every byte of a chapter's directory, and one byte in seventeen of the rest, changed in turn, after which every request ends in a status or returns what the chapter held;
+  - every bit of the four bytes before a page of each kind that a block follows, changed in turn, in a chapter where a wrong length leads to the start of another block;
+  - a columns page whose count and length change together to include the next block;
   - the power lost at every change to the card while a chapter is written and committed, after which the chapter is either absent or whole.
 
   The tests work out a table's columns both by hand and in their own code, for cells that span, blocks a table deeper, a column past the sixteenth, a word passed in two pieces, a table of one column, and a table that begins as another ends.

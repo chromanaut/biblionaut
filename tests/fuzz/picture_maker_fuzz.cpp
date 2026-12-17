@@ -44,6 +44,7 @@
 #include "core/picture_size.h"
 #include "draw/dither.h"
 #include "draw/gif.h"
+#include "draw/jpeg.h"
 #include "draw/picture_maker.h"
 #include "draw/png.h"
 #include "draw/row_sink.h"
@@ -173,6 +174,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(maker->Status() != PictureMakeStatus::kOk, "a picture was refused, and all was well");
     BN_FUZZ_CHECK(!maker->Step(), "a picture refused has more to do");
     BN_FUZZ_CHECK(rows.count == 0, "a picture refused gave rows");
+    // A JPEG is refused for its rows only where they do not fit at an eighth.
+    if (kind == bn::core::PictureKind::kJpeg && maker->Status() == PictureMakeStatus::kNoRoom) {
+      const auto reader = std::make_unique<bn::draw::JpegReader>(std::span<std::uint8_t>{});
+      bn::core::MemoryByteSource again(file);
+      BN_FUZZ_CHECK(reader->Read(again, nullptr) == bn::draw::JpegStatus::kOk, "a header known does not read again");
+      BN_FUZZ_CHECK(
+          bn::draw::JpegReader::RowBytesFor(reader->Header(), bn::draw::JpegReduction::kEighth) > rowMemory.size(),
+          "a JPEG was refused whose rows fit at an eighth");
+    }
     return 0;
   }
   BN_FUZZ_CHECK(maker->Status() == PictureMakeStatus::kOk, "a picture begun is not well");

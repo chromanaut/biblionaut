@@ -70,7 +70,8 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // The most pictures of a page.
   static constexpr std::size_t kMostPictures = GlyphPanel::kMostPictures;
   // The space for a picture's rows as they are read; PagePictures does not
-  // show a picture whose rows need more.
+  // show a PNG or a GIF whose rows need more, and the picture maker reads a
+  // JPEG whose rows need more at a smaller size.
   static constexpr std::size_t kRowBytes = 16384;
   // What Add() returns for a picture that it does not add.
   static constexpr std::uint32_t kNone = 0xFFFFFFFF;

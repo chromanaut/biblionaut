@@ -57,7 +57,8 @@ Making a picture that the cache does not have allocates about 106 KB more:
 
 `PagePictures` allocates each of these the first time it needs it, and keeps it.
 On a device where the importer's memory does not fit beside these buffers, the viewer has `PagePictures` free them while it imports a chapter or makes a book's bundle, and `PagePictures` allocates them again when it next needs them.
-`PagePictures` does not show a picture whose rows, as they are read, need more than 16 KB: the rows of every PNG picture in `corpus/` fit, and the largest need 11,202 bytes ([Real books](real-books.md)).
+`PagePictures` does not show a PNG or a GIF whose rows, as they are read, need more than 16 KB: the rows of every PNG picture in `corpus/` fit, and the largest need 11,202 bytes ([Real books](real-books.md)).
+The picture maker reads a JPEG whose rows need more at a smaller size, and enlarges it ([Making a picture](pictures.md#making-a-picture)).
 
 No call waits.
 A step does one of these:

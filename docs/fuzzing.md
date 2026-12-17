@@ -574,6 +574,7 @@ For each target, the list below names the code that reads its input, and then wh
 
   Reading the header ends, and a known header reports a picture of some size.
   The maker rejects a picture that it cannot make, and produces no row for it.
+  It rejects a JPEG for lack of room only where its rows do not fit at an eighth of its size, as the target finds with its own JPEG reader.
   No step reads more from its source than `MostInputPerStep()`, or produces more than one row.
   The rows arrive in order, each as wide as the picture made, no more of them than the picture is high and as many as the maker reports.
   Every pixel is the gray of one of the levels.

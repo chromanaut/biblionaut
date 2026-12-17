@@ -1047,6 +1047,32 @@ TEST(Jpeg, ChoosesTheLargestReductionThatKeepsThePictureAsLargeAsShown) {
   EXPECT_EQ(JpegReader::HeightAt(header, JpegReduction::kNone), 300U);
 }
 
+TEST(Jpeg, ChoosesTheNextReductionWhereThePictureDoesNotFitInItsRoom) {
+  JpegHeader header;
+  header.width = 1040;
+  header.height = 1560;
+  header.components = 3;
+  header.grayAcross = 2;
+  header.grayDown = 2;
+  header.colourAcross = 1;
+  header.colourDown = 1;
+  // As wide as the text of a page 540 pixels wide: half the picture is 4
+  // pixels too narrow, and all of it needs 16,640 bytes.
+  ASSERT_EQ(JpegReader::ReductionFor(header, 524, 786), JpegReduction::kNone);
+  ASSERT_EQ(JpegReader::RowBytesFor(header, JpegReduction::kNone), 16640U);
+  EXPECT_EQ(JpegReader::ReductionThatFits(header, 524, 786, 16640), JpegReduction::kNone);
+  EXPECT_EQ(JpegReader::ReductionThatFits(header, 524, 786, 16384), JpegReduction::kHalf);
+  EXPECT_EQ(JpegReader::ReductionThatFits(header, 524, 786, 4160), JpegReduction::kHalf);
+  EXPECT_EQ(JpegReader::ReductionThatFits(header, 524, 786, 4159), JpegReduction::kQuarter);
+  EXPECT_EQ(JpegReader::ReductionThatFits(header, 524, 786, 1039), JpegReduction::kEighth);
+  // An eighth is the smallest there is, whether or not it fits.
+  EXPECT_EQ(JpegReader::ReductionThatFits(header, 524, 786, 0), JpegReduction::kEighth);
+  // More room than it needs changes nothing.
+  EXPECT_EQ(JpegReader::ReductionThatFits(header, 260, 390, 1000000), JpegReduction::kQuarter);
+  header.progressive = true;
+  EXPECT_EQ(JpegReader::ReductionThatFits(header, 524, 786, 1000000), JpegReduction::kEighth);
+}
+
 TEST(Jpeg, NeedsNoRoomForAPictureItDoesNotDecode) {
   JpegHeader header;
   EXPECT_EQ(JpegReader::RowBytesFor(header, JpegReduction::kNone), 0U);

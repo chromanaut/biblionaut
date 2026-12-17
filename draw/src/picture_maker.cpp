@@ -101,9 +101,10 @@ bool PictureMaker::Make(core::ByteSource& source, std::uint32_t width, std::uint
   JpegReduction reduction = JpegReduction::kNone;
   switch (kind_) {
     case core::PictureKind::kJpeg:
-      // The smallest reduction at which the decoded picture is still at least
-      // as large as the size it is made at.
-      reduction = JpegReader::ReductionFor(jpegHeader_, width, height);
+      // The largest reduction at which the decoded picture is still at least
+      // as large as the size it is made at, or a larger one where its rows do
+      // not fit at that: the scaler then enlarges it.
+      reduction = JpegReader::ReductionThatFits(jpegHeader_, width, height, memory_.rows.size());
       readWidth_ = JpegReader::WidthAt(jpegHeader_, reduction);
       readHeight_ = JpegReader::HeightAt(jpegHeader_, reduction);
       room = JpegReader::RowBytesFor(jpegHeader_, reduction);

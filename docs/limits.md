@@ -174,7 +174,7 @@ The viewer leaves a blank space for a picture that it does not show, except wher
 | What | At most | Past it | Set by |
 |---|---|---|---|
 | Pictures on a page | 8 | The later ones are not shown | `GlyphPanel::kMostPictures` |
-| A picture's rows as they are read | 16,384 bytes | It is not shown | `PagePictures::kRowBytes` |
+| A picture's rows as they are read | 16,384 bytes | A PNG or a GIF is not shown, and a JPEG is read smaller | `PagePictures::kRowBytes` |
 | A picture's pixels | 16,777,216 (4096 by 4096) | It is not shown | `PictureMaker::kMostPixels` |
 | Pictures kept ready on the card | 64, for all books together | The viewer makes the picture again when its page is shown | `PictureCache::kSlots` |
 
@@ -198,9 +198,11 @@ It shows the first image of an animated GIF, and shows a progressive JPEG soft, 
 | RGB, 16 bits | 1,365 |
 | RGB with transparency, 16 bits | 1,023 |
 
-**A JPEG can be as wide as 1,024 pixels at its full size**, and the JPEG reader reads a wider one at a half, a quarter or an eighth where that is still at least as wide as the picture is shown.
-On an X4 and an X3, that leaves enough room for a 4:2:0 JPEG of any width.
-On a page 540 pixels wide, as the T5's and the PaperS3's are, a 4:2:0 JPEG from 1,025 to about 1,043 pixels wide is too wide to read at full size and too narrow to read at a half, so the viewer does not show it (measured in the desktop application as a T5, for a picture as wide as the page's text).
+**The room for rows does not limit a JPEG's width.**
+The JPEG reader can read a picture at a half, a quarter or an eighth of its size, and the picture maker chooses the smallest of those that is still at least as large as the picture is shown.
+Where the rows do not fit at that size, it chooses the next smaller one and enlarges the result, which is softer.
+On an X4 and an X3, a 4:2:0 JPEG always fits with no need for that.
+On a page 540 pixels wide, as the T5's and the PaperS3's are, a 4:2:0 JPEG from 1,025 to about 1,043 pixels wide is enlarged by about 2% at most (calculated, for a picture as wide as the page's text).
 
 **Time is a limit too.**
 A photograph of 4 megapixels in a PNG takes 13 s to make on an X4 ([Making a picture](pictures.md#making-a-picture)).

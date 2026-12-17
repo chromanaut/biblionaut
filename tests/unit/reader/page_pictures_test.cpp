@@ -14,6 +14,7 @@
 #include "epub/bundle.h"
 #include "epub/package.h"
 #include "gif_builder.h"
+#include "jpeg_builder.h"
 #include "picture_books.h"
 #include "png_builder.h"
 #include "storage_fakes.h"
@@ -76,7 +77,7 @@ bool HasRow(PagePictures& pictures, std::uint32_t index, std::size_t width) {
 }
 
 struct Fixture {
-  Fixture() {
+  explicit Fixture(std::uint16_t pageWidth = 100) : pictures(storage, clock, "/.picture-cache", 4, pageWidth) {
     EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
     EXPECT_EQ(storage.MakeDirectory("/pages"), bn::core::StorageStatus::kOk);
   }
@@ -117,7 +118,7 @@ struct Fixture {
   bn::core::BlockFile file{buffer};
   alignas(4) std::array<std::uint8_t, bn::epub::kBundlePageBytes> page{};
   bn::epub::Bundle bundle{page};
-  PagePictures pictures{storage, clock, "/.picture-cache", 4, 100};
+  PagePictures pictures;
 };
 
 TEST(PagePictures, MakesAPictureFromItsBooksEpubAndSuppliesItsRowsAsInk) {
@@ -296,6 +297,31 @@ TEST(PagePictures, ReportsAMissingEpubWhereTheFileAtItsPathIsAnotherOrIsGone) {
     EXPECT_EQ(fixture.pictures.EpubPath(), "");
     EXPECT_FALSE(HasRow(fixture.pictures, 0, size));
     ++size;
+  }
+}
+
+TEST(PagePictures, ShowsAJpegTooWideToReadWholeAndTooNarrowToReadAtAHalf) {
+  // On a page 540 pixels wide, whose text is 524: each JPEG's chroma is
+  // sampled at half its luminance, so a row of its units is 16 pixels high,
+  // and over 1,024 pixels of width that is more than the room for rows.
+  for (const std::uint32_t width : {1024U, 1025U, 1040U, 1047U}) {
+    bn::test::JpegPicture picture;
+    picture.width = width;
+    picture.height = 32;
+    picture.components = {bn::test::JpegComponent{1, 2, 2, 0}, bn::test::JpegComponent{2, 1, 1, 0},
+                          bn::test::JpegComponent{3, 1, 1, 0}};
+    picture.Make();
+    Fixture fixture(540);
+    const std::vector<PictureFile> files = {
+        {.name = "a.jpg", .bytes = bn::test::JpegFile(picture), .kind = MediaType::kJpeg}};
+    ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+    fixture.Open("/pages/book.bundle");
+    ASSERT_EQ(fixture.pictures.Add(0, 524, 16), 0U);
+    fixture.Make();
+    EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << width << ": " << fixture.pictures.Note(0);
+    // Read whole, or at a half where its rows do not fit whole.
+    EXPECT_EQ(fixture.pictures.ReadWidth(0), width == 1024 ? 1024U : (width + 1) / 2);
+    EXPECT_EQ(fixture.Rows(0, 524, 16).size(), 16U) << width;
   }
 }
 

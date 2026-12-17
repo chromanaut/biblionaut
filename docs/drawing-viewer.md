@@ -105,7 +105,7 @@ A strip is eight of the page's rows.
 On a panel rotated a quarter turn, that is eight of the panel's columns over the panel's full height, which the X4's panel writes as one window a byte wide ([Windows of a plane](panel-and-buttons.md#windows-of-a-plane)); otherwise it is eight of the panel's rows.
 The strips above and below the picture are white.
 So the viewer keeps none of what the panel shows except the strip it is filling.
-The viewer does not show a picture whose rows would need more than 16 KB of the PNG, JPEG or GIF reader's memory, one with more pixels than the picture maker accepts ([Making a picture](pictures.md#making-a-picture)), an interlaced PNG, a JPEG of a kind it does not read, or a file that is not a picture; for each, it logs a line that states why.
+The viewer does not show a picture whose rows would need more than 16 KB of the PNG, JPEG or GIF reader's memory (for a JPEG, at an eighth of its size), one with more pixels than the picture maker accepts ([Making a picture](pictures.md#making-a-picture)), an interlaced PNG, a JPEG of a kind it does not read, or a file that is not a picture; for each, it logs a line that states why.
 A GIF's header does not record whether the GIF is interlaced: the viewer finds an interlaced one only when its rows begin, and then shows the page white and logs a line that states why.
 
 The viewer dithers a picture to as many levels as the panel shows (`core::Display::Levels()`): four on the X4 and on the desktop's X4, with the grays shown by a gray pass ([Grays](panel-and-buttons.md#grays)).

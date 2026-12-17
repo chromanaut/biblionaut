@@ -123,6 +123,9 @@ It keeps one MCU row of the picture: the rows of pixels that it decodes together
   `ReductionFor()` returns the largest reduction at which the decoded picture is still at least as large as its displayed size, and the scaler does the rest.
   At the size of the X4's page, 480 by 800, the rows of a book's JPEGs normally fit in 16 KB.
   At full size, the rows of the widest JPEG in `corpus/` need 40,960 bytes ([Real books](real-books.md)).
+  `ReductionThatFits()` returns the same reduction where the rows fit in the caller's room, and otherwise the next one at which they do.
+  The decoded picture is then smaller than its displayed size, and the scaler enlarges it.
+  On a page 540 pixels wide, whose text is 524, a 4:2:0 JPEG 1,040 pixels wide needs 16,640 bytes at full size, so in 16 KB it is decoded at a half and enlarged from 520 pixels.
 - **Progressive pictures**: a progressive JPEG is coded in scans over the whole picture, each of which adds to every block, and no pixel is final until the last scan.
   Keeping every block's coefficients between scans would need about two bytes per pixel.
   The first scan that holds the gray's DC coefficients provides each block's average, which is the picture at an eighth of its size; the JPEG reader skips any scan before it.
@@ -387,13 +390,13 @@ Make(source, width, height, levels, sink); while (Step()) {}
 
 - **Two passes from the start**: the maker reads the header alone, so that the size at which the picture is shown can depend on the picture's own size.
   It then reads the file again from its start; a caller that reads a ZIP entry reopens the entry for that.
-  It decodes a JPEG as small as it can while the result is still at least as large as the shown size (`JpegReader::ReductionFor()`).
+  It decodes a JPEG as small as it can while the result is still at least as large as the shown size, or smaller where the rows do not fit in its memory otherwise (`JpegReader::ReductionThatFits()`).
   It decodes a GIF as its first image, on white, at the size of its logical screen.
 - **Output**: one byte per pixel, each the gray of its level, 0 for black and 255 for white.
   The sink owns the row until the next step.
   A picture is finished (`Finished()`) once the maker has output every row and read the file to its end, so that it also checks what follows the rows.
 - **Rejected pictures**: the maker rejects a kind of file that is none of the three (`kNotMade`), and an interlaced PNG or GIF (`kInterlaced`).
-  It rejects a picture whose rows, as decoded, need more than the room the caller provides (`kNoRoom`); `RowRoom()` reports how much they need.
+  It rejects a picture whose rows, as decoded, need more than the room the caller provides (`kNoRoom`), and a JPEG only where they need more even at an eighth of its size; `RowRoom()` reports how much they need.
   It rejects a size of zero, or one wider than its memory (`kBadSize`).
   It rejects a picture of more than 16,777,216 pixels, 4096 by 4096, according to its header (`kTooLarge`, `PictureMaker::kMostPixels`).
   It rejects a GIF with the same status if the GIF reader would decode more pixels than that for the image, which an image descriptor can specify on a screen of any size (`GifReader::ImagePixels()`).
@@ -428,7 +431,7 @@ The unit tests check:
 
 - that a picture made of levels comes out unchanged at its own size;
 - that the output equals what the decoder, the scaler and the ditherer produce in sequence, at three sizes;
-- a JPEG decoded at a quarter;
+- a JPEG decoded at a quarter, and one decoded at each reduction in turn as its rows have less room;
 - a GIF's first image on white, of either version, and a GIF made at three sizes that comes out as a PNG of the same grays does;
 - each rejection and the status it reports, including an interlaced GIF's;
 - that a GIF, a PNG and a JPEG of one pixel more than the limit are rejected once their headers are read, and ones at the limit are not;

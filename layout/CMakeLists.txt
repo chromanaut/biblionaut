@@ -12,6 +12,7 @@ add_library(bn_layout STATIC
   src/block_setting.cpp
   src/chapter_hyphenators.cpp
   src/chapter_pager.cpp
+  src/chapter_pager_rows.cpp
   src/face_measure.cpp
   src/face_setting.cpp
   src/font_coverage.cpp

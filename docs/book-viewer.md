@@ -201,7 +201,7 @@ In that last case, the count lays some text out in another face than Down does, 
   It lays out each block as the block's record specifies ([The face setting](face-setting.md)), and hyphenates a run's words with the built-in table of the run's language.
   At either end of the book, the page shown stays, and the viewer logs a line that there is nothing further.
 - **Up shows the page shown before, as it was shown.**
-  The viewer keeps the last 32 pages of the open book that it has shown, each once: where each began and ended, and whether the finder filled it down from its first line or up from its last.
+  The viewer's [page history](page-history.md) keeps the boundaries and layout direction of the last 32 distinct pages shown.
   The page before the one shown is the kept page that ended where the page shown begins, and the finder lays it out again the same way, which produces the same lines.
   From a chapter's start, the page before is the page that ended the previous chapter, if that chapter was imported whole, so that the reader still reaches the note after a chapter that was cut short.
   If the finder filled that page upward anew, the page could hold a line or two more at its top, because the page shown there on the way forward ended early to keep lines together ([The page chooser](page-chooser.md)).

@@ -38,6 +38,7 @@
 #include "reader/page_count.h"
 #include "reader/page_drawer.h"
 #include "reader/page_finder.h"
+#include "reader/page_history.h"
 #include "reader/page_memory.h"
 #include "reader/screen.h"
 #include "reader/settings_file.h"
@@ -429,7 +430,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   static constexpr std::size_t kTourBack = 2;
   // How many of the pages shown the viewer keeps, so that Up shows the page
   // before as it was shown.
-  static constexpr std::size_t kPagesRemembered = 32;
+  static constexpr std::size_t kPagesRemembered = PageHistory::kCapacity;
   // The most presses that wait to be taken.
   static constexpr std::size_t kMostWaiting = 16;
   // The most pages that the route from the page shown holds: the pending page
@@ -797,13 +798,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void BackToShown() noexcept;
   void ShowShownAgain() noexcept;
   Goal ShownAgain() const noexcept;
-  // RememberShown() keeps the page shown with the pages shown before it, if it
-  // is a page and is not among them. ForgetShown() forgets those pages.
-  // ShownBefore() sets the goal for the page before the one shown, as it was
-  // shown, if that page is among them.
+  // Remember a page only once the panel shows it. Notes have no page range.
   void RememberShown() noexcept;
-  void ForgetShown() noexcept;
-  bool ShownBefore(Goal& goal) const noexcept;
   // Sets the goal for the page before the one shown: as it was shown, where the
   // kept pages have it, and returns true; otherwise filled up, or the chapter
   // before at its end, and returns false.
@@ -1166,23 +1162,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   layout::ChapterPage page_;
   std::size_t shown_ = 0;
 
-  // A page shown, as the viewer keeps it: its chapter, where it began and
-  // ended, whether the finder filled it down from its first line or up from its
-  // last, and whether it was the last page of a chapter that was imported
-  // whole.
-  struct PageShown {
-    std::size_t chapter = 0;
-    layout::ChapterPlace first;
-    layout::ChapterPlace next;
-    bool filledDown = true;
-    bool endsChapter = false;
-  };
-  // The pages shown of the open book, each once, the last kPagesRemembered of
-  // them, with the newest just before `historyAt_`; and whether the pending
-  // page was requested as it was shown.
-  std::array<PageShown, kPagesRemembered> history_{};
-  std::size_t historyCount_ = 0;
-  std::size_t historyAt_ = 0;
+  PageHistory history_;
+  // Whether the pending page was requested as it was shown.
   bool asShown_ = false;
 
   // The memory that the viewer lays out and draws pages in, the page's

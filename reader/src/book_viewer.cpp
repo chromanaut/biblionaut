@@ -406,7 +406,7 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
   // The shelf opens the other book's bundle, in place of opening this one's
   // again.
   aheadImport_ = AheadImport::kNone;
-  ForgetShown();
+  history_.Clear();
   contents_.Forget();
   entryShown_.reset();
   bookPending_ = true;
@@ -809,7 +809,8 @@ void BookViewer::BeginTimes() noexcept {
 
 bool BookViewer::PreviousGoal(Goal& goal) const noexcept {
   // The page shown before it, as it was shown, where there was one.
-  if (ShownBefore(goal)) {
+  if (const auto before = history_.Before(chapter_, page_.first)) {
+    goal = *before;
     return true;
   }
   // Otherwise, before a chapter's first line there is the chapter before.
@@ -915,50 +916,13 @@ void BookViewer::RememberShown() noexcept {
   if (!hasPage_ || note_ != Note::kNone) {
     return;
   }
-  for (std::size_t i = 0; i < historyCount_; ++i) {
-    const PageShown& shown = history_[i];
-    if (shown.chapter == chapter_ && shown.first == page_.first && shown.next == page_.next) {
-      return;
-    }
-  }
   // The finder knows the chapter's end while the chapter is open, which it is
   // while its page is shown. Without PSRAM, the finder closes the chapter while
   // the viewer imports ahead, and the viewer keeps that end.
   const bool endsChapter = finder_.HasOpen(chapter_)
                                ? page_.next == finder_.End() && finder_.OpenRecord().state == epub::ChapterState::kWhole
                                : ImportingAhead() && chapter_ == aheadChooser_.From() && page_.next == aheadEnd_;
-  history_[historyAt_] = PageShown{.chapter = chapter_,
-                                   .first = page_.first,
-                                   .next = page_.next,
-                                   .filledDown = page_.filledDown,
-                                   .endsChapter = endsChapter};
-  historyAt_ = (historyAt_ + 1) % kPagesRemembered;
-  historyCount_ = std::min(historyCount_ + 1, kPagesRemembered);
-}
-
-void BookViewer::ForgetShown() noexcept {
-  historyCount_ = 0;
-  historyAt_ = 0;
-}
-
-bool BookViewer::ShownBefore(Goal& goal) const noexcept {
-  // From a chapter's start, only the chapter just before, and only where its
-  // last page was shown and none of it was cut short. Paging reaches a note
-  // after it, and chapters with nothing to show in between, as usual.
-  const bool atStart = page_.first == ChapterPlace{};
-  for (std::size_t back = 1; back <= historyCount_; ++back) {
-    const PageShown& shown = history_[(historyAt_ + kPagesRemembered - back) % kPagesRemembered];
-    const bool before = atStart ? shown.endsChapter && shown.chapter + 1 == chapter_
-                                : shown.chapter == chapter_ && shown.next == page_.first;
-    if (before) {
-      // Laid out again the way it was laid out, which produces the same lines.
-      goal = shown.filledDown
-                 ? Goal{.chapter = shown.chapter, .entry = Entry::kDown, .place = shown.first, .direction = -1}
-                 : Goal{.chapter = shown.chapter, .entry = Entry::kUp, .place = shown.next, .direction = -1};
-      return true;
-    }
-  }
-  return false;
+  history_.Remember(chapter_, page_, endsChapter);
 }
 
 void BookViewer::ShowShownAgain() noexcept {
@@ -1132,8 +1096,8 @@ void BookViewer::NumberShown() noexcept {
   LogLine line;
   line.Text("book: chapter ").Number(chapter_ + 1).Text(": the page shown again, with its number");
   stream_.SendText(line.View());
-  // Laid out again the way it was laid out, which produces the same lines, as
-  // for the page before (ShownBefore()). The panel shows it as a page turned.
+  // Use the original direction to reproduce the same lines, as PageHistory
+  // does for Up. The panel shows the numbered page as a page turn.
   BeginTimes();
   asShown_ = false;
   Go(page_.filledDown ? Goal{.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0}
@@ -3255,7 +3219,7 @@ void BookViewer::MenuChooseJustification(layout::Justification justification) no
     choices_.justification = justification;
     static_cast<void>(Choose());
     finder_.Forget();
-    ForgetShown();
+    history_.Clear();
     menuChanged_ = true;
     LogLine line;
     line.Text("book: lines justified: ").Text(layout::JustificationName(choices_.justification));
@@ -3350,7 +3314,7 @@ bool BookViewer::ChooseSetting() noexcept {
     return false;
   }
   finder_.Forget();
-  ForgetShown();
+  history_.Clear();
   menuChanged_ = true;
   LogLine line;
   line.Text("book: laid out in the ")

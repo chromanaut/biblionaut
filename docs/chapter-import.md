@@ -362,7 +362,7 @@ The first row's own blocks record 0, because the row is not finished when the im
 ## What it costs
 
 **Memory.**
-The caller provides the importer with 26,000 bytes, and none of it grows with the chapter or with a paragraph: 20,072 bytes for the segment's writer, 2,048 for the cascade, 2,856 for the blocks (32 open elements), 512 for the document's path and 512 for a picture's path.
+The caller provides the importer with 26,000 bytes, and none of it grows with the chapter or with a paragraph: 20,072 bytes for the segment's writer, 2,048 for the cascade, 2,856 for the blocks (32 open elements), 512 for the document's path and 512 for the path that a picture or a link names.
 The caller provides a separate 4,336 bytes in which the writer keeps the characters the text uses ([Segments](segment.md)).
 `bn-bundle import` and the [book importer](book-importer.md) provide it, and an importer that has none writes chapters whose characters it did not keep.
 Besides the importer's memory, reading any file of a book needs the parser's memory, the table of the book's style rules, the inflater's 32 KB window, a 4 KB buffer for each of the book's two open files and for the bundle, the sheet finder's 6 KB, and the bundle's page.

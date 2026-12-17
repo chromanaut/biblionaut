@@ -75,6 +75,12 @@
 //   - an id is in a block that exists, or just after the last block, no
 //     further into its block than the block's length, and the ids follow
 //     the document's order;
+//   - a chapter for which the importer kept only the rules that the document
+//     can use, because the table had no room for all of the book's, is the
+//     chapter that a table with room for every rule gives, unless even those
+//     rules did not fit. (The cascade keeps fewer open elements where the table
+//     has more rules, so the target does not compare a document that is nested
+//     too deeply for it.);
 //   - a document that is XML to its end is so whatever pieces the importer
 //     reads it in, and produces the same chapter, where the parser had
 //     enough memory both times. (For a document that goes wrong, the pieces
@@ -255,6 +261,10 @@ struct Outcome {
   BundleChapter chapter;
   ImportReason reason = ImportReason::kNone;
   std::string told;
+  // The importer kept only the rules that the document can use; and no rule
+  // that it can use, nor an element's place among the others, was lost.
+  bool choseRules = false;
+  bool styledWhole = false;
 };
 
 // Reads a chapter back, and checks what every chapter must satisfy.
@@ -548,6 +558,8 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
   outcome.status = importer.Status();
   outcome.chapter = importer.Chapter();
   outcome.reason = importer.Reason();
+  outcome.choseRules = importer.ChoseRules();
+  outcome.styledWhole = importer.RulesLeftOut() == 0 && importer.CascadeTooDeep() == 0;
   if (storage.failWrites != StorageStatus::kOk) {
     BN_FUZZ_CHECK(outcome.status == ImportStatus::kStoreFailed || outcome.status == ImportStatus::kOk,
                   "storage failed, and importing ended some other way");
@@ -624,6 +636,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   book.pieceBytes = piece;
   const Outcome outcome = Import(book, document, parserBytes, tableBytes, language, failingWrite);
+
+  // A table with room for every rule gives the same chapter.
+  if (failingWrite == 0 && outcome.choseRules && outcome.styledWhole) {
+    const Outcome every = Import(book, document, parserBytes, bn::epub::CssRules::kMaxBytes, language, 0);
+    // Even the largest table can run out of nodes for selectors.
+    if (!every.choseRules && every.styledWhole) {
+      BN_FUZZ_CHECK(outcome.chapter == every.chapter && outcome.told == every.told,
+                    "a chapter with only the rules that it can use is another than with every rule");
+    }
+  }
 
   // Read in pieces of another size, a document that is XML to its end
   // produces the same chapter. That holds where the parser had all the

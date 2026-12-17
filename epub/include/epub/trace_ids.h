@@ -66,7 +66,11 @@
   /* slot: the argument is the page's index in the slot, from 0.         */ \
   X(16, kSpanCommitCopy, "commit_copy", "page")                             \
   /* Syncing the file once the slot is written.                          */ \
-  X(17, kSpanCommitSyncSlot, "commit_sync_slot", "")
+  X(17, kSpanCommitSyncSlot, "commit_sync_slot", "")                        \
+  /* Importing a chapter: opening the document, or the parser reading a  */ \
+  /* piece of it, for the names that it uses, in a book that has more    */ \
+  /* rules than the table has room for (epub/document_names.h).          */ \
+  X(18, kSpanImportNames, "import_names", "")
 
 namespace bn::epub {
 

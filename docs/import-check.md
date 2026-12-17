@@ -98,10 +98,11 @@ Then it reports for the book as a whole:
 - the drop caps and the steps together, with the pictures the chapters show: all of them, those that are not among the book's pictures, those that stand by themselves, and those in the chapters' directories whose size the importer read from their files;
 - what importing cost;
 - the chapter that took longest, and the importer's longest step;
-- how much the book used of the parser's memory, of the table of rules, and of the space for the names of its style sheets;
+- how much the book used of the parser's memory, of the table of rules, and of the space for the names of its style sheets, and how many rules a chapter could use that had no room;
 - the bundle as read back: its length, the checksum of its chapters' records as they are in the file, and the checksum of everything after its first page;
 - its characters: how many, and in how many rows of 256 (with `, and more with no room` where a chapter or the book had more rows than are kept);
-- with a fonts image, how many of those characters a page draws, and how many of those no face has (with `, whose faces were not all read` where the check could not map a face).
+- with a fonts image, how many of those characters a page draws, and how many of those no face has (with `, whose faces were not all read` where the check could not map a face);
+- where the table of rules had no room for all of the book's, how many chapters kept only the rules that they can use ([Importing a chapter](chapter-import.md#more-rules-than-the-table-has-room-for)).
 
 (The first page also records when the EPUB was last written, which a card and a computer do not report alike, and what built the bundle.)
 Each cost is the time the part took, and the card's share of that time: reading (which includes opening a file), writing and syncing.

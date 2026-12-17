@@ -15,6 +15,7 @@
 #include "core/byte_source.h"
 #include "epub/css.h"
 #include "epub/css_rules.h"
+#include "epub/document_names.h"
 #include "epub/xml.h"
 #include "sheets_reference.h"
 
@@ -53,8 +54,8 @@ struct Told final : public bn::epub::SheetsListener {
 
 struct Fixture {
   explicit Fixture(std::size_t namesBytes = DocumentSheets::kNamesBytes,
-                   std::size_t styleBytes = DocumentSheets::kStyleBytes)
-      : names(namesBytes), style(styleBytes) {
+                   std::size_t styleBytes = DocumentSheets::kStyleBytes, std::size_t tableBytes = CssRules::kMaxBytes)
+      : tableMemory(tableBytes), names(namesBytes), style(styleBytes) {
     sheets.SetListener(&told);
     sheets.BeginBook();
   }
@@ -101,7 +102,7 @@ struct Fixture {
   std::vector<std::uint8_t> parserMemory = std::vector<std::uint8_t>(262144);
   bn::epub::XmlParser parser{parserMemory};
   bn::epub::CssReader reader;
-  std::vector<std::uint8_t> tableMemory = std::vector<std::uint8_t>(CssRules::kMaxBytes);
+  std::vector<std::uint8_t> tableMemory;
   CssRules rules{tableMemory};
   std::vector<char> names;
   std::vector<std::uint8_t> style;
@@ -823,6 +824,131 @@ TEST(DocumentSheets, CountsASheetWithNoRoomInTheTableOrAmongTheNames) {
   EXPECT_EQ(small.sheets.NamesBytes(), 10U);
 }
 
+// A sheet of `count` rules, each for a class of its own that no document has,
+// and then `rules`.
+std::string LongSheet(int count, const std::string& rules) {
+  std::string sheet;
+  for (int i = 0; i < count; ++i) {
+    sheet.append(".unused-").append(std::to_string(i)).append(" { margin-left: 1px; text-indent: 2em }\n");
+  }
+  return sheet + rules;
+}
+
+// Reads the names of the document at `path` in the fixture's book.
+struct NamesOf {
+  NamesOf(Fixture& f, std::string_view path) {
+    names.Clear();
+    bn::core::ByteSource* const source = f.book.Open(path);
+    EXPECT_NE(source, nullptr);
+    if (source != nullptr) {
+      EXPECT_EQ(f.parser.Parse(*source, names), bn::epub::XmlStatus::kOk);
+    }
+  }
+  std::vector<std::uint8_t> memory = std::vector<std::uint8_t>(bn::epub::DocumentNames::kBytes);
+  bn::epub::DocumentNames names{memory};
+};
+
+// Finds the sheets of the document at `path` with its names.
+Paths FindWithNames(Fixture& f, std::string_view path) {
+  const NamesOf of(f, path);
+  bn::core::ByteSource* const source = f.book.Open(path);
+  EXPECT_NE(source, nullptr);
+  if (source == nullptr) {
+    return {};
+  }
+  f.sheets.Begin(path, *source, of.names);
+  while (f.sheets.Step()) {
+  }
+  EXPECT_EQ(f.sheets.Status(), SheetsStatus::kOk);
+  return f.Listed();
+}
+
+TEST(DocumentSheets, KeepsTheRulesThatADocumentCanUseWhereTheTableHasNoRoomForAll) {
+  Fixture f(DocumentSheets::kNamesBytes, DocumentSheets::kStyleBytes, 2048);
+  f.book.Put("a.xhtml", Page(LinkTo("long.css") + "<style>.own { width: 1px } .not-here { width: 2px }</style>",
+                             "<p class='a own'/>"));
+  f.book.Put("b.xhtml", Page(LinkTo("long.css"), "<p class='b'/>"));
+  f.book.Put("long.css",
+             "@import 'fonts.css';\n" + LongSheet(300, "p { float: left } .a { width: 3px } .b { width: 4px }"));
+  f.book.Put("fonts.css", "body { font-family: serif } q { font-family: serif }");
+  EXPECT_FALSE(f.sheets.Overflowed());
+  EXPECT_EQ(f.Find("a.xhtml"), (Paths{"fonts.css", "long.css", "<style>"}));
+  EXPECT_TRUE(f.sheets.Overflowed());
+  EXPECT_GT(f.sheets.RulesLeftOut(), 200U);
+
+  // With the document's names, the same list, and only the rules for them:
+  // `body`, `p`, `.a` and the document's own.
+  EXPECT_EQ(FindWithNames(f, "a.xhtml"), (Paths{"fonts.css", "long.css", "<style>"}));
+  EXPECT_EQ(f.rules.Rules(), 4U);
+  EXPECT_EQ(f.sheets.RulesLeftOut(), 0U);
+  EXPECT_EQ(f.sheets.SheetsRead(), 2U);
+  EXPECT_TRUE(f.sheets.Overflowed()) << "the book still has more than there is room for";
+  EXPECT_EQ(FindWithNames(f, "b.xhtml"), (Paths{"fonts.css", "long.css"}));
+  EXPECT_EQ(f.rules.Rules(), 3U);
+
+  // Without names, it reads the sheets again for every document: the table
+  // holds the rules of `b.xhtml` alone.
+  EXPECT_EQ(f.Find("a.xhtml"), (Paths{"fonts.css", "long.css", "<style>"}));
+  EXPECT_GT(f.rules.Rules(), 10U);
+  EXPECT_GT(f.sheets.RulesLeftOut(), 200U);
+
+  // The next book begins with nothing over the limit.
+  f.sheets.BeginBook();
+  EXPECT_FALSE(f.sheets.Overflowed());
+  EXPECT_EQ(f.rules.Sheets(), 0U);
+}
+
+TEST(DocumentSheets, CountsOnlyTheRulesThatTheDocumentCanUseAmongThoseLeftOut) {
+  // Of 300 rules that each name the document's element, few fit.
+  std::string sheet;
+  for (int i = 0; i < 300; ++i) {
+    sheet += "p { margin-left: " + std::to_string(i) + "px; text-indent: 70000px } .unused { float: left }\n";
+  }
+  Fixture f(DocumentSheets::kNamesBytes, DocumentSheets::kStyleBytes, 1024);
+  f.book.Put("page.xhtml", Page(LinkTo("long.css")));
+  f.book.Put("long.css", sheet);
+  EXPECT_EQ(FindWithNames(f, "page.xhtml"), (Paths{"long.css"}));
+  EXPECT_GT(f.rules.Rules(), 20U);
+  EXPECT_EQ(f.rules.Rules() + f.sheets.RulesLeftOut(), 300U);
+}
+
+TEST(DocumentSheets, KnowsAtTheStepThatLeavesOutARuleThatTheBookHasMoreThanThereIsRoomFor) {
+  Fixture f(DocumentSheets::kNamesBytes, DocumentSheets::kStyleBytes, 2048);
+  f.book.Put("page.xhtml", Page(LinkTo("long.css"), "<p class='last'/>"));
+  f.book.Put("long.css", LongSheet(3000, ".last { float: left }"));
+  f.sheets.Begin("page.xhtml");
+  while (!f.sheets.Overflowed()) {
+    ASSERT_TRUE(f.sheets.Step());
+  }
+  // It has read little of the sheet, and a caller may begin again there.
+  EXPECT_LT(f.book.bytesRead, 12000U);
+  EXPECT_EQ(FindWithNames(f, "page.xhtml"), (Paths{"long.css"}));
+  EXPECT_EQ(f.rules.Rules(), 1U);
+}
+
+TEST(DocumentSheets, MakesRoomForTheSheetsOfEachDocumentWhereTheBookHasTooMany) {
+  // Nine documents with eight sheets each, as above: the last eight sheets are
+  // over the limit until DocumentSheets forgets the others.
+  Fixture f(8192);
+  for (int document = 0; document < 9; ++document) {
+    std::string head;
+    for (int sheet = 0; sheet < 8; ++sheet) {
+      const std::string name = "s" + std::to_string((document * 8) + sheet) + ".css";
+      head += LinkTo(name);
+      f.book.Put(name, "p { margin-left: 0 }");
+    }
+    f.book.Put("d" + std::to_string(document) + ".xhtml", Page(head));
+  }
+  for (int document = 0; document < 8; ++document) {
+    (void)f.Find("d" + std::to_string(document) + ".xhtml");
+    EXPECT_FALSE(f.sheets.Overflowed());
+  }
+  EXPECT_EQ(f.Find("d8.xhtml"), (Paths{}));
+  EXPECT_TRUE(f.sheets.Overflowed());
+  EXPECT_EQ(FindWithNames(f, "d8.xhtml").size(), 8U);
+  EXPECT_EQ(f.rules.Rules(), 8U);
+}
+
 TEST(DocumentSheets, RemembersAFixedNumberOfImportsInABookAndCountsTheRest) {
   Fixture f(8192);
   std::string imports;
@@ -839,6 +965,7 @@ TEST(DocumentSheets, RemembersAFixedNumberOfImportsInABookAndCountsTheRest) {
   // sheets it had imported already.
   EXPECT_EQ(f.Find("page.xhtml").size(), 36U);
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kImportTooMany), 6U);
+  EXPECT_TRUE(f.sheets.Overflowed());
 }
 
 TEST(DocumentSheets, LeavesTheTableIntactWhenItBeginsADocumentPartWayThroughAnother) {

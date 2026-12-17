@@ -3,6 +3,7 @@
 `epub/memory_budget.h` sets how much memory an import provides to each of the three readers that a book can outgrow: the package reader, the XML parser and the table of a book's rules.
 A device with PSRAM has far more memory to spare than a device without it, so each kind of device has its own budget.
 A book that is too big for one budget may still import whole under the other.
+A book with more rules than its table holds still imports whole under either, as long as the table holds the rules that each chapter can use ([Importing a chapter](chapter-import.md#more-rules-than-the-table-has-room-for)).
 
 | Budget | Devices | Package reader | XML parser | Table of rules |
 |---|---|---|---|---|

@@ -171,6 +171,10 @@ For each target, the list below names the code that reads its input, and then wh
   Each id is in a block that exists, or just after the last block, no further into its block than the block's length, and the ids follow the document's order.
   Each block's position in the source is within the document, and not before the previous block's position.
 
+  Where the importer kept only the rules that the document can use, the target compares the chapter with one imported using the largest table.
+  It compares them only if the larger table held every rule, the smaller one held every rule the chapter could use and neither cascade ran out of room for open elements.
+  Even the largest table can run out of nodes for selectors.
+
   A link starts inside no other link, has text, a style item or a picture after its start, and ends before its block does.
   A link out of the book records no destination.
   Any other link leads to a chapter number that `BookChapters` returned when the importer passed it a path, and names its place with a name no longer than the importer keeps.

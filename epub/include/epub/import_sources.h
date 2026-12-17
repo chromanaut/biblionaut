@@ -28,9 +28,12 @@ class ChapterDocument {
   // Opens the document for reading from its first byte, and writes the path of
   // the file in the book into `path`, as ZipBookFiles::OpenAt() does, with its
   // length in `length`. Returns null if the document cannot be opened. The
-  // importer calls this twice for each chapter, or three times for a chapter
-  // that it reads again (ChapterImporter::ReadAgain()). The source stays
-  // valid until the next call, or until a sheet of the book is opened.
+  // importer opens the document twice, for its head and its content. When
+  // the rules first overflow the table, it also opens it for its names and
+  // again for its head. Later chapters need only the extra opening for their
+  // names. A reversed list can add one more opening (ChapterImporter::ReadAgain()).
+  // The source stays valid until the next call, or until a sheet of the book
+  // is opened.
   [[nodiscard]] virtual core::ByteSource* Open(std::span<char> path, std::size_t& length) noexcept = 0;
 
  protected:

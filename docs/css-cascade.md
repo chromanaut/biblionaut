@@ -10,6 +10,8 @@
   It keeps `content` only from a rule that has a `::before` or an `::after` selector, the only rules from which the cascade reads it.
   It keeps a rule's other declarations only if the rule has a selector for an element or its first letter.
   If a rule does not fit, the table drops the whole rule and counts it, and keeps the rules before it unchanged.
+  It does not count a rule of which its caller reports no selector, because nothing could use it.
+  Where a book's rules do not all fit, the importer reports only the selectors that the chapter can match ([A document's style sheets](document-sheets.md#more-rules-than-the-table-has-room-for)).
 - **`CssCascade`** walks a document alongside its parser.
   Its caller calls `Open()` as each element opens and `Close()` as it closes, and the cascade fills in a `CssStyle`: for each property that some rule sets, the winning value.
   It fills in a second `CssStyle` the same way for the element's first letter (`p::first-letter`).
@@ -126,6 +128,7 @@ A table of all a book's rules, in the 28 books with style sheets:
 The unit tests pass the cascade sheets and documents written to exercise each case it must handle.
 They also run a second implementation of the same rules (`tests/support/css_reference.h`), which keeps the whole document as a tree and tries every selector on every element.
 The two implementations must agree on every element of four hundred random sets of sheets and twelve hundred random documents, and some of those runs cut the cascade's memory to a few bytes.
+For each of those documents, a table that holds only the selectors that the document's names may match must agree with the reference implementation too, which has every rule.
 `e2e.CssCascade` compares `bn-css cascade` with a third implementation, in Python (`tests/e2e/css_cascade_tool.py`).
 That implementation reads its rules with the second CSS parser, the Python one in `tests/e2e/css_tool.py`, so that no part of the path from a sheet's bytes to an element's style is checked only against itself.
 `tools/check-books.py` makes the same comparison on real books with `bn-css document`, which finds each document's sheets by itself.

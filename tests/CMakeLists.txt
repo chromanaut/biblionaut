@@ -151,6 +151,7 @@ bn_add_unit_test(epub_tests
     unit/epub/css_rules_test.cpp
     unit/epub/css_test.cpp
     unit/epub/document_blocks_test.cpp
+    unit/epub/document_names_test.cpp
     unit/epub/document_sheets_test.cpp
     unit/epub/import_characters_test.cpp
     unit/epub/import_reason_test.cpp

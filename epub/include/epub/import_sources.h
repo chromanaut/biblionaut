@@ -69,16 +69,45 @@ class BookChapters {
 // What ChapterNumber() returns for a file that is not a chapter.
 inline constexpr std::uint16_t kNoChapterNumber = 0xFFFF;
 
-// A book's chapters as its package lists them (Package::SpineIndexOf()): the
-// numbers that a bundle made from the package uses for them.
-class PackageChapters final : public BookChapters {
+// Which chapter and which picture of a book each path is: the numbers that a
+// bundle made from the book's package uses for them, which are those of the
+// package (Package::SpineIndexOf(), Package::PictureOf()). It copies what it
+// needs out of the package, so that the package can forget the book's files
+// (Package::ForgetFiles()), and the memory that they were in is free while the
+// chapters are imported.
+//
+// Memory: the caller's, 6 bytes for each chapter and each picture, and a bit
+// for each chapter. The package needs 40 bytes for a chapter and 16 for a
+// picture. A lookup walks the chapters, or the pictures, once.
+//
+// Used by one task.
+class BookPaths final : public BookChapters {
  public:
-  explicit PackageChapters(const Package& package) noexcept : package_(package) {}
+  BookPaths() noexcept = default;
+
+  // How many bytes Take() needs for the book that `package` has read; 0 if it
+  // has read none, or has forgotten the book's files.
+  static std::size_t BytesFor(const Package& package) noexcept;
+  // Copies the paths of the book that `package` has read into `memory`, at any
+  // alignment, in place of any book's before. `memory` must stay alive, and
+  // nothing else may use it, until the next Take() or Clear(). Returns false,
+  // and then no path is a chapter or a picture, if `package` has read no book
+  // or `memory` has fewer than BytesFor() bytes.
+  [[nodiscard]] bool Take(const Package& package, std::span<std::uint8_t> memory) noexcept;
+  // Forgets the book, and stops using the memory.
+  void Clear() noexcept;
 
   [[nodiscard]] std::uint16_t ChapterNumber(std::string_view path, bool& linear) const noexcept override;
+  // The number among the book's pictures of the file at `path`, as
+  // BookPictures::PictureNumber() returns it.
+  [[nodiscard]] std::uint16_t PictureNumber(std::string_view path) const noexcept;
 
  private:
-  const Package& package_;
+  // The hashes of the paths (Package::CopyPathHashes()), and the chapters that
+  // are not linear, a bit each from the lowest bit of the first byte.
+  std::span<const std::uint8_t> chapters_;
+  std::span<const std::uint8_t> pictures_;
+  std::span<const std::uint8_t> aside_;
 };
 
 // Which of the book's pictures a file is, for the importer.
@@ -98,35 +127,23 @@ class BookPictures {
   ~BookPictures() = default;  // Never destroyed through the interface.
 };
 
-// A book's pictures as its package lists them (Package::PictureOf()): the
-// numbers that a bundle made from the package uses for them. It opens no file.
-class PackagePictures final : public BookPictures {
- public:
-  explicit PackagePictures(const Package& package) noexcept : package_(package) {}
-
-  [[nodiscard]] std::uint16_t PictureNumber(std::string_view path) const noexcept override;
-  [[nodiscard]] core::ByteSource* OpenPicture(std::uint16_t number, core::PictureKind& kind) noexcept override;
-
- private:
-  const Package& package_;
-};
-
-// The same numbers, but this class opens each picture's file where the bundle
-// made from the book locates it (Bundle::ReadPicture()), through the book's
-// files. The caller owns the bundle and the files: the bundle must be open on
-// the bundle that the import adds to, and the files on its book.
+// A book's pictures by their paths (BookPaths), each opened where the bundle
+// made from the book locates its file (Bundle::ReadPicture()), through the
+// book's files. The caller owns all three, and they outlast this: the bundle
+// must be open on the bundle that the import adds to, and the files on its
+// book.
 class BundlePictures final : public BookPictures {
  public:
-  BundlePictures(const Package& package, Bundle& bundle, ZipBookFiles& files) noexcept
-      : numbers_(package), bundle_(bundle), files_(files) {}
+  BundlePictures(const BookPaths& paths, Bundle& bundle, ZipBookFiles& files) noexcept
+      : paths_(paths), bundle_(bundle), files_(files) {}
 
   [[nodiscard]] std::uint16_t PictureNumber(std::string_view path) const noexcept override {
-    return numbers_.PictureNumber(path);
+    return paths_.PictureNumber(path);
   }
   [[nodiscard]] core::ByteSource* OpenPicture(std::uint16_t number, core::PictureKind& kind) noexcept override;
 
  private:
-  PackagePictures numbers_;
+  const BookPaths& paths_;
   Bundle& bundle_;
   ZipBookFiles& files_;
   std::array<char, kMaxBookPath> path_{};

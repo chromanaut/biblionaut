@@ -305,6 +305,49 @@ TEST(ZipArchive, GoesThroughTheEntriesInOrder) {
   EXPECT_EQ(entry.nameLength, 22u);
 }
 
+TEST(ZipArchive, ReadsAnEntryAgainFromWhereItsRecordIs) {
+  ZipBuilder builder;
+  for (int i = 0; i < 300; ++i) {
+    builder.Add("folder/entry-" + std::to_string(i), BytesOf("contents " + std::to_string(i)));
+  }
+  ZipFixture f(builder.Finish());
+  ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
+  std::vector<std::uint32_t> records;
+  std::vector<ZipEntry> entries;
+  ZipArchive::Cursor cursor;
+  ZipEntry entry;
+  EXPECT_EQ(f.archive.RecordOffset(cursor), f.archive.DirectoryOffset());
+  for (;;) {
+    const std::uint32_t record = f.archive.RecordOffset(cursor);
+    if (f.archive.Next(cursor, entry, {}) != ZipStatus::kOk) {
+      break;
+    }
+    records.push_back(record);
+    entries.push_back(entry);
+  }
+  ASSERT_EQ(records.size(), 300u);
+  // In an order far from the directory's, each is the entry that Next() read.
+  for (std::size_t i = 0; i < records.size(); ++i) {
+    const std::size_t which = (i * 7) % records.size();
+    ZipEntry again;
+    ASSERT_EQ(f.archive.ReadEntry(records[which], again), ZipStatus::kOk) << which;
+    EXPECT_EQ(again.headerOffset, entries[which].headerOffset) << which;
+    EXPECT_EQ(again.crc32, entries[which].crc32) << which;
+    EXPECT_EQ(again.nameLength, entries[which].nameLength) << which;
+    EXPECT_EQ(f.ReadAll(again).out, BytesOf("contents " + std::to_string(which)));
+  }
+  // Where no record begins, it reads none, and leaves the entry as it was.
+  const std::uint32_t end = f.archive.DirectoryOffset() + f.archive.DirectoryBytes();
+  for (const std::uint32_t wrong : {std::uint32_t{0}, records[0] - 1, records[0] + 1, end - 45, end, 0xFFFFFFFFU}) {
+    ZipEntry untouched;
+    untouched.size = 12345;
+    EXPECT_EQ(f.archive.ReadEntry(wrong, untouched), ZipStatus::kDamaged) << wrong;
+    EXPECT_EQ(untouched.size, 12345u);
+  }
+  f.archive.Close();
+  EXPECT_EQ(f.archive.ReadEntry(records[0], entry), ZipStatus::kNotOpen);
+}
+
 TEST(ZipArchive, StartsEachSearchWhereTheLastOneEnded) {
   ZipBuilder builder;
   const auto name = [](int number) { return "item" + std::to_string(1000 + number); };

@@ -605,37 +605,45 @@ def main() -> int:
         # chapters, stored in no order, in at most three passes over the
         # directory (two files looked up by name, a piece at a time, and one
         # pass for the rest), with no call to the ZIP reader's own search,
-        # and in 16 bytes for each file and 28 for each document.
+        # and in 16 bytes for each file and 8 for each document.
         lines = info(tool, work / "many-chapters.epub").stdout.decode("utf-8").splitlines()
         expect("manifest: 604" in lines and "spine: 600" in lines,
                f"many-chapters.epub: wrong manifest or spine count in {lines[:12]!r}")
-        expect(lines[-2] == f"memory: {604 * 16 + 600 * 24}", f"many-chapters.epub: wrong memory line {lines[-2]!r}")
+        expect(lines[-2] == f"memory: {604 * 16 + 600 * 8}", f"many-chapters.epub: wrong memory line {lines[-2]!r}")
         cost = dict(item.split("=") for item in lines[-1].split()[1:] if "=" in item)
         expect(cost["zip_finds"] == "0" and int(cost["zip_records"]) <= 3 * 607,
                f"many-chapters.epub: the cost was {lines[-1]!r}")
 
         # With less memory than that, bn-epub rejects the book, and with
         # exactly that much it does not.
-        result = info(tool, work / "many-chapters.epub", "--memory", str(604 * 16 + 600 * 24))
+        result = info(tool, work / "many-chapters.epub", "--memory", str(604 * 16 + 600 * 8))
         expect(result.returncode == 0,
                f"bn-epub rejects many-chapters.epub in exactly enough memory: {result.stderr!r}")
-        result = info(tool, work / "many-chapters.epub", "--memory", str(604 * 16 + 600 * 24 - 4))
+        result = info(tool, work / "many-chapters.epub", "--memory", str(604 * 16 + 600 * 8 - 4))
         expect(result.returncode == 1 and b"no memory" in result.stderr and result.stdout == b"",
                f"bn-epub does not reject many-chapters.epub in too little memory: "
                f"{result.stderr!r} {result.stdout[:80]!r}")
 
         # bn-epub rejects a book whose package needs more memory than an X4
-        # provides (24,576 bytes) where BN_DEVICE names an X4 or an X3, and
-        # reads it where BN_DEVICE names a T5 or is not set, or where
-        # --memory allows enough.
-        package, files = novel(700, "3.0")
+        # provides (24,576 bytes and the 26,000 that its importer lends) where
+        # BN_DEVICE names an X4 or an X3, and reads it where BN_DEVICE names a
+        # T5 or is not set, or where --memory allows enough. A book of 2,104
+        # chapters and 4 other files leaves 16 bytes free. One more chapter
+        # needs 24 bytes.
+        package, files = novel(2104, "3.0")
+        write_book(work / "all-of-an-x4.epub", "OEBPS/content.opf", package, files, None)
+        result = info(tool, work / "all-of-an-x4.epub", device="x4")
+        expect(result.returncode == 0 and "memory: 50560" in result.stdout.decode("utf-8"),
+               f"all-of-an-x4.epub with BN_DEVICE=x4: bn-epub exited with {result.returncode} and printed "
+               f"{result.stderr!r}")
+        package, files = novel(2105, "3.0")
         write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
         for device, options, read in (("x4", (), False), ("x3", (), False), ("t5", (), True), (None, (), True),
                                       ("x4", ("--memory", "1048576"), True)):
             result = info(tool, work / "more-than-an-x4.epub", *options, device=device)
             what = f"more-than-an-x4.epub with BN_DEVICE={device} {' '.join(options)}".rstrip()
             if read:
-                expect(result.returncode == 0 and f"memory: {704 * 16 + 700 * 24}" in result.stdout.decode("utf-8"),
+                expect(result.returncode == 0 and f"memory: {2109 * 16 + 2105 * 8}" in result.stdout.decode("utf-8"),
                        f"{what}: bn-epub exited with {result.returncode} and printed {result.stderr!r}")
             else:
                 expect(result.returncode == 1 and b"no memory" in result.stderr,

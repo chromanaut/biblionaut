@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <expected>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -38,7 +39,8 @@ using bn::epub::ZipStatus;
 
 // More than any book needs, so that the memory a book uses is the memory it
 // needs. Where BN_DEVICE names a device, the default is instead what that
-// device's budget provides the package reader. --memory sets the amount.
+// device's importer provides the package reader: its budget, and the memory
+// that the importer lends it. --memory sets the amount, in one block.
 constexpr std::size_t kDefaultMemoryBytes = 256UL * 1024UL;
 // The memory the XML parser receives: what a device without PSRAM provides it.
 constexpr std::size_t kXmlMemoryBytes = bn::epub::kBudgetWithoutPsram.xmlBytes;
@@ -81,13 +83,19 @@ void PrintUsage(const char* program) {
                "                  either, toc reads the nav if the book has one, and the NCX\n"
                "                  if not\n"
                "  --memory BYTES  the memory for the package reader's manifest and spine\n"
-               "                  (default: %zu, or the budget of the device that\n"
-               "                  BN_DEVICE names)\n"
+               "                  (default: %zu, or what the device that BN_DEVICE names\n"
+               "                  provides)\n"
                "\n"
                "In a path or a name, a backslash and any byte below a space are printed as\n"
                "\\xNN. Exits with 0 if it read what was requested, 1 if not.\n",
                program, program, kDefaultMemoryBytes);
 }
+
+// How much memory the package reader has: its own block, and one lent to it.
+struct PackageMemory {
+  std::size_t own = 0;
+  std::size_t lent = 0;
+};
 
 // Text as the tool prints it: the tool writes as its number every byte
 // that could confuse a program that reads the output line by line.
@@ -119,7 +127,8 @@ std::string PathOf(bn::core::BlockFile& file, const bn::epub::ZipEntry& entry) {
 // A book opened as the firmware opens one: twice, with its directory found
 // and its package read.
 struct Book {
-  Book(const std::string& path, std::size_t memoryBytes) : storage(path), memory(memoryBytes), package(memory) {}
+  Book(const std::string& path, const PackageMemory& bytes)
+      : storage(path), memory(bytes.own), lent(bytes.lent), package(memory, lent) {}
 
   // Opens the file and reads its package. If either fails, reports why and
   // returns false.
@@ -157,17 +166,32 @@ struct Book {
   std::vector<std::uint8_t> xmlMemory = std::vector<std::uint8_t>(kXmlMemoryBytes);
   bn::epub::XmlParser xml{xmlMemory};
   std::vector<std::uint8_t> memory;
+  std::vector<std::uint8_t> lent;
   bn::epub::Package package;
   std::array<char, 1024> cost{};
 };
 
-int Info(const std::string& path, std::size_t memoryBytes) {
-  Book book(path, memoryBytes);
+int Info(const std::string& path, const PackageMemory& bytes) {
+  Book book(path, bytes);
   if (!book.Open(path)) {
     return 1;
   }
   const bn::epub::Package& package = book.package;
   bn::core::BlockFile& entries = book.entries;
+  // The entries of its documents, which the package leaves in the directory.
+  std::vector<bn::epub::ZipEntry> documents(package.Spine().size());
+  for (std::size_t i = 0; i < documents.size(); ++i) {
+    if (package.Spine()[i].present &&
+        book.archive.ReadEntry(package.Spine()[i].record, documents[i]) != ZipStatus::kOk) {
+      std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+      return 1;
+    }
+  }
+  const std::expected<std::uint32_t, ZipStatus> checksum = bn::epub::PackageChecksum(package, book.archive);
+  if (!checksum) {
+    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+    return 1;
+  }
   // A field that the book leaves empty is shown as "-", as is a file that
   // the book does not have.
   const auto said = [](std::string_view text) { return text.empty() ? std::string("-") : Printable(text); };
@@ -185,9 +209,10 @@ int Info(const std::string& path, std::size_t memoryBytes) {
   std::printf("nav: %s\n", package.Nav() != nullptr ? PathOf(entries, *package.Nav()).c_str() : "-");
   std::printf("ncx: %s\n", package.Ncx() != nullptr ? PathOf(entries, *package.Ncx()).c_str() : "-");
   std::printf("spine: %zu\n", package.Spine().size());
-  for (const bn::epub::SpineItem& item : package.Spine()) {
+  for (std::size_t i = 0; i < documents.size(); ++i) {
+    const bn::epub::SpineItem& item = package.Spine()[i];
     std::printf("%c %s %s\n", item.linear ? '+' : '-', bn::epub::MediaTypeName(item.type),
-                item.present ? PathOf(entries, item.Entry()).c_str() : "?");
+                item.present ? PathOf(entries, documents[i]).c_str() : "?");
   }
   if (package.UnknownSpineItems() != 0) {
     std::printf("unknown: %u\n", static_cast<unsigned>(package.UnknownSpineItems()));
@@ -195,7 +220,7 @@ int Info(const std::string& path, std::size_t memoryBytes) {
   if (package.CutShort()) {
     std::printf("cut short: the package file has an XML error after its spine\n");
   }
-  std::printf("checksum: %08x\n", static_cast<unsigned>(bn::epub::PackageChecksum(package)));
+  std::printf("checksum: %08x\n", static_cast<unsigned>(*checksum));
   std::printf("memory: %zu\n", package.MemoryUsed());
   std::printf("cost: %s\n", book.cost.data());
   return 0;
@@ -222,8 +247,8 @@ class EntryLines final : public bn::epub::TocHandler {
   bn::epub::TocDigest digest_;
 };
 
-int Toc(const std::string& path, std::size_t memoryBytes, TocKind kind) {
-  Book book(path, memoryBytes);
+int Toc(const std::string& path, const PackageMemory& bytes, TocKind kind) {
+  Book book(path, bytes);
   if (!book.Open(path)) {
     return 1;
   }
@@ -255,7 +280,8 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::optional<bn::epub::MemoryBudget> budget = bn::tools::DeviceBudget();
-  std::size_t memoryBytes = budget.has_value() ? budget->packageBytes : kDefaultMemoryBytes;
+  PackageMemory bytes{.own = budget.has_value() ? budget->packageBytes : kDefaultMemoryBytes,
+                      .lent = bn::tools::DeviceLentPackageBytes()};
   TocKind kind = TocKind::kBest;
   for (int i = 3; i < argc; ++i) {
     const std::string option = argv[i];
@@ -266,7 +292,7 @@ int main(int argc, char** argv) {
         PrintUsage(argv[0]);
         return 2;
       }
-      memoryBytes = static_cast<std::size_t>(asked);
+      bytes = {.own = static_cast<std::size_t>(asked), .lent = 0};
     } else if (command == "toc" && kind == TocKind::kBest && (option == "--nav" || option == "--ncx")) {
       kind = option == "--nav" ? TocKind::kNav : TocKind::kNcx;
     } else {
@@ -274,5 +300,5 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
-  return command == "info" ? Info(argv[2], memoryBytes) : Toc(argv[2], memoryBytes, kind);
+  return command == "info" ? Info(argv[2], bytes) : Toc(argv[2], bytes, kind);
 }

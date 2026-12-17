@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <span>
 #include <string_view>
 
@@ -12,9 +14,12 @@ namespace bn::epub {
 
 namespace {
 
-// Checksums the lines as they are written, and keeps none of them.
+// Checksums the lines as they are written, after those whose checksum is
+// `checksum`, and keeps none of them.
 class Lines {
  public:
+  explicit Lines(std::uint32_t checksum) noexcept : checksum_(checksum) {}
+
   Lines& Text(std::string_view text) noexcept {
     checksum_ = core::Crc32(core::BytesOf(text), checksum_);
     return *this;
@@ -49,13 +54,13 @@ class Lines {
   std::uint32_t Checksum() const noexcept { return checksum_; }
 
  private:
-  std::uint32_t checksum_ = 0;
+  std::uint32_t checksum_;
 };
 
 }  // namespace
 
-std::uint32_t PackageChecksum(const Package& package) noexcept {
-  Lines lines;
+void PackageDigest::Begin(const Package& package) noexcept {
+  Lines lines(0);
   lines.Text("title: ").Said(package.Title()).Text("\n");
   lines.Text("author: ").Said(package.Author()).Text("\n");
   lines.Text("language: ").Said(package.Language()).Text("\n");
@@ -70,17 +75,40 @@ std::uint32_t PackageChecksum(const Package& package) noexcept {
   lines.Text("\nnav: ").EntryOr(package.Nav(), "-");
   lines.Text("\nncx: ").EntryOr(package.Ncx(), "-");
   lines.Text("\nspine: ").Number(static_cast<std::uint32_t>(package.Spine().size())).Text("\n");
-  for (const SpineItem& item : package.Spine()) {
-    const ZipEntry entry = item.Entry();
-    lines.Text(item.linear ? "+ " : "- ")
-        .Text(MediaTypeName(item.type))
-        .Text(" ")
-        .EntryOr(item.present ? &entry : nullptr, "?")
-        .Text("\n");
-  }
+  checksum_ = lines.Checksum();
+}
+
+void PackageDigest::Add(const SpineItem& document, const ZipEntry& entry) noexcept {
+  Lines lines(checksum_);
+  lines.Text(document.linear ? "+ " : "- ")
+      .Text(MediaTypeName(document.type))
+      .Text(" ")
+      .EntryOr(document.present ? &entry : nullptr, "?")
+      .Text("\n");
+  checksum_ = lines.Checksum();
+}
+
+std::uint32_t PackageDigest::Finish(const Package& package) noexcept {
+  Lines lines(checksum_);
   lines.Text("unknown: ").Number(package.UnknownSpineItems()).Text("\n");
   lines.Text("cut short: ").Text(package.CutShort() ? "1" : "0").Text("\n");
-  return lines.Checksum();
+  checksum_ = lines.Checksum();
+  return checksum_;
+}
+
+std::expected<std::uint32_t, ZipStatus> PackageChecksum(const Package& package, ZipArchive& archive) noexcept {
+  PackageDigest digest;
+  digest.Begin(package);
+  for (const SpineItem& document : package.Spine()) {
+    ZipEntry entry;
+    if (document.present) {
+      if (const ZipStatus status = archive.ReadEntry(document.record, entry); status != ZipStatus::kOk) {
+        return std::unexpected(status);
+      }
+    }
+    digest.Add(document, entry);
+  }
+  return digest.Finish(package);
 }
 
 }  // namespace bn::epub

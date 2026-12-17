@@ -166,6 +166,19 @@ class ZipArchive {
   // moves the cursor past it.
   [[nodiscard]] ZipStatus Next(Cursor& cursor, ZipEntry& entry, std::span<char> name) noexcept;
 
+  // Where in the file the record begins that Next() would read at `cursor`.
+  // Code that has to come back to many entries can keep these four bytes for
+  // each, in place of the entry, and read the entry again with ReadEntry().
+  std::uint32_t RecordOffset(const Cursor& cursor) const noexcept {
+    return cursor.index == 0 ? directoryOffset_ : cursor.offset;
+  }
+  // Reads again the entry whose record begins at `record`, which is what
+  // RecordOffset() returned for it. Returns kOk, or kUnsupported, where Next()
+  // returned that. Costs at most two reads of storage, and none where the
+  // BlockFile still holds the record. Any other `record` is safe: the call
+  // returns kDamaged, or the entry that the bytes there describe.
+  [[nodiscard]] ZipStatus ReadEntry(std::uint32_t record, ZipEntry& entry) noexcept;
+
  private:
   struct Record;
 

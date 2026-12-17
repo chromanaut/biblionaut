@@ -11,7 +11,6 @@
 #include "core/endian.h"
 #include "core/text.h"
 #include "epub/book_path.h"
-#include "epub/package_digest.h"
 
 namespace bn::epub {
 
@@ -100,12 +99,12 @@ BookBundleStatus BookBundler::Begin(const Package& package, ZipArchive& archive,
   book_ = about;
   book_.epubBytes = entries.Size();
   book_.epubDirectoryChecksum = 0;
-  book_.packageChecksum = PackageChecksum(package);
+  book_.packageChecksum = 0;
   book_.documents = static_cast<std::uint16_t>(package.Spine().size());
   book_.pictures = static_cast<std::uint16_t>(package.Pictures());
   book_.contents = 0;
   book_.amiss = package.CutShort() ? kBundlePackageCutShort : std::uint16_t{0};
-  done_ = 0;
+  packageDigest_.Begin(package);
   passFirst_ = 0;
   passCount_ = 0;
   picturesPresent_ = 0;
@@ -139,7 +138,7 @@ bool BookBundler::Step() noexcept {
       WriteStrings();
       break;
     case Stage::kSpine:
-      WriteSpine();
+      ReadSpineEntries();
       break;
     case Stage::kPictures:
       GoThroughDirectory();
@@ -175,31 +174,81 @@ void BookBundler::WriteStrings() noexcept {
     }
   }
   if (Wrote(maker_.BeginTable(BundleTable::kSpine))) {
-    done_ = 0;
-    stage_ = Stage::kSpine;
+    BeginSpinePage();
   }
 }
 
-void BookBundler::WriteSpine() noexcept {
+void BookBundler::BeginSpinePage() noexcept {
   const std::span<const SpineItem> spine = package_->Spine();
-  const std::size_t end = std::min(spine.size(), done_ + kPicturesPerPass);
-  for (; done_ < end; ++done_) {
-    const SpineItem& item = spine[done_];
-    BundleFile file;
-    file.kind = std::to_underlying(item.type);
-    file.flags =
-        static_cast<std::uint8_t>((item.linear ? kBundleFileInRun : 0U) | (item.present ? kBundleFilePresent : 0U));
-    if (item.present) {
-      file.entry = item.Entry();
+  passFirst_ += passCount_;
+  passCount_ = std::min(spine.size() - passFirst_, kDocumentsPerPage);
+  if (passCount_ == 0) {
+    book_.packageChecksum = packageDigest_.Finish(*package_);
+    if (Wrote(maker_.BeginTable(BundleTable::kPictures))) {
+      passFirst_ = 0;
+      BeginPass();
     }
-    if (!Wrote(maker_.WriteFile(file))) {
+    return;
+  }
+  // Each document has a record without its entry until a step reads it.
+  for (std::size_t i = 0; i < passCount_; ++i) {
+    const SpineItem& document = spine[passFirst_ + i];
+    BundleFile file;
+    file.kind = std::to_underlying(document.type);
+    file.flags = static_cast<std::uint8_t>((document.linear ? kBundleFileInRun : 0U) |
+                                           (document.present ? kBundleFilePresent : 0U));
+    StoreBundleFile(file, RecordAt(i));
+  }
+  nextRecord_ = 0;
+  stage_ = Stage::kSpine;
+}
+
+void BookBundler::ReadSpineEntries() noexcept {
+  constexpr std::uint32_t kNone = 0xFFFFFFFFU;  // No record begins there: its 46 bytes would not fit in the file.
+  const std::span<const SpineItem> page = package_->Spine().subspan(passFirst_, passCount_);
+  std::uint32_t first = 0;
+  for (std::uint32_t read = 0; read < kEntriesPerStep; ++read) {
+    // The next of the page's entries in the directory's order.
+    std::uint32_t next = kNone;
+    for (const SpineItem& document : page) {
+      if (document.present && document.record >= nextRecord_) {
+        next = std::min(next, document.record);
+      }
+    }
+    if (next == kNone) {
+      WriteSpinePage();
       return;
     }
+    if (read == 0) {
+      first = next;
+    } else if (next - first >= kDirectoryBytesPerStep) {
+      return;
+    }
+    BundleFile file;
+    if (archive_->ReadEntry(next, file.entry) != ZipStatus::kOk) {
+      End(BookBundleStatus::kUnreadable);
+      return;
+    }
+    // The spine can list a file more than once.
+    for (std::size_t i = 0; i < page.size(); ++i) {
+      if (page[i].present && page[i].record == next) {
+        const BundleFile listed = LoadBundleFile(RecordAt(i));
+        file.kind = listed.kind;
+        file.flags = listed.flags;
+        StoreBundleFile(file, RecordAt(i));
+      }
+    }
+    nextRecord_ = next + 1;
   }
-  if (done_ == spine.size() && Wrote(maker_.BeginTable(BundleTable::kPictures))) {
-    passFirst_ = 0;
-    passCount_ = 0;
-    BeginPass();
+}
+
+void BookBundler::WriteSpinePage() noexcept {
+  const std::span<const SpineItem> page = package_->Spine().subspan(passFirst_, passCount_);
+  for (std::size_t i = 0; i < page.size(); ++i) {
+    packageDigest_.Add(page[i], LoadBundleFile(RecordAt(i)).entry);
+  }
+  if (Wrote(maker_.Write(records_.first(passCount_ * kBundleFileBytes)))) {
+    BeginSpinePage();
   }
 }
 
@@ -254,8 +303,7 @@ void BookBundler::GoThroughDirectory() noexcept {
     if (picture.index < passFirst_ || picture.index >= passFirst_ + passCount_) {
       continue;  // Not a picture, or one of another pass.
     }
-    const std::span<std::uint8_t, kBundleFileBytes> record =
-        records_.subspan((picture.index - passFirst_) * kBundleFileBytes).first<kBundleFileBytes>();
+    const std::span<std::uint8_t, kBundleFileBytes> record = RecordAt(picture.index - passFirst_);
     if ((LoadBundleFile(record).flags & kBundleFilePresent) != 0) {
       continue;  // The ZIP file has the name twice: the first one counts.
     }

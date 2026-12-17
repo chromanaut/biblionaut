@@ -14,7 +14,6 @@
 #include "epub/book_path.h"
 #include "epub/css.h"
 #include "epub/css_rules.h"
-#include "epub/package_digest.h"
 #include "epub/sheets_digest.h"
 #include "reader/app.h"
 #include "reader/log_line.h"
@@ -399,6 +398,8 @@ const char* BookCheck::LongestStepName() const noexcept {
       return "listing a directory";
     case Step::kReadPackage:
       return "reading a package";
+    case Step::kSumPackage:
+      return "checksumming a package";
     case Step::kReadToc:
       return "reading a table of contents";
     case Step::kReadStyles:
@@ -483,6 +484,9 @@ void BookCheck::DoStep() noexcept {
       break;
     case Step::kReadPackage:
       ReadPackage();
+      break;
+    case Step::kSumPackage:
+      SumPackage();
       break;
     case Step::kReadToc:
       ReadToc();
@@ -754,23 +758,50 @@ void BookCheck::ReadPackage() noexcept {
   }
   const epub::PackageStatus read = package_.Status();
   book_.packageLongestUs = book_.packageUs;
-  // The function reuses one line for everything it logs, one after
-  // another: its own stack frame lies under everything that reading the
-  // package put on the stack.
-  reader::LogLine line;
   if (read != epub::PackageStatus::kOk) {
-    MoveTo(Step::kReadPlaces);
-    book_.packagesNotRead = 1;
-    line.Text("book ").Number(books_).Text(": package: NOT READ: ").Text(epub::PackageStatusName(read)).Text(". ");
-    AddPackageCost(line, book_);
-    line.Text(".");
-    (void)stream_.SendText(line.View());
+    PackageNotRead(epub::PackageStatusName(read));
     return;
   }
+  packageDigest_.Begin(package_);
+  MoveTo(Step::kSumPackage);
+}
+
+void BookCheck::PackageNotRead(std::string_view why) noexcept {
+  MoveTo(Step::kReadPlaces);
+  book_.packagesNotRead = 1;
+  reader::LogLine line;
+  line.Text("book ").Number(books_).Text(": package: NOT READ: ").Text(why).Text(". ");
+  AddPackageCost(line, book_);
+  line.Text(".");
+  (void)stream_.SendText(line.View());
+}
+
+void BookCheck::SumPackage() noexcept {
+  // The package keeps where the directory describes each document, not its
+  // entry. Where the directory is in another order than the spine, each entry
+  // can cost a read of storage, so a step reads one. The package's cost leaves
+  // these reads out: an application that opens a book computes no checksum.
+  const std::span<const epub::SpineItem> spine = package_.Spine();
+  if (count_ < spine.size()) {
+    const epub::SpineItem& document = spine[count_];
+    epub::ZipEntry entry;
+    if (document.present) {
+      if (const ZipStatus status = archive_.ReadEntry(document.record, entry); status != ZipStatus::kOk) {
+        PackageNotRead(epub::ZipStatusName(status));
+        return;
+      }
+    }
+    packageDigest_.Add(document, entry);
+    ++count_;
+    return;
+  }
+  packageChecksum_ = packageDigest_.Finish(package_);
   MoveTo(Step::kReadToc);
   book_.packagesRead = 1;
   book_.packageMostMemory = static_cast<std::uint32_t>(package_.MemoryUsed());
-  packageChecksum_ = epub::PackageChecksum(package_);
+  // The function reuses one line for everything it logs, one after
+  // another, to keep its stack frame small.
+  reader::LogLine line;
 
   // What the book calls itself.
   line.Text("book ").Number(books_).Text(": package: ");
@@ -924,12 +955,15 @@ void BookCheck::ReadStyles() noexcept {
     if (styles.next == spine.size()) {
       more = false;
     } else {
-      // The check opens the document at its position, and reads its name
-      // where reading the entry begins. It counts a document that it cannot
-      // open, or whose name is too long to be a path in a book, under as
-      // much of its name as there is.
-      core::ByteSource* const document =
-          styles.files.OpenAt(spine[styles.next++].Entry(), styles.path, styles.pathLength);
+      // The check reads the document's entry from the directory, opens the
+      // document there, and reads its name where reading it begins. It counts
+      // a document that it cannot open, or whose name is too long to be a path
+      // in a book, under as much of its name as there is.
+      epub::ZipEntry entry;
+      styles.pathLength = 0;
+      core::ByteSource* const document = archive_.ReadEntry(spine[styles.next++].record, entry) == ZipStatus::kOk
+                                             ? styles.files.OpenAt(entry, styles.path, styles.pathLength)
+                                             : nullptr;
       const std::string_view name(styles.path.data(), styles.pathLength);
       if (document == nullptr) {
         styles.digest.AddUnopened(name);

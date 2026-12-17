@@ -71,6 +71,11 @@ struct Kept {
   std::array<char, kLongestName> name{};
 };
 
+bool SameEntry(const ZipEntry& a, const ZipEntry& b) {
+  return a.headerOffset == b.headerOffset && a.compressedSize == b.compressedSize && a.size == b.size &&
+         a.crc32 == b.crc32 && a.method == b.method && a.flags == b.flags && a.nameLength == b.nameLength;
+}
+
 // Whether the directory, as the target's walk saw it, gives `entry` the name
 // `name`, in some case of its ASCII letters.
 bool HasEntryNamed(const std::vector<Kept>& listed, const ZipEntry& entry, std::string_view name) {
@@ -180,12 +185,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::uint32_t seen = 0;
   ZipStatus walked = ZipStatus::kOk;
   for (;;) {
+    const std::uint32_t record = archive.RecordOffset(cursor);
     mark = book.Mark();
     walked = archive.Next(cursor, entry, name);
     BN_FUZZ_CHECK(book.ReadsSince(mark) <= 2, "one entry of the directory cost more than two reads of storage");
     if (walked != ZipStatus::kOk && walked != ZipStatus::kUnsupported) {
       break;
     }
+    ZipEntry again;
+    BN_FUZZ_CHECK(archive.ReadEntry(record, again) == walked && SameEntry(again, entry),
+                  "an entry read again from its record is another");
     ++seen;
     BN_FUZZ_CHECK(seen <= archive.EntryCount(), "the directory gave more entries than the file says it has");
     if (walked == ZipStatus::kOk && entry.nameLength <= name.size()) {

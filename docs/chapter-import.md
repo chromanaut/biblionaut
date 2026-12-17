@@ -174,7 +174,7 @@ It counts each drawing that had text, a line end or a rule in it, or no picture,
   The importer resolves the address to a path within the book, relative to the document's folder, as the package resolves its own paths (`ResolveBookPath()`, [The package](package.md)).
   It follows `..` and `.`, decodes `%20` and similar escapes back into bytes, and drops whatever follows a `#` or a `?`.
   The caller's `BookPictures` reports which of the book's pictures the file is.
-  `PackagePictures` answers as the package does (`Package::PictureOf()`): with the picture's position among the manifest's pictures, which is the number the bundle uses for it ([The bundle](bundle.md)).
+  `BundlePictures` answers with the picture's position among the manifest's pictures, which is the number the bundle uses for it ([The bundle](bundle.md)), from the book's paths ([below](#where-a-path-leads)).
   An address that points outside the book (`https:`, `data:`), an address that names no file the package lists as a picture, and a missing address all stand for a picture the book does not have (65,535).
   When the caller passes no `BookPictures`, every picture is one the book does not have.
 - **Its declared size.**
@@ -248,7 +248,7 @@ The importer writes a link's text between a link start and a link end ([Segments
   An `href` that names no file (`#n1`, `?q`) leads to the document itself.
   If the ZIP file names the document with a leading `/`, which no reference resolves to, the importer cannot know which chapter the document is, and such a link leads out of the book.
   The caller's `BookChapters` reports which chapter the file is.
-  `PackageChapters` answers as the package does (`Package::SpineIndexOf()`): with the file's first position in the spine, which is the number the bundle uses for the chapter.
+  `BookPaths` answers with the file's first position in the spine, which is the number the bundle uses for the chapter ([below](#where-a-path-leads)).
   The place in the chapter is what follows the `#`, with each `%XX` decoded into the byte it stands for, at most 255 bytes.
   The importer drops a longer name and counts it, and the link then leads to the start of the chapter.
   A link that points outside the book (`https:`, `mailto:`), a link to a file that is not a chapter of the book, and every link when the caller passes no `BookChapters` lead out of the book, and the importer does not keep their targets.
@@ -256,6 +256,18 @@ The importer writes a link's text between a link start and a link end ([Segments
   A link is a note reference if its prefixed `type` (`epub:type`) contains the word `noteref` or its `role` contains the word `doc-noteref`.
   It is also one if the first of its text is raised, as in a `sup` or by a sheet's `vertical-align` or `position: relative`, or if the chapter it leads to is one that the spine marks as not linear (`linear="no"`).
   The rule for raised text exists for the many books that mark a note reference only by putting it in a `sup`.
+
+## Where a path leads
+
+A picture's address and a link's `href` each become a path within the book, and the importer asks which of the book's pictures or chapters is the file at that path.
+`BookPaths` (`epub/import_sources.h`) answers both, as the book's package would (`Package::PictureOf()`, `Package::SpineIndexOf()`, [The package](package.md)).
+
+- **It copies only what the answers need** out of the package: the 48-bit hash of the path of each chapter, in the spine's order, and of each picture, in the manifest's order, with a bit for each chapter that is not linear.
+  The number of a chapter or a picture is the place of its hash, so `BookPaths` stores no number.
+  Where the spine lists a file again, the hash of the later chapter is that of the book's first chapter, so a search never ends there.
+- **Memory**: 6 bytes for each chapter and each picture, and a bit for each chapter, in memory that the caller provides, at any alignment.
+  The package itself needs 24 bytes for a chapter and 16 for a picture, and once the paths are copied, it can forget the book's files (`Package::ForgetFiles()`).
+- **A lookup** walks the chapters, or the pictures, once, from the first.
 
 ## Drop caps
 
@@ -543,7 +555,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   A document that the parser reads a byte at a time produces the same chapter as when the parser reads it whole.
 - `tests/unit/epub/import_characters_test.cpp` checks each kind of character in `epub/import_characters.h` against characters of that kind and characters just outside it, and checks that bytes that are no character read as the replacement character.
 - `tests/unit/epub/import_reason_test.cpp` checks each reason's name.
-- `tests/unit/epub/package_test.cpp` checks the numbers that `PackagePictures` and `PackageChapters` return, and `tests/unit/reader/import_check_test.cpp` checks that `BundlePictures` opens each picture by the number that the bundle records.
+- `tests/unit/epub/package_test.cpp` checks that `BookPaths` returns the numbers that the package returns, and `tests/unit/reader/import_check_test.cpp` checks that `BundlePictures` opens each picture by the number that the bundle records.
 - `e2e.ImportTool` (`tests/e2e/import_tool.py`) works out each chapter of a book a second time in Python, by a different method.
   The firmware's code reads a document once, and holds back only a space, a few bytes of white space, a block's first characters, one picture, and a letter with the marks after it.
   The test instead keeps the whole document, gathers everything in a block into one list, and derives its answers from the list.

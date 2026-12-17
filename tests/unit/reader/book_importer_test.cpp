@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,6 +15,7 @@
 #include "core/block_file.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
+#include "epub/chapter_import.h"
 #include "epub/memory_budget.h"
 #include "storage_fakes.h"
 #include "test_books.h"
@@ -232,37 +234,110 @@ TEST(BookImporter, ImportsEachBookWithItsOwnStyleSheets) {
   EXPECT_EQ(read.segments[0], inOrder.segments[0]);
 }
 
-// The documents of the spine of the book that the importer has open, as
-// the package read them.
-std::vector<std::array<std::uint32_t, 4>> SpineOf(const BookImporter& importer) {
-  std::vector<std::array<std::uint32_t, 4>> spine;
-  for (const bn::epub::SpineItem& item : importer.Package().Spine()) {
-    spine.push_back({item.headerOffset, item.size, item.crc32, std::uint32_t{item.linear}});
-  }
-  return spine;
-}
-
-TEST(BookImporter, KeepsTheBooksPackageWhileTheTableOfRulesFillsTheMemoryTheyShare) {
+TEST(BookImporter, HasThePackageForgetTheBooksFilesOnceChaptersAreAdded) {
   Card card;
   BookImporter importer(card.storage, kBudgetWithoutPsram);
   MakeBundle(importer);
-  const auto spine = SpineOf(importer);
-  ASSERT_EQ(spine.size(), kChapters);
-  const std::uint32_t pictures = importer.Package().Pictures();
-  ASSERT_GT(pictures, 0U);
-  // The package keeps a copy of exactly what it read, far smaller than the
-  // memory it read it in.
-  EXPECT_LT(importer.Package().KeptBytes(), kBudgetWithoutPsram.packageBytes / 8);
+  const std::size_t made = card.storage.Contents(std::string(kBundle)).size();
+  // Building the bundle leaves the package whole.
+  EXPECT_EQ(importer.Package().Spine().size(), kChapters);
+  EXPECT_GT(importer.Package().Pictures(), 0U);
+  const std::string language(importer.Package().Language());
   ASSERT_TRUE(importer.BeginAdding(kBundle));
   StepThrough(importer);
+  // From here on, the table of rules has the memory that the files were in.
+  EXPECT_TRUE(importer.Package().Spine().empty());
+  EXPECT_EQ(importer.Package().Language(), language);
   for (std::size_t chapter = 0; chapter < kChapters; ++chapter) {
     ImportChapter(importer, chapter);
   }
-  EXPECT_EQ(SpineOf(importer), spine);
-  EXPECT_EQ(importer.Package().Pictures(), pictures);
-  // And closed, it forgets the book.
+  // The bundle can be opened for adding again, and not built again: the
+  // importer leaves the bundle that is there unchanged.
+  importer.CloseBundle();
+  const Bytes before = card.storage.Contents(std::string(kBundle));
+  EXPECT_GT(before.size(), made);
+  ASSERT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  ImportChapter(importer, 0);
+  importer.CloseBundle();
+  const Bytes after = card.storage.Contents(std::string(kBundle));
+  EXPECT_FALSE(importer.BeginBundle(kBundle, 7, "a test"));
+  EXPECT_EQ(importer.Failed(), Failure::kOutOfTurn);
+  EXPECT_EQ(card.storage.Contents(std::string(kBundle)), after);
+  // Once the book is opened again, the importer builds its bundle again.
+  MakeBundle(importer);
+  EXPECT_EQ(card.storage.Contents(std::string(kBundle)).size(), made);
   importer.Close();
-  EXPECT_TRUE(importer.Package().Spine().empty());
+  EXPECT_TRUE(importer.Package().Title().empty());
+}
+
+// A book of `chapters` chapters, each of which links to the last and shows
+// the last of `pictures` pictures.
+std::vector<bn::test::BookFile> BookOfManyFiles(std::size_t chapters, std::size_t pictures) {
+  std::ostringstream manifest;
+  std::ostringstream spine;
+  for (std::size_t i = 0; i < chapters; ++i) {
+    manifest << "<item id=\"c" << i << "\" href=\"c" << i << ".xhtml\" media-type=\"application/xhtml+xml\"/>";
+    spine << "<itemref idref=\"c" << i << "\"/>";
+  }
+  for (std::size_t i = 0; i < pictures; ++i) {
+    manifest << "<item id=\"p" << i << "\" href=\"p" << i << ".png\" media-type=\"image/png\"/>";
+  }
+  std::ostringstream body;
+  body << "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head><body><p><a href=\"c"
+       << chapters - 1 << ".xhtml\">last</a></p><p><img src=\"p" << pictures - 1
+       << ".png\" alt=\"\"/></p></body></html>";
+  std::vector<bn::test::BookFile> files;
+  files.push_back({.name = "META-INF/container.xml",
+                   .contents = "<container xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\" version=\"1.0\">"
+                               "<rootfiles><rootfile full-path=\"p.opf\" "
+                               "media-type=\"application/oebps-package+xml\"/></rootfiles></container>"});
+  files.push_back({.name = "p.opf",
+                   .contents = "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\"><metadata "
+                               "xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>t</dc:title></metadata>"
+                               "<manifest>" +
+                               manifest.str() + "</manifest><spine>" + spine.str() + "</spine></package>"});
+  for (std::size_t i = 0; i < chapters; ++i) {
+    files.push_back({.name = "c" + std::to_string(i) + ".xhtml", .contents = body.str()});
+  }
+  return files;
+}
+
+TEST(BookImporter, ImportsAChapterOfABookThatFillsThePackagesMemory) {
+  // 1,000 chapters and 1,661 pictures fill all 50,576 bytes of the budget
+  // and the chapter importer's working memory.
+  Card card(BookOfManyFiles(1000, 1661));
+  BookImporter importer(card.storage, kBudgetWithoutPsram);
+  EXPECT_EQ(importer.PackageBytes(), kBudgetWithoutPsram.packageBytes + bn::epub::ChapterImporter::kWorkBytes);
+  MakeBundle(importer);
+  EXPECT_EQ(importer.Package().MemoryUsed(), importer.PackageBytes());
+  ASSERT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  ImportChapter(importer, 7);
+  // The link and the picture lead where the package had them.
+  EXPECT_EQ(importer.Importer().LinksWritten(), 1U);
+  EXPECT_EQ(importer.Importer().LinksOutside(), 0U);
+  EXPECT_EQ(importer.Importer().PicturesWritten(), 1U);
+  EXPECT_EQ(importer.Importer().PicturesUnknown(), 0U);
+  // Opened again after a chapter used the memory, the book still has all of it,
+  // and the chapter is the same.
+  const BundleChapter first = importer.Record();
+  MakeBundle(importer);
+  ASSERT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  ImportChapter(importer, 7);
+  EXPECT_EQ(importer.Record(), first);
+}
+
+TEST(BookImporter, ReportsThatABookOfTooManyFilesNeedsMoreMemory) {
+  // With one picture less, this book would fill the memory exactly.
+  Card card(BookOfManyFiles(1000, 1662));
+  BookImporter importer(card.storage, kBudgetWithoutPsram);
+  ASSERT_TRUE(importer.OpenBook(kBook));
+  StepThrough(importer);
+  EXPECT_EQ(importer.CurrentState(), State::kFailed);
+  EXPECT_EQ(importer.Failed(), Failure::kPackage);
+  EXPECT_TRUE(importer.OutOfMemory());
 }
 
 TEST(BookImporter, ImportsAChapterAgain) {
@@ -567,10 +642,11 @@ TEST(BookImporter, ReportsAFullCardApartFromOtherFailures) {
 }
 
 TEST(BookImporter, ReportsThatABooksPackageNeedsMoreMemoryThanItHasApartFromOtherFailures) {
-  Card card;
+  Card card(BookOfManyFiles(10, 1700));
   card.storage.Put("/books/none.epub", Epub({{.name = "a.txt", .contents = "xx"}}));
   // The package reader shares one piece with the table of rules, as large as
-  // the larger of their budgets, and the book's package needs more than this.
+  // the larger of their budgets, and borrows the chapter importer's. The
+  // book's package needs more than the two.
   BookImporter importer(card.storage, bn::epub::MemoryBudget{.packageBytes = 64, .xmlBytes = 24576, .rulesBytes = 64});
   ASSERT_TRUE(importer.HasMemory());
   if (importer.OpenBook(kBook)) {

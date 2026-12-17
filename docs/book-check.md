@@ -22,7 +22,7 @@ As it reads each entry with an XML file's name (one ending in `.xhtml`, `.html`,
 The check works for about 20 ms per turn, so the panel and the buttons keep responding while it runs.
 As a result, a run takes longer in wall-clock time than the times it reports.
 It does all of its work in steps, and each step is one call into the code under test.
-A step reads from an entry, parses a piece of a document, reads a piece of a package or a table of contents, opens a document, or does one piece of the work of finding a document's sheets.
+A step reads from an entry, parses a piece of a document, reads a piece of a package or a table of contents, adds a document to the package's checksum, opens a document, or does one piece of the work of finding a document's sheets.
 A turn overruns its 20 ms by however long its last step takes.
 So the last line of a run reports which step took longest, and how long it took.
 On a device, that line shows whether those calls are as short as an application needs them to be when it also has a panel and buttons to serve.
@@ -93,6 +93,7 @@ The package's three lines are separate from the rest:
 
 1. The first line reports the book's title, author and language as the book states them, each shortened with `...` if it is long.
 2. The second line reports how many files the manifest lists and how many documents the spine lists, whether the book has a cover and each kind of table of contents, how many bytes the package reader used of the 24 KB that the check provides for it, and a checksum of everything the package reader found in the package (`epub/package_digest.h`).
+   For the checksum, the check reads the entry of each document of the spine from the ZIP directory again, one at a step, and the cost on the third line leaves those reads out.
    If there are any, it then reports how many documents are missing from the book or from the manifest, and whether the package file was cut short.
 3. The third line reports the cost of opening the book and reading the package: the time, the card's share of it, and the reads, including those that found the ZIP directory.
 
@@ -133,7 +134,7 @@ The check gives the parser 32,768 bytes, with which the parser shortens a tag or
 For a book that has one, `bn-xml book` reports the device's checksum when it is given the same memory (`--memory 32768`).
 `bn-epub info` opens the book and reads its package in the same way, and prints the checksum, the memory and the reads that the package's lines should report.
 `bn-epub toc` then reads the table of contents, and prints its kind, its entries and their checksum; the reads it reports are the package's and the table's together.
-`bn-css sheets --spine` opens the book, reads its package and its table of contents, and then finds the sheets of the spine's documents in the same way.
+`bn-css sheets --spine` opens the book, reads its package, computes the package's checksum, reads its table of contents, and then finds the sheets of the spine's documents in the same way.
 The lines for the styles should report the `sheets_checksum`, the counts, the `css_table_bytes` and the `sheets_reads` that it prints.
 
 ## Metrics, trace and commands

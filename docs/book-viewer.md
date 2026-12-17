@@ -319,7 +319,7 @@ Any other request waits, as it does while any book's first page is pending, sinc
 If the importer begins a bundle and does not finish it, because sleep canceled it or it failed partway, the viewer removes the bundle, so that it is not mistaken for a finished one.
 A book whose bundle cannot be made shows a note with no page of the book, titled with the book's name ("Dune cannot be opened"), that states the reason: there is not enough free memory now, the card is full, the book is too large for the device, the import failed, or, for an unusable bundle whose EPUB is not on the card, the device needs the EPUB and the reader should copy it back to the card.
 In that last case the viewer leaves the bundle unchanged.
-The book is too large for the device where its package needs more memory than the importer's package reader has, or the heap has no block for the importer's copy of the package (`BookImporter::OutOfMemory()`, [Importing a book](book-importer.md)).
+The book is too large for the device where its package needs more memory than the importer's package reader has (`BookImporter::OutOfMemory()`, [Importing a book](book-importer.md)).
 Trying again with the same memory fails the same way, so that note does not say "now", as the note for memory that is not free does.
 The card is full, too, where it has no room to create `/.biblionaut/bundles`, which the viewer creates before it makes the first bundle.
 The notes call importing "preparing": a reader should not have to know what importing a book is.
@@ -654,7 +654,7 @@ The pages are the ones the desktop shows for the same bundle.
   - under 2 KB for a page's pictures and a row of one.
 
   It also allocates about 0.5 KB for the hyphenator of each built-in table.
-  The viewer allocates the importer that imports a chapter or makes a book's bundle only for that job, or for the chapters it imports ahead in a row, and frees it afterward: 148 KB on a device without PSRAM, plus a small copy of the book's package and 20 KB for the code that reads pictures' sizes ([Importing a book](book-importer.md)).
+  The viewer allocates the importer that imports a chapter or makes a book's bundle only for that job, or for the chapters it imports ahead in a row, and frees it afterward: 148 KB on a device without PSRAM, plus a small piece for the book's paths and 20 KB for the code that reads pictures' sizes ([Importing a book](book-importer.md)).
   On a device without PSRAM, such as the X4 and the X3, the importer's memory does not fit beside all of the viewer's, and the application reports that to the viewer by calling `GiveUpMemoryToImport()`.
   Before each import, the viewer then frees the memory it lays out and draws pages in: the finder's 24 KB, the painter's 12 KB and the memory for a page's pictures.
   It keeps the glyph list and the band, so that it can still draw a note, and the 16 KB for a page's own pictures, and it allocates the importer beside them.

@@ -337,7 +337,7 @@ void ImportCheck::MakeFolder() noexcept {
       .Text(" bytes, the table of rules ")
       .Number(importer_.Budget().rulesBytes)
       .Text(", the package reader ")
-      .Number(importer_.Budget().packageBytes)
+      .Number(importer_.PackageBytes())
       .Text(".");
   (void)stream_.SendText(line.View());
   core::FileInfo info;

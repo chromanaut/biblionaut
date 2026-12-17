@@ -14,6 +14,7 @@
 #include "core/trace_stream.h"
 #include "epub/document_sheets.h"
 #include "epub/package.h"
+#include "epub/package_digest.h"
 #include "epub/toc.h"
 #include "epub/toc_digest.h"
 #include "epub/xml.h"
@@ -208,7 +209,7 @@ class BookCheck final : public reader::DeviceCheck {
   // should need, so that the memory a document uses is the memory it needs.
   static constexpr std::size_t kXmlMemoryBytes = 32768;
   // The memory that the check passes to the package reader for a book's files
-  // and documents: 16 bytes per file and 24 per document.
+  // and documents: 16 bytes per file and 8 per document.
   static constexpr std::size_t kPackageMemoryBytes = 24576;
   // The memory that the check passes to the table of a book's rules: more than
   // any book of the library needs (the most is 24 KB).
@@ -299,6 +300,7 @@ class BookCheck final : public reader::DeviceCheck {
     kOpenFolder,
     kNextBook,
     kReadPackage,
+    kSumPackage,
     kReadToc,
     kReadStyles,
     kReadPlaces,
@@ -314,6 +316,11 @@ class BookCheck final : public reader::DeviceCheck {
   void TimeChecksum() noexcept;
   void NextBook() noexcept;
   void ReadPackage() noexcept;
+  // Reads the entries of the spine's documents again, one at a step, for the
+  // checksum of the package, and then logs what the package holds.
+  void SumPackage() noexcept;
+  // Logs that the book's package could not be read, and goes on without it.
+  void PackageNotRead(std::string_view why) noexcept;
   void ReadToc() noexcept;
   void ReadStyles() noexcept;
   // Logs the figures for finding the sheets of the current book.
@@ -406,6 +413,7 @@ class BookCheck final : public reader::DeviceCheck {
   // For the package: the package reader with its memory.
   alignas(8) std::array<std::uint8_t, kPackageMemoryBytes> packageMemory_{};
   epub::Package package_;
+  epub::PackageDigest packageDigest_;
   std::uint32_t packageChecksum_ = 0;
 
   // For the table of contents: the TocReader, and the digest of its

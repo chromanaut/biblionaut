@@ -447,7 +447,9 @@ TEST(BookViewer, HoldsAPressUntilTheShelfHasOpenedTheBundleAgainAfterACommitAhea
 TEST(BookViewer, ImportsNothingMoreAheadForABookTooLargeForTheImportersMemory) {
   Fixture fixture;
   fixture.importAhead = ImportReach::kRestOfBook;
-  fixture.budget = bn::epub::MemoryBudget{.packageBytes = 64, .xmlBytes = 24576, .rulesBytes = 64};
+  // The package reader keeps a book's documents in the piece that it shares with
+  // the table of rules, which here has room for one, and the book has four.
+  fixture.budget = bn::epub::MemoryBudget{.packageBytes = 8, .xmlBytes = 24576, .rulesBytes = 8};
   // A bundle made elsewhere, with the first and the third chapters imported.
   fixture.EpubBook("book", "/books/book.epub", 4, 5, {0, 2});
   fixture.Start();

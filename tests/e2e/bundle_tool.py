@@ -449,10 +449,10 @@ def main() -> int:
         ran = subprocess.run([tool, "make", str(books[0])], capture_output=True, check=False)
         expect(ran.returncode == 2 and b"usage: " in ran.stderr, f"too few arguments: {ran.returncode}")
 
-        # The tool rejects a book whose package needs more memory than an X4
-        # provides where BN_DEVICE names an X4, and makes its bundle where
-        # BN_DEVICE names a T5 or is not set.
-        package, files = epub_tool.novel(700, "3.0")
+        # The tool rejects a book whose package needs more memory than an X4's
+        # importer provides where BN_DEVICE names an X4, and makes its bundle
+        # where BN_DEVICE names a T5 or is not set.
+        package, files = epub_tool.novel(2105, "3.0")
         epub_tool.write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
         without = {name: value for name, value in os.environ.items() if name != "BN_DEVICE"}
         for device, made in (("x4", False), ("t5", True), (None, True)):

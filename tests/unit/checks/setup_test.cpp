@@ -297,10 +297,10 @@ TEST(AppWithChecks, SetsTheImportChecksBudgetFromTheMemoryTheDeviceHas) {
     return std::string();
   };
   const std::string without = firstLine(0);
-  EXPECT_TRUE(without.ends_with("the parser has 24576 bytes, the table of rules 24576, the package reader 24576."))
+  EXPECT_TRUE(without.ends_with("the parser has 24576 bytes, the table of rules 24576, the package reader 50576."))
       << without;
   const std::string with = firstLine(8388608);
-  EXPECT_TRUE(with.ends_with("the parser has 65536 bytes, the table of rules 65536, the package reader 131072."))
+  EXPECT_TRUE(with.ends_with("the parser has 65536 bytes, the table of rules 65536, the package reader 157072."))
       << with;
 }
 

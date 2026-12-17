@@ -441,7 +441,6 @@ Opened OpenAsAReaderWould(FakeStorage& storage, const std::string& path) {
   std::vector<std::uint8_t> memory(262'144);
   bn::epub::Package package(memory);
   opened.status = package.Read(archive, entries, reader, xml);
-  opened.checksum = bn::epub::PackageChecksum(package);
   opened.memory = package.MemoryUsed();
   opened.reads = storage.reads.size() - before;
   const std::uint64_t size = storage.Contents(path).size();
@@ -451,6 +450,7 @@ Opened OpenAsAReaderWould(FakeStorage& storage, const std::string& path) {
   if (opened.status != bn::epub::PackageStatus::kOk) {
     return opened;
   }
+  opened.checksum = bn::epub::PackageChecksum(package, archive).value_or(0);
   const std::size_t beforeToc = storage.reads.size();
   bn::epub::TocReader toc;
   bn::epub::TocDigest digest;
@@ -479,7 +479,7 @@ TEST(BookCheck, ReadsThePackageOfEveryBookAndLogsWhatItFound) {
   const Opened second = OpenAsAReaderWould(fixture.storage, "/books/b.epub");
   ASSERT_EQ(first.status, bn::epub::PackageStatus::kOk);
   ASSERT_EQ(second.status, bn::epub::PackageStatus::kOk);
-  EXPECT_EQ(first.memory, (5u * 16) + (3u * 24));
+  EXPECT_EQ(first.memory, (5u * 16) + (3u * 8));
   EXPECT_NE(first.checksum, second.checksum);
 
   // Three lines for each book: what the book calls itself, what its package
@@ -488,7 +488,7 @@ TEST(BookCheck, ReadsThePackageOfEveryBookAndLogsWhatItFound) {
   EXPECT_NE(all.find("book 1: package: title \"The Book\", author \"A. Writer\", language \"en\".\n"),
             std::string::npos)
       << all;
-  EXPECT_NE(all.find("book 1: package: 5 files, 3 documents, cover jpeg, no nav, ncx; memory 152; checksum " +
+  EXPECT_NE(all.find("book 1: package: 5 files, 3 documents, cover jpeg, no nav, ncx; memory 104; checksum " +
                      Hex8(first.checksum) + ".\n"),
             std::string::npos)
       << all;
@@ -568,7 +568,7 @@ TEST(BookCheck, CountsTheTimeOfReadingAPackageSeparately) {
   const std::string all = slow.AllLines();
   EXPECT_NE(all.find("book 1: package: " + cost + ".\n"), std::string::npos) << all;
   EXPECT_NE(all.find("book check: packages: 1 read; " + cost + "; the slowest book " +
-                     std::to_string(slowTotals.packageUs / 1000) + " ms; the most memory for one book 152.\n"),
+                     std::to_string(slowTotals.packageUs / 1000) + " ms; the most memory for one book 104.\n"),
             std::string::npos)
       << all;
 }
@@ -1074,8 +1074,10 @@ Found FindSheetsAsAReaderWould(FakeStorage& storage, const std::string& path) {
   std::vector<std::uint8_t> memory(262'144);
   bn::epub::Package package(memory);
   EXPECT_EQ(package.Read(archive, entries, reader, xml), bn::epub::PackageStatus::kOk);
-  // This reads the table of contents next, as the check does, because where the
-  // files' buffers stop decides what the next read is.
+  // This computes the package's checksum and reads the table of contents next,
+  // as the check does, because where the files' buffers stop decides what the
+  // next read is.
+  EXPECT_TRUE(bn::epub::PackageChecksum(package, archive).has_value());
   bn::epub::TocReader toc;
   bn::epub::TocDigest tocDigest;
   (void)toc.Read(package, entries, reader, xml, tocDigest);
@@ -1096,8 +1098,10 @@ Found FindSheetsAsAReaderWould(FakeStorage& storage, const std::string& path) {
       continue;
     }
     std::size_t length = 0;
-    EXPECT_EQ(bn::epub::ReadZipEntryName(entries, item.Entry(), name, length), bn::epub::ZipStatus::kOk);
-    EXPECT_EQ(reader.Open(entries, item.Entry()), bn::epub::ZipStatus::kOk);
+    bn::epub::ZipEntry entry;
+    EXPECT_EQ(archive.ReadEntry(item.record, entry), bn::epub::ZipStatus::kOk);
+    EXPECT_EQ(bn::epub::ReadZipEntryName(entries, entry, name, length), bn::epub::ZipStatus::kOk);
+    EXPECT_EQ(reader.Open(entries, entry), bn::epub::ZipStatus::kOk);
     (void)sheets.Find(std::string_view(name.data(), length), reader);
     digest.Add(std::string_view(name.data(), length), sheets);
   }

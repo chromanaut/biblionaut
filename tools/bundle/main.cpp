@@ -215,7 +215,8 @@ int Make(const std::string& bookPath, const std::string& bundlePath, bool hasWri
   std::vector<std::uint8_t> xmlMemory(budget.xmlBytes);
   bn::epub::XmlParser xml(xmlMemory);
   std::vector<std::uint8_t> memory(budget.packageBytes);
-  bn::epub::Package package(memory);
+  std::vector<std::uint8_t> lent(bn::tools::DeviceLentPackageBytes());
+  bn::epub::Package package(memory, lent);
   if (const PackageStatus status = package.Read(archive, entries, reader, xml); status != PackageStatus::kOk) {
     std::fprintf(stderr, "error: %s: %s\n", bookPath.c_str(), bn::epub::PackageStatusName(status));
     return 1;

@@ -12,6 +12,8 @@ An EPUB is a ZIP file, and `epub/zip.h` reads one by way of the directory at the
   `Find` calls `FindStep` until the search ends.
 - `ZipEntry` holds what the directory records about one entry.
   It is 24 bytes, and a caller can keep it, in memory or in a file, to read the entry later without finding it again.
+  Code that has thousands of entries to come back to, as the [package](package.md) reader does, keeps only where each entry's record begins in the directory, 4 bytes (`RecordOffset`), and reads the entry again from there (`ReadEntry`).
+  That costs at most two reads of storage, and none where the file's buffer still holds the record.
 - `ZipDirectorySum` computes the checksum of the directory, over its bytes as they are in the file, one block of the file per step.
   The directory holds every entry's name, size and checksum, so its checksum represents the whole file.
   A book's bundle keeps it, so that the firmware can detect later whether the EPUB is still the one the bundle was built from ([The bundle](bundle.md)).

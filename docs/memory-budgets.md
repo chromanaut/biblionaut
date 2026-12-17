@@ -9,14 +9,17 @@ A book that is too big for one budget may still import whole under the other.
 | Without PSRAM | X4, X3 (ESP32-C3) | 24,576 | 24,576 | 24,576 |
 | With PSRAM | T5 (ESP32-S3, 8 MB of PSRAM) | 131,072 | 65,536 | 65,536 |
 
-- **Without PSRAM** holds the package of nearly every book.
-  A book whose manifest lists thousands of files needs more, and an X4 or an X3 rejects it.
+- **Without PSRAM**, the package reader also has the memory that the importer lends it (below), and the two hold the package of nearly every book.
+  A book that lists more than about 3,100 files, or 2,107 where each of them is a chapter, needs more, and an X4 or an X3 rejects it.
 - **With PSRAM** provides each reader with several times as much.
   Every region is larger than 16 KB, and the heap of an ESP32 with PSRAM serves any request larger than 16 KB from PSRAM on its own (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL` in `app/firmware/sdkconfig.defaults.esp32s3`).
   So the heap allocates all three regions in PSRAM, and they use none of the chip's internal memory.
 - **The importer gives the package reader and the table of rules one piece**, as large as the larger of their two budgets, because it never uses both at once ([Importing a book](book-importer.md)).
   So without PSRAM the two take 24 KB together, and with PSRAM 128 KB.
-- **The budgets leave out** the chapter importer's working memory, which belongs to the importer (`ChapterImporter::kWorkBytes`), and which no book makes larger.
+- **The importer lends the package reader the chapter importer's working memory** besides its budget: 26,000 bytes, on any device (`ChapterImporter::kWorkBytes`).
+  Until the importer has read a book's package and built its bundle, no chapter uses that memory.
+  So the package reader has 50,576 bytes in all without PSRAM, and 157,072 with it.
+- **The budgets leave out** that working memory, because it belongs to the importer, and no book makes it larger.
   The book check also sets its own sizes.
 
 ## Which budget a device gets
@@ -32,7 +35,7 @@ A device's budget depends on the memory it has, not on its name or its chip: an 
 - **In the desktop application**, the amount is the PSRAM of the simulated device (`heapPsramBytes` in `hw/desktop/device_profile.h`): none on the X4 or the X3, and 8 MB on the T5 ([The panel and the buttons](panel-and-buttons.md)).
 - **In `bn-bundle` and `bn-epub`**, the amount is the PSRAM of the device that `BN_DEVICE` names, which the tools look up in their own table (`tools/support/device_budget.h`).
   The T5 has 8 MB, and the X4, the X3 and any unknown name have none.
-  So `bn-bundle` rejects what that device rejects, and `bn-epub` provides its package reader with the region that the device's budget sets for it:
+  So `bn-bundle` rejects what that device rejects, and `bn-epub` provides its package reader with as much memory as the device's importer does, the lent memory included:
 
 ```
 BN_DEVICE=x4 ./build/host/tools/bundle/bn-bundle make book.epub book.bundle
@@ -47,5 +50,5 @@ Without `BN_DEVICE`, each tool provides the package reader with as much memory a
 
 - `tests/unit/epub/memory_budget_test.cpp` checks which budget each amount of PSRAM selects, and that the larger budget is at most an eighth of the least PSRAM.
 - `tests/unit/checks/setup_test.cpp` checks that the function that sets up the import check (`CheckImport()`) gives the check the budget for the amount of PSRAM that the application's services report for the heap.
-- `tests/unit/checks/import_check_test.cpp` checks that the import check rejects a book whose package needs more than the budget without PSRAM, and imports the same book whole under the larger budget.
+- `tests/unit/checks/import_check_test.cpp` checks that the import check rejects a book whose package needs more memory than an importer without PSRAM has for it, and imports the same book whole under the larger budget.
 - `tests/e2e/epub_tool.py` and `tests/e2e/bundle_tool.py` check the same behavior of the tools, with `BN_DEVICE` naming an X4, an X3 or a T5.

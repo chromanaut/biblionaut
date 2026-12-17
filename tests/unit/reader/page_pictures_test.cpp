@@ -351,6 +351,31 @@ TEST(PagePictures, ShowsAJpegWhoseRowsDoNotFitByReadingItSmaller) {
   EXPECT_EQ(fixture.Rows(0, 524, 28).size(), 28U);
 }
 
+TEST(PagePictures, ShowsAPngWhoseRowFitsInItsRoomWithAKilobyteMore) {
+  // Four bytes a pixel: 3,840 pixels are 15 KB, and one more is too many.
+  for (const std::uint32_t width : {3840U, 3841U}) {
+    bn::test::PngPicture picture;
+    picture.width = width;
+    picture.height = 2;
+    picture.colour = 6;
+    picture.rows.assign(picture.Stride() * picture.height, 255);
+    const std::array<std::uint8_t, 2> filters = {1, 4};
+    Fixture fixture;
+    const std::vector<PictureFile> files = {{.name = "a.png", .bytes = bn::test::PngFor(picture, filters)}};
+    ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+    fixture.Open("/pages/book.bundle");
+    ASSERT_EQ(fixture.pictures.Add(0, 100, 2), 0U);
+    fixture.Make();
+    if (width == 3840) {
+      EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept);
+      EXPECT_EQ(fixture.Rows(0, 100, 2), std::vector<Bytes>(2, Bytes(100, 0)));  // White: no ink.
+    } else {
+      EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
+      EXPECT_STREQ(fixture.pictures.Note(0), "no room");
+    }
+  }
+}
+
 TEST(PagePictures, FindsTheBundlesEpubEvenIfTheFileWasWrittenAtAnotherTime) {
   Fixture fixture;
   const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(4, 4)}};

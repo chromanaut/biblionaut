@@ -57,6 +57,9 @@ from pathlib import Path
 SIGNATURE = b"\x89PNG\r\n\x1a\x0a"
 LONGEST_CHUNK = 0x7FFFFFFF
 MOST_EMPTY_IN_A_ROW = 2
+# The most bytes of a row that PngReader reads at a time: besides a row, its
+# memory for rows holds as many.
+ROW_PIECE = 1024
 # The most memory that bn-png provides PngReader for rows: a picture that needs
 # more ends with no-room.
 MOST_ROOM = 268435456
@@ -298,7 +301,7 @@ def read_png(data: bytes, *, rows_wanted: bool = True) -> Reading:
             picture = Picture(width, height, depth, colour)
             reading.header = (width, height, NAMES[colour], depth)
             reading.interlaced = interlace == 1
-            reading.room = 2 * max(picture.stride + 1, width)
+            reading.room = picture.stride + min(picture.stride + 1, ROW_PIECE)
             reading.header_bytes = pos
             if not rows_wanted:
                 return reading

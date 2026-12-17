@@ -14,8 +14,8 @@ from .registry import write
 def make() -> None:
 
     def seed(name: str, old: tuple[int, int], new: tuple[int, int], pixels: bytes, *, out_of_turn: int | None = None,
-             one_gray: bool = False) -> None:
-        choices = (1 if out_of_turn is not None else 0) | (2 if one_gray else 0)
+             one_gray: bool = False, piece: int = 0) -> None:
+        choices = (1 if out_of_turn is not None else 0) | (2 if one_gray else 0) | (piece << 2)
         header = struct.pack("<4H", *old, *new) + bytes([choices, out_of_turn or 0])
         write("scale", name, header + pixels)
 
@@ -40,3 +40,7 @@ def make() -> None:
     seed("a-row-out-of-turn-made-larger", (9, 7), (63, 41), picture, out_of_turn=3)
     seed("a-row-out-of-turn-made-smaller", (59, 39), (29, 19), picture, out_of_turn=1)
     seed("no-pixels", (19, 19), (7, 7), b"")
+    seed("the-same-size-in-pieces", (29, 30), (29, 30), picture, piece=7)
+    seed("halved-in-pieces", (59, 39), (29, 19), picture, piece=7)
+    seed("made-larger-in-pieces", (63, 7), (89, 41), picture, piece=1)
+    seed("a-row-out-of-turn-in-pieces", (59, 39), (29, 19), picture, out_of_turn=1, piece=11)

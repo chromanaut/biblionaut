@@ -510,7 +510,7 @@ For each target, the list below names the code that reads its input, and then wh
 - `png` feeds its input to `draw::PngReader` in four ways: for the header alone with no memory, with the room and the pieces that the input chooses, with all the room that `PngReader` needs, and against a simple reference reading of the same file with zlib (`tests/support/png_reference.h`).
 
   No step reads more from its source than `MostInputPerStep()`, and reading the header alone reads exactly 33 bytes.
-  Rows arrive in order, each as wide as the picture, and a picture is complete only with all of them.
+  Rows arrive in order, each in pieces from its left that a single step produces and that add up to the picture's width, and a picture is complete only with all of them.
   `PngReader` reports a lack of room only when it has less than `RowBytesFor()`, and reports a picture as interlaced only if the file's header marks it so.
   Reading the header alone reports what the whole reading reports about it.
   With the room it needs, `PngReader` produces the same rows whatever pieces the input comes in.
@@ -561,9 +561,10 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `scale` feeds its input to `draw::Scaler`, with sizes that the input specifies (zero sides and sides past the largest allowed among them) and pixels that the input provides.
   Sometimes the pixels are all one gray, and sometimes the target passes an old row out of turn.
+  The input also chooses whether the target passes each old row whole or in pieces of a few pixels.
 
   The scaler rejects a side that is zero or too long, and produces nothing.
-  `Row()` produces no new row, and `Step()` produces at most one.
+  `Row()` and `RowPiece()` produce no new row, no new row is ready between two pieces of an old one, and `Step()` produces at most one.
   The new rows arrive in order, each as wide as the new picture, and there are as many of them as the new picture is high.
   A row passed out of turn stops the scaler.
   Every new pixel is within one gray level of the value computed in real numbers, and a picture of one gray stays that gray.

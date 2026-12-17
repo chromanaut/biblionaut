@@ -26,7 +26,7 @@ tools/check-books.py --tools build/host ~/books
 
 ```
 28 books: 1228 entries in their ZIP files, 945 XML documents with 1899986 events, 840 documents in their spines, 79 readings of tables of contents with 3914 entries, 77 style sheets with 1406 rules, 1676 sheets asked for by 859 documents, 44313 properties set for 15299 elements of 141 documents, 80 PNG pictures of 62626058 pixels, 0 GIF pictures of 0 pixels, 45 JPEG pictures of 46766091 pixels, 28 bundles of 2385 records.
-Memory for the rows of a book's widest PNG picture, in bytes: 9602 at the median, 11202 for nine in ten, 11202 at the most; over the 18 books that have one.
+Memory for the rows of a book's widest PNG picture, in bytes: 5824 at the median, 6624 for nine in ten, 6624 at the most; over the 18 books that have one.
 Memory for the rows of a book's widest JPEG picture read at its whole size (a progressive one at an eighth), in bytes: 22528 at the median, 29952 for nine in ten, 40960 at the most; over the 17 books that have one.
 A book's bundle before any chapter is imported, in bytes: 16384 at the median, 36864 for nine in ten, 49152 at the most; its pictures: 1 at the median, 12 for nine in ten, 38 at the most; the entries of its contents: 33 at the median, 145 for nine in ten, 153 at the most.
 The documents of their spines, imported: 834 whole, 0 cut-short, 0 refused, 6 no-document, by the tool and by Python alike; the chapters have 53669 blocks and 17096163 characters.

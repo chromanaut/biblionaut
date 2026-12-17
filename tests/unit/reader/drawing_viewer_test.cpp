@@ -856,8 +856,8 @@ TEST(DrawingViewer, LogsWhyItDoesNotShowAPictureAndLeavesThePanelUnchanged) {
   EXPECT_EQ(notShown({text.begin(), text.end()}), "picture 1 of 1: p.png, not shown: not png");
   EXPECT_EQ(notShown(GrayPng(4, 4, [](auto, auto) { return 0; }, 1)), "picture 1 of 1: p.png, not shown: interlaced");
   // Wider than the memory for its rows allows.
-  EXPECT_EQ(notShown(GrayPng(9000, 1, [](auto, auto) { return 0; })),
-            "picture 1 of 1: p.png, not shown: its rows need 18002 bytes");
+  EXPECT_EQ(notShown(GrayPng(15361, 1, [](auto, auto) { return 0; })),
+            "picture 1 of 1: p.png, not shown: its rows need 16385 bytes");
   // More pixels than the picture maker accepts: the file is its header alone.
   bn::test::PngFile tooLarge;
   tooLarge.Header(4097, 4097, 8, 0, 0);

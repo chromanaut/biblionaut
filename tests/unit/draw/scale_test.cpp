@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <random>
 #include <span>
 #include <vector>
@@ -69,8 +70,10 @@ class Rows final : public RowSink {
 
 // Returns `picture` scaled to `width` by `height`. The test passes `Scaler` the
 // rows one at a time, and collects the new rows after each, as a picture
-// reader would.
-Picture Scale(const Picture& picture, std::uint32_t width, std::uint32_t height) {
+// reader would. With `pieces`, it passes each row in pieces of the lengths that
+// `pieces` returns.
+Picture Scale(const Picture& picture, std::uint32_t width, std::uint32_t height,
+              const std::function<std::uint32_t()>& pieces = {}) {
   std::vector<std::uint32_t> sums(Scaler::SumsFor(width), 0xA5A5A5A5U);
   Bytes row(width, 0xA5);
   Scaler scaler(sums, row);
@@ -79,7 +82,17 @@ Picture Scale(const Picture& picture, std::uint32_t width, std::uint32_t height)
   EXPECT_EQ(scaler.Begin(picture.width, picture.height, width, height, rows), ScaleStatus::kOk);
   for (std::uint32_t y = 0; y < picture.height; ++y) {
     const std::uint32_t before = rows.count;
-    scaler.Row(y, std::span(picture.gray).subspan(std::size_t{y} * picture.width, picture.width));
+    const auto old = std::span(picture.gray).subspan(std::size_t{y} * picture.width, picture.width);
+    if (pieces) {
+      for (std::uint32_t x = 0; x < picture.width;) {
+        EXPECT_FALSE(scaler.Step()) << "a new row was ready before the old row was whole";
+        const std::uint32_t count = std::min(pieces(), picture.width - x);
+        scaler.RowPiece(y, x, old.subspan(x, count));
+        x += count;
+      }
+    } else {
+      scaler.Row(y, old);
+    }
     EXPECT_EQ(rows.count, before) << "the scaler output a row while it accepted one";
     while (true) {
       const std::uint32_t given = rows.count;
@@ -413,6 +426,26 @@ TEST(Scaler, ReportsTooLittleMemoryForTheNewWidth) {
   EXPECT_EQ(other.Begin(10, 10, 99, 10, rows), ScaleStatus::kOk);
 }
 
+TEST(Scaler, MakesTheSamePictureFromRowsThatArriveInPieces) {
+  std::mt19937 random = Repeatable(9);
+  std::uniform_int_distribution<int> byte(0, 255);
+  std::uniform_int_distribution<std::uint32_t> side(1, 90);
+  for (int round = 0; round < 400; ++round) {
+    const std::uint32_t oldWidth = side(random);
+    const std::uint32_t oldHeight = side(random);
+    const std::uint32_t width = side(random);
+    const std::uint32_t height = side(random);
+    Picture picture{oldWidth, oldHeight, Bytes(std::size_t{oldWidth} * oldHeight)};
+    for (auto& value : picture.gray) {
+      value = static_cast<std::uint8_t>(byte(random));
+    }
+    // Of one pixel, of up to a few, and of up to a whole row.
+    std::uniform_int_distribution<std::uint32_t> length(1, round % 3 == 0 ? 1 : round % 3 == 1 ? 5 : 90);
+    EXPECT_EQ(Scale(picture, width, height, [&] { return length(random); }).gray, Scale(picture, width, height).gray)
+        << oldWidth << "x" << oldHeight << " to " << width << "x" << height;
+  }
+}
+
 TEST(Scaler, RejectsARowOutOfTurn) {
   const auto refused = [](auto&& give) {
     std::vector<std::uint32_t> sums(Scaler::SumsFor(8));
@@ -433,7 +466,27 @@ TEST(Scaler, RejectsARowOutOfTurn) {
   const std::array<std::uint8_t, 5> wide{};
   refused([&](Scaler& scaler) { scaler.Row(1, gray); });  // Not the next.
   refused([&](Scaler& scaler) { scaler.Row(0, wide); });  // Not as wide.
-  refused([&](Scaler& scaler) {                           // New rows still waiting to be given out.
+  const std::span<const std::uint8_t> part = std::span(gray).first(3);
+  refused([&](Scaler& scaler) { scaler.RowPiece(0, 1, part); });                      // Not the row's first.
+  refused([&](Scaler& scaler) { scaler.RowPiece(0, 0, std::span(gray).first(0)); });  // Nothing in it.
+  refused([&](Scaler& scaler) { scaler.RowPiece(0, 0, wide); });                      // Past the row's end.
+  for (const std::uint32_t next : {2U, 3U, 4U}) {
+    refused([&](Scaler& scaler) {
+      scaler.RowPiece(0, 0, part);
+      EXPECT_EQ(scaler.Status(), ScaleStatus::kOk);
+      EXPECT_EQ(scaler.RowsTaken(), 0U);
+      scaler.RowPiece(0, next, std::span(gray).first(next == 3 ? 2 : 1));  // A pixel again, too many, one missing.
+    });
+  }
+  refused([&](Scaler& scaler) {  // A row while another is in pieces.
+    scaler.RowPiece(0, 0, part);
+    scaler.Row(0, gray);
+  });
+  refused([&](Scaler& scaler) {  // The next row before the last piece of this one.
+    scaler.RowPiece(0, 0, part);
+    scaler.RowPiece(1, 0, part);
+  });
+  refused([&](Scaler& scaler) {  // New rows still waiting to be given out.
     scaler.Row(0, gray);
     scaler.Row(1, gray);
   });

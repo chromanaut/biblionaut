@@ -24,10 +24,9 @@ These are the limits that change what a reader sees most, the most visible first
    The device does not open a larger book.
 5. **A book's style rules have 24 KB without PSRAM** ([Style sheets](#style-sheets)).
    Past that, the book loses its last rules, which are the ones that CSS lets win, and nothing reports it.
-6. **A picture's rows have 16 KB, or more on a page wider than an X4's** ([Pictures](#pictures)), so on an X4 a color PNG more than 2,730 pixels wide leaves a blank space.
-7. **A chapter's pages are numbered up to 1,024** ([Pages and the menu](#pages-and-the-menu)), which a long chapter exceeds at the largest text size.
-8. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
-9. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
+6. **A chapter's pages are numbered up to 1,024** ([Pages and the menu](#pages-and-the-menu)), which a long chapter exceeds at the largest text size.
+7. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
+8. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
    The chapter ends at the first mistake, with a note.
 
 ## What the reader is told
@@ -187,17 +186,17 @@ The viewer leaves a blank space for a picture that it does not show, except wher
 
 It shows the first image of an animated GIF, and shows a progressive JPEG soft, because it reads such a file at an eighth of its size.
 
-**The room for rows is a limit on a PNG's width**, because the PNG reader holds two rows at their full width (calculated from `PngReader::RowBytesFor()`; the limits for gray, RGB and RGBA at 8 bits also tried in the desktop application, at the limit and one pixel past it).
-These are the widths on an X4, and a wider page has more room: 3% more on an X3, 6% on a T5 ([Page pictures](page-pictures.md#memory-and-work)).
+**The room for rows is a limit on a PNG's width**, because the PNG reader holds a row at its full width, and 1 KB more (calculated from `PngReader::RowBytesFor()`).
+These are the widths on an X4, and a wider page has more room: 3% more on an X3, 7% on a T5 ([Page pictures](page-pictures.md#memory-and-work)).
 
 | PNG | Widest shown, in pixels |
 |---|---|
-| Gray or a palette, 8 bits | 8,191 |
-| Gray with transparency, 8 bits | 4,095 |
-| RGB, 8 bits | 2,730 |
-| RGB with transparency, 8 bits | 2,047 |
-| RGB, 16 bits | 1,365 |
-| RGB with transparency, 16 bits | 1,023 |
+| Gray or a palette, 8 bits | 15,360 |
+| Gray with transparency, 8 bits | 7,680 |
+| RGB, 8 bits | 5,120 |
+| RGB with transparency, 8 bits | 3,840 |
+| RGB, 16 bits | 2,560 |
+| RGB with transparency, 16 bits | 1,920 |
 
 **The room for rows does not limit a JPEG's width.**
 The JPEG reader can read a picture at a half, a quarter or an eighth of its size, and the picture maker chooses the smallest of those that is still at least as large as the picture is shown.

@@ -28,7 +28,7 @@ using bn::draw::PngColour;
 using bn::draw::PngHeader;
 using bn::draw::PngReader;
 using bn::draw::PngStatus;
-using bn::draw::RowSink;
+using bn::draw::RowPieceSink;
 using bn::test::PngExtras;
 using bn::test::PngFile;
 using bn::test::PngPicture;
@@ -65,18 +65,25 @@ class PieceSource final : public bn::core::ByteSource {
 };
 
 // Keeps every row it receives, and checks that the rows arrive in order and
-// whole.
-class Rows final : public RowSink {
+// whole, each from its left to its right.
+class Rows final : public RowPieceSink {
  public:
-  void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override {
+  void RowPiece(std::uint32_t y, std::uint32_t x, std::span<const std::uint8_t> gray) noexcept override {
     EXPECT_EQ(y, count);
-    EXPECT_EQ(gray.size(), width);
+    EXPECT_EQ(x, across);
+    EXPECT_FALSE(gray.empty());
+    EXPECT_LE(x + gray.size(), width);
     pixels.insert(pixels.end(), gray.begin(), gray.end());
-    ++count;
+    across += static_cast<std::uint32_t>(gray.size());
+    if (across == width) {
+      across = 0;
+      ++count;
+    }
   }
 
   std::uint32_t width = 0;
   std::uint32_t count = 0;
+  std::uint32_t across = 0;  // How much of the next row has arrived.
   Bytes pixels;
 };
 
@@ -135,6 +142,7 @@ Reading ReadPng(std::span<const std::uint8_t> file, std::size_t piece = 4096, st
   reading.badPassedOver = reader.BadChecksumsPassedOver();
   reading.transparent = reader.Transparent();
   EXPECT_EQ(sink.count, reading.rows);
+  EXPECT_EQ(sink.across, 0U) << "part of a row arrived without the rest";
   // Once it has stopped, it stays stopped.
   EXPECT_FALSE(reader.Step());
   EXPECT_EQ(reader.Status(), reading.status);
@@ -274,6 +282,33 @@ TEST(Png, ReversesEachFilterOnItsOwn) {
       const Reading reading = ReadPng(bn::test::PngFor(picture, filters, before));
       ASSERT_EQ(reading.status, PngStatus::kOk);
       EXPECT_EQ(reading.pixels, bn::test::PlainGray(picture, extras))
+          << "color " << int{kind.colour} << " depth " << int{kind.depth} << " filter " << int{filter};
+    }
+  }
+}
+
+TEST(Png, ReversesEachFilterAcrossThePiecesThatARowArrivesIn) {
+  // Rows of more than two pieces, whose ends fall inside pixels of 3, 6 and 8
+  // bytes: a filter refers to the pixel before from one piece to the next, and
+  // to the row above in the bytes that the row has not reached yet.
+  std::mt19937 random = Repeatable(21);
+  for (const Kind kind : kEveryKind) {
+    PngPicture sized;
+    sized.depth = kind.depth;
+    sized.colour = kind.colour;
+    const auto bits = static_cast<std::uint32_t>(sized.Samples() * kind.depth);
+    for (std::uint8_t filter = 0; filter <= 4; ++filter) {
+      const PngPicture picture = RandomPicture(random, ((2500U * 8U) / bits) + 1U, 4, kind.depth, kind.colour);
+      ASSERT_GT(picture.Stride(), 2 * PngReader::kRowBytesPerStep);
+      PngExtras extras;
+      std::vector<std::pair<std::string_view, Bytes>> before;
+      if (kind.colour == 3) {
+        before.emplace_back("PLTE", RandomPalette(random, 256, extras));
+      }
+      const std::array<std::uint8_t, 1> filters = {filter};
+      const Reading reading = ReadPng(bn::test::PngFor(picture, filters, before));
+      ASSERT_EQ(reading.status, PngStatus::kOk);
+      EXPECT_TRUE(reading.pixels == bn::test::PlainGray(picture, extras))
           << "color " << int{kind.colour} << " depth " << int{kind.depth} << " filter " << int{filter};
     }
   }
@@ -716,13 +751,19 @@ TEST(Png, ReportsWhenItHasNoRoomForThePicture) {
   header.depth = 16;
   header.colour = PngColour::kRgba;
   const std::uint64_t needed = PngReader::RowBytesFor(header);
-  EXPECT_EQ(needed, 2U * 801U);
+  // The row, and as much again with its filter byte.
+  EXPECT_EQ(needed, 800U + 801U);
   EXPECT_EQ(ReadPng(file, 4096, needed - 1).status, PngStatus::kNoRoom);
   EXPECT_EQ(ReadPng(file, 4096, needed).status, PngStatus::kOk);
-  // A row with fewer bytes than pixels needs room for its gray.
+  // A row longer than a step reads needs a kilobyte besides.
+  header.depth = 8;
+  header.width = 3840;
+  EXPECT_EQ(PngReader::RowBytesFor(header), 16384U);
+  // A row with fewer bytes than pixels passes its gray on in pieces.
+  header.width = 100;
   header.depth = 1;
   header.colour = PngColour::kGray;
-  EXPECT_EQ(PngReader::RowBytesFor(header), 200U);
+  EXPECT_EQ(PngReader::RowBytesFor(header), 13U + 14U);
   header.depth = 3;
   EXPECT_EQ(PngReader::RowBytesFor(header), 0U);
   // Without a whole window.

@@ -173,11 +173,11 @@ TEST(PictureMaker, OutputsWhatTheReaderScalerAndDithererProduceInSequence) {
     Scaler scaler(sums, scaledRow);
     Dither dither(width);
     ASSERT_EQ(scaler.Begin(40, 30, width, height, dither), bn::draw::ScaleStatus::kOk);
-    class Feed final : public RowSink {
+    class Feed final : public bn::draw::RowPieceSink {
      public:
       explicit Feed(Scaler& s) : scaler(s) {}
-      void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override {
-        scaler.Row(y, gray);
+      void RowPiece(std::uint32_t y, std::uint32_t x, std::span<const std::uint8_t> gray) noexcept override {
+        scaler.RowPiece(y, x, gray);
         while (scaler.Step()) {
         }
       }

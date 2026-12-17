@@ -292,6 +292,12 @@ void PictureMaker::Taken::Row(std::uint32_t y, std::span<const std::uint8_t> gra
   maker_.times_.scaling += maker_.Now() - started;
 }
 
+void PictureMaker::Taken::RowPiece(std::uint32_t y, std::uint32_t x, std::span<const std::uint8_t> gray) noexcept {
+  const std::uint64_t started = maker_.Now();
+  maker_.scaler_.RowPiece(y, x, gray);
+  maker_.times_.scaling += maker_.Now() - started;
+}
+
 void PictureMaker::Dithered::Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept {
   const std::uint64_t started = maker_.Now();
   // The ditherer works in place.

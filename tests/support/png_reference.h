@@ -145,7 +145,8 @@ inline PngReference ReadPngPlainly(std::span<const std::uint8_t> file, std::uint
           return fail(PngStatus::kInterlaced);
         }
         const std::uint64_t stride = ((std::uint64_t{picture.width} * picture.Samples() * d) + 7) / 8;
-        if (2 * std::max<std::uint64_t>(stride + 1, picture.width) > room) {
+        // The row above, and up to a kilobyte of the row with its filter byte.
+        if (stride + std::min<std::uint64_t>(stride + 1, 1024) > room) {
           return fail(PngStatus::kNoRoom);
         }
         break;

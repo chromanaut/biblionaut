@@ -14,9 +14,10 @@
 // The PNG reader reads a picture from a ByteSource a piece at a time and never
 // holds the whole picture in memory. It reads the header first, which holds the
 // picture's size and kind, and then, if the caller wants them, the rows, top
-// first, passing each row to a RowSink as soon as the row is complete. It keeps
-// only the row being decoded and the row above it, which PNG's filters refer
-// back to.
+// first, passing each row to a RowPieceSink as soon as the row is complete. It
+// keeps one row: PNG's filters refer back to the row above the one being
+// decoded, and each byte that the PNG reader decodes takes the place of the
+// byte above it, which nothing needs any more but the filter of the next pixel.
 //
 // Supported pictures:
 //
@@ -63,18 +64,19 @@
 // chunk's CRC check.
 //
 // Memory. The caller supplies the inflater's window, 32 KB (kWindowBytes), and
-// room for two rows (RowBytesFor()) when it constructs the PNG reader. Reading
-// only the header needs neither, and either may then be empty. The object
-// itself is 3,048 bytes on the device, most of it the inflater and the palette
-// converted to grays.
+// room for a row and for a kilobyte more (RowBytesFor()) when it constructs the
+// PNG reader. Reading only the header needs neither, and either may then be
+// empty. The object itself is 3,068 bytes on the device, most of it the
+// inflater and the palette converted to grays.
 //
 // Work per call. Each call of Step() does one of the following things and
 // returns. It reads PNG's signature. Or it reads the start of a chunk. Or it
 // reads up to kChunkBytes of a chunk and, if that reaches the chunk's end, the
 // chunk's CRC. Or it reads the two bytes that begin the compressed data. Or it
-// makes one request to the inflater for up to kRowBytesPerStep bytes of a row;
-// if that completes the row, the PNG reader reverses the row's filter, converts
-// the row to gray and passes it to the sink. The inflater's own bound
+// makes one request to the inflater for up to kRowBytesPerStep bytes of a row
+// and reverses the row's filter for them; if that completes the row, the PNG
+// reader converts the row to gray and passes it to the sink, up to
+// kRowBytesPerStep pixels at a time. The inflater's own bound
 // (core::Inflater::MostInputFor()) limits the compressed bytes that such a call
 // consumes. Chunk boundaries lie between those bytes: a picture's data may be
 // split into chunks of any length, down to one byte, and the PNG reader skips a
@@ -136,8 +138,8 @@ struct PngHeader {
   std::uint64_t Stride() const noexcept;
 };
 
-// Reads one PNG picture after another. The rows it passes to a RowSink stay
-// unchanged until the next call of Step().
+// Reads one PNG picture after another. The pixels it passes to a RowPieceSink
+// stay unchanged only until the sink returns.
 class PngReader final {
  public:
   // The window that the PNG reader needs for reading rows: exactly this much,
@@ -154,9 +156,10 @@ class PngReader final {
   // The largest width and height that PNG allows.
   static constexpr std::uint32_t kMaxSide = 0x7FFFFFFF;
 
-  // How much room the rows of a picture need: two rows, each the larger of
-  // its bytes with the filter byte in front of them and its gray output at
-  // one byte per pixel. 0 for a header that PNG does not allow.
+  // How much room the rows of a picture need: the bytes of a row, and as many
+  // as one Step() requests of a row, which hold those bytes as the inflater
+  // returns them and then the row's gray. 0 for a header that PNG does not
+  // allow.
   static std::uint64_t RowBytesFor(const PngHeader& header) noexcept;
 
   // The most bytes that one Step() consumes from its source, whatever the
@@ -176,7 +179,7 @@ class PngReader final {
   }
 
   // `window` and `rows` are where the PNG reader decompresses a picture's data
-  // and keeps its rows. The caller supplies both, and they must last as long as
+  // and keeps its row. The caller supplies both, and they must last as long as
   // the PNG reader is in use. Either may be empty, or too small, if the PNG
   // reader will read only headers: if the caller requests a picture's rows and
   // they do not fit, the PNG reader rejects the picture with kNoRoom once it
@@ -193,7 +196,7 @@ class PngReader final {
   // and passes each row to the sink. Without one, Step() stops once it has
   // read and checked the header, and Header() then returns the header's
   // fields. Begin() reads nothing.
-  void Begin(core::ByteSource& source, RowSink* sink) noexcept;
+  void Begin(core::ByteSource& source, RowPieceSink* sink) noexcept;
 
   // Does the next piece of the reading, a bounded amount (see above). Returns
   // true if there is more to do, and false once the PNG reader has read the
@@ -202,7 +205,7 @@ class PngReader final {
   [[nodiscard]] bool Step() noexcept;
 
   // Calls Begin(), and then Step() until it returns false.
-  PngStatus Read(core::ByteSource& source, RowSink* sink) noexcept;
+  PngStatus Read(core::ByteSource& source, RowPieceSink* sink) noexcept;
 
   PngStatus Status() const noexcept { return status_; }
 
@@ -228,7 +231,8 @@ class PngReader final {
   static constexpr std::size_t kChunkStartBytes = 8;  // The chunk's length and name.
   static constexpr std::size_t kChecksumBytes = 4;
   static constexpr std::size_t kChunkSeam = kChecksumBytes + kChunkStartBytes;
-  static constexpr std::size_t kHeaderBytes = 13;  // What `IHDR` holds.
+  static constexpr std::size_t kHeaderBytes = 13;    // What `IHDR` holds.
+  static constexpr std::size_t kMostPixelBytes = 8;  // An RGBA pixel's at 16 bits a sample.
 
   // The compressed data of a picture, which is stored in consecutive `IDAT`
   // chunks: their data in sequence, as a source that ends where the last of
@@ -286,10 +290,13 @@ class PngReader final {
   bool TakeHeader() noexcept;
   void TakePalette(std::span<const std::uint8_t> bytes) noexcept;
   void TakeTransparency(std::span<const std::uint8_t> bytes) noexcept;
-  // The row in current_ is complete: reverses its filter and passes it on.
+  // Reverses the row's filter for `bytes`, the next of the row after those in
+  // row_, and puts them there.
+  void Unfilter(std::span<const std::uint8_t> bytes) noexcept;
+  // The row in row_ is complete: passes it on.
   bool FinishRow() noexcept;
-  void Unfilter(std::uint8_t filter) noexcept;
-  void ToGray(std::span<const std::uint8_t> row, std::span<std::uint8_t> gray) const noexcept;
+  // The gray of the row's pixels from pixel `from` on, as many as `gray` holds.
+  void ToGray(std::size_t from, std::span<std::uint8_t> gray) const noexcept;
   // Why the inflater stopped, as a status of the picture.
   PngStatus DataFailure() const noexcept;
   bool Fail(PngStatus status) noexcept;
@@ -301,7 +308,7 @@ class PngReader final {
   core::Inflater inflater_;
 
   core::ByteSource* source_ = nullptr;
-  RowSink* sink_ = nullptr;
+  RowPieceSink* sink_ = nullptr;
   PngStatus status_ = PngStatus::kOk;
   Stage stage_ = Stage::kDone;
 
@@ -326,15 +333,22 @@ class PngReader final {
   std::uint32_t crc_ = 0;
   std::array<std::uint8_t, kHeaderBytes> headerBytes_{};
 
-  // The two rows, each rowLength_ bytes: the row being read and the row above
-  // it. A row is its filter byte followed by its pixels' bytes. Once the PNG
-  // reader has reversed a row's filter, it no longer needs the row above, and
-  // the row above's memory receives this row's gray.
-  std::span<std::uint8_t> current_;
-  std::span<std::uint8_t> previous_;
-  std::size_t rowLength_ = 0;
-  std::size_t stride_ = 0;  // Bytes of a row's pixels.
-  std::size_t filled_ = 0;  // Bytes of the current row read so far, including its filter byte.
+  // The bytes of a row's pixels: those of the row being read as far as the PNG
+  // reader has reversed its filter, and from there on those of the row above.
+  std::span<std::uint8_t> row_;
+  // Where the inflater puts the next bytes of the row, and, once the row is
+  // complete, where the PNG reader converts its pixels to gray.
+  std::span<std::uint8_t> piece_;
+  std::size_t filled_ = 0;   // Bytes of the row read so far, including its filter byte.
+  std::uint8_t filter_ = 0;  // The row's filter.
+  // The bytes of the pixel before the next one, in the row being read and in
+  // the row above, whose own places in row_ the row being read has taken:
+  // zeros before a row's first pixel. A pixel smaller than a byte counts as
+  // one byte. The filters fill in only what they refer to.
+  std::size_t pixelBytes_ = 1;
+  std::array<std::uint8_t, kMostPixelBytes> left_{};
+  std::array<std::uint8_t, kMostPixelBytes> corner_{};
+  std::size_t pixelAt_ = 0;  // Which of a pixel's bytes is next.
   std::uint32_t rowsGiven_ = 0;
 
   std::uint32_t passedOver_ = 0;

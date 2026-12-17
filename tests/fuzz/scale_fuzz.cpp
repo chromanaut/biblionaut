@@ -11,6 +11,8 @@
 //                   target passes an old row while new rows are still
 //                   waiting to be passed on
 //                   bit 1: the picture is all one gray, the first pixel's
+//                   bits 2 to 7: how many pixels of an old row the target
+//                   passes at a time, or 0 for whole rows
 //   byte 9          where that row is
 //   the rest        the old picture's pixels, repeated as far as it needs
 //                   them
@@ -24,6 +26,7 @@
 //   - Row() passes on no new row, and Step() at most one; the new rows
 //     arrive in order, each as wide as the new picture, as many as it is
 //     high, and the scaler is finished once they have all arrived;
+//   - no new row is ready between the pieces of an old one;
 //   - a row passed out of turn stops the scaling, and the scaler passes on
 //     nothing more;
 //   - every new pixel is within one gray level of the same computation in
@@ -122,6 +125,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::span<const std::uint8_t> given = input.Rest();
   const bool outOfTurn = (choices & 1U) != 0;
   const bool oneGray = (choices & 2U) != 0;
+  const std::uint32_t piece = choices >> 2U;
 
   // The old picture's pixels, as far as the input goes; a large picture
   // repeats them from the start.
@@ -162,7 +166,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     for (std::uint32_t x = 0; x < oldWidth; ++x) {
       oldRow[x] = pixel((std::size_t{y} * oldWidth) + x);
     }
-    scaler.Row(y, oldRow);
+    if (piece == 0) {
+      scaler.Row(y, oldRow);
+    }
+    for (std::uint32_t x = 0; piece != 0 && x < oldWidth; x += piece) {
+      BN_FUZZ_CHECK(!scaler.Ready(), "a new row was ready in the middle of an old one");
+      scaler.RowPiece(y, x, std::span(oldRow).subspan(x, std::min(piece, oldWidth - x)));
+    }
     if (outOfTurn && y == outOfTurnAt % oldHeight && scaler.Ready() && y + 1 < oldHeight) {
       // Another old row before the scaler passes on the new ones.
       scaler.Row(y + 1, oldRow);

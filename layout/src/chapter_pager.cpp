@@ -748,10 +748,8 @@ void ChapterPager::TakeLine(const ChapterLine& line) noexcept {
         MakeRoom(1);
       }
       lines_[count_] = line;
-      lines_[count_].top = count_ == 0 ? 0U : y_ + line.gap;
-      y_ = lines_[count_].top + line.height;
-      ++count_;
-      FitUp();
+      lines_[count_].top = 0;
+      PlaceUp(1, line);
       return;
     case Job::kAboutFind:
       if (!seeking_) {
@@ -801,19 +799,11 @@ void ChapterPager::BlockOver(bool whole) noexcept {
       }
       return;
     case Job::kUpFind:
-      if (bottom_.EndBlock()) {
-        FinishUpFind();
-      } else {
-        limit_ = 0;
-        NextUpBlock();
-      }
+      EndUpFindBlock();
       return;
     case Job::kUpFill:
-      // The page ends in the current block, or with it: where that is the
-      // block of the requested place, where the place is the first
-      // character of the next block, and where the chapter ends.
-      if (!whole || block_ >= asked_.block || block_ + 1 >= reader_.Blocks() ||
-          (block_ + 1 == asked_.block && asked_.into == 0)) {
+      // The page ends in the current block, or with it.
+      if (!whole || UpFillEndsAt(block_)) {
         FinishUpFill();
       } else {
         StartBlock(block_ + 1);
@@ -827,12 +817,7 @@ void ChapterPager::BlockOver(bool whole) noexcept {
           fillFirst_ = pending_.Place();
         }
       }
-      if (holding_.EndBlock() || block_ == 0) {
-        FinishAboutFind();
-      } else {
-        holding_.BeginBlock();
-        StartBlock(block_ - 1);
-      }
+      EndAboutFindBlock();
       return;
   }
 }
@@ -860,12 +845,21 @@ void ChapterPager::Offer(const ChapterLine& line) noexcept {
   if (over_) {
     return;
   }
+  if (OfferDown(line, count_ == lines_.size())) {
+    lines_[count_] = line;
+    lines_[count_].top = top_.Top();
+    ++count_;
+    return;
+  }
+  stop_ = true;
+}
+
+bool ChapterPager::OfferDown(const ChapterLine& line, bool forced) noexcept {
   // With no record to store it in, the pager offers the line as one that
   // cannot fit. The page then ends as it would have if it had been full,
   // and lines that are kept together move to the next page together. The
   // chooser rejects a line of that height whatever the page's height,
   // because there is a line of a pixel or more above it.
-  const bool forced = count_ == lines_.size();
   PageLine offered = PageLineOf(line, 0);
   // Whether the page would have accepted the line if a record had been free.
   const bool fits =
@@ -874,16 +868,13 @@ void ChapterPager::Offer(const ChapterLine& line) noexcept {
     offered.height = kTallerThanAnyPage;
   }
   if (top_.Add(offered)) {
-    lines_[count_] = line;
-    lines_[count_].top = top_.Top();
-    ++count_;
-    return;
+    return true;
   }
   over_ = true;
   forced_ = forced && fits;
   hasRefused_ = true;
   refused_ = line.Place();
-  stop_ = true;
+  return false;
 }
 
 void ChapterPager::FinishDown() noexcept {
@@ -912,6 +903,15 @@ std::uint32_t ChapterPager::RecordsOf(std::uint32_t lines) const noexcept {
 }
 
 // ---- Up to a line ----
+
+void ChapterPager::EndUpFindBlock() noexcept {
+  if (bottom_.EndBlock()) {
+    FinishUpFind();
+  } else {
+    limit_ = 0;
+    NextUpBlock();
+  }
+}
 
 void ChapterPager::NextUpBlock() noexcept {
   if (limit_ == 0) {
@@ -957,6 +957,24 @@ void ChapterPager::FinishUpFind() noexcept {
   StartBlock(first.block);
 }
 
+void ChapterPager::PlaceUp(std::uint32_t records, const ChapterLine& line) noexcept {
+  const std::uint32_t top = count_ == 0 ? 0U : y_ + line.gap;
+  for (std::uint32_t at = 0; at < records; ++at) {
+    lines_[count_ + at].top += top;
+  }
+  count_ += records;
+  y_ = top + line.height;
+  FitUp();
+}
+
+bool ChapterPager::UpFillEndsAt(std::uint32_t block) const noexcept {
+  // The page ends with the block that holds the requested place, or any later
+  // block. It also ends with the block just before the requested place where
+  // the place is the first character of its block, and with the chapter's
+  // last block.
+  return block >= asked_.block || block + 1 >= reader_.Blocks() || (block + 1 == asked_.block && asked_.into == 0);
+}
+
 void ChapterPager::FinishUpFill() noexcept {
   page_.found = count_ != 0;
   page_.filledDown = false;
@@ -969,6 +987,15 @@ void ChapterPager::FinishUpFill() noexcept {
 }
 
 // ---- About a place ----
+
+void ChapterPager::EndAboutFindBlock() noexcept {
+  if (holding_.EndBlock() || block_ == 0) {
+    FinishAboutFind();
+  } else {
+    holding_.BeginBlock();
+    StartBlock(block_ - 1);
+  }
+}
 
 void ChapterPager::FinishAboutFind() noexcept {
   const ChapterPlace first =
@@ -1360,27 +1387,14 @@ void ChapterPager::RowOver() noexcept {
       return;
     case Job::kDown: {
       seeking_ = false;
-      if (!over_) {
-        // The pager offers the whole row at once, as it offers a line. It
-        // offers a row that cannot be stored because the records ran out as
-        // one that cannot fit.
-        PageLine offered = PageLineOf(line, 0);
-        const bool fits =
-            !offered.startsPage && top_.Height() + offered.gapBefore + offered.height <= std::uint32_t{pageHeight_};
-        if (!stored) {
-          offered.height = kTallerThanAnyPage;
+      // The pager offers the whole row at once, as it offers a line. It offers
+      // a row that cannot be stored because the records ran out as one that
+      // cannot fit.
+      if (!over_ && OfferDown(line, !stored)) {
+        for (std::uint32_t at = 0; at < rowLines_; ++at) {
+          lines_[count_ + at].top += top_.Top();
         }
-        if (top_.Add(offered)) {
-          for (std::uint32_t at = 0; at < rowLines_; ++at) {
-            lines_[count_ + at].top += top_.Top();
-          }
-          count_ += rowLines_;
-        } else {
-          over_ = true;
-          forced_ = !stored && fits;
-          hasRefused_ = true;
-          refused_ = line.Place();
-        }
+        count_ += rowLines_;
       }
       block_ = row_.last;
       if (over_ || block_ + 1 >= reader_.Blocks()) {
@@ -1404,13 +1418,7 @@ void ChapterPager::RowOver() noexcept {
         StartRow(row_.first, row_.columns, false);
         return;
       } else {
-        const std::uint32_t top = count_ == 0 ? 0U : y_ + line.gap;
-        for (std::uint32_t at = 0; at < rowLines_; ++at) {
-          lines_[count_ + at].top += top;
-        }
-        count_ += rowLines_;
-        y_ = top + line.height;
-        FitUp();
+        PlaceUp(rowLines_, line);
       }
       if (asked_.block >= row_.first && asked_.block <= row_.last && (asked_.block != row_.first || asked_.into != 0)) {
         // The row holds the requested place, and is all on this page.
@@ -1418,8 +1426,7 @@ void ChapterPager::RowOver() noexcept {
         afterRow_ = {.block = row_.last + 1, .into = 0};
       }
       block_ = row_.last;
-      if (block_ >= asked_.block || block_ + 1 >= reader_.Blocks() ||
-          (block_ + 1 == asked_.block && asked_.into == 0)) {
+      if (UpFillEndsAt(block_)) {
         FinishUpFill();
       } else {
         GoOnAfterRow();
@@ -1525,24 +1532,14 @@ void ChapterPager::GiveRow() noexcept {
   block_ = row_.first;
   if (job_ == Job::kUpFind) {
     bottom_.Add(PageLineOf(line, 0));
-    if (bottom_.EndBlock()) {
-      FinishUpFind();
-    } else {
-      limit_ = 0;
-      NextUpBlock();
-    }
+    EndUpFindBlock();
     return;
   }
   if (rowSeeking_) {
     seeking_ = false;  // The row holds the place the chapter is entered at.
   }
   holding_.Add(PageLineOf(line, 0));
-  if (holding_.EndBlock() || block_ == 0) {
-    FinishAboutFind();
-  } else {
-    holding_.BeginBlock();
-    StartBlock(block_ - 1);
-  }
+  EndAboutFindBlock();
 }
 
 }  // namespace bn::layout

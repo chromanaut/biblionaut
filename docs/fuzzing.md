@@ -648,6 +648,9 @@ Each target is built in two ways.
   So both compilers build the targets, the targets run with the sanitizers and without them on every change, and a fault that an input once found stays found.
   The kept inputs are the seeds and the inputs that found faults.
   `tests/fuzz/make_seeds.py` generates the seeds from text written for the purpose: a stream of each kind, a book of each kind, a table of contents with entries in it, a language's table and words for it, paragraphs of text, and a drawing that uses a little of everything.
+  It runs a module for each target, named after the target, in `tests/fuzz/seeds/`: the module describes the target's input and makes its seeds.
+  The modules write their seeds with `tests/fuzz/seeds/registry.py`, and take what more than one target's seeds hold from `builders.py` and `texts.py` there.
+  A new target needs its module and a line in the list of targets in `tests/fuzz/make_seeds.py`, which runs them in its order: some targets' seeds are made from an earlier target's.
   A developer reduces an input that ever found a fault to the smallest input that shows the fault (`tools/fuzz.py --shrink`), and names it `found-` followed by what it found.
   Where a seed must carry the current version of a format for the code to read it (of a bundle, of a place file, or of the settings), `tests/fuzz/make_seeds.py` reads that version from the header that declares it (`kBundleFormat`, `kPlaceFormat`, `kSettingsFormat`).
   So once someone runs the script again, a change to the format leaves no seed rejected for its version.

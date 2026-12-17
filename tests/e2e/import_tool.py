@@ -1709,8 +1709,8 @@ def main() -> int:
         rules_used = int(re.search(r" rules_used=(\d+) ", said[-1]).group(1))
         few = work / "few-rules.bundle"
         for size, at_least in ((rules_used - 1, 1), (rules_used * 2 // 3, 20)):
-            run(tool, "make", str(book), str(few), "--written", "1795000000")
-            chosen = run(tool, "import", str(book), str(few), "all", "--rules", str(size))
+            bundle_lines(tool, "make", book, few, "--written", 1_795_000_000)
+            chosen = bundle_lines(tool, "import", book, few, "all", "--rules", size)
             counted = [figures_of(line)[2] for line in chosen[:-1]]
             lost = [at for at, figures in enumerate(counted) if figures["rules_left_out"] != "0"]
             chose = sum(figures["rules_chosen"] == "1" for figures in counted)
@@ -1720,13 +1720,14 @@ def main() -> int:
                    f"with {size} bytes for the rules, and not {rules_used}, the bundle differs")
             imported = [at for at, line in enumerate(said[:-1]) if figures_of(line)[1] in ("whole", "cut-short")]
             for at in imported:
-                expect(at in lost or run(tool, "chapter", str(few), str(at)) == run(tool, "chapter", str(bundle), str(at)),
+                expect(at in lost or
+                       bundle_lines(tool, "chapter", few, at) == bundle_lines(tool, "chapter", bundle, at),
                        f"with {size} bytes for the rules, and not {rules_used}, chapter {at} differs")
-        none = run(tool, "import", str(book), str(few), str(number), "--rules", "40")
+        none = bundle_lines(tool, "import", book, few, number, "--rules", 40)
         expect(int(figures_of(none[0])[2]["rules_left_out"]) > 0, f"with 40 bytes for the rules: {none[0]!r}")
         for bad in ("0", "x", "65536", ""):
-            expect(subprocess.run([tool, "import", str(book), str(few), "all", "--rules", bad], capture_output=True,
-                                  check=False).returncode == 2, f"bn-bundle import accepts --rules {bad!r}")
+            expect(run(tool, "import", book, few, "all", "--rules", bad).returncode == 2,
+                   f"bn-bundle import accepts --rules {bad!r}")
         for bad in ("9999", "x", "-1", ""):
             expect(run(tool, "import", book, alone, bad).returncode == 1,
                    f"bn-bundle import accepts the chapter {bad!r}")

@@ -149,10 +149,10 @@ TEST(ControlsViewer, LogsAButtonAtOnceAndDrawsItsChangeOnlyOnceTheFingerHoldingA
   const std::int32_t middle = (light.from + light.to) / 2;
   fixture.Finger(InputEventKind::kTouch, middle, fixture.RowMiddle(0));
   ASSERT_EQ(fixture.viewer->Sliders()[0].value, 50);
-  // Meanwhile, Confirm marks Warmth and Down lowers it: the viewer logs it at
+  // Meanwhile, Down marks Warmth and Left lowers it: the viewer logs it at
   // once, and draws no page while the finger holds Light.
-  fixture.Press(Button::kConfirm);
   fixture.Press(Button::kDown);
+  fixture.Press(Button::kLeft);
   EXPECT_EQ(fixture.LinesThatBegin("controls: Warmth set to "),
             (std::vector<std::string>{"controls: Warmth set to 4 by a button"}));
   fixture.Finger(InputEventKind::kTouchMove, light.to, fixture.RowMiddle(0));
@@ -171,13 +171,13 @@ TEST(ControlsViewer, AbandonsAPageWhoseRefreshHasNotBegunForOneWithTheNewerValue
   Fixture fixture;
   fixture.Settle();
   const std::size_t refreshes = fixture.Refreshes();
-  // Up raises Light, and the viewer begins drawing the page; before the
-  // panel has begun its refresh, Up raises Light again.
-  fixture.Press(Button::kUp);
+  // Right raises Light, and the viewer begins drawing the page; before the
+  // panel has begun its refresh, Right raises Light again.
+  fixture.Press(Button::kRight);
   fixture.display.busy = false;
   fixture.viewer->Tick();
   ASSERT_EQ(fixture.Refreshes(), refreshes);
-  fixture.Press(Button::kUp);
+  fixture.Press(Button::kRight);
   fixture.Settle();
   // One page, with the newer value, and one refresh.
   EXPECT_EQ(fixture.PagesShown(), (std::vector<std::string>{"Light 50, Warmth 5", "Light 60, Warmth 5"}));
@@ -185,6 +185,28 @@ TEST(ControlsViewer, AbandonsAPageWhoseRefreshHasNotBegunForOneWithTheNewerValue
   EXPECT_EQ(
       fixture.LinesThatBegin("controls: Light set to "),
       (std::vector<std::string>{"controls: Light set to 55 by a button", "controls: Light set to 60 by a button"}));
+}
+
+TEST(ControlsViewer, ChangesTheMarkedSliderWithConfirmOnADeviceWithoutARowOfButtons) {
+  // A device such as the Metalio E-Ink 4 Plus has no Left or Right: Confirm
+  // raises the marked slider, and from its most begins again at 0.
+  Fixture without;
+  without.Settle();
+  without.Press(Button::kDown);
+  for (int press = 0; press < 6; ++press) {
+    without.Press(Button::kConfirm);
+  }
+  EXPECT_EQ(without.viewer->Sliders()[0].value, 50);
+  EXPECT_EQ(without.viewer->Sliders()[1].value, 0);
+  EXPECT_EQ(without.LinesThatBegin("controls: Warmth set to ").size(), 6U);
+  // Where Left and Right are below the page, Confirm marks the next slider
+  // and changes none.
+  Fixture with(0, true);
+  with.Settle();
+  with.Press(Button::kConfirm);
+  with.Press(Button::kRight);
+  EXPECT_EQ(with.viewer->Sliders()[0].value, 50);
+  EXPECT_EQ(with.viewer->Sliders()[1].value, 6);
 }
 
 TEST(ControlsViewer, PutsThePanelToSleepAndThenIgnoresPressesAndFingers) {
@@ -195,7 +217,7 @@ TEST(ControlsViewer, PutsThePanelToSleepAndThenIgnoresPressesAndFingers) {
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
   EXPECT_TRUE(fixture.viewer->Resting());
   EXPECT_EQ(fixture.display.calls.back().op, FakeDisplay::Op::kSleep);
-  fixture.Press(Button::kUp);
+  fixture.Press(Button::kRight);
   fixture.Finger(InputEventKind::kTouch, 0, fixture.RowMiddle(1));
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Sliders()[0].value, 50);

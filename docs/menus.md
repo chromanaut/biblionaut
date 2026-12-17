@@ -17,7 +17,7 @@ On an X4 or an X3:
 The T5's two buttons act as Right and Left ([The T5](t5.md)).
 The X4 and the X3 have Back, Confirm, Left and Right in a row below the page, where a menu says what each does (`hw::HasButtonRow()`, passed to the reader as `Services::buttonRow`).
 On the T5 and the PaperS3, whose touch panels report where a finger lands, a touch on a page of a book produces an action by where it lands (`reader::PageTouchAction()`, [The book viewer](book-viewer.md)), a finger that slides down from the top of the page opens the menu (`reader::SwipedDown()`), and a touch in a menu acts on what it lands on (below).
-The menu drawer also draws a page of sliders, which the actions and a finger set ([Controls](controls.md)).
+The menu drawer also draws a page of controls, which the actions and a finger set ([Controls](controls.md)).
 The Power button belongs to the application and produces no action for a screen.
 An action is the press of its button: releasing or holding a button produces no action.
 No button on an X4 produces the menu action; a screen opens its menu with select wherever select has nothing else to do, as the book viewer does on a page.
@@ -31,8 +31,7 @@ The menu and its drawer request a list's contents from the screen (`reader::Menu
 - the list's title, and how many items it has;
 - what each item is (`MenuItemAt()`): its kind, whether it is in force, and whether its row has a second line;
 - the text of each item's row (`MenuTextAt()`): a label, a second line, a value at the right, and how many levels the item is nested under other items;
-- what select does to the list's items (`MenuVerb()`), such as "Open" or "Choose";
-- a sample paragraph to show below the items, which most lists do not have.
+- what select does to the list's items (`MenuVerb()`), such as "Open" or "Choose".
 
 An item opens another list, is one of its list's options (and reports whether it is the one in force), or is an action.
 So the screen builds a list when the menu or its drawer requests it, from what the screen has at that moment (the sizes a fonts image has, the books on the card), and no list is a fixed table.
@@ -80,9 +79,6 @@ From the top of the page down, a list has:
 - **The title bar**: the title in bold, with a line under it across the page.
 - **The rows**, one for each item, each with a light line under it.
   A row has its label at the left, a second line under the label where the item has one, and a value at the right, such as the mark `›` of an item that opens a list.
-- **The sample paragraph**, on a list that has one, such as the book viewer's Size list.
-  It is in the size and the typeface that the reader reads in, a line below the last row, broken into lines as a note's text is (below), in as many lines as the page has room for.
-  A list of several pages has no room for it, and a tap on it lands on nothing.
 - **The foot**, on a list of several pages: which page it shows, such as "Page 2 of 5".
 - **What each button does**, on a device with a row of buttons below the page: a strip over the four buttons with "Back", the list's verb, and, on a list of several pages, "‹ Page" and "Page ›".
 
@@ -103,7 +99,7 @@ The drawer returns where it drew the list's parts (`MenuDrawer::Spots`, `reader/
 - **The foot** runs from its line to the bottom of the page; a tap on its left half is on Previous, and one on its right half on Next, where the foot has them.
 
 A page has at most 24 rows (`RowSpots::kMostRows`), more than any device's page has room for.
-A page of sliders has the same title bar, rows and hints ([Controls](controls.md)).
+A page of controls has the same title bar, rows and hints, and may have a sample paragraph below its rows ([Controls](controls.md)).
 
 The drawer draws a screen's own notes the same way, such as the book viewer's note that part of a book could not be imported ([The book viewer](book-viewer.md)).
 A note has its title in bold at the top with a line under it, and its text a line below them.
@@ -133,7 +129,6 @@ It also taps items, Back and the foot, and taps on nothing, on items the list no
 `tests/unit/reader/menu_drawer_test.cpp` draws lists, and checks where each row and its text are, a row's second line and its value, the outline of the marked row, the option in force in bold, how far a nested item is indented, and that a label too long for its room is cut short before the row's value or edge.
 It draws a list for a touch screen, and checks Back, where the title stops before it, and how a long list's foot moves from page to page; and for a row of buttons, the strip that says what each does, and the page's number above it.
 It checks where a tap lands across a row, in the title bar, on the foot and below the last row.
-It draws a list's sample below the list's rows, in as many lines as fit, and checks that a list of several pages has none.
-It draws pages of sliders, and checks where each slider's row and track are, where its knob stands, and that a row that would not fit on the page is left out.
+It draws pages of controls, and checks where each slider's row and track are, where its knob stands, that an option has no track, that a row that would not fit on the page is left out, and that a sample has as many lines as fit below the rows.
 The book viewer's tests check how a menu and a note are drawn: they draw the viewer's lists and notes in the glyph panel and count their rows there ([The book viewer](book-viewer.md#tests)).
 `e2e.DrawnPages` draws the book viewer's lists, a page of controls, a note and the rest, and compares every glyph and the pixels with a baseline ([Drawn pages and screens](drawn-pages.md)).

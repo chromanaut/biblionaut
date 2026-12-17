@@ -24,6 +24,11 @@ ControlsViewer::ControlsViewer(core::Display& display, core::Clock& clock, core:
 
 ControlsViewer::~ControlsViewer() = default;
 
+void ControlsViewer::UseButtonRow(bool has) noexcept {
+  buttonRow_ = has;
+  page_ = ControlPage(sliders_, has ? ControlPage::Select::kNext : ControlPage::Select::kChange);
+}
+
 void ControlsViewer::Start() noexcept {
   if (state_ != State::kNotStarted) {
     return;
@@ -175,11 +180,11 @@ void ControlsViewer::DrawPage() noexcept {
   std::array<MenuDrawer::Row, 2> rows{};
   for (std::size_t index = 0; index < rows.size(); ++index) {
     std::snprintf(texts[index].data(), texts[index].size(), "%u", unsigned{sliders_[index].value});
-    rows[index] = {.label = kLabels[index], .value = texts[index].data(), .slider = sliders_[index]};
+    rows[index] = {.label = kLabels[index], .value = texts[index].data(), .control = sliders_[index]};
     drawn_[index] = sliders_[index].value;
   }
   spots_ = drawer_.DrawRows(kTitle, rows, page_.Mark(), panel_, kMargin, {.touch = touched_, .hints = buttonRow_},
-                            MenuDrawer::kSliderHints);
+                            MenuDrawer::kControlHints);
   // The first page is shown anew; each after it follows from the one before.
   panel_.Show(firstShown_ ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew);
   firstShown_ = true;

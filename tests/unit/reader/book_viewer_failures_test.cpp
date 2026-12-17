@@ -145,7 +145,7 @@ TEST(BookViewer, ShowsANoteWhenTheCardFailsWhileThePageIsLaidOutAgainAfterTheMen
   // when the menu closes. The panel shows the menu then, and the card reads
   // nothing.
   fixture.storage.failReads = true;
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
   EXPECT_FALSE(fixture.viewer->MenuOpen());
   EXPECT_TRUE(fixture.Said("book: the viewer could not read the card: it searches for the page once more"))
       << fixture.AllLines();
@@ -179,7 +179,7 @@ TEST(BookViewer, OpensTheBookAgainWhereItWasLeftFromACardTakenOutAndPutBack) {
   // The card is out when the menu closes on a new size, so the viewer cannot
   // lay the page out again.
   fixture.storage.TakeOut();
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened);
   EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kPageNotRead);
   // Someone puts the card back. Closing the menu on the note finds the card,
@@ -387,7 +387,7 @@ TEST(BookViewer, LaysThePageOutAgainAtTheSizeChosenWhenThePanelFailsWithTheMenuO
   reference.Go(Button::kDown);
   reference.Go(Button::kDown);
   const std::string place = reference.Where();
-  ASSERT_TRUE(reference.Choose({"Font", "Size", "Small"}));
+  ASSERT_TRUE(reference.ChooseText("Size", "Small"));
 
   Fixture fixture;
   fixture.Book("book", {LongChapter(), LongChapter()});
@@ -398,15 +398,7 @@ TEST(BookViewer, LaysThePageOutAgainAtTheSizeChosenWhenThePanelFailsWithTheMenuO
   ASSERT_EQ(fixture.Where(), place);
   ASSERT_EQ(fixture.viewer->Size(), 30);
   // The reader chooses a size, and the menu stays open.
-  fixture.Go(Button::kConfirm);
-  for (const std::string wanted : {"Font", "Size", "Small"}) {
-    for (std::size_t tries = 0; tries < fixture.viewer->ShownMenuCount() &&
-                                !fixture.viewer->ShownMenuLabel(fixture.viewer->TheMenu().Mark()).starts_with(wanted);
-         ++tries) {
-      fixture.Go(Button::kDown);
-    }
-    fixture.Go(Button::kConfirm);
-  }
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small", true));
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   ASSERT_EQ(fixture.viewer->Size(), 20);
   const std::size_t shown = fixture.viewer->Shown();
@@ -430,6 +422,46 @@ TEST(BookViewer, LaysThePageOutAgainAtTheSizeChosenWhenThePanelFailsWithTheMenuO
   EXPECT_EQ(fixture.Where(), reference.Where());
   // The serif at 20 sets more lines to the page than the serif at 30's nine.
   EXPECT_GT(fixture.viewer->Lines().size(), 9U);
+}
+
+TEST(BookViewer, KeepsAChoiceMadeOnTheTextPageWhenThePanelFailsToShowIt) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Text"}, true));
+  ASSERT_EQ(fixture.viewer->Size(), 30);
+  // The sans, which the viewer lays text out in as it draws the page again;
+  // and, while the panel refreshes, Size marked and lowered.
+  fixture.Press(Button::kRight);
+  fixture.TickUntilRefreshing();
+  ASSERT_TRUE(fixture.display.busy);
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kLeft);
+  ASSERT_EQ(fixture.viewer->Size(), 30);
+  // The refresh never ends, and the panel gives up, which closes the menu with
+  // the size chosen in force.
+  fixture.clock.now += bn::hw::PlanePanel::kGiveUpUs;
+  fixture.TickWhileBusy();
+  ASSERT_TRUE(fixture.Said("book: the panel failed: the next press starts it again")) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+  const std::size_t laidOut = fixture.LinesThatBegin("book: laid out in the ").size();
+
+  // The press that starts the panel again shows the page in that size.
+  fixture.Go(Button::kDown);
+  EXPECT_TRUE(fixture.Said("book: the panel started again")) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+  EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
+  // Nothing chosen waits for a later moment: neither the menu nor sleep lays
+  // text out again.
+  ASSERT_TRUE(fixture.Choose({"Text"}, true));
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kBack);
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  EXPECT_EQ(fixture.LinesThatBegin("book: laid out in the ").size(), laidOut) << fixture.AllLines();
 }
 
 TEST(BookViewer, TriesToStartThePanelAgainAtEachPressUntilItStarts) {

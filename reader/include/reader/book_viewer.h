@@ -63,13 +63,16 @@ namespace bn::reader {
 //   select, menu        the menu, from the page shown
 //
 // The menu (reader/book_menu.h) is a separate page, drawn as a page of text is
-// and shown with a fast refresh: a line for each item of the list shown, with
-// the list's title above them. The marked item has a square before it, and the
-// option in force is in bold. reader::BookMenu holds its lists (Contents, Font,
-// Alignment, Sleep screen, Light and Books) and the light's page, and passes
-// each choice to the viewer (BookMenu::Owner). The viewer applies a chosen
-// option at once, and shows the menu again with the new choice. Choosing a
-// book opens it where it was left and closes the menu.
+// and shown with a fast refresh: a row for each item of the list shown, under
+// the list's title. The marked row has an outline around it, and the option
+// in force is in bold. reader::BookMenu holds its lists (Contents, Sleep
+// screen and Books) and its pages for the text and the front light, and
+// passes each choice to the viewer (BookMenu::Owner). The viewer applies a
+// chosen option at once, and shows the menu again with the new choice. The
+// menu passes on what the reader chooses on the Text page only while the
+// panel is at rest (BookMenu::Apply()), because the panel may be drawing from
+// the faces of the previous choice until then. Choosing a book opens it where
+// it was left and closes the menu.
 //
 // Choosing an entry of the table of contents closes the menu and shows the
 // page where the entry begins. Contents has its mark on the entry that gives
@@ -83,9 +86,10 @@ namespace bn::reader {
 // found once its chapter is open (PageFinder::Go()), so the viewer first
 // imports a chapter that has not been imported yet, as it does for any page.
 //
-// The viewer passes a finger's events on the light's page to the menu as
-// they come, not with the presses that wait, so that the light follows the
-// finger while the panel refreshes.
+// Once the panel shows a page of controls, the Text page or the light's, the
+// viewer passes each press and each finger's event on it to the menu as it
+// comes (BookMenu::TakeEvent()), not with the presses that wait, so that the
+// presses count and the light follows the finger while the panel refreshes.
 // Once the menu is closed, the viewer shows again the page that was shown
 // before it: the same page, or, where a choice changes how pages are laid out,
 // the page about the place where that page began.
@@ -587,21 +591,25 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::uint16_t Margin() const noexcept { return margin_; }
   // The face setting, for its counts.
   const layout::FaceSetting& Setting() const noexcept { return setting_; }
-  // Whether the menu is open; and if it is, which list it shows, and of
-  // that list its title, how many items it has, and each one's text.
+  // Whether the menu is open; and if it is, of the list or the page of controls
+  // that it shows: its title, how many items or rows it has, each one's text,
+  // and which is marked.
   bool MenuOpen() const noexcept { return menu_.IsOpen(); }
   const Menu& TheMenu() const noexcept { return menu_.TheMenu(); }
   std::string ShownMenuTitle() const { return menu_.ShownTitle(); }
   std::size_t ShownMenuCount() const { return menu_.ShownCount(); }
   std::string ShownMenuLabel(std::size_t index) const { return menu_.ShownLabel(index); }
   MenuText ShownMenuText(std::size_t index) const { return menu_.ShownText(index); }
-  // Where the menu last drawn has its parts.
+  std::size_t ShownMenuMark() const noexcept { return menu_.ShownMark(); }
+  // Where the menu last drawn has its parts, and where its page of controls
+  // last drawn has its rows.
   const MenuDrawer::Spots& ShownMenuSpots() const noexcept { return menu_.Spots(); }
-  // Whether the menu shows the light's page, its slider's position, and
-  // where the page last drawn has its slider.
+  const RowSpots& ShownPageSpots() const noexcept { return menu_.PageSpots(); }
+  // Whether the menu shows the Text page, or the light's page; and the light's
+  // position while it shows the light's.
+  bool TextOpen() const noexcept { return menu_.TextOpen(); }
   bool LightOpen() const noexcept { return menu_.LightOpen(); }
   std::uint8_t LightShown() const noexcept { return menu_.LightAt(); }
-  const RowSpots& LightSpots() const noexcept { return menu_.LightSpots(); }
 
  private:
   enum class Phase : std::uint8_t {

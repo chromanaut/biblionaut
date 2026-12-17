@@ -160,9 +160,9 @@ Laying out text:
 - [Actions and menus](docs/menus.md): the actions that a screen responds to, how each device's buttons map to them, and menus of nested lists.
 - [The text of a screen](docs/screen-text.md): `reader::ScreenText`, which measures and places the text of the reader's own screens: aligned, cut short or broken into lines.
 - [The text viewer](docs/text-viewer.md): the text viewer.
-- [Controls](docs/controls.md): pages of sliders that buttons and a finger set, and the controls viewer that shows one.
+- [Controls](docs/controls.md): pages of sliders and options that buttons and a finger set, and the controls viewer that shows one.
 - [The book viewer](docs/book-viewer.md): the book viewer, which shows the chapters of a bundle a page at a time in an image's faces, and builds a book's bundle from its EPUB and imports a chapter when they are needed.
-- [The book viewer's menu](docs/book-menu.md): `reader::BookMenu`, which for the book viewer holds the menu's lists and the page for the front light, and passes each choice to the viewer.
+- [The book viewer's menu](docs/book-menu.md): `reader::BookMenu`, which for the book viewer holds the menu's lists and its pages for the text and the front light, and passes each choice to the viewer.
 - [The book shelf](docs/book-shelf.md): `reader::BookShelf`, which for the book viewer lists the EPUBs in `/books`, opens the one requested from its bundle in the reader's hidden folder, and reads and saves where each book was left.
 - [The page drawer](docs/page-drawer.md): `reader::PageDrawer`, which for the book viewer reads a page's lines again from its chapter, and places their glyphs, capitals, markers, rules, underlines and pictures for the panel.
 - [The sleep drawer](docs/sleep-drawer.md): `reader::SleepDrawer`, which for the book viewer draws the screen that the device shows while it sleeps: the book's cover, a band over the page, or a plain page.

@@ -258,7 +258,7 @@ TEST(BookViewer, ShowsThePagesItDrawsAheadAsItShowsThemDrawnAfterThePress) {
     // Another size, chosen in the menu, in which the page drawn ahead was not
     // laid out: the viewer shows the page about where the page shown began, in
     // the new size.
-    ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
+    ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
     fixture.Settle();
     keep();
     fixture.Go(Button::kDown);
@@ -540,7 +540,7 @@ TEST(BookViewer, LaysOutThePageBeforeAheadSoThatUpOnlyDrawsAndWritesIt) {
   fixture.Go(Button::kDown);
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.Where(), "chapter 2 at 9+0");
-  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "Justified"));
   fixture.Settle();
   ASSERT_EQ(fixture.Where(), "chapter 2 at 9+0");
   fixture.Go(Button::kUp);
@@ -577,7 +577,7 @@ TEST(BookViewer, ShowsThePreviousPagesItLaysOutAheadAsItShowsThemLaidOutAfterThe
       keep();
     }
     // The viewer forgets the pages shown, and fills up the pages up.
-    ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
+    ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
     fixture.Settle();
     keep();
     for (const Button button : {Button::kDown, Button::kDown, Button::kUp, Button::kUp, Button::kUp}) {

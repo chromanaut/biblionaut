@@ -6,8 +6,8 @@ test runs the desktop application with BN_CONTROLS naming that image, first as
 an X4, whose buttons step the sliders, and then as a T5, whose touch panel
 sets them with a finger. It checks what the viewer logs:
 
-  - Up and Right raise the marked slider by its step, Down and Left lower
-    it, and Confirm marks the other slider; a slider stays within 0 and its
+  - Right raises the marked slider by its step, Left lowers it, and Up, Down
+    and Confirm each mark the other slider; a slider stays within 0 and its
     most however often a button presses past them;
   - on the T5, a finger that lands on a slider's row and slides past the end
     of its track sets the slider to its most, and one that slides past its
@@ -103,7 +103,7 @@ def main() -> int:
         # The buttons, on an X4. Light starts at 50, in steps of 5 to 100, and
         # Warmth at 5, in steps of 1 to 10.
         presses = ",".join(f"{1000 + (index * 300)}:{button}" for index, button in enumerate(
-            ["up", "up", "right", "down", "confirm", "left", "left"] + ["up"] * 8))
+            ["right", "right", "right", "left", "down", "left", "confirm", "up", "left"] + ["right"] * 8))
         lines = run_viewer(app, bn_trace, image, work, "buttons", "x4", presses, 13)
         set_lines = [line for line in lines if " set to " in line]
         expect(set_lines == [f"controls: {name} set to {value} by a button" for name, value in

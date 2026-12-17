@@ -86,9 +86,9 @@ It is in the fonts image's sans at a size of its own, whatever size and typeface
 It shows the list's title in bold with a line under it, and below that a row for each item, with an outline around the marked row and the option in force in bold.
 When a list is too long for the page, the menu shows one page of items at a time: the page that holds the mark.
 On the X4 and the X3, a strip at the page's foot says what each of the four buttons below it does.
-`reader::BookMenu` holds the menu's lists (Contents, Font, Alignment, Sleep screen, Light and Books), what each item says, and the light's page, and passes each choice to the viewer ([The book viewer's menu](book-menu.md)).
-The viewer applies a chosen option at once, and shows the menu again with the new choice: one list up, or, after a size, the Size list again, with its sample paragraph in that size.
-The menu marks a typeface that the image has no face for "Not available" in its list, and choosing it leaves the list unchanged.
+`reader::BookMenu` holds the menu's lists (Contents, Sleep screen and Books), what each item says, and its pages for the text and the light, and passes each choice to the viewer ([The book viewer's menu](book-menu.md)).
+The viewer applies a chosen option at once, and shows the menu again with the new choice: one list up, or, after a typeface, a size or an alignment, the Text page again, with its sample paragraph in that choice.
+It lays out the book's pages in what was chosen only once the menu closes.
 Choosing a book opens it where it was left and closes the menu.
 Choosing an entry of the book's table of contents closes the menu and shows the page where the entry begins ([The contents](book-menu.md#the-contents)).
 If there is nothing to show there, as where the entry leads to an empty last chapter, the viewer shows the page that was on the panel before the menu again.
@@ -179,6 +179,7 @@ In that last case, the count lays some text out in another face than Down does, 
 - **After the panel fails, the next press starts it again** ([The panel and the buttons](panel-and-buttons.md)).
   The panel fails when its controller rejects a write or never finishes a refresh, and it then stops its controller.
   The viewer closes the menu, drops the presses that waited and what it had laid out or drawn ahead, and waits for a press.
+  Before it closes the menu, it applies what the reader chose on the Text page while the panel was refreshing, as Back does.
   Whatever its button, the press starts the panel again (`GlyphPanel::StartAgain()`) and shows the page again with a full refresh, as closing the menu does.
   The page is the one that was on its way to the panel or on it; where the menu had changed how pages are laid out, the viewer lays the page out again, and where a book or an entry of the contents was chosen in the menu, it opens that book or goes to that entry.
   A press made while the panel was failing counts as that press, so after a refresh that never ends, the viewer starts the panel again as soon as the panel gives up, 31 seconds after the refresh began.
@@ -669,19 +670,19 @@ The pages are the ones the desktop shows for the same bundle.
   If the viewer still cannot allocate the importer, it shows a note that there is not enough memory.
   The shelf briefly allocates about 8 KB more each time a book is chosen, to check the book's EPUB.
   A page's pictures need about 4.5 KB more the first time the viewer shows one, and about 106 KB more the first time it makes one, and the viewer keeps both ([Page pictures](page-pictures.md)).
-- **Flash**: about 62 KB of the viewer's own code, as compiled for the device, of which the functions of the import ahead are about 4 KB; and besides that:
-  - about 11 KB for its menu's lists and the light's page ([The book viewer's menu](book-menu.md));
+- **Flash**: about 61 KB of the viewer's own code, as compiled for the device, of which the functions of the import ahead are about 4 KB; and besides that:
+  - about 14 KB for its menu's lists and pages ([The book viewer's menu](book-menu.md));
   - about 12 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
   - about 6 KB for importing chapters and making bundles ([The shelf importer](shelf-importer.md));
   - about 8 KB for finding its pages ([The page finder](page-finder.md));
   - about 1 KB for reading the entries of the contents ([The index of the contents](contents-index.md));
   - about 7 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
-  - about 9 KB for the menu, its drawing, the text of a screen and the actions ([Actions and menus](menus.md), [The text of a screen](screen-text.md));
+  - about 11 KB for the menu, its drawing, its controls, the text of a screen and the actions ([Actions and menus](menus.md), [The text of a screen](screen-text.md));
   - about 6 KB for the screen that the device shows while it sleeps ([The sleep drawer](sleep-drawer.md));
   - about 6 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.
 
-  A firmware built with the viewer is about 932 KB.
+  A firmware built with the viewer is about 936 KB.
 - **What a book can do to it**: make it show the book wrongly, and nothing worse.
   A chapter that the importer refused or cut short has a note on the panel that states this (above).
   The viewer logs a chapter that it cannot open or lay out, and skips it.
@@ -826,8 +827,10 @@ The tests of presses while a page is pending check that:
 
 The tests of the menu check that:
 
-- the reader can open each of its lists and choose sizes, typefaces, alignments and books in it, and the viewer lays out the page again with each choice;
-- a typeface that the image lacks is marked as not available, and choosing it is rejected;
+- the reader can open each of its lists and pages and choose sizes, typefaces, alignments and books in them, and the viewer lays out the page again with each choice;
+- where the image has one typeface and one size, the Text page has no other to choose;
+- choices made on the Text page while the panel refreshes are laid out once, when the page is drawn again, and none is lost when the reader leaves the menu or the device goes to sleep before that;
+- the Text page's sample is laid out as a page is, with its lines justified where the reader chose that, and the pages turn as before once it has been;
 - choosing an entry of the contents, with a button or a touch, shows the first page of its chapter or the page about its id, in the size chosen in the same menu, from which pages turn as usual, and the viewer saves the place;
 - the Contents list opens at the entry that titles the page shown, also with the page after drawn ahead, and at the one nearest to the start of the page's chapter where the viewer draws no lines around its pages, and a book without a table of contents has no Contents in the menu;
 - an entry that leads to no document shows the first page of an entry under it, or leaves the menu on the list where there is none;
@@ -842,8 +845,8 @@ The tests of the menu check that:
 - a second swipe that reaches the menu that the first opened does nothing, even one that begins where Back stands;
 - a menu opened with a button has no Back until a touch comes, and the list that the touch opens has it;
 - a touch in the menu chooses what it lands on; a touch made before the panel shows the list that the touch before it opened lands on that list; and Back goes up a list, and from the top closes the menu;
-- a second touch on a size, made before the panel shows the list in that size, leaves the size as the first chose it;
-- the sample below the Size list is in the typeface that the reader chose, as the page is, in a book whose body is in a serif and in one whose body is in a sans;
+- a finger on the Text page's slider chooses the size where it lifts, and each touch on a typeface goes on to the next;
+- the sample on the Text page is in the typeface that the reader chose, as the page is, in a book whose body is in a serif and in one whose body is in a sans;
 - the menu, a chapter's note, the note that a chapter is being prepared, and the plain page, the cover's line and the band for sleep are drawn in their own faces after a chapter that leaves the image holding every face it can;
 - a device without a light has no Light in the menu; on one with a light, Light shows the light's position, its page opens at the light's position as it is, Up, Down and Left step the light at once and draw the page again, and Back returns to the top list;
 - a finger that slides along the light's slider sets the light at each move, and the viewer logs and draws the page only once the finger lifts; a touch on Light in the menu opens the page, with Back for a touch screen;
@@ -888,6 +891,7 @@ The tests of a panel that fails check that:
 - a press made while a refresh never ends starts the panel again as soon as the panel gives up, with no other press;
 - a finger that landed on the top edge of the page while a refresh never ended starts the panel again when it lifts after the panel gave up, and turns no page more;
 - when the panel fails while the menu is open after a choice of size, the next press shows the page laid out at that size, as closing the menu would, and not the menu;
+- when the panel fails to show the Text page after the reader chose a size on it, that size is in force once the menu closes, the next press shows the page in it, and neither the menu nor sleep lays text out again later;
 - a panel that does not start again stays down until a later press starts it;
 - while the panel is down, the viewer saves the place of the page shown when it is due, and Power puts the viewer to sleep;
 - when the panel fails to show the note that a chapter is being imported, the import continues, and the next press shows the chapter's page;

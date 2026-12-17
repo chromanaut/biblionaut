@@ -696,7 +696,7 @@ int DrawImage(const Out& out, std::size_t number, OpenChapter& chapter, const Pa
 
 // Draws the screen `name` as the device shows it, writes it as an image, and
 // prints what was drawn.
-int DrawScreen(const std::string& name, const Options& options) {
+int DrawScreen(const std::string& name, const Options& options, Hyphenator* hyphenator) {
   if (options.imagePath.empty()) {
     std::fprintf(stderr, "error: screen draws an image, so it needs --fonts and --image\n");
     return 1;
@@ -709,6 +709,8 @@ int DrawScreen(const std::string& name, const Options& options) {
                                        .setting = setting.Faces(),
                                        .measure = setting.FaceMeasure(),
                                        .kind = options.kind,
+                                       .justification = options.justification,
+                                       .hyphenator = hyphenator,
                                        .margin = options.margin,
                                        .touch = options.touch,
                                        .light = options.light,
@@ -1127,15 +1129,15 @@ int Run(const std::string& command, const Options& options) {
   if (words.empty()) {
     return 2;
   }
-  if (command == "screen") {
-    return words.size() == 1 ? DrawScreen(words[0], options) : 2;
-  }
   std::string tableBytes;
   Hyphenator table;
   bool failed = false;
   Hyphenator* hyphenator = OpenTable(options, tableBytes, table, failed);
   if (failed) {
     return 1;
+  }
+  if (command == "screen") {
+    return words.size() == 1 ? DrawScreen(words[0], options, hyphenator) : 2;
   }
   OpenBundle opened(words[0]);
   if (!opened.ok) {

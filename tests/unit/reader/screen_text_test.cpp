@@ -12,8 +12,12 @@
 #include "draw/font.h"
 #include "font_image.h"
 #include "hw/plane_panel.h"
+#include "hyphenation/built_in.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
+#include "layout/hyphenator.h"
+#include "layout/line_breaker.h"
+#include "layout/paragraph_setter.h"
 #include "layout/reading_choices.h"
 #include "reader/glyph_panel.h"
 
@@ -73,7 +77,6 @@ struct Fixture {
     }
     image = bn::test::FontImageBytes(faces);
     EXPECT_EQ(fonts.Open(std::span<const std::uint8_t>(image)), bn::draw::FontStatus::kOk);
-    bn::layout::ReadingChoices choices;
     choices.kind = kind;
     choices.size = 20;
     choices.body = body;
@@ -87,6 +90,11 @@ struct Fixture {
     regular = text.StyleAt(20, Weight::kRegular);
   }
 
+  // Has the reader's lines aligned so.
+  void Align(bn::layout::Justification justification) {
+    choices.justification = justification;
+    EXPECT_TRUE(setting.Choose(choices));
+  }
   // The left edges of the glyphs whose pictures stand on the baseline of a line
   // in `style` whose top is `top`, in the order they were placed.
   std::vector<int> LeftsOn(const Style& style, std::int32_t top) const {
@@ -103,6 +111,7 @@ struct Fixture {
   bn::draw::FontImage fonts;
   bn::layout::FaceMeasure measure;
   bn::layout::FaceSetting setting{fonts, measure};
+  bn::layout::ReadingChoices choices;
   SteppingClock clock;
   bn::test::FakeDisplay display;
   bn::hw::PlanePanel planes{display, clock};
@@ -260,6 +269,84 @@ TEST(ScreenText, IsInTheReadersTypefaceWhereTheImageHasNoSans) {
   fixture.text.Place(fixture.panel, "a", fixture.regular, {.left = 0, .right = 400}, 100);
   ASSERT_EQ(fixture.panel.Glyphs().size(), 1U);
   EXPECT_EQ(fixture.panel.Glyphs()[0].height, HeightIn(kSerif, 0, 20));
+}
+
+// ---- A paragraph as a page has it ----
+
+// A setter, and the memory that it works in.
+struct Setter {
+  std::vector<bn::layout::LineBreaker::Node> nodes =
+      std::vector<bn::layout::LineBreaker::Node>(bn::layout::LineBreaker::kUsualNodes);
+  std::vector<bn::layout::ParagraphSetter::Record> records =
+      std::vector<bn::layout::ParagraphSetter::Record>(bn::layout::ParagraphSetter::kUsualRecords);
+  bn::layout::ParagraphSetter setter{nodes, records};
+};
+
+// Letters are 8 wide and 10 apart, and a space moves the pen 5, so "aaaa aaaa"
+// is 85 wide by its glyphs' advances.
+TEST(ScreenText, PlacesAParagraphWithItsLinesAlignedAsTheReaderChose) {
+  using bn::layout::Justification;
+  for (const Justification chosen : {Justification::kRagged, Justification::kAsTheBook, Justification::kJustified}) {
+    Fixture fixture;
+    Setter page;
+    fixture.Align(chosen);
+    const Style style = fixture.text.ReadingStyle();
+    // Two words to a line, with 15 pixels left over, and two short ones on the
+    // last.
+    fixture.text.PlaceParagraph(fixture.panel, "aaaa aaaa aaaa aaaa aa aa", {.setter = &page.setter},
+                                {.left = 50, .right = 150}, 100, 600);
+    const std::int32_t second = chosen == Justification::kJustified ? 110 : 95;
+    const std::vector<int> line = {50, 60, 70, 80, second, second + 10, second + 20, second + 30};
+    EXPECT_EQ(fixture.LeftsOn(style, 100), line);
+    EXPECT_EQ(fixture.LeftsOn(style, 124), line);
+    // Nothing widens the last line.
+    EXPECT_EQ(fixture.LeftsOn(style, 148), (std::vector<int>{50, 60, 75, 85}));
+    EXPECT_EQ(fixture.panel.Glyphs().size(), 20U);
+  }
+}
+
+TEST(ScreenText, BreaksAParagraphsWordsAsAPageDoes) {
+  Fixture fixture;
+  Setter page;
+  bn::layout::Hyphenator hyphenator;
+  ASSERT_EQ(hyphenator.Open(bn::hyphenation::BuiltIn().front().table), bn::layout::HyphenStatus::kOk);
+  const Style style = fixture.text.ReadingStyle();
+  // "hyphenation" is 110 wide: too wide for the room that "a " leaves it, and
+  // for a line of 100.
+  const Room room{.left = 50, .right = 150};
+  fixture.text.PlaceParagraph(fixture.panel, "a hyphenation", {.setter = &page.setter, .hyphenator = &hyphenator}, room,
+                              100, 600);
+  // "a hyphen-" and "ation": each of the two words' letters, and the hyphen.
+  EXPECT_EQ(fixture.LeftsOn(style, 100).size(), 1U + 6U + 1U);
+  EXPECT_EQ(fixture.LeftsOn(style, 124).size(), 5U);
+}
+
+TEST(ScreenText, PlacesAParagraphsLinesAsFarAsTheBottomAndCutsNoneOffAtTheRoomsEdge) {
+  Fixture fixture;
+  Setter page;
+  const Style style = fixture.text.ReadingStyle();
+  // The ellipsis is 12 wide and moves the pen 10, so a line that ends with it is
+  // as wide as the room by its advances, and its picture reaches 2 pixels past
+  // the edge, as it does on a page.
+  const std::string line = "aaaa\xE2\x80\xA6";
+  fixture.text.PlaceParagraph(fixture.panel, line + " " + line + " " + line, {.setter = &page.setter},
+                              {.left = 50, .right = 100}, 100, 147);
+  EXPECT_EQ(fixture.LeftsOn(style, 100), (std::vector<int>{50, 60, 70, 80, 90}));
+  // A second line would end at 148, below the bottom.
+  EXPECT_EQ(fixture.panel.Glyphs().size(), 5U);
+  fixture.panel.Clear();
+  fixture.text.PlaceParagraph(fixture.panel, line + " " + line + " " + line, {.setter = &page.setter},
+                              {.left = 50, .right = 100}, 100, 148);
+  EXPECT_EQ(fixture.panel.Glyphs().size(), 10U);
+}
+
+TEST(ScreenText, PlacesAParagraphInPlainLinesWithNoSetter) {
+  Fixture fixture;
+  fixture.Align(bn::layout::Justification::kJustified);
+  const Style style = fixture.text.ReadingStyle();
+  fixture.text.PlaceParagraph(fixture.panel, "aaaa aaaa aaaa", {}, {.left = 50, .right = 150}, 100, 600);
+  EXPECT_EQ(fixture.LeftsOn(style, 100), (std::vector<int>{50, 60, 70, 80, 95, 105, 115, 125}));
+  EXPECT_EQ(fixture.LeftsOn(style, 124), (std::vector<int>{50, 60, 70, 80}));
 }
 
 }  // namespace

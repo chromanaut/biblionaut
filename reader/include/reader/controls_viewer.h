@@ -28,9 +28,9 @@ namespace bn::reader {
 //   Light     0 to 100, in steps of 5
 //   Warmth    0 to 10, in steps of 1
 //
-// The buttons act on the page as its actions do (reader/actions.h): Up and
-// Right raise the marked slider, Down and Left lower it, and Confirm marks
-// the other. On a touch panel, a finger sets a slider where it lands on its
+// The buttons act on the page as its actions do (reader/actions.h): Right
+// raises the marked slider, Left lowers it, and Up, Down and Confirm mark the
+// other. On a touch panel, a finger sets a slider where it lands on its
 // row and follows the finger as it slides (ControlPage::Finger()). Back, by
 // button or by touch, leaves the page as it is.
 //
@@ -74,8 +74,11 @@ class ControlsViewer final : public Screen {
   ControlsViewer& operator=(const ControlsViewer&) = delete;
 
   // Whether the device has a row of four buttons below the page, which the page
-  // then labels; it does not unless this says so. Call before Start().
-  void UseButtonRow(bool has) noexcept { buttonRow_ = has; }
+  // then labels; it does not unless this says so. Call before Start(). On a
+  // device with the row, Confirm marks the next slider. A device without it
+  // may have no Left or Right, as the Metalio E-Ink 4 Plus has none, so there
+  // Confirm changes the marked slider (ControlPage::Select::kChange).
+  void UseButtonRow(bool has) noexcept;
   bool ButtonRow() const noexcept { return buttonRow_; }
 
   void Start() noexcept override;
@@ -88,7 +91,7 @@ class ControlsViewer final : public Screen {
 
   State CurrentState() const noexcept { return state_; }
   // The sliders, as the buttons and the finger have left them.
-  std::span<const Slider> Sliders() const noexcept { return sliders_; }
+  std::span<const Control> Sliders() const noexcept { return sliders_; }
   // How many pages have been shown, and where the last one drawn put its
   // rows.
   std::size_t Shown() const noexcept { return shown_; }
@@ -131,9 +134,9 @@ class ControlsViewer final : public Screen {
   MenuDrawer drawer_{setting_, measure_};
   GlyphPanel panel_;
 
-  std::array<Slider, 2> sliders_{Slider{.value = 50, .most = 100, .step = 5},
-                                 Slider{.value = 5, .most = 10, .step = 1}};
-  ControlPage page_{sliders_};
+  std::array<Control, 2> sliders_{Control{.value = 50, .most = 100, .step = 5},
+                                  Control{.value = 5, .most = 10, .step = 1}};
+  ControlPage page_{sliders_, ControlPage::Select::kChange};  // As for a device without a row of buttons.
   RowSpots spots_;
   std::array<std::uint16_t, 2> drawn_{};  // The values on the page drawn last.
 };

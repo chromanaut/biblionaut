@@ -18,6 +18,8 @@
 #include "draw/font.h"
 #include "epub/import_reason.h"
 #include "hyphenation/built_in.h"
+#include "layout/chapter_hyphenators.h"
+#include "layout/hyphenator.h"
 #include "layout/reading_choices.h"
 #include "reader/card_paths.h"
 #include "reader/log_line.h"
@@ -528,12 +530,12 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   if (TakeEdgeFinger(event)) {
     return;
   }
-  // The light's page takes each event as it comes, once the panel has shown
-  // the page and no press waits, so that the light follows a finger while
-  // the panel refreshes.
-  if (menu_.LightTakesEvents() && phase_ == Phase::kMenu && waitingCount_ == 0 && !panelDown_) {
+  // A page of controls in the menu takes each event as it comes, once the panel
+  // has shown the page and no press waits, so that a slider follows a finger
+  // while the panel refreshes.
+  if (menu_.TakesEvents() && phase_ == Phase::kMenu && waitingCount_ == 0 && !panelDown_) {
     restSinceUs_ = clock_.NowUs();
-    menu_.TakeLight(event);
+    menu_.TakeEvent(event);
     return;
   }
   const bool touch = event.kind == core::InputEventKind::kTouch;
@@ -1628,7 +1630,9 @@ void BookViewer::BeginSleep() noexcept {
     stream_.SendText("book: sleep abandons the import ahead");
   }
   DropImportAhead();
-  // Where the book was left, before the device sleeps.
+  // Where the book was left, and what the reader last chose on the menu's Text
+  // page, before the device sleeps.
+  menu_.Apply();
   SaveWhereLeft();
   menu_.Close();
   // The device sleeps on the page shown. A press that still waits does nothing,
@@ -3146,7 +3150,16 @@ void BookViewer::ShowMenu() noexcept {
   // The panel keeps none of the page, including its pictures.
   memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
-  menu_.Draw(menuDrawer_, panel_, margin_);
+  ScreenText::PageSetter page;
+  if (menu_.TextOpen()) {
+    // For the page's sample, which is laid out as a book's page is.
+    const std::span<layout::Hyphenator> tables(hyphenators_.get(), hyphenatorCount_);
+    page = {.setter = finder_.LendSetter(),
+            .hyphenator = layout::ChapterHyphenators(tables, BookMenu::kSampleLanguage, BookMenu::kSampleLanguage,
+                                                     std::span<const std::string_view>())
+                              .For(0)};
+  }
+  menu_.Draw(menuDrawer_, panel_, margin_, page);
   panel_.Show(GlyphPanel::Change::kTurn, press_);
   press_ = {};
   menuShown_ = false;
@@ -3190,7 +3203,7 @@ void BookViewer::TakeMenuPresses() noexcept {
 
 void BookViewer::CloseMenu() noexcept {
   phase_ = Phase::kIdle;
-  menu_.CloseLight();
+  menu_.ClosePage();
   stream_.SendText("book: the menu is closed");
   // The viewer opens a chosen book, or goes to a chosen entry of the contents.
   // Otherwise the press that closed the menu requests the page shown before the
@@ -3231,7 +3244,8 @@ bool BookViewer::MenuChooseKind(draw::FaceRole kind) noexcept {
   choices_.kind = kind;
   if (choices_.kind != was && !ChooseSetting()) {
     // The image has no face of that kind to lay out text in: the viewer
-    // restores the face setting as it was, and the list stays.
+    // restores the face setting as it was, and the Text page shows the
+    // typeface in force again (BookMenu::Apply()).
     choices_.kind = was;
     static_cast<void>(Choose());
     LogLine line;
@@ -3383,7 +3397,11 @@ void BookViewer::PanelFailed() noexcept {
   }
   // The menu closes as Back closes it, which requests the page again, laid
   // out again where the menu changed how pages are laid out (CloseMenu()).
+  // As Back does, it first passes on what the reader chose on the Text page
+  // while the panel refreshed (BookMenu::Apply()). The panel draws nothing
+  // now, so the viewer may release the faces of the previous choice.
   if (menu_.IsOpen()) {
+    menu_.Apply();
     menu_.Close();
     CloseMenu();
   }

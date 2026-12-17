@@ -15,9 +15,9 @@ namespace {
 using bn::core::InputEvent;
 using bn::core::InputEventKind;
 using bn::reader::Action;
+using bn::reader::Control;
 using bn::reader::ControlPage;
 using bn::reader::RowSpots;
-using bn::reader::Slider;
 using Result = ControlPage::Result;
 
 // A page 400 pixels wide with Back, its title bar down to 50, and two rows:
@@ -83,48 +83,105 @@ TEST(RowSpots, ReadsTheNearestValueAlongATrackAndItsEndsBeyondIt) {
   EXPECT_EQ(spots.ValueAt(2, 300, 10), 0);
 }
 
-TEST(ControlPage, ButtonsRaiseAndLowerTheMarkedSliderByItsStepWithinItsEnds) {
-  std::array<Slider, 2> sliders{Slider{.value = 50, .most = 100, .step = 5}, Slider{.value = 1, .most = 3, .step = 1}};
+TEST(ControlPage, MarksTheRowAboveOrBelowAndChangesTheMarkedOneByItsStepWithinItsEnds) {
+  std::array<Control, 2> sliders{Control{.value = 50, .most = 100, .step = 5},
+                                 Control{.value = 1, .most = 3, .step = 1}};
   ControlPage page(sliders);
   EXPECT_EQ(page.Mark(), 0U);
-  EXPECT_EQ(page.Act(Action::kPrevious), Result::kChanged);  // Up.
-  EXPECT_EQ(sliders[0].value, 55);
   EXPECT_EQ(page.Act(Action::kNextChapter), Result::kChanged);  // Right.
-  EXPECT_EQ(sliders[0].value, 60);
-  EXPECT_EQ(page.Act(Action::kNext), Result::kChanged);             // Down.
+  EXPECT_EQ(sliders[0].value, 55);
   EXPECT_EQ(page.Act(Action::kPreviousChapter), Result::kChanged);  // Left.
-  EXPECT_EQ(sliders[0].value, 50);
-  // Select marks the other slider, and the buttons act on it.
-  EXPECT_EQ(page.Act(Action::kSelect), Result::kMarked);
+  EXPECT_EQ(page.Act(Action::kPreviousChapter), Result::kChanged);
+  EXPECT_EQ(sliders[0].value, 45);
+  // Down, up and select mark another, around the page, and change nothing.
+  EXPECT_EQ(page.Act(Action::kNext), Result::kMarked);
   EXPECT_EQ(page.Mark(), 1U);
-  EXPECT_EQ(page.Act(Action::kNext), Result::kChanged);
-  EXPECT_EQ(page.Act(Action::kNext), Result::kNothing);  // At 0.
-  EXPECT_EQ(sliders[1].value, 0);
-  for (int press = 0; press < 5; ++press) {
-    static_cast<void>(page.Act(Action::kPrevious));
-  }
-  EXPECT_EQ(sliders[1].value, 3);
-  EXPECT_EQ(sliders[0].value, 50);
-  // It wraps around.
+  EXPECT_EQ(page.Act(Action::kNext), Result::kMarked);
+  EXPECT_EQ(page.Mark(), 0U);
+  EXPECT_EQ(page.Act(Action::kPrevious), Result::kMarked);
+  EXPECT_EQ(page.Mark(), 1U);
   EXPECT_EQ(page.Act(Action::kSelect), Result::kMarked);
   EXPECT_EQ(page.Mark(), 0U);
+  EXPECT_EQ(sliders[0].value, 45);
+  EXPECT_EQ(sliders[1].value, 1);
+  // The buttons act on the marked one, up to its ends.
+  EXPECT_EQ(page.Act(Action::kSelect), Result::kMarked);
+  EXPECT_EQ(page.Act(Action::kPreviousChapter), Result::kChanged);
+  EXPECT_EQ(page.Act(Action::kPreviousChapter), Result::kNothing);  // At 0.
+  for (int press = 0; press < 5; ++press) {
+    static_cast<void>(page.Act(Action::kNextChapter));
+  }
+  EXPECT_EQ(sliders[1].value, 3);
+  EXPECT_EQ(sliders[0].value, 45);
   EXPECT_EQ(page.Act(Action::kNone), Result::kNothing);
   EXPECT_EQ(page.Act(Action::kBack), Result::kLeft);
   EXPECT_EQ(page.Act(Action::kMenu), Result::kLeft);
 }
 
-TEST(ControlPage, AStepPastAnEndStopsAtIt) {
-  std::array<Slider, 1> sliders{Slider{.value = 97, .most = 100, .step = 5}};
+TEST(ControlPage, RaisesAndLowersASingleControlWithUpAndDownToo) {
+  std::array<Control, 1> sliders{Control{.value = 92, .most = 100, .step = 5}};
   ControlPage page(sliders);
+  EXPECT_EQ(page.Act(Action::kNext), Result::kChanged);      // Down.
+  EXPECT_EQ(page.Act(Action::kPrevious), Result::kChanged);  // Up.
+  EXPECT_EQ(sliders[0].value, 92);
+  EXPECT_EQ(page.Act(Action::kPrevious), Result::kChanged);
+  // A step past an end stops at it.
   EXPECT_EQ(page.Act(Action::kPrevious), Result::kChanged);
   EXPECT_EQ(sliders[0].value, 100);
   EXPECT_EQ(page.Act(Action::kPrevious), Result::kNothing);
-  // A single slider has no other to mark.
+  // It has no other to mark.
   EXPECT_EQ(page.Act(Action::kSelect), Result::kNothing);
 }
 
+TEST(ControlPage, GoesAroundAnOptionsChoicesAndChoosesTheNextWhereAFingerLands) {
+  std::array<Control, 2> controls{Control{.value = 5, .most = 10},
+                                  Control{.value = 0, .most = 2, .kind = Control::Kind::kOption}};
+  ControlPage page(controls);
+  EXPECT_EQ(page.Act(Action::kNext), Result::kMarked);
+  EXPECT_EQ(page.Act(Action::kPreviousChapter), Result::kChanged);
+  EXPECT_EQ(controls[1].value, 2);
+  EXPECT_EQ(page.Act(Action::kNextChapter), Result::kChanged);
+  EXPECT_EQ(controls[1].value, 0);
+  EXPECT_EQ(page.Act(Action::kNextChapter), Result::kChanged);
+  EXPECT_EQ(controls[1].value, 1);
+  // A finger anywhere on its row goes one on, and its moves and its lift do
+  // nothing more.
+  EXPECT_EQ(page.Act(Action::kPrevious), Result::kMarked);
+  const RowSpots spots = TwoRows();
+  EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 20, 200, spots), Result::kChanged);
+  EXPECT_EQ(page.Mark(), 1U);
+  EXPECT_EQ(page.Held(), std::nullopt);
+  EXPECT_EQ(controls[1].value, 2);
+  EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchMove), 300, 200, spots), Result::kNothing);
+  EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchLift), 300, 200, spots), Result::kNothing);
+  EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 390, 200, spots), Result::kChanged);
+  EXPECT_EQ(controls[1].value, 0);
+  // An option with a single choice has no other.
+  controls[1].most = 0;
+  EXPECT_EQ(page.Act(Action::kNextChapter), Result::kNothing);
+  EXPECT_EQ(page.Act(Action::kPreviousChapter), Result::kNothing);
+  EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 390, 200, spots), Result::kNothing);
+}
+
+TEST(ControlPage, ChangesTheMarkedControlAtSelectWhereItIsAskedToAroundItsEnds) {
+  std::array<Control, 2> controls{Control{.value = 92, .most = 100, .step = 5},
+                                  Control{.value = 2, .most = 2, .kind = Control::Kind::kOption}};
+  ControlPage page(controls, ControlPage::Select::kChange);
+  EXPECT_EQ(page.Act(Action::kSelect), Result::kChanged);
+  EXPECT_EQ(page.Act(Action::kSelect), Result::kChanged);
+  EXPECT_EQ(controls[0].value, 100);
+  // A slider too begins again, since the device may have no button to lower it.
+  EXPECT_EQ(page.Act(Action::kSelect), Result::kChanged);
+  EXPECT_EQ(controls[0].value, 0);
+  EXPECT_EQ(page.Mark(), 0U);
+  EXPECT_EQ(page.Act(Action::kNext), Result::kMarked);
+  EXPECT_EQ(page.Act(Action::kSelect), Result::kChanged);
+  EXPECT_EQ(controls[1].value, 0);
+}
+
 TEST(ControlPage, AFingerSetsTheSliderItLandsOnAndFollowsItUntilItLifts) {
-  std::array<Slider, 2> sliders{Slider{.value = 0, .most = 10, .step = 1}, Slider{.value = 5, .most = 10, .step = 1}};
+  std::array<Control, 2> sliders{Control{.value = 0, .most = 10, .step = 1},
+                                 Control{.value = 5, .most = 10, .step = 1}};
   ControlPage page(sliders);
   const RowSpots spots = TwoRows();
   // It lands on the second row, a quarter of the way along: that slider is
@@ -150,7 +207,8 @@ TEST(ControlPage, AFingerSetsTheSliderItLandsOnAndFollowsItUntilItLifts) {
 }
 
 TEST(ControlPage, AFingerOnTheSliderAlreadyAtItsPlaceMarksItAndChangesNothing) {
-  std::array<Slider, 2> sliders{Slider{.value = 0, .most = 10, .step = 1}, Slider{.value = 5, .most = 10, .step = 1}};
+  std::array<Control, 2> sliders{Control{.value = 0, .most = 10, .step = 1},
+                                 Control{.value = 5, .most = 10, .step = 1}};
   ControlPage page(sliders);
   const RowSpots spots = TwoRows();
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 200, 200, spots), Result::kMarked);
@@ -159,7 +217,7 @@ TEST(ControlPage, AFingerOnTheSliderAlreadyAtItsPlaceMarksItAndChangesNothing) {
 }
 
 TEST(ControlPage, AFingerOnBackLeavesThePageAndOneElsewhereDoesNothing) {
-  std::array<Slider, 1> sliders{Slider{.value = 5, .most = 10, .step = 1}};
+  std::array<Control, 1> sliders{Control{.value = 5, .most = 10, .step = 1}};
   ControlPage page(sliders);
   RowSpots spots = TwoRows();
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 300, 20, spots), Result::kLeft);
@@ -178,10 +236,10 @@ TEST(ControlPage, AFingerOnBackLeavesThePageAndOneElsewhereDoesNothing) {
   EXPECT_EQ(sliders[0].value, 5);
 }
 
-TEST(ControlPage, UsesAtMostItsMostSliders) {
-  std::array<Slider, ControlPage::kMostSliders + 2> sliders{};
+TEST(ControlPage, UsesAtMostItsMostControls) {
+  std::array<Control, ControlPage::kMostControls + 2> sliders{};
   const ControlPage page(sliders);
-  EXPECT_EQ(page.Sliders().size(), ControlPage::kMostSliders);
+  EXPECT_EQ(page.Controls().size(), ControlPage::kMostControls);
 }
 
 }  // namespace

@@ -7,6 +7,8 @@
 #include "image_panel.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
+#include "layout/hyphenator.h"
+#include "layout/reading_choices.h"
 
 // The reader's screens drawn as a device draws them, for bn-pages screen:
 // the book viewer's menu and its light's page, a page of controls, a note,
@@ -21,8 +23,10 @@
 namespace bn::tools {
 
 // What a screen is drawn with. `fonts` holds the faces that `setting` and
-// `measure` lay out its text in, in the typeface `kind`, and the screen's
-// edges are `margin` in from the panel's. With `touch`, the screen is drawn
+// `measure` lay out its text in, in the typeface `kind`, the reader has chosen
+// `justification` for a book's lines, `hyphenator` breaks the words of a sample of
+// text, if it is not null, and the screen's edges are `margin` in from the
+// panel's. With `touch`, the screen is drawn
 // as it is once a finger has touched the panel; with `light`, the menu has the
 // light; and with `buttonRow`, the screen labels the buttons below the page.
 struct ScreenSource {
@@ -30,6 +34,8 @@ struct ScreenSource {
   layout::FaceSetting& setting;
   layout::FaceMeasure& measure;
   draw::FaceRole kind = draw::FaceRole::kSerif;
+  layout::Justification justification = layout::Justification::kAsTheBook;
+  layout::Hyphenator* hyphenator = nullptr;
   std::uint16_t margin = 0;
   bool touch = false;
   bool light = false;

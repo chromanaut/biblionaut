@@ -176,6 +176,10 @@ class PageFinder final {
   // the image beside them. That abandons what the pager has under way and what
   // was laid out ahead, and the finder lays out the next page anew.
   void MakeRoomForScreen() noexcept;
+  // The paragraph setter, for a paragraph of a screen's own, or null once Stop()
+  // has freed it. That abandons the same work, which is in the setter. The finder
+  // has it back once the paragraph is finished.
+  layout::ParagraphSetter* LendSetter() noexcept;
 
   // Begins the search for the page of `goal`, or for the page that begins where
   // the book was left, `place`. The finder finds that place in its chapter as

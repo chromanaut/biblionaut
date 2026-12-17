@@ -113,10 +113,6 @@ class MenuSource {
   virtual MenuText MenuTextAt(std::uint16_t list, std::size_t index) const = 0;
   // What select does to the list's items, for the hint over its button.
   virtual std::string_view MenuVerb(std::uint16_t /*list*/) const { return "Choose"; }
-  // A paragraph that the drawer places below the list's items, such as a
-  // sample of text in the size that the list chooses, or nothing. The text
-  // stays valid while the menu is drawn.
-  virtual std::string_view MenuSample(std::uint16_t /*list*/) const { return {}; }
   // Acts on a chosen option or action.
   virtual MenuAfter MenuChoose(std::uint16_t list, std::size_t index) = 0;
 

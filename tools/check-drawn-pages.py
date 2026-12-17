@@ -98,15 +98,16 @@ class Screen:
     device: str
     margin: int
     size: int
+    justify: str | None = None  # For a screen that shows the alignment that the reader chose.
 
 
 # The reader's screens, each on a device and at a size that the others have
 # less of. The T5 has a touch panel, so its lists have Back and a foot, and a
 # front light.
 SCREENS = (
-    Screen("menu", "x4", 8, 30),
+    Screen("menu", "x4", 8, 30, "ragged"),
     Screen("menu-contents", "x4", 8, 30),
-    Screen("menu-sizes", "x4", 8, 30),
+    Screen("menu-text", "x4", 8, 30, "justified"),
     Screen("menu-books", "t5", 8, 34),
     Screen("menu-light", "t5", 8, 30),
     Screen("controls", "x3", 24, 26),
@@ -201,8 +202,9 @@ def draw(tools: dict[str, Path], work: Path) -> dict[str, list[str]]:
     for screen in SCREENS:
         name = f"screen-{screen.name}"
         where = ["--device", screen.device, "--margin", str(screen.margin), "--size", str(screen.size)]
-        said = run(work, tools["pages"], "screen", screen.name, "--fonts", "screens.bnfn", *where, "--image",
-                   f"{name}.png", "--glyphs")
+        where += ["--justify", screen.justify] if screen.justify else []
+        said = run(work, tools["pages"], "screen", screen.name, "--fonts", "screens.bnfn", "--table", tools["table"],
+                   *where, "--image", f"{name}.png", "--glyphs")
         drawn[name] = [f"screen {screen.name} {' '.join(where)}", *said]
     return drawn
 

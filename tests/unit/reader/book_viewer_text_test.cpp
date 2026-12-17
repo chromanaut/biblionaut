@@ -245,16 +245,16 @@ TEST(BookViewer, JustifiesLinesAsChosenInTheMenuAndOpensTheBookChosenThere) {
 
   // As the book specifies: the viewer draws the same page again once the menu
   // is closed.
-  ASSERT_TRUE(fixture.Choose({"Alignment", "As in the book"}));
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "As in the book"));
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
   EXPECT_EQ(fixture.viewer->Book(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), spread);
   EXPECT_TRUE(fixture.Said("book: lines justified: as in the book"));
-  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "Justified"));
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
   EXPECT_TRUE(fixture.Said("book: lines justified: justified"));
-  ASSERT_TRUE(fixture.Choose({"Alignment", "Left"}));
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "Left"));
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
   EXPECT_TRUE(fixture.Said("book: lines justified: ragged"));
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), ragged);
@@ -955,14 +955,14 @@ TEST(BookViewer, DrawsTheMenusSampleInTheTypefaceTheReaderChoseWhateverTheBooksB
       return found;
     };
     for (const bool sans : {false, true}) {
-      ASSERT_TRUE(fixture.Choose({"Font", "Typeface", sans ? "Sans" : "Serif"}));
+      ASSERT_TRUE(fixture.ChooseText("Typeface", sans ? "Sans" : "Serif"));
       const std::uint8_t chosen = sans ? kSans : kSerif;
       const std::uint8_t other = sans ? kSerif : kSans;
       // The page's text, which is in the book's body class, is in the typeface
-      // chosen, and so is the sample below the Size list.
+      // chosen, and so is the sample on the Text page.
       EXPECT_GT(lettersIn(chosen), 0U);
       EXPECT_EQ(lettersIn(other), 0U);
-      ASSERT_TRUE(fixture.Choose({"Font", "Size"}, true));
+      ASSERT_TRUE(fixture.Choose({"Text"}, true));
       EXPECT_GT(lettersIn(chosen), 0U) << fixture.AllLines();
       EXPECT_EQ(lettersIn(other), 0U) << fixture.AllLines();
       while (fixture.viewer->MenuOpen()) {

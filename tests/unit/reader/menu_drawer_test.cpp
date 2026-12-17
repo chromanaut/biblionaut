@@ -18,13 +18,13 @@
 #include "hw/plane_panel.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
-#include "reader/actions.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "reader/row_spots.h"
 
 namespace {
 
+using bn::reader::Control;
 using bn::reader::Menu;
 using bn::reader::MenuAfter;
 using bn::reader::MenuDrawer;
@@ -32,7 +32,6 @@ using bn::reader::MenuItem;
 using bn::reader::MenuTap;
 using bn::reader::MenuText;
 using bn::reader::RowSpots;
-using bn::reader::Slider;
 using Frame = MenuDrawer::Frame;
 using Placed = bn::reader::GlyphPanel::Placed;
 
@@ -46,15 +45,12 @@ class SteppingClock final : public bn::core::Clock {
   std::uint64_t now = 0;
 };
 
-// One list of items with the given texts, titled `title`, and with `sample`
-// below them. Each is an option, and the one at `current` is in force.
+// One list of items with the given texts, titled `title`. Each is an option, and the one at `current` is in force.
 class ListSource final : public bn::reader::MenuSource {
  public:
-  ListSource(std::string title, std::vector<MenuText> texts, std::string sample = "")
-      : title_(std::move(title)), texts_(std::move(texts)), sample_(std::move(sample)) {}
+  ListSource(std::string title, std::vector<MenuText> texts) : title_(std::move(title)), texts_(std::move(texts)) {}
   // `count` items labeled with their numbers.
-  ListSource(std::string title, std::size_t count, std::string sample = "")
-      : ListSource(std::move(title), std::vector<MenuText>(count), std::move(sample)) {
+  ListSource(std::string title, std::size_t count) : ListSource(std::move(title), std::vector<MenuText>(count)) {
     for (std::size_t index = 0; index < count; ++index) {
       texts_[index].label = "item" + std::to_string(index);
     }
@@ -67,7 +63,6 @@ class ListSource final : public bn::reader::MenuSource {
   }
   MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override { return texts_[index]; }
   std::string_view MenuVerb(std::uint16_t /*list*/) const override { return "Pick"; }
-  std::string_view MenuSample(std::uint16_t /*list*/) const override { return sample_; }
   MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override { return MenuAfter::kStay; }
 
   std::size_t current = 0;
@@ -75,7 +70,6 @@ class ListSource final : public bn::reader::MenuSource {
  private:
   std::string title_;
   std::vector<MenuText> texts_;
-  std::string sample_;
 };
 
 // A sample of `words` words of nine characters each. A word reaches 88 pixels
@@ -444,16 +438,16 @@ TEST(MenuDrawer, TurnsALongListsPagesAtItsFootForAFinger) {
   EXPECT_EQ(spots.At(100, footTop).index, 11U);
 }
 
-TEST(MenuDrawer, DrawsAListsSampleBelowItsRowsInAsManyLinesAsFit) {
+TEST(MenuDrawer, DrawsASampleBelowAPagesRowsInAsManyLinesAsFit) {
   Fixture fixture;
-  ListSource source("Size", 4, SampleOf(60));
-  Menu menu(source);
-  menu.Open(0);
+  const std::string words = SampleOf(60);
+  const std::vector<MenuDrawer::Row> rows(4, MenuDrawer::Row{.label = "A", .value = "b"});
   // The rows end at 219, and the sample's first line begins a line lower, at
   // 243. Its lines go on, 24 apart, to the last that ends 9 above the bottom,
   // the fourteenth.
-  const MenuDrawer::Spots spots = fixture.Draw(menu);
-  EXPECT_EQ(spots.parts.rows[3].bottom, 219);
+  const RowSpots spots =
+      fixture.drawer.DrawRows("Text", rows, 0, fixture.panel, Fixture::kMargin, {}, {}, {.text = words});
+  EXPECT_EQ(spots.rows[3].bottom, 219);
   EXPECT_TRUE(fixture.TextBetween(219, 243).empty());
   for (std::int32_t line = 0; line < 14; ++line) {
     const std::int32_t top = 243 + (line * 24);
@@ -461,16 +455,23 @@ TEST(MenuDrawer, DrawsAListsSampleBelowItsRowsInAsManyLinesAsFit) {
   }
   EXPECT_TRUE(fixture.TextBetween(579, 600).empty());
   // A tap on the sample lands on nothing.
-  EXPECT_EQ(spots.At(200, 300).kind, MenuTap::Kind::kNothing);
-  // A list of several pages has none, even on its last page, which has room.
-  ListSource longer("Size", 30, SampleOf(60));
-  Menu pages(longer);
-  pages.Open(0);
-  EXPECT_EQ(pages.Act(bn::reader::Action::kPrevious), Menu::Result::kMoved);
-  const MenuDrawer::Spots last = fixture.Draw(pages);
-  const std::int32_t rowsEnd = last.parts.rows.at(last.parts.count - 1).bottom;
-  ASSERT_LT(rowsEnd, Fixture::kHeight - Fixture::kFoot - 48);
-  EXPECT_TRUE(fixture.TextBetween(rowsEnd, Fixture::kHeight - Fixture::kFoot).empty());
+  EXPECT_EQ(spots.At(200, 300).part, RowSpots::Part::kNothing);
+  // The buttons' hints take their room from it.
+  static_cast<void>(
+      fixture.drawer.DrawRows("Text", rows, 0, fixture.panel, Fixture::kMargin, {.hints = true}, {}, {.text = words}));
+  EXPECT_TRUE(fixture.TextBetween(555, 600).empty());
+  EXPECT_FALSE(fixture.TextBetween(507, 555).empty());
+}
+
+TEST(MenuDrawer, DrawsNoTrackInARowWithAnOption) {
+  Fixture fixture;
+  const std::array<MenuDrawer::Row, 1> rows = {MenuDrawer::Row{
+      .label = "Typeface", .value = "Serif", .control = Control{.most = 1, .kind = Control::Kind::kOption}}};
+  const RowSpots spots = fixture.drawer.DrawRows("Text", rows, 0, fixture.panel, Fixture::kMargin, {.mark = false});
+  EXPECT_EQ(spots.rows[0].bottom - spots.rows[0].top, Fixture::kRow);
+  for (const Placed& placed : fixture.panel.Glyphs()) {
+    EXPECT_TRUE(placed.kind == Placed::Kind::kGlyph || placed.width > 20) << placed.x;
+  }
 }
 
 // A row with a slider is 67 tall: its line of text, a third of a line, and the
@@ -479,8 +480,8 @@ TEST(MenuDrawer, DrawsAListsSampleBelowItsRowsInAsManyLinesAsFit) {
 TEST(MenuDrawer, DrawsASliderUnderItsLabelWithItsKnobOnTheValue) {
   Fixture fixture;
   const std::array<MenuDrawer::Row, 3> rows = {
-      MenuDrawer::Row{.label = "Light", .value = "50", .slider = Slider{.value = 50, .most = 100, .step = 5}},
-      MenuDrawer::Row{.label = "Warmth", .value = "10", .slider = Slider{.value = 10, .most = 10, .step = 1}},
+      MenuDrawer::Row{.label = "Light", .value = "50", .control = Control{.value = 50, .most = 100, .step = 5}},
+      MenuDrawer::Row{.label = "Warmth", .value = "10", .control = Control{.value = 10, .most = 10, .step = 1}},
       MenuDrawer::Row{.label = "Reset"}};
   const RowSpots spots = fixture.drawer.DrawRows("Controls", rows, 1, fixture.panel, Fixture::kMargin, {.touch = true});
   EXPECT_TRUE(spots.back);
@@ -507,7 +508,7 @@ TEST(MenuDrawer, DrawsASliderUnderItsLabelWithItsKnobOnTheValue) {
 
 TEST(MenuDrawer, LeavesOutARowThatWouldNotFitOnThePage) {
   const std::vector<MenuDrawer::Row> rows(
-      3, MenuDrawer::Row{.label = "A", .value = "1", .slider = Slider{.value = 1, .most = 1, .step = 1}});
+      3, MenuDrawer::Row{.label = "A", .value = "1", .control = Control{.value = 1, .most = 1, .step = 1}});
   Fixture roomy(Fixture::kRowsTop + (3 * 67));
   EXPECT_EQ(roomy.drawer.DrawRows("Controls", rows, 0, roomy.panel, Fixture::kMargin, {}).count, 3U);
   Fixture tight(Fixture::kRowsTop + (3 * 67) - 1);
@@ -517,10 +518,11 @@ TEST(MenuDrawer, LeavesOutARowThatWouldNotFitOnThePage) {
     EXPECT_LT(glyph.y, spots.rows[1].bottom) << glyph.x;
   }
   // The hints take their room from the rows.
-  EXPECT_EQ(roomy.drawer
-                .DrawRows("Controls", rows, 0, roomy.panel, Fixture::kMargin, {.hints = true}, MenuDrawer::kSliderHints)
-                .count,
-            2U);
+  EXPECT_EQ(
+      roomy.drawer
+          .DrawRows("Controls", rows, 0, roomy.panel, Fixture::kMargin, {.hints = true}, MenuDrawer::kControlHints)
+          .count,
+      2U);
 }
 
 }  // namespace

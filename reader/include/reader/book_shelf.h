@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -87,10 +88,12 @@ class BookShelf final {
   BookShelf(const BookShelf&) = delete;
   BookShelf& operator=(const BookShelf&) = delete;
 
-  // Lists the books and returns kOk. If opening or reading the folder fails,
-  // the shelf discards all names and returns the storage error, including
-  // kAbsent for a missing card and kNotFound for a missing folder.
-  core::StorageStatus List() noexcept;
+  // Opens the folder on the first call and reads at most one entry per call.
+  // Returns nothing while the listing continues. At the end it closes the
+  // folder and returns kOk or the storage error. Only a complete listing
+  // publishes names. CancelList() closes the folder and discards the work.
+  [[nodiscard]] std::optional<core::StorageStatus> ListStep() noexcept;
+  void CancelList() noexcept;
   // The names of the books' EPUBs, in the order the shelf lists them; which
   // book is open, and its EPUB's name; the path of its EPUB; and the path of
   // its bundle.
@@ -192,6 +195,9 @@ class BookShelf final {
   core::TraceStream& stream_;
 
   // The books, and the book that is open.
+  core::DirectoryHandle directory_ = core::kNoDirectory;
+  bool moreBooks_ = false;
+  std::vector<std::string> pendingNames_;
   std::vector<std::string> names_;
   std::size_t book_ = 0;
   // Whether the book is being opened; why it must be rebuilt, if it must;

@@ -50,7 +50,8 @@ struct Fixture {
     EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
     EXPECT_EQ(storage.MakeDirectory("/books"), bn::core::StorageStatus::kOk);
     storage.Put(std::string(kEpub), bn::test::Epub(bn::test::BookOfChapters(chapters, lines)));
-    shelf.List();
+    EXPECT_FALSE(shelf.ListStep());
+    EXPECT_EQ(shelf.ListStep(), bn::core::StorageStatus::kOk);
   }
 
   // Has the book importer make the book's bundle, with none of its chapters

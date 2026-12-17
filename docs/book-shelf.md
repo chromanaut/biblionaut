@@ -7,8 +7,12 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
 
 - **The books** are the EPUBs at the top of `/books` (files whose names end in `.epub`, in any case), in the order of their names, 64 at most.
   If the folder holds more, the shelf lists the first 64 in that order, whatever order the card lists its files in, and logs that it left some out.
-  If the card is absent, the folder is missing or a read fails, `List()` returns the storage error and the shelf lists no books.
-  If a read fails partway through the folder, the shelf closes the directory and discards the names it already read.
+  The first call to `ListStep()` opens the folder.
+  Each call asks storage for at most one entry, even when the shelf skips that entry.
+  While the listing continues, `ListStep()` returns no status and `Names()` stays empty.
+  At the end of the folder the shelf closes the directory, publishes the sorted names and returns `kOk`.
+  If the card is absent, the folder is missing or a read fails, `ListStep()` returns the storage error and the shelf lists no books.
+  A read failure, a call to `CancelList()` or destruction of the shelf closes an open directory and discards the incomplete list.
   The shelf skips any name that begins with a dot, such as the `._` files a Mac writes beside each file it copies to a card, every other file, and the folders in `/books`.
 - **A book's bundle** is in the reader's hidden folder, `/.biblionaut/bundles`, under a name that `BundleName()` (`reader/card_paths.h`) makes from the EPUB's path: the start of the EPUB's name, cut to 64 bytes between two characters, a tilde, the CRC-32 of the path with A to Z in lower case, and `.bundle`.
   A card treats names that differ only in case as the same, so the checksum ignores case too, and two EPUBs of the same name in two folders have different bundles.
@@ -67,6 +71,7 @@ Its unit tests write EPUBs, bundles and other files onto a simulated card, and c
 
 - that the shelf lists the EPUBs in the order of their names, whatever the case of their `.epub`, and skips hidden files, other files and folders;
 - that the shelf lists no more than 64 books, the first 64 by name whatever order the folder lists its files in;
+- that names appear only after the last entry and destroying the shelf closes an unfinished listing;
 - that a failed read before or after the first entry closes the directory, leaves no names and allows a fresh listing;
 - that the shelf finds a book's bundle under the name made from the EPUB's path, and reports that the bundle needs to be built when there is none;
 - that the shelf reports an EPUB whose path is too long for the card, and still opens the other books;

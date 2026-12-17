@@ -45,6 +45,11 @@ TEST(BookViewer, StartsInTheBookSizeTypefaceAndAlignmentThatItKeptInItsSettings)
   EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
   ASSERT_TRUE(fixture.storage.Has(std::string(bn::reader::kSettingsPath)));
 
+  // The saved book comes after the first turn of the listing.
+  for (int i = 0; i < 20; ++i) {
+    fixture.storage.Put("/books/extra" + std::to_string(i) + ".txt", {1});
+  }
+  fixture.storage.listBackwards = true;
   fixture.StartAgain();
   EXPECT_TRUE(fixture.Said("book: its settings are read: size 1 of the image's, the sans, justified"))
       << fixture.AllLines();

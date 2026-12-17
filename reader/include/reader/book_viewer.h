@@ -621,6 +621,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
  private:
   enum class Phase : std::uint8_t {
     kIdle,
+    kListing,      // The shelf is listing the books at startup or after a retry.
     kOpeningBook,  // The viewer is opening the bundle.
     kSeeking,      // The finder is finding and opening a chapter.
     kPaging,       // The pager is choosing the page.
@@ -688,6 +689,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Down, Left after Right).
   static bool OtherWay(Asked asked, Asked before) noexcept;
 
+  // Read at most this many entries per turn, including hidden files and folders.
+  static constexpr std::size_t kListEntries = 16;
+  void ListBooks(std::uint64_t until) noexcept;
+  void RetryBook() noexcept;
   void OpenBook(std::size_t index) noexcept;
   // The bundle is open, or failed to open.
   void BookOpened() noexcept;
@@ -729,8 +734,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // position `kept` holds, if it holds one. Returns false if the image has
   // no face to lay out text in.
   bool ChooseKept(const std::optional<ReaderSettings>& kept) noexcept;
-  // The book that `kept` names among the books listed, or the first.
-  std::size_t KeptBook(const std::optional<ReaderSettings>& kept) const;
+  // The book the settings name among the books listed, or the first.
+  std::size_t KeptBook() const;
   // Passes the reading choices to the face setting, with the page's text as
   // high as the lines above and below it leave room for. Returns false if
   // the image has no face to lay out text in.

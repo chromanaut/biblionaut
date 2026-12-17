@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <expected>
 #include <new>
+#include <optional>
 
 #include "epub/zip.h"
 #include "reader/card_paths.h"
@@ -56,45 +57,54 @@ struct BookShelf::EpubCheck {
 BookShelf::BookShelf(core::Storage& storage, core::Clock& clock, core::TraceStream& stream) noexcept
     : storage_(storage), clock_(clock), stream_(stream) {}
 
-BookShelf::~BookShelf() = default;
+BookShelf::~BookShelf() { CancelList(); }
 
-core::StorageStatus BookShelf::List() noexcept {
-  names_.clear();
-  core::DirectoryHandle directory = core::kNoDirectory;
-  if (const core::StorageStatus opened = storage_.OpenDirectory(kFolder, directory);
-      opened != core::StorageStatus::kOk) {
-    return opened;
+void BookShelf::CancelList() noexcept {
+  if (directory_ != core::kNoDirectory) {
+    storage_.CloseDirectory(directory_);
+    directory_ = core::kNoDirectory;
+    pendingNames_.clear();
   }
-  bool more = false;  // The folder holds more EPUBs than the shelf keeps.
+}
+
+std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
+  if (directory_ == core::kNoDirectory) {
+    if (!names_.empty()) {
+      pendingNames_.swap(names_);  // Reuse the previous listing's space.
+      pendingNames_.clear();
+    }
+    moreBooks_ = false;
+    core::DirectoryHandle directory = core::kNoDirectory;
+    const core::StorageStatus opened = storage_.OpenDirectory(kFolder, directory);
+    if (opened != core::StorageStatus::kOk) {
+      return opened;
+    }
+    directory_ = directory;
+  }
   std::array<char, kLongestName + 1> name{};
   std::size_t length = 0;
   core::FileInfo info;
-  for (;;) {
-    const core::StorageStatus status = storage_.NextInDirectory(directory, name, length, info);
-    if (status != core::StorageStatus::kOk || length == 0) {
-      storage_.CloseDirectory(directory);
-      if (status != core::StorageStatus::kOk) {
-        names_.clear();
-        return status;
-      }
-      break;
-    }
-    const std::string_view found(name.data(), std::min(length, name.size()));
-    // A name that begins with a dot is hidden, as are the `._` files a Mac
-    // writes beside each file it copies to a card.
-    if (info.isDirectory || !IsBookName(found)) {
-      continue;
-    }
-    // The first by name, not the first that the folder lists: a card lists
-    // its files in no order that means anything to a reader.
-    if (!KeepAmongTheFirst(names_, found, kMostBooks)) {
-      more = true;
-    }
+  const core::StorageStatus status = storage_.NextInDirectory(directory_, name, length, info);
+  if (status != core::StorageStatus::kOk) {
+    CancelList();
+    return status;
   }
-  if (more) {
-    stream_.SendText("book: the folder holds more books than the shelf lists; it lists the first by name");
+  if (length == 0) {
+    storage_.CloseDirectory(directory_);
+    directory_ = core::kNoDirectory;
+    names_.swap(pendingNames_);
+    if (moreBooks_) {
+      stream_.SendText("book: the folder holds more books than the shelf lists; it lists the first by name");
+    }
+    return core::StorageStatus::kOk;
   }
-  return core::StorageStatus::kOk;
+
+  // Keep the first names in sorted order even if the card lists them last.
+  const std::string_view found(name.data(), std::min(length, name.size()));
+  if (!info.isDirectory && IsBookName(found) && !KeepAmongTheFirst(pendingNames_, found, kMostBooks)) {
+    moreBooks_ = true;
+  }
+  return std::nullopt;
 }
 
 std::string BookShelf::EpubPath() const {

@@ -20,6 +20,9 @@ A start after the device has slept is a fresh start, so without the settings eve
 The viewer decides when to read and when to save the settings, and applies those it reads.
 `SettingsKeeper` (`reader/settings_keeper.h`) reads and saves them for it: it decides whether a save is safe and whether anything has changed, keeps the sleep screen and the light between saves, and logs what it did.
 
+The keeper retains the saved book path while the shelf lists the folder over one or more turns.
+Once the list is complete, the viewer uses `SavedBook()` to find the book without reading the settings again.
+
 The viewer reads the settings once, as it starts, before it chooses the faces:
 
 - it lays out text in the kept typeface, or in the other one if the fonts image has no face for the kept one;

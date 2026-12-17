@@ -2529,8 +2529,7 @@ bool BookViewer::TakeAskedAhead() noexcept {
     return true;
   }
   // A press that needs the chapter being imported goes on with the import.
-  if (ImportingChapterAhead() && chapter_ == aheadChooser_.From() &&
-      aheadChooser_.DownTo() == importer_.Chapter() &&
+  if (ImportingChapterAhead() && chapter_ == aheadChooser_.From() && aheadChooser_.DownTo() == importer_.Chapter() &&
       (asked_ == Asked::kNextChapter || (asked_ == Asked::kNextPage && DownReachesAhead()))) {
     ContinueAheadAtPress();
     return true;

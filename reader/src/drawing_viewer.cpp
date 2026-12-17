@@ -116,7 +116,10 @@ DrawingViewer::DrawingViewer(core::Display& display, core::Clock& clock, core::S
                              core::TraceStream& stream, std::string_view folder)
     : display_(display), clock_(clock), storage_(storage), stream_(stream), folder_(folder) {}
 
-DrawingViewer::~DrawingViewer() { CloseFile(); }
+DrawingViewer::~DrawingViewer() {
+  CloseDirectory();
+  CloseFile();
+}
 
 void DrawingViewer::Start() noexcept {
   if (state_ != State::kNotStarted) {
@@ -164,51 +167,105 @@ void DrawingViewer::Start() noexcept {
   chunkBands_.reset(new (std::nothrow) std::uint8_t[kSpoolChunks]);
   state_ = State::kReady;
 
-  // The drawings: every file in the folder named as one, in the order of
-  // their names.
-  core::DirectoryHandle directory = core::kNoDirectory;
-  if (storage_.OpenDirectory(folder_, directory) == core::StorageStatus::kOk) {
-    std::array<char, kLongestName + 1> name{};
+  const std::uint64_t until = clock_.NowUs() + kSliceUs;
+  const core::StorageStatus opened = storage_.OpenDirectory(folder_, directory_);
+  if (opened != core::StorageStatus::kOk) {
+    // A card with no drawings folder has nothing to show.
+    FinishListing(opened == core::StorageStatus::kNotFound ? core::StorageStatus::kOk : opened);
+    return;
+  }
+  phase_ = Phase::kListing;
+  if (clock_.NowUs() < until) {
+    ListSome(until);
+  }
+}
+
+void DrawingViewer::ListSome(std::uint64_t until) noexcept {
+  std::array<char, kLongestName + 1> name{};
+  for (std::size_t entry = 0; entry < kListEntries; ++entry) {
     std::size_t length = 0;
     core::FileInfo info;
-    while (names_.size() < kMostDrawings &&
-           storage_.NextInDirectory(directory, name, length, info) == core::StorageStatus::kOk && length > 0) {
-      const std::string_view found(name.data(), std::min(length, name.size()));
-      // A name that begins with a dot is hidden, as the `._` files a Mac
-      // writes beside each file it copies to a card are.
-      if (!info.isDirectory && !found.starts_with('.') && (IsDrawing(found) || IsPicture(found))) {
-        names_.emplace_back(found);
+    const core::StorageStatus status = storage_.NextInDirectory(directory_, name, length, info);
+    if (status != core::StorageStatus::kOk || length == 0) {
+      FinishListing(status);
+      return;
+    }
+    const std::string_view found(name.data(), std::min(length, name.size()));
+    if (!info.isDirectory && !found.starts_with('.') && (IsDrawing(found) || IsPicture(found))) {
+      names_.emplace_back(found);
+      if (names_.size() == kMostDrawings) {
+        FinishListing(core::StorageStatus::kOk);
+        return;
       }
     }
-    storage_.CloseDirectory(directory);
+    if (clock_.NowUs() >= until) {
+      return;
+    }
   }
-  std::sort(names_.begin(), names_.end());
+}
+
+void DrawingViewer::CloseDirectory() noexcept {
+  if (directory_ != core::kNoDirectory) {
+    storage_.CloseDirectory(directory_);
+    directory_ = core::kNoDirectory;
+  }
+}
+
+void DrawingViewer::FinishListing(core::StorageStatus status) noexcept {
+  CloseDirectory();
+  phase_ = Phase::kIdle;
+  if (status != core::StorageStatus::kOk) {
+    names_.clear();
+    LogLine line;
+    line.Text("drawings: cannot list ").Text(folder_).Text(" (").Text(core::StorageStatusName(status)).Text(")");
+    stream_.SendText(line.View());
+    return;
+  }
   if (names_.empty()) {
     LogLine line;
     line.Text("drawings: ").Text(folder_).Text(" holds no drawing or picture");
     stream_.SendText(line.View());
     return;
   }
+  std::sort(names_.begin(), names_.end());
+  // Apply presses to the sorted list, wrapping in either direction.
+  const int count = static_cast<int>(names_.size());
+  const int first = (moves_ % count + count) % count;
   drawingStartedUs_ = clock_.NowUs();
-  Begin(0);
+  tickStartedUs_ = drawingStartedUs_;  // Exclude the listing from the first drawing's time.
+  Begin(static_cast<std::size_t>(first));
 }
 
 void DrawingViewer::OnInput(const core::InputEvent& event) noexcept {
-  if (state_ != State::kReady || sleepAsked_ || names_.empty() || event.kind != core::InputEventKind::kPress) {
+  if (state_ != State::kReady || sleepAsked_ || event.kind != core::InputEventKind::kPress) {
     return;
   }
-  const std::size_t count = names_.size();
+  const std::size_t count = Drawings();
+  if (count == 0 && phase_ != Phase::kListing) {
+    return;
+  }
   switch (event.button) {
     case core::Button::kDown:
     case core::Button::kRight:
+      if (count == 0) {
+        ++moves_;
+        return;
+      }
       wanted_ = (wanted_ + 1) % count;
       break;
     case core::Button::kUp:
     case core::Button::kLeft:
+      if (count == 0) {
+        --moves_;
+        return;
+      }
       wanted_ = (wanted_ + count - 1) % count;
       break;
     case core::Button::kConfirm:
     case core::Button::kBack:
+      if (count == 0) {
+        return;  // No drawing to redraw yet.
+      }
       redrawWanted_ = true;
       redrawMode_ = event.button == core::Button::kBack ? core::RefreshMode::kFull : core::RefreshMode::kHalf;
       break;
@@ -233,6 +290,7 @@ bool DrawingViewer::WorkWaiting() const noexcept {
     return false;
   }
   switch (phase_) {
+    case Phase::kListing:
     case Phase::kSizing:
     case Phase::kRecording:
     case Phase::kDrawing:
@@ -251,6 +309,12 @@ bool DrawingViewer::WorkWaiting() const noexcept {
 
 void DrawingViewer::Sleep() noexcept {
   sleepAsked_ = true;
+  if (phase_ == Phase::kListing) {
+    CloseDirectory();
+    names_.clear();
+    phase_ = Phase::kIdle;
+    return;
+  }
   if (phase_ == Phase::kSizing || phase_ == Phase::kRecording || phase_ == Phase::kDrawing ||
       phase_ == Phase::kReplaying || phase_ == Phase::kPicturing || phase_ == Phase::kWriting ||
       phase_ == Phase::kFromCache) {
@@ -272,6 +336,9 @@ void DrawingViewer::TickSome() noexcept {
   }
   const std::uint64_t now = clock_.NowUs();
   switch (phase_) {
+    case Phase::kListing:
+      ListSome(now + kSliceUs);
+      return;
     case Phase::kIdle:
       if (display_.Busy()) {
         // Finishing what the viewer abandoned.

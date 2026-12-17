@@ -345,6 +345,9 @@ So the viewer imports chapters while the reader reads:
   Without PSRAM, the viewer frees its pages' memory first, as for an import at the press, and so stops the finder.
   It keeps what Down needs without the finder: the page after, which the panel wrote ahead into its spare plane, and where the chapter shown ends.
   After the import, it allocates its pages' memory again, and the finder opens the chapter shown again and lays out its page, so that the viewer can lay out, draw and write the pages around it ahead as before.
+  The viewer tracks the import in a single state (`AheadImport`).
+  It keeps the importer while it works on a chapter, while a press pauses that work and while it looks for the next chapter.
+  Sleep releases the importer in all three states, but counts an abandoned chapter only in the first two.
 - **A press during the import pauses it, continues it, or abandons it.**
   - With PSRAM, any press pauses it: the viewer handles the press as usual, and continues the import at the next rest.
     The finder then reads the bundle through the file that the importer has opened for update, between the importer's steps.
@@ -772,7 +775,8 @@ The tests of chapters imported ahead turn the import ahead on, which the other t
 - where a write to the card fails during a chapter's import ahead, the viewer shows nothing, imports the next chapter ahead, does not try that chapter ahead again, and imports it at the press;
 - where a commit ahead fails, a press waits until the shelf has opened the bundle again, the viewer imports the chapter at that press, and it imports the next chapter ahead at the next rest;
 - after an import ahead fails because the book is too large for the importer's memory, the viewer tries no other chapter ahead;
-- sleep abandons an import ahead and leaves only the bundle open;
+- sleep during a chapter abandons the import and leaves only the bundle open;
+- sleep between chapters releases the importer, preserves the committed chapter and leaves the next chapter untouched;
 - the viewer is idle while a page rests before an import ahead, is not idle while it imports ahead, and is idle again once every chapter is imported, with the importer beside its memory and without PSRAM ([Light sleep while reading](power.md#light-sleep-while-reading));
 - with the importer beside the viewer's memory, choosing another book in the menu abandons an import ahead, and the first book's bundle counts nothing that the importer wrote;
 - with the importer beside the viewer's memory, a press that reaches another chapter that has not been imported abandons the import ahead and imports that chapter at the press, and the viewer imports the abandoned chapter ahead again from its start at the next rest;

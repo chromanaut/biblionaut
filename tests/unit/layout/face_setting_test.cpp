@@ -400,6 +400,46 @@ TEST_F(FaceSettingTest, UsesTheReadersRoleWhereTheImageHasNoFaceOfARunsRoleAtASt
   EXPECT_EQ(which, (FaceSetting::Which{.kind = FaceRole::kSerif, .style = kRegular, .size = 24}));
 }
 
+// ---- A line of text of no book's ----
+
+TEST_F(FaceSettingTest, SetsALineInTheFaceItsCallerNamesWhateverTheReaderChoseAndTheBookIsIn) {
+  for (const BodyClass body : {BodyClass::kUndetermined, BodyClass::kSerif, BodyClass::kSans}) {
+    for (const FaceRole kind : {FaceRole::kSerif, FaceRole::kSans}) {
+      ASSERT_TRUE(setting_.Choose(Choices(kind, 30, body)));
+      const FaceSetting::FaceLine plain = setting_.LineIn(FaceRole::kSans, kRegular, 20);
+      const FaceSetting::FaceLine bold = setting_.LineIn(FaceRole::kSans, kBold, 29);
+      const FaceSetting::FaceLine mono = setting_.LineIn(FaceRole::kMono, kRegular, 20);
+      // Each keeps its number while the others are asked for.
+      EXPECT_EQ(Measured(plain.style), WidthIn(kSans, kRegular, 20));
+      EXPECT_EQ(Measured(bold.style), WidthIn(kSans, kBold, 30));
+      EXPECT_EQ(Measured(mono.style), WidthIn(kMono, kRegular, 20));
+      // As high as the face's lines are apart, with its ascent of 16 and its
+      // descent of 5 in the middle of that.
+      EXPECT_EQ(plain.lineHeight, LineOf(kSans, 20));
+      EXPECT_EQ(plain.baseline, 16 + ((LineOf(kSans, 20) - 21) / 2));
+    }
+  }
+}
+
+TEST_F(FaceSettingTest, SetsALineInTheReadersRoleWhereTheImageHasNoFaceOfTheRoleNamedAtAStep) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  EXPECT_EQ(Measured(setting_.LineIn(FaceRole::kSans, kBold, 24).style), WidthIn(kSerif, kBold, 24));
+  // The monospace face has no bold.
+  EXPECT_EQ(Measured(setting_.LineIn(FaceRole::kMono, kBold, 30).style), WidthIn(kMono, kRegular, 30));
+}
+
+TEST_F(FaceSettingTest, AssignsALineNoFaceWhereTheImageHasNone) {
+  // No regular face in the reader's role, so no steps.
+  const std::vector<std::uint8_t> bytes = bn::test::FontImageBytes({MadeFace(kSerif, kBold, 20)});
+  FontImage image;
+  ASSERT_EQ(image.Open(bytes), FontStatus::kOk);
+  FaceSetting setting(image, measure_);
+  EXPECT_FALSE(setting.Choose(Choices(FaceRole::kSerif, 20)));
+  const FaceSetting::FaceLine line = setting.LineIn(FaceRole::kSans, kRegular, 20);
+  EXPECT_EQ(line.lineHeight, 1U);
+  EXPECT_EQ(line.baseline, 0);
+}
+
 // ---- Numbers ----
 
 TEST_F(FaceSettingTest, AssignsARunsNumberItsFaceAndTheFallbackFaceOfItsSize) {

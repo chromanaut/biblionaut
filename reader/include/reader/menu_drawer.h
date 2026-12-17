@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -10,68 +12,60 @@
 #include "reader/controls.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
+#include "reader/row_spots.h"
 #include "reader/screen_text.h"
 
 namespace bn::reader {
 
-// Draws the list that a menu (reader/menu.h) shows as a separate page,
-// placed in a glyph panel (reader/glyph_panel.h), for any screen that has a
-// menu. It also draws a screen's own note, such as why part of a book is
-// missing, as a page that looks the same.
+// Draws the pages of a screen's own, each placed in a glyph panel
+// (reader/glyph_panel.h): the list that a menu (reader/menu.h) shows, a page of
+// sliders (reader/controls.h), and a note, such as why part of a book is
+// missing.
 //
 // The drawer decides what goes where on the page, and places it with the text
 // of a screen (reader/screen_text.h) and the panel's rectangles of ink
-// (GlyphPanel::PlaceInk()). The text is at the size and in the serif or the
-// sans that the reader chose. It puts the list's title in bold at the top,
-// with a line under it, and then as many of the list's items as there is room
-// for, a line and a half apart and indented by one line height: the window
-// of items that holds the mark (Menu::FirstShown()). It puts a square of
-// ink before the marked item, and draws an option in force in bold. It
-// indents an item that is nested under others (MenuSource::MenuIndent()) by
-// half a line height for each level, up to kMostIndent levels, so that a
-// deeper item still has room. It cuts a label too long for the page short at
-// a character, and ends it with an ellipsis. Below the items of a list that
-// has a sample (MenuSource::MenuSample()), it draws a line, and below that the
-// sample, broken into lines as a note's text is (below): as far below the
-// line as the first item is below the title's, and as many of its lines as
-// the page has room for. A list too long for the page has no room for it.
+// (GlyphPanel::PlaceInk()). The text is in the image's sans, at a size that
+// follows from the page's width, whatever the reader reads in.
 //
-// A note has its title in bold at the top, with a line under it, and its
-// text below them. The drawer breaks each into lines at its spaces, with as
-// many words on a line as fit between the margins, and as many lines as
-// the page has room for.
+// A list and a page of sliders are a title bar with rows below it:
 //
-// For a touch screen, the drawer also puts the word Back in bold at the
-// right of the title bar, and cuts off the title before it. On a list
-// longer than the page has room for, it gives up the last row to a foot:
-// Previous at its left where a window of items comes before the one shown,
-// Next at its right where one comes after it, and between them which window
-// is shown ("2 of 5"), where that fits between them. Draw() returns where it
-// drew each part (Spots), so the screen can tell what a tap landed on
-// (Spots::At()), as the book viewer does once a touch has come.
+//   - The title bar has the title in bold, and a line under it across the page.
+//   - A row (Row) runs across the page, with a light line under it. It has its
+//     label at the left, a second line under the label where it has one, a value
+//     at the right, and a slider's track below them where it has a slider. The
+//     marked row has an outline, and an option in force is bold. A nested row is
+//     indented by half a line for each level, up to kMostIndent. A label, a
+//     second line or a title too long for its room is cut short at a character
+//     and ends with an ellipsis.
+//   - A list longer than the page has room for is shown a page at a time
+//     (Menu::PageIn()), with a foot under its rows that says which page it is.
+//   - For a finger (Frame::touch), the title bar has Back at its right, and the
+//     foot has Previous and Next.
+//   - On a device with a row of buttons below the page (Frame::hints), a strip at
+//     the page's foot says what each button does, over the button.
+//   - A list with a sample (MenuSource::MenuSample()) has it below its rows, in
+//     the size and the typeface that the reader reads in, in as many lines as fit.
+//     A list of several pages has no room for it.
 //
-// A page of controls (reader/controls.h) has its title bar as a list does,
-// and then a row for each slider, three rows of a list tall: the slider's
-// label at its left and its value at its right, on a line, and its track
-// below them. The track is a thin line across the page, thick from its
-// start to the knob, a block of ink a line tall that stands where the value
-// lies along the track. A square of ink stands before the marked slider's
-// label where the page has more than one. DrawControls() returns where it
-// drew each row and its track (ControlSpots), so the screen can tell which
-// slider a finger is on and what value lies under it.
+// Draw() and DrawRows() return where they drew each part (Spots, RowSpots), so
+// that the screen can tell what a finger landed on. The drawer leaves out a row
+// that does not fit on the page.
 //
-// For a screen that the device shows while it sleeps, the drawer also
-// places a caption at the foot of an empty page, under which the screen
-// places a picture, and a band across the foot of the page the panel holds.
-// Each centers its lines between the margins.
+// A note has its title in bold, with a line under it, and its text below them.
+// The drawer breaks each into lines at its spaces, with as many words on a line
+// as fit, and as many lines as the page has room for.
 //
-// For a book's page, the drawer also places a line above the page's text and
-// a line below it, in the image's smallest size (PageLines). It cuts a text
-// too long for its room short, and ends it with an ellipsis.
+// For a screen that the device shows while it sleeps, the drawer also places a
+// caption at the foot of an empty page, under which the screen places a picture,
+// and a band across the foot of the page the panel holds. Each centers its lines.
 //
-// The drawer draws a list or a note at once, in one call: a list has only
-// as many rows as the page has room for, and each row is one of the
-// screen's labels.
+// For a book's page, the drawer also places a line above the page's text and a
+// line below it, in the image's smallest size and the reader's typeface
+// (PageLines). It cuts a text too long for its room short, and ends it with an
+// ellipsis.
+//
+// The drawer draws a page at once, in one call: a page has only as many rows as
+// it has room for, and each is a few short strings.
 class MenuDrawer final {
  public:
   // The text of the lines above and below a book's page. Each part may be
@@ -96,60 +90,60 @@ class MenuDrawer final {
   // `measure` measures; both must outlast the drawer.
   MenuDrawer(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept;
 
-  // Where Draw() drew the parts of a list, in the page's pixels. Each row is
-  // a line and a half tall and runs across the whole page: it begins half
-  // the space between two rows' text above its text, and ends as far below
-  // it. The title bar runs from the top of the page to the top of the first
-  // row. The foot of a long list runs from half that space above its text
-  // to the bottom of the page.
+  // How a page is used, which decides what it has besides its rows.
+  struct Frame {
+    // With a finger: Back at the right of the title bar, and Previous and Next
+    // in the foot of a long list, which is higher.
+    bool touch = false;
+    // With a row of four buttons below the page (Services::buttonRow):
+    // a strip at the foot of the page that says what each does.
+    bool hints = false;
+    // Whether the marked row has its outline. A page used with a finger needs
+    // no mark until a button is pressed.
+    bool mark = true;
+  };
+
+  // A row of a page: its label, with a second line under it where it has one;
+  // its value at the right; how many levels it is nested under other rows; and
+  // a slider, whose track is below the label. A row in force is bold.
+  struct Row {
+    std::string_view label;
+    std::string_view second = "";
+    std::string_view value = "";
+    std::size_t indent = 0;
+    bool bold = false;
+    std::optional<Slider> slider = std::nullopt;
+  };
+
+  // Where Draw() drew the parts of a list; the list, and how deep the menu was;
+  // the item in the first row, and the first items of the pages before and
+  // after; and the room that the page has for rows (Menu::UseRoom()).
   struct Spots {
-    // The list drawn, and how deep the menu was, which At() puts in each tap.
+    RowSpots parts;
     std::uint16_t list = 0;
     std::size_t depth = 0;
-    // The page's width.
-    std::int32_t width = 0;
-    // The top of the first row, how tall each row is, which item the first
-    // row shows, and how many rows there are.
-    std::int32_t rowsTop = 0;
-    std::int32_t pitch = 1;
     std::size_t first = 0;
-    std::size_t shown = 0;
-    // Whether Back is in the title bar.
-    bool back = false;
-    // The top of the foot, where it has Previous, which shows the window
-    // that begins at `earlierFirst`, or Next, which shows the one that begins
-    // at `laterFirst`.
-    std::int32_t footTop = 0;
-    bool earlier = false;
-    std::size_t earlierFirst = 0;
-    bool later = false;
-    std::size_t laterFirst = 0;
+    std::size_t before = 0;
+    std::size_t after = 0;
+    MenuRoom room;
 
-    // What a tap at `x` across and `y` down landed on: the right half of the
-    // title bar where it has Back, a row, or the left or the right half of
-    // the foot where it has Previous or Next there. The tap names the list
+    // What a tap at `x` across and `y` down landed on. The tap names the list
     // drawn (MenuTap).
     MenuTap At(std::int32_t x, std::int32_t y) const noexcept;
   };
 
-  // Clears `panel` and draws the list that `menu` shows into it, `margin` in
-  // from each edge of its page. With `touch`, draws Back and the foot of a
-  // long list. The menu must be open. Returns where it drew the list's parts.
-  Spots Draw(const Menu& menu, GlyphPanel& panel, std::uint16_t margin, bool touch = false) noexcept;
+  // Clears `panel` and draws the page of the list that `menu` shows into it.
+  // The menu must be open. Returns where it drew the list's parts.
+  Spots Draw(const Menu& menu, GlyphPanel& panel, std::uint16_t margin, const Frame& frame) noexcept;
 
-  // A slider of a page of controls, as the page shows it: its label, its
-  // value as the page writes it, and the slider.
-  struct ControlRow {
-    std::string_view label;
-    std::string_view text;
-    Slider slider;
-  };
-  // Clears `panel` and draws a page of controls, `title` and then a row for
-  // each of `rows` that fits on the page, at most ControlSpots::kMostSliders,
-  // as Draw() does a list: `mark` is the marked row, and with `touch` the
-  // title bar has Back. Returns where it drew each row and its track.
-  ControlSpots DrawControls(std::string_view title, std::span<const ControlRow> rows, std::size_t mark,
-                            GlyphPanel& panel, std::uint16_t margin, bool touch = false) noexcept;
+  // What each of the four buttons below a page does there, from the left.
+  using Hints = std::array<std::string_view, 4>;
+  // The hints of a page of sliders (reader/controls.h). The minus is U+2212.
+  static constexpr Hints kSliderHints = {"Back", "Next", "\xE2\x88\x92 Less", "More +"};
+  // Clears `panel` and draws a page of `rows` under `title`, as many as fit,
+  // with the row `mark` marked. Returns where it drew them.
+  RowSpots DrawRows(std::string_view title, std::span<const Row> rows, std::size_t mark, GlyphPanel& panel,
+                    std::uint16_t margin, const Frame& frame, const Hints& hints = {}) noexcept;
 
   // Draws a note, `title` and then `text`, into `panel` as Draw() does a
   // list.
@@ -180,29 +174,36 @@ class MenuDrawer final {
   void DrawPageLines(const PageLines& lines, GlyphPanel& panel, std::uint16_t margin) noexcept;
 
  private:
-  // What a page of either kind is drawn with: its text's styles, its
-  // measures, and its edges.
+  // What a page is drawn with: its text's styles, and the measures that follow
+  // from them and from the page.
   struct Look {
+    ScreenText::Style title;
     ScreenText::Style plain;
     ScreenText::Style bold;
-    std::int32_t lineHeight = 1;
-    std::int32_t pitch = 1;  // A line and a half.
-    std::int32_t box = 0;    // The side of the mark's square.
-    std::int32_t edge = 0;   // The margin.
     std::int32_t width = 0;
     std::int32_t height = 0;
-    ScreenText::Room line;  // Between the margins.
+    ScreenText::Room line;   // Where a row's text goes.
+    std::int32_t pad = 0;    // Above and below a row's text.
+    std::int32_t thin = 1;   // A line between two rows,
+    std::int32_t thick = 1;  // and one under a title, and the mark's outline.
   };
 
   // Returns how to draw on the page that `panel` holds, and places nothing.
   Look Measure(GlyphPanel& panel, std::uint16_t margin) noexcept;
-  // Places a line under a title whose last line's top is `top`.
-  static void PlaceRule(GlyphPanel& panel, const Look& look, std::int32_t top) noexcept;
-  // Places the square of ink before the marked item, whose text's top is `top`.
-  static void PlaceMark(GlyphPanel& panel, const Look& look, std::int32_t top) noexcept;
-  // Places a title in bold in the title bar, after Back at the bar's right
-  // with `touch`, and a line under it. Returns whether it placed Back.
-  bool PlaceTitleBar(GlyphPanel& panel, const Look& look, std::string_view title, bool touch) noexcept;
+  // Each of these places a part of a page, and returns where it ends: the title
+  // bar, with Back for a finger, at the top of the page, below its last line;
+  // and a row whose top is `top`, below it. The last two are at the foot of the
+  // page, above `bottom`, and return where they begin.
+  std::int32_t PlaceTitleBar(GlyphPanel& panel, const Look& look, std::string_view title, bool back) noexcept;
+  std::int32_t PlaceRow(GlyphPanel& panel, const Look& look, const Row& row, std::int32_t top, bool marked,
+                        RowSpots& spots) noexcept;
+  std::int32_t PlaceFoot(GlyphPanel& panel, const Look& look, const Menu::Page& page, std::int32_t bottom, bool touch,
+                         RowSpots& spots) noexcept;
+  std::int32_t PlaceHints(GlyphPanel& panel, const Look& look, const Hints& hints) noexcept;
+  // How high each of them is.
+  static std::int32_t RowHeight(const Look& look, const Row& row) noexcept;
+  static std::int32_t FootHeight(const Look& look, bool touch) noexcept;
+  static std::int32_t HintsHeight(const Look& look) noexcept;
 
   ScreenText text_;
 };

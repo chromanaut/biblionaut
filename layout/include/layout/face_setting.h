@@ -498,6 +498,21 @@ class FaceSetting final : public BlockSetting {
   // queries the image only for the style's face.
   draw::FaceLines Lines(std::uint16_t style) const noexcept;
 
+  // A line of text that belongs to no book, such as a menu's, in a face of the
+  // image that the caller names: the measure's number for the face, how high
+  // the line is, and how far its baseline is below its top, both as the face
+  // has them.
+  struct FaceLine {
+    std::uint16_t style = 0;
+    std::uint16_t lineHeight = 1;
+    std::int16_t baseline = 0;
+  };
+  // The face of `kind` nearest to `style` (draw::FontImage::Nearest()) at the
+  // step nearest to `size` pixels, whatever the reader chose and the book is
+  // in; where the image has no face of that kind at that step, the face of the
+  // reader's role. Takes a number as a run of a block does.
+  FaceLine LineIn(draw::FaceRole kind, std::uint8_t style, std::uint16_t size) noexcept;
+
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
   void MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,

@@ -31,6 +31,8 @@ TEST(DefaultServices, AreThoseOfTheLinkedHardwareLayer) {
   // And it can sleep, in its way: the desktop application ends the run.
   EXPECT_TRUE(services.power.CanSleep());
   EXPECT_EQ(services.display.Size().height, 480u);
+  // And below its page there are four buttons in a row, as on the X4.
+  EXPECT_TRUE(services.buttonRow);
   // And nobody is pressing its buttons, unless a script says so.
   bn::core::InputEvent event{};
   EXPECT_TRUE(services.input.Start());
@@ -60,6 +62,7 @@ TEST(DefaultServices, TakeTheButtonsAndStartCauseGivenAndEveryOtherServiceOfTheH
   EXPECT_EQ(given.light, bn::hw::SystemLight());
   EXPECT_EQ(given.startDetail, own.startDetail);
   EXPECT_EQ(given.heapPsramBytes, own.heapPsramBytes);
+  EXPECT_EQ(given.buttonRow, own.buttonRow);
 }
 
 }  // namespace

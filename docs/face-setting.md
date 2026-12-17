@@ -50,6 +50,9 @@ So code that only records a choice, such as the reader's settings ([Settings](se
 - **A run that the book sets with old-style figures uses its face's old-style figures**, where the fonts image has them.
   `FaceMeasure` measures the run's figures 0 to 9 as the face's old-style figures and supplies those glyphs for drawing, as it does for small capitals, and leaves them as they are written in a face without them, such as a monospace face.
 - **A run whose letters the book spaces** (`letter-spacing`) has the space after each of its characters, in whole pixels, as described [below](#letter-spacing).
+- **A line of no book's text**, such as a menu's label, can be in any face of the image at any of the steps (`LineIn()`), whatever the reader chose and the book's body is in: the face's role, style and size are the caller's.
+  Where the image has no face of that role at that step, the line is in the role the reader chose.
+  It takes one of the numbers below, as a run does, and reports how high the face's lines are and where the baseline is ([The text of a screen](screen-text.md)).
 - **A block uses at most eight faces**, because the measure has eight numbers and one word may be in at most eight styles.
   A run receives the number of a face that already has one only where everything about the face matches the run: its role, style and size, how far it is raised or lowered (see below), its letter spacing in pixels, and whether it uses small capitals and old-style figures.
   The setting assigns any other run a number that no run of the block holds yet, the least recently used one, so that the faces most of a book uses keep their numbers from block to block.

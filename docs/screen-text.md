@@ -8,11 +8,14 @@ The [menu drawer](menus.md#drawing-a-menu) draws its screens with it, and with t
 
 ## What it does
 
-- **It styles text** in a weight, regular or bold, and at a size: the one that the reader chose, the fonts image's smallest, or the size nearest a number of pixels.
+- **It styles a screen's own text** in a weight, regular or bold, at the size nearest a number of pixels that the fonts image has (`StyleAt()`).
+  The text is in the image's sans (`ScreenText::kTypeface`), whatever the reader reads in, so that it does not look like a book's.
+  Where the image has no sans at that size, the text is in the typeface that the reader chose.
   A style is the number that the face setting gave the text's face, the height of a line, and where the baseline is in it.
   The setting may give the number to another face later, so a screen asks for its styles each time it is drawn.
-- **Its text is in the serif or the sans as the reader chose**, whatever typeface the open book's body is in.
-  To the face setting, the text is in a face that nothing is known about, which is always in the typeface the reader chose.
+- **It styles text as a book's is read**, at the size that the reader chose (`ReadingStyle()`) or in the image's smallest size (`SmallestReadingStyle()`), for a sample of a book's text and for the lines around a book's page.
+  That text is in the serif or the sans as the reader chose, whatever typeface the open book's body is in.
+  To the face setting, it is in a face that nothing is known about, which is always in the typeface the reader chose.
   Text that names no face would be in the other typeface in a book whose body is in a sans.
 - **It places a line in a room**, the part of the page from a left edge to a right edge: from the left edge, from the right edge, or centered.
   It returns where the text went, so that the caller can keep other text away from it.
@@ -37,5 +40,6 @@ A text's width counts its glyphs' pictures from its first glyph's pen to the end
 ## Tests
 
 `tests/unit/reader/screen_text_test.cpp` places text in a made-up fonts image and checks where each glyph goes.
-It covers a line from either edge of its room and centered in it, a line and a word too long for their room, a text shortened to the pixel and at a whole character, the lines that end above a row, each weight at each size, and the typeface in a book whose body is in a serif, in a sans or not yet known.
+It covers a line from either edge of its room and centered in it, a line and a word too long for their room, a text shortened to the pixel and at a whole character, the lines that end above a row, and each weight at each size.
+It checks that a screen's own text is in the sans, and a book's text in the typeface that the reader chose, in a book whose body is in a serif, in a sans or not yet known, and that an image with no sans has all of it in the reader's typeface.
 `e2e.DrawnPages` draws the screens that use it and compares their pixels with a baseline ([Drawn pages and screens](drawn-pages.md)).

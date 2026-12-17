@@ -354,7 +354,8 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 | `sleep-caption`, `sleep-band` | The line under a book's cover, and the band over a page, while the device sleeps |
 
 `--device`, `--margin`, `--size`, `--face` and `--glyphs` mean what they mean for a page, with the same defaults.
-A device with a touch panel, such as the T5, has the screens as they are once a finger has touched it, with Back in the title bar.
+A device with a touch panel, such as the T5, has the screens as they are once a finger has touched it, with Back in the title bar, and no mark in the menu.
+A device with a row of buttons below its page, such as the X4, has what each button does at the foot of the menu and of the sliders.
 The tool prints the image's line as it does for a page, without the count of pictures.
 Given a name that it does not know, it lists the screens.
 

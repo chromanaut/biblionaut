@@ -932,7 +932,7 @@ TEST(BookViewer, DrawsABlockBeyondTheChaptersIndexByReadingOnFromTheLastIndexedB
   EXPECT_FALSE(fixture.Said("could not")) << fixture.AllLines();
 }
 
-TEST(BookViewer, DrawsTheMenuInTheTypefaceTheReaderChoseWhateverTheBooksBodyIsIn) {
+TEST(BookViewer, DrawsTheMenusSampleInTheTypefaceTheReaderChoseWhateverTheBooksBodyIsIn) {
   for (const bn::epub::CssFamilyClass body : {bn::epub::CssFamilyClass::kSerif, bn::epub::CssFamilyClass::kSans}) {
     Fixture fixture;
     BookBlock block;
@@ -940,10 +940,11 @@ TEST(BookViewer, DrawsTheMenuInTheTypefaceTheReaderChoseWhateverTheBooksBodyIsIn
     fixture.Book("book", {{.imported = true, .blocks = {block, block}}});
     fixture.Start();
     fixture.Settle();
-    // Every letter on the panel in `role`, a y being three pixels taller than
-    // the others. The test faces have no capitals, so each of the menu's
-    // capitals is a face's missing glyph, 12 pixels tall in every face, which
-    // this leaves out.
+    // Every letter on the panel in `role` at the size that the reader reads in,
+    // a y being three pixels taller than the others. The menu's own text is
+    // smaller. The test faces have no capitals, so each of the sample's capitals
+    // is a face's missing glyph, 12 pixels tall in every face, which this leaves
+    // out.
     const auto lettersIn = [&fixture](std::uint8_t role) {
       const int height = HeightIn(role, 30);
       std::size_t found = 0;
@@ -958,7 +959,7 @@ TEST(BookViewer, DrawsTheMenuInTheTypefaceTheReaderChoseWhateverTheBooksBodyIsIn
       const std::uint8_t chosen = sans ? kSans : kSerif;
       const std::uint8_t other = sans ? kSerif : kSans;
       // The page's text, which is in the book's body class, is in the typeface
-      // chosen, and so are the Size list and its sample.
+      // chosen, and so is the sample below the Size list.
       EXPECT_GT(lettersIn(chosen), 0U);
       EXPECT_EQ(lettersIn(other), 0U);
       ASSERT_TRUE(fixture.Choose({"Font", "Size"}, true));

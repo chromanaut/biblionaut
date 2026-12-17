@@ -18,17 +18,22 @@
 #include "hw/plane_panel.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
+#include "reader/actions.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
+#include "reader/row_spots.h"
 
 namespace {
 
-using bn::reader::ControlSpots;
 using bn::reader::Menu;
 using bn::reader::MenuAfter;
 using bn::reader::MenuDrawer;
 using bn::reader::MenuItem;
 using bn::reader::MenuTap;
+using bn::reader::MenuText;
+using bn::reader::RowSpots;
+using bn::reader::Slider;
+using Frame = MenuDrawer::Frame;
 using Placed = bn::reader::GlyphPanel::Placed;
 
 // A clock that advances a little each time it is read.
@@ -41,47 +46,41 @@ class SteppingClock final : public bn::core::Clock {
   std::uint64_t now = 0;
 };
 
-// One list of `count` actions, titled `title`, each labeled with its number,
-// and with `sample` below them.
+// One list of items with the given texts, titled `title`, and with `sample`
+// below them. Each is an option, and the one at `current` is in force.
 class ListSource final : public bn::reader::MenuSource {
  public:
+  ListSource(std::string title, std::vector<MenuText> texts, std::string sample = "")
+      : title_(std::move(title)), texts_(std::move(texts)), sample_(std::move(sample)) {}
+  // `count` items labeled with their numbers.
   ListSource(std::string title, std::size_t count, std::string sample = "")
-      : title_(std::move(title)), count_(count), sample_(std::move(sample)) {}
+      : ListSource(std::move(title), std::vector<MenuText>(count), std::move(sample)) {
+    for (std::size_t index = 0; index < count; ++index) {
+      texts_[index].label = "item" + std::to_string(index);
+    }
+  }
 
   std::string MenuTitle(std::uint16_t /*list*/) const override { return title_; }
-  std::size_t MenuCount(std::uint16_t /*list*/) const override { return count_; }
-  std::string MenuLabel(std::uint16_t /*list*/, std::size_t index) const override {
-    return "item " + std::to_string(index);
+  std::size_t MenuCount(std::uint16_t /*list*/) const override { return texts_.size(); }
+  MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t index) const override {
+    return {.kind = MenuItem::Kind::kOption, .current = index == current, .second = !texts_[index].second.empty()};
   }
-  MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t /*index*/) const override { return {}; }
+  MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override { return texts_[index]; }
+  std::string_view MenuVerb(std::uint16_t /*list*/) const override { return "Pick"; }
   std::string_view MenuSample(std::uint16_t /*list*/) const override { return sample_; }
   MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override { return MenuAfter::kStay; }
 
+  std::size_t current = 0;
+
  private:
   std::string title_;
-  std::size_t count_;
+  std::vector<MenuText> texts_;
   std::string sample_;
 };
 
-// One list of items with the given labels, each nested as deep as its number.
-class NestedSource final : public bn::reader::MenuSource {
- public:
-  explicit NestedSource(std::vector<std::string> labels) : labels_(std::move(labels)) {}
-
-  std::string MenuTitle(std::uint16_t /*list*/) const override { return "Contents"; }
-  std::size_t MenuCount(std::uint16_t /*list*/) const override { return labels_.size(); }
-  std::string MenuLabel(std::uint16_t /*list*/, std::size_t index) const override { return labels_[index]; }
-  MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t /*index*/) const override { return {}; }
-  std::size_t MenuIndent(std::uint16_t /*list*/, std::size_t index) const override { return index; }
-  MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override { return MenuAfter::kStay; }
-
- private:
-  std::vector<std::string> labels_;
-};
-
-// A sample of `words` words of nine characters each. A word reaches 88
-// pixels from its pen, and a space and the next word reach 95 more, so four
-// words fill a line of the 380 pixels between the page's margins.
+// A sample of `words` words of nine characters each. A word reaches 88 pixels
+// from its pen, and a space and the next word reach 95 more, so three words
+// fill a line of the 368 pixels between the rows' edges.
 std::string SampleOf(std::size_t words) {
   std::string sample;
   for (std::size_t word = 0; word < words; ++word) {
@@ -91,58 +90,65 @@ std::string SampleOf(std::size_t words) {
   return sample;
 }
 
-// A page 400 by 600 pixels drawn with a margin of 10, in a face at size 20,
-// plain and bold, whose lines are 24 pixels tall, so a menu's rows are 36
-// apart. Each printable character is a block of ink 8 pixels wide that
-// advances the pen 10, an ellipsis is one 6 wide that advances it as far, and
-// a space advances it 5. The first row's text is two
-// rows below the title's top, at 82, so its row begins halfway between the
-// two texts above it, at 76; and 14 rows fit on the page.
+// A page 400 by 600 pixels drawn with a margin of 10. The fonts image has a
+// face at size 20, regular and bold, whose lines are 24 pixels tall: a screen's
+// text and its title are both in it. Each printable character is a block of ink
+// 8 pixels wide, 12 tall in the regular and 14 in the bold, which advances the
+// pen 10; an ellipsis is 6 wide; and a space advances the pen 5.
 //
-// On a touch screen, the same 14 rows fit. A long list gives up the last of
-// them to its foot, whose text runs from 566 to the bottom margin, at 590,
-// and whose tap area begins half the space between two rows' text above
-// that, at 560.
+// A row's text begins 16 pixels in from each side of the page, two thirds of a
+// line. The title's line begins 12 down, and the line under it is 2 thick, from
+// 45 to 47, where the first row begins. A row of one line is 43 tall: 9 above
+// the text, the line, 9 below it, and the line between rows, 1 thick. A second
+// line makes it 67.
 struct Fixture {
   static constexpr std::uint16_t kMargin = 10;
-  static constexpr std::uint16_t kHeight = 600;
-  static constexpr std::int32_t kRowsTop = 76;
-  static constexpr std::int32_t kPitch = 36;
-  static constexpr std::int32_t kTitleBottom = 34;  // The title's top, 10, and a line.
-  static constexpr std::int32_t kFootText = 566;
-  static constexpr std::int32_t kFootTop = 560;
+  static constexpr std::int32_t kWidth = 400;
+  static constexpr std::int32_t kHeight = 600;
+  static constexpr std::int32_t kLeft = 16;
+  static constexpr std::int32_t kRight = 384;
+  static constexpr std::int32_t kRowsTop = 47;
+  static constexpr std::int32_t kRow = 43;
+  static constexpr std::int32_t kTallRow = 67;
+  static constexpr std::int32_t kFoot = 33;       // A long list's foot,
+  static constexpr std::int32_t kTouchFoot = 57;  // for a finger,
+  static constexpr std::int32_t kHints = 34;      // and the buttons' hints.
   static constexpr std::uint8_t kEllipsisWidth = 6;
+  static constexpr std::uint8_t kBoldHeight = 14;
 
-  // A page `width` pixels wide and `height` tall.
-  explicit Fixture(std::uint16_t width = 400, std::uint16_t height = kHeight) {
+  // A page `height` tall.
+  explicit Fixture(std::uint16_t height = kHeight) {
     std::vector<bn::test::ImageFace> faces;
     for (const std::uint8_t style : {std::uint8_t{0}, bn::draw::kBold}) {
+      const std::uint8_t tall = style == 0 ? std::uint8_t{12} : kBoldHeight;
       bn::test::ImageFace face = bn::test::EmptyFace(0, style, 20);
       for (std::uint32_t letter = '!'; letter <= '~'; ++letter) {
-        face.glyphs[letter] = bn::test::Block(40, 8, 12, 3);
+        face.glyphs[letter] = bn::test::Block(40, 8, tall, 3);
+      }
+      for (const std::uint32_t mark : {0x2039U, 0x203AU, 0x2212U}) {
+        face.glyphs[mark] = bn::test::Block(40, 8, tall, 3);
       }
       face.glyphs[' '] = bn::test::Blank(20);
-      face.glyphs[0x2026] = bn::test::Block(40, kEllipsisWidth, 12, 3);
+      face.glyphs[0x2026] = bn::test::Block(40, kEllipsisWidth, tall, 3);
       faces.push_back(face);
     }
     image = bn::test::FontImageBytes(faces);
     EXPECT_EQ(fonts.Open(std::span<const std::uint8_t>(image)), bn::draw::FontStatus::kOk);
     bn::layout::ReadingChoices choices;
     choices.size = 20;
-    choices.pageWidth = width;
+    choices.pageWidth = kWidth;
     choices.pageHeight = height;
     choices.pageMargin = kMargin;
     EXPECT_TRUE(setting.Choose(choices));
     display.present = true;
     display.levels = 4;
-    display.Resize({.width = width, .height = height});
+    display.Resize({.width = kWidth, .height = height});
     EXPECT_TRUE(panel.Start());
   }
 
-  MenuDrawer::Spots Draw(const Menu& menu, bool touch) { return drawer.Draw(menu, panel, kMargin, touch); }
+  MenuDrawer::Spots Draw(const Menu& menu, const Frame& frame = {}) { return drawer.Draw(menu, panel, kMargin, frame); }
 
-  // The glyphs of text placed with their tops from `top` to before `bottom`,
-  // leaving out the ink of the line and the square.
+  // The glyphs of text placed with their tops from `top` to before `bottom`.
   std::vector<Placed> TextBetween(std::int32_t top, std::int32_t bottom) const {
     std::vector<Placed> found;
     for (const Placed& glyph : panel.Glyphs()) {
@@ -151,6 +157,24 @@ struct Fixture {
       }
     }
     return found;
+  }
+  // The text of the row that `spots` has at `row`.
+  std::vector<Placed> TextOf(const RowSpots& spots, std::size_t row) const {
+    return TextBetween(spots.rows.at(row).top, spots.rows.at(row).bottom);
+  }
+  // Whether there is ink of `level` at every pixel of the line `across` pixels
+  // long from `x` and `y`.
+  bool InkAlong(std::int32_t x, std::int32_t y, std::int32_t across, std::uint8_t level = 3) const {
+    for (std::int32_t at = x; at < x + across; ++at) {
+      const bool inked = std::ranges::any_of(panel.Glyphs(), [at, y, level](const Placed& piece) {
+        return piece.kind == Placed::Kind::kInk && piece.ink == level && at >= piece.x && at < piece.x + piece.width &&
+               y >= piece.y && y < piece.y + piece.height;
+      });
+      if (!inked) {
+        return false;
+      }
+    }
+    return true;
   }
 
   std::vector<std::uint8_t> image;
@@ -164,6 +188,14 @@ struct Fixture {
   MenuDrawer drawer{setting, measure};
 };
 
+std::int32_t LeftmostOf(const std::vector<Placed>& glyphs) {
+  std::int32_t left = Fixture::kWidth;
+  for (const Placed& glyph : glyphs) {
+    left = std::min<std::int32_t>(left, glyph.x);
+  }
+  return left;
+}
+
 std::int32_t RightmostOf(const std::vector<Placed>& glyphs) {
   std::int32_t right = 0;
   for (const Placed& glyph : glyphs) {
@@ -172,372 +204,323 @@ std::int32_t RightmostOf(const std::vector<Placed>& glyphs) {
   return right;
 }
 
-TEST(MenuDrawer, FindsTheItemATapLandsOnAnywhereAcrossItsRow) {
+TEST(MenuDrawer, DrawsATitleOverALineAndARowForEachItemUnderIt) {
   Fixture fixture;
-  ListSource source("Menu", 4);
+  ListSource source("Menu", 3);
   Menu menu(source);
   menu.Open(0);
-  const MenuDrawer::Spots spots = fixture.Draw(menu, false);
-  EXPECT_EQ(spots.rowsTop, Fixture::kRowsTop);
-  EXPECT_EQ(spots.pitch, Fixture::kPitch);
-  EXPECT_EQ(spots.shown, 4U);
-  constexpr std::int32_t kTop = Fixture::kRowsTop;
-  const MenuTap first = spots.At(0, kTop);
-  EXPECT_EQ(first.kind, MenuTap::Kind::kItem);
-  EXPECT_EQ(first.index, 0U);
-  // The tap names the list drawn.
-  EXPECT_EQ(first.list, 0U);
-  EXPECT_EQ(first.depth, 1U);
-  EXPECT_EQ(spots.At(399, kTop + Fixture::kPitch - 1).kind, MenuTap::Kind::kItem);
-  EXPECT_EQ(spots.At(399, kTop + Fixture::kPitch - 1).index, 0U);
-  EXPECT_EQ(spots.At(200, kTop + Fixture::kPitch).index, 1U);
-  EXPECT_EQ(spots.At(200, kTop + (4 * Fixture::kPitch) - 1).index, 3U);
-  // Below the last item, and in the title bar, which has no Back without
-  // touch, a tap lands on nothing.
-  EXPECT_EQ(spots.At(200, kTop + (4 * Fixture::kPitch)).kind, MenuTap::Kind::kNothing);
-  EXPECT_EQ(spots.At(390, 20).kind, MenuTap::Kind::kNothing);
-  EXPECT_FALSE(spots.back);
-  EXPECT_LT(RightmostOf(fixture.TextBetween(0, Fixture::kTitleBottom)), 200);
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  EXPECT_EQ(LeftmostOf(fixture.TextBetween(0, 45)), Fixture::kLeft);
+  EXPECT_EQ(fixture.TextBetween(0, 45).size(), 4U);
+  EXPECT_TRUE(fixture.InkAlong(0, 45, Fixture::kWidth));
+  EXPECT_EQ(spots.parts.barBottom, Fixture::kRowsTop);
+  ASSERT_EQ(spots.parts.count, 3U);
+  for (std::int32_t row = 0; row < 3; ++row) {
+    const RowSpots::Row& at = spots.parts.rows.at(static_cast<std::size_t>(row));
+    EXPECT_EQ(at.top, Fixture::kRowsTop + (row * Fixture::kRow));
+    EXPECT_EQ(at.bottom, at.top + Fixture::kRow);
+    // A light line across the page between it and the next.
+    EXPECT_TRUE(fixture.InkAlong(0, at.bottom - 1, Fixture::kWidth, 1)) << row;
+    EXPECT_EQ(LeftmostOf(fixture.TextOf(spots.parts, static_cast<std::size_t>(row))), Fixture::kLeft);
+  }
 }
 
-TEST(MenuDrawer, PutsBackAtTheRightOfTheTitleBarOnATouchScreen) {
+TEST(MenuDrawer, DrawsASecondLineAndAValueAtTheRightOfARow) {
   Fixture fixture;
-  ListSource source("Menu", 4);
+  ListSource source("Menu", {{.label = "Font", .second = "Serif", .value = ">"}, {.label = "Books", .value = ">"}});
+  source.current = 9;
   Menu menu(source);
   menu.Open(0);
-  const MenuDrawer::Spots spots = fixture.Draw(menu, true);
-  EXPECT_TRUE(spots.back);
-  // Back's last glyph ends at the right margin.
-  EXPECT_EQ(RightmostOf(fixture.TextBetween(0, Fixture::kTitleBottom)), 390);
-  // A tap on the right half of the bar is on Back; on the left half, on nothing.
-  EXPECT_EQ(spots.At(300, 20).kind, MenuTap::Kind::kBack);
-  EXPECT_EQ(spots.At(200, Fixture::kRowsTop - 1).kind, MenuTap::Kind::kBack);
-  EXPECT_EQ(spots.At(100, 20).kind, MenuTap::Kind::kNothing);
-  // The rows begin where they do without touch.
-  EXPECT_EQ(spots.rowsTop, Fixture::kRowsTop);
-  EXPECT_EQ(spots.At(300, Fixture::kRowsTop).kind, MenuTap::Kind::kItem);
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  ASSERT_EQ(spots.parts.count, 2U);
+  EXPECT_EQ(spots.parts.rows[0].bottom, Fixture::kRowsTop + Fixture::kTallRow);
+  EXPECT_EQ(spots.parts.rows[1].bottom, Fixture::kRowsTop + Fixture::kTallRow + Fixture::kRow);
+  // The first row's lines have their letters' tops at 61 and 85, and its value
+  // is halfway between them.
+  EXPECT_EQ(fixture.TextBetween(61, 62).size(), 4U);
+  EXPECT_EQ(fixture.TextBetween(85, 86).size(), 5U);
+  const std::vector<Placed> value = fixture.TextBetween(73, 74);
+  ASSERT_EQ(value.size(), 1U);
+  EXPECT_EQ(value[0].x + value[0].width, Fixture::kRight);
+}
+
+TEST(MenuDrawer, OutlinesTheMarkedRowUnlessAFingerHasNoNeedOfIt) {
+  Fixture fixture;
+  ListSource source("Menu", 3);
+  source.current = 1;
+  Menu menu(source);
+  menu.Open(0);
+  const auto outlined = [&fixture](const RowSpots::Row& row) {
+    const std::int32_t middle = (row.top + row.bottom) / 2;
+    return fixture.InkAlong(0, row.top, Fixture::kWidth) && fixture.InkAlong(0, row.bottom - 1, Fixture::kWidth) &&
+           fixture.InkAlong(0, middle, 2) && fixture.InkAlong(Fixture::kWidth - 2, middle, 2) &&
+           !fixture.InkAlong(2, middle, 1);
+  };
+  // The outline's 2 pixels cover the line of 1 above the row and the one below.
+  const auto linesMeet = [&fixture](const RowSpots::Row& row) {
+    return fixture.InkAlong(0, row.top - 1, Fixture::kWidth) && !fixture.InkAlong(2, row.top + 1, 1) &&
+           fixture.InkAlong(0, row.bottom - 2, Fixture::kWidth) && !fixture.InkAlong(2, row.bottom - 3, 1);
+  };
+  MenuDrawer::Spots spots = fixture.Draw(menu);
+  EXPECT_FALSE(outlined(spots.parts.rows[0]));
+  EXPECT_TRUE(outlined(spots.parts.rows[1]));
+  EXPECT_TRUE(linesMeet(spots.parts.rows[1]));
+  EXPECT_FALSE(outlined(spots.parts.rows[2]));
+  spots = fixture.Draw(menu, {.touch = true, .mark = false});
+  EXPECT_FALSE(outlined(spots.parts.rows[1]));
+}
+
+TEST(MenuDrawer, DrawsTheOptionInForceInBold) {
+  Fixture fixture;
+  ListSource source("Menu", 3);
+  source.current = 2;
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  EXPECT_LT(fixture.TextOf(spots.parts, 0).front().height, Fixture::kBoldHeight);
+  EXPECT_EQ(fixture.TextOf(spots.parts, 2).front().height, Fixture::kBoldHeight);
 }
 
 TEST(MenuDrawer, IndentsANestedItemByHalfALineForEachLevelUpToItsMost) {
   // Eight items, each nested one level deeper than the one before.
   Fixture fixture;
-  const std::vector<std::string> labels(8, "xx");
-  NestedSource source(labels);
+  std::vector<MenuText> texts;
+  texts.reserve(8);
+  for (std::size_t level = 0; level < 8; ++level) {
+    texts.push_back({.label = "xx", .indent = level});
+  }
+  ListSource source("Contents", texts);
   Menu menu(source);
   menu.Open(0);
-  static_cast<void>(fixture.Draw(menu, false));
-  std::int32_t first = 0;
-  for (std::int32_t row = 0; row < 8; ++row) {
-    const std::int32_t top = Fixture::kRowsTop + (row * Fixture::kPitch);
-    const std::vector<Placed> glyphs = fixture.TextBetween(top, top + Fixture::kPitch);
-    ASSERT_EQ(glyphs.size(), 2U) << "row " << row;
-    const std::int32_t left = std::min<std::int32_t>(glyphs[0].x, glyphs[1].x);
-    if (row == 0) {
-      first = left;
-    }
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  ASSERT_EQ(spots.parts.count, 8U);
+  for (std::size_t row = 0; row < 8; ++row) {
     // Half of a line's 24 pixels for each level.
-    EXPECT_EQ(left, first + (12 * std::min<std::int32_t>(row, MenuDrawer::kMostIndent))) << "row " << row;
+    EXPECT_EQ(LeftmostOf(fixture.TextOf(spots.parts, row)),
+              Fixture::kLeft + (12 * static_cast<std::int32_t>(std::min(row, MenuDrawer::kMostIndent))))
+        << "row " << row;
   }
 }
 
-TEST(MenuDrawer, CutsALabelTooLongForThePageShort) {
+TEST(MenuDrawer, CutsALabelShortBeforeItsValueOrTheRowsEdge) {
   // Labels longer than their rows have room for, the last one longer than the
-  // drawer reads, each nested one level deeper than the one before.
+  // drawer reads.
   Fixture fixture;
-  NestedSource source({std::string(80, 'x'), std::string(80, 'x'), std::string(400, 'x')});
+  ListSource source("Contents", {{.label = std::string(80, 'x')},
+                                 {.label = std::string(80, 'x'), .value = "abc"},
+                                 {.label = std::string(400, 'x'), .indent = 1}});
+  source.current = 9;
   Menu menu(source);
   menu.Open(0);
-  static_cast<void>(fixture.Draw(menu, false));
-  std::vector<std::size_t> counts;
-  for (std::int32_t row = 0; row < 3; ++row) {
-    const std::int32_t top = Fixture::kRowsTop + (row * Fixture::kPitch);
-    const std::vector<Placed> glyphs = fixture.TextBetween(top, top + Fixture::kPitch);
-    EXPECT_LE(RightmostOf(glyphs), 390) << "row " << row;
-    counts.push_back(glyphs.size());
-    // The last glyph is the ellipsis, and the only one.
-    const auto last = std::ranges::max_element(glyphs, {}, &Placed::x);
-    ASSERT_NE(last, glyphs.end());
-    EXPECT_EQ(last->width, Fixture::kEllipsisWidth) << "row " << row;
-    EXPECT_EQ(std::ranges::count(glyphs, Fixture::kEllipsisWidth, &Placed::width), 1) << "row " << row;
-  }
-  // The text of an item begins a line's height, 24, after the margin. The 356
-  // pixels from there to the other margin hold 35 characters, 10 apart, and
-  // the ellipsis. Each level leaves 12 pixels fewer.
-  EXPECT_EQ(counts[0], 36U);
-  EXPECT_LT(counts[1], counts[0]);
-  EXPECT_LT(counts[2], counts[1]);
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  const auto ellipsis = [](const std::vector<Placed>& glyphs) {
+    return std::ranges::count(glyphs, Fixture::kEllipsisWidth, &Placed::width);
+  };
+  // The 368 pixels of a row hold 36 characters, 10 apart, and the ellipsis.
+  const std::vector<Placed> whole = fixture.TextOf(spots.parts, 0);
+  EXPECT_EQ(whole.size(), 37U);
+  EXPECT_LE(RightmostOf(whole), Fixture::kRight);
+  EXPECT_EQ(ellipsis(whole), 1);
+  // The value is 28 wide, and the label ends half a line before it.
+  std::vector<Placed> before = fixture.TextOf(spots.parts, 1);
+  std::erase_if(before, [](const Placed& glyph) { return glyph.x >= Fixture::kRight - 28; });
+  EXPECT_EQ(ellipsis(before), 1);
+  EXPECT_LE(RightmostOf(before), Fixture::kRight - 28 - 12);
+  EXPECT_EQ(ellipsis(fixture.TextOf(spots.parts, 2)), 1);
+  EXPECT_LE(RightmostOf(fixture.TextOf(spots.parts, 2)), Fixture::kRight);
 }
 
-TEST(MenuDrawer, CutsOffATitleBeforeBack) {
+TEST(MenuDrawer, FindsTheItemATapLandsOnAnywhereAcrossItsRow) {
   Fixture fixture;
-  ListSource source(std::string(40, 'T'), 4);
+  ListSource source("Menu", 4);
   Menu menu(source);
   menu.Open(0);
-  static_cast<void>(fixture.Draw(menu, true));
-  // Back is 4 glyphs, from 352 to 390; the title stops a line height, 24, before.
-  const std::vector<Placed> bar = fixture.TextBetween(0, Fixture::kTitleBottom);
-  std::size_t back = 0;
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  const MenuTap first = spots.At(0, Fixture::kRowsTop);
+  EXPECT_EQ(first.kind, MenuTap::Kind::kItem);
+  EXPECT_EQ(first.index, 0U);
+  // The tap names the list drawn.
+  EXPECT_EQ(first.list, 0U);
+  EXPECT_EQ(first.depth, 1U);
+  EXPECT_EQ(spots.At(399, Fixture::kRowsTop + Fixture::kRow - 1).index, 0U);
+  EXPECT_EQ(spots.At(200, Fixture::kRowsTop + Fixture::kRow).index, 1U);
+  EXPECT_EQ(spots.At(200, Fixture::kRowsTop + (4 * Fixture::kRow) - 1).index, 3U);
+  // Below the last item, and in the title bar, which has no Back without
+  // touch, a tap lands on nothing.
+  EXPECT_EQ(spots.At(200, Fixture::kRowsTop + (4 * Fixture::kRow)).kind, MenuTap::Kind::kNothing);
+  EXPECT_EQ(spots.At(390, 20).kind, MenuTap::Kind::kNothing);
+}
+
+TEST(MenuDrawer, PutsBackAtTheRightOfTheTitleBarForAFingerAndCutsTheTitleShortBeforeIt) {
+  Fixture fixture;
+  ListSource source(std::string(60, 'T'), 4);
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(menu, {.touch = true});
+  const std::vector<Placed> bar = fixture.TextBetween(0, 45);
+  // Back is 4 glyphs, from 346 to 384, with a line under them; and the title
+  // ends a line's height before it.
+  EXPECT_EQ(RightmostOf(bar), Fixture::kRight);
+  EXPECT_EQ(std::ranges::count_if(bar, [](const Placed& glyph) { return glyph.x >= 346; }), 4);
   for (const Placed& glyph : bar) {
-    if (glyph.x >= 352) {
-      ++back;
-    } else {
-      EXPECT_LE(glyph.x + glyph.width, 328) << glyph.x;
-    }
+    EXPECT_TRUE(glyph.x >= 346 || glyph.x + glyph.width <= 346 - 24) << glyph.x;
   }
-  EXPECT_EQ(back, 4U);
+  EXPECT_TRUE(fixture.InkAlong(346, 12 + 17 + 2, 38));
+  // A tap on the right half of the bar is on Back; on the left half, on nothing.
+  EXPECT_EQ(spots.At(300, 20).kind, MenuTap::Kind::kBack);
+  EXPECT_EQ(spots.At(200, Fixture::kRowsTop - 1).kind, MenuTap::Kind::kBack);
+  EXPECT_EQ(spots.At(100, 20).kind, MenuTap::Kind::kNothing);
+  // The rows begin where they do without touch.
+  EXPECT_EQ(spots.parts.rows[0].top, Fixture::kRowsTop);
 }
 
-TEST(MenuDrawer, ShowsALongListAWindowAtATimeWithPreviousAndNextAtItsFootOnATouchScreen) {
+TEST(MenuDrawer, SaysWhichPageOfALongListItShowsAboveWhatEachButtonDoes) {
   Fixture fixture;
   ListSource source("Books", 30);
   Menu menu(source);
   menu.Open(0);
-  // Of the 14 rows that fit, the foot takes the last: 13 items a window.
-  MenuDrawer::Spots spots = fixture.Draw(menu, true);
-  EXPECT_EQ(spots.first, 0U);
-  EXPECT_EQ(spots.shown, 13U);
-  EXPECT_FALSE(spots.earlier);
-  EXPECT_TRUE(spots.later);
-  // The foot's text ends at the bottom margin, and its tap area begins half
-  // the space between two rows' text above the text.
-  EXPECT_EQ(spots.footTop, Fixture::kFootTop);
-  const std::vector<Placed> foot = fixture.TextBetween(Fixture::kFootText, Fixture::kHeight);
-  EXPECT_EQ(RightmostOf(foot), 390);  // Next ends at the right margin.
-  EXPECT_EQ(foot.size(), 4U + 4U);    // "Next" and "1 of 3", whose spaces place no glyph.
-  EXPECT_EQ(spots.At(100, 570).kind, MenuTap::Kind::kNothing);
-  const MenuTap later = spots.At(300, 570);
+  // In the 600 pixels, less the title bar's 47, the hints' 34 and the foot's
+  // 33, eleven rows of 43 fit.
+  const MenuDrawer::Spots spots = fixture.Draw(menu, {.hints = true});
+  EXPECT_EQ(spots.parts.count, 11U);
+  EXPECT_EQ(spots.after, 11U);
+  EXPECT_EQ(spots.before, 22U);
+  const std::int32_t hintsTop = Fixture::kHeight - Fixture::kHints;
+  const std::int32_t footTop = hintsTop - Fixture::kFoot;
+  EXPECT_LE(spots.parts.rows[10].bottom, footTop);
+  EXPECT_TRUE(fixture.InkAlong(0, footTop, Fixture::kWidth));
+  EXPECT_EQ(fixture.TextBetween(footTop, hintsTop).size(), std::string_view("Page1of3").size());
+  // Each hint is in its quarter of the page: Back, what the list calls
+  // choosing, and the two that turn the pages.
+  EXPECT_TRUE(fixture.InkAlong(0, hintsTop, Fixture::kWidth));
+  std::array<std::size_t, 4> letters{};
+  for (const Placed& glyph : fixture.TextBetween(hintsTop, Fixture::kHeight)) {
+    ++letters.at(static_cast<std::size_t>(glyph.x / 100));
+  }
+  EXPECT_EQ(letters, (std::array<std::size_t, 4>{4, 4, 5, 5}));
+  // No finger: the foot has nothing to tap.
+  EXPECT_EQ(spots.At(300, footTop + 10).kind, MenuTap::Kind::kNothing);
+
+  // A list that fits has no foot, and its last two buttons do nothing.
+  ListSource shorter("Books", 12);
+  Menu small(shorter);
+  small.Open(0);
+  EXPECT_EQ(fixture.Draw(small, {.hints = true}).parts.count, 12U);
+  EXPECT_EQ(fixture.TextBetween(hintsTop, Fixture::kHeight).size(), 8U);
+}
+
+TEST(MenuDrawer, TurnsALongListsPagesAtItsFootForAFinger) {
+  Fixture fixture;
+  ListSource source("Books", 30);
+  Menu menu(source);
+  menu.Open(0);
+  // Eleven rows fit above the foot, which begins at 543.
+  MenuDrawer::Spots spots = fixture.Draw(menu, {.touch = true});
+  const std::int32_t footTop = Fixture::kHeight - Fixture::kTouchFoot;
+  EXPECT_EQ(spots.parts.count, 11U);
+  EXPECT_EQ(spots.parts.footTop, footTop);
+  // "1 of 3" and "Next", with its arrow.
+  EXPECT_EQ(fixture.TextBetween(footTop, Fixture::kHeight).size(), 4U + 5U);
+  EXPECT_EQ(RightmostOf(fixture.TextBetween(footTop, Fixture::kHeight)), Fixture::kRight);
+  EXPECT_EQ(spots.At(100, footTop).kind, MenuTap::Kind::kNothing);
+  const MenuTap later = spots.At(300, footTop);
   EXPECT_EQ(later.kind, MenuTap::Kind::kLater);
-  EXPECT_EQ(later.index, 13U);
+  EXPECT_EQ(later.index, 11U);
 
   EXPECT_EQ(menu.Tap(later), Menu::Result::kMoved);
-  spots = fixture.Draw(menu, true);
-  EXPECT_EQ(spots.first, 13U);
-  EXPECT_EQ(spots.shown, 13U);
-  EXPECT_TRUE(spots.earlier);
-  EXPECT_EQ(spots.earlierFirst, 0U);
-  EXPECT_EQ(spots.laterFirst, 26U);
-  // "Previous", "2 of 3" and "Next".
-  EXPECT_EQ(fixture.TextBetween(Fixture::kFootText, Fixture::kHeight).size(), 8U + 4U + 4U);
-  const MenuTap first = spots.At(Fixture::kMargin, Fixture::kRowsTop);
-  EXPECT_EQ(first.kind, MenuTap::Kind::kItem);
-  EXPECT_EQ(first.index, 13U);
+  spots = fixture.Draw(menu, {.touch = true});
+  EXPECT_EQ(spots.first, 11U);
+  EXPECT_EQ(fixture.TextBetween(footTop, Fixture::kHeight).size(), 9U + 4U + 5U);
+  EXPECT_EQ(spots.At(100, footTop).kind, MenuTap::Kind::kEarlier);
+  EXPECT_EQ(spots.At(100, footTop).index, 0U);
+  EXPECT_EQ(spots.At(200, Fixture::kRowsTop).index, 11U);
 
-  EXPECT_EQ(menu.Tap(spots.At(300, 570)), Menu::Result::kMoved);
-  spots = fixture.Draw(menu, true);
-  EXPECT_EQ(spots.first, 26U);
-  EXPECT_EQ(spots.shown, 4U);
-  EXPECT_FALSE(spots.later);
-  EXPECT_EQ(spots.At(300, 570).kind, MenuTap::Kind::kNothing);
-  EXPECT_EQ(menu.Tap(spots.At(100, 570)), Menu::Result::kMoved);
-  EXPECT_EQ(menu.Mark(), 13U);
+  EXPECT_EQ(menu.Tap(spots.At(300, footTop)), Menu::Result::kMoved);
+  spots = fixture.Draw(menu, {.touch = true});
+  EXPECT_EQ(spots.first, 22U);
+  EXPECT_EQ(spots.parts.count, 8U);
+  EXPECT_EQ(spots.At(300, footTop).kind, MenuTap::Kind::kNothing);
+  EXPECT_EQ(spots.At(100, footTop).kind, MenuTap::Kind::kEarlier);
+  EXPECT_EQ(spots.At(100, footTop).index, 11U);
 }
 
-TEST(MenuDrawer, LeavesOutWhichWindowIsShownWhereItWouldComeNearPreviousOrNext) {
-  Fixture fixture(260);
-  ListSource source("Books", 30);
-  Menu menu(source);
-  menu.Open(0);
-  MenuDrawer::Spots spots = fixture.Draw(menu, true);
-  ASSERT_EQ(menu.Tap(spots.At(250, 570)), Menu::Result::kMoved);
-  spots = fixture.Draw(menu, true);
-  ASSERT_TRUE(spots.earlier && spots.later);
-  // Previous runs from 10 to 88 and Next from 212 to 250. Kept a line height,
-  // 24, from each, "2 of 3", 48 pixels wide, has only 36 around the page's
-  // middle, at 130: from 112 to 148.
-  const std::vector<Placed> foot = fixture.TextBetween(Fixture::kFootText, Fixture::kHeight);
-  EXPECT_EQ(foot.size(), 8U + 4U);
-  for (const Placed& glyph : foot) {
-    EXPECT_TRUE(glyph.x + glyph.width <= 88 || glyph.x >= 212) << glyph.x;
-  }
-}
-
-TEST(MenuDrawer, GivesNoFootToAListThatFitsOrToAScreenWithoutTouch) {
-  Fixture fixture;
-  ListSource fits("Books", 14);
-  Menu menu(fits);
-  menu.Open(0);
-  MenuDrawer::Spots spots = fixture.Draw(menu, true);
-  EXPECT_EQ(spots.shown, 14U);
-  EXPECT_FALSE(spots.earlier || spots.later);
-  // Below the last row, a tap lands on nothing.
-  EXPECT_EQ(spots.At(300, 590).kind, MenuTap::Kind::kNothing);
-
-  ListSource longer("Books", 30);
-  Menu buttons(longer);
-  buttons.Open(0);
-  spots = fixture.Draw(buttons, false);
-  EXPECT_EQ(spots.shown, 14U);
-  EXPECT_FALSE(spots.earlier || spots.later);
-}
-
-// Whether the panel holds a piece of the line or the square with its top at
-// `y`.
-bool InkAt(const Fixture& fixture, std::int32_t y) {
-  return std::ranges::any_of(fixture.panel.Glyphs(),
-                             [y](const Placed& glyph) { return glyph.kind == Placed::Kind::kInk && glyph.y == y; });
-}
-
-// The glyphs of text that the panel holds, leaving out the ink.
-std::size_t TextGlyphs(const Fixture& fixture) {
-  return static_cast<std::size_t>(std::ranges::count(fixture.panel.Glyphs(), Placed::Kind::kGlyph, &Placed::kind));
-}
-
-TEST(MenuDrawer, DrawsAListsSampleBelowItsItemsUnderALineInAsManyLinesAsFit) {
-  // The last of four items has its text's top at 190, so the line under the
-  // items has its top at 220, as the line under the title does 30 below the
-  // title's top. The sample's first line has its top two rows below the last
-  // item's, at 262, and each of its lines is 24 below the one before, down to
-  // the last whose bottom is within the margin: its 13th, at 550.
+TEST(MenuDrawer, DrawsAListsSampleBelowItsRowsInAsManyLinesAsFit) {
   Fixture fixture;
   ListSource source("Size", 4, SampleOf(60));
   Menu menu(source);
   menu.Open(0);
-  const MenuDrawer::Spots spots = fixture.Draw(menu, false);
-  EXPECT_EQ(spots.shown, 4U);
-  EXPECT_TRUE(InkAt(fixture, 40));
-  EXPECT_TRUE(InkAt(fixture, 220));
-  EXPECT_TRUE(fixture.TextBetween(214, 262).empty());
-  for (std::int32_t line = 0; line < 13; ++line) {
-    const std::int32_t top = 262 + (line * 24);
-    EXPECT_EQ(fixture.TextBetween(top, top + 24).size(), 4U * 9U) << line;
+  // The rows end at 219, and the sample's first line begins a line lower, at
+  // 243. Its lines go on, 24 apart, to the last that ends 9 above the bottom,
+  // the fourteenth.
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  EXPECT_EQ(spots.parts.rows[3].bottom, 219);
+  EXPECT_TRUE(fixture.TextBetween(219, 243).empty());
+  for (std::int32_t line = 0; line < 14; ++line) {
+    const std::int32_t top = 243 + (line * 24);
+    EXPECT_EQ(fixture.TextBetween(top, top + 24).size(), 3U * 9U) << line;
   }
-  EXPECT_TRUE(fixture.TextBetween(574, 600).empty());
+  EXPECT_TRUE(fixture.TextBetween(579, 600).empty());
   // A tap on the sample lands on nothing.
   EXPECT_EQ(spots.At(200, 300).kind, MenuTap::Kind::kNothing);
-
-  // A sample shorter than a line is one line.
-  ListSource shorter("Size", 4, SampleOf(2));
-  Menu small(shorter);
-  small.Open(0);
-  static_cast<void>(fixture.Draw(small, false));
-  EXPECT_EQ(fixture.TextBetween(262, 286).size(), 2U * 9U);
-  EXPECT_TRUE(fixture.TextBetween(286, 600).empty());
+  // A list of several pages has none, even on its last page, which has room.
+  ListSource longer("Size", 30, SampleOf(60));
+  Menu pages(longer);
+  pages.Open(0);
+  EXPECT_EQ(pages.Act(bn::reader::Action::kPrevious), Menu::Result::kMoved);
+  const MenuDrawer::Spots last = fixture.Draw(pages);
+  const std::int32_t rowsEnd = last.parts.rows.at(last.parts.count - 1).bottom;
+  ASSERT_LT(rowsEnd, Fixture::kHeight - Fixture::kFoot - 48);
+  EXPECT_TRUE(fixture.TextBetween(rowsEnd, Fixture::kHeight - Fixture::kFoot).empty());
 }
 
-TEST(MenuDrawer, LeavesOutTheSampleOfAListThatLeavesNoRoomForALineOfIt) {
-  // With 13 items, the sample's first line would begin at 586, and its bottom
-  // would be below the margin. A list longer than the page fills it, with or
-  // without a foot.
-  struct Case {
-    std::size_t count;
-    bool touch;
-  };
-  for (const auto& [count, touch] : {Case{13, false}, Case{30, false}, Case{30, true}}) {
-    Fixture fixture;
-    ListSource plain("Size", count);
-    Menu without(plain);
-    without.Open(0);
-    static_cast<void>(fixture.Draw(without, touch));
-    const std::size_t glyphs = TextGlyphs(fixture);
-    const std::size_t pieces = fixture.panel.Glyphs().size() - glyphs;
-
-    ListSource sampled("Size", count, SampleOf(60));
-    Menu with(sampled);
-    with.Open(0);
-    static_cast<void>(fixture.Draw(with, touch));
-    EXPECT_EQ(TextGlyphs(fixture), glyphs) << count << (touch ? " with touch" : "");
-    EXPECT_EQ(fixture.panel.Glyphs().size() - TextGlyphs(fixture), pieces) << count << (touch ? " with touch" : "");
-  }
-}
-
-// A page of controls on the same page: its title bar as a list's, and then a
-// row for each slider, three rows of a list (108 pixels) tall, the first
-// beginning where a list's first row does. A slider's label stands a line
-// height in from the margin, at 34, where its track starts; the track ends
-// the knob's half width, the strip's thickness of 8, before the right
-// margin, at 382.
-TEST(MenuDrawer, DrawsAPageOfControlsARowForEachSliderWithItsTrack) {
+// A row with a slider is 67 tall: its line of text, a third of a line, and the
+// knob, two thirds of a line tall, with 9 above and below and the line between
+// rows. The knob is 12 wide, so its middle goes from 22 to 378.
+TEST(MenuDrawer, DrawsASliderUnderItsLabelWithItsKnobOnTheValue) {
   Fixture fixture;
-  const std::array<MenuDrawer::ControlRow, 2> rows = {
-      MenuDrawer::ControlRow{.label = "Light", .text = "50", .slider = {.value = 50, .most = 100, .step = 5}},
-      MenuDrawer::ControlRow{.label = "Warmth", .text = "10", .slider = {.value = 10, .most = 10, .step = 1}}};
-  const ControlSpots spots = fixture.drawer.DrawControls("Controls", rows, 1, fixture.panel, Fixture::kMargin, true);
+  const std::array<MenuDrawer::Row, 3> rows = {
+      MenuDrawer::Row{.label = "Light", .value = "50", .slider = Slider{.value = 50, .most = 100, .step = 5}},
+      MenuDrawer::Row{.label = "Warmth", .value = "10", .slider = Slider{.value = 10, .most = 10, .step = 1}},
+      MenuDrawer::Row{.label = "Reset"}};
+  const RowSpots spots = fixture.drawer.DrawRows("Controls", rows, 1, fixture.panel, Fixture::kMargin, {.touch = true});
   EXPECT_TRUE(spots.back);
-  EXPECT_EQ(spots.width, 400);
-  EXPECT_EQ(spots.barBottom, Fixture::kRowsTop);
-  ASSERT_EQ(spots.count, 2U);
+  ASSERT_EQ(spots.count, 3U);
   EXPECT_EQ(spots.rows[0].top, Fixture::kRowsTop);
-  EXPECT_EQ(spots.rows[0].bottom, Fixture::kRowsTop + 108);
-  EXPECT_EQ(spots.rows[1].top, Fixture::kRowsTop + 108);
-  EXPECT_EQ(spots.rows[1].bottom, Fixture::kRowsTop + 216);
-  for (const ControlSpots::Row& row : spots.rows) {
-    if (&row - spots.rows.data() < 2) {
-      EXPECT_EQ(row.from, 34);
-      EXPECT_EQ(row.to, 382);
-    }
-  }
-  // Back at the right of the bar, as on a list.
-  EXPECT_EQ(RightmostOf(fixture.TextBetween(0, Fixture::kTitleBottom)), 390);
-  // Each row's line of text: the label from 34, and the value ending at the
-  // right margin.
-  const std::vector<Placed> light = fixture.TextBetween(Fixture::kRowsTop, Fixture::kRowsTop + 36);
-  ASSERT_EQ(light.size(), 7U);  // "Light" and "50".
-  EXPECT_EQ(std::ranges::min(light, {}, &Placed::x).x, 34);
-  EXPECT_EQ(RightmostOf(light), 390);
-  // The ink: the square before the marked row's label, and each track's
-  // thin line, its thick part and its knob, a line (24) tall around the
-  // track's middle, a row below the text.
-  const auto ink = [&](std::int32_t top, std::int32_t bottom) {
-    std::vector<Placed> found;
-    for (const Placed& glyph : fixture.panel.Glyphs()) {
-      if (glyph.kind == Placed::Kind::kInk && glyph.y >= top && glyph.y < bottom) {
-        found.push_back(glyph);
-      }
-    }
-    return found;
-  };
-  const std::int32_t lightTrack = 82 + 36 + 12;  // The first row's text top, a row, and half a line.
-  std::int32_t knobLeft = -1;
-  std::int32_t knobInk = 0;
-  for (const Placed& piece : ink(lightTrack - 12, lightTrack + 12)) {
-    if (piece.width == 16) {
-      knobLeft = piece.x;
-      knobInk += piece.height;
-    }
-  }
-  // At 50 of 100, the knob's middle is halfway along the track, at 208.
-  EXPECT_EQ(knobLeft, 200);
-  EXPECT_EQ(knobInk, 24);
-  // The square stands only before the marked row's label.
-  EXPECT_TRUE(ink(82, 82 + 24).empty());
-  const std::vector<Placed> square = ink(82 + 108, 82 + 108 + 24);
-  ASSERT_EQ(square.size(), 1U);
-  EXPECT_EQ(square.front().x, Fixture::kMargin);
+  EXPECT_EQ(spots.rows[1].top, Fixture::kRowsTop + 67);
+  EXPECT_EQ(spots.rows[2].top, Fixture::kRowsTop + 134);
+  EXPECT_EQ(spots.rows[2].bottom, Fixture::kRowsTop + 134 + Fixture::kRow);
+  EXPECT_EQ(spots.rows[0].from, 22);
+  EXPECT_EQ(spots.rows[0].to, 378);
+  // The value that each knob stands on is the one that a finger there sets.
+  EXPECT_EQ(spots.ValueAt(0, 200, 100), 50);
+  // The knob's top is at 47 + 9 + 24 + 8, and it is 16 tall, with its middle at
+  // 200: the track is three pixels thick up to it and one after it.
+  EXPECT_TRUE(fixture.InkAlong(194, 88, 12));
+  EXPECT_TRUE(fixture.InkAlong(194, 103, 12));
+  EXPECT_FALSE(fixture.InkAlong(194, 104, 1));
+  EXPECT_TRUE(fixture.InkAlong(16, 95, 184));
+  EXPECT_TRUE(fixture.InkAlong(206, 96, 178));
+  EXPECT_FALSE(fixture.InkAlong(206, 95, 1));
+  // The second slider is at its most.
+  EXPECT_TRUE(fixture.InkAlong(372, 88 + 67, 12));
 }
 
-TEST(MenuDrawer, DrawsAtMostItsMostSlidersAndNoMarkForOne) {
-  Fixture fixture;
-  std::vector<MenuDrawer::ControlRow> rows(ControlSpots::kMostSliders + 1,
-                                           MenuDrawer::ControlRow{.label = "A", .text = "1", .slider = {}});
-  ControlSpots spots = fixture.drawer.DrawControls("Controls", rows, 0, fixture.panel, Fixture::kMargin);
-  EXPECT_EQ(spots.count, ControlSpots::kMostSliders);
-  EXPECT_FALSE(spots.back);
-  // One slider: no square before its label, and with no Back the title bar
-  // ends where it does with it.
-  spots = fixture.drawer.DrawControls("Controls", std::span(rows).first(1), 0, fixture.panel, Fixture::kMargin);
-  EXPECT_EQ(spots.count, 1U);
-  EXPECT_EQ(spots.barBottom, Fixture::kRowsTop);
-  for (const Placed& glyph : fixture.panel.Glyphs()) {
-    EXPECT_FALSE(glyph.kind == Placed::Kind::kInk && glyph.x == Fixture::kMargin && glyph.y >= 82 && glyph.y < 82 + 24)
-        << glyph.x;
-  }
-}
-
-// The rows' text begins at 82, 190 and 298, and each track's knob reaches a
-// row and a line below its text: to 142, 250 and 358. On a page 368 tall, the
-// third knob ends at the bottom margin, at 358; a pixel less, and the drawer
-// leaves that row out, with nothing of it on the page.
-TEST(MenuDrawer, LeavesOutASliderWhoseTrackWouldNotFitOnThePage) {
-  const std::vector<MenuDrawer::ControlRow> rows(
-      3, MenuDrawer::ControlRow{.label = "A", .text = "1", .slider = {.value = 1, .most = 1, .step = 1}});
-  Fixture roomy(400, 368);
-  EXPECT_EQ(roomy.drawer.DrawControls("Controls", rows, 0, roomy.panel, Fixture::kMargin).count, 3U);
-  Fixture tight(400, 367);
-  const ControlSpots spots = tight.drawer.DrawControls("Controls", rows, 0, tight.panel, Fixture::kMargin);
+TEST(MenuDrawer, LeavesOutARowThatWouldNotFitOnThePage) {
+  const std::vector<MenuDrawer::Row> rows(
+      3, MenuDrawer::Row{.label = "A", .value = "1", .slider = Slider{.value = 1, .most = 1, .step = 1}});
+  Fixture roomy(Fixture::kRowsTop + (3 * 67));
+  EXPECT_EQ(roomy.drawer.DrawRows("Controls", rows, 0, roomy.panel, Fixture::kMargin, {}).count, 3U);
+  Fixture tight(Fixture::kRowsTop + (3 * 67) - 1);
+  const RowSpots spots = tight.drawer.DrawRows("Controls", rows, 0, tight.panel, Fixture::kMargin, {});
   EXPECT_EQ(spots.count, 2U);
   for (const Placed& glyph : tight.panel.Glyphs()) {
     EXPECT_LT(glyph.y, spots.rows[1].bottom) << glyph.x;
   }
+  // The hints take their room from the rows.
+  EXPECT_EQ(roomy.drawer
+                .DrawRows("Controls", rows, 0, roomy.panel, Fixture::kMargin, {.hints = true}, MenuDrawer::kSliderHints)
+                .count,
+            2U);
 }
 
 }  // namespace

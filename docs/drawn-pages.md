@@ -16,7 +16,7 @@ Reviewers then read the baseline's diff.
   The image holds Noto Sans as the serif's regular, Noto Serif Italic as its italic, and Courier Prime's regular and bold as the monospace, at the five sizes of the ladder (`presets/ladder.preset`), with the capitals' outlines.
   The build downloads the presets' fonts only when it makes a preset's image, and the tests do not need them.
   The tests' fonts have no regular serif, so Noto Sans stands in for one.
-  A second image, for the screens, holds Noto Sans as the serif's regular and Courier Prime's bold as its bold, so that bold text stands out in the baseline.
+  A second image, for the screens, holds Noto Sans and Courier Prime's bold as the sans's regular and bold, and Noto Serif Italic as the serif's regular, so that a screen's bold text, and text in the reader's typeface, stand out in the baseline.
 - **The firmware's built-in table for American English breaks words.**
 - **The pages are the same in every build that CI makes**: the debug build with sanitizers, the optimized build, GCC's on Linux and MSVC's on Windows.
   The pager lays out a page in whole quarter pixels, the page drawer draws it on whole pixels, and the picture maker makes its pictures in fixed point.
@@ -38,7 +38,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 
 | Screen | Drawn with | Purpose |
 |---|---|---|
-| `menu` | X4, margin 8, size 30 | A list with its mark |
+| `menu` | X4, margin 8, size 30 | A list with its mark, rows with a second line, and what the buttons do |
 | `menu-contents` | X4, margin 8, size 30 | Nested entries, and labels that end with an ellipsis |
 | `menu-sizes` | X4, margin 8, size 30 | An option in force, and the sample below a list |
 | `menu-books` | T5, margin 8, size 34 | Back, an option in force among more items than fit, and the foot of a long list |

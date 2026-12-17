@@ -8,29 +8,6 @@
 
 namespace bn::reader {
 
-bool ControlSpots::BackAt(std::int32_t x, std::int32_t y) const noexcept {
-  return back && y < barBottom && x >= width / 2;
-}
-
-std::optional<std::size_t> ControlSpots::RowAt(std::int32_t y) const noexcept {
-  for (std::size_t index = 0; index < count && index < rows.size(); ++index) {
-    if (y >= rows[index].top && y < rows[index].bottom) {
-      return index;
-    }
-  }
-  return std::nullopt;
-}
-
-std::uint16_t ControlSpots::ValueAt(std::size_t index, std::int32_t x, std::uint16_t most) const noexcept {
-  if (index >= count || index >= rows.size()) {
-    return 0;
-  }
-  const Row& row = rows[index];
-  const std::int64_t length = std::max<std::int64_t>(std::int64_t{row.to} - row.from, 1);
-  const std::int64_t along = std::clamp<std::int64_t>(std::int64_t{x} - row.from, 0, length);
-  return static_cast<std::uint16_t>(((along * most) + (length / 2)) / length);
-}
-
 ControlPage::ControlPage(std::span<Slider> sliders) noexcept
     : sliders_(sliders.first(std::min(sliders.size(), kMostSliders))) {}
 
@@ -72,11 +49,11 @@ ControlPage::Result ControlPage::Act(Action action) noexcept {
 }
 
 ControlPage::Result ControlPage::Finger(const core::InputEvent& event, std::int32_t x, std::int32_t y,
-                                        const ControlSpots& spots) noexcept {
+                                        const RowSpots& spots) noexcept {
   switch (event.kind) {
     case core::InputEventKind::kTouch: {
       held_.reset();
-      if (spots.BackAt(x, y)) {
+      if (spots.At(x, y).part == RowSpots::Part::kBack) {
         return Result::kLeft;
       }
       const std::optional<std::size_t> row = spots.RowAt(y);

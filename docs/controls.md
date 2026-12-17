@@ -30,21 +30,18 @@ A screen receives them only if it takes touches (`Screen::TakesTouches()`); a sc
 
 ## How the page is drawn
 
-The menu drawer draws a page of controls as it draws a list (`MenuDrawer::DrawControls()`, `reader/menu_drawer.h`).
-The title bar is a list's, with Back at its right on a touch screen.
-Below it, each slider has a row three rows of a list tall: its label and its value on a line, and its track a row below them.
-The label stands one line height in from the margin, the value ends at the right margin, and the label is cut off before the value.
-The track runs from below the label's start to the knob's half width before the right margin.
-The track is a thin line, thick from its start to the knob, and the knob is a block of ink a line tall and twice as wide as the thick part is thick, centered where the value lies along the track.
-Where the page has more than one slider, a square of ink stands before the marked slider's label, as before a list's marked item.
-The drawer leaves out a row whose track would not fit on the page.
-It returns where it drew each row and its track (`ControlSpots`), from which the page finds the slider a finger is on and the value under it.
+The menu drawer draws a page of sliders as it draws a list (`MenuDrawer::DrawRows()`, [Drawing a menu](menus.md#drawing-a-menu)): under a title bar, with Back at its right on a touch screen, and over a strip that says what each button does on a device with a row of them below the page.
+Each slider has a row, with its label at the left, its value at the right, and its track below them.
+The track is a thin line, thick from its start to the knob, and the knob is a block of ink two thirds of a line tall, centered where the value lies along the track.
+The marked slider's row has an outline, as a list's marked row has.
+The drawer leaves out a row that would not fit on the page.
+It returns where it drew each row and its track (`RowSpots`, `reader/row_spots.h`), from which the page finds the slider a finger is on and the value under it.
 
 ## The controls viewer
 
 The controls viewer shows a page of two sliders that set nothing, in place of the test pattern (`reader/controls_viewer.h`).
 Light runs from 0 to 100 in steps of 5, and starts at 50; Warmth runs from 0 to 10 in steps of 1, and starts at 5.
-It draws the page in the regular serif of the fonts image at 30 pixels, the nearest size the image has, or in its regular sans where it has no serif, with Back in the title bar once a finger has touched the panel.
+The menu drawer draws the page, with Back in the title bar once a finger has touched the panel.
 On the desktop, set `BN_CONTROLS` to an image that `bn-font` made, and `BN_DEVICE=t5` for a device with a touch panel, where a click or a drag in the window is a finger ([The desktop's window](panel-and-buttons.md)):
 
 ```
@@ -78,4 +75,4 @@ A drag on the simulated T5 from the middle of Light's row past the end of its tr
 A touch on Back logs `controls: back, to nothing`: the viewer has nothing to go back to, and the page stays.
 
 `e2e.ControlsViewer` runs the viewer on the desktop as an X4, whose buttons step the sliders, and as a T5, whose finger drags and taps them, and checks the values that each logs and that its last page shows.
-`tests/unit/reader/controls_viewer_test.cpp` checks that the viewer logs a button's change at once while a finger holds a slider and draws it only once the finger lifts, that it abandons a page whose refresh has not begun for one with the newer values, that once asleep it ignores presses and fingers, and that it draws in the sans where the image has no serif.
+`tests/unit/reader/controls_viewer_test.cpp` checks that the viewer logs a button's change at once while a finger holds a slider and draws it only once the finger lifts, that it abandons a page whose refresh has not begun for one with the newer values, that once asleep it ignores presses and fingers, and that it draws with an image that has no serif.

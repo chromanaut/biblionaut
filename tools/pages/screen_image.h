@@ -23,8 +23,8 @@ namespace bn::tools {
 // What a screen is drawn with. `fonts` holds the faces that `setting` and
 // `measure` lay out its text in, in the typeface `kind`, and the screen's
 // edges are `margin` in from the panel's. With `touch`, the screen is drawn
-// as it is once a finger has touched the panel, and with `light`, the menu
-// has the light.
+// as it is once a finger has touched the panel; with `light`, the menu has the
+// light; and with `buttonRow`, the screen labels the buttons below the page.
 struct ScreenSource {
   const draw::FontImage& fonts;
   layout::FaceSetting& setting;
@@ -33,6 +33,7 @@ struct ScreenSource {
   std::uint16_t margin = 0;
   bool touch = false;
   bool light = false;
+  bool buttonRow = false;
 };
 
 // Draws the screen `name` on `panel`. Returns false, with the reason in

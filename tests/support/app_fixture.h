@@ -34,10 +34,12 @@ namespace bn::test {
 // includes this header links the hardware layer.
 struct AppFixture {
   AppFixture() = default;
-  // A device whose heap allocates that much PSRAM for an ordinary request.
-  explicit AppFixture(std::size_t psram) : heapPsramBytes(psram) {}
+  // A device whose heap allocates that much PSRAM for an ordinary request, and
+  // which has a row of buttons below the page, or not.
+  explicit AppFixture(std::size_t psram, bool buttons = false) : heapPsramBytes(psram), buttonRow(buttons) {}
 
   std::size_t heapPsramBytes = 0;  // None, as on an X4.
+  bool buttonRow = false;
   test::FakeClock clock;
   test::FakeSync sync;
   test::FakeSink sink;
@@ -59,6 +61,7 @@ struct AppFixture {
                                    .storage = storage,
                                    .fonts = fonts,
                                    .power = power,
+                                   .buttonRow = buttonRow,
                                    .startCause = core::StartCause::kWatchdog,
                                    .heapPsramBytes = heapPsramBytes}};
 

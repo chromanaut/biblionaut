@@ -1,30 +1,34 @@
 screen menu-light --device t5 --margin 8 --size 30
-image screen-menu-light.png: 540x960, t5, margin 8, 4 levels: glyphs 28, checksum 325e15c2
-glyph 461 22 17 18 serif bold 30 U+0042
-glyph 480 26 17 14 serif bold 30 U+0061
-glyph 498 26 15 14 serif bold 30 U+0063
-glyph 515 21 17 19 serif bold 30 U+006B
-glyph 8 22 17 18 serif bold 30 U+004C
-glyph 28 20 14 20 serif bold 30 U+0069
-glyph 45 26 17 20 serif bold 30 U+0067
-glyph 62 21 18 19 serif bold 30 U+0068
-glyph 81 22 16 18 serif bold 30 U+0074
-glyph 8 59 255 2 ink 3
-glyph 263 59 255 2 ink 3
-glyph 518 59 14 2 ink 3
-glyph 499 140 17 22 serif regular 30 U+0034
-glyph 517 140 15 22 serif regular 30 U+0030
-glyph 52 140 15 22 serif regular 30 U+0042
-glyph 71 145 10 17 serif regular 30 U+0072
-glyph 83 139 4 23 serif regular 30 U+0069
-glyph 91 145 15 24 serif regular 30 U+0067
-glyph 111 139 14 23 serif regular 30 U+0068
-glyph 127 141 11 21 serif regular 30 U+0074
-glyph 141 145 14 17 serif regular 30 U+006E
-glyph 158 145 15 17 serif regular 30 U+0065
-glyph 175 145 13 17 serif regular 30 U+0073
-glyph 189 145 13 17 serif regular 30 U+0073
-glyph 49 209 255 4 ink 3
-glyph 304 209 215 4 ink 3
-glyph 49 205 188 13 ink 3
-glyph 224 191 26 41 ink 3
+image screen-menu-light.png: 540x960, t5, margin 8, 4 levels: glyphs 32, checksum 0563dc3a
+glyph 461 23 13 18 sans regular 26 U+0042
+glyph 477 27 12 14 sans regular 26 U+0061
+glyph 491 27 11 14 sans regular 26 U+0063
+glyph 505 22 12 19 sans regular 26 U+006B
+glyph 458 45 59 2 ink 3
+glyph 23 23 17 18 sans bold 30 U+004C
+glyph 43 21 14 20 sans bold 30 U+0069
+glyph 60 27 17 20 sans bold 30 U+0067
+glyph 77 22 18 19 sans bold 30 U+0068
+glyph 96 23 16 18 sans bold 30 U+0074
+glyph 0 64 255 3 ink 3
+glyph 255 64 255 3 ink 3
+glyph 510 64 30 3 ink 3
+glyph 489 91 14 18 sans regular 26 U+0034
+glyph 504 91 13 18 sans regular 26 U+0030
+glyph 26 91 13 18 sans regular 26 U+0042
+glyph 43 95 9 14 sans regular 26 U+0072
+glyph 53 90 4 19 sans regular 26 U+0069
+glyph 59 95 14 20 sans regular 26 U+0067
+glyph 77 90 12 19 sans regular 26 U+0068
+glyph 91 92 9 17 sans regular 26 U+0074
+glyph 102 95 12 14 sans regular 26 U+006E
+glyph 116 95 13 14 sans regular 26 U+0065
+glyph 131 95 11 14 sans regular 26 U+0073
+glyph 144 95 11 14 sans regular 26 U+0073
+glyph 23 137 255 2 ink 3
+glyph 278 137 239 2 ink 3
+glyph 23 135 199 6 ink 3
+glyph 214 127 16 23 ink 3
+glyph 0 164 255 2 ink 1
+glyph 255 164 255 2 ink 1
+glyph 510 164 30 2 ink 1

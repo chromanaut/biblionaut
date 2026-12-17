@@ -69,6 +69,9 @@ struct DeviceProfile {
   // Up and Down may be on a device with them on both sides, is listed once
   // for each spot, and is the same button whichever spot is pressed.
   std::span<const ButtonSpot> buttons;
+  // Whether Back, Confirm, Left and Right stand in a row below the page
+  // (hw::HasButtonRow()).
+  bool buttonRow = false;
   // Whether a touch panel lies over the panel, as on the T5. A click on the
   // page, or a touch in the script, is then a touch event where it lands
   // (core::InputEventKind::kTouch).

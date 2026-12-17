@@ -461,8 +461,8 @@ struct Fixture {
   // shown, which must show it; or on Back.
   void TouchItem(std::size_t index) {
     const bn::reader::MenuDrawer::Spots& spots = viewer->ShownMenuSpots();
-    const std::int32_t row = static_cast<std::int32_t>(index - spots.first);
-    TouchAt(viewer->PageWidth() / 2, spots.rowsTop + (row * spots.pitch) + (spots.pitch / 2));
+    const bn::reader::RowSpots::Row& row = spots.parts.rows.at(index - spots.first);
+    TouchAt(viewer->PageWidth() / 2, (row.top + row.bottom) / 2);
   }
   void TouchBack() { TouchAt(viewer->PageWidth() - 1, 1); }
   // A finger that lands on the pixel at `x` and `y`, rounded up to the next

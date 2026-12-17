@@ -13,22 +13,25 @@
 // about drawing. The menu requests a list's contents from its screen
 // (MenuSource) whenever it needs them, so the screen can build a list
 // when the menu requests it (the sizes a fonts image has, the books on the
-// card, the links of the page shown). The screen draws what List(), Mark()
-// and FirstShown() return.
+// card, the links of the page shown). The drawer (reader/menu_drawer.h) draws
+// the page of the list that holds the mark (ShownPage()).
 //
 //   next, previous      moves the mark to the next or previous item,
 //                       wrapping around the list
-//   select, next chapter  acts on the marked item: opens a list, or chooses
-//                       an option or an action
-//   back, previous chapter  goes up to the list it was opened from; from
-//                       the top list, closes the menu
+//   next, previous chapter  turns to the next or previous page of a list too
+//                       long for one page, with the mark on its first item,
+//                       wrapping around the list
+//   select              acts on the marked item: opens a list, or chooses an
+//                       option or an action
+//   back                goes up to the list it was opened from; from the top
+//                       list, closes the menu
 //   menu                closes the menu, from any list
 //
 // Tap() acts on a tap on what MenuDrawer drew for a touch screen
 // (MenuDrawer::Spots::At()): a tap on an item marks the item and acts on it
 // as select does, a tap on the back mark in the title bar acts as back
 // does, and a tap on Previous or Next at the foot of a long list moves the
-// mark to the first item of the window before or after the one shown. A
+// mark to the first item of the page before or after the one shown. A
 // device with buttons and a touch screen has both. The book viewer
 // passes Tap() each touch in its menu on the T5 and the PaperS3, whose
 // touch panels report where a finger lands (reader/book_viewer.h).
@@ -57,6 +60,27 @@ struct MenuItem {
   Kind kind = Kind::kAction;
   std::uint16_t list = 0;  // kList: the list it opens.
   bool current = false;    // kOption: it is the one in force.
+  bool second = false;     // Its row has a second line (MenuText::second).
+};
+
+// The text that an item's row shows.
+struct MenuText {
+  std::string label;
+  std::string second = "";  // A line under the label, where MenuItem::second is set.
+  std::string value = "";   // At the right of the row.
+  // How many levels the item is nested under the items before it, in a list
+  // that shows a tree, such as a table of contents.
+  std::size_t indent = 0;
+};
+
+// The room that a list's rows have on a page, and how high they are, as the
+// drawer measures them (MenuDrawer). A menu divides a list into pages by it.
+struct MenuRoom {
+  std::int32_t whole = 0;   // For the rows of a list that fits on one page,
+  std::int32_t footed = 0;  // and of one that does not, whose page has a foot.
+  std::int32_t row = 1;     // A row with one line,
+  std::int32_t second = 0;  // and how much higher a second line makes it.
+  std::size_t most = 1;     // The most rows on a page.
 };
 
 // What a tap on a list that MenuDrawer drew landed on
@@ -67,8 +91,8 @@ struct MenuTap {
     kNothing,  // Nothing that acts on a tap.
     kItem,     // The item `index`.
     kBack,     // The back mark in the title bar.
-    kEarlier,  // Previous, at the foot of a long list: `index` is the first item of the window before the one shown.
-    kLater,    // Next, at the foot: `index` is the first item of the window after it.
+    kEarlier,  // Previous, at the foot of a long list: `index` is the first item of the page before the one shown.
+    kLater,    // Next, at the foot: `index` is the first item of the page after it.
   };
   Kind kind = Kind::kNothing;
   std::size_t index = 0;
@@ -82,13 +106,13 @@ class MenuSource {
  public:
   virtual std::string MenuTitle(std::uint16_t list) const = 0;
   virtual std::size_t MenuCount(std::uint16_t list) const = 0;
-  // The text the menu shows for an item, and what the item is.
-  virtual std::string MenuLabel(std::uint16_t list, std::size_t index) const = 0;
+  // What an item is, and the text that its row shows. The menu asks what every
+  // item of a list is to divide the list into pages, and for the text only of
+  // the rows that it draws.
   virtual MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const = 0;
-  // How many levels an item is nested under the items before it, in a list
-  // that shows a tree, such as a table of contents: its text is indented by
-  // that much. A list where nothing is nested leaves this out.
-  virtual std::size_t MenuIndent(std::uint16_t /*list*/, std::size_t /*index*/) const { return 0; }
+  virtual MenuText MenuTextAt(std::uint16_t list, std::size_t index) const = 0;
+  // What select does to the list's items, for the hint over its button.
+  virtual std::string_view MenuVerb(std::uint16_t /*list*/) const { return "Choose"; }
   // A paragraph that the drawer places below the list's items, such as a
   // sample of text in the size that the list chooses, or nothing. The text
   // stays valid while the menu is drawn.
@@ -126,7 +150,7 @@ class Menu {
   // Acts on a tap on what `tap` names (above). A tap on a list other than
   // the one shown does nothing: the screen may not yet have drawn the list
   // that a press or an earlier tap opened, and the person tapped what the
-  // panel still showed. So does a tap on an item or a window that the list
+  // panel still showed. So does a tap on an item or a page that the list
   // no longer has. A tap on an item that opens a list, where the menu is
   // already kMostDepth deep, moves the mark to it and opens nothing.
   Result Tap(MenuTap tap) noexcept;
@@ -136,10 +160,24 @@ class Menu {
   std::uint16_t List() const noexcept { return levels_[depth_ - 1].list; }
   std::size_t Depth() const noexcept { return depth_; }
   std::size_t Mark() const noexcept { return levels_[depth_ - 1].mark; }
-  // The first of the list's items to show where `rows` of them fit: the
-  // start of the window of `rows` items that holds the mark. The window
-  // moves a whole window at a time.
-  std::size_t FirstShown(std::size_t rows) const noexcept;
+  // The room that rows have on a page, which the drawer measures each time it
+  // draws the menu. Until then, every list is one page.
+  void UseRoom(const MenuRoom& room) noexcept { room_ = room; }
+  // The page of the list that holds the mark: its first item and how many it
+  // has; which page it is, from 0, and of how many; and the first items of the
+  // pages before and after it, wrapping around the list. A page holds as many
+  // of the items after its first as fit in the room. Asks what every item of
+  // the list is.
+  struct Page {
+    std::size_t first = 0;
+    std::size_t count = 0;
+    std::size_t number = 0;
+    std::size_t pages = 1;
+    std::size_t before = 0;
+    std::size_t after = 0;
+  };
+  Page ShownPage() const noexcept { return PageIn(room_); }
+  Page PageIn(const MenuRoom& room) const noexcept;
   // What its lists hold.
   const MenuSource& Source() const noexcept { return source_; }
 
@@ -162,6 +200,7 @@ class Menu {
   MenuSource& source_;
   std::array<Level, kMostDepth> levels_{};
   std::size_t depth_ = 0;
+  MenuRoom room_{.whole = INT32_MAX, .footed = INT32_MAX, .most = SIZE_MAX};
 };
 
 }  // namespace bn::reader

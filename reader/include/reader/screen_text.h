@@ -19,10 +19,11 @@ namespace bn::reader {
 // setting and the line placer that lay out a book's, with none of a book's
 // styles.
 //
-// The text is in the serif or the sans as the reader chose, whatever typeface
-// the open book's body is in: to the face setting, it is in a face that
-// nothing is known about. It is regular or bold, at any of the sizes that the
-// fonts image has.
+// The text is in the image's sans (kTypeface), whatever the reader reads in, so
+// that it does not look like a book's, and in the reader's typeface where the
+// image has no sans. It is regular or bold, at any of the sizes that the fonts
+// image has. A sample of a book's text and the lines around a book's page are
+// in the reader's typeface instead (ReadingStyle(), SmallestReadingStyle()).
 //
 // A line of text goes in a room, from the room's left edge, from its right
 // edge, or centered in it. A line too long for its room begins at the room's
@@ -65,6 +66,8 @@ class ScreenText final : private layout::GlyphSink {
     std::int32_t right = 0;
   };
 
+  // The typeface of a screen's own text.
+  static constexpr draw::FaceRole kTypeface = draw::FaceRole::kSans;
   // The most bytes of a text that PlaceShortened() reads; it shortens a
   // longer text whether or not it fits.
   static constexpr std::size_t kMostShortenedBytes = 160;
@@ -73,13 +76,14 @@ class ScreenText final : private layout::GlyphSink {
   // `measure` measures; both must outlast this object.
   ScreenText(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept;
 
-  // The style of text at the size nearest `size` pixels that the fonts image
-  // has.
+  // The style of a screen's own text at the size nearest `size` pixels that the
+  // fonts image has.
   Style StyleAt(std::uint16_t size, Weight weight) noexcept;
-  // The style at the size that the reader chose, and in the image's smallest
-  // size.
-  Style ReadingStyle(Weight weight) noexcept { return StyleAt(setting_.Size(), weight); }
-  Style SmallestStyle(Weight weight) noexcept;
+  // The style of text in the serif or the sans as the reader chose, whatever
+  // typeface the open book's body is in, at the size that the reader chose and
+  // in the image's smallest size.
+  Style ReadingStyle() noexcept { return ReadingStyleAt(setting_.Size()); }
+  Style SmallestReadingStyle() noexcept;
 
   // How wide `text` is in `style`, in pixels.
   std::int32_t Width(std::string_view text, const Style& style) noexcept;
@@ -104,6 +108,7 @@ class ScreenText final : private layout::GlyphSink {
   std::int32_t CountLines(std::string_view text, const Style& style, Room room) noexcept;
 
  private:
+  Style ReadingStyleAt(std::uint16_t size) noexcept;
   // Where the line of `text` that begins at `at` ends: its first word,
   // whatever its width, and each word after it that still fits in `width`.
   std::size_t LineEnd(std::string_view text, std::size_t at, const Style& style, std::int32_t width) noexcept;

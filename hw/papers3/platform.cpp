@@ -61,6 +61,8 @@ core::Power& SystemPower() noexcept { return PaperS3Power(); }
 
 core::Light* SystemLight() noexcept { return nullptr; }
 
+bool HasButtonRow() noexcept { return false; }
+
 const char* PortName() noexcept { return IsPaperS3() ? "papers3" : "not a papers3"; }
 
 void BringUpBoard() noexcept { SayPaperS3Board(); }

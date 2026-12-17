@@ -34,10 +34,9 @@ namespace bn::reader {
 // row and follows the finger as it slides (ControlPage::Finger()). Back, by
 // button or by touch, leaves the page as it is.
 //
-// The viewer draws the page with MenuDrawer in the regular serif of the fonts
-// image at kTextSize pixels, the nearest size the image has, or in its
-// regular sans where it has no serif, with Back in its title bar once a
-// finger has touched the panel. It draws the page again
+// The viewer draws the page with MenuDrawer, with Back in its title bar once a
+// finger has touched the panel, and with what the buttons do at its foot on a
+// device with a row of them there (UseButtonRow()). It draws the page again
 // after each press that changes it, with a fast refresh, once the panel is
 // free. While a finger holds a slider, it draws nothing, and draws the page
 // once when the finger lifts: each refresh during a slide would leave a
@@ -62,9 +61,8 @@ class ControlsViewer final : public Screen {
     kAsleep,
   };
 
-  // The space left around the page, and the size of its text, in pixels.
+  // The space left around the page, in pixels.
   static constexpr std::uint16_t kMargin = 24;
-  static constexpr std::uint16_t kTextSize = 30;
   // How long Tick() gives the panel before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;
 
@@ -74,6 +72,11 @@ class ControlsViewer final : public Screen {
   ~ControlsViewer() override;
   ControlsViewer(const ControlsViewer&) = delete;
   ControlsViewer& operator=(const ControlsViewer&) = delete;
+
+  // Whether the device has a row of four buttons below the page, which the page
+  // then labels; it does not unless this says so. Call before Start().
+  void UseButtonRow(bool has) noexcept { buttonRow_ = has; }
+  bool ButtonRow() const noexcept { return buttonRow_; }
 
   void Start() noexcept override;
   void OnInput(const core::InputEvent& event) noexcept override;
@@ -89,7 +92,7 @@ class ControlsViewer final : public Screen {
   // How many pages have been shown, and where the last one drawn put its
   // rows.
   std::size_t Shown() const noexcept { return shown_; }
-  const ControlSpots& Spots() const noexcept { return spots_; }
+  const RowSpots& Spots() const noexcept { return spots_; }
   // The page laid out last.
   std::span<const GlyphPanel::Placed> Glyphs() const noexcept { return panel_.Glyphs(); }
 
@@ -118,6 +121,7 @@ class ControlsViewer final : public Screen {
   bool changed_ = false;  // The page has changed while a finger holds a slider,
   bool dirty_ = false;    // and has changed since it was drawn, with no finger holding one.
   bool touched_ = false;  // A finger has touched the panel.
+  bool buttonRow_ = false;
   bool firstShown_ = false;
   std::size_t shown_ = 0;
 
@@ -130,7 +134,7 @@ class ControlsViewer final : public Screen {
   std::array<Slider, 2> sliders_{Slider{.value = 50, .most = 100, .step = 5},
                                  Slider{.value = 5, .most = 10, .step = 1}};
   ControlPage page_{sliders_};
-  ControlSpots spots_;
+  RowSpots spots_;
   std::array<std::uint16_t, 2> drawn_{};  // The values on the page drawn last.
 };
 

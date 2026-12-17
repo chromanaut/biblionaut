@@ -42,13 +42,13 @@
 // its pixels, which make a smaller size on a denser panel: the five sizes of
 // an image are Smallest, Small, Medium, Large and Largest, and an image with
 // more than seven sizes has them numbered. Below the sizes, the Size list
-// shows a sample paragraph in the size in force. Choosing a size keeps the
-// list open, drawn in that size, so that the reader can compare sizes.
+// shows a sample paragraph in the size and typeface in force. Choosing a size
+// keeps the list open, with the sample in that size, so that the reader can
+// compare sizes.
 //
 // The screen passes the menu each press that waits for it (Take()), which
 // returns whether the press changed the menu, draws the menu into its panel
-// (Draw()), and tells the menu when the panel has shown it (PanelShowed())
-// and when the panel is at rest with the menu on it (PanelRests()).
+// (Draw()), and tells the menu when the panel has shown it (PanelShowed()).
 // A finger's event that the light's page takes as it comes (TakeLight())
 // changes the menu between those calls, so the menu reports whether such a
 // change is due to be drawn (RedrawDue()).
@@ -76,9 +76,6 @@ struct BookPress {
   bool swipe = false;
   std::uint16_t across = 0;
   std::uint16_t down = 0;
-  // For a touch, where the menu's rows were on the panel as the finger landed
-  // (BookMenu::RowsSeen()).
-  std::uint16_t rows = 0;
 };
 
 // Logs where a touch landed, `where` (on the page or in the menu), and what
@@ -180,14 +177,21 @@ class BookMenu final : private MenuSource {
   bool IsOpen() const noexcept { return menu_.IsOpen(); }
 
   // Records that a finger has touched the panel: from then on the menu is
-  // drawn for a touch screen, with Back in its title bar.
-  void NoteTouch() noexcept { touched_ = true; }
+  // drawn for a touch screen, with Back in its title bar, and with no mark
+  // until a button is pressed.
+  void NoteTouch() noexcept {
+    touched_ = true;
+    marked_ = false;
+  }
+
+  // Whether the device has a row of four buttons below the page, which the menu
+  // then labels.
+  void UseButtonRow(bool has) noexcept { buttonRow_ = has; }
+  bool ButtonRow() const noexcept { return buttonRow_; }
 
   // Acts on a press that waited for the menu: a button's action, a tap on
-  // what Draw() last drew, or a swipe, which does nothing. A touch that landed
-  // before Draw() moved the rows of the list it landed on does nothing either
-  // (RowsSeen()). On the light's page, a touch is a tap, which lifts where it
-  // landed. Logs each touch.
+  // what Draw() last drew, or a swipe, which does nothing. On the light's page,
+  // a touch is a tap, which lifts where it landed. Logs each touch.
   Took Take(const BookPress& press) noexcept;
 
   // Draws the list that the menu shows, or the light's page, into `panel`
@@ -199,15 +203,6 @@ class BookMenu final : private MenuSource {
   void LogShown() noexcept;
   // The panel has shown what Draw() drew.
   void PanelShowed() noexcept { lightShown_ = lightShown_ || lightOpen_; }
-  // The panel has finished showing what Draw() drew, so a finger that lands
-  // from now on lands on that.
-  void PanelRests() noexcept { rowsSeen_ = rowsDrawn_; }
-  // A number for where the menu's rows are on the panel, which the screen
-  // keeps with each touch as it comes (BookPress::rows). It changes when
-  // Draw() draws the list that it drew last with its rows elsewhere, as it
-  // draws the Size list after a choice: a touch made before the panel shows
-  // that was on a row that has moved, and another size may be there now.
-  std::uint16_t RowsSeen() const noexcept { return rowsSeen_; }
 
   // Whether an event that the light's page took as it came (TakeLight()) has
   // changed the menu since Draw(); a change that Take() returns does not
@@ -229,15 +224,15 @@ class BookMenu final : private MenuSource {
   const Menu& TheMenu() const noexcept { return menu_; }
   std::string ShownTitle() const { return MenuTitle(menu_.List()); }
   std::size_t ShownCount() const { return MenuCount(menu_.List()); }
-  std::string ShownLabel(std::size_t index) const { return MenuLabel(menu_.List(), index); }
-  std::size_t ShownIndent(std::size_t index) const { return MenuIndent(menu_.List(), index); }
+  MenuText ShownText(std::size_t index) const { return MenuTextAt(menu_.List(), index); }
+  std::string ShownLabel(std::size_t index) const { return ShownText(index).label; }
   // Where Draw() last drew the list's parts.
   const MenuDrawer::Spots& Spots() const noexcept { return spots_; }
   // Whether the menu shows the light's page, its slider's position, and
   // where Draw() last drew the slider.
   bool LightOpen() const noexcept { return lightOpen_; }
   std::uint8_t LightAt() const noexcept { return static_cast<std::uint8_t>(lightSlider_[0].value); }
-  const ControlSpots& LightSpots() const noexcept { return lightSpots_; }
+  const RowSpots& LightSpots() const noexcept { return lightSpots_; }
 
   // "serif" or "sans": what the menu and the viewer's log call a kind of
   // face.
@@ -250,9 +245,9 @@ class BookMenu final : private MenuSource {
   // What the menu's lists hold (MenuSource).
   std::string MenuTitle(std::uint16_t list) const override;
   std::size_t MenuCount(std::uint16_t list) const override;
-  std::string MenuLabel(std::uint16_t list, std::size_t index) const override;
   MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
-  std::size_t MenuIndent(std::uint16_t list, std::size_t index) const override;
+  MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override;
+  std::string_view MenuVerb(std::uint16_t list) const override;
   std::string_view MenuSample(std::uint16_t list) const override;
   MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
   // What each item of the top list is, where the book may have no table of
@@ -278,16 +273,16 @@ class BookMenu final : private MenuSource {
   core::TraceStream& stream_;
   Menu menu_{*this};
   // Whether a touch has come, after which Draw() draws for a touch screen;
-  // where Draw() drew the list's parts, which a touch in the menu lands on;
-  // and the size of the page it drew them in, in pixels.
+  // whether the device has a row of buttons to label; whether the marked item
+  // shows, which it does until a touch comes and again once a button is
+  // pressed; where Draw() drew the list's parts, which a touch in the menu
+  // lands on; and the size of the page it drew them in, in pixels.
   bool touched_ = false;
+  bool buttonRow_ = false;
+  bool marked_ = true;
   MenuDrawer::Spots spots_;
   std::uint16_t pageWidth_ = 0;
   std::uint16_t pageHeight_ = 0;
-  // How many times Draw() has drawn the list that it drew last with its rows
-  // elsewhere, now and when the panel was last at rest (RowsSeen()).
-  std::uint16_t rowsDrawn_ = 0;
-  std::uint16_t rowsSeen_ = 0;
   // The menu has changed since Draw().
   bool dirty_ = false;
   // Whether the top list has Contents, which Open() decides, so that the top
@@ -303,7 +298,7 @@ class BookMenu final : private MenuSource {
   bool lightHeldChange_ = false;
   std::array<Slider, 1> lightSlider_{Slider{.value = 0, .most = core::kLightMost, .step = 5}};
   ControlPage lightPage_{lightSlider_};
-  ControlSpots lightSpots_;
+  RowSpots lightSpots_;
 };
 
 }  // namespace bn::reader

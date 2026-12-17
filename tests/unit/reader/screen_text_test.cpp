@@ -50,9 +50,10 @@ constexpr std::uint8_t kSans = 1;
 // ellipsis is 12 wide. A line is 24 pixels high. The reader reads at 20.
 struct Fixture {
   explicit Fixture(bn::layout::BodyClass body = bn::layout::BodyClass::kUndetermined,
-                   bn::draw::FaceRole kind = bn::draw::FaceRole::kSerif) {
+                   bn::draw::FaceRole kind = bn::draw::FaceRole::kSerif,
+                   const std::vector<std::uint8_t>& roles = {kSerif, kSans}) {
     std::vector<bn::test::ImageFace> faces;
-    for (const std::uint8_t role : {kSerif, kSans}) {
+    for (const std::uint8_t role : roles) {
       for (const std::uint16_t size : {std::uint16_t{20}, std::uint16_t{30}}) {
         for (const std::uint8_t style : {std::uint8_t{0}, bn::draw::kBold}) {
           bn::test::ImageFace face = bn::test::EmptyFace(role, style, size);
@@ -83,7 +84,7 @@ struct Fixture {
     display.levels = 4;
     display.Resize({.width = 1000, .height = 600});
     EXPECT_TRUE(panel.Start());
-    regular = text.ReadingStyle(Weight::kRegular);
+    regular = text.StyleAt(20, Weight::kRegular);
   }
 
   // The left edges of the glyphs whose pictures stand on the baseline of a line
@@ -107,7 +108,7 @@ struct Fixture {
   bn::hw::PlanePanel planes{display, clock};
   bn::reader::GlyphPanel panel{planes, clock, fonts};
   ScreenText text{setting, measure};
-  Style regular;  // At the size that the reader reads at.
+  Style regular;  // A screen's own, at 20.
 };
 
 TEST(ScreenText, PlacesALineFromEitherEdgeOfItsRoomOrCenteredInIt) {
@@ -223,33 +224,42 @@ TEST(ScreenText, StylesTextInEachWeightAtTheNearestSizeThatTheImageHas) {
     std::uint8_t bold = 0;
   };
   const Room room{.left = 0, .right = 400};
-  for (const Case& one : {Case{.style = text.ReadingStyle(Weight::kRegular), .size = 20, .bold = 0},
-                          Case{.style = text.ReadingStyle(Weight::kBold), .size = 20, .bold = bn::draw::kBold},
+  for (const Case& one : {Case{.style = text.StyleAt(20, Weight::kRegular), .size = 20, .bold = 0},
+                          Case{.style = text.StyleAt(22, Weight::kBold), .size = 20, .bold = bn::draw::kBold},
                           Case{.style = text.StyleAt(29, Weight::kRegular), .size = 30, .bold = 0},
-                          Case{.style = text.StyleAt(30, Weight::kBold), .size = 30, .bold = bn::draw::kBold},
-                          Case{.style = text.SmallestStyle(Weight::kRegular), .size = 20, .bold = 0}}) {
+                          Case{.style = text.StyleAt(90, Weight::kBold), .size = 30, .bold = bn::draw::kBold}}) {
     fixture.panel.Clear();
     text.Place(fixture.panel, "a", one.style, room, 100);
     ASSERT_EQ(fixture.panel.Glyphs().size(), 1U);
-    EXPECT_EQ(fixture.panel.Glyphs()[0].height, HeightIn(kSerif, one.bold, one.size));
+    EXPECT_EQ(fixture.panel.Glyphs()[0].height, HeightIn(kSans, one.bold, one.size));
     EXPECT_EQ(one.style.lineHeight, one.size * 6 / 5);
   }
 }
 
-TEST(ScreenText, IsInTheTypefaceTheReaderChoseWhateverTheBooksBodyIsIn) {
+TEST(ScreenText, IsInTheSansAndReadingTextInTheTypefaceTheReaderChoseWhateverTheBooksBodyIsIn) {
   using bn::draw::FaceRole;
   using bn::layout::BodyClass;
   for (const BodyClass body : {BodyClass::kUndetermined, BodyClass::kSerif, BodyClass::kSans}) {
     for (const FaceRole kind : {FaceRole::kSerif, FaceRole::kSans}) {
       Fixture fixture(body, kind);
-      for (const Style& style : {fixture.regular, fixture.text.SmallestStyle(Weight::kRegular)}) {
+      const auto heightIn = [&fixture](const Style& style) {
         fixture.panel.Clear();
         fixture.text.Place(fixture.panel, "a", style, {.left = 0, .right = 400}, 100);
-        ASSERT_EQ(fixture.panel.Glyphs().size(), 1U);
-        EXPECT_EQ(fixture.panel.Glyphs()[0].height, HeightIn(kind == FaceRole::kSans ? kSans : kSerif, 0, 20));
-      }
+        return fixture.panel.Glyphs().empty() ? 0 : int{fixture.panel.Glyphs()[0].height};
+      };
+      const std::uint8_t reading = kind == FaceRole::kSans ? kSans : kSerif;
+      EXPECT_EQ(heightIn(fixture.text.StyleAt(20, Weight::kRegular)), HeightIn(kSans, 0, 20));
+      EXPECT_EQ(heightIn(fixture.text.ReadingStyle()), HeightIn(reading, 0, 20));
+      EXPECT_EQ(heightIn(fixture.text.SmallestReadingStyle()), HeightIn(reading, 0, 20));
     }
   }
+}
+
+TEST(ScreenText, IsInTheReadersTypefaceWhereTheImageHasNoSans) {
+  Fixture fixture(bn::layout::BodyClass::kSerif, bn::draw::FaceRole::kSerif, {kSerif});
+  fixture.text.Place(fixture.panel, "a", fixture.regular, {.left = 0, .right = 400}, 100);
+  ASSERT_EQ(fixture.panel.Glyphs().size(), 1U);
+  EXPECT_EQ(fixture.panel.Glyphs()[0].height, HeightIn(kSerif, 0, 20));
 }
 
 }  // namespace

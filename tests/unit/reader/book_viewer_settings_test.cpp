@@ -290,14 +290,15 @@ TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
   fixture.Settle();
   fixture.Go(Button::kConfirm);
   ASSERT_EQ(fixture.viewer->ShownMenuCount(), 5U);
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Light: 50");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Light");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(3).second, "50");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(4), "Books");
   fixture.Go(Button::kBack);
 
   OpenLight(fixture);
   EXPECT_EQ(fixture.viewer->LightShown(), 50);
   EXPECT_TRUE(fixture.Said("book: menu: Light, at 50")) << fixture.AllLines();
-  // The page draws one slider, with no mark before it.
+  // The page draws one slider.
   EXPECT_EQ(fixture.viewer->LightSpots().count, 1U);
   EXPECT_TRUE(light.sets.empty());
 
@@ -315,7 +316,8 @@ TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
   EXPECT_FALSE(fixture.viewer->LightOpen());
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Light: 45");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Light");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(3).second, "45");
 
   // The page opens where the light is, which the T5's key may have changed.
   light.level = 0;
@@ -332,7 +334,7 @@ TEST(BookViewer, SetsTheLightAtEachMoveOfAFingerAndDrawsItsPageOnlyWhenTheFinger
   fixture.Start();
   fixture.Settle();
   OpenLight(fixture);
-  const bn::reader::ControlSpots::Row row = fixture.viewer->LightSpots().rows[0];
+  const bn::reader::RowSpots::Row row = fixture.viewer->LightSpots().rows[0];
   const std::int32_t y = (row.top + row.bottom) / 2;
   const std::size_t shown = fixture.LinesThatBegin("book: menu: Light").size();
 

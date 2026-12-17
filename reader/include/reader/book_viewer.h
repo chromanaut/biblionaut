@@ -31,7 +31,6 @@
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
 #include "reader/chapter_titles.h"
-#include "reader/controls.h"
 #include "reader/glyph_panel.h"
 #include "reader/import_ahead_chooser.h"
 #include "reader/menu.h"
@@ -506,6 +505,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     light_ = light;
     menu_.UseLight(light);
   }
+  // Whether the device has a row of four buttons below the page, which the menu
+  // then labels; it does not unless this says so. Call before Start().
+  void UseButtonRow(bool has) noexcept { menu_.UseButtonRow(has); }
+  bool ButtonRow() const noexcept { return menu_.ButtonRow(); }
   // How far the line above a book's page and the line below it each take
   // from the page's text (MenuDrawer::PageLineRoom()); 0 where the page has
   // no such lines.
@@ -593,13 +596,14 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::string ShownMenuTitle() const { return menu_.ShownTitle(); }
   std::size_t ShownMenuCount() const { return menu_.ShownCount(); }
   std::string ShownMenuLabel(std::size_t index) const { return menu_.ShownLabel(index); }
+  MenuText ShownMenuText(std::size_t index) const { return menu_.ShownText(index); }
   // Where the menu last drawn has its parts.
   const MenuDrawer::Spots& ShownMenuSpots() const noexcept { return menu_.Spots(); }
   // Whether the menu shows the light's page, its slider's position, and
   // where the page last drawn has its slider.
   bool LightOpen() const noexcept { return menu_.LightOpen(); }
   std::uint8_t LightShown() const noexcept { return menu_.LightAt(); }
-  const ControlSpots& LightSpots() const noexcept { return menu_.LightSpots(); }
+  const RowSpots& LightSpots() const noexcept { return menu_.LightSpots(); }
 
  private:
   enum class Phase : std::uint8_t {

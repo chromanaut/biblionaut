@@ -86,6 +86,14 @@ void PageFinder::Forget() noexcept {
   }
 }
 
+void PageFinder::MakeRoomForScreen() noexcept {
+  if (fonts_.Held() > kKeptFaces) {
+    // The pager's work was measured in the faces that this releases.
+    GiveUpWork();
+    KeepFewFaces();
+  }
+}
+
 void PageFinder::GiveUpWork() noexcept {
   if (pager_) {
     pager_->GiveUp();

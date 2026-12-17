@@ -245,6 +245,7 @@ In that last case, the count lays some text out in another face than Down does, 
   A page has at most eight pictures; the viewer does not draw one whose size the chapter does not know, and a log line after the page's line counts it as not placed.
 - **It reads the fonts image one face at a time**, as a device must ([Reading the image](fonts.md#reading-the-image)).
   When the finder begins a page with more than eight faces held, it releases them all ([The page finder](page-finder.md)), and the page then holds the faces it needs again.
+  It does the same before the viewer draws its menu, a note, or a screen for sleep that takes the page's place.
   The viewer logs which faces are held whenever that changes.
 
 The drawer's own document lists what it does not draw ([The page drawer](page-drawer.md)).
@@ -839,7 +840,8 @@ The tests of the menu check that:
 - a menu opened with a button has no Back until a touch comes, and the list that the touch opens has it;
 - a touch in the menu chooses what it lands on; a touch made before the panel shows the list that the touch before it opened lands on that list; and Back goes up a list, and from the top closes the menu;
 - a second touch on a size, made before the panel shows the list in that size, leaves the size as the first chose it;
-- the menu is in the typeface that the reader chose, as the page is, in a book whose body is in a serif and in one whose body is in a sans;
+- the sample below the Size list is in the typeface that the reader chose, as the page is, in a book whose body is in a serif and in one whose body is in a sans;
+- the menu, a chapter's note and the plain page for sleep are drawn in their own faces after a chapter that leaves the image holding every face it can;
 - a device without a light has no Light in the menu; on one with a light, Light shows the light's position, its page opens at the light's position as it is, Up, Down and Left step the light at once and draw the page again, and Back returns to the top list;
 - a finger that slides along the light's slider sets the light at each move, and the viewer logs and draws the page only once the finger lifts; a touch on Light in the menu opens the page, with Back for a touch screen;
 - the settings keep the light's position the reader set, a new start sets the light to it, and a start on a device without a light still keeps it;

@@ -1675,6 +1675,7 @@ void BookViewer::BeginSleep() noexcept {
       Go(ShownAgain());
       return;
     case SleepScreen::kCover:
+      finder_.MakeRoomForScreen();
       if (sleepDrawer_.BeginCover(shelf_.Bundle())) {
         phase_ = Phase::kSleepScreen;
         sleepStage_ = SleepStage::kDrawingCover;
@@ -1733,6 +1734,7 @@ SleepDrawer::Page BookViewer::SleepPage() noexcept {
 }
 
 void BookViewer::ShowPlainSleep() noexcept {
+  finder_.MakeRoomForScreen();
   sleepDrawer_.DrawPlain(SleepPage());
   ShowSleepScreen(SleepScreen::kPlain);
 }
@@ -1977,6 +1979,7 @@ void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept
 void BookViewer::DrawAndShowNote() noexcept {
   // The panel keeps none of the page before, including its pictures.
   pictures_->Clear();
+  finder_.MakeRoomForScreen();
   menuDrawer_.DrawNote(noteTitle_, noteText_, panel_, margin_);
   ShowDrawn();
 }
@@ -2334,6 +2337,7 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
                      : ": importing it is taking a while: the viewer shows the note that it is being imported");
   }
   pictures_->Clear();
+  finder_.MakeRoomForScreen();
   menuDrawer_.DrawNote(importTitle_, text, panel_, margin_);
   // When the viewer shows the note at once, before an import that may end
   // soon, it uses a fast refresh where the panel can, as for a page turn.
@@ -3170,6 +3174,7 @@ void BookViewer::ContentsStep(std::uint64_t until) noexcept {
 void BookViewer::ShowMenu() noexcept {
   // The panel keeps none of the page, including its pictures.
   pictures_->Clear();
+  finder_.MakeRoomForScreen();
   menu_.Draw(menuDrawer_, panel_, margin_);
   panel_.Show(GlyphPanel::Change::kTurn, press_);
   press_ = {};

@@ -427,8 +427,14 @@ FaceSetting::FaceLine FaceSetting::LineIn(draw::FaceRole kind, std::uint8_t styl
     number = Give(which, full);
   }
   if (number == kMostFaces) {
+    // The image cannot hold the face, so the line is in the face of a book's
+    // unstyled text, and as high as that face's lines are.
     ++runsNotHeld_;
     number = OwnNumber(epub::SegmentBlock{});
+    face = measure_.FaceOf(static_cast<std::uint16_t>(number));
+    if (!face.Valid()) {
+      return {};
+    }
   }
   const std::int32_t over = std::int32_t{face.LineHeight()} - (std::int32_t{face.Ascent()} + face.Descent());
   return {.style = Take(number),

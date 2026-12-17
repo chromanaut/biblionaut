@@ -510,7 +510,8 @@ class FaceSetting final : public BlockSetting {
   // The face of `kind` nearest to `style` (draw::FontImage::Nearest()) at the
   // step nearest to `size` pixels, whatever the reader chose and the book is
   // in; where the image has no face of that kind at that step, the face of the
-  // reader's role. Takes a number as a run of a block does.
+  // reader's role; and where the image cannot hold that face, the face of a
+  // book's unstyled text. Takes a number as a run of a block does.
   FaceLine LineIn(draw::FaceRole kind, std::uint8_t style, std::uint16_t size) noexcept;
 
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;

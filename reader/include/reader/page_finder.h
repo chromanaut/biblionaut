@@ -80,7 +80,8 @@ namespace bn::reader {
 // The face setting holds every face that a page requests and releases none.
 // When a page begins, whether the finder lays it out ahead or the viewer
 // requests it, and more than kKeptFaces faces are held, the finder releases
-// them all, and the page then holds only its own faces.
+// them all, and the page then holds only its own faces. A screen that takes the
+// page's place has them released likewise (MakeRoomForScreen()).
 //
 // Nothing here waits. SeekStep() does one step of finding a chapter or opening
 // it (it reads one record of the bundle, or does one step of the chapter's
@@ -170,6 +171,11 @@ class PageFinder final {
   // Discards what the pager remembers of blocks, and what was laid out ahead
   // with it. Call this when how pages are laid out has changed.
   void Forget() noexcept;
+  // Where more than kKeptFaces faces are held, releases them all, for a screen
+  // that takes the page's place, such as the menu: its own faces may not fit in
+  // the image beside them. That abandons what the pager has under way and what
+  // was laid out ahead, and the finder lays out the next page anew.
+  void MakeRoomForScreen() noexcept;
 
   // Begins the search for the page of `goal`, or for the page that begins where
   // the book was left, `place`. The finder finds that place in its chapter as

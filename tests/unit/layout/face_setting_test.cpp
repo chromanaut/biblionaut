@@ -864,6 +864,26 @@ TEST_F(FaceSettingTest, SetsARunWhoseFaceItCannotHoldInTheBlocksOwnFaceAndCounts
   EXPECT_EQ(setting.RunsNotHeld(), 2U);
 }
 
+TEST_F(FaceSettingTest, SetsALineWhoseFaceItCannotHoldInTheBooksFaceAtThatFacesHeight) {
+  // Room for the serif's regular at 30 and its fallback face, and no more.
+  const std::size_t room = RoomFor(image_, {{.kind = FaceRole::kSerif, .style = kRegular, .size = 30},
+                                            {.kind = FaceRole::kFallback, .style = kRegular, .size = 30}});
+  bn::test::CopyingByteMap map(image_, room);
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
+  FaceMeasure measure;
+  FaceSetting setting(fonts, measure);
+  ASSERT_TRUE(setting.Choose(Choices(FaceRole::kSerif, 30)));
+  const FaceSetting::FaceLine held = setting.LineIn(FaceRole::kSerif, kRegular, 30);
+  EXPECT_EQ(setting.RunsNotHeld(), 0U);
+  const FaceSetting::FaceLine line = setting.LineIn(FaceRole::kSans, kBold, 20);
+  EXPECT_EQ(setting.RunsNotHeld(), 1U);
+  EXPECT_EQ(measure.FaceOf(line.style).Size(), 30);
+  EXPECT_EQ(line.style, held.style);
+  EXPECT_EQ(line.lineHeight, LineOf(kSerif, 30));
+  EXPECT_EQ(line.baseline, held.baseline);
+}
+
 TEST_F(FaceSettingTest, DoesWithoutAFallbackFaceThatItCannotHold) {
   const std::size_t room = RoomFor(image_, {{.kind = FaceRole::kSerif, .style = kRegular, .size = 20}});
   bn::test::CopyingByteMap map(image_, room);

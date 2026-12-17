@@ -52,6 +52,7 @@ So code that only records a choice, such as the reader's settings ([Settings](se
 - **A run whose letters the book spaces** (`letter-spacing`) has the space after each of its characters, in whole pixels, as described [below](#letter-spacing).
 - **A line of no book's text**, such as a menu's label, can be in any face of the image at any of the steps (`LineIn()`), whatever the reader chose and the book's body is in: the face's role, style and size are the caller's.
   Where the image has no face of that role at that step, the line is in the role the reader chose.
+  Where the image cannot hold the face, the line is in the face of a book's unstyled text, and as high as that face's lines are.
   It takes one of the numbers below, as a run does, and reports how high the face's lines are and where the baseline is ([The text of a screen](screen-text.md)).
 - **A block uses at most eight faces**, because the measure has eight numbers and one word may be in at most eight styles.
   A run receives the number of a face that already has one only where everything about the face matches the run: its role, style and size, how far it is raised or lowered (see below), its letter spacing in pixels, and whether it uses small capitals and old-style figures.

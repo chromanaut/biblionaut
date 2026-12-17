@@ -24,7 +24,7 @@ These are the limits that change what a reader sees most, the most visible first
    The device does not open a larger book.
 5. **A book's style rules have 24 KB without PSRAM** ([Style sheets](#style-sheets)).
    Past that, the book loses its last rules, which are the ones that CSS lets win, and nothing reports it.
-6. **A picture's rows have 16 KB** ([Pictures](#pictures)), so a color PNG more than 2,730 pixels wide leaves a blank space.
+6. **A picture's rows have 16 KB, or more on a page wider than an X4's** ([Pictures](#pictures)), so on an X4 a color PNG more than 2,730 pixels wide leaves a blank space.
 7. **A chapter's pages are numbered up to 1,024** ([Pages and the menu](#pages-and-the-menu)), which a long chapter exceeds at the largest text size.
 8. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
 9. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
@@ -174,7 +174,7 @@ The viewer leaves a blank space for a picture that it does not show, except wher
 | What | At most | Past it | Set by |
 |---|---|---|---|
 | Pictures on a page | 8 | The later ones are not shown | `GlyphPanel::kMostPictures` |
-| A picture's rows as they are read | 16,384 bytes | It is not shown | `PagePictures::kRowBytes` |
+| A picture's rows as they are read | 16,384 bytes, or more on a wider page | A PNG or a GIF is not shown, and a JPEG is read smaller | `PagePictures::RowBytesFor()` |
 | A picture's pixels | 16,777,216 (4096 by 4096) | It is not shown | `PictureMaker::kMostPixels` |
 | Pictures kept ready on the card | 64, for all books together | The viewer makes the picture again when its page is shown | `PictureCache::kSlots` |
 
@@ -187,7 +187,8 @@ The viewer leaves a blank space for a picture that it does not show, except wher
 
 It shows the first image of an animated GIF, and shows a progressive JPEG soft, because it reads such a file at an eighth of its size.
 
-**The room for rows is a limit on a PNG's width**, because the PNG reader holds two rows at their full width (calculated from `PngReader::RowBytesFor()`; the limits for gray, RGB and RGBA at 8 bits also tried in the desktop application, at the limit and one pixel past it):
+**The room for rows is a limit on a PNG's width**, because the PNG reader holds two rows at their full width (calculated from `PngReader::RowBytesFor()`; the limits for gray, RGB and RGBA at 8 bits also tried in the desktop application, at the limit and one pixel past it).
+These are the widths on an X4, and a wider page has more room: 3% more on an X3, 6% on a T5 ([Page pictures](page-pictures.md#memory-and-work)).
 
 | PNG | Widest shown, in pixels |
 |---|---|
@@ -198,9 +199,10 @@ It shows the first image of an animated GIF, and shows a progressive JPEG soft, 
 | RGB, 16 bits | 1,365 |
 | RGB with transparency, 16 bits | 1,023 |
 
-**A JPEG can be as wide as 1,024 pixels at its full size**, and the JPEG reader reads a wider one at a half, a quarter or an eighth where that is still at least as wide as the picture is shown.
-On an X4 and an X3, that leaves enough room for a 4:2:0 JPEG of any width.
-On a page 540 pixels wide, as the T5's and the PaperS3's are, a 4:2:0 JPEG from 1,025 to about 1,043 pixels wide is too wide to read at full size and too narrow to read at a half, so the viewer does not show it (measured in the desktop application as a T5, for a picture as wide as the page's text).
+**The room for rows does not limit a JPEG's width.**
+The JPEG reader can read a picture at a half, a quarter or an eighth of its size, and the picture maker chooses the smallest of those that is still at least as large as the picture is shown.
+The room grows with the page's width so that the rows of a 4:2:0 JPEG always fit at that size.
+Where those of another JPEG do not, such as one whose color is sampled once for every four rows, the maker chooses the next smaller size and enlarges the result, which is softer.
 
 **Time is a limit too.**
 A photograph of 4 megapixels in a PNG takes 13 s to make on an X4 ([Making a picture](pictures.md#making-a-picture)).

@@ -230,6 +230,44 @@ TEST(PictureMaker, DecodesAJpegAtTheLargestReductionThatIsStillAsLargeAsItIsMade
   EXPECT_LT(black, 16U * 12U * 3U / 4U);
 }
 
+TEST(PictureMaker, DecodesAJpegSmallerThanItIsMadeWhereItsRowsDoNotFitOtherwise) {
+  // Luminance alone: a row of blocks needs 8 rows of the picture's width at
+  // full size, and 4 of half of it at a half.
+  bn::test::JpegPicture picture;
+  picture.width = 64;
+  picture.height = 48;
+  picture.components = {bn::test::JpegComponent{1, 1, 1, 0}};
+  picture.Make();
+  for (auto& table : picture.steps) {
+    table.fill(1);
+  }
+  const Bytes file = bn::test::JpegFile(picture);
+  struct Case {
+    std::size_t room;
+    std::uint32_t read;  // How wide the maker reads the picture.
+  };
+  // Made 40 pixels wide, it is read at full size where that fits, and then at
+  // the first reduction that does, however much larger it is made.
+  for (const Case& wanted :
+       {Case{512, 64}, Case{511, 32}, Case{128, 32}, Case{127, 16}, Case{32, 16}, Case{31, 8}, Case{8, 8}}) {
+    Maker m(nullptr, wanted.room);
+    Rows rows;
+    ASSERT_EQ(Make(m, file, PictureKind::kJpeg, 40, 30, 2, rows), PictureMakeStatus::kOk) << wanted.room;
+    EXPECT_TRUE(m.maker.Finished()) << wanted.room;
+    EXPECT_EQ(m.maker.ReadWidth(), wanted.read) << wanted.room;
+    EXPECT_LE(m.maker.RowRoom(), wanted.room);
+    ASSERT_EQ(rows.rows.size(), 30U) << wanted.room;
+    EXPECT_EQ(rows.rows.front().size(), 40U) << wanted.room;
+  }
+  // With no room for the smallest, the maker rejects it, and reports how much
+  // room that needs.
+  Maker m(nullptr, 7);
+  Rows rows;
+  EXPECT_EQ(Make(m, file, PictureKind::kJpeg, 40, 30, 2, rows), PictureMakeStatus::kNoRoom);
+  EXPECT_EQ(m.maker.RowRoom(), 8U);
+  EXPECT_TRUE(rows.rows.empty());
+}
+
 TEST(PictureMaker, MakesAGifAsItsFirstImageOnWhite) {
   // Four grays, the third of which stands for none; the image does not fill the
   // screen, and the maker does not read a second image after it.

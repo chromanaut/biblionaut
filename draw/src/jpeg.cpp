@@ -248,6 +248,17 @@ JpegReduction JpegReader::ReductionFor(const JpegHeader& header, std::uint32_t s
   return JpegReduction::kNone;
 }
 
+JpegReduction JpegReader::ReductionThatFits(const JpegHeader& header, std::uint32_t shownWidth,
+                                            std::uint32_t shownHeight, std::size_t roomBytes) noexcept {
+  const JpegReduction best = ReductionFor(header, shownWidth, shownHeight);
+  for (const JpegReduction reduction : {JpegReduction::kNone, JpegReduction::kHalf, JpegReduction::kQuarter}) {
+    if (reduction >= best && RowBytesFor(header, reduction) <= roomBytes) {
+      return reduction;
+    }
+  }
+  return JpegReduction::kEighth;
+}
+
 JpegReduction JpegReader::ReductionTaken(const JpegHeader& header, JpegReduction asked) noexcept {
   if (header.progressive) {
     return JpegReduction::kEighth;

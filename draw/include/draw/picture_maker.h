@@ -24,7 +24,7 @@ enum class PictureMakeStatus : std::uint8_t {
   kNotMade,     // A kind of file that the maker does not read: not a PNG, a JPEG or a GIF.
   kUnreadable,  // The PNG, JPEG or GIF reader stopped: ReaderStatusName() reports why.
   kInterlaced,  // A PNG or a GIF whose rows are interlaced, which the maker does not read.
-  kNoRoom,      // The picture's rows, as decoded, need more than the room supplied for them.
+  kNoRoom,      // The picture's rows, as decoded, need more than the room supplied for them: a JPEG's at an eighth.
   kBadSize,     // The requested size is zero, wider than the memory supplied, or one that the scaler rejects;
                 // or the ditherer rejects the request, as it does one for a single level.
   kTooLarge,    // More pixels than kMostPixels, according to the header or to a GIF's image descriptor.
@@ -46,12 +46,13 @@ const char* PictureMakeStatusName(PictureMakeStatus status) noexcept;
 // alone, so that the size at which it makes the picture can depend on the
 // header, and then reads the file again from its start (the caller reopens a
 // source that cannot go back). It decodes a JPEG as small as it can while
-// the result is still at least as large as the size it makes
-// (JpegReader::ReductionFor()). It decodes a GIF as its first image. Unlike
-// a PNG's header, a GIF's header does not record whether its rows are
-// interlaced: Make() accepts an interlaced GIF, and Step() ends with
-// kInterlaced as soon as the image's own descriptor states that the image is
-// interlaced, before any row.
+// the result is still at least as large as the size it makes, or smaller
+// where the JPEG's rows do not fit in the memory otherwise, and then
+// enlarges it (JpegReader::ReductionThatFits()). It decodes a GIF as its
+// first image. Unlike a PNG's header, a GIF's header does not record whether
+// its rows are interlaced: Make() accepts an interlaced GIF, and Step() ends
+// with kInterlaced as soon as the image's own descriptor states that the
+// image is interlaced, before any row.
 //
 // An output row has one byte per pixel, each the gray of its level as the
 // ditherer defines it: 0 for black, 255 for white, and the levels evenly
@@ -165,7 +166,8 @@ class PictureMaker {
   }
   // The room that the picture's rows need as they are decoded, once the
   // caller has called Make(). If that is more than the memory holds, the
-  // maker rejected the picture (kNoRoom).
+  // maker rejected the picture (kNoRoom): a JPEG only where its rows do not
+  // fit even at an eighth of its size.
   std::uint64_t RowRoom() const noexcept { return rowRoom_; }
   // How many rows the maker has output.
   std::uint32_t RowsMade() const noexcept { return scaler_.RowsGiven(); }

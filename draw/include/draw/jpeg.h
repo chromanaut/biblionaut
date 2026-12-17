@@ -167,6 +167,13 @@ class JpegReader final {
   // the size.
   static JpegReduction ReductionFor(const JpegHeader& header, std::uint32_t shownWidth,
                                     std::uint32_t shownHeight) noexcept;
+  // The same, for a caller with `roomBytes` bytes for the picture's rows
+  // (RowBytesFor()): where the rows do not fit at that reduction, the next one
+  // at which they do. The decoded picture can then be smaller than the size it
+  // is shown at, and the caller enlarges it. An eighth where the rows fit at no
+  // reduction.
+  static JpegReduction ReductionThatFits(const JpegHeader& header, std::uint32_t shownWidth, std::uint32_t shownHeight,
+                                         std::size_t roomBytes) noexcept;
   // The reduction that the JPEG reader applies to a picture when the caller
   // requests `asked`: an eighth if the picture is progressive.
   static JpegReduction ReductionTaken(const JpegHeader& header, JpegReduction asked) noexcept;

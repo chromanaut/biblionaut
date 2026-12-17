@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -53,10 +54,10 @@ namespace bn::reader {
 // Memory. Reading a page's pictures from the cache uses about 4.5 KB, and
 // making one that the cache does not have about 106 KB more: the EPUB's
 // 4 KB block and the ZIP reader's 32 KB window, PNG's 32 KB window (which
-// also holds a GIF's decoding tables), 16 KB for the rows of a picture as
-// it is read, the picture maker's 13.0 KB, and the scaler's and the
-// ditherer's rows. PagePictures allocates each from the heap the first
-// time it needs it, and keeps it.
+// also holds a GIF's decoding tables), 16 KB or more for the rows of a
+// picture as it is read (RowBytesFor()), the picture maker's 13.0 KB, and the
+// scaler's and the ditherer's rows. PagePictures allocates each from the heap
+// the first time it needs it, and keeps it.
 //
 // Nothing here waits. The caller begins making the page's pictures
 // (BeginMaking()) and continues a step at a time (Step()). A step is one
@@ -69,9 +70,20 @@ class PagePictures final : public GlyphPanel::PictureRows {
  public:
   // The most pictures of a page.
   static constexpr std::size_t kMostPictures = GlyphPanel::kMostPictures;
-  // The space for a picture's rows as they are read; PagePictures does not
-  // show a picture whose rows need more.
-  static constexpr std::size_t kRowBytes = 16384;
+  // The least space for a picture's rows as they are read.
+  static constexpr std::size_t kLeastRowBytes = 16384;
+  // The space for them on a page `pageWidth` pixels wide. PagePictures does
+  // not show a PNG or a GIF whose rows need more, and the picture maker reads
+  // a JPEG whose rows need more at a smaller size, and enlarges it.
+  //
+  // It is enough for a 4:2:0 JPEG twice as wide as the page. A wider one is
+  // at least as wide as the page at half its size, so the maker reads no
+  // 4:2:0 JPEG smaller than the page shows it. Such a JPEG is read in rows of
+  // units of 16 by 16 pixels.
+  static constexpr std::size_t RowBytesFor(std::uint16_t pageWidth) noexcept {
+    const std::size_t units = ((std::size_t{pageWidth} * 2) + 15) / 16;
+    return std::max<std::size_t>(units * 256, kLeastRowBytes);
+  }
   // What Add() returns for a picture that it does not add.
   static constexpr std::uint32_t kNone = 0xFFFFFFFF;
 

@@ -133,7 +133,8 @@ class DrawingViewer final : public Screen {
   // The memory for a picture's rows as the viewer reads them
   // (draw::PngReader::RowBytesFor(), draw::JpegReader::RowBytesFor(),
   // draw::GifReader::RowBytesFor()). The viewer does not show a picture that
-  // needs more.
+  // needs more, as a JPEG does only where it needs more even at an eighth of
+  // its size.
   static constexpr std::size_t kPictureRowBytes = 16384;
   // About how long one Tick() draws for.
   static constexpr std::uint64_t kSliceUs = 20'000;

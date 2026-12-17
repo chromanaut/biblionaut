@@ -38,9 +38,9 @@ TEST(BookViewer, StartsInTheBookSizeTypefaceAndAlignmentThatItKeptInItsSettings)
   fixture.Start();
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Books", "b"}));
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
-  ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Sans"}));
-  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
+  ASSERT_TRUE(fixture.ChooseText("Typeface", "Sans"));
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "Justified"));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
   ASSERT_TRUE(fixture.storage.Has(std::string(bn::reader::kSettingsPath)));
@@ -71,7 +71,7 @@ TEST(BookViewer, SavesItsSettingsOnlyWhenTheyChange) {
     fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   }
   EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 1U) << fixture.AllLines();
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 2U) << fixture.AllLines();
 }
@@ -82,7 +82,7 @@ TEST(BookViewer, KeepsTheAlignmentItIsGivenWhateverItsSettingsKeepButDoesNotSave
   fixture.Book("b", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "Justified"));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   fixture.justification = bn::layout::Justification::kAsTheBook;
   fixture.StartAgain();
@@ -100,7 +100,13 @@ TEST(BookViewer, KeepsTheAlignmentItIsGivenWhateverItsSettingsKeepButDoesNotSave
   // the viewer was given.
   fixture.justification = bn::layout::Justification::kAsTheBook;
   fixture.StartAgain();
-  ASSERT_TRUE(fixture.Choose({"Alignment", "As in the book"}));
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "As in the book", true));
+  for (int choices = 0; choices < 3; ++choices) {
+    fixture.Press(Button::kRight);  // Around to the one it had.
+  }
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
   fixture.justification.reset();
@@ -128,7 +134,7 @@ TEST(BookViewer, NeitherReadsNorSavesItsSettingsOnATour) {
   fixture.Book("book", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   const auto saved = fixture.storage.entries.at(std::string(bn::reader::kSettingsPath)).durable;
 
@@ -170,8 +176,8 @@ TEST(BookViewer, ReadsItsSettingsOnceTheCardIsPutBackAfterAStartWithoutIt) {
   fixture.Start();
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Books", "b"}));
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
-  ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Sans"}));
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
+  ASSERT_TRUE(fixture.ChooseText("Typeface", "Sans"));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   ASSERT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
 
@@ -205,7 +211,7 @@ TEST(BookViewer, SavesNothingOverSettingsItCouldNotReadUntilTheReaderChoosesInTh
   fixture.Start();
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Books", "b"}));
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}));
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   ASSERT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
   // A start at which the card fails to read the settings, and reads again
@@ -233,7 +239,7 @@ TEST(BookViewer, SavesNothingOverSettingsItCouldNotReadUntilTheReaderChoosesInTh
 
   // What the reader chooses in the menu in such a run is saved.
   startFailing();
-  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "Justified"));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
   fixture.StartAgain();
@@ -273,11 +279,11 @@ TEST(BookViewer, HasNoLightInItsMenuOnADeviceWithoutOne) {
   fixture.Start();
   fixture.Settle();
   fixture.Go(Button::kConfirm);
-  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 4U);
-  for (std::size_t item = 0; item < 4; ++item) {
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 3U);
+  for (std::size_t item = 0; item < 3; ++item) {
     EXPECT_FALSE(fixture.viewer->ShownMenuLabel(item).starts_with("Light"));
   }
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Books");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Books");
 }
 
 TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
@@ -289,17 +295,17 @@ TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
   fixture.Start();
   fixture.Settle();
   fixture.Go(Button::kConfirm);
-  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 5U);
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Light");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(3).second, "50");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(4), "Books");
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 4U);
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Light");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).second, "50");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Books");
   fixture.Go(Button::kBack);
 
   OpenLight(fixture);
   EXPECT_EQ(fixture.viewer->LightShown(), 50);
   EXPECT_TRUE(fixture.Said("book: menu: Light, at 50")) << fixture.AllLines();
   // The page draws one slider.
-  EXPECT_EQ(fixture.viewer->LightSpots().count, 1U);
+  EXPECT_EQ(fixture.viewer->ShownPageSpots().count, 1U);
   EXPECT_TRUE(light.sets.empty());
 
   fixture.Go(Button::kUp);
@@ -316,8 +322,8 @@ TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
   EXPECT_FALSE(fixture.viewer->LightOpen());
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Light");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(3).second, "45");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Light");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).second, "45");
 
   // The page opens where the light is, which the T5's key may have changed.
   light.level = 0;
@@ -334,7 +340,7 @@ TEST(BookViewer, SetsTheLightAtEachMoveOfAFingerAndDrawsItsPageOnlyWhenTheFinger
   fixture.Start();
   fixture.Settle();
   OpenLight(fixture);
-  const bn::reader::RowSpots::Row row = fixture.viewer->LightSpots().rows[0];
+  const bn::reader::RowSpots::Row row = fixture.viewer->ShownPageSpots().rows[0];
   const std::int32_t y = (row.top + row.bottom) / 2;
   const std::size_t shown = fixture.LinesThatBegin("book: menu: Light").size();
 
@@ -386,14 +392,14 @@ TEST(BookViewer, OpensTheLightsPageFromATouchOnItsItemInTheMenu) {
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   // The test's panel shows fewer items than the menu has: the mark brings
-  // Light into the window shown.
-  for (int item = 0; item < 3; ++item) {
+  // Light onto the page shown.
+  for (int item = 0; item < 2; ++item) {
     fixture.Go(Button::kDown);
   }
-  fixture.TouchItem(3);
+  fixture.TouchItem(2);
   fixture.Settle();
   EXPECT_TRUE(fixture.viewer->LightOpen()) << fixture.AllLines();
-  EXPECT_TRUE(fixture.viewer->LightSpots().back);
+  EXPECT_TRUE(fixture.viewer->ShownPageSpots().back);
 }
 
 TEST(BookViewer, KeepsTheLightInItsSettingsAndSetsItAsItStarts) {
@@ -426,7 +432,7 @@ TEST(BookViewer, KeepsTheLightInItsSettingsAndSetsItAsItStarts) {
   // A device without a light keeps the position in the settings it saves.
   fixture.light = nullptr;
   fixture.StartAgain();
-  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "Justified"));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   bn::reader::SettingsFile file(fixture.storage);
   const auto kept = file.Read(bn::reader::kSettingsPath);

@@ -346,22 +346,23 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 | Screen | What it shows |
 |---|---|
 | `menu`, `menu-contents` | The menu's top list, and a table of contents with nested entries |
-| `menu-sizes`, `menu-books` | The sizes with their sample paragraph, and more books than fit on a page |
+| `menu-text`, `menu-books` | The Text page with its sample paragraph, and more books than fit on a page |
 | `menu-light` | The page for the front light, on a device that has one |
 | `controls` | A page of three sliders ([Controls](controls.md)) |
 | `note` | A note whose title and text each take several lines |
 | `page-lines` | The lines above and below a page, on a page with no text |
 | `sleep-caption`, `sleep-band` | The line under a book's cover, and the band over a page, while the device sleeps |
 
-`--device`, `--margin`, `--size`, `--face` and `--glyphs` mean what they mean for a page, with the same defaults.
+`--device`, `--margin`, `--size`, `--face`, `--justify`, `--table` and `--glyphs` mean what they mean for a page, with the same defaults.
+The menu shows the alignment that `--justify` names, and the Text page's sample is aligned so, with its words broken by `--table`.
 A device with a touch panel, such as the T5, has the screens as they are once a finger has touched it, with Back in the title bar, and no mark in the menu.
 A device with a row of buttons below its page, such as the X4, has what each button does at the foot of the menu and of the sliders.
 The tool prints the image's line as it does for a page, without the count of pictures.
 Given a name that it does not know, it lists the screens.
 
 ```
-image sizes.png: 480x800, x4, margin 8, 4 levels: glyphs 209, checksum a9868f73
-glyph 10 22 14 18 serif bold 30 U+0053
+image text.png: 480x800, x4, margin 8, 4 levels: glyphs 309, checksum f08f3bbb
+glyph 20 26 15 19 sans bold 26 U+0054
 ...
 ```
 

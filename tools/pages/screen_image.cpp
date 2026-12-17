@@ -10,6 +10,8 @@
 
 #include "core/light.h"
 #include "draw/font.h"
+#include "layout/line_breaker.h"
+#include "layout/paragraph_setter.h"
 #include "layout/reading_choices.h"
 #include "reader/actions.h"
 #include "reader/book_menu.h"
@@ -69,7 +71,8 @@ class SteadyLight final : public core::Light {
 };
 
 // The screen that the menu belongs to: the reader reads in the typeface and
-// the size that the screens are drawn in, and has chosen nothing else.
+// the size that the screens are drawn in, with its lines aligned as they ask,
+// and has chosen nothing else.
 class MenuOwner final : public reader::BookMenu::Owner {
  public:
   explicit MenuOwner(const ScreenSource& source) : source_(source) {
@@ -84,12 +87,15 @@ class MenuOwner final : public reader::BookMenu::Owner {
     return {.kind = source_.kind,
             .size = source_.setting.Size(),
             .sizes = source_.setting.Steps(),
+            .justification = source_.justification,
             .books = books_,
             .book = kOpenBook,
             .entries = kEntries.size(),
             .entry = kOpenEntry};
   }
-  bool MenuHasKind(draw::FaceRole kind) const noexcept override { return kind == source_.kind; }
+  bool MenuHasKind(draw::FaceRole kind) const noexcept override {
+    return source_.fonts.Nearest(kind, 0, source_.setting.Size()).Valid();
+  }
   void MenuChooseSize(std::uint16_t size) noexcept override { static_cast<void>(size); }
   bool MenuChooseKind(draw::FaceRole kind) noexcept override { return kind == source_.kind; }
   void MenuChooseJustification(layout::Justification justification) noexcept override {
@@ -131,7 +137,11 @@ void DrawMenu(const Drawing& drawing, std::span<const Action> actions) {
   if (drawing.source.touch) {
     menu.NoteTouch();  // After the presses, which show the mark.
   }
-  menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin);
+  std::vector<layout::LineBreaker::Node> nodes(layout::LineBreaker::kUsualNodes);
+  std::vector<layout::ParagraphSetter::Record> records(layout::ParagraphSetter::kUsualRecords);
+  layout::ParagraphSetter setter(nodes, records);
+  menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin,
+            {.setter = &setter, .hyphenator = drawing.source.hyphenator});
 }
 
 // The menu's top list.
@@ -143,10 +153,9 @@ void DrawContents(const Drawing& drawing) {
   DrawMenu(drawing, kActions);
 }
 
-// The sizes, with their sample: Font, the second item of the top list, and
-// Size, the first of Font.
-void DrawSizes(const Drawing& drawing) {
-  constexpr std::array<Action, 3> kActions = {Action::kNext, Action::kSelect, Action::kSelect};
+// The Text page, with Size marked: Text, the second item of the top list.
+void DrawText(const Drawing& drawing) {
+  constexpr std::array<Action, 3> kActions = {Action::kNext, Action::kSelect, Action::kNext};
   DrawMenu(drawing, kActions);
 }
 
@@ -166,12 +175,12 @@ void DrawLight(const Drawing& drawing) {
 // the second marked.
 void DrawControls(const Drawing& drawing) {
   constexpr std::array<MenuDrawer::Row, 3> kRows = {
-      MenuDrawer::Row{.label = "Light", .value = "0", .slider = reader::Slider{.value = 0, .most = 100, .step = 5}},
-      MenuDrawer::Row{.label = "Warmth", .value = "3", .slider = reader::Slider{.value = 3, .most = 10, .step = 1}},
-      MenuDrawer::Row{.label = "Contrast", .value = "4", .slider = reader::Slider{.value = 4, .most = 4, .step = 1}}};
+      MenuDrawer::Row{.label = "Light", .value = "0", .control = reader::Control{.value = 0, .most = 100, .step = 5}},
+      MenuDrawer::Row{.label = "Warmth", .value = "3", .control = reader::Control{.value = 3, .most = 10, .step = 1}},
+      MenuDrawer::Row{.label = "Contrast", .value = "4", .control = reader::Control{.value = 4, .most = 4, .step = 1}}};
   static_cast<void>(drawing.drawer.DrawRows("Controls", kRows, 1, drawing.desk.Glyphs(), drawing.source.margin,
                                             {.touch = drawing.source.touch, .hints = drawing.source.buttonRow},
-                                            MenuDrawer::kSliderHints));
+                                            MenuDrawer::kControlHints));
 }
 
 // A note whose title and whose text both take more than a line.
@@ -214,7 +223,7 @@ struct Screen {
 
 constexpr std::array<Screen, 10> kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                              Screen{.name = "menu-contents", .draw = DrawContents},
-                                             Screen{.name = "menu-sizes", .draw = DrawSizes},
+                                             Screen{.name = "menu-text", .draw = DrawText},
                                              Screen{.name = "menu-books", .draw = DrawBooks},
                                              Screen{.name = "menu-light", .draw = DrawLight, .needsLight = true},
                                              Screen{.name = "controls", .draw = DrawControls},

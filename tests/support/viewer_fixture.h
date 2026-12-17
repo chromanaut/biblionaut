@@ -488,7 +488,7 @@ struct Fixture {
       }
       bool found = false;
       for (std::size_t tries = 0; tries < viewer->ShownMenuCount(); ++tries) {
-        if (viewer->ShownMenuLabel(viewer->TheMenu().Mark()).starts_with(wanted)) {
+        if (viewer->ShownMenuLabel(viewer->ShownMenuMark()).starts_with(wanted)) {
           found = true;
           break;
         }
@@ -503,6 +503,30 @@ struct Fixture {
       Go(Button::kBack);
     }
     return true;
+  }
+  // Opens the menu's Text page, sets the row labeled `row` to `value` there,
+  // and, unless `leaveOpen`, closes the menu. The presses that change the row
+  // come at once, so the viewer lays text out only in the value they end at.
+  // Returns false if the page has no such row or the row no such value.
+  bool ChooseText(const std::string& row, const std::string& value, bool leaveOpen = false) {
+    if (!Choose({"Text"}, true) || !viewer->TextOpen()) {
+      return false;
+    }
+    const auto marked = [this] { return viewer->ShownMenuText(viewer->ShownMenuMark()); };
+    for (std::size_t tries = 0; tries < viewer->ShownMenuCount() && marked().label != row; ++tries) {
+      Go(Button::kDown);
+    }
+    for (const Button button : {Button::kRight, Button::kLeft}) {
+      for (int tries = 0; tries < 8 && marked().value != value; ++tries) {
+        Press(button);
+      }
+    }
+    const bool set = marked().label == row && marked().value == value;
+    Settle();
+    while (!leaveOpen && viewer->MenuOpen()) {
+      Go(Button::kBack);
+    }
+    return set;
   }
   // Runs turns of the loop until another page has been shown, and no more.
   void TickUntilShown() {

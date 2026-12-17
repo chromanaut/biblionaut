@@ -1,27 +1,34 @@
 # Controls
 
-A page of controls is a page of sliders that a screen shows apart from its own pages, as it shows a menu's lists (`reader/controls.h`).
-Each slider holds a value from 0 to its most, and the screen reads the value after each change.
+A page of controls is a page of sliders and options that a screen shows apart from its own pages, as it shows a menu's lists (`reader/controls.h`).
+Each control holds a value from 0 to its most, and the screen reads the value after each change.
 The page works the same way on every device: the actions set it on a device with buttons ([Actions and menus](menus.md)), and a finger sets it on a device with a touch panel.
+The book viewer's menu has two such pages: one for the text of a book, with both kinds of control ([The Text page](book-menu.md#the-text-page)), and one for the front light, with a slider ([The light](book-menu.md#the-light)).
 The controls viewer shows such a page by itself, for trying the controls on a panel apart from the screens that use them (below).
 
-## A page of sliders
+## A page of sliders and options
 
-`reader::ControlPage` acts on a page of at most four sliders, which belong to the screen.
+`reader::ControlPage` acts on a page of at most eight controls, which belong to the screen.
 It knows nothing about drawing.
+A slider stands for a value along a track, and an option for one of a few choices, which the screen names.
 
 | Action | Button on an X4 | What it does |
 |---|---|---|
-| Previous, next chapter | Up, Right | Raises the marked slider by its step |
-| Next, previous chapter | Down, Left | Lowers it by its step |
-| Select | Confirm | Marks the next slider, wrapping around |
+| Previous, next | Up, Down | Marks the control above or below, wrapping around the page |
+| Next chapter, previous chapter | Right, Left | Raises or lowers the marked control by its step |
+| Select | Confirm | Marks the next control, wrapping around |
 | Back, menu | Back | Leaves the page |
 
-A step past either end of a slider stops at that end.
+On a page with one control, such as the light's, there is no other to mark, so Up raises it and Down lowers it as well.
+A step past either end of a slider stops at that end, and a step past the last choice of an option goes on to the first.
+
+A device may have no buttons for Left and Right, as the Metalio E-Ink 4 Plus has none ([The Metalio E-Ink 4 Plus](metalio4plus.md)).
+For such a device, a screen has the select action change the marked control instead (`ControlPage::Select::kChange`): it raises the control, and from its most begins again at 0.
 
 A finger that lands on a slider's row grabs that slider, marks it, and sets it to the value under the finger along its track.
 Each of the finger's moves sets the slider again, wherever on the page the finger has slid, and the finger's lift lets the slider go.
 So a tap sets a slider where it lands, and a drag follows the finger.
+A finger that lands on an option's row marks the option and goes on to its next choice, from the last to the first.
 A finger that lands on Back in the title bar leaves the page.
 Before a track's start the value is 0, and past its end it is the slider's most, so a finger need not stop exactly at either end.
 
@@ -30,17 +37,20 @@ A screen receives them only if it takes touches (`Screen::TakesTouches()`); a sc
 
 ## How the page is drawn
 
-The menu drawer draws a page of sliders as it draws a list (`MenuDrawer::DrawRows()`, [Drawing a menu](menus.md#drawing-a-menu)): under a title bar, with Back at its right on a touch screen, and over a strip that says what each button does on a device with a row of them below the page.
-Each slider has a row, with its label at the left, its value at the right, and its track below them.
+The menu drawer draws a page of controls as it draws a list (`MenuDrawer::DrawRows()`, [Drawing a menu](menus.md#drawing-a-menu)): under a title bar, with Back at its right on a touch screen, and over a strip that says what each button does on a device with a row of them below the page.
+Each control has a row, with its label at the left, its value at the right, and, for a slider, its track below them.
 The track is a thin line, thick from its start to the knob, and the knob is a block of ink two thirds of a line tall, centered where the value lies along the track.
-The marked slider's row has an outline, as a list's marked row has.
+The marked control's row has an outline, as a list's marked row has.
+Below the rows, a page may have a sample paragraph that shows what its controls choose (`reader::TextSample`), in as many lines as fit.
 The drawer leaves out a row that would not fit on the page.
-It returns where it drew each row and its track (`RowSpots`, `reader/row_spots.h`), from which the page finds the slider a finger is on and the value under it.
+It returns where it drew each row and its track (`RowSpots`, `reader/row_spots.h`), from which the page finds the control a finger is on and the value under it.
 
 ## The controls viewer
 
 The controls viewer shows a page of two sliders that set nothing, in place of the test pattern (`reader/controls_viewer.h`).
 Light runs from 0 to 100 in steps of 5, and starts at 50; Warmth runs from 0 to 10 in steps of 1, and starts at 5.
+On a device with a row of buttons below the page, Confirm marks the next slider.
+A device without that row may have no Left or Right, so there Confirm changes the marked slider (`ControlPage::Select::kChange`, above).
 The menu drawer draws the page, with Back in the title bar once a finger has touched the panel.
 On the desktop, set `BN_CONTROLS` to an image that `bn-font` made, and `BN_DEVICE=t5` for a device with a touch panel, where a click or a drag in the window is a finger ([The desktop's window](panel-and-buttons.md)):
 
@@ -75,4 +85,4 @@ A drag on the simulated T5 from the middle of Light's row past the end of its tr
 A touch on Back logs `controls: back, to nothing`: the viewer has nothing to go back to, and the page stays.
 
 `e2e.ControlsViewer` runs the viewer on the desktop as an X4, whose buttons step the sliders, and as a T5, whose finger drags and taps them, and checks the values that each logs and that its last page shows.
-`tests/unit/reader/controls_viewer_test.cpp` checks that the viewer logs a button's change at once while a finger holds a slider and draws it only once the finger lifts, that it abandons a page whose refresh has not begun for one with the newer values, that once asleep it ignores presses and fingers, and that it draws with an image that has no serif.
+`tests/unit/reader/controls_viewer_test.cpp` checks that the viewer logs a button's change at once while a finger holds a slider and draws it only once the finger lifts, that Confirm changes the marked slider on a device without a row of buttons and marks the next one on a device with them, that it abandons a page whose refresh has not begun for one with the newer values, that once asleep it ignores presses and fingers, and that it draws with an image that has no serif.

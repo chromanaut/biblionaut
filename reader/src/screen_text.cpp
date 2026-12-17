@@ -27,7 +27,7 @@ std::size_t SkipSpaces(std::string_view text, std::size_t at) noexcept {
 }  // namespace
 
 ScreenText::ScreenText(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept
-    : setting_(setting), placer_(measure) {}
+    : setting_(setting), measure_(measure), placer_(measure) {}
 
 ScreenText::Style ScreenText::StyleAt(std::uint16_t size, Weight weight) noexcept {
   const layout::FaceSetting::FaceLine line =
@@ -106,6 +106,57 @@ std::int32_t ScreenText::PlaceLines(GlyphPanel& panel, std::string_view text, co
     at = SkipSpaces(text, end);
   }
   return lines;
+}
+
+void ScreenText::PlaceParagraph(GlyphPanel& panel, std::string_view text, const PageSetter& page, Room room,
+                                std::int32_t top, std::int32_t bottom) noexcept {
+  const Style style = ReadingStyle();
+  // A block about which the book says nothing, as the pager would lay it out.
+  const epub::SegmentBlock block;
+  layout::BlockMeasures measures;
+  setting_.MeasureBlock(block, measures);
+  const std::int32_t width = std::max<std::int32_t>(room.right - room.left, 0) * layout::FaceMeasure::kUnitsToAPixel;
+  const layout::ParagraphSettings settings{
+      .widths = {.first = {}, .rest = static_cast<std::uint16_t>(std::min<std::int32_t>(width, UINT16_MAX))},
+      .hyphenPenalty = measures.hyphenPenalty,
+      .hyphenCosts = measures.hyphenCosts};
+  if (page.setter == nullptr || page.setter->Begin(settings, measure_, *this) != layout::ParagraphStatus::kOk) {
+    PlaceLines(panel, text, style, room, top, bottom);
+    return;
+  }
+  paragraph_ = text;
+  paragraphStyle_ = style;
+  paragraphRoom_ = room;
+  paragraphTop_ = top;
+  paragraphBottom_ = bottom;
+  paragraphJustified_ = setting_.PlaceOf(block).align == layout::LineAlign::kJustified;
+  panel_ = &panel;
+  // A line fits by its glyphs' widths, and the picture of its last may reach a
+  // little further, as it may on a page: nothing is cut off at the room's edge.
+  right_ = panel.PageWidth();
+  page.setter->UseHyphenator(page.hyphenator);
+  for (std::string_view rest = text; !rest.empty();) {
+    rest.remove_prefix(page.setter->AddText(rest, style.number));
+  }
+  while (!page.setter->Finish()) {
+  }
+  panel_ = nullptr;
+}
+
+void ScreenText::OnLine(const layout::TextLine& line) noexcept {
+  if (paragraphTop_ + paragraphStyle_.lineHeight > paragraphBottom_) {
+    return;
+  }
+  // As the page drawer places a line (reader/page_drawer.h): the space left over
+  // goes between the words of a justified line, except the paragraph's last.
+  const auto width = static_cast<std::int32_t>(line.width / layout::FaceMeasure::kUnitsToAPixel);
+  const std::int32_t over = std::max<std::int32_t>(paragraphRoom_.right - paragraphRoom_.left - width, 0);
+  const bool spread = paragraphJustified_ && !line.last && !line.overfull && line.spaces > 0;
+  baseline_ = paragraphTop_ + paragraphStyle_.baseline;
+  placer_.Begin(*this, paragraphRoom_.left, spread ? static_cast<std::uint32_t>(over) : 0, line.spaces);
+  placer_.Add(paragraph_.substr(line.begin, line.end - line.begin), paragraphStyle_.number);
+  placer_.End(line.hyphen);
+  paragraphTop_ += paragraphStyle_.lineHeight;
 }
 
 std::int32_t ScreenText::CountLines(std::string_view text, const Style& style, Room room) noexcept {

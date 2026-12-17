@@ -8,7 +8,9 @@
 #include "draw/font.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
+#include "layout/hyphenator.h"
 #include "layout/line_placer.h"
+#include "layout/paragraph_setter.h"
 #include "reader/glyph_panel.h"
 
 namespace bn::reader {
@@ -34,6 +36,11 @@ namespace bn::reader {
 // for a line by itself is cut off where its next glyph would cross the right
 // edge.
 //
+// A sample of a book's text is laid out as a book's page has it instead
+// (PlaceParagraph()): by the paragraph setter that lays out pages, which breaks
+// words and lines as it does there, and with its lines aligned as the reader
+// chose.
+//
 // How wide a text is counts its glyphs' pictures from its first glyph's pen: a
 // text ends where its last picture does, so that a text placed from the right
 // edge touches it.
@@ -44,7 +51,7 @@ namespace bn::reader {
 // text that does not fit at most ten times.
 //
 // Used by one task.
-class ScreenText final : private layout::GlyphSink {
+class ScreenText final : private layout::GlyphSink, private layout::TextLineSink {
  public:
   enum class Weight : std::uint8_t { kRegular, kBold };
   enum class Align : std::uint8_t { kLeft, kCenter, kRight };
@@ -64,6 +71,15 @@ class ScreenText final : private layout::GlyphSink {
   struct Room {
     std::int32_t left = 0;
     std::int32_t right = 0;
+  };
+
+  // What lays out a paragraph as a page has it: the setter that lays out pages,
+  // which must have no paragraph under way, and what breaks the words of the
+  // text's language, or null. With no setter, as while the viewer has given up
+  // the memory that it lays out pages in, a paragraph has plain lines.
+  struct PageSetter {
+    layout::ParagraphSetter* setter = nullptr;
+    layout::Hyphenator* hyphenator = nullptr;
   };
 
   // The typeface of a screen's own text.
@@ -104,6 +120,12 @@ class ScreenText final : private layout::GlyphSink {
   // or above it. Returns how many it placed.
   std::int32_t PlaceLines(GlyphPanel& panel, std::string_view text, const Style& style, Room room, std::int32_t top,
                           std::int32_t bottom, Align align = Align::kLeft) noexcept;
+  // Places `text` as a page of a book would have it, at the size, in the
+  // typeface and with the alignment that the reader chose, where the book says
+  // nothing of any of them: in lines as wide as `room`, the first line's top at
+  // `top`, and as many lines as end at `bottom` or above it.
+  void PlaceParagraph(GlyphPanel& panel, std::string_view text, const PageSetter& page, Room room, std::int32_t top,
+                      std::int32_t bottom) noexcept;
   // How many lines PlaceLines() breaks `text` into, with no bottom.
   std::int32_t CountLines(std::string_view text, const Style& style, Room room) noexcept;
 
@@ -118,8 +140,11 @@ class ScreenText final : private layout::GlyphSink {
   std::string_view Shortened(std::string_view text, const Style& style, std::int32_t width) noexcept;
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
   void OnStep(const layout::GlyphSink::Step& step) noexcept override;
+  // Places the next line of the paragraph.
+  void OnLine(const layout::TextLine& line) noexcept override;
 
   layout::FaceSetting& setting_;
+  layout::FaceMeasure& measure_;
   layout::LinePlacer placer_;
   // How far right the line's glyphs reach, which OnGlyph() works out; and the
   // panel that it places them in, with the line's baseline and the edge that
@@ -128,6 +153,15 @@ class ScreenText final : private layout::GlyphSink {
   GlyphPanel* panel_ = nullptr;
   std::int32_t baseline_ = 0;
   std::int32_t right_ = 0;
+  // The paragraph that PlaceParagraph() places: its text and style, the room
+  // and the bottom of its lines, the top of the next, and whether they are
+  // justified.
+  std::string_view paragraph_;
+  Style paragraphStyle_;
+  Room paragraphRoom_;
+  std::int32_t paragraphTop_ = 0;
+  std::int32_t paragraphBottom_ = 0;
+  bool paragraphJustified_ = false;
   // A shortened text, with its ellipsis.
   std::array<char, kMostShortenedBytes + 3> cut_{};
 };

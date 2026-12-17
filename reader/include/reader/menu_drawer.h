@@ -17,9 +17,16 @@
 
 namespace bn::reader {
 
+// A paragraph below the rows of a page of controls that shows what they choose,
+// laid out as a page of a book has it (ScreenText::PlaceParagraph()).
+struct TextSample {
+  std::string_view text = "";
+  ScreenText::PageSetter page = {};
+};
+
 // Draws the pages of a screen's own, each placed in a glyph panel
 // (reader/glyph_panel.h): the list that a menu (reader/menu.h) shows, a page of
-// sliders (reader/controls.h), and a note, such as why part of a book is
+// controls (reader/controls.h), and a note, such as why part of a book is
 // missing.
 //
 // The drawer decides what goes where on the page, and places it with the text
@@ -27,7 +34,7 @@ namespace bn::reader {
 // (GlyphPanel::PlaceInk()). The text is in the image's sans, at a size that
 // follows from the page's width, whatever the reader reads in.
 //
-// A list and a page of sliders are a title bar with rows below it:
+// A list and a page of controls are a title bar with rows below it:
 //
 //   - The title bar has the title in bold, and a line under it across the page.
 //   - A row (Row) runs across the page, with a light line under it. It has its
@@ -43,9 +50,9 @@ namespace bn::reader {
 //     foot has Previous and Next.
 //   - On a device with a row of buttons below the page (Frame::hints), a strip at
 //     the page's foot says what each button does, over the button.
-//   - A list with a sample (MenuSource::MenuSample()) has it below its rows, in
-//     the size and the typeface that the reader reads in, in as many lines as fit.
-//     A list of several pages has no room for it.
+//   - A page of controls may have a sample of text below its rows (TextSample), laid
+//     out as a book's page is in the size, the typeface and the alignment that the
+//     reader chose, in as many lines as fit.
 //
 // Draw() and DrawRows() return where they drew each part (Spots, RowSpots), so
 // that the screen can tell what a finger landed on. The drawer leaves out a row
@@ -105,14 +112,15 @@ class MenuDrawer final {
 
   // A row of a page: its label, with a second line under it where it has one;
   // its value at the right; how many levels it is nested under other rows; and
-  // a slider, whose track is below the label. A row in force is bold.
+  // a control, whose track is below the label where it is a slider. A row in
+  // force is bold.
   struct Row {
     std::string_view label;
     std::string_view second = "";
     std::string_view value = "";
     std::size_t indent = 0;
     bool bold = false;
-    std::optional<Slider> slider = std::nullopt;
+    std::optional<Control> control = std::nullopt;
   };
 
   // Where Draw() drew the parts of a list; the list, and how deep the menu was;
@@ -138,12 +146,14 @@ class MenuDrawer final {
 
   // What each of the four buttons below a page does there, from the left.
   using Hints = std::array<std::string_view, 4>;
-  // The hints of a page of sliders (reader/controls.h). The minus is U+2212.
-  static constexpr Hints kSliderHints = {"Back", "Next", "\xE2\x88\x92 Less", "More +"};
+  // The hints of a page of controls (reader/controls.h). The minus is U+2212.
+  static constexpr Hints kControlHints = {"Back", "Next", "\xE2\x88\x92 Less", "More +"};
   // Clears `panel` and draws a page of `rows` under `title`, as many as fit,
-  // with the row `mark` marked. Returns where it drew them.
+  // with the row `mark` marked, and `sample` in the room below them. Returns
+  // where it drew the rows.
   RowSpots DrawRows(std::string_view title, std::span<const Row> rows, std::size_t mark, GlyphPanel& panel,
-                    std::uint16_t margin, const Frame& frame, const Hints& hints = {}) noexcept;
+                    std::uint16_t margin, const Frame& frame, const Hints& hints = {},
+                    const TextSample& sample = {}) noexcept;
 
   // Draws a note, `title` and then `text`, into `panel` as Draw() does a
   // list.

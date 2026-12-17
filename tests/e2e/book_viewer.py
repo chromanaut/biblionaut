@@ -574,12 +574,12 @@ def main() -> int:
                "the line above the page reaches into the margin")
 
         # The menu, opened where the book was left: choose the other size
-        # (Font, the item after Contents; Size; the size above, which keeps the
-        # Size list open; then back up and out), which lays out the page around
-        # the place where the page shown began; then choose the book again
-        # (Books, the book), which opens it where it was left, at that page.
-        menu_buttons = ["confirm", "down", "confirm", "confirm", "up", "confirm", "back", "back", "back",
-                        "confirm", "down", "down", "down", "down", "confirm", "confirm"]
+        # (Text, the item after Contents; Size, its second row; the size below;
+        # then back up and out), which lays out the page around the place where
+        # the page shown began; then choose the book again (Books, the book),
+        # which opens it where it was left, at that page.
+        menu_buttons = ["confirm", "down", "confirm", "down", "left", "back", "back",
+                        "confirm", "down", "down", "down", "confirm", "confirm"]
         left_at = small["from"].split("+")
         reopened_small = tool_page("forward", bundle, 0, *left_at, size=SIZES[0])
         menu_wanted = [(down[1], SIZES[1]), (small, SIZES[0]), (reopened_small, SIZES[0])]
@@ -603,9 +603,11 @@ def main() -> int:
             expect(page["glyphs"] == ink_of(tool, faces, {0}, size)[1],
                    f"{page['line']} does not have the glyphs of its text at {size} px")
         shown_menus = [line for line in menu_lines if line.startswith("book: menu: ")]
-        expect(shown_menus[:4] == ["book: menu: Menu, 5 items, the mark on 1", "book: menu: Menu, 5 items, the mark on 2",
-                                   "book: menu: Font, 2 items, the mark on 1",
-                                   f"book: menu: Size, {len(SIZES)} items, the mark on 2"],
+        expect(shown_menus[:2] == ["book: menu: Menu, 4 items, the mark on 1", "book: menu: Menu, 4 items, the mark on 2"]
+               and [line.rsplit(", ", 1)[1] for line in shown_menus[2:5]] == ["the mark on 1", "the mark on 2",
+                                                                              "the mark on 2"]
+               and all(line.startswith("book: menu: Text: Serif, ") for line in shown_menus[2:5])
+               and shown_menus[3] != shown_menus[4],
                f"the viewer showed the menu's lists as {shown_menus}")
         expect(any(f"laid out in the serif at {SIZES[0]} px" in line for line in menu_lines),
                f"the viewer did not log the new size: {menu_lines}")
@@ -674,9 +676,9 @@ def main() -> int:
                f"the touches on a T5 landed as {touched}")
         expect(any(line.startswith("book: menu: Menu, ") for line in touch_lines),
                f"a touch in the middle of the page did not open the menu: {touch_lines}")
-        # A T5 has a front light, so its menu lists Light among Contents, Font,
-        # Alignment, Sleep and Books.
-        expect(any(line.startswith("book: menu: Menu, 6 items, ") for line in touch_lines),
+        # A T5 has a front light, so its menu lists Light among Contents, Text,
+        # Sleep screen and Books.
+        expect(any(line.startswith("book: menu: Menu, 5 items, ") for line in touch_lines),
                f"the menu on a T5 did not list its light: {touch_lines}")
         expect(touch_lines.count("book: the menu is closed") == 2,
                f"a touch on Back did not close the menu each time: {touch_lines}")

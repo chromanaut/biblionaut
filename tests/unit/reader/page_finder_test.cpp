@@ -388,6 +388,27 @@ TEST(PageFinder, DiscardsWhatItLaidOutAheadWhenHowPagesAreLaidOutChanges) {
   EXPECT_TRUE(fixture.finder.CanSetAhead(0));
 }
 
+TEST(PageFinder, AbandonsThePageItIsLayingOutAheadAsItLendsItsSetter) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(12)});
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  const ChapterPlace next = fixture.finder.Page().next;
+  // A step of the page after, whose paragraph is then in the setter.
+  fixture.finder.AheadStep(0, next, 0);
+  ASSERT_TRUE(fixture.finder.SettingAhead());
+  EXPECT_NE(fixture.finder.LendSetter(), nullptr);
+  EXPECT_FALSE(fixture.finder.SettingAhead());
+  // It lays the page out anew, from its start.
+  const PageFinder::Goal down{.chapter = 0, .entry = Entry::kDown, .place = next, .direction = 1};
+  EXPECT_TRUE(fixture.finder.CanSetAhead(0));
+  fixture.finder.AheadStep(0, next, UINT64_MAX);
+  EXPECT_TRUE(fixture.finder.CanTakeAhead(down));
+  // With its memory freed, it has none to lend.
+  fixture.finder.Stop();
+  EXPECT_EQ(fixture.finder.LendSetter(), nullptr);
+}
+
 TEST(PageFinder, FindsThePageWhereABookWasLeft) {
   Fixture fixture;
   fixture.Open({NotImported(), Paragraphs(12)});

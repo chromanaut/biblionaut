@@ -38,9 +38,9 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 
 | Screen | Drawn with | Purpose |
 |---|---|---|
-| `menu` | X4, margin 8, size 30 | A list with its mark, rows with a second line, and what the buttons do |
+| `menu` | X4, margin 8, size 30, ragged | A list with its mark, rows with a second line, and what the buttons do |
 | `menu-contents` | X4, margin 8, size 30 | Nested entries, and labels that end with an ellipsis |
-| `menu-sizes` | X4, margin 8, size 30 | An option in force, and the sample below a list |
+| `menu-text` | X4, margin 8, size 30, justified | Options and a slider on one page, and a sample laid out as a page is, with hyphens |
 | `menu-books` | T5, margin 8, size 34 | Back, an option in force among more items than fit, and the foot of a long list |
 | `menu-light` | T5, margin 8, size 30 | One slider, with no mark |
 | `controls` | X3, margin 24, size 26 | Sliders at their least, between and at their most, and the mark |

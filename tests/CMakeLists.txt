@@ -300,9 +300,10 @@ bn_add_unit_test(reader_tests
 # bn_reader passes on: the pattern viewer's tests compare what reaches the
 # panel with the picture from draw, and the book viewer's tests use epub's
 # writers of a bundle and of a chapter's segment. The tests that make a ZIP
-# file or a PNG, and the settings file's tests, use zlib.
+# file or a PNG, and the settings file's tests, use zlib. The tests of a
+# screen's text break words with the built-in hyphenation table.
 target_include_directories(reader_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/include)
-target_link_libraries(reader_tests PRIVATE ZLIB::ZLIB)
+target_link_libraries(reader_tests PRIVATE ZLIB::ZLIB bn_hyph_en_us)
 
 bn_add_unit_test(checks_tests
   SOURCES

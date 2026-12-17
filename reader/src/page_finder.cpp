@@ -94,6 +94,11 @@ void PageFinder::MakeRoomForScreen() noexcept {
   }
 }
 
+layout::ParagraphSetter* PageFinder::LendSetter() noexcept {
+  GiveUpWork();
+  return setter_.get();
+}
+
 void PageFinder::GiveUpWork() noexcept {
   if (pager_) {
     pager_->GiveUp();

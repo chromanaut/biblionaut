@@ -148,7 +148,7 @@ TEST(BookViewer, HasNoContentsInTheMenuOfABookWithoutThem) {
   fixture.Settle();
   EXPECT_FALSE(fixture.Choose({"Contents"}, true));
   EXPECT_TRUE(fixture.viewer->MenuOpen());
-  EXPECT_EQ(fixture.viewer->ShownMenuCount(), 4U);
+  EXPECT_EQ(fixture.viewer->ShownMenuCount(), 3U);
 }
 
 TEST(BookViewer, GoesToAnEntryOfTheContentsAtATap) {
@@ -197,7 +197,7 @@ TEST(BookViewer, GoesToAnEntryOfTheContentsInTheSizeChosenInTheSameMenu) {
   BookWithContents(fixture);
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}, true));
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small", true));
   ASSERT_EQ(fixture.viewer->Size(), 20);
   while (fixture.viewer->ShownMenuTitle() != "Menu") {
     fixture.Go(Button::kBack);
@@ -260,11 +260,11 @@ TEST(BookViewer, ShowsThePageAgainWhereAChosenEntrysChapterHasNothingToShow) {
     ASSERT_EQ(where, "chapter 1 at 2+30");
     const std::size_t shown = fixture.viewer->Shown();
     if (resized) {
-      ASSERT_TRUE(fixture.Choose({"Font", "Size", "Small"}, true));
+      ASSERT_TRUE(fixture.ChooseText("Size", "Small", true));
       while (fixture.viewer->ShownMenuTitle() != "Menu") {
         fixture.Go(Button::kBack);
       }
-      // The mark is on Font, and Contents is before it.
+      // The mark is on Text, and Contents is before it.
       fixture.Go(Button::kUp);
       fixture.Go(Button::kConfirm);
       fixture.Go(Button::kConfirm);
@@ -284,7 +284,7 @@ TEST(BookViewer, ShowsThePageAgainWhereAChosenEntrysChapterHasNothingToShow) {
       for (int page = 0; page < kPagesDown; ++page) {
         reference.Go(Button::kDown);
       }
-      ASSERT_TRUE(reference.Choose({"Font", "Size", "Small"}));
+      ASSERT_TRUE(reference.ChooseText("Size", "Small"));
       EXPECT_EQ(reference.Where(), "chapter 1 at 2+0");
       EXPECT_EQ(fixture.Where(), reference.Where());
     } else {

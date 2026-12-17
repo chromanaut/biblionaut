@@ -239,8 +239,9 @@ struct GotBlock {
 
 struct ImportFixture {
   // Provides the parser with this much memory: a device's 24 KB, unless a test
-  // has a document that needs more.
-  explicit ImportFixture(std::size_t parserBytes = 24576) : xmlMemory(parserBytes) {
+  // has a document that needs more. And the table of rules with this much.
+  explicit ImportFixture(std::size_t parserBytes = 24576, std::size_t rulesBytes = 16384)
+      : xmlMemory(parserBytes), rulesMemory(rulesBytes) {
     EXPECT_EQ(storage.Start(), StorageStatus::kOk);
     MakeBundle(4);
   }
@@ -447,7 +448,7 @@ struct ImportFixture {
 
   std::vector<std::uint8_t> xmlMemory;
   bn::epub::XmlParser xml{xmlMemory};
-  std::vector<std::uint8_t> rulesMemory = std::vector<std::uint8_t>(16384);
+  std::vector<std::uint8_t> rulesMemory;
   bn::epub::CssRules rules{rulesMemory};
   bn::epub::CssReader css;
   std::vector<char> names = std::vector<char>(bn::epub::DocumentSheets::kNamesBytes);
@@ -474,6 +475,174 @@ struct ImportFixture {
 };
 
 using Strings = std::vector<std::string>;
+
+// ---- More rules than the table has room for.
+
+// The bytes of the segment of the chapter imported last.
+std::vector<std::uint8_t> SegmentOf(const ImportFixture& f) {
+  const std::vector<std::uint8_t>& file = f.storage.Contents(std::string(kBundle));
+  const auto begin = file.begin() + static_cast<std::ptrdiff_t>(f.chapter.segmentOffset);
+  return {begin, begin + static_cast<std::ptrdiff_t>(f.chapter.segmentBytes)};
+}
+
+// A sheet of `count` rules for classes that no document here has, then the
+// rules for the documents: the ones that a table with too little room loses.
+std::string SheetOfManyRules(int count) {
+  std::string sheet = "p { margin: 0 }\n";
+  for (int i = 0; i < count; ++i) {
+    const std::string number = std::to_string(i);
+    sheet.append(".x").append(number).append(", div > #y").append(number).append(" { margin-left: 1px; width: 2em }\n");
+  }
+  return sheet +
+         "p { text-indent: 2em } .bold { font-weight: bold } .gone { display: none } h2 + p { text-indent: 0 }\n"
+         ".first::first-letter { float: left; font-size: 3em } #only { text-align: center }\n"
+         "q { quotes: none } .upper { text-transform: uppercase }\n";
+}
+
+const std::string kManyRulesDocument = Page(
+    "<h2>Two</h2><p class='first'>After a heading.</p><p>Plain <b class='upper'>text</b>, <span class='bold'>bold"
+    "</span>.</p><p class='gone'>Not shown.</p><div><p id='only'>In the middle.</p></div><p><q>Said</q></p>");
+
+TEST(ChapterImport, GivesAChapterEveryRuleThatItCanUseWhereTheTableHasNoRoomForAll) {
+  const std::string sheet = SheetOfManyRules(400);
+  ImportFixture all(24576, bn::epub::CssRules::kMaxBytes);
+  ASSERT_EQ(all.Import(kManyRulesDocument, sheet), ImportStatus::kOk);
+  EXPECT_FALSE(all.importer.ChoseRules());
+  ASSERT_EQ(all.chapter.state, ChapterState::kWhole);
+  ASSERT_EQ(all.Texts().size(), 5U) << "a rule hides one of the six blocks";
+
+  ImportFixture few(24576, 2048);
+  ASSERT_EQ(few.Import(kManyRulesDocument, sheet), ImportStatus::kOk);
+  EXPECT_TRUE(few.importer.ChoseRules());
+  EXPECT_EQ(few.importer.RulesLeftOut(), 0U);
+  EXPECT_EQ(few.chapter, all.chapter);
+  EXPECT_EQ(SegmentOf(few), SegmentOf(all));
+  EXPECT_EQ(few.Texts(), all.Texts());
+  // The table holds what the chapter can use, and not the 400 rules.
+  EXPECT_LT(few.rules.Rules(), 15U);
+
+  // A document's own rules are the last of all, and the first to have no room.
+  std::string own = Page("<p class='own'>Set apart.</p>");
+  own.insert(own.find("</head>"), "<style>.own { text-align: right }</style>");
+  ASSERT_EQ(all.Import(own, sheet, 1), ImportStatus::kOk);
+  ASSERT_EQ(few.Import(own, sheet, 1), ImportStatus::kOk);
+  EXPECT_TRUE(few.importer.ChoseRules());
+  EXPECT_EQ(SegmentOf(few), SegmentOf(all));
+}
+
+TEST(ChapterImport, GivesEachChapterOfABookItsOwnRulesInWhateverOrderTheyAreImported) {
+  const std::string sheet = SheetOfManyRules(400);
+  const std::vector<std::string> documents = {Page("<p class='bold'>One</p><p class='gone'>hidden</p>"),
+                                              kManyRulesDocument,
+                                              Page("<p id='only'>Three</p><p class='x7 upper'>and a half</p>")};
+  ImportFixture all(24576, bn::epub::CssRules::kMaxBytes);
+  std::vector<std::vector<std::uint8_t>> segments;
+  for (const std::string& document : documents) {
+    ASSERT_EQ(all.Import(document, sheet, segments.size()), ImportStatus::kOk);
+    segments.push_back(SegmentOf(all));
+  }
+  for (const std::array<std::size_t, 3>& order : {std::array<std::size_t, 3>{0, 1, 2}, {2, 1, 0}, {1, 0, 2}}) {
+    ImportFixture few(24576, 2048);
+    few.sheets.BeginBook();
+    few.newBook = false;
+    for (const std::size_t number : order) {
+      // Something else has used the importer's memory since the last chapter.
+      std::fill(few.work.begin(), few.work.end(), std::uint8_t{0xEE});
+      ASSERT_EQ(few.Import(documents[number], sheet, number), ImportStatus::kOk);
+      EXPECT_LT(few.rules.Rules(), 15U) << number;
+      EXPECT_TRUE(few.importer.ChoseRules());
+      EXPECT_EQ(SegmentOf(few), segments[number]) << number;
+    }
+  }
+}
+
+TEST(ChapterImport, ReadsTheDocumentForItsNamesOnlyWhereTheTableHasNoRoomForEveryRule) {
+  const std::string sheet = SheetOfManyRules(400);
+  ImportFixture all(24576, bn::epub::CssRules::kMaxBytes);
+  all.sheets.BeginBook();
+  all.newBook = false;
+  ASSERT_EQ(all.Import(kManyRulesDocument, sheet), ImportStatus::kOk);
+  // The head, the sheet, and the document.
+  EXPECT_EQ(all.book.opens, 3U);
+  ImportFixture few(24576, 2048);
+  few.sheets.BeginBook();
+  few.newBook = false;
+  ASSERT_EQ(few.Import(kManyRulesDocument, sheet), ImportStatus::kOk);
+  // The head, the sheet as far as it fits, the names, the head, the sheet, and
+  // the document.
+  EXPECT_EQ(few.book.opens, 6U);
+  // For the next chapter, the importer knows from the start that it has to
+  // choose: the names, the head, the sheet, and the document.
+  ASSERT_EQ(few.Import(kManyRulesDocument, sheet, 1), ImportStatus::kOk);
+  EXPECT_EQ(few.book.opens, 10U);
+}
+
+TEST(ChapterImport, CountsTheRulesThatAChapterCanUseAndThatHaveNoRoomEvenSo) {
+  std::string sheet;
+  for (int i = 0; i < 100; ++i) {
+    sheet += "p.a { margin-left: " + std::to_string(i) + "px; text-indent: 70000px } .unused { width: 1px }\n";
+  }
+  ImportFixture f(24576, 512);
+  ASSERT_EQ(f.Import(Page("<p class='a'>Text.</p>"), sheet), ImportStatus::kOk);
+  EXPECT_TRUE(f.importer.ChoseRules());
+  EXPECT_GT(f.importer.RulesLeftOut(), 50U);
+  EXPECT_EQ(f.importer.RulesLeftOut() + f.rules.Rules(), 100U);
+  EXPECT_EQ(f.chapter.leftOut, f.importer.RulesLeftOut());
+  // An importer with room for them counts none.
+  ImportFixture all;
+  ASSERT_EQ(all.Import(Page("<p class='a'>Text.</p>"), sheet), ImportStatus::kOk);
+  EXPECT_EQ(all.importer.RulesLeftOut(), 0U);
+  EXPECT_EQ(all.chapter.leftOut, 0U);
+}
+
+TEST(ChapterImport, RefusesToUseIncompleteNamesForTheRestOfADocument) {
+  const std::string page = Page("<p>Visible.</p><p class='gone'>Hidden.</p>");
+  const std::size_t beforeHidden = page.find("<p class=");
+  // The pass for names fails before the hidden paragraph. The pass for text
+  // reads to the end or fails after that paragraph.
+  for (const std::size_t end : {FakeBook::kNever, page.find("</body>")}) {
+    ImportFixture f(24576, 2048);
+    f.book.Put(kChapter, page);
+    f.book.Put("text/book.css", SheetOfManyRules(400));
+    FakeDocument document(f.book, kChapter);
+    ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr, nullptr),
+              ImportStatus::kOk);
+    while (f.importer.Step()) {
+      // The fake takes the limit at each opening. The second is for the names.
+      f.book.FailAfter(kChapter, document.opens == 1 ? beforeHidden : end);
+    }
+    EXPECT_EQ(f.importer.Status(), ImportStatus::kOk);
+    EXPECT_TRUE(f.importer.ChoseRules());
+    EXPECT_EQ(f.importer.Chapter().state, ChapterState::kRefused);
+    EXPECT_EQ(f.importer.Reason(), ImportReason::kUnreadable);
+    EXPECT_EQ(f.importer.Chapter().segmentBytes, 0U);
+  }
+}
+
+TEST(ChapterImport, KeepsTheReadablePartWhenBothPassesFailAtTheSamePlace) {
+  ImportFixture f(24576, 2048);
+  const std::string page = Page("<p>Visible.</p><p class='gone'>Hidden.</p><p>Unreadable.</p>");
+  f.book.FailAfter(kChapter, page.find("<p>Unreadable."));
+  ASSERT_EQ(f.Import(page, SheetOfManyRules(400)), ImportStatus::kOk);
+  EXPECT_TRUE(f.importer.ChoseRules());
+  EXPECT_EQ(f.chapter.state, ChapterState::kCutShort);
+  EXPECT_EQ(f.importer.Reason(), ImportReason::kUnreadable);
+  EXPECT_EQ(f.Texts(), Strings({"Visible."}));
+}
+
+TEST(ChapterImport, GivesADocumentThatFailsPartwayTheRulesForWhatComesBefore) {
+  const std::string sheet = SheetOfManyRules(400);
+  const std::string broken =
+      Page("<p class='upper'>One</p><p class='bold'>Two</p><p id='only'>Three</i><p class='first'>Four</p>");
+  ImportFixture all(24576, bn::epub::CssRules::kMaxBytes);
+  ASSERT_EQ(all.Import(broken, sheet), ImportStatus::kOk);
+  ASSERT_EQ(all.chapter.state, ChapterState::kCutShort);
+  ImportFixture few(24576, 2048);
+  ASSERT_EQ(few.Import(broken, sheet), ImportStatus::kOk);
+  EXPECT_TRUE(few.importer.ChoseRules());
+  EXPECT_EQ(few.chapter, all.chapter);
+  EXPECT_EQ(SegmentOf(few), SegmentOf(all));
+}
 
 // ---- White space.
 

@@ -17,7 +17,7 @@ A document receives the rules that it requests and no others, in the order CSS s
 - **Only the head is parsed.**
   `DocumentSheets` stops the parser when the document's `<body>` opens, so a chapter of several megabytes costs only what its head costs.
   A document whose root element is not `html` has no head, and receives no sheets.
-- **Each sheet is read once per book.**
+- **Each sheet is read once per book**, unless the table has no room for all of the book's rules ([below](#more-rules-than-the-table-has-room-for)).
   `DocumentSheets` identifies a book's sheets by their paths, and for a second document that links a sheet already read, it opens no file except the document itself.
   Two paths that differ only in the case of ASCII letters name one sheet, as they name one file of the book ([ZIP files](zip.md)), and `DocumentSheets` reports the path that named it first.
   It reaches the files through `epub/book_files.h`, which provides access to a book's files by their paths, one open at a time.
@@ -186,6 +186,8 @@ document d3517ed8 elements=8 lines=22 sheets=3 own_style=1 sheets_left_out=2 tab
 The unit tests pass it books held in memory (`tests/support/book_fakes.h`), which count every file opened and every byte read.
 With them, a test verifies that `DocumentSheets` read a sheet once, read none of a body of 200 KB, and did no more work in any step than a step may.
 A book in memory can take several steps to open a file, and a test abandons a search in such a book after each possible number of steps, including every step of finding the document and each sheet.
+Tests with a table too small for a sheet check that a document's names leave only its own rules in the table, that the list of sheets is the same, that the next document's sheets are read again, and that the ninth document of a book gets its eight sheets where the first eight documents used up the 64.
+`tests/unit/epub/document_names_test.cpp` checks what `DocumentNames` says of selectors, and that it misses none of 2,000 names and mistakes few others for them.
 A test with a ZIP file of 3,000 entries checks that no step of finding a document and its sheets makes more than five reads of storage.
 The tests compare `DocumentSheets` with a simple reference implementation of the same thing (`tests/support/sheets_reference.h`), which reads a whole head into lists, calls itself for each import, and reads a sheet again every time it reaches it.
 The reference gives its XML parser as much memory as the parser that `DocumentSheets` uses, because a parser's memory sets the length to which it shortens a long attribute's value ([XML](xml.md)).
@@ -219,3 +221,30 @@ The last two lines of the report show what it costs to find the sheets: a docume
 A search of a ZIP file's directory starts from where the last search ended, so it costs next to nothing while names are requested in the directory's own order.
 A spine is often in another order, and a sheet read between two documents also moves the search.
 So code that has the package opens each document from its place.
+
+## More rules than the table has room for
+
+The table can have no room for all the rules of a book's sheets.
+It then leaves out the rules that come last, and those are the ones that CSS lets win: a document's own `<style>` rules come after every sheet's.
+Most of a large sheet is of no use to any one document, because it names classes that the document does not have.
+So a caller that finds the table too small can have `DocumentSheets` keep only the rules that the document can use:
+
+1. `Overflowed()` returns true from the step in which something first had no room, and for the rest of the book.
+   The caller need not finish the search.
+2. The caller reads the whole document with a `DocumentNames` (`epub/document_names.h`) as the parser's handler, which records the name of each element, its id and its classes.
+3. The caller begins the document again, open and with those names.
+   `DocumentSheets` forgets every sheet of the book, reads the ones that this document requests, and passes the table only the selectors whose every element, id and class the document has (`MayMatch()`).
+
+- **What the table leaves out this way changes nothing.**
+  A selector that names something that the document does not have matches none of its elements.
+  `MayMatch()` tests neither a selector's attributes nor where the elements stand, so the table also keeps rules that match nothing.
+- **The names are a Bloom filter**, 8 KB of bits (`DocumentNames::kBytes`), of which each name sets three.
+  It needs the same memory for any document, and never misses a name that the document has.
+  It can take another name for one of the document's, and the table then keeps a rule of no use: for one name in about 11,000 where the document has 1,000 different names, and for one in 20 where it has 10,000 (calculated).
+- **`RulesLeftOut()`** returns how many rules had no room even so.
+- **The other limits on a book's sheets** become limits on one document's: 64 sheets, 64 imports and the memory for their paths.
+  `Overflowed()` is also true where one of those was reached, and beginning again forgets the sheets of the book's other documents.
+- **Each document costs a reading of its names and of its sheets**, since the table holds nothing for the next one: any `Begin()` after one with names reads the sheets again.
+
+The [chapter importer](chapter-import.md#more-rules-than-the-table-has-room-for) works this way.
+The book check and `bn-css` do not: they give the table more room than a device's import does, and report what did not fit.

@@ -99,14 +99,11 @@ void DocumentSheets::BeginBook() noexcept {
   if (phase_ == Phase::kSheet || phase_ == Phase::kFindingSheet || ownStyleBegun_) {
     rules_.EndSheet();
   }
-  rules_.Clear();
+  ForgetSheets();
+  overflowed_ = false;
+  leftOut_ = {};
   status_ = SheetsStatus::kNotStarted;
   phase_ = Phase::kIdle;
-  known_ = 0;
-  sheetsRead_ = 0;
-  namesUsed_ = 0;
-  imported_ = 0;
-  leftOut_ = {};
   linked_ = 0;
   linkAt_ = 0;
   listed_ = 0;
@@ -122,6 +119,17 @@ void DocumentSheets::BeginBook() noexcept {
   given_ = nullptr;
 }
 
+void DocumentSheets::ForgetSheets() noexcept {
+  overflowed_ = Overflowed();  // Clearing the table clears its counts.
+  rules_.Clear();
+  known_ = 0;
+  sheetsRead_ = 0;
+  namesUsed_ = 0;
+  imported_ = 0;
+  chosen_ = false;
+  chooses_ = nullptr;
+}
+
 void DocumentSheets::Begin(std::string_view path) noexcept {
   // Drop any work in progress, and remove the last document's own rules.
   if (phase_ == Phase::kSheet || phase_ == Phase::kFindingSheet) {
@@ -132,6 +140,9 @@ void DocumentSheets::Begin(std::string_view path) noexcept {
   }
   if (ownStyleKept_) {
     rules_.BackTo(ownStylePlace_);
+  }
+  if (chosen_) {
+    ForgetSheets();
   }
   ownStyle_ = false;
   ownStyleKept_ = false;
@@ -166,6 +177,13 @@ void DocumentSheets::Begin(std::string_view path, core::ByteSource& source) noex
   if (phase_ == Phase::kOpening) {
     given_ = &source;
   }
+}
+
+void DocumentSheets::Begin(std::string_view path, core::ByteSource& source, const DocumentNames& names) noexcept {
+  Begin(path, source);
+  ForgetSheets();
+  chosen_ = true;
+  chooses_ = &names;
 }
 
 bool DocumentSheets::Step() noexcept {
@@ -547,13 +565,18 @@ bool DocumentSheets::NextOwnStyle() noexcept {
 
 void DocumentSheets::Finish() noexcept {
   phase_ = Phase::kDone;
+  chooses_ = nullptr;
   BN_TRACE_SPAN_SINCE(kSpanDocumentSheets, began_, static_cast<std::uint32_t>(listed_));
 }
 
 // ---- A sheet ----
 
 void DocumentSheets::OnRuleBegin() noexcept { rules_.OnRuleBegin(); }
-void DocumentSheets::OnSelector(const CssSelector& selector) noexcept { rules_.OnSelector(selector); }
+void DocumentSheets::OnSelector(const CssSelector& selector) noexcept {
+  if (chooses_ == nullptr || chooses_->MayMatch(selector)) {
+    rules_.OnSelector(selector);
+  }
+}
 void DocumentSheets::OnDeclaration(const CssDeclaration& declaration) noexcept { rules_.OnDeclaration(declaration); }
 void DocumentSheets::OnRuleEnd() noexcept { rules_.OnRuleEnd(); }
 void DocumentSheets::OnDropped(CssDropped dropped, std::string_view text) noexcept { rules_.OnDropped(dropped, text); }
@@ -633,6 +656,7 @@ void DocumentSheets::List(std::uint8_t number) noexcept {
 
 void DocumentSheets::Leave(SheetLeftOut what, std::string_view text) noexcept {
   ++leftOut_[std::to_underlying(what)];
+  overflowed_ = overflowed_ || what == SheetLeftOut::kSheetTooMany || what == SheetLeftOut::kImportTooMany;
   if (listener_ != nullptr) {
     listener_->OnLeftOut(what, text);
   }

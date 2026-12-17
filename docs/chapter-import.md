@@ -4,15 +4,16 @@ The importer turns each document of a book's spine into a chapter of the book's 
 `epub/chapter_import.h` holds the importer.
 `epub/import_sources.h` holds what a caller passes the importer for a book: the document to import, which chapter of the book a file is, and which of the book's pictures a file is.
 Each is an interface, with what implements it for a book that is a ZIP file with a package and a bundle.
-A `ChapterImporter` reads the document twice from the start.
+A `ChapterImporter` normally reads the document twice from the start.
 The first pass reads only the document's head, to find the style sheets the document references ([A document's style sheets](document-sheets.md)).
 The second pass reads the whole document with a cascade over those sheets ([The rules table and the cascade](css-cascade.md)) and a `DocumentBlocks`, which reports where each block of text begins and ends and what record it has ([A document's blocks](document-blocks.md)).
 The importer passes what they report, together with the text, to a `SegmentWriter` ([Segments](segment.md)).
-A document with a reversed list that has no `start` (`<ol reversed>`) has a third pass, because the list's first number is the count of its items, which `DocumentBlocks` learns only at the list's end.
-Once the second pass has read the whole document, the importer reads it again from the start, and the writer writes the segment again from where it began, over what the second pass wrote.
-So the importer reads and writes such a document twice, which takes about twice the steps and writes of one reading, and `ReadAgain()` reports that it did.
-`DocumentBlocks` never needs a third walk, and the importer never reads a document a third time whatever `DocumentBlocks` reports.
+A document with a reversed list that has no `start` (`<ol reversed>`) needs another pass over the content, because the list's first number is the count of its items, which `DocumentBlocks` learns only at the list's end.
+Once the importer has counted the items, it reads the document again from the start, and the writer overwrites the segment with the numbered items in place.
+Writing the segment twice takes about twice the steps and writes of one reading, and `ReadAgain()` reports that the importer did so.
+The importer makes at most two passes with `DocumentBlocks`.
 No book in `corpus/` has a reversed list.
+Where a book has more style rules than the table has room for, the importer also reads the document once for the names that it uses, before its sheets ([below](#more-rules-than-the-table-has-room-for)).
 The result is the chapter's record, which the caller commits to the bundle.
 
 ```
@@ -63,6 +64,25 @@ The pager does not read that bit yet, so a note's text appears on the pages wher
 - **Nothing else changes.**
   A soft hyphen stays, and a no-break space is not white space.
 - **A rule** (`hr`) has no content: the importer drops anything a document writes inside one.
+
+## More rules than the table has room for
+
+A book's sheets can have more rules than the table holds.
+When the table first leaves out a rule, the importer stops reading the sheets and reads the whole document for the names of its elements, its ids and its classes (`DocumentNames`).
+It then finds the document's sheets again, and the table receives only the rules whose selectors those names can match ([A document's style sheets](document-sheets.md#more-rules-than-the-table-has-room-for)).
+
+- **The chapter is the one that a table with room for every rule gives**, byte for byte, because a rule left out this way matches nothing in the document.
+  So the order in which a caller imports the chapters makes no difference either.
+- **A chapter that can use more rules than fit** loses the last of them, and counts them among what was left out of it (`RulesLeftOut()`).
+- **Each later chapter of the book** begins with its names, since the table has no room for the book's rules whichever chapter asks.
+- **It takes no more memory.**
+  The names occupy 8 KB of the segment writer's memory, which the writer does not use until the sheets are found.
+- **It takes more time.**
+  The importer normally opens a document twice, once for its head and once for its content.
+  It opens the first document that overflows the table four times, for the head, the names, the head again and the content.
+  For each later chapter it opens the document three times, for the names, the head and the content, and reads the sheets anew.
+  A reversed list whose items the importer must count adds one more opening in any of these cases.
+  In a made-up book whose one sheet has 2,000 rules in 275 KB, where each chapter uses 5 of them, importing a chapter of 22,000 characters took 15 reads of the card, against 6 where the sheet has 100 rules (counted on the desktop).
 
 ## Paragraphs longer than a block
 
@@ -325,6 +345,8 @@ The place is the same whatever size of pieces the parser reads the document in, 
 
 If a document fails partway through, the chapter is **cut short**: the importer keeps what came before the failure, and ends the open block there.
 If the importer cannot open the document or find its sheets, or the document fails before the importer has written any block, the chapter is **refused**, and has no segment.
+If the source fails while the importer reads the document for its names, the importer keeps the readable part only if the same read fails at the same place when it imports the text.
+Otherwise it refuses the chapter as unreadable, since a missing name could have made it skip a rule that hides text.
 The chapter importer cannot distinguish a damaged file from a read that the card failed, so the [book importer](book-importer.md) watches for failed reads, begins such a chapter again, and commits nothing for a chapter that had a failed read both times.
 Exactly how much of the text before the failure the importer keeps depends on the parser, which reads a document a piece at a time: with pieces of another size, it can be a few characters more or fewer.
 A device always reads pieces of 1,024 bytes, so a book always produces the same chapter.
@@ -354,13 +376,14 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 - white space before a `pre`'s first text that there was no room to hold;
 - a link's place name that is too long to keep;
 - what the `StyleStack` and the cascade dropped for being nested too deeply or for being one language too many ([Computed element styles](element-styles.md));
-- a drawing with text, a line end or a rule in it, or with no picture ([A document's blocks](document-blocks.md)).
+- a drawing with text, a line end or a rule in it, or with no picture ([A document's blocks](document-blocks.md));
+- a style rule that the chapter can use and that the table had no room for (above).
 
 **The versions.**
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 12, and the second is 15; `epub/chapter_import.h` lists the change that raised each.
+The first is 13, and the second is 15; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).
@@ -422,6 +445,7 @@ For a chapter of ordinary prose, the importer writes about one page for every fo
 Each step is a span in the trace, named for what the step did:
 
 - `epub/import_sheets`: opening the document to find its sheets, or a step of finding them;
+- `epub/import_names`: opening the document for its names, or reading a piece of it for them;
 - `epub/import_open`: opening the document to read it;
 - `epub/import_piece`: reading a piece of the document, with the number of blocks the step wrote;
 - `epub/import_end_blocks` and `epub/import_finish`: the steps of the segment's writer;
@@ -443,9 +467,9 @@ Because the card's own spans nest inside these ([Storage](storage.md)), a trace 
 For a book whose spine lists a chapter, a picture, and a document that the book does not have, `import` prints:
 
 ```
-chapter 0 whole reason=none blocks=5 characters=74 bytes=672 left_out=0 dropped=1 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=2 pictures=2 pictures_unknown=0 pictures_alone=1 pictures_sized=2 links=1 links_to_notes=1 links_outside=0 steps=38 path=OEBPS/chapter.xhtml
-chapter 1 no-document reason=none blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 pictures_sized=0 links=0 links_to_notes=0 links_outside=0 steps=0 path=-
-chapter 2 refused reason=no-file blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 pictures_sized=0 links=0 links_to_notes=0 links_outside=0 steps=0 path=-
+chapter 0 whole reason=none blocks=5 characters=74 bytes=672 left_out=0 dropped=1 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=2 pictures=2 pictures_unknown=0 pictures_alone=1 pictures_sized=2 links=1 links_to_notes=1 links_outside=0 rules_chosen=0 rules_left_out=0 steps=38 path=OEBPS/chapter.xhtml
+chapter 1 no-document reason=none blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 pictures_sized=0 links=0 links_to_notes=0 links_outside=0 rules_chosen=0 rules_left_out=0 steps=0 path=-
+chapter 2 refused reason=no-file blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 pictures_sized=0 links=0 links_to_notes=0 links_outside=0 rules_chosen=0 rules_left_out=0 steps=0 path=-
 memory work=25168 parser=24576 parser_used=11040 rules=24576 rules_used=307 window=32768 buffers=12288 sheets=6144 page=4096 all=129616
 ```
 
@@ -456,9 +480,11 @@ Each chapter's line reports:
 - how many blocks begin with a drop cap, and how many languages the document names;
 - its pictures: all of them, those that are not the book's, those that stand alone, and those whose size the importer read;
 - its links: all of them, those that are note references, and those that lead out of the book;
+- whether the table held only the rules that the chapter can use (`rules_chosen`), and how many of those had no room;
 - how many steps the import took, and the document's path in the book.
 
 The last line reports the memory that `bn-bundle` provided for the import, and the most it used of the parser's memory and of the table's.
+`--rules BYTES` after the chapter's number sets the size of the table in place of the device's, to see what a book's chapters do with less.
 
 The chapter is the following document, with the sheet in [Style sheets](css.md).
 The book's manifest lists three pictures: `images/plate.png` (the one in the spine, which is not a picture), `images/harbour.png`, a PNG of 1,200 by 800 pixels, and `images/lamp.gif`, a GIF of 32 by 48:

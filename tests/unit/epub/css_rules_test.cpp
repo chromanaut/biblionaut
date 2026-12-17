@@ -16,6 +16,7 @@
 #include "core/byte_source.h"
 #include "css_reference.h"
 #include "epub/css.h"
+#include "epub/document_names.h"
 #include "epub/xml.h"
 
 namespace {
@@ -90,6 +91,43 @@ class Book {
     EXPECT_EQ(reader.Read(again, reference), CssStatus::kOk);
     reference.EndSheet();
     return sheet;
+  }
+
+  // Adds a sheet to both, but only the selectors that may match something in
+  // the document whose names these are to the table.
+  void SheetFor(std::string_view text, const bn::epub::DocumentNames& names) {
+    class Chooses final : public bn::epub::CssHandler {
+     public:
+      Chooses(CssRules& rules, const bn::epub::DocumentNames& names) : rules_(rules), names_(names) {}
+      void OnRuleBegin() noexcept override { rules_.OnRuleBegin(); }
+      void OnSelector(const bn::epub::CssSelector& selector) noexcept override {
+        if (names_.MayMatch(selector)) {
+          rules_.OnSelector(selector);
+        }
+      }
+      void OnDeclaration(const bn::epub::CssDeclaration& declaration) noexcept override {
+        rules_.OnDeclaration(declaration);
+      }
+      void OnRuleEnd() noexcept override { rules_.OnRuleEnd(); }
+      void OnImport(std::string_view /*url*/) noexcept override {}
+      void OnDropped(bn::epub::CssDropped /*dropped*/, std::string_view /*text*/) noexcept override {}
+
+     private:
+      CssRules& rules_;
+      const bn::epub::DocumentNames& names_;
+    };
+    std::uint8_t sheet = 0xFF;
+    EXPECT_TRUE(rules.BeginSheet(sheet));
+    bn::core::MemoryByteSource source(Bytes(text));
+    CssReader reader;
+    Chooses chooses(rules, names);
+    EXPECT_EQ(reader.Read(source, chooses), CssStatus::kOk);
+    rules.EndSheet();
+
+    reference.BeginSheet();
+    bn::core::MemoryByteSource again(Bytes(text));
+    EXPECT_EQ(reader.Read(again, reference), CssStatus::kOk);
+    reference.EndSheet();
   }
 
   // Whether the table holds every rule it was given, so that the two can be
@@ -772,6 +810,29 @@ TEST(CssRules, StoresRulesUpToTheLastByteOfItsBlock) {
   }
 }
 
+TEST(CssRules, DoesNotCountARuleLeftOutIfTheCallerReportsNoSelectorOfIt) {
+  // A table with room for no rule at all, which is told of a rule and of none
+  // of its selectors, as a caller does that knows that none can match.
+  std::vector<std::uint8_t> memory(4);
+  CssRules rules(memory);
+  std::uint8_t sheet = 0;
+  ASSERT_TRUE(rules.BeginSheet(sheet));
+  rules.OnRuleBegin();
+  rules.OnDeclaration({});
+  rules.OnRuleEnd();
+  EXPECT_EQ(rules.LeftOutForRoom(), 0U);
+  rules.OnRuleBegin();
+  std::array<bn::epub::CssCompound, 1> parts;
+  parts[0].element = "p";
+  bn::epub::CssSelector selector;
+  selector.compounds = parts;
+  rules.OnSelector(selector);
+  rules.OnRuleEnd();
+  EXPECT_EQ(rules.LeftOutForRoom(), 1U);
+  rules.EndSheet();
+  EXPECT_EQ(rules.Rules(), 0U);
+}
+
 TEST(CssRules, LeavesOutARuleThatWouldExceedTheNodeLimit) {
   std::string sheet;
   for (std::size_t i = 0; i < CssRules::kMaxNodes; ++i) {
@@ -1000,11 +1061,15 @@ TEST(CssCascade, AgreesWithTheReferenceImplementationOnRandomSheetsAndDocuments)
 
   std::size_t elements = 0;
   std::size_t styled = 0;
+  std::size_t allSelectors = 0;
+  std::size_t chosenSelectors = 0;
   for (int round = 0; round < 400; ++round) {
     Book book;
     std::vector<std::uint8_t> sheets;
+    std::vector<std::string> texts;
     for (std::size_t count = 1 + below(3); count > 0; --count) {
-      sheets.push_back(book.Sheet(sheetText()));
+      texts.push_back(sheetText());
+      sheets.push_back(book.Sheet(texts.back()));
     }
     ASSERT_TRUE(book.Whole());
     // Shuffles the sheets through `below`, so that every standard library puts
@@ -1023,8 +1088,28 @@ TEST(CssCascade, AgreesWithTheReferenceImplementationOnRandomSheetsAndDocuments)
       ASSERT_TRUE(walked.agreed) << "round " << round << "\n" << document;
       elements += static_cast<std::size_t>(std::count(walked.lines.begin(), walked.lines.end(), '\n'));
       styled += static_cast<std::size_t>(std::count(walked.lines.begin(), walked.lines.end(), '{'));
+
+      // A table of only the selectors that the document's names may match sets
+      // the same for every element.
+      std::vector<std::uint8_t> nameMemory(bn::epub::DocumentNames::kBytes);
+      bn::epub::DocumentNames names(nameMemory);
+      names.Clear();
+      std::vector<std::uint8_t> parserMemory(65536);
+      bn::epub::XmlParser parser(parserMemory);
+      bn::core::MemoryByteSource source(Bytes(document));
+      ASSERT_EQ(parser.Parse(source, names), bn::epub::XmlStatus::kOk);
+      Book chosen;
+      for (const std::string& text : texts) {
+        chosen.SheetFor(text, names);
+      }
+      ASSERT_TRUE(Walk(chosen, sheets, document).agreed) << "round " << round << "\n" << document;
+      allSelectors += book.rules.Selectors();
+      chosenSelectors += chosen.rules.Selectors();
     }
   }
+  // Some selectors were of no use to their document, and most were of some.
+  EXPECT_LT(chosenSelectors * 10, allSelectors * 9);
+  EXPECT_GT(chosenSelectors * 10, allSelectors * 2);
   // The test was not empty: there were elements, and rules that matched a good
   // share of them.
   EXPECT_GT(elements, 10000U);

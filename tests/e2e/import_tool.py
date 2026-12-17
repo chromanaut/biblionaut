@@ -1703,6 +1703,31 @@ def main() -> int:
                    f"imported alone: {again[0]!r}; with the others: {said[number]!r}")
             expect(run(tool, "chapter", str(alone), str(number)) == run(tool, "chapter", str(bundle), str(number)),
                    "a chapter imported alone differs from the same chapter imported among the others")
+
+        # With a table of rules too small for the book's sheets, the importer keeps the rules that each chapter can
+        # use, and the chapters are the same: the whole bundle, byte for byte, where no chapter needs more than the
+        # table holds. A chapter that does counts the rules it lost.
+        rules_used = int(re.search(r" rules_used=(\d+) ", said[-1]).group(1))
+        few = work / "few-rules.bundle"
+        for size, at_least in ((rules_used - 1, 1), (rules_used * 2 // 3, 20)):
+            run(tool, "make", str(book), str(few), "--written", "1795000000")
+            chosen = run(tool, "import", str(book), str(few), "all", "--rules", str(size))
+            counted = [figures_of(line)[2] for line in chosen[:-1]]
+            lost = [at for at, figures in enumerate(counted) if figures["rules_left_out"] != "0"]
+            chose = sum(figures["rules_chosen"] == "1" for figures in counted)
+            expect(chose >= at_least and len(lost) * 4 <= chose,
+                   f"with {size} bytes for the rules, {chose} chapters have only theirs, and {len(lost)} lost some")
+            expect(lost or few.read_bytes() == bundle.read_bytes(),
+                   f"with {size} bytes for the rules, and not {rules_used}, the bundle differs")
+            imported = [at for at, line in enumerate(said[:-1]) if figures_of(line)[1] in ("whole", "cut-short")]
+            for at in imported:
+                expect(at in lost or run(tool, "chapter", str(few), str(at)) == run(tool, "chapter", str(bundle), str(at)),
+                       f"with {size} bytes for the rules, and not {rules_used}, chapter {at} differs")
+        none = run(tool, "import", str(book), str(few), str(number), "--rules", "40")
+        expect(int(figures_of(none[0])[2]["rules_left_out"]) > 0, f"with 40 bytes for the rules: {none[0]!r}")
+        for bad in ("0", "x", "65536", ""):
+            expect(subprocess.run([tool, "import", str(book), str(few), "all", "--rules", bad], capture_output=True,
+                                  check=False).returncode == 2, f"bn-bundle import accepts --rules {bad!r}")
         for bad in ("9999", "x", "-1", ""):
             expect(subprocess.run([tool, "import", str(book), str(alone), bad], capture_output=True,
                                   check=False).returncode == 1, f"bn-bundle import accepts the chapter {bad!r}")

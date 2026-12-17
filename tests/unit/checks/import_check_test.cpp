@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <memory>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -162,7 +163,8 @@ struct ByHand {
   std::vector<BundleChapter> records;
   std::size_t parserBytes = 0;  // The most memory the parser used while importing.
   std::size_t rulesBytes = 0;
-  std::uint32_t rulesLeftOut = 0;    // Rules the table had no room for.
+  std::uint32_t rulesLeftOut = 0;    // Rules that a chapter can use and the table had no room for.
+  std::uint32_t rulesChosen = 0;     // Chapters for which the table held only the rules that they can use.
   std::uint64_t leftOut = 0;         // The total that the chapters' records report as left out.
   bn::epub::Bundle::Place contents;  // Where the table of contents is in the bundle.
   std::size_t steps = 0;             // Of the importer, over every chapter.
@@ -265,7 +267,10 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
         result.pictures += importer.PicturesWritten();
         result.picturesUnknown += importer.PicturesUnknown();
         result.picturesAlone += importer.PicturesAlone();
+        result.rulesLeftOut += importer.RulesLeftOut();
+        result.rulesChosen += importer.ChoseRules() ? 1 : 0;
       }
+      result.rulesBytes = std::max(result.rulesBytes, rules.Bytes());
     }
     EXPECT_EQ(bundle.Commit(number, record), BundleStatus::kOk);
     result.records.push_back(record);
@@ -274,8 +279,6 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
     result.recordsChecksum = bn::core::Crc32(stored, result.recordsChecksum);
   }
   result.parserBytes = xml.Memory().HighWater();
-  result.rulesBytes = rules.Bytes();
-  result.rulesLeftOut = rules.LeftOutForRoom() + rules.LeftOutForNodes();
   for (const BundleChapter& record : result.records) {
     result.leftOut += record.leftOut;
   }
@@ -903,10 +906,14 @@ TEST(ImportCheck, ImportsEachBookWithItsOwnSheets) {
 }
 
 TEST(ImportCheck, ReportsHowManyRulesDidNotFitInTheTableOfRules) {
-  std::string rules;
+  // 4,000 rules for classes that the book does not use, and 2,000 for one of its
+  // elements, which every chapter can use.
+  std::ostringstream made;
   for (int rule = 0; rule < 2000; ++rule) {
-    rules += ".c" + std::to_string(rule) + " { margin-left: " + std::to_string(rule % 40) + "px }\n";
+    made << ".c" << rule << " { width: 1px } .d" << rule << " { width: 2px }\np { margin-left: " << rule % 40
+         << "px; text-indent: 70000px }\n";
   }
+  const std::string rules = made.str();
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind(3, "Many rules", rules)));
   fixture.storage.Put("/books/b.epub", Epub(BookOfEveryKind(3, "Many rules again", rules)));
@@ -918,6 +925,13 @@ TEST(ImportCheck, ReportsHowManyRulesDidNotFitInTheTableOfRules) {
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   EXPECT_EQ(fixture.storage.Contents(Imported("/books/a.epub")), fixture.storage.Contents("/by-hand/a.bundle"));
   EXPECT_EQ(fixture.check->LastBook().rulesLeftOut, byHand.rulesLeftOut);
+  EXPECT_EQ(byHand.rulesChosen, 3U);
+  EXPECT_EQ(fixture.check->LastBook().rulesChosen, byHand.rulesChosen);
+  EXPECT_EQ(fixture.check->Totals().rulesChosen, 2 * byHand.rulesChosen);
+  EXPECT_EQ(fixture.LinesWith(": 3 chapters kept only the rules that they can use: the table of rules has no room for "
+                              "all of the book's."),
+            2)
+      << fixture.AllLines();
   EXPECT_EQ(fixture.check->LastBook().rulesBytes, byHand.rulesBytes);
   EXPECT_LE(fixture.check->LastBook().rulesBytes, kBudgetWithoutPsram.rulesBytes);
   EXPECT_EQ(fixture.check->Totals().rulesLeftOut, 2 * byHand.rulesLeftOut);

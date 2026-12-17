@@ -913,12 +913,14 @@ TEST(XmlParser, ReportsASourceThatFails) {
   EXPECT_EQ(f.parser.Parse(source, recorder), XmlStatus::kSourceFailed);
   EXPECT_FALSE(f.parser.Finished());
   EXPECT_EQ(source.reads, 3);
+  EXPECT_EQ(f.parser.ByteOffset(), 2'000U);
   EXPECT_EQ(f.parser.ErrorCode(), 0);
 
   // From the very first read.
   PiecewiseSource dead(document, 1'000);
   dead.failAfterBytes = 0;
   EXPECT_EQ(f.parser.Parse(dead, recorder), XmlStatus::kSourceFailed);
+  EXPECT_EQ(f.parser.ByteOffset(), 0U);
 }
 
 // A source that claims to have read more than there was room for.

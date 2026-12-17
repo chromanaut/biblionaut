@@ -69,7 +69,8 @@ std::string StateWord(ChapterState state) {
 
 }  // namespace
 
-int ImportChapters(const std::string& bookPath, const std::string& bundlePath, const std::string& which) {
+int ImportChapters(const std::string& bookPath, const std::string& bundlePath, const std::string& which,
+                   std::size_t rulesBytes) {
   // The book, opened as the firmware opens it: the ZIP file twice, once for
   // its directory and once for its entries.
   OneFile book(bookPath);
@@ -120,7 +121,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     return 1;
   }
   package.ForgetFiles();
-  std::vector<std::uint8_t> rulesMemory(budget.rulesBytes);
+  std::vector<std::uint8_t> rulesMemory(rulesBytes != 0 ? rulesBytes : budget.rulesBytes);
   epub::CssRules rules(rulesMemory);
   epub::CssReader css;
   std::vector<char> names(epub::DocumentSheets::kNamesBytes);
@@ -187,6 +188,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   alignas(4) static std::array<std::uint8_t, epub::kCharacterSetBytes> characters{};
   ChapterImporter importer(rules, work, characters);
   std::size_t mostParser = 0;
+  std::size_t mostRules = 0;
   for (std::size_t number = first; number < last; ++number) {
     epub::BundleFile spine;
     if (const BundleStatus status = bundle.ReadSpine(number, spine); status != BundleStatus::kOk) {
@@ -211,6 +213,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
       record = importer.Chapter();
       path = Printable(importer.Path());
       mostParser = std::max(mostParser, xml.Memory().HighWater());
+      mostRules = std::max(mostRules, rules.Bytes());
     }
     if (const BundleStatus status = bundle.Commit(number, record); status != BundleStatus::kOk) {
       std::fprintf(stderr, "error: chapter %zu: %s\n", number, epub::BundleStatusName(status));
@@ -220,7 +223,8 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     std::printf(
         "chapter %zu %s reason=%s blocks=%u characters=%u bytes=%u left_out=%u dropped=%u entities_left_out=%u "
         "held_left_out=%u too_deep=%u cascade_too_deep=%u languages=%zu pictures=%u pictures_unknown=%u "
-        "pictures_alone=%u pictures_sized=%u links=%u links_to_notes=%u links_outside=%u steps=%zu path=%s\n",
+        "pictures_alone=%u pictures_sized=%u links=%u links_to_notes=%u links_outside=%u rules_chosen=%u "
+        "rules_left_out=%u steps=%zu path=%s\n",
         number, StateWord(record.state).c_str(), ReasonWord(record.reason).c_str(),
         static_cast<unsigned>(record.blocks), static_cast<unsigned>(record.characters),
         static_cast<unsigned>(record.segmentBytes), static_cast<unsigned>(record.leftOut),
@@ -236,7 +240,9 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
         static_cast<unsigned>(imported ? importer.PicturesSized() : 0),
         static_cast<unsigned>(imported ? importer.LinksWritten() : 0),
         static_cast<unsigned>(imported ? importer.LinksToNotes() : 0),
-        static_cast<unsigned>(imported ? importer.LinksOutside() : 0), steps, path.c_str());
+        static_cast<unsigned>(imported ? importer.LinksOutside() : 0),
+        static_cast<unsigned>(imported && importer.ChoseRules() ? 1 : 0),
+        static_cast<unsigned>(imported ? importer.RulesLeftOut() : 0), steps, path.c_str());
   }
 
   // The memory that the import was given to work in, and how much it used
@@ -246,7 +252,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   std::printf(
       "memory work=%zu parser=%zu parser_used=%zu rules=%zu rules_used=%zu window=%zu buffers=%zu sheets=%zu "
       "page=%zu all=%zu\n",
-      work.size(), xmlMemory.size(), mostParser, rulesMemory.size(), rules.Bytes(), window.size(), buffers, finder,
+      work.size(), xmlMemory.size(), mostParser, rulesMemory.size(), mostRules, window.size(), buffers, finder,
       page.size(),
       work.size() + xmlMemory.size() + rulesMemory.size() + window.size() + buffers + finder + page.size());
   return 0;

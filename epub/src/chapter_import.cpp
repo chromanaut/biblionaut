@@ -221,7 +221,10 @@ ChapterImporter::ChapterImporter(const CssRules& rules, std::span<std::uint8_t> 
       resolvedPath_(PathPart(work, 1)),
       cascade_(rules, Part(work, kSegmentWriterBytes, kCascadeBytes)),
       blocks_(Part(work, kSegmentWriterBytes + kCascadeBytes, kBlocksBytes)),
-      writer_(Part(work, 0, kSegmentWriterBytes), characters) {}
+      writer_(Part(work, 0, kSegmentWriterBytes), characters),
+      names_(Part(work, 0, DocumentNames::kBytes)) {
+  static_assert(DocumentNames::kBytes <= kSegmentWriterBytes, "the names fit in the writer's memory");
+}
 
 ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& sheets, XmlParser& parser,
                                     core::BlockFile& file, std::uint32_t offset, std::string_view language,
@@ -256,6 +259,10 @@ ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& s
   composer_.Reset();
   caser_.Reset();
   sheetsBegun_ = false;
+  namesBegun_ = false;
+  namesRead_ = false;
+  namesFailed_ = false;
+  rulesLeftOut_ = 0;
   readAgain_ = false;
   stage_ = Stage::kSheets;
   return status_;
@@ -336,6 +343,10 @@ bool ChapterImporter::Step() noexcept {
       more = StepSheets();
       BN_TRACE_SPAN_SINCE(kSpanImportSheets, began, 0);
       break;
+    case Stage::kNames:
+      more = StepNames();
+      BN_TRACE_SPAN_SINCE(kSpanImportNames, began, 0);
+      break;
     case Stage::kOpen:
       more = StepOpen();
       BN_TRACE_SPAN_SINCE(kSpanImportOpen, began, 0);
@@ -391,24 +402,70 @@ bool ChapterImporter::StepFinish() noexcept {
 }
 
 bool ChapterImporter::StepSheets() noexcept {
+  if (sheets_->Overflowed() && !namesRead_) {
+    // The book has more rules than the table has room for, which an earlier
+    // chapter showed, or a step of this one: finding the rest of the sheets is
+    // of no use.
+    return StepNames();
+  }
   if (!sheetsBegun_) {
     core::ByteSource* const source = document_->Open(path_, pathLength_);
     if (source == nullptr) {
       Refuse(ImportReason::kNoFile);
       return false;
     }
-    sheets_->Begin(Path(), *source);
+    if (namesRead_) {
+      sheets_->Begin(Path(), *source, names_);
+    } else {
+      sheets_->Begin(Path(), *source);
+    }
     sheetsBegun_ = true;
     return true;
   }
   if (sheets_->Step()) {
     return true;
   }
+  if (sheets_->Overflowed() && !namesRead_) {
+    return true;  // The last step found it.
+  }
   if (sheets_->Status() != SheetsStatus::kOk) {
     Refuse(ImportReason::kNoFile);
     return false;
   }
+  rulesLeftOut_ = sheets_->RulesLeftOut();
   stage_ = Stage::kOpen;
+  return true;
+}
+
+bool ChapterImporter::StepNames() noexcept {
+  stage_ = Stage::kNames;
+  if (!namesBegun_) {
+    core::ByteSource* const source = document_->Open(path_, pathLength_);
+    if (source == nullptr) {
+      Refuse(ImportReason::kNoFile);
+      return false;
+    }
+    names_.Clear();
+    // With the limit that the import itself has, so that the parser reports
+    // the same elements both times, whatever becomes of the document.
+    if (parser_->Begin(*source, names_, kMostTagsPerStep) != XmlStatus::kOk) {
+      return End(ImportStatus::kMisused);
+    }
+    namesBegun_ = true;
+    return true;
+  }
+  if (parser_->Step()) {
+    return true;
+  }
+  // A damaged entry fails at the same place on each reading. A failed read
+  // of the card may succeed the next time, past the names we collected.
+  if (parser_->Status() == XmlStatus::kSourceFailed) {
+    namesFailed_ = true;
+    namesEnd_ = parser_->ByteOffset();
+  }
+  namesRead_ = true;
+  sheetsBegun_ = false;
+  stage_ = Stage::kSheets;
   return true;
 }
 
@@ -442,12 +499,15 @@ bool ChapterImporter::StepDocument() noexcept {
   if (more) {
     return true;
   }
+  if (namesFailed_ && (parser_->Status() != XmlStatus::kSourceFailed || parser_->ByteOffset() != namesEnd_)) {
+    Refuse(ImportReason::kUnreadable);
+    return false;
+  }
   if (blocks_.NeedsAgain() && !readAgain_) {
     // A reversed list numbers its items down from their count, which
     // DocumentBlocks has now counted: the importer reads the document again,
-    // and the writer writes the segment again from its start. DocumentBlocks
-    // never needs a third walk, and the importer never reads a document a
-    // third time whatever it reports.
+    // and the writer writes the segment again from its start. The importer
+    // makes at most two passes with DocumentBlocks.
     readAgain_ = true;
     hand_ = {};
     composer_.Reset();
@@ -487,12 +547,13 @@ bool ChapterImporter::StepDocument() noexcept {
     return false;
   }
   state_ = reason_ == ImportReason::kNone ? ChapterState::kWhole : ChapterState::kCutShort;
-  // Counts what limits other than the writer's left out, and the drawings
+  // Counts what limits other than the writer's left out, rules that the
+  // document can use and that had no room among it, and the drawings
   // that nothing draws, whose text, line ends or rules were left out, or that
   // had no picture.
   writer_.CountLeftOut(blocks_.Styles().LeftOut(StyleLeftOut::kTooDeep) +
                        blocks_.Styles().LeftOut(StyleLeftOut::kLanguage) + cascade_.TooDeep() +
-                       blocks_.DrawingsLeftOut());
+                       blocks_.DrawingsLeftOut() + rulesLeftOut_);
   if (!Wrote(writer_.BeginEndBlocks())) {
     return End(status_);
   }

@@ -549,9 +549,8 @@ void ImportCheck::OpenBundle() noexcept {
 
 void ImportCheck::NextChapter() noexcept {
   if (chapter_ >= book_.documents) {
-    book_.rulesBytes = static_cast<std::uint32_t>(importer_.Rules().Bytes());
-    book_.rulesLeftOut = importer_.Rules().LeftOutForRoom() + importer_.Rules().LeftOutForNodes();
-    book_.namesBytes = static_cast<std::uint32_t>(importer_.Sheets().NamesBytes());
+    // A book of which the importer imported nothing has an empty table.
+    TakeMostOfTheRules();
     importer_.CloseBundle();
     MoveTo(Step::kReopen);
     return;
@@ -593,9 +592,17 @@ void ImportCheck::TakeChapter() noexcept {
     chapterPicturesUnknown_ = made.PicturesUnknown();
     chapterPicturesAlone_ = made.PicturesAlone();
     chapterPicturesSized_ = made.PicturesSized();
+    book_.rulesLeftOut += made.RulesLeftOut();
+    book_.rulesChosen += made.ChoseRules() ? 1 : 0;
   }
+  TakeMostOfTheRules();
   book_.parserBytes =
       std::max(book_.parserBytes, static_cast<std::uint32_t>(importer_.Parser().Memory().HighWaterSinceReset()));
+}
+
+void ImportCheck::TakeMostOfTheRules() noexcept {
+  book_.rulesBytes = std::max(book_.rulesBytes, static_cast<std::uint32_t>(importer_.Rules().Bytes()));
+  book_.namesBytes = std::max(book_.namesBytes, static_cast<std::uint32_t>(importer_.Sheets().NamesBytes()));
 }
 
 void ImportCheck::Commit() noexcept {
@@ -905,6 +912,13 @@ bool ImportCheck::BookLine(std::size_t index, reader::LogLine& line) const noexc
       line.Text(layout::SayCharacters(found_, said));
       return true;
     }
+    case 8:
+      if (book_.rulesChosen == 0) {
+        return false;
+      }
+      line.Count(book_.rulesChosen, " chapter", " chapters")
+          .Text(" kept only the rules that they can use: the table of rules has no room for all of the book's.");
+      return true;
     default:
       return false;
   }
@@ -950,6 +964,7 @@ void ImportCheck::EndBook() noexcept {
   totals_.parserBytes = std::max(totals_.parserBytes, book_.parserBytes);
   totals_.rulesBytes = std::max(totals_.rulesBytes, book_.rulesBytes);
   totals_.rulesLeftOut += book_.rulesLeftOut;
+  totals_.rulesChosen += book_.rulesChosen;
   totals_.namesBytes = std::max(totals_.namesBytes, book_.namesBytes);
   totals_.packageBytes = std::max(totals_.packageBytes, book_.packageBytes);
   CloseBook();

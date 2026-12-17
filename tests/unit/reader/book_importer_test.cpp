@@ -417,8 +417,8 @@ TEST(BookImporter, LetsTheCallerAbandonAChapterBetweenAnyTwoSteps) {
 
 // Chapter 0 of the book spread out, as the importer imports it from a card
 // that fails no read.
-Read SpreadOutRead() {
-  Card card(BookSpreadOut());
+Read SpreadOutRead(const std::vector<bn::test::BookFile>& book = BookSpreadOut()) {
+  Card card(book);
   BookImporter importer(card.storage, kBudgetWithoutPsram);
   MakeBundle(importer);
   EXPECT_TRUE(importer.BeginAdding(kBundle));
@@ -429,16 +429,16 @@ Read SpreadOutRead() {
   return ReadBundle(card.storage);
 }
 
-// Imports chapter 0 of the book spread out, which has a style sheet and two
+// Imports chapter 0 of `book`, spread out, which has a style sheet and two
 // pictures, once for each read of storage that the import makes. Each time,
 // the card fails `count` reads in a row, beginning with that read. Calls
 // `check` with the card, the importer and which read failed first, and returns
 // how many imports had a failed read.
 template <typename Check>
-int FailEachReadOfAChapter(int count, Check check) {
+int FailEachReadOfAChapter(int count, const std::vector<bn::test::BookFile>& book, Check check) {
   int failed = 0;
   for (int after = 0; after < 1000; ++after) {
-    Card card(BookSpreadOut());
+    Card card(book);
     BookImporter importer(card.storage, kBudgetWithoutPsram);
     MakeBundle(importer);
     EXPECT_TRUE(importer.BeginAdding(kBundle));
@@ -459,12 +459,18 @@ int FailEachReadOfAChapter(int count, Check check) {
   return failed;
 }
 
-TEST(BookImporter, ImportsAChapterAgainWhenTheCardFailsOneRead) {
-  const Read whole = SpreadOutRead();
-  ASSERT_EQ(whole.records.size(), kChapters);
-  ASSERT_EQ(whole.records[0].state, ChapterState::kWhole);
+// Imports chapter 0 of `book` once for each read that the import makes, with
+// that read failing: the importer begins the chapter again, and the chapter is
+// the one that no failed read made. Returns how often it began again.
+int ImportsAgain(const std::vector<bn::test::BookFile>& book) {
+  const Read whole = SpreadOutRead(book);
+  EXPECT_EQ(whole.records.size(), kChapters);
+  if (whole.records.size() != kChapters) {
+    return 0;
+  }
+  EXPECT_EQ(whole.records[0].state, ChapterState::kWhole);
   int again = 0;
-  const int failed = FailEachReadOfAChapter(1, [&](Card& card, BookImporter& importer, int after) {
+  const int failed = FailEachReadOfAChapter(1, book, [&](Card& card, BookImporter& importer, int after) {
     if (importer.CurrentState() == State::kFailed) {
       // The bundle's own code reports a read of the bundle that fails.
       EXPECT_NE(importer.Failed(), Failure::kCardNotRead) << "read " << after;
@@ -483,17 +489,73 @@ TEST(BookImporter, ImportsAChapterAgainWhenTheCardFailsOneRead) {
     EXPECT_EQ(Placeless(read.records[0]), Placeless(whole.records[0])) << "read " << after;
     EXPECT_EQ(read.segments[0], whole.segments[0]) << "read " << after;
   });
+  EXPECT_GE(failed, again);
+  return again;
+}
+
+TEST(BookImporter, ImportsAChapterAgainWhenTheCardFailsOneRead) {
   // The reads of the document's head, of its sheet, of the document and of
   // its pictures.
-  EXPECT_GE(again, 4);
-  EXPECT_GE(failed, again);
+  EXPECT_GE(ImportsAgain(BookSpreadOut()), 4);
+}
+
+// Rules that fill the table of rules without PSRAM several times over, and
+// then some for the book's own elements.
+std::string ManyRules() {
+  std::string rules;
+  for (int i = 0; i < 2500; ++i) {
+    rules += ".unused-" + std::to_string(i) + " { margin-left: " + std::to_string(i % 40) + "px; width: 3em }\n";
+  }
+  return rules + "h1 { text-transform: uppercase }\np.first { text-align: right }\n.small { font-weight: bold }\n";
+}
+
+TEST(BookImporter, GivesEachChapterTheRulesThatItCanUseWhereTheTableHasNoRoomForAll) {
+  // With PSRAM the table has room for more of them, and neither holds them all.
+  const std::vector<bn::test::BookFile> book = BookOfEveryKind(40, "The Book", ManyRules());
+  std::vector<Read> reads;
+  for (const bn::epub::MemoryBudget& budget : {kBudgetWithoutPsram, bn::epub::kBudgetWithPsram}) {
+    for (const bool backwards : {false, true}) {
+      Card card(book);
+      BookImporter importer(card.storage, budget);
+      MakeBundle(importer);
+      ASSERT_TRUE(importer.BeginAdding(kBundle));
+      StepThrough(importer);
+      for (std::size_t i = 0; i < kChapters; ++i) {
+        const std::size_t chapter = backwards ? kChapters - 1 - i : i;
+        ImportChapter(importer, chapter);
+        EXPECT_EQ(importer.Importer().RulesLeftOut(), 0U);
+        EXPECT_EQ(importer.HadDocument(), chapter != 1 && chapter != 3);
+        EXPECT_TRUE(importer.Importer().ChoseRules() || !importer.HadDocument());
+      }
+      importer.Close();
+      reads.push_back(ReadBundle(card.storage));
+      ASSERT_TRUE(reads.back().opened);
+    }
+  }
+  for (const Read& read : reads) {
+    EXPECT_EQ(read.segments, reads.front().segments);
+  }
+  // And the last of the rules, which are the first to have no room, count: the
+  // book without them has another first chapter.
+  Card card(BookOfEveryKind(40));
+  BookImporter importer(card.storage, kBudgetWithoutPsram);
+  MakeBundle(importer);
+  ASSERT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  ImportChapter(importer, 0);
+  importer.Close();
+  EXPECT_NE(ReadBundle(card.storage).segments[0], reads.front().segments[0]);
+}
+
+TEST(BookImporter, ImportsAChapterAgainWhenTheCardFailsAReadWhileItChoosesTheChaptersRules) {
+  EXPECT_GE(ImportsAgain(bn::test::SpreadOut(BookOfEveryKind(40, "The Book", ManyRules()))), 8);
 }
 
 TEST(BookImporter, CommitsNothingForAChapterWhenTheCardFailsTwoReads) {
   const Read whole = SpreadOutRead();
   ASSERT_EQ(whole.records.size(), kChapters);
   int notRead = 0;
-  FailEachReadOfAChapter(2, [&](Card& card, BookImporter& importer, int after) {
+  FailEachReadOfAChapter(2, BookSpreadOut(), [&](Card& card, BookImporter& importer, int after) {
     ASSERT_EQ(importer.CurrentState(), State::kFailed) << "read " << after;
     // The bundle's own code reports a read of the bundle that fails.
     if (importer.Failed() == Failure::kCardNotRead) {

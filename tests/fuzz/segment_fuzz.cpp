@@ -77,10 +77,10 @@
 //     for a place in the source, two for each anchor page and two more for
 //     an id), and no call requests more than a page of data from the file;
 //   - walking from block to block ends, in no more calls than the segment
-//     has records. A block read to its end has no more characters than a
-//     block may have. An item's text is no longer than an item may be, a
-//     link's name and a picture's text are no longer than a name, and a
-//     style's language is one that the chapter has;
+//     has records, and one more for each anchor page. A block read to its
+//     end has no more characters than a block may have. An item's text is no
+//     longer than an item may be, a link's name and a picture's text are no
+//     longer than a name, and a style's language is one that the chapter has;
 //   - a place that is found belongs to a block that begins before the
 //     directory;
 //   - reading a table's columns, by the table's position among the

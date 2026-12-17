@@ -49,10 +49,10 @@
 //                      the third, the number of columns, for the fourth the
 //                      number of rows, and for the others nothing; the
 //                      length of the page, which follows. A page lies
-//                      between two blocks or between two items of one
-//                      block, and is not part of the block or of its
-//                      checksum. Code that moves from block to block skips
-//                      it.
+//                      between two blocks, or, if it is an anchor page,
+//                      between two items of one block, and is not part of
+//                      the block or of its checksum. Code that moves from
+//                      block to block skips it.
 //
 // An index page holds a record of 16 bytes for each of up to 256 blocks:
 // where the block begins in the segment, how many characters the chapter has
@@ -109,7 +109,12 @@
 // directory's checksum, the directory holds the checksum of each page, and
 // each block holds its own checksum. So the segment reader checks everything
 // it reads against something it has already checked, with no pass over the
-// segment.
+// segment. No checksum covers the four bytes before a page, so the segment
+// reader checks the length there before it skips the page. An index page
+// that a block follows is full. For a columns page the reader checks the
+// count and length against each other, then the position and checksum of
+// the columns against the directory. The directory records the position and
+// length of each anchor page. A page that fails a check is damaged.
 //
 // Characters are the unit of a place in a chapter: each byte of text counts
 // as one, each picture counts as one, and a block with neither counts as
@@ -896,14 +901,16 @@ class SegmentReader {
   // the chapter's end; SeekStart() goes to the chapter's first block.
   [[nodiscard]] SegmentStatus Seek(const SegmentPlace& place) noexcept;
   [[nodiscard]] SegmentStatus SeekStart() noexcept;
-  // Reads the head of the next block. kMore if it skipped a page and the
-  // block is still to come; kEnd if there is no block after the last one
-  // read.
+  // Reads the head of the next block. kMore if it found a page there and the
+  // block is still to come: it skips an anchor page in two calls, the second of
+  // which checks the page's length against the directory, and any other page in
+  // one. kEnd if there is no block after the last one read.
   [[nodiscard]] SegmentStatus ReadBlock(SegmentBlock& block) noexcept;
-  // Reads the next item of the block whose head it read. kMore if it skipped
-  // what was there: a page, or an item of a kind it does not know, which it
-  // counts. After the item that is the block's end, the caller reads the
-  // next block's head.
+  // Reads the next item of the block whose head it read. kMore if what was
+  // there is not an item it returns: an anchor page, which it skips as
+  // ReadBlock() does, or an item of a kind it does not know, which it counts.
+  // After the item that is the block's end, the caller reads the next block's
+  // head.
   [[nodiscard]] SegmentStatus NextItem(SegmentItem& item) noexcept;
   // How many items of unknown kinds the segment reader has skipped since it
   // opened the segment.
@@ -962,6 +969,12 @@ class SegmentReader {
   // false if the place is outside the chapter's blocks.
   bool RecordPlace(std::size_t number, std::size_t record, SegmentPlace& place) const noexcept;
   void PlaceAtEnd() noexcept;
+  // Skips the page that begins with `head` at position_, where the next record
+  // is wanted, once it has checked the page's length. For an anchor page it
+  // leaves that to PassAnchorPage(), in the next call. Each returns kMore if the
+  // page is as it should be.
+  SegmentStatus PassPage(std::span<const std::uint8_t, 4> head) noexcept;
+  SegmentStatus PassAnchorPage() noexcept;
   void SearchAnchorPage() noexcept;
   std::size_t RecordsInPage(std::size_t number) const noexcept;
 
@@ -1039,6 +1052,9 @@ class SegmentReader {
   std::uint32_t blockIndex_ = 0;
   std::uint32_t charactersBefore_ = 0;
   bool inBlock_ = false;
+  // The length that the anchor page at position_ gives itself, which the next
+  // call checks against the directory; 0 if no anchor page is there to check.
+  std::uint32_t anchorPageBytes_ = 0;
   std::uint32_t blockChecksum_ = 0;
   std::uint32_t blockCharacters_ = 0;
   std::uint32_t unknownItems_ = 0;

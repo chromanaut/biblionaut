@@ -123,12 +123,13 @@ void DrawMenu(const Drawing& drawing, std::span<const Action> actions) {
   if (drawing.source.light) {
     menu.UseLight(&light);
   }
-  if (drawing.source.touch) {
-    menu.NoteTouch();
-  }
+  menu.UseButtonRow(drawing.source.buttonRow);
   menu.Open();
   for (const Action action : actions) {
     static_cast<void>(menu.Take({.action = action}));
+  }
+  if (drawing.source.touch) {
+    menu.NoteTouch();  // After the presses, which show the mark.
   }
   menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin);
 }
@@ -164,12 +165,13 @@ void DrawLight(const Drawing& drawing) {
 // A page of three sliders, at their least, between and at their most, with
 // the second marked.
 void DrawControls(const Drawing& drawing) {
-  constexpr std::array<MenuDrawer::ControlRow, 3> kRows = {
-      MenuDrawer::ControlRow{.label = "Light", .text = "0", .slider = {.value = 0, .most = 100, .step = 5}},
-      MenuDrawer::ControlRow{.label = "Warmth", .text = "3", .slider = {.value = 3, .most = 10, .step = 1}},
-      MenuDrawer::ControlRow{.label = "Contrast", .text = "4", .slider = {.value = 4, .most = 4, .step = 1}}};
-  static_cast<void>(drawing.drawer.DrawControls("Controls", kRows, 1, drawing.desk.Glyphs(), drawing.source.margin,
-                                                drawing.source.touch));
+  constexpr std::array<MenuDrawer::Row, 3> kRows = {
+      MenuDrawer::Row{.label = "Light", .value = "0", .slider = reader::Slider{.value = 0, .most = 100, .step = 5}},
+      MenuDrawer::Row{.label = "Warmth", .value = "3", .slider = reader::Slider{.value = 3, .most = 10, .step = 1}},
+      MenuDrawer::Row{.label = "Contrast", .value = "4", .slider = reader::Slider{.value = 4, .most = 4, .step = 1}}};
+  static_cast<void>(drawing.drawer.DrawRows("Controls", kRows, 1, drawing.desk.Glyphs(), drawing.source.margin,
+                                            {.touch = drawing.source.touch, .hints = drawing.source.buttonRow},
+                                            MenuDrawer::kSliderHints));
 }
 
 // A note whose title and whose text both take more than a line.

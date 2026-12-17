@@ -14,9 +14,11 @@ The viewer decides when the menu is on the panel, passes it each press that wait
 - **Books**: the books on the card, with the open book among them.
   The list names each book as its EPUB is named, without the `.epub` ending.
 
-The top list shows what is in force beside each name: `Font: serif, medium`, `Alignment: left`, `Sleep screen: the cover`, `Light: 55`.
+The top list shows what is in force on a second line under each name: "Serif, medium" under Font, "Left" under Alignment, "The book's cover" under Sleep screen, and "55" under Light.
+The Font list does the same for its size and its typeface.
+An item that opens a list or a page has `›` at the right of its row.
 A list of options opens with its mark on the option in force.
-The Typeface list marks a typeface that the image has no face for "(not available)".
+The Typeface list has "Not available" at the right of a typeface that the image has no face for.
 
 ## Sizes
 
@@ -35,12 +37,12 @@ The names depend on how many sizes the image has:
 | 7 | Smallest, Smaller, Small, Medium, Large, Larger, Largest |
 
 The images that `tools/font/presets/ladder.preset` makes have five sizes.
-The menu numbers the sizes of an image with more than seven from 1, and shows the size in force as `Size: 3 of 8` and `Font: serif, size 3 of 8`.
+The menu numbers the sizes of an image with more than seven from 1, and shows the size in force as "3 of 8" under Size and "Serif, size 3 of 8" under Font.
 It names a size that the image lacks as the nearest size the image has.
 
-Below its sizes, the Size list shows a sample paragraph, the start of Herman Melville's *Moby-Dick*, which is in the public domain, under a line ([Drawing a menu](menus.md#drawing-a-menu)).
-The menu draws all its text in the size and typeface in force, whatever typeface the book's body is in, so the sample shows how a page reads in the size chosen.
-Choosing a size keeps the Size list open, and the viewer draws it again in that size, so that the reader can try another size, and Back goes up to the Font list.
+Below its sizes, the Size list shows a sample paragraph, the start of Herman Melville's *Moby-Dick*, which is in the public domain ([Drawing a menu](menus.md#drawing-a-menu)).
+The sample is in the size and typeface in force, whatever typeface the book's body is in, so it shows how a page reads in the size chosen; the rest of the menu is in its own size and typeface at every choice.
+Choosing a size keeps the Size list open, and the viewer draws it again with the sample in that size, so that the reader can try another size, and Back goes up to the Font list.
 
 ## Choosing
 
@@ -50,7 +52,7 @@ So the menu decides which lists there are, what each item says, and which option
 
 | Chosen | The menu then |
 |---|---|
-| A size | Stays on the list, which the screen draws again in that size |
+| A size | Stays on the list, which the screen draws again with the sample in that size |
 | An alignment or a sleep screen | Goes up a list |
 | A typeface | Goes up a list, or stays on the list if the screen could not lay out text in it |
 | A book | Closes |
@@ -81,25 +83,24 @@ Where the card fails to read the entry, or an entry under a heading, the viewer 
 
 Each time the menu opens, the viewer builds the index of the entries again, in turns while the panel shows the menu.
 The menu takes no press until the index is complete.
-The menu requests only the labels of the rows that it draws, so drawing a list costs the same however long the contents are.
+The menu requests only the labels of the rows that it draws, so drawing a list reads as much from the card however long the contents are.
 If the card fails while the viewer builds the index, the list ends where the index does, and the viewer logs how many entries it has.
 Whether the top list has Contents is decided when the menu opens, so the top list keeps its items while the menu is open.
 
-With buttons alone, the mark moves one entry for each press, around the list in either direction, so an entry far from the page shown takes many presses.
+Up and Down move the mark one entry for each press, and Right and Left a page of entries, around the list in either direction, so an entry far from the page shown can still take many presses.
 
 ## Presses and touches
 
 `Take()` acts on one press that waited for the menu, and returns whether nothing changed, the menu changed and is to be drawn again, or the menu closed.
 A button's press acts as its action does in any menu ([Actions and menus](menus.md)).
 A touch is a tap on what the menu last drew: an item, Back in the title bar, or Previous or Next at the foot of a long list.
-A choice of size draws the Size list again with its rows elsewhere, so a touch that landed before the panel had finished showing it was on a row that has moved, and does nothing.
-Otherwise a second quick tap on a size would choose whichever size had moved under the finger.
-A quick tap on Back in the title bar after a choice of size does nothing for the same reason, and Back acts once the panel has shown the list.
-The screen tells the menu when the panel is at rest (`PanelRests()`), and keeps with each touch the number that the menu then gives for where its rows are (`RowsSeen()`); the menu ignores a touch whose number is no longer the one for the rows it last drew.
+A choice moves none of the rows of the list it was made in, so a second quick tap lands on the same row as the first.
 A swipe does nothing, since the menu that it asks for is already open.
 The menu logs each touch and swipe, where it landed in thousandths of the page across and down, and what it landed on: `book: a touch at 990/20 in the menu: back`, `book: a swipe down from 990/20 in the menu: nothing`.
 
-Once the screen reports that a finger has touched the panel (`NoteTouch()`), the menu is drawn for a touch screen, with Back and the foot; a device whose buttons alone are used keeps the menu as it was.
+Once the screen reports that a finger has touched the panel (`NoteTouch()`), the menu is drawn for a touch screen, with Back in the title bar, and with no mark.
+A button's press shows the mark again, which is where a tap or the list's option in force left it, and acts as it does on any device; the next touch hides it.
+On the X4 and the X3, a strip at the foot of each list says what Back, Confirm, Left and Right do there (`UseButtonRow()`): Confirm is "Open" on a list whose items open something, "Go" on the contents, and "Choose" on a list of options.
 
 ## The light
 
@@ -120,7 +121,7 @@ Until the reader sets the light, the settings keep none, and the light stays as 
 
 ## Drawing
 
-`Draw()` draws the list that the menu shows, or the light's page, into the viewer's panel with the viewer's menu drawer ([Drawing a menu](menus.md#drawing-a-menu)), and keeps where it drew each part, which a tap lands on.
+`Draw()` draws the list that the menu shows, or the light's page, into the viewer's panel with the viewer's menu drawer ([Drawing a menu](menus.md#drawing-a-menu)), and keeps where it drew each part, which a tap lands on, and how much room the rows have, by which Right and Left turn a long list's pages.
 `LogShown()` logs what was drawn: a list's title, how many items it has and where its mark is (`book: menu: Menu, 4 items, the mark on 1`), or the light's position (`book: menu: Light, at 55`).
 
 ## Its limits
@@ -138,7 +139,7 @@ It checks that:
 - the top list shows what the reader chose, and has Light only on a device with a light;
 - the Size list holds the sizes that the screen has, by name, with the mark on the one in force, and a chosen size reaches the screen and the menu stays on the list;
 - the names of an image's sizes follow from how many it has, more than seven are numbered, and a size that the image lacks is named as the nearest it has;
-- the Size list, and no other, has a sample paragraph below its items;
+- the Size list, and no other, has a sample paragraph below its items, in the size in force, and its rows stay where they are at every size;
 - a choice reaches the screen even when it is the one in force;
 - a typeface that the screen cannot lay out text in is marked as not available, and choosing it leaves the menu on the list;
 - the Books list names each book without its ending, and choosing a book closes the menu;
@@ -147,7 +148,8 @@ It checks that:
 - Back closes the menu from the top list, and the menu action closes it from any list;
 - a swipe does nothing, and the menu logs it;
 - a tap acts on what the menu last drew, and the menu has Back only once a finger has touched the panel;
-- a touch made before the panel showed the Size list in the size chosen does nothing, and one that waited while the menu drew a list again with its rows where they were acts;
+- a touch hides the mark, and a button's press shows it again, even one that does nothing else;
+- a device with a row of buttons below the page has what each does at the foot of the list;
 - a change that a press makes is the screen's to draw, so the menu does not report it as due to be drawn;
 - the light's page opens at the light's position, each press steps the light and reaches the screen, and Back returns to the list;
 - a finger on the slider sets the light at each move, and the page is due to be drawn again, and the position reaches the screen, only once the finger lifts;

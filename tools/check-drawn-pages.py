@@ -127,12 +127,14 @@ mono regular {courier}/CourierPrime-Regular.ttf
 mono bold {courier}/CourierPrime-Bold.ttf
 """
 
-# And the one that it draws the screens in, which need only a regular face and
-# a bold one. The tests' fonts have no bold serif, so Courier Prime's bold
-# stands in for it.
+# And the one that it draws the screens in: a sans, regular and bold, for a
+# screen's own text, and a serif for what a screen shows as a book's page has
+# it. The tests' fonts have no bold sans and no regular serif, so Courier
+# Prime's bold and Noto Serif's italic stand in for them.
 SCREENS_PRESET = """sizes 22 26 30 34 38
-serif regular {noto}/NotoSans-Regular.ttf
-serif bold {courier}/CourierPrime-Bold.ttf
+serif regular {noto}/NotoSerif-Italic.ttf
+sans regular {noto}/NotoSans-Regular.ttf
+sans bold {courier}/CourierPrime-Bold.ttf
 """
 
 

@@ -254,7 +254,7 @@ TEST(BookViewer, BreaksANotesWordsIntoLinesBetweenTheMargins) {
     EXPECT_GE(glyph.x, kMargin);
     EXPECT_LE(glyph.x + glyph.width, 240 - kMargin);
     // A line's top, from its letters other than the taller y.
-    if (glyph.height == HeightIn(kSerif, 30) && std::find(tops.begin(), tops.end(), glyph.y) == tops.end()) {
+    if (glyph.height == HeightIn(kSans, 20) && std::find(tops.begin(), tops.end(), glyph.y) == tops.end()) {
       tops.push_back(glyph.y);
     }
   }
@@ -663,7 +663,7 @@ TEST(BookViewer, LaysOutTextInTheSansWhereTheImageHasNoSerif) {
   // There is no other size, and choosing the serif leaves the sans.
   ASSERT_TRUE(fixture.Choose({"Font", "Size"}));
   // The menu marks the serif as not available, and choosing it does nothing.
-  ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Serif (not available)"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Serif"}));
   EXPECT_TRUE(fixture.Said("book: the fonts image has no serif"));
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
   EXPECT_EQ(fixture.viewer->Size(), 20);

@@ -249,7 +249,8 @@ struct Options {
   bool glyphs = false;
   bn::tools::ImagePanel panel;
   bool touch = false;              // Whether the device has a touch panel,
-  bool light = false;              // and whether it has a front light.
+  bool light = false;              // whether it has a front light,
+  bool buttonRow = false;          // and whether four buttons stand below its page.
   std::vector<std::string> words;  // The arguments after the command that are not options.
 };
 
@@ -710,7 +711,8 @@ int DrawScreen(const std::string& name, const Options& options) {
                                        .kind = options.kind,
                                        .margin = options.margin,
                                        .touch = options.touch,
-                                       .light = options.light};
+                                       .light = options.light,
+                                       .buttonRow = options.buttonRow};
   bn::tools::PanelImage image;
   std::string error;
   if (!bn::tools::DrawScreen(name, source, options.panel, image, error)) {
@@ -1347,6 +1349,7 @@ bool PlaceOnDevice(const std::string& command, Options& options) {
   options.panel = {.width = width, .height = height, .levels = device->levels};
   options.touch = device->touch;
   options.light = device->light;
+  options.buttonRow = device->buttonRow;
   options.geometry.width =
       static_cast<std::uint16_t>((width - (2 * options.margin)) * bn::layout::FaceMeasure::kUnitsToAPixel);
   options.geometry.height = static_cast<std::uint16_t>(height - (2 * options.margin));

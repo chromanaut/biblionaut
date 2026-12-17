@@ -15,7 +15,9 @@ using bn::reader::Action;
 using bn::reader::Menu;
 using bn::reader::MenuAfter;
 using bn::reader::MenuItem;
+using bn::reader::MenuRoom;
 using bn::reader::MenuTap;
+using bn::reader::MenuText;
 using Result = bn::reader::Menu::Result;
 
 // A screen's menu of the kind a reading screen has: a top list that holds a
@@ -49,7 +51,9 @@ class FakeSource final : public bn::reader::MenuSource {
 
   std::string MenuTitle(std::uint16_t list) const override { return "list " + std::to_string(list); }
   std::size_t MenuCount(std::uint16_t list) const override { return lists[list].size(); }
-  std::string MenuLabel(std::uint16_t list, std::size_t index) const override { return lists[list][index].label; }
+  MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override {
+    return {.label = lists[list][index].label};
+  }
   MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override { return lists[list][index].item; }
   MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override {
     chosen.push_back(lists[list][index].label);
@@ -112,8 +116,7 @@ TEST(Menu, OpensANestedListWithTheMarkOnTheOptionInForce) {
   EXPECT_EQ(menu.List(), FakeSource::kFont);
   EXPECT_EQ(menu.Depth(), 2U);
   EXPECT_EQ(menu.Mark(), 0U);  // It has no option.
-  // Right opens a list as select does.
-  EXPECT_EQ(menu.Act(Action::kNextChapter), Result::kEntered);
+  EXPECT_EQ(menu.Act(Action::kSelect), Result::kEntered);
   EXPECT_EQ(menu.List(), FakeSource::kSize);
   EXPECT_EQ(menu.Depth(), 3U);
   EXPECT_EQ(menu.Mark(), 2U);  // 30, the size in force.
@@ -162,8 +165,7 @@ TEST(Menu, GoesBackUpAListAndClosesFromTheTop) {
   static_cast<void>(menu.Act(Action::kSelect));
   EXPECT_EQ(menu.Act(Action::kBack), Result::kLeft);
   EXPECT_EQ(menu.List(), FakeSource::kFont);
-  // Left goes back as back does.
-  EXPECT_EQ(menu.Act(Action::kPreviousChapter), Result::kLeft);
+  EXPECT_EQ(menu.Act(Action::kBack), Result::kLeft);
   EXPECT_EQ(menu.List(), FakeSource::kTop);
   EXPECT_EQ(menu.Act(Action::kBack), Result::kClosed);
   EXPECT_FALSE(menu.IsOpen());
@@ -216,18 +218,76 @@ TEST(Menu, KeepsTheMarkWithinAListThatHasGrownShorter) {
   EXPECT_EQ(menu.Mark(), 1U);
 }
 
-TEST(Menu, ReturnsTheStartOfTheWindowThatContainsTheMark) {
-  FakeSource source;
-  Menu menu(source);
+// The size list of five sizes, with the mark on the third.
+void OpenTheSizes(Menu& menu) {
   menu.Open(FakeSource::kTop);
   static_cast<void>(menu.Act(Action::kSelect));
-  static_cast<void>(menu.Act(Action::kSelect));  // The five sizes, with the mark on the third.
-  EXPECT_EQ(menu.FirstShown(2), 2U);
-  EXPECT_EQ(menu.FirstShown(5), 0U);
-  static_cast<void>(menu.Act(Action::kNext));
-  static_cast<void>(menu.Act(Action::kNext));
-  EXPECT_EQ(menu.FirstShown(2), 4U);
-  EXPECT_EQ(menu.FirstShown(0), 0U);
+  static_cast<void>(menu.Act(Action::kSelect));
+}
+
+TEST(Menu, DividesAListIntoPagesOfAsManyRowsAsFitAndFindsTheMarksPage) {
+  FakeSource source;
+  Menu menu(source);
+  OpenTheSizes(menu);
+  // Until the drawer has measured a page, the list is one page.
+  EXPECT_EQ(menu.ShownPage().pages, 1U);
+  EXPECT_EQ(menu.ShownPage().count, 5U);
+  // Rows 10 high: five fit in 50 with no foot.
+  const Menu::Page whole = menu.PageIn({.whole = 50, .footed = 45, .row = 10, .most = 24});
+  EXPECT_EQ(whole.first, 0U);
+  EXPECT_EQ(whole.count, 5U);
+  EXPECT_EQ(whole.pages, 1U);
+  // A pixel less, and the list has a foot, above which two of them fit.
+  const Menu::Page second = menu.PageIn({.whole = 49, .footed = 29, .row = 10, .most = 24});
+  EXPECT_EQ(second.first, 2U);
+  EXPECT_EQ(second.count, 2U);
+  EXPECT_EQ(second.number, 1U);
+  EXPECT_EQ(second.pages, 3U);
+  EXPECT_EQ(second.before, 0U);
+  EXPECT_EQ(second.after, 4U);
+  // No page has more rows than the most, and each has one, however high.
+  EXPECT_EQ(menu.PageIn({.whole = 500, .footed = 400, .row = 10, .most = 3}).pages, 2U);
+  EXPECT_EQ(menu.PageIn({.whole = 5, .footed = 5, .row = 10, .most = 24}).pages, 5U);
+}
+
+TEST(Menu, CountsTheHeightOfARowsSecondLineInItsPages) {
+  FakeSource source;
+  // The first and the fourth size have a second line.
+  source.lists[FakeSource::kSize][0].item.second = true;
+  source.lists[FakeSource::kSize][3].item.second = true;
+  Menu menu(source);
+  OpenTheSizes(menu);
+  // Rows of 18, 10, 10, 18 and 10 in pages of 40: the first three, at 38, and
+  // then the other two.
+  const MenuRoom room{.whole = 65, .footed = 40, .row = 10, .second = 8, .most = 24};
+  const Menu::Page first = menu.PageIn(room);
+  EXPECT_EQ(first.first, 0U);
+  EXPECT_EQ(first.count, 3U);
+  EXPECT_EQ(first.pages, 2U);
+  EXPECT_EQ(first.after, 3U);
+  EXPECT_EQ(menu.PageIn({.whole = 66, .footed = 40, .row = 10, .second = 8, .most = 24}).pages, 1U);
+}
+
+TEST(Menu, TurnsThePagesOfALongListAroundTheListAndDoesNothingOnAShortOne) {
+  FakeSource source;
+  Menu menu(source);
+  OpenTheSizes(menu);
+  // One page: neither opens, chooses nor goes back.
+  EXPECT_EQ(menu.Act(Action::kNextChapter), Result::kNothing);
+  EXPECT_EQ(menu.Act(Action::kPreviousChapter), Result::kNothing);
+  EXPECT_EQ(menu.Mark(), 2U);
+  // Pages of two: the mark goes to each page's first item.
+  menu.UseRoom({.whole = 49, .footed = 29, .row = 10, .most = 24});
+  EXPECT_EQ(menu.Act(Action::kNextChapter), Result::kMoved);
+  EXPECT_EQ(menu.Mark(), 4U);
+  EXPECT_EQ(menu.Act(Action::kNextChapter), Result::kMoved);
+  EXPECT_EQ(menu.Mark(), 0U);  // Around to the first page.
+  EXPECT_EQ(menu.Act(Action::kPreviousChapter), Result::kMoved);
+  EXPECT_EQ(menu.Mark(), 4U);  // And back to the last.
+  EXPECT_EQ(menu.Act(Action::kPreviousChapter), Result::kMoved);
+  EXPECT_EQ(menu.Mark(), 2U);
+  EXPECT_EQ(menu.List(), FakeSource::kSize);
+  EXPECT_TRUE(source.chosen.empty());
 }
 
 TEST(Menu, ActsOnATappedItemAsSelectDoesOnTheMarkedOne) {
@@ -271,7 +331,6 @@ TEST(Menu, MovesTheMarkToTheWindowThatATapOnTheFootNames) {
   static_cast<void>(menu.Act(Action::kSelect));  // The five sizes, with the mark on the third.
   EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kLater, 4)), Result::kMoved);
   EXPECT_EQ(menu.Mark(), 4U);
-  EXPECT_EQ(menu.FirstShown(2), 4U);
   EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kEarlier, 2)), Result::kMoved);
   EXPECT_EQ(menu.Mark(), 2U);
   // Nothing is chosen.

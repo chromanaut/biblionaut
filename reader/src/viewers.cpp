@@ -51,7 +51,12 @@ const TextViewer* ViewText(App& app, bool tour) noexcept {
 
 const ControlsViewer* ViewControls(App& app) noexcept {
   const Services& device = app.Device();
-  return Shown(app, new (std::nothrow) ControlsViewer(device.display, device.clock, app.Stream(), device.fonts));
+  ControlsViewer* viewer =
+      Shown(app, new (std::nothrow) ControlsViewer(device.display, device.clock, app.Stream(), device.fonts));
+  if (viewer != nullptr) {
+    viewer->UseButtonRow(device.buttonRow);
+  }
+  return viewer;
 }
 
 const BookViewer* ViewBook(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin,
@@ -78,6 +83,7 @@ const BookViewer* ViewBook(App& app, bool tour, std::string_view justify, std::o
   viewer->PageLines(lines);
   viewer->ShowBattery(&app.Battery());
   viewer->UseLight(device.light);
+  viewer->UseButtonRow(device.buttonRow);
   // An alignment asked for wins over the one the settings keep.
   if (!justify.empty()) {
     viewer->Justify(justification);

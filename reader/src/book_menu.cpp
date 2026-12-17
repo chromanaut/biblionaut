@@ -34,8 +34,9 @@ namespace {
 constexpr std::array<layout::Justification, 3> kJustifications = {
     layout::Justification::kRagged, layout::Justification::kAsTheBook, layout::Justification::kJustified};
 constexpr std::array<const char*, 3> kJustificationLabels = {"Left", "As in the book", "Justified"};
-// And the name that the top list shows for the chosen one.
-constexpr std::array<const char*, 3> kJustificationNames = {"left", "as in the book", "justified"};
+
+// At the right of a row that opens a list or a page: U+203A.
+constexpr const char* kOpens = "\xE2\x80\xBA";
 
 // The sleep screens, in the order the menu lists them, and the menu's label
 // for each.
@@ -80,6 +81,13 @@ std::string SizeLabel(std::size_t index, std::size_t count) {
     return {};
   }
   return count <= kSizeNames.size() ? std::string(kSizeNames[count - 1][index]) : std::to_string(index + 1);
+}
+
+std::string Lower(std::string text) {
+  if (!text.empty()) {
+    text[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(text[0])));
+  }
+  return text;
 }
 
 // The position among `sizes` of `size`, or of the size nearest it.
@@ -139,9 +147,7 @@ void BookMenu::Open() noexcept {
   hasContents_ = owner_.MenuChosen().entries > 0;
   menu_.Open(kTop);
   lightOpen_ = false;
-  // The panel shows no list whose rows Draw() could move.
   spots_ = {};
-  rowsSeen_ = rowsDrawn_;
 }
 
 BookMenu::Took BookMenu::Take(const BookPress& press) noexcept {
@@ -168,13 +174,15 @@ BookMenu::Took BookMenu::Take(const BookPress& press) noexcept {
   }
   Menu::Result result = Menu::Result::kNothing;
   if (press.touch) {
-    // Where the rows have moved since the finger landed, the row under it now
-    // is not the one that the reader touched.
-    const MenuTap tap = press.rows == rowsDrawn_ ? TapAt(press.across, press.down) : MenuTap{};
+    const MenuTap tap = TapAt(press.across, press.down);
     LogTouch(stream_, press, "in the menu", TapName(tap.kind), tap.kind == MenuTap::Kind::kItem ? tap.index + 1 : 0);
     result = menu_.Tap(tap);
   } else {
     result = menu_.Act(press.action);
+    if (!marked_ && result == Menu::Result::kNothing) {
+      result = Menu::Result::kMoved;  // The mark shows from now on.
+    }
+    marked_ = true;
   }
   switch (result) {
     case Menu::Result::kNothing:
@@ -194,20 +202,19 @@ void BookMenu::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin)
   pageWidth_ = panel.PageWidth();
   pageHeight_ = panel.PageHeight();
   dirty_ = false;
+  MenuDrawer::Frame frame{.touch = touched_, .hints = buttonRow_, .mark = marked_};
   if (!lightOpen_) {
-    const MenuDrawer::Spots before = spots_;
-    spots_ = drawer.Draw(menu_, panel, margin, touched_);
-    const bool sameList = spots_.list == before.list && spots_.depth == before.depth;
-    if (sameList && (spots_.rowsTop != before.rowsTop || spots_.pitch != before.pitch)) {
-      ++rowsDrawn_;
-    }
+    spots_ = drawer.Draw(menu_, panel, margin, frame);
+    menu_.UseRoom(spots_.room);
     return;
   }
+  frame.mark = false;  // The page has one slider.
   std::array<char, 8> text{};
   std::snprintf(text.data(), text.size(), "%u", unsigned{lightSlider_[0].value});
-  const std::array<MenuDrawer::ControlRow, 1> rows = {
-      MenuDrawer::ControlRow{.label = "Brightness", .text = text.data(), .slider = lightSlider_[0]}};
-  lightSpots_ = drawer.DrawControls("Light", rows, lightPage_.Mark(), panel, margin, touched_);
+  const std::array<MenuDrawer::Row, 1> rows = {
+      MenuDrawer::Row{.label = "Brightness", .value = text.data(), .slider = lightSlider_[0]}};
+  lightSpots_ = drawer.DrawRows("Light", rows, lightPage_.Mark(), panel, margin, frame,
+                                {"Back", {}, MenuDrawer::kSliderHints[2], MenuDrawer::kSliderHints[3]});
 }
 
 void BookMenu::LogShown() noexcept {
@@ -294,65 +301,76 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
   return 0;
 }
 
-std::string BookMenu::MenuLabel(std::uint16_t list, std::size_t index) const {
+MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
   const Chosen chosen = owner_.MenuChosen();
-  // The size in force: its name in lower case, or its number of how many.
+  // The size in force: its name, or its number of how many.
   const std::size_t count = chosen.sizes.size();
   const std::size_t inForce = SizeIndex(chosen.sizes, chosen.size);
-  std::string size = SizeLabel(inForce, count);
   const bool named = count <= kSizeNames.size();
-  if (named && !size.empty()) {
-    size[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(size[0])));
-  } else if (!named) {
+  std::string size = SizeLabel(inForce, count);
+  if (!named) {
     size += " of " + std::to_string(count);
   }
+  const std::string kind = KindAt(0) == chosen.kind ? "Serif" : "Sans";
   switch (list) {
     case kTop:
       switch (TopItemAt(index)) {
         case TopItem::kFont:
-          return std::string("Font: ") + KindName(chosen.kind) + ", " + (named ? size : "size " + size);
+          return {.label = "Font", .second = kind + (named ? ", " + Lower(size) : ", size " + size), .value = kOpens};
         case TopItem::kAlignment: {
           const auto at =
               static_cast<std::size_t>(std::find(kJustifications.begin(), kJustifications.end(), chosen.justification) -
                                        kJustifications.begin());
-          return std::string("Alignment: ") + (at < kJustificationNames.size() ? kJustificationNames[at] : "");
+          return {.label = "Alignment",
+                  .second = at < kJustificationLabels.size() ? kJustificationLabels[at] : "",
+                  .value = kOpens};
         }
         case TopItem::kSleep:
-          return std::string("Sleep screen: ") + SleepScreenName(chosen.sleepScreen);
+          return {.label = "Sleep screen", .second = SleepScreenLabel(chosen.sleepScreen), .value = kOpens};
         case TopItem::kLight:
-          return "Light: " + std::to_string(light_ != nullptr ? core::LightPosition(light_->Level()) : 0);
+          return {.label = "Light",
+                  .second = std::to_string(light_ != nullptr ? core::LightPosition(light_->Level()) : 0),
+                  .value = kOpens};
         case TopItem::kBooks:
-          return "Books";
+          return {.label = "Books", .value = kOpens};
         case TopItem::kContents:
-          return "Contents";
+          return {.label = "Contents", .value = kOpens};
       }
       return {};
     case kFont:
-      return index == 0 ? "Size: " + size : std::string("Typeface: ") + KindName(chosen.kind);
+      return {.label = index == 0 ? "Size" : "Typeface", .second = index == 0 ? size : kind, .value = kOpens};
     case kSize:
-      return SizeLabel(index, count);
-    case kTypeface: {
-      // The label of a typeface for which the image has no face states this,
-      // and choosing it does nothing.
-      const std::string name = index == 0 ? "Serif" : "Sans";
-      return owner_.MenuHasKind(KindAt(index)) ? name : name + " (not available)";
-    }
+      return {.label = SizeLabel(index, count)};
+    case kTypeface:
+      // A typeface for which the image has no face says so, and choosing it does
+      // nothing.
+      return {.label = index == 0 ? "Serif" : "Sans",
+              .value = owner_.MenuHasKind(KindAt(index)) ? "" : "Not available"};
     case kLines:
-      return index < kJustificationLabels.size() ? kJustificationLabels[index] : "";
+      return {.label = index < kJustificationLabels.size() ? kJustificationLabels[index] : ""};
     case kSleep:
-      return index < kSleepScreens.size() ? SleepScreenLabel(kSleepScreens[index]) : "";
-    case kBooks: {
-      if (index >= chosen.books.size()) {
-        return {};
-      }
-      return std::string(BookLabel(chosen.books[index]));
-    }
+      return {.label = index < kSleepScreens.size() ? SleepScreenLabel(kSleepScreens[index]) : ""};
+    case kBooks:
+      return {.label = index < chosen.books.size() ? std::string(BookLabel(chosen.books[index])) : std::string()};
     case kContents:
-      return owner_.MenuEntryLabel(index);
+      return {.label = owner_.MenuEntryLabel(index), .indent = owner_.MenuEntryDepth(index)};
     default:
       break;
   }
   return {};
+}
+
+std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
+  switch (list) {
+    case kTop:
+    case kFont:
+    case kBooks:
+      return "Open";
+    case kContents:
+      return "Go";
+    default:
+      return "Choose";
+  }
 }
 
 MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
@@ -361,13 +379,13 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
     case kTop:
       switch (TopItemAt(index)) {
         case TopItem::kFont:
-          return {.kind = MenuItem::Kind::kList, .list = kFont};
+          return {.kind = MenuItem::Kind::kList, .list = kFont, .second = true};
         case TopItem::kAlignment:
-          return {.kind = MenuItem::Kind::kList, .list = kLines};
+          return {.kind = MenuItem::Kind::kList, .list = kLines, .second = true};
         case TopItem::kSleep:
-          return {.kind = MenuItem::Kind::kList, .list = kSleep};
+          return {.kind = MenuItem::Kind::kList, .list = kSleep, .second = true};
         case TopItem::kLight:
-          return {.kind = MenuItem::Kind::kAction};
+          return {.kind = MenuItem::Kind::kAction, .second = true};
         case TopItem::kBooks:
           return {.kind = MenuItem::Kind::kList, .list = kBooks};
         case TopItem::kContents:
@@ -375,7 +393,9 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
       }
       return {};
     case kFont:
-      return {.kind = MenuItem::Kind::kList, .list = static_cast<std::uint16_t>(index == 0 ? kSize : kTypeface)};
+      return {.kind = MenuItem::Kind::kList,
+              .list = static_cast<std::uint16_t>(index == 0 ? kSize : kTypeface),
+              .second = true};
     case kSize:
       return {.kind = MenuItem::Kind::kOption,
               .current = index < chosen.sizes.size() && chosen.sizes[index] == chosen.size};
@@ -395,10 +415,6 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
       break;
   }
   return {};
-}
-
-std::size_t BookMenu::MenuIndent(std::uint16_t list, std::size_t index) const {
-  return list == kContents ? owner_.MenuEntryDepth(index) : 0;
 }
 
 std::string_view BookMenu::MenuSample(std::uint16_t list) const { return list == kSize ? kSizeSample : ""; }

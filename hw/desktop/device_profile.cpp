@@ -67,6 +67,7 @@ constexpr std::array<DeviceProfile, 3> kDevices = {{
                .grayRefreshUs = 69'000,
                .powerOffUs = 139'000},
      .buttons = kX4Buttons,
+     .buttonRow = true,
      // The processor's 128 pages, minus those that the firmware's own code
      // and constants occupy. An X4 with a 280 KB firmware had 123 free.
      .fontPages = 120,
@@ -97,6 +98,7 @@ constexpr std::array<DeviceProfile, 3> kDevices = {{
                .grayRefreshUs = 226'000,
                .powerOffUs = 51'000},
      .buttons = kX3Buttons,
+     .buttonRow = true,
      // The same chip, and the same firmware, as the X4.
      .fontPages = 120,
      .heapPsramBytes = 0},

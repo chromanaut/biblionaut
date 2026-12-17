@@ -1,127 +1,183 @@
 screen menu-contents --device x4 --margin 8 --size 30
-image screen-menu-contents.png: 480x800, x4, margin 8, 4 levels: glyphs 125, checksum 0a7ff946
-glyph 9 22 16 18 serif bold 30 U+0043
-glyph 27 26 16 14 serif bold 30 U+006F
-glyph 44 26 18 14 serif bold 30 U+006E
-glyph 63 22 16 18 serif bold 30 U+0074
-glyph 81 26 16 14 serif bold 30 U+0065
-glyph 98 26 18 14 serif bold 30 U+006E
-glyph 117 22 16 18 serif bold 30 U+0074
-glyph 136 26 14 14 serif bold 30 U+0073
-glyph 8 59 255 2 ink 3
-glyph 263 59 209 2 ink 3
-glyph 52 140 12 22 serif regular 30 U+0045
-glyph 66 141 11 21 serif regular 30 U+0074
-glyph 77 145 16 24 serif regular 30 U+0079
-glyph 95 145 23 17 serif regular 30 U+006D
-glyph 121 145 16 17 serif regular 30 U+006F
-glyph 141 139 3 23 serif regular 30 U+006C
-glyph 147 145 16 17 serif regular 30 U+006F
-glyph 166 145 15 24 serif regular 30 U+0067
-glyph 183 145 16 24 serif regular 30 U+0079
-glyph 52 201 12 22 serif regular 30 U+0045
-glyph 66 206 16 17 serif regular 30 U+0078
-glyph 82 202 11 21 serif regular 30 U+0074
-glyph 96 206 10 17 serif regular 30 U+0072
-glyph 106 206 14 17 serif regular 30 U+0061
-glyph 123 206 13 17 serif regular 30 U+0063
-glyph 136 202 11 21 serif regular 30 U+0074
-glyph 148 206 13 17 serif regular 30 U+0073
-glyph 170 201 8 27 serif regular 30 U+0028
-glyph 179 201 15 22 serif regular 30 U+0053
-glyph 197 206 14 17 serif regular 30 U+0075
-glyph 216 206 15 24 serif regular 30 U+0070
-glyph 235 206 15 24 serif regular 30 U+0070
-glyph 254 200 3 23 serif regular 30 U+006C
-glyph 261 200 4 23 serif regular 30 U+0069
-glyph 268 206 15 17 serif regular 30 U+0065
-glyph 285 200 15 23 serif regular 30 U+0064
-glyph 313 200 15 23 serif regular 30 U+0062
-glyph 328 206 16 24 serif regular 30 U+0079
-glyph 352 206 14 17 serif regular 30 U+0061
-glyph 377 201 15 22 serif regular 30 U+0053
-glyph 395 206 14 17 serif regular 30 U+0075
-glyph 414 200 15 23 serif regular 30 U+0062
-glyph 431 213 8 3 serif regular 30 U+002D
-glyph 442 218 20 5 serif regular 30 U+2026
-glyph 49 262 18 22 serif regular 30 U+0056
-glyph 68 267 16 17 serif regular 30 U+006F
-glyph 88 261 3 23 serif regular 30 U+006C
-glyph 96 267 14 17 serif regular 30 U+0075
-glyph 115 267 23 17 serif regular 30 U+006D
-glyph 141 267 15 17 serif regular 30 U+0065
-glyph 166 262 9 22 serif regular 30 U+0049
-glyph 72 323 14 22 serif regular 30 U+0050
-glyph 88 328 14 17 serif regular 30 U+0061
-glyph 107 328 10 17 serif regular 30 U+0072
-glyph 117 324 11 21 serif regular 30 U+0074
-glyph 137 323 21 22 serif regular 30 U+004F
-glyph 162 328 14 17 serif regular 30 U+006E
-glyph 179 328 15 17 serif regular 30 U+0065
-glyph 8 388 13 13 ink 3
-glyph 90 388 16 18 serif bold 30 U+0043
-glyph 107 387 18 19 serif bold 30 U+0068
-glyph 126 392 17 14 serif bold 30 U+0061
-glyph 143 392 17 20 serif bold 30 U+0070
-glyph 162 388 16 18 serif bold 30 U+0074
-glyph 180 392 16 14 serif bold 30 U+0065
-glyph 198 392 16 14 serif bold 30 U+0072
-glyph 236 388 14 18 serif bold 30 U+0031
-glyph 257 400 6 6 serif bold 30 U+002E
-glyph 287 388 17 18 serif bold 30 U+004C
-glyph 306 392 16 14 serif bold 30 U+006F
-glyph 324 392 16 14 serif bold 30 U+006F
-glyph 340 392 18 14 serif bold 30 U+006D
-glyph 361 386 14 20 serif bold 30 U+0069
-glyph 377 392 18 14 serif bold 30 U+006E
-glyph 396 392 17 20 serif bold 30 U+0067
-glyph 415 392 14 14 serif bold 30 U+0073
-glyph 90 445 18 22 serif regular 30 U+0043
-glyph 111 444 14 23 serif regular 30 U+0068
-glyph 128 450 14 17 serif regular 30 U+0061
-glyph 147 450 15 24 serif regular 30 U+0070
-glyph 163 446 11 21 serif regular 30 U+0074
-glyph 175 450 15 17 serif regular 30 U+0065
-glyph 194 450 10 17 serif regular 30 U+0072
-glyph 213 445 15 22 serif regular 30 U+0032
-glyph 231 462 4 5 serif regular 30 U+002E
-glyph 245 445 17 22 serif regular 30 U+0054
-glyph 264 444 14 23 serif regular 30 U+0068
-glyph 281 450 15 17 serif regular 30 U+0065
-glyph 306 445 18 22 serif regular 30 U+0043
-glyph 325 450 14 17 serif regular 30 U+0061
-glyph 344 450 10 17 serif regular 30 U+0072
-glyph 357 450 15 24 serif regular 30 U+0070
-glyph 374 450 15 17 serif regular 30 U+0065
-glyph 390 446 11 21 serif regular 30 U+0074
-glyph 402 457 8 3 serif regular 30 U+002D
-glyph 414 445 15 22 serif regular 30 U+0042
-glyph 431 450 14 17 serif regular 30 U+0061
-glyph 449 462 20 5 serif regular 30 U+2026
-glyph 149 506 20 22 serif regular 30 U+0041
-glyph 179 506 17 22 serif regular 30 U+004E
-glyph 199 511 16 17 serif regular 30 U+006F
-glyph 216 507 11 21 serif regular 30 U+0074
-glyph 228 511 15 17 serif regular 30 U+0065
-glyph 149 567 20 22 serif regular 30 U+0041
-glyph 179 567 17 22 serif regular 30 U+004E
-glyph 199 572 16 17 serif regular 30 U+006F
-glyph 216 568 11 21 serif regular 30 U+0074
-glyph 228 572 15 17 serif regular 30 U+0065
-glyph 253 572 16 17 serif regular 30 U+006F
-glyph 273 572 14 17 serif regular 30 U+006E
-glyph 297 568 11 21 serif regular 30 U+0074
-glyph 311 566 14 23 serif regular 30 U+0068
-glyph 328 572 15 17 serif regular 30 U+0065
-glyph 355 567 17 22 serif regular 30 U+004E
-glyph 375 572 16 17 serif regular 30 U+006F
-glyph 392 568 11 21 serif regular 30 U+0074
-glyph 404 572 15 17 serif regular 30 U+0065
-glyph 52 628 12 22 serif regular 30 U+0045
-glyph 68 633 15 24 serif regular 30 U+0070
-glyph 86 627 4 23 serif regular 30 U+0069
-glyph 95 627 3 23 serif regular 30 U+006C
-glyph 101 633 16 17 serif regular 30 U+006F
-glyph 120 633 15 24 serif regular 30 U+0067
-glyph 140 633 14 17 serif regular 30 U+0075
-glyph 157 633 15 17 serif regular 30 U+0065
+image screen-menu-contents.png: 480x800, x4, margin 8, 4 levels: glyphs 181, checksum 13090698
+glyph 21 20 14 15 sans bold 26 U+0043
+glyph 37 23 14 12 sans bold 26 U+006F
+glyph 52 23 16 12 sans bold 26 U+006E
+glyph 69 20 14 15 sans bold 26 U+0074
+glyph 85 23 13 12 sans bold 26 U+0065
+glyph 100 23 16 12 sans bold 26 U+006E
+glyph 117 20 14 15 sans bold 26 U+0074
+glyph 134 23 12 12 sans bold 26 U+0073
+glyph 0 54 255 3 ink 3
+glyph 255 54 225 3 ink 3
+glyph 0 755 255 3 ink 3
+glyph 255 755 225 3 ink 3
+glyph 37 772 11 16 sans regular 22 U+0042
+glyph 50 776 10 12 sans regular 22 U+0061
+glyph 63 776 9 12 sans regular 22 U+0063
+glyph 74 772 10 16 sans regular 22 U+006B
+glyph 120 755 2 45 ink 2
+glyph 165 772 14 16 sans regular 22 U+0047
+glyph 182 776 12 12 sans regular 22 U+006F
+glyph 240 755 2 45 ink 2
+glyph 360 755 2 45 ink 2
+glyph 22 77 9 16 sans regular 22 U+0045
+glyph 32 78 8 15 sans regular 22 U+0074
+glyph 40 81 12 17 sans regular 22 U+0079
+glyph 53 81 17 12 sans regular 22 U+006D
+glyph 73 81 12 12 sans regular 22 U+006F
+glyph 87 77 2 16 sans regular 22 U+006C
+glyph 92 81 12 12 sans regular 22 U+006F
+glyph 105 81 11 17 sans regular 22 U+0067
+glyph 118 81 12 17 sans regular 22 U+0079
+glyph 0 111 255 2 ink 1
+glyph 255 111 225 2 ink 1
+glyph 22 133 9 16 sans regular 22 U+0045
+glyph 32 137 12 12 sans regular 22 U+0078
+glyph 44 134 8 15 sans regular 22 U+0074
+glyph 54 137 7 12 sans regular 22 U+0072
+glyph 61 137 10 12 sans regular 22 U+0061
+glyph 74 137 9 12 sans regular 22 U+0063
+glyph 84 134 8 15 sans regular 22 U+0074
+glyph 93 137 9 12 sans regular 22 U+0073
+glyph 109 133 6 19 sans regular 22 U+0028
+glyph 117 133 11 16 sans regular 22 U+0053
+glyph 130 137 10 12 sans regular 22 U+0075
+glyph 144 137 11 17 sans regular 22 U+0070
+glyph 158 137 11 17 sans regular 22 U+0070
+glyph 172 133 2 16 sans regular 22 U+006C
+glyph 177 133 4 16 sans regular 22 U+0069
+glyph 183 137 11 12 sans regular 22 U+0065
+glyph 195 133 11 16 sans regular 22 U+0064
+glyph 216 133 11 16 sans regular 22 U+0062
+glyph 227 137 12 17 sans regular 22 U+0079
+glyph 245 137 10 12 sans regular 22 U+0061
+glyph 264 133 11 16 sans regular 22 U+0053
+glyph 277 137 10 12 sans regular 22 U+0075
+glyph 291 133 11 16 sans regular 22 U+0062
+glyph 303 142 7 2 sans regular 22 U+002D
+glyph 311 133 11 16 sans regular 22 U+0053
+glyph 324 137 10 12 sans regular 22 U+0075
+glyph 338 133 11 16 sans regular 22 U+0062
+glyph 350 142 7 2 sans regular 22 U+002D
+glyph 359 133 9 16 sans regular 22 U+004C
+glyph 369 133 4 16 sans regular 22 U+0069
+glyph 376 133 11 16 sans regular 22 U+0062
+glyph 390 137 7 12 sans regular 22 U+0072
+glyph 397 137 10 12 sans regular 22 U+0061
+glyph 411 137 7 12 sans regular 22 U+0072
+glyph 419 133 4 16 sans regular 22 U+0069
+glyph 424 137 10 12 sans regular 22 U+0061
+glyph 438 137 10 12 sans regular 22 U+006E
+glyph 450 133 6 19 sans regular 22 U+0029
+glyph 0 167 255 2 ink 1
+glyph 255 167 225 2 ink 1
+glyph 20 189 14 16 sans regular 22 U+0056
+glyph 34 193 12 12 sans regular 22 U+006F
+glyph 48 189 2 16 sans regular 22 U+006C
+glyph 54 193 10 12 sans regular 22 U+0075
+glyph 68 193 17 12 sans regular 22 U+006D
+glyph 88 193 11 12 sans regular 22 U+0065
+glyph 107 189 6 16 sans regular 22 U+0049
+glyph 0 223 255 2 ink 1
+glyph 255 223 225 2 ink 1
+glyph 37 245 11 16 sans regular 22 U+0050
+glyph 49 249 10 12 sans regular 22 U+0061
+glyph 63 249 7 12 sans regular 22 U+0072
+glyph 70 246 8 15 sans regular 22 U+0074
+glyph 85 245 15 16 sans regular 22 U+004F
+glyph 103 249 10 12 sans regular 22 U+006E
+glyph 116 249 11 12 sans regular 22 U+0065
+glyph 0 279 255 2 ink 1
+glyph 255 279 225 2 ink 1
+glyph 51 298 11 13 sans bold 22 U+0043
+glyph 63 297 13 14 sans bold 22 U+0068
+glyph 77 301 12 10 sans bold 22 U+0061
+glyph 89 301 13 14 sans bold 22 U+0070
+glyph 103 298 11 13 sans bold 22 U+0074
+glyph 116 301 11 10 sans bold 22 U+0065
+glyph 129 301 12 10 sans bold 22 U+0072
+glyph 156 298 10 13 sans bold 22 U+0031
+glyph 171 306 5 5 sans bold 22 U+002E
+glyph 193 298 12 13 sans bold 22 U+004C
+glyph 207 301 11 10 sans bold 22 U+006F
+glyph 220 301 11 10 sans bold 22 U+006F
+glyph 231 301 14 10 sans bold 22 U+006D
+glyph 246 296 11 15 sans bold 22 U+0069
+glyph 258 301 13 10 sans bold 22 U+006E
+glyph 271 301 13 14 sans bold 22 U+0067
+glyph 285 301 11 10 sans bold 22 U+0073
+glyph 0 335 255 2 ink 1
+glyph 255 335 225 2 ink 1
+glyph 0 279 255 3 ink 3
+glyph 255 279 225 3 ink 3
+glyph 0 334 255 3 ink 3
+glyph 255 334 225 3 ink 3
+glyph 0 279 3 58 ink 3
+glyph 477 279 3 58 ink 3
+glyph 51 357 13 16 sans regular 22 U+0043
+glyph 66 357 10 16 sans regular 22 U+0068
+glyph 78 361 10 12 sans regular 22 U+0061
+glyph 92 361 11 17 sans regular 22 U+0070
+glyph 104 358 8 15 sans regular 22 U+0074
+glyph 113 361 11 12 sans regular 22 U+0065
+glyph 126 361 7 12 sans regular 22 U+0072
+glyph 140 357 11 16 sans regular 22 U+0032
+glyph 153 370 4 3 sans regular 22 U+002E
+glyph 164 357 12 16 sans regular 22 U+0054
+glyph 178 357 10 16 sans regular 22 U+0068
+glyph 191 361 11 12 sans regular 22 U+0065
+glyph 210 357 13 16 sans regular 22 U+0043
+glyph 224 361 10 12 sans regular 22 U+0061
+glyph 238 361 7 12 sans regular 22 U+0072
+glyph 247 361 11 17 sans regular 22 U+0070
+glyph 260 361 11 12 sans regular 22 U+0065
+glyph 272 358 8 15 sans regular 22 U+0074
+glyph 280 366 7 2 sans regular 22 U+002D
+glyph 289 357 11 16 sans regular 22 U+0042
+glyph 302 361 10 12 sans regular 22 U+0061
+glyph 314 361 11 17 sans regular 22 U+0067
+glyph 327 370 5 6 sans regular 22 U+002C
+glyph 340 361 10 12 sans regular 22 U+0061
+glyph 354 361 10 12 sans regular 22 U+006E
+glyph 366 357 11 16 sans regular 22 U+0064
+glyph 387 357 10 16 sans regular 22 U+0068
+glyph 400 361 12 12 sans regular 22 U+006F
+glyph 412 361 18 12 sans regular 22 U+0077
+glyph 436 357 4 16 sans regular 22 U+0069
+glyph 442 370 15 3 sans regular 22 U+2026
+glyph 0 391 255 2 ink 1
+glyph 255 391 225 2 ink 1
+glyph 95 413 15 16 sans regular 22 U+0041
+glyph 117 413 13 16 sans regular 22 U+004E
+glyph 133 417 12 12 sans regular 22 U+006F
+glyph 145 414 8 15 sans regular 22 U+0074
+glyph 154 417 11 12 sans regular 22 U+0065
+glyph 0 447 255 2 ink 1
+glyph 255 447 225 2 ink 1
+glyph 95 469 15 16 sans regular 22 U+0041
+glyph 117 469 13 16 sans regular 22 U+004E
+glyph 133 473 12 12 sans regular 22 U+006F
+glyph 145 470 8 15 sans regular 22 U+0074
+glyph 154 473 11 12 sans regular 22 U+0065
+glyph 173 473 12 12 sans regular 22 U+006F
+glyph 187 473 10 12 sans regular 22 U+006E
+glyph 205 470 8 15 sans regular 22 U+0074
+glyph 215 469 10 16 sans regular 22 U+0068
+glyph 228 473 11 12 sans regular 22 U+0065
+glyph 248 469 13 16 sans regular 22 U+004E
+glyph 264 473 12 12 sans regular 22 U+006F
+glyph 276 470 8 15 sans regular 22 U+0074
+glyph 285 473 11 12 sans regular 22 U+0065
+glyph 0 503 255 2 ink 1
+glyph 255 503 225 2 ink 1
+glyph 22 525 9 16 sans regular 22 U+0045
+glyph 34 529 11 17 sans regular 22 U+0070
+glyph 47 525 4 16 sans regular 22 U+0069
+glyph 54 525 2 16 sans regular 22 U+006C
+glyph 59 529 12 12 sans regular 22 U+006F
+glyph 72 529 11 17 sans regular 22 U+0067
+glyph 86 529 10 12 sans regular 22 U+0075
+glyph 99 529 11 12 sans regular 22 U+0065
+glyph 0 559 255 2 ink 1
+glyph 255 559 225 2 ink 1

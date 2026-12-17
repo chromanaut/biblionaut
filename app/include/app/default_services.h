@@ -34,6 +34,7 @@ inline reader::Services DefaultServices(core::Input& input, core::StartCause sta
                           .fonts = hw::SystemFonts(),
                           .power = hw::SystemPower(),
                           .light = hw::SystemLight(),
+                          .buttonRow = hw::HasButtonRow(),
                           .startCause = startCause,
                           .startDetail = hw::StartDetail(),
                           .heapPsramBytes = hw::HeapPsramBytes()};

@@ -48,8 +48,8 @@ On an X4 or an X3:
 |---|---|---|---|
 | Down | next | Shows the next page with a fast refresh (every fifteenth with a half refresh) | Moves the mark to the item below; from the last item, to the first |
 | Up | previous | Shows the page before | Moves the mark to the item above; from the first item, to the last |
-| Right | next chapter | Shows the next chapter, from its start | Acts as Confirm |
-| Left | previous chapter | Shows the previous chapter, from its start | Acts as Back |
+| Right | next chapter | Shows the next chapter, from its start | Shows the next page of a long list |
+| Left | previous chapter | Shows the previous chapter, from its start | Shows the previous page of a long list |
 | Confirm | select | Opens the menu | Selects the marked item: opens a list, or chooses an option |
 | Back | back | Does nothing | Goes up one list; from the top list, closes the menu |
 
@@ -72,9 +72,8 @@ A touch anywhere else on the page still acts as the finger lands, so a page turn
 `reader::SwipeChoices` holds the edge and the length, and the viewer uses these defaults on every device.
 
 In the menu, a touch acts on what it lands on: an item, Back in the title bar, or Previous or Next at the foot of a long list ([Actions and menus](menus.md)).
-Once a touch has come, the viewer draws the menu for a touch screen, with Back and the foot; a device whose buttons alone are used keeps the menu as it was.
+Once a touch has come, the viewer draws the menu for a touch screen, with Back in its title bar, and with no mark until a button is pressed.
 A touch acts on the menu that the panel shows: while presses before it have changed the menu, it waits until the panel shows the menu again.
-A touch made before the panel shows the Size list in a size just chosen does nothing, because the rows have moved since the finger landed ([The book viewer's menu](book-menu.md#presses-and-touches)).
 The viewer logs each touch, where it landed in thousandths of the page across and down, and what it meant there: `book: a touch at 500/500 on the page: menu`, or `book: a touch at 990/20 in the menu: back` (an item, with its number from 1; back; previous items; next items; or nothing).
 It logs a swipe the same way, from where the finger landed: `book: a swipe down from 500/30 on the page: menu`.
 A swipe that reaches the menu after earlier presses have opened it does nothing, since the menu it asks for is already open: `book: a swipe down from 990/20 in the menu: nothing`.
@@ -82,12 +81,14 @@ So a second swipe made before the panel shows the menu does not land on Back and
 
 ## The menu
 
-The menu is a separate page, drawn in the chosen size and face ([Drawing a menu](menus.md#drawing-a-menu)) and shown with a fast refresh.
-It shows the list's title in bold with a line under it, and below that a line for each item, with a square before the marked item and the option in force in bold.
+The menu is a separate page, shown with a fast refresh ([Drawing a menu](menus.md#drawing-a-menu)).
+It is in the fonts image's sans at a size of its own, whatever size and typeface the reader chose for books.
+It shows the list's title in bold with a line under it, and below that a row for each item, with an outline around the marked row and the option in force in bold.
 When a list is too long for the page, the menu shows one page of items at a time: the page that holds the mark.
+On the X4 and the X3, a strip at the page's foot says what each of the four buttons below it does.
 `reader::BookMenu` holds the menu's lists (Contents, Font, Alignment, Sleep screen, Light and Books), what each item says, and the light's page, and passes each choice to the viewer ([The book viewer's menu](book-menu.md)).
-The viewer applies a chosen option at once, and shows the menu again with the new choice: one list up, or, after a size, the Size list again, drawn in that size with its sample paragraph.
-The menu marks a typeface that the image has no face for "(not available)" in its list, and choosing it leaves the list unchanged.
+The viewer applies a chosen option at once, and shows the menu again with the new choice: one list up, or, after a size, the Size list again, with its sample paragraph in that size.
+The menu marks a typeface that the image has no face for "Not available" in its list, and choosing it leaves the list unchanged.
 Choosing a book opens it where it was left and closes the menu.
 Choosing an entry of the book's table of contents closes the menu and shows the page where the entry begins ([The contents](book-menu.md#the-contents)).
 If there is nothing to show there, as where the entry leads to an empty last chapter, the viewer shows the page that was on the panel before the menu again.
@@ -107,7 +108,7 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
 
 ## The lines above and below a page
 
-Each page of a book has a line above its text and a line below it, drawn in the fonts image's smallest size in the typeface that the text uses ([Drawing a menu](menus.md#drawing-a-menu)).
+Each page of a book has a line above its text and a line below it, drawn in the fonts image's smallest size in the typeface that the reader chose ([Drawing a menu](menus.md#drawing-a-menu)).
 The line above holds the book's title, centered.
 The line below holds the page's number in its chapter and the chapter's page count at the left, such as "12/34", the title of the part of the book that the page is in, centered, and the battery's charge, such as "55%", at the right.
 The viewer cuts a title too long for its room short, and ends it with an ellipsis.
@@ -244,6 +245,7 @@ In that last case, the count lays some text out in another face than Down does, 
   A page has at most eight pictures; the viewer does not draw one whose size the chapter does not know, and a log line after the page's line counts it as not placed.
 - **It reads the fonts image one face at a time**, as a device must ([Reading the image](fonts.md#reading-the-image)).
   When the finder begins a page with more than eight faces held, it releases them all ([The page finder](page-finder.md)), and the page then holds the faces it needs again.
+  It does the same before the viewer draws its menu, a note, or a screen for sleep that takes the page's place.
   The viewer logs which faces are held whenever that changes.
 
 The drawer's own document lists what it does not draw ([The page drawer](page-drawer.md)).
@@ -282,6 +284,7 @@ Only a device that can sleep shows these screens: so far the desktop's simulated
 - **A band over the page**: the page that the panel shows, with that line in a band across its foot.
   The band goes over a page of the book: where a note is on the panel in place of a page, the viewer shows the plain page instead, and logs why.
   The viewer first draws the page shown again where the panel shows something else in its place, or where the viewer has drawn another page or abandoned one since, and the band goes over that page.
+  It also draws that page again where more than eight faces are held, since the band's own may not fit beside them, and the page on the panel still needs them.
   The panel shows something else while the menu is open, and where sleep cancels a chapter's import: the note that a chapter is being prepared, or the menu in which the reader chose an entry of the contents.
   The viewer draws another page when it draws the page after ahead, and it abandons a page for a press the other way and when sleep cancels an import, and then keeps no pictures of the page shown.
   Where the viewer cannot draw the page again, it shows the plain page instead, and logs why.
@@ -665,18 +668,18 @@ The pages are the ones the desktop shows for the same bundle.
   The shelf briefly allocates about 8 KB more each time a book is chosen, to check the book's EPUB.
   A page's pictures need about 4.5 KB more the first time the viewer shows one, and about 106 KB more the first time it makes one, and the viewer keeps both ([Page pictures](page-pictures.md)).
 - **Flash**: about 83 KB of the viewer's own code, as compiled for the device, of which about 9 KB is the import ahead; and besides that:
-  - about 11 KB for its menu's lists and the light's page ([The book viewer's menu](book-menu.md));
+  - about 13 KB for its menu's lists and the light's page ([The book viewer's menu](book-menu.md));
   - about 16 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
   - about 10 KB for importing chapters and making bundles ([The shelf importer](shelf-importer.md));
   - about 10 KB for finding its pages ([The page finder](page-finder.md));
   - about 1 KB for reading the entries of the contents ([The index of the contents](contents-index.md));
   - about 8 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
-  - about 7 KB for the menu, its drawing, the text of a screen and the actions ([Actions and menus](menus.md), [The text of a screen](screen-text.md));
+  - about 9 KB for the menu, its drawing, the text of a screen and the actions ([Actions and menus](menus.md), [The text of a screen](screen-text.md));
   - about 6 KB for the screen that the device shows while it sleeps ([The sleep drawer](sleep-drawer.md));
   - about 6 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.
 
-  A firmware built with the viewer is about 966 KB.
+  A firmware built with the viewer is about 969 KB.
 - **What a book can do to it**: make it show the book wrongly, and nothing worse.
   A chapter that the importer refused or cut short has a note on the panel that states this (above).
   The viewer logs a chapter that it cannot open or lay out, and skips it.
@@ -838,7 +841,8 @@ The tests of the menu check that:
 - a menu opened with a button has no Back until a touch comes, and the list that the touch opens has it;
 - a touch in the menu chooses what it lands on; a touch made before the panel shows the list that the touch before it opened lands on that list; and Back goes up a list, and from the top closes the menu;
 - a second touch on a size, made before the panel shows the list in that size, leaves the size as the first chose it;
-- the menu is in the typeface that the reader chose, as the page is, in a book whose body is in a serif and in one whose body is in a sans;
+- the sample below the Size list is in the typeface that the reader chose, as the page is, in a book whose body is in a serif and in one whose body is in a sans;
+- the menu, a chapter's note, the note that a chapter is being prepared, and the plain page, the cover's line and the band for sleep are drawn in their own faces after a chapter that leaves the image holding every face it can;
 - a device without a light has no Light in the menu; on one with a light, Light shows the light's position, its page opens at the light's position as it is, Up, Down and Left step the light at once and draw the page again, and Back returns to the top list;
 - a finger that slides along the light's slider sets the light at each move, and the viewer logs and draws the page only once the finger lifts; a touch on Light in the menu opens the page, with Back for a touch screen;
 - the settings keep the light's position the reader set, a new start sets the light to it, and a start on a device without a light still keeps it;

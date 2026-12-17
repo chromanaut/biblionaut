@@ -59,4 +59,6 @@ const char* DeviceFound() noexcept { return ChosenDevice().name; }
 
 std::size_t HeapPsramBytes() noexcept { return ChosenDevice().heapPsramBytes; }
 
+bool HasButtonRow() noexcept { return ChosenDevice().buttonRow; }
+
 }  // namespace bn::hw

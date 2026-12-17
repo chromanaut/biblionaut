@@ -17,7 +17,6 @@
 #include "picture_books.h"
 #include "png_builder.h"
 #include "reader/book_viewer.h"
-#include "reader/card_paths.h"
 #include "storage_fakes.h"
 #include "test_books.h"
 #include "viewer_fixture.h"
@@ -35,6 +34,7 @@ using bn::test::BookChapter;
 using bn::test::BookParagraph;
 using bn::test::FakeDisplay;
 using bn::test::PictureFile;
+using bn::test::viewer::ChooseSleepScreen;
 using bn::test::viewer::Fixture;
 using bn::test::viewer::kMargin;
 using bn::test::viewer::LevelsPng;
@@ -260,17 +260,6 @@ TEST(BookViewer, KeepsTheSleepScreenChosenInItsSettings) {
 std::size_t CountPlaced(std::span<const BookViewer::Placed> glyphs, std::span<const BookViewer::Placed> in) {
   return static_cast<std::size_t>(std::count_if(
       glyphs.begin(), glyphs.end(), [in](const BookViewer::Placed& glyph) { return HasPlaced(in, glyph); }));
-}
-
-// Saves settings that choose `screen` for sleep, before the viewer starts.
-void ChooseSleepScreen(Fixture& fixture, SleepScreen screen) {
-  const bn::core::StorageStatus made = bn::core::MakeDirectories(fixture.storage, bn::reader::kReaderFolder);
-  ASSERT_TRUE(made == bn::core::StorageStatus::kOk || made == bn::core::StorageStatus::kExists);
-  bn::reader::ReaderSettings settings;
-  settings.sizeStep = 1;  // 30 px, as at a start with no settings.
-  settings.sleepScreen = screen;
-  bn::reader::SettingsFile file(fixture.storage);
-  ASSERT_EQ(file.Write(bn::reader::kSettingsPath, settings), bn::core::SlotStatus::kOk);
 }
 
 TEST(BookViewer, PutsTheBandOverThePageShownAndNotOverThePageDrawnAheadOfIt) {

@@ -72,7 +72,7 @@ Each device's profile describes, in one place, which parts of that device the de
 - how long each kind of refresh takes, and how long switching off takes;
 - which way the panel is turned for reading;
 - how many levels the panel shows;
-- which buttons the device has, on which edges, and where along them;
+- which buttons the device has, on which edges, and where along them, and whether four of them stand in a row below the page, which the reader's menu labels (`hw::HasButtonRow()`);
 - whether a touch panel lies over the panel;
 - whether the device has a front light, which on the desktop keeps the level it is set to and lights nothing (`hw::SystemLight()`);
 - how much of a fonts image the device can map at once;

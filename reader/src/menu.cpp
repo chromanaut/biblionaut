@@ -66,11 +66,18 @@ Menu::Result Menu::Act(Action action) noexcept {
       }
       level.mark = action == Action::kNext ? (level.mark + 1) % count : (level.mark + count - 1) % count;
       return Result::kMoved;
-    case Action::kSelect:
     case Action::kNextChapter:
+    case Action::kPreviousChapter: {
+      const Page shown = ShownPage();
+      if (shown.pages < 2) {
+        return Result::kNothing;
+      }
+      level.mark = action == Action::kNextChapter ? shown.after : shown.before;
+      return Result::kMoved;
+    }
+    case Action::kSelect:
       return ActOnMark();
     case Action::kBack:
-    case Action::kPreviousChapter:
       return Up() ? Result::kClosed : Result::kLeft;
     case Action::kMenu:
       Close();
@@ -142,11 +149,64 @@ Menu::Result Menu::Tap(MenuTap tap) noexcept {
   return Result::kNothing;
 }
 
-std::size_t Menu::FirstShown(std::size_t rows) const noexcept {
-  if (!IsOpen() || rows == 0) {
-    return 0;
+Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
+  Page shown;
+  if (!IsOpen()) {
+    return shown;
   }
-  return (Mark() / rows) * rows;
+  const std::uint16_t list = List();
+  const std::size_t count = source_.MenuCount(list);
+  const std::size_t mark = Mark();
+  const auto height = [this, list, &room](std::size_t index) {
+    return room.row + (source_.MenuItemAt(list, index).second ? room.second : 0);
+  };
+  // One page without a foot, where every row fits in it.
+  std::int64_t all = 0;
+  std::size_t fits = 0;
+  for (; fits < count && fits < room.most; ++fits) {
+    all += height(fits);
+    if (all > room.whole) {
+      break;
+    }
+  }
+  if (fits == count) {
+    shown.count = count;
+    return shown;
+  }
+  // Otherwise pages with a foot, each of at least one row.
+  std::size_t first = 0;
+  std::size_t before = 0;
+  std::size_t number = 0;
+  bool found = false;
+  while (first < count) {
+    std::int64_t used = height(first);
+    std::size_t end = first + 1;
+    while (end < count && end - first < room.most) {
+      used += height(end);
+      if (used > room.footed) {
+        break;
+      }
+      ++end;
+    }
+    if (found && number == shown.number + 1) {
+      shown.after = first;
+    }
+    if (mark >= first && mark < end) {
+      shown.first = first;
+      shown.count = end - first;
+      shown.number = number;
+      shown.before = before;
+      found = true;
+    }
+    before = first;
+    first = end;
+    ++number;
+  }
+  shown.pages = number;
+  if (shown.number == 0) {
+    shown.before = before;  // The last page.
+  }
+  return shown;
 }
 
 }  // namespace bn::reader

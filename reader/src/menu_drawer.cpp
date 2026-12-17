@@ -15,10 +15,23 @@ using Align = ScreenText::Align;
 using Room = ScreenText::Room;
 using Weight = ScreenText::Weight;
 
-// The words a touch screen's menu shows.
+// The words of a page's title bar, its foot and its hints.
 constexpr std::string_view kBackLabel = "Back";
-constexpr std::string_view kEarlierLabel = "Previous";
-constexpr std::string_view kLaterLabel = "Next";
+constexpr std::string_view kEarlierLabel = "\xE2\x80\xB9 Previous";
+constexpr std::string_view kLaterLabel = "Next \xE2\x80\xBA";
+constexpr std::string_view kEarlierPage = "\xE2\x80\xB9 Page";
+constexpr std::string_view kLaterPage = "Page \xE2\x80\xBA";
+
+// The level of ink of a line between two rows, and between two hints.
+constexpr std::uint8_t kLightInk = 1;
+constexpr std::uint8_t kGrayInk = 2;
+
+// The sizes of a page's text and of its title, in thousandths of the page's
+// width: 22 and 26 pixels on an X4's page. The devices' panels are about as wide
+// as each other, so the text is about the same size on each, whatever the
+// density of its panel.
+constexpr std::int32_t kTextSize = 46;
+constexpr std::int32_t kTitleSize = 54;
 
 // The widest room around the middle of a page `pageWidth` wide that is inside
 // `room`, in which text is centered on the page.
@@ -34,31 +47,166 @@ MenuDrawer::MenuDrawer(layout::FaceSetting& setting, layout::FaceMeasure& measur
 
 MenuDrawer::Look MenuDrawer::Measure(GlyphPanel& panel, std::uint16_t margin) noexcept {
   Look look;
-  look.plain = text_.ReadingStyle(Weight::kRegular);
-  look.bold = text_.ReadingStyle(Weight::kBold);
-  look.lineHeight = look.plain.lineHeight;
-  look.pitch = look.lineHeight + (look.lineHeight / 2);
-  look.box = std::max<std::int32_t>(look.lineHeight / 3, 2);
-  look.edge = margin;
   look.width = panel.PageWidth();
   look.height = panel.PageHeight();
-  look.line = {.left = look.edge, .right = look.width - look.edge};
+  const auto size = [&look](std::int32_t thousandths) {
+    return static_cast<std::uint16_t>(((look.width * thousandths) + 500) / 1000);
+  };
+  look.title = text_.StyleAt(size(kTitleSize), Weight::kBold);
+  look.plain = text_.StyleAt(size(kTextSize), Weight::kRegular);
+  look.bold = text_.StyleAt(size(kTextSize), Weight::kBold);
+  const std::int32_t line = look.plain.lineHeight;
+  const std::int32_t inset = std::max<std::int32_t>(margin, (line * 2) / 3);
+  look.line = {.left = inset, .right = look.width - inset};
+  look.pad = (line * 2) / 5;
+  look.thin = std::clamp<std::int32_t>(line / 15, 1, 4);
+  look.thick = std::clamp<std::int32_t>(line / 10, 2, 6);
   return look;
 }
 
-void MenuDrawer::PlaceRule(GlyphPanel& panel, const Look& look, std::int32_t top) noexcept {
-  panel.PlaceInk({.left = look.line.left,
-                  .top = top + look.lineHeight + (look.lineHeight / 4),
-                  .width = look.line.right - look.line.left,
-                  .height = std::clamp<std::int32_t>(look.lineHeight / 16, 1, 4)});
+std::int32_t MenuDrawer::PlaceTitleBar(GlyphPanel& panel, const Look& look, std::string_view title,
+                                       bool back) noexcept {
+  const std::int32_t top = look.title.lineHeight / 2;
+  Room room = look.line;
+  if (back) {
+    // Level with the title's baseline, with a line under it.
+    const std::int32_t backTop = top + look.title.baseline - look.plain.baseline;
+    const Room word = text_.Place(panel, kBackLabel, look.plain, look.line, backTop, Align::kRight);
+    panel.PlaceInk({.left = word.left,
+                    .top = backTop + look.plain.baseline + (2 * look.thin),
+                    .width = word.right - word.left,
+                    .height = look.thin});
+    room.right = std::max<std::int32_t>(word.left - look.plain.lineHeight, room.left);
+  }
+  text_.PlaceShortened(panel, title, look.title, room, top);
+  const std::int32_t rule = top + look.title.lineHeight + ((look.title.lineHeight * 2) / 5);
+  panel.PlaceInk({.left = 0, .top = rule, .width = look.width, .height = look.thick});
+  return rule + look.thick;
 }
 
-void MenuDrawer::PlaceMark(GlyphPanel& panel, const Look& look, std::int32_t top) noexcept {
-  panel.PlaceInk(
-      {.left = look.edge, .top = top + ((look.lineHeight - look.box) / 2), .width = look.box, .height = look.box});
+std::int32_t MenuDrawer::PlaceRow(GlyphPanel& panel, const Look& look, const Row& row, std::int32_t top, bool marked,
+                                  RowSpots& spots) noexcept {
+  const std::int32_t line = look.plain.lineHeight;
+  const std::int32_t texts = row.second.empty() ? line : 2 * line;
+  const std::int32_t bottom = top + RowHeight(look, row);
+  // The value at the right, in the middle of the row's lines, and the label in
+  // the room before it.
+  Room room = look.line;
+  if (!row.value.empty()) {
+    const Room value =
+        text_.Place(panel, row.value, look.plain, look.line, top + look.pad + ((texts - line) / 2), Align::kRight);
+    room.right = std::max<std::int32_t>(value.left - (line / 2), room.left);
+  }
+  room.left += static_cast<std::int32_t>(std::min(row.indent, kMostIndent)) * (line / 2);
+  text_.PlaceShortened(panel, row.label, row.bold ? look.bold : look.plain, room, top + look.pad);
+  if (!row.second.empty()) {
+    text_.PlaceShortened(panel, row.second, look.plain, room, top + look.pad + line);
+  }
+  RowSpots::Row& spot = spots.rows[spots.count++];
+  if (row.slider) {
+    // The track: a thin line, thicker up to the knob, which stands on the value.
+    const std::int32_t knobHeight = (line * 2) / 3;
+    const std::int32_t knobHalf = line / 4;
+    const std::int32_t trackTop = top + look.pad + texts + (line / 3);
+    const std::int32_t middle = trackTop + (knobHeight / 2);
+    const std::int32_t from = look.line.left + knobHalf;
+    const std::int32_t to = std::max<std::int32_t>(look.line.right - knobHalf, from + 1);
+    const std::int32_t most = std::max<std::int32_t>(row.slider->most, 1);
+    const std::int32_t at = std::clamp<std::int32_t>(row.slider->value, 0, most);
+    const std::int32_t knob = from + static_cast<std::int32_t>((std::int64_t{to - from} * at) / most);
+    const std::int32_t filled = look.thin * 3;
+    panel.PlaceInk({.left = look.line.left,
+                    .top = middle - (look.thin / 2),
+                    .width = look.line.right - look.line.left,
+                    .height = look.thin});
+    panel.PlaceInk(
+        {.left = look.line.left, .top = middle - (filled / 2), .width = knob - look.line.left, .height = filled});
+    panel.PlaceInk({.left = knob - knobHalf, .top = trackTop, .width = 2 * knobHalf, .height = knobHeight});
+    spot.from = static_cast<std::int16_t>(from);
+    spot.to = static_cast<std::int16_t>(to);
+  }
+  panel.PlaceInk({.left = 0, .top = bottom - look.thin, .width = look.width, .height = look.thin}, kLightInk);
+  if (marked) {
+    // The outline covers the line above the row, as it does the one below it,
+    // so that neither makes it look thicker there.
+    const std::int32_t above = top - look.thin;
+    const std::int32_t height = bottom - above;
+    panel.PlaceInk({.left = 0, .top = above, .width = look.width, .height = look.thick});
+    panel.PlaceInk({.left = 0, .top = bottom - look.thick, .width = look.width, .height = look.thick});
+    panel.PlaceInk({.left = 0, .top = above, .width = look.thick, .height = height});
+    panel.PlaceInk({.left = look.width - look.thick, .top = above, .width = look.thick, .height = height});
+  }
+  spot.top = static_cast<std::int16_t>(top);
+  spot.bottom = static_cast<std::int16_t>(bottom);
+  return bottom;
 }
 
-MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uint16_t margin, bool touch) noexcept {
+std::int32_t MenuDrawer::RowHeight(const Look& look, const Row& row) noexcept {
+  const std::int32_t line = look.plain.lineHeight;
+  return (row.second.empty() ? line : 2 * line) + (row.slider ? (line / 3) + ((line * 2) / 3) : 0) + (2 * look.pad) +
+         look.thin;
+}
+
+std::int32_t MenuDrawer::FootHeight(const Look& look, bool touch) noexcept {
+  // Higher for a finger, which taps it.
+  const std::int32_t line = look.plain.lineHeight;
+  return look.thin + line + (2 * (touch ? (line * 2) / 3 : line / 5));
+}
+
+std::int32_t MenuDrawer::HintsHeight(const Look& look) noexcept {
+  return look.thick + look.plain.lineHeight + (2 * (look.plain.lineHeight / 5));
+}
+
+std::int32_t MenuDrawer::PlaceFoot(GlyphPanel& panel, const Look& look, const Menu::Page& page, std::int32_t bottom,
+                                   bool touch, RowSpots& spots) noexcept {
+  const std::int32_t height = FootHeight(look, touch);
+  const std::int32_t top = bottom - height;
+  panel.PlaceInk({.left = 0, .top = top, .width = look.width, .height = look.thin});
+  const ScreenText::Style& style = look.plain;
+  const std::int32_t textTop = top + look.thin + ((height - look.thin - style.lineHeight) / 2);
+  std::array<char, 56> which{};
+  if (!touch) {
+    std::snprintf(which.data(), which.size(), "Page %zu of %zu", page.number + 1, page.pages);
+    text_.Place(panel, which.data(), style, look.line, textTop);
+    return top;
+  }
+  spots.footTop = top;
+  Room between = look.line;
+  if (page.number > 0) {
+    spots.earlier = true;
+    between.left = text_.Place(panel, kEarlierLabel, style, look.line, textTop).right + style.lineHeight;
+  }
+  if (page.number + 1 < page.pages) {
+    spots.later = true;
+    between.right = text_.Place(panel, kLaterLabel, style, look.line, textTop, Align::kRight).left - style.lineHeight;
+  }
+  std::snprintf(which.data(), which.size(), "%zu of %zu", page.number + 1, page.pages);
+  const Room middle = Middle(between, look.width);
+  if (text_.Width(which.data(), style) <= middle.right - middle.left) {
+    text_.Place(panel, which.data(), style, middle, textTop, Align::kCenter);
+  }
+  return top;
+}
+
+std::int32_t MenuDrawer::PlaceHints(GlyphPanel& panel, const Look& look, const Hints& hints) noexcept {
+  const std::int32_t top = look.height - HintsHeight(look);
+  panel.PlaceInk({.left = 0, .top = top, .width = look.width, .height = look.thick});
+  for (std::size_t button = 0; button < hints.size(); ++button) {
+    const auto column = [&look, &hints](std::size_t which) {
+      return static_cast<std::int32_t>((static_cast<std::size_t>(look.width) * which) / hints.size());
+    };
+    const Room room{.left = column(button), .right = column(button + 1)};
+    if (button > 0) {
+      panel.PlaceInk({.left = room.left, .top = top, .width = look.thin, .height = look.height - top}, kGrayInk);
+    }
+    text_.PlaceShortened(panel, hints[button], look.plain, room, top + look.thick + (look.plain.lineHeight / 5),
+                         Align::kCenter);
+  }
+  return top;
+}
+
+MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uint16_t margin,
+                                   const Frame& frame) noexcept {
   panel.Clear();
   const Look look = Measure(panel, margin);
   const MenuSource& source = menu.Source();
@@ -66,140 +214,66 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
   Spots spots;
   spots.list = list;
   spots.depth = menu.Depth();
-  spots.width = look.width;
-  spots.pitch = look.pitch;
-  // Half the space between the text of two rows.
-  const std::int32_t halfGap = (look.pitch - look.lineHeight) / 2;
-  // Where the list's text ends.
-  const std::int32_t listBottom = look.height - look.edge;
+  spots.parts.width = look.width;
+  spots.parts.back = frame.touch;
+  std::int32_t top = PlaceTitleBar(panel, look, source.MenuTitle(list), frame.touch);
+  spots.parts.barBottom = top;
 
-  spots.back = PlaceTitleBar(panel, look, source.MenuTitle(list), touch);
-
-  // As many of the list's items as there is room for: the window of items
-  // that holds the mark. On a touch screen, a list longer than that gives
-  // up the last row to the foot.
-  const std::int32_t firstTop = look.edge + (2 * look.pitch);
-  const auto fit = static_cast<std::size_t>(std::max<std::int32_t>((listBottom - firstTop) / look.pitch, 1));
-  const std::size_t count = source.MenuCount(list);
-  const bool foot = touch && count > fit && fit > 1;
-  const std::size_t rows = foot ? fit - 1 : fit;
-  const std::size_t first = menu.FirstShown(rows);
-  for (std::size_t index = first; index < count && index < first + rows; ++index) {
-    const std::int32_t top = firstTop + (static_cast<std::int32_t>(index - first) * look.pitch);
-    if (index == menu.Mark()) {
-      PlaceMark(panel, look, top);
-    }
+  // The page of the list, in the room between the title bar and the hints.
+  const std::int32_t hintsTop = look.height - (frame.hints ? HintsHeight(look) : 0);
+  spots.room = {.whole = hintsTop - top,
+                .footed = hintsTop - top - FootHeight(look, frame.touch),
+                .row = RowHeight(look, {}),
+                .second = look.plain.lineHeight,
+                .most = RowSpots::kMostRows};
+  const Menu::Page page = menu.PageIn(spots.room);
+  spots.first = page.first;
+  spots.before = page.before;
+  spots.after = page.after;
+  if (frame.hints) {
+    const bool turns = page.pages > 1;
+    PlaceHints(panel, look,
+               {kBackLabel, source.MenuVerb(list), turns ? kEarlierPage : std::string_view{},
+                turns ? kLaterPage : std::string_view{}});
+  }
+  const std::int32_t bottom =
+      page.pages > 1 ? PlaceFoot(panel, look, page, hintsTop, frame.touch, spots.parts) : hintsTop;
+  for (std::size_t index = page.first; index < page.first + page.count; ++index) {
     const MenuItem item = source.MenuItemAt(list, index);
-    const bool inForce = item.kind == MenuItem::Kind::kOption && item.current;
-    const auto levels = static_cast<std::int32_t>(std::min(source.MenuIndent(list, index), kMostIndent));
-    text_.PlaceShortened(
-        panel, source.MenuLabel(list, index), inForce ? look.bold : look.plain,
-        {.left = look.edge + look.lineHeight + (levels * (look.lineHeight / 2)), .right = look.line.right}, top);
-  }
-  spots.rowsTop = firstTop - halfGap;
-  spots.first = first;
-  spots.shown = first < count ? std::min<std::size_t>(rows, count - first) : 0;
-
-  // The list's sample, below its items under a line, as far below the line
-  // as the first item is below the title's: as many of its lines as the page
-  // has room for. A list with a foot leaves no room for it.
-  const std::string_view sample = source.MenuSample(list);
-  if (!sample.empty() && !foot && spots.shown > 0) {
-    const std::int32_t lastTop = firstTop + (static_cast<std::int32_t>(spots.shown - 1) * look.pitch);
-    const std::int32_t sampleTop = lastTop + (2 * look.pitch);
-    if (text_.PlaceLines(panel, sample, look.plain, look.line, sampleTop, listBottom) > 0) {
-      PlaceRule(panel, look, lastTop);
-    }
+    const MenuText text = source.MenuTextAt(list, index);
+    top = PlaceRow(panel, look,
+                   {.label = text.label,
+                    .second = item.second ? std::string_view(text.second) : std::string_view{},
+                    .value = text.value,
+                    .indent = text.indent,
+                    .bold = item.kind == MenuItem::Kind::kOption && item.current},
+                   top, frame.mark && index == menu.Mark(), spots.parts);
   }
 
-  // The foot: Previous, which window is shown, and Next. Which window is
-  // shown goes in the room between the two, a line height from each, and
-  // is left out where it does not fit there.
-  if (foot) {
-    const std::int32_t footTop = listBottom - look.lineHeight;
-    spots.footTop = footTop - halfGap;
-    Room between = look.line;
-    if (first > 0) {
-      spots.earlier = true;
-      spots.earlierFirst = first - rows;
-      between.left = text_.Place(panel, kEarlierLabel, look.plain, look.line, footTop).right + look.lineHeight;
-    }
-    if (first + rows < count) {
-      spots.later = true;
-      spots.laterFirst = first + rows;
-      between.right =
-          text_.Place(panel, kLaterLabel, look.plain, look.line, footTop, Align::kRight).left - look.lineHeight;
-    }
-    std::array<char, 48> which{};
-    std::snprintf(which.data(), which.size(), "%zu of %zu", (first / rows) + 1, (count + rows - 1) / rows);
-    const std::string_view window(which.data());
-    const Room middle = Middle(between, look.width);
-    if (text_.Width(window, look.plain) <= middle.right - middle.left) {
-      text_.Place(panel, window, look.plain, middle, footTop, Align::kCenter);
-    }
+  // The list's sample below its rows, in the size that the reader reads in: as
+  // many of its lines as there is room for.
+  if (const std::string_view sample = source.MenuSample(list); !sample.empty() && page.pages == 1) {
+    const ScreenText::Style reading = text_.ReadingStyle();
+    text_.PlaceLines(panel, sample, reading, look.line, top + look.plain.lineHeight, bottom - look.pad);
   }
   return spots;
 }
 
-bool MenuDrawer::PlaceTitleBar(GlyphPanel& panel, const Look& look, std::string_view title, bool touch) noexcept {
-  // The title, after Back at the right of the bar on a touch screen, and a
-  // line under it.
-  Room room = look.line;
-  if (touch) {
-    const Room back = text_.Place(panel, kBackLabel, look.bold, look.line, look.edge, Align::kRight);
-    room.right = std::max<std::int32_t>(back.left - look.lineHeight, room.left);
-  }
-  text_.Place(panel, title, look.bold, room, look.edge);
-  PlaceRule(panel, look, look.edge);
-  return touch;
-}
-
-ControlSpots MenuDrawer::DrawControls(std::string_view title, std::span<const ControlRow> rows, std::size_t mark,
-                                      GlyphPanel& panel, std::uint16_t margin, bool touch) noexcept {
+RowSpots MenuDrawer::DrawRows(std::string_view title, std::span<const Row> rows, std::size_t mark, GlyphPanel& panel,
+                              std::uint16_t margin, const Frame& frame, const Hints& hints) noexcept {
   panel.Clear();
   const Look look = Measure(panel, margin);
-  ControlSpots spots;
+  RowSpots spots;
   spots.width = look.width;
-  spots.back = PlaceTitleBar(panel, look, title, touch);
-  // Half the space between the text of two rows of a list.
-  const std::int32_t halfGap = (look.pitch - look.lineHeight) / 2;
-  const std::int32_t firstTop = look.edge + (2 * look.pitch);
-  spots.barBottom = firstTop - halfGap;
-  // Each slider takes three rows of a list: its line of text, its track,
-  // and the space after them.
-  const std::int32_t rowPitch = 3 * look.pitch;
-  // The track: a thin line, as thick as the mark up to the knob, which is twice
-  // as wide as the mark and a line tall, centered on the value.
-  const std::int32_t thin = std::max<std::int32_t>(look.box / 3, 1);
-  const std::int32_t knobHalf = look.box;
-  const std::int32_t from = look.edge + look.lineHeight;
-  const std::int32_t to = std::max<std::int32_t>(look.line.right - knobHalf, from + 1);
-  for (std::size_t index = 0; index < rows.size() && index < ControlSpots::kMostSliders; ++index) {
-    const ControlRow& row = rows[index];
-    const std::int32_t top = firstTop + (static_cast<std::int32_t>(index) * rowPitch);
-    if (top + look.pitch + look.lineHeight > look.height - look.edge) {
-      break;  // The row's track would not be on the page.
+  spots.back = frame.touch;
+  std::int32_t top = PlaceTitleBar(panel, look, title, frame.touch);
+  spots.barBottom = top;
+  const std::int32_t bottom = frame.hints ? PlaceHints(panel, look, hints) : look.height;
+  for (std::size_t index = 0; index < rows.size() && index < RowSpots::kMostRows; ++index) {
+    if (top + RowHeight(look, rows[index]) > bottom) {
+      break;
     }
-    if (index == mark && rows.size() > 1) {
-      PlaceMark(panel, look, top);
-    }
-    // The value at the right, and the label in the room before it.
-    const Room value = text_.Place(panel, row.text, look.plain, look.line, top, Align::kRight);
-    text_.Place(panel, row.label, look.plain,
-                {.left = from, .right = std::max<std::int32_t>(value.left - look.lineHeight, from)}, top);
-
-    const std::int32_t middle = top + look.pitch + (look.lineHeight / 2);
-    const std::int32_t most = std::max<std::int32_t>(row.slider.most, 1);
-    const std::int32_t at = std::clamp<std::int32_t>(row.slider.value, 0, most);
-    const std::int32_t knob = from + static_cast<std::int32_t>((std::int64_t{to - from} * at) / most);
-    panel.PlaceInk({.left = from, .top = middle - (thin / 2), .width = to - from, .height = thin});
-    panel.PlaceInk({.left = from, .top = middle - (look.box / 2), .width = knob - from, .height = look.box});
-    panel.PlaceInk({.left = knob - knobHalf,
-                    .top = middle - (look.lineHeight / 2),
-                    .width = 2 * knobHalf,
-                    .height = look.lineHeight});
-    spots.rows[index] = {.top = top - halfGap, .bottom = top - halfGap + rowPitch, .from = from, .to = to};
-    spots.count = index + 1;
+    top = PlaceRow(panel, look, rows[index], top, frame.mark && index == mark, spots);
   }
   return spots;
 }
@@ -208,27 +282,25 @@ MenuTap MenuDrawer::Spots::At(std::int32_t x, std::int32_t y) const noexcept {
   MenuTap tap;
   tap.list = list;
   tap.depth = depth;
-  const bool right = x >= width / 2;
-  if (y < rowsTop) {
-    if (back && right) {
+  const RowSpots::Hit hit = parts.At(x, y);
+  switch (hit.part) {
+    case RowSpots::Part::kNothing:
+      break;
+    case RowSpots::Part::kBack:
       tap.kind = MenuTap::Kind::kBack;
-    }
-    return tap;
-  }
-  if ((earlier || later) && y >= footTop) {
-    if (!right && earlier) {
+      break;
+    case RowSpots::Part::kRow:
+      tap.kind = MenuTap::Kind::kItem;
+      tap.index = first + hit.row;
+      break;
+    case RowSpots::Part::kEarlier:
       tap.kind = MenuTap::Kind::kEarlier;
-      tap.index = earlierFirst;
-    } else if (right && later) {
+      tap.index = before;
+      break;
+    case RowSpots::Part::kLater:
       tap.kind = MenuTap::Kind::kLater;
-      tap.index = laterFirst;
-    }
-    return tap;
-  }
-  const auto row = static_cast<std::size_t>((y - rowsTop) / pitch);
-  if (row < shown) {
-    tap.kind = MenuTap::Kind::kItem;
-    tap.index = first + row;
+      tap.index = after;
+      break;
   }
   return tap;
 }
@@ -237,42 +309,38 @@ void MenuDrawer::DrawNote(std::string_view title, std::string_view text, GlyphPa
                           std::uint16_t margin) noexcept {
   panel.Clear();
   const Look look = Measure(panel, margin);
-  const std::int32_t bottom = look.height - look.edge;
-  const std::int32_t titleLines = text_.PlaceLines(panel, title, look.bold, look.line, look.edge, bottom);
-  // The text stands as far below the title's last line as a menu's first
-  // item does below its title.
-  const std::int32_t lastTop = look.edge + (std::max<std::int32_t>(titleLines - 1, 0) * look.lineHeight);
-  if (titleLines > 0) {
-    PlaceRule(panel, look, lastTop);
-  }
-  const std::int32_t top = titleLines > 0 ? lastTop + (2 * look.pitch) : look.edge;
-  text_.PlaceLines(panel, text, look.plain, look.line, top, bottom);
+  const std::int32_t bottom = look.height - look.pad;
+  std::int32_t top = look.title.lineHeight / 2;
+  top += text_.PlaceLines(panel, title, look.title, look.line, top, bottom) * look.title.lineHeight;
+  top += (look.title.lineHeight * 2) / 5;
+  panel.PlaceInk({.left = 0, .top = top, .width = look.width, .height = look.thick});
+  text_.PlaceLines(panel, text, look.plain, look.line, top + look.thick + look.plain.lineHeight, bottom);
 }
 
 std::int32_t MenuDrawer::DrawCaption(std::string_view text, GlyphPanel& panel, std::uint16_t margin) noexcept {
   panel.Clear();
   const Look look = Measure(panel, margin);
-  const std::int32_t bottom = look.height - look.edge;
-  const std::int32_t top = bottom - (text_.CountLines(text, look.plain, look.line) * look.lineHeight);
+  const std::int32_t bottom = look.height - margin;
+  const std::int32_t top = bottom - (text_.CountLines(text, look.plain, look.line) * look.plain.lineHeight);
   text_.PlaceLines(panel, text, look.plain, look.line, top, bottom, Align::kCenter);
   return top;
 }
 
 void MenuDrawer::DrawBand(std::string_view text, GlyphPanel& panel, std::uint16_t margin) noexcept {
   const Look look = Measure(panel, margin);
-  const std::int32_t bottom = look.height - look.edge;
-  const std::int32_t top = bottom - (text_.CountLines(text, look.bold, look.line) * look.lineHeight);
-  panel.LeaveOutFrom(top - (look.lineHeight / 2));
+  const std::int32_t bottom = look.height - margin;
+  const std::int32_t top = bottom - (text_.CountLines(text, look.bold, look.line) * look.plain.lineHeight);
+  panel.LeaveOutFrom(top - (look.plain.lineHeight / 2));
   text_.PlaceLines(panel, text, look.bold, look.line, top, bottom, Align::kCenter);
 }
 
 std::int32_t MenuDrawer::PageLineRoom() noexcept {
-  const std::int32_t lineHeight = text_.SmallestStyle(Weight::kRegular).lineHeight;
+  const std::int32_t lineHeight = text_.SmallestReadingStyle().lineHeight;
   return lineHeight + (lineHeight / 3);
 }
 
 void MenuDrawer::DrawPageLines(const PageLines& lines, GlyphPanel& panel, std::uint16_t margin) noexcept {
-  const ScreenText::Style style = text_.SmallestStyle(Weight::kRegular);
+  const ScreenText::Style style = text_.SmallestReadingStyle();
   const std::int32_t width = panel.PageWidth();
   const Room room{.left = margin, .right = width - margin};
 

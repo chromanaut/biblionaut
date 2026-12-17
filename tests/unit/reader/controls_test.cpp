@@ -8,6 +8,7 @@
 
 #include "core/input.h"
 #include "reader/actions.h"
+#include "reader/row_spots.h"
 
 namespace {
 
@@ -15,15 +16,15 @@ using bn::core::InputEvent;
 using bn::core::InputEventKind;
 using bn::reader::Action;
 using bn::reader::ControlPage;
-using bn::reader::ControlSpots;
+using bn::reader::RowSpots;
 using bn::reader::Slider;
 using Result = ControlPage::Result;
 
 // A page 400 pixels wide with Back, its title bar down to 50, and two rows:
 // the first from 50 to 150, the second from 150 to 250, each with a track
 // from 100 to 300.
-ControlSpots TwoRows() {
-  ControlSpots spots;
+RowSpots TwoRows() {
+  RowSpots spots;
   spots.width = 400;
   spots.back = true;
   spots.barBottom = 50;
@@ -35,18 +36,18 @@ ControlSpots TwoRows() {
 
 InputEvent Finger(InputEventKind kind) { return {.kind = kind}; }
 
-TEST(ControlSpots, FindsBackOnTheRightHalfOfTheTitleBar) {
-  ControlSpots spots = TwoRows();
-  EXPECT_TRUE(spots.BackAt(200, 0));
-  EXPECT_TRUE(spots.BackAt(399, 49));
-  EXPECT_FALSE(spots.BackAt(199, 10));
-  EXPECT_FALSE(spots.BackAt(300, 50));
+TEST(RowSpots, FindsBackOnTheRightHalfOfTheTitleBar) {
+  RowSpots spots = TwoRows();
+  EXPECT_EQ(spots.At(200, 0).part, RowSpots::Part::kBack);
+  EXPECT_EQ(spots.At(399, 49).part, RowSpots::Part::kBack);
+  EXPECT_NE(spots.At(199, 10).part, RowSpots::Part::kBack);
+  EXPECT_NE(spots.At(300, 50).part, RowSpots::Part::kBack);
   spots.back = false;
-  EXPECT_FALSE(spots.BackAt(300, 10));
+  EXPECT_NE(spots.At(300, 10).part, RowSpots::Part::kBack);
 }
 
-TEST(ControlSpots, FindsTheRowAFingerIsOnAnywhereAcrossIt) {
-  const ControlSpots spots = TwoRows();
+TEST(RowSpots, FindsTheRowAFingerIsOnAnywhereAcrossIt) {
+  const RowSpots spots = TwoRows();
   EXPECT_EQ(spots.RowAt(49), std::nullopt);
   EXPECT_EQ(spots.RowAt(50), std::optional<std::size_t>(0));
   EXPECT_EQ(spots.RowAt(149), std::optional<std::size_t>(0));
@@ -54,8 +55,22 @@ TEST(ControlSpots, FindsTheRowAFingerIsOnAnywhereAcrossIt) {
   EXPECT_EQ(spots.RowAt(250), std::nullopt);
 }
 
-TEST(ControlSpots, ReadsTheNearestValueAlongATrackAndItsEndsBeyondIt) {
-  const ControlSpots spots = TwoRows();
+TEST(RowSpots, FindsTheHalfOfTheFootThatHasPreviousOrNext) {
+  RowSpots spots = TwoRows();
+  spots.footTop = 240;
+  // With neither, the rows reach as far down as they go.
+  EXPECT_EQ(spots.At(10, 245).part, RowSpots::Part::kRow);
+  EXPECT_EQ(spots.At(10, 245).row, 1U);
+  spots.later = true;
+  EXPECT_EQ(spots.At(200, 240).part, RowSpots::Part::kLater);
+  EXPECT_EQ(spots.At(199, 240).part, RowSpots::Part::kNothing);
+  spots.earlier = true;
+  EXPECT_EQ(spots.At(199, 600).part, RowSpots::Part::kEarlier);
+  EXPECT_EQ(spots.At(199, 239).part, RowSpots::Part::kRow);
+}
+
+TEST(RowSpots, ReadsTheNearestValueAlongATrackAndItsEndsBeyondIt) {
+  const RowSpots spots = TwoRows();
   EXPECT_EQ(spots.ValueAt(0, 100, 10), 0);
   EXPECT_EQ(spots.ValueAt(0, 0, 10), 0);
   EXPECT_EQ(spots.ValueAt(0, 300, 10), 10);
@@ -111,7 +126,7 @@ TEST(ControlPage, AStepPastAnEndStopsAtIt) {
 TEST(ControlPage, AFingerSetsTheSliderItLandsOnAndFollowsItUntilItLifts) {
   std::array<Slider, 2> sliders{Slider{.value = 0, .most = 10, .step = 1}, Slider{.value = 5, .most = 10, .step = 1}};
   ControlPage page(sliders);
-  const ControlSpots spots = TwoRows();
+  const RowSpots spots = TwoRows();
   // It lands on the second row, a quarter of the way along: that slider is
   // marked, held and set there.
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 150, 200, spots), Result::kChanged);
@@ -137,7 +152,7 @@ TEST(ControlPage, AFingerSetsTheSliderItLandsOnAndFollowsItUntilItLifts) {
 TEST(ControlPage, AFingerOnTheSliderAlreadyAtItsPlaceMarksItAndChangesNothing) {
   std::array<Slider, 2> sliders{Slider{.value = 0, .most = 10, .step = 1}, Slider{.value = 5, .most = 10, .step = 1}};
   ControlPage page(sliders);
-  const ControlSpots spots = TwoRows();
+  const RowSpots spots = TwoRows();
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 200, 200, spots), Result::kMarked);
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchLift), 200, 200, spots), Result::kNothing);
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 200, 200, spots), Result::kNothing);
@@ -146,7 +161,7 @@ TEST(ControlPage, AFingerOnTheSliderAlreadyAtItsPlaceMarksItAndChangesNothing) {
 TEST(ControlPage, AFingerOnBackLeavesThePageAndOneElsewhereDoesNothing) {
   std::array<Slider, 1> sliders{Slider{.value = 5, .most = 10, .step = 1}};
   ControlPage page(sliders);
-  ControlSpots spots = TwoRows();
+  RowSpots spots = TwoRows();
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 300, 20, spots), Result::kLeft);
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchLift), 300, 20, spots), Result::kNothing);
   // The left half of the bar, and below the rows.

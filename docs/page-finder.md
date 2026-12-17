@@ -40,6 +40,8 @@ While the viewer shows a page, the finder also lays out the page after it, and t
   The finder works out which table each of a chapter's languages uses when it opens the chapter.
 - **The face setting holds every face a page is laid out in**, and releases none on its own.
   When a page begins, whether it is laid out ahead or requested, and more than eight faces are held, the finder releases them all, and the page then holds only the faces it uses.
+  The viewer has the finder do the same before it draws a screen in the page's place, such as its menu (`MakeRoomForScreen()`): the image holds at most sixteen faces at once, and the screen's own may not fit beside the page's.
+  The finder then abandons what it was laying out, and lays out the next page anew.
 - **The place where a book was left**: the finder finds it in its chapter as it was saved ([Where a book was left](place-file.md)), and the page is the one that begins with the line that holds that place.
   In a bundle that was rebuilt under different text rules, the finder locates the place by where it began in the source document.
 - **An id in a chapter**: a goal can come with an id, as an entry of the table of contents does ([The book viewer's menu](book-menu.md#the-contents)).

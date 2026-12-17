@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "draw/font.h"
 #include "epub/css.h"
 #include "epub/segment.h"
 
@@ -29,6 +30,17 @@ ScreenText::ScreenText(layout::FaceSetting& setting, layout::FaceMeasure& measur
     : setting_(setting), placer_(measure) {}
 
 ScreenText::Style ScreenText::StyleAt(std::uint16_t size, Weight weight) noexcept {
+  const layout::FaceSetting::FaceLine line =
+      setting_.LineIn(kTypeface, weight == Weight::kBold ? draw::kBold : std::uint8_t{0}, size);
+  return {.number = line.style, .lineHeight = line.lineHeight, .baseline = line.baseline};
+}
+
+ScreenText::Style ScreenText::SmallestReadingStyle() noexcept {
+  const std::span<const std::uint16_t> sizes = setting_.Steps();
+  return ReadingStyleAt(sizes.empty() ? setting_.Size() : sizes.front());
+}
+
+ScreenText::Style ScreenText::ReadingStyleAt(std::uint16_t size) noexcept {
   // An unstyled paragraph, whose size is stated as a share of the reader's.
   epub::SegmentBlock head;
   if (const std::uint32_t reading = setting_.Size(); reading != 0) {
@@ -43,17 +55,11 @@ ScreenText::Style ScreenText::StyleAt(std::uint16_t size, Weight weight) noexcep
   // (layout::FaceSetting).
   epub::RunStyle run;
   run.familyClass = std::to_underlying(epub::CssFamilyClass::kOther);
-  run.bits = weight == Weight::kBold ? epub::kTextBold : 0;
   layout::RunMeasures of;
   setting_.MeasureRun(head, run, of);
   return {.number = of.style,
           .lineHeight = std::max<std::int32_t>(measures.lineHeight, 1),
           .baseline = setting_.Baseline(head, measures.lineHeight)};
-}
-
-ScreenText::Style ScreenText::SmallestStyle(Weight weight) noexcept {
-  const std::span<const std::uint16_t> sizes = setting_.Steps();
-  return StyleAt(sizes.empty() ? setting_.Size() : sizes.front(), weight);
 }
 
 std::int32_t ScreenText::Width(std::string_view text, const Style& style) noexcept {

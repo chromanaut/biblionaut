@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -8,12 +7,13 @@
 
 #include "core/input.h"
 #include "reader/actions.h"
+#include "reader/row_spots.h"
 
 // A page of controls: sliders, each a value from 0 to its most, that a
 // screen shows on a page of their own, as it shows a menu's lists
 // (reader/menu.h). The page knows nothing about drawing.
-// MenuDrawer::DrawControls() draws it and returns where it drew each part
-// (ControlSpots), and the page acts on the actions (reader/actions.h) and
+// MenuDrawer::DrawRows() draws it and returns where it drew each part
+// (reader/row_spots.h), and the page acts on the actions (reader/actions.h) and
 // on a finger's events on what was drawn.
 //
 //   previous, next chapter    raise the marked slider by its step: Up and
@@ -39,43 +39,9 @@ struct Slider {
   std::uint16_t step = 1;  // What a button raises or lowers it by.
 };
 
-// Where MenuDrawer::DrawControls() drew a page of controls, in the page's
-// pixels.
-struct ControlSpots {
-  static constexpr std::size_t kMostSliders = 4;
-
-  // A slider's row runs across the whole page, from `top` to `bottom`, and
-  // its track from `from`, where the value is 0, to `to`, where it is the
-  // slider's most.
-  struct Row {
-    std::int32_t top = 0;
-    std::int32_t bottom = 0;
-    std::int32_t from = 0;
-    std::int32_t to = 0;
-  };
-
-  // The page's width, and whether Back is at the right of the title bar,
-  // which runs from the top of the page to `barBottom`.
-  std::int32_t width = 0;
-  bool back = false;
-  std::int32_t barBottom = 0;
-  std::array<Row, kMostSliders> rows{};
-  std::size_t count = 0;
-
-  // Whether `x` across and `y` down is on Back: the right half of the title
-  // bar, where it has Back.
-  bool BackAt(std::int32_t x, std::int32_t y) const noexcept;
-  // The slider whose row holds `y`, if one does.
-  std::optional<std::size_t> RowAt(std::int32_t y) const noexcept;
-  // The value of slider `index`, whose most is `most`, under `x` along its
-  // track: the nearest whole value, 0 before the track's start and `most`
-  // past its end.
-  std::uint16_t ValueAt(std::size_t index, std::int32_t x, std::uint16_t most) const noexcept;
-};
-
 class ControlPage {
  public:
-  static constexpr std::size_t kMostSliders = ControlSpots::kMostSliders;
+  static constexpr std::size_t kMostSliders = 4;
 
   // What an action or a finger's event did.
   enum class Result : std::uint8_t {
@@ -92,7 +58,7 @@ class ControlPage {
   // Acts on a finger's event (core::IsFinger()) at `x` across and `y` down,
   // in the page's pixels, on the page that `spots` describes. Any other
   // event does nothing.
-  Result Finger(const core::InputEvent& event, std::int32_t x, std::int32_t y, const ControlSpots& spots) noexcept;
+  Result Finger(const core::InputEvent& event, std::int32_t x, std::int32_t y, const RowSpots& spots) noexcept;
 
   // The sliders, the marked one, and the one a finger holds, if one does.
   std::span<Slider> Sliders() const noexcept { return sliders_; }

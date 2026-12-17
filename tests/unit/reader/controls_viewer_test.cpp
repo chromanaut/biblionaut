@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -34,16 +35,17 @@ class SteppingClock final : public bn::core::Clock {
   std::uint64_t now = 0;
 };
 
-// A face of `role` at the viewer's size, plain and bold: each printable
-// character a block of ink, and a space.
+// A face of `role` at one size, plain and bold: each printable character a
+// block of ink, and a space.
+constexpr std::uint16_t kFaceSize = 30;
 std::vector<bn::test::ImageFace> Faces(std::uint8_t role) {
   std::vector<bn::test::ImageFace> faces;
   for (const std::uint8_t style : {std::uint8_t{0}, bn::draw::kBold}) {
-    bn::test::ImageFace face = bn::test::EmptyFace(role, style, ControlsViewer::kTextSize);
+    bn::test::ImageFace face = bn::test::EmptyFace(role, style, kFaceSize);
     for (std::uint32_t letter = '!'; letter <= '~'; ++letter) {
       face.glyphs[letter] = bn::test::Block(60, 12, 18, 3);
     }
-    face.glyphs[' '] = bn::test::Blank(ControlsViewer::kTextSize);
+    face.glyphs[' '] = bn::test::Blank(kFaceSize);
     faces.push_back(face);
   }
   return faces;
@@ -54,11 +56,13 @@ std::vector<bn::test::ImageFace> Faces(std::uint8_t role) {
 struct Fixture {
   static constexpr std::int32_t kSide = 600;
 
-  explicit Fixture(std::uint8_t role = 0) : image(bn::test::FontImageBytes(Faces(role))), map(image) {
+  explicit Fixture(std::uint8_t role = 0, bool buttonRow = false)
+      : image(bn::test::FontImageBytes(Faces(role))), map(image) {
     display.present = true;
     display.levels = 4;
     display.Resize({.width = kSide, .height = kSide});
     viewer = std::make_unique<ControlsViewer>(planes, clock, stream, map);
+    viewer->UseButtonRow(buttonRow);
     viewer->Start();
   }
 
@@ -94,7 +98,7 @@ struct Fixture {
   }
   // The middle of slider `index`'s row, down the page.
   std::int32_t RowMiddle(std::size_t index) const {
-    const bn::reader::ControlSpots::Row& row = viewer->Spots().rows[index];
+    const bn::reader::RowSpots::Row& row = viewer->Spots().rows[index];
     return (row.top + row.bottom) / 2;
   }
 
@@ -141,7 +145,7 @@ TEST(ControlsViewer, LogsAButtonAtOnceAndDrawsItsChangeOnlyOnceTheFingerHoldingA
   ASSERT_EQ(fixture.viewer->CurrentState(), State::kReady);
   ASSERT_EQ(fixture.PagesShown(), (std::vector<std::string>{"Light 50, Warmth 5"}));
   // A finger holds Light where its value already is, halfway along its track.
-  const bn::reader::ControlSpots::Row& light = fixture.viewer->Spots().rows[0];
+  const bn::reader::RowSpots::Row& light = fixture.viewer->Spots().rows[0];
   const std::int32_t middle = (light.from + light.to) / 2;
   fixture.Finger(InputEventKind::kTouch, middle, fixture.RowMiddle(0));
   ASSERT_EQ(fixture.viewer->Sliders()[0].value, 50);
@@ -200,7 +204,26 @@ TEST(ControlsViewer, PutsThePanelToSleepAndThenIgnoresPressesAndFingers) {
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
 }
 
-TEST(ControlsViewer, DrawsInTheRegularSansWhereTheImageHasNoSerif) {
+TEST(ControlsViewer, SaysWhatTheButtonsDoOnADeviceWithARowOfThemBelowThePage) {
+  // How far down the page its text goes.
+  const auto lowest = [](const Fixture& fixture) {
+    std::int32_t low = 0;
+    for (const bn::reader::GlyphPanel::Placed& glyph : fixture.viewer->Glyphs()) {
+      if (glyph.kind == bn::reader::GlyphPanel::Placed::Kind::kGlyph) {
+        low = std::max<std::int32_t>(low, glyph.y);
+      }
+    }
+    return low;
+  };
+  Fixture without;
+  without.Settle();
+  EXPECT_LT(lowest(without), without.viewer->Spots().rows[1].bottom);
+  Fixture with(0, true);
+  with.Settle();
+  EXPECT_GT(lowest(with), Fixture::kSide - 60);
+}
+
+TEST(ControlsViewer, DrawsWithAnImageThatHasNoSerif) {
   Fixture fixture(1);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);

@@ -136,6 +136,11 @@ core::Power& SystemPower() noexcept;
 // that keeps the level it is set to and lights nothing.
 core::Light* SystemLight() noexcept;
 
+// Whether Back, Confirm, Left and Right stand in a row below the page, in that
+// order from the left, each under about a quarter of the page's width, as the
+// X4's and the X3's do. A screen then says over each what it does there.
+bool HasButtonRow() noexcept;
+
 // Waits for the next turn of the application's loop, which runs in the task
 // that calls this. The wait is short, or shorter if the port has work for
 // the loop in the meantime, as when a button event is ready. `idle` means

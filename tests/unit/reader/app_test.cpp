@@ -25,6 +25,7 @@
 #include "memory_fakes.h"
 #include "power_fakes.h"
 #include "reader/book_viewer.h"
+#include "reader/controls_viewer.h"
 #include "reader/device_check.h"
 #include "reader/drawing_viewer.h"
 #include "reader/screen.h"
@@ -1080,6 +1081,19 @@ TEST(App, ViewsBooksWithTheDefaultMarginUnlessItIsGivenAnother) {
   const bn::reader::BookViewer* const bookViewer = bn::reader::ViewBook(fixture.app, false, {}, 30);
   ASSERT_NE(bookViewer, nullptr);
   EXPECT_EQ(bookViewer->Margin(), 30);
+}
+
+TEST(App, LabelsTheButtonsBelowThePageOnADeviceThatHasThemThere) {
+  for (const bool has : {false, true}) {
+    AppFixture books(0, has);
+    const bn::reader::BookViewer* const bookViewer = bn::reader::ViewBook(books.app);
+    ASSERT_NE(bookViewer, nullptr);
+    EXPECT_EQ(bookViewer->ButtonRow(), has);
+    AppFixture controls(0, has);
+    const bn::reader::ControlsViewer* const controlsViewer = bn::reader::ViewControls(controls.app);
+    ASSERT_NE(controlsViewer, nullptr);
+    EXPECT_EQ(controlsViewer->ButtonRow(), has);
+  }
 }
 
 }  // namespace

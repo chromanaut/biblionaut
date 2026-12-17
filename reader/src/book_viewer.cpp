@@ -557,8 +557,7 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
                            .press = {.atUs = event.timeUs, .button = event.button},
                            .touch = touch,
                            .across = event.across,
-                           .down = event.down,
-                           .rows = menu_.RowsSeen()};
+                           .down = event.down};
   // A touch on the top edge of a page may be the start of a swipe down, so
   // it waits for the finger's moves and its lift. A touch on the menu acts
   // where it lands, and a touch while the panel is down starts it again at
@@ -1566,7 +1565,6 @@ void BookViewer::Tick() noexcept {
       if (busy) {
         return;
       }
-      menu_.PanelRests();
       if (sleepAsked_) {
         BeginSleep();
         return;
@@ -1667,7 +1665,11 @@ void BookViewer::BeginSleep() noexcept {
       // The list holds the page shown, unless the panel shows the menu or an
       // import's note in its place, the viewer drew the page after it ahead
       // into the list, or the viewer abandoned another page (BackToShown()).
-      if (hasShown_ && !menuOnPanel_ && !importNoteOnPanel_ && drawnAhead_ == DrawnAhead::kNone && !listStale_) {
+      // Where the image holds so many faces that the band's own may not fit
+      // beside them, the viewer draws the page again too: drawing it releases
+      // the faces, which the page that the list holds still needs.
+      if (hasShown_ && !menuOnPanel_ && !importNoteOnPanel_ && drawnAhead_ == DrawnAhead::kNone && !listStale_ &&
+          fonts_.Held() <= kKeptFaces) {
         ShowBand();
         return;
       }
@@ -1678,6 +1680,7 @@ void BookViewer::BeginSleep() noexcept {
       return;
     case SleepScreen::kCover:
       if (sleepDrawer_.BeginCover(shelf_.Bundle())) {
+        finder_.MakeRoomForScreen();
         phase_ = Phase::kSleepScreen;
         sleepStage_ = SleepStage::kDrawingCover;
         return;
@@ -1735,6 +1738,7 @@ SleepDrawer::Page BookViewer::SleepPage() noexcept {
 }
 
 void BookViewer::ShowPlainSleep() noexcept {
+  finder_.MakeRoomForScreen();
   sleepDrawer_.DrawPlain(SleepPage());
   ShowSleepScreen(SleepScreen::kPlain);
 }
@@ -1979,6 +1983,7 @@ void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept
 void BookViewer::DrawAndShowNote() noexcept {
   // The panel keeps none of the page before, including its pictures.
   pictures_->Clear();
+  finder_.MakeRoomForScreen();
   menuDrawer_.DrawNote(noteTitle_, noteText_, panel_, margin_);
   ShowDrawn();
 }
@@ -2336,6 +2341,7 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
                      : ": importing it is taking a while: the viewer shows the note that it is being imported");
   }
   pictures_->Clear();
+  finder_.MakeRoomForScreen();
   menuDrawer_.DrawNote(importTitle_, text, panel_, margin_);
   // When the viewer shows the note at once, before an import that may end
   // soon, it uses a fast refresh where the panel can, as for a page turn.
@@ -3172,6 +3178,7 @@ void BookViewer::ContentsStep(std::uint64_t until) noexcept {
 void BookViewer::ShowMenu() noexcept {
   // The panel keeps none of the page, including its pictures.
   pictures_->Clear();
+  finder_.MakeRoomForScreen();
   menu_.Draw(menuDrawer_, panel_, margin_);
   panel_.Show(GlyphPanel::Change::kTurn, press_);
   press_ = {};

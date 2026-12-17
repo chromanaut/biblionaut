@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,13 +15,17 @@
 #include "bundle_builder.h"
 #include "core/power.h"
 #include "epub/css.h"
+#include "epub/import_reason.h"
 #include "epub/segment.h"
 #include "font_image.h"
+#include "picture_books.h"
 #include "reader/battery_level.h"
 #include "reader/book_viewer.h"
 #include "reader/chapter_titles.h"
 #include "reader/menu_drawer.h"
+#include "reader/settings_file.h"
 #include "storage_fakes.h"
+#include "test_books.h"
 #include "viewer_fixture.h"
 
 // The lines that the book viewer draws above and below a page: the titles, the
@@ -38,6 +43,7 @@ using bn::test::BookParagraph;
 using bn::test::BookStyle;
 using bn::test::BookText;
 using bn::test::ImageFace;
+using bn::test::viewer::ChooseSleepScreen;
 using bn::test::viewer::Fixture;
 using bn::test::viewer::ImageWithDigits;
 using bn::test::viewer::kMargin;
@@ -45,6 +51,7 @@ using bn::test::viewer::kMono;
 using bn::test::viewer::kRegular;
 using bn::test::viewer::kSans;
 using bn::test::viewer::LongChapter;
+using bn::test::viewer::Refused;
 using bn::test::viewer::RunOf;
 using bn::test::viewer::Short;
 using bn::test::viewer::TestFace;
@@ -370,11 +377,9 @@ TEST(BookViewer, NumbersAPageThatBeginsInsideACountedPageAsThePageThatHoldsItsFi
   EXPECT_EQ(fixture.PicturesAt(kFootTop), second);
 }
 
-TEST(BookViewer, GivesUpCountingAChaptersPagesWhereTheImageCannotHoldAllItsFaces) {
-  // The serif, the sans and the monospace face in four styles each, at 20 and
-  // 30, and the fallback at each size: 26 faces. A chapter of five pages, each
-  // of them after a page break: plain, then the serif's four styles at 30, the
-  // sans's, the monospace face's, and the serif's four at 20.
+// The serif, the sans and the monospace face in four styles each, at 20 and 30,
+// and the fallback at each size: 26 faces.
+std::vector<std::uint8_t> ImageOfManyFaces() {
   std::vector<ImageFace> faces = TestFaces();
   for (const std::uint16_t size : {std::uint16_t{20}, std::uint16_t{30}}) {
     for (std::uint8_t style = 1; style < 4; ++style) {
@@ -382,6 +387,15 @@ TEST(BookViewer, GivesUpCountingAChaptersPagesWhereTheImageCannotHoldAllItsFaces
       faces.push_back(TestFace(kMono, style, size));
     }
   }
+  return bn::test::FontImageBytes(faces);
+}
+
+// A chapter of six pages in more faces than the image holds at once, each page
+// after a page break: plain, then the serif's four styles at 30, the sans's, the
+// monospace face's, and the serif's and the monospace face's four at 20. In a
+// book with a chapter that has not been imported, the sans's text is in the
+// serif, and the other faces are still too many.
+BookChapter ChapterInManyFaces() {
   const auto styled = [](bn::epub::CssFamilyClass family, std::uint16_t size) {
     BookBlock block;
     block.style.has = bn::epub::kBlockBreaking;
@@ -396,23 +410,24 @@ TEST(BookViewer, GivesUpCountingAChaptersPagesWhereTheImageCannotHoldAllItsFaces
     }
     return block;
   };
-  const std::vector<BookChapter> chapters = {
-      {.imported = true,
-       .blocks = {BookParagraph("xx"), styled(bn::epub::CssFamilyClass::kUnset, 0),
-                  styled(bn::epub::CssFamilyClass::kSans, 0), styled(bn::epub::CssFamilyClass::kMono, 0),
-                  styled(bn::epub::CssFamilyClass::kUnset, 667)}}};
+  return {.imported = true,
+          .blocks = {BookParagraph("xx"), styled(bn::epub::CssFamilyClass::kUnset, 0),
+                     styled(bn::epub::CssFamilyClass::kSans, 0), styled(bn::epub::CssFamilyClass::kMono, 0),
+                     styled(bn::epub::CssFamilyClass::kUnset, 667), styled(bn::epub::CssFamilyClass::kMono, 667)}};
+}
 
+TEST(BookViewer, GivesUpCountingAChaptersPagesWhereTheImageCannotHoldAllItsFaces) {
   // Down begins each page with at most eight faces held, so it holds every
   // face that a page uses.
   Fixture down;
-  down.image = bn::test::FontImageBytes(faces);
-  down.Book("book", chapters);
+  down.image = ImageOfManyFaces();
+  down.Book("book", {ChapterInManyFaces()});
   down.Start();
   down.Settle();
-  for (int page = 0; page < 4; ++page) {
+  for (int page = 0; page < 5; ++page) {
     down.Go(Button::kDown);
   }
-  EXPECT_EQ(down.Where(), "chapter 1 at 4+0");
+  EXPECT_EQ(down.Where(), "chapter 1 at 5+0");
   EXPECT_EQ(down.viewer->Setting().RunsNotHeld(), 0U);
 
   // The count holds every face that the chapter uses, more than the image
@@ -421,15 +436,142 @@ TEST(BookViewer, GivesUpCountingAChaptersPagesWhereTheImageCannotHoldAllItsFaces
   Fixture fixture;
   fixture.pageLines = true;
   fixture.drawAhead = true;
-  fixture.image = bn::test::FontImageBytes(faces);
-  fixture.Book("book", chapters);
+  fixture.image = ImageOfManyFaces();
+  fixture.Book("book", {ChapterInManyFaces()});
   fixture.Start();
   fixture.Settle();
   EXPECT_TRUE(fixture.Said(
       "book: chapter 1: its pages are not counted, since the fonts image could not hold all of its faces at once"))
       << fixture.AllLines();
-  EXPECT_TRUE(fixture.LinesThatBegin("book: chapter 1: 5 pages").empty()) << fixture.AllLines();
+  EXPECT_TRUE(fixture.LinesThatBegin("book: chapter 1: 6 pages").empty()) << fixture.AllLines();
   EXPECT_FALSE(fixture.viewer->Counting());
+}
+
+// Whether the viewer gave up counting a chapter, which leaves the image holding
+// every face it can.
+bool ImageIsFull(const Fixture& fixture) {
+  return fixture.Said("since the fonts image could not hold all of its faces at once");
+}
+
+// Where each glyph on the panel from row `top` down is, and its size, which
+// tells the faces of the test images apart.
+std::vector<std::array<std::int32_t, 4>> PlacedFrom(const Fixture& fixture, std::int32_t top) {
+  std::vector<std::array<std::int32_t, 4>> glyphs;
+  for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
+    if (placed.y >= top) {
+      glyphs.push_back({placed.x, placed.y, placed.width, placed.height});
+    }
+  }
+  return glyphs;
+}
+
+TEST(BookViewer, DrawsEachScreenInThePagesPlaceInItsOwnFacesWhereThePageLeftTheImageNoRoom) {
+  // The screens that take the page's place, each drawn once a book's first
+  // chapter has been counted: the menu, the note of a second chapter that was
+  // refused, the note that a second chapter is being prepared, and the plain
+  // page and the cover for sleep.
+  enum class Screen : std::uint8_t { kMenu, kNote, kImportNote, kPlainSleep, kCover };
+  const auto drawn = [](const BookChapter& first, Screen screen, bool full) {
+    Fixture fixture;
+    fixture.pageLines = true;
+    fixture.drawAhead = true;
+    fixture.image = ImageOfManyFaces();
+    switch (screen) {
+      case Screen::kMenu:
+      case Screen::kNote:
+      case Screen::kPlainSleep:
+        fixture.Book("book", {first, Refused(bn::epub::ImportReason::kNoMemory)});
+        break;
+      case Screen::kImportNote:
+        fixture.storage.Put(Fixture::EpubOf("book"), bn::test::Epub(bn::test::BookOfChapters(2, 5)));
+        fixture.Book("book", {first, {.imported = false, .blocks = {}}});
+        break;
+      case Screen::kCover:
+        EXPECT_TRUE(bn::test::PutPictureBook(
+            fixture.storage, Fixture::EpubOf("book"), Fixture::BundleOf("book"),
+            {{.name = "OEBPS/cover.png", .bytes = bn::test::viewer::LevelsPng(80, 40), .cover = true}}, {first}));
+        break;
+    }
+    ChooseSleepScreen(fixture,
+                      screen == Screen::kCover ? bn::reader::SleepScreen::kCover : bn::reader::SleepScreen::kPlain);
+    fixture.Start();
+    fixture.Settle();
+    EXPECT_EQ(ImageIsFull(fixture), full);
+    switch (screen) {
+      case Screen::kMenu:
+        fixture.Go(Button::kConfirm);
+        EXPECT_TRUE(fixture.viewer->MenuOpen());
+        break;
+      case Screen::kNote:
+        fixture.Go(Button::kRight);
+        EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+        break;
+      case Screen::kImportNote:
+        // Each reading of the clock advances it a tenth of a second, so the
+        // import soon takes longer than the viewer waits with its note.
+        fixture.clock.step = 100'000;
+        fixture.Press(Button::kRight);
+        for (int turn = 0; turn < 1000 && fixture.viewer->ImportTitle().empty(); ++turn) {
+          fixture.display.busy = false;
+          fixture.viewer->Tick();
+        }
+        EXPECT_EQ(fixture.viewer->ImportTitle(), "Preparing chapter 2 of 2") << fixture.AllLines();
+        break;
+      case Screen::kPlainSleep:
+      case Screen::kCover:
+        fixture.viewer->Sleep();
+        fixture.Settle();
+        EXPECT_TRUE(fixture.Said(screen == Screen::kCover ? "book: asleep, the screen shows the cover"
+                                                          : "book: asleep, the screen shows a plain page"))
+            << fixture.AllLines();
+        break;
+    }
+    return PlacedFrom(fixture, 0);
+  };
+  const BookChapter plain = {.imported = true, .blocks = {BookParagraph("xx")}};
+  for (const Screen screen : {Screen::kMenu, Screen::kNote, Screen::kImportNote, Screen::kPlainSleep, Screen::kCover}) {
+    const auto roomy = drawn(plain, screen, false);
+    EXPECT_FALSE(roomy.empty());
+    EXPECT_TRUE(drawn(ChapterInManyFaces(), screen, true) == roomy) << int{std::to_underlying(screen)};
+  }
+}
+
+TEST(BookViewer, DrawsTheBandInItsOwnFaceOverAPageThatLeftTheImageNoRoom) {
+  // The band over the last page of a book, which has no page after it to draw
+  // ahead, so that the list holds the page shown.
+  const auto drawn = [](const BookChapter& chapter, int pages, bool full) {
+    Fixture fixture;
+    fixture.pageLines = true;
+    fixture.drawAhead = true;
+    fixture.image = ImageOfManyFaces();
+    fixture.Book("book", {chapter});
+    ChooseSleepScreen(fixture, bn::reader::SleepScreen::kBand);
+    fixture.Start();
+    fixture.Settle();
+    for (int page = 1; page < pages; ++page) {
+      fixture.Go(Button::kDown);
+    }
+    fixture.viewer->Sleep();
+    fixture.Settle();
+    // Waking is a fresh start, at the page shown. The viewer draws that page,
+    // and then counts the chapter, which is what fills the image.
+    fixture.StartAgain();
+    EXPECT_EQ(fixture.Where(), "chapter 1 at " + std::to_string(pages - 1) + "+0");
+    EXPECT_EQ(ImageIsFull(fixture), full);
+    const auto page = PlacedFrom(fixture, 0);
+    fixture.viewer->Sleep();
+    fixture.Settle();
+    EXPECT_TRUE(fixture.Said("book: asleep, the screen shows a band over the page")) << fixture.AllLines();
+    // The page's text, in the upper half of the panel, stays as it was.
+    const auto asleep = PlacedFrom(fixture, 0);
+    const auto above = [](const std::array<std::int32_t, 4>& glyph) { return glyph[1] < 200; };
+    EXPECT_GT(std::ranges::count_if(page, above), 0);
+    EXPECT_TRUE(std::ranges::equal(page | std::views::filter(above), asleep | std::views::filter(above)));
+    return PlacedFrom(fixture, 200);
+  };
+  const auto roomy = drawn({.imported = true, .blocks = {BookParagraph("xx")}}, 1, false);
+  EXPECT_FALSE(roomy.empty());
+  EXPECT_TRUE(drawn(ChapterInManyFaces(), 6, true) == roomy);
 }
 
 TEST(BookViewer, IsNotIdleWhileItCountsTheChaptersPages) {

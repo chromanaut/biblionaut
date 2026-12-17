@@ -408,6 +408,40 @@ std::size_t FaceSetting::Give(const Which& which, bool& full) noexcept {
   return pick;
 }
 
+FaceSetting::FaceLine FaceSetting::LineIn(draw::FaceRole kind, std::uint8_t style, std::uint16_t size) noexcept {
+  for (Number& number : numbers_) {
+    number.taken = false;
+  }
+  const std::uint16_t step = NearestStep(std::uint64_t{size} * 1000);
+  draw::Face face = image_.Nearest(kind, style, step);
+  if (!face.Valid()) {
+    face = image_.Nearest(choices_.kind, style, step);
+  }
+  if (!face.Valid()) {
+    return {};
+  }
+  const Which which{.kind = face.Role(), .style = face.Style(), .size = face.Size()};
+  std::size_t number = NumberOf(which);
+  if (number == kMostFaces) {
+    bool full = false;
+    number = Give(which, full);
+  }
+  if (number == kMostFaces) {
+    // The image cannot hold the face, so the line is in the face of a book's
+    // unstyled text, and as high as that face's lines are.
+    ++runsNotHeld_;
+    number = OwnNumber(epub::SegmentBlock{});
+    face = measure_.FaceOf(static_cast<std::uint16_t>(number));
+    if (!face.Valid()) {
+      return {};
+    }
+  }
+  const std::int32_t over = std::int32_t{face.LineHeight()} - (std::int32_t{face.Ascent()} + face.Descent());
+  return {.style = Take(number),
+          .lineHeight = std::max<std::uint16_t>(face.LineHeight(), 1),
+          .baseline = static_cast<std::int16_t>(face.Ascent() + std::max<std::int32_t>(over, 0) / 2)};
+}
+
 std::uint16_t FaceSetting::Take(std::size_t number) noexcept {
   ++clock_;
   numbers_[number].taken = true;

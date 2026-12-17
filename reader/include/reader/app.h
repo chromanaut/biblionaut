@@ -45,6 +45,9 @@ struct Services {
   core::Power& power;
   // The front light (core/light.h); null on a device without one.
   core::Light* light = nullptr;
+  // Whether the device has a row of four buttons below the page
+  // (hw::HasButtonRow()), which a menu labels.
+  bool buttonRow = false;
   // Why this run began; Start() sends it at the head of the stream.
   core::StartCause startCause = core::StartCause::kUnknown;
   // What the hardware reports of the start beyond its cause

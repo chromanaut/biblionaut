@@ -90,14 +90,27 @@ void PatternViewer::Start() noexcept {
 }
 
 void PatternViewer::OnInput(const core::InputEvent& event) noexcept {
-  if (event.kind != core::InputEventKind::kPress) {
-    return;
+  if (event.kind == core::InputEventKind::kPress) {
+    buttonPresses.Add();
   }
-  buttonPresses.Add();
   if (state_ != State::kReady || sleepAsked_ || closeAsked_) {
     return;
   }
-  switch (event.button) {
+  const auto input = menu_.Take(event);
+  if (!input.button && !input.restore) {
+    return;
+  }
+  // Back in the title bar restores the picture with a half refresh.
+  const core::Button button = input.button.value_or(core::Button::kConfirm);
+  if (core::IsFinger(event.kind)) {
+    buttonPresses.Add();
+  }
+  if ((input.restore || button == core::Button::kConfirm) && !request_.redraw) {
+    // A pending full refresh does everything a half one would.
+    request_.redraw = true;
+    request_.redrawMode = core::RefreshMode::kHalf;
+  }
+  switch (button) {
     case core::Button::kDown:
     case core::Button::kRight:
       ++request_.steps;
@@ -107,11 +120,6 @@ void PatternViewer::OnInput(const core::InputEvent& event) noexcept {
       --request_.steps;
       break;
     case core::Button::kConfirm:
-      // A pending full refresh does everything a half one would.
-      if (!request_.redraw) {
-        request_.redrawMode = core::RefreshMode::kHalf;
-      }
-      request_.redraw = true;
       break;
     case core::Button::kBack:
       request_.redraw = true;
@@ -123,13 +131,18 @@ void PatternViewer::OnInput(const core::InputEvent& event) noexcept {
   if (!request_.waiting) {
     request_.waiting = true;
     request_.pressedAtUs = event.timeUs;
-    request_.button = event.button;
+    request_.button = button;
   }
 }
 
 void PatternViewer::Turn() noexcept {
   if (state_ != State::kReady || sleepAsked_ || closeAsked_) {
     return;
+  }
+  // The power check can turn the page while the menu is up.
+  if (menu_.Close() && !request_.redraw) {
+    request_.redraw = true;
+    request_.redrawMode = core::RefreshMode::kHalf;
   }
   ++request_.steps;
   request_.waiting = true;
@@ -186,6 +199,12 @@ void PatternViewer::Tick() noexcept {
     Act(std::exchange(request_, Request{}));
     return;
   }
+  if (menu_.Open()) {
+    if (menu_.Requested() && !menu_.Show(display_)) {
+      Fail();
+    }
+    return;
+  }
   // Nothing is waiting: have the panel write ahead the picture that Down would
   // request, while it holds this one, and again once it has finished with it,
   // since switching the voltages off may have changed the planes.
@@ -208,6 +227,9 @@ bool PatternViewer::Idle() const noexcept {
   }
   if (display_.Busy() || sleepAsked_ || closeAsked_ || request_.waiting) {
     return false;
+  }
+  if (menu_.Open()) {
+    return !menu_.Requested();
   }
   return display_.Holding() ? preparedHolding_ : preparedAtRest_;
 }

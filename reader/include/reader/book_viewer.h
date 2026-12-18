@@ -529,7 +529,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
 
   void Start() noexcept override;
   void OnInput(const core::InputEvent& event) noexcept override;
-  bool TakesTouches() const noexcept override { return true; }
   void Tick() noexcept override;
   void Sleep() noexcept override;
   bool Resting() const noexcept override { return state_ == State::kAsleep || state_ == State::kFailed; }

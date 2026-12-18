@@ -51,12 +51,8 @@ Action ActionOf(const core::InputEvent& event) noexcept {
   return Action::kNone;
 }
 
-Action PageTouchAction(std::uint16_t across, std::uint16_t down) noexcept {
+Action PageTouchAction(std::uint16_t across) noexcept {
   constexpr std::uint16_t kThird = 333;
-  constexpr std::uint16_t kTwoThirds = 667;
-  if (across >= kThird && across < kTwoThirds && down >= kThird && down < kTwoThirds) {
-    return Action::kMenu;
-  }
   return across < kThird ? Action::kPrevious : Action::kNext;
 }
 
@@ -70,23 +66,6 @@ bool SwipedDown(std::uint16_t fromAcross, std::uint16_t fromDown, std::uint16_t 
   const int slidDown = down - fromDown;
   const int slidAcross = across > fromAcross ? across - fromAcross : fromAcross - across;
   return slidDown >= choices.length && slidDown > slidAcross;
-}
-
-core::Button TouchButton(std::uint16_t across, std::uint16_t down) noexcept {
-  switch (PageTouchAction(across, down)) {
-    case Action::kMenu:
-      return core::Button::kConfirm;
-    case Action::kPrevious:
-      return core::Button::kUp;
-    case Action::kNone:
-    case Action::kNext:
-    case Action::kNextChapter:
-    case Action::kPreviousChapter:
-    case Action::kSelect:
-    case Action::kBack:
-      break;
-  }
-  return core::Button::kDown;
 }
 
 }  // namespace bn::reader

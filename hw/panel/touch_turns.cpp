@@ -13,13 +13,6 @@ constexpr unsigned kFresh = 0x80U;
 constexpr unsigned kKey = 0x10U;
 constexpr unsigned kPointCount = 0x0FU;
 constexpr std::uint32_t kWhole = 1000;
-// A touch on the left third of the page, in reading orientation, turns back.
-constexpr std::uint16_t kBackUnder = 333;
-// The band across the top of the page that sets the light, and the one
-// across the bottom that stands for Confirm.
-constexpr std::uint16_t kLightBandUnder = 80;
-constexpr std::uint16_t kConfirmBandFrom = 920;
-
 // `value` in thousandths of `max`, clamped to the edge for anything beyond it.
 std::uint16_t Thousandths(std::uint16_t value, std::uint16_t max) noexcept {
   if (max == 0) {
@@ -63,48 +56,6 @@ PagePlace PlaceOnPage(std::uint16_t x, std::uint16_t y, const TouchFrame& frame)
     place.down = static_cast<std::uint16_t>(kWhole - place.down);
   }
   return place;
-}
-
-core::Button TouchTurn(PagePlace place) noexcept {
-  return place.across < kBackUnder ? core::Button::kUp : core::Button::kDown;
-}
-
-bool OnLightBand(PagePlace place) noexcept { return place.down < kLightBandUnder; }
-
-bool OnConfirmBand(PagePlace place) noexcept { return place.down >= kConfirmBandFrom; }
-
-std::uint16_t LightAcross(std::uint16_t across) noexcept {
-  const std::uint32_t at = std::min<std::uint32_t>(across, kWhole);
-  return static_cast<std::uint16_t>((at * at) / kWhole);
-}
-
-std::optional<std::uint16_t> TouchFinger::Down(PagePlace place) noexcept {
-  if (kind_ == Kind::kUp) {
-    // Where the finger lands decides its role for as long as it is down.
-    if (OnLightBand(place)) {
-      kind_ = Kind::kLight;
-      light_ = LightAcross(place.across);
-      return light_;
-    }
-    kind_ = Kind::kButton;
-    button_ = OnConfirmBand(place) ? core::Button::kConfirm : TouchTurn(place);
-    return std::nullopt;
-  }
-  if (kind_ == Kind::kLight) {
-    const std::uint16_t light = LightAcross(place.across);
-    if (light != light_) {
-      light_ = light;
-      return light_;
-    }
-  }
-  return std::nullopt;
-}
-
-std::optional<core::Button> TouchFinger::Held() const noexcept {
-  if (kind_ == Kind::kButton) {
-    return button_;
-  }
-  return std::nullopt;
 }
 
 std::optional<core::InputEvent> TouchTrail::Down(PagePlace place, std::uint64_t timeUs) noexcept {

@@ -583,6 +583,44 @@ TEST(TextViewer, TurnsToTheNextPageAndBackThroughThePagesShown) {
   EXPECT_EQ(fixture.LastLine().rfind("text: page 1, ", 0), 0U) << fixture.LastLine();
 }
 
+TEST(TextViewer, SwipesForSizeAndTypefaceAndClosesWithBackWithoutChangingThePage) {
+  Fixture fixture;
+  fixture.display.Resize({.width = 300, .height = 200});
+  fixture.display.turn = PanelTurn::kClockwise;
+  fixture.Text(ManyWords(80));
+  fixture.Start();
+  fixture.Settle();
+  const auto touch = [&](std::uint16_t across, std::uint16_t down, InputEventKind kind = InputEventKind::kTouch) {
+    fixture.viewer->OnInput({.timeUs = fixture.clock.now, .kind = kind, .across = across, .down = down});
+  };
+  touch(500, 500);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Page(), 1U);
+  const auto open = [&] {
+    touch(500, 30);
+    touch(500, 160, InputEventKind::kTouchMove);
+    touch(500, 280, InputEventKind::kTouchLift);
+    fixture.Settle();
+  };
+  const auto page = fixture.display.shown;
+  open();
+  EXPECT_NE(fixture.display.shown, page);
+  touch(990, 20);
+  fixture.Settle();
+  EXPECT_EQ(fixture.display.shown, page);
+  EXPECT_EQ(fixture.viewer->Size(), 30);
+  open();
+  touch(500, 160);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+  EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSerif);
+  open();
+  touch(500, 280);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
+  EXPECT_EQ(fixture.viewer->Page(), 1U);
+}
+
 TEST(TextViewer, ChangesTheSizeAndTheFaceFromThePageShown) {
   Fixture fixture;
   fixture.display.Resize({.width = 300, .height = 200});

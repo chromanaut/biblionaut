@@ -16,7 +16,7 @@ On an X4 or an X3:
 
 The T5's two buttons act as Right and Left ([The T5](t5.md)).
 The X4 and the X3 have Back, Confirm, Left and Right in a row below the page, where a menu says what each does (`hw::HasButtonRow()`, passed to the reader as `Services::buttonRow`).
-On the T5 and the PaperS3, whose touch panels report where a finger lands, a touch on a page of a book produces an action by where it lands (`reader::PageTouchAction()`, [The book viewer](book-viewer.md)), a finger that slides down from the top of the page opens the menu (`reader::SwipedDown()`), and a touch in a menu acts on what it lands on (below).
+On the T5, PaperS3 and Metalio E-Ink 4 Plus, whose touch panels report where a finger lands, a touch on a page of a book produces an action by where it lands (`reader::PageTouchAction()`, [The book viewer](book-viewer.md)), a finger that slides down from the top of the page opens the menu (`reader::SwipedDown()`), and a touch in a menu acts on what it lands on (below).
 The menu drawer also draws a page of controls, which the actions and a finger set ([Controls](controls.md)).
 The Power button belongs to the application and produces no action for a screen.
 An action is the press of its button: releasing or holding a button produces no action.
@@ -55,7 +55,7 @@ So the screen builds a list when the menu or its drawer requests it, from what t
 A device with buttons and a touch screen has both, and a tap leaves the mark where a press can go on from it.
 A tap names the list it was drawn for, and a tap on a list other than the one shown does nothing.
 The screen may not yet have drawn the list that a press or an earlier tap opened, and the tap was on what the panel still showed.
-On the T5 and the PaperS3, the book viewer's menu passes each touch on it to `Tap()` ([The book viewer's menu](book-menu.md)).
+On the T5, PaperS3 and Metalio E-Ink 4 Plus, the book viewer's menu passes each touch on it to `Tap()` ([The book viewer's menu](book-menu.md)).
 
 - **An opened list** puts its mark on the option in force, if it has one, and otherwise on its first item.
 - **Choosing** an option or an action is up to the screen, which decides whether the menu stays on the list, goes up a list, or closes.

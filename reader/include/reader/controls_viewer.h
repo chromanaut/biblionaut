@@ -84,7 +84,6 @@ class ControlsViewer final : public Screen {
   void Sleep() noexcept override;
   bool Resting() const noexcept override { return state_ == State::kAsleep || state_ == State::kFailed; }
   bool WorkWaiting() const noexcept override;
-  bool TakesTouches() const noexcept override { return true; }
 
   State CurrentState() const noexcept { return state_; }
   // The sliders, as the buttons and the finger have left them.

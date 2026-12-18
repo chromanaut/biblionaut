@@ -9,6 +9,7 @@
 #include "core/clock.h"
 #include "core/display.h"
 #include "core/input.h"
+#include "reader/viewer_menu.h"
 
 namespace bn::reader {
 
@@ -55,7 +56,7 @@ class PatternViewer {
 
   // Sets the panel up and shows the first picture.
   void Start() noexcept;
-  // Handles a button event. Only presses matter.
+  // Handles button presses and touch events, including the refresh menu.
   void OnInput(const core::InputEvent& event) noexcept;
   // Turns to the next picture, as a press of Down does. It counts as no
   // press, and the trace records no time from a press to the refresh.
@@ -132,6 +133,7 @@ class PatternViewer {
   static constexpr std::size_t kBandBytes = 8000;
   static constexpr std::size_t kBandRows = 80;
 
+  ViewerMenu menu_{ViewerMenu::Kind::kRefresh};
   core::Display& display_;
   core::Clock& clock_;
 

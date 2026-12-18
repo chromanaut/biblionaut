@@ -7,15 +7,9 @@
 
 #include "core/input.h"
 
-// Page turns from a touch panel. This file parses a GT911's report as
-// Goodix's programming guide lays it out, places a point on the page in
-// reading orientation, decides which way a touch there turns the page, and
-// tracks a finger from where it lands until it lifts. The T5's and the
-// PaperS3's inputs parse their reports and place a touch on the page with
-// these, and queue the events of a finger that TouchTrail returns
-// (core::InputEventKind::kTouch, hw/t5/input.cpp). The Metalio E-Ink 4
-// Plus's input still counts a touch as one of its buttons, held while the
-// finger is down (TouchFinger).
+// The T5 and PaperS3 parse GT911 reports here. They and the Metalio
+// place a finger on the page in reading orientation and queue the events
+// TouchTrail returns. The screen decides what each touch does.
 
 namespace bn::hw {
 
@@ -58,59 +52,6 @@ struct PagePlace {
 };
 
 PagePlace PlaceOnPage(std::uint16_t x, std::uint16_t y, const TouchFrame& frame) noexcept;
-
-// The button that a touch at `place` stands for: Up (the previous page) on
-// the left third of the page, and Down (the next page) on the rest.
-core::Button TouchTurn(PagePlace place) noexcept;
-
-// Whether a touch that begins at `place` is on the band across the top of
-// the page (its top 80 thousandths), which sets the light and turns no page.
-bool OnLightBand(PagePlace place) noexcept;
-
-// Whether a touch that begins at `place` is on the band across the bottom
-// of the page (its bottom 80 thousandths), which stands for Confirm and
-// turns no page: in the book viewer, the menu.
-bool OnConfirmBand(PagePlace place) noexcept;
-
-// The light that a touch at `across` on the band requests, in thousandths of
-// its full current: none at the left edge, all of it at the right, and on a
-// curve between (the square of `across`), so that the dim end, where the eye
-// distinguishes more levels, occupies more of the band.
-std::uint16_t LightAcross(std::uint16_t across) noexcept;
-
-// A finger on the page, tracked from one report to the next. Where it lands
-// decides its role for as long as it stays down. If it lands on the band
-// across the top (OnLightBand()), it sets the light as it slides along the
-// band and holds no button. If it lands on the band across the bottom
-// (OnConfirmBand()), it holds Confirm. Anywhere else, it holds the button
-// that TouchTurn() returns.
-//
-// Not for use from two tasks at once.
-class TouchFinger {
- public:
-  // Reports that the finger is down at `place`. For a finger on the light's
-  // band, returns the light it requests there (LightAcross()) if that
-  // differs from what it last requested. So a finger sets the light where it
-  // lands on the band, and again as it slides, at each place that requests a
-  // different light.
-  [[nodiscard]] std::optional<std::uint16_t> Down(PagePlace place) noexcept;
-
-  // Reports that the finger has lifted, or should be treated as lifted.
-  void Lift() noexcept { kind_ = Kind::kUp; }
-
-  // Whether it is down.
-  bool IsDown() const noexcept { return kind_ != Kind::kUp; }
-
-  // The button it holds down: none while it is up, or on the light's band.
-  std::optional<core::Button> Held() const noexcept;
-
- private:
-  enum class Kind : std::uint8_t { kUp, kButton, kLight };
-
-  Kind kind_ = Kind::kUp;
-  core::Button button_ = core::Button::kDown;
-  std::uint16_t light_ = 0;  // What it last requested on the light's band.
-};
 
 // A finger on a panel that reports where it is, tracked from one report to
 // the next, as the events that a port queues for it: a touch where it lands,

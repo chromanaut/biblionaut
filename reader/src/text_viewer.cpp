@@ -172,10 +172,18 @@ void TextViewer::TourOn() noexcept {
 }
 
 void TextViewer::OnInput(const core::InputEvent& event) noexcept {
-  if (state_ != State::kReady || sleepAsked_ || event.kind != core::InputEventKind::kPress) {
+  if (state_ != State::kReady || sleepAsked_) {
     return;
   }
-  switch (event.button) {
+  const auto input = menu_.Take(event);
+  if (input.restore) {
+    pageWanted_ = true;  // Also restore the page if there is only one size or face.
+  }
+  if (!input.button) {
+    return;
+  }
+  const core::Button button = *input.button;
+  switch (button) {
     case core::Button::kDown:
     case core::Button::kRight:
       asked_ = Asked::kNext;
@@ -259,7 +267,7 @@ bool TextViewer::WorkWaiting() const noexcept {
     case Phase::kSetting:
       return true;
     case Phase::kIdle:
-      return pageWanted_ || asked_ != Asked::kNothing;
+      return pageWanted_ || asked_ != Asked::kNothing || menu_.Requested();
     case Phase::kShowing:
       return panel_.WorkWaiting();
   }
@@ -290,6 +298,8 @@ void TextViewer::Tick() noexcept {
       }
       if (TakeAsked()) {
         BeginPage();
+      } else if (menu_.Requested() && !menu_.Show(display_)) {
+        Fail();
       }
       return;
 

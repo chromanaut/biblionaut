@@ -334,7 +334,7 @@ TEST(BookViewer, HandlesEveryPressInTheMenuInOrderAndShowsTheMenuOnceAfterThem) 
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
 }
 
-TEST(BookViewer, TurnsAPageOrOpensTheMenuWhereATouchLandsOnThePage) {
+TEST(BookViewer, TurnsAPageWhereATouchLandsAndOpensTheMenuWithASwipe) {
   Fixture fixture;
   fixture.Book("book", {Short(12)});
   fixture.Start();
@@ -351,7 +351,7 @@ TEST(BookViewer, TurnsAPageOrOpensTheMenuWhereATouchLandsOnThePage) {
   fixture.Touch(100, 500);  // The left third: the page before.
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
-  fixture.Touch(500, 900);  // The middle third across, but below the middle: the next page.
+  fixture.Touch(500, 500);  // The middle of the page is also next.
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
   // The top left corner: on the top edge, a touch acts once the finger lifts.
@@ -359,7 +359,7 @@ TEST(BookViewer, TurnsAPageOrOpensTheMenuWhereATouchLandsOnThePage) {
   fixture.Touch(0, 0, InputEventKind::kTouchLift);
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
-  fixture.Touch(500, 500);  // The middle: the menu, drawn for touch.
+  fixture.SwipeDown();
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.back);
@@ -414,9 +414,9 @@ TEST(BookViewer, TakesAFingerOnTheTopEdgeThatDoesNotSwipeDownAsATouchWhereItLand
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_FALSE(fixture.viewer->MenuOpen());
   // A finger whose lift the panel never reported is a touch when the next
-  // one lands: the next page, and then the menu from the middle.
+  // one lands: the next page, and then the menu from a swipe.
   fixture.Touch(900, 20);
-  fixture.Touch(500, 500);
+  fixture.SwipeDown();
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
   EXPECT_TRUE(fixture.viewer->MenuOpen());
@@ -466,8 +466,8 @@ TEST(BookViewer, ChoosesWhatATouchLandsOnInTheMenuThePanelShows) {
   fixture.Book("book", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  // The middle of the page opens the menu.
-  fixture.Touch(500, 500);
+  // A swipe from the top opens the menu.
+  fixture.SwipeDown();
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   // A touch on the second item opens the list of sleep screens. A touch made
@@ -641,7 +641,7 @@ TEST(BookViewer, SetsTheSizeWhereAFingerLeavesItsSliderAndATypefaceAtEachTouch) 
   fixture.Book("book", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  fixture.Touch(500, 500);
+  fixture.SwipeDown();
   fixture.Settle();
   fixture.TouchItem(0);
   fixture.Settle();

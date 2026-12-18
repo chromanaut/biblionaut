@@ -32,8 +32,8 @@ A finger that lands on an option's row marks the option and goes on to its next 
 A finger that lands on Back in the title bar leaves the page.
 Before a track's start the value is 0, and past its end it is the slider's most, so a finger need not stop exactly at either end.
 
-The touch panels of the T5 and the PaperS3 report a finger's landing, its moves and its lift ([The buttons and touch](t5.md#the-buttons-and-touch)).
-A screen receives them only if it takes touches (`Screen::TakesTouches()`); a screen that reads buttons receives a touch as a button and nothing of the moves or the lift.
+The touch panels of the T5, PaperS3 and Metalio E-Ink 4 Plus report a finger's landing, its moves and its lift ([The buttons and touch](t5.md#the-buttons-and-touch)).
+The application passes these events to the active screen.
 
 ## How the page is drawn
 

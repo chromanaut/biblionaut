@@ -33,8 +33,8 @@
 // does, and a tap on Previous or Next at the foot of a long list moves the
 // mark to the first item of the page before or after the one shown. A
 // device with buttons and a touch screen has both. The book viewer
-// passes Tap() each touch in its menu on the T5 and the PaperS3, whose
-// touch panels report where a finger lands (reader/book_viewer.h).
+// passes Tap() each touch in its menu on the T5, PaperS3 and Metalio
+// (reader/book_viewer.h).
 //
 // An opened list puts its mark on the option in force, if it has one, and
 // otherwise on its first item. Choosing is up to the screen, which decides

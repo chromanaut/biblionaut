@@ -432,6 +432,40 @@ TEST(DrawingViewer, OnATourSkipsFilesItCannotShowAndContinues) {
   EXPECT_EQ(lines[10], "drawings: the tour is over, 4 shown");
 }
 
+TEST(DrawingViewer, AnEdgeTapTurnsOnceAndASwipeOffersBothRefreshesWithoutChangingTheDrawing) {
+  Fixture fixture;
+  fixture.display.Resize({.width = 200, .height = 300});
+  fixture.Put("1.svg", Svg(40, 24, ""));
+  fixture.Put("2.svg", Svg(40, 24, "<rect width='16' height='24'/>"));
+  fixture.Start();
+  fixture.Settle();
+  const auto touch = [&](std::uint16_t down, InputEventKind kind = InputEventKind::kTouch) {
+    fixture.viewer->OnInput({.timeUs = fixture.clock.now, .kind = kind, .across = 500, .down = down});
+  };
+  touch(10);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Current(), 0U);
+  touch(20, InputEventKind::kTouchLift);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Current(), 1U);
+  const auto drawing = fixture.display.shown;
+  const auto refresh = [&](std::uint16_t down) {
+    touch(30);
+    touch(300, InputEventKind::kTouchLift);
+    touch(160);  // Too early to select a row.
+    fixture.Settle();
+    EXPECT_NE(fixture.display.shown, drawing);
+    touch(down);
+    fixture.Settle();
+    EXPECT_EQ(fixture.display.shown, drawing);
+    EXPECT_EQ(fixture.viewer->Current(), 1U);
+  };
+  refresh(160);
+  EXPECT_EQ(fixture.Refreshes().back(), bn::core::RefreshMode::kHalf);
+  refresh(280);
+  EXPECT_EQ(fixture.Refreshes().back(), bn::core::RefreshMode::kFull);
+}
+
 TEST(DrawingViewer, StepsWithEachDirectionButtonWrappingAroundAndRedrawsWithConfirmAndBack) {
   Fixture fixture;
   for (const char* name : {"1.svg", "2.svg", "3.svg"}) {

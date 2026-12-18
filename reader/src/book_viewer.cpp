@@ -624,7 +624,7 @@ void BookViewer::TakeWaiting() noexcept {
     Action action = oldest.action;
     if (oldest.touch) {
       if (!oldest.swipe) {
-        action = PageTouchAction(oldest.across, oldest.down);
+        action = PageTouchAction(oldest.across);
       }
       LogTouch(stream_, oldest, "on the page", ActionName(action));
     }

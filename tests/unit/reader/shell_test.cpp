@@ -50,7 +50,6 @@ TEST(Shell, GivesTheBookViewerThePanelAndWhateverTheApplicationSendsTheScreen) {
               bn::epub::kBudgetWithoutPsram);
   EXPECT_EQ(shell.Book().Margin(), kMargin);
   EXPECT_EQ(shell.WantsLightSleep(), shell.Book().WantsLightSleep());
-  EXPECT_EQ(shell.TakesTouches(), shell.Book().TakesTouches());
 
   shell.Start();
   EXPECT_EQ(shell.Book().CurrentState(), BookViewer::State::kReady);

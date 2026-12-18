@@ -40,10 +40,9 @@ The touch panel reports where a finger lands, and the screen decides what a touc
 When a finger lands, the input queues a touch event with the place on the page, in thousandths of the way across and down (`core::InputEventKind::kTouch`).
 As the finger slides, it queues move events, and when the finger lifts, a lift event, as the T5's input does ([The buttons and touch](t5.md#the-buttons-and-touch)).
 A finger counts as lifted when a report shows no finger on the panel, or when no report has come for 100 ms.
-In the book viewer, a finger that slides turns no page and chooses nothing more; on a page of controls, a slider follows it ([Controls](controls.md)).
-A screen that reads buttons, such as the test pattern, receives a touch as a button, as on the T5 ([The buttons and touch](t5.md#the-buttons-and-touch)).
-In the book viewer, a touch on the middle of the page opens the menu, a touch on the rest of the left third shows the page before, and a touch anywhere else shows the next page; in the menu, a touch chooses what it lands on ([The book viewer](book-viewer.md)).
-A finger that slides down from the top edge of the page also opens the menu, and a touch on that edge acts when the finger lifts.
+Tap the left third to go back a page and anywhere else, including the middle, to go forward.
+Swipe down from the top edge to open the [book menu](book-viewer.md), tap the item you want or Back, and drag [sliders](controls.md) to change their values.
+The [test pattern](panel-and-buttons.md), [drawings](drawing-viewer.md) and [text viewer](text-viewer.md) use the same swipe for their own actions.
 
 The PaperS3 is read in portrait, with the USB socket on the bottom edge.
 The touch panel reports in that orientation, x across the page up to 540 and y down it up to 960, so the firmware neither swaps nor flips its axes.

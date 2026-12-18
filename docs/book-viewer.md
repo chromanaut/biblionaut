@@ -56,15 +56,14 @@ On an X4 or an X3:
 A button acts when it is pressed; holding it or releasing it does nothing more.
 The T5's two buttons act as Right and Left.
 
-On the T5 and the PaperS3, whose touch panels report where a finger lands, a touch on a page acts by where it lands (`reader::PageTouchAction()`), and the viewer ignores the finger's moves and its lift, except on the page's top edge (below):
+On the T5, PaperS3 and Metalio E-Ink 4 Plus, a tap turns the page according to where the finger lands (`reader::PageTouchAction()`).
 
 | Where | Action |
 |---|---|
-| The middle of the page: its middle third across and down | Opens the menu |
-| The rest of the left third | Shows the page before |
-| Anywhere else | Shows the next page |
+| The left third | Shows the page before |
+| Anywhere else, including the middle | Shows the next page |
 
-A finger that slides down from the top edge of a page opens the menu, as the T5 and the PaperS3 have no button for it.
+Swipe down from the top edge of the page to open the menu.
 The top edge is the top tenth of the page (`reader::kSwipeEdge`).
 A touch that lands there waits until the finger has slid down a tenth of the page (`reader::kSwipeLength`), further down than across, and then opens the menu before the finger lifts; the finger's further moves and its lift do nothing more.
 If the finger lifts first, the touch acts by where it landed, as a touch anywhere else does, but only once the finger lifts.
@@ -74,7 +73,7 @@ A touch anywhere else on the page still acts as the finger lands, so a page turn
 In the menu, a touch acts on what it lands on: an item, Back in the title bar, or Previous or Next at the foot of a long list ([Actions and menus](menus.md)).
 Once a touch has come, the viewer draws the menu for a touch screen, with Back in its title bar, and with no mark until a button is pressed.
 A touch acts on the menu that the panel shows: while presses before it have changed the menu, it waits until the panel shows the menu again.
-The viewer logs each touch, where it landed in thousandths of the page across and down, and what it meant there: `book: a touch at 500/500 on the page: menu`, or `book: a touch at 990/20 in the menu: back` (an item, with its number from 1; back; previous items; next items; or nothing).
+The viewer logs each touch, where it landed in thousandths of the page across and down, and what it meant there: `book: a touch at 500/500 on the page: next`, or `book: a touch at 990/20 in the menu: back` (an item, with its number from 1; back; previous items; next items; or nothing).
 It logs a swipe the same way, from where the finger landed: `book: a swipe down from 500/30 on the page: menu`.
 A swipe that reaches the menu after earlier presses have opened it does nothing, since the menu it asks for is already open: `book: a swipe down from 990/20 in the menu: nothing`.
 So a second swipe made before the panel shows the menu does not land on Back and close the menu again.
@@ -862,7 +861,7 @@ The tests of the menu check that:
 - where a chosen entry's chapter and every chapter after it have nothing to show, the viewer shows the page shown before the menu again, at the size chosen in the menu, also after presses that cancel each other out on the way, and after one that cancels a chapter's import;
 - when the card fails on the way to a chosen entry's page, the viewer shows a note, and closing the menu on it opens the book where it was left;
 - when the panel fails to show a chosen entry's page, the next press shows that page;
-- a touch on a page shows the next page, the page before or the menu by where it lands, and the menu that a touch opens has Back;
+- a tap turns the page, including a tap in the middle, and the menu opened by a swipe has Back;
 - a finger that slides down from the top edge of a page opens the menu once it has slid far enough, before it lifts, and its further moves and its lift do nothing more;
 - a finger on the top edge that lifts before it swipes, or slides further across than down, acts by where it landed once it lifts, and one whose lift never came acts when the next finger lands;
 - a second swipe that reaches the menu that the first opened does nothing, even one that begins where Back stands;
@@ -940,9 +939,9 @@ Those runs leave out the lines above and below each page (`BN_BOOK_LINES=off`), 
 One run shows the lines: its first page has as many lines as `bn-pages` puts on a page as high as the lines leave, and the line above it has ink, all of it below the margin.
 The ink in each picture that the simulated panel saves, added up, is the ink that `bn-font info` reports for every character that `bn-pages` prints for that page, in the regular or the bold as its block is, plus a hyphen for each line that ends with one, and nothing else.
 A heading stands in the middle, a justified paragraph reaches the right margin on every line but its last, and a paragraph with a margin and an indent begins where they put it.
-On a simulated T5, with a copy of the card, the viewer logs four touches as landing where the test put them and meaning what they mean there: the next page, the page before, the menu, and Back in the menu, which closes it.
-That menu has five items, because a T5 has a front light and its menu lists Light.
-A drag down from the top of the page then opens the menu again, and the viewer logs it as a swipe, and Back closes the menu again.
+On a simulated T5, taps on the right and in the middle both turn forward and a tap on the left after each turns back.
+A drag down from the top opens the menu, which has five items because the T5 has a front light.
+A tap on Back closes it.
 Choosing an entry of the contents that points to an id in the first chapter, and then one that points to the third document, shows the pages that `bn-pages contents` prints for those entries.
 Choosing the book again from the Books list opens it where it was left; the next run, with nothing pressed, opens it there; and after Down twice and Power at once, the run woken from sleep opens it at the page last shown before the sleep.
 The test also writes a book of one picture, a PNG of the panel's four grays standing in the middle of its page, and its EPUB; `bn-bundle` makes and imports the book, and the test puts its EPUB in the books folder and the bundle where `bn-bundle card-path` says.

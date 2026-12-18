@@ -156,7 +156,7 @@ TEST(BookViewer, GoesToAnEntryOfTheContentsAtATap) {
   BookWithContents(fixture);
   fixture.Start();
   fixture.Settle();
-  fixture.Touch(500, 500);
+  fixture.SwipeDown();
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   fixture.TouchItem(0);

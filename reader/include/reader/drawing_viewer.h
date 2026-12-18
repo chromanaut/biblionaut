@@ -24,6 +24,7 @@
 #include "draw/svg_render.h"
 #include "reader/card_paths.h"
 #include "reader/screen.h"
+#include "reader/viewer_menu.h"
 
 namespace bn::reader {
 
@@ -380,6 +381,7 @@ class DrawingViewer final : public Screen {
   void Fail() noexcept;
   void CloseFile() noexcept;
 
+  ViewerMenu menu_{ViewerMenu::Kind::kRefresh};
   core::Display& display_;
   core::Clock& clock_;
   core::Storage& storage_;

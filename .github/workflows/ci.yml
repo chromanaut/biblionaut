@@ -439,6 +439,14 @@ jobs:
       - name: Install ESP-IDF
         run: tools/setup-idf.sh
 
+      - name: Install the assembler for the Eegoread touch controller
+        if: matrix.board == 'eegoreada4'
+        run: |
+          if [[ ! -x /usr/lib/llvm-18/bin/llvm-mc || ! -x /usr/lib/llvm-18/bin/llvm-objcopy ]]; then
+            sudo apt-get install -y --no-install-recommends llvm-18
+          fi
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+
       - name: Build
         env:
           OPTIONS: ${{ matrix.options }}
@@ -489,6 +497,10 @@ jobs:
       # with the real one, for each board's processor.
       - name: Sizes measured with this compiler
         run: tools/measure-size.py --build "$BUILD" layout::ChapterPager layout/src/chapter_pager.cpp
+
+      - name: Build the Eegoread book viewer
+        if: matrix.board == 'eegoreada4'
+        run: tools/idf --board eegoreada4 -DBN_BOOK_VIEWER=ON build
 
       # Saved for later runs if this one downloaded anything (the key is the
       # files' own hash), whether or not the job passed.

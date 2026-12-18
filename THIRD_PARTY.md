@@ -347,6 +347,13 @@ Before a new dependency lands, add an entry for it here, and check its license a
   The code in `hw/papers3/power.cpp` is our own.
 - **Shipped in firmware**: Yes, as those values.
 
+### GSLX680 lab, for Eegoread touch
+
+[Chromanaut's independent controller program v0.1.0](https://github.com/chromanaut/gslx680-lab/releases/tag/v0.1.0) (experiment 32, commit `6a5b67e`) uses the same [MIT license](LICENSE) and copyright as Biblionaut.
+The Eegoread build verifies the pinned source archive and assembles `firmware/recovery5.s` with LLVM (`app/firmware/gslx680.cmake`).
+Biblionaut packs the instructions into twelve pages and verifies their hash against the program tested in the lab.
+Only the packed controller program ships in the Eegoread application.
+
 ### FreeInk, for the Eegoread A4's wiring and its panel
 
 [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), its notes on the A4 (`docs/eego-a4-support.md`), its profile of the board (`libs/hardware/BoardConfig/include/BoardConfig.h`), and its driver for the A4's panel (`libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.cpp` and `libs/display/FreeInkDisplay/src/lut/Uc8279cA4Luts.h`), as of commit `7216585` (17 December 2026).

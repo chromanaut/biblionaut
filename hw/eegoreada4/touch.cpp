@@ -1,0 +1,148 @@
+#include "eegoreada4/touch.h"
+
+#include <driver/gpio.h>
+#include <driver/i2c_master.h>
+#include <esp_err.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <optional>
+#include <span>
+
+#include "core/input.h"
+#include "core/metrics.h"
+#include "eegoreada4/board.h"
+#include "eegoreada4/gslx680.h"
+#include "esp32/bring_up.h"
+
+namespace bn::hw {
+
+// ESP-IDF embeds the verified pages in the application image.
+extern "C" const std::uint8_t kGslx680Program[Gslx680::kProgramBytes];
+
+namespace {
+
+constexpr gpio_num_t kReset = GPIO_NUM_3;
+constexpr gpio_num_t kInterrupt = GPIO_NUM_9;
+constexpr TickType_t kCheckRelease = pdMS_TO_TICKS(30);
+core::Counter failures{"touch_failed"};
+std::atomic<bool> parking{false};
+
+// Only the latest scan is readable. Coalesce edges and keep the semaphore
+// alive even if the worker exits while the other core handles an interrupt.
+StaticSemaphore_t storage{};
+std::atomic<SemaphoreHandle_t> pending{nullptr};
+
+void OnReport(void* context) noexcept {
+  BaseType_t wake = pdFALSE;
+  xSemaphoreGiveFromISR(static_cast<SemaphoreHandle_t>(context), &wake);
+  if (wake == pdTRUE) {
+    portYIELD_FROM_ISR();
+  }
+}
+
+}  // namespace
+
+void TouchUnavailable() noexcept { failures.Add(); }
+
+void ParkEegoreadTouch() noexcept {
+  parking.store(true);
+  if (auto ready = pending.load()) {
+    xSemaphoreGive(ready);
+  }
+}
+
+bool EegoreadTouch::Reset() noexcept {
+  if (gpio_set_level(kReset, 0) != ESP_OK || gpio_set_direction(kReset, GPIO_MODE_OUTPUT) != ESP_OK ||
+      gpio_hold_dis(kReset) != ESP_OK) {
+    return false;
+  }
+  Wait(20);
+  if (parking.load() || gpio_set_level(kReset, 1) != ESP_OK) {
+    return false;
+  }
+  Wait(50);
+  return true;
+}
+
+void EegoreadTouch::Wait(unsigned ms) noexcept {
+  vTaskDelay(pdMS_TO_TICKS(ms) + 1);  // The first tick can come immediately.
+}
+
+bool EegoreadTouch::Write(std::uint8_t reg, std::span<const std::uint8_t> data) noexcept {
+  std::array<std::uint8_t, 65> packet{};
+  if (parking.load() || data.size() >= packet.size()) {
+    return false;
+  }
+  packet[0] = reg;
+  std::copy(data.begin(), data.end(), packet.begin() + 1);
+  if (i2c_master_transmit(device_, packet.data(), data.size() + 1, kBoardI2cTimeoutMs) != ESP_OK) {
+    return false;
+  }
+  // A half page occupies the bus for about 6 ms. Give the gauge and
+  // clock a turn before this higher-priority task starts another transfer.
+  if (data.size() == 64) {
+    vTaskDelay(1);
+  }
+  return true;
+}
+
+bool EegoreadTouch::Read(std::uint8_t reg, std::span<std::uint8_t> data) noexcept {
+  return !parking.load() &&
+         i2c_master_transmit_receive(device_, &reg, 1, data.data(), data.size(), kBoardI2cTimeoutMs) == ESP_OK;
+}
+
+bool EegoreadTouch::Start() noexcept {
+  auto bus = EegoreadA4Bus();
+  i2c_device_config_t config{};
+  config.device_address = kEegoreadTouchAddress;
+  config.scl_speed_hz = 100'000;  // Keep the lab bus speed for this part only.
+  if (!bus || parking.load() || i2c_master_bus_add_device(bus, &config, &device_) != ESP_OK ||
+      !controller_.Start(*this, kGslx680Program)) {
+    return false;
+  }
+
+  const auto ready = xSemaphoreCreateBinaryStatic(&storage);
+  const auto service = gpio_install_isr_service(0);  // The display also uses this service.
+  if (!ready || (service != ESP_OK && service != ESP_ERR_INVALID_STATE) ||
+      gpio_set_direction(kInterrupt, GPIO_MODE_INPUT) != ESP_OK || gpio_hold_dis(kInterrupt) != ESP_OK ||
+      gpio_set_intr_type(kInterrupt, GPIO_INTR_POSEDGE) != ESP_OK ||
+      gpio_isr_handler_add(kInterrupt, &OnReport, ready) != ESP_OK) {
+    return false;
+  }
+  attached_ = true;
+  pending.store(ready);
+  return true;
+}
+
+bool EegoreadTouch::Stopped() const noexcept { return parking.load() || controller_.Failed(); }
+
+std::optional<core::InputEvent> EegoreadTouch::Next() noexcept {
+  xSemaphoreTake(pending.load(), controller_.Active() ? kCheckRelease : portMAX_DELAY);
+  if (parking.load()) {
+    return std::nullopt;
+  }
+  return controller_.Read(*this, static_cast<std::uint64_t>(esp_timer_get_time()));
+}
+
+void EegoreadTouch::Stop() noexcept {
+  if (attached_) {
+    gpio_isr_handler_remove(kInterrupt);
+    pending.store(nullptr);
+  }
+  if (device_) {
+    gpio_set_level(kReset, 0);
+    i2c_master_bus_rm_device(device_);
+  }
+  if (!parking.load()) {
+    TouchUnavailable();
+  }
+}
+
+}  // namespace bn::hw

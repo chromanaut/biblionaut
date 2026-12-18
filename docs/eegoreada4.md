@@ -6,7 +6,7 @@ One firmware, built as a separate board, runs on both: `tools/idf --board eegore
 Its code is in `hw/eegoreada4`.
 
 The firmware drives the panel, the card, the three keys, the battery as its gauge measures it, switching off, the diagnostic stream, crash reports and the fonts partition.
-It does not drive the touch panel or the light yet ([What the firmware does not drive](#what-the-firmware-does-not-drive)).
+Both models support [single-finger touch](#touch) alongside the three keys.
 
 The maker publishes no schematic.
 The pins and parts in this document are those of FreeInk's notes on the A4, checked against what the maker's own firmware (V1.1.7) logs as it starts on an A4 and on an A4 Lite (`THIRD_PARTY.md`).
@@ -19,7 +19,7 @@ On I2C (GPIO 2 for data, 1 for the clock):
 |---|---|---|
 | 0x51 | PCF8563 clock | Detects the board by it, and reads it once, for the startup report |
 | 0x62 | CW2015 battery gauge | Detects the board by it, and reads the battery through it ([Power](#power)) |
-| 0x40 | GSLX680 touch controller | Detects the board by it where the gauge does not answer |
+| 0x40 | GSLX680 touch controller | Checks it if the gauge does not answer and reads touch |
 | 0x36 | LM3630A, which drives the A4's front light | Looks for it once, for the startup report |
 
 On other pins:
@@ -64,6 +64,44 @@ Detection leaves the panel's pins alone.
 
 A timer reads the three keys every 5 ms (`hw/eegoreada4/input.cpp`): Up shows the previous page and Down the next, and Power held puts the device to sleep.
 The firmware turns on the chip's pull-ups for Up and Down, and its pull-down for Power, whose pin the board drives high while the key is down.
+
+## Touch
+
+Every A4 and A4 Lite build includes Biblionaut’s independent touch controller program.
+Install LLVM with the SPARC target and put `llvm-mc` and `llvm-objcopy` on PATH.
+On macOS, `brew install llvm` is enough at either standard Homebrew location.
+To try touch in the book viewer, build from the root of the checkout.
+
+```sh
+tools/idf --board eegoreada4 -DBN_BOOK_VIEWER=ON build
+```
+
+The [usual setup for fonts and books](book-viewer.md) still applies.
+
+The build downloads `gslx680-a4-v0.1.0.tar.gz` from [gslx680-lab v0.1.0](https://github.com/chromanaut/gslx680-lab/releases/tag/v0.1.0) through the shared download cache.
+It verifies the archive, assembles `recovery5.s` and packs the instructions into twelve pages (`app/firmware/pack_gslx680.py`).
+The build checks the SHA-256 hash of the 1,548 packed bytes against the program tested on the Lite (`app/firmware/gslx680.cmake`).
+The program goes in the application image.
+No manufacturer backup or separate flash partition is needed.
+
+Keep the screen clear for the first two seconds after startup.
+A separate task resets the GSLX680 on GPIO3 and loads twelve pages into its RAM over the board's I2C bus at 100 kHz.
+It pauses between half pages so the battery gauge can use the bus.
+The controller collects 32 baseline samples per buffer.
+If a finger was already down, the controller looks for a stable drop over five scans when it lifts and allows other channels to settle one scan later.
+
+GPIO9 signals contact and release.
+The interrupt only wakes the task, which reads matching reports, checks the scan number and program signature, and rechecks an active contact after about 30 ms of silence.
+The three keys keep working while touch starts and if it fails.
+A stopped program or three consecutive failed readings end any active contact and disable touch until restart.
+The `touch_failed` counter records a failed task or controller.
+On sleep the task holds the controller in reset.
+
+Try a tap on either side of a page and a downward swipe from the top to open the menu.
+The driver uses the same finger events as the other touch readers.
+It ignores the bezel and maps the upright 640 by 896 sensor grid to thousandths of the page.
+This mapping is provisional, especially near the edges.
+The driver has had hardware tests only on the Lite.
 
 ## Power
 
@@ -151,8 +189,8 @@ A test program timed the two writes with the same code:
 
 ## What the firmware does not drive
 
-- The touch panel, and the Home key on it.
-  The GSLX680 reports nothing until a firmware of its own has been sent to it, at every start.
+- The A4's Home key on the bezel.
+  The Lite has no Home key.
 - The A4's front light.
 - The battery of an older unit ([Two kinds of unit](#two-kinds-of-unit)).
 - The ways of using idle time: the processor stays awake and at full speed.

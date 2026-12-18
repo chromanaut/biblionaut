@@ -55,6 +55,7 @@ DEPENDENCIES = [
     Dependency("zlib", "third_party/zlib/CMakeLists.txt", r"set\(bn_zlib_version ([0-9.]+)\)", "madler/zlib", False, r"^v(\d+\.\d+(?:\.\d+)*)$"),
     Dependency("GoogleTest", "tests/CMakeLists.txt", r"googletest/releases/download/v([0-9.]+)/", "google/googletest", False, r"^v(\d+\.\d+\.\d+)$"),
     Dependency("ESP-IDF", "tools/setup-idf.sh", r'IDF_VERSION="v([0-9.]+)"', "espressif/esp-idf", False, r"^v(\d+\.\d+(?:\.\d+)?)$"),
+    Dependency("GSLX680", "app/firmware/gslx680.cmake", r'set\(gsl_version "v([0-9.]+)"\)', "chromanaut/gslx680-lab", False, r"^v(\d+\.\d+\.\d+)$"),
 ]
 
 

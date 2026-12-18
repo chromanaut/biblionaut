@@ -156,11 +156,11 @@ In that last case, the count lays some text out in another face than Down does, 
 ## What it does
 
 - **The books** are the EPUBs at the top of the books folder, in the order of their names; the shelf lists and opens them ([The book shelf](book-shelf.md)).
-  At startup and when closing the menu retries a listing, the viewer asks the shelf for at most 16 entries per turn (`kListEntries`).
+  At startup and on retry, the shell asks the shelf for at most 16 entries per turn (`kListEntries`).
   It also checks the 20 ms deadline between reads, so a slow read can end a turn early.
   A single storage call can take longer than the deadline.
   Presses wait for the complete list, but a request to sleep cancels the listing and closes the directory.
-  After each successful listing with books, the viewer opens the [saved book](settings.md) if the shelf lists it, or the first book otherwise.
+  After a successful listing the shell opens the [saved book](settings.md) if the shelf lists it, or the [library](screens.md#the-library) otherwise.
   When the viewer opens a book that has no bundle it can use, it first makes a bundle for the book (below).
   A file named as an EPUB that is not a ZIP file shows a note that it cannot be opened: "This file is not a book the device can read".
   A book whose bundle the viewer cannot read from the card, or whose chapters have nothing to show, also shows a note that it cannot be opened, and each note states the reason in a sentence.
@@ -173,9 +173,7 @@ In that last case, the count lays some text out in another face than Down does, 
   That is the case while the book is being opened, and while the panel shows the menu or a note in place of the page that the viewer was laying out again; the second note is titled "This page cannot be shown".
   Closing the menu on either note opens the book again where it was left.
   On each of these notes, the buttons that move through a book do nothing, and closing the menu tries again; a log line states the reason in the code's terms.
-  A folder with no books shows a note, "No books", that tells the reader to copy EPUB files to the card's `books` folder and then open and close the menu; closing the menu on it looks in the folder again.
-  If the shelf cannot read the folder, the viewer shows "Cannot read books folder" and asks the reader to check the card and open and close the menu to try again.
-  Where there is no card that storage could start, the note is "No memory card", and tells the reader to put in a card with EPUB files in its `books` folder.
+  The library offers a retry for an empty folder, a missing card or a folder read error.
 - **Closing the menu on a note that shows no page of a book looks for the card again** before it does anything else: the viewer starts storage again (`Storage::Start()`), which finds a card that someone has put in, or taken out to copy books to it and put back ([Storage](storage.md)).
   That changes nothing while the card that was there still answers, which on a device costs one command to the card.
   With no card, the same press takes as long as storage takes to find none, and the viewer logs that it found no card (`book: found no memory card (absent)`).
@@ -795,7 +793,7 @@ The tests of chapters imported ahead turn the import ahead on, which the other t
 - sleep during a chapter abandons the import and leaves only the bundle open;
 - sleep between chapters releases the importer, preserves the committed chapter and leaves the next chapter untouched;
 - the viewer is idle while a page rests before an import ahead, is not idle while it imports ahead, and is idle again once every chapter is imported, with the importer beside its memory and without PSRAM ([Light sleep while reading](power.md#light-sleep-while-reading));
-- with the importer beside the viewer's memory, choosing another book in the menu abandons an import ahead, and the first book's bundle counts nothing that the importer wrote;
+- with the importer beside the viewer's memory, opening the library abandons a paused import ahead, and the first book's bundle counts nothing that the importer wrote;
 - with the importer beside the viewer's memory, a press that reaches another chapter that has not been imported abandons the import ahead and imports that chapter at the press, and the viewer imports the abandoned chapter ahead again from its start at the next rest;
 - on a tour, the viewer imports the rest of the book before the tour's first page turn, with the EPUB opened once.
 
@@ -881,12 +879,9 @@ The tests of the menu check that:
 The tests of notes in place of a page check that:
 
 - a file named as an EPUB that is not a ZIP file, and a book with nothing in it, each show a note that names the book and states that it cannot be opened, with the reason;
-- the viewer yields after 16 entries including skipped files, or earlier when a read uses the time budget;
+- the shell yields after 16 entries including skipped files, or earlier when a read uses the time budget;
 - a menu press during a listing waits for the complete list, and sleep cancels a listing without opening a book;
-- a failed folder read shows a note instead of opening a book from a partial list, and closing the menu retries the listing;
-- a card with no books shows a note that states this, and closing the menu on it looks in the folder again and opens a book put there since;
-- with no card at start, the viewer shows the note that there is no memory card, and closing the menu on it, once a card is in, opens the card's book;
-- a card taken out while the note that there are no books is shown, given a book, and put back, which answers nothing until storage starts again, has its book opened when the menu closes;
+- the library reports a missing card, an empty folder or a failed folder read and retries on Confirm or a tap.
 - a card taken out while the menu is open, so that the page cannot be laid out again, and then put back, has its book opened where it was left when the menu closes on the note.
 
 The tests of books that have no bundle the viewer can use check that:

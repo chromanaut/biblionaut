@@ -961,7 +961,7 @@ TEST(BookViewer, ReportsThatABookIsBeingImportedOnceMakingItsBundleHasTakenASeco
   fixture.Start();
   for (int turn = 0; turn < 10000 && fixture.viewer->ImportTitle().empty(); ++turn) {
     fixture.display.busy = false;
-    fixture.viewer->Tick();
+    fixture.shell->Tick();
   }
   const std::string title = fixture.viewer->ImportTitle();
   // The book's title, once the importer has read its package.
@@ -981,7 +981,7 @@ TEST(BookViewer, CancelsMakingABundleToSleepAndLeavesNoneHalfMade) {
   fixture.Start();
   for (int turn = 0; turn < 10000 && !fixture.storage.Has(Fixture::BundleOf("book")); ++turn) {
     fixture.display.busy = false;
-    fixture.viewer->Tick();
+    fixture.shell->Tick();
   }
   ASSERT_TRUE(fixture.viewer->Importing());
   ASSERT_TRUE(fixture.storage.Has(Fixture::BundleOf("book")));

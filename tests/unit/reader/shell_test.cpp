@@ -51,6 +51,7 @@ TEST(Shell, GivesTheBookViewerThePanelAndWhateverTheApplicationSendsTheScreen) {
   EXPECT_EQ(shell.Book().Margin(), kMargin);
   EXPECT_EQ(shell.WantsLightSleep(), shell.Book().WantsLightSleep());
 
+  shell.OpenFirstIfMissing();
   shell.Start();
   EXPECT_EQ(shell.Book().CurrentState(), BookViewer::State::kReady);
   Settle(fixture, shell);
@@ -112,6 +113,60 @@ TEST(Shell, QueuedChoiceGoesToTheLibraryAndSleepWaitsForItsRefresh) {
   fixture.Settle();
   EXPECT_TRUE(fixture.shell->Resting());
   EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+}
+
+TEST(Shell, StartsInTheLibraryThenResumesTheFirstBookEvenAtIndexZero) {
+  Fixture fixture;
+  fixture.openFirst = false;
+  fixture.Book("a", {LongChapter()});
+  fixture.Book("b", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  fixture.Go(Button::kBack);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  fixture.Go(Button::kConfirm);
+  ASSERT_EQ(fixture.shell->Library(), nullptr);
+  ASSERT_TRUE(fixture.viewer->HasPage());
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  const auto place = fixture.Where();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.Where(), place);
+}
+
+TEST(Shell, ShowsTheBooksFoundOnRetryAndWaitsForAnExplicitChoice) {
+  Fixture fixture;
+  fixture.openFirst = false;
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  fixture.Book("a", {LongChapter()});
+  fixture.Book("b", {LongChapter()});
+  fixture.Go(Button::kConfirm);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kConfirm);
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_TRUE(fixture.viewer->HasPage());
+}
+
+TEST(Shell, ATouchThatChoosesTheFirstBookAlsoEnablesBackInTheMenu) {
+  Fixture fixture;
+  fixture.openFirst = false;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  fixture.TouchItem(0);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->HasPage());
+  fixture.Go(Button::kConfirm);
+  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.back);
 }
 
 }  // namespace

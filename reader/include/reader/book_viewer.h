@@ -57,8 +57,7 @@ namespace bn::reader {
 //
 // The actions (reader/actions.h) move through it:
 //
-//   at start            the book that was open, where it was left, or the
-//                       first book; by a full refresh
+//   at start            the shell resumes a saved book or opens the library
 //   next                the next page, by a half refresh
 //   previous            the page before
 //   next chapter        the next chapter, from its start
@@ -365,9 +364,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     kNotImported,      // The chapter is not imported, and the viewer could not import it now.
     kBookNotImported,  // The book has no bundle that the viewer can use, and it could not make one now.
     kBookNotOpened,    // The viewer cannot open the book, or show its page (NotOpened holds the reason).
-    kNoBooks,          // The folder has no books.
-    kListFailed,       // The shelf could not read the books folder.
-    kNoCard,           // There is no memory card that storage could start.
   };
 
   // Why the viewer cannot open a book, or show the page where the book was,
@@ -607,16 +603,21 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::uint16_t Margin() const noexcept { return margin_; }
   // The face setting, for its counts.
   const layout::FaceSetting& Setting() const noexcept { return setting_; }
-  // Whether the menu is open; and if it is, of the list or the page of controls
-  // that it shows: its title, how many items or rows it has, each one's text,
-  // and which is marked.
   // The shell calls LeaveForLibrary after a turn. Once it succeeds, only
   // the library draws until the shell returns the desk with Resume().
   bool LeaveForLibrary() noexcept;
+  // The shell starts the viewer once and selects a book after listing.
+  bool Touring() const noexcept { return tour_; }
+  void BeginReading(std::size_t index) noexcept { OpenBook(index); }
+  void ReleaseDesk() noexcept;
+  void RetryCard() noexcept;
   void Resume(std::optional<std::size_t> chosen, const core::InputEvent& event) noexcept;
   bool Touched() const noexcept { return menu_.Touched(); }
   std::optional<core::InputEvent> NextInput() noexcept;
 
+  // Whether the menu is open; and if it is, of the list or the page of controls
+  // that it shows: its title, how many items or rows it has, each one's text,
+  // and which is marked.
   bool MenuOpen() const noexcept { return menu_.IsOpen(); }
   const Menu& TheMenu() const noexcept { return menu_.TheMenu(); }
   std::string ShownMenuTitle() const { return menu_.ShownTitle(); }
@@ -637,7 +638,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
  private:
   enum class Phase : std::uint8_t {
     kIdle,
-    kListing,      // The shelf is listing the books at startup or after a retry.
     kOpeningBook,  // The viewer is opening the bundle.
     kSeeking,      // The finder is finding and opening a chapter.
     kPaging,       // The pager is choosing the page.
@@ -735,11 +735,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     std::size_t count_ = 0;
   };
 
-  // Read at most this many entries per turn, including hidden files and folders.
-  static constexpr std::size_t kListEntries = 16;
-  void ListBooks(std::uint64_t until) noexcept;
-  // Open the saved book in a completed, nonempty listing, or the first book.
-  void OpenKeptBook() noexcept;
+  bool ReclaimDesk() noexcept;
   void OpenBook(std::size_t index) noexcept;
   // The bundle is open, or failed to open.
   void BookOpened() noexcept;
@@ -894,9 +890,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Shows the note that the viewer cannot open the book, or show its page, for
   // the reason `plain`, which the note states; the log states `why`.
   void NotOpenedNote(NotOpened plain, std::string_view why) noexcept;
-  // Shows and logs why the shelf lists no books. Closing the menu retries
-  // the listing for an empty folder, a missing card or a read error.
-  void ShowNoBooks(core::StorageStatus listed) noexcept;
   // Starts storage again, which finds a card that someone has put in, or taken
   // out and put back, and changes nothing while the card that was there still
   // answers. On a device, finding no card takes an attempt to start one, and a

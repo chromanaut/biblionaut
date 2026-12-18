@@ -10,6 +10,7 @@
 
 #include "core/clock.h"
 #include "core/input.h"
+#include "core/storage.h"
 #include "core/trace_stream.h"
 #include "reader/desk.h"
 #include "reader/menu.h"
@@ -53,7 +54,7 @@ class LibraryScreen final {
   // The desk has started. The names of the books outlive this visit.
   // Without an open book there is no Back action.
   void Enter(std::span<const std::string> books, std::optional<std::size_t> current, std::uint16_t margin, bool touch,
-             bool hints) noexcept;
+             bool hints, core::StorageStatus status = core::StorageStatus::kOk) noexcept;
   void OnInput(const core::InputEvent& event) noexcept;
   void Tick() noexcept;
   // Presses after a choice belong to the screen that it opens.
@@ -72,6 +73,7 @@ class LibraryScreen final {
 
  private:
   void Draw() noexcept;
+  void DrawEmpty() noexcept;
   void Take(const core::InputEvent& event) noexcept;
   void PanelFailed() noexcept;
 
@@ -83,6 +85,7 @@ class LibraryScreen final {
   MenuDrawer::Frame frame_;
   MenuDrawer::Spots spots_;
   std::uint16_t margin_ = 0;
+  core::StorageStatus status_ = core::StorageStatus::kOk;
   std::array<core::InputEvent, 16> waiting_{};
   core::InputEvent last_{};
   std::size_t first_ = 0;

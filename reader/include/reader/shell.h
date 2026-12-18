@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "core/byte_map.h"
@@ -41,23 +43,35 @@ class Shell final : public Screen {
   // The book viewer, to set it up before Start().
   BookViewer& Book() noexcept { return book_; }
 
-  void Start() noexcept override { book_.Start(); }
+  // Automated page tests start with a book even on a fresh card.
+  void OpenFirstIfMissing() noexcept { openFirst_ = true; }
+  void Start() noexcept override;
   void OnInput(const core::InputEvent& event) noexcept override;
   void Tick() noexcept override;
   void Sleep() noexcept override;
-  bool Resting() const noexcept override { return inLibrary_ ? library_.Resting() : book_.Resting(); }
-  bool WorkWaiting() const noexcept override { return inLibrary_ ? library_.WorkWaiting() : book_.WorkWaiting(); }
-  bool Idle() const noexcept override { return inLibrary_ ? library_.Idle() : book_.Idle(); }
-  const LibraryScreen* Library() const noexcept { return inLibrary_ ? &library_ : nullptr; }
+  bool Resting() const noexcept override { return view_ == View::kLibrary ? library_.Resting() : book_.Resting(); }
+  bool WorkWaiting() const noexcept override {
+    return view_ == View::kListing || (view_ == View::kLibrary ? library_.WorkWaiting() : book_.WorkWaiting());
+  }
+  bool Idle() const noexcept override {
+    return view_ != View::kListing && (view_ == View::kLibrary ? library_.Idle() : book_.Idle());
+  }
+  const LibraryScreen* Library() const noexcept { return view_ == View::kLibrary ? &library_ : nullptr; }
   bool WantsLightSleep() const noexcept override { return book_.WantsLightSleep(); }
 
  private:
+  void ListBooks() noexcept;
+  void EnterLibrary(std::optional<std::size_t> current, core::StorageStatus status) noexcept;
+
+  core::Clock& clock_;
   Desk desk_;
   BookShelf shelf_;
   SettingsKeeper keeper_;
   BookViewer book_;
   LibraryScreen library_;
-  bool inLibrary_ = false;
+  enum class View : std::uint8_t { kListing, kBook, kLibrary };
+  View view_ = View::kBook;
+  bool openFirst_ = false;
 };
 
 }  // namespace bn::reader

@@ -38,7 +38,13 @@ The shell owns the desk, the [book shelf](book-shelf.md), the [settings keeper](
 The shelf holds the list of books and the open bundle, and the keeper holds the saved choices, including the path of the last book.
 Both outlive the screens that use them.
 The shell passes each application call to the screen that has the panel.
-The [book viewer](book-viewer.md) has the panel until the reader chooses Books in its menu.
+The shell lists the card in turns of at most 16 entries, including skipped files, and checks the 20 ms deadline between reads.
+A sleep request cancels the listing and closes the directory.
+When the list is complete, the shell opens a saved book at its saved place, including the first book if its path matches.
+With no matching path it starts in the library and waits for a choice.
+A tour starts at the first book and ignores the saved settings.
+
+The [book viewer](book-viewer.md) keeps the panel until the reader chooses Books in its menu.
 The shell then routes input, work and sleep to the library.
 It passes any presses queued after a screen change to the incoming screen.
 
@@ -53,6 +59,10 @@ So the book viewer allocates its hyphenators first, and then starts the desk and
 It uses the same [menu](menus.md) and drawer as the book viewer.
 The mark starts on the open book or, when there is none, on the first row.
 Only an open book gives the library somewhere to go back to.
+When the shelf lists no books the library explains whether the folder is empty or missing, the card is absent or a read failed.
+Confirm or a tap starts storage again and retries the listing.
+The shell checks the saved path again after the retry.
+
 The library queues up to sixteen presses or taps while the panel refreshes.
 Once the panel stops, choosing a row returns its index and Back returns no index.
 The library releases the desk before it reports either result.
@@ -88,5 +98,5 @@ The desk starts once, and the panel stays awake across the change.
 
 `tests/unit/reader/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel.
 `tests/unit/reader/shell_test.cpp` runs a shell over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.
-The book viewer's own tests run the viewer directly inside a shell (`tests/support/viewer_fixture.h`).
+The viewer fixture (`tests/support/viewer_fixture.h`) asks the shell to open the first book automatically for tests of page behavior.
 They destroy the shell to close the shelf's files before replacing a book on the simulated card.

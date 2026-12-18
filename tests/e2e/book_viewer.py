@@ -291,7 +291,8 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
         for seconds in (3, 10, 30):
             for old in work.glob(f"{name}-panel-*.png"):
                 old.unlink()
-            done = run_viewer(app, seconds * 1000, card, image, BN_DISPLAY_OUT=work / f"{name}-panel",
+            choose = {"BN_INPUT": "500:confirm"} if time == "first" else {}
+            done = run_viewer(app, seconds * 1000, card, image, **choose, BN_DISPLAY_OUT=work / f"{name}-panel",
                               BN_SERIAL_OUT=work / f"{name}.bin", BN_BOOK_MARGIN=PICTURE_MARGIN)
             expect(done.returncode == 0,
                    f"the desktop application, run with a picture, exited with {done.returncode}: {done.stderr!r}")
@@ -421,6 +422,16 @@ def main() -> int:
         last = tool_page("forward", bundle, 2, 0, 0)
         above = tool_page("back", bundle, 0, "end")
         small = tool_page("page", bundle, 0, "block", *down[1]["from"].split("+"), size=SIZES[0])
+
+        # Choose from the library on a fresh card. The page comparisons
+        # below start a new run with the chosen book already saved.
+        done = run_viewer(app, 5000, work / "card", image, BN_INPUT="500:confirm",
+                          BN_SERIAL_OUT=work / "library.bin")
+        expect(done.returncode == 0, f"the library run failed: {done.stderr!r}")
+        library = log_lines(bn_trace, work / "library.bin")
+        expect("library: 1 book, the mark on 1" in library, f"no library at startup: {library}")
+        expect(any(line.startswith("book: its settings are saved") for line in library),
+               f"the chosen book was not saved: {library}")
 
         # Down to the end of the book and once more; Up; Right; Left; Down.
         # The page shown after each press, with chapters counted from 0:

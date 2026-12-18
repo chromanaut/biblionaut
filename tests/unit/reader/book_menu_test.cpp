@@ -51,8 +51,6 @@ class KeepingOwner final : public BookMenu::Owner {
             .sizes = sizes,
             .justification = justification,
             .sleepScreen = sleepScreen,
-            .books = books,
-            .book = book,
             .entries = entries.size(),
             .entry = entry};
   }
@@ -80,10 +78,7 @@ class KeepingOwner final : public BookMenu::Owner {
     calls.push_back(std::string("sleep screen ") + bn::reader::SleepScreenName(chosen));
     sleepScreen = chosen;
   }
-  void MenuChooseBook(std::size_t index) noexcept override {
-    calls.push_back("book " + std::to_string(index));
-    book = index;
-  }
+  void MenuBooks() noexcept override { calls.push_back("library"); }
   std::string MenuEntryLabel(std::size_t index) noexcept override {
     ++labelsRead;
     return entries[index].label;
@@ -103,8 +98,6 @@ class KeepingOwner final : public BookMenu::Owner {
   std::vector<std::uint16_t> sansSizes;  // Where the sans comes in sizes of its own.
   Justification justification = Justification::kRagged;
   SleepScreen sleepScreen = SleepScreen::kCover;
-  std::vector<std::string> books = {"Emma.epub", "Persuasion.EPUB", "x"};
-  std::size_t book = 1;
   // The table of contents, which a book may not have.
   struct Entry {
     std::string label;
@@ -286,13 +279,13 @@ TEST(BookMenu, HasLightInItsTopListOnlyOnADeviceWithALight) {
   EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Text / Serif, medium, left", "Sleep screen / The book's cover",
                                                       "Light / 40", "Books"}));
   // The item after Light is Books, with or without the light.
-  EXPECT_EQ(fixture.Select(3), Took::kChanged);
-  EXPECT_EQ(fixture.menu.ShownTitle(), "Books");
+  EXPECT_EQ(fixture.Select(3), Took::kClosed);
+  EXPECT_EQ(fixture.owner.calls.back(), "library");
   fixture.menu.UseLight(nullptr);
   fixture.menu.Open();
   EXPECT_EQ(fixture.menu.ShownCount(), 3U);
-  EXPECT_EQ(fixture.Select(2), Took::kChanged);
-  EXPECT_EQ(fixture.menu.ShownTitle(), "Books");
+  EXPECT_EQ(fixture.Select(2), Took::kClosed);
+  EXPECT_EQ(fixture.owner.calls.back(), "library");
 }
 
 TEST(BookMenu, HasVibrationInItsTopListOnlyOnADeviceWithAMotor) {
@@ -304,8 +297,8 @@ TEST(BookMenu, HasVibrationInItsTopListOnlyOnADeviceWithAMotor) {
   EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Text / Serif, medium, left", "Sleep screen / The book's cover",
                                                       "Light / 40", "Vibration / On", "Books"}));
   // The item after Vibration is Books, with or without the motor.
-  EXPECT_EQ(fixture.Select(4), Took::kChanged);
-  EXPECT_EQ(fixture.menu.ShownTitle(), "Books");
+  EXPECT_EQ(fixture.Select(4), Took::kClosed);
+  EXPECT_EQ(fixture.owner.calls.back(), "library");
   fixture.menu.UseHaptics(nullptr);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Light", "Books"}));
@@ -606,18 +599,12 @@ TEST(BookMenu, ShowsItsMarkOnTheTextPageOnlyOnceAButtonIsPressed) {
   EXPECT_EQ(WideLines(page), 1U);
 }
 
-TEST(BookMenu, NamesEachBookWithoutItsEndingAndClosesWhenOneIsChosen) {
+TEST(BookMenu, ClosesAndRequestsTheLibraryWhenBooksIsChosen) {
   Fixture fixture;
   fixture.menu.Open();
-  EXPECT_EQ(fixture.Select(2), Took::kChanged);
-  EXPECT_EQ(fixture.menu.ShownTitle(), "Books");
-  // A name no longer than the ending stays whole.
-  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Emma", "Persuasion", "x"}));
-  // The mark is on the open book.
-  EXPECT_EQ(fixture.menu.TheMenu().Mark(), 1U);
-  EXPECT_EQ(fixture.Select(1), Took::kClosed);
+  EXPECT_EQ(fixture.Select(2), Took::kClosed);
   EXPECT_FALSE(fixture.menu.IsOpen());
-  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"book 2"});
+  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"library"});
 }
 
 TEST(BookMenu, HasContentsFirstInItsTopListOnlyForABookThatHasThem) {
@@ -626,13 +613,13 @@ TEST(BookMenu, HasContentsFirstInItsTopListOnlyForABookThatHasThem) {
   fixture.menu.Open();
   EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Contents", "Text", "Sleep screen", "Books"}));
   // The last item is still Books, with the light before it or not.
-  EXPECT_EQ(fixture.Select(3), Took::kChanged);
-  EXPECT_EQ(fixture.menu.ShownTitle(), "Books");
+  EXPECT_EQ(fixture.Select(3), Took::kClosed);
+  EXPECT_EQ(fixture.owner.calls.back(), "library");
   fixture.menu.UseLight(&fixture.light);
   fixture.menu.Open();
   EXPECT_EQ(fixture.menu.ShownCount(), 5U);
-  EXPECT_EQ(fixture.Select(4), Took::kChanged);
-  EXPECT_EQ(fixture.menu.ShownTitle(), "Books");
+  EXPECT_EQ(fixture.Select(4), Took::kClosed);
+  EXPECT_EQ(fixture.owner.calls.back(), "library");
   // The list keeps its items while the menu is open, whatever becomes of the
   // contents.
   fixture.menu.Open();
@@ -760,7 +747,7 @@ TEST(BookMenu, ShowsItsMarkOnATouchScreenOnlyOnceAButtonIsPressed) {
 TEST(BookMenu, SaysWhatEachButtonDoesOnADeviceWithARowOfThemBelowThePage) {
   Fixture fixture;
   Page page;
-  fixture.owner.books.assign(40, "a.epub");
+  fixture.owner.entries.resize(40, {.label = "Chapter"});
   fixture.menu.Open();
   page.Draw(fixture.menu);
   // The letters in the last line of the page: none without the row.
@@ -777,10 +764,10 @@ TEST(BookMenu, SaysWhatEachButtonDoesOnADeviceWithARowOfThemBelowThePage) {
   EXPECT_EQ(letters(), std::string_view("BackOpen").size());
   // A long list's pages turn with the other two buttons. The face has no mark
   // for the arrows, so each is its missing glyph.
-  EXPECT_EQ(fixture.Select(2), Took::kChanged);
-  ASSERT_EQ(fixture.menu.ShownTitle(), "Books");
+  EXPECT_EQ(fixture.Select(0), Took::kChanged);
+  ASSERT_EQ(fixture.menu.ShownTitle(), "Contents");
   page.Draw(fixture.menu);
-  EXPECT_EQ(letters(), std::string_view("BackOpen<PagePage>").size());
+  EXPECT_EQ(letters(), std::string_view("BackGo<PagePage>").size());
 }
 
 TEST(BookMenu, LeavesItsScreenToDrawAChangeThatAPressReturns) {

@@ -69,13 +69,13 @@ namespace bn::reader {
 // and shown with a fast refresh: a row for each item of the list shown, under
 // the list's title. The marked row has an outline around it, and the option
 // in force is in bold. reader::BookMenu holds its lists (Contents, Sleep
-// screen and Books) and its pages for the text and the front light, and
+// screen and Vibration) and its pages for the text and the front light, and
 // passes each choice to the viewer (BookMenu::Owner). The viewer applies a
 // chosen option at once, and shows the menu again with the new choice. The
 // menu passes on what the reader chooses on the Text page only while the
 // panel is at rest (BookMenu::Apply()), because the panel may be drawing from
-// the faces of the previous choice until then. Choosing a book opens it where
-// it was left and closes the menu.
+// the faces of the previous choice until then. Books closes the menu and asks
+// the shell to open the library.
 //
 // Choosing an entry of the table of contents closes the menu and shows the
 // page where the entry begins. Contents has its mark on the entry that gives
@@ -610,6 +610,13 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Whether the menu is open; and if it is, of the list or the page of controls
   // that it shows: its title, how many items or rows it has, each one's text,
   // and which is marked.
+  // The shell calls LeaveForLibrary after a turn. Once it succeeds, only
+  // the library draws until the shell returns the desk with Resume().
+  bool LeaveForLibrary() noexcept;
+  void Resume(std::optional<std::size_t> chosen, const core::InputEvent& event) noexcept;
+  bool Touched() const noexcept { return menu_.Touched(); }
+  std::optional<core::InputEvent> NextInput() noexcept;
+
   bool MenuOpen() const noexcept { return menu_.IsOpen(); }
   const Menu& TheMenu() const noexcept { return menu_.TheMenu(); }
   std::string ShownMenuTitle() const { return menu_.ShownTitle(); }
@@ -1040,7 +1047,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool MenuChooseKind(draw::FaceRole kind) noexcept override;
   void MenuChooseJustification(layout::Justification justification) noexcept override;
   void MenuChooseSleepScreen(SleepScreen screen) noexcept override;
-  void MenuChooseBook(std::size_t index) noexcept override;
+  void MenuBooks() noexcept override;
   std::string MenuEntryLabel(std::size_t index) noexcept override;
   std::size_t MenuEntryDepth(std::size_t index) noexcept override;
   bool MenuChooseEntry(std::size_t index) noexcept override;
@@ -1110,6 +1117,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // The menu, whether the panel has shown it as it is, and whether a choice in
   // it has changed how pages are laid out since the page shown was.
   BookMenu menu_{*this, stream_};
+  bool libraryAsked_ = false;
   bool menuShown_ = false;
   bool menuChanged_ = false;
   // The panel shows the menu in place of the page shown before it, or is about

@@ -98,7 +98,7 @@ TEST(BookViewer, ShowsAPageWhenTheOpenBookIsChosenAgainAndAPressGoesBackBeforeIt
     fixture.Go(Button::kConfirm);
     fixture.Go(Button::kUp);
     fixture.Go(Button::kConfirm);
-    ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Books");
+    ASSERT_NE(fixture.shell->Library(), nullptr);
     const std::size_t shown = fixture.viewer->Shown();
     // The book chosen, then Down, and Up some turns later, before the book's
     // first page is on the panel.
@@ -106,7 +106,7 @@ TEST(BookViewer, ShowsAPageWhenTheOpenBookIsChosenAgainAndAPressGoesBackBeforeIt
     fixture.Press(Button::kConfirm);
     fixture.Press(Button::kDown);
     for (int turn = 0; turn < ticks; ++turn) {
-      fixture.viewer->Tick();
+      fixture.shell->Tick();
     }
     fixture.Press(Button::kUp);
     fixture.clock.step = 10;
@@ -828,10 +828,10 @@ TEST(BookViewer, NamesEachBookInTheBooksListWithoutTheEndingOfItsFile) {
   fixture.Go(Button::kConfirm);
   fixture.Go(Button::kUp);  // Books.
   fixture.Go(Button::kConfirm);
-  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Books");
-  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 2U);
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(0), "alice");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "plain");
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_EQ(fixture.shell->Library()->List().Source().MenuCount(0), 2U);
+  EXPECT_EQ(fixture.shell->Library()->List().Source().MenuTextAt(0, 0).label, "alice");
+  EXPECT_EQ(fixture.shell->Library()->List().Source().MenuTextAt(0, 1).label, "plain");
   // The second book still opens when it is chosen.
   fixture.Go(Button::kDown);
   fixture.Go(Button::kConfirm);
@@ -849,29 +849,29 @@ TEST(BookViewer, ShowsAListLongerThanThePageAPageOfItsItemsAtATime) {
   fixture.Go(Button::kConfirm);
   fixture.Go(Button::kUp);  // Books.
   fixture.Go(Button::kConfirm);
-  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Books");
-  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 40U);
-  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 0U);  // The book open.
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_EQ(fixture.shell->Library()->List().Source().MenuCount(0), 40U);
+  EXPECT_EQ(fixture.shell->Library()->List().Mark(), 0U);  // The book open.
   // The first page of them.
-  const std::size_t rows = fixture.viewer->ShownMenuSpots().parts.count;
+  const std::size_t rows = fixture.shell->Library()->Spots().parts.count;
   ASSERT_GT(rows, 2U);
   ASSERT_LT(rows, 40U);
-  EXPECT_EQ(fixture.viewer->ShownMenuSpots().first, 0U);
+  EXPECT_EQ(fixture.shell->Library()->Spots().first, 0U);
   // Right turns to the next page, twice before the panel shows the first of
   // them, and Left back again.
   fixture.Press(Button::kRight);
   fixture.Press(Button::kRight);
   fixture.Settle();
-  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 2 * rows);
-  EXPECT_EQ(fixture.viewer->ShownMenuSpots().first, 2 * rows);
+  EXPECT_EQ(fixture.shell->Library()->List().Mark(), 2 * rows);
+  EXPECT_EQ(fixture.shell->Library()->Spots().first, 2 * rows);
   fixture.Go(Button::kLeft);
-  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), rows);
+  EXPECT_EQ(fixture.shell->Library()->List().Mark(), rows);
   fixture.Go(Button::kLeft);
   // Up, around to the last book, shows the last page of them.
   fixture.Go(Button::kUp);
-  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 39U);
-  EXPECT_TRUE(fixture.Said("book: menu: Books, 40 items, the mark on 40"));
-  EXPECT_EQ(fixture.viewer->ShownMenuSpots().first, 39U - (39U % rows));
+  EXPECT_EQ(fixture.shell->Library()->List().Mark(), 39U);
+  EXPECT_TRUE(fixture.Said("library: 40 books, the mark on 40"));
+  EXPECT_EQ(fixture.shell->Library()->Spots().first, 39U - (39U % rows));
   // Choosing the last book opens it and closes the menu.
   fixture.Go(Button::kConfirm);
   EXPECT_FALSE(fixture.viewer->MenuOpen());

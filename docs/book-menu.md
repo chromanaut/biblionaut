@@ -11,7 +11,7 @@ The viewer decides when the menu is on the panel, passes it each press that wait
 - **Sleep screen**: the book's cover, a band over the page, or a plain page ([Going to sleep](book-viewer.md#going-to-sleep)).
 - **Light**, on a device with a front light that the firmware drives: a page with a slider ([The light](#the-light)).
 - **Vibration**, on a device with a vibration motor that the firmware drives: On or Off ([The vibration](#the-vibration)).
-- **Books**: the books on the card, with the open book among them.
+- **Books** closes the menu and asks the shell to show the [library](screens.md#the-library).
   The list names each book as its EPUB is named, without the `.epub` ending.
 
 The top list shows what is in force on a second line under each name: "Serif, medium, left" under Text, "The book's cover" under Sleep screen, "55" under Light, and "On" under Vibration.
@@ -65,7 +65,7 @@ It names a size that the image lacks as the nearest size the image has.
 
 ## Choosing
 
-The menu requests what the reader has chosen from the screen it belongs to (`BookMenu::Owner`, which the book viewer implements) each time it needs a label: the kind of face and its size, the sizes the image has, the alignment, the sleep screen, the books, and how many entries the contents have.
+The menu requests what the reader has chosen from the screen it belongs to (`BookMenu::Owner`, which the book viewer implements) each time it needs a label: the kind of face and its size, the sizes the image has, the alignment, the sleep screen and how many entries the contents have.
 It passes each choice to that screen, which applies it.
 So the menu decides which lists and pages there are, what each item says, and which option an item is; the screen decides what a choice changes.
 
@@ -173,7 +173,7 @@ It checks that:
 - the Text page has a sample paragraph below its rows, in the size in force, and its rows stay where they are at every size;
 - a choice reaches the screen even when it is the one in force;
 - where the image has one typeface, its row says so and has nothing else to choose;
-- the Books list names each book without its ending, and choosing a book closes the menu;
+- choosing Books closes the menu and requests the library.
 - the top list has Contents, as its first item, only for a book that has a table of contents, and keeps it while the menu is open;
 - the Contents list opens with the mark on the entry of the page shown without reading a label, each entry has its depth, choosing one that leads to a page closes the menu, and choosing one that does not leaves the menu on the list;
 - Back closes the menu from the top list, and the menu action closes it from any list;

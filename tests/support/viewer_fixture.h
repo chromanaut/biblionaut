@@ -434,11 +434,11 @@ struct Fixture {
     for (int turn = 0; turn < most; ++turn) {
       display.busy = false;
       const std::size_t calls = display.calls.size();
-      viewer->Tick();
+      shell->Tick();
       if (viewer->CurrentState() != State::kReady) {
         return turn;
       }
-      quiet = display.calls.size() == calls && !display.busy && !viewer->WorkWaiting() ? quiet + 1 : 0;
+      quiet = display.calls.size() == calls && !display.busy && !shell->WorkWaiting() ? quiet + 1 : 0;
       if (quiet > 5) {
         return turn;
       }
@@ -447,7 +447,7 @@ struct Fixture {
     return most;
   }
   void Send(Button button, InputEventKind kind) {
-    viewer->OnInput(InputEvent{.timeUs = clock.now, .button = button, .kind = kind});
+    shell->OnInput(InputEvent{.timeUs = clock.now, .button = button, .kind = kind});
   }
   // A button pressed and released, and one held before it is released.
   void Press(Button button) {
@@ -466,13 +466,14 @@ struct Fixture {
   // A finger that lands at `across` and `down`, in thousandths of the page;
   // or, with `kind`, that slides or lifts there.
   void Touch(std::uint16_t across, std::uint16_t down, InputEventKind kind = InputEventKind::kTouch) {
-    viewer->OnInput(
+    shell->OnInput(
         InputEvent{.timeUs = clock.now, .button = Button::kConfirm, .kind = kind, .across = across, .down = down});
   }
   // A finger that lands in the middle of the row of item `index` of the menu
   // shown, which must show it; or on Back.
   void TouchItem(std::size_t index) {
-    const bn::reader::MenuDrawer::Spots& spots = viewer->ShownMenuSpots();
+    const bn::reader::MenuDrawer::Spots& spots =
+        shell->Library() ? shell->Library()->Spots() : viewer->ShownMenuSpots();
     const bn::reader::RowSpots::Row& row = spots.parts.rows.at(index - spots.first);
     TouchAt(viewer->PageWidth() / 2, (row.top + row.bottom) / 2);
   }
@@ -492,6 +493,20 @@ struct Fixture {
   bool Choose(const std::vector<std::string>& path, bool leaveOpen = false) {
     Go(Button::kConfirm);
     for (const std::string& wanted : path) {
+      if (const auto* library = shell->Library()) {
+        const auto& list = library->List();
+        const auto& source = list.Source();
+        std::size_t tries = 0;
+        while (tries < source.MenuCount(0) && !source.MenuTextAt(0, list.Mark()).label.starts_with(wanted)) {
+          Go(Button::kDown);
+          ++tries;
+        }
+        if (tries == source.MenuCount(0)) {
+          return false;
+        }
+        Go(Button::kConfirm);
+        continue;
+      }
       if (!viewer->MenuOpen()) {
         return false;
       }
@@ -542,7 +557,7 @@ struct Fixture {
     const std::size_t shown = viewer->Shown();
     for (int turn = 0; turn < 200000 && viewer->Shown() == shown; ++turn) {
       display.busy = false;
-      viewer->Tick();
+      shell->Tick();
     }
   }
   // Runs turns of the loop until the panel begins another refresh. The fake
@@ -550,13 +565,13 @@ struct Fixture {
   void TickUntilRefreshing() const {
     const std::size_t refreshes = display.Count(Op::kRefresh);
     for (int turn = 0; turn < 200000 && display.Count(Op::kRefresh) == refreshes; ++turn) {
-      viewer->Tick();
+      shell->Tick();
     }
   }
   // Runs turns of the loop while the panel stays busy.
   void TickWhileBusy() const {
     for (int turn = 0; turn < 50; ++turn) {
-      viewer->Tick();
+      shell->Tick();
     }
   }
   // Runs turns of the loop, one band of the panel to a turn, until the panel is
@@ -566,7 +581,7 @@ struct Fixture {
     clock.step = 30000;
     const std::size_t written = display.Count(Op::kWrite);
     for (int turn = 0; turn < 1000 && display.Count(Op::kWrite) == written; ++turn) {
-      viewer->Tick();
+      shell->Tick();
     }
     clock.step = step;
   }

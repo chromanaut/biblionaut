@@ -13,6 +13,7 @@
 #include "reader/book_shelf.h"
 #include "reader/book_viewer.h"
 #include "reader/desk.h"
+#include "reader/library_screen.h"
 #include "reader/screen.h"
 #include "reader/settings_keeper.h"
 
@@ -21,8 +22,7 @@ namespace bn::reader {
 // The screens that the application shows for reading books, as the one Screen
 // that App::Show() takes (docs/screens.md). The shell owns the desk, the
 // shelf and the settings keeper that its screens use. It passes each call
-// from the application to the screen that has the panel, currently the book
-// viewer.
+// from the application to the screen that has the panel.
 //
 // The desk and the screens are one block of the heap. On a device without PSRAM,
 // the order in which the screens allocate the rest of their memory decides how
@@ -42,12 +42,13 @@ class Shell final : public Screen {
   BookViewer& Book() noexcept { return book_; }
 
   void Start() noexcept override { book_.Start(); }
-  void OnInput(const core::InputEvent& event) noexcept override { book_.OnInput(event); }
-  void Tick() noexcept override { book_.Tick(); }
-  void Sleep() noexcept override { book_.Sleep(); }
-  bool Resting() const noexcept override { return book_.Resting(); }
-  bool WorkWaiting() const noexcept override { return book_.WorkWaiting(); }
-  bool Idle() const noexcept override { return book_.Idle(); }
+  void OnInput(const core::InputEvent& event) noexcept override;
+  void Tick() noexcept override;
+  void Sleep() noexcept override;
+  bool Resting() const noexcept override { return inLibrary_ ? library_.Resting() : book_.Resting(); }
+  bool WorkWaiting() const noexcept override { return inLibrary_ ? library_.WorkWaiting() : book_.WorkWaiting(); }
+  bool Idle() const noexcept override { return inLibrary_ ? library_.Idle() : book_.Idle(); }
+  const LibraryScreen* Library() const noexcept { return inLibrary_ ? &library_ : nullptr; }
   bool WantsLightSleep() const noexcept override { return book_.WantsLightSleep(); }
   bool TakesTouches() const noexcept override { return book_.TakesTouches(); }
 
@@ -56,6 +57,8 @@ class Shell final : public Screen {
   BookShelf shelf_;
   SettingsKeeper keeper_;
   BookViewer book_;
+  LibraryScreen library_;
+  bool inLibrary_ = false;
 };
 
 }  // namespace bn::reader

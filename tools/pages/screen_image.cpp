@@ -16,6 +16,8 @@
 #include "reader/actions.h"
 #include "reader/book_menu.h"
 #include "reader/glyph_panel.h"
+#include "reader/library_screen.h"
+#include "reader/menu.h"
 #include "reader/menu_drawer.h"
 #include "reader/settings_file.h"
 #include "reader/sleep_drawer.h"
@@ -75,21 +77,13 @@ class SteadyLight final : public core::Light {
 // and has chosen nothing else.
 class MenuOwner final : public reader::BookMenu::Owner {
  public:
-  explicit MenuOwner(const ScreenSource& source) : source_(source) {
-    for (std::size_t volume = 1; volume <= kVolumes; ++volume) {
-      for (const std::string_view title : kTitles) {
-        books_.push_back(std::to_string(volume) + ". " + std::string(title) + ".epub");
-      }
-    }
-  }
+  explicit MenuOwner(const ScreenSource& source) : source_(source) {}
 
   reader::BookMenu::Chosen MenuChosen() const noexcept override {
     return {.kind = source_.kind,
             .size = source_.setting.Size(),
             .sizes = source_.setting.Steps(),
             .justification = source_.justification,
-            .books = books_,
-            .book = kOpenBook,
             .entries = kEntries.size(),
             .entry = kOpenEntry};
   }
@@ -102,7 +96,7 @@ class MenuOwner final : public reader::BookMenu::Owner {
     static_cast<void>(justification);
   }
   void MenuChooseSleepScreen(reader::SleepScreen screen) noexcept override { static_cast<void>(screen); }
-  void MenuChooseBook(std::size_t index) noexcept override { static_cast<void>(index); }
+  void MenuBooks() noexcept override {}
   std::string MenuEntryLabel(std::size_t index) noexcept override { return std::string(kEntries[index].label); }
   std::size_t MenuEntryDepth(std::size_t index) noexcept override { return kEntries[index].depth; }
   bool MenuChooseEntry(std::size_t index) noexcept override { return index < kEntries.size(); }
@@ -111,7 +105,6 @@ class MenuOwner final : public reader::BookMenu::Owner {
 
  private:
   const ScreenSource& source_;
-  std::vector<std::string> books_;
 };
 
 // What the code that draws a screen works with.
@@ -160,10 +153,21 @@ void DrawText(const Drawing& drawing) {
   DrawMenu(drawing, kActions);
 }
 
-// The books: the last item of the top list.
+// The library, with the mark on the open book.
 void DrawBooks(const Drawing& drawing) {
-  constexpr std::array<Action, 2> kActions = {Action::kPrevious, Action::kSelect};
-  DrawMenu(drawing, kActions);
+  std::vector<std::string> books;
+  for (std::size_t volume = 1; volume <= kVolumes; ++volume) {
+    for (const std::string_view title : kTitles) {
+      books.push_back(std::to_string(volume) + ". " + std::string(title) + ".epub");
+    }
+  }
+  reader::LibraryList list;
+  list.Set(books, kOpenBook);
+  reader::Menu menu(list);
+  menu.Open(0);
+  static_cast<void>(drawing.drawer.Draw(
+      menu, drawing.desk.Glyphs(), drawing.source.margin,
+      {.touch = drawing.source.touch, .hints = drawing.source.buttonRow, .mark = !drawing.source.touch}));
 }
 
 // The light's page: the item before the last, on a device with a light.

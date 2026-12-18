@@ -656,6 +656,34 @@ TEST(BookViewer, FindsTheBooksCopiedToTheCardWhileItWasOut) {
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
 }
 
+TEST(BookViewer, RebuildsThePageAfterTheLibraryOnBothSidesOfTheMenuFaceLimit) {
+  for (const int styles : {2, 3}) {
+    Fixture fixture;
+    BookBlock large;
+    BookBlock small;
+    small.style.has = bn::epub::kBlockSize;
+    small.style.size = 667;
+    for (std::uint16_t bits = 0; bits < 4; ++bits) {
+      large.pieces.push_back(BookStyle(RunOf(bits)));
+      large.pieces.push_back(BookText("x "));
+      if (bits < styles) {
+        small.pieces.push_back(BookStyle(RunOf(bits)));
+        small.pieces.push_back(BookText("x "));
+      }
+    }
+    fixture.Book("book", {{.imported = true, .blocks = {large, small}}});
+    fixture.Start();
+    fixture.Settle();
+    ASSERT_TRUE(fixture.Said(styles == 2 ? "book: 8 faces held" : "book: 9 faces held")) << fixture.AllLines();
+    const auto glyphs = fixture.viewer->Glyphs().size();
+    ASSERT_TRUE(fixture.Choose({"Books"}, true));
+    ASSERT_NE(fixture.shell->Library(), nullptr);
+    fixture.Go(Button::kBack);
+    EXPECT_EQ(fixture.viewer->Glyphs().size(), glyphs);
+    EXPECT_EQ(fixture.viewer->Setting().RunsNotHeld(), 0U);
+  }
+}
+
 TEST(BookViewer, ReleasesTheFacesHeldWhenAPageBeginsWithMoreThanItKeeps) {
   Fixture fixture;
   // A page in the serif's four styles at both sizes: eight faces and the

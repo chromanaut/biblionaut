@@ -355,8 +355,6 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
       return "Sleep screen";
     case kVibration:
       return "Vibration";
-    case kBooks:
-      return "Books";
     case kContents:
       return "Contents";
     default:
@@ -373,8 +371,6 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
       return kSleepScreens.size();
     case kVibration:
       return kVibrationLabels.size();
-    case kBooks:
-      return owner_.MenuChosen().books.size();
     case kContents:
       return owner_.MenuChosen().entries;
     default:
@@ -417,8 +413,6 @@ MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
       return {.label = index < kSleepScreens.size() ? SleepScreenLabel(kSleepScreens[index]) : ""};
     case kVibration:
       return {.label = index < kVibrationLabels.size() ? kVibrationLabels[index] : ""};
-    case kBooks:
-      return {.label = index < chosen.books.size() ? std::string(BookLabel(chosen.books[index])) : std::string()};
     case kContents:
       return {.label = owner_.MenuEntryLabel(index), .indent = owner_.MenuEntryDepth(index)};
     default:
@@ -430,7 +424,6 @@ MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
 std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
   switch (list) {
     case kTop:
-    case kBooks:
       return "Open";
     case kContents:
       return "Go";
@@ -452,7 +445,7 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
         case TopItem::kVibration:
           return {.kind = MenuItem::Kind::kList, .list = kVibration, .second = true};
         case TopItem::kBooks:
-          return {.kind = MenuItem::Kind::kList, .list = kBooks};
+          return {.kind = MenuItem::Kind::kAction};
         case TopItem::kContents:
           return {.kind = MenuItem::Kind::kList, .list = kContents};
       }
@@ -463,8 +456,6 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
     case kVibration:
       return {.kind = MenuItem::Kind::kOption,
               .current = haptics_ != nullptr && index < kVibrationLabels.size() && (index == 0) == haptics_->On()};
-    case kBooks:
-      return {.kind = MenuItem::Kind::kOption, .current = index == chosen.book};
     case kContents:
       return {.kind = MenuItem::Kind::kOption, .current = index == chosen.entry};
     default:
@@ -478,7 +469,10 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
   const Chosen chosen = owner_.MenuChosen();
   switch (list) {
     case kTop:
-      // The top list's actions open a page of controls.
+      if (TopItemAt(index) == TopItem::kBooks) {
+        owner_.MenuBooks();
+        return MenuAfter::kClose;
+      }
       if (TopItemAt(index) == TopItem::kText) {
         ReadText();
         OpenPage(Page::kText, kTextRows);
@@ -497,9 +491,6 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
         owner_.MenuKeepVibration(on);
       }
       return MenuAfter::kUp;
-    case kBooks:
-      owner_.MenuChooseBook(index);
-      return MenuAfter::kClose;
     case kContents:
       return owner_.MenuChooseEntry(index) ? MenuAfter::kClose : MenuAfter::kStay;
     default:

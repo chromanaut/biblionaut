@@ -38,7 +38,9 @@ The shell owns the desk, the [book shelf](book-shelf.md), the [settings keeper](
 The shelf holds the list of books and the open bundle, and the keeper holds the saved choices, including the path of the last book.
 Both outlive the screens that use them.
 The shell passes each application call to the screen that has the panel.
-It has one screen, the [book viewer](book-viewer.md), which therefore always has the panel.
+The [book viewer](book-viewer.md) has the panel until the reader chooses Books in its menu.
+The shell then routes input, work and sleep to the library.
+It passes any presses queued after a screen change to the incoming screen.
 
 The shell and all that it owns are one block of the heap, which `app/firmware/main/app_main.cpp` limits to 128 KiB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
 Its screens allocate the rest of their memory when they start.
@@ -58,8 +60,12 @@ A sleep request takes precedence over a waiting choice.
 
 ## Passing the desk to another screen
 
-The shell currently runs only the book viewer.
-When two screens share the desk, the outgoing screen must finish these steps before the other starts drawing.
+The book viewer handles the Books choice only after the menu refresh finishes.
+It ends any paused import, saves the place of the page shown and releases the desk.
+On Back it chooses its faces again and draws from that place, even when it had prepared a different page ahead.
+Selecting a book opens it at its saved place.
+
+The outgoing screen must finish these steps before the other starts drawing.
 
 1. Finish or abandon any page still being written, including a page prepared ahead.
    If a refresh has started, let it finish over successive turns of the loop.

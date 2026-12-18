@@ -86,10 +86,11 @@ It is in the fonts image's sans at a size of its own, whatever size and typeface
 It shows the list's title in bold with a line under it, and below that a row for each item, with an outline around the marked row and the option in force in bold.
 When a list is too long for the page, the menu shows one page of items at a time: the page that holds the mark.
 On the X4 and the X3, a strip at the page's foot says what each of the four buttons below it does.
-`reader::BookMenu` holds the menu's lists (Contents, Sleep screen, Vibration and Books), what each item says, and its pages for the text and the light, and passes each choice to the viewer ([The book viewer's menu](book-menu.md)).
+`reader::BookMenu` holds the menu's lists (Contents, Sleep screen and Vibration), what each item says, and its pages for the text and the light, and passes each choice to the viewer ([The book viewer's menu](book-menu.md)).
 The viewer applies a chosen option at once, and shows the menu again with the new choice: one list up, or, after a typeface, a size or an alignment, the Text page again, with its sample paragraph in that choice.
 It lays out the book's pages in what was chosen only once the menu closes.
-Choosing a book opens it where it was left and closes the menu.
+Books closes the menu and opens the [library](screens.md#the-library).
+Back from the library returns to the page shown, and choosing a book opens it where it was left.
 Choosing an entry of the book's table of contents closes the menu and shows the page where the entry begins ([The contents](book-menu.md#the-contents)).
 If there is nothing to show there, as where the entry leads to an empty last chapter, the viewer shows the page that was on the panel before the menu again.
 When the reader closes the menu with Back from the top list, the viewer again shows the page that was on the panel before the menu, with a fast refresh: the same page, or, where a choice changes how pages are laid out, the page around the place where that page began.

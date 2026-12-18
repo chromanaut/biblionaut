@@ -45,6 +45,17 @@ Its screens allocate the rest of their memory when they start.
 On a device without PSRAM the order of those allocations matters: a small block between two large ones splits the memory that an import needs in one piece.
 So the book viewer allocates its hyphenators first, and then starts the desk and allocates the memory for its pages, with nothing between the two.
 
+## The library
+
+`reader::LibraryScreen` (`reader/library_screen.h`) displays a completed list of EPUB names from the shelf.
+It uses the same [menu](menus.md) and drawer as the book viewer.
+The mark starts on the open book or, when there is none, on the first row.
+Only an open book gives the library somewhere to go back to.
+The library queues up to sixteen presses or taps while the panel refreshes.
+Once the panel stops, choosing a row returns its index and Back returns no index.
+The library releases the desk before it reports either result.
+A sleep request takes precedence over a waiting choice.
+
 ## Passing the desk to another screen
 
 The shell currently runs only the book viewer.
@@ -60,11 +71,14 @@ When two screens share the desk, the outgoing screen must finish these steps bef
 4. Discard layouts that depend on the outgoing screen's faces, release all held faces with `FontImage::ReleaseFaces()` and clear the setting's face numbers with `FaceSetting::Forget()`.
    The menu's eight-face threshold applies only within the book viewer.
 
+`Desk::Release()` clears the list, detaches both picture sources, releases the faces and resets the face setting.
 The incoming screen chooses its own setting, holds the faces it needs and attaches its own picture data.
 A returning screen does the same and redraws from the place it kept.
 The desk starts once, and the panel stays awake across the change.
 
 ## How it is tested
+
+`tests/unit/reader/library_screen_test.cpp` checks selection by button and touch, Back, paging, sleep and releasing the desk.
 
 `tests/unit/reader/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel.
 `tests/unit/reader/shell_test.cpp` runs a shell over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.

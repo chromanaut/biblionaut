@@ -118,8 +118,8 @@ TEST(SettingsKeeper, SavesNothingOverSettingsItCouldNotReadUntilTheReaderChooses
 
 TEST(SettingsKeeper, SavesWhateverTheReaderChoosesOverSettingsItCouldNotRead) {
   struct Choice {
-    const char* what;
-    void (*choose)(SettingsKeeper& keeper);
+    const char* what = nullptr;
+    void (*choose)(SettingsKeeper& keeper) = nullptr;
     // What the settings then keep.
     SleepScreen sleepScreen = SleepScreen::kCover;
     std::optional<std::uint8_t> light = std::nullopt;

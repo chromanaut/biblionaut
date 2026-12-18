@@ -43,6 +43,10 @@ struct Desk {
   // start, or its memory could not be allocated. Call once.
   [[nodiscard]] bool Start(core::TraceStream& stream, std::string_view who) noexcept;
 
+  // After the panel stops and the screen discards its layouts, detach its
+  // pictures and forget the faces before another screen draws.
+  void Release() noexcept;
+
   core::Display& display;
   core::ByteMap& fontMap;
   draw::FontImage fonts;

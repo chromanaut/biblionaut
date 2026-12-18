@@ -30,4 +30,12 @@ bool Desk::Start(core::TraceStream& stream, std::string_view who) noexcept {
   return true;
 }
 
+void Desk::Release() noexcept {
+  panel.Clear();
+  panel.UsePictureRows(nullptr);
+  panel.UseOwnPictures({});
+  fonts.ReleaseFaces();
+  setting.Forget();
+}
+
 }  // namespace bn::reader

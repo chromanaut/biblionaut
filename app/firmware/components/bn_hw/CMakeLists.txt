@@ -8,6 +8,7 @@
 get_filename_component(bn_root "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 
 set(bn_hw_sources
+  "${bn_root}/hw/esp32/bring_up.cpp"
   "${bn_root}/hw/esp32/clock.cpp"
   "${bn_root}/hw/esp32/crash.cpp"
   "${bn_root}/hw/esp32/fonts.cpp"
@@ -26,7 +27,6 @@ set(bn_hw_requires
 # over hw/s3panel), touch, a card with a bus of its own, and parts on one I2C
 # bus.
 set(bn_hw_level_sources
-  "${bn_root}/hw/esp32/bring_up.cpp"
   "${bn_root}/hw/esp32/card_bus.cpp"
   "${bn_root}/hw/panel/drive_codes.cpp"
   "${bn_root}/hw/panel/frame_clock.cpp"
@@ -79,7 +79,6 @@ elseif(BN_BOARD STREQUAL "eegoreada4")
     "${bn_root}/hw/eegoreada4/platform.cpp"
     "${bn_root}/hw/eegoreada4/power.cpp"
     "${bn_root}/hw/eegoreada4/touch.cpp"
-    "${bn_root}/hw/esp32/bring_up.cpp"
     "${bn_root}/hw/esp32/card_bus.cpp"
     "${bn_root}/hw/panel/plane_panel.cpp"
     "${bn_root}/hw/panel/system_display.cpp"
@@ -105,7 +104,7 @@ endif()
 # Drivers of parts that more than one board has (hw/parts), each built only
 # for the boards whose firmware reads the part: the BQ27220 battery gauge and
 # the GT911 touch controller.
-if(BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "metalio4plus")
+if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "metalio4plus")
   list(APPEND bn_hw_sources "${bn_root}/hw/parts/bq27220.cpp")
 endif()
 if(BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "papers3")

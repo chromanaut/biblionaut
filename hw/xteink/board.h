@@ -1,5 +1,7 @@
 #pragma once
 
+#include <driver/i2c_master.h>
+
 #include <cstdint>
 
 // Which of the Xteink devices this processor is in.
@@ -28,5 +30,9 @@ const char* BoardName(Board board) noexcept;
 // USB attached and the battery's voltage, every read fails, and detection
 // took 22 ms. Call it first from one task, before other tasks can call it.
 Board FindBoard() noexcept;
+
+// The bus for the X3's gauge. Only the power port opens it, after board
+// detection has released the pins. Returns null on an X4 or on failure.
+i2c_master_bus_handle_t X3Bus() noexcept;
 
 }  // namespace bn::hw

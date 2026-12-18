@@ -1,5 +1,7 @@
 #include "hw/platform.h"
 
+#include <esp_rom_sys.h>
+
 #include "xteink/board.h"
 #include "xteink/power.h"
 
@@ -22,6 +24,25 @@ const char* PortName() noexcept { return BoardName(FindBoard()); }
 void BringUpBoard() noexcept {
   if (FindBoard() == Board::kX4) {
     X4ConfirmPowerOn();
+    return;
+  }
+  core::Power& power = X3Power();
+  if (!power.Start()) {
+    esp_rom_printf("X3: battery: the gauge does not answer\n");
+    return;
+  }
+  const core::BatteryReading battery = power.Battery();
+  if (battery.ok) {
+    esp_rom_printf("X3: battery: %u mV", unsigned{battery.millivolts});
+  } else {
+    esp_rom_printf("X3: battery: voltage unavailable");
+  }
+  const core::BatteryCurrent current = power.Current();
+  if (current.ok) {
+    esp_rom_printf(", %d mA, gauge reports %u of %u mAh (%u percent)\n", int{current.milliamps},
+                   unsigned{current.remainingMah}, unsigned{current.fullMah}, unsigned{current.percent});
+  } else {
+    esp_rom_printf(", current and charge unavailable\n");
   }
 }
 

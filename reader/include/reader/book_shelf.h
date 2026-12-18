@@ -125,6 +125,9 @@ class BookShelf final {
   std::size_t ListedFirst() const noexcept { return listedFirst_; }
   std::size_t Books() const noexcept { return books_; }
   std::optional<std::size_t> OpenPlace() const noexcept { return openPlace_; }
+  // A unique spelling that differs only in ASCII case, if the exact name
+  // was absent. It can fall outside the window centered on the old spelling.
+  std::string_view OtherSpelling() const noexcept { return otherSpelling_; }
   // Frees the names that the last listing kept, so that they leave no small
   // blocks in the heap where an import needs large ones.
   void ForgetListed() noexcept;
@@ -156,6 +159,8 @@ class BookShelf final {
   // and leaves the place kept or read as it is. Then call OpenStep() and
   // Opened() as for BeginOpen().
   void CloseBundle() noexcept;
+  // Before restarting storage, discard the open book and its place on the old card.
+  void ForgetCard() noexcept;
   std::string_view BeginReopen() noexcept;
   // Once the steps are done: whether the book is open. If it is, reads its
   // chapter count and its own language, and treats a language that cannot
@@ -239,6 +244,8 @@ class BookShelf final {
   // book.
   core::DirectoryHandle directory_ = core::kNoDirectory;
   bool foundOpen_ = false;
+  bool ambiguous_ = false;
+  std::string otherSpelling_;
   Window window_;
   std::string from_;
   std::vector<std::string> before_;

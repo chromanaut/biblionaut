@@ -68,6 +68,8 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
 - **Memory**: the shelf occupies about 10 KB on the device, as part of the viewer.
   Most of that is the two pages through which it reads a bundle's file and its records, and about 0.6 KB is the buffer through which it reads and saves the file of a book's place.
   The shelf allocates the names that a listing keeps on the heap, 48 at most of 255 bytes at most each, and frees them when `ForgetListed()` is called.
+  During a listing the shelf can also keep one alternative spelling of the open name to handle a change of case.
+  The library requests at most 47 names, leaving room for that spelling within 48 names.
   It allocates two names of 255 bytes as it is made, for the open book and for the name where a listing's window starts, so that it never allocates them again.
   Checking a book's EPUB allocates about 8 KB from the heap, which the shelf frees once the check is done.
 - **Flash**: about 11 KB, as compiled for the device, and about 1 KB for the file of a book's place.

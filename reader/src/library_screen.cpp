@@ -125,7 +125,17 @@ void LibraryScreen::Listed(core::StorageStatus status) noexcept {
     return;
   }
   if (entering) {
-    // The mark goes on the open book, if the folder holds it.
+    // A change of case can move the open book outside the old window.
+    // Try its new spelling once, even if the folder changes again.
+    if (listings_ == 1 && !shelf_.OpenPlace() && !shelf_.OtherSpelling().empty()) {
+      constexpr std::size_t kRows = RowSpots::kMostRows;
+      entering_ = true;
+      BeginListing({.from = BookShelf::Window::From::kName,
+                    .name = shelf_.OtherSpelling(),
+                    .before = kRows - 1,
+                    .after = kRows});
+      return;
+    }
     menu_.Open(0);
   } else {
     menu_.MarkAt(menu_.Mark());

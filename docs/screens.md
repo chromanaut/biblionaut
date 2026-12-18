@@ -42,6 +42,7 @@ At startup the shell opens the saved book at its saved place where the card hold
 Otherwise it starts in the library and waits for a choice.
 A tour, and a test that asks for it, starts at the first book instead, and a tour ignores the saved settings.
 On a tour, once the viewer has shown its pages of a book, the shell opens the book after it, and the tour is done where there is none.
+If a listing fails, the tour stops and logs the storage error.
 To find the first book, or the book after the open one, the shell lists the folder in turns of at most 16 entries, including skipped files, and checks the 20 ms deadline between reads.
 A sleep request cancels the listing and closes the directory.
 
@@ -64,12 +65,16 @@ A listing keeps as many books as a page can have rows, 24 (`RowSpots::kMostRows`
 The page after the one shown begins after a book whose name the library holds, and the page before it ends before one, so the library lists the books after or before that name; the first and the last page need no name.
 As it enters, the library lists the 23 books before the open book and the 24 from it on, so that it holds every book of the page that holds the open book, whichever row that book is on.
 The mark starts on the open book or, when there is none or the card no longer holds it, on the first row.
+The shelf prefers an exact match.
+If just one name matches apart from ASCII case, the library marks that book, listing again if the new spelling falls outside the window.
+The shelf supplies the initial mark directly, and the menu calculates the page from the height of a single row.
 Only an open book gives the library somewhere to go back to.
 The library lists the folder while the panel refreshes, in turns of at most 16 entries and 20 ms, as the shell does.
 It logs each listing: which books it kept, of how many, and how long the listing took.
 Each listing reads the whole folder, so a page whose names the library has not kept takes longer to appear on a card of more books.
 When a listing finds no books, the library explains whether the folder is empty or missing, the card is absent or a read failed.
-Confirm or a tap starts storage again, and the shell then looks for the saved book again, as at startup.
+Confirm or a tap closes the previous book and starts storage again.
+The viewer reads the inserted card's settings, and the shell resumes its saved book or opens the library as at startup.
 
 The library queues up to sixteen presses or taps while the panel refreshes.
 Once the panel stops, choosing a row returns its book's name and Back returns no name.
@@ -104,7 +109,7 @@ The desk starts once, and the panel stays awake across the change.
 ## How it is tested
 
 `tests/unit/reader/library_screen_test.cpp` checks selection by button and touch, Back, paging, sleep and releasing the desk.
-It pages through a thousand books in both directions, and checks that each page shows the books that a sorted list of them has there, that the library lists the folder at most once for each page, and that it never holds more than 47 names.
+It pages through a thousand books in both directions, and checks that each page shows the books that a sorted list of them has there, that the library lists the folder at most once for each page, and that the window holds at most 47 names.
 It checks that the library enters with the mark on an open book far down the list in one listing, that it shows a note where the card fails as a page turns, and that it closes the folder when it sleeps while it lists.
 
 `tests/unit/reader/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel.

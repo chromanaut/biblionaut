@@ -46,12 +46,11 @@ class LibraryList final : public MenuSource {
   std::optional<std::size_t> Chosen() const noexcept { return chosen_; }
   // Forgets the names, and keeps how many books there are.
   void Forget() noexcept { names_ = {}; }
-  void Clear() noexcept {
-    books_ = 0;
-    names_ = {};
-  }
+  void Clear() noexcept { Set(0, 0, {}, std::nullopt); }
   std::string MenuTitle(std::uint16_t) const override { return "Books"; }
   std::size_t MenuCount(std::uint16_t) const override { return books_; }
+  std::size_t MenuMark(std::uint16_t) const override { return current_.value_or(0); }
+  bool MenuSingleLine(std::uint16_t) const override { return true; }
   MenuItem MenuItemAt(std::uint16_t, std::size_t index) const override;
   MenuText MenuTextAt(std::uint16_t, std::size_t index) const override;
   std::string_view MenuVerb(std::uint16_t) const override { return "Open"; }

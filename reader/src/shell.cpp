@@ -66,11 +66,14 @@ void Shell::ListBooks() noexcept {
       if (*status == core::StorageStatus::kOk && !shelf_.Listed().empty()) {
         book_.BeginReading(shelf_.Listed().front());
         shelf_.ForgetListed();
-      } else if (listingNext_) {
-        book_.EndTour();
       } else {
-        book_.ReleaseDesk();
-        EnterLibrary();
+        if (book_.Touring()) {
+          book_.EndTour(*status);
+        }
+        if (!listingNext_) {
+          book_.ReleaseDesk();
+          EnterLibrary();
+        }
       }
       return;
     }

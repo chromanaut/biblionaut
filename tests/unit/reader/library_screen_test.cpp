@@ -149,7 +149,8 @@ TEST(LibraryScreen, ShowsTheSleepBandOnceBeforePuttingThePanelToSleep) {
   using Op = bn::test::FakeDisplay::Op;
   Library library;
   ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
-  library.screen.Enter(library.books, 0, 8, false, true);
+  static_cast<void>(library.shelf.BeginOpen("Emma.epub"));
+  library.screen.Enter(true, 8, false, true);
   library.Settle();
   const auto& display = library.device.display;
   const auto awake = display.shownLevels;
@@ -173,7 +174,8 @@ TEST(LibraryScreen, ShowsTheSleepBandOnceBeforePuttingThePanelToSleep) {
 TEST(LibraryScreen, CanRestIfTheSleepBandFailsToRefresh) {
   Library library;
   ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
-  library.screen.Enter(library.books, 0, 8, false, true);
+  static_cast<void>(library.shelf.BeginOpen("Emma.epub"));
+  library.screen.Enter(true, 8, false, true);
   library.Settle();
   library.device.display.failWrites = true;
   library.screen.Sleep();
@@ -269,6 +271,40 @@ TEST(LibraryScreen, OpensWithTheMarkOnTheOpenBookFarDownTheList) {
   library.Settle();
   EXPECT_EQ(library.screen.List().Mark(), 0U);
   EXPECT_EQ(library.Rows(), Labels(left, 0, library.screen.List().ShownPage().count));
+}
+
+TEST(LibraryScreen, FindsTheOpenBookWhenItsNewSpellingSortsOutsideTheWindow) {
+  Library library;
+  library.PutMany(100);
+  library.Put("Zebra.EPUB");
+  for (int book = 0; book < 50; ++book) {
+    library.Put("a" + std::to_string(book) + ".epub");
+  }
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  static_cast<void>(library.shelf.BeginOpen("zebra.epub"));
+  library.screen.Enter(true, 8, false, false);
+  library.Settle();
+  EXPECT_EQ(library.screen.Listings(), 2U);
+  EXPECT_EQ(library.screen.List().Mark(), 100U);
+  library.Press(Button::kConfirm);
+  library.Settle();
+  EXPECT_EQ(library.screen.Chosen(), "Zebra.EPUB");
+}
+
+TEST(LibraryScreen, PrefersAnExactMatchAndLeavesAmbiguousSpellingsUnmarked) {
+  Library library;
+  library.Put("PERSUASION.epub");
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  static_cast<void>(library.shelf.BeginOpen("persuasion.epub"));
+  library.screen.Enter(true, 8, false, false);
+  library.Settle();
+  EXPECT_FALSE(library.shelf.OpenPlace());
+  library.Press(Button::kBack);
+  library.Settle();
+  library.Put("persuasion.epub");
+  library.screen.Enter(true, 8, false, false);
+  library.Settle();
+  EXPECT_EQ(library.screen.List().Mark(), 3U);
 }
 
 TEST(LibraryScreen, ShowsANoteWhereTheCardFailsAsItTurnsAPage) {

@@ -6,6 +6,7 @@
 #include <new>
 #include <optional>
 
+#include "core/text.h"
 #include "epub/zip.h"
 #include "reader/card_paths.h"
 #include "reader/log_line.h"
@@ -81,9 +82,13 @@ void BookShelf::CancelList() noexcept {
   }
   Free(before_);
   Free(after_);
+  std::string().swap(otherSpelling_);
 }
 
-void BookShelf::ForgetListed() noexcept { Free(listed_); }
+void BookShelf::ForgetListed() noexcept {
+  Free(listed_);
+  std::string().swap(otherSpelling_);
+}
 
 void BookShelf::BeginList(const Window& window) noexcept {
   // The name may be one of those the last listing kept.
@@ -101,6 +106,7 @@ void BookShelf::BeginList(const Window& window) noexcept {
   foundBefore_ = 0;
   foundBeforeOpen_ = 0;
   foundOpen_ = false;
+  ambiguous_ = false;
 }
 
 std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
@@ -132,6 +138,11 @@ std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
     books_ = found_;
     if (foundOpen_) {
       openPlace_ = foundBeforeOpen_;
+    } else if (!otherSpelling_.empty()) {
+      const auto match = std::ranges::find(listed_, otherSpelling_);
+      if (match != listed_.end()) {
+        openPlace_ = listedFirst_ + static_cast<std::size_t>(match - listed_.begin());
+      }
     }
     return core::StorageStatus::kOk;
   }
@@ -143,7 +154,19 @@ std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
   }
   ++found_;
   if (!name_.empty()) {
-    foundOpen_ = foundOpen_ || found == name_;
+    // A card ignores case. A desktop folder may contain several spellings,
+    // so an exact match wins and an ambiguous alternative marks no book.
+    if (found == name_) {
+      foundOpen_ = true;
+      otherSpelling_.clear();
+    } else if (!foundOpen_ && !ambiguous_ && core::SameButForCase(found, name_)) {
+      if (otherSpelling_.empty()) {
+        otherSpelling_ = found;
+      } else {
+        ambiguous_ = true;
+        otherSpelling_.clear();
+      }
+    }
     foundBeforeOpen_ += found < name_ ? 1 : 0;
   }
   bool before = false;
@@ -214,6 +237,17 @@ std::string_view BookShelf::BeginOpen(std::string_view name) noexcept {
   checked_ = false;
   tablesChecked_ = false;
   return BeginReopen();
+}
+
+void BookShelf::ForgetCard() noexcept {
+  CloseBundle();
+  name_.clear();
+  chapters_ = 0;
+  language_ = {};
+  kept_ = false;
+  hasSaved_ = false;
+  unread_ = false;
+  placesMade_ = false;
 }
 
 void BookShelf::CloseBundle() noexcept {

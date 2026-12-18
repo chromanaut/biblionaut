@@ -15,6 +15,16 @@
 
 namespace bn::reader {
 
+void SettingsKeeper::ForgetCard() noexcept {
+  saved_.reset();
+  light_.reset();
+  warmth_.reset();
+  vibration_.reset();
+  sleepScreen_ = SleepScreen::kCover;
+  known_ = false;
+  folderMade_ = false;
+}
+
 std::optional<ReaderSettings> SettingsKeeper::Read() noexcept {
   const std::expected<ReaderSettings, core::SlotStatus> read = file_.Read(kSettingsPath);
   LogLine line;

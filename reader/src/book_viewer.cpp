@@ -233,14 +233,20 @@ void BookViewer::Start() noexcept {
     return;
   }
 
-  choices_.kind = draw::FaceRole::kSerif;
-  choices_.size = kFirstSize;
-  const std::optional<ReaderSettings> kept = ReadSettings();
   margin_ = std::min(margin_, MostMargin(panel_.PageWidth(), panel_.PageHeight()));
   choices_.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageWidth() - (2 * margin_), 1));
   choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageHeight() - (2 * margin_), 1));
   choices_.pageMargin = margin_;
-  if (!ChooseKept(kept)) {
+  StartCard();
+}
+
+void BookViewer::StartCard() noexcept {
+  choices_.kind = draw::FaceRole::kSerif;
+  choices_.size = kFirstSize;
+  if (!keeper_.JustificationGiven()) {
+    choices_.justification = layout::Justification::kRagged;
+  }
+  if (!ChooseKept(ReadSettings())) {
     stream_.SendText("book: the fonts image has no regular serif or sans face.");
     Fail();
     return;
@@ -249,10 +255,21 @@ void BookViewer::Start() noexcept {
 }
 
 void BookViewer::RetryCard() noexcept {
+  // A failed library listing can interrupt a book. Its return request and
+  // file handles belong to the previous card, even if the same names recur.
+  asked_ = Asked::kNothing;
+  pressAsked_ = {};
+  hasShown_ = false;
+  hasPage_ = false;
+  settingsDue_ = false;
+  finder_.Close();
+  contents_.Forget();
+  memory_.Pictures().NoBook();
+  shelf_.ForgetCard();
+  keeper_.ForgetCard();
   LookForCard();
-  if (ReclaimDesk()) {
-    (void)RetrySettings();
-  }
+  ReclaimDesk();
+  StartCard();
 }
 
 std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
@@ -2790,9 +2807,15 @@ void BookViewer::TourOn() noexcept {
 
 bool BookViewer::NextBookAsked() noexcept { return std::exchange(nextBookAsked_, false); }
 
-void BookViewer::EndTour() noexcept {
+void BookViewer::EndTour(core::StorageStatus status) noexcept {
   tourDone_ = true;
-  stream_.SendText("book: the tour is done.");
+  if (status == core::StorageStatus::kOk) {
+    stream_.SendText("book: the tour is done.");
+    return;
+  }
+  LogLine line;
+  line.Text("book: the tour stopped: cannot list the books (").Text(core::StorageStatusName(status)).Text(")");
+  stream_.SendText(line.View());
 }
 
 // ---- The menu ----
@@ -2985,9 +3008,6 @@ bool BookViewer::LeaveForLibrary() noexcept {
 }
 
 void BookViewer::ReleaseDesk() noexcept {
-  if (tour_ && shelf_.Name().empty()) {
-    EndTour();
-  }
   finder_.Forget();
   memory_.Pictures().Clear();
   desk_.Release();
@@ -3005,18 +3025,15 @@ std::optional<core::InputEvent> BookViewer::NextInput() noexcept {
                           .down = next.down};
 }
 
-bool BookViewer::ReclaimDesk() noexcept {
+void BookViewer::ReclaimDesk() noexcept {
   panel_.UsePictureRows(&memory_.Pictures());
   panel_.UseOwnPictures(memory_.Letters());
-  if (!Choose()) {
-    Fail();
-    return false;
-  }
-  return true;
 }
 
 void BookViewer::Resume(std::optional<std::string_view> chosen, const core::InputEvent& event) noexcept {
-  if (!ReclaimDesk()) {
+  ReclaimDesk();
+  if (!Choose()) {
+    Fail();
     return;
   }
   if (event.kind == core::InputEventKind::kTouch) {

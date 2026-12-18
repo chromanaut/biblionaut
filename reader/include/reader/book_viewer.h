@@ -617,7 +617,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // the book after it, and opens it with BeginReading(), or ends the tour with
   // EndTour() where there is none. True once for each request.
   bool NextBookAsked() noexcept;
-  void EndTour() noexcept;
+  // A failed listing stops the tour and logs the storage error.
+  void EndTour(core::StorageStatus status) noexcept;
   void ReleaseDesk() noexcept;
   void RetryCard() noexcept;
   void Resume(std::optional<std::string_view> chosen, const core::InputEvent& event) noexcept;
@@ -730,7 +731,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     std::size_t count_ = 0;
   };
 
-  bool ReclaimDesk() noexcept;
+  void ReclaimDesk() noexcept;
+  // Apply this card's settings or the startup defaults.
+  void StartCard() noexcept;
   void OpenBook(std::string_view name) noexcept;
   // The bundle is open, or failed to open.
   void BookOpened() noexcept;

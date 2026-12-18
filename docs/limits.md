@@ -20,13 +20,12 @@ These are the limits that change what a reader sees most, the most visible first
 2. **The viewer draws no SVG drawing, and no picture that shares its line with text** ([Pictures](#pictures)).
 3. **The Books list shows 64 books** ([The card and its books](#the-card-and-its-books)).
    The others are missing from the list, and nothing on the screen says so.
-4. **A chapter's pages are numbered up to 1,024** ([Pages and the menu](#pages-and-the-menu)), which a long chapter exceeds at the largest text size.
-5. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
-6. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
+4. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
+5. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
    The chapter ends at the first mistake, with a note.
-7. **A chapter can use about 470 style rules without PSRAM** ([Style sheets](#style-sheets)).
+6. **A chapter can use about 470 style rules without PSRAM** ([Style sheets](#style-sheets)).
    Past that, it loses its last rules, which are the ones that CSS lets win.
-8. **Without PSRAM, a book has at most 2,107 distinct chapters**, or fewer where it has many other files ([A book](#a-book)).
+7. **Without PSRAM, a book has at most 2,107 distinct chapters**, or fewer where it has many other files ([A book](#a-book)).
    The device does not open a larger book.
 
 ## What the reader is told
@@ -44,7 +43,7 @@ The viewer shows a note in these cases only:
 
 The rest leave one of these traces:
 
-- **A line in the diagnostic stream**: books past the 64th, a picture that is not shown and why, pictures past a page's eighth, glyphs past a page's list, and a chapter with too many pages to count.
+- **A line in the diagnostic stream**: books past the 64th, a picture that is not shown and why, pictures past a page's eighth, glyphs past a page's list, and a chapter too long to count its pages.
 - **The count of things left out in the chapter's record** ([Importing a chapter](chapter-import.md)), which `bn-bundle import` prints as `left_out`: ids, pictures' sizes, tables, languages, elements nested too deeply, and style rules that the chapter can use and that had no room.
 - **Nothing in the viewer**: style sheets that had no room.
   `bn-css sheets --dropped` lists them.
@@ -239,7 +238,7 @@ The cache spares the reader that the second time, until 64 other pictures have b
 
 | What | At most | Past it | Set by |
 |---|---|---|---|
-| Pages in a chapter that have numbers | 1,024 | The line below the page has no number in that chapter | `PageCount::kMostPages` |
+| Pages in a chapter that have numbers | 15,360, beginning in its first 262,144 blocks | The line below the page has no number in that chapter | `PageCount::kMostPages` |
 | Glyphs on a page | 3,072 | The rest are not drawn | `GlyphPanel::kMostGlyphs` |
 | Lines on a page, counting each cell's | 128 | The page ends early, and the rest is on the next | `PageFinder::kMostLines` |
 | Room for drop caps and markers on a page | 16,384 bytes | The rest are not drawn | `BookViewer::kLetterBytes` |
@@ -250,19 +249,11 @@ The cache spares the reader that the second time, until 64 other pictures have b
 | Entries searched under a heading that leads nowhere | 16 | Choosing the heading does nothing | `BookViewer::kMostUnderHeading` |
 | Chapters that fail to import ahead | 8 | The viewer imports each chapter when the reader reaches it | `ImportAheadChooser::kMostFailed` |
 
-- **The page numbers** are the limit here that a book reaches.
-  This is how many characters of prose fill 1,024 pages, in thousands (calculated from the pages of *Pride and Prejudice* in `corpus/`, laid out on the desktop in the default image):
-
-  | Text size | X4 | X3 | T5 |
-  |---|---|---|---|
-  | Smallest | 855 | 934 | 1,163 |
-  | Small | 637 | 672 | 864 |
-  | Medium | 469 | 489 | 651 |
-  | Large | 367 | 406 | 498 |
-  | Largest | 283 | 313 | 396 |
-
-  Two chapters of *The Wealth of Nations*, of 301,164 and 265,496 characters, have 1,040 and 1,067 pages on an X4 at the Largest size, so their pages have no numbers (measured on the desktop).
-  A book that is one long document has none at any size.
+- **The page numbers** reach the end of any chapter that a book of prose is likely to have.
+  At the Largest size on an X4, 15,360 pages hold about 4.2 million characters (calculated from the pages of *Pride and Prejudice* in `corpus/`, laid out on the desktop in the default image).
+  A long chapter takes time to count, though: at the 15 microseconds a character that laying out text takes on an X4 ([The chapter pager](chapter-pager.md)), a document of 3 million characters takes about 45 seconds (calculated), each time the viewer shows it anew.
+  The viewer spreads this work over page turns, pausing after two seconds of counting per displayed page.
+  Until it finishes, the footer leaves the number blank.
 - **The glyphs** are not a limit for prose: a page of it at the Smallest size has about 840 characters on an X4, and 1,140 on a T5.
 - **The contents** have no limit of their own: the menu reads only the entries that it shows ([The index of the contents](contents-index.md)).
   Up and Down move one entry for each press, and Right and Left one page, so a long list costs presses.
@@ -275,16 +266,18 @@ What holds a limit where it is decides what raising it costs.
 
 | What holds it | The limits |
 |---|---|
-| Memory while the viewer is open | Books in the list, pages with numbers, glyphs, lines and pictures on a page |
+| Memory while the viewer is open | Books in the list, glyphs, lines and pictures on a page |
 | Memory while an import runs | The package, the parser, the table of rules, nested elements, sheets |
 | Memory while a picture is made | A picture's rows |
 | The bundle's format | Tables' columns, the length of a block |
 | A page of the segment writer's memory | Pictures whose size is kept: 512 entries of 8 bytes fill its 4 KB |
 | Flash | The fonts image, hyphenation tables |
-| Time | The length of a block, a picture's pixels |
+| Time | The length of a block, a picture's pixels, pages with numbers |
 
 - **Books in the list** cost a string each on the heap, of the name's length.
-- **Pages with numbers** cost 4 bytes each in the viewer's object: 4 KB for 1,024.
+- **Pages with numbers** share 4 KB of page starts.
+  For chapters longer than 1,024 pages the viewer keeps up to 960 evenly spaced starts and uses the rest of the array for nearby pages.
+  It reuses the ends of pages filled down from known starts and lays out missing pages after jumps ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)).
 - **The three budgets of an import** cost what they add, and the package reader and the table of rules share one piece, so raising both by the same amount costs that amount once ([Import memory budgets](memory-budgets.md)).
   On an X4, at least 31,824 bytes of the heap stayed free at the importer's peak, beside the panel's memory (measured on the device, [The book viewer](book-viewer.md#its-limits)).
   No piece that the importer allocates is larger than 32 KB, the inflater's window, and the heap must have a free block as large as each piece.

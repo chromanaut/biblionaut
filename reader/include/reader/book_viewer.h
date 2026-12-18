@@ -273,13 +273,10 @@ namespace bn::reader {
 // that the chapter uses, and the viewer gives it up where the image cannot
 // hold them all, since it would lay some text out in another face than Down
 // does. A press abandons the page being counted, and the count goes on from
-// that page at the next turn with nothing else to do. Once the count is done,
-// where the page shown has no number because the viewer drew it before the
-// count was done, the viewer lays that page out again as it was laid out,
-// draws it with its number, and shows it as a page turned, with a fast
-// refresh. Where the card fails a read meanwhile, or the finder cannot lay the
-// page out again, the page shown stays, without its number. The viewer then
-// draws the page after ahead again, with its number. Then the finder lays out
+// that page when the pager is free. The viewer limits the time it spends
+// counting while each page is on the panel, then resumes on the next page.
+// Once it knows the next page's number, it draws that page ahead again.
+// It never refreshes the panel just to add a number. The finder then lays out
 // ahead the page before the one shown, in the same turns: the page as it was
 // shown, where the viewer has it, and otherwise the page filled up to the top
 // of the page shown. Up then uses that page as Down uses the page after: the
@@ -425,6 +422,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // import that the next press would abandon. A tour waits for nothing: it
   // presses nothing until the import is over.
   static constexpr std::uint64_t kImportAheadAfterUs = 2'000'000;
+  // Check the count's budget between turns so a long chapter leaves
+  // time for imports and light sleep while the reader stays on a page.
+  static constexpr std::uint64_t kCountPerPageUs = kImportAheadAfterUs;
   // On a tour: how many pages the viewer turns forward in each book, and then
   // back.
   static constexpr std::size_t kTourForward = 6;
@@ -867,12 +867,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // first; and CountStep() counts them for a turn, until `until`.
   bool CountWanted() const noexcept;
   void CountStep(std::uint64_t until) noexcept;
-  // Lays out the page shown again as it was laid out, to draw and show it with
-  // its number, once the count is done.
-  void NumberShown() noexcept;
-  // Keeps the page shown, without its number, where the viewer could not lay
-  // it out again to number it.
-  void NotNumbered(std::string_view why) noexcept;
+  // Logs why the chapter's pages are not counted: the count is too long, the
+  // image could not hold every face (`unheld`), or the pager could not lay out
+  // the page with the number `page`.
+  void SayNotCounted(bool unheld, std::size_t page) noexcept;
   // DrawAheadWanted() returns whether the viewer should draw the page after
   // ahead and has not finished it. DrawAheadReady() returns whether a turn of
   // that work can run now, without waiting for the panel. DrawAheadStep() does
@@ -1231,15 +1229,11 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::optional<std::size_t> entryDrawn_;
   std::optional<std::size_t> entryShown_;
   const BatteryLevel* battery_ = nullptr;
-  // The pages of the chapter shown, for each page's number, and how long
-  // counting them has taken.
+  // Time spent on the initial count or the current search for missing
+  // starts, and the part of the budget used since the last page was shown.
   PageCount count_;
   std::uint64_t countUs_ = 0;
-  // Whether the page shown has its number, or has none to have: a note, or no
-  // line below the page. And whether the viewer is laying the page shown out
-  // again, to show it with its number.
-  bool shownNumbered_ = true;
-  bool numbering_ = false;
+  std::uint64_t countOnPageUs_ = 0;
 
   // How long each part of making the page that is shown or pending took; and,
   // where the viewer drew the page ahead, the work it did on the page then.

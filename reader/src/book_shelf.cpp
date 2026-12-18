@@ -107,6 +107,23 @@ std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
   return std::nullopt;
 }
 
+std::optional<std::size_t> BookShelf::FindBook(std::string_view path) const noexcept {
+  if (!path.starts_with(kFolder)) {
+    return std::nullopt;
+  }
+  path.remove_prefix(kFolder.size());
+  if (!path.starts_with('/')) {
+    return std::nullopt;
+  }
+  path.remove_prefix(1);
+  for (std::size_t i = 0; i < names_.size(); ++i) {
+    if (names_[i] == path) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
 std::string BookShelf::EpubPath() const {
   std::string path(kFolder);
   path += '/';

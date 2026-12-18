@@ -40,9 +40,9 @@
 #include "reader/book_importer.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
-#include "reader/desk.h"
 #include "reader/menu_drawer.h"
 #include "reader/settings_file.h"
+#include "reader/shell.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "test_books.h"
@@ -382,22 +382,24 @@ struct Fixture {
     return "chapter " + std::to_string(place->chapter + 1) + " at " + std::to_string(place->block) + "+" +
            std::to_string(place->into);
   }
+  // Close the shelf's files before a test replaces a book on the card.
+  void Stop() {
+    viewer = nullptr;
+    shell.reset();
+  }
   // A new viewer, as at a new start, over the same card.
   void StartAgain() {
-    viewer.reset();
     sink.received.clear();
     Start();
     Settle();
   }
   void Start() {
-    // Each goes before what it refers to.
-    viewer.reset();
-    desk.reset();
+    Stop();
     map = pages == 0 ? std::make_unique<bn::core::MemoryByteMap>(image)
                      : std::make_unique<bn::core::MemoryByteMap>(image, kPageBytes, pages);
-    desk = std::make_unique<bn::reader::Desk>(planes, clock, *map);
-    viewer = std::make_unique<BookViewer>(*desk, clock, storage, stream, defaultLanguage, margin,
-                                          budget ? *budget : bn::epub::kBudgetWithoutPsram);
+    shell = std::make_unique<bn::reader::Shell>(planes, clock, storage, stream, *map, defaultLanguage, margin,
+                                                budget ? *budget : bn::epub::kBudgetWithoutPsram);
+    viewer = &shell->Book();
     if (tour) {
       viewer->Tour();
     }
@@ -674,8 +676,8 @@ struct Fixture {
   SteppingClock clock;
   FakeDisplay display;
   bn::hw::PlanePanel planes{display, clock};
-  std::unique_ptr<bn::reader::Desk> desk;
-  std::unique_ptr<BookViewer> viewer;
+  std::unique_ptr<bn::reader::Shell> shell;
+  BookViewer* viewer = nullptr;
 };
 
 // Where the top of a letter's picture is on line `line` of a page of the serif

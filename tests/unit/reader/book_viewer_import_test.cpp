@@ -253,7 +253,7 @@ TEST(BookViewer, ImportsFirstTheChapterWhereABookWasLeft) {
 
   // The bundle rebuilt from the same EPUB, with nothing imported: the place
   // still belongs to that EPUB, and the viewer imports only its chapter.
-  fixture.viewer.reset();
+  fixture.Stop();
   fixture.EpubBook("book", "/books/book.epub", 3, 12);
   fixture.StartAgain();
   EXPECT_EQ(fixture.Where(), "chapter 3 at 5+0") << fixture.AllLines();
@@ -737,7 +737,7 @@ TEST(BookViewer, RebuildsABundleOfAnotherVersionFromItsEpubAndOpensItWhereItWasL
   // The bundle is of another version of the format, and the EPUB has been
   // copied to the card again, so that the card records another time for it than
   // the bundle and the place do.
-  fixture.viewer.reset();
+  fixture.Stop();
   fixture.OtherVersion("book");
   fixture.storage.entries.at("/books/book.epub").modified += 510;
   fixture.StartAgain();

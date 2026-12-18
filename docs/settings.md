@@ -21,7 +21,9 @@ The viewer decides when to read and when to save the settings, and applies those
 `SettingsKeeper` (`reader/settings_keeper.h`) reads and saves them for it: it decides whether a save is safe and whether anything has changed, keeps the sleep screen and the light between saves, and logs what it did.
 
 The keeper retains the saved book path while the shelf lists the folder over one or more turns.
-Once the list is complete, the viewer uses `SavedBook()` to find the book without reading the settings again.
+Once the list is complete, the viewer passes `SavedBook()` to [the shelf](book-shelf.md) to find the book without reading the settings again.
+If the folder read fails, the keeper retains the path for the next listing.
+If the settings read also failed, the viewer tries to read them again once the retry finds books.
 
 The viewer reads the settings once, as it starts, before it chooses the faces:
 

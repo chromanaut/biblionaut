@@ -207,7 +207,7 @@ std::size_t FailEachReadOfOpeningABook(int count, Opened opened) {
     fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
     EXPECT_EQ(fixture.LeftAt("book"), "chapter 2 at 0+0");
     // A new start over the same card.
-    fixture.viewer.reset();
+    fixture.Stop();
     fixture.sink.received.clear();
     fixture.storage.failReadAfter = after;
     fixture.storage.failReadCount = count;

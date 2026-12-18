@@ -177,7 +177,7 @@ TEST(BookViewer, OpensABookFromItsStartWhenTheSavedPlaceBelongsToAnotherEpub) {
   EXPECT_EQ(place.epubDirectoryChecksum, about.epubDirectoryChecksum);
 
   // The bundle is rebuilt from another EPUB of the same name.
-  fixture.viewer.reset();
+  fixture.Stop();
   fixture.storage.Put(Fixture::EpubOf("book"), bn::test::Epub(bn::test::BookOfChapters(1, 1, "yy")));
   fixture.Book("book", {Short(30)});
   ASSERT_NE(fixture.AboutOf("book").epubDirectoryChecksum, about.epubDirectoryChecksum);
@@ -188,14 +188,14 @@ TEST(BookViewer, OpensABookFromItsStartWhenTheSavedPlaceBelongsToAnotherEpub) {
 
   // A file that holds no place: the book opens from its start, and the viewer
   // logs nothing.
-  fixture.viewer.reset();
+  fixture.Stop();
   fixture.storage.Put(Fixture::PlaceOf("book"), std::vector<std::uint8_t>(1024, 0x33));
   fixture.StartAgain();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_FALSE(fixture.Said("left")) << fixture.AllLines();
 
   // A chapter that the book does not have.
-  fixture.viewer.reset();
+  fixture.Stop();
   bn::epub::PlaceTheBook(fixture.AboutOf("book"), place);
   place.chapter = 1;
   bn::epub::PlaceFile file(fixture.storage);
@@ -225,7 +225,7 @@ TEST(BookViewer, FindsTheSavedPlaceByItsPositionInTheSourceUnderOtherTextRules) 
     chapter.blocks[block].source =
         block < 2 ? static_cast<std::uint32_t>(100 + (50 * block)) : static_cast<std::uint32_t>(100 * block);
   }
-  fixture.viewer.reset();
+  fixture.Stop();
   about.textRules = 2;
   fixture.Book("book", {chapter}, 700, about);
   fixture.StartAgain();
@@ -245,7 +245,7 @@ TEST(BookViewer, FindsTheSavedPlaceByItsPositionInTheSourceUnderOtherTextRules) 
 
   // Under the same rules, the viewer uses the block as it is, wherever the
   // place states that it began in the source.
-  fixture.viewer.reset();
+  fixture.Stop();
   place.source = 5;
   place.block = 20;
   bn::epub::PlaceFile file(fixture.storage);
@@ -263,7 +263,7 @@ TEST(BookViewer, OpensTheNextChapterWhenTheOneItWasLeftInNowHasNothing) {
   fixture.Go(Button::kDown);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   ASSERT_EQ(fixture.LeftAt("book"), "chapter 2 at 9+0");
-  fixture.viewer.reset();
+  fixture.Stop();
   fixture.Book("book", {Short(5), {.imported = true, .blocks = {}}, Short(5)});
   fixture.StartAgain();
   EXPECT_EQ(fixture.Where(), "chapter 3 at 0+0");
@@ -278,7 +278,7 @@ TEST(BookViewer, OpensABookAtItsStartWhenNothingFromWhereItWasLeftHasAnythingToS
   fixture.Go(Button::kDown);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   ASSERT_EQ(fixture.LeftAt("book"), "chapter 2 at 9+0");
-  fixture.viewer.reset();
+  fixture.Stop();
   // The book made again, with nothing in the chapter where it was left or in
   // the chapter after it.
   fixture.Book("book", {Short(5), {.imported = true, .blocks = {}}, {.imported = true, .blocks = {}}});
@@ -293,7 +293,7 @@ TEST(BookViewer, OpensABookAtItsStartWhenNothingFromWhereItWasLeftHasAnythingToS
 
   // A book with nothing in any chapter still has its note, and the viewer
   // looks once only.
-  fixture.viewer.reset();
+  fixture.Stop();
   fixture.Book("book",
                {{.imported = true, .blocks = {}}, {.imported = true, .blocks = {}}, {.imported = true, .blocks = {}}});
   bn::epub::PlaceFile file(fixture.storage);

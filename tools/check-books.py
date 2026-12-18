@@ -857,7 +857,8 @@ def check_png(tool: str, path: Path, figures: dict) -> list[str]:
             theirs = said[named[info.filename]]
             if expected.exact and theirs != expected.line():
                 problems.append(f"bn-png: {info.filename}: {theirs}; the second reading has {expected.line()}")
-            elif not expected.exact and theirs.split(" ", 1)[0] == "ok" and expected.status != "ok":
+            elif not expected.exact and (theirs.split(" ", 1)[0] == "ok" and expected.status != "ok" or
+                                         not expected.agrees_with_chunk_failure(theirs)):
                 problems.append(f"bn-png: {info.filename}: {theirs}; the second reading has {expected.line()}")
             pictures += 1
             if expected.header:

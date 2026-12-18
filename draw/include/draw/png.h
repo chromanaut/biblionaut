@@ -57,11 +57,17 @@
 // with a wrong CRC ends the reading if the picture needs the chunk (`IHDR`,
 // `PLTE`, `IDAT`), and the PNG reader skips the chunk otherwise. A chunk's CRC
 // follows its data, so by the time the PNG reader finds that a data chunk's CRC
-// is wrong, it has already passed on the rows decoded from that chunk. The PNG
-// reader does not check the checksum at the end of the compressed data (zlib's
-// Adler-32). By the time that checksum arrives, the inflater has already read
-// it, because the inflater reads ahead, and every byte of it has passed its
-// chunk's CRC check.
+// is wrong, it has already passed on the rows decoded from that chunk. After
+// the last row, the PNG reader reads the rest of the picture's data, to the end
+// of its last `IDAT` chunk, so that it checks the CRC of every chunk of data: a
+// wrong one there ends the reading in kBadChecksum, although every row has been
+// passed on. Where the file ends inside the data after the last row, the
+// picture is whole, and the PNG reader has no CRC to check for that chunk. It
+// reads nothing after the data but the start of the chunk that follows it,
+// which tells it that the data has ended. The PNG reader does not check the
+// checksum at the end of the compressed data (zlib's Adler-32). By the time
+// that checksum arrives, the inflater has already read it, because the inflater
+// reads ahead, and every byte of it has passed its chunk's CRC check.
 //
 // Memory. The caller supplies the inflater's window, 32 KB (kWindowBytes), and
 // room for a row and for a kilobyte more (RowBytesFor()) when it constructs the
@@ -76,7 +82,9 @@
 // makes one request to the inflater for up to kRowBytesPerStep bytes of a row
 // and reverses the row's filter for them; if that completes the row, the PNG
 // reader converts the row to gray and passes it to the sink, up to
-// kRowBytesPerStep pixels at a time. The inflater's own bound
+// kRowBytesPerStep pixels at a time. Or, after the last row, it reads up to
+// kChunkBytes of the rest of one data chunk, after the CRCs and starts of the
+// chunks that end before those bytes. The inflater's own bound
 // (core::Inflater::MostInputFor()) limits the compressed bytes that such a call
 // consumes. Chunk boundaries lie between those bytes: a picture's data may be
 // split into chunks of any length, down to one byte, and the PNG reader skips a
@@ -175,7 +183,12 @@ class PngReader final {
     // A call that reads a chunk: a signature, a chunk's start, its bytes and
     // its CRC.
     constexpr std::size_t kChunk = kSignatureBytes + kChunkStartBytes + kChunkBytes + kChecksumBytes;
-    return kRow > kChunk ? kRow : kChunk;
+    // A call that reads the rest of the data after the last row: the ends and
+    // starts of as many chunks as may come before a chunk's bytes, and those
+    // bytes.
+    constexpr std::size_t kRest = (kChunkSeam * (kMaxEmptyChunksInARow + 1)) + kChunkBytes;
+    constexpr std::size_t kMost = kRow > kChunk ? kRow : kChunk;
+    return kMost > kRest ? kMost : kRest;
   }
 
   // `window` and `rows` are where the PNG reader decompresses a picture's data
@@ -200,8 +213,8 @@ class PngReader final {
 
   // Does the next piece of the reading, a bounded amount (see above). Returns
   // true if there is more to do, and false once the PNG reader has read the
-  // header (without a sink), has passed on every row, or has failed: Status()
-  // reports which.
+  // header (without a sink), has passed on every row and checked the rest
+  // of the data, or has failed. Status() reports which.
   [[nodiscard]] bool Step() noexcept;
 
   // Calls Begin(), and then Step() until it returns false.
@@ -269,6 +282,7 @@ class PngReader final {
     kChunkData,   // In the middle of a chunk other than `IDAT`.
     kDataStart,   // The first two bytes of the compressed data come next.
     kRows,        // In the rows.
+    kRest,        // After the last row, in the rest of the data.
     kDone,        // Finished, one way or another.
   };
 
@@ -280,6 +294,9 @@ class PngReader final {
   bool ReadChunkData() noexcept;
   bool StartData() noexcept;
   bool ReadRow() noexcept;
+  // Reads the next bytes of the data after the last row, which checks the CRC
+  // of each data chunk that ends.
+  bool ReadRest() noexcept;
   // Fills all of `dst` from the source, or as much of it as the source holds.
   // Returns false, with the status set, if the source failed or ended first.
   bool Fill(std::span<std::uint8_t> dst) noexcept;

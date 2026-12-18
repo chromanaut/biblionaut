@@ -202,6 +202,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     more = maker->Step();
     ++steps;
     BN_FUZZ_CHECK(source.Taken() - before <= PictureMaker::MostInputPerStep(), "a step took more than its bound");
+    BN_FUZZ_CHECK(!more || !maker->Finished(), "the maker reported a finished picture with work still pending");
     BN_FUZZ_CHECK(rows.sinceStep <= 1, "a step gave more than one row");
   }
   BN_FUZZ_CHECK(rows.count == maker->RowsMade(), "the rows given are not as many as it says");

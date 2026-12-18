@@ -522,6 +522,7 @@ For each target, the list below names the code that reads its input, and then wh
   Reading the header alone reports what the whole reading reports about it.
   With the room it needs, `PngReader` produces the same rows whatever pieces the input comes in.
   The rows are the reference reading's rows, and `PngReader` ends where and how the reference reading ends, except for data that the inflater rejects as bad and zlib accepts.
+  Where a chunk of the data is faulty and the data before it holds every row, `PngReader` ends in that chunk's fault, after any number of rows, because it reads the rest of the data after the last row.
 
 - `gif` feeds its input to `draw::GifReader` in four ways: for the header alone with no memory, with the room and the pieces that the input chooses, with all the room that `GifReader` needs, and against a simple reference reading of the same file whose table stores each code's full string (`tests/support/gif_reference.h`).
 

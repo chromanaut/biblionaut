@@ -17,12 +17,16 @@ For each:
   - `bn-png header` must read the header, and nothing beyond it.
 
 Then the same pictures damaged: cut short anywhere, with a byte changed and
-the checksums corrected afterward, and with the data corrupted. Where
-decoding can fail in only one way, bn-png must fail that way, with the same
-rows before the failure. Where the point at which it stops depends on how
-far the inflater has read ahead (a wrong checksum on a chunk of data, data
-that zlib refuses), the rows that it produced must be the Python decoder's,
-as far as they go.
+the checksums corrected afterward, with a chunk's checksum wrong, and with
+the data corrupted. Where decoding can fail in only one way, bn-png must fail
+that way, with the same rows before the failure. Where the point at which it
+stops depends on how far the inflater has read ahead (a wrong checksum on a
+chunk of data, data that zlib refuses), the rows that it produced must be the
+Python decoder's, as far as they go. Where the data before a faulty chunk
+holds every row, bn-png must also end in that chunk's fault, because it
+reads the rest of the data after the last row. Its inflater may reject a
+long run of empty blocks before it reaches that row, even where zlib accepts
+the stream.
 
 It also reads an EPUB-like ZIP file of pictures with `bn-png book`.
 
@@ -172,7 +176,7 @@ def chunks_of(data: bytes) -> list[tuple[int, int]]:
 
 def spoiled(rng: random.Random, data: bytes) -> bytes:
     """`data` with one thing wrong with it."""
-    how = rng.randrange(4)
+    how = rng.randrange(5)
     places = chunks_of(data)
     if how == 0 or not places:
         return data[:rng.randrange(len(data))]
@@ -182,6 +186,12 @@ def spoiled(rng: random.Random, data: bytes) -> bytes:
         # A bit flipped in the chunk's start or its body, without correcting its
         # checksum.
         at = pos + rng.randrange(8 + length)
+        changed[at] ^= 1 << rng.randrange(8)
+        return bytes(changed)
+    if how == 4:
+        # A bit flipped in the chunk's checksum, which leaves its data as it
+        # was.
+        at = pos + 8 + length + rng.randrange(4)
         changed[at] ^= 1 << rng.randrange(8)
         return bytes(changed)
     # A byte of its body changed, with its checksum corrected, so that
@@ -235,6 +245,8 @@ def check_one(tool: str, work: Path, name: str, data: bytes, *, pieces: str | No
                f"{expected.line()!r}")
         expect(not said.startswith("ok ") or (expected.header is not None and len(given) == expected.header[1]),
                f"{name}: bn-png reports the picture whole with too few rows: {said!r}")
+        expect(expected.agrees_with_chunk_failure(said),
+               f"{name}: bn-png prints {said!r}; the Python decoder reports {expected.status} after every row")
     if expected.exact and expected.header and out.exists():
         expect(pgm_rows(out, expected.header[0]) == expected.rows,
                f"{name}: the rows that --out wrote differ from the Python decoder's")
@@ -369,6 +381,7 @@ def main() -> int:
             good.append(data)
         spoilt = 0
         not_exact = 0
+        ends_known = 0
         for seed in range(600):
             rng = random.Random(10000 + seed)
             data = spoiled(rng, rng.choice(good))
@@ -377,6 +390,17 @@ def main() -> int:
                 check_header(tool, work, f"spoiled{seed}", data)
             spoilt += reading.status != "ok"
             not_exact += not reading.exact
+            ends_known += reading.status_known
+        # The inflater accepts 16 consecutive empty DEFLATE blocks and rejects
+        # the 17th before reaching the faulty CRC. Python's zlib accepts both.
+        stream = zlib.compress(b"\x00\x33")
+        for empty in (16, 17):
+            padded = stream[:2] + b"\x00\x00\x00\xff\xff" * empty + stream[2:]
+            data = (SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)) +
+                    chunk(b"IDAT", padded, spoil=True) + chunk(b"IEND", b""))
+            reading = check_one(tool, work, f"empty{empty}", data)
+            expect(reading.status_known and reading.status == "bad-checksum",
+                   f"empty{empty}: the Python decoder did not reach the faulty CRC")
         # Interlaced: bn-png reads the header and rejects the rows.
         interlaced = (SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 0, 0, 0, 1)) +
                       data_chunks(zlib.compress(bytes(20)), 100, 0) + chunk(b"IEND", b""))
@@ -404,7 +428,8 @@ def main() -> int:
         return 1
     print(f"png_tool: {len(good)} pictures ({', '.join(f'{n} {k}' for k, n in sorted(counts.items()))}) read as the "
           f"Python decoder reads them; {spoilt} damaged ones rejected with the decoder's status, {not_exact} of them "
-          f"where only the rows could be compared; {books} pictures in a book; {scaled + 2} scaled to within a gray "
+          f"where only the rows could be compared, and for {ends_known} of those how the reading ends; {books} "
+          f"pictures in a book; {scaled + 2} scaled to within a gray "
           "level of the computation in real numbers.")
     return 0
 

@@ -403,6 +403,34 @@ TEST(PictureMaker, ReportsWhyItCannotReadAFile) {
   EXPECT_TRUE(rows.rows.empty());
 }
 
+TEST(PictureMaker, WaitsForTheLastPngChecksumBeforeReportingSuccess) {
+  Maker m;
+  const Bytes stream = bn::test::ZlibStream(Bytes{0, 255});
+  for (const bool spoil : {false, true}) {
+    bn::test::PngFile file;
+    file.Header(1, 1, 8, 0).Add("IDAT", stream, spoil).End();
+    MemoryByteSource header(file.Bytes());
+    m.maker.BeginHeader(header, PictureKind::kPng);
+    while (m.maker.Step()) {
+    }
+    ASSERT_EQ(m.maker.Status(), PictureMakeStatus::kOk);
+    EXPECT_FALSE(m.maker.Finished());
+
+    MemoryByteSource source(file.Bytes());
+    Rows rows;
+    ASSERT_TRUE(m.maker.Make(source, 1, 1, 2, rows));
+    bool sawLastRow = false;
+    while (m.maker.Step()) {
+      sawLastRow = sawLastRow || !rows.rows.empty();
+      EXPECT_FALSE(m.maker.Finished());
+    }
+    EXPECT_TRUE(sawLastRow);
+    EXPECT_EQ(m.maker.Status(), spoil ? PictureMakeStatus::kUnreadable : PictureMakeStatus::kOk);
+    EXPECT_STREQ(m.maker.ReaderStatusName(), spoil ? "bad checksum" : "ok");
+    EXPECT_EQ(m.maker.Finished(), !spoil);
+  }
+}
+
 TEST(PictureMaker, ReportsATruncatedPictureAsUnfinished) {
   Bytes file = GrayPng(20, 20, [](std::uint32_t x, std::uint32_t) { return static_cast<std::uint8_t>(x * 12); });
   file.resize(file.size() / 2);

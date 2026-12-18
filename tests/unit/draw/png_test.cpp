@@ -814,8 +814,67 @@ TEST(Png, ReadsOnePictureAfterAnother) {
   }
 }
 
-TEST(Png, StopsAtItsLastRow) {
-  // `PngReader` reads nothing after the rows: more data, a broken end.
+TEST(Png, ChecksEveryChunkOfItsDataAfterItsLastRow) {
+  // The inflater stops reading where it has the last row, before the end of
+  // the data, so `PngReader` reads the rest of the data itself.
+  std::mt19937 random = Repeatable(21);
+  const PngPicture picture = RandomPicture(random, 30, 10, 8, 0);
+  const std::array<std::uint8_t, 1> none = {0};
+  const Bytes stream = bn::test::ZlibStream(bn::test::FilterPngRows(picture, none));
+  const Bytes expected = bn::test::PlainGray(picture, PngExtras{});
+  // The data in one chunk, with a wrong CRC.
+  PngFile one;
+  one.Header(30, 10, 8, 0).Add("IDAT", stream, true).End();
+  Reading reading = ReadPng(one.Bytes());
+  EXPECT_EQ(reading.status, PngStatus::kBadChecksum);
+  EXPECT_EQ(reading.pixels, expected);
+  // zlib's checksum alone in the last chunk, which has a wrong CRC.
+  PngFile last;
+  last.Header(30, 10, 8, 0).Add("IDAT", std::span(stream).first(stream.size() - 4));
+  last.Add("IDAT", std::span(stream).last(4), true).End();
+  reading = ReadPng(last.Bytes());
+  EXPECT_EQ(reading.status, PngStatus::kBadChecksum);
+  EXPECT_EQ(reading.pixels, expected);
+  // A chunk of data after the end of the compressed data, with a wrong CRC.
+  PngFile after;
+  after.Header(30, 10, 8, 0).Data(stream).Add("IDAT", {1, 2, 3}, true).End();
+  reading = ReadPng(after.Bytes());
+  EXPECT_EQ(reading.status, PngStatus::kBadChecksum);
+  EXPECT_EQ(reading.pixels, expected);
+  // Among the chunks of data after the rows, a chunk longer than any chunk
+  // may be, and more empty chunks in a row than an encoder would write.
+  Bytes tooLong = PngFile().Header(30, 10, 8, 0).Data(stream).Bytes();
+  bn::test::PutBe32(tooLong, 0x80000000U);
+  tooLong.insert(tooLong.end(), {'I', 'D', 'A', 'T'});
+  EXPECT_EQ(ReadPng(tooLong).status, PngStatus::kBadChunk);
+  PngFile empty;
+  empty.Header(30, 10, 8, 0).Data(stream);
+  for (int i = 0; i < 3; ++i) {
+    empty.Add("IDAT", std::span<const std::uint8_t>());
+  }
+  EXPECT_EQ(ReadPng(empty.End().Bytes()).status, PngStatus::kBadData);
+}
+
+TEST(Png, ReadsAPictureWholeWhereTheFileEndsInItsDataAfterItsLastRow) {
+  std::mt19937 random = Repeatable(22);
+  const PngPicture picture = RandomPicture(random, 30, 10, 8, 0);
+  const std::array<std::uint8_t, 1> none = {0};
+  const Bytes stream = bn::test::ZlibStream(bn::test::FilterPngRows(picture, none));
+  const Bytes whole = PngFile().Header(30, 10, 8, 0).Data(stream).Bytes();
+  // Without the chunk's CRC, and without zlib's checksum before it too.
+  for (const std::size_t less : {4UL, 8UL}) {
+    const Bytes cut(whole.begin(), whole.end() - static_cast<std::ptrdiff_t>(less));
+    const Reading reading = ReadPng(cut);
+    EXPECT_EQ(reading.status, PngStatus::kOk) << less;
+    EXPECT_EQ(reading.pixels, bn::test::PlainGray(picture, PngExtras{})) << less;
+  }
+}
+
+TEST(Png, ReadsNothingAfterItsData) {
+  // `PngReader` reads the rest of the data after the last row, here 500 bytes
+  // more than the rows hold, and after the data only the start of the next
+  // chunk, which tells it that the data has ended: that chunk is not one that
+  // PNG allows, and its body is missing.
   std::mt19937 random = Repeatable(18);
   const PngPicture picture = RandomPicture(random, 10, 3, 8, 0);
   const std::array<std::uint8_t, 1> none = {0};

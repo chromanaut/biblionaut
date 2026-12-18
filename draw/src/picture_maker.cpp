@@ -192,13 +192,12 @@ const char* PictureMaker::ReaderStatusName() const noexcept {
   }
 }
 
-bool PictureMaker::Finished() const noexcept {
-  return status_ == PictureMakeStatus::kOk && ReaderOk() && scaler_.Finished();
-}
+bool PictureMaker::Finished() const noexcept { return phase_ == Phase::kFinished; }
 
 bool PictureMaker::Step() noexcept {
   switch (phase_) {
     case Phase::kIdle:
+    case Phase::kFinished:
       return false;
 
     case Phase::kHeader: {
@@ -262,8 +261,10 @@ bool PictureMaker::Step() noexcept {
           status_ = PictureMakeStatus::kTooLarge;
           return false;
         }
-        // After it passes on its last row, the picture's reader continues to
-        // the end of the file, so that it also checks what follows the rows.
+        // The making ends where the reader stops, not at the last row. After
+        // its last row, the PNG reader reads the rest of the picture's data,
+        // to check the CRC of its last chunks, and a wrong CRC there makes the
+        // picture unreadable. The JPEG and GIF readers stop at their last row.
         if (!more && !scaler_.Ready()) {
           phase_ = Phase::kIdle;
           if (!ReaderOk()) {
@@ -271,6 +272,8 @@ bool PictureMaker::Step() noexcept {
             // they begin.
             const bool interlaced = kind_ == core::PictureKind::kGif && gif_.Status() == GifStatus::kInterlaced;
             status_ = interlaced ? PictureMakeStatus::kInterlaced : PictureMakeStatus::kUnreadable;
+          } else if (scaler_.Finished()) {
+            phase_ = Phase::kFinished;
           }
           return false;
         }

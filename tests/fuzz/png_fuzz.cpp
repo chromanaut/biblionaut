@@ -45,9 +45,11 @@
 //     same rows;
 //   - the rows match the reference decoder's as far as both go, and where
 //     the reference decoder knows where it stops, the PNG reader stops there
-//     too, in the same way. The exception is data that zlib accepts and the
-//     inflater rejects as bad, as the inflater does with a long run of
-//     blocks that produce nothing.
+//     too, in the same way. Where the reference decoder knows only how it
+//     ends (a faulty chunk of data after the data of the last row), the PNG
+//     reader ends that way too, after any number of rows. The exception is
+//     data that zlib accepts and the inflater rejects as bad, as the
+//     inflater does with a long run of blocks that produce nothing.
 
 #include <zlib.h>
 
@@ -292,6 +294,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                               (plain.status == PngStatus::kOk || plain.status == PngStatus::kTruncated) &&
                               whole.rows <= plain.rows;
     BN_FUZZ_CHECK(same || refusedAsBad, "the reading ended otherwise than the plain reading");
+  } else if (plain.statusKnown) {
+    const bool refusedEarly = whole.status == PngStatus::kBadData && whole.rows < plain.rows;
+    BN_FUZZ_CHECK(whole.status == plain.status || refusedEarly,
+                  "the rest of the data after the last row was not read, or was read otherwise");
   }
   return 0;
 }

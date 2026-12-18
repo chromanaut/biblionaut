@@ -130,6 +130,7 @@ class PaperS3PowerPort final : public core::Power {
   // the port has nothing to count the battery's charge with.
   [[nodiscard]] bool ChargeDone() noexcept override { return false; }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return nullptr; }
+  [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 

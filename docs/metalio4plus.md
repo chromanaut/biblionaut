@@ -143,7 +143,8 @@ The port reads whether USB power is present from bit 7 of the charger's register
 On the device the register reads 0x80 on the battery and 0x00 on a computer's port; the maker's driver does not read it.
 The input bits of the status register (0x1E, bits 0 to 2), which the maker's firmware reads, are no sign of USB power once D+ and D- detection is off: they read "none" while the charger charges from a computer's port.
 A timer asks the charger four times a second.
-A failed read leaves the last answer in place.
+If the input flags cannot be read, the port keeps the last known USB state.
+A failed read of the input flags or the charging status restarts the ten seconds of idle readings needed to report a full charge.
 When the [inactivity timer](power.md#sleep-when-nobody-uses-the-device) expires, the port reads the input flags again and allows automatic sleep only if the charger reports no USB power.
 
 GPIO36 drives an analog switch between the USB socket and the S31's two USB units.
@@ -203,7 +204,25 @@ On the device, a volume key pressed and released did not wake the device, and th
 On the device, the parked board drew about 1.4 mA through a sleep of 15.5 hours on its battery (21 mAh by the gauge's count), where the board drew about 17 mA in light sleep without the park.
 At 1.4 mA, a full battery of 2,000 mAh would last about two months asleep.
 
-The port does not switch the device off: the maker's firmware does that with a train of pulses on the expander's P13, which this firmware does not send.
+The port switches the device off with a train of pulses on the expander's P13, high for 100 ms and low for 100 ms, up to 15 times, as the maker's firmware does (`PulseMetalio4PlusOff()`, `hw/metalio4plus/board.h`).
+The power key then starts the device.
+While USB power is present, the port leaves the device on, because the battery is charging.
+When the battery is low, the maker's firmware cuts the battery off through the charger instead (register 0x18).
+The port does not, because TI's BQ25620, whose registers match the charger's where the two have been compared, then starts again only when USB power arrives.
+Switching off has not been tried on the device with this firmware ([Measuring a battery](power.md#measuring-a-battery) describes a quick way to try it).
+
+The application switches the device off by itself once the battery has read under 3,400 mV three times in a row, a minute apart ([Power](power.md#switching-off-when-the-battery-is-low)).
+The power check does the same at the end of its run.
+If the pulses leave the device on, both the application and the power check put it to sleep.
+
+The port reports the charge done when USB power is present, the charger has reported for 10 s that it does not charge, and the battery reads no more than 200 mV under the voltage that the charger charges it to, which the port reads from the charger's registers 0x04 and 0x05.
+The charger has no state that means only "done", and 200 mV is how far the BQ25620 lets a full battery fall before it charges it again, with the setting that the maker gives register 0x14.
+No charge to the end has been watched on the device, so this rule rests on the BQ25620's datasheet.
+
+The port does not know its battery yet (`core::Power::Model()`), so the application shows no battery level.
+The maker's firmware has a table of the voltage at each tenth of the charge, but measured while the battery gave about 1,000 mA, many times what this firmware draws, so the table would read too low here.
+[Measuring a battery](power.md#measuring-a-battery) describes the run that gives the port its own.
+
 While it is awake, the device stays at full speed.
 
 ## The panel
@@ -256,12 +275,35 @@ Up to 10 of a refresh's rows stayed driven past their time ([The panel](t5.md#th
 The panel is wider than it is tall, and the E-Ink 4 Plus is read in portrait.
 The panel lies in the board as in the T5 and the PaperS3, turned a quarter clockwise (`PanelTurn::kClockwise`).
 
+### Measuring VCOM
+
+VCOM is `BN_METALIO4PLUS_VCOM_MV`, in millivolts below 0, which is 1200, the maker's value, unless a build sets it.
+Give the value in decimal without leading zeros.
+Each panel has its own value, and the TPS65185 can measure it, as on the T5 ([First light](t5.md#first-light)).
+A firmware built with `-DBN_METALIO4PLUS_MEASURE_VCOM=ON` does so at start, before the application, once a volume key is pressed; a press of the power key skips it.
+It switches on the panel's high voltages.
+Flash it only while the device's owner is watching:
+
+```
+tools/idf --board metalio4plus -B "$PWD/build/fw-metalio4plus-vcom" -DBN_METALIO4PLUS_PANEL=ON \
+  -DBN_METALIO4PLUS_MEASURE_VCOM=ON build
+```
+
+The rails come up with VCOM floating, frames that drive no pixel scan the panel for 45 seconds, and the TPS65185 measures the floating line at a tenth of a second and every second after that.
+Each conversion must finish within its second, including the last one.
+If a reading is missing, the firmware ends the measurement, lowers the rails and reports failure.
+The firmware logs each reading, and at the end of a complete run either the value at which VCOM settled or that it did not settle.
+It counts as settled if the last three readings are within 10 mV of each other and between 500 and 3,000 mV.
+On the T5 the line takes about 22 s to settle; how long it takes on this board has not been measured.
+The firmware does not use the result: give it to a build when the build is first configured (`-DBN_METALIO4PLUS_VCOM_MV=1300`).
+It never stores a value in the TPS65185, which would be permanent.
+
 ## What the firmware does not drive
 
 - The panel, in a firmware built without `-DBN_METALIO4PLUS_PANEL=ON`.
   In the panel's place, such a firmware has a stand-in controller whose `Start()` fails (`hw/s3panel/absent_panel.h`).
 - The card on four data lines: the firmware uses one ([The card](#the-card)).
-- Switching the device off ([Power](#power)), and the ways of using idle time.
+- The ways of using idle time ([Power](#power)).
 - The clock, beyond the startup report, and the motion sensor, beyond its ID.
 - The camera, the microphone, the speaker, Bluetooth and the modem.
 

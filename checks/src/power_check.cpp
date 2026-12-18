@@ -316,8 +316,7 @@ void PowerCheck::Tick() noexcept {
     // failed; either way the panel has nothing more to do.
     if (viewer_.CurrentState() != reader::PatternViewer::State::kReady ||
         clock_.NowUs() - closingSinceUs_ >= kClosingAtMostUs) {
-      state_ = State::kSwitchedOff;
-      power_.SwitchOff();
+      SwitchOff();
     }
     return;
   }
@@ -485,8 +484,23 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
     viewer_.Close();
     return;
   }
-  state_ = State::kSwitchedOff;
+  SwitchOff();
+}
+
+void PowerCheck::SwitchOff() noexcept {
   power_.SwitchOff();
+  // Still running. Sleep instead, as the application does at a low voltage.
+  // If we reached the time limit with the panel still busy, give it more
+  // time to finish before sleeping, and try switching off again in a minute.
+  const bool canSleep = power_.CanSleep();
+  if (canSleep && viewer_.CurrentState() == reader::PatternViewer::State::kReady) {
+    closingSinceUs_ = clock_.NowUs();
+    return;
+  }
+  state_ = State::kSwitchedOff;
+  if (canSleep) {
+    power_.Sleep();
+  }
 }
 
 void PowerCheck::ReadCurrent() noexcept {

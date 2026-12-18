@@ -102,6 +102,15 @@ inline constexpr unsigned kKeyPower = 0x80U;       // P17.
 // detected.
 void ConnectMetalio4PlusUsb(bool connect) noexcept;
 
+// Switches the board off, as the maker's firmware does: pulses on the
+// expander's P13, high for 100 ms and low for 100 ms, up to 15 times, until
+// the board's switch cuts the power. Nothing runs again until the power key
+// is pressed. If it returns, after 3 s, the board is still on, and P13 is an
+// output at low. FreeInk's code for the board records that the pulses switch
+// it off on USB power too, so the caller looks at USB power first
+// (metalio4plus/power.cpp). The panel's power must be down.
+void PulseMetalio4PlusOff() noexcept;
+
 // For the device's sleep (metalio4plus/power.cpp).
 //
 // ParkMetalio4PlusForSleep() parks the board, so that as little as possible

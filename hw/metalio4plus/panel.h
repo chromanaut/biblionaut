@@ -1,7 +1,13 @@
 #pragma once
 
+#include <cstdint>
+
 #include "s3panel/panel_bus.h"
 #include "s3panel/panel_controller.h"
+
+#ifndef BN_METALIO4PLUS_VCOM_MV
+#define BN_METALIO4PLUS_VCOM_MV 1200
+#endif
 
 // The Metalio E-Ink 4 Plus's panel: an S3PanelController
 // (s3panel/panel_controller.h) on the board's pins, powered by a TPS65185
@@ -49,12 +55,26 @@ inline constexpr S3PanelShape kE0470a14af{.width = 1216,
                                           .timing = {.rowUs = 40, .gapUs = 2, .rowsBeforeFirst = 4},
                                           .order = PixelOrder::kFirstHighest};
 
-// VCOM in millivolts below 0, as the maker's firmware sets it on this board
-// (EPD_VCOM_MV).
-inline constexpr std::uint16_t kMetalio4PlusVcomMv = 1200;
+// VCOM in millivolts below 0, as the build sets it
+// (app/firmware/CMakeLists.txt): 1200 by default, as the maker's firmware
+// sets it on this board (EPD_VCOM_MV).
+inline constexpr std::uint16_t kMetalio4PlusVcomMv = BN_METALIO4PLUS_VCOM_MV;
 
 // The one E-Ink 4 Plus panel. It works only on an E-Ink 4 Plus: Start()
 // fails on any other board.
 S3PanelController& Metalio4PlusPanel() noexcept;
+
+// Measures the panel's own VCOM, as the T5's first light does (docs/t5.md),
+// once a volume key is pressed; a press of the power key skips it. It brings
+// the rails up with VCOM floating, not driven, scans the panel with frames
+// that drive no pixel for kVcomFloatUs, and has the TPS65185 measure the
+// floating line at a tenth of a second and every second after that. It logs
+// each reading, and at the end whether the last ones agree. It uses the
+// result for nothing and stores it nowhere: BN_METALIO4PLUS_VCOM_MV sets
+// VCOM for a build. It returns with the rails down and the chip asleep. The
+// firmware calls it at start, before the application, only when built with
+// -DBN_METALIO4PLUS_MEASURE_VCOM=ON; it switches on the panel's high
+// voltages, so its owner watches.
+void MeasureMetalio4PlusVcom() noexcept;
 
 }  // namespace bn::hw

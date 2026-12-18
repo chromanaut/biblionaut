@@ -234,6 +234,7 @@ bn_add_unit_test(hw_tests
     unit/hw/scripted_input_test.cpp
     unit/hw/sim_display_test.cpp
     unit/hw/touch_turns_test.cpp
+    unit/hw/vcom_readings_test.cpp
     unit/hw/window_input_test.cpp
   LIBS bn_hw)
 
@@ -523,6 +524,13 @@ if(Python3_Interpreter_FOUND)
     NAME e2e.CheckFirmwareSize
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_firmware_size.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_firmware_size)
+
+  # tools/battery-model.py, which works out a battery's model from a power
+  # check's record, on records that the test writes.
+  add_test(
+    NAME e2e.BatteryModel
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/battery_model.py
+      ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/battery_model)
 
   # bn-zip, and through it the ZIP reader, against ZIP files made by
   # something else: Python's zipfile module, and the zip command where

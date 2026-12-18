@@ -229,6 +229,7 @@ void App::Tick() noexcept {
       }
     }
   }
+  SwitchOffIfLow(now);
   SleepIfUnused(now);
   bool resting = false;
   if (screen_ != nullptr) {
@@ -272,8 +273,8 @@ bool App::HasChecks() const noexcept {
   return std::any_of(checks_.begin(), checks_.end(), [](const DeviceCheck* check) { return check != nullptr; });
 }
 
-bool App::StartPower() noexcept {
-  if (!powerStarted_) {
+bool App::StartPower(bool retry) noexcept {
+  if (!powerStarted_ || (retry && !powerReady_)) {
     powerStarted_ = true;
     powerReady_ = services_.power.Start();
   }
@@ -304,6 +305,10 @@ void App::BeginSleep(std::uint64_t askedAtUs) noexcept {
   if (sleepAsked_ || !services_.power.CanSleep()) {
     return;
   }
+  RestScreen(askedAtUs);
+}
+
+void App::RestScreen(std::uint64_t askedAtUs) noexcept {
   sleepAsked_ = true;
   sleepAskedAtUs_ = askedAtUs;
   // Input may keep polling through sleep, as on USB power on the Metalio.
@@ -345,6 +350,51 @@ void App::SleepIfUnused(std::uint64_t now) noexcept {
   BeginSleep(now);
 }
 
+void App::SwitchOffIfLow(std::uint64_t now) noexcept {
+  const std::uint16_t limitMv = services_.power.SwitchOffUnderMv();
+  if (limitMv == 0 || sleepAsked_ || HasChecks()) {
+    return;
+  }
+  if (now < nextLowReadingUs_) {
+    // A cable can come and go between two readings.
+    if (lowReadings_ != 0 && services_.power.ExternalPower()) {
+      lowReadings_ = 0;
+    }
+    return;
+  }
+  nextLowReadingUs_ = now + kBatteryIntervalUs;
+  if (!StartPower(true)) {
+    return;
+  }
+  // A reading that failed says nothing about the battery, so it neither
+  // counts nor begins the count again.
+  const core::BatteryReading battery = services_.power.Battery();
+  if (services_.power.ExternalPower() || (battery.ok && battery.millivolts >= limitMv)) {
+    lowReadings_ = 0;
+    return;
+  }
+  if (!battery.ok || ++lowReadings_ < kLowReadings) {
+    return;
+  }
+  // Check before putting the screen to sleep. If SwitchOff() returns,
+  // GoToSleep() will still put the device to sleep.
+  if (!services_.power.ConfirmOnBattery()) {
+    lowReadings_ = 0;
+    return;
+  }
+  LogLine line;
+  line.Text("power: the battery has read under ")
+      .Number(limitMv)
+      .Text(" mV ")
+      .Number(kLowReadings)
+      .Text(" times in a row, now ")
+      .Number(battery.millivolts)
+      .Text(" mV, so the device switches off");
+  (void)stream_.SendText(line.View());
+  switchOff_ = true;
+  RestScreen(now);
+}
+
 void App::GoToSleep() noexcept {
   // Trace times are the low half of the clock that timed the press, or the
   // turn at which the application decided by itself.
@@ -352,6 +402,11 @@ void App::GoToSleep() noexcept {
   // Sends everything first: on a device, nothing returns from sleep.
   Flush();
   asleep_ = true;
+  if (switchOff_) {
+    services_.power.SwitchOff();
+    // Still on: the device sleeps instead, where it can, which draws less
+    // than staying awake.
+  }
   services_.power.Sleep();
 }
 

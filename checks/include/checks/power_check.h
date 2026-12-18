@@ -165,6 +165,8 @@ class PowerCheck final : public reader::DeviceCheck {
   void KeepTailOf(std::uint32_t number) noexcept;
   void SendSomeOfTheTail() noexcept;
   void WriteIntervalLine(std::uint64_t now) noexcept;
+  // Falls back to sleep if the device stays on and the panel is at rest.
+  void SwitchOff() noexcept;
   // Starts a phase when one is due, and turns a page when one is due.
   void TurnPages(std::uint64_t now) noexcept;
   // Reads the gauge, if there is one, and adds its reading to the counts.

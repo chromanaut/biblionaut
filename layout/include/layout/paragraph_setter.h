@@ -331,6 +331,10 @@ class ParagraphSetter final : private LineSink {
   // paragraph begun.
   bool AtLineStart() const noexcept { return status_ != ParagraphStatus::kOk || (lineStart_ && wordSize_ == 0); }
 
+  // Leading spaces leave the first line free. A line feed counts even
+  // before the breaker has returned the line it ends.
+  bool AtParagraphStart() const noexcept { return AtLineStart() && breaker_.Items() == 0; }
+
   // Ends the paragraph and emits every line not yet emitted. Returns true
   // when the paragraph is finished, and false if the caller must call again.
   // Pass `goesOn` when the paragraph continues after this text, to be laid

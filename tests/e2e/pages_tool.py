@@ -661,7 +661,8 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
             carries, carried_on, final = block.get("carries", False), block.get("carried_on", False), \
                 index == len(lines) - 1
             kept = (block["kept"] or (final and carries and not carried_on) if index == 0 else
-                    block["together"] or index < beside or (index == 1 and not carries) or (final and not carried_on))
+                    block["together"] or index < beside or (index == 1 and not carries) or (final and not carried_on)
+                    or (alone[index - 1] and not alone[index]))
             expect(line["keep"] == (not in_row and kept), f"{here}: bn-pages marks wrongly whether the line is kept")
             expect(line["starts"] == (not in_row and index == 0 and block["starts"]), f"{here}: bn-pages marks "
                    "wrongly whether the line starts a page")

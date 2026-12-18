@@ -590,6 +590,47 @@ TEST(BookViewer, DrawsALargePictureAmongTheWordsOnALineOfItsOwnWithItsCaptionBel
   EXPECT_TRUE(fixture.Said("book: 1 picture on the page, ready in ")) << fixture.AllLines();
 }
 
+TEST(BookViewer, FitsAPictureAmongTheWordsToTheIndentOfItsOwnLine) {
+  // A half-em indent leaves 177 of 192 pixels on the first line. A
+  // hanging indent of the same size leaves 177 on every later line.
+  const auto check = [](const char* before, bool hanging, std::size_t line, int side) {
+    Fixture fixture;
+    BookBlock paragraph;
+    paragraph.style.has = bn::epub::kBlockIndent | bn::epub::kBlockMarginLeft;
+    paragraph.style.indent = Ems(hanging ? -32 : 32);
+    paragraph.style.marginLeft = Ems(hanging ? 32 : 0);
+    paragraph.pieces = {BookText(before), BookPicture(0, 192, 192), BookText(" xx")};
+    PutBookOfPicture(fixture, 192, 192, {paragraph});
+    fixture.Start();
+    fixture.Settle();
+    ASSERT_GT(fixture.viewer->Lines().size(), line);
+    EXPECT_EQ(fixture.viewer->Lines()[line].height, side);
+    const std::string size = std::to_string(side);
+    EXPECT_TRUE(fixture.Said("book: picture 1 of 1, " + size + "x" + size + ":")) << fixture.AllLines();
+  };
+  check("xx ", false, 1, 192);
+  check("xx ", true, 1, 177);
+  check("  ", false, 0, 177);
+  check("\n", false, 1, 192);
+}
+
+TEST(BookViewer, MovesAPictureAfterSeveralLinesOfTextWithItsTwoLineCaption) {
+  Fixture fixture;
+  BookBlock paragraph;
+  // Six lines and the picture fit, but the caption would be left behind.
+  paragraph.pieces = {BookText("xx\nxx\nxx\nxx\nxx\nxx"), BookPicture(0, 180, 120), BookText(" xx xx xx xx xx xx")};
+  PutBookOfPicture(fixture, 180, 120, {paragraph});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Lines().size(), 6U);
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.viewer->Lines().size(), 3U);
+  EXPECT_EQ(PictureTop(fixture, kMargin, 180, 120), kMargin) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 12U);
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.viewer->Lines().size(), 6U);
+}
+
 TEST(BookViewer, CountsAPictureThatIsADropCapAsNotPlacedWhereThePageHasEightAlready) {
   Fixture fixture;
   // Eight pictures 27 pixels high, as high together as six lines, and then a

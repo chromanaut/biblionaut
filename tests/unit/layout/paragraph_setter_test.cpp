@@ -420,8 +420,10 @@ TEST(ParagraphSetter, IsAtALinesStartUntilAWordComesAndAgainOnceTheLineEnds) {
   EXPECT_TRUE(setter.AtLineStart());
   add("  ");
   EXPECT_TRUE(setter.AtLineStart());  // Spaces at the start of a line are on no line.
+  EXPECT_TRUE(setter.AtParagraphStart());
   add("aaa");
   EXPECT_FALSE(setter.AtLineStart());  // A word, even before it ends.
+  EXPECT_FALSE(setter.AtParagraphStart());
   add(" ");
   EXPECT_FALSE(setter.AtLineStart());
   int calls = 0;
@@ -429,6 +431,7 @@ TEST(ParagraphSetter, IsAtALinesStartUntilAWordComesAndAgainOnceTheLineEnds) {
     ++calls;
   }
   EXPECT_TRUE(setter.AtLineStart());
+  EXPECT_FALSE(setter.AtParagraphStart());
   add("bbb\n");
   EXPECT_TRUE(setter.AtLineStart());  // A line feed ends a line too.
   while (!setter.Finish() && calls < 200) {

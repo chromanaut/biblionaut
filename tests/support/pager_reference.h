@@ -205,7 +205,10 @@ using HandCells = std::map<std::uint32_t, HandCell>;
             .number = picture.number, .width = known->second.first, .height = known->second.second, .sized = true};
       }
       const layout::DeclaredPicture declared{
-          .width = picture.width, .height = picture.height, .file = known != sizes.end() ? &itsSize : nullptr};
+          .width = picture.width,
+          .height = picture.height,
+          .file = known != sizes.end() ? &itsSize : nullptr,
+          .firstLine = std::string_view(block.characters).find_first_not_of(" \t\r") == picture.at};
       if (layout::PictureStandsAlone(layout::BookPictureSize(declared))) {
         lone[picture.at] = std::max<std::uint16_t>(rules.PictureHeight(head, declared), 1);
       }
@@ -304,7 +307,8 @@ using HandCells = std::map<std::uint32_t, HandCell>;
         // its last. Where the block continues the block before, or the next
         // block continues it, these first and last lines are its
         // paragraph's, not the block's.
-        flags |= asks(block.style, epub::kBreakKeepTogether) || i < beside || (i == 1 && !carries) ||
+        const bool caption = all.back().Is(layout::kLinePicture) && !lone.contains(line.begin);
+        flags |= caption || asks(block.style, epub::kBreakKeepTogether) || i < beside || (i == 1 && !carries) ||
                          (last && !block.carriedOn)
                      ? std::uint32_t{layout::kLineKept}
                      : 0U;

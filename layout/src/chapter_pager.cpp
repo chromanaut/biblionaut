@@ -126,6 +126,8 @@ void ChapterPager::Done() noexcept {
 
 void ChapterPager::Forget() noexcept {
   cursor_.Forget();
+  pictures_ = {};
+  pictureNext_ = 0;
   rows_ = {};
   rowNext_ = 0;
   firstRows_ = {};
@@ -402,11 +404,24 @@ bool ChapterPager::ReadPictureSize(epub::SegmentPicture& sized, bool& found) noe
   if (pictureNumber_ == epub::kSegmentNoPicture) {
     return true;
   }
+  for (const PictureEntry& entry : pictures_) {
+    if (entry.file.number == pictureNumber_) {
+      sized = entry.file;
+      found = entry.found;
+      return true;
+    }
+  }
   ++step_.readerCalls;
   if (const SegmentStatus status = reader_.ReadPicture(pictureNumber_, sized, found); status != SegmentStatus::kOk) {
     FailRead(status);
     return false;
   }
+  // Only the file's size is common to all uses of the same picture.
+  PictureEntry& entry = pictures_[pictureNext_];
+  entry.file = sized;
+  entry.file.number = pictureNumber_;
+  entry.found = found;
+  pictureNext_ = static_cast<std::uint8_t>((pictureNext_ + 1U) % pictures_.size());
   return true;
 }
 
@@ -585,7 +600,7 @@ void ChapterPager::FeedStep() noexcept {
       if (!ReadPictureSize(sized, found)) {
         return;
       }
-      const DeclaredPicture picture{.width = pictureWidth_, .height = pictureHeight_, .file = found ? &sized : nullptr};
+      DeclaredPicture picture{.width = pictureWidth_, .height = pictureHeight_, .file = found ? &sized : nullptr};
       if (!somethingSeen_) {
         // The block's first picture, before any text.
         somethingSeen_ = true;
@@ -609,7 +624,12 @@ void ChapterPager::FeedStep() noexcept {
       // Among the words: on a line of its own, as high as the setting sizes
       // the picture, where the book shows it large enough.
       const bool alone = beside_ == 0 && lones_ < kMostLonePictures && PictureStandsAlone(BookPictureSize(picture));
-      GivePicture(alone ? AtLeastOne(setting_.PictureHeight(head_, picture)) : std::uint16_t{0});
+      if (alone) {
+        picture.firstLine = setter_.AtParagraphStart();
+        GivePicture(AtLeastOne(setting_.PictureHeight(head_, picture)));
+      } else {
+        GivePicture(0);
+      }
       return;
     }
     case Feed::kCapital:
@@ -738,10 +758,13 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
   } else {
     // The block's second line is kept with its first, unless the block
     // continues another, which holds the paragraph's second line. A line
-    // beside a drop cap is kept with the one above it.
-    flags |= Has(breaking, epub::kBreakKeepTogether) || (blockLines_ == 1 && !carriesOn) || blockLines_ < beside_
-                 ? std::uint32_t{kLineKept}
-                 : 0U;
+    // beside a drop cap is kept with the one above it. Keep the first line
+    // of a caption with its picture even after several lines of text.
+    const bool caption = !lone && hasHeld_ && held_.Is(kLinePicture);
+    flags |=
+        Has(breaking, epub::kBreakKeepTogether) || (blockLines_ == 1 && !carriesOn) || blockLines_ < beside_ || caption
+            ? std::uint32_t{kLineKept}
+            : 0U;
   }
   if (blockLines_ < beside_) {
     made.beside = static_cast<std::uint8_t>(beside_ - blockLines_);

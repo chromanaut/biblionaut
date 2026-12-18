@@ -84,7 +84,8 @@ So code that only records a choice, such as the reader's settings ([Settings](se
 - **A block that is a picture** has lines as high as the document declares the picture, or as high as its declared width makes it, in proportion to the picture's own size.
   Where the document declares both, the picture keeps its own shape and fits within both.
   Where it declares neither, the lines are as high as the picture's own pixels.
-  A picture wider than the block's first line, where the page drawer draws it, is scaled down to that width.
+  A picture wider than its line is scaled down to that width.
+  The same rule applies to a large picture among the words on a line of its own, so the indent affects its size only when it stands on the first line.
   A length in CSS pixels counts as that many of the panel's pixels, as the picture's own pixels do, so that a picture that the document declares at its own size is drawn as one that declares nothing.
   So where the reader's size is above 16 pixels, a picture is smaller beside the text than a browser shows it, whether the document declares its size or not.
   A percentage of the width is of the width of the block's lines, and a percentage of the height counts for nothing, as in CSS, where the block that holds the picture has no height of its own.

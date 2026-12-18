@@ -678,6 +678,15 @@ class ChapterPager final : private TextLineSink {
   bool endAfterLone_ = false;
   Feed afterLone_ = Feed::kIdle;
 
+  // Reading the picture directory displaces the reader's text. Remember a
+  // few entries for recurring icons, including absent and unsized files.
+  struct PictureEntry {
+    epub::SegmentPicture file{.number = epub::kSegmentNoPicture};
+    bool found = false;
+  };
+  std::array<PictureEntry, 4> pictures_{};
+  std::uint8_t pictureNext_ = 0;
+
   // Remembered rows of tables.
   std::array<Row, kRowsRemembered> rows_{};
   std::size_t rowNext_ = 0;

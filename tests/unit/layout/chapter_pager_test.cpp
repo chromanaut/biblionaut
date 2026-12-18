@@ -1440,6 +1440,38 @@ TEST(ChapterPager, GivesALargePictureAmongTheWordsALineOfItsOwn) {
   }
 }
 
+TEST(ChapterPager, ReusesPictureSizesForRepeatedIconsUntilItForgetsTheChapter) {
+  PagerFixture f;
+  TestBlock icons;
+  for (int i = 0; i < 100; ++i) {
+    icons.pieces.push_back(Words("x "));
+    icons.pieces.push_back(Picture(i % 2 == 0 ? 0 : 1));
+  }
+  // Keep the picture directory well outside the file buffer holding the
+  // text. Each trip to the directory also costs a reread of the text.
+  Chapter chapter{icons};
+  for (int i = 0; i < 12; ++i) {
+    chapter.push_back(Paragraph(std::string(1000, 'a')));
+  }
+  f.Write(chapter, {{0, {12, 12}}, {1, {12, 12}}});
+  f.storage.reads.clear();
+  const Lines lines = f.LinesOf(0);
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(lines.back().end, 300U);
+  EXPECT_LE(f.storage.reads.size(), 5U);
+
+  // The next chapter uses the same picture number for a different file.
+  f.reader.Close();
+  f.bundle.Close();
+  f.file.Close();
+  f.pager.Forget();
+  f.Write({ParagraphOf({Picture(0)})}, {{0, {300, 200}}});
+  const Lines next = f.LinesOf(0);
+  ASSERT_EQ(next.size(), 1U);
+  EXPECT_TRUE(next.front().Is(bn::layout::kLinePicture));
+  EXPECT_EQ(next.front().height, 200);
+}
+
 TEST(ChapterPager, GivesNoMoreThanEightPicturesOfABlockLinesOfTheirOwn) {
   PagerFixture f;
   std::vector<Piece> pieces;

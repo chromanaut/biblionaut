@@ -12,6 +12,7 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
   The setter drops the spaces at the start of a paragraph and the spaces after a line end that the text forces.
   A line feed is such a line end, and so is a call to `EndLine()`, which adds no byte to the text.
   At the start of a line, `EndLine()` ends an empty line, as a second line feed in a row does, so a caller that wants no empty line first asks `AtLineStart()`, which is true until a word comes after the paragraph's start or a line end.
+  `AtParagraphStart()` stays true through leading spaces, and becomes false with the first word or line end, even before the setter emits a line.
 - **Words** are everything else, including a no-break space.
   A word may change style partway through and still be one word: the setter passes the hyphenator the whole word, and measures each part in its own style.
   A character is in the style its first byte arrived in.

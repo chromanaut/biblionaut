@@ -822,11 +822,10 @@ bool FaceSetting::Rule(const epub::SegmentBlock& block, std::uint16_t lineHeight
 }
 
 std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept {
-  // The picture stands in the block's first line, which the page drawer draws
-  // it within. A percentage of its width is of the width of the block's lines,
-  // as CSS takes it of the block that holds the picture.
+  // Fit the line the drawer will use. The indent affects only the first
+  // line, while a percentage width always refers to the containing block.
   const BlockPlace place = PlaceOf(block);
-  const std::int64_t room = std::max<std::int64_t>(place.firstWidth, 1);
+  const std::int64_t room = std::max<std::int64_t>(picture.firstLine ? place.firstWidth : place.restWidth, 1);
   // A length in CSS pixels counts as that many of the panel's pixels, as the
   // picture's own pixels do, so that a picture that the book declares at its
   // own size is as high as one that declares nothing. A length that is not

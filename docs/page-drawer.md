@@ -61,7 +61,7 @@ For each page, the viewer passes it the segment reader with the chapter open, th
   The drawer follows what the book's style sheets specify: Project Gutenberg's newer books underline every link, including their tables of contents and their web addresses, as a browser shows them.
 - **The lines of rules and of text are rectangles of ink** in the page's list ([The text viewer](text-viewer.md)), which take none of the room for the page's own pictures.
 - **The drawer draws a picture that stands alone in its block in its line**, and a large picture among the words in the line of its own that the pager gave it (`kLinePicture`, [The chapter pager](chapter-pager.md)).
-  The pager made that line as high as the setting sizes the picture ([The face setting](face-setting.md)), within the width of the block's first line and the page's height.
+  The pager made that line as high as the setting sizes the picture ([The face setting](face-setting.md)), within the width of that line and the page's height.
   The drawer draws the picture as wide as that height makes it, within the line's width, and aligns it horizontally as the block's lines are aligned; in a justified block, the drawer places it where the block's lines start.
   It adds the picture to the page's pictures ([Page pictures](page-pictures.md)) and places it in the list as a box whose rows those pictures supply, once the viewer has made them.
   A page has at most eight pictures.

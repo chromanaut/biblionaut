@@ -82,12 +82,13 @@ A place in a chapter is a block and a count of characters into it, counted as th
   The setter puts nothing but text in a line, and this byte stands in for the picture there.
   In a block that is a picture, where the picture comes before any text, the lines are as high as the setting returns for the picture, unless the picture is the block's drop cap (below).
 - **A large picture among the words stands on a line of its own.**
-  The pager reads the size that the chapter records for each picture among the words, in a step of its own.
+  The pager looks up the size that the chapter records for each picture among the words, in a step of its own.
   Where the book shows the picture as high as a drop cap of two lines, or wider than a drop cap may be (`PictureStandsAlone()`, below), the pager gives it a line that holds nothing else and is as high as the setting returns for the picture (`PictureHeight()`), as in a block that is a picture.
   It has the setter end the line before the picture where anything is on that line (`ParagraphSetter::EndLine()`, `AtLineStart()`), and end the picture's line before the next byte that is neither a space nor a line feed, so the text after it begins a line, and no empty line comes before or after it.
   Neither line end adds a byte, so every place in the chapter is where it would be without them.
   The line before the picture and the picture's line both end at a forced line end, so neither is justified, and the picture's line is marked as one (`kLinePicture`), so that code that draws the page draws the picture there.
-  A picture's line and the text after it are kept on one page as a paragraph's lines are: a caption of one or two lines below its picture is on the picture's page.
+  The pager keeps the first line of text after a picture with the picture, even when the paragraph begins with several lines of text.
+  It also keeps the paragraph's last line with the one before it, so a caption of one or two lines at the end of the paragraph stays with the picture when they fit on a page.
   A small picture stays among the words, and so does a picture whose size the chapter does not record.
   - At most eight pictures of a block stand on lines of their own (`kMostLonePictures`), because the pager remembers where each one is and how high its line is until the setter returns that line.
     The pictures after the eighth stay among the words.
@@ -109,7 +110,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
     If a style item comes before the first of them, the pager reports to the setting that the capital stands under that style.
     A style item after the first character, a picture after it, or the block's end ends the capital early.
   - A picture that comes before any character of such a block is the capital: a decorated initial.
-    The pager reads the size that the chapter records for the picture, in a step of its own, and has the setting measure it, as it does letters, from that size and the size that the document declares.
+    The pager looks up the size that the chapter records for the picture, in a step of its own, and has the setting measure it, as it does letters, from that size and the size that the document declares.
     The picture is one character of the block, which the pager does not pass to the setter, and the lines beside it are narrower, are kept together and are counted as they are beside letters.
     A style item before the picture changes nothing.
     Where the setting does not drop the picture, the pager lays it out as any other picture: on a line of its own or among the words, by its size, or, in a block that is a picture, in lines as high as the picture.
@@ -167,6 +168,10 @@ A place in a chapter is a block and a count of characters into it, counted as th
 - The pager finds a block through the chapter's index and reads it from its head, and reads on from there to the next block.
   It reaches a block past the last one that the index lists by reading on from that last one.
   A `BlockCursor` (`layout/block_cursor.h`) does this for the pager, one call of the segment reader at a time, and keeps the locations and what each block passes to the next (below).
+- **The pager remembers four entries from the chapter's picture directory**, replacing the oldest entry first.
+  Reading the directory displaces the text in the reader's buffer, so remembering the entries saves both reads when an icon appears again.
+  Each occurrence still takes its own declared size and fits its own line.
+  `Forget()` clears the entries when the chapter changes.
 - **The pager keeps the location of 64 blocks**, so that it can return to a block without the index.
   It keeps the location of each block whose head it reads, and, at each lookup in the index, of the block after the one it looks up and of the sixty-two blocks before that one that the same index page lists.
   To fill a page up, the pager goes to a block and then to the one before it, over and over.

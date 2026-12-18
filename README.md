@@ -46,7 +46,7 @@ One firmware runs on both: it detects which device it is running on and drives t
 The T5 has its own firmware (`tools/idf --board t5`), which drives most of that board.
 The PaperS3 has its own firmware too (`tools/idf --board papers3`), which drives its card, touch and battery, and drives its panel in a firmware built with `-DBN_PAPERS3_PANEL=ON`.
 Metalio's E-Ink 4 Plus, an ESP32-S31, has its own firmware as well (`tools/idf --board metalio4plus`), which drives its keys, touch and battery, and drives its panel in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON`.
-Eegoread's A4 and A4 Lite share a firmware of their own (`tools/idf --board eegoreada4`), which drives their card, keys and battery, and not yet their panel.
+Eegoread's A4 and A4 Lite share a firmware of their own (`tools/idf --board eegoreada4`), which drives their panel, card, keys and battery, and not yet their touch panel or the A4's light.
 [The T5](docs/t5.md), [The PaperS3](docs/papers3.md), [The Metalio E-Ink 4 Plus](docs/metalio4plus.md) and [The Eegoread A4 and A4 Lite](docs/eegoreada4.md) describe which parts of each board the firmware drives, and [Devices](docs/devices.md) describes what the firmware drives on each device and which similar devices it does not run on.
 
 By default the application shows a test pattern.

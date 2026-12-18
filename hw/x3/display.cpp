@@ -17,13 +17,13 @@
 #include <utility>
 
 #include "core/trace.h"
+#include "esp32/busy_end.h"
 #include "hw/busy_watch.h"
 #include "hw/plane_controller.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
 #include "x3/waveforms.h"
 #include "xteink/board.h"
-#include "xteink/busy_end.h"
 #include "xteink/panels.h"
 #include "xteink/spi_bus.h"
 
@@ -210,6 +210,7 @@ class X3Display final : public hw::PlaneController {
     }
     const std::uint32_t began = BN_TRACE_NOW();
     std::uint32_t busyCycles = 0;
+    failed_ = false;
     started_ = SetUp(busyCycles);
     analogOn_ = false;
     // The count is 1 if the controller became ready after its reset: its
@@ -315,8 +316,14 @@ class X3Display final : public hw::PlaneController {
       return true;
     }
     // The last spell is over: send the chain's next step, if there is one.
-    return next_ < length_ && SendNextStep();
+    if (next_ >= length_) {
+      return false;
+    }
+    failed_ = !SendNextStep();
+    return !failed_;
   }
+
+  bool Failed() const noexcept override { return failed_; }
 
   [[nodiscard]] bool PowerOff() noexcept override {
     if (!started_ || Busy()) {
@@ -757,7 +764,7 @@ class X3Display final : public hw::PlaneController {
   static void OnBusyRose(void* context) noexcept { static_cast<X3Display*>(context)->HandleBusyRose(); }
 
   // Runs in the interrupt handler when the controller has finished
-  // (xteink/busy_end.h).
+  // (esp32/busy_end.h).
   void HandleBusyRose() noexcept { ReportBusyEndFromIsr(watch_, idle_); }
 
   spi_device_handle_t device_ = nullptr;
@@ -765,6 +772,7 @@ class X3Display final : public hw::PlaneController {
   StaticSemaphore_t idleStorage_ = {};
   bool attached_ = false;
   bool started_ = false;
+  bool failed_ = false;
   bool analogOn_ = false;  // The panel's drive voltages are up.
 
   // The steps of the refresh in progress, with the next one to send at

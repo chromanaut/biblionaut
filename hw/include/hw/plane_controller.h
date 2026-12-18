@@ -191,6 +191,10 @@ class PlaneController {
   // True while the panel is working on something and will accept nothing new.
   virtual bool Busy() noexcept = 0;
 
+  // When Busy() returns false, check whether the driver failed to send a
+  // later command of the operation. A failure lasts until the next Start().
+  virtual bool Failed() const noexcept { return false; }
+
   // Switches the panel's drive voltages off, if a refresh left them on, and
   // returns at once; Busy() reports when it is done. The image stays, and
   // the planes keep what they hold. On a panel that swaps them, they go back
@@ -202,12 +206,13 @@ class PlaneController {
   // Puts the panel into its lowest-power state. The image stays on it, but
   // the planes are not kept: Start() begins again with both white. If the
   // drive voltages are still on, this switches them off first and waits,
-  // which takes a fraction of a second. Returns false if the panel is busy.
+  // which takes a fraction of a second. Returns false if the panel is busy
+  // or the controller could not enter sleep.
   [[nodiscard]] virtual bool Sleep() noexcept = 0;
 
   // Stops whatever the controller is doing and switches its drive voltages
   // off, by resetting it. A controller that stays busy accepts no command,
-  // so only its reset line reaches it. Returns within a few milliseconds,
+  // so only its reset line reaches it. Returns within a fifth of a second,
   // whatever state the controller is in. Afterwards the controller is not
   // started: the panel may show part of a picture, neither plane holds
   // anything known, and Start() must come before anything else. Does

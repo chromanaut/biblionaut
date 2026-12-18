@@ -770,6 +770,37 @@ TEST_F(PlanePanelTest, RejectsAPictureWhileBusy) {
   EXPECT_FALSE(panel.Show(stripes, core::RefreshMode::kFull, 0));
 }
 
+TEST_F(PlanePanelTest, StopsWhenALaterRefreshCommandFailsWithoutReportingThePictureShown) {
+  fake.keeping = PlaneKeeping::kCopying;
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
+  StepWhile([this] { return fake.Count(Op::kRefresh) == 0; });
+  ASSERT_EQ(squares.refreshes, 1);
+  fake.failed = true;
+  panel.Tick(clock.now);
+  EXPECT_TRUE(panel.Failed());
+  EXPECT_FALSE(panel.Holding());
+  EXPECT_EQ(squares.shown, 0);
+  EXPECT_EQ(fake.Count(Op::kStop), 1U);
+
+  ASSERT_TRUE(panel.Start());
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
+  EXPECT_EQ(squares.shown, 1);
+}
+
+TEST_F(PlanePanelTest, StopsWhenTheControllerRejectsSleep) {
+  ASSERT_TRUE(panel.Start());
+  fake.failSleep = true;
+  EXPECT_FALSE(panel.Sleep());
+  EXPECT_TRUE(panel.Failed());
+  EXPECT_EQ(fake.Count(Op::kStop), 1U);
+  EXPECT_FALSE(panel.Sleep());
+  EXPECT_EQ(fake.Count(Op::kSleep), 1U);
+}
+
 TEST_F(PlanePanelTest, FailsWhenTheControllerNeverFinishesAndStopsIt) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);

@@ -26,9 +26,10 @@
 // reporting the last spell before the task writes anything for the next.
 //
 // It serves one task and one interrupt handler, which on a chip with two
-// cores can run at the same moment, one on each core. The X4's and the X3's
-// panels use it (x4/display.cpp, x3/display.cpp). Its tests race the two on
-// two threads, under a build with ThreadSanitizer (docs/checks.md).
+// cores can run at the same moment, one on each core. The panels of the X4,
+// the X3 and the Eegoread A4 use it (x4/display.cpp, x3/display.cpp,
+// eegoreada4/display.cpp). Its tests race the two on two threads, under a
+// build with ThreadSanitizer (docs/checks.md).
 
 namespace bn::hw {
 

@@ -222,6 +222,7 @@ bn_add_unit_test(hw_tests
     unit/hw/device_layout_test.cpp
     unit/hw/device_profile_test.cpp
     unit/hw/drive_codes_test.cpp
+    unit/hw/eegoreada4_busy_test.cpp
     unit/hw/folder_storage_test.cpp
     unit/hw/frame_clock_test.cpp
     unit/hw/level_frames_test.cpp

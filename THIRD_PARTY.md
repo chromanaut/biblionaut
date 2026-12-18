@@ -336,16 +336,24 @@ Before a new dependency lands, add an entry for it here, and check its license a
   The pins and addresses are written into `hw/papers3`, which is our own code.
 - **Shipped in firmware**: Yes (as those values).
 
-### FreeInk, for the Eegoread A4's wiring
+### FreeInk, for the Eegoread A4's wiring and its panel
 
-[FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), its notes on the A4 (`docs/eego-a4-support.md`) and its profile of the board (`libs/hardware/BoardConfig/include/BoardConfig.h`), as of commit `7216585` (17 December 2026).
+[FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), its notes on the A4 (`docs/eego-a4-support.md`), its profile of the board (`libs/hardware/BoardConfig/include/BoardConfig.h`), and its driver for the A4's panel (`libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.cpp` and `libs/display/FreeInkDisplay/src/lut/Uc8279cA4Luts.h`), as of commit `7216585` (17 December 2026).
 
 - **Used for**: How the A4 and the A4 Lite are wired: the I2C bus on GPIO 1 and 2 and the addresses on it; the keys on GPIO 5, 7 and 8, and which level each has while it is down; the card's SPI bus; GPIO4, which keeps the board's power on; what GPIO6 does on each kind of unit; the charger's status on GPIO11; and the light driver's enable on GPIO12.
   What the maker's own firmware (V1.1.7) logs as it starts on an A4 and on an A4 Lite agrees on every one of these that it names, and adds the touch controller's interrupt on GPIO9.
+  How to drive the panel: its SPI bus and its 20 MHz clock; a reset held low for 10 ms, and the waits around it; the set-up sequence and the values it sends, which FreeInk took from the maker's firmware; the partial window's commands and its last byte; the "VCOM and data interval" byte for each kind of refresh; and switching the drive voltages off before a reset.
+  The waveform tables of the half and the fast refresh, which FreeInk states it took from the maker's firmware V1.0.3.
+  The maker's firmware V1.1.7, as read from an A4 Lite, holds each of them byte for byte.
+  The project's owner decided to use the tables that came from the maker's firmware, as for the X3.
+  The full refresh's tables add a group of this project's own to the maker's, the fast refresh's table for the common electrode is shorter than the maker's, and the gray pass's tables are this project's own.
+  This entry and `hw/eegoreada4/waveforms.h` record where each came from.
 - **License**: MIT.
-- **How it is obtained**: Nothing is downloaded or copied.
-  The pins and addresses are written into `hw/eegoreada4`, which is our own code.
-- **Shipped in firmware**: Yes (as those values), in the Eegoread A4's firmware.
+  Copyright (c) 2026 FreeInk.
+- **How it is obtained**: The build downloads or copies nothing.
+  A script extracted the maker's tables from FreeInk's source into `hw/eegoreada4/waveforms.h`; nobody retyped them.
+  The pins, addresses, values and methods are written into `hw/eegoreada4`, which is otherwise our own code.
+- **Shipped in firmware**: Yes (as those values and methods), in the Eegoread A4's firmware.
 
 ### Metalio's firmware for the E-Ink 4 Plus, for its wiring and its panel
 

@@ -128,23 +128,6 @@ constexpr std::string_view kTextSample =
 
 }  // namespace
 
-void LogTouch(core::TraceStream& stream, const BookPress& touch, std::string_view where, std::string_view what,
-              std::size_t item) noexcept {
-  LogLine line;
-  line.Text(touch.swipe ? "book: a swipe down from " : "book: a touch at ")
-      .Number(touch.across)
-      .Text("/")
-      .Number(touch.down)
-      .Text(" ")
-      .Text(where)
-      .Text(": ")
-      .Text(what);
-  if (item != 0) {
-    line.Text(" ").Number(item);
-  }
-  stream.SendText(line.View());
-}
-
 BookMenu::BookMenu(Owner& owner, core::TraceStream& stream) noexcept : owner_(owner), stream_(stream) {}
 
 const char* BookMenu::KindName(draw::FaceRole kind) noexcept {

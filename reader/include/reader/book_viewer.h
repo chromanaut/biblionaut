@@ -26,6 +26,7 @@
 #include "layout/hyphenator.h"
 #include "reader/actions.h"
 #include "reader/battery_level.h"
+#include "reader/book_input.h"
 #include "reader/book_menu.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
@@ -430,7 +431,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // before as it was shown.
   static constexpr std::size_t kPagesRemembered = PageHistory::kCapacity;
   // The most presses that wait to be taken.
-  static constexpr std::size_t kMostWaiting = 16;
+  static constexpr std::size_t kMostWaiting = BookInput::kCapacity;
   // The most pages that the route from the page shown holds: the pending page
   // and the pages skipped before it.
   static constexpr std::size_t kMostLegs = 16;
@@ -628,7 +629,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void RetryCard() noexcept;
   void Resume(std::optional<std::string_view> chosen, const core::InputEvent& event) noexcept;
   bool Touched() const noexcept { return menu_.Touched(); }
-  std::optional<core::InputEvent> NextInput() noexcept;
+  std::optional<core::InputEvent> NextInput() noexcept { return input_.NextInput(); }
 
   // Whether the menu is open; and if it is, of the list or the page of controls
   // that it shows: its title, how many items or rows it has, each one's text,
@@ -788,17 +789,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Moves the oldest press that waits into `asked_`, if no request is pending
   // and the menu is not open.
   void TakeWaiting() noexcept;
-  // A press, or a touch and where it landed, until the viewer can handle it.
-  using Waiting = BookPress;
   // Adds a press to those that wait, and handles it if nothing is pending.
-  void AddWaiting(const Waiting& waiting) noexcept;
-  // Takes an event of a finger that landed on the top edge of a page while
-  // the menu was closed: it waits until the finger swipes down, which opens
-  // the menu, or lifts, which makes it a touch where it landed. Returns true
-  // if the event belonged to that finger.
-  bool TakeEdgeFinger(const core::InputEvent& event) noexcept;
-  // Removes the oldest press that waits, and returns it.
-  Waiting PopWaiting() noexcept;
+  void AddWaiting(const BookPress& waiting) noexcept;
   // Passes every press that waits to the menu, in order, and shows the menu
   // once after them, unless one of them closed it.
   void TakeMenuPresses() noexcept;
@@ -1037,11 +1029,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool sleepAsked_ = false;
   GlyphPanel::Press pressAsked_;  // The press that `asked_` came from, if any.
 
-  // The presses that wait to be taken, the oldest at `waitingAt_`.
-  std::array<Waiting, kMostWaiting> waiting_{};
-  std::size_t waitingAt_ = 0;
-  std::size_t waitingCount_ = 0;
-
+  BookInput input_;
   Route route_;
 
   // The menu, whether the panel has shown it as it is, and whether a choice in
@@ -1055,13 +1043,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool menuOnPanel_ = false;
   // Where the entries of the book's table of contents are, for the menu.
   epub::ContentsIndex contents_;
-  // A finger that landed on the top edge of a page (TakeEdgeFinger()): none,
-  // one that may yet swipe down, and one that has swiped, whose moves and
-  // lift do nothing more.
-  enum class EdgeFinger : std::uint8_t { kNone, kLanded, kSwiped };
-  EdgeFinger edgeFinger_ = EdgeFinger::kNone;
-  Waiting edgeTouch_;
-  SwipeChoices swipe_;
 
   // The front light, which the viewer sets as it starts, to the position and
   // the warmth that the settings keep for it, and the vibration motor's buzz,

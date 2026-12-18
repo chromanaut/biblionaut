@@ -15,6 +15,7 @@
 #include "draw/font.h"
 #include "layout/reading_choices.h"
 #include "reader/actions.h"
+#include "reader/book_input.h"
 #include "reader/controls.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
@@ -72,25 +73,6 @@
 // shows what was chosen.
 
 namespace bn::reader {
-
-// A press, or a touch and where it landed (core::InputEvent), as the book
-// viewer keeps one until it can handle it. A swipe down from the top of a
-// page is a touch that opens the menu from a page, and does nothing in the
-// menu, which is already open.
-struct BookPress {
-  Action action = Action::kNone;
-  GlyphPanel::Press press = {};
-  bool touch = false;
-  bool swipe = false;
-  std::uint16_t across = 0;
-  std::uint16_t down = 0;
-};
-
-// Logs where a touch landed, `where` (on the page or in the menu), and what
-// it meant there: an action's name, or what it landed on in the menu, with
-// the item's number from 1 if `item` is not zero.
-void LogTouch(core::TraceStream& stream, const BookPress& touch, std::string_view where, std::string_view what,
-              std::size_t item = 0) noexcept;
 
 class BookMenu final : private MenuSource {
  public:

@@ -482,81 +482,37 @@ void BookViewer::KeepPlace() noexcept {
 
 void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   if (state_ != State::kReady || sleepAsked_) {
-    edgeFinger_ = EdgeFinger::kNone;
+    input_.CancelEdge();
     return;
   }
-  if (TakeEdgeFinger(event)) {
+  const auto edge = input_.FollowEdge(event);
+  if (edge.press) {
+    AddWaiting(*edge.press);
+  }
+  if (edge.consumed) {
     return;
   }
   // A page of controls in the menu takes each event as it comes, once the panel
   // has shown the page and no press waits, so that a slider follows a finger
   // while the panel refreshes.
-  if (menu_.TakesEvents() && phase_ == Phase::kMenu && waitingCount_ == 0 && !panelDown_) {
+  if (menu_.TakesEvents() && phase_ == Phase::kMenu && input_.Empty() && !panelDown_) {
     restSinceUs_ = clock_.NowUs();
     menu_.TakeEvent(event);
     return;
   }
   const bool touch = event.kind == core::InputEventKind::kTouch;
-  const Action action = ActionOf(event);
-  if (action == Action::kNone && !touch) {
-    return;
-  }
   if (touch) {
     menu_.NoteTouch();
   }
-  const Waiting waiting = {.action = action,
-                           .press = {.atUs = event.timeUs, .button = event.button},
-                           .touch = touch,
-                           .across = event.across,
-                           .down = event.down};
-  // A touch on the top edge of a page may be the start of a swipe down, so
-  // it waits for the finger's moves and its lift. A touch on the menu acts
-  // where it lands, and a touch while the panel is down starts it again at
-  // once (AddWaiting()).
-  if (touch && !panelDown_ && !menu_.IsOpen() && OnSwipeEdge(event.down, swipe_)) {
+  if (const auto press = input_.Read(event, !panelDown_ && !menu_.IsOpen())) {
+    AddWaiting(*press);
+  } else if (touch) {
+    // A possible swipe delays an import from the moment the finger lands.
     restSinceUs_ = clock_.NowUs();
-    edgeFinger_ = EdgeFinger::kLanded;
-    edgeTouch_ = waiting;
-    return;
   }
-  AddWaiting(waiting);
 }
 
-bool BookViewer::TakeEdgeFinger(const core::InputEvent& event) noexcept {
-  if (edgeFinger_ == EdgeFinger::kNone || !core::IsFinger(event.kind)) {
-    return false;
-  }
-  if (event.kind == core::InputEventKind::kTouch) {
-    // Another finger landed, and the panel never reported that the one on
-    // the edge lifted: that one was a touch.
-    if (edgeFinger_ == EdgeFinger::kLanded) {
-      AddWaiting(edgeTouch_);
-    }
-    edgeFinger_ = EdgeFinger::kNone;
-    return false;
-  }
-  if (edgeFinger_ == EdgeFinger::kSwiped) {
-    if (event.kind == core::InputEventKind::kTouchLift) {
-      edgeFinger_ = EdgeFinger::kNone;
-    }
-    return true;
-  }
-  if (SwipedDown(edgeTouch_.across, edgeTouch_.down, event.across, event.down, swipe_)) {
-    Waiting swiped = edgeTouch_;
-    swiped.action = Action::kMenu;
-    swiped.swipe = true;
-    edgeFinger_ = event.kind == core::InputEventKind::kTouchLift ? EdgeFinger::kNone : EdgeFinger::kSwiped;
-    AddWaiting(swiped);
-    return true;
-  }
-  if (event.kind == core::InputEventKind::kTouchLift) {
-    edgeFinger_ = EdgeFinger::kNone;
-    AddWaiting(edgeTouch_);
-  }
-  return true;
-}
-
-void BookViewer::AddWaiting(const Waiting& waiting) noexcept {
+void BookViewer::AddWaiting(const BookPress& waiting) noexcept {
   if (panelDown_) {
     // Whatever the press was for, the person reading cannot see it done: it
     // starts the panel again (StartPanelAgain()). So does a touch on the top
@@ -567,16 +523,12 @@ void BookViewer::AddWaiting(const Waiting& waiting) noexcept {
   }
   // The viewer imports nothing ahead until no press has come for a while.
   restSinceUs_ = clock_.NowUs();
-  if (waitingCount_ == kMostWaiting) {
+  if (!input_.Push(waiting)) {
     LogLine line;
     line.Text("book: the viewer drops a press: ").Number(kMostWaiting).Text(" presses already wait");
     stream_.SendText(line.View());
     return;
   }
-  // The viewer decides what the press is for when it handles it: whether
-  // the menu is open then, not now.
-  waiting_[(waitingAt_ + waitingCount_) % kMostWaiting] = waiting;
-  ++waitingCount_;
   TakeWaiting();
 }
 
@@ -605,25 +557,11 @@ std::string_view BookViewer::IdOf(Asked asked) const noexcept {
   return asked == Asked::kEntry ? std::string_view(entryId_) : std::string_view();
 }
 
-BookViewer::Waiting BookViewer::PopWaiting() noexcept {
-  const Waiting oldest = waiting_[waitingAt_];
-  waitingAt_ = (waitingAt_ + 1) % kMostWaiting;
-  --waitingCount_;
-  return oldest;
-}
-
 void BookViewer::TakeWaiting() noexcept {
   // The menu handles its own presses (TakeMenuPresses()).
-  while (asked_ == Asked::kNothing && waitingCount_ > 0 && !menu_.IsOpen()) {
-    const Waiting oldest = PopWaiting();
-    Action action = oldest.action;
-    if (oldest.touch) {
-      if (!oldest.swipe) {
-        action = PageTouchAction(oldest.across);
-      }
-      LogTouch(stream_, oldest, "on the page", ActionName(action));
-    }
-    asked_ = AskedOf(action);
+  while (asked_ == Asked::kNothing && !input_.Empty() && !menu_.IsOpen()) {
+    const BookPress oldest = input_.PopForPage(stream_);
+    asked_ = AskedOf(oldest.action);
     if (asked_ != Asked::kNothing) {
       pressAsked_ = oldest.press;
     }
@@ -995,7 +933,7 @@ bool BookViewer::BeforeWanted(Goal& goal) const noexcept {
   // The finder releases no face that the page after was drawn in: where more
   // faces are held than it keeps, the finder lays out the page before at the
   // press.
-  if (!drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || waitingCount_ > 0 || !hasPage_ ||
+  if (!drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || !input_.Empty() || !hasPage_ ||
       note_ != Note::kNone || needsShow_ || sleepAsked_ || fonts_.Held() > kKeptFaces) {
     return false;
   }
@@ -1011,7 +949,7 @@ bool BookViewer::CountWanted() const noexcept {
   // Only for the line below a page, and where the viewer draws the page after
   // ahead: NextPageWork() asks for the count once that page is laid out,
   // drawn and written, as for the page before.
-  if (lineRoom_ == 0 || !drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || waitingCount_ > 0 ||
+  if (lineRoom_ == 0 || !drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || !input_.Empty() ||
       !hasPage_ || note_ != Note::kNone || needsShow_ || sleepAsked_) {
     return false;
   }
@@ -1067,7 +1005,7 @@ bool BookViewer::WorkWaiting() const noexcept {
   }
   switch (phase_) {
     case Phase::kIdle: {
-      if (asked_ != Asked::kNothing || waitingCount_ > 0 || background_.HoldsBundle()) {
+      if (asked_ != Asked::kNothing || !input_.Empty() || background_.HoldsBundle()) {
         return true;
       }
       Goal before;
@@ -1087,7 +1025,7 @@ bool BookViewer::WorkWaiting() const noexcept {
       // The presses that wait go to the menu once the panel has finished showing
       // it (Tick()). Until then they leave the turns nothing to do, and the end
       // of the refresh ends the loop's pause (hw::WaitForTurn()).
-      return panel_.WorkWaiting() || contents_.Reading() || (menuShown_ && (waitingCount_ > 0 || menu_.RedrawDue()));
+      return panel_.WorkWaiting() || contents_.Reading() || (menuShown_ && (!input_.Empty() || menu_.RedrawDue()));
     case Phase::kSleepScreen:
       // Finding and making the cover, and the panel's strips of the screen.
       // While the panel refreshes, the end of the refresh ends the loop's
@@ -1298,7 +1236,7 @@ void BookViewer::Tick() noexcept {
 
     case Phase::kMenu: {
       if (!menuShown_) {
-        switch (panel_.Tick(until, waitingCount_ > 0 || sleepAsked_ || menu_.Dirty())) {
+        switch (panel_.Tick(until, !input_.Empty() || sleepAsked_ || menu_.Dirty())) {
           case GlyphPanel::Turn::kShown:
             menuShown_ = true;
             menu_.PanelShowed();
@@ -1333,7 +1271,7 @@ void BookViewer::Tick() noexcept {
       if (contents_.Reading()) {
         // A press may open Contents, so every press waits for its entries.
         ContentsStep(until);
-      } else if (waitingCount_ > 0) {
+      } else if (!input_.Empty()) {
         TakeMenuPresses();
       } else if (menu_.RedrawDue()) {
         ShowMenu();
@@ -1409,7 +1347,7 @@ void BookViewer::BeginSleep() noexcept {
   // The device sleeps on the page shown. A press that still waits does nothing,
   // or it would take the place of that page while the viewer draws the page
   // again for the band.
-  waitingCount_ = 0;
+  input_.ClearQueue();
   asked_ = Asked::kNothing;
   pressAsked_ = {};
   switch (keeper_.SleepScreenChosen()) {
@@ -2073,7 +2011,7 @@ void BookViewer::ShowNotImported() noexcept {
 // ---- Importing ahead ----
 
 bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept {
-  if (phase_ != Phase::kIdle || asked_ != Asked::kNothing || waitingCount_ > 0 || sleepAsked_ || panelDown_ || busy) {
+  if (phase_ != Phase::kIdle || asked_ != Asked::kNothing || !input_.Empty() || sleepAsked_ || panelDown_ || busy) {
     return false;
   }
   // After the import, the finder opens the chapter shown again at once.
@@ -2713,13 +2651,13 @@ void BookViewer::TakeMenuPresses() noexcept {
   // press that changed it.
   bool changed = false;
   GlyphPanel::Press last;
-  while (waitingCount_ > 0) {
+  while (!input_.Empty()) {
     // A touch lands on the menu that the panel shows, so it waits while
     // presses before it have changed the menu, until the panel shows it.
-    if (changed && waiting_[waitingAt_].touch) {
+    if (changed && input_.TouchNext()) {
       break;
     }
-    const Waiting oldest = PopWaiting();
+    const BookPress oldest = input_.Pop();
     switch (menu_.Take(oldest)) {
       case BookMenu::Took::kNothing:
         break;
@@ -2845,18 +2783,6 @@ void BookViewer::ReleaseDesk() noexcept {
   finder_.Forget();
   memory_.Pictures().Clear();
   desk_.Release();
-}
-
-std::optional<core::InputEvent> BookViewer::NextInput() noexcept {
-  if (waitingCount_ == 0) {
-    return std::nullopt;
-  }
-  const Waiting next = PopWaiting();
-  return core::InputEvent{.timeUs = next.press.atUs,
-                          .button = next.press.button,
-                          .kind = next.touch ? core::InputEventKind::kTouch : core::InputEventKind::kPress,
-                          .across = next.across,
-                          .down = next.down};
 }
 
 void BookViewer::ReclaimDesk() noexcept {
@@ -2988,7 +2914,7 @@ void BookViewer::PanelFailed() noexcept {
   // A press that waited, or one taken while the page was on its way, came
   // while the panel was failing, when the person reading saw nothing happen:
   // it asks for the panel to start again. A tour's request does not.
-  if (waitingCount_ > 0 || (asked_ != Asked::kNothing && !pressAsked_.asked)) {
+  if (!input_.Empty() || (asked_ != Asked::kNothing && !pressAsked_.asked)) {
     restartAsked_ = true;
     restartPress_ = {};
   }
@@ -3014,8 +2940,7 @@ void BookViewer::PanelFailed() noexcept {
   panelDown_ = true;
   asked_ = Asked::kNothing;
   pressAsked_ = {};
-  waitingAt_ = 0;
-  waitingCount_ = 0;
+  input_.ClearQueue();
   tourAsk_ = Asked::kNothing;
   preparation_.PanelFailed();
   importNoteOn_ = false;
